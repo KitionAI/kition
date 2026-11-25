@@ -14,7 +14,7 @@ const engine = kitEngine<{ CadDocument: { create(name: string, width: number, he
 async function planFixture() {
   const sdk = await engine.load()
   const doc = sdk.CadDocument.create('Floor Plan.dxf', 420, 297)
-  doc.execute('pline', JSON.stringify({ vertices: [[40, 40], [300, 40], [300, 220], [40, 220]], closed: true }))
+  doc.execute('polyline.add', JSON.stringify({ vertices: [[40, 40], [300, 40], [300, 220], [40, 220]], closed: true }))
   const column = (JSON.parse(doc.execute('circle', JSON.stringify({ center: [120, 120], radius: 12 }))) as { handle: string }).handle
   const bytes = Buffer.from(doc.save())
   doc.free()

@@ -11,10 +11,10 @@ const engine = kitEngine<{ PdfDocument: { create(name: string, width: number, he
 async function formFixture() {
   const sdk = await engine.load()
   const doc = sdk.PdfDocument.create('Form.pdf', 612, 792)
-  doc.execute('page_add_text', JSON.stringify({ page: 1, text: 'Field guide', at: [72, 90], size: 24, width: 468 }))
-  doc.execute('page_insert_blank', JSON.stringify({ at: 2 }))
-  doc.execute('page_add_text', JSON.stringify({ page: 2, text: 'Green comes from oxygen.', at: [72, 90], size: 12, width: 468 }))
-  doc.execute('form_add_field', JSON.stringify({ page: 1, type: 'text', rect: [72, 600, 300, 624], name: 'Name' }))
+  doc.execute('page.addText', JSON.stringify({ page: 1, text: 'Field guide', at: [72, 90], size: 24, width: 468 }))
+  doc.execute('page.insertBlank', JSON.stringify({ at: 2 }))
+  doc.execute('page.addText', JSON.stringify({ page: 2, text: 'Green comes from oxygen.', at: [72, 90], size: 12, width: 468 }))
+  doc.execute('form.addField', JSON.stringify({ page: 1, type: 'text', rect: [72, 600, 300, 624], name: 'Name' }))
   const bytes = Buffer.from(doc.save())
   doc.free()
   return bytes
