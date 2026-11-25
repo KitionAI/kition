@@ -5,7 +5,6 @@
  * docs/kits.md.
  */
 export { createKitFile } from './engine/createKitFile'
-export type { KitModuleManifest } from './engine/kitModule'
 export { KitFrame, type EmbeddedKit } from './kition/KitFrame'
 export { revealInKit } from './kition/kitViews'
 export { KitDraftTabMark } from './kition/KitDraftTabMark'
@@ -16,6 +15,5 @@ export { openFilesWithUnsavedEdits, openWithUnsavedEdits, saveOpenEditor } from 
 export { runAllBeforeClose, runBeforeClose } from './kition/kitCloseHooks'
 export { forgetUntitledDocument, saveUntitledDocument, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from './kition/untitledDocuments'
 export { activeKitDocument, followKitConnections, mountedKitDocument, subscribeActiveKitDocument, type MountedKitDocument } from './kition/kitConnections'
-export { writeKitFileFromReplica } from './kition/kitFileFromReplica'
 export { KitRpcError } from '@kition/sdk/host'
-export type { KitConnection, KitLinkRef, KitOpenParams, KitOpenResult } from '@kition/sdk/host'
+export type { KitLinkRef, KitOpenParams, KitOpenResult } from '@kition/sdk/host'
