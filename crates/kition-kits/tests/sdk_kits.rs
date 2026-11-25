@@ -62,9 +62,9 @@ const CASES: &[Case] = &[
     Case {
         kit: "kit.cad",
         fixture: "Plan.dxf",
-        command: "circle",
+        command: "circle.add",
         params: || json!({ "center": [200, 150], "radius": 40 }),
-        file_command: ("saveas", || json!({ "path": "elsewhere.dxf" })),
+        file_command: ("file.saveAs", || json!({ "path": "elsewhere.dxf" })),
     },
     Case {
         kit: "kit.slide",
