@@ -28,7 +28,7 @@ async function budgetFixture() {
   for (const [cell, input] of [['A1', 'Item'], ['B1', 'Cost'], ['A2', 'Rent'], ['B2', '1200'], ['A3', 'Food'], ['B3', '450'], ['A4', 'Total'], ['B4', '=SUM(B2:B3)']]) {
     doc.execute('cell.set', JSON.stringify({ cell, input }))
   }
-  doc.execute('selection.set', JSON.stringify({ range: 'A1' }))
+  doc.execute('select.set', JSON.stringify({ range: 'A1' }))
   const bytes = Buffer.from(doc.save())
   doc.free()
   return bytes
@@ -65,7 +65,7 @@ async function insertRowAbove(kit: FrameLocator, row: number) {
   if (await collapsed.isVisible()) await collapsed.click()
   await kit.getByRole('button', { name: 'Insert', exact: true }).click()
   const started = Date.now()
-  await kit.getByTestId('sheet-cmd-home.insertRows').click()
+  await kit.getByTestId('sheet-cmd-row.insert').click()
   return started
 }
 

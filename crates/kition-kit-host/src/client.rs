@@ -13,7 +13,9 @@ use kition_kit_process_protocol::launch::request_timeout;
 use kition_kit_process_protocol::methods::{CancelRequest, Initialize, Initialized};
 use kition_kit_process_protocol::transport::{BoxReader, BoxWriter};
 use kition_kit_process_protocol::types::{Empty, InitializeParams, InitializeResult};
-use kition_kit_process_protocol::{Message, Notification, NotificationMethod, Request, RequestId, RequestMethod, RpcError};
+use kition_kit_process_protocol::{
+    Message, Notification, NotificationMethod, Request, RequestId, RequestMethod, RpcError,
+};
 use serde_json::Value;
 use tokio::io::BufReader;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -66,7 +68,15 @@ impl ClientError {
     /// Whether the kit itself is gone or unresponsive rather than refusing this one request: the
     /// host should stop using the process.
     pub fn is_fatal(&self) -> bool {
-        matches!(self, Self::Launch(_) | Self::Timeout(_) | Self::MemoryLimit | Self::MemoryMonitor | Self::Closed | Self::Io(_))
+        matches!(
+            self,
+            Self::Launch(_)
+                | Self::Timeout(_)
+                | Self::MemoryLimit
+                | Self::MemoryMonitor
+                | Self::Closed
+                | Self::Io(_)
+        )
     }
 }
 
@@ -93,16 +103,30 @@ tokio::task_local! {
 }
 
 impl RequestControl {
-    pub fn new(cancelled: watch::Receiver<bool>, progress: Option<mpsc::Sender<kition_kit_process_protocol::types::ProgressParams>>) -> Self {
-        Self { cancelled, progress, aborts: Arc::default() }
+    pub fn new(
+        cancelled: watch::Receiver<bool>,
+        progress: Option<mpsc::Sender<kition_kit_process_protocol::types::ProgressParams>>,
+    ) -> Self {
+        Self {
+            cancelled,
+            progress,
+            aborts: Arc::default(),
+        }
     }
 
     pub fn on_abort(key: String, action: AbortAction) {
-        let _ = CONTROL.try_with(|control| control.aborts.lock().unwrap_or_else(PoisonError::into_inner).insert(key, action));
+        let _ = CONTROL.try_with(|control| {
+            control
+                .aborts
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(key, action)
+        });
     }
 
     pub fn abort(&self) -> Vec<tokio::task::JoinHandle<()>> {
-        let actions = std::mem::take(&mut *self.aborts.lock().unwrap_or_else(PoisonError::into_inner));
+        let actions =
+            std::mem::take(&mut *self.aborts.lock().unwrap_or_else(PoisonError::into_inner));
         actions.into_values().map(|action| action()).collect()
     }
 
@@ -119,7 +143,11 @@ struct PendingRequest {
 
 impl Drop for PendingRequest {
     fn drop(&mut self) {
-        self.shared.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.id);
+        self.shared
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.id);
         if !self.complete {
             let shared = Arc::clone(&self.shared);
             let id = self.id.clone();
@@ -129,9 +157,14 @@ impl Drop for PendingRequest {
 }
 
 async fn cancel_on(shared: &Shared, id: RequestId) {
-    let notification = Notification::new(CancelRequest::NAME, Some(serde_json::json!({ "id": id })));
+    let notification =
+        Notification::new(CancelRequest::NAME, Some(serde_json::json!({ "id": id })));
     // A wedged writer cannot extend a deadline or prevent process termination.
-    let _ = tokio::time::timeout(Duration::from_millis(100), send_on(shared, &notification.to_value())).await;
+    let _ = tokio::time::timeout(
+        Duration::from_millis(100),
+        send_on(shared, &notification.to_value()),
+    )
+    .await;
 }
 
 struct Shared {
@@ -156,12 +189,30 @@ impl KitClient {
 
     /// [`KitClient::new`] for the host connection: `service` answers the kit's requests, each on
     /// a blocking thread, while the connection goes on reading.
-    pub fn serving(reader: BoxReader, writer: BoxWriter, service: Option<Arc<dyn HostService>>) -> Self {
-        let shared = Arc::new(Shared { writer: tokio::sync::Mutex::new(writer), pending: Mutex::new(HashMap::new()) });
+    pub fn serving(
+        reader: BoxReader,
+        writer: BoxWriter,
+        service: Option<Arc<dyn HostService>>,
+    ) -> Self {
+        let shared = Arc::new(Shared {
+            writer: tokio::sync::Mutex::new(writer),
+            pending: Mutex::new(HashMap::new()),
+        });
         let (notify_tx, notify_rx) = mpsc::unbounded_channel();
         let (closed_tx, closed_rx) = watch::channel(false);
-        tokio::spawn(read_loop(reader, Arc::clone(&shared), notify_tx, closed_tx, service));
-        Self { shared, notifications: tokio::sync::Mutex::new(notify_rx), closed: closed_rx, request_ids: Arc::new(AtomicI64::new(1)) }
+        tokio::spawn(read_loop(
+            reader,
+            Arc::clone(&shared),
+            notify_tx,
+            closed_tx,
+            service,
+        ));
+        Self {
+            shared,
+            notifications: tokio::sync::Mutex::new(notify_rx),
+            closed: closed_rx,
+            request_ids: Arc::new(AtomicI64::new(1)),
+        }
     }
 
     /// Connections to one kit share a sequence because kit.progress is broadcast to all of them.
@@ -172,27 +223,61 @@ impl KitClient {
     }
 
     /// Sends a typed request with the method's default deadline.
-    pub async fn call<M: RequestMethod>(&self, params: &M::Params) -> Result<M::Result, ClientError> {
-        self.call_with_timeout::<M>(params, request_timeout(M::NAME)).await
+    pub async fn call<M: RequestMethod>(
+        &self,
+        params: &M::Params,
+    ) -> Result<M::Result, ClientError> {
+        self.call_with_timeout::<M>(params, request_timeout(M::NAME))
+            .await
     }
 
-    pub async fn call_with_timeout<M: RequestMethod>(&self, params: &M::Params, limit: Option<Duration>) -> Result<M::Result, ClientError> {
-        let value = self.request(M::NAME, serde_json::to_value(params)?, limit).await?;
+    pub async fn call_with_timeout<M: RequestMethod>(
+        &self,
+        params: &M::Params,
+        limit: Option<Duration>,
+    ) -> Result<M::Result, ClientError> {
+        let value = self
+            .request(M::NAME, serde_json::to_value(params)?, limit)
+            .await?;
         Ok(serde_json::from_value(value)?)
     }
 
     /// Sends a request with raw JSON parameters. When the deadline passes the
     /// request is cancelled with `$/cancelRequest`.
-    pub async fn request(&self, method: &str, params: Value, limit: Option<Duration>) -> Result<Value, ClientError> {
+    pub async fn request(
+        &self,
+        method: &str,
+        params: Value,
+        limit: Option<Duration>,
+    ) -> Result<Value, ClientError> {
         let control = CONTROL.try_with(Clone::clone).ok();
-        if control.as_ref().is_some_and(|control| *control.cancelled.borrow()) {
+        if control
+            .as_ref()
+            .is_some_and(|control| *control.cancelled.borrow())
+        {
             return Err(ClientError::Cancelled);
         }
         let id = RequestId::Number(self.request_ids.fetch_add(1, Ordering::Relaxed));
         let (tx, rx) = oneshot::channel();
-        self.pending().insert(id.clone(), Waiting { answer: tx, progress: control.as_ref().and_then(|control| control.progress.clone()) });
-        let mut pending = PendingRequest { shared: Arc::clone(&self.shared), id: id.clone(), complete: false };
-        let request = Message::Request(Request { id: id.clone(), method: method.to_owned(), params: Some(params) });
+        self.pending().insert(
+            id.clone(),
+            Waiting {
+                answer: tx,
+                progress: control
+                    .as_ref()
+                    .and_then(|control| control.progress.clone()),
+            },
+        );
+        let mut pending = PendingRequest {
+            shared: Arc::clone(&self.shared),
+            id: id.clone(),
+            complete: false,
+        };
+        let request = Message::Request(Request {
+            id: id.clone(),
+            method: method.to_owned(),
+            params: Some(params),
+        });
         let exchange = async {
             self.send(&request.to_value()).await?;
             match rx.await {
@@ -210,7 +295,12 @@ impl KitClient {
         let cancelled = async {
             match control {
                 Some(mut control) => {
-                    if control.cancelled.wait_for(|cancelled| *cancelled).await.is_err() {
+                    if control
+                        .cancelled
+                        .wait_for(|cancelled| *cancelled)
+                        .await
+                        .is_err()
+                    {
                         std::future::pending::<()>().await;
                     }
                 }
@@ -224,14 +314,20 @@ impl KitClient {
             result = exchange => result,
         };
         self.pending().remove(&id);
-        if matches!(outcome, Err(ClientError::Timeout(_) | ClientError::Cancelled)) {
+        if matches!(
+            outcome,
+            Err(ClientError::Timeout(_) | ClientError::Cancelled)
+        ) {
             cancel_on(&self.shared, id).await;
         }
         pending.complete = true;
         outcome
     }
 
-    pub async fn notify<N: NotificationMethod>(&self, params: &N::Params) -> Result<(), ClientError> {
+    pub async fn notify<N: NotificationMethod>(
+        &self,
+        params: &N::Params,
+    ) -> Result<(), ClientError> {
         let notification = Notification::new(N::NAME, Some(serde_json::to_value(params)?));
         self.send(&notification.to_value()).await
     }
@@ -241,7 +337,13 @@ impl KitClient {
         let mut writer = self.shared.writer.lock().await;
         write_frame_async(&mut *writer, frame)
             .await
-            .map_err(|error| if kition_kit_process_protocol::transport::is_disconnect(&error) { ClientError::Closed } else { ClientError::Io(error) })
+            .map_err(|error| {
+                if kition_kit_process_protocol::transport::is_disconnect(&error) {
+                    ClientError::Closed
+                } else {
+                    ClientError::Io(error)
+                }
+            })
     }
 
     async fn send(&self, message: &Value) -> Result<(), ClientError> {
@@ -249,7 +351,10 @@ impl KitClient {
     }
 
     /// `kit.initialize` followed by the `kit.initialized` notification.
-    pub async fn initialize(&self, params: &InitializeParams) -> Result<InitializeResult, ClientError> {
+    pub async fn initialize(
+        &self,
+        params: &InitializeParams,
+    ) -> Result<InitializeResult, ClientError> {
         let result = self.call::<Initialize>(params).await?;
         self.notify::<Initialized>(&Empty {}).await?;
         Ok(result)
@@ -268,11 +373,16 @@ impl KitClient {
     /// whether it closed.
     pub async fn wait_closed(&self, limit: Duration) -> bool {
         let mut closed = self.closed.clone();
-        tokio::time::timeout(limit, closed.wait_for(|closed| *closed)).await.is_ok()
+        tokio::time::timeout(limit, closed.wait_for(|closed| *closed))
+            .await
+            .is_ok()
     }
 
     fn pending(&self) -> std::sync::MutexGuard<'_, HashMap<RequestId, Waiting>> {
-        self.shared.pending.lock().unwrap_or_else(PoisonError::into_inner)
+        self.shared
+            .pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -281,7 +391,13 @@ async fn send_on(shared: &Shared, message: &Value) -> Result<(), ClientError> {
     let mut writer = shared.writer.lock().await;
     write_frame_async(&mut *writer, &frame)
         .await
-        .map_err(|error| if kition_kit_process_protocol::transport::is_disconnect(&error) { ClientError::Closed } else { ClientError::Io(error) })
+        .map_err(|error| {
+            if kition_kit_process_protocol::transport::is_disconnect(&error) {
+                ClientError::Closed
+            } else {
+                ClientError::Io(error)
+            }
+        })
 }
 
 /// Answers one request from the kit with `service`, off the reading task.
@@ -292,11 +408,28 @@ fn answer(shared: &Arc<Shared>, service: Option<&Arc<dyn HostService>>, request:
         let Request { id, method, params } = request;
         let outcome = match service {
             None => Err(RpcError::method_not_found(&method)),
-            Some(service) => tokio::task::spawn_blocking(move || service.serve(&method, params.unwrap_or_else(|| Value::Object(Default::default()))))
-                .await
-                .unwrap_or_else(|_| Err(RpcError::internal("the host failed while answering the kit"))),
+            Some(service) => tokio::task::spawn_blocking(move || {
+                service.serve(
+                    &method,
+                    params.unwrap_or_else(|| Value::Object(Default::default())),
+                )
+            })
+            .await
+            .unwrap_or_else(|_| {
+                Err(RpcError::internal(
+                    "the host failed while answering the kit",
+                ))
+            }),
         };
-        let _ = send_on(&shared, &kition_kit_process_protocol::Response { id: Some(id), outcome }.to_value()).await;
+        let _ = send_on(
+            &shared,
+            &kition_kit_process_protocol::Response {
+                id: Some(id),
+                outcome,
+            }
+            .to_value(),
+        )
+        .await;
     });
 }
 
@@ -322,7 +455,11 @@ async fn read_loop(
         match Message::parse(&frame) {
             Ok(Message::Response(response)) => {
                 let Some(id) = response.id else { continue };
-                let sender = shared.pending.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+                let sender = shared
+                    .pending
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .remove(&id);
                 if let Some(sender) = sender {
                     let _ = sender.answer.send(response.outcome);
                 }
@@ -330,10 +467,18 @@ async fn read_loop(
             Ok(Message::Notification(notification)) => {
                 if notification.method == "kit.progress"
                     && let Some(params) = notification.params.as_ref()
-                    && let Ok(progress) = serde_json::from_value::<kition_kit_process_protocol::types::ProgressParams>(params.clone())
+                    && let Ok(progress) = serde_json::from_value::<
+                        kition_kit_process_protocol::types::ProgressParams,
+                    >(params.clone())
                 {
-                    let pending = shared.pending.lock().unwrap_or_else(PoisonError::into_inner);
-                    if let Some(sender) = pending.get(&progress.token).and_then(|waiting| waiting.progress.as_ref()) {
+                    let pending = shared
+                        .pending
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner);
+                    if let Some(sender) = pending
+                        .get(&progress.token)
+                        .and_then(|waiting| waiting.progress.as_ref())
+                    {
                         let _ = sender.try_send(progress);
                     }
                 }
@@ -346,7 +491,11 @@ async fn read_loop(
         }
     }
     // Dropping the senders fails every pending request with `Closed`.
-    shared.pending.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    shared
+        .pending
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
     let _ = closed.send(true);
 }
 
@@ -362,7 +511,11 @@ mod control_tests {
         let (client, peer) = tokio::io::duplex(8192);
         let (reader, writer) = tokio::io::split(client);
         let (peer_reader, peer_writer) = tokio::io::split(peer);
-        (Arc::new(KitClient::new(Box::new(reader), Box::new(writer))), BufReader::new(peer_reader), peer_writer)
+        (
+            Arc::new(KitClient::new(Box::new(reader), Box::new(writer))),
+            BufReader::new(peer_reader),
+            peer_writer,
+        )
     }
 
     #[tokio::test]
@@ -372,19 +525,29 @@ mod control_tests {
         let (progress, mut received) = mpsc::channel(4);
         let control = RequestControl::new(cancelled, Some(progress));
         let peer = async {
-            let request = read_frame_async(&mut reader, &mut Vec::new()).await.unwrap().unwrap();
+            let request = read_frame_async(&mut reader, &mut Vec::new())
+                .await
+                .unwrap()
+                .unwrap();
             let request: Value = serde_json::from_str(&request).unwrap();
             for token in [json!(999), request["id"].clone()] {
-                let frame = framing::encode(&json!({ "jsonrpc": "2.0", "method": "kit.progress", "params": {
+                let frame = framing::encode(
+                    &json!({ "jsonrpc": "2.0", "method": "kit.progress", "params": {
                     "token": token, "title": "Saving", "fraction": 0.5, "done": false,
-                } }))
+                } }),
+                )
                 .unwrap();
                 write_frame_async(&mut writer, &frame).await.unwrap();
             }
-            let frame = framing::encode(&json!({ "jsonrpc": "2.0", "id": request["id"], "result": {} })).unwrap();
+            let frame =
+                framing::encode(&json!({ "jsonrpc": "2.0", "id": request["id"], "result": {} }))
+                    .unwrap();
             write_frame_async(&mut writer, &frame).await.unwrap();
         };
-        let (answer, ()) = tokio::join!(control.scope(client.request("document.save", json!({}), Some(Duration::from_secs(2)))), peer);
+        let (answer, ()) = tokio::join!(
+            control.scope(client.request("file.save", json!({}), Some(Duration::from_secs(2)))),
+            peer
+        );
         assert_eq!(answer.unwrap(), json!({}));
         assert_eq!(received.try_recv().unwrap().title, "Saving");
         assert!(received.try_recv().is_err());
@@ -397,15 +560,28 @@ mod control_tests {
             let (client, mut reader, _writer) = pair();
             let (cancel_tx, cancelled) = watch::channel(false);
             let control = RequestControl::new(cancelled, None);
-            let request = control.scope(client.request("commands.execute", json!({}), Some(Duration::from_millis(20))));
+            let request = control.scope(client.request(
+                "commands.execute",
+                json!({}),
+                Some(Duration::from_millis(20)),
+            ));
             let peer = async {
-                let request = read_frame_async(&mut reader, &mut Vec::new()).await.unwrap().unwrap();
+                let request = read_frame_async(&mut reader, &mut Vec::new())
+                    .await
+                    .unwrap()
+                    .unwrap();
                 let request: Value = serde_json::from_str(&request).unwrap();
                 if cancel {
                     cancel_tx.send(true).unwrap();
                 }
-                let notification =
-                    tokio::time::timeout(Duration::from_secs(2), read_frame_async(&mut reader, &mut Vec::new())).await.unwrap().unwrap().unwrap();
+                let notification = tokio::time::timeout(
+                    Duration::from_secs(2),
+                    read_frame_async(&mut reader, &mut Vec::new()),
+                )
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap();
                 let notification: Value = serde_json::from_str(&notification).unwrap();
                 assert_eq!(notification["method"], "$/cancelRequest");
                 assert_eq!(notification["params"]["id"], request["id"]);
@@ -425,7 +601,12 @@ mod control_tests {
         let (client, _peer) = tokio::io::duplex(1);
         let (reader, writer) = tokio::io::split(client);
         let client = KitClient::new(Box::new(reader), Box::new(writer));
-        let result = tokio::time::timeout(Duration::from_secs(2), client.request("kit.ping", json!({}), Some(Duration::from_millis(10)))).await.unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(2),
+            client.request("kit.ping", json!({}), Some(Duration::from_millis(10))),
+        )
+        .await
+        .unwrap();
         assert!(matches!(result, Err(ClientError::Timeout(_))));
         assert!(client.pending().is_empty());
     }

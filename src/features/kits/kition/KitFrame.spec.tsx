@@ -73,7 +73,7 @@ type FakeOptions = {
  */
 async function openFakeKit(element: unknown, options: FakeOptions): Promise<Opened> {
   const { document, handlers } = options
-  const file = document.bytes.byteLength ? (JSON.parse(decode(document.bytes)) as string[]) : null
+  const file = document.bytes.byteLength ? (JSON.parse(decode(file.bytes)) as string[]) : null
   const stored = await handlers.replicaRead({ path: document.path })
   const build = (titles: string[]) => (tx: Parameters<Parameters<Replica['transact']>[1]>[0], slideFile: string) => {
     for (const title of titles) tx.listInsert(slideFile, 'slides', tx.list(slideFile, 'slides').length, tx.create('Slide', { title }))

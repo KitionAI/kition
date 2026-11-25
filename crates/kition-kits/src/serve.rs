@@ -33,9 +33,17 @@ pub const KIT_UNAVAILABLE: i64 = -32050;
 /// the kit gave one (`file_conflict`, `command_not_found`, …), else the service's own.
 pub fn service_error(error: &KitError) -> RpcError {
     let detail = error.to_string();
-    let with = |code: i64, reason: &str| RpcError { code, message: reason.replace('_', " "), data: Some(json!({ "reason": reason, "detail": detail })) };
+    let with = |code: i64, reason: &str| RpcError {
+        code,
+        message: reason.replace('_', " "),
+        data: Some(json!({ "reason": reason, "detail": detail })),
+    };
     match error {
-        KitError::Kit { reason: Some(reason), errors, .. } => {
+        KitError::Kit {
+            reason: Some(reason),
+            errors,
+            ..
+        } => {
             let mut rpc = RpcError::kit_detail(*reason, detail);
             if let Some(Value::Object(data)) = rpc.data.as_mut()
                 && !errors.is_empty()
@@ -45,10 +53,17 @@ pub fn service_error(error: &KitError) -> RpcError {
             rpc
         }
         KitError::Kit { reason: None, .. } => with(RpcError::INTERNAL_ERROR, "kit_error"),
-        KitError::Model { code, index, message } => {
+        KitError::Model {
+            code,
+            index,
+            message,
+        } => {
             let mut rpc = RpcError::kit_detail(ErrorReason::InvalidParams, message.clone());
             if let Some(Value::Object(data)) = rpc.data.as_mut() {
-                data.insert("model".into(), json!({ "code": code, "index": index, "message": message }));
+                data.insert(
+                    "model".into(),
+                    json!({ "code": code, "index": index, "message": message }),
+                );
             }
             rpc
         }
@@ -59,9 +74,11 @@ pub fn service_error(error: &KitError) -> RpcError {
         KitError::Timeout { .. } => with(-32051, "call_timeout"),
         KitError::MemoryLimit { .. } => with(-32052, "memory_limit"),
         KitError::Cancelled => RpcError::kit(ErrorReason::RequestCancelled),
-        KitError::NotInstalled { .. } | KitError::Launch { .. } | KitError::VersionMismatch { .. } | KitError::Stopped { .. } | KitError::Unavailable(_) => {
-            with(KIT_UNAVAILABLE, "kit_unavailable")
-        }
+        KitError::NotInstalled { .. }
+        | KitError::Launch { .. }
+        | KitError::VersionMismatch { .. }
+        | KitError::Stopped { .. }
+        | KitError::Unavailable(_) => with(KIT_UNAVAILABLE, "kit_unavailable"),
     }
 }
 
@@ -145,8 +162,13 @@ fn kits_list(kits: &KitManager) -> Value {
 
 /// Answers one request.
 pub async fn handle(kits: &KitManager, method: &str, request: Value) -> Result<Value, RpcError> {
-    let key = kits.document_key(if method == "tools.call" { &request["arguments"] } else { &request });
-    kits.in_document(key, handle_inner(kits, method, request)).await
+    let key = kits.document_key(if method == "tools.call" {
+        &request["arguments"]
+    } else {
+        &request
+    });
+    kits.in_document(key, handle_inner(kits, method, request))
+        .await
 }
 
 async fn handle_inner(kits: &KitManager, method: &str, request: Value) -> Result<Value, RpcError> {
@@ -167,23 +189,49 @@ async fn handle_inner(kits: &KitManager, method: &str, request: Value) -> Result
         }
         "documents.create" => {
             let create: PathParams = params(request)?;
-            to_value(kits.create_at(Caller::User, &create.path, create.options).await.map_err(failed)?)
+            to_value(
+                kits.create_at(Caller::User, &create.path, create.options)
+                    .await
+                    .map_err(failed)?,
+            )
         }
         "documents.get" => {
             let document: DocumentParams = params(request)?;
-            to_value(kits.document(Caller::User, &document.kit, &document.document_id).await.map_err(failed)?)
+            to_value(
+                kits.document(Caller::User, &document.kit, &document.document_id)
+                    .await
+                    .map_err(failed)?,
+            )
         }
         "documents.save" => {
             let document: DocumentParams = params(request)?;
-            to_value(kits.save(Caller::User, &document.kit, &document.document_id).await.map_err(failed)?)
+            to_value(
+                kits.save(Caller::User, &document.kit, &document.document_id)
+                    .await
+                    .map_err(failed)?,
+            )
         }
         "documents.saveAs" => {
             let save: SaveAsParams = params(request)?;
-            to_value(kits.save_as(Caller::User, &save.kit, &save.document_id, &save.path, save.format.as_deref()).await.map_err(failed)?)
+            to_value(
+                kits.save_as(
+                    Caller::User,
+                    &save.kit,
+                    &save.document_id,
+                    &save.path,
+                    save.format.as_deref(),
+                )
+                .await
+                .map_err(failed)?,
+            )
         }
         "documents.reload" => {
             let document: DocumentParams = params(request)?;
-            to_value(kits.reload(&document.kit, &document.document_id).await.map_err(failed)?)
+            to_value(
+                kits.reload(&document.kit, &document.document_id)
+                    .await
+                    .map_err(failed)?,
+            )
         }
         "documents.changedOnDisk" => {
             let changed: PathParams = params(request)?;
@@ -192,22 +240,48 @@ async fn handle_inner(kits: &KitManager, method: &str, request: Value) -> Result
         }
         "documents.close" => {
             let document: DocumentParams = params(request)?;
-            kits.close(&document.kit, &document.document_id, document.discard_changes).await.map_err(failed)?;
+            kits.close(
+                &document.kit,
+                &document.document_id,
+                document.discard_changes,
+            )
+            .await
+            .map_err(failed)?;
             Ok(json!({}))
         }
         "documents.preview" => {
             let document: DocumentParams = params(request)?;
-            let png = kits.preview(&document.kit, &document.document_id, document.max_size.unwrap_or(1024)).await.map_err(failed)?;
-            Ok(json!({ "mimeType": "image/png", "data": kition_kit_process_protocol::base64::encode(&png) }))
+            let png = kits
+                .preview(
+                    &document.kit,
+                    &document.document_id,
+                    document.max_size.unwrap_or(1024),
+                )
+                .await
+                .map_err(failed)?;
+            Ok(
+                json!({ "mimeType": "image/png", "data": kition_kit_process_protocol::base64::encode(&png) }),
+            )
         }
         "documents.check" => {
             let document: DocumentParams = params(request)?;
-            let answer = kits.check(Caller::User, &document.kit, &document.document_id).await.map_err(failed)?;
+            let answer = kits
+                .check(Caller::User, &document.kit, &document.document_id)
+                .await
+                .map_err(failed)?;
             Ok(answer.unwrap_or_else(|| json!({ "diagnostics": [] })))
         }
-        "commands.list" => {
+        "command.list" => {
             let list: CommandsListParams = params(request)?;
-            let commands = kits.commands(Caller::User, &list.kit, list.document_id.as_deref(), list.query.as_deref()).await.map_err(failed)?;
+            let commands = kits
+                .commands(
+                    Caller::User,
+                    &list.kit,
+                    list.document_id.as_deref(),
+                    list.query.as_deref(),
+                )
+                .await
+                .map_err(failed)?;
             Ok(json!({ "commands": commands }))
         }
         "commands.execute" => {
@@ -218,24 +292,52 @@ async fn handle_inner(kits: &KitManager, method: &str, request: Value) -> Result
                 ServiceOrigin::System => (Caller::User, Origin::System),
             };
             let label = execute.origin_label.as_deref();
-            to_value(kits.execute_as(caller, origin, label, &execute.kit, &execute.document_id, &execute.command, execute.params).await.map_err(failed)?)
+            to_value(
+                kits.execute_as(
+                    caller,
+                    origin,
+                    label,
+                    &execute.kit,
+                    &execute.document_id,
+                    &execute.command,
+                    execute.params,
+                )
+                .await
+                .map_err(failed)?,
+            )
         }
         "model.describe" | "model.batch" => {
-            let Value::Object(mut fields) = request else { return Err(RpcError::invalid_params("params is an object")) };
-            let kit = fields.remove("kit").and_then(|kit| kit.as_str().map(str::to_owned)).ok_or_else(|| RpcError::invalid_params("`kit` is a kit id"))?;
+            let Value::Object(mut fields) = request else {
+                return Err(RpcError::invalid_params("params is an object"));
+            };
+            let kit = fields
+                .remove("kit")
+                .and_then(|kit| kit.as_str().map(str::to_owned))
+                .ok_or_else(|| RpcError::invalid_params("`kit` is a kit id"))?;
             let document = fields
                 .remove("documentId")
                 .and_then(|id| id.as_str().map(str::to_owned))
                 .ok_or_else(|| RpcError::invalid_params("`documentId` is a string"))?;
-            kits.model(Caller::User, &kit, &document, method, fields).await.map_err(failed)
+            kits.model(Caller::User, &kit, &document, method, fields)
+                .await
+                .map_err(failed)
         }
         // The kits' agent tools, as an MCP server lists and runs them, for a host's own agent.
         "tools.list" | "tools.call" => {
-            let mcp = if method == "tools.list" { "tools/list" } else { "tools/call" };
-            let answer = crate::mcp::handle(kits, &json!({ "jsonrpc": "2.0", "id": 0, "method": mcp, "params": request })).await;
+            let mcp = if method == "tools.list" {
+                "tools/list"
+            } else {
+                "tools/call"
+            };
+            let answer = crate::mcp::handle(
+                kits,
+                &json!({ "jsonrpc": "2.0", "id": 0, "method": mcp, "params": request }),
+            )
+            .await;
             match answer {
                 Some(answer) if answer.get("error").is_some() => {
-                    Err(serde_json::from_value(answer["error"].clone()).unwrap_or_else(|_| RpcError::internal("the tool failed")))
+                    Err(serde_json::from_value(answer["error"].clone())
+                        .unwrap_or_else(|_| RpcError::internal("the tool failed")))
                 }
                 Some(answer) => Ok(answer["result"].clone()),
                 None => Err(RpcError::internal("the tool answered nothing")),
@@ -268,7 +370,15 @@ where
             Ok(Some(frame)) => frame,
             Ok(None) => break,
             Err(error) if error.is_recoverable() => {
-                send(Arc::clone(&writer), Response { id: None, outcome: Err(RpcError::parse_error()) }.to_value()).await;
+                send(
+                    Arc::clone(&writer),
+                    Response {
+                        id: None,
+                        outcome: Err(RpcError::parse_error()),
+                    }
+                    .to_value(),
+                )
+                .await;
                 continue;
             }
             Err(error) => return Err(std::io::Error::other(error.to_string())),
@@ -279,7 +389,11 @@ where
             Ok(Message::Notification(_) | Message::Response(_)) => {}
             Ok(Message::Request(request)) => {
                 let params = request.params.unwrap_or_else(|| Value::Object(Map::new()));
-                let key = kits.document_key(if request.method == "tools.call" { &params["arguments"] } else { &params });
+                let key = kits.document_key(if request.method == "tools.call" {
+                    &params["arguments"]
+                } else {
+                    &params
+                });
                 let admission = key.map(|key| {
                     let ticket = kits.inner.documents.reserve(&key);
                     (key, ticket)
@@ -290,11 +404,21 @@ where
                     let outcome = match admission {
                         Some((key, mut ticket)) => {
                             ticket.enter().await;
-                            crate::control::DOCUMENT.scope(key, handle(&kits, &request.method, params)).await
+                            crate::control::DOCUMENT
+                                .scope(key, handle(&kits, &request.method, params))
+                                .await
                         }
                         None => handle(&kits, &request.method, params).await,
                     };
-                    send(writer, Response { id: Some(request.id), outcome }.to_value()).await;
+                    send(
+                        writer,
+                        Response {
+                            id: Some(request.id),
+                            outcome,
+                        }
+                        .to_value(),
+                    )
+                    .await;
                 });
             }
         }

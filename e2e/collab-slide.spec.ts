@@ -17,7 +17,7 @@ async function slideFixture() {
   // middle, where a click selects it (else the empty title placeholder there takes the click).
   doc.execute('edit.selectAll', '{}')
   doc.execute('edit.delete', '{}')
-  doc.execute('insert.textBox', JSON.stringify({ rect: [0, 255, 960, 30], text: 'Hello' }))
+  doc.execute('textBox.insert', JSON.stringify({ rect: [0, 255, 960, 30], text: 'Hello' }))
   doc.execute('slide.new', '{}')
   doc.execute('shape.insert', JSON.stringify({ preset: 'rect', rect: [380, 170, 200, 200] }))
   doc.execute('slide.go', JSON.stringify({ index: 0 }))

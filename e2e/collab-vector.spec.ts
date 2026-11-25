@@ -13,7 +13,7 @@ async function drawingFixture() {
   const doc = sdk.VectorDocument.create('Poster.kvector', 400, 300)
   doc.execute('shape.rectangle', JSON.stringify({ x: 20, y: 20, width: 170, height: 260 }))
   doc.execute('shape.rectangle', JSON.stringify({ x: 210, y: 20, width: 170, height: 260 }))
-  doc.execute('select.none', '{}')
+  doc.execute('edit.deselectAll', '{}')
   const bytes = Buffer.from(doc.save())
   doc.free()
   return bytes

@@ -73,7 +73,7 @@ test('co-edits a 3D scene between two windows: live, and merging edits made offl
 
     // Alice adds a sphere: within a second Bob's scene has it.
     const sphereBaseline = JSON.stringify(await replicaCounters(pageB, 'Shared/Room.kscene'))
-    await addMesh(a.kit, 'add.uvSphere')
+    await addMesh(a.kit, 'object.addUvSphere')
     const added = Date.now()
     await expect(objects(a.kit)).toContainText('4 objects')
     await expect.poll(async () => JSON.stringify(await replicaCounters(pageA, 'Room.kscene')), { intervals: [10] }).not.toBe(sphereBaseline)
@@ -97,9 +97,9 @@ test('co-edits a 3D scene between two windows: live, and merging edits made offl
     // Bob goes offline and adds a cylinder; Alice adds a cone meanwhile.
     await bobNetwork.setOnline(false)
     await expect(status(pageB)).not.toHaveAttribute('data-state', 'online', { timeout: 30_000 })
-    await addMesh(kitB, 'add.cylinder')
+    await addMesh(kitB, 'object.addCylinder')
     await expect(objects(kitB)).toContainText('5 objects')
-    await addMesh(a.kit, 'add.cone')
+    await addMesh(a.kit, 'object.addCone')
     await expect(objects(a.kit)).toContainText('5 objects')
 
     // Back online, both merge on their own: the same replica, with the cylinder and the cone.
@@ -135,7 +135,7 @@ test('without a signed-in Kition account a 3D scene opens, edits, and saves as b
     await openTabMenu(page, 'Room', 'Copy path/reference')
     await expect(page.getByRole('menuitem', { name: 'Share for co-editing' })).toHaveCount(0)
     await page.keyboard.press('Escape')
-    await addMesh(kit, 'add.uvSphere')
+    await addMesh(kit, 'object.addUvSphere')
     await expect(objects(kit)).toContainText('4 objects')
     await page.keyboard.press('ControlOrMeta+s')
     await expect.poll(() => saves.map((save) => save.path), { timeout: 30_000 }).toEqual(['Room.kscene'])

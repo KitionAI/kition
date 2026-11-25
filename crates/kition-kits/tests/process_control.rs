@@ -26,15 +26,25 @@ fn main() {
         return;
     }
     // Match the standard test harness's name filtering when another unit test is selected.
-    if arguments.first().filter(|argument| !argument.starts_with('-')).is_some_and(|filter| !"process_control".contains(filter)) {
+    if arguments
+        .first()
+        .filter(|argument| !argument.starts_with('-'))
+        .is_some_and(|filter| !"process_control".contains(filter))
+    {
         return;
     }
-    let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
     runtime.block_on(async {
         if std::env::args().nth(1).as_deref() == Some("--kition-kit") {
             child().await;
         } else {
-            tokio::time::timeout(Duration::from_secs(30), scenarios()).await.expect("process-control scenarios exceeded their budget");
+            tokio::time::timeout(Duration::from_secs(30), scenarios())
+                .await
+                .expect("process-control scenarios exceeded their budget");
         }
     });
 }
@@ -55,7 +65,8 @@ impl Peer {
         let id = RequestId::Number(self.next.fetch_sub(1, Ordering::Relaxed));
         let (send, receive) = oneshot::channel();
         self.pending.lock().unwrap().insert(id.clone(), send);
-        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params })).await;
+        self.send(json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }))
+            .await;
         receive.await.unwrap()
     }
 }
@@ -85,13 +96,23 @@ async fn child() {
     let mut listener = Listener::bind(&std::env::var("KITION_KIT_ENDPOINT").unwrap()).unwrap();
     {
         let mut stdout = std::io::stdout().lock();
-        stdout.write_all(kition_kit_process_protocol::launch::ReadyLine::default().to_line().as_bytes()).unwrap();
+        stdout
+            .write_all(
+                kition_kit_process_protocol::launch::ReadyLine::default()
+                    .to_line()
+                    .as_bytes(),
+            )
+            .unwrap();
         stdout.flush().unwrap();
     }
     let shared = Arc::new(Shared::default());
     loop {
         let (reader, writer) = listener.accept().await.unwrap();
-        let peer = Arc::new(Peer { writer: AsyncMutex::new(writer), pending: Mutex::default(), next: AtomicI64::new(-1) });
+        let peer = Arc::new(Peer {
+            writer: AsyncMutex::new(writer),
+            pending: Mutex::default(),
+            next: AtomicI64::new(-1),
+        });
         tokio::spawn(connection(Arc::clone(&shared), peer, reader));
     }
 }
@@ -131,26 +152,31 @@ async fn answer(shared: Arc<Shared>, peer: Arc<Peer>, request: Request) {
                 "capabilities": { "surfaces": ["headless"], "formats": { "open": ["example"], "save": ["example"], "export": [] } } })
         }
         "kit.shutdown" => {
-            peer.send(json!({ "jsonrpc": "2.0", "id": request.id, "result": {} })).await;
+            peer.send(json!({ "jsonrpc": "2.0", "id": request.id, "result": {} }))
+                .await;
             std::process::exit(0);
         }
-        "document.open" => {
+        "file.open" => {
             let host = shared.host.lock().await.clone().unwrap();
             let file = params["file"].as_str().unwrap().to_owned();
             let bytes = host.call("files.read", json!({ "handle": file })).await;
             let mut data = shared.data.lock().await;
             if data.file.as_deref() != Some(file.as_str()) {
-                data.text = String::from_utf8(kition_kit_process_protocol::base64::decode(bytes["data"].as_str().unwrap()).unwrap()).unwrap();
+                data.text = String::from_utf8(
+                    kition_kit_process_protocol::base64::decode(bytes["data"].as_str().unwrap())
+                        .unwrap(),
+                )
+                .unwrap();
                 data.version = bytes["version"].as_str().unwrap().to_owned();
                 data.file = Some(file);
             }
             data.document()
         }
-        "document.list" => {
+        "file.list" => {
             let data = shared.data.lock().await;
             json!({ "documents": if data.file.is_some() { vec![data.document()] } else { Vec::new() } })
         }
-        "document.save" => {
+        "file.save" => {
             let host = shared.host.lock().await.clone().unwrap();
             let mut data = shared.data.lock().await;
             let written = host
@@ -166,17 +192,26 @@ async fn answer(shared: Arc<Shared>, peer: Arc<Peer>, request: Request) {
         }
         "view.describe" => {
             let data = shared.data.lock().await;
-            let address_space = std::fs::read_to_string("/proc/self/limits").ok().and_then(|limits| {
-                limits.lines().find(|line| line.starts_with("Max address space")).and_then(|line| line.split_whitespace().nth(3)).map(str::to_owned)
-            });
+            let address_space =
+                std::fs::read_to_string("/proc/self/limits")
+                    .ok()
+                    .and_then(|limits| {
+                        limits
+                            .lines()
+                            .find(|line| line.starts_with("Max address space"))
+                            .and_then(|line| line.split_whitespace().nth(3))
+                            .map(str::to_owned)
+                    });
             json!({ "summary": data.text, "state": { "pid": std::process::id(), "addressSpace": address_space } })
         }
         "commands.execute" => {
             let mut data = shared.data.lock().await;
             if params["command"] == "hang" {
-                peer.send(json!({ "jsonrpc": "2.0", "method": "kit.progress", "params": {
+                peer.send(
+                    json!({ "jsonrpc": "2.0", "method": "kit.progress", "params": {
                     "token": request.id, "title": "Waiting", "fraction": 0.25, "done": false,
-                } }))
+                } }),
+                )
                 .await;
                 tokio::time::sleep(Duration::from_secs(20)).await;
             }
@@ -186,7 +221,8 @@ async fn answer(shared: Arc<Shared>, peer: Arc<Peer>, request: Request) {
                 tokio::time::sleep(Duration::from_secs(20)).await;
                 std::hint::black_box(memory);
             }
-            data.text.push_str(params["params"]["text"].as_str().unwrap_or_default());
+            data.text
+                .push_str(params["params"]["text"].as_str().unwrap_or_default());
             data.dirty = true;
             json!({ "changed": true })
         }
@@ -195,7 +231,8 @@ async fn answer(shared: Arc<Shared>, peer: Arc<Peer>, request: Request) {
             return;
         }
     };
-    peer.send(json!({ "jsonrpc": "2.0", "id": request.id, "result": result })).await;
+    peer.send(json!({ "jsonrpc": "2.0", "id": request.id, "result": result }))
+        .await;
 }
 
 async fn scenarios() {
@@ -204,40 +241,96 @@ async fn scenarios() {
     for file in ["a.example", "b.example"] {
         std::fs::write(workspace.path().join(file), "original").unwrap();
     }
-    let limits = kition_kits::control::Limits { call_timeout: Duration::from_secs(3), idle_timeout: Duration::from_secs(2), memory_limit_bytes: None };
-    let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(definition, Some(std::env::current_exe().unwrap()))]).with_limits(limits).unwrap();
+    let limits = kition_kits::control::Limits {
+        call_timeout: Duration::from_secs(3),
+        idle_timeout: Duration::from_secs(2),
+        memory_limit_bytes: None,
+    };
+    let kits = KitManager::new(
+        Some(workspace.path().to_path_buf()),
+        vec![(definition, Some(std::env::current_exe().unwrap()))],
+    )
+    .with_limits(limits)
+    .unwrap();
     let a = kits.open(Caller::Agent, "a.example").await.unwrap();
     let b = kits.open(Caller::Agent, "b.example").await.unwrap();
-    assert_ne!(a.document_id, b.document_id, "process-local ids must never collide");
-    assert_ne!(a.details["pid"], b.details["pid"], "documents of one kit must have independent workers");
+    assert_ne!(
+        a.document_id, b.document_id,
+        "process-local ids must never collide"
+    );
+    assert_ne!(
+        a.details["pid"], b.details["pid"],
+        "documents of one kit must have independent workers"
+    );
 
     let (cancel, cancelled) = tokio::sync::watch::channel(false);
     let (progress, mut progress_rx) = tokio::sync::mpsc::channel(4);
     let control = kition_kit_host::client::RequestControl::new(cancelled, Some(progress));
-    let slow = control.scope(kits.execute(Caller::Agent, "kit.example", &a.document_id, "hang", serde_json::Map::new()));
+    let slow = control.scope(kits.execute(
+        Caller::Agent,
+        "kit.example",
+        &a.document_id,
+        "hang",
+        serde_json::Map::new(),
+    ));
     tokio::pin!(slow);
     let progress = tokio::select! {
         progress = progress_rx.recv() => progress.unwrap(),
         result = &mut slow => panic!("slow request ended before progress: {result:?}"),
     };
     assert_eq!(progress.title, "Waiting");
-    let b_saved =
-        kits.execute(Caller::Agent, "kit.example", &b.document_id, "append", serde_json::Map::from_iter([("text".into(), json!(" edited"))])).await.unwrap();
-    assert_eq!(b_saved.document.unwrap().summary, "original edited", "a hung document must not block another");
+    let b_saved = kits
+        .execute(
+            Caller::Agent,
+            "kit.example",
+            &b.document_id,
+            "append",
+            serde_json::Map::from_iter([("text".into(), json!(" edited"))]),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        b_saved.document.unwrap().summary,
+        "original edited",
+        "a hung document must not block another"
+    );
     cancel.send(true).unwrap();
     assert!(matches!(slow.await, Err(KitError::Cancelled)));
-    let reopened = kits.document(Caller::Agent, "kit.example", &a.document_id).await.unwrap();
+    let reopened = kits
+        .document(Caller::Agent, "kit.example", &a.document_id)
+        .await
+        .unwrap();
     assert_ne!(reopened.details["pid"], a.details["pid"]);
-    assert_eq!(reopened.document_id, a.document_id, "the host id survives a restart");
+    assert_eq!(
+        reopened.document_id, a.document_id,
+        "the host id survives a restart"
+    );
 
-    let timeout = kits.execute(Caller::Agent, "kit.example", &a.document_id, "hang", serde_json::Map::new()).await.unwrap_err();
+    let timeout = kits
+        .execute(
+            Caller::Agent,
+            "kit.example",
+            &a.document_id,
+            "hang",
+            serde_json::Map::new(),
+        )
+        .await
+        .unwrap_err();
     assert!(matches!(timeout, KitError::Timeout { .. }));
-    assert_eq!(kits.document(Caller::Agent, "kit.example", &a.document_id).await.unwrap().summary, "original");
+    assert_eq!(
+        kits.document(Caller::Agent, "kit.example", &a.document_id)
+            .await
+            .unwrap()
+            .summary,
+        "original"
+    );
 
     // Idle reclaim saves dirty bytes before stopping; the next use keeps the same public id.
     tokio::time::timeout(Duration::from_secs(8), async {
         loop {
-            if std::fs::read_to_string(workspace.path().join("b.example")).unwrap() == "original edited" {
+            if std::fs::read_to_string(workspace.path().join("b.example")).unwrap()
+                == "original edited"
+            {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
@@ -245,28 +338,61 @@ async fn scenarios() {
     })
     .await
     .expect("idle reclaim did not save the dirty document");
-    let restored = kits.document(Caller::Agent, "kit.example", &b.document_id).await.unwrap();
+    let restored = kits
+        .document(Caller::Agent, "kit.example", &b.document_id)
+        .await
+        .unwrap();
     assert_eq!(restored.summary, "original edited");
     assert_ne!(restored.details["pid"], b.details["pid"]);
     kits.shutdown().await;
-    let memory_limits = kition_kits::control::Limits { memory_limit_bytes: Some(512 * 1024 * 1024), ..limits };
-    let limited = KitManager::new(Some(workspace.path().to_path_buf()), vec![(definition, Some(std::env::current_exe().unwrap()))]).with_limits(memory_limits);
+    let memory_limits = kition_kits::control::Limits {
+        memory_limit_bytes: Some(512 * 1024 * 1024),
+        ..limits
+    };
+    let limited = KitManager::new(
+        Some(workspace.path().to_path_buf()),
+        vec![(definition, Some(std::env::current_exe().unwrap()))],
+    )
+    .with_limits(memory_limits);
     if cfg!(target_os = "linux") {
         let limited = limited.unwrap();
         let document = limited.open(Caller::User, "a.example").await.unwrap();
-        assert_eq!(document.details["addressSpace"], (512u64 * 1024 * 1024).to_string());
+        assert_eq!(
+            document.details["addressSpace"],
+            (512u64 * 1024 * 1024).to_string()
+        );
         limited.shutdown().await;
     } else if cfg!(target_os = "macos") {
         limited.unwrap().shutdown().await;
-        let limited = KitManager::new(Some(workspace.path().to_path_buf()), vec![(definition, Some(std::env::current_exe().unwrap()))])
-            .with_limits(kition_kits::control::Limits { memory_limit_bytes: Some(128 * 1024 * 1024), ..limits })
-            .unwrap();
+        let limited = KitManager::new(
+            Some(workspace.path().to_path_buf()),
+            vec![(definition, Some(std::env::current_exe().unwrap()))],
+        )
+        .with_limits(kition_kits::control::Limits {
+            memory_limit_bytes: Some(128 * 1024 * 1024),
+            ..limits
+        })
+        .unwrap();
         let document = limited.open(Caller::User, "a.example").await.unwrap();
-        let error = limited.execute(Caller::User, "kit.example", &document.document_id, "memory", serde_json::Map::new()).await.unwrap_err();
+        let error = limited
+            .execute(
+                Caller::User,
+                "kit.example",
+                &document.document_id,
+                "memory",
+                serde_json::Map::new(),
+            )
+            .await
+            .unwrap_err();
         assert!(matches!(error, KitError::MemoryLimit { .. }), "{error}");
         limited.shutdown().await;
     } else {
-        assert!(limited.is_err(), "unsupported platforms must refuse a memory ceiling");
+        assert!(
+            limited.is_err(),
+            "unsupported platforms must refuse a memory ceiling"
+        );
     }
-    println!("process control: cancellation, timeout, independent documents and save-before-reclaim passed");
+    println!(
+        "process control: cancellation, timeout, independent documents and save-before-reclaim passed"
+    );
 }

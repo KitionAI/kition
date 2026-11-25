@@ -172,7 +172,7 @@ test('a host write reaches the open table live, keeps the person’s unsaved edi
             path: 'Leads.ktable',
             kit: 'kit.table',
             tool: 'run',
-            arguments: { steps: [{ command: 'table.records.create', params: { tableId, values: { title: 'From the host' }, asOrigin: 'system:scenario' } }], save: false },
+            arguments: { steps: [{ command: 'record.add', params: { tableId, values: { title: 'From the host' }, asOrigin: 'system:scenario' } }], save: false },
           },
         },
       ]
@@ -203,7 +203,7 @@ test('a host write reaches the open table live, keeps the person’s unsaved edi
     await expect.poll(() => posted.find((message) => message.id === 1), { timeout: 30_000 }).toBeTruthy()
     const answer = posted.find((message) => message.id === 1)!
     expect(answer.error).toBeUndefined()
-    expect(answer.result).toMatchObject({ completed: [{ command: 'table.records.create', changed: true }], saved: false })
+    expect(answer.result).toMatchObject({ completed: [{ command: 'record.add', changed: true }], saved: false })
     await expect(records(kit)).toContainText('3 records')
     await expect(kit.getByTestId('table-unsaved')).toBeVisible()
 
@@ -343,7 +343,7 @@ test('the tree lists a table file’s tables and dashboards, and opens the file 
   test.setTimeout(120_000)
   const { bytes, leads, people, dashboard } = await baseFixture()
   const described: string[] = []
-  // The file's outline, as the runtime answers it from the Table kit (`table.file.outline`) for the one file the tree reads.
+  // The file's outline, as the runtime answers it from the Table kit (`file.outline`) for the one file the tree reads.
   const routes = async (page: Page) => {
     await page.route(/\/api\/v1\/kits\/outline\?path=/, async (route) => {
       const path = new URL(route.request().url()).searchParams.get('path') ?? ''

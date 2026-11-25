@@ -13,10 +13,10 @@ const engine = kitEngine<{
 async function letterFixture() {
   const sdk = await engine.load()
   const doc = sdk.DocDocument.create('Field Notes.docx', 612, 792)
-  doc.execute('para.style', JSON.stringify({ style: 'Title' }))
+  doc.execute('paragraph.style', JSON.stringify({ style: 'Title' }))
   doc.execute('text.insert', JSON.stringify({ text: 'Field notes' }))
   doc.execute('text.newParagraph', '{}')
-  doc.execute('para.style', JSON.stringify({ style: 'Normal' }))
+  doc.execute('paragraph.style', JSON.stringify({ style: 'Normal' }))
   doc.execute('text.insert', JSON.stringify({ text: 'Auroras appear near the poles.' }))
   doc.execute('caret.docStart', '{}')
   const bytes = Buffer.from(doc.save())

@@ -582,7 +582,7 @@
         },
         "capabilities": {
           "type": "array",
-          "description": "Optional platform capabilities the executable serves, as kit.initialize lists them in capabilities.capabilities (platform docs/platform/kits/manifest.md, K22): document-text, the document's words through document.text (KitText 1.0).",
+          "description": "Optional platform capabilities the executable serves, as kit.initialize lists them in capabilities.capabilities (platform docs/platform/kits/manifest.md, K22): document-text, the document's words through file.text (KitText 1.0).",
           "uniqueItems": true,
           "items": {
             "enum": ["document-text"]

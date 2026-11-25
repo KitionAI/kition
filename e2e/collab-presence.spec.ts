@@ -20,7 +20,7 @@ async function slideFixture() {
   const doc = sdk.SlideDocument.create('Keynote.kslide', 960, 540)
   doc.execute('edit.selectAll', '{}')
   doc.execute('edit.delete', '{}')
-  doc.execute('insert.textBox', JSON.stringify({ rect: [0, 255, 960, 30], text: 'Hello' }))
+  doc.execute('textBox.insert', JSON.stringify({ rect: [0, 255, 960, 30], text: 'Hello' }))
   const bytes = Buffer.from(doc.save())
   doc.free()
   return bytes
