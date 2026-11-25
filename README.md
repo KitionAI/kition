@@ -143,6 +143,12 @@ technology it uses are in [CONTRIBUTING.md](.github/CONTRIBUTING.md); the rules 
 follows are in the [Kition Development Standard](docs/development-standard.md). Report security
 issues through [SECURITY.md](.github/SECURITY.md), not a public issue.
 
+## Sponsors
+
+Kition is made by one developer; sponsoring helps keep it going.
+[Sponsor Kition on GitHub](https://github.com/sponsors/KitionAI) with any amount, once or monthly.
+There are no ads in Kition's software: not in the desktop app, the kits or the Kition SDK.
+
 ## License
 
 Apache-2.0 ([LICENSE](LICENSE)).
