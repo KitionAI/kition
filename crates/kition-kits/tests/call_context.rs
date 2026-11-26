@@ -55,8 +55,7 @@ fn kit_with_parts(name: &str, headless: bool, parts: Option<&[&str]>) -> &'stati
         manifest["agent"]["parts"] = json!(parts);
     }
     if headless {
-        manifest["headless"] =
-            json!({ "executable": "kition-kit-mock", "protocol": "kition-kit/1" });
+        manifest["headless"] = json!({ "executable": "kition-kit-mock", "protocol": "kition-kit/1" });
     }
     KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
 }
@@ -69,16 +68,9 @@ use binary::mock_binary;
 fn as_kit(dir: &Path, mock: &Path, name: &str, env: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let script = dir.join(format!("kition-{name}-mock.sh"));
-    std::fs::write(
-        &script,
-        format!(
-            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} {env} exec '{}' \"$@\"\n",
-            mock.display()
-        ),
-    )
-    .unwrap_or_else(|err| panic!("{err}"));
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755))
+    std::fs::write(&script, format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} {env} exec '{}' \"$@\"\n", mock.display()))
         .unwrap_or_else(|err| panic!("{err}"));
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap_or_else(|err| panic!("{err}"));
     script
 }
 
@@ -118,28 +110,10 @@ impl Fixture {
         let path = format!("a.{name}");
         std::fs::write(workspace.path().join(&path), DECK).unwrap_or_else(|err| panic!("{err}"));
         let kit = kit_with_parts(name, true, parts);
-        let kits = KitManager::new(
-            Some(workspace.path().to_path_buf()),
-            vec![(kit, Some(as_kit(bin.path(), &mock, name, env)))],
-        );
-        kits.open(Caller::Agent, &path)
-            .await
-            .unwrap_or_else(|err| panic!("{err}"));
-        let native = editor::attach(
-            &kits,
-            workspace.path(),
-            kit,
-            &as_kit(bin.path(), &mock, name, env),
-            &path,
-        );
-        Some(Self {
-            kits,
-            native,
-            kit,
-            path,
-            workspace,
-            _bin: bin,
-        })
+        let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(kit, Some(as_kit(bin.path(), &mock, name, env)))]);
+        kits.open(Caller::Agent, &path).await.unwrap_or_else(|err| panic!("{err}"));
+        let native = editor::attach(&kits, workspace.path(), kit, &as_kit(bin.path(), &mock, name, env), &path);
+        Some(Self { kits, native, kit, path, workspace, _bin: bin })
     }
 
     fn tool(&self, action: &str) -> String {
@@ -156,9 +130,7 @@ impl Fixture {
     }
 
     async fn ok(&self, action: &str, input: Value) -> Value {
-        self.call(action, input)
-            .await
-            .unwrap_or_else(|error| panic!("{action}: {error}"))
+        self.call(action, input).await.unwrap_or_else(|error| panic!("{action}: {error}"))
     }
 
     async fn refused(&self, action: &str, input: Value) -> Value {
@@ -169,29 +141,15 @@ impl Fixture {
     }
 
     fn read(&self) -> String {
-        std::fs::read_to_string(self.workspace.path().join(&self.path))
-            .unwrap_or_else(|err| panic!("{err}"))
+        std::fs::read_to_string(self.workspace.path().join(&self.path)).unwrap_or_else(|err| panic!("{err}"))
     }
 
     /// The person acting in the kit (on the host's connection, as an editor would): `slide.go`,
     /// `select.set`.
     async fn person(&self, command: &str, params: Value) {
-        let view = self
-            .native
-            .open(Caller::Agent, &self.path)
-            .await
-            .unwrap_or_else(|err| panic!("{err}"));
+        let view = self.native.open(Caller::Agent, &self.path).await.unwrap_or_else(|err| panic!("{err}"));
         let params: Map<String, Value> = params.as_object().cloned().unwrap_or_default();
-        self.native
-            .execute(
-                Caller::User,
-                self.kit.id,
-                &view.document_id,
-                command,
-                params,
-            )
-            .await
-            .unwrap_or_else(|err| panic!("{command}: {err}"));
+        self.native.execute(Caller::User, self.kit.id, &view.document_id, command, params).await.unwrap_or_else(|err| panic!("{command}: {err}"));
     }
 
     /// The kit's current slide (counted from 1) and selection, as its `view.describe` reports them.
@@ -211,15 +169,7 @@ fn set_text(id: &str, text: &str) -> Value {
 }
 
 fn commands(steps: &Value) -> Vec<&str> {
-    steps
-        .as_array()
-        .map(|steps| {
-            steps
-                .iter()
-                .filter_map(|step| step["command"].as_str())
-                .collect()
-        })
-        .unwrap_or_default()
+    steps.as_array().map(|steps| steps.iter().filter_map(|step| step["command"].as_str()).collect()).unwrap_or_default()
 }
 
 fn says(error: &Value, words: &[&str]) {
@@ -233,45 +183,24 @@ fn says(error: &Value, words: &[&str]) {
 
 #[tokio::test]
 async fn state_a_run_with_a_target_leaves_the_current_part_and_selection_as_they_were() {
-    let Some(f) = Fixture::new("keeps", SLIDES).await else {
-        return;
-    };
+    let Some(f) = Fixture::new("keeps", SLIDES).await else { return };
     f.person("slide.go", json!({ "index": 1 })).await;
     f.person("select.set", json!({ "ids": ["s1", "s3"] })).await;
     let before = f.editor().await;
-    assert_eq!(
-        before,
-        json!({ "slide": 2, "selection": ["s1", "s3"] }),
-        "the person is on the second slide with two objects selected"
-    );
+    assert_eq!(before, json!({ "slide": 2, "selection": ["s1", "s3"] }), "the person is on the second slide with two objects selected");
 
-    let ran = f
-        .ok(
-            "run",
-            json!({ "target": { "slide": 1 }, "steps": [set_text("s2", "A2")] }),
-        )
-        .await;
+    let ran = f.ok("run", json!({ "target": { "slide": 1 }, "steps": [set_text("s2", "A2")] })).await;
     assert_eq!(ran["saved"], true, "{ran}");
     assert_eq!(f.read(), "a1|A2\nb1|b2|b3", "the first slide's s2 changed");
-    assert_eq!(
-        f.editor().await,
-        before,
-        "the current part and selection are as they were"
-    );
+    assert_eq!(f.editor().await, before, "the current part and selection are as they were");
     let text = serde_json::to_string(&ran).unwrap_or_default();
-    assert!(
-        !text.contains("now on"),
-        "no answer says the kit stays on the part: {text}"
-    );
+    assert!(!text.contains("now on"), "no answer says the kit stays on the part: {text}");
     f.shutdown().await;
 }
 
 #[tokio::test]
-async fn state_a_failing_run_on_a_clean_document_is_reopened_with_its_part_and_selection_put_back()
-{
-    let Some(f) = Fixture::new("reopened", SLIDES).await else {
-        return;
-    };
+async fn state_a_failing_run_on_a_clean_document_is_reopened_with_its_part_and_selection_put_back() {
+    let Some(f) = Fixture::new("reopened", SLIDES).await else { return };
     f.person("slide.go", json!({ "index": 1 })).await;
     f.person("select.set", json!({ "ids": ["s2"] })).await;
     let before = f.editor().await;
@@ -281,49 +210,25 @@ async fn state_a_failing_run_on_a_clean_document_is_reopened_with_its_part_and_s
     assert_eq!(commands(&failed["rolledBack"]), ["shape.text"], "{failed}");
     assert_eq!(f.read(), DECK, "nothing was saved");
     let after = f.ok("inspect", json!({})).await;
-    assert_eq!(
-        after["details"]["text"], DECK,
-        "the document is as it was: {after}"
-    );
-    assert_eq!(
-        f.editor().await,
-        before,
-        "the reopened document is on the same part with the same selection"
-    );
+    assert_eq!(after["details"]["text"], DECK, "the document is as it was: {after}");
+    assert_eq!(f.editor().await, before, "the reopened document is on the same part with the same selection");
     f.shutdown().await;
 }
 
 #[tokio::test]
 async fn state_a_failing_run_on_a_dirty_document_is_undone_with_its_part_and_selection_put_back() {
-    let Some(f) = Fixture::new("undone", SLIDES).await else {
-        return;
-    };
-    f.ok(
-        "run",
-        json!({ "target": { "slide": 2 }, "steps": [set_text("s3", "B3")], "save": false }),
-    )
-    .await;
+    let Some(f) = Fixture::new("undone", SLIDES).await else { return };
+    f.ok("run", json!({ "target": { "slide": 2 }, "steps": [set_text("s3", "B3")], "save": false })).await;
     f.person("select.set", json!({ "ids": ["s2"] })).await;
     let before = f.editor().await;
-    assert_eq!(
-        before,
-        json!({ "slide": 1, "selection": ["s2"] }),
-        "the unsaved run left the first slide current"
-    );
+    assert_eq!(before, json!({ "slide": 1, "selection": ["s2"] }), "the unsaved run left the first slide current");
 
     let failed = f.refused("run", json!({ "target": { "slide": 2 }, "steps": [set_text("s1", "X"), set_text("s9", "Y")] })).await;
     assert_eq!(failed["error"]["index"], 1, "{failed}");
     assert_eq!(commands(&failed["rolledBack"]), ["shape.text"], "{failed}");
     let after = f.ok("inspect", json!({})).await;
-    assert_eq!(
-        after["details"]["text"], "a1|a2\nb1|b2|B3",
-        "the earlier unsaved edit stays, the failed run's step is gone: {after}"
-    );
-    assert_eq!(
-        f.editor().await,
-        before,
-        "undoing left neither the target part nor another selection current"
-    );
+    assert_eq!(after["details"]["text"], "a1|a2\nb1|b2|B3", "the earlier unsaved edit stays, the failed run's step is gone: {after}");
+    assert_eq!(f.editor().await, before, "undoing left neither the target part nor another selection current");
     f.shutdown().await;
 }
 
@@ -332,38 +237,16 @@ async fn state_a_failing_run_on_a_dirty_document_is_undone_with_its_part_and_sel
 /// the run saved before it put the editor state back.
 #[tokio::test]
 async fn state_a_run_saves_the_file_with_the_editor_state_put_back() {
-    let Some(f) = Fixture::new(
-        "savedstate",
-        "KITION_KIT_MOCK_PARTS=slides KITION_KIT_MOCK_STATE_IN_FILE=1",
-    )
-    .await
-    else {
-        return;
-    };
+    let Some(f) = Fixture::new("savedstate", "KITION_KIT_MOCK_PARTS=slides KITION_KIT_MOCK_STATE_IN_FILE=1").await else { return };
     let before = f.editor().await;
-    assert_eq!(
-        before["slide"], 1,
-        "the file names no current slide, so the first is current"
-    );
+    assert_eq!(before["slide"], 1, "the file names no current slide, so the first is current");
 
-    f.ok(
-        "run",
-        json!({ "target": { "slide": 2 }, "steps": [set_text("s3", "B3")] }),
-    )
-    .await;
-    assert_eq!(
-        f.read(),
-        "a1|a2\nb1|b2|B3\n#editor slide=1",
-        "the run's navigation to slide 2 is not in the saved file"
-    );
+    f.ok("run", json!({ "target": { "slide": 2 }, "steps": [set_text("s3", "B3")] })).await;
+    assert_eq!(f.read(), "a1|a2\nb1|b2|B3\n#editor slide=1", "the run's navigation to slide 2 is not in the saved file");
     assert_eq!(f.editor().await, before);
 
     f.ok("run", json!({ "steps": [{ "command": "shape.text", "on": ["s1"], "params": { "text": "B1" }, "at": { "part": { "slideId": 102 } } }] })).await;
-    assert_eq!(
-        f.read(),
-        "a1|a2\nB1|b2|B3\n#editor slide=1",
-        "nor a step's `at.part`"
-    );
+    assert_eq!(f.read(), "a1|a2\nB1|b2|B3\n#editor slide=1", "nor a step's `at.part`");
     f.shutdown().await;
 }
 
@@ -372,26 +255,11 @@ async fn state_a_run_saves_the_file_with_the_editor_state_put_back() {
 /// step, and the server puts it back after the call with the rest of the editor state.
 #[tokio::test]
 async fn state_a_mode_a_run_sets_holds_for_its_later_steps_and_is_put_back() {
-    let Some(f) = Fixture::new("modal", SLIDES).await else {
-        return;
-    };
+    let Some(f) = Fixture::new("modal", SLIDES).await else { return };
     let listed = f.ok("commands", json!({ "query": "shape.write" })).await;
-    let write = listed["commands"]
-        .as_array()
-        .and_then(|commands| {
-            commands
-                .iter()
-                .find(|command| command["id"] == "shape.write")
-        })
-        .cloned()
-        .unwrap_or_default();
+    let write = listed["commands"].as_array().and_then(|commands| commands.iter().find(|command| command["id"] == "shape.write")).cloned().unwrap_or_default();
     assert_eq!(write["reads"], json!(["part", "mode"]), "{write}");
-    assert!(
-        write["dependsOn"]
-            .as_str()
-            .is_some_and(|needs| needs.contains("mode") && needs.contains("same run")),
-        "{write}"
-    );
+    assert!(write["dependsOn"].as_str().is_some_and(|needs| needs.contains("mode") && needs.contains("same run")), "{write}");
     let mode = || async { f.ok("inspect", json!({})).await["details"]["mode"].clone() };
     assert_eq!(mode().await, "normal");
 
@@ -401,53 +269,26 @@ async fn state_a_mode_a_run_sets_holds_for_its_later_steps_and_is_put_back() {
         json!({ "target": { "slide": 1 }, "steps": [{ "command": "mode.set", "params": { "mode": "caps" } }, write("s1", "loud"), write("s2", "too")] }),
     )
     .await;
-    assert_eq!(
-        f.read(),
-        "LOUD|TOO\nb1|b2|b3",
-        "the later steps ran in the mode the run set"
-    );
-    assert_eq!(
-        mode().await,
-        "normal",
-        "the mode is put back after the call"
-    );
-    f.ok(
-        "run",
-        json!({ "target": { "slide": 2 }, "steps": [write("s1", "quiet")] }),
-    )
-    .await;
-    assert_eq!(
-        f.read(),
-        "LOUD|TOO\nquiet|b2|b3",
-        "a later call runs in the person's mode, not the earlier run's"
-    );
+    assert_eq!(f.read(), "LOUD|TOO\nb1|b2|b3", "the later steps ran in the mode the run set");
+    assert_eq!(mode().await, "normal", "the mode is put back after the call");
+    f.ok("run", json!({ "target": { "slide": 2 }, "steps": [write("s1", "quiet")] })).await;
+    assert_eq!(f.read(), "LOUD|TOO\nquiet|b2|b3", "a later call runs in the person's mode, not the earlier run's");
     f.shutdown().await;
 }
 
 #[tokio::test]
 async fn state_inspect_with_a_target_leaves_the_current_part_and_selection_as_they_were() {
-    let Some(f) = Fixture::new("looks", SLIDES).await else {
-        return;
-    };
+    let Some(f) = Fixture::new("looks", SLIDES).await else { return };
     f.person("select.set", json!({ "ids": ["s1"] })).await;
     let before = f.editor().await;
     assert_eq!(before, json!({ "slide": 1, "selection": ["s1"] }));
 
     let looked = f.ok("inspect", json!({ "target": { "slide": 2 } })).await;
-    assert_eq!(
-        looked["part"]["shapes"].as_array().map(Vec::len),
-        Some(3),
-        "{looked}"
-    );
+    assert_eq!(looked["part"]["shapes"].as_array().map(Vec::len), Some(3), "{looked}");
     let edit = looked["edit"].as_str().unwrap_or_default();
     assert!(!edit.contains("now on"), "{edit}");
-    assert_eq!(
-        f.editor().await,
-        before,
-        "inspecting another slide moved nothing"
-    );
-    f.ok("inspect", json!({ "target": { "slideId": 102 } }))
-        .await;
+    assert_eq!(f.editor().await, before, "inspecting another slide moved nothing");
+    f.ok("inspect", json!({ "target": { "slideId": 102 } })).await;
     assert_eq!(f.editor().await, before, "nor by its id");
     f.shutdown().await;
 }
@@ -456,9 +297,7 @@ async fn state_inspect_with_a_target_leaves_the_current_part_and_selection_as_th
 
 #[tokio::test]
 async fn on_fills_the_parameter_the_command_declares_as_its_targets() {
-    let Some(f) = Fixture::new("filled", SLIDES).await else {
-        return;
-    };
+    let Some(f) = Fixture::new("filled", SLIDES).await else { return };
     let ran = f
         .ok(
             "run",
@@ -468,24 +307,14 @@ async fn on_fills_the_parameter_the_command_declares_as_its_targets() {
             ] }),
         )
         .await;
-    assert_eq!(
-        commands(&ran["completed"]),
-        ["shape.text", "shape.upper"],
-        "{ran}"
-    );
-    assert_eq!(
-        f.read(),
-        "a1|a2\nB1|B2|B3",
-        "one id to `id`, a list to `ids`"
-    );
+    assert_eq!(commands(&ran["completed"]), ["shape.text", "shape.upper"], "{ran}");
+    assert_eq!(f.read(), "a1|a2\nB1|B2|B3", "one id to `id`, a list to `ids`");
     f.shutdown().await;
 }
 
 #[tokio::test]
 async fn on_and_the_target_parameter_together_or_too_many_ids_are_invalid_params() {
-    let Some(f) = Fixture::new("twice", SLIDES).await else {
-        return;
-    };
+    let Some(f) = Fixture::new("twice", SLIDES).await else { return };
     let both = f
         .refused("run", json!({ "target": { "slide": 1 }, "steps": [{ "command": "shape.text", "on": ["s1"], "params": { "id": "s1", "text": "X" } }] }))
         .await;
@@ -502,19 +331,13 @@ async fn on_and_the_target_parameter_together_or_too_many_ids_are_invalid_params
     assert_eq!(many["error"]["code"], "invalid-params", "{many}");
     assert_eq!(many["error"]["index"], 1, "{many}");
     says(&many, &["one"]);
-    assert_eq!(
-        f.read(),
-        DECK,
-        "neither run changed anything, not even the step before"
-    );
+    assert_eq!(f.read(), DECK, "neither run changed anything, not even the step before");
     f.shutdown().await;
 }
 
 #[tokio::test]
 async fn on_for_a_command_that_acts_on_no_object_is_invalid_params_and_says_why() {
-    let Some(f) = Fixture::new("aimless", SLIDES).await else {
-        return;
-    };
+    let Some(f) = Fixture::new("aimless", SLIDES).await else { return };
     let refused = f.refused("run", json!({ "steps": [{ "command": "text.append", "on": ["s1"], "params": { "text": "!" } }] })).await;
     assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
     says(&refused, &["`text.append`", "`on`", "acts on no object"]);
@@ -524,25 +347,15 @@ async fn on_for_a_command_that_acts_on_no_object_is_invalid_params_and_says_why(
 
 #[tokio::test]
 async fn on_drives_a_selection_command_on_exactly_those_objects_and_leaves_the_selection() {
-    let Some(f) = Fixture::new("marks", SLIDES).await else {
-        return;
-    };
+    let Some(f) = Fixture::new("marks", SLIDES).await else { return };
     f.person("slide.go", json!({ "index": 1 })).await;
     f.person("select.set", json!({ "ids": ["s2"] })).await;
     let before = f.editor().await;
 
     let ran = f.ok("run", json!({ "target": { "slide": 2 }, "steps": [{ "command": "format.mark", "on": ["s1", "s3"] }] })).await;
     assert_eq!(commands(&ran["completed"]), ["format.mark"], "{ran}");
-    assert_eq!(
-        f.read(),
-        "a1|a2\n*b1*|b2|*b3*",
-        "exactly the objects named, not the person's selection"
-    );
-    assert_eq!(
-        f.editor().await,
-        before,
-        "the person's selection is as it was"
-    );
+    assert_eq!(f.read(), "a1|a2\n*b1*|b2|*b3*", "exactly the objects named, not the person's selection");
+    assert_eq!(f.editor().await, before, "the person's selection is as it was");
 
     // On another part than the current one: the selection is set there for the step.
     f.ok("run", json!({ "steps": [{ "command": "format.mark", "on": ["s2"], "at": { "part": { "slide": 1 } } }] })).await;
@@ -555,9 +368,7 @@ async fn on_drives_a_selection_command_on_exactly_those_objects_and_leaves_the_s
 
 #[tokio::test]
 async fn at_a_steps_part_overrides_the_runs_target_for_that_step_only() {
-    let Some(f) = Fixture::new("overrides", SLIDES).await else {
-        return;
-    };
+    let Some(f) = Fixture::new("overrides", SLIDES).await else { return };
     let before = f.editor().await;
     f.ok(
         "run",
@@ -568,20 +379,14 @@ async fn at_a_steps_part_overrides_the_runs_target_for_that_step_only() {
         ] }),
     )
     .await;
-    assert_eq!(
-        f.read(),
-        "A1|A2\nb1|B2|b3",
-        "the middle step on the second slide, the others on the run's target"
-    );
+    assert_eq!(f.read(), "A1|A2\nb1|B2|b3", "the middle step on the second slide, the others on the run's target");
     assert_eq!(f.editor().await, before);
     f.shutdown().await;
 }
 
 #[tokio::test]
 async fn at_two_steps_on_two_parts_reach_their_objects_and_a_failing_second_rolls_back_the_first() {
-    let Some(f) = Fixture::new("parts", SLIDES).await else {
-        return;
-    };
+    let Some(f) = Fixture::new("parts", SLIDES).await else { return };
     let before = f.editor().await;
     f.ok(
         "run",
@@ -602,41 +407,21 @@ async fn at_two_steps_on_two_parts_reach_their_objects_and_a_failing_second_roll
             ] }),
         )
         .await;
-    assert_eq!(
-        failed["error"]["index"], 1,
-        "the first slide has no s3: {failed}"
-    );
+    assert_eq!(failed["error"]["index"], 1, "the first slide has no s3: {failed}");
     says(&failed, &["s3"]);
     assert_eq!(commands(&failed["rolledBack"]), ["shape.text"], "{failed}");
-    assert_eq!(
-        f.read(),
-        "A1|a2\nb1|b2|B3",
-        "the second slide's edit was rolled back"
-    );
-    assert_eq!(
-        f.ok("inspect", json!({})).await["details"]["text"],
-        "A1|a2\nb1|b2|B3"
-    );
+    assert_eq!(f.read(), "A1|a2\nb1|b2|B3", "the second slide's edit was rolled back");
+    assert_eq!(f.ok("inspect", json!({})).await["details"]["text"], "A1|a2\nb1|b2|B3");
     assert_eq!(f.editor().await, before);
     f.shutdown().await;
 }
 
 #[tokio::test]
 async fn at_a_part_that_is_not_a_part_is_invalid_params() {
-    let Some(f) = Fixture::new("badpart", SLIDES).await else {
-        return;
-    };
-    for at in [
-        json!({ "part": { "slide": 0 } }),
-        json!({ "part": 3 }),
-        json!({ "time": "soon" }),
-        json!({ "where": 1 }),
-    ] {
+    let Some(f) = Fixture::new("badpart", SLIDES).await else { return };
+    for at in [json!({ "part": { "slide": 0 } }), json!({ "part": 3 }), json!({ "time": "soon" }), json!({ "where": 1 })] {
         let refused = f.refused("run", json!({ "steps": [{ "command": "shape.text", "params": { "id": "s1", "text": "X" }, "at": at }] })).await;
-        assert_eq!(
-            refused["error"]["code"], "invalid-params",
-            "{at}: {refused}"
-        );
+        assert_eq!(refused["error"]["code"], "invalid-params", "{at}: {refused}");
     }
     assert_eq!(f.read(), DECK);
     f.shutdown().await;
@@ -655,48 +440,21 @@ async fn timeline_editor(f: &Fixture) -> Value {
 
 #[tokio::test]
 async fn parts_a_kit_that_declares_its_part_nouns_takes_them_as_target_and_at_part() {
-    let Some(f) = Fixture::declaring("seqparts", TIMELINE, Some(&["sequence"])).await else {
-        return;
-    };
+    let Some(f) = Fixture::declaring("seqparts", TIMELINE, Some(&["sequence"])).await else { return };
     let before = timeline_editor(&f).await;
     assert_eq!(before["sequence"], 1);
 
     let append = |text: &str| json!({ "command": "sequence.append", "params": { "text": text } });
-    f.ok(
-        "run",
-        json!({ "target": { "sequence": 2 }, "steps": [append("X")] }),
-    )
-    .await;
-    assert_eq!(
-        f.read(),
-        "a1|a2\nb1|b2|b3X",
-        "the run's `target` reached the kit's set_context unchanged"
-    );
+    f.ok("run", json!({ "target": { "sequence": 2 }, "steps": [append("X")] })).await;
+    assert_eq!(f.read(), "a1|a2\nb1|b2|b3X", "the run's `target` reached the kit's set_context unchanged");
     f.ok("run", json!({ "target": { "sequence": 2 }, "steps": [append("Y"), { "command": "sequence.append", "params": { "text": "Z" }, "at": { "part": { "sequence": 1 } } }] }))
         .await;
-    assert_eq!(
-        f.read(),
-        "a1|a2Z\nb1|b2|b3XY",
-        "a step's `at.part` overrides the run's target for that step"
-    );
-    assert_eq!(
-        timeline_editor(&f).await,
-        before,
-        "the open sequence is as it was"
-    );
+    assert_eq!(f.read(), "a1|a2Z\nb1|b2|b3XY", "a step's `at.part` overrides the run's target for that step");
+    assert_eq!(timeline_editor(&f).await, before, "the open sequence is as it was");
 
-    for target in [
-        json!({ "slide": 1 }),
-        json!({ "sequence": 1, "comp": 1 }),
-        json!({ "sequence": true }),
-    ] {
-        let refused = f
-            .refused("run", json!({ "target": target, "steps": [append("!")] }))
-            .await;
-        assert_eq!(
-            refused["error"]["code"], "invalid-params",
-            "{target}: {refused}"
-        );
+    for target in [json!({ "slide": 1 }), json!({ "sequence": 1, "comp": 1 }), json!({ "sequence": true })] {
+        let refused = f.refused("run", json!({ "target": target, "steps": [append("!")] })).await;
+        assert_eq!(refused["error"]["code"], "invalid-params", "{target}: {refused}");
         says(&refused, &["`sequence`"]);
     }
     let refused = f.refused("run", json!({ "steps": [{ "command": "sequence.append", "params": { "text": "!" }, "at": { "part": { "page": 2 } } }] })).await;
@@ -708,9 +466,7 @@ async fn parts_a_kit_that_declares_its_part_nouns_takes_them_as_target_and_at_pa
 
 #[tokio::test]
 async fn parts_a_kit_that_declares_none_keeps_slides_and_pages() {
-    let Some(f) = Fixture::new("seqnone", TIMELINE).await else {
-        return;
-    };
+    let Some(f) = Fixture::new("seqnone", TIMELINE).await else { return };
     let refused = f.refused("run", json!({ "target": { "sequence": 2 }, "steps": [{ "command": "sequence.append", "params": { "text": "X" } }] })).await;
     assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
     says(&refused, &["`sequence`", "`slide`", "`page`"]);
@@ -721,14 +477,8 @@ async fn parts_a_kit_that_declares_none_keeps_slides_and_pages() {
 
 #[tokio::test]
 async fn nohooks_a_target_and_on_for_a_target_parameter_keep_working() {
-    let Some(f) = Fixture::new("plain", SLIDES_WITHOUT_HOOKS).await else {
-        return;
-    };
-    f.ok(
-        "run",
-        json!({ "target": { "slide": 2 }, "steps": [set_text("s3", "B3")] }),
-    )
-    .await;
+    let Some(f) = Fixture::new("plain", SLIDES_WITHOUT_HOOKS).await else { return };
+    f.ok("run", json!({ "target": { "slide": 2 }, "steps": [set_text("s3", "B3")] })).await;
     f.ok("run", json!({ "target": { "slideId": 101 }, "steps": [{ "command": "shape.text", "on": ["s1"], "params": { "text": "A1" } }] })).await;
     assert_eq!(f.read(), "A1|a2\nb1|b2|B3");
     f.shutdown().await;
@@ -736,19 +486,13 @@ async fn nohooks_a_target_and_on_for_a_target_parameter_keep_working() {
 
 #[tokio::test]
 async fn nohooks_on_for_a_selection_command_is_unsupported_and_never_acts_on_the_old_selection() {
-    let Some(f) = Fixture::new("oldsel", SLIDES_WITHOUT_HOOKS).await else {
-        return;
-    };
+    let Some(f) = Fixture::new("oldsel", SLIDES_WITHOUT_HOOKS).await else { return };
     f.person("select.set", json!({ "ids": ["s1"] })).await;
     let refused = f.refused("run", json!({ "target": { "slide": 1 }, "steps": [set_text("s2", "A2"), { "command": "format.mark", "on": ["s2"] }] })).await;
     assert_eq!(refused["error"]["code"], "unsupported", "{refused}");
     assert_eq!(refused["error"]["index"], 1, "{refused}");
     says(&refused, &["`format.mark`", "selection"]);
-    assert_eq!(
-        f.read(),
-        DECK,
-        "the step before it was not run either, and s1 was not marked"
-    );
+    assert_eq!(f.read(), DECK, "the step before it was not run either, and s1 was not marked");
     f.shutdown().await;
 }
 
@@ -765,23 +509,15 @@ fn editor(kits: &KitManager, kit: &'static KitDefinition, path: &str) -> Seen {
     let path = path.to_owned();
     tokio::spawn(async move {
         while let Some(message) = rx.recv().await {
-            let Some(id) = message["id"].as_u64() else {
-                continue;
-            };
+            let Some(id) = message["id"].as_u64() else { continue };
             let params = &message["params"];
             let mut reply = match (message["method"].as_str(), params["tool"].as_str()) {
-                (Some("kit/documents"), _) => {
-                    json!({ "result": { "documents": [{ "path": path, "kit": kit.id, "dirty": false, "revision": 1 }] } })
-                }
+                (Some("kit/documents"), _) => json!({ "result": { "documents": [{ "path": path, "kit": kit.id, "dirty": false, "revision": 1 }] } }),
                 (Some("kit/call"), Some("run")) => {
-                    seen.lock()
-                        .unwrap_or_else(|err| panic!("{err}"))
-                        .push(params["arguments"].clone());
+                    seen.lock().unwrap_or_else(|err| panic!("{err}")).push(params["arguments"].clone());
                     json!({ "result": { "completed": [{ "command": "shape.text" }], "saved": true, "document": { "summary": "2 slides" } } })
                 }
-                (Some("kit/preview"), _) => {
-                    json!({ "error": { "code": -32000, "message": "no preview" } })
-                }
+                (Some("kit/preview"), _) => json!({ "error": { "code": -32000, "message": "no preview" } }),
                 _ => json!({ "error": { "code": -32000, "message": "unexpected call" } }),
             };
             reply["jsonrpc"] = json!("2.0");
@@ -808,39 +544,19 @@ async fn live_a_run_in_an_open_editor_refuses_the_context_it_cannot_honour_and_n
         }
     };
     let cases = [
-        (
-            json!({ "path": "a.liveed", "target": { "slide": 2 }, "steps": [set_text("s1", "X")] }),
-            "`target`",
-        ),
-        (
-            json!({ "path": "a.liveed", "steps": [{ "command": "shape.text", "on": ["s1"], "params": { "text": "X" } }] }),
-            "`on`",
-        ),
+        (json!({ "path": "a.liveed", "target": { "slide": 2 }, "steps": [set_text("s1", "X")] }), "`target`"),
+        (json!({ "path": "a.liveed", "steps": [{ "command": "shape.text", "on": ["s1"], "params": { "text": "X" } }] }), "`on`"),
         (
             json!({ "path": "a.liveed", "steps": [set_text("s1", "X"), { "command": "shape.text", "params": { "id": "s1", "text": "X" }, "at": { "part": { "slide": 2 } } }] }),
             "`at`",
         ),
     ];
     for (input, member) in cases {
-        let Err(error) = call(input.clone()).await else {
-            panic!("{input} was expected to fail")
-        };
-        assert_eq!(
-            error.code.as_str(),
-            "unsupported",
-            "{input}: {}",
-            error.message
-        );
-        assert!(
-            error.message.contains(member) && error.message.contains("open"),
-            "{member}: {}",
-            error.message
-        );
+        let Err(error) = call(input.clone()).await else { panic!("{input} was expected to fail") };
+        assert_eq!(error.code.as_str(), "unsupported", "{input}: {}", error.message);
+        assert!(error.message.contains(member) && error.message.contains("open"), "{member}: {}", error.message);
     }
-    assert!(
-        runs.lock().unwrap_or_else(|err| panic!("{err}")).is_empty(),
-        "nothing reached the editor"
-    );
+    assert!(runs.lock().unwrap_or_else(|err| panic!("{err}")).is_empty(), "nothing reached the editor");
 
     // A run that names no context still runs in the editor.
     let ran = call(json!({ "path": "a.liveed", "steps": [set_text("s1", "X")] })).await;
@@ -854,38 +570,15 @@ async fn live_a_run_in_an_open_editor_refuses_the_context_it_cannot_honour_and_n
 /// and an inspect's `target` alike, never a number counted from 1 (regressions/issue-declared-part-noun).
 #[tokio::test]
 async fn parts_a_declared_built_in_noun_carries_the_parts_id_everywhere() {
-    let Some(f) = Fixture::declaring(
-        "pageparts",
-        &format!("{TIMELINE} KITION_KIT_MOCK_PART_NOUN=page"),
-        Some(&["page"]),
-    )
-    .await
-    else {
-        return;
-    };
+    let Some(f) = Fixture::declaring("pageparts", &format!("{TIMELINE} KITION_KIT_MOCK_PART_NOUN=page"), Some(&["page"])).await else { return };
     let before = timeline_editor(&f).await;
     let append = |text: &str| json!({ "command": "sequence.append", "params": { "text": text } });
-    f.ok(
-        "run",
-        json!({ "target": { "page": 0 }, "steps": [append("X")] }),
-    )
-    .await;
-    assert_eq!(
-        f.read(),
-        "a1|a2X\nb1|b2|b3",
-        "page 0 is the kit's id of the first part"
-    );
+    f.ok("run", json!({ "target": { "page": 0 }, "steps": [append("X")] })).await;
+    assert_eq!(f.read(), "a1|a2X\nb1|b2|b3", "page 0 is the kit's id of the first part");
     f.ok("run", json!({ "steps": [{ "command": "sequence.append", "params": { "text": "Y" }, "at": { "part": { "page": 1 } } }] })).await;
     assert_eq!(f.read(), "a1|a2X\nb1|b2|b3Y");
     let seen = f.ok("inspect", json!({ "target": { "page": 1 } })).await;
-    assert_eq!(
-        seen["details"]["sequence"], 2,
-        "the inspect shows the part its target names: {seen}"
-    );
-    assert_eq!(
-        timeline_editor(&f).await,
-        before,
-        "and puts the kit's part back"
-    );
+    assert_eq!(seen["details"]["sequence"], 2, "the inspect shows the part its target names: {seen}");
+    assert_eq!(timeline_editor(&f).await, before, "and puts the kit's part back");
     f.shutdown().await;
 }

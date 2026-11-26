@@ -194,7 +194,7 @@ kition_kit::export_kit_document!(SketchDocument as "SketchDocument");
 #[test]
 fn keeps_the_kit_sdk_contract() {
     kition_kit::testing::check_contract::<SketchDocument>(&fixture(), "fixture.sketch", |doc| {
-        doc.execute("draw.line", serde_json::json!({ "from": [1, 1], "to": [20, 10] })).map(|_| ())
+        doc.execute("line.add", serde_json::json!({ "from": [1, 1], "to": [20, 10] })).map(|_| ())
     })
     .unwrap();
 }

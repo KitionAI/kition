@@ -117,7 +117,7 @@
     "class": "CadDocument",
     "name": "Plan.dxf",
     "edit": {
-      "command": "circle",
+      "command": "circle.add",
       "params": {
         "center": [
           200,
@@ -180,7 +180,7 @@
     "class": "PdfDocument",
     "name": "Report.pdf",
     "edit": {
-      "command": "page_rotate",
+      "command": "page.rotate",
       "params": {
         "degrees": 90,
         "pages": [

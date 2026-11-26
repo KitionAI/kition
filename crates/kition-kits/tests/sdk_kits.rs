@@ -90,7 +90,7 @@ const CASES: &[Case] = &[
     Case {
         kit: "kit.pdf",
         fixture: "Report.pdf",
-        command: "page_rotate",
+        command: "page.rotate",
         params: || json!({ "degrees": 90, "pages": [1] }),
         file_command: ("doc_save", || json!({ "path": "elsewhere.pdf" })),
     },

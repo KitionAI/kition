@@ -136,14 +136,7 @@ notifications! {
 
 /// Whether only the `host` role may send this method (protocol section 1).
 pub fn is_host_only(method: &str) -> bool {
-    matches!(
-        method,
-        "kit.shutdown"
-            | "kit.setPreferences"
-            | "file.activate"
-            | "document.didChangeOnDisk"
-            | "document.reload"
-    )
+    matches!(method, "kit.shutdown" | "kit.setPreferences" | "file.activate" | "document.didChangeOnDisk" | "document.reload")
 }
 
 #[cfg(test)]
@@ -155,23 +148,14 @@ mod tests {
         for method in ["kit.shutdown", "kit.setPreferences", "file.activate"] {
             assert!(is_host_only(method), "{method}");
         }
-        for method in [
-            "kit.ping",
-            "file.open",
-            "commands.execute",
-            "view.screenshot",
-        ] {
+        for method in ["kit.ping", "file.open", "commands.execute", "view.screenshot"] {
             assert!(!is_host_only(method), "{method}");
         }
     }
 
     #[test]
     fn method_names_are_unique() {
-        let mut names: Vec<_> = REQUESTS
-            .iter()
-            .chain(NOTIFICATIONS)
-            .chain(HOST_SERVICES)
-            .collect();
+        let mut names: Vec<_> = REQUESTS.iter().chain(NOTIFICATIONS).chain(HOST_SERVICES).collect();
         let count = names.len();
         names.sort();
         names.dedup();

@@ -25,10 +25,7 @@ fn check(def: &str, value: &Value) {
     assert!(schema["$defs"].get(def).is_some(), "no $defs/{def}");
     schema["$ref"] = json!(format!("#/$defs/{def}"));
     let validator = jsonschema::validator_for(&schema).unwrap();
-    let errors: Vec<String> = validator
-        .iter_errors(value)
-        .map(|error| format!("{error} at {}", error.instance_path()))
-        .collect();
+    let errors: Vec<String> = validator.iter_errors(value).map(|error| format!("{error} at {}", error.instance_path())).collect();
     assert!(errors.is_empty(), "{def}: {value}\n{}", errors.join("\n"));
 }
 
@@ -41,16 +38,10 @@ fn kits_dir(dir: &Path, mock: &Path) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let kit = dir.join("kits/example");
     std::fs::create_dir_all(&kit).unwrap();
-    let manifest = std::fs::read_to_string(
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/example.json"),
-    )
-    .unwrap();
+    let manifest = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/example.json")).unwrap();
     std::fs::write(kit.join("kit.json"), &manifest).unwrap();
     // The mock reports the manifest's version, as the executable of the package it serves (H11).
-    let version = serde_json::from_str::<serde_json::Value>(&manifest).unwrap()["version"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let version = serde_json::from_str::<serde_json::Value>(&manifest).unwrap()["version"].as_str().unwrap().to_owned();
     let executable = kit.join("kition-example");
     std::fs::write(
         &executable,
@@ -83,32 +74,15 @@ impl Service {
             .unwrap();
         let stdin = child.stdin.take();
         let stdout = BufReader::new(child.stdout.take().unwrap()).lines();
-        Self {
-            child,
-            stdin,
-            stdout,
-            next: 0,
-        }
+        Self { child, stdin, stdout, next: 0 }
     }
 
     /// One request, as a line, and its answer.
     async fn call(&mut self, method: &str, params: Value) -> Result<Value, Value> {
         self.next += 1;
-        let line = format!(
-            "{}\n",
-            json!({ "jsonrpc": "2.0", "id": self.next, "method": method, "params": params })
-        );
-        self.stdin
-            .as_mut()
-            .unwrap()
-            .write_all(line.as_bytes())
-            .await
-            .unwrap();
-        let answer = tokio::time::timeout(Duration::from_secs(30), self.stdout.next_line())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
+        let line = format!("{}\n", json!({ "jsonrpc": "2.0", "id": self.next, "method": method, "params": params }));
+        self.stdin.as_mut().unwrap().write_all(line.as_bytes()).await.unwrap();
+        let answer = tokio::time::timeout(Duration::from_secs(30), self.stdout.next_line()).await.unwrap().unwrap().unwrap();
         let answer: Value = serde_json::from_str(&answer).unwrap();
         assert_eq!(answer["id"], self.next, "{answer}");
         match answer.get("error") {
@@ -130,173 +104,67 @@ async fn a_host_opens_edits_and_saves_by_path_and_hears_of_conflicts() {
     std::fs::write(workspace.join("art/Note.example"), "hello").unwrap();
     let mut service = Service::start(&workspace, &kits_dir(dir.path(), &mock));
 
-    let initialized = service
-        .call(
-            "kits.initialize",
-            json!({ "client": { "name": "test", "version": "0" } }),
-        )
-        .await
-        .unwrap();
+    let initialized = service.call("kits.initialize", json!({ "client": { "name": "test", "version": "0" } })).await.unwrap();
     check("initializeResult", &initialized);
     assert_eq!(initialized["serviceVersion"], 1);
     assert_eq!(initialized["protocolVersion"], 1);
-    let example = initialized["kits"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|kit| kit["id"] == "kit.example")
-        .cloned()
-        .unwrap();
+    let example = initialized["kits"].as_array().unwrap().iter().find(|kit| kit["id"] == "kit.example").cloned().unwrap();
     assert_eq!(example["installed"], true, "{initialized}");
 
-    let opened = service
-        .call("documents.open", json!({ "path": "art/Note.example" }))
-        .await
-        .unwrap();
+    let opened = service.call("documents.open", json!({ "path": "art/Note.example" })).await.unwrap();
     check("document", &opened);
-    assert_eq!(
-        (
-            opened["kitId"].as_str(),
-            opened["path"].as_str(),
-            opened["dirty"].as_bool()
-        ),
-        (Some("kit.example"), Some("art/Note.example"), Some(false))
-    );
+    assert_eq!((opened["kitId"].as_str(), opened["path"].as_str(), opened["dirty"].as_bool()), (Some("kit.example"), Some("art/Note.example"), Some(false)));
     let document = json!({ "kit": "kit.example", "documentId": opened["documentId"] });
 
     // The host's own change on the person's behalf, then a save through the kit's files.*.
     let append = |text: &str, origin: &str| json!({ "kit": "kit.example", "documentId": opened["documentId"], "command": "text.append", "params": { "text": text }, "origin": origin });
-    let executed = service
-        .call("commands.execute", append(" world", "system"))
-        .await
-        .unwrap();
+    let executed = service.call("commands.execute", append(" world", "system")).await.unwrap();
     check("executeResult", &executed);
     assert_eq!(executed["changed"], true);
     assert_eq!(executed["document"]["dirty"], true);
-    let saved = service
-        .call("documents.save", document.clone())
-        .await
-        .unwrap();
+    let saved = service.call("documents.save", document.clone()).await.unwrap();
     assert_eq!(saved["dirty"], false);
-    assert_eq!(
-        std::fs::read_to_string(workspace.join("art/Note.example")).unwrap(),
-        "hello world"
-    );
+    assert_eq!(std::fs::read_to_string(workspace.join("art/Note.example")).unwrap(), "hello world");
 
     // Someone else changes the file: the next save is a conflict, and their change stays.
     tokio::time::sleep(Duration::from_millis(20)).await;
     std::fs::write(workspace.join("art/Note.example"), "theirs").unwrap();
-    service
-        .call("commands.execute", append("!", "user"))
-        .await
-        .unwrap();
-    let conflict = service
-        .call("documents.save", document.clone())
-        .await
-        .unwrap_err();
-    assert_eq!(
-        (
-            conflict["code"].as_i64(),
-            conflict["data"]["reason"].as_str()
-        ),
-        (Some(-32015), Some("file_conflict")),
-        "{conflict}"
-    );
+    service.call("commands.execute", append("!", "user")).await.unwrap();
+    let conflict = service.call("documents.save", document.clone()).await.unwrap_err();
+    assert_eq!((conflict["code"].as_i64(), conflict["data"]["reason"].as_str()), (Some(-32015), Some("file_conflict")), "{conflict}");
     check("error", &conflict);
-    assert_eq!(
-        std::fs::read_to_string(workspace.join("art/Note.example")).unwrap(),
-        "theirs"
-    );
+    assert_eq!(std::fs::read_to_string(workspace.join("art/Note.example")).unwrap(), "theirs");
     // The document says it is in conflict; reloading takes the file.
-    let current = service
-        .call("documents.get", document.clone())
-        .await
-        .unwrap();
-    assert_eq!(
-        (current["conflict"].as_bool(), current["dirty"].as_bool()),
-        (Some(true), Some(true)),
-        "{current}"
-    );
-    let reloaded = service
-        .call("documents.reload", document.clone())
-        .await
-        .unwrap();
+    let current = service.call("documents.get", document.clone()).await.unwrap();
+    assert_eq!((current["conflict"].as_bool(), current["dirty"].as_bool()), (Some(true), Some(true)), "{current}");
+    let reloaded = service.call("documents.reload", document.clone()).await.unwrap();
     check("document", &reloaded);
-    assert_eq!(
-        (reloaded["conflict"].as_bool(), reloaded["dirty"].as_bool()),
-        (Some(false), Some(false)),
-        "{reloaded}"
-    );
+    assert_eq!((reloaded["conflict"].as_bool(), reloaded["dirty"].as_bool()), (Some(false), Some(false)), "{reloaded}");
     // A change outside the kits, told to the service, puts a dirty document in conflict at once.
-    service
-        .call("commands.execute", append("?", "user"))
-        .await
-        .unwrap();
+    service.call("commands.execute", append("?", "user")).await.unwrap();
     tokio::time::sleep(Duration::from_millis(20)).await;
     std::fs::write(workspace.join("art/Note.example"), "theirs again").unwrap();
-    service
-        .call(
-            "documents.changedOnDisk",
-            json!({ "path": "art/Note.example" }),
-        )
-        .await
-        .unwrap();
-    let told = service
-        .call("documents.get", document.clone())
-        .await
-        .unwrap();
+    service.call("documents.changedOnDisk", json!({ "path": "art/Note.example" })).await.unwrap();
+    let told = service.call("documents.get", document.clone()).await.unwrap();
     assert_eq!(told["conflict"], true, "{told}");
-    service
-        .call("documents.reload", document.clone())
-        .await
-        .unwrap();
+    service.call("documents.reload", document.clone()).await.unwrap();
 
     // Nothing outside the workspace or hidden; a new document never replaces a file.
     for path in ["../escape.example", ".kition/drafts/a.example"] {
-        let refused = service
-            .call("documents.open", json!({ "path": path }))
-            .await
-            .unwrap_err();
-        assert_eq!(
-            refused["data"]["reason"], "file_not_allowed",
-            "{path}: {refused}"
-        );
+        let refused = service.call("documents.open", json!({ "path": path })).await.unwrap_err();
+        assert_eq!(refused["data"]["reason"], "file_not_allowed", "{path}: {refused}");
         check("error", &refused);
     }
-    let created = service
-        .call("documents.create", json!({ "path": "art/Note.example" }))
-        .await
-        .unwrap();
+    let created = service.call("documents.create", json!({ "path": "art/Note.example" })).await.unwrap();
     assert_eq!(created["path"], "art/Note 2.example");
     assert!(workspace.join("art/Note 2.example").is_file());
 
-    let preview = service
-        .call(
-            "documents.preview",
-            json!({ "kit": "kit.example", "documentId": created["documentId"], "maxSize": 64 }),
-        )
-        .await
-        .unwrap();
+    let preview = service.call("documents.preview", json!({ "kit": "kit.example", "documentId": created["documentId"], "maxSize": 64 })).await.unwrap();
     check("previewResult", &preview);
-    let commands = service
-        .call(
-            "command.list",
-            json!({ "kit": "kit.example", "documentId": created["documentId"] }),
-        )
-        .await
-        .unwrap();
+    let commands = service.call("command.list", json!({ "kit": "kit.example", "documentId": created["documentId"] })).await.unwrap();
     check("commandsListResult", &commands);
-    assert!(
-        commands["commands"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|command| command["id"] == "text.append")
-    );
-    let unknown = service
-        .call("documents.open", json!({ "path": "art/a.unknown" }))
-        .await
-        .unwrap_err();
+    assert!(commands["commands"].as_array().unwrap().iter().any(|command| command["id"] == "text.append"));
+    let unknown = service.call("documents.open", json!({ "path": "art/a.unknown" })).await.unwrap_err();
     assert_eq!(unknown["data"]["reason"], "invalid_path", "{unknown}");
     check("error", &unknown);
     let missing = service.call("no.such.method", json!({})).await.unwrap_err();
@@ -305,19 +173,13 @@ async fn a_host_opens_edits_and_saves_by_path_and_hears_of_conflicts() {
     let schema: Value = serde_json::from_str(SCHEMA).unwrap();
     for method in schema["methods"].as_object().unwrap().keys() {
         if let Err(error) = service.call(method, json!({})).await {
-            assert_ne!(
-                error["code"], -32601,
-                "{method} is in the schema but not served"
-            );
+            assert_ne!(error["code"], -32601, "{method} is in the schema but not served");
         }
     }
 
     // Closing standard input ends the service and its kits.
     drop(service.stdin.take());
-    let status = tokio::time::timeout(Duration::from_secs(15), service.child.wait())
-        .await
-        .unwrap()
-        .unwrap();
+    let status = tokio::time::timeout(Duration::from_secs(15), service.child.wait()).await.unwrap().unwrap();
     assert!(status.success(), "{status}");
 }
 
@@ -342,22 +204,8 @@ async fn the_service_answers_on_the_default_thread_stack() {
         .unwrap();
     let stdin = child.stdin.take();
     let stdout = BufReader::new(child.stdout.take().unwrap()).lines();
-    let mut service = Service {
-        child,
-        stdin,
-        stdout,
-        next: 0,
-    };
-    let initialized = service
-        .call(
-            "kits.initialize",
-            json!({ "client": { "name": "test", "version": "0" } }),
-        )
-        .await
-        .unwrap();
+    let mut service = Service { child, stdin, stdout, next: 0 };
+    let initialized = service.call("kits.initialize", json!({ "client": { "name": "test", "version": "0" } })).await.unwrap();
     assert_eq!(initialized["kits"], json!([]));
-    assert_eq!(
-        service.call("kits.ping", json!({})).await.unwrap(),
-        json!({})
-    );
+    assert_eq!(service.call("kits.ping", json!({})).await.unwrap(), json!({}));
 }
