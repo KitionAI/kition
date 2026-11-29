@@ -225,7 +225,7 @@ async fn calls_a_real_kit_and_returns_its_preview() {
         );
         assert!(result["structuredContent"]["types"].is_string(), "{result}");
     }
-    // Diagnostics of the real kit, or a clear `unsupported` when its build predates `document.check`.
+    // Diagnostics of the real kit, or a clear `unsupported` when its build predates `file.check`.
     let (_, checked) = post(&app, json!({ "jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": { "name": "vector_check", "arguments": { "path": "art/Drawing.kvector" } } })).await;
     let result = &checked["result"];
     conforms(&listed, "vector_check", result);

@@ -14,11 +14,7 @@ pub(crate) struct Activity {
 
 impl Default for Activity {
     fn default() -> Self {
-        Self {
-            active: 0,
-            last: std::time::Instant::now(),
-            stopped: false,
-        }
+        Self { active: 0, last: std::time::Instant::now(), stopped: false }
     }
 }
 
@@ -58,13 +54,8 @@ impl Documents {
     pub(crate) fn reserve(&self, key: &str) -> Ticket {
         let mut tails = self.tails.lock().unwrap_or_else(PoisonError::into_inner);
         let (done, next) = tokio::sync::watch::channel(false);
-        let previous = tails
-            .insert(key.to_owned(), next)
-            .unwrap_or_else(|| tokio::sync::watch::channel(true).1);
-        Ticket {
-            previous,
-            done: Some(done),
-        }
+        let previous = tails.insert(key.to_owned(), next).unwrap_or_else(|| tokio::sync::watch::channel(true).1);
+        Ticket { previous, done: Some(done) }
     }
 }
 
@@ -100,53 +91,30 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Self {
-            call_timeout: Duration::from_secs(120),
-            idle_timeout: Duration::from_secs(600),
-            memory_limit_bytes: None,
-        }
+        Self { call_timeout: Duration::from_secs(120), idle_timeout: Duration::from_secs(600), memory_limit_bytes: None }
     }
 }
 
 impl Limits {
     pub fn set_flag(&mut self, flag: &str, value: &str) -> Result<(), String> {
-        let number = value
-            .parse::<u64>()
-            .ok()
-            .filter(|number| *number > 0)
-            .ok_or_else(|| format!("{flag} needs a positive integer"))?;
+        let number = value.parse::<u64>().ok().filter(|number| *number > 0).ok_or_else(|| format!("{flag} needs a positive integer"))?;
         match flag {
             "--call-timeout-secs" => self.call_timeout = Duration::from_secs(number),
             "--idle-timeout-secs" => self.idle_timeout = Duration::from_secs(number),
-            "--memory-limit-mib" => {
-                self.memory_limit_bytes = Some(
-                    number
-                        .checked_mul(1024 * 1024)
-                        .ok_or("memory limit is too large")?,
-                )
-            }
+            "--memory-limit-mib" => self.memory_limit_bytes = Some(number.checked_mul(1024 * 1024).ok_or("memory limit is too large")?),
             _ => return Err(format!("unknown resource setting {flag}")),
         }
-        if std::time::Instant::now()
-            .checked_add(self.call_timeout.max(self.idle_timeout))
-            .is_none()
-        {
+        if std::time::Instant::now().checked_add(self.call_timeout.max(self.idle_timeout)).is_none() {
             return Err(format!("{flag} is too large"));
         }
         Ok(())
     }
 
     pub fn validate(self) -> Result<Self, String> {
-        if self.call_timeout.is_zero()
-            || self.idle_timeout.is_zero()
-            || self.memory_limit_bytes == Some(0)
-        {
+        if self.call_timeout.is_zero() || self.idle_timeout.is_zero() || self.memory_limit_bytes == Some(0) {
             return Err("call timeout, idle timeout and memory limit must be positive".into());
         }
-        if std::time::Instant::now()
-            .checked_add(self.call_timeout.max(self.idle_timeout))
-            .is_none()
-        {
+        if std::time::Instant::now().checked_add(self.call_timeout.max(self.idle_timeout)).is_none() {
             return Err("call timeout or idle timeout is too large".into());
         }
         if let Some(bytes) = self.memory_limit_bytes {
@@ -161,8 +129,7 @@ impl Limits {
         if method == "kit.shutdown" {
             return kition_kit_process_protocol::launch::SHUTDOWN_TIMEOUT.min(self.call_timeout);
         }
-        kition_kit_process_protocol::launch::request_timeout(method)
-            .map_or(self.call_timeout, |limit| limit.min(self.call_timeout))
+        kition_kit_process_protocol::launch::request_timeout(method).map_or(self.call_timeout, |limit| limit.min(self.call_timeout))
     }
 }
 
@@ -173,33 +140,16 @@ mod tests {
     #[test]
     fn every_method_has_a_deadline() {
         let limits = Limits::default();
-        for method in ["file.open", "file.save", "commands.execute", "model.batch"] {
+        for method in ["file.open", "file.save", "command.execute", "model.batch"] {
             assert!(!limits.deadline(method).is_zero());
             assert!(limits.deadline(method) <= limits.call_timeout);
         }
         assert_eq!(limits.deadline("kit.initialize"), Duration::from_secs(10));
         assert_eq!(limits.deadline("kit.shutdown"), Duration::from_secs(5));
-        let short = Limits {
-            call_timeout: Duration::from_secs(2),
-            ..limits
-        };
+        let short = Limits { call_timeout: Duration::from_secs(2), ..limits };
         assert_eq!(short.deadline("kit.initialize"), Duration::from_secs(2));
-        assert!(
-            Limits {
-                call_timeout: Duration::ZERO,
-                ..limits
-            }
-            .validate()
-            .is_err()
-        );
-        assert!(
-            Limits {
-                call_timeout: Duration::MAX,
-                ..limits
-            }
-            .validate()
-            .is_err()
-        );
+        assert!(Limits { call_timeout: Duration::ZERO, ..limits }.validate().is_err());
+        assert!(Limits { call_timeout: Duration::MAX, ..limits }.validate().is_err());
     }
 
     #[tokio::test]
@@ -224,11 +174,7 @@ mod tests {
         assert!(!idle_due(1, limit * 2, limit));
         assert!(!idle_due(0, limit - Duration::from_nanos(1), limit));
         assert!(idle_due(0, limit, limit));
-        let activity = Mutex::new(Activity {
-            active: 1,
-            last: std::time::Instant::now(),
-            stopped: false,
-        });
+        let activity = Mutex::new(Activity { active: 1, last: std::time::Instant::now(), stopped: false });
         drop(Lease(&activity));
         assert_eq!(activity.lock().unwrap().active, 0);
     }
@@ -245,10 +191,6 @@ mod tests {
         for value in ["0", "-1", "x", "1.5"] {
             assert!(limits.set_flag("--call-timeout-secs", value).is_err());
         }
-        assert!(
-            limits
-                .set_flag("--memory-limit-mib", "18446744073709551615")
-                .is_err()
-        );
+        assert!(limits.set_flag("--memory-limit-mib", "18446744073709551615").is_err());
     }
 }

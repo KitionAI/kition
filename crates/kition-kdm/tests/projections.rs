@@ -15,17 +15,8 @@ fn nested_projected_trees_and_owning_refs_are_read_without_replica_storage() {
         "Section":{"projected":true,"fields":{"name":{"kind":"string"},"body":{"kind":"ref","of":"Body","owns":true}},"projectedOps":{"create":{"command":"section.create"}}},
         "Body":{"projected":true,"fields":{"text":{"kind":"string"}},"projectedOps":{"create":{"command":"body.create"},"ref.set":{"command":"body.attach","params":{"id":"target","in":"in"}}}}
     }}).to_string()).expect("tree and owning-ref projection schema");
-    let mut replica =
-        Replica::create(std::sync::Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
-    replica
-        .transact(&Origin::agent("test"), |tx| {
-            tx.create_with_id(
-                "Document",
-                &ObjectId::from_string("doc"),
-                Default::default(),
-            )
-        })
-        .unwrap();
+    let mut replica = Replica::create(std::sync::Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
+    replica.transact(&Origin::agent("test"), |tx| tx.create_with_id("Document", &ObjectId::from_string("doc"), Default::default())).unwrap();
     let projected: Vec<kition_kdm::projection::ProjectedObject> = serde_json::from_value(json!([
         {"id":"section","type":"Section","fields":{"name":"Parent"},"at":{"parent":"doc","field":"sections","index":0}},
         {"id":"nested","type":"Section","fields":{"name":"Child"},"at":{"parent":"doc","field":"sections","node":"section","index":0}},
@@ -33,33 +24,17 @@ fn nested_projected_trees_and_owning_refs_are_read_without_replica_storage() {
     ]))
     .unwrap();
     let view = kition_kdm::projection::View::read(&replica, projected.clone()).unwrap();
-    assert_eq!(
-        view.state["objects"]["doc"]["sections"],
-        json!([{"object":"section","children":[{"object":"nested","children":[]}]}])
-    );
+    assert_eq!(view.state["objects"]["doc"]["sections"], json!([{"object":"section","children":[{"object":"nested","children":[]}]}]));
     assert_eq!(view.state["objects"]["nested"]["body"], "body");
     assert_eq!(view.state["objects"]["section"]["body"], Value::Null);
     assert!(replica.objects_of_type("Section").is_empty());
     for (ty, destination) in [("Section", "root.sections"), ("Body", "nested.body")] {
         assert!(
-            kition_kdm::projection::route(
-                replica.schema(),
-                &view,
-                "doc",
-                &json!({"op":"create","type":ty,"in":destination,"fields":{}})
-            )
-            .unwrap()
-            .is_some()
+            kition_kdm::projection::route(replica.schema(), &view, "doc", &json!({"op":"create","type":ty,"in":destination,"fields":{}})).unwrap().is_some()
         );
     }
-    let attach = kition_kdm::projection::route(
-        replica.schema(),
-        &view,
-        "doc",
-        &json!({"op":"set","target":"section","field":"body","value":"body"}),
-    )
-    .unwrap()
-    .unwrap();
+    let attach =
+        kition_kdm::projection::route(replica.schema(), &view, "doc", &json!({"op":"set","target":"section","field":"body","value":"body"})).unwrap().unwrap();
     assert_eq!(attach.command, "body.attach");
     assert_eq!(attach.params, json!({"id":"body","in":"section.body"}));
     let mut cycle = projected.clone();
@@ -76,16 +51,10 @@ fn nested_projected_trees_and_owning_refs_are_read_without_replica_storage() {
 fn projected_ownership_accepts_trees_and_owning_refs() {
     let target = Lines::new();
     let schema = json!({"kdm":1,"kit":"kit.projected","schemaVersion":1,"root":"Document","types":batch::describe(&target.0)["types"]});
-    for field in [
-        json!({"kind":"tree","of":"Line"}),
-        json!({"kind":"ref","of":"Line","owns":true}),
-    ] {
+    for field in [json!({"kind":"tree","of":"Line"}), json!({"kind":"ref","of":"Line","owns":true})] {
         let mut invalid = schema.clone();
         invalid["types"]["Document"]["fields"]["lines"] = field;
-        assert!(
-            Schema::parse(&invalid.to_string()).is_ok(),
-            "projected containment must support tree and owning-ref fields"
-        );
+        assert!(Schema::parse(&invalid.to_string()).is_ok(), "projected containment must support tree and owning-ref fields");
     }
 }
 
@@ -93,23 +62,11 @@ fn projected_ownership_accepts_trees_and_owning_refs() {
 fn projected_create_respects_read_only_destinations() {
     let target = Lines::new();
     let mut schema = target.0.schema().clone();
-    schema
-        .types
-        .get_mut("Document")
-        .unwrap()
-        .fields
-        .get_mut("lines")
-        .unwrap()
-        .read_only = true;
+    schema.types.get_mut("Document").unwrap().fields.get_mut("lines").unwrap().read_only = true;
     let view = kition_kdm::projection::View::read(&target.0, target.projections()).unwrap();
-    let error = kition_kdm::projection::route(
-        &schema,
-        &view,
-        "doc",
-        &json!({"op":"create","type":"Line","in":"root.lines","fields":{"text":"New"}}),
-    )
-    .err()
-    .expect("read-only destination must refuse");
+    let error = kition_kdm::projection::route(&schema, &view, "doc", &json!({"op":"create","type":"Line","in":"root.lines","fields":{"text":"New"}}))
+        .err()
+        .expect("read-only destination must refuse");
     assert_eq!(error.code, batch::BatchErrorCode::ReadOnly);
 }
 
@@ -120,30 +77,16 @@ fn projected_types_cannot_enter_through_snapshots_or_remote_changes() {
     let mut stored = target.0.schema().clone();
     stored.types.get_mut("Line").unwrap().projected = false;
     stored.types.get_mut("Line").unwrap().projected_ops.clear();
-    let mut writer = Replica::load(
-        std::sync::Arc::new(stored),
-        &target.0.snapshot().unwrap(),
-        ActorId::random(),
-    )
-    .unwrap();
+    let mut writer = Replica::load(std::sync::Arc::new(stored), &target.0.snapshot().unwrap(), ActorId::random()).unwrap();
     writer
         .transact(&Origin::agent("writer"), |tx| {
-            tx.create_with_id(
-                "Line",
-                &ObjectId::from_string("forged"),
-                json!({"text":"stored"}).as_object().unwrap().clone(),
-            )?;
+            tx.create_with_id("Line", &ObjectId::from_string("forged"), json!({"text":"stored"}).as_object().unwrap().clone())?;
             Ok(())
         })
         .unwrap();
     assert!(Replica::load(projected, &writer.snapshot().unwrap(), ActorId::random()).is_err());
     let before = target.0.state_json().unwrap();
-    assert!(
-        target
-            .0
-            .import_changes(&writer.export_changes(&target.0.version()).unwrap())
-            .is_err()
-    );
+    assert!(target.0.import_changes(&writer.export_changes(&target.0.version()).unwrap()).is_err());
     assert_eq!(target.0.state_json().unwrap(), before);
 }
 
@@ -162,18 +105,10 @@ impl Lines {
             .to_string(),
         )
         .unwrap();
-        let mut replica =
-            Replica::create(std::sync::Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
+        let mut replica = Replica::create(std::sync::Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
         replica
             .transact(&Origin::agent("test"), |tx| {
-                tx.create_with_id(
-                    "Document",
-                    &ObjectId::from_string("doc"),
-                    json!({"text":"a=Alpha\nb=Beta"})
-                        .as_object()
-                        .unwrap()
-                        .clone(),
-                )?;
+                tx.create_with_id("Document", &ObjectId::from_string("doc"), json!({"text":"a=Alpha\nb=Beta"}).as_object().unwrap().clone())?;
                 Ok(())
             })
             .unwrap();
@@ -197,19 +132,13 @@ impl Lines {
 }
 
 impl BatchTarget for Lines {
-    fn projected_objects(
-        &mut self,
-    ) -> Result<Vec<kition_kdm::projection::ProjectedObject>, BatchError> {
+    fn projected_objects(&mut self) -> Result<Vec<kition_kdm::projection::ProjectedObject>, BatchError> {
         Ok(self.projections())
     }
     fn replica(&mut self) -> Result<&Replica, BatchError> {
         Ok(&self.0)
     }
-    fn transact(
-        &mut self,
-        origin: &Origin,
-        write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), BatchError>,
-    ) -> Result<(), BatchError> {
+    fn transact(&mut self, origin: &Origin, write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), BatchError>) -> Result<(), BatchError> {
         batch::transact_replica(&mut self.0, origin, write)
     }
     fn command(&mut self, id: &str, params: Value, origin: &Origin) -> Result<Value, String> {
@@ -218,9 +147,7 @@ impl BatchTarget for Lines {
         let at = lines.iter().position(|line| line.id == target);
         match id {
             "line.set" => {
-                lines[at.ok_or("no line")?]
-                    .fields
-                    .insert("text".into(), params["text"].clone());
+                lines[at.ok_or("no line")?].fields.insert("text".into(), params["text"].clone());
             }
             "line.delete" => {
                 lines.remove(at.ok_or("no line")?);
@@ -228,10 +155,7 @@ impl BatchTarget for Lines {
             "line.add" => {
                 lines.insert(
                     params["at"].as_u64().map_or(lines.len(), |at| at as usize),
-                    serde_json::from_value(
-                        json!({"id":target,"type":"Line","fields":{"text":params["text"]}}),
-                    )
-                    .unwrap(),
+                    serde_json::from_value(json!({"id":target,"type":"Line","fields":{"text":params["text"]}})).unwrap(),
                 );
             }
             "line.move" => {
@@ -240,16 +164,8 @@ impl BatchTarget for Lines {
             }
             _ => return Err("undeclared command".into()),
         }
-        let text = lines
-            .iter()
-            .map(|line| format!("{}={}", line.id, line.fields["text"].as_str().unwrap()))
-            .collect::<Vec<_>>()
-            .join("\n");
-        self.0
-            .transact(origin, |tx| {
-                tx.set(&ObjectId::from_string("doc"), "text", json!(text))
-            })
-            .map_err(|e| e.to_string())?;
+        let text = lines.iter().map(|line| format!("{}={}", line.id, line.fields["text"].as_str().unwrap())).collect::<Vec<_>>().join("\n");
+        self.0.transact(origin, |tx| tx.set(&ObjectId::from_string("doc"), "text", json!(text))).map_err(|e| e.to_string())?;
         Ok(json!({"id":target}))
     }
 }
@@ -257,11 +173,7 @@ impl BatchTarget for Lines {
 #[test]
 fn batch_reads_projected_objects_and_virtual_membership() {
     let mut target = Lines::new();
-    let read = batch::run(
-        &mut target,
-        &json!({"ops":[],"objects":true,"load":[{"target":"root"}]}),
-    )
-    .unwrap();
+    let read = batch::run(&mut target, &json!({"ops":[],"objects":true,"load":[{"target":"root"}]})).unwrap();
     assert_eq!(read["loaded"][0]["fields"]["lines"], json!(["a", "b"]));
     let read = batch::run(&mut target, &json!({"ops":[],"load":[{"target":"a"}]})).unwrap();
     assert_eq!(read["loaded"][0]["fields"]["text"], "Alpha");
@@ -272,27 +184,13 @@ fn batch_reads_projected_objects_and_virtual_membership() {
 #[test]
 fn projected_edits_use_commands_and_bind_created_ids() {
     let mut moving = Lines::new();
-    batch::run(
-        &mut moving,
-        &json!({"ops":[{"op":"create","type":"Line","id":"c","fields":{"text":"Third"}}]}),
-    )
-    .unwrap();
-    let before_move = kition_kdm::projection::View::read(&moving.0, moving.projections())
-        .unwrap()
-        .state;
-    batch::run(
-        &mut moving,
-        &json!({"ops":[{"op":"list.move","target":"root","field":"lines","from":0,"to":2}]}),
-    )
-    .unwrap();
-    let after_move = kition_kdm::projection::View::read(&moving.0, moving.projections())
-        .unwrap()
-        .state;
+    batch::run(&mut moving, &json!({"ops":[{"op":"create","type":"Line","id":"c","fields":{"text":"Third"}}]})).unwrap();
+    let before_move = kition_kdm::projection::View::read(&moving.0, moving.projections()).unwrap().state;
+    batch::run(&mut moving, &json!({"ops":[{"op":"list.move","target":"root","field":"lines","from":0,"to":2}]})).unwrap();
+    let after_move = kition_kdm::projection::View::read(&moving.0, moving.projections()).unwrap().state;
     let move_diff = kition_kdm::diff::diff_states(&before_move, &after_move).to_json();
     let mut target = Lines::new();
-    let before = kition_kdm::projection::View::read(&target.0, target.projections())
-        .unwrap()
-        .state;
+    let before = kition_kdm::projection::View::read(&target.0, target.projections()).unwrap().state;
     let answer = batch::run(
         &mut target,
         &json!({"ops":[
@@ -307,47 +205,14 @@ fn projected_edits_use_commands_and_bind_created_ids() {
     assert_eq!(answer["refs"]["$line"], "c");
     assert_eq!(answer["loaded"][0]["fields"]["text"], "Bound");
     assert_eq!(answer["loaded"][1]["fields"]["lines"], json!(["c", "a"]));
-    let after = kition_kdm::projection::View::read(&target.0, target.projections())
-        .unwrap()
-        .state;
+    let after = kition_kdm::projection::View::read(&target.0, target.projections()).unwrap().state;
     let diff = kition_kdm::diff::diff_states(&before, &after).to_json();
-    assert!(
-        diff["created"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|item| item["id"] == "c"),
-        "{diff}"
-    );
-    assert!(
-        diff["deleted"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|item| item["id"] == "b"),
-        "{diff}"
-    );
-    assert!(
-        diff["changed"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|item| item["id"] == "a"),
-        "{diff}"
-    );
-    assert!(
-        move_diff["moved"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|item| item["id"] == "a"),
-        "{move_diff}"
-    );
+    assert!(diff["created"].as_array().unwrap().iter().any(|item| item["id"] == "c"), "{diff}");
+    assert!(diff["deleted"].as_array().unwrap().iter().any(|item| item["id"] == "b"), "{diff}");
+    assert!(diff["changed"].as_array().unwrap().iter().any(|item| item["id"] == "a"), "{diff}");
+    assert!(move_diff["moved"].as_array().unwrap().iter().any(|item| item["id"] == "a"), "{move_diff}");
     assert!(target.0.objects_of_type("Line").is_empty());
-    assert_eq!(
-        target.0.state_json().unwrap()["objects"]["doc"]["lines"],
-        json!([])
-    );
+    assert_eq!(target.0.state_json().unwrap()["objects"]["doc"]["lines"], json!([]));
 }
 
 #[test]
@@ -358,14 +223,7 @@ fn incomplete_or_ambiguous_projections_and_unmapped_writes_refuse() {
         batch::run(&mut target, &json!({"ops":[{"op":"text.mark","target":"a","field":"text","start":0,"end":1,"key":"bold","value":true}]})).unwrap_err();
     assert_eq!(error.code, batch::BatchErrorCode::ReadOnly);
     assert_eq!(before, target.0.state_json().unwrap());
-    for change in [
-        "duplicate",
-        "missing-field",
-        "gap",
-        "shadow",
-        "wrong-type",
-        "wrong-container",
-    ] {
+    for change in ["duplicate", "missing-field", "gap", "shadow", "wrong-type", "wrong-container"] {
         let mut objects = target.projections();
         match change {
             "duplicate" => objects.push(objects[0].clone()),
@@ -375,10 +233,7 @@ fn incomplete_or_ambiguous_projections_and_unmapped_writes_refuse() {
             "wrong-type" => objects[0].ty = "Document".into(),
             _ => objects[0].at.as_mut().unwrap().field = "text".into(),
         }
-        assert!(
-            kition_kdm::projection::View::read(&target.0, objects).is_err(),
-            "{change}"
-        );
+        assert!(kition_kdm::projection::View::read(&target.0, objects).is_err(), "{change}");
     }
 }
 
@@ -391,31 +246,13 @@ fn projected_types_are_declared_without_storing_their_objects() {
         }}
     }});
     let parsed = Schema::parse(&schema.to_string());
-    assert!(
-        parsed.is_ok(),
-        "a kit can declare computed types: {parsed:?}"
-    );
+    assert!(parsed.is_ok(), "a kit can declare computed types: {parsed:?}");
     let schema = parsed.unwrap();
-    let mut replica = kition_kdm::Replica::create(
-        std::sync::Arc::new(schema),
-        kition_kdm::DocId::new(),
-        kition_kdm::ActorId::random(),
-    )
-    .unwrap();
+    let mut replica = kition_kdm::Replica::create(std::sync::Arc::new(schema), kition_kdm::DocId::new(), kition_kdm::ActorId::random()).unwrap();
     let before = replica.state_json().unwrap();
-    let error = replica
-        .transact(&Origin::agent("test"), |tx| {
-            tx.create(
-                "Line",
-                json!({"text":"Never stored"}).as_object().unwrap().clone(),
-            )
-            .map(|_| ())
-        })
-        .unwrap_err();
+    let error =
+        replica.transact(&Origin::agent("test"), |tx| tx.create("Line", json!({"text":"Never stored"}).as_object().unwrap().clone()).map(|_| ())).unwrap_err();
     assert!(error.to_string().contains("never stored"), "{error}");
     assert_eq!(before, replica.state_json().unwrap());
-    assert_eq!(
-        kition_kdm::batch::describe(&replica)["types"]["Line"]["projected"],
-        true
-    );
+    assert_eq!(kition_kdm::batch::describe(&replica)["types"]["Line"]["projected"], true);
 }

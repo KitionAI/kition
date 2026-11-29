@@ -68,8 +68,8 @@
     "protocol": "kition-kit/1",
     "features": [
       "view.describe",
-      "document.check",
-      "document.identity",
+      "file.check",
+      "file.identity",
       "model.open",
       "model.import",
       "model.export",
@@ -97,7 +97,7 @@
   },
   "model": {
     "schema": "crates/kdm/kdm-model/model/schema.json",
-    "schemaVersion": 2
+    "schemaVersion": 1
   },
   "collaboration": {
     "merge": ["structured", "rich-text"],

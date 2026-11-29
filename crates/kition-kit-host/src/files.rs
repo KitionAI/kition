@@ -1,7 +1,7 @@
 // Copied from kition-sdk crates/kition-kit-host/src/files.rs by scripts/sync-kit-host.mjs; change it there, not here.
 //! File grants for kits (Kition platform `KitFiles 1.1`): a host's grant table and the files it
 //! serves through them, to kit editor pages (Kit UI `files/*`) and to headless kits (Kit Process
-//! Protocol `files.*`, [`crate::KitFiles`]).
+//! Protocol `storage.*`, [`crate::KitFiles`]).
 //!
 //! A **session** is one kit editor page or one headless host connection. It is
 //! bound to a kit, a person (the principal), the document it opened, and the kit manifest's
@@ -13,7 +13,7 @@
 //! Every path is confined to the workspace: no `..`, no hidden segment (`.kition/` among them),
 //! and no link that leads out of the workspace or into a hidden folder (H3, LR2, FA8). A file the
 //! kit may not see is refused the same way whether it exists or not; only a path that passes every
-//! one of those checks and names nothing is "not found" (`files.resolve`). Writes are staged in a
+//! one of those checks and names nothing is "not found" (`storage.resolve`). Writes are staged in a
 //! temporary file beside the target and commit atomically (FA9); a `create` handle never replaces
 //! a file (H5). Every grant, commit, release, and revocation is recorded in the session's log.
 
@@ -73,7 +73,7 @@ pub enum Flow {
     /// The document file the host opens in a headless kit, or saves it to (Kit Process Protocol
     /// `file.open`, `saveAs`, `export`): the host chose it, under the kit's formats.
     Document,
-    /// A file a document refers to, resolved from its stored path (`files.resolve`, E5): `read`.
+    /// A file a document refers to, resolved from its stored path (`storage.resolve`, E5): `read`.
     Lent,
 }
 
@@ -261,12 +261,7 @@ pub struct GrantLimits {
 
 impl Default for GrantLimits {
     fn default() -> Self {
-        Self {
-            per_grant: 4 << 30,
-            per_session: 16 << 30,
-            idle: Duration::from_secs(12 * 60 * 60),
-            read_chunk: 8 << 20,
-        }
+        Self { per_grant: 4 << 30, per_session: 16 << 30, idle: Duration::from_secs(12 * 60 * 60), read_chunk: 8 << 20 }
     }
 }
 
@@ -392,11 +387,7 @@ struct Session {
 /// The log entry of `event` on `grant` in the session of `kit` and `principal`.
 fn log_entry(kit: &str, principal: &str, event: GrantEvent, grant: &Grant) -> GrantLogEntry {
     let entry = GrantLogEntry {
-        at: SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| {
-                u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
-            }),
+        at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX)),
         event,
         handle: grant.handle.clone(),
         flow: grant.flow,
@@ -435,15 +426,12 @@ impl Session {
     }
 
     fn granted(&mut self, handle: &str) -> Result<&mut Grant, FileError> {
-        self.grants.get_mut(handle).ok_or_else(|| {
-            FileError::NotGranted("this handle was not granted to this session".into())
-        })
+        self.grants.get_mut(handle).ok_or_else(|| FileError::NotGranted("this handle was not granted to this session".into()))
     }
 
     fn may_read(&self, name: &str, accept: &[String]) -> bool {
         let extension = extension_of(name);
-        self.manifest.read.contains(&extension)
-            && (accept.is_empty() || accept.contains(&extension))
+        self.manifest.read.contains(&extension) && (accept.is_empty() || accept.contains(&extension))
     }
 
     fn may_create(&self, name: &str) -> bool {
@@ -465,11 +453,7 @@ fn unavailable() -> FileError {
 
 impl GrantStore {
     pub fn new(workspace: Option<PathBuf>) -> Self {
-        Self {
-            workspace,
-            limits: Mutex::new(GrantLimits::default()),
-            sessions: Mutex::default(),
-        }
+        Self { workspace, limits: Mutex::new(GrantLimits::default()), sessions: Mutex::default() }
     }
 
     /// Changes the caps and lifetimes for grants made from now on and sessions still open.
@@ -482,9 +466,7 @@ impl GrantStore {
     }
 
     fn workspace(&self) -> Result<&Path, FileError> {
-        self.workspace
-            .as_deref()
-            .ok_or_else(|| FileError::NotAllowed("open a workspace folder first".into()))
+        self.workspace.as_deref().ok_or_else(|| FileError::NotAllowed("open a workspace folder first".into()))
     }
 
     /// Opens a session for a kit's editor page.
@@ -499,10 +481,7 @@ impl GrantStore {
                 if !path.is_file() {
                     return Err(unavailable());
                 }
-                (
-                    relative_to(workspace, &path),
-                    path.parent().map(Path::to_path_buf),
-                )
+                (relative_to(workspace, &path), path.parent().map(Path::to_path_buf))
             }
             None => (None, None),
         };
@@ -529,9 +508,7 @@ impl GrantStore {
     /// (FA4, FA9). Answers the revoked handles; an unknown session has none.
     pub fn end_session(&self, session: &str, principal: &str) -> Vec<String> {
         let mut sessions = self.sessions();
-        let owned = sessions
-            .get(session)
-            .is_some_and(|found| found.principal == principal);
+        let owned = sessions.get(session).is_some_and(|found| found.principal == principal);
         if !owned {
             return Vec::new();
         }
@@ -550,14 +527,7 @@ impl GrantStore {
     /// What a session holds now, and its grant log (FA16).
     pub fn view(&self, session: &str, principal: &str) -> Result<SessionView, FileError> {
         self.with_session(session, principal, |id, session| {
-            let mut grants: Vec<GrantView> = session
-                .grants
-                .values()
-                .map(|grant| GrantView {
-                    stat: grant.stat(),
-                    flow: grant.flow,
-                })
-                .collect();
+            let mut grants: Vec<GrantView> = session.grants.values().map(|grant| GrantView { stat: grant.stat(), flow: grant.flow }).collect();
             grants.sort_by(|a, b| a.stat.handle.cmp(&b.stat.handle));
             Ok(SessionView {
                 session: id.to_owned(),
@@ -572,12 +542,7 @@ impl GrantStore {
 
     /// Grants a handle on a file or folder the host chose: the person's pick or drop, or a file
     /// an agent's command names (FA6, FA8, FA13, FA17, K15).
-    pub fn grant(
-        &self,
-        session: &str,
-        principal: &str,
-        request: GrantRequest<'_>,
-    ) -> Result<FileStat, FileError> {
+    pub fn grant(&self, session: &str, principal: &str, request: GrantRequest<'_>) -> Result<FileStat, FileError> {
         let mut rights: Vec<Right> = Vec::new();
         for right in request.rights {
             if !rights.contains(right) {
@@ -585,14 +550,9 @@ impl GrantStore {
             }
         }
         if rights.is_empty() {
-            return Err(FileError::BadParams(
-                "rights lists at least one right".into(),
-            ));
+            return Err(FileError::BadParams("rights lists at least one right".into()));
         }
-        if matches!(
-            request.flow,
-            Flow::Create | Flow::List | Flow::Document | Flow::Lent
-        ) {
+        if matches!(request.flow, Flow::Create | Flow::List | Flow::Document | Flow::Lent) {
             return Err(FileError::BadParams("flow is pick, drop, or agent".into()));
         }
         let path = self.confine(request.path)?;
@@ -669,43 +629,24 @@ impl GrantStore {
     /// and files of types the kit's manifest neither reads nor creates are not offered; folders
     /// are, to browse into. At most [`CHOICES_PER_LISTING`] entries, by name. Each choice is good
     /// for [`CHOICE_LIFETIME`] and only in this session; its path never leaves the store.
-    pub fn choices(
-        &self,
-        session: &str,
-        principal: &str,
-        folder: Option<&str>,
-    ) -> Result<Choices, FileError> {
+    pub fn choices(&self, session: &str, principal: &str, folder: Option<&str>) -> Result<Choices, FileError> {
         let workspace = self.workspace()?.to_path_buf();
         self.with_session(session, principal, |_, session| {
-            session
-                .choices
-                .retain(|_, choice| choice.offered.elapsed() <= CHOICE_LIFETIME);
+            session.choices.retain(|_, choice| choice.offered.elapsed() <= CHOICE_LIFETIME);
             let parent = match folder {
                 None => workspace.clone(),
                 Some(id) => {
-                    let choice = session.choices.get(id).ok_or_else(|| {
-                        FileError::NotGranted(
-                            "this choice was not offered to this session, or it expired".into(),
-                        )
-                    })?;
+                    let choice =
+                        session.choices.get(id).ok_or_else(|| FileError::NotGranted("this choice was not offered to this session, or it expired".into()))?;
                     if choice.kind != Kind::Folder {
                         return Err(FileError::BadParams("this choice is not a folder".into()));
                     }
                     choice.path.clone()
                 }
             };
-            let real = still_inside(&workspace, &parent)
-                .filter(|real| real.is_dir())
-                .ok_or_else(unavailable)?;
+            let real = still_inside(&workspace, &parent).filter(|real| real.is_dir()).ok_or_else(unavailable)?;
             let listed = random_id(CHOICE_PREFIX);
-            session.choices.insert(
-                listed.clone(),
-                Choice {
-                    path: parent.clone(),
-                    kind: Kind::Folder,
-                    offered: Instant::now(),
-                },
-            );
+            session.choices.insert(listed.clone(), Choice { path: parent.clone(), kind: Kind::Folder, offered: Instant::now() });
             let mut entries: Vec<(String, PathBuf)> = std::fs::read_dir(real)
                 .map_err(io)?
                 .filter_map(Result::ok)
@@ -720,49 +661,28 @@ impl GrantStore {
                 if offered.len() >= CHOICES_PER_LISTING {
                     break;
                 }
-                let Some(metadata) =
-                    still_inside(&workspace, &path).and_then(|real| std::fs::metadata(real).ok())
-                else {
+                let Some(metadata) = still_inside(&workspace, &path).and_then(|real| std::fs::metadata(real).ok()) else {
                     continue;
                 };
                 let kind = if metadata.is_dir() {
                     Kind::Folder
-                } else if metadata.is_file()
-                    && (session.may_read(&name, &[]) || session.may_create(&name))
-                {
+                } else if metadata.is_file() && (session.may_read(&name, &[]) || session.may_create(&name)) {
                     Kind::File
                 } else {
                     continue;
                 };
                 let choice = random_id(CHOICE_PREFIX);
-                session.choices.insert(
-                    choice.clone(),
-                    Choice {
-                        path,
-                        kind,
-                        offered: Instant::now(),
-                    },
-                );
+                session.choices.insert(choice.clone(), Choice { path, kind, offered: Instant::now() });
                 offered.push(ChoiceView { choice, name, kind });
             }
             if session.choices.len() > CHOICES_PER_SESSION {
-                let mut ages: Vec<(Instant, String)> = session
-                    .choices
-                    .iter()
-                    .map(|(id, choice)| (choice.offered, id.clone()))
-                    .collect();
+                let mut ages: Vec<(Instant, String)> = session.choices.iter().map(|(id, choice)| (choice.offered, id.clone())).collect();
                 ages.sort();
-                for (_, id) in ages
-                    .into_iter()
-                    .take(session.choices.len() - CHOICES_PER_SESSION)
-                {
+                for (_, id) in ages.into_iter().take(session.choices.len() - CHOICES_PER_SESSION) {
                     session.choices.remove(&id);
                 }
             }
-            Ok(Choices {
-                folder: listed,
-                choices: offered,
-            })
+            Ok(Choices { folder: listed, choices: offered })
         })
     }
 
@@ -787,32 +707,20 @@ impl GrantStore {
         }
         let workspace = self.workspace()?.to_path_buf();
         let (path, kind) = self.with_session(session, principal, |_, session| {
-            session
-                .choices
-                .retain(|_, choice| choice.offered.elapsed() <= CHOICE_LIFETIME);
-            let choice = session.choices.get(choice).ok_or_else(|| {
-                FileError::NotGranted(
-                    "this choice was not offered to this session, or it expired".into(),
-                )
-            })?;
+            session.choices.retain(|_, choice| choice.offered.elapsed() <= CHOICE_LIFETIME);
+            let choice =
+                session.choices.get(choice).ok_or_else(|| FileError::NotGranted("this choice was not offered to this session, or it expired".into()))?;
             Ok((choice.path.clone(), choice.kind))
         })?;
         let (path, kind) = match name {
             None => (path, kind),
             Some(name) => {
                 if kind != Kind::Folder {
-                    return Err(FileError::BadParams(
-                        "a new file's name goes with a folder choice".into(),
-                    ));
+                    return Err(FileError::BadParams("a new file's name goes with a folder choice".into()));
                 }
-                let plain = !name.is_empty()
-                    && name != ".."
-                    && !name.contains(['/', '\\', '\0'])
-                    && Path::new(name).components().count() == 1;
+                let plain = !name.is_empty() && name != ".." && !name.contains(['/', '\\', '\0']) && Path::new(name).components().count() == 1;
                 if !plain {
-                    return Err(FileError::BadParams(
-                        "a new file's name is one file name".into(),
-                    ));
+                    return Err(FileError::BadParams("a new file's name is one file name".into()));
                 }
                 if name.starts_with('.') {
                     return Err(unavailable());
@@ -821,86 +729,43 @@ impl GrantStore {
             }
         };
         let relative = relative_to(&workspace, &path).ok_or_else(unavailable)?;
-        self.grant(
-            session,
-            principal,
-            GrantRequest {
-                path: &relative,
-                kind,
-                rights,
-                accept,
-                flow,
-                approved: false,
-            },
-        )
+        self.grant(session, principal, GrantRequest { path: &relative, kind, rights, accept, flow, approved: false })
     }
 
     /// `files/create`: a handle with right `create` on a new file, beside the session's document
     /// or in a granted folder, under an unused name (FA7, FA15). The file appears when committed.
-    pub fn create(
-        &self,
-        session: &str,
-        principal: &str,
-        suggested_name: &str,
-        mime: Option<&str>,
-        folder: Option<&str>,
-    ) -> Result<FileStat, FileError> {
+    pub fn create(&self, session: &str, principal: &str, suggested_name: &str, mime: Option<&str>, folder: Option<&str>) -> Result<FileStat, FileError> {
         self.with_session(session, principal, |_, session| {
             let parent = match folder {
                 Some(handle) => {
                     let folder = session.granted(handle)?;
                     if folder.kind != Kind::Folder || !folder.has(Right::Create) {
-                        return Err(FileError::NotGranted(
-                            "this handle is not a folder with a create right".into(),
-                        ));
+                        return Err(FileError::NotGranted("this handle is not a folder with a create right".into()));
                     }
                     folder.path.clone()
                 }
-                None => session.beside.clone().ok_or_else(|| {
-                    FileError::BadParams("this session has no document to create beside".into())
-                })?,
+                None => session.beside.clone().ok_or_else(|| FileError::BadParams("this session has no document to create beside".into()))?,
             };
             let suggested = sanitize_file_name(suggested_name);
             if !session.may_create(&suggested) {
-                return Err(FileError::NotAllowed(format!(
-                    "the kit may not create .{} files",
-                    extension_label(&suggested)
-                )));
+                return Err(FileError::NotAllowed(format!("the kit may not create .{} files", extension_label(&suggested))));
             }
             let name = free_name(session, &parent, &suggested)?;
             let path = parent.join(&name);
-            let grant = Grant {
-                mime: mime.map(str::to_owned),
-                ..new_grant(
-                    Flow::Create,
-                    vec![Right::Create],
-                    Kind::File,
-                    name,
-                    path,
-                    Some(parent),
-                )
-            };
+            let grant = Grant { mime: mime.map(str::to_owned), ..new_grant(Flow::Create, vec![Right::Create], Kind::File, name, path, Some(parent)) };
             Ok(session.add(grant))
         })
     }
 
     /// `files/stat`.
-    pub fn stat(
-        &self,
-        session: &str,
-        principal: &str,
-        handle: &str,
-    ) -> Result<FileStat, FileError> {
+    pub fn stat(&self, session: &str, principal: &str, handle: &str) -> Result<FileStat, FileError> {
         let workspace = self.workspace()?.to_path_buf();
         self.with_session(session, principal, |_, session| {
             let grant = session.granted(handle)?;
             let creating = grant.has(Right::Create) && grant.kind == Kind::File;
             if grant.kind == Kind::File
                 && (!creating || grant.committed)
-                && let Some(metadata) = grant
-                    .reach(&workspace)
-                    .and_then(|real| std::fs::metadata(real).ok())
-                    .filter(std::fs::Metadata::is_file)
+                && let Some(metadata) = grant.reach(&workspace).and_then(|real| std::fs::metadata(real).ok()).filter(std::fs::Metadata::is_file)
             {
                 grant.version = Some(version_of(&metadata));
                 grant.size = Some(metadata.len());
@@ -910,27 +775,17 @@ impl GrantStore {
     }
 
     /// `files/read`: at most `length` bytes from `offset`, capped at the read chunk.
-    pub fn read(
-        &self,
-        session: &str,
-        principal: &str,
-        handle: &str,
-        offset: u64,
-        length: Option<u64>,
-    ) -> Result<FileRead, FileError> {
+    pub fn read(&self, session: &str, principal: &str, handle: &str, offset: u64, length: Option<u64>) -> Result<FileRead, FileError> {
         let workspace = self.workspace()?.to_path_buf();
         let chunk = self.limits().read_chunk;
         self.with_session(session, principal, |_, session| {
             let grant = session.granted(handle)?;
             if grant.kind != Kind::File || !grant.has(Right::Read) {
-                return Err(FileError::NotGranted(
-                    "this handle has no read right on a file".into(),
-                ));
+                return Err(FileError::NotGranted("this handle has no read right on a file".into()));
             }
             // The file may have become a link out of the workspace since it was granted; the file
             // opened is the one checked (`open_inside`).
-            let (mut file, _) =
-                open_inside(&workspace, &grant.path, grant.own).ok_or_else(unavailable)?;
+            let (mut file, _) = open_inside(&workspace, &grant.path, grant.own).ok_or_else(unavailable)?;
             let metadata = file.metadata().map_err(io)?;
             if !metadata.is_file() {
                 return Err(unavailable());
@@ -944,28 +799,17 @@ impl GrantStore {
             let version = version_of(&metadata);
             grant.version = Some(version.clone());
             grant.size = Some(size);
-            Ok(FileRead {
-                bytes,
-                version,
-                size,
-            })
+            Ok(FileRead { bytes, version, size })
         })
     }
 
     /// `files/list`: the folder's files its grant accepts, not recursively, each with `read`.
-    pub fn list(
-        &self,
-        session: &str,
-        principal: &str,
-        handle: &str,
-    ) -> Result<Vec<FileStat>, FileError> {
+    pub fn list(&self, session: &str, principal: &str, handle: &str) -> Result<Vec<FileStat>, FileError> {
         let workspace = self.workspace()?.to_path_buf();
         self.with_session(session, principal, |_, session| {
             let folder = session.granted(handle)?;
             if folder.kind != Kind::Folder || !folder.has(Right::Read) {
-                return Err(FileError::NotGranted(
-                    "this handle has no read right on a folder".into(),
-                ));
+                return Err(FileError::NotGranted("this handle has no read right on a folder".into()));
             }
             let real = still_inside(&workspace, &folder.path).ok_or_else(unavailable)?;
             let accept = folder.accept.clone();
@@ -983,10 +827,7 @@ impl GrantStore {
                 if !session.may_read(&name, &accept) {
                     continue;
                 }
-                let Some(metadata) = still_inside(&workspace, &path)
-                    .and_then(|real| std::fs::metadata(real).ok())
-                    .filter(std::fs::Metadata::is_file)
-                else {
+                let Some(metadata) = still_inside(&workspace, &path).and_then(|real| std::fs::metadata(real).ok()).filter(std::fs::Metadata::is_file) else {
                     continue;
                 };
                 let grant = Grant {
@@ -1005,9 +846,7 @@ impl GrantStore {
     pub fn replaces(&self, session: &str, principal: &str, handle: &str) -> Option<String> {
         let workspace = self.workspace.clone()?;
         let mut sessions = self.sessions();
-        let session = sessions
-            .get_mut(session)
-            .filter(|found| found.principal == principal)?;
+        let session = sessions.get_mut(session).filter(|found| found.principal == principal)?;
         let grant = session.grants.get(handle)?;
         if grant.kind != Kind::File || !grant.has(Right::Write) {
             return None;
@@ -1017,14 +856,7 @@ impl GrantStore {
 
     /// `files/write`: stages a chunk; the final one commits atomically (FA9). `unsaved` says the
     /// file is open with unsaved edits in an editor (FA14).
-    pub fn write(
-        &self,
-        session: &str,
-        principal: &str,
-        handle: &str,
-        chunk: WriteChunk<'_>,
-        unsaved: bool,
-    ) -> Result<Option<String>, FileError> {
+    pub fn write(&self, session: &str, principal: &str, handle: &str, chunk: WriteChunk<'_>, unsaved: bool) -> Result<Option<String>, FileError> {
         let workspace = self.workspace()?.to_path_buf();
         let limits = self.limits();
         self.with_session(session, principal, |_, session| {
@@ -1040,27 +872,18 @@ impl GrantStore {
                 if grant.has(Right::Create) {
                     return Err(FileError::AlreadyCommitted);
                 }
-                return Err(FileError::NotGranted(
-                    "this handle has no create or write right".into(),
-                ));
+                return Err(FileError::NotGranted("this handle has no create or write right".into()));
             }
             if chunk.offset != grant.staged {
-                return Err(FileError::BadParams(format!(
-                    "offset is {}, the bytes staged so far",
-                    grant.staged
-                )));
+                return Err(FileError::BadParams(format!("offset is {}, the bytes staged so far", grant.staged)));
             }
             let size = chunk.bytes.len() as u64;
-            if grant.written.saturating_add(size) > limits.per_grant
-                || written.saturating_add(size) > limits.per_session
-            {
+            if grant.written.saturating_add(size) > limits.per_grant || written.saturating_add(size) > limits.per_session {
                 return Err(FileError::Quota);
             }
             let expected = if chunk.last && !creating {
                 let Some(expected) = chunk.expected else {
-                    return Err(FileError::Conflict(
-                        "the final chunk carries the version it replaces".into(),
-                    ));
+                    return Err(FileError::Conflict("the final chunk carries the version it replaces".into()));
                 };
                 if unsaved {
                     return Err(FileError::UnsavedEdits);
@@ -1104,14 +927,7 @@ impl GrantStore {
     /// `create` (with `read` and `write`, for the saves after the first) on a new one. `own` lets
     /// it be one of the host's own hidden files (drafts). Answers the existing grant of the same
     /// file with the same rights, so a file opened twice is one document (section 5).
-    pub fn grant_document(
-        &self,
-        session: &str,
-        principal: &str,
-        path: &str,
-        rights: &[Right],
-        own: bool,
-    ) -> Result<FileStat, FileError> {
+    pub fn grant_document(&self, session: &str, principal: &str, path: &str, rights: &[Right], own: bool) -> Result<FileStat, FileError> {
         let path = self.confine_as(path, own)?;
         self.with_session(session, principal, |_, session| {
             // A document's handle stays its handle: a new file's handle, once its first save made
@@ -1124,27 +940,17 @@ impl GrantStore {
                     && grant.has(Right::Read)
                     && grant.path == path
                     && grant.has(Right::Write) == wants_write
-                    && (rights.contains(&Right::Create)
-                        || !grant.has(Right::Create)
-                        || grant.committed)
+                    && (rights.contains(&Right::Create) || !grant.has(Right::Create) || grant.committed)
             };
             if let Some(existing) = session.grants.values().find(same) {
                 return Ok(existing.stat());
             }
             let exists = std::fs::symlink_metadata(&path).is_ok();
             if rights.contains(&Right::Create) == exists {
-                return Err(if exists {
-                    FileError::Conflict(
-                        "a file with this name exists; create never replaces one".into(),
-                    )
-                } else {
-                    unavailable()
-                });
+                return Err(if exists { FileError::Conflict("a file with this name exists; create never replaces one".into()) } else { unavailable() });
             }
             if rights.contains(&Right::Write) && session.read_only {
-                return Err(FileError::NotAllowed(
-                    "a read-only session replaces no file".into(),
-                ));
+                return Err(FileError::NotAllowed("a read-only session replaces no file".into()));
             }
             let metadata = std::fs::metadata(&path).ok();
             if exists && !metadata.as_ref().is_some_and(std::fs::Metadata::is_file) {
@@ -1154,130 +960,69 @@ impl GrantStore {
                 version: metadata.as_ref().map(version_of),
                 size: metadata.as_ref().map(std::fs::Metadata::len),
                 own,
-                ..new_grant(
-                    Flow::Document,
-                    rights.to_vec(),
-                    Kind::File,
-                    display_name(&path),
-                    path.clone(),
-                    None,
-                )
+                ..new_grant(Flow::Document, rights.to_vec(), Kind::File, display_name(&path), path.clone(), None)
             };
             Ok(session.add(grant))
         })
     }
 
-    /// `files.resolve`: a `read` handle on a file the document of handle `document` refers to by
+    /// `storage.resolve`: a `read` handle on a file the document of handle `document` refers to by
     /// `link`, the path as the document stores it: relative to the document's folder, or from the
     /// workspace with a leading `/`, never outside it or into a hidden folder (E5, H3, LR2). A link
     /// that passes every one of those checks and names nothing is [`FileError::NotFound`]; one that
     /// fails a check is refused the same way whether its target exists or not (FA8).
-    pub fn resolve(
-        &self,
-        session: &str,
-        principal: &str,
-        document: &str,
-        link: &str,
-    ) -> Result<FileStat, FileError> {
+    pub fn resolve(&self, session: &str, principal: &str, document: &str, link: &str) -> Result<FileStat, FileError> {
         let workspace = self.workspace()?.to_path_buf();
         let folder = self.with_session(session, principal, |_, session| {
             let grant = session.granted(document)?;
             if grant.flow != Flow::Document {
-                return Err(FileError::NotGranted(
-                    "this handle is not a document's".into(),
-                ));
+                return Err(FileError::NotGranted("this handle is not a document's".into()));
             }
-            Ok(grant
-                .path
-                .parent()
-                .and_then(|parent| relative_to(&workspace, parent))
-                .unwrap_or_default())
+            Ok(grant.path.parent().and_then(|parent| relative_to(&workspace, parent)).unwrap_or_default())
         })?;
         let relative = resolve_link(&folder, link).ok_or_else(unavailable)?;
         let path = self.look_up(&relative)?.ok_or(FileError::NotFound)?;
         self.with_session(session, principal, |_, session| {
-            if let Some(existing) = session
-                .grants
-                .values()
-                .find(|grant| grant.flow == Flow::Lent && grant.path == path)
-            {
+            if let Some(existing) = session.grants.values().find(|grant| grant.flow == Flow::Lent && grant.path == path) {
                 return Ok(existing.stat());
             }
-            let Some(metadata) = std::fs::metadata(&path)
-                .ok()
-                .filter(std::fs::Metadata::is_file)
-            else {
+            let Some(metadata) = std::fs::metadata(&path).ok().filter(std::fs::Metadata::is_file) else {
                 return Err(unavailable());
             };
             let grant = Grant {
                 version: Some(version_of(&metadata)),
                 size: Some(metadata.len()),
-                ..new_grant(
-                    Flow::Lent,
-                    vec![Right::Read],
-                    Kind::File,
-                    display_name(&path),
-                    path.clone(),
-                    None,
-                )
+                ..new_grant(Flow::Lent, vec![Right::Read], Kind::File, display_name(&path), path.clone(), None)
             };
             Ok(session.add(grant))
         })
     }
 
-    /// `files.create` beside the document of handle `document` (`documentId` in the request).
-    pub fn create_beside(
-        &self,
-        session: &str,
-        principal: &str,
-        suggested_name: &str,
-        mime: Option<&str>,
-        document: &str,
-    ) -> Result<FileStat, FileError> {
+    /// `storage.new` beside the document of handle `document` (`documentId` in the request).
+    pub fn create_beside(&self, session: &str, principal: &str, suggested_name: &str, mime: Option<&str>, document: &str) -> Result<FileStat, FileError> {
         self.with_session(session, principal, |_, session| {
-            let parent = session
-                .granted(document)?
-                .path
-                .parent()
-                .map(Path::to_path_buf)
-                .ok_or(FileError::Io)?;
+            let parent = session.granted(document)?.path.parent().map(Path::to_path_buf).ok_or(FileError::Io)?;
             let suggested = sanitize_file_name(suggested_name);
             if !session.may_create(&suggested) {
-                return Err(FileError::NotAllowed(format!(
-                    "the kit may not create .{} files",
-                    extension_label(&suggested)
-                )));
+                return Err(FileError::NotAllowed(format!("the kit may not create .{} files", extension_label(&suggested))));
             }
             let name = free_name(session, &parent, &suggested)?;
             let path = parent.join(&name);
-            let grant = Grant {
-                mime: mime.map(str::to_owned),
-                ..new_grant(
-                    Flow::Create,
-                    vec![Right::Create],
-                    Kind::File,
-                    name,
-                    path,
-                    Some(parent),
-                )
-            };
+            let grant = Grant { mime: mime.map(str::to_owned), ..new_grant(Flow::Create, vec![Right::Create], Kind::File, name, path, Some(parent)) };
             Ok(session.add(grant))
         })
     }
 
     /// Whether the workspace path `path` names an existing file or folder the kit may reach.
     pub fn exists(&self, path: &str, own: bool) -> bool {
-        self.confine_as(path, own)
-            .is_ok_and(|path| std::fs::symlink_metadata(path).is_ok())
+        self.confine_as(path, own).is_ok_and(|path| std::fs::symlink_metadata(path).is_ok())
     }
 
     /// The workspace path a handle names, for the host itself; the kit never sees it.
     pub fn path_of(&self, session: &str, principal: &str, handle: &str) -> Option<String> {
         let workspace = self.workspace.clone()?;
         let mut sessions = self.sessions();
-        let session = sessions
-            .get_mut(session)
-            .filter(|found| found.principal == principal)?;
+        let session = sessions.get_mut(session).filter(|found| found.principal == principal)?;
         relative_to(&workspace, &session.grants.get(handle)?.path)
     }
 
@@ -1302,19 +1047,12 @@ impl GrantStore {
 
     /// The one gate of every request on a session and its handles: the session must be open and
     /// the caller's. A check of the caller's kit origin (kit frame isolation) belongs here too.
-    fn with_session<T>(
-        &self,
-        id: &str,
-        principal: &str,
-        run: impl FnOnce(&str, &mut Session) -> Result<T, FileError>,
-    ) -> Result<T, FileError> {
+    fn with_session<T>(&self, id: &str, principal: &str, run: impl FnOnce(&str, &mut Session) -> Result<T, FileError>) -> Result<T, FileError> {
         let mut sessions = self.sessions();
         let session = sessions
             .get_mut(id)
             .filter(|session| session.principal == principal)
-            .ok_or_else(|| {
-                FileError::NotGranted("this session has ended or is not yours".into())
-            })?;
+            .ok_or_else(|| FileError::NotGranted("this session has ended or is not yours".into()))?;
         session.touched = Instant::now();
         run(id, session)
     }
@@ -1343,7 +1081,7 @@ impl GrantStore {
         Ok(parent.join(name))
     }
 
-    /// A file the kit reads by path (`files.resolve`): `Some` real path when the workspace path
+    /// A file the kit reads by path (`storage.resolve`): `Some` real path when the workspace path
     /// `path` names an entry the kit may reach ([`Self::confine`]), `None` when it passes every
     /// check and names nothing. Every check runs before the answer can be `None`: no `..`, no
     /// hidden segment (the host's own `.kition/` among them), and the nearest folder that exists,
@@ -1353,15 +1091,9 @@ impl GrantStore {
         let workspace = self.workspace()?;
         let absolute = lexical(workspace, path, false)?;
         if std::fs::symlink_metadata(&absolute).is_ok() {
-            return reach(workspace, &absolute, false)
-                .map(Some)
-                .ok_or_else(unavailable);
+            return reach(workspace, &absolute, false).map(Some).ok_or_else(unavailable);
         }
-        let folder = absolute
-            .ancestors()
-            .skip(1)
-            .find(|folder| std::fs::symlink_metadata(folder).is_ok())
-            .ok_or_else(unavailable)?;
+        let folder = absolute.ancestors().skip(1).find(|folder| std::fs::symlink_metadata(folder).is_ok()).ok_or_else(unavailable)?;
         let real = reach(workspace, folder, false).ok_or_else(unavailable)?;
         if !real.is_dir() {
             return Err(unavailable());
@@ -1380,12 +1112,7 @@ fn lexical(workspace: &Path, path: &str, own: bool) -> Result<PathBuf, FileError
     }
     let mut absolute = workspace.to_path_buf();
     for part in trimmed.split('/') {
-        if part.is_empty()
-            || part == "."
-            || part == ".."
-            || (part.starts_with('.') && !own)
-            || Path::new(part).is_absolute()
-        {
+        if part.is_empty() || part == "." || part == ".." || (part.starts_with('.') && !own) || Path::new(part).is_absolute() {
             return Err(unavailable());
         }
         absolute.push(part);
@@ -1393,14 +1120,7 @@ fn lexical(workspace: &Path, path: &str, own: bool) -> Result<PathBuf, FileError
     Ok(absolute)
 }
 
-fn new_grant(
-    flow: Flow,
-    rights: Vec<Right>,
-    kind: Kind,
-    name: String,
-    path: PathBuf,
-    folder: Option<PathBuf>,
-) -> Grant {
+fn new_grant(flow: Flow, rights: Vec<Right>, kind: Kind, name: String, path: PathBuf, folder: Option<PathBuf>) -> Grant {
     Grant {
         handle: String::new(),
         flow,
@@ -1489,9 +1209,7 @@ fn same_file(opened: &std::fs::Metadata, at: &std::fs::Metadata) -> bool {
 /// Without a stable file identity in std, the size, the type and the modification time.
 #[cfg(not(unix))]
 fn same_file(opened: &std::fs::Metadata, at: &std::fs::Metadata) -> bool {
-    opened.len() == at.len()
-        && opened.is_file() == at.is_file()
-        && opened.modified().ok() == at.modified().ok()
+    opened.len() == at.len() && opened.is_file() == at.is_file() && opened.modified().ok() == at.modified().ok()
 }
 
 /// `path` relative to `workspace`, `/`-separated.
@@ -1509,18 +1227,12 @@ fn relative_to(workspace: &Path, path: &Path) -> Option<String> {
 }
 
 fn display_name(path: &Path) -> String {
-    path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// The host's version stamp of a file: its modification time and size.
 fn version_of(metadata: &std::fs::Metadata) -> String {
-    let modified = metadata
-        .modified()
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |since| since.as_nanos());
+    let modified = metadata.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |since| since.as_nanos());
     format!("\"{modified}-{}\"", metadata.len())
 }
 
@@ -1534,17 +1246,11 @@ pub fn extension_of(name: &str) -> String {
 
 fn extension_label(name: &str) -> String {
     let extension = extension_of(name);
-    if extension.is_empty() {
-        "(none)".into()
-    } else {
-        extension
-    }
+    if extension.is_empty() { "(none)".into() } else { extension }
 }
 
 fn normalized(list: &[String]) -> Vec<String> {
-    list.iter()
-        .map(|item| item.trim_start_matches('.').to_ascii_lowercase())
-        .collect()
+    list.iter().map(|item| item.trim_start_matches('.').to_ascii_lowercase()).collect()
 }
 
 /// A name the host may create (FA15): the last segment only, no control characters or
@@ -1553,26 +1259,13 @@ fn normalized(list: &[String]) -> Vec<String> {
 /// left.
 pub fn sanitize_file_name(suggested: &str) -> String {
     let last = suggested.rsplit(['/', '\\']).next().unwrap_or_default();
-    let cleaned: String = last
-        .chars()
-        .filter(|c| !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
-        .collect();
-    let mut name = cleaned
-        .trim()
-        .trim_start_matches('.')
-        .trim_end_matches(['.', ' '])
-        .to_owned();
+    let cleaned: String = last.chars().filter(|c| !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*')).collect();
+    let mut name = cleaned.trim().trim_start_matches('.').trim_end_matches(['.', ' ']).to_owned();
     let base_end = name.find('.').unwrap_or(name.len());
     let base = name[..base_end].to_owned();
-    let reserved = matches!(
-        base.to_ascii_lowercase().as_str(),
-        "con" | "prn" | "aux" | "nul"
-    ) || {
+    let reserved = matches!(base.to_ascii_lowercase().as_str(), "con" | "prn" | "aux" | "nul") || {
         let lower = base.to_ascii_lowercase();
-        (lower.starts_with("com") || lower.starts_with("lpt"))
-            && lower.len() == 4
-            && lower.as_bytes()[3].is_ascii_digit()
-            && lower.as_bytes()[3] != b'0'
+        (lower.starts_with("com") || lower.starts_with("lpt")) && lower.len() == 4 && lower.as_bytes()[3].is_ascii_digit() && lower.as_bytes()[3] != b'0'
     };
     if reserved {
         name = format!("{base}_{}", &name[base_end..]);
@@ -1583,17 +1276,10 @@ pub fn sanitize_file_name(suggested: &str) -> String {
             name.chars().take(255).collect()
         } else {
             let keep = 254usize.saturating_sub(extension.chars().count());
-            format!(
-                "{}.{extension}",
-                name.chars().take(keep).collect::<String>()
-            )
+            format!("{}.{extension}", name.chars().take(keep).collect::<String>())
         };
     }
-    if name.is_empty() {
-        "Untitled".into()
-    } else {
-        name
-    }
+    if name.is_empty() { "Untitled".into() } else { name }
 }
 
 /// `Report.pdf`, then `Report 2.pdf`, `Report 3.pdf`, …: the first name `taken` says is free (FA7).
@@ -1603,23 +1289,15 @@ pub fn unused_name(name: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
         _ => (name, ""),
     };
     (1..10_000).find_map(|number| {
-        let candidate = if number == 1 {
-            name.to_owned()
-        } else {
-            format!("{base} {number}{extension}")
-        };
+        let candidate = if number == 1 { name.to_owned() } else { format!("{base} {number}{extension}") };
         (!taken(&candidate)).then_some(candidate)
     })
 }
 
 /// An unused name in `folder`, skipping names this session's uncommitted creates hold.
 fn free_name(session: &Session, folder: &Path, suggested: &str) -> Result<String, FileError> {
-    let reserved: Vec<&PathBuf> = session
-        .grants
-        .values()
-        .filter(|grant| grant.kind == Kind::File && grant.has(Right::Create) && !grant.committed)
-        .map(|grant| &grant.path)
-        .collect();
+    let reserved: Vec<&PathBuf> =
+        session.grants.values().filter(|grant| grant.kind == Kind::File && grant.has(Right::Create) && !grant.committed).map(|grant| &grant.path).collect();
     unused_name(suggested, |candidate| {
         let path = folder.join(candidate);
         reserved.contains(&&path) || std::fs::symlink_metadata(&path).is_ok()
@@ -1631,16 +1309,8 @@ fn free_name(session: &Session, folder: &Path, suggested: &str) -> Result<String
 fn stage(workspace: &Path, target: &Path, own: bool) -> Result<Staging, FileError> {
     let parent = target.parent().ok_or(FileError::Io)?;
     let parent = reach(workspace, parent, own).ok_or_else(unavailable)?;
-    let temp = parent.join(format!(
-        ".{}.kition-{}.part",
-        display_name(target),
-        hex::encode(rand::random::<[u8; 8]>())
-    ));
-    let file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
-        .map_err(io)?;
+    let temp = parent.join(format!(".{}.kition-{}.part", display_name(target), hex::encode(rand::random::<[u8; 8]>())));
+    let file = OpenOptions::new().write(true).create_new(true).open(&temp).map_err(io)?;
     Ok(Staging { temp, file })
 }
 
@@ -1648,21 +1318,14 @@ fn stage(workspace: &Path, target: &Path, own: bool) -> Result<Staging, FileErro
 /// since it was granted, a `files/create` handle moves on to the next unused name, and any other
 /// answers `conflict` (FA7, FA9, H5). A `write` handle replaces the file only while its version
 /// is still `expected`. A failed commit drops the staged bytes; the kit writes again from 0.
-fn commit(
-    workspace: &Path,
-    grant: &mut Grant,
-    mut staging: Staging,
-    expected: Option<&str>,
-) -> Result<String, FileError> {
+fn commit(workspace: &Path, grant: &mut Grant, mut staging: Staging, expected: Option<&str>) -> Result<String, FileError> {
     staging.file.flush().map_err(io)?;
     staging.file.sync_all().map_err(io)?;
     if let Some(expected) = expected {
         let real = grant.reach(workspace).ok_or_else(unavailable)?;
         let metadata = std::fs::metadata(&real).map_err(io)?;
         if version_of(&metadata) != expected {
-            return Err(FileError::Conflict(
-                "the file changed since the version the kit read".into(),
-            ));
+            return Err(FileError::Conflict("the file changed since the version the kit read".into()));
         }
         std::fs::rename(&staging.temp, &real).map_err(io)?;
         return finish(grant, &real);
@@ -1674,16 +1337,10 @@ fn commit(
                 return finish(grant, &path);
             }
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {
-                let Some(folder) = grant.folder.clone().filter(|_| grant.flow == Flow::Create)
-                else {
-                    return Err(FileError::Conflict(
-                        "a file with this name exists; create never replaces one".into(),
-                    ));
+                let Some(folder) = grant.folder.clone().filter(|_| grant.flow == Flow::Create) else {
+                    return Err(FileError::Conflict("a file with this name exists; create never replaces one".into()));
                 };
-                let name = unused_name(&grant.name, |candidate| {
-                    std::fs::symlink_metadata(folder.join(candidate)).is_ok()
-                })
-                .ok_or(FileError::Io)?;
+                let name = unused_name(&grant.name, |candidate| std::fs::symlink_metadata(folder.join(candidate)).is_ok()).ok_or(FileError::Io)?;
                 grant.path = folder.join(&name);
                 grant.name = name;
             }
@@ -1703,10 +1360,7 @@ fn place_new(temp: &Path, target: &Path) -> std::io::Result<()> {
         }
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Err(error),
         Err(_) => {
-            OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(target)?;
+            OpenOptions::new().write(true).create_new(true).open(target)?;
             std::fs::rename(temp, target)
         }
     }
@@ -1743,10 +1397,7 @@ mod tests {
     #[test]
     fn unused_names_count_up() {
         let taken = ["Report.pdf", "Report 2.pdf"];
-        assert_eq!(
-            unused_name("Report.pdf", |name| taken.contains(&name)).as_deref(),
-            Some("Report 3.pdf")
-        );
+        assert_eq!(unused_name("Report.pdf", |name| taken.contains(&name)).as_deref(), Some("Report 3.pdf"));
         assert_eq!(unused_name("notes", |_| false).as_deref(), Some("notes"));
     }
 
@@ -1770,20 +1421,12 @@ mod tests {
         std::os::unix::fs::symlink(workspace.join("art/inside.png"), &link).unwrap();
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         let flipper = {
-            let (stop, art, outside) = (
-                std::sync::Arc::clone(&stop),
-                workspace.join("art"),
-                outside.clone(),
-            );
+            let (stop, art, outside) = (std::sync::Arc::clone(&stop), workspace.join("art"), outside.clone());
             std::thread::spawn(move || {
                 let mut turn = 0u64;
                 while !stop.load(Ordering::Relaxed) {
                     turn += 1;
-                    let target = if turn.is_multiple_of(2) {
-                        art.join("inside.png")
-                    } else {
-                        outside.join("secret.png")
-                    };
+                    let target = if turn.is_multiple_of(2) { art.join("inside.png") } else { outside.join("secret.png") };
                     let staged = art.join(format!(".next-{turn}"));
                     if std::os::unix::fs::symlink(&target, &staged).is_ok() {
                         let _ = std::fs::rename(&staged, art.join("link.png"));
@@ -1805,10 +1448,7 @@ mod tests {
         }
         stop.store(true, Ordering::Relaxed);
         flipper.join().unwrap();
-        assert!(
-            opened > 0 && refused > 0,
-            "the link flipped while it was read: {opened} opened, {refused} refused"
-        );
+        assert!(opened > 0 && refused > 0, "the link flipped while it was read: {opened} opened, {refused} refused");
     }
 
     #[test]

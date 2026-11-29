@@ -70,7 +70,7 @@
     "protocol": "kition-kit/1",
     "features": [
       "view.describe",
-      "document.check",
+      "file.check",
       "model.open",
       "model.import",
       "model.export",

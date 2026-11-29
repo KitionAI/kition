@@ -721,7 +721,7 @@ interface design and prototyping kit: `.kdesign` files open in its own editor in
 worker. The engine also imports `.fig` and `.sketch` files; Kition opens only
 `.kdesign` in the kit. The create menu's Design item makes `Untitled design.kdesign`
 (one 1440 x 1024 frame) with the engine in the page, and the agent's `design_*`
-tools run on the headless `kition-design` (`view.describe`, `document.check`, and
+tools run on the headless `kition-design` (`view.describe`, `file.check`, and
 the object model's `model.*`). Design is on engine contract 2: a design is a
 KDM replica of schema `kit.design` v2 (kition-design `docs/kdm.md`; v2 adds the
 libraries a design uses, `Library` objects in `Design.libraries`), carried inside

@@ -2,7 +2,7 @@
 //!
 //! The suite launches a kit executable in `headless` mode and checks it as a
 //! black box over the real transport, as its host: it serves the kit the files
-//! of a temporary workspace (`files.*`, section 5.1) and names them to the kit
+//! of a temporary workspace (`storage.*`, section 5.1) and names them to the kit
 //! only by handles. Every kit release must pass it. Embedding behavior is
 //! accepted manually in the desktop client instead.
 
@@ -597,7 +597,7 @@ impl Context<'_> {
             .map_err(|error| format!("cannot connect: {error}"))
     }
 
-    /// The host connection, which answers the kit's `files.*` from the workspace.
+    /// The host connection, which answers the kit's `storage.*` from the workspace.
     async fn connect_host(&self) -> Result<KitClient, String> {
         let service = Arc::clone(&self.files) as Arc<dyn HostService>;
         self.process
@@ -777,7 +777,7 @@ impl Context<'_> {
                 discard_changes,
             })
             .await
-            .map_err(|error| format!("document.close: {error}"))?;
+            .map_err(|error| format!("file.close: {error}"))?;
         self.files.closed(document_id);
         Ok(())
     }
@@ -845,7 +845,7 @@ impl Context<'_> {
                 origin_label: None,
             })
             .await
-            .map_err(|error| format!("commands.execute: {error}"))?;
+            .map_err(|error| format!("command.execute: {error}"))?;
         if mutates && !executed.changed {
             return Err(format!(
                 "`{}` mutates but reported changed: false",
@@ -886,8 +886,8 @@ impl Context<'_> {
         }
         let stat = self
             .files
-            .serve("files.stat", json!({ "handle": handle }))
-            .map_err(|error| format!("files.stat: {}", error.message))?;
+            .serve("storage.stat", json!({ "handle": handle }))
+            .map_err(|error| format!("storage.stat: {}", error.message))?;
         if stat["version"] != json!(saved.version) {
             return Err(format!(
                 "file.save answered version {}, but the file's is {}",
@@ -947,7 +947,7 @@ impl Context<'_> {
             origin_label: None,
         })
         .await
-        .map_err(|error| format!("commands.execute: {error}"))?;
+        .map_err(|error| format!("command.execute: {error}"))?;
         // Another program changes the file after the kit read it, while it has unsaved edits.
         let mut changed = fixture.contents.clone();
         changed.extend_from_slice(&fixture.contents);
@@ -1114,7 +1114,7 @@ mod tests {
         };
         let answered = owned(&[
             "view.describe",
-            "document.check",
+            "file.check",
             "model.describe",
             "model.batch",
         ]);
@@ -1122,7 +1122,7 @@ mod tests {
             feature_mismatch(
                 &owned(&[
                     "model.batch",
-                    "document.check",
+                    "file.check",
                     "view.describe",
                     "model.describe"
                 ]),
@@ -1137,7 +1137,7 @@ mod tests {
         )
         .unwrap_or_else(|| panic!("a mismatch"));
         assert!(
-            mismatch.contains("missing from kit.json: view.describe, document.check"),
+            mismatch.contains("missing from kit.json: view.describe, file.check"),
             "{mismatch}"
         );
         assert!(
