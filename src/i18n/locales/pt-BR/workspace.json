@@ -284,7 +284,8 @@
       "outsideWorkspace": "Escolha uma pasta dentro do espaço de trabalho: o documento só acessa os arquivos dele."
     },
     "untitledNotSaved": "Não salvo: nenhum local foi escolhido para o novo documento.",
-    "untitledGone": "Este novo documento não está mais aberto. Peça ao editor que o criou para abri-lo de novo."
+    "untitledGone": "Este novo documento não está mais aberto. Peça ao editor que o criou para abri-lo de novo.",
+    "beforeCloseFailed": "O documento não conseguiu se preparar para fechar. Feche-o de novo para fechá-lo como está."
   },
   "collab": {
     "share": "Compartilhar para coedição",

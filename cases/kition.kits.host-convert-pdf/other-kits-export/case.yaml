@@ -1,0 +1,19 @@
+format: 1
+id: kition.kits.host-convert-pdf/other-kits-export
+feature: kition.kits.host-convert-pdf
+intent: >-
+  convert.toPdf asks the frame's picker for files of the extensions the kits whose manifests declare agent.export with pdf among their exports open, never PDF and never the asking kit; each file opens in its kit's engine, which runs the export command with the manifest's params and format pdf, and the answer's data must be a PDF.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/convertToPdf.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/convertToPdf.spec.ts, src/features/kits/kition/kitHostActions.spec.ts, src/lib/kitCatalog.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-28"

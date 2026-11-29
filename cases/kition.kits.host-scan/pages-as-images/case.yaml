@@ -1,0 +1,21 @@
+format: 1
+id: kition.kits.host-scan/pages-as-images
+feature: kition.kits.host-scan
+intent: >-
+  scan.scanners lists the scanners; scan.acquire keeps only known sources, colour modes and resolutions of 50 to 1200 dpi, and answers each scanned file of the job's folder, oldest first, as a named image with its type and bytes.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/kitHostActions.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitHostActions.spec.ts]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, scanning]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-28"

@@ -344,6 +344,36 @@ pub async fn print_with_dialog<R: Runtime>(
     Ok(true)
 }
 
+/// What a kit's own print dialog chose for a Windows printer (`print.submit`): the printer's name,
+/// a `DMPAPER_*` paper, the orientation, `none`/`long-edge`/`short-edge`, grayscale, copies, and
+/// 1-based page ranges.
+#[cfg(windows)]
+pub struct PrinterSettings {
+    pub printer: String,
+    pub paper: Option<i16>,
+    pub landscape: Option<bool>,
+    pub duplex: Option<String>,
+    pub grayscale: bool,
+    pub copies: u32,
+    pub pages: Option<Vec<(u32, u32)>>,
+}
+
+/// Prints a PDF on a Windows printer with `settings`, without the dialog (a worker thread).
+#[cfg(windows)]
+pub async fn print_on_printer(
+    bytes: Vec<u8>,
+    title: String,
+    settings: PrinterSettings,
+) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        let pages = dialog_windows::page_count(&bytes)?;
+        let choice = dialog_windows::printer_choice(&settings, pages)?;
+        dialog_windows::print(choice, &bytes, &title)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
 #[cfg(target_os = "macos")]
 fn print_to_file(
     webview: tauri::webview::PlatformWebview,

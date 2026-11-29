@@ -51,12 +51,17 @@ describe('the kit catalog', () => {
       noun: 'ink drawing',
       outline: false,
       imports: [],
+      exportBytes: null,
     })
     expect(kitByName('memo')).toMatchObject({ id: 'kit.memo', text: true, agentPrefix: null, noun: 'Memo', creates: [], outline: false })
     installKitCatalog([{ ...MEMO, outline: { command: 'memo.outline' } }])
     expect(kitByName('memo')?.outline).toBe(true)
     installKitCatalog([{ ...MEMO, imports: [{ extensions: ['.WAV', 'mp3'], action: 'project-from-clip' }] }])
     expect(kitByName('memo')?.imports).toEqual([{ extensions: ['wav', 'mp3'], action: 'project-from-clip' }])
+    installKitCatalog([{ ...MEMO, agent: { export: { command: 'file.export', data: 'data', params: { slide: 0 } } }, exports: [{ extension: '.PDF' }, { extension: 'png' }] }])
+    expect(kitByName('memo')?.exportBytes).toEqual({ command: 'file.export', data: 'data', params: { slide: 0 }, formats: ['pdf', 'png'] })
+    installKitCatalog([{ ...MEMO, exports: [{ extension: 'pdf' }] }])
+    expect(kitByName('memo')?.exportBytes).toBeNull()
   })
 
   it('finds the kit that edits an extension, and a kit that views it only when none edits it', () => {

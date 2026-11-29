@@ -1,0 +1,21 @@
+format: 1
+id: kition.kits.host-sign/digest-only
+feature: kition.kits.host-sign
+intent: >-
+  sign.identities answers the store's identities with their certificates and chains as bytes; sign.digest signs only a sha256, sha384 or sha512 digest of the right length with an identity of the store, after the person confirmed it in Kition's own dialog, and answers the signature, its scheme and its encoding, or done false when they declined.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/kitHostActions.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitHostActions.spec.ts]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, signing]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-28"

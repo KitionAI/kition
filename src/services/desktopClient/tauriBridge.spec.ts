@@ -83,6 +83,10 @@ describe('createTauriBridge', () => {
       OpenWorkspaceWindow: 'open_workspace_window',
       ChooseAgentAnalysisDirectory: 'choose_agent_analysis_directory',
       ChooseKitFiles: 'choose_kit_files',
+      PrinterOptions: 'printer_options',
+      SignDigest: 'sign_digest',
+      ReadKitPolicy: 'read_kit_policy',
+      ScanImages: 'scan_images',
     } as const
     const plainCommands = {
       DesktopInfo: 'desktop_info',
@@ -92,6 +96,9 @@ describe('createTauriBridge', () => {
       BootstrapCreateAttestation: 'bootstrap_create_attestation',
       BootstrapStatus: 'bootstrap_status',
       ListWorkspaceDocuments: 'list_workspace_documents',
+      ListPrinters: 'list_printers',
+      ListSigningIdentities: 'list_signing_identities',
+      ListScanners: 'list_scanners',
       ChooseFilesToImport: 'choose_files_to_import',
       ChooseWorkspaceFolder: 'choose_workspace_folder',
       ListVaults: 'list_vaults',
@@ -145,6 +152,26 @@ describe('createTauriBridge', () => {
 
     await expect(bridge.WriteChosenFile('token-1', bytes)).resolves.toBe(true)
     expect(call).toHaveBeenCalledWith('write_chosen_file', bytes, { headers: { 'kition-chosen-file': 'token-1' } })
+  })
+
+  it('sends a print job as the raw PDF, its settings in a header', async () => {
+    const call = vi.fn().mockResolvedValue({ job: 'Home-12' })
+    const bridge = createTauriBridge(globals, call)
+    const bytes = new Uint8Array([37, 80, 68, 70])
+    const job = { printer: 'Home', title: 'Q3 report', duplex: 'long-edge' }
+
+    await expect(bridge.SubmitPrintJob(bytes, job)).resolves.toEqual({ job: 'Home-12' })
+    expect(call).toHaveBeenCalledWith('submit_print_job', bytes, { headers: { 'kition-print-job': encodeURIComponent(JSON.stringify(job)) } })
+  })
+
+  it('sends a mail attachment as the raw body, the message in a header', async () => {
+    const call = vi.fn().mockResolvedValue({ opened: true })
+    const bridge = createTauriBridge(globals, call)
+    const bytes = new Uint8Array([37, 80, 68, 70])
+    const message = { name: 'Q3.pdf', subject: 'Q3', to: ['alice@example.com'] }
+
+    await expect(bridge.SendMail(bytes, message)).resolves.toEqual({ opened: true })
+    expect(call).toHaveBeenCalledWith('send_mail', bytes, { headers: { 'kition-mail': encodeURIComponent(JSON.stringify(message)) } })
   })
 
   it('turns native error strings into errors the renderer can match', async () => {

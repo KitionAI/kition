@@ -625,3 +625,101 @@ features:
     cases:
       - kition.kits.files-desktop/open-pick-save
     since: "2026-11-28"
+  - id: kition.kits.host-print
+    title: A kit's own print dialog lists this computer's printers and their papers, trays, two-sided modes and grayscale, and submits a job of the kit's PDF without the system dialog, every value checked against the printer
+    dimension: [platform, function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/kits/kition/kitHostActions.ts
+      - src/features/kits/kition/kitHostActions.spec.ts
+      - src-tauri/src/printing.rs
+      - src-tauri/src/pdf/dialog_windows.rs
+      - src-tauri/src/pdf/mod.rs
+      - docs/kits.md
+    gap: "No test prints on a real printer; the CUPS parsing and arguments and the renderer's checks are unit-tested, the Windows device-mode path only compiles on CI."
+    cases:
+      - kition.kits.host-print/printers-options-job
+    since: "2026-11-28"
+  - id: kition.kits.host-before-close
+    title: A kit names a command Kition runs and saves before its document's tab or the window closes, unless the person drops the edits
+    dimension: [platform, function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/kits/kition/kitCloseHooks.ts
+      - src/features/kits/kition/kitCloseHooks.spec.ts
+      - src/features/workspace/hooks/useWorkspaceTabControllers.ts
+      - src/features/workspace/hooks/useWorkspaceTabControllers.spec.tsx
+      - src/features/workspace/hooks/useUnsavedLeaveGuard.ts
+      - docs/kits.md
+    gap: "No end-to-end test closes a real kit's tab with a hook; the hook registry, the run through ai/run and the tab controller are unit-tested."
+    cases:
+      - kition.kits.host-before-close/runs-before-close
+    since: "2026-11-28"
+  - id: kition.kits.host-sign
+    title: A kit signs with the macOS keychain or Windows certificate store identities through Kition Desktop, the host lists identities and signs the kit's digest after the person confirms, the private key never leaving the store
+    dimension: [platform, function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/kits/kition/kitHostActions.ts
+      - src-tauri/src/signing.rs
+      - docs/kits.md
+    gap: "No test signs with a real identity (the CI runners have none); raw PKCS#11 modules are not served."
+    cases:
+      - kition.kits.host-sign/digest-only
+    since: "2026-11-28"
+  - id: kition.kits.host-mail
+    title: A kit sends a file by mail, a new message in the person's mail app with the kit's bytes attached
+    dimension: [platform, function]
+    priority: P2
+    status: has
+    paths:
+      - src/features/kits/kition/kitHostActions.ts
+      - src-tauri/src/mail.rs
+      - docs/kits.md
+    gap: "No test opens a real mail app; the attachment's name, folder and the recipients are unit-tested."
+    cases:
+      - kition.kits.host-mail/attachment
+    since: "2026-11-28"
+  - id: kition.kits.host-scan
+    title: A kit inserts pages scanned on this computer's scanner, handed over as images
+    dimension: [platform, function]
+    priority: P2
+    status: has
+    paths:
+      - src/features/kits/kition/kitHostActions.ts
+      - src-tauri/src/scanning.rs
+      - docs/kits.md
+    gap: "Not run against a real scanner on any platform; the settings, the image reading and the renderer side are unit-tested."
+    cases:
+      - kition.kits.host-scan/pages-as-images
+    since: "2026-11-28"
+  - id: kition.kits.host-convert-pdf
+    title: A kit makes PDFs of Word, spreadsheet and presentation files through the other kits of this build that export PDF, without naming them
+    dimension: [platform, function]
+    priority: P2
+    status: has
+    paths:
+      - src/features/kits/kition/convertToPdf.ts
+      - src/features/kits/kition/convertToPdf.spec.ts
+      - src/lib/kitCatalog.ts
+      - src/lib/kitCatalog.spec.ts
+      - docs/kits.md
+    gap: "The engines are scripted in the unit tests; no test converts a real document with a real kit's engine."
+    cases:
+      - kition.kits.host-convert-pdf/other-kits-export
+    since: "2026-11-28"
+  - id: kition.kits.host-policy
+    title: A kit reads the defaults and locked preferences an administrator set for it in Kition Desktop's policy file
+    dimension: [platform, function]
+    priority: P2
+    status: has
+    paths:
+      - src/features/kits/kition/kitHostActions.ts
+      - src-tauri/src/policy.rs
+      - docs/kits.md
+    cases:
+      - kition.kits.host-policy/own-entry
+    since: "2026-11-28"

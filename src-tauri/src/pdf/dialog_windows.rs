@@ -14,8 +14,14 @@ use windows::Security::Cryptography::CryptographicBuffer;
 use windows::Storage::Streams::{Buffer, InMemoryRandomAccessStream, InputStreamOptions};
 use windows::Win32::Foundation::{GlobalFree, HGLOBAL, HWND};
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteDC, GetDeviceCaps, HALFTONE, HDC,
-    HORZRES, LOGPIXELSX, LOGPIXELSY, SRCCOPY, SetStretchBltMode, StretchDIBits, VERTRES,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateDCW, DEVMODEW, DIB_RGB_COLORS, DM_COLOR, DM_DUPLEX,
+    DM_IN_BUFFER, DM_ORIENTATION, DM_OUT_BUFFER, DM_PAPERSIZE, DMCOLOR_MONOCHROME,
+    DMDUP_HORIZONTAL, DMDUP_SIMPLEX, DMDUP_VERTICAL, DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT,
+    DeleteDC, GetDeviceCaps, HALFTONE, HDC, HORZRES, LOGPIXELSX, LOGPIXELSY, SRCCOPY,
+    SetStretchBltMode, StretchDIBits, VERTRES,
+};
+use windows::Win32::Graphics::Printing::{
+    ClosePrinter, DocumentPropertiesW, OpenPrinterW, PRINTER_HANDLE,
 };
 use windows::Win32::Storage::Xps::{AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
@@ -23,7 +29,7 @@ use windows::Win32::UI::Controls::Dialogs::{
     PD_NOCURRENTPAGE, PD_NOSELECTION, PD_PAGENUMS, PD_RESULT_PRINT, PD_RETURNDC,
     PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGEXW, PRINTPAGERANGE, PrintDlgExW, START_PAGE_GENERAL,
 };
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{HSTRING, PCWSTR, w};
 
 /// The finest a page is rendered for the printer: sharp text without page
 /// bitmaps of hundreds of megabytes.
@@ -121,6 +127,116 @@ pub fn ask(owner: isize, pages: u32) -> Result<Option<Choice>, String> {
         pages: chosen,
         copies: dialog.nCopies.max(1),
     }))
+}
+
+/// The printer `settings` name, with the settings the person chose in the kit's own dialog
+/// (`print.submit`): its full device mode from the driver, with paper, orientation, two-sided
+/// printing, and grayscale changed as asked. A worker thread.
+pub fn printer_choice(settings: &super::PrinterSettings, pages: u32) -> Result<Choice, String> {
+    let name = HSTRING::from(settings.printer.as_str());
+    let mut printer = PRINTER_HANDLE::default();
+    // SAFETY: opens the named printer for its device mode; closed below.
+    unsafe { OpenPrinterW(&name, &mut printer, None) }
+        .map_err(|_| "this printer is not on this computer".to_owned())?;
+    let mode = device_mode(printer, &name, settings);
+    // SAFETY: the handle opened above.
+    let _ = unsafe { ClosePrinter(printer) };
+    let mode = mode?;
+    // SAFETY: the buffer holds a whole device mode the driver filled in.
+    let hdc = unsafe {
+        CreateDCW(
+            w!("WINSPOOL"),
+            &name,
+            PCWSTR::null(),
+            Some(mode.as_ptr().cast::<DEVMODEW>()),
+        )
+    };
+    if hdc.is_invalid() {
+        return Err("the printer did not accept these settings".into());
+    }
+    let chosen = settings
+        .pages
+        .as_ref()
+        .map(|ranges| {
+            ranges
+                .iter()
+                .map(|&(from, to)| (from.max(1), to.min(pages)))
+                .filter(|(from, to)| from <= to)
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_else(|| vec![(1, pages)]);
+    Ok(Choice {
+        hdc: hdc.0 as isize,
+        pages: chosen,
+        copies: settings.copies.max(1),
+    })
+}
+
+/// The driver's device mode of `printer`, with the job's settings merged in by the driver.
+fn device_mode(
+    printer: PRINTER_HANDLE,
+    name: &HSTRING,
+    settings: &super::PrinterSettings,
+) -> Result<Vec<u64>, String> {
+    // SAFETY: asks the size of the driver's device mode.
+    let size = unsafe { DocumentPropertiesW(None, printer, name, None, None, 0) };
+    if size <= 0 {
+        return Err("the printer has no settings Kition can read".into());
+    }
+    // A buffer of u64 keeps the device mode aligned.
+    let mut buffer = vec![0u64; (size as usize).div_ceil(8)];
+    let mode = buffer.as_mut_ptr().cast::<DEVMODEW>();
+    // SAFETY: the buffer is as large as the driver asked.
+    if unsafe { DocumentPropertiesW(None, printer, name, Some(mode), None, DM_OUT_BUFFER.0) } < 0 {
+        return Err("the printer has no settings Kition can read".into());
+    }
+    // SAFETY: the driver filled in a device mode at the start of the buffer.
+    unsafe {
+        let mode = &mut *mode;
+        let mut fields = mode.dmFields;
+        let mut printer_fields = mode.Anonymous1.Anonymous1;
+        if let Some(paper) = settings.paper {
+            printer_fields.dmPaperSize = paper;
+            fields |= DM_PAPERSIZE;
+        }
+        if let Some(landscape) = settings.landscape {
+            printer_fields.dmOrientation = if landscape {
+                DMORIENT_LANDSCAPE
+            } else {
+                DMORIENT_PORTRAIT
+            } as i16;
+            fields |= DM_ORIENTATION;
+        }
+        mode.Anonymous1.Anonymous1 = printer_fields;
+        if let Some(duplex) = settings.duplex.as_deref() {
+            mode.dmDuplex = match duplex {
+                "long-edge" => DMDUP_VERTICAL,
+                "short-edge" => DMDUP_HORIZONTAL,
+                _ => DMDUP_SIMPLEX,
+            };
+            fields |= DM_DUPLEX;
+        }
+        if settings.grayscale {
+            mode.dmColor = DMCOLOR_MONOCHROME;
+            fields |= DM_COLOR;
+        }
+        mode.dmFields = fields;
+    }
+    // SAFETY: the driver merges the changed fields into the same buffer.
+    let merged = unsafe {
+        DocumentPropertiesW(
+            None,
+            printer,
+            name,
+            Some(mode),
+            Some(mode),
+            (DM_IN_BUFFER | DM_OUT_BUFFER).0,
+        )
+    };
+    if merged < 0 {
+        return Err("the printer did not accept these settings".into());
+    }
+    Ok(buffer)
 }
 
 unsafe fn free(memory: HGLOBAL) {

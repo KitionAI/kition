@@ -6,7 +6,7 @@ import type { UnsavedCloseChoice, UnsavedCloseScope } from '@/features/workspace
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
 import { useWorkspaceTabControllers } from './useWorkspaceTabControllers'
 
-const kits = vi.hoisted(() => ({ unsaved: new Set<string>(), saves: [] as string[], saved: true, forgotten: [] as string[] }))
+const kits = vi.hoisted(() => ({ unsaved: new Set<string>(), saves: [] as string[], saved: true, forgotten: [] as string[], beforeClose: [] as string[], hookRuns: true }))
 vi.mock('@/features/kits/public', () => ({
   openWithUnsavedEdits: (path: string) => kits.unsaved.has(path),
   saveOpenEditor: async (path: string) => {
@@ -18,6 +18,10 @@ vi.mock('@/features/kits/public', () => ({
     return kits.saved
   },
   forgetUntitledDocument: (id: string) => kits.forgotten.push(id),
+  runBeforeClose: async (path: string) => {
+    kits.beforeClose.push(path)
+    return kits.hookRuns
+  },
   UNTITLED_OPEN_EVENT: 'kition:workspace:open-untitled',
   UNTITLED_SAVED_EVENT: 'kition:workspace:untitled-saved',
 }))
@@ -70,6 +74,8 @@ afterEach(async () => {
   kits.saves.length = 0
   kits.saved = true
   kits.forgotten.length = 0
+  kits.beforeClose.length = 0
+  kits.hookRuns = true
   await act(async () => root?.unmount())
   root = null
   container?.remove()
@@ -77,6 +83,25 @@ afterEach(async () => {
 })
 
 describe('useWorkspaceTabControllers', () => {
+  it("runs the kit's command before its document closes, keeps the tab when it fails, and skips it when the edits are dropped", async () => {
+    const first = await mount([FILE])
+    await act(async () => api!.handleCloseWorkspaceTabById(FILE.id))
+    expect(kits.beforeClose).toEqual([FILE.path])
+    expect(first.closeWorkspaceTab).toHaveBeenCalledWith(FILE.id)
+    await act(async () => root?.unmount())
+    kits.hookRuns = false
+    const second = await mount([FILE])
+    await act(async () => api!.handleCloseWorkspaceTabById(FILE.id))
+    expect(second.closeWorkspaceTab).not.toHaveBeenCalled()
+    await act(async () => root?.unmount())
+    kits.beforeClose.length = 0
+    kits.unsaved.add(FILE.path)
+    const third = await mount([FILE], 'discard')
+    await act(async () => api!.handleCloseWorkspaceTabById(FILE.id))
+    expect(kits.beforeClose).toEqual([])
+    expect(third.closeWorkspaceTab).toHaveBeenCalledWith(FILE.id)
+  })
+
   it('opens a document a kit made in a tab of its own, and the saved file in its place (KitFiles 1.2 FA19)', async () => {
     const { upsertWorkspaceTab, openDocument, closeWorkspaceTab } = await mount([UNTITLED])
     await act(async () => {

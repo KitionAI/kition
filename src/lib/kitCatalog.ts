@@ -17,10 +17,19 @@ export type KitManifest = {
   engine: { module: string; class: string }
   formats: readonly { id: string; extensions: readonly string[]; mime?: string; role?: 'edit' | 'view' }[]
   creates?: readonly KitCreate[]
-  agent?: { prefix?: string; describe?: { noun?: string } }
+  agent?: { prefix?: string; describe?: { noun?: string }; export?: { command?: string; data?: string; params?: Record<string, unknown> } }
   outline?: { command?: string }
   imports?: readonly KitImport[]
+  /** The formats it writes as new files (`kit.json` `exports[]`). */
+  exports?: readonly { extension: string }[]
 }
+
+/**
+ * How a kit's engine makes a file of another format from its document (KHP A41, `agent.export`
+ * with `exports`): run `command` with `params` and `format`, and read the file's bytes, base64,
+ * from the answer's `data` field.
+ */
+type KitExportBytes = { command: string; data: string; params: Record<string, unknown>; formats: readonly string[] }
 
 /** Files of other kinds a kit starts a document from (`kit.json` `imports[]`, platform K25). */
 type KitImport = { extensions: readonly string[]; action: string }
@@ -55,6 +64,8 @@ export type KitCatalogEntry = {
   outline: boolean
   /** The files of other kinds it starts a document from, their extensions lowercase without the dot. */
   imports: readonly KitImport[]
+  /** How its engine exports its document to other formats; none without `agent.export`. */
+  exportBytes: KitExportBytes | null
 }
 
 const KIT_ID_PREFIX = 'kit.'
@@ -94,7 +105,16 @@ function kitCatalogEntry(manifest: KitManifest): KitCatalogEntry | null {
     noun: manifest.agent?.describe?.noun || manifest.name || name,
     outline: Boolean(manifest.outline?.command),
     imports: (manifest.imports ?? []).map((each) => ({ action: each.action, extensions: each.extensions.map(normalized) })),
+    exportBytes: exportBytesOf(manifest),
   }
+}
+
+function exportBytesOf(manifest: KitManifest): KitExportBytes | null {
+  const declared = manifest.agent?.export
+  const formats = [...new Set((manifest.exports ?? []).map((each) => normalized(each.extension ?? '')).filter(Boolean))]
+  if (!declared?.command || !formats.length) return null
+  const params = declared.params && typeof declared.params === 'object' && !Array.isArray(declared.params) ? declared.params : {}
+  return { command: declared.command, data: declared.data || 'data', params, formats }
 }
 
 /** Makes `manifests` the catalog. The first kit that declares an extension gets it. */

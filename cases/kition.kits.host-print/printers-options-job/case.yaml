@@ -1,0 +1,21 @@
+format: 1
+id: kition.kits.host-print/printers-options-job
+feature: kition.kits.host-print
+intent: >-
+  The host actions print.printers, print.options and print.submit are offered only by the desktop shell and only to a kit whose manifest says files.print. The printers and their options come from CUPS (lpstat, lpoptions) with the default marked; a job names only the printer's own papers, trays and two-sided modes, valid page ranges and 1 to 999 copies, and becomes separate lp arguments; malformed jobs and requests without a gesture are refused, and the system's error reaches the kit in plain words.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/kitHostActions.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitHostActions.spec.ts]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, printing]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-28"

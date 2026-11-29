@@ -22,6 +22,24 @@ type KitionDesktopBridge = {
   CopyImage?: (request: { url: string }) => Promise<boolean>
   /** Prints a PDF with the system's print panel; answers whether the person printed. */
   PrintPdf?: (bytes: Uint8Array, title: string) => Promise<boolean>
+  /** This computer's printers, for a kit's own print dialog (host action `print.printers`). */
+  ListPrinters?: () => Promise<{ printers: DesktopPrinter[] }>
+  /** What a printer offers (host action `print.options`). */
+  PrinterOptions?: (request: { printer: string }) => Promise<{ options: DesktopPrinterOptions }>
+  /** Prints a PDF on a printer with the settings the person chose in the kit, without the system's dialog (`print.submit`). */
+  SubmitPrintJob?: (bytes: Uint8Array, job: DesktopPrintJob) => Promise<{ job: string | null }>
+  /** The system store's identities that can sign (host action `sign.identities`); certificates are DER, base64. */
+  ListSigningIdentities?: () => Promise<{ identities: DesktopSigningIdentity[] }>
+  /** Signs a digest with an identity once the person confirmed it in Kition's own dialog; `null` when they declined (`sign.digest`). */
+  SignDigest?: (request: { id: string; digest: string; hash: string; purpose: string }) => Promise<DesktopSignature | null>
+  /** Opens a new message in the person's mail app with the bytes attached (`mail.send`). */
+  SendMail?: (bytes: Uint8Array, message: { name: string; subject?: string; to?: string[] }) => Promise<{ opened: boolean }>
+  /** The administrator's default preferences for a kit (`policy.preferences`). */
+  ReadKitPolicy?: (request: { kit: string }) => Promise<{ preferences: Record<string, unknown>; locked: string[] }>
+  /** This computer's scanners (`scan.scanners`). */
+  ListScanners?: () => Promise<{ scanners: DesktopScanner[] }>
+  /** Scans pages on a scanner (`scan.acquire`); images are base64. */
+  ScanImages?: (request: DesktopScanRequest) => Promise<{ images: Array<{ name: string; mime: string; base64: string }> }>
   SubmitFeedback?: (request: FeedbackReportSubmissionRequest) => Promise<FeedbackReportSubmissionResponse>
   ListWorkspaceDocuments?: () => Promise<WorkspaceDocumentListResponse>
   ReadWorkspaceImage?: (request: { path: string; expected_root: string }) => Promise<DesktopClipboardImage>
@@ -79,6 +97,42 @@ type KitionDesktopBridge = {
   documentExternalChangeEvent?: string
   BrowserOpenURL?: (url: string) => void
 }
+
+export type DesktopPrinter = { id: string; name: string; default: boolean }
+
+export type DesktopPrinterOptions = {
+  papers: Array<{ id: string; name: string }>
+  trays: Array<{ id: string; name: string }>
+  /** The two-sided modes the printer has: `none`, `long-edge`, `short-edge`. */
+  duplex: string[]
+  /** It prints in colour, so grayscale is a choice. */
+  color: boolean
+  defaults: { paper: string | null; tray: string | null; duplex: string; grayscale: boolean }
+}
+
+/** A job's settings; `pages` are 1-based ranges such as `1-3,5`. */
+export type DesktopPrintJob = {
+  printer: string
+  title: string
+  copies?: number
+  collate?: boolean
+  pages?: string
+  paper?: string
+  tray?: string
+  duplex?: 'none' | 'long-edge' | 'short-edge'
+  grayscale?: boolean
+  orientation?: 'portrait' | 'landscape'
+}
+
+export type DesktopSigningIdentity = { id: string; name: string; certificate: string; chain: string[] }
+
+/** A signature (base64), its scheme (`rsa-pkcs1v15`, `ecdsa`), and an ECDSA signature's encoding (`der`, `p1363`). */
+export type DesktopSignature = { signature: string; scheme: 'rsa-pkcs1v15' | 'ecdsa'; encoding: 'der' | 'p1363' }
+
+/** A scanner and the paper sources it has (`flatbed`, `feeder`). */
+export type DesktopScanner = { id: string; name: string; sources: string[] }
+
+export type DesktopScanRequest = { scanner?: string; source?: 'flatbed' | 'feeder'; color?: 'color' | 'gray' | 'bw'; resolution?: number }
 
 export type DesktopInfo = {
   is_desktop: boolean

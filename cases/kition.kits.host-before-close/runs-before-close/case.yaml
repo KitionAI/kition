@@ -1,0 +1,19 @@
+format: 1
+id: kition.kits.host-before-close/runs-before-close
+feature: kition.kits.host-before-close
+intent: >-
+  document.beforeClose registers a command id (or withdraws it with null) for a frame that saves its document. Closing the tab runs it through ai/run with origin system and saves; a failure or an unsaved change keeps the tab once and drops the hook; choosing Don't save skips it; a closed editor's hook is forgotten.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/kitCloseHooks.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitCloseHooks.spec.ts, src/features/kits/kition/kitHostActions.spec.ts, src/features/workspace/hooks/useWorkspaceTabControllers.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-28"

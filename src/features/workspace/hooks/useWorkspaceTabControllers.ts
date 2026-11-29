@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react'
 
-import { forgetUntitledDocument, openWithUnsavedEdits, saveOpenEditor, saveUntitledDocument, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from '@/features/kits/public'
+import { useTranslation } from 'react-i18next'
+import { forgetUntitledDocument, openWithUnsavedEdits, runBeforeClose, saveOpenEditor, saveUntitledDocument, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from '@/features/kits/public'
+import { notify } from '@/lib/notify'
 import type { UnsavedCloseChoice, UnsavedCloseScope } from '@/features/workspace/components/UnsavedCloseDialog'
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
 import { getWorkspaceItemTitle } from '@/features/workspace/lib/workspace'
@@ -30,17 +32,26 @@ export function useWorkspaceTabControllers({
   openDocument,
   askUnsavedClose,
 }: UseWorkspaceTabControllersOptions) {
+  const { t } = useTranslation('workspace')
   const workspaceTabsRef = useRef<WorkspaceTab[]>([])
   workspaceTabsRef.current = workspaceTabs
   const handleCloseWorkspaceTabById = useCallback(async (tabId: string) => {
     const closing = workspaceTabsRef.current.find((tab) => tab.id === tabId)
     if (!closing) return
     // A kit document's unsaved edits live only in its editor: closing the tab would lose them.
+    let discarded = false
     if (closing.type === 'file-viewer' && openWithUnsavedEdits(closing.path)) {
       const choice = await askUnsavedClose({ kind: 'tab', names: [closing.title] })
       if (choice === 'cancel') return
       // A save that fails (the file changed on disk, a refused write) keeps the tab; the kit says why.
       if (choice === 'save' && (await saveOpenEditor(closing.path).catch(() => false)) !== true) return
+      discarded = choice === 'discard'
+    }
+    // The command the kit asked to run before its document closes (host action
+    // `document.beforeClose`), unless the person dropped the edits; a failure keeps the tab once.
+    if (closing.type === 'file-viewer' && !discarded) {
+      const failed = (message: string) => notify.error(t('kitEditor.beforeCloseFailed'), { description: message })
+      if (!(await runBeforeClose(closing.path, failed))) return
     }
     // A document a kit made was never saved: closing its tab loses it, unless it is saved first
     // (which asks where, and then opens the saved file in a tab of its own).
@@ -53,7 +64,7 @@ export function useWorkspaceTabControllers({
     if (!tabs.some((tab) => tab.id === tabId)) return
     closeWorkspaceTab(tabId)
     if (closing.type === 'untitled') forgetUntitledDocument(closing.untitledId)
-  }, [askUnsavedClose, closeWorkspaceTab])
+  }, [askUnsavedClose, closeWorkspaceTab, t])
 
   // Cmd/Ctrl+W closes the active tab. Disabled without one so an empty
   // workspace lets the key reach the desktop shell and the browser.

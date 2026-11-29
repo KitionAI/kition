@@ -20,6 +20,7 @@ import { registerBridgeEditor, reportBridgeChange } from './kitBridge'
 import { bridgeModel } from './kitBridgeModel'
 import { setKitDraft } from './kitDrafts'
 import { kitionActions } from './kitActions'
+import { kitionHostActions, type KitHostActionContext } from './kitHostActions'
 import { kitionGenerate } from './kitGenerate'
 import { kitionFetchImage } from './kitFetchImage'
 import { KitDraftControls } from './KitDraftReview'
@@ -338,11 +339,13 @@ function relayShortcut(key: { key: string; code: string; meta?: boolean; ctrl?: 
 /**
  * Kition's own requests a kit may make: what it generates with the person's models (Kit UI
  * protocol section 7j), Kition's features it offers controls for (7j: open Settings to set up AI),
- * and pictures pasted by their web address (7l). None for a preview or
- * a read-only document, which the kit cannot write an answer into.
+ * and pictures pasted by their web address (7l). None of those for a preview or a read-only
+ * document, which the kit cannot write an answer into. Kition Desktop's host actions
+ * (`kitHostActions.ts`: printing and the rest of docs/kits.md's list) for every frame but a preview.
  */
-function kitionRequests(writable: boolean): Pick<KitHostHandlers, 'generate' | 'actions' | 'fetchImage'> {
-  return writable ? { generate: (params) => kitionGenerate(params), actions: kitionActions(), fetchImage: kitionFetchImage } : {}
+function kitionRequests(writable: boolean, host: KitHostActionContext | null): Pick<KitHostHandlers, 'generate' | 'actions' | 'fetchImage'> {
+  const actions = { ...(writable ? kitionActions() : {}), ...(host ? kitionHostActions(host) : {}) }
+  return { ...(writable ? { generate: (params) => kitionGenerate(params), fetchImage: kitionFetchImage } : {}), ...(Object.keys(actions).length ? { actions } : {}) }
 }
 
 function linkHandlers(latest: { current: { onOpenLink?: (params: KitOpenParams) => Promise<KitOpenResult>; askUrl: (url: string) => Promise<boolean> } }): Pick<KitHostHandlers, 'open' | 'openUrl'> {
@@ -459,7 +462,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview, 
             },
             notify: showKitNotice,
             draftChanged: (info) => setKitDraft(path, info),
-            ...kitionRequests(!preview && !openedReadOnly),
+            ...kitionRequests(!preview && !openedReadOnly, preview ? null : { kitId: kit.kitId, files: files?.option.manifest ?? null, path, saves: !openedReadOnly && !made, pick: picker.pick }),
             ...collab?.handlers,
             shortcut: relayShortcut,
           },

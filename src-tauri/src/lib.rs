@@ -9,11 +9,16 @@ mod external;
 mod feedback;
 mod images;
 mod kit_files;
+mod mail;
 mod menu;
 mod pdf;
+mod policy;
+mod printing;
 mod proxy;
 mod request;
+mod scanning;
 mod secure_store;
+mod signing;
 mod supervisor;
 mod updates;
 mod window;
@@ -316,6 +321,15 @@ pub fn run() {
             commands::save_binary_file,
             commands::save_pdf_file,
             commands::print_pdf,
+            printing::list_printers,
+            printing::printer_options,
+            printing::submit_print_job,
+            signing::list_signing_identities,
+            signing::sign_digest,
+            mail::send_mail,
+            policy::read_kit_policy,
+            scanning::list_scanners,
+            scanning::scan_images,
             commands::copy_image,
             commands::list_workspace_documents,
             commands::read_workspace_image,

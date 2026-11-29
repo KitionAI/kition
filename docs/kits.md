@@ -516,6 +516,114 @@ items with `primary`.
   `kition-fonts` checkout next to the kit (`web/scripts/build-engine.sh`).
   Never Noto CJK or Source Han: the kits' asset rules forbid them.
 
+### Kition Desktop host actions
+
+What a web editor cannot do itself and Kition Desktop can: printing to a chosen
+printer, a command before a document closes, signing with the system's
+identities, sending by mail, scanning, PDFs made by other kits, and an
+administrator's defaults. They are host actions (Kit UI protocol section 7j:
+`host/action` `{ id, params }`, each listed as the capability `action:<id>`), so
+they reach a kit through today's `@kition/sdk` with no new method; a kit offers
+the control for one only when the host lists it, and falls back (below) when it
+does not. Every answer carries `done` and the action's own fields beside it.
+Refusals are `-32000` with `error.data.reason` `not-allowed` (malformed
+params), `no-gesture` (no transient user activation in Kition's page; a click
+or key in the kit's frame gives it), `not-found`, or `failed` (the system's
+error, in plain words). `bytes` are `ArrayBuffer`s. The renderer side is
+`src/features/kits/kition/kitHostActions.ts`; the native side is
+`src-tauri/src/{printing,signing,mail,scanning,policy}.rs`. None is offered to a
+preview. kition-sdk is to take these definitions into its own documents (a
+Kition platform set beside KitFiles); until then this section is their
+definition.
+
+| Action | Params | Answer | Offered when |
+| --- | --- | --- | --- |
+| `print.printers` | `{}` | `{ done, printers: [{ id, name, default }] }` | The desktop shell, and the kit's manifest says `files.print` |
+| `print.options` | `{ printer }` | `{ done, options: { papers: [{ id, name }], trays: [{ id, name }], duplex: ["none", "long-edge", "short-edge"], color, defaults: { paper, tray, duplex, grayscale } } }` | As above |
+| `print.submit` | `{ bytes, printer, title?, copies? (1-999), collate?, pages? ("1-3,5"), paper?, tray?, duplex?, grayscale?, orientation? ("portrait", "landscape") }` | `{ done, job }` (`job` the system's id, or `null`) | As above |
+| `document.beforeClose` | `{ command, params? }`, or `{ command: null }` to withdraw | `{ done }` | A frame that saves its document (not read-only, not a document not saved yet) |
+| `sign.identities` | `{}` | `{ done, identities: [{ id, name, certificate, chain: [] }] }` (DER bytes) | The desktop shell |
+| `sign.digest` | `{ identity, digest, hash ("sha256", "sha384", "sha512"), purpose? }` | `{ done, signature, scheme ("rsa-pkcs1v15", "ecdsa"), encoding ("der", "p1363") }`, or `{ done: false }` when the person declined | The desktop shell |
+| `mail.send` | `{ bytes, name, subject?, to?: [] }` | `{ done }` (the message opened) | The desktop shell |
+| `scan.scanners` | `{}` | `{ done, scanners: [{ id, name, sources }] }` | The desktop shell |
+| `scan.acquire` | `{ scanner?, source? ("flatbed", "feeder"), color? ("color", "gray", "bw"), resolution? (50-1200) }` | `{ done, images: [{ name, mime, bytes }] }` | The desktop shell |
+| `convert.toPdf` | `{ multiple? }` | `{ done, files: [{ name, bytes }] }` (`done: false` when the person chose nothing) | Another kit of this build exports PDF |
+| `policy.preferences` | `{}` | `{ done, preferences: {}, locked: [] }` | The desktop shell |
+
+- **Printing.** The kit composes the PDF it prints (page range, n-up, page
+  setup, annotations), shows its own print dialog with the printers and their
+  options, and submits the job. Every value is checked against what the
+  printer offers before it reaches the system. macOS and Linux go through CUPS
+  (`lpstat`, `lpoptions -l`, `lp` with `media`, `InputSlot`, `sides`,
+  `print-color-mode`, `orientation-requested`, `page-ranges`); Windows lists
+  printers with PowerShell (`Get-CimInstance Win32_Printer`,
+  `Get-PrintConfiguration`), offers A3, A4, A5, Letter, Legal and Tabloid and
+  the automatic tray, and prints with Windows' own PDF renderer on a device
+  context made from the driver's full device mode with paper, orientation,
+  two-sided printing and grayscale changed. Choosing a tray by page size is
+  one job per size. Without these actions (a browser, another host) the kit's
+  dialog falls back to the system's print dialog (`files/print`). KitFiles
+  FA11 says a host answers no printer names or settings, against
+  fingerprinting; Kition answers them only to a kit whose manifest asks to
+  print, from a gesture, for the person's own dialog, and FA11 is to say so
+  when kition-sdk takes these definitions.
+- **Before a document closes.** `document.beforeClose` names one of the kit's
+  own commands (a PDF kit's "remove hidden information"). Kition runs it as
+  its own change on the person's behalf (`ai/run` with `origin: "system"`,
+  label `Before close`, no undo step) and saves, before the tab closes and
+  before the window closes, quits or reloads; not when the person chose
+  Don't save. A failure, or a minute without an answer, keeps the tab once and
+  says why; closing again closes it as it is (`kitCloseHooks.ts`). A kit
+  sends it when the person's preference changes. For sending, the kit makes
+  the bytes it hands to `mail.send` and cleans them itself.
+- **Signing.** The macOS keychain (smart cards and tokens the system knows
+  included, `kSecAttrAccessGroupToken`) and the Windows certificate store
+  (`Cert:\CurrentUser\My`, smart cards with a minidriver included). The kit
+  builds the CMS signature around a digest it computed; the host signs only
+  that digest, after the person confirmed it in Kition's own native dialog
+  (the kit cannot answer it), and the private key never leaves the store.
+  macOS signs with `SecKeyCreateSignature` (RSA PKCS#1 v1.5, or ECDSA DER);
+  Windows with the store's key provider through PowerShell (`SignHash`: RSA
+  PKCS#1 v1.5, or ECDSA as IEEE P1363 `r || s`, which the kit encodes as DER).
+  Linux has no identities. Raw PKCS#11 modules (a token the system does not
+  know) are not served: that needs the module's path from the administrator
+  and a native PIN prompt; it is the next step, and the policy file is where
+  the module path would go. In a browser the kit signs with a `.p12` file.
+- **Mail.** A new message in the person's own mail app with the bytes
+  attached; they address and send it. macOS uses the system's sharing service
+  (`com.apple.share.Mail.compose`), Windows Simple MAPI (`MAPISendMailW` with
+  its dialog), Linux `xdg-email`. The attachment is written to its own folder
+  under Kition's cache (`mail/<id>/`), removed a day later. In a browser the
+  kit offers only a `mailto:` link without the file.
+- **Scanning.** macOS through Image Capture (local and network scanners;
+  flatbed or document feeder, colour, gray or black and white, resolution),
+  Windows through WIA's own scan dialog (one page), Linux through SANE
+  (`scanimage`, `--batch` for a feeder). The pages come back as images the kit
+  inserts as pages. Not yet run against a real scanner on any platform; in a
+  browser the kit offers "insert pages from images".
+- **PDFs made by other kits.** The person chooses workspace files another kit
+  of this build makes PDFs of; that kit's engine opens each in a worker of
+  Kition's page and exports it to PDF as its manifest's `agent.export` says
+  (the convention of the agent's export tool, KHP A41), and the kit gets the
+  PDFs' bytes (`convertToPdf.ts`). Kition names no kit: a Word file converts
+  when the build has a kit that edits Word files and exports PDF.
+- **Administrator's defaults.** `policy.preferences` answers the calling
+  kit's entry of the policy file only an administrator writes:
+  `/Library/Application Support/Kition/policy.json` on macOS,
+  `%ProgramData%\Kition\policy.json` on Windows, `/etc/kition/policy.json`
+  elsewhere (`{ "kits": { "kit.pdf": { "preferences": { … }, "locked": [ … ] } } }`;
+  plain values only, 256 KiB at most). The kit applies them as its defaults
+  and does not let the person change a locked one.
+- **Out of reach at run time.** A "print to PDF" printer, PostScript to PDF
+  (Distiller) and its job options are system drivers: a CUPS backend and PPD
+  on macOS and Linux, a Windows printer driver (a v4 XPS driver or a port
+  monitor) with a print processor. A web editor cannot install one, and
+  Kition Desktop must not install drivers while it runs. They belong to an
+  installer that runs with administrator rights: it would install the
+  backend or driver, a PostScript interpreter (Ghostscript is AGPL, so it
+  would be a separate download), and a hand-off that opens the printed PDF in
+  Kition. None is built.
+
 ### The Table kit
 
 `kit.table` (`KitionAI/kition-table`, package `public/kits/table-ui`) is a

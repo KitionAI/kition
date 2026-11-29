@@ -70,6 +70,19 @@ export function createTauriBridge(
     // The PDF as the raw body; its title in a header.
     PrintPdf: (bytes: Uint8Array, title: string) =>
       call('print_pdf', bytes, { headers: { 'kition-print-title': encodeURIComponent(title) } }).then((printed) => printed === true, (error: unknown) => { throw asError(error) }),
+    ListPrinters: () => command('list_printers'),
+    PrinterOptions: request('printer_options'),
+    // The PDF as the raw body; the job's settings, as JSON, in a header.
+    SubmitPrintJob: (bytes: Uint8Array, job: unknown) =>
+      call('submit_print_job', bytes, { headers: { 'kition-print-job': encodeURIComponent(JSON.stringify(job)) } }).then((answer) => answer as { job: string | null }, (error: unknown) => { throw asError(error) }),
+    ListSigningIdentities: () => command('list_signing_identities'),
+    SignDigest: request('sign_digest'),
+    // The attachment as the raw body; the message, as JSON, in a header.
+    SendMail: (bytes: Uint8Array, message: unknown) =>
+      call('send_mail', bytes, { headers: { 'kition-mail': encodeURIComponent(JSON.stringify(message)) } }).then((answer) => answer as { opened: boolean }, (error: unknown) => { throw asError(error) }),
+    ReadKitPolicy: request('read_kit_policy'),
+    ListScanners: () => command('list_scanners'),
+    ScanImages: request('scan_images'),
     SubmitFeedback: request('submit_feedback'),
     ListWorkspaceDocuments: () => command('list_workspace_documents'),
     ReadWorkspaceImage: request('read_workspace_image'),
