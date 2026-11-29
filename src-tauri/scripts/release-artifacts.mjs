@@ -35,7 +35,8 @@ export function plannedArtifacts({ bundleDir, version, triple }) {
     const dmgArch = arch === 'x64' ? 'x64' : 'aarch64'
     return [
       { from: path.join(bundleDir, 'dmg', `Kition_${version}_${dmgArch}.dmg`), to: `${prefix}.dmg` },
-      { from: path.join(bundleDir, 'macos', 'Kition.app.tar.gz'), to: `${prefix}.app.tar.gz`, updater: true },
+      // The update archive: the bundler writes it only for an updatable (signed) build.
+      { from: path.join(bundleDir, 'macos', 'Kition.app.tar.gz'), to: `${prefix}.app.tar.gz`, updater: true, updateOnly: true },
     ]
   }
   if (os === 'windows') {
@@ -50,11 +51,16 @@ export function plannedArtifacts({ bundleDir, version, triple }) {
   ]
 }
 
-/** Copies bundles (and update signatures) into `outputDir` under release names. */
+/**
+ * Copies bundles (and update signatures) into `outputDir` under release names. An unsigned build
+ * (no updater key: a developer's or a test package) has no update archives and no signatures, so
+ * it gets only the installers.
+ */
 export async function collectArtifacts({ bundleDir, outputDir, version, triple, signed }) {
   await fs.mkdir(outputDir, { recursive: true })
   const copied = []
   for (const artifact of plannedArtifacts({ bundleDir, version, triple })) {
+    if (artifact.updateOnly && !signed) continue
     await fs.copyFile(artifact.from, path.join(outputDir, artifact.to))
     copied.push(artifact.to)
     if (artifact.updater && signed) {

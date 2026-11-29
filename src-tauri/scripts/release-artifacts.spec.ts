@@ -29,6 +29,19 @@ describe('release artifacts', () => {
     expect(windows[0].from).toBe(path.join('/b', 'nsis', 'Kition_1.2.3_x64-setup.exe'))
   })
 
+  it('collects only the installer of an unsigned macOS build, which has no update archive', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'kition-release-artifacts-'))
+    cleanupPaths.push(root)
+    const bundleDir = path.join(root, 'bundle')
+    await fs.mkdir(path.join(bundleDir, 'dmg'), { recursive: true })
+    await fs.writeFile(path.join(bundleDir, 'dmg', 'Kition_1.2.3_aarch64.dmg'), 'dmg')
+    const outputDir = path.join(root, 'out')
+
+    const copied = await collectArtifacts({ bundleDir, outputDir, version: '1.2.3', triple: 'aarch64-apple-darwin', signed: false })
+    expect(copied).toEqual(['Kition-1.2.3-macos-arm64.dmg'])
+    expect(await fs.readdir(outputDir)).toEqual(['Kition-1.2.3-macos-arm64.dmg'])
+  })
+
   it('collects bundles with their signatures and writes the updater manifest', async () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'kition-release-artifacts-'))
     cleanupPaths.push(root)

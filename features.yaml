@@ -156,6 +156,23 @@ features:
       - regressions/issue-first-run-create-menu
       - regressions/issue-scene-click-before-ready
     since: "2026-10-31"
+  - id: kition.platform.test-packages
+    title: Test Package builds Kition Desktop's installers from a chosen ref, as workflow artifacts and on request a pre-release tagged test-<yyyymmdd>-<sha7>, with the shared desktop build and the updater off, so no installed Kition is ever offered a test build as an update and no version changes
+    dimension: [platform, data-safety]
+    priority: P1
+    status: has
+    paths:
+      - .github/workflows/test-package.yml
+      - .github/workflows/desktop-build.yml
+      - .github/workflows/publish-release.yml
+      - src-tauri/scripts/test-package.mjs
+      - src-tauri/scripts/test-package.spec.ts
+      - src-tauri/scripts/release-artifacts.mjs
+      - src-tauri/scripts/release-artifacts.spec.ts
+    gap: The workflow half (the runners, signing and notarization, GitHub's latest release excluding pre-releases) runs only in a Test Package run on GitHub; locally the tag, the staging and its refusal of updater files, the notes, and an unsigned build's artifacts run on scratch folders.
+    cases:
+      - kition.platform.test-packages/no-update-offer
+    since: "2026-11-29"
   - id: kition.agent.kit-export
     title: The agent exports a kit document to a new file (KHP A41)
     dimension: [ai, function]
