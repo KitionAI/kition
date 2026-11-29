@@ -13,6 +13,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Serialize;
 use serde_json::{Value, json};
+#[cfg(any(target_os = "macos", windows, test))]
 use sha2::{Digest, Sha256};
 use tauri::AppHandle;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
@@ -41,6 +42,7 @@ pub struct Signature {
 }
 
 /// The id of a certificate: its SHA-256, lowercase hex.
+#[cfg(any(target_os = "macos", windows, test))]
 pub fn certificate_id(der: &[u8]) -> String {
     hex::encode(Sha256::digest(der))
 }

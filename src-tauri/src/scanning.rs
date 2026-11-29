@@ -5,6 +5,7 @@
 //! to a folder of their own under Kition's cache, read back, and removed.
 
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use std::time::Duration;
 
 use base64::Engine;
@@ -37,7 +38,9 @@ pub struct ScanSettings {
 }
 
 const MAX_PAGES: usize = 200;
+#[cfg(target_os = "macos")]
 const SCAN_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+#[cfg(target_os = "macos")]
 const BROWSE_TIME: Duration = Duration::from_secs(3);
 
 /// The settings as the kit may give them: known values only, 50 to 1200 dpi (300 without).

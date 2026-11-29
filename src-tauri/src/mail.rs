@@ -172,7 +172,9 @@ mod mapi {
         let send: LPMAPISENDMAILW = unsafe {
             let library = LoadLibraryW(w!("MAPI32.DLL"))
                 .map_err(|_| "this computer has no mail client set up".to_owned())?;
-            std::mem::transmute(GetProcAddress(library, s!("MAPISendMailW")))
+            std::mem::transmute::<windows::Win32::Foundation::FARPROC, LPMAPISENDMAILW>(
+                GetProcAddress(library, s!("MAPISendMailW")),
+            )
         };
         let send =
             send.ok_or_else(|| "this computer's mail client cannot attach files".to_owned())?;

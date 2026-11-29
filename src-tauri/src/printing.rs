@@ -73,6 +73,7 @@ pub struct Job {
 const MAX_COPIES: u32 = 999;
 
 /// A value safe to name on a command line and in a CUPS option: letters, digits, `._-+`.
+#[cfg(any(unix, test))]
 fn plain(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 128
@@ -448,7 +449,11 @@ async fn options(printer: &str) -> CommandResult<Options> {
         duplex: vec!["none".into(), "long-edge".into(), "short-edge".into()],
         color: true,
         defaults: Defaults {
-            paper: paper.filter(|paper| WINDOWS_PAPERS.iter().any(|(id, _, _)| id == paper)),
+            paper: paper.filter(|paper| {
+                WINDOWS_PAPERS
+                    .iter()
+                    .any(|(id, _, _)| *id == paper.as_str())
+            }),
             tray: Some("auto".into()),
             duplex: duplex.into(),
             grayscale: configured.get("Color").and_then(Value::as_bool) == Some(false),

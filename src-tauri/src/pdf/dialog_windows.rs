@@ -229,7 +229,7 @@ fn device_mode(
             printer,
             name,
             Some(mode),
-            Some(mode),
+            Some(mode.cast_const()),
             (DM_IN_BUFFER | DM_OUT_BUFFER).0,
         )
     };
