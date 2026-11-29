@@ -1,6 +1,7 @@
 import { ExtensionPanelSlot } from '@/features/extensions/public'
 import { KitFrame } from '@/features/kits/public'
-import type { KitEditorEntry, KitEditorProps } from './kitEditors'
+import { kitEditorFor, type KitEditorEntry, type KitEditorProps } from './kitEditors'
+import type { WorkspaceDocumentFormat } from '@/services/desktop'
 import { KITION_LINK_OPENER, openKitLink } from './kitLinks'
 
 /** A file a kit of this build opens, in the kit's own editor. */
@@ -12,6 +13,22 @@ export function KitFilePane({ kit, ...props }: KitEditorProps & { kit: KitEditor
         <KitFrame kit={kit.embedded} {...props} onOpenLink={(params) => openKitLink(props.path, params, KITION_LINK_OPENER)} />
       </div>
       <ExtensionPanelSlot path={props.path} />
+    </div>
+  )
+}
+
+/**
+ * A document a kit made and asked Kition to open (KitFiles 1.2 `files/openDocument`), not saved
+ * yet: the kit that opens `format`, on the document's bytes in memory. Its first save asks where.
+ */
+export function UntitledKitPane({ untitledId, name, format, active }: { untitledId: string; name: string; format: WorkspaceDocumentFormat; active: boolean }) {
+  const kit = kitEditorFor(format)
+  if (!kit) return null
+  return (
+    <div className="flex h-full min-h-0">
+      <div className="h-full min-w-0 flex-1">
+        <KitFrame kit={kit.embedded} path={name} active={active} untitled={{ id: untitledId }} onOpenLink={(params) => openKitLink('', params, KITION_LINK_OPENER)} />
+      </div>
     </div>
   )
 }

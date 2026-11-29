@@ -57,6 +57,10 @@ type KitionDesktopBridge = {
   OpenWorkspaceFile?: (request: WorkspaceDocumentPathRequest) => Promise<string>
   ImportWorkspaceFile?: (request: WorkspaceFileImportRequest) => Promise<WorkspaceFileImportResponse>
   ChooseFilesToImport?: () => Promise<WorkspaceFileChooseResponse>
+  /** The system's file dialog for a kit's `files/pick` (KitFiles 1.2 FA6), starting in the workspace. */
+  ChooseKitFiles?: (request: KitFilesChooseRequest) => Promise<KitFilesChooseResponse>
+  /** Writes a file to the place outside the workspace the person chose in `ChooseKitFiles` (its token), once. */
+  WriteChosenFile?: (token: string, bytes: Uint8Array) => Promise<boolean>
   RevealWorkspaceFolder?: (request?: Partial<WorkspaceDocumentPathRequest>) => Promise<string>
   ChooseWorkspaceFolder?: () => Promise<WorkspaceDocumentListResponse | null>
   SetWorkspaceFolder?: (request: WorkspaceFolderRequest) => Promise<WorkspaceDocumentListResponse>
@@ -386,6 +390,26 @@ export type WorkspaceFileImportRequest = {
 
 export type WorkspaceFileImportResponse = WorkspaceDocumentListResponse & {
   imported_path: string
+}
+
+export type KitFilesChooseRequest = {
+  mode: 'open' | 'folder' | 'save'
+  accept: string[]
+  multiple?: boolean
+  suggested_name?: string
+  title?: string
+}
+
+/**
+ * What the person chose in the system's dialog: a workspace path; a file outside the workspace to
+ * copy in (`outside`, its path, for the renderer only); a place outside it to save to, behind a
+ * token (`token`, with the file's `name`); or a folder outside it, which a kit may not reach.
+ */
+export type KitFilesChosen = { workspace: string } | { outside: string } | { token: string; name: string } | { refused: true }
+
+export type KitFilesChooseResponse = {
+  canceled: boolean
+  chosen: KitFilesChosen[]
 }
 
 export type WorkspaceFileChooseResponse = {

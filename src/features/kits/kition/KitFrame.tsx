@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoaderCircleIcon as Loader2 } from '@kition/tessera/icons/react'
+import { WORKSPACE_RELOAD_EVENT } from '@/api/invalidation'
 import { notifyKitFileChanged, writeKitFile } from '@/api/kits'
 import { Button } from '@kition/tessera/ui'
 import { DocumentSchemaBanner } from '@/components/DocumentSchemaBanner'
@@ -27,7 +28,8 @@ import { followKitFileChanges } from './kitFileChanges'
 import { registerKitTestFrame } from './kitTestBridge'
 import { kitionTheme, watchKitionTheme } from './kitionTheme'
 import { openingView, useKitReveal } from './kitViews'
-import { pickWorkspaceFile } from './pickWorkspaceFile'
+import { chosenPlaceToken, pickWorkspaceFile, writeChosenPlace } from './pickWorkspaceFile'
+import { registerUntitledSave, untitledDocument, untitledDocumentSaved, type UntitledKitDocument } from './untitledDocuments'
 import { openConfirmedUrl, useOpenUrlConfirmation } from './KitOpenUrlDialog'
 import { openFailureKind, openFailureLimit, saveFailureText } from './kitFailures'
 import { kitionFilesOption } from './kitionFiles'
@@ -113,10 +115,10 @@ function readableFile(wanted: string, path: string) {
   return { path: checked, own: false }
 }
 
-/** `host/read` from the kit editing `path`, within what it may read (`readableFile`). */
-async function readForKit(path: string, { path: wanted, offset, length }: Parameters<KitHostHandlers['read']>[0]) {
+/** `host/read` from the kit editing `path`, within what it may read (`readableFile`); `readOwn` reads its own document. */
+async function readForKit(path: string, { path: wanted, offset, length }: Parameters<KitHostHandlers['read']>[0], readOwn: (path: string) => Promise<{ bytes: ArrayBuffer; stamp: string | null }> = KITION_KIT_HOST.read) {
   const file = readableFile(wanted, path)
-  const read = file.own ? await KITION_KIT_HOST.read(file.path) : await readKitFile(file.path)
+  const read = file.own ? await readOwn(file.path) : await readKitFile(file.path)
   const bytes = offset != null || length != null ? read.bytes.slice(offset ?? 0, length != null ? (offset ?? 0) + length : undefined) : read.bytes
   return { bytes, version: read.stamp ?? '', size: read.bytes.byteLength }
 }
@@ -210,6 +212,15 @@ function KitOpenFailure({ path, kitName, failure, onRetry }: { path: string; kit
   )
 }
 
+/** The open failure over the frame; trying again opens the kit again in a new page. */
+function KitOpenFailureCover(props: { path: string; kitName: string; failure: string; onRetry: () => void }) {
+  return (
+    <div className="absolute inset-0 flex items-center justify-center bg-background p-8">
+      <KitOpenFailure {...props} />
+    </div>
+  )
+}
+
 /** The file's name, the last part of its workspace path. */
 function fileName(path: string) {
   return path.split('/').pop() || path
@@ -236,10 +247,63 @@ function KitOpening({ label }: { label: string }) {
  * it), web addresses in the system's browser after the person confirmed them (OP8). Both work in
  * read-only documents (OP5).
  */
-/** `host/stamp`: the version of the document's own file or of a file beside it the kit may read. */
-async function stampForKit(document: string, { path: wanted }: { path: string }) {
+/** `host/stamp`: the version of the document's own file (none for a document not saved yet) or of a file beside it the kit may read. */
+async function stampForKit(document: string, { path: wanted }: { path: string }, untitled: boolean) {
   const file = readableFile(wanted, document)
+  if (file.own && untitled) return { version: null }
   return { version: file.own ? await KITION_KIT_HOST.stamp(file.path) : await stampKitFile(file.path) }
+}
+
+/** How the frame reads its own document: the file, or the bytes of a document a kit made. */
+function ownReader(made: UntitledKitDocument | null): (path: string) => Promise<{ bytes: ArrayBuffer; stamp: string | null }> {
+  return made ? async () => ({ bytes: made.bytes.slice(0), stamp: null }) : KITION_KIT_HOST.read
+}
+
+/**
+ * `host/read`, `host/stamp`, and `host/write` for the frame of `path`: a document a kit made
+ * (`made`) reads from memory, has no stamp, and asks where at its first save.
+ */
+function fileHandlers({ path, made, readOnly, pick, notSaved }: { path: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write'> {
+  return {
+    read: (params) => readForKit(path, params, ownReader(made)),
+    stamp: (params) => stampForKit(path, params, Boolean(made)),
+    write: async (params) => {
+      if (!made || params.mode !== 'save') return writeForKit(path, readOnly, params)
+      documentPath(params.path, path)
+      return saveUntitled(made.id, path, params.bytes, pick, notSaved())
+    },
+  }
+}
+
+/**
+ * The first save of a document a kit made (KitFiles 1.2 FA19): it asks where, as Save As does, in
+ * Kition's picker (the workspace, or anywhere on this computer through the system's dialog). Saved
+ * in the workspace, its tab becomes the file's tab; saved outside it, the tab stays a new document,
+ * and the next save asks again. Nothing chosen: not saved, `notSaved` says why.
+ */
+async function saveUntitled(id: string, name: string, bytes: ArrayBuffer, pick: (request: WorkspacePickRequest) => Promise<string[]>, notSaved: string) {
+  const extension = /\.([^./]+)$/.exec(name)?.[1]?.toLowerCase()
+  const [target] = await pick({ purpose: 'Save the new document', mode: 'save', accept: extension ? [extension] : [], suggestedName: name })
+  if (!target) throw new Error(notSaved)
+  const token = chosenPlaceToken(target)
+  if (token) {
+    await writeChosenPlace(token, new Uint8Array(bytes))
+    return { path: name, version: '' }
+  }
+  const checked = workspacePath(target)
+  const exists = (await KITION_KIT_HOST.stamp(checked)) != null
+  try {
+    // The person chose to replace a file in the picker, which said so; otherwise a new file.
+    await writeKitFile(checked, new Uint8Array(bytes), exists ? { document: checked } : {})
+  } catch (error) {
+    throw new Error(saveFailureText(error))
+  }
+  notifyKitFileChanged(checked)
+  window.dispatchEvent(new Event(WORKSPACE_RELOAD_EVENT))
+  const version = (await KITION_KIT_HOST.stamp(checked)) ?? ''
+  // After the kit has its answer: the tab then opens the saved file in its place.
+  window.setTimeout(() => untitledDocumentSaved(id, checked), 0)
+  return { path: checked, version }
 }
 
 /**
@@ -294,7 +358,12 @@ function linkHandlers(latest: { current: { onOpenLink?: (params: KitOpenParams) 
  * OP5); without it the kit offers no opening of files. Web addresses (`host/openUrl`) open in the
  * system's browser once the person confirmed them (OP8).
  */
-export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview }: { kit: EmbeddedKit; path: string; active: boolean; onOpenAgent?: () => void; onOpenLink?: (params: KitOpenParams) => Promise<KitOpenResult>; preview?: KitPreview }) {
+/**
+ * `untitled` opens a document a kit made (`files/openDocument`, KitFiles 1.2 FA19) instead of a
+ * workspace file: `path` is then its name. It opens from memory, and its first save asks where
+ * (`saveUntitled`); until then it is no editor of a file (no agent, co-editing, history, or bridge).
+ */
+export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview, untitled }: { kit: EmbeddedKit; path: string; active: boolean; onOpenAgent?: () => void; onOpenLink?: (params: KitOpenParams) => Promise<KitOpenResult>; preview?: KitPreview; untitled?: { id: string } }) {
   const { t, i18n } = useTranslation('workspace')
   const frame = useRef<HTMLIFrameElement>(null)
   const [connection, setConnection] = useState<KitConnection | null>(null)
@@ -317,7 +386,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview }
   const src = `/kits/${kit.dir}/${kit.entry ?? 'index.html'}`
   // A co-edited document a newer kit edited (Kition platform rules M5a and M20): its notice names
   // the kit and the version this Kition ships.
-  const schemaNotice = useDocumentSchemaNotice(preview ? undefined : path)
+  const [detached, untitledId] = [Boolean(preview || untitled), untitled?.id ?? null]
+  const schemaNotice = useDocumentSchemaNotice(detached ? undefined : path)
   const kitVersion = useKitPackageVersion(kit.dir, Boolean(schemaNotice))
   const kitName = t(`documentSchema.kits.${kit.kitId.replace(/^kit\./, '')}`, { defaultValue: kit.kitId })
 
@@ -333,13 +403,15 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview }
     // The workspace as the kit's file storage (KitFiles 1.0), for a kit whose manifest asks for files.
     let files: Awaited<ReturnType<typeof kitionFilesOption>> = null
     // Leases, conflict notices, presence, and newer-kit notices (Kit UI protocol sections 7b, 7c, 7e, and 7f).
-    const collab = preview ? null : kitCollabHandlers(path, kit.kitId, openedReadOnly, () => latest.current.t)
+    const collab = detached ? null : kitCollabHandlers(path, kit.kitId, openedReadOnly, () => latest.current.t)
+    const made = untitledId ? untitledDocument(untitledId) : null
     // A run of this effect that is cleaned up (StrictMode's first run, a closed tab) must not take
     // the kit's one handshake from the run that replaces it.
     const abandon = new AbortController()
     const start = async () => {
       try {
-        const { bytes, stamp } = await KITION_KIT_HOST.read(path)
+        if (untitledId && !made) throw new Error(latest.current.t('kitEditor.untitledGone'))
+        const { bytes, stamp } = await ownReader(made)(path)
         if (closed) return
         // Opened again from the carried replica, the kit gets no file bytes, so that the replica
         // alone is the document (as when a shared document's file is made), and reads the
@@ -347,7 +419,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview }
         // A preview opens its replica alone, like a kit opened again from a carried replica.
         const carry: Carried | null = preview ? { changes: preview.snapshot, blobs: preview.blobs, open: 'replica' } : carried.current
         const fileStamp = carry?.open === 'replica' ? (stamp ?? (await KITION_KIT_HOST.stamp(path))) : null
-        files = preview ? null : await kitionFilesOption({ kit: kit.kitId, dir: kit.dir, document: path, readOnly: openedReadOnly, pick: picker.pick })
+        files = preview ? null : await kitionFilesOption({ kit: kit.kitId, dir: kit.dir, document: made ? null : path, readOnly: openedReadOnly, pick: picker.pick })
         if (closed) return
         let fromCarried = carry && fileStamp ? { snapshot: carry.changes, blobs: carry.blobs, fileStamp } : null
         const lend = KITION_KIT_HOST.lend?.(path) ?? undefined
@@ -357,15 +429,13 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview }
           origin: window.location.origin,
           host: { name: 'Kition', version: __APP_VERSION__ },
           ...(files ? { files: files.option } : {}),
-          document: { path, name: path.split('/').pop() ?? path, bytes: fromCarried ? new ArrayBuffer(0) : bytes, version: stamp, lend: lend ?? undefined, ...(preview ? {} : openingView(path)), ...(openedReadOnly ? { readOnly: true } : {}), comments: kitCommentAccess(path, openedReadOnly) },
+          document: { path, name: path.split('/').pop() ?? path, bytes: fromCarried ? new ArrayBuffer(0) : bytes, version: stamp, lend: lend ?? undefined, ...(detached ? {} : openingView(path)), ...(openedReadOnly ? { readOnly: true } : {}), comments: kitCommentAccess(path, openedReadOnly) },
           theme,
           locale: i18n.language,
           shortcuts: HOST_SHORTCUTS,
           capabilitySets: KITION_CAPABILITY_SETS,
           handlers: {
-            read: (params) => readForKit(path, params),
-            stamp: (params) => stampForKit(path, params),
-            write: (params) => writeForKit(path, openedReadOnly, params),
+            ...fileHandlers({ path, made, readOnly: openedReadOnly, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved') }),
             pick: async ({ accept }) => ({ path: await pickWorkspaceFile(path, accept) }),
             // Files the kit links where they are (`links/pick`): not for a preview or a read-only
             // document, whose kit cannot store the link (UI-N4).
@@ -373,18 +443,19 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview }
             // The replica the kit keeps next to its file (a PSD's), in the document store.
             replicaRead: async ({ path: wanted }) => {
               const checked = documentPath(wanted, path)
+              if (made) return null
               const replica = fromCarried
               fromCarried = null
               return replica ?? readKitReplica(checked, kit.kitId)
             },
-            ...kitHistoryHandlers({ path, kitId: kit.kitId, preview: Boolean(preview), lastBy: () => lastBy, checkPath: documentPath }),
-            openAgent: !preview && latest.current.onOpenAgent ? () => latest.current.onOpenAgent?.() : undefined,
+            ...kitHistoryHandlers({ path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath }),
+            openAgent: !detached && latest.current.onOpenAgent ? () => latest.current.onOpenAgent?.() : undefined,
             ...(preview ? {} : linkHandlers(latest)),
             changed: (next) => {
               const agentEdit = next.by === 'agent'
               state = { dirty: next.dirty, revision: next.revision }
               lastBy = agentEdit ? 'agent' : 'person'
-              if (!preview) reportBridgeChange({ path, revision: next.revision, by: agentEdit ? 'agent' : 'person' })
+              if (!detached) reportBridgeChange({ path, revision: next.revision, by: agentEdit ? 'agent' : 'person' })
             },
             notify: showKitNotice,
             draftChanged: (info) => setKitDraft(path, info),
@@ -423,7 +494,9 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview }
         carried.current = null
         // Each later switch of Kition's theme reaches the open kit (UI-H6) until this run is cleaned up.
         abandon.signal.addEventListener('abort', watchKitionTheme(theme, (next) => mounted?.setTheme(next)), { once: true })
-        if (preview) {
+        if (detached) {
+          const opened = mounted
+          if (made) withdraw = registerUntitledSave(made.id, async () => (await opened.save()).saved)
           setConnection(mounted)
           return
         }
@@ -475,9 +548,9 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview }
       void files?.end()
       setConnection(null)
       // A clean close folds the changes saved since the stored snapshot into a new one.
-      if (!preview) void compactKitReplica(path)
+      if (!detached) void compactKitReplica(path)
     }
-  }, [i18n, kit.kitId, kit.dir, path, openedReadOnly, reopened, preview, picker.pick])
+  }, [i18n, kit.kitId, kit.dir, path, openedReadOnly, reopened, preview, detached, untitledId, picker.pick])
 
   useEffect(() => {
     if (readOnly === openedReadOnly) return undefined
@@ -499,33 +572,22 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview }
 
   useEffect(() => connection?.setLocale(i18n.language), [connection, i18n.language])
   // Kition asked the open editor to show somewhere else (`document/reveal`).
-  useKitReveal(path, preview ? null : connection)
+  useKitReveal(path, detached ? null : connection)
 
   useEffect(() => {
     if (!active || !connection || preview) return
     connection.focus()
-    markKitDocumentShown(path)
-  }, [active, connection, path, preview])
+    if (!untitledId) markKitDocumentShown(path)
+  }, [active, connection, path, preview, untitledId])
 
   return (
     <div className="kit-frame relative flex h-full min-h-0 flex-col" data-active={active ? 'true' : undefined} data-ready={connection ? 'true' : undefined} data-testid={preview ? 'kit-frame-preview' : 'kit-frame'}>
-      {preview ? null : <DocumentSchemaBanner path={path} kitName={kitName} kitVersion={kitVersion} />}
+      {detached ? null : <DocumentSchemaBanner path={path} kitName={kitName} kitVersion={kitVersion} />}
       <KitDraftControls connection={connection} kitId={kit.kitId} path={path} active={active} />
       {/* A kit page answers one handshake, so the kit opened again (read-only or not) gets a new page. */}
       <iframe key={`${openedReadOnly ? 'view' : 'edit'}-${reopened}`} ref={frame} src={src} title={path} className="min-h-0 w-full flex-1 border-0" allow="fullscreen; clipboard-read; clipboard-write" data-testid="kit-frame-window" />
       {failure ? (
-        <div className="absolute inset-0 flex items-center justify-center bg-background p-8">
-          <KitOpenFailure
-            path={path}
-            kitName={kitName}
-            failure={failure}
-            onRetry={() => {
-              // Opens the kit again in a new page.
-              setFailure(null)
-              setReopened((count) => count + 1)
-            }}
-          />
-        </div>
+        <KitOpenFailureCover path={path} kitName={kitName} failure={failure} onRetry={() => (setFailure(null), setReopened((count) => count + 1))} />
       ) : connection ? null : <KitOpening label={t('kitEditor.opening')} />}
       {openUrl.dialog}
       {picker.dialog}

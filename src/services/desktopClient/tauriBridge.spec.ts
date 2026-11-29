@@ -82,6 +82,7 @@ describe('createTauriBridge', () => {
       ChooseDirectory: 'choose_directory',
       OpenWorkspaceWindow: 'open_workspace_window',
       ChooseAgentAnalysisDirectory: 'choose_agent_analysis_directory',
+      ChooseKitFiles: 'choose_kit_files',
     } as const
     const plainCommands = {
       DesktopInfo: 'desktop_info',
@@ -135,6 +136,15 @@ describe('createTauriBridge', () => {
       ['updates_set_auto_check', { enabled: false }],
       ['proxy_test', { payload: null }],
     ])
+  })
+
+  it('sends a file for a chosen place as the raw body, its token in a header', async () => {
+    const call = vi.fn().mockResolvedValue(true)
+    const bridge = createTauriBridge(globals, call)
+    const bytes = new Uint8Array([37, 80, 68, 70])
+
+    await expect(bridge.WriteChosenFile('token-1', bytes)).resolves.toBe(true)
+    expect(call).toHaveBeenCalledWith('write_chosen_file', bytes, { headers: { 'kition-chosen-file': 'token-1' } })
   })
 
   it('turns native error strings into errors the renderer can match', async () => {

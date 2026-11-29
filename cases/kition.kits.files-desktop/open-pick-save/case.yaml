@@ -1,0 +1,28 @@
+format: 1
+id: kition.kits.files-desktop/open-pick-save
+feature: kition.kits.files-desktop
+intent: >-
+  Kition Desktop serves KitFiles 1.2. `files/openDocument` with bytes opens a new, unsaved tab in
+  the kit that opens the name's extension, keeping a copy of the bytes in memory only, and answers
+  false for a type no kit opens; with a handle it opens the workspace file in its tab, never a
+  hidden path or a place outside the workspace. Its editor's save runs before its tab closes when
+  the person asks, and a save in the workspace turns the tab into the saved file's. A pick in the
+  system's dialog answers workspace paths as they are, copies a file from outside the workspace in
+  beside the document, refuses a folder outside it, and keeps a place to save outside it behind a
+  token the desktop shell writes once; no answer carries a path of the computer.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/untitledDocuments.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/untitledDocuments.spec.ts, src/features/kits/kition/pickWorkspaceFile.spec.ts, src/services/desktopClient/tauriBridge.spec.ts]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, kit_files]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-28"

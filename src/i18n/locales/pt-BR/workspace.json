@@ -276,8 +276,15 @@
         "save": "Salvar",
         "link": "Vincular"
       },
-      "cancel": "Cancelar"
-    }
+      "cancel": "Cancelar",
+      "computer": {
+        "folder": "Escolher neste computador",
+        "save": "Salvar neste computador"
+      },
+      "outsideWorkspace": "Escolha uma pasta dentro do espaço de trabalho: o documento só acessa os arquivos dele."
+    },
+    "untitledNotSaved": "Não salvo: nenhum local foi escolhido para o novo documento.",
+    "untitledGone": "Este novo documento não está mais aberto. Peça ao editor que o criou para abri-lo de novo."
   },
   "collab": {
     "share": "Compartilhar para coedição",

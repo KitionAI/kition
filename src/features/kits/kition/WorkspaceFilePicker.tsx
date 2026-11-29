@@ -7,7 +7,7 @@ import { listWorkspaceDocuments, type WorkspaceDocumentTreeItem } from '@/servic
 import { extensionOf, sanitizeFileName } from '@kition/sdk/host'
 import type { KitFilesPickParams, KitLinksPickParams } from '@kition/sdk/protocol'
 import { visiblePath } from './kitionFiles'
-import { pickWorkspaceFile } from './pickWorkspaceFile'
+import { hasSystemPicker, pickFromComputer } from './pickWorkspaceFile'
 
 type Entry = { path: string; name: string; folder: string; kind: 'file' | 'folder' }
 
@@ -29,9 +29,10 @@ function flatten(items: WorkspaceDocumentTreeItem[], out: Entry[] = []) {
 }
 
 /**
- * The workspace picker a kit's `files/pick` opens (KitFiles 1.0 FA6): only the workspace's own
- * files and folders, never hidden ones; "Import from this computer" copies a file into the
- * workspace first, beside the document. For `links/pick` (mode `link`, Kit UI protocol
+ * The workspace picker a kit's `files/pick` opens (KitFiles 1.2 FA6): only the workspace's own
+ * files and folders, never hidden ones; "Import from this computer" copies files into the
+ * workspace first, beside the document. In Kition Desktop the system's own dialog is offered for
+ * every mode: a folder of the workspace, or a place to save anywhere on this computer. For `links/pick` (mode `link`, Kit UI protocol
  * UI-N2) it offers only existing workspace files of `accept`, not the document itself, and no
  * import: a linked file stays where it is. Answers the chosen workspace paths; none when cancelled.
  */
@@ -46,6 +47,7 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
   const files = request.mode === 'open' || request.mode === 'link'
   const multiple = files && Boolean(request.multiple)
   const [importing, setImporting] = useState(false)
+  const [outsideFolder, setOutsideFolder] = useState(false)
   const accept = request.accept.map((extension) => extension.toLowerCase())
 
   useEffect(() => {
@@ -81,11 +83,17 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
   const target = folder ? `${folder}/${savedName}` : savedName
   const replaces = request.mode === 'save' && canSave && Boolean(entries?.some((entry) => entry.kind === 'file' && entry.path === target))
   const confirm = () => onSettle(request.mode === 'save' ? (canSave ? [target] : []) : chosen)
-  const importFile = async () => {
+  // The system's own dialog (KitFiles 1.2 FA6): files to open (copied in from outside the
+  // workspace), a folder of the workspace, or a place to save anywhere on this computer.
+  const fromComputer = request.mode === 'open' || (request.mode !== 'link' && hasSystemPicker())
+  const chooseOnComputer = async () => {
+    if (request.mode === 'link') return
     setImporting(true)
+    setOutsideFolder(false)
     try {
-      const imported = await pickWorkspaceFile(documentPath, accept)
-      if (imported) onSettle([imported])
+      const { refs, refused } = await pickFromComputer(documentPath, { ...request, accept, ...(savedName ? { suggestedName: savedName } : {}) })
+      if (refs.length) onSettle(multiple ? refs : refs.slice(0, 1))
+      else if (refused) setOutsideFolder(true)
     } finally {
       setImporting(false)
     }
@@ -126,12 +134,13 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
             />
           ))}
         </div>
+        {outsideFolder ? <p className="text-[13px] text-muted-foreground" data-testid="kit-file-picker-outside">{t('kitEditor.filePicker.outsideWorkspace')}</p> : null}
         {replaces ? <p className="text-[13px] text-muted-foreground" data-testid="kit-file-picker-replaces">{t('kitEditor.filePicker.replaces', { name: savedName })}</p> : null}
         <ModalFooter>
-          {request.mode === 'open' ? (
-            <Button size="md" variant="subtle" className="mr-auto" disabled={importing} onClick={() => void importFile()} data-testid="kit-file-picker-import">
+          {fromComputer ? (
+            <Button size="md" variant="subtle" className="mr-auto" disabled={importing} onClick={() => void chooseOnComputer()} data-testid="kit-file-picker-import">
               <Upload className="size-4" />
-              {t('kitEditor.filePicker.import')}
+              {t(request.mode === 'open' ? 'kitEditor.filePicker.import' : `kitEditor.filePicker.computer.${request.mode}`)}
             </Button>
           ) : null}
           <Button size="md" variant="subtle" onClick={() => onSettle([])} data-testid="kit-file-picker-cancel">

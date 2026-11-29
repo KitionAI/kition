@@ -276,8 +276,15 @@
         "save": "保存",
         "link": "链接"
       },
-      "cancel": "取消"
-    }
+      "cancel": "取消",
+      "computer": {
+        "folder": "在这台电脑上选择",
+        "save": "保存到这台电脑"
+      },
+      "outsideWorkspace": "请选择工作区里的文件夹：文档只能访问工作区的文件。"
+    },
+    "untitledNotSaved": "未保存：没有为新文档选择保存位置。",
+    "untitledGone": "这个新文档已不再打开。请让创建它的编辑器重新打开。"
   },
   "collab": {
     "share": "共享以协同编辑",

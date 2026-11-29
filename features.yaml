@@ -605,3 +605,23 @@ features:
     cases:
       - kition.kits.imports/project-from-clip
     since: "2026-11-22"
+  - id: kition.kits.files-desktop
+    title: Kition Desktop serves KitFiles 1.2 natively, with the system's own open, folder and save dialogs, writes to a place the person chose, and documents a kit made opening unsaved in a new tab whose first save asks where
+    dimension: [platform, function, security]
+    priority: P1
+    status: has
+    paths:
+      - src/features/kits/kition/kitionFiles.ts
+      - src/features/kits/kition/untitledDocuments.ts
+      - src/features/kits/kition/untitledDocuments.spec.ts
+      - src/features/kits/kition/pickWorkspaceFile.ts
+      - src/features/kits/kition/pickWorkspaceFile.spec.ts
+      - src/features/kits/kition/WorkspaceFilePicker.tsx
+      - src/features/kits/kition/KitFrame.tsx
+      - src/features/workspace/hooks/useWorkspaceTabControllers.ts
+      - src-tauri/src/kit_files.rs
+      - docs/kits.md
+    gap: "`files/openDocument` reaches Kition's handler only from the @kition/sdk release with KitFiles 1.2 (kition-sdk 0c84cca), which is not published yet; until the pin moves, the unit tests call the handler directly. No end-to-end test drives the system's dialogs, which a browser test cannot open."
+    cases:
+      - kition.kits.files-desktop/open-pick-save
+    since: "2026-11-28"

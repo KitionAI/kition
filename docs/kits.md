@@ -409,8 +409,39 @@ items with `primary`.
   `create`, or `write`; ranged reads; staged writes that commit atomically,
   where a `create` never replaces a file and a `write` needs the version it
   replaces; releases; and a grant log per session. Paths stay in the
-  runtime, confined like `/kit-files/`. `KitFrame` serving the kit's
-  `files/*` requests from them is the next step.
+  runtime, confined like `/kit-files/`. `KitFrame` serves the kit's
+  `files/*` requests (KitFiles 1.2) through `@kition/sdk/host`'s grant table
+  with the workspace as its storage (`kitionFiles.ts`):
+  - `files/pick` opens Kition's workspace picker (`WorkspaceFilePicker.tsx`),
+    which lists only visible workspace files and folders. In Kition Desktop
+    its footer also opens the system's own dialog for every mode, starting in
+    the workspace (`choose_kit_files`, `src-tauri/src/kit_files.rs`): files to
+    open (several when the kit asks; a file outside the workspace is copied in
+    beside the document first, as "Import from this computer" does), a folder
+    (only one inside the workspace: a kit lists and reads only workspace
+    files, FA8), or a place to save anywhere on the computer. A place outside
+    the workspace stays in the desktop shell behind a token; the renderer
+    knows it as a chosen-place reference (`.chosen/<token>/<name>`, which no
+    workspace operation takes for a path) and writes it once, atomically,
+    with `write_chosen_file`. No path of the person's machine reaches the kit
+    or the page.
+  - `files/print` prints the kit's PDF with the system's print dialog
+    (`print_pdf`), for a kit whose manifest says `files.print`.
+  - `files/openDocument` (capability `files-open`, FA19) opens a kit's bytes
+    as a new, unsaved document in a new tab, in the kit of this build that
+    opens their extension (`untitledDocuments.ts`, tab type `untitled`); its
+    bytes stay in memory, and nothing is written until the person saves it.
+    Its first save asks where in the picker, as Save As does; saved in the
+    workspace, the tab becomes the file's tab (the kit opens again from the
+    file), saved outside it, the tab stays a new document and the next save
+    asks again. Closing the tab asks first (Save, Don't save, Cancel). A
+    handle's file opens in its tab. Kition opens both placements as a tab (a
+    Kition window is a whole workspace), and its tabs need no browser
+    gesture, so a lapsed gesture changes nothing. Until it is saved, the
+    document has no agent, co-editing, history, or bridge. The SDK serves
+    the request from the `@kition/sdk` release that has KitFiles 1.2
+    (kition-sdk `0c84cca`); with an older pin the kit does not see
+    `files-open` and hides what needs it.
 - A document this person may only view (a view-only share link, a `viewer`
   role) opens with `document.readOnly`. kit-editor's engine worker then refuses
   every edit (reason `read-only`) by its exported `READ_ONLY_RULES`, and the

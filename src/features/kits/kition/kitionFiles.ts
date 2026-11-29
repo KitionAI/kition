@@ -5,6 +5,8 @@ import { fileError, type KitFileEntry, type KitFilesManifest, type KitFilesOptio
 import { openWithUnsavedEdits } from './kitBridge'
 import { kitionPrint } from './kitionPrint'
 import { readKitFile, stampKitFile } from './kitionHost'
+import { chosenPlaceToken, writeChosenPlace } from './pickWorkspaceFile'
+import { openUntitledDocument } from './untitledDocuments'
 
 /** The largest chunk one `files/write` request carries to the runtime (it takes 64 MiB). */
 const CHUNK_BYTES = 32 << 20
@@ -44,14 +46,40 @@ function indexTree(items: WorkspaceDocumentTreeItem[], listing: Listing = { file
 }
 
 /**
- * Kition's workspace as a kit's file storage (KitFiles 1.0, `files/*`), for the kit editing
- * `document`: workspace paths are its references, which never reach the kit. Reads go through the
+ * What `files/openDocument` opens (KitFiles 1.2 FA19): the kit's bytes, or a file of the storage.
+ * The same shape as `@kition/sdk/host`'s `KitOpenedDocument`, which `KitFilesOptions.openDocument`
+ * takes from the SDK release that serves the request.
+ */
+export type KitionOpenedDocument = ({ bytes: Uint8Array; name: string; mime?: string } | { ref: string; name: string }) & { placement: 'tab' | 'window'; gesture: boolean }
+
+/**
+ * `files/openDocument` in Kition (FA19): bytes open as a new, unsaved document in a new tab, in the
+ * kit that opens their extension (`untitledDocuments.ts`), and a workspace file a handle names in
+ * its tab. Kition opens documents in tabs, whatever `placement` says: a window of Kition is a whole
+ * workspace. Its tabs need no browser gesture, so a lapsed one changes nothing. A place outside the
+ * workspace the person saved to is not Kition's to open.
+ */
+export async function openKitDocument(document: KitionOpenedDocument) {
+  if ('bytes' in document) return openUntitledDocument(document)
+  if (!visiblePath(document.ref)) return false
+  window.dispatchEvent(new CustomEvent('kition:workspace:open-path', { detail: { path: document.ref } }))
+  return true
+}
+
+/**
+ * Kition's workspace as a kit's file storage (KitFiles 1.2, `files/*`), for the kit editing
+ * `document` (`null` for a document not saved yet: new files go to the workspace's root):
+ * workspace paths are its references, which never reach the kit. A place outside the workspace the
+ * person chose in the system's save dialog is a chosen-place reference (`chosenPlaceRef`), written
+ * once through the desktop shell. Reads go through the
  * kit file service, which serves no hidden path (LR2); writes go through a runtime grant session
  * bound to this kit and document, so a new file never replaces one (H5) and a replacement commits
  * only over the version the kit read (FA9). The session opens with the first write; `end` closes it.
  */
-function kitionFilesStorage({ kit, document, manifest, readOnly }: { kit: string; document: string; manifest: KitFilesManifest; readOnly: boolean }) {
+function kitionFilesStorage({ kit, document, manifest, readOnly }: { kit: string; document: string | null; manifest: KitFilesManifest; readOnly: boolean }) {
   let session: Promise<string> | null = null
+  // Chosen places written, and the version each answered.
+  const chosenWritten = new Map<string, string>()
   let listing: { at: number; value: Promise<Listing> } | null = null
 
   const workspace = () => {
@@ -61,12 +89,16 @@ function kitionFilesStorage({ kit, document, manifest, readOnly }: { kit: string
     return listing.value
   }
   const grants = () => {
-    session ??= openKitFileSession({ kit, document, files: manifest, readOnly })
+    session ??= openKitFileSession({ kit, ...(document ? { document } : {}), files: manifest, readOnly })
     return session
   }
 
   const storage: KitFilesStorage = {
     stat: async (ref) => {
+      if (chosenPlaceToken(ref)) {
+        const written = chosenWritten.get(ref)
+        return written === undefined ? null : { kind: 'file', version: written }
+      }
       if (!visiblePath(ref)) return null
       const { files, folders } = await workspace()
       if (folders.has(ref)) return { kind: 'folder', version: null }
@@ -86,9 +118,21 @@ function kitionFilesStorage({ kit, document, manifest, readOnly }: { kit: string
       const { files, folders } = await workspace()
       return [...folders, ...files.keys()].filter((path) => parentOf(path) === folder).sort()
     },
-    child: (folder, name) => join(folder ?? parentOf(document), name),
+    child: (folder, name) => join(folder ?? (document ? parentOf(document) : ''), name),
     unsaved: (ref) => openWithUnsavedEdits(ref),
     commit: async (ref, bytes, mode) => {
+      const token = chosenPlaceToken(ref)
+      if (token) {
+        if (mode.mode !== 'create' || chosenWritten.has(ref)) throw fileError('already-committed', 'this place was written already')
+        try {
+          await writeChosenPlace(token, bytes)
+        } catch {
+          throw fileError('io-error', 'the host could not write the file')
+        }
+        const version = `chosen-${Date.now()}`
+        chosenWritten.set(ref, version)
+        return { version }
+      }
       if (!visiblePath(ref)) throw fileError('not-allowed', 'this file is not available to the kit')
       let id: string
       let handle: string
@@ -153,15 +197,16 @@ async function kitFilesManifest(dir: string): Promise<KitFilesManifest | null> {
 }
 
 /**
- * `mountKit`'s `files` option for the kit in package `dir` editing `document`, when its manifest
- * asks for files (none otherwise): the workspace as its storage, `pick` as its picker, and
- * Kition's printing for a kit that may print. `end` closes the grant session.
+ * `mountKit`'s `files` option for the kit in package `dir` editing `document` (`null` before its
+ * first save), when its manifest asks for files (none otherwise): the workspace as its storage,
+ * `pick` as its picker, Kition's printing for a kit that may print, and new documents opened in
+ * tabs (`files/openDocument`, capability `files-open`). `end` closes the grant session.
  */
-export async function kitionFilesOption({ kit, dir, document, readOnly, pick }: { kit: string; dir: string; document: string; readOnly: boolean; pick: (params: KitFilesPickParams) => Promise<string[]> }) {
+export async function kitionFilesOption({ kit, dir, document, readOnly, pick }: { kit: string; dir: string; document: string | null; readOnly: boolean; pick: (params: KitFilesPickParams) => Promise<string[]> }) {
   const manifest = await kitFilesManifest(dir)
   if (!manifest) return null
   const { storage, end } = kitionFilesStorage({ kit, document, manifest, readOnly })
   const print = manifest.print ? kitionPrint() : undefined
-  const option: KitFilesOptions = { storage, kit, principal: 'user:local', manifest, pick, ...(print ? { print } : {}) }
+  const option: KitFilesOptions & { openDocument: typeof openKitDocument } = { storage, kit, principal: 'user:local', manifest, pick, openDocument: openKitDocument, ...(print ? { print } : {}) }
   return { option, end }
 }

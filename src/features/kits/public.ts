@@ -13,6 +13,7 @@ export { HeadlessDraftBadge, HeadlessDraftReviewHost } from './kition/HeadlessDr
 export { KITION_KIT_HOST } from './kition/kitionHost'
 export { kitionTheme } from './kition/kitionTheme'
 export { openFilesWithUnsavedEdits, openWithUnsavedEdits, saveOpenEditor } from './kition/kitBridge'
+export { forgetUntitledDocument, saveUntitledDocument, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from './kition/untitledDocuments'
 export { activeKitDocument, followKitConnections, mountedKitDocument, subscribeActiveKitDocument, type MountedKitDocument } from './kition/kitConnections'
 export { writeKitFileFromReplica } from './kition/kitFileFromReplica'
 export { KitRpcError } from '@kition/sdk/host'

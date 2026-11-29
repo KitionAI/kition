@@ -178,7 +178,7 @@ const writes: Array<{ path: string; document?: string }> = []
 vi.mock('@/api/kits', () => ({ notifyKitFileChanged: () => undefined, writeKitFile: vi.fn(async (path: string, _bytes: Uint8Array, options?: { document?: string }) => void writes.push({ path, ...options })) }))
 vi.mock('./kitBridge', () => ({ registerBridgeEditor: () => () => undefined, reportBridgeChange: () => undefined }))
 vi.mock('./kitTestBridge', () => ({ registerKitTestFrame: () => () => undefined }))
-vi.mock('./pickWorkspaceFile', () => ({ pickWorkspaceFile: async () => null }))
+vi.mock('./pickWorkspaceFile', async (original) => ({ ...(await original<typeof import('./pickWorkspaceFile')>()), pickWorkspaceFile: async () => null }))
 
 const relayed: string[][] = []
 vi.mock('./kitConnections', () => ({

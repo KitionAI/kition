@@ -8,6 +8,7 @@ mod env;
 mod external;
 mod feedback;
 mod images;
+mod kit_files;
 mod menu;
 mod pdf;
 mod proxy;
@@ -346,6 +347,8 @@ pub fn run() {
             commands::open_workspace_file,
             commands::import_workspace_file,
             commands::choose_files_to_import,
+            kit_files::choose_kit_files,
+            kit_files::write_chosen_file,
             commands::reveal_workspace_folder,
             commands::choose_workspace_folder,
             commands::set_workspace_folder,

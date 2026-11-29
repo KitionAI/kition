@@ -41,6 +41,8 @@ export function deriveAgentPaneContext(
       }
     case 'gallery':
       return 'gallery'
+    case 'untitled':
+      return 'document'
     default: {
       // Exhaustiveness check — adding a new WorkspaceTab variant without
       // teaching this switch about it surfaces here as a tsc error,
@@ -63,6 +65,7 @@ export function resolveAgentActiveDocument(
     case 'file-viewer':
       return { path: tab.path, format: tab.format }
     case 'gallery':
+    case 'untitled':
       return { path: '' }
     default: {
       const _exhaustive: never = tab

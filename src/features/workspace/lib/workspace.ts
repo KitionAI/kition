@@ -24,6 +24,8 @@ export type WorkspaceTab =
       format: WorkspaceDocumentFormat
     }
   | { id: string; type: 'gallery'; title: string; kind: WorkspaceMediaKind }
+  /** A document a kit made (KitFiles 1.2 `files/openDocument`), not saved yet: its bytes stay in memory. */
+  | { id: string; type: 'untitled'; title: string; untitledId: string; name: string; format: WorkspaceDocumentFormat }
 
 export type WorkspaceTreeNode = {
   type: 'folder' | 'file'

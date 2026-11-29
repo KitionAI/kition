@@ -101,6 +101,10 @@ export function createTauriBridge(
     OpenWorkspaceFile: request('open_workspace_file'),
     ImportWorkspaceFile: request('import_workspace_file'),
     ChooseFilesToImport: () => command('choose_files_to_import'),
+    ChooseKitFiles: request('choose_kit_files'),
+    // The file as the raw body; the chosen place's token in a header.
+    WriteChosenFile: (token: string, bytes: Uint8Array) =>
+      call('write_chosen_file', bytes, { headers: { 'kition-chosen-file': token } }).then((written) => written === true, (error: unknown) => { throw asError(error) }),
     RevealWorkspaceFolder: request('reveal_workspace_folder'),
     ChooseWorkspaceFolder: () => command('choose_workspace_folder'),
     SetWorkspaceFolder: request('set_workspace_folder'),

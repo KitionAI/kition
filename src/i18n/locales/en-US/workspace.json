@@ -276,8 +276,15 @@
         "save": "Save",
         "link": "Link"
       },
-      "cancel": "Cancel"
-    }
+      "cancel": "Cancel",
+      "computer": {
+        "folder": "Choose on this computer",
+        "save": "Save to this computer"
+      },
+      "outsideWorkspace": "Choose a folder inside the workspace: the document can only reach the workspace's files."
+    },
+    "untitledNotSaved": "Not saved: no place was chosen for the new document.",
+    "untitledGone": "This new document is no longer open. Ask the editor that made it to open it again."
   },
   "collab": {
     "share": "Share for co-editing",
