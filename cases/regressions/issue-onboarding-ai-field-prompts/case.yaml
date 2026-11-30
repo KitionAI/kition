@@ -9,7 +9,7 @@ intent: >-
 layer: gate
 source:
   kind: probe
-  from: docs/kition-onboarding-core-scenarios.csv (AI-SCENE-004, AI-SCENE-006)
+  from: onboarding AI scenarios (AI-SCENE-004, AI-SCENE-006)
   license: owned
 input: []
 steps:

@@ -9,7 +9,7 @@ intent: >-
 layer: gate
 source:
   kind: synthetic
-  from: docs/kition-onboarding-core-scenarios.csv (AI-SCENE-006)
+  from: onboarding AI scenarios (AI-SCENE-006)
   license: owned
 input: []
 steps:
