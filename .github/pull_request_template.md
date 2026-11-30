@@ -9,12 +9,10 @@ Describe the user-visible change and why it is useful.
 
 ## Verification
 
-- [ ] Focused unit or component tests
-- [ ] `pnpm run build:check`
-- [ ] `pnpm test:e2e`
-- [ ] `pnpm test:table:e2e`
-- [ ] `pnpm test:ktable:e2e`
+- [ ] `pnpm -s typecheck && pnpm -s lint` exits 0
+- [ ] Focused unit or component tests of the changed surface
 - [ ] Added or updated a regression test, or explained why one was not needed
+- [ ] The CI run (`.github/workflows/ci.yml`: the full checks and tests) is green
 
 List the exact commands that were run and note any platform-specific coverage.
 

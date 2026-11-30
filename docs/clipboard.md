@@ -40,8 +40,8 @@ existing cell editor.
 Image-only selections continue through the existing attachment import flow.
 A mixed HTML selection is no longer replaced by an accompanying bitmap.
 Images within mixed HTML are downloaded into attachments and their links are
-updated relative to the document. The desktop downloader avoids renderer CORS
-and omits referrers and ambient cookies. Explicitly matching clipboard files
+updated relative to the document. The runtime downloads them (below), so
+renderer CORS does not apply. Explicitly matching clipboard files
 are used when available. Images requiring source-application authorization
 can still fail. Mixed-content pastes retain text and successfully imported
 images; each failed image becomes a local placeholder with **Retry image download**.
@@ -77,11 +77,11 @@ Download failures never fall back to signed or other external image URLs.
 Desktop image downloads accept recognized image bytes served with a generic
 binary content type, while rejecting non-image responses.
 
-A running desktop process must load the downloader IPC handler and preload.
-Renderer hot reload alone does not update those components. If the handler is
-missing, the image placeholder asks for a full desktop restart instead of
-reporting a generic network failure. Download, authorization, invalid image,
-size, and local-write failures have separate messages.
+A kit loads nothing from the network: it asks Kition for the picture
+(`host/fetchImage`, Kit UI protocol section 7l), and the runtime downloads it
+(`POST /kits/images/fetch`, `crates/kition-api/src/kit_images.rs`) from public
+addresses only, never from a loopback, private or link-local address at any
+redirect. Only Kition's renderer, with the launch's token, may ask.
 
 ## Attachment folders and copied labels
 

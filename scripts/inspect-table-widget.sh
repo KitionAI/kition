@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Mandatory task gate: the Note kit's GFM table widget in KitFrame (row and column buttons, the
+# The Note kit's GFM table widget in KitFrame (row and column buttons, the
 # column menu, keyboard navigation, undo of structural actions, and that each action changes only
 # the lines it is about).
 #

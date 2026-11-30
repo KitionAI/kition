@@ -3,7 +3,7 @@
  * panes, and the Agent sidebar. It owns tab state, create
  * flows, and the bridges that feed document and table context to
  * the Agent. It is intentionally being split into focused hooks; do not add
- * new responsibilities here (see docs/superpowers/plans, Task 1.4).
+ * new responsibilities here.
  */
 import { setInvalidationWorkspaceRoot } from '@/api/invalidation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'

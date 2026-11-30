@@ -31,23 +31,22 @@
   old formats. Delete a replaced path in the same change.
 <!-- kition-quality:end -->
 
-> The product name is **Kition** (kition.ai). Never introduce any historical
-> product name, slug, package name, module name, app ID, environment prefix,
-> database name, or dotfile directory into code or documentation. The canonical
-> identity contract lives in `openspec/specs/branding/`.
+> The product name is **Kition** (kition.ai); the desktop app is **Kition Desktop**. Never
+> introduce any historical product name, slug, package name, module name, app ID, environment
+> prefix, database name, or dotfile directory into code or documentation
+> (`python3 scripts/check-branding.py` checks it).
 
 ## English-First Repository And Localization Boundaries (Mandatory)
 
 - English remains mandatory for filenames, source code, comments, examples,
   fixtures, tests, commit-facing templates, generated reports, and general
   documentation.
-- Approved localized content is limited to `src/i18n/locales/<locale>/`, the
-  runtime message catalogs in `crates/kition-core/locales/<locale>.json`,
-  `docs/readme/README.<locale>.md` files, and the language switcher in `README.md`.
+- Approved localized content is limited to `src/i18n/locales/<locale>/` and the
+  runtime message catalogs in `crates/kition-core/locales/<locale>.json`.
 - Keep localized prose inside those approved files. Never hide non-English
   prose behind Unicode escape sequences.
 - Localized filenames must remain portable ASCII locale identifiers, such as
-  `README.zh-CN.md` or `src/i18n/locales/zh-CN/settings.json`.
+  `src/i18n/locales/zh-CN/settings.json`.
 - Multilingual document parsing may use Unicode Script properties or clearly
   named `String.fromCodePoint(...)` constants when the behavior is required.
 - Run `python3 scripts/check-i18n.py` before completion. The command must exit 0.
@@ -71,43 +70,35 @@
   `/Users/alice/...` or `/home/test-user/...`. Test data must never use a real
   username.
 
-## Task Completion Gate (Mandatory E2E Check)
+## Definition Of Done
 
-Before any AI agent declares a task complete, it must run:
+Before you finish a task, run `pnpm -s typecheck && pnpm -s lint` (the Stop hook
+in `.claude/settings.json` runs it for Claude Code). The full checks and tests
+run on GitHub in `.github/workflows/ci.yml`; a change whose CI run fails is not
+done.
 
-```bash
-pnpm test:table:e2e
-pnpm test:ktable:e2e
-```
+Two focused end-to-end checks cover the kit frame and are worth running when
+you change it:
 
-The exit code of both must be 0. Fix failures before reporting completion.
-
-- Claude Code enforces both through the `Stop` hook in
-  `.claude/settings.local.json`, which calls `scripts/post-task-e2e.sh` and
-  runs each gate in turn.
-- Emergency Claude-only bypass for the current session:
-  `export KITION_SKIP_E2E_HOOK=1`.
-- Codex has no blocking Stop hook and must run both commands manually.
-
-The first gate is `scripts/inspect-table-widget.sh`. It runs
-`e2e/note-table-widget.spec.ts`: the note kit's GFM table widget in `KitFrame`
-(row and column buttons, the column menu, keyboard navigation, undo of
-structural actions, and that each action changes only the lines it is about).
-It fails, and never skips, when the note kit package is not built.
-
-The second gate is `scripts/inspect-ktable.sh`, which runs
-`e2e/table-kit.spec.ts`: the Table kit's pinned package in `KitFrame` (create,
-edit and save, host writes through the kit, `host/generate`, `host/action`). It
-fails, never skips, when `public/kits/table-ui/` is missing. The table editor's
-own interaction tests live in the kition-table repository and run there.
+- `pnpm test:table:e2e` (`scripts/inspect-table-widget.sh`) runs
+  `e2e/note-table-widget.spec.ts`: the Note kit's GFM table widget in `KitFrame`
+  (row and column buttons, the column menu, keyboard navigation, undo of
+  structural actions, and that each action changes only the lines it is about).
+  It fails, and never skips, when the Note kit package is not fetched.
+- `pnpm test:ktable:e2e` (`scripts/inspect-ktable.sh`) runs
+  `e2e/table-kit.spec.ts`: the Table kit's pinned package in `KitFrame` (create,
+  edit and save, host writes through the kit, `host/generate`, `host/action`).
+  It fails, never skips, when `public/kits/table-ui/` is missing. The table
+  editor's own interaction tests live in the kition-table repository.
 
 ## UI Source Of Truth
 
-- Read `docs/design.md` before any frontend, CSS, layout, component, or visual
-  review task.
-- Treat `docs/design.md` as the design source of truth, not loose inspiration.
-- If the current UI conflicts with `docs/design.md`, move the UI toward the
-  document.
+- Read `docs/product-ui-style.md` and `docs/design.md` before any frontend,
+  CSS, layout, component, or visual review task.
+- `docs/product-ui-style.md` owns every surface inside the app and wins where
+  the two disagree; `docs/design.md` owns the brand mark, the kit icons and
+  colors, and the kit editor frame.
+- If the current UI conflicts with them, move the UI toward the documents.
 
 ## Required Design Rules
 
@@ -129,7 +120,7 @@ own interaction tests live in the kition-table repository and run there.
   agents) when possible. A control Tessera lacks goes into Tessera first; see
   `docs/kition-ui-development.md`.
 - When reviewing screenshots, compare geometry, palette, hierarchy, and control
-  emphasis against `docs/design.md`.
+  emphasis against `docs/product-ui-style.md`.
 
 ## Kits (Mandatory)
 
@@ -148,21 +139,21 @@ own interaction tests live in the kition-table repository and run there.
   and runs in a Web Worker, and the kit draws its own editor (its repository's
   `web/` on kition-sdk's `@kition/kit-editor`), which Kition shows in an iframe
   over the Kit UI protocol (`KitFrame`). Never embed a kit's native window over
-  a tab, and never build kit editors inside Kition; both were tried and
-  removed. Native kit executables run only `headless`, for the agent.
+  a tab, and never build kit editors inside Kition. Native kit executables run
+  only `headless`, for the agent.
 - A kit's package (`public/kits/<kit>-ui/`: editor, engine, fonts) must stay
   self-contained (platform rule UI-K1) so other applications can embed it. Kition
-  ships every kit's package inside the app, as built on GitHub and published
-  on npm (`@kition/kit-<kit>-ui`) by the kit repository's Package workflow
-  (Kition's reusable `.github/workflows/kit-package.yml`) and pinned in
-  `kits/kits.lock.json` by `node scripts/pin-kits.mjs`; packages are never built for publishing on a
+  ships every kit's package inside the app, as built on GitHub by the kit
+  repository's Package workflow (Kition's reusable
+  `.github/workflows/kit-package.yml`) and pinned in `kits/kits.lock.json` by
+  `node scripts/pin-kits.mjs`; packages are never built for publishing on a
   developer machine. Kition's code names no kit
   (`scripts/check-kit-neutral.mjs`): it reads each kit's `kit.json` from its
   package (`src/lib/kitCatalog.ts`). A kit is registered only in configuration:
   `kits/kits.lock.json`, `kits/modules.json` and, for a create menu item,
   `kits/menu.json`; see `docs/kits.md`.
-- If the upstream app draws something in its own UI, port it into the kit's
-  SDK crate as engine overlays or into the kit's editor, never into Kition.
+- Anything a kit draws belongs in the kit: its engine's overlays or its
+  editor, never Kition.
 - `src/features/kits/engine/` loads a kit's engine in the page (Kition makes new
   files with it): it must never import the rest of Kition (`pnpm check:deps`
   enforces it). Shared strings under `workspace:kitEditor.*` must never name a
@@ -192,7 +183,9 @@ own interaction tests live in the kition-table repository and run there.
   API keys, OAuth client secrets, portal tokens, or real passwords. They live
   only in CI secrets or on the developer's machine. Test fixtures use obviously
   fake values.
-- The local API is unauthenticated, so it must only ever bind to
-  `127.0.0.1` and reject requests whose `Host` is not loopback.
-- Check Rust changes with `pnpm check:desktop` (format, clippy, and tests for
-  the whole workspace).
+- The local API must only ever bind to `127.0.0.1` and reject requests whose
+  `Host` is not loopback. Every request carries the per-launch token
+  (`Kition-Token`) or is a signed URL, except a short, tested list of open
+  routes (`crates/kition-http/src/gate.rs`).
+- `pnpm check:desktop` runs format, clippy, and tests for the whole Cargo
+  workspace; CI runs the same steps on every push.

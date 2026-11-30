@@ -158,9 +158,8 @@ Acceptance rules for dark mode:
 - Metadata / captions: `12-13px`, regular or medium
 - Letter spacing stays `0` in product UI
 
-`docs/design.md` lists `Inter` for typography — that file describes a
-marketing-page baseline. Product surfaces use the Inter stack above; do not
-ship `Inter` references in product code.
+The brand mark, the kit icons and colors, and the kit editor frame are in
+[`design.md`](design.md); for every surface inside the app this file wins.
 
 ## Product Surface Rules
 
@@ -251,19 +250,6 @@ The widget is the Note kit's (kition-note `web/`), drawn in its editor in
   a hover-reveal pattern on desktop must also be reachable via tap, long-press
   or a permanent control on narrower viewports.
 
-## Implementation Targets
-
-1. Add or align shared CSS tokens in `src/app/styles.css`.
-2. Normalize shared button, input, card, popover, and dialog primitives.
-3. Apply Quiet Workspace to the workspace shell and topbar.
-4. Apply it to Settings rows, panels, and feedback.
-5. Apply it to the table toolbar, popovers, table headers, and add-record action.
-6. Add a focused table action surface for Markdown table widgets (in the Note
-   kit's editor).
-7. Align Scenario and Agent drawers with the same white, bordered, light-shadow
-   panel treatment.
-8. Define small-window behavior for the workspace shell and settings.
-
 ## Acceptance Checklist
 
 - Primary CTA and main action controls use `#5645d4`.
@@ -281,9 +267,3 @@ The widget is the Note kit's (kition-note `web/`), drawn in its editor in
 - Product components consume CSS variables (or matching Tailwind utilities)
   rather than hardcoded hex; dark mode renders correctly without any
   per-component color overrides.
-
-## Reference Artifacts
-
-- UI style preview: `reports/ui-style-directions/index.html`
-- UI/UX audit report: `reports/ui-ux-audit/index.html`
-- Project design source: `docs/design.md`

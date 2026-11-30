@@ -2,9 +2,36 @@
 
 Thank you for contributing to Kition.
 
-All changes should follow the [Kition Development Standard](../docs/development-standard.md).
-It includes the recommended worktree workflow for contributors developing in
-Orca.
+## Principles
+
+1. **Solve one user problem at a time.** Keep a change focused on a single feature, fix,
+   refactor, or documentation outcome.
+2. **Preserve local ownership.** Workspace files, credentials, and runtime boundaries are
+   product contracts, not implementation details to work around.
+3. **Make claims from real state.** UI copy, documentation, and tests must not imply that Kition
+   completed, verified, protected, or observed something unless the code has the result data to
+   support that claim.
+4. **Test user-visible behavior.** Use unit tests for pure logic and component behavior, and
+   end-to-end tests when the behavior depends on routing, the desktop shell, browser events,
+   persistence, or a real rendered interaction.
+
+## Required Reading
+
+Read the files that own the affected surface before editing:
+
+- [`AGENTS.md`](../AGENTS.md) for the repository-wide identity, privacy, runtime, and quality
+  rules, and [`docs/quality.md`](../docs/quality.md) for tests, cases, and expected results.
+- [`docs/product-ui-style.md`](../docs/product-ui-style.md) and
+  [`docs/design.md`](../docs/design.md) for UI or visual work.
+- [`docs/kition-ui-development.md`](../docs/kition-ui-development.md) for frontend ownership and
+  file placement.
+- [`docs/kits.md`](../docs/kits.md) for anything that touches kits.
+- `contracts/runtime/` before changing client/runtime behavior, and
+  [`docs/runtime-development.md`](../docs/runtime-development.md) for the runtime crates.
+- [`docs/clipboard.md`](../docs/clipboard.md) when a copy or paste problem needs the clipboard
+  inspector.
+- [`SECURITY.md`](SECURITY.md) before handling credentials, authentication, updates, or private
+  reports.
 
 ## Where the Code Is
 
@@ -13,11 +40,11 @@ Orca.
 | `src/` | The React renderer, organized by feature domain (`src/features/<domain>`) |
 | `src-tauri/` | The Tauri desktop shell, its bundle configuration, icons, and macOS entitlements |
 | `crates/` | The Rust runtime: `kition-api` and its feature crates, which the shell runs in-process |
-| `contracts/` | JSON schemas of the interfaces Kition uses: the runtime HTTP API (`contracts/runtime/`), kits, accounts, analytics, and cloud |
+| `contracts/` | JSON schemas of the interfaces Kition uses: the runtime HTTP API (`contracts/runtime/`), kits, accounts, and analytics |
 | `kits/` | The kit packages Kition ships, pinned in `kits.lock.json`; the kit module registry; the kit colors |
 | `features.yaml`, `cases/` | The feature catalogue and its gating tests ([docs/quality.md](../docs/quality.md)) |
 | `e2e/` | Playwright black-box tests |
-| `docs/` | Product, contributor, design, and runtime documentation; the README's images and translations (`docs/readme/`) |
+| `docs/` | Product, contributor, design, and runtime documentation; the README's images (`docs/readme/`) |
 | `public/` | Static assets and onboarding files; kit packages are fetched into `public/kits/` |
 | `scripts/` | Repository checks, kit packaging, and inspection entry points |
 | `tooling/` | Build, lint, and test configuration, and the pnpm patch (`tooling/patches/`) |
@@ -45,7 +72,7 @@ pinned in `kits/kits.lock.json` (see [docs/kits.md](../docs/kits.md)).
 | Interface | React, TypeScript, Vite |
 | Kits | WebAssembly engines in Web Workers, editors in iframes |
 | Documents | Marked, Mermaid, KaTeX |
-| Data and state | IndexedDB, TanStack Query, Zod |
+| Data and state | IndexedDB, TanStack Query |
 | Testing | Vitest, Playwright |
 
 ## Run From Source
@@ -64,13 +91,14 @@ make kit-fetch
 pnpm dev
 ```
 
-`make kit-fetch` downloads the kit packages pinned in `kits/kits.lock.json`
-(npm packages `@kition/kit-<kit>-ui`) into `public/kits/` from npm, or a
-mirror (`KITION_NPM_REGISTRY`, your `~/.npmrc`, then npmjs.org and
-npmmirror.com), and checks each one's integrity; the kit editors run from there. `pnpm dev` runs
-`tauri dev`, which compiles the Tauri desktop shell together with the Rust
-runtime in `crates/` and starts the desktop client. The runtime runs
-in-process; see [docs/runtime-development.md](../docs/runtime-development.md).
+`make kit-fetch` downloads the kit packages pinned in `kits/kits.lock.json` into
+`public/kits/` and checks each one against the size and checksum of its pin; the kit editors run
+from there. A pin names either a GitHub Release asset of the kit's repository or an npm package
+(fetched from `KITION_NPM_REGISTRY`, your `~/.npmrc`, then npmjs.org and npmmirror.com); see
+[docs/kits.md](../docs/kits.md), section 4b.
+
+`pnpm dev` runs `tauri dev`, which compiles the Tauri desktop shell together with the Rust
+runtime in `crates/` and starts the desktop client. The runtime runs in-process; see [docs/runtime-development.md](../docs/runtime-development.md).
 
 For renderer, component, editor, and style work that does not require the
 desktop runtime:
@@ -119,40 +147,47 @@ tests.
 | --- | --- |
 | `pnpm test` | Full Vitest unit and component suite |
 | `pnpm test:desktop:unit` | Desktop bridge, runtime resolution, and packaging contracts |
-| `pnpm check:desktop` | Desktop shell lint and Rust tests (`src-tauri/`) |
+| `pnpm check:desktop` | Rust format, clippy, and tests of the whole Cargo workspace (`src-tauri/`, `crates/`) |
 | `pnpm test:e2e` | Mock-backed renderer black-box flows |
 | `pnpm test:desktop:e2e` | Desktop flows against the mocked desktop bridge |
-| `pnpm test:table:e2e` | Required table-widget regression gate |
-| `pnpm test:ktable:e2e` | Required Table kit regression gate (`e2e/table-kit.spec.ts`) |
-| `pnpm build:check` | Runtime lock, assets, notices, types, and renderer build |
+| `pnpm test:table:e2e` | The Note kit's table widget in `KitFrame` (`e2e/note-table-widget.spec.ts`) |
+| `pnpm test:ktable:e2e` | The Table kit's package in `KitFrame` (`e2e/table-kit.spec.ts`) |
+| `pnpm build:check` | Desktop assets, third-party notices, types, and renderer build |
 
 Feature-specific inspection commands remain available in `package.json` for
 Table kit and Agent work.
 
 ## Before Opening a Pull Request
 
-Run the same core checks used by CI:
+Before you finish a change, run:
 
 ```bash
-pnpm check
-pnpm test:e2e
-pnpm test:table:e2e
-pnpm test:ktable:e2e
+pnpm -s typecheck && pnpm -s lint
 ```
 
-For desktop shell changes, also run `pnpm check:desktop` and
-`pnpm test:desktop:e2e`, and try the change in `pnpm dev` on a supported
-desktop platform.
+It must exit 0. The full checks and tests (the repository checks, the unit tests, the end-to-end
+sweep, and the Rust format, clippy, and tests) run on GitHub in
+[`.github/workflows/ci.yml`](workflows/ci.yml) on every pull request and every push to `main`; a
+change whose CI run fails is not done. While iterating, run the focused tests of the surface you
+changed (the table above). For desktop shell changes, also try the change in `pnpm dev` on a
+supported desktop platform.
 
-For visual changes, include a screenshot or screen recording. If an AI coding
-agent contributed to the change, include a brief review summary covering
-platform compatibility, runtime boundaries, performance, UI quality when
-applicable, and basic security risks.
+For visual changes, include a screenshot or screen recording. If an AI coding agent contributed to
+the change, include a brief review summary covering platform compatibility, runtime boundaries,
+performance, UI quality when applicable, and basic security risks.
 
 ## Pull Requests
 
 - Keep changes focused and explain the user-facing behavior they affect.
-- Add tests that would catch the reported regression.
+- Add tests that would catch the reported regression: a bug fix starts with a failing case under
+  `cases/regressions/`, and a new feature adds an entry to `features.yaml` with a gating test.
+- Never edit an expected result or weaken a test to make it pass ([docs/quality.md](../docs/quality.md)).
+- Put shell, routing, and bootstrap glue in `src/app`, reusable controls in `src/components`, and
+  business UI and behavior in `src/features/<domain>`. Prefer shared tokens and primitives over
+  page-local CSS overrides.
+- Support macOS and Windows behavior for desktop changes. Treat browser, filesystem,
+  notification, credential, update, and IPC code as trust boundaries, and keep the web preview
+  useful when the runtime is not running.
 - Do not commit generated output, local configuration, credentials, runtime
   binaries, or host-specific paths.
 - Keep repository filenames, documentation, comments, tests, fixtures, and UI
@@ -164,8 +199,7 @@ applicable, and basic security risks.
 ## Release Process
 
 Releases are maintainer-managed through GitHub Actions. Do not add version bumps
-or run a local production packaging command for a normal contribution. Official
-GitHub Releases must be published as `allentatakai`.
+or run a local production packaging command for a normal contribution.
 
 1. `Prepare Release` runs the full suite, validates the version, tags the
    release, and creates a draft release.
@@ -182,8 +216,11 @@ a draft. A published release has every platform, so `publish` with anything
 but `targets: all` is refused. A later run with `targets: all` replaces the
 draft's files and publishes it.
 
-Tags with a prerelease component, such as `v0.2.0-beta.1` or `v1.1.0-rc.1`,
-produce `rc` builds and GitHub prereleases. Plain tags such as `v1.1.0` produce
+Tags with a prerelease component, such as `v0.1.2-beta.1` or `v0.1.2-rc.1`,
+produce `rc` builds and GitHub prereleases. Plain tags such as `v0.1.2` produce
 `stable` builds. There is no manual test/production selector.
+
+`Test Package` builds the installers from a chosen ref for testing, with the updater off; a test
+build is never offered as an update.
 
 Security reports must follow [SECURITY.md](SECURITY.md).
