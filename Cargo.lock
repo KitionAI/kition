@@ -2790,7 +2790,6 @@ dependencies = [
  "bytes",
  "dom_smoothie",
  "futures",
- "hex",
  "htmd",
  "http",
  "http-body-util",
@@ -2799,12 +2798,9 @@ dependencies = [
  "kition-core",
  "kition-harness",
  "kition-http",
- "kition-kdm",
  "kition-kits",
  "kition-store",
- "kition-workspace",
  "lol_html",
- "mime_guess",
  "pdf-extract",
  "quick-xml 0.37.5",
  "regex",
@@ -2815,7 +2811,6 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
- "tokio-stream",
  "toml 0.8.2",
  "tower",
  "tracing",
@@ -2834,7 +2829,6 @@ dependencies = [
  "chrono",
  "crc32fast",
  "futures",
- "http-body-util",
  "kition-core",
  "kition-http",
  "kition-store",
@@ -2844,7 +2838,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
- "tower",
  "tracing",
  "url",
 ]
@@ -2864,7 +2857,6 @@ dependencies = [
  "kition-core",
  "kition-desktop",
  "kition-http",
- "kition-kdm",
  "kition-kits",
  "kition-kits-http",
  "kition-store",
@@ -2889,7 +2881,6 @@ name = "kition-app"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
- "block2",
  "chrono",
  "gethostname",
  "gtk",
@@ -2898,8 +2889,6 @@ dependencies = [
  "kition-api",
  "kition-core",
  "kition-http",
- "kition-kdm",
- "kition-kits",
  "libc",
  "notify",
  "objc2",
@@ -2947,7 +2936,6 @@ dependencies = [
  "serde_json",
  "tempfile",
  "thiserror 2.0.21",
- "tokio",
  "toml 0.8.2",
 ]
 
@@ -3008,7 +2996,6 @@ dependencies = [
  "sha2",
  "tokio",
  "tower",
- "tower-http",
  "tracing",
  "uuid",
 ]
@@ -3068,7 +3055,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "url",
 ]
 
 [[package]]
@@ -3100,7 +3086,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tracing",
- "url",
 ]
 
 [[package]]
@@ -3169,11 +3154,9 @@ dependencies = [
  "hex",
  "kition-core",
  "kition-http",
- "kition-kdm",
  "kition-kits",
  "kition-store",
  "kition-workspace",
- "mime_guess",
  "regex",
  "rusqlite",
  "serde",

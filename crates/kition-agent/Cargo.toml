@@ -16,7 +16,6 @@ kition-ai = { workspace = true }
 kition-core = { workspace = true }
 kition-harness = { workspace = true }
 kition-http = { workspace = true }
-kition-kdm = { workspace = true }
 kition-store = { workspace = true }
 
 axum = { workspace = true }
@@ -24,11 +23,9 @@ base64 = { workspace = true }
 bytes = { workspace = true }
 dom_smoothie = { workspace = true }
 futures = { workspace = true }
-hex = { workspace = true }
 htmd = { workspace = true }
 http = { workspace = true }
 lol_html = { workspace = true }
-mime_guess = { workspace = true }
 pdf-extract = { workspace = true }
 quick-xml = { workspace = true }
 regex = { workspace = true }
@@ -38,7 +35,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
 tokio = { workspace = true }
-tokio-stream = { workspace = true }
 toml = { workspace = true }
 tracing = { workspace = true }
 url = { workspace = true }
@@ -49,6 +45,5 @@ zip = { workspace = true }
 http-body-util = { workspace = true }
 kition-kits = { workspace = true, features = ["test-kits"] }
 jsonschema = { workspace = true }
-kition-workspace = { workspace = true }
 tempfile = { workspace = true }
 tower = { workspace = true }

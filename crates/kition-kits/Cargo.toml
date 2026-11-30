@@ -25,7 +25,6 @@ sha2 = "0.10"
 thiserror = { workspace = true }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 tracing = "0.1"
-url = "2"
 
 [features]
 # The manifests of Kition's kits as fixtures (`definitions::fixture_kits`), for tests.
