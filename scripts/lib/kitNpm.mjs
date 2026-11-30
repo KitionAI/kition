@@ -1,16 +1,13 @@
 // Kit packages on npm (docs/kits.md, section 4b): their names, their addresses on a registry, npm's
 // integrity, and reading them from the registries in order. The contract is kition-sdk's
 // tools/kit-npm.mjs, which writes the packages for each kit repository's Package workflow
-// (.github/workflows/kit-package.yml). In the npm scope `KITION_NPM_SCOPE` names (default
-// @kition; see `npmScope`), named by the scope's layout (see `LEGACY_LAYOUT_SCOPES`):
+// (.github/workflows/kit-package.yml). In the npm scope `KITION_NPM_SCOPE` names (default @kition;
+// the rehearsal scope @kitionstage has the same names; see `npmScope`):
 //
-//   legacy layout (@kition)        layout 1 (any other scope)
-//   <scope>/kit-<kit>-<platform>   <scope>/<kit>-<platform>   kit.json and the headless executable
-//                                                             kition-<kit> (.exe on Windows) at the
-//                                                             package's top
-//   <scope>/kit-<kit>-ui           <scope>/<kit>              the folder <kit>-ui/: the kit's package
-//                                                             (editor, engine, fonts), which Kition
-//                                                             ships in public/kits
+//   <scope>/<kit>-<platform>   kit.json and the headless executable kition-<kit> (.exe on Windows)
+//                              at the package's top
+//   <scope>/<kit>              the folder <kit>-ui/: the kit's package (editor, engine, fonts),
+//                              which Kition ships in public/kits
 //
 // Each package.json has a `kition` field: { kit, id, name, version, role, platform (headless),
 // protocol, extensions, views, build: { commit, sdkCommit?, tesseraCommit?, fontsCommit? } }.
@@ -27,20 +24,10 @@ const SCOPE_VARIABLE = 'KITION_NPM_SCOPE'
 const DEFAULT_SCOPE = '@kition'
 const SCOPE_FORM = /^@[a-z0-9][a-z0-9-]*$/
 
-// The scopes whose packages keep the legacy names (kit-<kit>-ui, kit-<kit>-<platform>); every
-// other scope uses layout 1 (<kit>, <kit>-<platform>). On cutover day, when @kition moves to
-// layout 1: empty this list, then delete the legacy branches of uiPackageName and
-// headlessPackageName below. The same list is in kition-sdk's tools/kit-npm.mjs and
-// crates/kition-cli/src/registry.rs (LEGACY_LAYOUT_SCOPES).
-export const LEGACY_LAYOUT_SCOPES = ['@kition']
-/** Whether `scope` names its packages by the legacy layout. */
-const isLegacyLayout = (scope) => LEGACY_LAYOUT_SCOPES.includes(scope)
-
 /**
- * Names that are no kit's in layout 1, where a kit's packages are `<scope>/<kit>` and
- * `<scope>/<kit>-<platform>`: a kit of one of these names would be the scope's other packages
- * (`<scope>/cli`, `<scope>/kits`, `<scope>/kit-editor`, ...). kition-sdk's tools/kit-npm.mjs
- * `NOT_KIT_NAMES`.
+ * Names that are no kit's: a kit's packages are `<scope>/<kit>` and `<scope>/<kit>-<platform>`, so
+ * a kit of one of these names would be the scope's other packages (`<scope>/cli`, `<scope>/kits`,
+ * `<scope>/tessera`, ...). kition-sdk's tools/kit-npm.mjs `NOT_KIT_NAMES`.
  */
 const NOT_KIT_NAMES = ['cli', 'convergence', 'embed', 'extensions', 'gateway', 'kdm', 'kit', 'kition', 'kits', 'script', 'sdk', 'sync', 'tessera']
 
@@ -68,23 +55,23 @@ export function checkKitName(kit) {
   if (!KIT_NAME.test(String(kit))) throw new Error(`${JSON.stringify(kit)} is not a kit name`)
 }
 
-/** Checks `kit` is a kit's name in `scope`: in layout 1, none of `NOT_KIT_NAMES`. */
+/** Checks `kit` is a kit's name in `scope`: none of `NOT_KIT_NAMES`. */
 function checkKitNameIn(kit, scope) {
   checkKitName(kit)
   checkScope(scope)
-  if (!isLegacyLayout(scope) && NOT_KIT_NAMES.includes(kit)) throw new Error(`${kit} is not a kit name in ${scope}: ${scope}/${kit} is another package there`)
+  if (NOT_KIT_NAMES.includes(kit)) throw new Error(`${kit} is not a kit name in ${scope}: ${scope}/${kit} is another package there`)
 }
 
-/** The package of `kit`'s editor in `scope`: `@kition/kit-<kit>-ui`; in layout 1 `<scope>/<kit>`. */
+/** The package of `kit`'s editor in `scope`: `<scope>/<kit>`. */
 export function uiPackageName(kit, scope = npmScope()) {
   checkKitNameIn(kit, scope)
-  return isLegacyLayout(scope) ? `${scope}/kit-${kit}-ui` : `${scope}/${kit}`
+  return `${scope}/${kit}`
 }
 
-/** The package of `kit`'s headless executable for `platform` in `scope`: `@kition/kit-<kit>-<platform>`; in layout 1 `<scope>/<kit>-<platform>`. */
+/** The package of `kit`'s headless executable for `platform` in `scope`: `<scope>/<kit>-<platform>`. */
 export function headlessPackageName(kit, platform, scope = npmScope()) {
   checkKitNameIn(kit, scope)
-  return isLegacyLayout(scope) ? `${scope}/kit-${kit}-${platform}` : `${scope}/${kit}-${platform}`
+  return `${scope}/${kit}-${platform}`
 }
 
 const withSlash = (registry) => (registry.endsWith('/') ? registry : `${registry}/`)

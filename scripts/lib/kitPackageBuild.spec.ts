@@ -51,7 +51,7 @@ function buildFolder(platform: string, overrides: { kitJson?: object; answered?:
 
 /** The registry's metadata of a published package of board 0.1.0, built from `commit`. */
 const published = (part: string, commit = RUN) => ({
-  name: `@kition/kit-board-${part}`,
+  name: part === 'ui' ? '@kition/board' : `@kition/board-${part}`,
   version: '0.1.0',
   dist: { integrity: `sha512-${'A'.repeat(86)}==` },
   kition: { kit: 'board', version: '0.1.0', role: part === 'ui' ? 'ui' : 'headless', build: { commit } },
@@ -112,7 +112,7 @@ describe('buildPlan', () => {
   it('refuses to complete a version npm has in part from another commit: a version is one build', () => {
     expect(() =>
       buildPlan({ kit: 'board', version: '0.1.0', commit: RUN, missing: { platforms: ['win32-x64'], ui: false }, published: [published('ui', OTHER), published('linux-x64')] }),
-    ).toThrow(new RegExp(`@kition/kit-board-ui@0\\.1\\.0 \\(${OTHER}\\).*re-run the run that published them, or bump version`))
+    ).toThrow(new RegExp(`@kition/board@0\\.1\\.0 \\(${OTHER}\\).*re-run the run that published them, or bump version`))
     expect(() => buildPlan({ kit: 'board', version: '0.1.0', commit: RUN, missing: { platforms: [], ui: true }, published: [{ ...published('linux-x64'), kition: {} }] })).toThrow(/no build commit/)
   })
 
@@ -139,20 +139,20 @@ describe('buildPlan', () => {
 
 describe('planFromRegistry', () => {
   it('reads the metadata of the packages npm has, and checks their build commit', async () => {
-    const registry = fakeRegistry({ '@kition/kit-board-ui@0.1.0': published('ui'), ...Object.fromEntries(['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'].map((platform) => [`@kition/kit-board-${platform}@0.1.0`, published(platform)])) })
+    const registry = fakeRegistry({ '@kition/board@0.1.0': published('ui'), ...Object.fromEntries(['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64'].map((platform) => [`@kition/board-${platform}@0.1.0`, published(platform)])) })
     const plan = await planFromRegistry({ kit: 'board', version: '0.1.0', commit: RUN, missing: { platforms: ['win32-x64'], ui: false }, registry: REGISTRY }, registry.fetchImpl)
     expect(plan.platforms).toEqual(['win32-x64'])
     expect(registry.asked).toEqual([
-      `${REGISTRY}@kition%2fkit-board-darwin-arm64/0.1.0`,
-      `${REGISTRY}@kition%2fkit-board-darwin-x64/0.1.0`,
-      `${REGISTRY}@kition%2fkit-board-linux-arm64/0.1.0`,
-      `${REGISTRY}@kition%2fkit-board-linux-x64/0.1.0`,
-      `${REGISTRY}@kition%2fkit-board-ui/0.1.0`,
+      `${REGISTRY}@kition%2fboard-darwin-arm64/0.1.0`,
+      `${REGISTRY}@kition%2fboard-darwin-x64/0.1.0`,
+      `${REGISTRY}@kition%2fboard-linux-arm64/0.1.0`,
+      `${REGISTRY}@kition%2fboard-linux-x64/0.1.0`,
+      `${REGISTRY}@kition%2fboard/0.1.0`,
     ])
   })
 
   it('stops when a package npm has was built from another commit', async () => {
-    const registry = fakeRegistry({ '@kition/kit-board-ui@0.1.0': published('ui', OTHER) })
+    const registry = fakeRegistry({ '@kition/board@0.1.0': published('ui', OTHER) })
     await expect(planFromRegistry({ kit: 'board', version: '0.1.0', commit: RUN, missing: { platforms: ALL, ui: false }, registry: REGISTRY }, registry.fetchImpl)).rejects.toThrow(/published in part, from another commit/)
   })
 
@@ -160,7 +160,7 @@ describe('planFromRegistry', () => {
     const empty = fakeRegistry({})
     expect((await planFromRegistry({ kit: 'board', version: '0.1.0', commit: RUN, missing: { platforms: [], ui: false }, registry: REGISTRY }, empty.fetchImpl)).build).toBe(false)
     expect(empty.asked).toEqual([])
-    await expect(planFromRegistry({ kit: 'board', version: '0.1.0', commit: RUN, missing: { platforms: ['linux-x64'], ui: true }, registry: REGISTRY }, empty.fetchImpl)).rejects.toThrow(/has no @kition\/kit-board-darwin-arm64@0\.1\.0/)
+    await expect(planFromRegistry({ kit: 'board', version: '0.1.0', commit: RUN, missing: { platforms: ['linux-x64'], ui: true }, registry: REGISTRY }, empty.fetchImpl)).rejects.toThrow(/has no @kition\/board-darwin-arm64@0\.1\.0/)
   })
 
   it('limits the plan to the platforms a rehearsal names: the others are neither built nor expected on npm', async () => {
@@ -212,29 +212,29 @@ describe('checkHeadlessBuild', () => {
 })
 
 describe('publishPlan', () => {
-  const tarball = (part: string, version = '0.1.0') => ({ file: `/t/kition-kit-board-${part}-${version}.tgz`, name: `@kition/kit-board-${part}`, version })
+  const tarball = (part: string, version = '0.1.0') => ({ file: `/t/board-${part}-${version}.tgz`, name: part === 'ui' ? '@kition/board' : `@kition/board-${part}`, version })
 
   it('publishes every built tarball, headless packages in platform order and the editor package last', () => {
     const packed = [tarball('ui'), tarball('win32-x64'), tarball('darwin-arm64')]
     expect(publishPlan({ kit: 'board', version: '0.1.0', wanted: { platforms: ['darwin-arm64', 'win32-x64'], ui: true }, packed })).toEqual({
-      publish: ['/t/kition-kit-board-darwin-arm64-0.1.0.tgz', '/t/kition-kit-board-win32-x64-0.1.0.tgz', '/t/kition-kit-board-ui-0.1.0.tgz'],
+      publish: ['/t/board-darwin-arm64-0.1.0.tgz', '/t/board-win32-x64-0.1.0.tgz', '/t/board-ui-0.1.0.tgz'],
       failed: [],
     })
   })
 
   it('names every wanted package that built nothing', () => {
     expect(publishPlan({ kit: 'board', version: '0.1.0', wanted: { platforms: ALL, ui: true }, packed: [tarball('linux-x64')] })).toEqual({
-      publish: ['/t/kition-kit-board-linux-x64-0.1.0.tgz'],
-      failed: ['@kition/kit-board-darwin-arm64', '@kition/kit-board-darwin-x64', '@kition/kit-board-linux-arm64', '@kition/kit-board-win32-x64', '@kition/kit-board-ui'],
+      publish: ['/t/board-linux-x64-0.1.0.tgz'],
+      failed: ['@kition/board-darwin-arm64', '@kition/board-darwin-x64', '@kition/board-linux-arm64', '@kition/board-win32-x64', '@kition/board'],
     })
   })
 
   it('refuses a tarball of a package, kit or version the run does not publish, and two of one package', () => {
     const wanted = { platforms: ['linux-x64'], ui: false }
-    expect(() => publishPlan({ kit: 'board', version: '0.1.0', wanted, packed: [tarball('ui')] })).toThrow(/@kition\/kit-board-ui@0\.1\.0, which this run does not publish/)
-    expect(() => publishPlan({ kit: 'board', version: '0.1.0', wanted, packed: [tarball('linux-x64', '0.1.1')] })).toThrow(/@kition\/kit-board-linux-x64@0\.1\.1/)
-    expect(() => publishPlan({ kit: 'board', version: '0.1.0', wanted, packed: [{ ...tarball('linux-x64'), name: '@kition/kit-note-linux-x64' }] })).toThrow(/kit-note-linux-x64/)
-    expect(() => publishPlan({ kit: 'board', version: '0.1.0', wanted, packed: [tarball('linux-x64'), { ...tarball('linux-x64'), file: '/u/again.tgz' }] })).toThrow(/two tarballs of @kition\/kit-board-linux-x64@0\.1\.0/)
+    expect(() => publishPlan({ kit: 'board', version: '0.1.0', wanted, packed: [tarball('ui')] })).toThrow(/@kition\/board@0\.1\.0, which this run does not publish/)
+    expect(() => publishPlan({ kit: 'board', version: '0.1.0', wanted, packed: [tarball('linux-x64', '0.1.1')] })).toThrow(/@kition\/board-linux-x64@0\.1\.1/)
+    expect(() => publishPlan({ kit: 'board', version: '0.1.0', wanted, packed: [{ ...tarball('linux-x64'), name: '@kition/note-linux-x64' }] })).toThrow(/note-linux-x64/)
+    expect(() => publishPlan({ kit: 'board', version: '0.1.0', wanted, packed: [tarball('linux-x64'), { ...tarball('linux-x64'), file: '/u/again.tgz' }] })).toThrow(/two tarballs of @kition\/board-linux-x64@0\.1\.0/)
   })
 })
 
@@ -243,15 +243,15 @@ describe('publishPlan in another npm scope (KITION_NPM_SCOPE)', () => {
     vi.unstubAllEnvs()
   })
 
-  it("publishes the scope's packages by layout 1 and refuses @kition's", () => {
+  it("publishes the scope's packages, named as in @kition, and refuses @kition's", () => {
     vi.stubEnv('KITION_NPM_SCOPE', '@kitionstage')
     const stage = (part: string) => ({ file: `/t/${part}.tgz`, name: part === 'ui' ? '@kitionstage/board' : `@kitionstage/board-${part}`, version: '0.1.0' })
     expect(publishPlan({ kit: 'board', version: '0.1.0', wanted: { platforms: ['linux-x64', 'win32-x64'], ui: true }, packed: [stage('ui'), stage('linux-x64')] })).toEqual({
       publish: ['/t/linux-x64.tgz', '/t/ui.tgz'],
       failed: ['@kitionstage/board-win32-x64'],
     })
-    const legacy = { file: '/t/legacy.tgz', name: '@kition/kit-board-linux-x64', version: '0.1.0' }
-    expect(() => publishPlan({ kit: 'board', version: '0.1.0', wanted: { platforms: ['linux-x64'], ui: false }, packed: [legacy] })).toThrow(/which this run does not publish \(@kitionstage\/board-linux-x64@0\.1\.0\)/)
+    const other = { file: '/t/other.tgz', name: '@kition/board-linux-x64', version: '0.1.0' }
+    expect(() => publishPlan({ kit: 'board', version: '0.1.0', wanted: { platforms: ['linux-x64'], ui: false }, packed: [other] })).toThrow(/which this run does not publish \(@kitionstage\/board-linux-x64@0\.1\.0\)/)
   })
 })
 
@@ -421,10 +421,10 @@ describe('kit-package-build.mjs', () => {
 
   it('prints the publish plan from the lines kition-sdk pack printed', () => {
     const packed = path.join(work, 'packed.jsonl')
-    fs.writeFileSync(packed, `${JSON.stringify({ file: '/t/a.tgz', name: '@kition/kit-board-linux-x64', version: '0.1.0', size: 1, integrity: 'x' })}\n`)
+    fs.writeFileSync(packed, `${JSON.stringify({ file: '/t/a.tgz', name: '@kition/board-linux-x64', version: '0.1.0', size: 1, integrity: 'x' })}\n`)
     const result = cli('publish-plan', '--kit', 'board', '--version', '0.1.0', '--platforms', '["linux-x64","win32-x64"]', '--ui', 'false', '--packed', packed)
     expect(result.status).toBe(0)
-    expect(JSON.parse(result.stdout)).toEqual({ publish: ['/t/a.tgz'], failed: ['@kition/kit-board-win32-x64'] })
+    expect(JSON.parse(result.stdout)).toEqual({ publish: ['/t/a.tgz'], failed: ['@kition/board-win32-x64'] })
     expect(cli('publish-plan', '--kit', 'board', '--version', '0.1.0', '--platforms', '[]', '--ui', 'yes', '--packed', packed).status).toBe(1)
   })
 })

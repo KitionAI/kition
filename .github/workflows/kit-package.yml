@@ -6,15 +6,15 @@ name: Kit package
 # Per kit version (kit.json `version` at the commit the run was started on, which every package is
 # built from), the names and contents of kition-sdk's tools/kit-npm.mjs:
 #
-#   @kition/kit-<kit>-ui                the kit's package (editor, engine, fonts): the folder <kit>-ui/
-#   @kition/kit-<kit>-<platform>        kit.json and the headless executable kition-<kit> (.exe on
+#   @kition/<kit>                       the kit's package (editor, engine, fonts): the folder <kit>-ui/
+#   @kition/<kit>-<platform>            kit.json and the headless executable kition-<kit> (.exe on
 #                                       Windows), for darwin-arm64, darwin-x64, linux-arm64,
 #                                       linux-x64 and win32-x64
 #
 # each with a `kition` field in its package.json naming the commits it was built from.
 #
 # The input `scope` (default @kition) is the npm scope, exported to every job as KITION_NPM_SCOPE.
-# Any other scope (a rehearsal on @kitionstage) names the packages by layout 1, <scope>/<kit> and
+# Any other scope (a rehearsal on @kitionstage) names the packages the same way, <scope>/<kit> and
 # <scope>/<kit>-<platform>, publishes with the secret NPM_TOKEN_STAGE instead of NPM_TOKEN, and
 # asks npmmirror for no copy. The input `platforms` limits a run to the platforms it names.
 #
@@ -66,7 +66,7 @@ on:
         default: ''
         type: string
       scope:
-        description: The npm scope of the packages, @kition (legacy names) or another scope such as @kitionstage (layout 1)
+        description: The npm scope of the packages, @kition or the rehearsal scope @kitionstage (the same names in both)
         required: false
         default: '@kition'
         type: string
@@ -340,7 +340,7 @@ jobs:
 
       # The executable and kit.json, the glibc floor on Linux, what it answers to kit.initialize
       # here (handshakes.json), checked against kit.json (scripts/kit-package-build.mjs check); then
-      # the package folder @kition/kit-<kit>-<platform> (kition-sdk's tool, which prints the folder
+      # the package folder <scope>/<kit>-<platform> (kition-sdk's tool, which prints the folder
       # it wrote, named as the package of the scope), as a tar so the executable keeps its mode on
       # the way to the publish job.
       - name: Check the executable and write its package

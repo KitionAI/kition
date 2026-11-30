@@ -1,29 +1,22 @@
-// The kit packages Kition ships (docs/kits.md, section 4b). kits/kits.lock.json pins each kit in
-// one of two forms:
-//
-// - npm (scripts/pin-kits.mjs writes it): the kit's packages on npm, named from the kit and the
-//   entry's `scope` by scripts/lib/kitNpm.mjs (`uiPackageName`, `headlessPackageName`: in @kition
-//   `@kition/kit-<kit>-ui` and `@kition/kit-<kit>-<platform>`, in any other scope `<scope>/<kit>` and
-//   `<scope>/<kit>-<platform>`), each kit repository's Package workflow publishes them:
+// The kit packages Kition ships (docs/kits.md, section 4b). kits/kits.lock.json pins each kit's
+// npm packages (scripts/pin-kits.mjs writes it), named from the kit and the entry's `scope` by
+// scripts/lib/kitNpm.mjs (`uiPackageName`, `headlessPackageName`: `<scope>/<kit>` and
+// `<scope>/<kit>-<platform>`); each kit repository's Package workflow publishes them:
 //
 //     "note": {
-//       "scope": "@kitionstage", "version": "0.1.5",
+//       "scope": "@kition", "version": "0.1.0",
 //       "commit": "<40 hex>", "sdkCommit": "<40 hex>", "tesseraCommit": "<40 hex>", "fontsCommit": "<40 hex>",
 //       "editor": { "integrity": "sha512-<base64>", "size": <tarball bytes> },
 //       "platforms": { "darwin-arm64": { "integrity": "sha512-<base64>", "size": <tarball bytes> }, ... }
 //     }
 //
-//   The editor package's tarball holds `package/package.json` and `package/<kit>-ui/`, which Kition
-//   ships in public/kits; each platform's holds kit.json and the headless executable.
-// - release, read until every kit is published on npm in the new layout: a GitHub Release asset of
-//   the kit's repository (`repository`, `version`, `tag`, `asset`, `size`, `sha256` and the four build
-//   commits), downloaded from https://github.com/<repository>/releases/download/<tag>/<asset>.
+// The editor package's tarball holds `package/package.json` and `package/<kit>-ui/`, which Kition
+// ships in public/kits; each platform's holds kit.json and the headless executable.
 //
 // Here: reading and writing the lock, pinning a kit from the registry, downloading and unpacking a
-// pinned package into public/kits (and an npm pin's platform packages into a folder of their own),
-// and checking a folder of kit packages (public/kits or dist/kits) against the lock.
+// pinned package into public/kits (and its platform packages into a folder of their own), and
+// checking a folder of kit packages (public/kits or dist/kits) against the lock.
 import { execFileSync } from 'node:child_process'
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -31,19 +24,14 @@ import { checkScope, COMMIT, downloadTarball, firstRegistry, headlessPackageName
 import { HEADLESS_PLATFORMS } from './kitPackageBuild.mjs'
 
 const LOCK_COMMENT =
-  "The kit packages Kition ships, pinned by scripts/pin-kits.mjs and downloaded by scripts/fetch-kits.mjs (docs/kits.md, section 4b). An npm pin (scope, version, the four build commits, and the npm integrity and tarball size of the editor package and of each platform's headless package) names its packages from the kit and the scope; a Release pin (repository, tag, asset, size, sha256) is a GitHub Release asset of the kit's repository, read until every kit is pinned on npm."
+  "The kit packages Kition ships, pinned by scripts/pin-kits.mjs and downloaded by scripts/fetch-kits.mjs (docs/kits.md, section 4b). Each pin (scope, version, the four build commits, and the npm integrity and tarball size of the editor package and of each platform's headless package) names its packages from the kit and the scope: <scope>/<kit> and <scope>/<kit>-<platform>."
 
 /** The build commits every pin carries, as the package's `kition.build` names them. */
 const BUILD_COMMITS = ['commit', 'sdkCommit', 'tesseraCommit', 'fontsCommit']
-/** The fields of an npm pin, in the order kits/kits.lock.json writes them. */
-const NPM_FIELDS = ['scope', 'version', ...BUILD_COMMITS, 'editor', 'platforms']
-/** The fields of a Release pin, in that order. */
-const RELEASE_FIELDS = ['repository', 'version', 'tag', 'asset', 'size', 'sha256', ...BUILD_COMMITS]
+/** The fields of a pin, in the order kits/kits.lock.json writes them. */
+const PIN_FIELDS = ['scope', 'version', ...BUILD_COMMITS, 'editor', 'platforms']
 /** The platforms a kit's headless package is published for (scripts/lib/kitPackageBuild.mjs). */
 export const PLATFORMS = HEADLESS_PLATFORMS.map(({ platform }) => platform)
-
-/** `release` for a GitHub Release pin (it names a repository), else `npm`. */
-export const lockForm = (entry) => (entry && typeof entry === 'object' && 'repository' in entry ? 'release' : 'npm')
 
 const isSize = (value) => Number.isSafeInteger(value) && value > 0
 
@@ -58,47 +46,38 @@ function tarballProblem(what, tarball) {
   return problems.length ? problems.join('; ') : null
 }
 
-/** Why `entry` is not a lock entry of `kit` (an npm or a Release pin with every field), or null. */
+/** Why `entry` is not a lock entry of `kit` (a pin with every field), or null. */
 function lockEntryProblem(kit, entry) {
   if (!entry || typeof entry !== 'object') return `${kit}: not an object`
-  const release = lockForm(entry) === 'release'
-  const fields = release ? RELEASE_FIELDS : NPM_FIELDS
   const problems = []
-  const extra = Object.keys(entry).filter((key) => !fields.includes(key))
-  if (extra.length) problems.push(`fields ${extra.join(', ')} are not ${release ? 'Release' : 'npm'} pin fields (${fields.join(', ')})`)
+  const extra = Object.keys(entry).filter((key) => !PIN_FIELDS.includes(key))
+  if (extra.length) problems.push(`fields ${extra.join(', ')} are not pin fields (${PIN_FIELDS.join(', ')})`)
   if (!VERSION.test(String(entry.version))) problems.push(`version ${entry.version ?? 'missing'} is not a version`)
   const commits = BUILD_COMMITS.filter((key) => !COMMIT.test(String(entry[key])))
   if (commits.length) problems.push(`no valid ${commits.join(', ')}`)
-  if (release) {
-    const expected = { repository: `KitionAI/kition-${kit}`, tag: `package-v${entry.version}`, asset: `kition-${kit}-${entry.version}.tgz` }
-    for (const [key, value] of Object.entries(expected)) if (entry[key] !== value) problems.push(`${key} ${entry[key] ?? 'missing'} instead of ${value}`)
-    if (!isSize(entry.size)) problems.push(`size ${entry.size ?? 'missing'} is not a size in bytes`)
-    if (!/^[0-9a-f]{64}$/.test(String(entry.sha256))) problems.push(`sha256 ${entry.sha256 ?? 'missing'} is not a SHA-256`)
+  try {
+    checkScope(entry.scope, 'scope')
+    uiPackageName(kit, entry.scope)
+  } catch (error) {
+    problems.push(error instanceof Error ? error.message : String(error))
+  }
+  const editor = tarballProblem('editor', entry.editor)
+  if (editor) problems.push(editor)
+  if (!entry.platforms || typeof entry.platforms !== 'object' || Array.isArray(entry.platforms)) {
+    problems.push('platforms is not { <platform>: { integrity, size } }')
   } else {
-    try {
-      checkScope(entry.scope, 'scope')
-      uiPackageName(kit, entry.scope)
-    } catch (error) {
-      problems.push(error instanceof Error ? error.message : String(error))
-    }
-    const editor = tarballProblem('editor', entry.editor)
-    if (editor) problems.push(editor)
-    if (!entry.platforms || typeof entry.platforms !== 'object' || Array.isArray(entry.platforms)) {
-      problems.push('platforms is not { <platform>: { integrity, size } }')
-    } else {
-      for (const [platform, tarball] of Object.entries(entry.platforms)) {
-        if (!PLATFORMS.includes(platform)) problems.push(`platform ${platform} is not one of ${PLATFORMS.join(', ')}`)
-        const problem = tarballProblem(`platforms.${platform}`, tarball)
-        if (problem) problems.push(problem)
-      }
+    for (const [platform, tarball] of Object.entries(entry.platforms)) {
+      if (!PLATFORMS.includes(platform)) problems.push(`platform ${platform} is not one of ${PLATFORMS.join(', ')}`)
+      const problem = tarballProblem(`platforms.${platform}`, tarball)
+      if (problem) problems.push(problem)
     }
   }
   return problems.length ? `${kit}: ${problems.join('; ')}` : null
 }
 
 /**
- * The kits the lock file `file` pins, `{ <kit>: entry }`. Throws when an entry is neither an npm
- * pin nor a Release pin with every field, naming each.
+ * The kits the lock file `file` pins, `{ <kit>: entry }`. Throws when an entry is not a pin with
+ * every field, naming each.
  */
 export function readKitLockFile(file) {
   const { $comment: _comment, ...kits } = JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -114,9 +93,9 @@ function readKitLock(repoRoot) {
   return readKitLockFile(path.join(repoRoot, 'kits', 'kits.lock.json'))
 }
 
-/** How a pin names what it downloads: `<package>@<version>`, or a Release pin's asset. */
+/** How a pin names what it downloads: `<package>@<version>`. */
 export function pinnedPackage(kit, pinned) {
-  return lockForm(pinned) === 'release' ? `${pinned.repository} ${pinned.asset}` : `${uiPackageName(kit, pinned.scope)}@${pinned.version}`
+  return `${uiPackageName(kit, pinned.scope)}@${pinned.version}`
 }
 
 /** The pin of an npm tarball's bytes: `{ integrity, size }`. */
@@ -191,7 +170,7 @@ async function optionalVersion(list, name, version, fetchImpl) {
 }
 
 /**
- * The npm pin of `kit` at `version` (or the registry's `latest` of its editor package when no
+ * The pin of `kit` at `version` (or the registry's `latest` of its editor package when no
  * version is given) in `scope` (default `KITION_NPM_SCOPE`, else @kition): the editor package's
  * metadata and the headless package of every platform npm has at that version, each tarball
  * downloaded from the first registry of `list` that serves it with the integrity npm names, to
@@ -258,12 +237,8 @@ function installedKitPackage(kitsDir, kit) {
  */
 export const KIT_PACKAGE_STAMP = '.kition-package.json'
 
-/**
- * The stamp a fetched package gets: of an npm pin, the scope, version, the editor's integrity and
- * the build commits; of a Release pin, its repository, version, asset, SHA-256 and build commits.
- */
+/** The stamp a fetched package gets: the pin's scope, version, the editor's integrity and the build commits. */
 export function publishedKitPackageStamp(pinned) {
-  if (lockForm(pinned) === 'release') return Object.fromEntries(['repository', 'version', 'asset', 'sha256', ...BUILD_COMMITS].map((key) => [key, pinned[key]]))
   return { scope: pinned.scope, version: pinned.version, integrity: pinned.editor?.integrity, ...Object.fromEntries(BUILD_COMMITS.map((key) => [key, pinned[key]])) }
 }
 
@@ -353,20 +328,14 @@ function installKitPackage(from, kitsDir, kit, pinned) {
 
 /**
  * Unpacks the editor package `tarball` of the pinned `kit` into `kitsDir/<kit>-ui`, replacing what
- * is there, stamps it, and checks it against the lock. An npm pin's tarball holds `package/package.json`
- * and `package/<kit>-ui/` and nothing else, and its package.json must be the pinned package, version
- * and build commits; a Release pin's asset holds `<kit>-ui/` and nothing else.
+ * is there, stamps it, and checks it against the lock. The tarball holds `package/package.json` and
+ * `package/<kit>-ui/` and nothing else, and its package.json must be the pinned package, version
+ * and build commits.
  */
 export function unpackKitPackage(tarball, kitsDir, kit, pinned) {
   const scratch = extract(tarball, kit)
   const folder = `${kit}-ui`
   try {
-    if (lockForm(pinned) === 'release') {
-      const inside = fs.readdirSync(scratch).sort()
-      if (inside.join(',') !== folder) throw new Error(`${pinned.asset} holds ${inside.join(', ') || 'nothing'}, not ${folder}/`)
-      installKitPackage(path.join(scratch, folder), kitsDir, kit, pinned)
-      return
-    }
     const name = uiPackageName(kit, pinned.scope)
     const top = path.join(scratch, 'package')
     const inside = fs.existsSync(top) ? fs.readdirSync(top).sort() : []
@@ -385,21 +354,6 @@ export function unpackKitPackage(tarball, kitsDir, kit, pinned) {
   }
 }
 
-/** The address of a Release pin's asset: `https://github.com/<repository>/releases/download/<tag>/<asset>`. */
-export const releaseAssetUrl = (pinned) => `https://github.com/${pinned.repository}/releases/download/${pinned.tag}/${pinned.asset}`
-
-/** The Release pin's asset, checked against its size and SHA-256. The kit repositories are public: no token. */
-async function downloadReleaseAsset(pinned, fetchImpl) {
-  const response = await fetchImpl(releaseAssetUrl(pinned))
-  if (!response.ok) throw new Error(`HTTP ${response.status} for ${releaseAssetUrl(pinned)}`)
-  const bytes = Buffer.from(await response.arrayBuffer())
-  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex')
-  if (bytes.length !== pinned.size || sha256 !== pinned.sha256) {
-    throw new Error(`${pinned.asset}: ${bytes.length} bytes, sha256 ${sha256}; the lock pins ${pinned.size} bytes, sha256 ${pinned.sha256}`)
-  }
-  return bytes
-}
-
 /** An npm tarball of `name` from the first registry of `list` with `tarball`'s integrity, of its size. */
 async function downloadPinnedTarball(list, name, version, tarball, fetchImpl) {
   const { registry, value } = await downloadTarball(list, name, version, tarball.integrity, fetchImpl)
@@ -408,28 +362,22 @@ async function downloadPinnedTarball(list, name, version, tarball, fetchImpl) {
 }
 
 /**
- * Downloads the pinned editor package of `kit` and unpacks it into `kitsDir/<kit>-ui`: an npm pin
- * from the first registry of `list` that serves it with the pinned integrity (and size), a Release
- * pin from GitHub (its size and SHA-256). Answers where it came from.
+ * Downloads the pinned editor package of `kit` from the first registry of `list` that serves it
+ * with the pinned integrity (and size) and unpacks it into `kitsDir/<kit>-ui`. Answers the registry.
  */
 export async function fetchKitPackage(kit, pinned, kitsDir, list, fetchImpl = globalThis.fetch) {
-  if (lockForm(pinned) === 'release') {
-    unpackKitPackage(await downloadReleaseAsset(pinned, fetchImpl), kitsDir, kit, pinned)
-    return releaseAssetUrl(pinned)
-  }
   const { registry, bytes } = await downloadPinnedTarball(list, uiPackageName(kit, pinned.scope), pinned.version, pinned.editor, fetchImpl)
   unpackKitPackage(bytes, kitsDir, kit, pinned)
   return registry
 }
 
 /**
- * Downloads the headless package of every platform an npm pin of `kit` pins, each checked against
+ * Downloads the headless package of every platform the pin of `kit` pins, each checked against
  * its integrity and size and against its package.json (the package, version, platform and the
  * pin's commit), and unpacks each into `dir/<kit>-<platform>/` (kit.json and `kition-<kit>`, `.exe`
- * on Windows). Answers `{ <platform>: registry }`. A Release pin has no platform packages.
+ * on Windows). Answers `{ <platform>: registry }`.
  */
 export async function fetchHeadlessPackages(kit, pinned, dir, list, fetchImpl = globalThis.fetch) {
-  if (lockForm(pinned) === 'release') throw new Error(`${kit}: a Release pin has no headless packages; pin it on npm with node scripts/pin-kits.mjs ${kit}`)
   const fetched = {}
   for (const [platform, tarball] of Object.entries(pinned.platforms)) {
     const name = headlessPackageName(kit, platform, pinned.scope)

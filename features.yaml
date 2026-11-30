@@ -397,7 +397,7 @@ features:
       - kition.kits.npm-packages/pin-and-fetch
     since: "2026-11-20"
   - id: kition.kits.npm-scope
-    title: KITION_NPM_SCOPE (default @kition), and the Package workflow's scope input, name the npm scope of the kit packages; @kition keeps the legacy names (kit-<kit>-ui, kit-<kit>-<platform>), any other scope uses layout 1 (<kit>, <kit>-<platform>) and publishes with NPM_TOKEN_STAGE; a malformed scope is refused, and in layout 1 no kit is named like another package of the scope. The Package workflow publishes nothing unless every package it planned was built
+    title: KITION_NPM_SCOPE (default @kition), and the Package workflow's scope input, name the npm scope of the kit packages; every scope names them <scope>/<kit> and <scope>/<kit>-<platform>, and the rehearsal scope @kitionstage publishes with NPM_TOKEN_STAGE; a malformed scope is refused, and no kit is named like another package of the scope. The Package workflow publishes nothing unless every package it planned was built
     dimension: [platform, data-safety]
     priority: P1
     status: has
@@ -415,7 +415,7 @@ features:
       - kition.kits.npm-scope/layouts
     since: "2026-11-21"
   - id: kition.kits.npm-lock
-    title: kits/kits.lock.json pins a kit on npm by its name and scope (packages named by the scope's layout), version, build commits, and the npm integrity and tarball size of its editor package and of each platform's headless package; pin-kits fills it from the registry (KITION_NPM_SCOPE, with --dry-run and --lock), fetch-kits downloads and checks the editor into public/kits and, with --headless, the platform packages; GitHub Release pins stay readable until every kit is published in the new layout
+    title: kits/kits.lock.json pins a kit on npm by its name and scope (packages <scope>/<kit> and <scope>/<kit>-<platform>), version, build commits, and the npm integrity and tarball size of its editor package and of each platform's headless package; pin-kits fills it from the registry (KITION_NPM_SCOPE, with --dry-run and --lock), fetch-kits downloads and checks the editor into public/kits and, with --headless, the platform packages
     dimension: [platform, function, data-safety]
     priority: P1
     status: has
@@ -427,7 +427,7 @@ features:
       - scripts/lib/kitPackages.spec.ts
       - scripts/lib/fixtures/kitionstage-packages.json
       - docs/kits.md
-    gap: The 16 kits are still pinned as GitHub Release assets; the npm pins are checked against the real metadata of note 0.1.5 and html 0.1.3 on @kitionstage (fixtures, fake tarballs) and by hand against npm (pin-kits --dry-run, fetch-kits --lock --kits-dir --headless).
+    gap: kits/kits.lock.json still holds the GitHub Release pins of the kits' earlier packages, which the code no longer reads, until the 16 kits are published as @kition/<kit> 0.1.0 and pinned with node scripts/pin-kits.mjs --all; until then make kit-fetch fails. The pins are checked against the real metadata of note 0.1.5 and html 0.1.3 on @kitionstage (fixtures, fake tarballs) and by hand against npm (pin-kits --dry-run, fetch-kits --lock --kits-dir --headless).
     cases:
       - kition.kits.npm-lock/entry-format
     since: "2026-11-21"

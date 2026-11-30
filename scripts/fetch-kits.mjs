@@ -6,16 +6,15 @@
 //   node scripts/fetch-kits.mjs --check           only compare public/kits with the lock
 //   ... --lock <file>                             read another lock file
 //   ... --kits-dir <dir>                          put the editor packages into <dir> instead of public/kits
-//   ... --headless <dir>                          also fetch every npm pin's platform packages into <dir>/<kit>-<platform>
+//   ... --headless <dir>                          also fetch each pin's platform packages into <dir>/<kit>-<platform>
 //
-// An npm pin's editor package (in @kition `@kition/kit-<kit>-ui`, in another scope `<scope>/<kit>`:
-// the pin's `scope`, scripts/lib/kitNpm.mjs) is downloaded from the first registry that serves it
-// with the pinned integrity and size (scripts/lib/kitNpm.mjs `registries`: KITION_NPM_REGISTRY,
-// comma-separated; ~/.npmrc's <scope>:registry; npm_config_registry or ~/.npmrc's registry;
-// npmjs.org; npmmirror.com); its <kit>-ui folder replaces public/kits/<kit>-ui. A Release pin's
-// asset is downloaded from the kit repository's GitHub Release and checked against its size and
-// SHA-256. `--headless` downloads the headless package of each platform an npm pin names, checked
-// the same way, and unpacks it (kit.json and the executable); the app ships none of them today.
+// A pin's editor package (`<scope>/<kit>`: the pin's `scope`, scripts/lib/kitNpm.mjs) is downloaded
+// from the first registry that serves it with the pinned integrity and size
+// (scripts/lib/kitNpm.mjs `registries`: KITION_NPM_REGISTRY, comma-separated; ~/.npmrc's
+// <scope>:registry; npm_config_registry or ~/.npmrc's registry; npmjs.org; npmmirror.com); its
+// <kit>-ui folder replaces public/kits/<kit>-ui. `--headless` downloads the headless package of
+// each platform the pin names, checked the same way, and unpacks it (kit.json and the executable);
+// the app ships none of them today.
 //
 // A fetched package gets a stamp (.kition-package.json) with what it was fetched by. A package
 // without it, or with another one (a local build by scripts/build-kit-ui.sh, or another package), is
@@ -24,7 +23,7 @@
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { configuredRegistries } from './lib/kitNpm.mjs'
-import { fetchHeadlessPackages, fetchKitPackage, kitPackageProblem, lockForm, pinnedPackage, readKitLockFile } from './lib/kitPackages.mjs'
+import { fetchHeadlessPackages, fetchKitPackage, kitPackageProblem, pinnedPackage, readKitLockFile } from './lib/kitPackages.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
@@ -58,10 +57,6 @@ async function main() {
       console.log(`fetched ${kit} ${pinned.version} (${pinnedPackage(kit, pinned)}) from ${from}`)
     }
     if (headlessDir && !checkOnly) {
-      if (lockForm(pinned) === 'release') {
-        console.warn(`${kit}: a Release pin has no headless packages`)
-        continue
-      }
       for (const [platform, from] of Object.entries(await fetchHeadlessPackages(kit, pinned, headlessDir, list))) {
         console.log(`fetched ${kit} ${pinned.version} for ${platform} into ${path.join(headlessDir, `${kit}-${platform}`)} from ${from}`)
       }

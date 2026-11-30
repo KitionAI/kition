@@ -1,5 +1,4 @@
 import { execFileSync } from 'node:child_process'
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -17,7 +16,6 @@ import {
   PLATFORMS,
   publishedKitPackageStamp,
   readKitLockFile,
-  releaseAssetUrl,
   unpackKitPackage,
   writeKitLockFile,
   writeKitPackageStamp,
@@ -44,17 +42,6 @@ const notePin = {
   platforms: Object.fromEntries(PLATFORMS.map((platform: string) => [platform, { integrity: REAL[`${STAGE}/note-${platform}`].dist.integrity, size: 9_000_000 }])),
 }
 
-/** note 0.1.2 pinned as a GitHub Release asset, as kits/kits.lock.json pins kits until they are on npm. */
-const releasePin = {
-  repository: 'KitionAI/kition-note',
-  version: '0.1.2',
-  tag: 'package-v0.1.2',
-  asset: 'kition-note-0.1.2.tgz',
-  size: 12971385,
-  sha256: 'a'.repeat(64),
-  ...commits,
-}
-
 let work: string
 beforeEach(() => {
   work = fs.mkdtempSync(path.join(os.tmpdir(), 'kit-packages-'))
@@ -76,7 +63,7 @@ function fakeFetch(routes: Record<string, (() => Response) | Error>) {
   return { asked, fetchImpl }
 }
 
-/** A .tgz of `files` (path to text) under `top`, as npm or a Release packs a folder. */
+/** A .tgz of `files` (path to text) under `top`, as npm packs a folder. */
 function tarball(files: Record<string, string>, top = 'package') {
   const stage = fs.mkdtempSync(path.join(work, 'stage-'))
   for (const [name, text] of Object.entries(files)) {
@@ -95,7 +82,7 @@ const editorTarball = (manifest: object = real(`${STAGE}/note`), files: Record<s
 const headlessTarball = (platform: string, manifest: object = real(`${STAGE}/note-${platform}`)) =>
   tarball({ 'package.json': JSON.stringify(manifest), 'kit.json': '{"id":"kit.note"}', [`kition-note${platform.startsWith('win32') ? '.exe' : ''}`]: 'binary' })
 
-describe('the lock entry forms', () => {
+describe('the lock entries', () => {
   const lockFile = () => path.join(work, 'kits.lock.json')
   const write = (kits: object) => fs.writeFileSync(lockFile(), JSON.stringify({ $comment: 'x', ...kits }))
   const problems = (kits: object) => {
@@ -108,13 +95,13 @@ describe('the lock entry forms', () => {
     }
   }
 
-  it('reads npm pins of real packages (all five platforms, or one) beside a Release pin', () => {
+  it('reads pins of real packages (all five platforms, or one)', () => {
     const html = { scope: STAGE, version: '0.1.3', ...commits, editor: { integrity: REAL[`${STAGE}/html`].dist.integrity, size: 11_000_000 }, platforms: { 'darwin-arm64': { integrity: REAL[`${STAGE}/html-darwin-arm64`].dist.integrity, size: 8_000_000 } } }
-    write({ note: notePin, html, cad: { ...releasePin, repository: 'KitionAI/kition-cad', asset: 'kition-cad-0.1.2.tgz' } })
-    expect(Object.keys(readKitLockFile(lockFile()))).toEqual(['note', 'html', 'cad'])
+    write({ note: notePin, html })
+    expect(Object.keys(readKitLockFile(lockFile()))).toEqual(['note', 'html'])
   })
 
-  it('refuses an npm pin without an integrity, a size, a known platform or a valid scope, naming each', () => {
+  it('refuses a pin without an integrity, a size, a known platform or a valid scope, naming each', () => {
     const text = problems({
       note: { ...notePin, editor: { integrity: 'sha1-abc', size: 0 } },
       board: { ...notePin, platforms: { 'darwin-arm64': { integrity: notePin.editor.integrity }, 'sunos-x64': notePin.editor } },
@@ -127,21 +114,15 @@ describe('the lock entry forms', () => {
     expect(text).toMatch(/board: platforms\.darwin-arm64\.size missing.*platform sunos-x64 is not one of darwin-arm64, darwin-x64, linux-arm64, linux-x64, win32-x64/)
     expect(text).toMatch(/table: scope is "kitionstage", not an npm scope/)
     expect(text).toMatch(/sdk: sdk is not a kit name in @kitionstage/)
-    expect(text).toMatch(/slide: fields package are not npm pin fields.*no valid fontsCommit/)
-  })
-
-  it('refuses a Release pin of another repository, tag or asset, or without a size or SHA-256', () => {
-    const text = problems({ note: { ...releasePin, tag: 'v0.1.2', sha256: 'abc', size: '12' }, cad: { ...releasePin, integrity: notePin.editor.integrity } })
-    expect(text).toMatch(/note: tag v0\.1\.2 instead of package-v0\.1\.2; size 12 is not a size in bytes; sha256 abc is not a SHA-256/)
-    expect(text).toMatch(/cad: fields integrity are not Release pin fields.*repository KitionAI\/kition-note instead of KitionAI\/kition-cad.*asset kition-note-0\.1\.2\.tgz instead of kition-cad-0\.1\.2\.tgz/)
+    expect(text).toMatch(/slide: fields package are not pin fields.*no valid fontsCommit/)
   })
 
   it('writes entries replacing or adding kits, its comment first and the kits sorted, making a missing file', () => {
     writeKitLockFile(lockFile(), { note: notePin })
-    writeKitLockFile(lockFile(), { cad: { ...releasePin, repository: 'KitionAI/kition-cad', asset: 'kition-cad-0.1.2.tgz' }, note: { ...notePin, version: '0.1.6' } })
+    writeKitLockFile(lockFile(), { cad: { ...notePin, scope: '@kition' }, note: { ...notePin, version: '0.1.6' } })
     const text = fs.readFileSync(lockFile(), 'utf8')
     expect(Object.keys(JSON.parse(text))).toEqual(['$comment', 'cad', 'note'])
-    expect(JSON.parse(text).$comment).toMatch(/An npm pin .* a Release pin/)
+    expect(JSON.parse(text).$comment).toMatch(/<scope>\/<kit> and <scope>\/<kit>-<platform>/)
     expect(JSON.parse(text).note.version).toBe('0.1.6')
     expect(text.endsWith('}\n')).toBe(true)
   })
@@ -154,7 +135,7 @@ describe('registry metadata', () => {
   })
 
   it("refuses metadata of another scope's name, version, kit or role, or without every build commit", () => {
-    expect(() => editorMetadata('note', real(`${STAGE}/note`), { scope: '@kition' })).toThrow(/name @kitionstage\/note instead of @kition\/kit-note-ui/)
+    expect(() => editorMetadata('note', real(`${STAGE}/note`), { scope: '@kition' })).toThrow(/name @kitionstage\/note instead of @kition\/note/)
     expect(() => editorMetadata('note', real(`${STAGE}/note`), { scope: STAGE, version: '0.1.4' })).toThrow(/version 0\.1\.5 instead of 0\.1\.4/)
     expect(() => editorMetadata('html', real(`${STAGE}/note`), { scope: STAGE })).toThrow(/name @kitionstage\/note instead of @kitionstage\/html.*kition field of kit note/)
     expect(() => editorMetadata('note', { ...real(`${STAGE}/note-linux-x64`), name: `${STAGE}/note` }, { scope: STAGE })).toThrow(/kition\.role headless instead of ui/)
@@ -256,9 +237,8 @@ describe('kitPackageProblem', () => {
     expect(kitPackageProblem(kitsDir, 'note', notePin)).toBeNull()
   })
 
-  it("stamps an npm pin's scope, version, editor integrity and build, and a Release pin's asset", () => {
+  it("stamps a pin's scope, version, editor integrity and build", () => {
     expect(publishedKitPackageStamp({ ...notePin, extra: true })).toEqual({ scope: STAGE, version: '0.1.5', integrity: notePin.editor.integrity, ...commits })
-    expect(publishedKitPackageStamp(releasePin)).toEqual({ repository: releasePin.repository, version: '0.1.2', asset: releasePin.asset, sha256: releasePin.sha256, ...commits })
   })
 
   it('rejects a package without a stamp, or a local build of the pinned version and commit', () => {
@@ -267,13 +247,11 @@ describe('kitPackageProblem', () => {
     expect(kitPackageProblem(kitsDir, 'note', notePin)).toMatch(/a local build .*, not the published @kitionstage\/note@0\.1\.5/)
   })
 
-  it('rejects a stamp that differs from the lock, of another scope or of a Release asset', () => {
+  it('rejects a stamp that differs from the lock or is of another scope', () => {
     stamp({ ...publishedKitPackageStamp(notePin), integrity: `sha512-${'b'.repeat(86)}==` })
     expect(kitPackageProblem(kitsDir, 'note', notePin)).toMatch(/differs from the lock \(integrity sha512-b+== instead of sha512-JUzmH0/)
     stamp({ ...publishedKitPackageStamp(notePin), scope: '@kition' })
     expect(kitPackageProblem(kitsDir, 'note', notePin)).toMatch(/differs from the lock \(scope @kition instead of @kitionstage\)/)
-    stamp(publishedKitPackageStamp({ ...releasePin, version: '0.1.5' }))
-    expect(kitPackageProblem(kitsDir, 'note', notePin)).toMatch(/differs from the lock \(scope missing instead of @kitionstage, integrity missing.*repository KitionAI\/kition-note instead of none/)
   })
 
   it('checks only kit-ui.json without the stamp check, and reports a missing package', () => {
@@ -284,7 +262,7 @@ describe('kitPackageProblem', () => {
   })
 })
 
-describe('fetching an npm pin', () => {
+describe('fetching a pin', () => {
   let kitsDir: string
   beforeEach(() => {
     kitsDir = path.join(work, 'public-kits')
@@ -321,7 +299,7 @@ describe('fetching an npm pin', () => {
 
   it('refuses a tarball with anything beside package.json and <kit>-ui, or another package, version or build', () => {
     expect(() => unpackKitPackage(editorTarball(real(`${STAGE}/note`), { 'note-ui/kit-ui.json': kitUi(), 'postinstall.js': 'x' }), kitsDir, 'note', notePin)).toThrow(/holds note-ui, package\.json, postinstall\.js under package\//)
-    expect(() => unpackKitPackage(editorTarball({ ...real(`${STAGE}/note`), name: '@kition/kit-note-ui' }), kitsDir, 'note', notePin)).toThrow(/package\.json differs from the lock \(name @kition\/kit-note-ui\)/)
+    expect(() => unpackKitPackage(editorTarball({ ...real(`${STAGE}/note`), name: '@kition/note' }), kitsDir, 'note', notePin)).toThrow(/package\.json differs from the lock \(name @kition\/note\)/)
     const other = real(`${STAGE}/note`)
     other.kition.build.sdkCommit = '9'.repeat(40)
     expect(() => unpackKitPackage(editorTarball(other), kitsDir, 'note', notePin)).toThrow(/kition\.build\.sdkCommit 9{40}/)
@@ -344,35 +322,11 @@ describe('fetching an npm pin', () => {
     expect(fs.readdirSync(path.join(dir, 'note-win32-x64')).sort()).toEqual(['kit.json', 'kition-note.exe', 'package.json'])
   })
 
-  it("refuses a platform package that is another platform's, and a Release pin's platforms", async () => {
+  it("refuses a platform package that is another platform's", async () => {
     const bytes = headlessTarball('linux-x64', real(`${STAGE}/note-darwin-x64`))
     const { fetchImpl } = fakeFetch({ [tarballUrl(A, `${STAGE}/note-linux-x64`, '0.1.5')]: () => new Response(bytes) })
     await expect(fetchHeadlessPackages('note', { ...notePin, platforms: { 'linux-x64': { integrity: integrityOf(bytes), size: bytes.length } } }, work, [A], fetchImpl)).rejects.toThrow(
       /@kitionstage\/note-linux-x64@0\.1\.5: differs from the lock \(name @kitionstage\/note-darwin-x64, kition\.platform darwin-x64\)/,
     )
-    await expect(fetchHeadlessPackages('note', releasePin, work, [A], fetchImpl)).rejects.toThrow(/a Release pin has no headless packages/)
-  })
-})
-
-describe('fetching a Release pin', () => {
-  const asset = (files: Record<string, string> = { 'kit-ui.json': kitUi('0.1.2'), 'index.html': '' }) => tarball(files, 'note-ui')
-  const pinOf = (bytes: Buffer) => ({ ...releasePin, size: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex') })
-
-  it('downloads the asset from GitHub, checks its size and SHA-256, unpacks it and stamps it', async () => {
-    const bytes = asset()
-    const pinned = pinOf(bytes)
-    const kitsDir = path.join(work, 'kits')
-    const { asked, fetchImpl } = fakeFetch({ [releaseAssetUrl(pinned)]: () => new Response(bytes) })
-    expect(await fetchKitPackage('note', pinned, kitsDir, [A], fetchImpl)).toBe('https://github.com/KitionAI/kition-note/releases/download/package-v0.1.2/kition-note-0.1.2.tgz')
-    expect(asked).toEqual([releaseAssetUrl(pinned)])
-    expect(kitPackageProblem(kitsDir, 'note', pinned)).toBeNull()
-  })
-
-  it('refuses other bytes, and an asset with anything beside <kit>-ui', async () => {
-    const bytes = asset()
-    const { fetchImpl } = fakeFetch({ [releaseAssetUrl(releasePin)]: () => new Response(bytes) })
-    await expect(fetchKitPackage('note', releasePin, work, [A], fetchImpl)).rejects.toThrow(/the lock pins 12971385 bytes, sha256 a{64}/)
-    const extra = tarball({ 'README.md': 'x' }, '.')
-    expect(() => unpackKitPackage(extra, work, 'note', pinOf(extra))).toThrow(/holds README\.md, not note-ui\//)
   })
 })

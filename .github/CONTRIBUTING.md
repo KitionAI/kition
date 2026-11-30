@@ -100,8 +100,8 @@ pnpm dev
 
 `make kit-fetch` downloads the kit packages pinned in `kits/kits.lock.json` into
 `public/kits/` and checks each one against the size and checksum of its pin; the kit editors run
-from there. A pin names either a GitHub Release asset of the kit's repository or an npm package
-(fetched from `KITION_NPM_REGISTRY`, your `~/.npmrc`, then npmjs.org and npmmirror.com); see
+from there. A pin names the kit's npm packages, `@kition/<kit>` (fetched from
+`KITION_NPM_REGISTRY`, your `~/.npmrc`, then npmjs.org and npmmirror.com); see
 [docs/kits.md](../docs/kits.md), section 4b.
 
 `pnpm dev` runs `tauri dev`, which compiles the Tauri desktop shell together with the Rust

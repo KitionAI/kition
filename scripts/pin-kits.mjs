@@ -12,9 +12,8 @@
 // integrity and to record its size, and writes the kit's npm pin: the scope, version, the kit,
 // kition-sdk, kition-tessera and kition-fonts commits from the editor's `kition.build`, and the
 // integrity and size of the editor package and of each platform's package. A platform npm lacks is
-// named and left out. KITION_NPM_SCOPE names the npm scope (default @kition, whose packages are
-// @kition/kit-<kit>-ui and @kition/kit-<kit>-<platform>; any other scope's are <scope>/<kit> and
-// <scope>/<kit>-<platform>, scripts/lib/kitNpm.mjs). The registries are read in order
+// named and left out. KITION_NPM_SCOPE names the npm scope (default @kition; the
+// packages are <scope>/<kit> and <scope>/<kit>-<platform>, scripts/lib/kitNpm.mjs). The registries are read in order
 // (scripts/lib/kitNpm.mjs `registries`: KITION_NPM_REGISTRY, ~/.npmrc, npmjs.org, npmmirror.com);
 // the first that has the version answers. scripts/fetch-kits.mjs downloads what the lock pins.
 import fs from 'node:fs'

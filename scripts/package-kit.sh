@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Builds a kit's package (its own editor and its engine, public/kits/<kit>-ui) and packs it as the
-# npm package @kition/kit-<kit>-ui (the folder <kit>-ui/ and a package.json whose `kition.build`
+# npm package <scope>/<kit> (KITION_NPM_SCOPE, default @kition: the folder <kit>-ui/ and a package.json whose `kition.build`
 # names the kit, kition-sdk, kition-tessera and kition-fonts commits it was built from), with
 # kition-sdk's tools/kit-npm-package.mjs. See docs/kits.md, section 4b.
 #
 #   scripts/package-kit.sh photo <out-dir>
 #
-# It writes the tarball into <out-dir> (kition-kit-<kit>-ui-<version>.tgz, npm pack's name) and never
+# It writes the tarball into <out-dir> (<scope without @>-<kit>-<version>.tgz, npm pack's name) and never
 # publishes: the workflow's publish job does, when the registry has no such version. It runs only in
 # .github/workflows/kit-package.yml, the reusable workflow each kit repository's Package workflow
 # calls; packages are never built on a developer machine. The workflow checks out the kit (the
