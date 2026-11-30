@@ -41,7 +41,7 @@ name: Kit package
 #   every package with its bytes (the metadata of that exact version, not npm's placeholder
 #   0.0.0-stage, and the tarball with that integrity), for at most VISIBLE_WAIT_MINUTES (40): npm
 #   shows a new package name's first version only minutes after its publish (up to 24 for an
-#   editor package, measured 2026-11-21). The job summary lists each package: already there, or
+#   editor package). The job summary lists each package: already there, or
 #   published and when npm showed it. At the limit the job fails naming the packages npm does not
 #   show yet; they were published, and re-running the job publishes nothing again, it only waits
 #   for them and checks their bytes (Package started anew builds again what npm does not show yet,
@@ -393,8 +393,8 @@ jobs:
       PLATFORMS: ${{ needs.plan.outputs.platforms }}
       UI: ${{ needs.plan.outputs.ui == 'publish' }}
       # How long the job waits, after every publish returned, for npm to show every package with
-      # its bytes. npm shows a new package name's first version only after a delay (measured
-      # 2026-11-21 on a new scope: a few minutes for a headless package, 12 to 24 for an editor
+      # its bytes. npm shows a new package name's first version only after a delay (on a new
+      # scope: a few minutes for a headless package, 12 to 24 for an editor
       # package); until then it shows a placeholder version 0.0.0-stage.
       VISIBLE_WAIT_MINUTES: 40
     steps:

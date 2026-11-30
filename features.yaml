@@ -120,7 +120,6 @@ features:
       - src/services/providerModelCatalog.ts
       - src-tauri/src/workspace/docstore/lock.rs
       - src-tauri/src/lib.rs
-      - scripts/repositoryCheckout.spec.ts
       - e2e/shortcuts.spec.ts
       - e2e/app-shell.spec.ts
       - e2e/helpers/onboarding.ts
@@ -516,7 +515,7 @@ features:
     paths:
       - crates/kition-agent/src/catalog.rs
       - e2e/table-agent-document-flow.spec.ts
-    gap: The agent scenario runs on a mocked agent stream, so it tests the binding and what the page writes, not what a real model chooses. The receipt extraction scenario (AI-SCENE-005) is the Table kit's since 2026-11-22 (kition-table, table.from-files/receipts): Kition has no scenario builder of its own.
+    gap: The agent scenario runs on a mocked agent stream, so it tests the binding and what the page writes, not what a real model chooses. Receipt extraction is the Table kit's (kition-table, feature table.from-files, case receipts); Kition has no scenario builder of its own.
     cases:
       - kition.onboarding.ai-scenarios/agent-document
     since: "2026-11-06"
@@ -533,7 +532,7 @@ features:
       - kition.kits.host-names-no-kit/list
     since: "2026-11-22"
   - id: kition.kits.catalog
-    title: The renderer reads every kit from its manifest (the kit catalog): what a file is, which kit opens it, what the create menu offers and how the agent's prompt names a kit file; no kit is registered in code
+    title: The renderer reads every kit from its manifest (the kit catalog), which says what a file is, which kit opens it, what the create menu offers and how the agent's prompt names a kit file; no kit is registered in code
     dimension: [platform, function]
     priority: P1
     status: has

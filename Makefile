@@ -1,6 +1,6 @@
-# Kit (Photo, Film, Vector, Motion, Layout, CAD, Slide, Doc, Sheet, PDF, Table, Board, Note, Scene, Design) shortcuts for building, trying, and testing the kits.
+# Kit (Photo, Film, Vector, Motion, Layout, CAD, Slide, Doc, Sheet, PDF, Table, Board, Note, HTML, Scene, Design) shortcuts for building, trying, and testing the kits.
 # See docs/kits.md. Kit repositories are sibling checkouts (../kition-photo,
-# ../kition-film, ../kition-vector, ../kition-motion, ../kition-layout, ../kition-cad, ../kition-slide, ../kition-doc, ../kition-sheet, ../kition-pdf, ../kition-table, ../kition-board, ../kition-note, ../kition-scene, ../kition-design); set KIT_<KIT>_REPO, for example KIT_FILM_REPO,
+# ../kition-film, ../kition-vector, ../kition-motion, ../kition-layout, ../kition-cad, ../kition-slide, ../kition-doc, ../kition-sheet, ../kition-pdf, ../kition-table, ../kition-board, ../kition-note, ../kition-html, ../kition-scene, ../kition-design); set KIT_<KIT>_REPO, for example KIT_FILM_REPO,
 # to use other paths.
 #
 #   make kit-dev        build every kit, then run Kition with the kits
@@ -79,7 +79,7 @@ $(PHOTO_BINARY):
 
 kit-photo-binary: $(PHOTO_BINARY)
 
-# kition-film, kition-vector, kition-motion, kition-layout, kition-cad, kition-slide, kition-doc, kition-sheet, kition-pdf, kition-table, kition-board, kition-note, kition-scene, kition-design: the kit's own document over the Kit Protocol.
+# kition-film, kition-vector, kition-motion, kition-layout, kition-cad, kition-slide, kition-doc, kition-sheet, kition-pdf, kition-table, kition-board, kition-note, kition-html, kition-scene, kition-design: the kit's own document over the Kit Protocol.
 $(SDK_BINARIES):
 	@cd "$(abspath $(dir $@)/../..)" && PATH="$(TOOLCHAIN_PATH)" cargo build -p $(notdir $@)
 
@@ -101,7 +101,7 @@ kit-dev-cache:
 	@$(MAKE) --no-print-directory kit-dev-run
 
 kit-dev-run:
-	@echo "Kition with Photo, Film, Vector, Motion, Layout, CAD, Slide, Doc, Sheet, PDF, Table, Board, Note, Scene, and Design: open a .psd, .kfilm, .kvector, .kmotion, .klayout, .dxf, .kslide, .pptx, .docx, .xlsx, .pdf, .ktable, .kboard, .md, .kscene, or .kdesign, or use the New menu."
+	@echo "Kition with Photo, Film, Vector, Motion, Layout, CAD, Slide, Doc, Sheet, PDF, Table, Board, Note, HTML, Scene, and Design: open a .psd, .kfilm, .kvector, .kmotion, .klayout, .dxf, .kslide, .pptx, .docx, .xlsx, .pdf, .ktable, .kboard, .md, .html, .kscene, or .kdesign, or use the New menu."
 	$(NO_PROXY_ENV) $(KIT_BINARY_ENV) pnpm dev
 
 kit-check: $(addprefix public/kits/,$(addsuffix -ui/kit-ui.json,$(KIT_UIS)))

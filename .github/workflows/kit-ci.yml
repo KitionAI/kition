@@ -399,9 +399,9 @@ jobs:
         timeout-minutes: 20
         run: pnpm --dir "kition-$KIT/web" exec playwright install --with-deps chromium webkit
 
-      # Runner diagnostics, for a test that fails without saying why (2026-11: WebKit pages that
-      # closed by themselves mid-test, "Target page, context or browser has been closed", gone on
-      # rerun; nothing told a crash from a kill for memory). While the tests run, nothing reaches
+      # Runner diagnostics, for a test that fails without saying why (a WebKit page that closes by
+      # itself mid-test, "Target page, context or browser has been closed", gone on rerun, where
+      # nothing tells a crash from a kill for memory). While the tests run, nothing reaches
       # the job log and nothing changes how they run:
       # - memory.log: one line every 5 s (UTC time, MB used, MB available, MB of swap used, load,
       #   memory pressure avg10, the three largest processes by RSS), from a background loop this

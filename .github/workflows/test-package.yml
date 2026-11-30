@@ -1,7 +1,6 @@
 name: Test Package
 
-# Builds Kition Desktop's installers from a chosen ref for testing, without a release (owner,
-# 2026-11-29): the workflow artifacts kition-test-<target>, and, only when the input `prerelease`
+# Builds Kition Desktop's installers from a chosen ref for testing, without a release: the workflow artifacts kition-test-<target>, and, only when the input `prerelease`
 # asks for it, a public GitHub pre-release tagged test-<yyyymmdd>-<sha7> with notes saying it is a
 # test build. The build is the shared desktop build (desktop-build.yml) with the updater off.
 #
