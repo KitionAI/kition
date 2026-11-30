@@ -23,7 +23,7 @@ inputs:
     default: 10.34.9
   node-version:
     description: The Node.js version
-    default: '24'
+    default: '22.23.4'
   pnpm-cache:
     description: >-
       Cache pnpm's store ('true' or 'false'). Turn it off in jobs that never run pnpm install: the

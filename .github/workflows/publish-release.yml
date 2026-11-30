@@ -29,7 +29,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  NODE_VERSION: '22.19.0'
+  NODE_VERSION: '22.23.4'
   PNPM_VERSION: '10.34.9'
   RELEASE_TAG: v${{ inputs.version }}
 
