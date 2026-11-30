@@ -9,7 +9,7 @@
 //! [`USAGE`] for every option.
 //!
 //! Like every form of the Kition SDK, it is free on any machine, servers included, and needs no
-//! licence key: only collaboration is paid.
+//! licence key.
 //!
 //! `kition mcp` is the same program with a kit store ([`Store`]): with no `--kit` or `--kits-dir`,
 //! its kits are the store's, and kits that are not installed are installed when the agent first
