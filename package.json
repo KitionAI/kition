@@ -80,7 +80,6 @@
     "test:e2e:headed": "playwright test --config tooling/playwright.config.ts --headed",
     "test:table:e2e": "bash scripts/inspect-table-widget.sh",
     "test:ktable:e2e": "bash scripts/inspect-ktable.sh",
-    "test:interaction:e2e": "playwright test --config tooling/playwright.config.ts e2e/interaction --workers=1",
     "test:motion:e2e": "bash scripts/inspect-motion.sh",
     "test:motion": "pnpm test:motion:e2e",
     "test:api-token:e2e": "bash scripts/inspect-api-token.sh",

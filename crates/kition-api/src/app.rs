@@ -233,7 +233,7 @@ fn file_service(files: Router) -> Router {
     ))
 }
 
-/// Writes this launch's API token where trusted local clients read it (`kition-acp`): readable
+/// Writes this launch's API token where trusted local clients read it: readable
 /// by this account only, and never inside a folder the runtime serves, where a kit could read it.
 fn write_token_file(
     config: &AppConfig,

@@ -92,19 +92,6 @@ server also serves documents as resources (`resources.rs`): `kit://<document>/de
 segment, with `resources/list` (the documents open now) and `resources/templates/list`; no
 subscriptions.
 
-External agents' clients reach Kition's agent over the Agent Client Protocol (standard D3,
-`crates/kition-acp`): an editor launches `kition-acp --url http://127.0.0.1:<port>/api/v1
---token-file <Kition data directory>/data/api-token --model-file <model.json>` as its ACP agent
-(protocol version 1, stdio); the token file holds the running Kition's API token and must be
-readable by the person's account only. It serves `initialize`,
-`authenticate`, `session/new`, `session/prompt` (text, resource links, embedded text resources),
-and `session/cancel`, projects each turn's stream (`session.event`, `agent/assistant-stream`) onto
-`session/update` (`agent_message_chunk`, `tool_call`, `tool_call_update`, `plan`), and asks
-`session/request_permission` when a command needs approval, resuming the turn with the answer.
-Not served: `session/load`, session modes, the client's file system and terminal methods, images
-and audio in prompts, and the client's MCP servers. The model file is Kition's `RuntimeModel`
-JSON, since the person's model settings live in Kition's window; keep it outside any repository.
-
 A kit's native editor is never embedded in a window over the tab: it would be
 a second program with its own canvas and scroll bars, and could not share
 Kition's menus, dialogs, or focus. Kition has no editors of its own on a kit's
@@ -388,7 +375,7 @@ items with `primary`.
   root) are signed with it for one file or one folder and expire; a kit is
   never given the token. Requests without it get `401` before routing, so
   they change nothing; other origins, other `localhost` pages among them, get
-  `403`. Trusted local clients (`kition-acp --token-file`) read it from
+  `403`. Trusted local clients read it from
   `data/api-token` in Kition's data directory, which only the person's
   account can read. Still open (closing it needs per-kit origins, CSP and a
   sandbox): a kit frame is same-origin with Kition's page, so a hostile kit page

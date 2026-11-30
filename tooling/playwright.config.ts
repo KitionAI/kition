@@ -20,8 +20,8 @@ for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) {
 // desktop specs, which drive the renderer through a mocked desktop bridge.
 // Specs that currently fail against the UI are quarantined in
 // tooling/e2e-quarantine.json until they are fixed or deleted.
-// The kit interaction suite (e2e/interaction/) is expensive: it runs only through
-// `pnpm test:interaction:e2e`, when a maintainer asks for it, never in the sweep.
+// The agent adaptation suite (e2e/interaction/agent-adaptation.spec.ts) drives every kit and is
+// expensive: it runs only through `pnpm test:kit-agent:e2e` and its cases, never in the sweep.
 const ON_DEMAND_SPECS = ['**/interaction/**']
 const quarantine = JSON.parse(
   readFileSync(resolve(repositoryDir, 'tooling/e2e-quarantine.json'), 'utf8'),

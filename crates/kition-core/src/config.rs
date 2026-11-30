@@ -27,7 +27,7 @@ pub struct AppConfig {
     /// This launch's API token (`kition_http::gate`). Never read from a file or the environment:
     /// the process that embeds the runtime sets it, or the runtime makes one when it starts.
     pub api_token: String,
-    /// Where the runtime writes the token for trusted local clients (`kition-acp`), readable by
+    /// Where the runtime writes the token for trusted local clients, readable by
     /// this account only: `KITION_API_TOKEN_FILE`, then `server.http.tokenFile`, else `api-token`
     /// beside the database. Never inside a folder the runtime serves.
     pub api_token_file: String,
