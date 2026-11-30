@@ -4,21 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use kition_core::{AppError, AppResult, Millis, now_millis};
+use kition_core::{Millis, now_millis};
 use kition_store::Db;
-use rusqlite::{Connection, OptionalExtension, Row, params};
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-
-pub const EVENTS: [&str; 7] = [
-    "task_started",
-    "task_completed",
-    "task_failed",
-    "tool_called",
-    "user_input_needed",
-    "session_started",
-    "on_quit",
-];
+use rusqlite::{Row, params};
 
 #[derive(Debug, Clone, Default)]
 pub struct Hook {
@@ -59,195 +47,6 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Hook> {
         created_at: r.get::<_, Option<i64>>(11)?.unwrap_or_default(),
         updated_at: r.get::<_, Option<i64>>(12)?.unwrap_or_default(),
     })
-}
-
-/// Keeps an absolute workdir's basename but replaces its parents with a
-/// short hash, so API responses never echo full local paths.
-pub(crate) fn redact_workdir(path: &str) -> String {
-    if path.is_empty() || !Path::new(path).is_absolute() {
-        return path.to_owned();
-    }
-    let base = Path::new(path)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "/".into());
-    format!(
-        "{base}#{}",
-        hex::encode(&Sha256::digest(path.as_bytes())[..4])
-    )
-}
-
-#[derive(Debug, Serialize)]
-pub struct HookView {
-    pub id: i64,
-    pub name: String,
-    pub event: String,
-    pub matcher: String,
-    pub command: String,
-    pub workdir: String,
-    pub timeout_seconds: i64,
-    pub enabled: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_run_at: Option<Millis>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_exit_code: Option<i64>,
-    pub created_at: Millis,
-    pub updated_at: Millis,
-}
-
-impl From<Hook> for HookView {
-    fn from(h: Hook) -> Self {
-        Self {
-            id: h.id,
-            workdir: redact_workdir(&h.workdir),
-            name: h.name,
-            event: h.event,
-            matcher: h.matcher,
-            command: h.command,
-            timeout_seconds: h.timeout_seconds,
-            enabled: h.enabled,
-            last_run_at: h.last_run_at,
-            last_exit_code: h.last_exit_code,
-            created_at: h.created_at,
-            updated_at: h.updated_at,
-        }
-    }
-}
-
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct HookInput {
-    pub name: String,
-    pub event: String,
-    pub matcher: String,
-    pub command: String,
-    pub workdir: String,
-    pub timeout_seconds: i64,
-    pub enabled: Option<bool>,
-}
-
-impl HookInput {
-    /// Trims the fields and checks their limits (lengths in bytes).
-    pub fn validate(&mut self) -> AppResult<()> {
-        for field in [
-            &mut self.name,
-            &mut self.event,
-            &mut self.matcher,
-            &mut self.command,
-            &mut self.workdir,
-        ] {
-            *field = field.trim().to_owned();
-        }
-        let fail = |message: &str| Err(AppError::bad_request(message));
-        if !(1..=60).contains(&self.name.len()) {
-            return fail("Hook name length must be between 1 and 60");
-        }
-        if !EVENTS.contains(&self.event.as_str()) {
-            return fail("Unsupported hook event");
-        }
-        if !(1..=1024).contains(&self.command.len()) {
-            return fail("Hook command length must be between 1 and 1024");
-        }
-        if !(1..=300).contains(&self.timeout_seconds) {
-            return fail("Timeout must be between 1 and 300 seconds");
-        }
-        if self.matcher.len() > 120 {
-            return fail("Matcher must not exceed 120 characters");
-        }
-        if self.workdir.len() > 512 {
-            return fail("Workdir must not exceed 512 characters");
-        }
-        Ok(())
-    }
-}
-
-pub(crate) fn list(conn: &Connection, user_id: i64) -> AppResult<Vec<HookView>> {
-    let mut statement =
-        conn.prepare(&format!("SELECT {COLUMNS} FROM desktop_hooks WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id ASC"))?;
-    let hooks = statement
-        .query_map([user_id], from_row)?
-        .collect::<Result<Vec<_>, _>>();
-    Ok(hooks
-        .map_err(|_| AppError::internal("Failed to read hooks"))?
-        .into_iter()
-        .map(HookView::from)
-        .collect())
-}
-
-/// A user's hook by the raw path ID; non-numeric IDs match nothing.
-pub(crate) fn find(conn: &Connection, user_id: i64, raw_id: &str) -> AppResult<Option<Hook>> {
-    let Ok(id) = raw_id.trim().parse::<i64>() else {
-        return Ok(None);
-    };
-    conn.query_row(
-        &format!("SELECT {COLUMNS} FROM desktop_hooks WHERE id = ?1 AND user_id = ?2 AND deleted_at IS NULL"),
-        params![id, user_id],
-        from_row,
-    )
-    .optional()
-    .map_err(|_| AppError::internal("Failed to read hook"))
-}
-
-pub(crate) fn create(conn: &Connection, user_id: i64, input: HookInput) -> AppResult<HookView> {
-    let now = now_millis();
-    conn.execute(
-        "INSERT INTO desktop_hooks (user_id, name, event, matcher, command, workdir, timeout_seconds, enabled, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9)",
-        params![
-            user_id,
-            input.name,
-            input.event,
-            input.matcher,
-            input.command,
-            input.workdir,
-            input.timeout_seconds,
-            input.enabled.unwrap_or(true),
-            now
-        ],
-    )
-    .map_err(|_| AppError::internal("Failed to create hook"))?;
-    let id = conn.last_insert_rowid();
-    find(conn, user_id, &id.to_string())?
-        .map(HookView::from)
-        .ok_or_else(|| AppError::internal("Failed to create hook"))
-}
-
-pub(crate) fn update(conn: &Connection, hook: &Hook, input: HookInput) -> AppResult<HookView> {
-    conn.execute(
-        "UPDATE desktop_hooks SET name = ?1, event = ?2, matcher = ?3, command = ?4, workdir = ?5, timeout_seconds = ?6, \
-         enabled = COALESCE(?7, enabled), updated_at = ?8 WHERE id = ?9 AND user_id = ?10",
-        params![
-            input.name,
-            input.event,
-            input.matcher,
-            input.command,
-            input.workdir,
-            input.timeout_seconds,
-            input.enabled,
-            now_millis(),
-            hook.id,
-            hook.user_id
-        ],
-    )
-    .map_err(|_| AppError::internal("Failed to update hook"))?;
-    find(conn, hook.user_id, &hook.id.to_string())
-        .map_err(|_| AppError::internal("Failed to read updated hook"))?
-        .map(HookView::from)
-        .ok_or_else(|| AppError::internal("Failed to read updated hook"))
-}
-
-/// Soft-deletes a hook; false when nothing matched.
-pub(crate) fn delete(conn: &Connection, user_id: i64, raw_id: &str) -> AppResult<bool> {
-    let Ok(id) = raw_id.trim().parse::<i64>() else {
-        return Ok(false);
-    };
-    let changed = conn
-        .execute(
-            "UPDATE desktop_hooks SET deleted_at = ?1 WHERE id = ?2 AND user_id = ?3 AND deleted_at IS NULL",
-            params![now_millis(), id, user_id],
-        )
-        .map_err(|_| AppError::internal("Failed to delete hook"))?;
-    Ok(changed > 0)
 }
 
 /// The shell hooks run in: the user's login shell, or `cmd` on Windows.
@@ -554,32 +353,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn validates_and_redacts() {
-        let mut input = HookInput {
-            name: " n ".into(),
-            event: "on_quit".into(),
-            command: "true".into(),
-            timeout_seconds: 5,
-            ..Default::default()
-        };
-        assert!(input.validate().is_ok());
-        assert_eq!(input.name, "n");
-        input.event = "nope".into();
-        assert_eq!(
-            input.validate().err().map(|e| e.message.clone()),
-            Some("Unsupported hook event".to_owned())
-        );
-        assert_eq!(redact_workdir("rel/dir"), "rel/dir");
-        let absolute = if cfg!(windows) {
-            r"C:\tmp\project"
-        } else {
-            "/tmp/project"
-        };
-        let redacted = redact_workdir(absolute);
-        assert!(redacted.starts_with("project#") && redacted.len() == "project#".len() + 8);
-    }
-
     #[tokio::test]
     async fn runs_hooks_and_records_exit_codes() {
         let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
@@ -587,15 +360,12 @@ mod tests {
         {
             let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
             for (command, matcher) in [("exit 3", ""), ("exit 0", "other_*")] {
-                let input = HookInput {
-                    name: "h".into(),
-                    event: "task_failed".into(),
-                    matcher: matcher.into(),
-                    command: command.into(),
-                    timeout_seconds: 5,
-                    ..Default::default()
-                };
-                create(&conn, 1, input).unwrap_or_else(|err| panic!("{err}"));
+                conn.execute(
+                    "INSERT INTO desktop_hooks (user_id, name, event, matcher, command, timeout_seconds, enabled) \
+                     VALUES (1, 'h', 'task_failed', ?1, ?2, 5, 1)",
+                    params![matcher, command],
+                )
+                .unwrap_or_else(|err| panic!("{err}"));
             }
         }
         let runner = HookRunner {
@@ -615,11 +385,13 @@ mod tests {
         for _ in 0..100 {
             tokio::time::sleep(Duration::from_millis(50)).await;
             let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-            codes = list(&conn, 1)
-                .unwrap_or_default()
-                .into_iter()
-                .map(|h| h.last_exit_code)
-                .collect();
+            let mut statement = conn
+                .prepare("SELECT last_exit_code FROM desktop_hooks ORDER BY id ASC")
+                .unwrap_or_else(|err| panic!("{err}"));
+            codes = statement
+                .query_map([], |row| row.get::<_, Option<i64>>(0))
+                .and_then(Iterator::collect)
+                .unwrap_or_default();
             if codes[0].is_some() {
                 break;
             }

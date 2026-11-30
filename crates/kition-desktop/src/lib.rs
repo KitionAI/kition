@@ -15,7 +15,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{get, post};
 use kition_core::{AppError, AppResult, now_millis};
 use kition_http::{AuthConfig, CurrentUser, RequestContext, ok, ok_message};
 use serde::de::DeserializeOwned;
@@ -64,9 +64,6 @@ pub fn router(state: DesktopState) -> Router {
             "/desktop/notifications",
             get(get_notifications).put(put_notifications),
         )
-        .route("/desktop/hooks", get(list_hooks).post(create_hook))
-        .route("/desktop/hooks/{id}", put(update_hook).delete(delete_hook))
-        .route("/desktop/hooks/{id}/dry-run", post(dry_run_hook))
         .route("/desktop/hooks/lifecycle", post(dispatch_lifecycle_hook))
         .with_state(state)
 }
@@ -423,86 +420,6 @@ async fn put_notifications(
         notifications::write(conn, user_id, policy)
     })
     .await?))
-}
-
-async fn list_hooks(State(state): State<DesktopState>, user: CurrentUser) -> AppResult<Response> {
-    let user_id = user.user.id;
-    let items = blocking(&state, move |conn| hooks::list(conn, user_id)).await?;
-    Ok(ok(json!({"items": items})))
-}
-
-async fn create_hook(
-    State(state): State<DesktopState>,
-    user: CurrentUser,
-    body: Bytes,
-) -> AppResult<Response> {
-    let mut input: hooks::HookInput = decode(&body, "Invalid request body format")?;
-    input.validate()?;
-    let user_id = user.user.id;
-    Ok(ok(blocking(&state, move |conn| {
-        hooks::create(conn, user_id, input)
-    })
-    .await?))
-}
-
-const HOOK_MISSING: &str = "Hook does not exist";
-
-async fn update_hook(
-    State(state): State<DesktopState>,
-    user: CurrentUser,
-    Path(id): Path<String>,
-    body: Bytes,
-) -> AppResult<Response> {
-    let user_id = user.user.id;
-    let view = blocking(&state, move |conn| {
-        let hook =
-            hooks::find(conn, user_id, &id)?.ok_or_else(|| AppError::not_found(HOOK_MISSING))?;
-        let mut input: hooks::HookInput = decode(&body, "Invalid request body format")?;
-        input.validate()?;
-        hooks::update(conn, &hook, input)
-    })
-    .await?;
-    Ok(ok(view))
-}
-
-async fn delete_hook(
-    State(state): State<DesktopState>,
-    user: CurrentUser,
-    Path(id): Path<String>,
-) -> AppResult<Response> {
-    let user_id = user.user.id;
-    if !blocking(&state, move |conn| hooks::delete(conn, user_id, &id)).await? {
-        return Err(AppError::not_found(HOOK_MISSING));
-    }
-    Ok(ok_message("Deleted"))
-}
-
-async fn dry_run_hook(
-    State(state): State<DesktopState>,
-    user: CurrentUser,
-    Path(id): Path<String>,
-) -> AppResult<Response> {
-    let user_id = user.user.id;
-    let hook = blocking(&state, move |conn| hooks::find(conn, user_id, &id))
-        .await?
-        .ok_or_else(|| AppError::not_found(HOOK_MISSING))?;
-    let workdir = if hook.workdir.is_empty() {
-        state
-            .workspace_dir
-            .as_ref()
-            .map(|d| d.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    } else {
-        hook.workdir.clone()
-    };
-    Ok(ok(json!({
-        "command": hook.command,
-        "shell": hooks::login_shell(),
-        "workdir": workdir,
-        "timeout_seconds": hook.timeout_seconds,
-        "event": hook.event,
-        "would_dispatch": hook.enabled,
-    })))
 }
 
 #[derive(Debug, Default, serde::Deserialize)]
