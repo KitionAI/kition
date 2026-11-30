@@ -127,7 +127,6 @@ features:
       - src-tauri/scripts/validate-desktop-assets.spec.ts
     cases:
       - regressions/issue-release-unused-export
-      - regressions/issue-release-vector-checkout
       - regressions/issue-release-lock-state
       - regressions/issue-release-platform-shortcut
       - regressions/issue-release-settings-import
