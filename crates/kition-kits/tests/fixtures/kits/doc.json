@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.doc",
   "name": "Doc",
-  "version": "0.1.4",
+  "version": "0.1.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -13,7 +13,7 @@
     "class": "DocDocument",
     "contract": 2,
     "crate": "kition-doc-kit",
-    "editorState": ["/page", "/selected", "/story", "/equation", "/shape", "/shapes", "/chart", "/escape"]
+    "editorState": ["/page", "/caret", "/preedit", "/inputAt", "/selected", "/selectedWords", "/story", "/equation", "/shape", "/shapes", "/picture", "/chart", "/escape", "/all", "/painter", "/cells", "/selectsTable", "/pasted"]
   },
   "formats": [
     {

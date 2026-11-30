@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.sheet",
   "name": "Sheet",
-  "version": "0.1.4",
+  "version": "0.1.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -13,7 +13,7 @@
     "class": "SheetDocument",
     "contract": 2,
     "crate": "kition-sheet-kit",
-    "editorState": ["/sheet", "/used", "/active", "/selection", "/stats", "/lines", "/content", "/editing", "/editText", "/editCaret", "/editAnchor", "/pointing", "/gridlines", "/gridColor", "/headings", "/freeze", "/freezeShift", "/freezePreview", "/activeRect", "/zoom", "/zoomAsked", "/editCell", "/formulaHint", "/formulaText", "/formulaReferences", "/table", "/shape", "/shapes", "/chart", "/shapeEditing", "/escape", "/formatPainter", "/style", "/tableInfo", "/dialog", "/validation", "/defaultSize", "/notice", "/checkbox"]
+    "editorState": ["/sheet", "/used", "/active", "/selection", "/stats", "/lines", "/content", "/editing", "/editText", "/editCaret", "/editAnchor", "/pointing", "/gridlines", "/gridColor", "/headings", "/freeze", "/freezeShift", "/freezePreview", "/activeRect", "/zoom", "/zoomAsked", "/editCell", "/formulaHint", "/formulaText", "/formulaReferences", "/table", "/shape", "/shapes", "/chart", "/shapeEditing", "/escape", "/formatPainter", "/drawTool", "/copied", "/preedit", "/caretRect", "/caretColor", "/formulaError", "/style", "/tableInfo", "/dialog", "/validation", "/defaultSize", "/notice", "/checkbox"]
   },
   "formats": [
     {

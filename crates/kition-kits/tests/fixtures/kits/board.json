@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.board",
   "name": "Board",
-  "version": "0.1.5",
+  "version": "0.1.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -58,8 +58,8 @@
       "noun": "board",
       "fileTypes": ".kboard",
       "reports": "its pages, frames, and element counts",
-      "covers": "shapes, sticky notes, text, connectors, frames, mind maps, templates, layout, pages, and more; `element.add` adds elements",
-      "queries": "`connector`, `frame`, or `mindmap`",
+      "covers": "shapes, sticky notes, text, connectors, frames, mind maps, whole diagrams laid out without coordinates, templates, layout, pages, and more; `diagram.add` draws a flow chart from nodes and edges, `diagram.import` a Markdown outline or a Mermaid flowchart, `element.add` adds elements",
+      "queries": "`diagram`, `connector`, `frame`, or `mindmap`",
       "example": "element.add"
     }
   },

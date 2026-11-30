@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.vector",
   "name": "Vector",
-  "version": "0.1.2",
+  "version": "0.1.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -13,7 +13,7 @@
     "class": "VectorDocument",
     "contract": 2,
     "crate": "kition-vector-kit",
-    "editorState": ["/currentLayer", "/layerRows", "/isolation", "/selection", "/selectionBounds", "/selectionRotation", "/target", "/tool", "/paint"]
+    "editorState": ["/currentLayer", "/layerRows", "/isolation", "/selection", "/selectionBounds", "/selectionRotation", "/target", "/tool", "/toolKeys", "/paint", "/typing", "/view"]
   },
   "formats": [
     {

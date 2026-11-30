@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.scene",
   "name": "Scene",
-  "version": "0.1.4",
+  "version": "0.1.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -13,7 +13,7 @@
     "class": "SceneDocument",
     "contract": 2,
     "crate": "kition-scene-kit",
-    "editorState": ["/selection", "/view", "/mode", "/tool", "/animation/frame", "/animation/selectedKeyFrames", "keyedNow"]
+    "editorState": ["/selection", "/view", "/mode", "/transform", "/tool", "/animation/frame", "/animation/selectedKeyFrames", "keyedNow"]
   },
   "formats": [
     {

@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.cad",
   "name": "CAD",
-  "version": "0.1.3",
+  "version": "0.1.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -57,9 +57,18 @@
     "engine-tools",
     "kdm"
   ],
+  "extras": {
+    "setBackdrop": {
+      "params": [
+        "color: string"
+      ],
+      "returns": "void",
+      "description": "Draws the drawing on the editor's canvas colour (#rrggbb) from now on, colour 7 black or white against it, and leaves the grid to the editor, which draws it over its whole canvas."
+    }
+  },
   "ui": {
     "mode": "embedded",
-    "display": "menus",
+    "display": "classic",
     "entry": "ui/index.html",
     "menus": [
       "File",
@@ -96,7 +105,7 @@
       "noun": "CAD drawing",
       "fileTypes": ".dxf",
       "reports": "its spaces (Model and each layout) and layers with their ids and object counts, its blocks and named views, and the current layer",
-      "covers": "drawing, modifying, dimensions, layers, blocks, and AutoCAD-style commands; `command.runLine` runs any command-line entry",
+      "covers": "drawing, modifying, dimensions, layers, blocks, and the classic CAD commands; `command.runLine` runs any command-line entry",
       "queries": "`circle`, `layer`, or `dimension`",
       "example": "circle"
     }

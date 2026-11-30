@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.table",
   "name": "Table",
-  "version": "0.1.2",
+  "version": "0.1.0",
   "license": "Apache-2.0",
   "distribution": "default",
   "capabilities": [
@@ -98,7 +98,7 @@
         "paramsJson"
       ],
       "returns": "string",
-      "description": "Lays out an axis from gridOpen or gridSync for the grid ({tableId, viewId?, config?, zone?, theme?, brand?}; config is the view config as the editor holds it, unsaved keys first; zone the page's time zone as [from ms, minutes east of UTC] changes, where dates are read): row heights as runs, columns, header and row head sizes, band sizes, skeleton colors, the overlay's colors, sizes and row head control icons, and the group headers' ids, as JSON."
+      "description": "Lays out an axis from gridOpen or gridSync for the grid ({tableId, viewId?, config?, zone?, theme?, brand?, palette?}; config is the view config as the editor holds it, unsaved keys first; zone the page's time zone as [from ms, minutes east of UTC] changes, where dates are read; palette the host skin's interface colours as #rrggbb: paper, text, muted, line, divider, header, chip, accent): row heights as runs, columns, header and row head sizes, band sizes, skeleton colors, the overlay's colors, sizes and row head control icons, and the group headers' ids, as JSON."
     },
     "gridRecords": {
       "params": [

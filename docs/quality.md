@@ -32,14 +32,13 @@ Every feature and every case belongs to one or more of these dimensions.
 `features.yaml` also uses `compat`, `performance`, `robustness`, `data-safety`, `platform` and
 `security` for the tests outside these five.
 
-## Four layers
+## Layers
 
 | `layer` | Runs | Budget | Failing means |
 |---|---|---|---|
 | `unit` | Not executed on its own: the case points at an existing test (`cargo-test` or `exec` step) that the full checks (the repository's CI run, see How to run) already include. kition-sdk's `tools/check-steps.mjs` checks that the test exists, so the catalogue links to it | (inside the full checks) | Not done: the repository's CI run fails; cannot merge |
-| `gate` | Every commit, every PR, before a task is done (the tests its `cargo-test`, `exec` and `flow` steps name, which the full checks include; all before merge) | The whole kit ≤ `gate_budget_s` (600) on a maintainer's machine | Not done; cannot merge |
+| `gate` | Every commit, every PR, before a task is done (the tests its `cargo-test` and `exec` steps name, which the full checks include; all before merge) | The whole repository ≤ `gate_budget_s` (600) on a maintainer's machine | Not done; cannot merge |
 | `corpus` | Weekly, on a maintainer's machine at night | Hours | Weekly report; important failures become issues and then regression cases |
-| `eval` | Only when a maintainer starts it (kition-sdk's `tools/eval-cases.mjs`): never from a hook, the gate, the pre-finish check, a schedule, CI, or by an agent on its own | Tokens are recorded, not capped | Success rate per kit and model in the run's report; the matrix reads the latest maintainer run |
 
 ## How to run
 
@@ -58,7 +57,7 @@ your push: a task whose commit fails it is not done until a fix is pushed and pa
 
 No case runner runs the cases: a gating test is the test its case's steps name, and the full
 checks run it. To run one alone, run its step: `cargo test -p <package> --test <test> <filter>`
-for a `cargo-test` step, the `cmd` of an `exec` step, or the scenario of a `flow` step. To check
+for a `cargo-test` step, or the `cmd` of an `exec` step. To check
 that every step names a test that exists, run `node <kition-sdk>/tools/check-steps.mjs` from the
 repository root (`<kition-sdk>` is your kition-sdk checkout).
 
@@ -77,38 +76,24 @@ you say in your report.
 ## Where things are
 
 ```text
-features.yaml          the feature catalogue (the only source; edit this)
-FEATURES.md            generated from features.yaml; never edit by hand
+features.yaml          the feature catalogue
 docs/quality.md        this file
 cases/
   <feature-id>/
     <case-slug>/
       case.yaml        the case (required)
-      input/           input files (small, clean licence)
-      expected/        expected results (protected)
   regressions/
     issue-<n>/         a case from an issue in this repository
     issue-<repo>-<n>/  a case from an issue in another repository
-  waivers.yaml         maintainer-approved, dated exceptions to requirement rows
-conformance/           the agent conformance fixtures (cases refer to them, never copy them)
-corpus/                the corpus (gitignored; fetched at pinned commits)
 ```
 
-Outputs of a run go to `target/gate/<case-id>/`, never into `cases/`; a case calls that
-directory `out/`.
-
-- **Requirements**: a feature may name requirement rows in `requirements`. Keep the
-  applicable requirements alongside the kit that implements them.
-- **Waivers**: `cases/waivers.yaml`. A waiver defers a row until a date; it never relaxes the
-  row and never permits a compatibility layer. Only a maintainer approves one; agents may propose
-  one with `approved_on: null`.
+Outputs of a run go to a temporary folder, never into `cases/`.
 
 ## How to add a case
 
 1. Find or add the feature in `features.yaml`.
-2. Create `cases/<feature-id>/<case-slug>/case.yaml` with an `intent` first, then `input/`
-   and `expected/`. Expected results come from the reference the case names, never from the
-   code under test (except blessed `self` references).
+2. Create `cases/<feature-id>/<case-slug>/case.yaml` with an `intent` first, then the step that
+   runs the test and an `exit` expectation.
 3. For a bug, create `cases/regressions/issue-<n>/` and show it failing before the fix.
 4. Put the case id in the commit message (`Cases: <id>, …`); the change is done when the case
    passes in the repository's CI run.
@@ -117,13 +102,9 @@ directory `out/`.
 
 | Name | Pattern | Example |
 |---|---|---|
-| Feature id | `<kit>.<area>[.<name>…]`, 2–4 dot-separated segments; each segment lowercase ASCII letters and digits, words joined by `-`; the first segment is the kit's canonical name | `doc.review.comments`, `sheet.formula.xlookup`, `board.collab.same-drag` |
+| Feature id | `<kit>.<area>[.<name>…]`, 2–4 dot-separated segments; each segment lowercase ASCII letters and digits, words joined by `-`; the first segment is the `kit` value of `features.yaml` | `doc.review.comments`, `sheet.formula.xlookup`, `board.collab.same-drag` |
 | Case slug | lowercase ASCII, digits and `-`, at most 40 characters, unique within its feature | `basic`, `cjk-grid`, `wps-cover` |
 | Case id | `<feature-id>/<case-slug>`; for bugs `regressions/issue-<n>` or `regressions/issue-<repo>-<n>` | `doc.review.comments/thread-roundtrip`, `regressions/issue-kition-1234` |
-| Reference file in `expected/` | `<stem>.<WHAT>.<TOOL>.<ext>`: `<WHAT>` is a conversion (`WORDTOPDF`, `PPTXTOPDF`, …) or an extract (`VALUES`, `COMPOSITE`, `SCORECARD`); `<TOOL>` an upper-case tool token | `comments.WORDTOPDF.WPS.pdf`, `xlookup.VALUES.EXCEL.json`, `curves.COMPOSITE.PHOTOSHOP.png` |
-| Self reference (made by Kition, guards against regressions only) | `<stem>.<WHAT>.KITION.<ext>` | `page1.RENDER.KITION.png` |
-
-Tool tokens: `WPS`, `WORD`, `EXCEL`, `POWERPOINT`, `ACROBAT`, `PHOTOSHOP`, `M365WEB`, `POPPLER`, `GHOSTSCRIPT`, `PDFJS`, `PSDTOOLS`, `UPSTREAM` (the kit's upstream application, credited in the kit repository's `NOTICE`), `KITION`.
 
 ### `case.yaml`
 
@@ -133,14 +114,12 @@ Tool tokens: `WPS`, `WORD`, `EXCEL`, `POWERPOINT`, `ACROBAT`, `PHOTOSHOP`, `M365
 | `id` | string | yes | Case id (see Names). Must equal the case's path under `cases/` |
 | `feature` | string | yes | Feature id; must exist in `features.yaml`. A regression case names the feature it protects |
 | `intent` | string | yes | One or two sentences: what this case guarantees and why it matters. The most important line; the reviewer and the AI read it before touching the behaviour |
-| `layer` | enum `unit` \| `gate` \| `corpus` \| `eval` | yes | When it runs (see Four layers). Regression cases are `gate` unless a maintainer moves them |
+| `layer` | enum `unit` \| `gate` \| `corpus` | yes | When it runs (see Layers). Regression cases are `gate` unless a maintainer moves them |
 | `dimension` | enum, see `features.yaml` | no | Defaults to the feature's first dimension; set it when this case tests another one |
 | `source` | map | yes | Where the case comes from: `kind` (enum `synthetic` \| `reference-sample` \| `corpus` \| `issue` \| `probe` \| `user-file`), `from` (string: sample path, corpus file, issue `<owner>/<repo>#<n>`, report path), `license` (SPDX id or `owned`), `note` (string, optional). A `user-file` needs the file owner's consent recorded in `note`; files that cannot be published are rebuilt as `synthetic` instead |
-| `input` | list<string> | yes (may be empty) | Input files. Paths relative to the case directory (`input/…`); `repo:<path>` for a file elsewhere in the repository (for example `repo:conformance/basic.docx`); `corpus:<set>/<glob>` only in `corpus` cases |
+| `input` | list<string> | yes (may be empty) | Files the test reads, as `repo:<path>` (a file in the repository) |
 | `steps` | list<step> | yes | What to do, in order (see Steps). Each step is a map with one key |
 | `expected` | list<expectation> | yes | What must hold afterwards (see Expectations). At least one entry |
-| `reference` | list<map> | when any expectation compares with a reference | Who made each reference result: `id` (string), `tool` (tool token), `version` (string, exact), `platform` (string), `made` (date string), `how` (string: menu path or command line and settings), `kind` (enum `external` \| `self`). `external` = the target application or an independent reader is the truth; `self` = a blessed Kition output that only guards against regressions |
-| `tolerance` | map | no | Defaults per compare kind for this case (see Tolerance); an expectation may override its own |
 | `tags` | list<string> | no | Free labels for selection: `cjk`, `rtl`, `large`, `browser`, `slow`, `security`, `platform-macos` … |
 | `since` | string, `YYYY-MM-DD` (quoted) | yes | Date the case was added (or the expected result last approved) |
 | `requires` | list<string> | no | External tools the runner needs (`ooxml-validator`, `poppler`, `qpdf`, `verapdf`, `chromium`, `webkit`). In a gating test a missing tool is a failure, never a skip, except a private tool (see Private tools) |
@@ -161,94 +140,33 @@ test is still a failure.
 
 ### Steps
 
-Steps use the vocabulary of the kit's agent tools, so a case runs in-process and through the
-headless executable alike.
+A case runs an existing test, with one of these steps:
 
 | Step | Value | Produces |
 |---|---|---|
-| `open` | path, or `{ path, password }` | the open document |
-| `create` | `{ kind, from? }` | a new document |
-| `run` | `{ command, params }`: one engine command | `out:<as>` result when `as` is given |
-| `batch` | `{ ops, as? }`: KDM batch (kdm kits) | result |
-| `query` | `{ select, as }`: read values or objects (for example a cell range) | named JSON |
-| `snapshot` | `{ as }`: the canonical KDM state (A26) | named JSON |
-| `recalc` | `{}`: recalculate everything (kits with formulas; the same as running the kit's calculate-now command) | — |
-| `check` | `{ as }` | named diagnostics list |
-| `inspect` | `{ preview?, layout?, target?, scale?, as }` | named JSON and, with `preview`, a PNG |
-| `render` | `{ target, scale?, as }`: what `view.screenshot` returns, by the kit's own engine | named PNG |
-| `save` | `out/<file>` | a file in the run's output directory |
-| `export` | `{ to: out/<file>, format?, options? }` | a file |
-| `reopen` | `out/<file>`: close and open the saved file | the reopened document |
-| `cargo-test` | `{ package, test?, filter?, features?, env? }`: run an existing test; `env` values starting with `expected/`, `out/` or `corpus/` are resolved to real paths | exit status and, through `env`, report files |
+| `cargo-test` | `{ package, test?, filter?, features?, env? }`: run an existing Rust test | exit status |
 | `exec` | `{ cmd: [..], env? }`: run a repository tool (for example `khp-agent-conformance`) | exit status, stdout |
-| `flow` | `{ spec, scenario, browsers }`: a scenario of the kit's `web/tests/flow.mjs` | exit status, screenshots |
-| `task` | `{ prompt, files, models, max_turns }`: `eval` layer only | the agent's output files and a transcript with token counts |
-
-Names given with `as` are referred to in `expected` as `out:<name>`; saved files as `out/<file>`.
 
 ### Expectations
 
-Each entry: `actual` (an `out:` name or `out/` file), `compare` (kind below), then either `file` (an `expected/` file), `against` (another `out:` name, for before/after comparisons), or `value` (inline, for small values), plus optional `reference` (a `reference[].id`) and `tolerance`.
-
-| `compare` | Compares | Typical source of truth |
-|---|---|---|
-| `kdm-json` | canonical KDM JSON, after removing `ignore` paths | before/after the round trip (`against`); a blessed snapshot |
-| `png` | pixels, with a pixel tolerance | target application's export; Photoshop's merged composite stored in the PSD; a blessed render |
-| `pdf-structure` | page count, page sizes, per-page text, embedded fonts | the target application's PDF export |
-| `values` | a map of keys to numbers, strings, booleans or error codes | the cached results Excel stores in the file |
-| `text` | bytes or lines | the input itself (note's Markdown round trip) |
-| `diagnostics` | codes and targets of `check` | the check catalogue (`agent/checks.json`, A38) |
-| `package` | the saved package against a validator | `ooxml-structure` (the checks of the doc and sheet probes), `ooxml-schema`, `qpdf`, `verapdf`, `psd-strict` |
-| `scorecard` | an existing fidelity scorecard must not drop below a baseline | the accepted baseline in `expected/` |
-| `exit` | exit status `0` | the step itself (for `cargo-test`, `exec`, `flow`) |
-
-### Tolerance
-
-| Compare | Fields (all optional; every given field must hold) | Presets |
-|---|---|---|
-| `png` | `max_abs` (0–255, largest channel difference), `p99` (0–255), `mean_abs` (number), `min_psnr` (dB), `channel_threshold` (0–255) with `max_diff_ratio` (0–1, share of pixels whose largest channel difference exceeds the threshold), `dpi` (raster PDFs before comparing), `region` (`[x, y, w, h]`) | `exact` = `max_abs: 0`; `render` = `min_psnr: 45, max_abs: 12, p99: 2` (kition-film `testkit` `Tolerance::RENDER`); `oracle` = `max_abs: 2` (kition-photo: its reference renders, within 2/255); `cross-tool` = `channel_threshold: 48, max_diff_ratio: 0.01` (kition-pdf probe against poppler) |
-| `values` | `rel` (default `1e-9`), `abs` (default `0`), `skip_volatile` (default `true`: `NOW`, `TODAY`, `RAND*`, `INFO`, `CELL`) | — |
-| `kdm-json` | `ignore` (list of JSON-pointer globs), `float_abs` (default `0`; sizes may use `0.01`, as `fidelity.rs` does for pixels and points) | — |
-| `pdf-structure` | `page_count` (allowed difference, default `0`), `page_size_pt` (default `0.5`), `text` (enum `equal` \| `contains` \| `ignore`, whitespace normalized), `fonts_embedded` (bool) | — |
-| `diagnostics` | `mode` (enum `exact` \| `contains` \| `absent`) | — |
-| `scorecard` | `drop` (allowed drop per class, default `0`; floors only move up) | — |
-
-`tolerance` may name a preset (`tolerance: render`) or give fields. A looser tolerance on an existing case is an expected-result change (see Expected results are protected).
+Each entry is `actual: out:exit`, `compare: exit`, `value: 0`: the step's test passes.
 
 ### Size limits
 
-| File | Limit |
-|---|---|
-| Each file in `input/` | 512 KB |
-| Each PNG in `expected/` | 50 KB |
-| One case directory in total | 1 MB |
-| A kit's `cases/` in total | 50 MB |
-
-Larger files belong to the corpus.
-
-### The 10-minute budget
-
-- The inputs of gating tests are small: a few pages, a few hundred cells, images under 512 × 512, timelines under 3 seconds at 320 × 180. Large files belong to the corpus.
-- Gating tests run in-process by default; the headless executable is exercised by the conformance suite and a few gating tests tagged `headless`.
-- At most about ten `flow` cases per kit are `gate`; the rest are `corpus` (weekly).
-- No gating test measures performance against a tight time budget on a shared machine (a maintainer's machine or a CI runner); performance budgets (Q9) use generous limits in gating tests and the real numbers in the weekly report.
-- Film exports in gating tests are a few frames, not a full export.
+Each input is at most 512 KB and each case directory at most 1 MB.
 
 ## The feature catalogue: `features.yaml`
 
-`features.yaml` is the only source; `FEATURES.md` is generated from it and never edited by
-hand.
+`features.yaml` is the feature catalogue, kept by hand.
 
 Top level:
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `format` | int, `1` | yes | Version of this format |
-| `kit` | string | yes | Canonical kit name (`doc`, `sheet`, `photo`, …) |
+| `kit` | string | yes | The first segment of every feature id |
 | `updated` | string, `YYYY-MM-DD` | yes | Last edit |
 | `gate_budget_s` | int | yes | Wall-clock cap for all gating tests of the kit on a maintainer's machine; default and maximum `600` |
-| `sources` | map<string, string> | no | Files the catalogue was generated from (`commands: crates/engine/engine/src/catalog.rs`, `parity: web/parity/photo-status.json`) |
-| `protected` | list<string> | no | Extra globs treated like `cases/**/expected/` (see Expected results are protected): committed expected results and floors that live next to existing tests |
 | `features` | list<feature> | yes | The catalogue |
 
 Each feature:
@@ -262,27 +180,22 @@ Each feature:
 | `status` | enum `has` \| `partial` \| `missing` | yes | `has` = works end to end in the editor and survives save and reopen |
 | `commands` | list<string> | no | Engine command ids the feature uses |
 | `paths` | list<string> | no | Code globs; a change there selects this feature's cases (`--affected`) |
-| `requirements` | list<string> | no | `kit-requirements.yaml` row ids |
-| `parity` | list<string> | no | Keys in the kit's parity files |
 | `target` | string | no | Reference application for this feature (`Word`) |
 | `gap` | string | no | One sentence: the difference from the target application |
 | `cases` | list<string> | yes | Case ids whose `feature` is this id. Kept by hand: add a case's id here in the commit that adds the case; kition-sdk's `tools/check-steps.mjs` checks that each one exists |
-| `corpus_files` | int | generated | Files in the corpus that exercise the feature (weekly run) |
 | `since` | string, `YYYY-MM-DD` | yes | Date added |
 
 Rules: a `P0` feature with `status: has` needs 1–3 gating tests (requirement Q2); a `missing` feature has none; a `partial` one has cases for what works.
 
 ## Expected results are protected
 
-- Only a maintainer approves changes to expected results. "Expected results" are:
-  1. every file under `cases/**/expected/` and under any other `expected/` folder, such as a kit's
-     `conformance/expected/` (the expected previews `khp check` compares) (added, changed, deleted or renamed);
-  2. every path matched by `protected` in `features.yaml` (committed expected results and floors next to existing tests);
-  3. in an existing `case.yaml`: any change to `expected`, `tolerance`, `reference`, `input`, or `steps`, a move from `gate` to another layer, and deleting or moving the case directory;
-  4. in `features.yaml`: removing a feature that has cases, or lowering its priority.
+- Only a maintainer approves changes to expected results: every file under an `expected/`,
+  `__snapshots__/` or `*-snapshots/` folder and every `*.snap` and `*.baseline.json` file (added,
+  changed, deleted or renamed); in an existing `case.yaml`, any change to `expected`,
+  `input` or `steps`, a move from `gate` to another layer, and deleting or moving the case
+  directory; in `features.yaml`, removing a feature that has cases or lowering its
+  priority.
 - Never change an expected result to make a test pass. If you believe one is wrong, stop and explain why in the task's findings.
-- `external` references (made by a target application or an independent reader) are never regenerated by a tool. Only `self` references may be blessed, by rerunning the test or script that writes them, and only in a commit whose message has one line per case: `Expected-Change: <case-id>: <reason>`.
-- New cases are listed too: a maintainer (or, if the maintainers decide, the second AI reviewer) checks that each new expected result comes from the reference the case names.
 - A bug fix starts with the failing case under `cases/regressions/issue-<n>/`: the pull request shows the case failing before the fix and passing after it.
 
 kition-sdk's `tools/check-expected.mjs` lists, for a range of commits, every added, changed or
@@ -290,7 +203,7 @@ deleted expected result and every weakened test (deleted assertions or tests, ad
 `#[ignore]`, `.skip`, `.only` or `.todo`). Reviewers run it on every candidate;
 anything it lists goes to the maintainers and is never merged automatically.
 It also warns about every tracked file whose name says it is an expected result
-(`expected_*`, `*_expected.*`, `*.expected.*`, `*fingerprints*`, `*.snap`) that is neither in an
-`expected/` folder nor matched by `protected`, such as a single expected file next to its test:
-list such a file under `protected` in `features.yaml`.
+(`expected_*`, `*_expected.*`, `*.expected.*`, `*fingerprints*`, `*.snap`) that is not in one of
+those folders and not matched by a `protected` glob in `features.yaml`: move such a file
+into an `expected/` folder.
 <!-- kition-quality:end -->
