@@ -275,7 +275,7 @@ test('workspace chat can auto-open saved docs and target @{mentions}', async ({ 
 })
 
 /**
- * AI-SCENE-001 (docs/kition-onboarding-core-scenarios.csv): with the onboarding guide open, the
+ * With the onboarding guide open, the
  * person asks for a five-bullet summary and a first-session checklist. Every turn is bound to the
  * open guide; the write the agent reports targets that file only; a summary-only request writes
  * nothing; a write that fails is shown and leaves the guide as it was.

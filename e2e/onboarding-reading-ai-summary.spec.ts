@@ -5,7 +5,7 @@ import { canReadBlobBodies } from './helpers/requestBody'
 import { configureModel, mockGenerate, onboardingTable, promptText, recordCount, recordMenu, savedTables } from './helpers/tableAi'
 
 /**
- * AI-SCENE-004 (docs/kition-onboarding-core-scenarios.csv): in the onboarding Reading Tracker,
+ * In the onboarding Reading Tracker,
  * the person asks for one row's AI Summary. The field never runs on its own (auto_update is off);
  * the run sends one model request for that row; the summary is saved in that cell only and a
  * rerun replaces it; a model that times out leaves the previous summary and can be retried.

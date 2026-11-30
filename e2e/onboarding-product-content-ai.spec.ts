@@ -56,7 +56,7 @@ async function scrollGrid(page: Page, kit: FrameLocator, dx: number) {
 const scrollToLastColumns = (page: Page, kit: FrameLocator) => scrollGrid(page, kit, 4000)
 
 /**
- * AI-SCENE-006 (docs/kition-onboarding-core-scenarios.csv): in the onboarding Product Content
+ * In the onboarding Product Content
  * Studio, the person runs one text cell (LinkedIn copy) and one image cell (Designs) of the first
  * concept. Only those cells run; the text asks for text and names the concept, the image asks for
  * images; the image cell keeps the configured number of pictures, and a rerun replaces them
