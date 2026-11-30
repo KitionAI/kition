@@ -84,6 +84,7 @@ jobs:
       max_parallel: ${{ steps.plan.outputs.max_parallel }}
       xtask: ${{ steps.plan.outputs.xtask }}
       text_only: ${{ steps.plan.outputs.text_only }}
+      playwright: ${{ steps.playwright.outputs.version }}
       base: ${{ steps.base.outputs.base }}
       head: ${{ steps.base.outputs.head }}
     steps:
@@ -182,6 +183,17 @@ jobs:
           args=(--github-output --summary "$GITHUB_STEP_SUMMARY")
           if [ -n "$BASE" ]; then args+=(--base "$BASE" --head "$HEAD_SHA"); fi
           node kition/scripts/kit-ci-plan.mjs "kition-$KIT" "${args[@]}" | tee -a "$GITHUB_OUTPUT"
+
+      # The test jobs run in Playwright's own image for this version, which has the browsers and
+      # their system packages; a kit without Playwright gets the same image (its tests need Node).
+      - name: Which Playwright the kit uses
+        id: playwright
+        working-directory: kition-${{ inputs.kit }}/web
+        run: |
+          set -euo pipefail
+          version="$(node -p "const p = require('./package.json'); const d = { ...p.dependencies, ...p.devDependencies }; (d['@playwright/test'] || d.playwright || '1.59.1').replace(/^[^0-9]*/, '')")"
+          echo "Playwright $version: mcr.microsoft.com/playwright:v$version-noble"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
   text:
     name: Text only
@@ -341,6 +353,12 @@ jobs:
     if: needs.plan.outputs.text_only != 'true' && needs.plan.outputs.matrix != '{"include":[]}'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    # Playwright's image for the kit's version: Chromium, WebKit and their system packages are in
+    # it, so no job downloads browsers or installs packages. --ipc=host gives Chromium the shared
+    # memory it needs.
+    container:
+      image: mcr.microsoft.com/playwright:v${{ needs.plan.outputs.playwright }}-noble
+      options: --ipc=host
     env:
       # Playwright's WebKit reports a Mac navigator.platform on Linux unless this is set, so editors
       # would expect Cmd shortcuts while the tests (and real Linux users) press Ctrl.
@@ -370,34 +388,6 @@ jobs:
           set -euo pipefail
           pnpm --dir "kition-$KIT/web" install --frozen-lockfile
           if [ "$DIR" != web ]; then pnpm --dir "kition-$KIT/$DIR" install --frozen-lockfile; fi
-
-      - name: Does the kit use Playwright
-        id: playwright
-        working-directory: kition-${{ inputs.kit }}/web
-        run: |
-          version="$(node -p "const p = require('./package.json'); const d = { ...p.dependencies, ...p.devDependencies }; d['@playwright/test'] || d.playwright || ''")"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-
-      - name: Cache the browsers
-        if: steps.playwright.outputs.version != ''
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
-
-      # The runner's default Ubuntu mirror has served the browsers' system packages at under
-      # 100 kB/s while Canonical's own archive was fast.
-      - name: Use the Ubuntu archive for system packages
-        if: steps.playwright.outputs.version != ''
-        run: |
-          if [ -f /etc/apt/apt-mirrors.txt ]; then
-            printf 'http://archive.ubuntu.com/ubuntu/\tpriority:1\nhttp://azure.archive.ubuntu.com/ubuntu/\tpriority:2\n' | sudo tee /etc/apt/apt-mirrors.txt
-          fi
-
-      - name: Install the browsers
-        if: steps.playwright.outputs.version != ''
-        timeout-minutes: 20
-        run: pnpm --dir "kition-$KIT/web" exec playwright install --with-deps chromium webkit
 
       # Runner diagnostics, for a test that fails without saying why (a WebKit page that closes by
       # itself mid-test, "Target page, context or browser has been closed", gone on rerun, where
