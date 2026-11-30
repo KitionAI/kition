@@ -30,7 +30,7 @@ concurrency:
 
 env:
   NODE_VERSION: '22.19.0'
-  PNPM_VERSION: '10.33.0'
+  PNPM_VERSION: '10.34.9'
   RELEASE_TAG: v${{ inputs.version }}
 
 jobs:

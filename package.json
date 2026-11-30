@@ -21,7 +21,7 @@
     "node": ">=22.19.0 <23",
     "pnpm": ">=10.16.0 <11"
   },
-  "packageManager": "pnpm@10.33.0",
+  "packageManager": "pnpm@10.34.9",
   "keywords": [
     "kition",
     "ai-workspace",
