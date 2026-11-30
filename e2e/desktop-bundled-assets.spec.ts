@@ -53,7 +53,7 @@ test('the desktop renderer loads onboarding and brand assets from its own origin
       const loadedImages = await Promise.all([
         '/logo-mark.png',
         '/templates/document-covers/flowchart.webp',
-        '/templates/table-covers/receipt-ocr-database.webp',
+        '/onboarding/logo.png',
         firstTemplateAsset,
       ].map((source) => new Promise<boolean>((resolve) => {
         const image = new Image()
