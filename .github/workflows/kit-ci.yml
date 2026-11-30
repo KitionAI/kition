@@ -400,6 +400,10 @@ jobs:
     container:
       image: mcr.microsoft.com/playwright:v${{ needs.plan.outputs.playwright }}-noble
       options: --ipc=host
+    # In a container, run steps default to sh; the steps are written for bash (pipefail, arrays).
+    defaults:
+      run:
+        shell: bash
     env:
       # Playwright's WebKit reports a Mac navigator.platform on Linux unless this is set, so editors
       # would expect Cmd shortcuts while the tests (and real Linux users) press Ctrl.
