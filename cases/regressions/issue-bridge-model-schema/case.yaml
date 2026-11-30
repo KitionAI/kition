@@ -11,7 +11,7 @@ source:
   kind: issue
   from: src/features/kits/kition/kitBridgeModel.spec.ts
   license: owned
-  note: Found while integrating Design on engine contract 2 (e2e/collab-design.spec.ts); KitDraftReview already sent the schema for draft compare and merge.
+  note: Found while integrating Design on engine contract 2 (e2e/design-object-model.spec.ts); KitDraftReview already sent the schema for draft compare and merge.
 input: []
 steps:
   - exec:

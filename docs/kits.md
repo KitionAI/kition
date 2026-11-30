@@ -720,7 +720,7 @@ operations reach the engine as a collaborator's changes (kition-sdk
 `session::model::Exchange`), so the agent's undo takes back its commands but
 not those. `e2e/design-embedded.spec.ts` (in `make kit-e2e`) covers opening,
 editing, saving, and creating a design through Kition, and
-`e2e/collab-design.spec.ts` (in the CI sweep) the agent's object model in the open editor, and undo by scope. A design uses team
+`e2e/design-object-model.spec.ts` (in the CI sweep) the agent's object model in the open editor, and undo by scope. A design uses team
 libraries from other `.kdesign` files: "Add library file…" asks Kition for a
 file to link (`links/pick`), the design names it relative to its folder
 (`../libraries/Design System.kdesign`), and the editor reads it and watches
