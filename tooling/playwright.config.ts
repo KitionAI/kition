@@ -18,13 +18,8 @@ for (const key of ['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy']) {
 
 // KITION_E2E_SCOPE=ci runs every mock-backed spec in one sweep, including the
 // desktop specs, which drive the renderer through a mocked desktop bridge.
-// Specs that need the README capture flag run through their own scripts
-// instead, and
-// specs that currently fail against the UI are quarantined in
+// Specs that currently fail against the UI are quarantined in
 // tooling/e2e-quarantine.json until they are fixed or deleted.
-const LIVE_SERVICE_SPECS = [
-  '**/readme-assets.spec.ts',
-]
 // The kit interaction suite (e2e/interaction/) is expensive: it runs only through
 // `pnpm test:interaction:e2e`, when a maintainer asks for it, never in the sweep.
 const ON_DEMAND_SPECS = ['**/interaction/**']
@@ -32,7 +27,6 @@ const quarantine = JSON.parse(
   readFileSync(resolve(repositoryDir, 'tooling/e2e-quarantine.json'), 'utf8'),
 ) as { quarantined: Array<{ spec: string }> }
 const CI_SWEEP_IGNORE = [
-  ...LIVE_SERVICE_SPECS,
   ...ON_DEMAND_SPECS,
   // Run this benchmark alone after the functional sweep to avoid CPU contention.
   '**/design-performance.spec.ts',

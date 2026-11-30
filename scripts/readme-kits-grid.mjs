@@ -6,8 +6,8 @@
 //   node scripts/readme-kits-grid.mjs [--showcase <dir>]
 //
 // The showcase is the kition-showcase checkout beside this repository (../kition-showcase), or
-// --showcase, or KITION_SHOWCASE_DIR. Needs ImageMagick 7 (`magick`), as pnpm
-// capture:readme:assets does. Fails when the picture exceeds MAX_BYTES.
+// --showcase, or KITION_SHOWCASE_DIR. Needs ImageMagick 7 (`magick`).
+// Fails when the picture exceeds MAX_BYTES.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'

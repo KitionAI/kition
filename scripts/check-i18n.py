@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Validate that multilingual text stays inside approved localization files.
 
-The public repository is English-first. Simplified Chinese UI translations and
-localized README files are explicit exceptions. Multilingual parsing code must
+The public repository is English-first. Simplified Chinese UI and runtime
+translations are the only exceptions. Multilingual parsing code must
 still use Unicode Script properties or named code-point constants instead of
 embedding prose or hiding it behind Unicode escape sequences.
 """
@@ -28,14 +28,6 @@ RAW_STRING_BASELINE = REPO_ROOT / "tooling/i18n-raw-strings.baseline.json"
 TEXT_SCAN_EXEMPT_PATHS = {
     "crates/kition-core/locales/zh-CN.json",
     "docs/legal/THIRD_PARTY_NOTICES.txt",
-    "README.md",
-    "docs/readme/README.de-DE.md",
-    "docs/readme/README.es-ES.md",
-    "docs/readme/README.fr-FR.md",
-    "docs/readme/README.ja-JP.md",
-    "docs/readme/README.ru-RU.md",
-    "docs/readme/README.vi-VN.md",
-    "docs/readme/README.zh-CN.md",
 }
 TEXT_SCAN_EXEMPT_PREFIXES = (
     "src/i18n/locales/zh-CN/",
