@@ -1,21 +1,6 @@
 import type { TranslationTargetPreference } from '@/lib/translationLanguages'
 import type { Locale } from '@/i18n/types'
 
-export type DesktopSettingsSection =
-  | 'general'
-  | 'account'
-  | 'models'
-  | 'providers'
-  | 'runtime'
-  | 'shortcuts'
-  | 'mcp'
-  | 'display'
-  | 'notifications'
-  | 'network'
-  | 'hooks'
-  | 'developer'
-  | 'about'
-
 export type DesktopThemeMode = 'auto' | 'light' | 'dark'
 
 export type DesktopProviderKind = 'openai' | 'anthropic' | 'deepseek' | 'kimi' | 'custom' | 'kition_console'
@@ -38,12 +23,12 @@ export type DesktopHookEvent =
   | 'user_input_needed'
   | 'on_quit'
 
-export type CustomProviderAuthScheme = 'bearer' | 'raw' | 'x-api-key'
-export type CustomProviderWireAPI = 'responses' | 'chat_completions' | 'anthropic_messages'
-export type CustomProviderReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-export type HostedWebSearchVersion = '20260209' | '20250305'
+type CustomProviderAuthScheme = 'bearer' | 'raw' | 'x-api-key'
+type CustomProviderWireAPI = 'responses' | 'chat_completions' | 'anthropic_messages'
+type CustomProviderReasoningEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+type HostedWebSearchVersion = '20260209' | '20250305'
 
-export interface DesktopGeneralSettings {
+interface DesktopGeneralSettings {
   theme: DesktopThemeMode
   language: Locale
   /** Default target for selection translation; `auto` follows the app language. */

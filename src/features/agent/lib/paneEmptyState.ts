@@ -14,7 +14,7 @@ import type { AgentPaneContext } from '@/api/agent'
 // the UI layer.
 export type { AgentPaneContext }
 
-export type AgentEmptySuggestion = { label: string; prompt: string }
+type AgentEmptySuggestion = { label: string; prompt: string }
 export type AgentEmptyStateConfig = { description: string; suggestions: AgentEmptySuggestion[] }
 
 // PANE_SUGGESTIONS is the source of truth for which suggestion cards each pane

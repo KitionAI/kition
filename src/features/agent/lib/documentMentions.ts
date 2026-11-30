@@ -149,7 +149,7 @@ export function flattenMentionableWorkspaceDocuments(
   return documents
 }
 
-export function isMentionableWorkspaceFormat(
+function isMentionableWorkspaceFormat(
   format: WorkspaceDocumentFormat | undefined,
   path: string,
 ) {

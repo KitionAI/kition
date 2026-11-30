@@ -21,16 +21,7 @@ export function chatWithModel(data: ChatRequest, options: { signal?: AbortSignal
 }
 
 // Create AI model
-export function addAIModel(data: AIModelForm) {
-  return request.post<AIModel>('/v1/models', data)
-}
 
 // Update AI model
-export function updateAIModel(id: number, data: Partial<AIModelForm>) {
-  return request.put<AIModel>(`/v1/models/${id}`, data)
-}
 
 // Delete AI model
-export function deleteAIModel(id: number) {
-  return request.delete(`/v1/models/${id}`)
-}

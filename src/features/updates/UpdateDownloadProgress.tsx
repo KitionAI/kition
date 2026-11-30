@@ -7,7 +7,7 @@ function clampPercent(value: number) {
   return Math.min(100, Math.max(0, value))
 }
 
-export function formatUpdateBytes(bytes: number) {
+function formatUpdateBytes(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB'
   const megabytes = bytes / (1024 * 1024)
   return megabytes >= 1 ? `${megabytes.toFixed(1)} MB` : `${(bytes / 1024).toFixed(0)} KB`

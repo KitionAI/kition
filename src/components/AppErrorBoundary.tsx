@@ -4,7 +4,7 @@ import { TriangleAlertIcon as AlertTriangle } from '@kition/tessera/icons/react'
 import { Button } from '@kition/tessera/ui'
 import { useTranslation } from '@/i18n'
 
-export type AppErrorBoundaryScope = 'app' | 'pane'
+type AppErrorBoundaryScope = 'app' | 'pane'
 
 export interface AppErrorBoundaryProps {
   /**

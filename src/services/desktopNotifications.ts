@@ -23,10 +23,6 @@ let cachedPolicy: DesktopNotificationPolicy = defaultPolicy
 let loaded = false
 let loadPromise: Promise<DesktopNotificationPolicy> | null = null
 
-export function getCachedNotificationPolicy(): DesktopNotificationPolicy {
-  return cachedPolicy
-}
-
 export async function ensureNotificationPolicyLoaded(): Promise<DesktopNotificationPolicy> {
   if (loaded) return cachedPolicy
   if (!loadPromise) {
@@ -44,15 +40,6 @@ export async function ensureNotificationPolicyLoaded(): Promise<DesktopNotificat
     })()
   }
   return loadPromise
-}
-
-export async function saveNotificationPolicy(
-  policy: DesktopNotificationPolicy,
-): Promise<DesktopNotificationPolicy> {
-  const dto = await putNotificationPolicy(policyToDTO(policy))
-  cachedPolicy = policyFromDTO(dto)
-  loaded = true
-  return cachedPolicy
 }
 
 // notifyFromAgentEvent inspects a live agent session event and surfaces a system
@@ -82,12 +69,6 @@ export async function notifyFromAgentEvent(event: {
   } catch {
     return false
   }
-}
-
-export function resetNotificationPolicyCacheForTests() {
-  cachedPolicy = defaultPolicy
-  loaded = false
-  loadPromise = null
 }
 
 let sessionStartedDispatched = false
@@ -125,8 +106,3 @@ export function dispatchOnQuit(): void {
   }
 }
 
-export function resetSessionStartedFlagForTests() {
-  sessionStartedDispatched = false
-}
-
-export type { DesktopLifecycleEvent }

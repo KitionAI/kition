@@ -19,18 +19,6 @@ import { runtimeFetch } from '@/services/runtimeAuth'
 
 export type * from './agentTypes'
 
-export async function getAgentCapabilities() {
-  return request.get<AgentCapabilities>('/v1/agent/capabilities')
-}
-
-export async function listAgentSkills() {
-  return request.get<{ items: AgentSkillSpec[] }>('/v1/agent/skills')
-}
-
-export async function listAgentAdapters() {
-  return request.get<{ items: AgentSourceAdapterSpec[] }>('/v1/agent/adapters')
-}
-
 export async function listAgentSessions() {
   return request.get<{ items: AgentSession[] }>('/v1/agent/sessions')
 }
@@ -53,35 +41,7 @@ export async function deleteAgentSession(sessionId: number) {
   return request.delete<{ deleted: boolean }>(`/v1/agent/sessions/${sessionId}`)
 }
 
-export type ExecPolicyRule = {
-  prefix: string[]
-  decision: 'allow' | 'prompt' | 'forbidden' | string
-  justification?: string
-  builtin?: boolean
-}
-
-export async function listExecPolicyRules() {
-  return request.get<{ items: ExecPolicyRule[]; path: string }>('/v1/agent/exec-policy/rules')
-}
-
-export async function upsertExecPolicyRule(rule: {
-  prefix: string[]
-  decision: string
-  justification?: string
-}) {
-  return request.post<{ saved: boolean; prefix: string[]; decision: string }>(
-    '/v1/agent/exec-policy/rules',
-    rule,
-  )
-}
-
-export async function deleteExecPolicyRule(prefix: string[]) {
-  return request.delete<{ removed: boolean; prefix: string[] }>('/v1/agent/exec-policy/rules', {
-    data: { prefix },
-  })
-}
-
-export type McpServerConfig = {
+type McpServerConfig = {
   name: string
   transport: 'stdio' | 'streamable_http' | string
   enabled: boolean
@@ -91,50 +51,6 @@ export type McpServerConfig = {
   url?: string
   headers?: Record<string, string>
   auth_ref?: string
-}
-
-export type McpServerStatus = {
-  name: string
-  transport: string
-  connected: boolean
-  tool_count: number
-  error?: string
-  last_tried?: string
-}
-
-export type McpServerEntry = {
-  config: McpServerConfig
-  status: McpServerStatus
-}
-
-export type McpToolInfo = {
-  server: string
-  tool: string
-  qualified: string
-  title?: string
-  description?: string
-}
-
-export async function listMcpServers() {
-  return request.get<{
-    items: McpServerEntry[]
-    tools: McpToolInfo[]
-    path: string
-  }>('/v1/agent/mcp/servers')
-}
-
-export async function upsertMcpServer(config: McpServerConfig) {
-  return request.post<{ saved: boolean; name: string }>('/v1/agent/mcp/servers', config)
-}
-
-export async function deleteMcpServer(name: string) {
-  return request.delete<{ removed: boolean; name: string }>('/v1/agent/mcp/servers', {
-    data: { name },
-  })
-}
-
-export async function reloadMcpServers() {
-  return request.post<{ reloaded: boolean; tools: number }>('/v1/agent/mcp/reload', {})
 }
 
 export async function streamAgentMessage(options: {

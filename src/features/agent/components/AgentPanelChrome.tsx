@@ -10,27 +10,6 @@ type AgentPanelHeaderProps = {
   actionsClassName?: string
 }
 
-export function AgentPanelHeader({
-  title,
-  subtitle,
-  actions,
-  className,
-  copyClassName,
-  actionsClassName,
-}: AgentPanelHeaderProps) {
-  return (
-    <div className={cn('agent-chat-header', className)}>
-      <div className={copyClassName}>
-        <h2>{title}</h2>
-        <p>{subtitle}</p>
-      </div>
-      {actions ? (
-        <div className={cn('agent-chat-header-actions', actionsClassName)}>{actions}</div>
-      ) : null}
-    </div>
-  )
-}
-
 type AgentPanelEmptyStateProps = {
   icon: ReactNode
   title: string

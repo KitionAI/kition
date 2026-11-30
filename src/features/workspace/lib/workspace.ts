@@ -202,10 +202,6 @@ export function getWorkspaceItemFormatLabel(format?: WorkspaceDocumentFormat) {
   return workspaceFormatLabel(format)
 }
 
-export function isMediaWorkspaceFormat(format?: WorkspaceDocumentFormat) {
-  return format === 'image' || format === 'video'
-}
-
 export function isImageWorkspaceFormat(format?: WorkspaceDocumentFormat) {
   return format === 'image'
 }
@@ -214,7 +210,7 @@ export function isVideoWorkspaceFormat(format?: WorkspaceDocumentFormat) {
   return format === 'video'
 }
 
-export function filterWorkspaceTreeItems(
+function filterWorkspaceTreeItems(
   items: WorkspaceDocumentTreeItem[],
   predicate: (item: WorkspaceDocumentTreeItem, format: WorkspaceDocumentFormat) => boolean,
 ): WorkspaceDocumentTreeItem[] {

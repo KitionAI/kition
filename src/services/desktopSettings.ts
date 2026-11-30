@@ -100,7 +100,7 @@ export const desktopProviderCatalog: DesktopProviderDescriptor[] = [
   },
 ]
 
-export const defaultShortcuts: DesktopShortcut[] = [
+const defaultShortcuts: DesktopShortcut[] = [
   { id: 'open_settings', label: 'Open settings', combo: 'Cmd+,', enabled: true, description: 'Open the desktop settings page.' },
   { id: 'open_help', label: 'Open help', combo: 'Shift+/', enabled: true, description: 'View help and runtime directories.' },
   { id: 'new_creation', label: 'New document', combo: 'Cmd+N', enabled: true, description: 'Jump to the local document library.' },
@@ -144,7 +144,7 @@ export function createDefaultDesktopDisplaySettings(): DesktopDisplaySettings {
   }
 }
 
-export function createDefaultDesktopNotificationPolicy(): DesktopNotificationPolicy {
+function createDefaultDesktopNotificationPolicy(): DesktopNotificationPolicy {
   return {
     systemNotificationsEnabled: true,
     onTaskCompleted: true,
@@ -391,7 +391,7 @@ function roundTo(value: number, step: number) {
   return Math.round(value / step) * step
 }
 
-export function normalizeDesktopDisplay(input?: Partial<DesktopDisplaySettings>): DesktopDisplaySettings {
+function normalizeDesktopDisplay(input?: Partial<DesktopDisplaySettings>): DesktopDisplaySettings {
   const fallback = createDefaultDesktopDisplaySettings()
   const zoom = clamp(roundTo(Number(input?.zoomLevel ?? fallback.zoomLevel), 0.05), 0.85, 1.5)
   const codeSize = clamp(Math.round(Number(input?.codeFontSize ?? fallback.codeFontSize)), 12, 18)
@@ -412,7 +412,7 @@ export function normalizeDesktopDisplay(input?: Partial<DesktopDisplaySettings>)
   }
 }
 
-export function normalizeDesktopNotifications(input?: Partial<DesktopNotificationPolicy>): DesktopNotificationPolicy {
+function normalizeDesktopNotifications(input?: Partial<DesktopNotificationPolicy>): DesktopNotificationPolicy {
   const fallback = createDefaultDesktopNotificationPolicy()
   const threshold = clamp(Math.round(Number(input?.longRunningThresholdSeconds ?? fallback.longRunningThresholdSeconds)), 0, 3600)
   return {
@@ -424,7 +424,7 @@ export function normalizeDesktopNotifications(input?: Partial<DesktopNotificatio
   }
 }
 
-export function normalizeDesktopHooks(input?: DesktopHook[]): DesktopHook[] {
+function normalizeDesktopHooks(input?: DesktopHook[]): DesktopHook[] {
   if (!Array.isArray(input)) {
     return []
   }
@@ -475,7 +475,7 @@ export function applyDesktopAppearance(themeMode: DesktopThemeMode | string | un
   bindSystemThemeListener(normalizedThemeMode)
 }
 
-export function resolveDesktopTheme(themeMode: DesktopThemeMode) {
+function resolveDesktopTheme(themeMode: DesktopThemeMode) {
   if (themeMode === 'auto') {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   }

@@ -25,17 +25,6 @@ export interface RuntimeWritingModel {
 
 // Common type definitions
 
-export interface ApiResponse<T = any> {
-  code: number
-  message: string
-  data: T
-}
-
-export interface PaginationParams {
-  page?: number
-  page_size?: number
-}
-
 export interface PaginationResponse<T> {
   items: T[]
   total: number
@@ -80,7 +69,6 @@ export interface AIModelForm {
 
 // Unified AI invocation. Contract: contracts/runtime/ai-chat.schema.json.
 export type {
-  AiChatMessage as ChatMessage,
   AiChatRequest as ChatRequest,
   AiChatResponse as ChatResponse,
 } from '@/api/generated'
@@ -90,16 +78,16 @@ export type {
 // ============================================================================
 
 // Form field type
-export type FormFieldType = 'input' | 'textarea' | 'select' | 'radio' | 'number' | 'slider' | 'history_select' | 'url_fetch'
+type FormFieldType = 'input' | 'textarea' | 'select' | 'radio' | 'number' | 'slider' | 'history_select' | 'url_fetch'
 
 // Dropdown option
-export interface SelectOption {
+interface SelectOption {
   label: string
   value: string | boolean
 }
 
 // Slider configuration
-export interface SliderConfig {
+interface SliderConfig {
   min?: number
   max?: number
   step?: number
@@ -107,7 +95,7 @@ export interface SliderConfig {
 }
 
 // Form field definition
-export interface FormField {
+interface FormField {
   name: string
   label: string
   type: FormFieldType
@@ -131,35 +119,14 @@ export interface FormField {
 }
 
 // Tool form configuration
-export interface ToolFormConfig {
-  toolType: string
-  name: string
-  description: string
-  fields: FormField[]
-}
 
 // ============================================================================
 // AI provider configuration types
 // ============================================================================
 
 // Provider auth type
-export type AuthType = 'api_key' | 'dual_key' | 'triple_key' | 'api_key_group'
+type AuthType = 'api_key' | 'dual_key' | 'triple_key' | 'api_key_group'
 
 // Provider configuration (frontend)
-export interface ProviderOption {
-  value: string
-  label: string
-  authType: AuthType
-  defaultBaseUrl: string
-  capabilities: ModelCapability[]
-  supportsCustomUrl: boolean
-}
 
 // Extends AIModelForm to support multiple auth schemes
-export interface AIModelFormExtended extends Omit<AIModelForm, 'api_key'> {
-  api_key?: string
-  secret_key?: string      // Used by dual_key (Baidu, Tencent)
-  app_id?: string          // Used by triple_key (Xunfei)
-  api_secret?: string      // Used by triple_key (Xunfei)
-  group_id?: string        // Used by api_key_group (MiniMax)
-}

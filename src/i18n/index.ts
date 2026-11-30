@@ -63,7 +63,7 @@ async function ensureLocaleLoaded(locale: Locale) {
   return loading
 }
 
-export function ensureI18nInitialized(): I18nInstance {
+function ensureI18nInitialized(): I18nInstance {
   if (initialized) {
     return i18next
   }
@@ -140,14 +140,8 @@ export function getI18nInstance(): I18nInstance {
 }
 
 export { useTranslation }
-export {
-  DEFAULT_LOCALE,
-  SUPPORTED_LOCALES,
-  SUPPORTED_NAMESPACES,
-  isSupportedLocale,
-  resolveLocale,
-}
-export type { Locale, Namespace }
+export { SUPPORTED_LOCALES }
+export type { Locale }
 
 ensureI18nInitialized()
 

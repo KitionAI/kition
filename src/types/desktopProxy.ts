@@ -57,27 +57,3 @@ export function createDefaultDesktopProxyState(): DesktopProxyState {
   return { ...createDefaultDesktopProxyConfig(), hasPassword: false }
 }
 
-/**
- * Build the URL form (e.g. http://user@host:port) the desktop shell and runtime
- * consume. The password is intentionally NOT part of the URL — the shell reads
- * it from the secure store right before applying it, and the runtime reads it
- * from the env var the supervisor injects. Keeping it out of the URL means we
- * never log it.
- */
-export function formatProxyURLWithoutPassword(config: DesktopProxyConfig): string {
-  const host = String(config.host || '').trim()
-  if (!host) {
-    return ''
-  }
-  const port = Number(config.port) || 0
-  const userPart = config.username ? `${encodeURIComponent(config.username)}@` : ''
-  const portPart = port > 0 ? `:${port}` : ''
-  return `${config.scheme}://${userPart}${host}${portPart}`
-}
-
-export function normalizeNoProxy(value: string): string[] {
-  return String(value || '')
-    .split(/[\s,]+/)
-    .map((entry) => entry.trim().toLowerCase())
-    .filter(Boolean)
-}

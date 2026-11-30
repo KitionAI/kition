@@ -4,7 +4,7 @@ export type UpdatePhase =
   | 'idle' | 'unsupported' | 'checking' | 'up-to-date'
   | 'available' | 'downloading' | 'downloaded' | 'error'
 
-export type UpdateErrorKind = 'network' | 'verification' | 'disk' | 'rate-limit' | 'other'
+type UpdateErrorKind = 'network' | 'verification' | 'disk' | 'rate-limit' | 'other'
 
 export type UpdateState =
   | { phase: 'idle' }

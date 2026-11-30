@@ -1,6 +1,6 @@
 import { isSupportedLocale, type Locale } from './types'
 
-export const STORAGE_KEY = 'kition.locale.v1'
+const STORAGE_KEY = 'kition.locale.v1'
 
 export function readStoredLocale(): Locale | null {
   if (typeof window === 'undefined' || !window.localStorage) {
