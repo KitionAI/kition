@@ -5,7 +5,6 @@ import {
   desktopAssetNames,
   parseReleaseArguments,
   parseStatusPaths,
-  REQUIRED_RELEASE_GITHUB_LOGIN,
   selectWorkflowRun,
   validateRef,
   validateVersion,
@@ -32,12 +31,12 @@ describe('release-github CLI', () => {
   })
 
   it('rejects official releases that are not published as the maintainer GitHub account', () => {
-    expect(REQUIRED_RELEASE_GITHUB_LOGIN).toBe('allentatakai')
-    expect(assertReleaseGitHubLogin('allentatakai')).toBe('allentatakai')
-    expect(() => assertReleaseGitHubLogin('wrong-publisher')).toThrow(
-      'Official releases must be published as allentatakai, got wrong-publisher. Run: gh auth switch --user allentatakai',
+    expect(assertReleaseGitHubLogin('release-maintainer', 'release-maintainer')).toBe('release-maintainer')
+    expect(() => assertReleaseGitHubLogin('wrong-publisher', 'release-maintainer')).toThrow(
+      'Official releases must be published as release-maintainer, got wrong-publisher. Run: gh auth switch --user release-maintainer',
     )
-    expect(() => assertReleaseGitHubLogin('')).toThrow('got <empty>')
+    expect(() => assertReleaseGitHubLogin('', 'release-maintainer')).toThrow('got <empty>')
+    expect(() => assertReleaseGitHubLogin('release-maintainer', '')).toThrow('Set KITION_RELEASE_GITHUB_LOGIN')
   })
 
   it('rejects unsafe versions and refs', () => {

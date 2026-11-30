@@ -14,7 +14,8 @@ const CI_WORKFLOW = 'ci.yml'
 const DEFAULT_SOURCE_REF = 'main'
 const DEFAULT_TIMEOUT_MINUTES = 90
 const POLL_INTERVAL_MS = 15_000
-export const REQUIRED_RELEASE_GITHUB_LOGIN = 'allentatakai'
+/** The GitHub account official releases are published as, named by the maintainer's environment. */
+export const RELEASE_GITHUB_LOGIN_ENV = 'KITION_RELEASE_GITHUB_LOGIN'
 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?(?:\+[0-9A-Za-z]+(?:[.-][0-9A-Za-z]+)*)?$/
 const REF_PATTERN = /^(?!-)(?!.*\.\.)(?!.*\/\/)[0-9A-Za-z._/-]+$/
@@ -100,11 +101,15 @@ export function validateRef(ref, label = 'ref') {
   return ref
 }
 
-export function assertReleaseGitHubLogin(login, expected = REQUIRED_RELEASE_GITHUB_LOGIN) {
+export function assertReleaseGitHubLogin(login, expected = process.env[RELEASE_GITHUB_LOGIN_ENV]) {
+  const wanted = String(expected || '').trim()
+  if (!wanted) {
+    throw new Error(`Set ${RELEASE_GITHUB_LOGIN_ENV} to the GitHub account official releases are published as.`)
+  }
   const actual = String(login || '').trim()
-  if (actual !== expected) {
+  if (actual !== wanted) {
     throw new Error(
-      `Official releases must be published as ${expected}, got ${actual || '<empty>'}. Run: gh auth switch --user ${expected}`,
+      `Official releases must be published as ${wanted}, got ${actual || '<empty>'}. Run: gh auth switch --user ${wanted}`,
     )
   }
   return actual
