@@ -67,7 +67,6 @@ import {
 import { saveDesktopSettings } from '@/services/desktopSettings'
 import { notifyFromAgentEvent } from '@/services/desktopNotifications'
 import type { DesktopSettingsState } from '@/types/desktopSettings'
-import { trackProductEventOnce } from '@/features/analytics/lib/productAnalytics'
 import { isWebPreviewMode } from '@/lib/runtimeMode'
 import { buildAgentShellApprovalFollowup } from '@/features/agent/lib/agentShellApproval'
 import { retryWhileSessionBusy } from '@/features/agent/lib/agentSendRetry'
@@ -601,7 +600,6 @@ export function useWorkspaceAgent({
       }
     }
     markSessionBusy(sessionId, true)
-    trackProductEventOnce('agent_first_request_started')
     // Catch up with the log first, so live events continue from its end.
     await syncSessionEvents(sessionId).catch(() => undefined)
 
@@ -741,7 +739,6 @@ export function useWorkspaceAgent({
       setPendingFocusedSessionId(sessionId)
       const delivered = agentSessionViewsRef.current[sessionId]?.turns.at(-1)?.deliverables.at(-1)
       if (delivered) onFeedback(`Agent saved an artifact: ${delivered.path}`)
-      trackProductEventOnce('agent_first_request_completed', { result: 'success' })
     } catch (requestError: any) {
       const canceled = requestError?.name === 'AbortError'
       const view = agentSessionViewsRef.current[sessionId] ?? emptyAgentSessionView()

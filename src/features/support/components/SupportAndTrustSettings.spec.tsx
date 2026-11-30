@@ -12,7 +12,6 @@ const diagnosticsMocks = vi.hoisted(() => ({
 }))
 const openExternalURL = vi.hoisted(() => vi.fn())
 const submitFeedbackReport = vi.hoisted(() => vi.fn())
-const trackProductEvent = vi.hoisted(() => vi.fn())
 
 vi.mock('@/features/account/hooks/useKitionAccount', () => ({
   useKitionAccount: () => accountMock.current,
@@ -25,7 +24,6 @@ vi.mock('@/features/support/lib/supportDiagnostics', () => ({
 }))
 
 vi.mock('@/services/desktop', () => ({ openExternalURL, submitFeedbackReport }))
-vi.mock('@/features/analytics/lib/productAnalytics', () => ({ trackProductEvent }))
 
 import { SupportAndTrustSettings } from './SupportAndTrustSettings'
 
@@ -62,7 +60,6 @@ beforeEach(() => {
     ticket_id: 'ticket-123',
     accepted_at: '2026-08-09T12:00:00Z',
   })
-  trackProductEvent.mockReset()
   diagnosticsMocks.collect.mockReset().mockResolvedValue({ schema: 'kition-support-diagnostics/v1' })
   diagnosticsMocks.format.mockReset().mockReturnValue('redacted diagnostics')
   diagnosticsMocks.copy.mockReset().mockResolvedValue(undefined)
@@ -92,8 +89,6 @@ describe('SupportAndTrustSettings', () => {
       ['https://kition.ai/terms'],
     ])
     expect(container.querySelector('[data-testid="feedback-form"]')).not.toBeNull()
-    expect(trackProductEvent).toHaveBeenNthCalledWith(1, 'support_opened', { account_state: 'credits_low' })
-    expect(trackProductEvent).toHaveBeenNthCalledWith(2, 'support_opened', { account_state: 'credits_low' })
   })
 
   it('submits feedback through the Console issue-report bridge', async () => {

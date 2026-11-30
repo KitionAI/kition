@@ -1,6 +1,4 @@
-import { trackProductEvent } from '@/features/analytics/lib/productAnalytics'
-
-export type UpdatePhase =
+type UpdatePhase =
   | 'idle' | 'unsupported' | 'checking' | 'up-to-date'
   | 'available' | 'downloading' | 'downloaded' | 'error'
 
@@ -38,17 +36,7 @@ export async function getUpdateState(): Promise<UpdateState> {
 }
 
 export async function checkForUpdates(): Promise<UpdateState> {
-  try {
-    const state = (await bridge()?.UpdatesCheck?.()) ?? UNSUPPORTED
-    trackProductEvent('update_check_completed', {
-      result: state.phase === 'error' ? 'failure' : state.phase === 'unsupported' ? 'unavailable' : 'success',
-      update_state: state.phase,
-    })
-    return state
-  } catch (error) {
-    trackProductEvent('update_check_completed', { result: 'failure', update_state: 'error' })
-    throw error
-  }
+  return (await bridge()?.UpdatesCheck?.()) ?? UNSUPPORTED
 }
 
 export async function downloadUpdate(): Promise<void> {
@@ -56,13 +44,7 @@ export async function downloadUpdate(): Promise<void> {
 }
 
 export async function installUpdate(): Promise<void> {
-  try {
-    await bridge()?.UpdatesInstall?.()
-    trackProductEvent('update_install_completed', { result: 'success', update_state: 'downloaded' })
-  } catch (error) {
-    trackProductEvent('update_install_completed', { result: 'failure', update_state: 'error' })
-    throw error
-  }
+  await bridge()?.UpdatesInstall?.()
 }
 
 export async function setBetaChannel(enabled: boolean): Promise<void> {

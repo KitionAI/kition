@@ -14,10 +14,6 @@ vi.mock('@/features/account/components/KitionAccountPanel', () => ({
   KitionAccountPanel: () => <div data-testid="mock-account-panel">Account panel</div>,
 }))
 
-vi.mock('@/features/analytics/components/ProductAnalyticsInspector', () => ({
-  ProductAnalyticsInspector: () => <div data-testid="mock-analytics-inspector">Analytics inspector</div>,
-}))
-
 vi.mock('@/services/desktop', () => ({
   getDesktopBackendStatus: vi.fn().mockResolvedValue(null),
   getDesktopBootstrapStatus: vi.fn().mockRejectedValue(new Error('desktop bootstrap status is unavailable')),

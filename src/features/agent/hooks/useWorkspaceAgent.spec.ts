@@ -14,7 +14,6 @@ const mocks = vi.hoisted(() => ({
   isDesktopRuntime: vi.fn(),
   listWorkspaceDocuments: vi.fn(),
   notifyFromAgentEvent: vi.fn(),
-  trackProductEventOnce: vi.fn(),
 }))
 
 vi.mock('@/api/agent', () => ({
@@ -36,10 +35,6 @@ vi.mock('@/services/desktop', () => ({
 
 vi.mock('@/services/desktopNotifications', () => ({
   notifyFromAgentEvent: mocks.notifyFromAgentEvent,
-}))
-
-vi.mock('@/features/analytics/lib/productAnalytics', () => ({
-  trackProductEventOnce: mocks.trackProductEventOnce,
 }))
 
 vi.mock('@/i18n', () => ({
@@ -200,8 +195,6 @@ describe('useWorkspaceAgent hosted console restore', () => {
     })
     expect(mocks.streamAgentMessage).toHaveBeenCalledTimes(1)
     expect(onError).toHaveBeenLastCalledWith('')
-    expect(mocks.trackProductEventOnce).toHaveBeenCalledWith('agent_first_request_started')
-    expect(mocks.trackProductEventOnce).toHaveBeenCalledWith('agent_first_request_completed', { result: 'success' })
 
     await act(async () => {
       root?.unmount()

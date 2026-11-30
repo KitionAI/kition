@@ -7,52 +7,27 @@ import {
   ensureNotificationPolicyLoaded,
 } from '@/services/desktopNotifications'
 import { setAutoCheckUpdates, setBetaChannel } from '@/services/desktopUpdates'
-import { getDesktopInfo, isDesktopRuntime } from '@/services/desktop'
+import { isDesktopRuntime } from '@/services/desktop'
 import type { DesktopSettingsState } from '@/types/desktopSettings'
 import { setCurrentLocale } from '@/i18n'
-import {
-  configureProductAnalytics,
-  trackProductEvent,
-} from '@/features/analytics/lib/productAnalytics'
 
 import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import { AppShell } from './Shell'
 import { TesseraStrings } from './TesseraStrings'
 
-let appStartedTracked = false
-
-function syncProductAnalytics(settings: DesktopSettingsState, platform: unknown) {
-  configureProductAnalytics({
-    enabled: settings.general.shareUsageData === true,
-    appVersion: __APP_VERSION__,
-    buildIdentity: __APP_BUILD_IDENTITY__,
-    platform,
-    endpoint: __APP_ANALYTICS_ENDPOINT__,
-  })
-  if (!appStartedTracked && trackProductEvent('app_started')) {
-    appStartedTracked = true
-  }
-}
-
 export function App() {
   const persistedThemeRef = useRef<DesktopSettingsState['general']['theme'] | null>(null)
-  const analyticsPlatformRef = useRef<unknown>('web')
 
   useEffect(() => {
     let mounted = true
 
-    Promise.all([
-      loadDesktopSettings(),
-      getDesktopInfo().catch(() => null),
-    ]).then(([settings, desktopInfo]) => {
+    loadDesktopSettings().then((settings) => {
       if (mounted) {
-        analyticsPlatformRef.current = desktopInfo?.platform || 'web'
         persistedThemeRef.current = settings.general.theme
         applyDesktopAppearance(settings.general.theme)
         setCurrentLocale(settings.general.language)
         void setBetaChannel(settings.general.updateBetaChannel === true)
         void setAutoCheckUpdates(settings.general.autoCheckUpdates !== false)
-        syncProductAnalytics(settings, analyticsPlatformRef.current)
       }
     })
 
@@ -77,7 +52,6 @@ export function App() {
       }
 
       setCurrentLocale(settings.general.language)
-      syncProductAnalytics(settings, analyticsPlatformRef.current)
     })
 
     return () => {

@@ -37,7 +37,6 @@ interface DesktopGeneralSettings {
   confirmBeforeQuit: boolean
   autoCheckUpdates: boolean
   updateBetaChannel: boolean
-  shareUsageData: boolean
   debug: boolean
 }
 

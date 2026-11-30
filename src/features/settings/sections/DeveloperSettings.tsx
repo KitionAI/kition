@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createDefaultDesktopSettings, loadDesktopSettings, saveDesktopSettings } from '@/services/desktopSettings'
 import type { DesktopSettingsState } from '@/types/desktopSettings'
-import { ProductAnalyticsInspector } from '@/features/analytics/public'
 import { SettingsPaneHeader, SettingsSection, SettingsRow, SettingsActionBar } from '@/features/settings/primitives'
 import { useTranslation } from '@/i18n'
 import { cn } from '@/lib/cn'
@@ -78,7 +77,6 @@ export function DeveloperSettings() {
           </span>
         </SettingsRow>
       </SettingsSection>
-      {__APP_BUILD_IDENTITY__ === 'dev' ? <ProductAnalyticsInspector /> : null}
       <SettingsActionBar
         dirty={settings.general.debug !== pristine.general.debug}
         saving={saving}

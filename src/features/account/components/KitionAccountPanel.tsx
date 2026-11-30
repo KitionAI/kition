@@ -18,10 +18,6 @@ import {
 } from '@/features/account/lib/accountState'
 import { useTranslation } from '@/i18n'
 import { openExternalURL } from '@/services/desktop'
-import {
-  trackProductEvent,
-  trackProductEventOnce,
-} from '@/features/analytics/lib/productAnalytics'
 
 function formatCredits(value: number) {
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 }).format(value)
@@ -86,19 +82,7 @@ export function KitionAccountPanel() {
     }
   }, [refresh])
 
-  useEffect(() => {
-    if (effectiveStatus === 'credits_low') {
-      trackProductEventOnce('credits_low_seen', { account_state: effectiveStatus })
-    } else if (effectiveStatus === 'credits_empty') {
-      trackProductEventOnce('credits_exhausted_seen', { account_state: effectiveStatus })
-    }
-  }, [effectiveStatus])
-
   function openBilling(url: string) {
-    trackProductEvent('billing_opened', {
-      result: 'success',
-      account_state: effectiveStatus,
-    })
     billingReturnPendingRef.current = true
     billingWindowBlurredRef.current = false
     void openExternalURL(url)
@@ -236,10 +220,7 @@ export function KitionAccountPanel() {
       )}
 
       <footer className="kition-account-panel__footer">
-        <button type="button" onClick={() => {
-          trackProductEvent('support_opened', { account_state: effectiveStatus })
-          void openExternalURL(links.support)
-        }}>
+        <button type="button" onClick={() => void openExternalURL(links.support)}>
           <LifeBuoy className="size-3.5" />
           {t('account.support')}
         </button>

@@ -431,12 +431,6 @@ describe('desktopSettings display / notifications / hooks normalization', () => 
     expect(createDefaultDesktopSettings().general.updateBetaChannel).toBe(false)
   })
 
-  it('keeps anonymous usage analytics off by default and preserves explicit consent', async () => {
-    const { createDefaultDesktopSettings, normalizeDesktopSettings } = await import('./desktopSettings')
-    expect(createDefaultDesktopSettings().general.shareUsageData).toBe(false)
-    expect(normalizeDesktopSettings({ general: { shareUsageData: true } } as any).general.shareUsageData).toBe(true)
-  })
-
   it('preserves updateBetaChannel through normalize when set', async () => {
     const { normalizeDesktopSettings } = await import('./desktopSettings')
     const input = { general: { updateBetaChannel: true } } as any

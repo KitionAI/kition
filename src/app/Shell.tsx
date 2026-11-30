@@ -27,10 +27,6 @@ import { maybeSeedOnboardingPack } from '@/features/onboarding/maybeSeedOnboardi
 import { isWorkspaceSeeded } from '@/features/onboarding/seedMarker'
 import { FirstRunActivationPanel } from '@/features/onboarding/components/FirstRunActivationPanel'
 import {
-  trackProductEvent,
-  trackProductEventOnce,
-} from '@/features/analytics/lib/productAnalytics'
-import {
   completeWorkspaceOnboarding,
   markWorkspaceOnboardingPending,
   readWorkspaceOnboardingState,
@@ -73,7 +69,6 @@ export function AppShell() {
   // The first-run setup of a workspace not set up before (Getting Started, then the activation
   // dialog), by workspace path: running, then settled.
   const [firstRuns, setFirstRuns] = useState<Readonly<Record<string, 'running' | 'settled'>>>({})
-  const lastTrackedWorkspaceRef = useRef('')
 
   const isNarrowShell = useMediaQuery('(max-width: 1023px)')
   const isTinyShell = useMediaQuery('(max-width: 479px)')
@@ -121,12 +116,6 @@ export function AppShell() {
     setActiveVault,
     chooseParentDirectory,
   } = vaultRegistry
-
-  useEffect(() => {
-    if (!activeVaultPath || lastTrackedWorkspaceRef.current === activeVaultPath) return
-    lastTrackedWorkspaceRef.current = activeVaultPath
-    trackProductEvent('workspace_opened')
-  }, [activeVaultPath])
 
   useEffect(() => {
     if (!vaultsLoaded) {
@@ -224,12 +213,6 @@ export function AppShell() {
     }
     setOnboardingOpen(shouldShowWorkspaceOnboarding(activeVaultPath))
   }, [activeVaultPath, vaultsLoaded])
-
-  useEffect(() => {
-    if (onboardingOpen && activeVaultPath) {
-      trackProductEventOnce('onboarding_started')
-    }
-  }, [activeVaultPath, onboardingOpen])
 
   const openWorkspaceInCurrentWindow = useCallback(async (path: string) => {
     setLauncherBusy(true)
@@ -351,11 +334,6 @@ export function AppShell() {
   }, [activeVaultPath])
 
   const completeOnboarding = useCallback((choice: OnboardingProviderChoice) => {
-    trackProductEventOnce('provider_choice_selected', { provider_choice: choice })
-    trackProductEventOnce('onboarding_completed', {
-      provider_choice: choice,
-      result: 'success',
-    })
     if (activeVaultPath) {
       completeWorkspaceOnboarding(activeVaultPath, choice)
     }

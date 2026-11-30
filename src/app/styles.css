@@ -3486,11 +3486,6 @@ body:has(.settings-modal-window) .kui-toasts {
   .settings-account-pane .kition-account-panel__primary {
     width: 100%;
   }
-
-  .analytics-inspector pre {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
 }
 
 /*

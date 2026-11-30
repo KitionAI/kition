@@ -10,18 +10,12 @@ const mocks = vi.hoisted(() => ({
   disconnectPortalAccount: vi.fn(),
   loadStoredPortalAccountSession: vi.fn(),
   restorePortalAccountSession: vi.fn(),
-  trackProductEvent: vi.fn(),
 }))
 
 vi.mock('@/services/portalAccount', () => ({
   ...mocks,
   isAbortError: (error: unknown) => error instanceof Error && error.name === 'AbortError',
   PORTAL_ACCOUNT_SESSION_CHANGED_EVENT: 'portal-account-session-changed',
-}))
-
-vi.mock('@/features/analytics/lib/productAnalytics', () => ({
-  trackProductEvent: mocks.trackProductEvent,
-  normalizeAnalyticsSubscriptionState: (value: unknown) => value === 'trialing' ? 'trial' : 'unknown',
 }))
 
 import { useKitionAccount } from './useKitionAccount'
@@ -85,11 +79,6 @@ describe('useKitionAccount', () => {
       session,
       errorMessage: '',
     })
-    expect(mocks.trackProductEvent).toHaveBeenCalledWith('account_state_refreshed', {
-      result: 'success',
-      account_state: 'ready',
-      subscription_state: 'unknown',
-    })
   })
 
   it('reports signed out when no account can be restored', async () => {
@@ -114,12 +103,6 @@ describe('useKitionAccount', () => {
       session: trialSession,
       errorMessage: '',
     })
-    expect(mocks.trackProductEvent).toHaveBeenCalledWith('account_sign_in_started')
-    expect(mocks.trackProductEvent).toHaveBeenCalledWith('account_sign_in_completed', {
-      result: 'success',
-      account_state: 'ready',
-      subscription_state: 'trial',
-    })
   })
 
   it('returns to signed out when browser sign-in is cancelled', async () => {
@@ -141,13 +124,9 @@ describe('useKitionAccount', () => {
 
     expect(ref.current?.state.status).toBe('signed_out')
     expect(ref.current?.state.errorMessage).toBe('')
-    expect(mocks.trackProductEvent).not.toHaveBeenCalledWith(
-      'account_sign_in_failed',
-      expect.anything(),
-    )
   })
 
-  it('records a coarse sign-in failure without account identity', async () => {
+  it('reports a failed sign-in as a temporary error', async () => {
     mocks.connectPortalAccount.mockRejectedValue(new Error('private account error'))
     const ref = await renderAccountHook()
 
@@ -155,11 +134,8 @@ describe('useKitionAccount', () => {
       await ref.current?.ensureReady()
     })
 
-    expect(mocks.trackProductEvent).toHaveBeenCalledWith('account_sign_in_failed', {
-      result: 'failure',
-      account_state: 'temporary_error',
-    })
-    expect(JSON.stringify(mocks.trackProductEvent.mock.calls)).not.toContain('private account error')
+    expect(ref.current?.state.status).toBe('temporary_error')
+    expect(ref.current?.state.session).toBeNull()
   })
 
   it('keeps a temporary restore failure distinct from signed out', async () => {

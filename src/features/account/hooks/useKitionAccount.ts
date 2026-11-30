@@ -14,10 +14,6 @@ import {
   PORTAL_ACCOUNT_SESSION_CHANGED_EVENT,
   restorePortalAccountSession,
 } from '@/services/portalAccount'
-import {
-  normalizeAnalyticsSubscriptionState,
-  trackProductEvent,
-} from '@/features/analytics/lib/productAnalytics'
 
 export type { KitionAccountStatus } from '@/features/account/lib/accountState'
 
@@ -47,14 +43,6 @@ function readyState(session: PortalAccountSession): KitionAccountState {
     session,
     errorMessage: '',
   }
-}
-
-function trackAccountStateRefresh(state: KitionAccountState, result: 'success' | 'failure') {
-  trackProductEvent('account_state_refreshed', {
-    result,
-    account_state: state.status,
-    subscription_state: normalizeAnalyticsSubscriptionState(state.session?.subscription_status),
-  })
 }
 
 function isExpiredRestoreError(error: unknown) {
@@ -111,9 +99,7 @@ async function restore() {
     const next = session
       ? readyState(session)
       : { status: 'signed_out' as const, session: null, errorMessage: '' }
-    if (publishIfCurrent(version, next)) {
-      trackAccountStateRefresh(next, 'success')
-    }
+    publishIfCurrent(version, next)
     return session
   } catch (error) {
     const storedSession = await loadStoredPortalAccountSession().catch(() => null)
@@ -131,9 +117,7 @@ async function restore() {
             ? error.message
             : 'Kition Account could not be restored. Please try again.',
         }
-    if (publishIfCurrent(failureVersion, next)) {
-      trackAccountStateRefresh(next, 'failure')
-    }
+    publishIfCurrent(failureVersion, next)
     return null
   }
 }
@@ -145,19 +129,11 @@ async function connect() {
   const controller = new AbortController()
   const version = ++stateRequestVersion
   connectAbortController = controller
-  trackProductEvent('account_sign_in_started')
   publish({ status: 'connecting', session: null, errorMessage: '' })
 
   const pending = connectPortalAccount({ signal: controller.signal })
     .then((session) => {
-      const accountStatus = classifyKitionAccountSession(session)
-      if (publishIfCurrent(version, readyState(session))) {
-        trackProductEvent('account_sign_in_completed', {
-          result: 'success',
-          account_state: accountStatus,
-          subscription_state: normalizeAnalyticsSubscriptionState(session.subscription_status),
-        })
-      }
+      publishIfCurrent(version, readyState(session))
       return session
     })
     .catch(async (error) => {
@@ -166,10 +142,6 @@ async function connect() {
         return null
       }
       await clearPortalAccountSession().catch(() => {})
-      trackProductEvent('account_sign_in_failed', {
-        result: 'failure',
-        account_state: 'temporary_error',
-      })
       const failureVersion = ++stateRequestVersion
       publishIfCurrent(failureVersion, {
         status: 'temporary_error',
@@ -197,9 +169,7 @@ async function ensureReady() {
     const session = await restorePortalAccountSession()
     if (session) {
       const next = readyState(session)
-      if (publishIfCurrent(version, next)) {
-        trackAccountStateRefresh(next, 'success')
-      }
+      publishIfCurrent(version, next)
       return session
     }
   } catch (error) {
@@ -211,9 +181,7 @@ async function ensureReady() {
         session: null,
         errorMessage: error instanceof Error ? error.message : 'Your Kition sign-in has expired.',
       }
-      if (publishIfCurrent(failureVersion, next)) {
-        trackAccountStateRefresh(next, 'failure')
-      }
+      publishIfCurrent(failureVersion, next)
       return null
     }
     const next: KitionAccountState = {
@@ -223,9 +191,7 @@ async function ensureReady() {
         ? error.message
         : 'Kition Account could not be restored. Please try again.',
     }
-    if (publishIfCurrent(failureVersion, next)) {
-      trackAccountStateRefresh(next, 'failure')
-    }
+    publishIfCurrent(failureVersion, next)
     return null
   }
   return connect()

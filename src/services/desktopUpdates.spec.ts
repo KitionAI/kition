@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const trackProductEvent = vi.hoisted(() => vi.fn())
-
-vi.mock('@/features/analytics/lib/productAnalytics', () => ({ trackProductEvent }))
-
 const bridgeStub = {
   UpdatesGetState: vi.fn(),
   UpdatesCheck: vi.fn(),
@@ -15,8 +11,7 @@ const bridgeStub = {
 }
 
 beforeEach(() => {
-  trackProductEvent.mockReset()
-  ;(globalThis as any).kitionDesktop = bridgeStub
+  (globalThis as any).kitionDesktop = bridgeStub
   Object.values(bridgeStub).forEach((v) => typeof v === 'function' && (v as any).mockReset?.())
   bridgeStub.EventsOn.mockImplementation(() => () => {})
 })
@@ -53,14 +48,6 @@ describe('desktopUpdates service', () => {
     expect(bridgeStub.UpdatesDownload).toHaveBeenCalled()
     expect(bridgeStub.UpdatesInstall).toHaveBeenCalled()
     expect(bridgeStub.UpdatesSetBetaChannel).toHaveBeenCalledWith(true)
-    expect(trackProductEvent).toHaveBeenCalledWith('update_check_completed', {
-      result: 'success',
-      update_state: 'checking',
-    })
-    expect(trackProductEvent).toHaveBeenCalledWith('update_install_completed', {
-      result: 'success',
-      update_state: 'downloaded',
-    })
   })
 
   it('forwards setAutoCheckUpdates to the bridge', async () => {

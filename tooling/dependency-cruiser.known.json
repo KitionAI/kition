@@ -1,80 +1,5 @@
 [
   {
-    "type": "cycle",
-    "from": "src/features/analytics/lib/productAnalytics.ts",
-    "to": "src/services/desktopUpdates.ts",
-    "unresolvedTo": "@/services/desktopUpdates",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "type-only",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-circular"
-    },
-    "cycle": [
-      {
-        "name": "src/services/desktopUpdates.ts",
-        "dependencyTypes": [
-          "aliased",
-          "aliased-tsconfig",
-          "aliased-tsconfig-paths",
-          "local",
-          "type-only",
-          "import"
-        ]
-      },
-      {
-        "name": "src/features/analytics/lib/productAnalytics.ts",
-        "dependencyTypes": [
-          "aliased",
-          "aliased-tsconfig",
-          "aliased-tsconfig-paths",
-          "local",
-          "import"
-        ]
-      }
-    ]
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/account/components/KitionAccountPanel.tsx",
-    "to": "src/features/analytics/lib/productAnalytics.ts",
-    "unresolvedTo": "@/features/analytics/lib/productAnalytics",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/account/hooks/useKitionAccount.ts",
-    "to": "src/features/analytics/lib/productAnalytics.ts",
-    "unresolvedTo": "@/features/analytics/lib/productAnalytics",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
-  },
-  {
     "type": "dependency",
     "from": "src/features/agent/components/AgentAiComposer.tsx",
     "to": "src/features/account/hooks/useKitionAccount.ts",
@@ -146,23 +71,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/features/agent/hooks/useWorkspaceAgent.ts",
-    "to": "src/features/analytics/lib/productAnalytics.ts",
-    "unresolvedTo": "@/features/analytics/lib/productAnalytics",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/features/agent/lib/documentMentions.ts",
     "to": "src/features/workspace/lib/workspace.ts",
     "unresolvedTo": "@/features/workspace/lib/workspace",
@@ -171,59 +79,6 @@
       "aliased-tsconfig",
       "aliased-tsconfig-paths",
       "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/analytics/components/ProductAnalyticsInspector.tsx",
-    "to": "src/features/settings/primitives.tsx",
-    "unresolvedTo": "@/features/settings/primitives",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/analytics/lib/productAnalytics.ts",
-    "to": "src/features/account/lib/accountState.ts",
-    "unresolvedTo": "@/features/account/lib/accountState",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "type-only",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/analytics/lib/productAnalytics.ts",
-    "to": "src/features/onboarding/onboardingState.ts",
-    "unresolvedTo": "@/features/onboarding/onboardingState",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "type-only",
       "import"
     ],
     "rule": {
@@ -372,23 +227,6 @@
     "from": "src/features/support/components/SupportAndTrustSettings.tsx",
     "to": "src/features/account/lib/accountLinks.ts",
     "unresolvedTo": "@/features/account/lib/accountLinks",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/support/components/SupportAndTrustSettings.tsx",
-    "to": "src/features/analytics/lib/productAnalytics.ts",
-    "unresolvedTo": "@/features/analytics/lib/productAnalytics",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -589,23 +427,6 @@
     "rule": {
       "severity": "error",
       "name": "no-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/services/desktopUpdates.ts",
-    "to": "src/features/analytics/lib/productAnalytics.ts",
-    "unresolvedTo": "@/features/analytics/lib/productAnalytics",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "shared-layers-do-not-import-features"
     }
   }
 ]

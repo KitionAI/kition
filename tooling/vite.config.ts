@@ -35,18 +35,6 @@ function readBuildIdentity(): string {
   return identity === 'rc' || identity === 'stable' ? identity : 'dev'
 }
 
-function readAnalyticsEndpoint(): string {
-  const raw = String(process.env.KITION_ANALYTICS_ENDPOINT || '').trim()
-  if (!raw) return ''
-  try {
-    const url = new URL(raw)
-    const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '::1'
-    return url.protocol === 'https:' || (url.protocol === 'http:' && loopback) ? url.toString() : ''
-  } catch {
-    return ''
-  }
-}
-
 /**
  * The development server's proxy to a runtime started on its own (`KITION_API_TARGET`). The
  * runtime refuses requests without its API token (contracts/runtime/transport.schema.json), and
@@ -131,7 +119,6 @@ export default defineConfig(({ mode }) => ({
     __APP_COMMIT__: JSON.stringify(readGitCommit()),
     __APP_BUILD_AT__: JSON.stringify(new Date().toISOString()),
     __APP_BUILD_IDENTITY__: JSON.stringify(readBuildIdentity()),
-    __APP_ANALYTICS_ENDPOINT__: JSON.stringify(readAnalyticsEndpoint()),
     __APP_WEB_PREVIEW__: JSON.stringify(mode === 'web-preview' && !process.env.KITION_API_TARGET),
   },
   server: {

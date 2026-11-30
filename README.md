@@ -125,6 +125,11 @@ Everything that makes up the Kition desktop app:
 - the runtime contracts (`contracts/runtime/`), mocks, fixtures and tests;
 - the kit pins (`kits/`) and the packaging and release workflows.
 
+## Privacy
+
+Kition Desktop collects and sends no usage analytics: it records no product events, and there is no
+setting that turns them on.
+
 ## Contributing
 
 Issues and pull requests are welcome. How to run Kition from source, the repository layout, the

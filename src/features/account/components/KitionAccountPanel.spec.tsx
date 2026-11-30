@@ -4,20 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const accountMock = vi.hoisted(() => ({ current: {} as any }))
 const openExternalURL = vi.hoisted(() => vi.fn())
-const analyticsMocks = vi.hoisted(() => ({
-  track: vi.fn(),
-  trackOnce: vi.fn(),
-}))
 
 vi.mock('@/features/account/hooks/useKitionAccount', () => ({
   useKitionAccount: () => accountMock.current,
 }))
 
 vi.mock('@/services/desktop', () => ({ openExternalURL }))
-vi.mock('@/features/analytics/lib/productAnalytics', () => ({
-  trackProductEvent: analyticsMocks.track,
-  trackProductEventOnce: analyticsMocks.trackOnce,
-}))
 
 import { KitionAccountPanel } from './KitionAccountPanel'
 
@@ -48,8 +40,6 @@ function baseAccount(status: string, session: Record<string, unknown> | null = n
 
 beforeEach(() => {
   openExternalURL.mockReset()
-  analyticsMocks.track.mockReset()
-  analyticsMocks.trackOnce.mockReset()
   accountMock.current = baseAccount('signed_out')
 })
 
@@ -165,7 +155,6 @@ describe('KitionAccountPanel', () => {
     expect(container.textContent).toContain('Your credits are running low.')
     expect(container.querySelector('[data-testid="kition-account-topup"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="portal-account-logout-button"]')).not.toBeNull()
-    expect(analyticsMocks.trackOnce).toHaveBeenCalledWith('credits_low_seen', { account_state: 'credits_low' })
   })
 
   it('makes top-up the primary recovery action when credits are empty', async () => {
@@ -187,10 +176,6 @@ describe('KitionAccountPanel', () => {
       topup.click()
     })
     expect(openExternalURL).toHaveBeenCalledWith('https://billing.kition.ai/topup')
-    expect(analyticsMocks.track).toHaveBeenCalledWith('billing_opened', {
-      result: 'success',
-      account_state: 'credits_empty',
-    })
   })
 
   it('refreshes account state when focus returns from billing', async () => {

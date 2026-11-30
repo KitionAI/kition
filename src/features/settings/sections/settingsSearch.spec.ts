@@ -10,7 +10,7 @@ const bundles: Record<string, Record<string, unknown>> = {
     network: { proxy: 'HTTP proxy' },
     extensions: { install: 'Install from the workspace' },
     runtime: { logs: 'Runtime logs' },
-    developer: { analytics: 'Analytics inspector' },
+    developer: { debug: 'Debug mode' },
     about: { version: 'Version' },
     account: { signIn: 'Sign in' },
     models: { title: 'Models' },

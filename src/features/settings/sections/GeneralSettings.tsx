@@ -140,24 +140,8 @@ export function GeneralSettings() {
         description={t('general.privacySectionDescription')}
       >
         <SettingsRow
-          title={t('general.shareUsageData')}
-          description={t('general.shareUsageDataDescription')}
-        >
-          <span className={cn('el-switch', settings.general.shareUsageData && 'is-checked')}>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.general.shareUsageData}
-              className="settings-switch-button"
-              aria-label={t('general.shareUsageData')}
-              onClick={() => updateGeneral({ shareUsageData: !settings.general.shareUsageData })}
-              data-testid="share-usage-data-toggle"
-            />
-          </span>
-        </SettingsRow>
-        <SettingsRow
-          title={t('general.analyticsPrivacyPolicy')}
-          description={t('general.analyticsPrivacyPolicyDescription')}
+          title={t('general.privacyPolicy')}
+          description={t('general.privacyPolicyDescription')}
         >
           <Button size="md" variant="secondary" onClick={() => void openExternalURL(KITION_PRIVACY_URL)}>
             <ShieldCheck className="size-4" />

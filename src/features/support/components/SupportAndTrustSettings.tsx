@@ -14,7 +14,6 @@ import { SettingsRow, SettingsSection } from '@/features/settings/primitives'
 import { useTranslation } from '@/i18n'
 import { openExternalURL } from '@/services/desktop'
 import type { UpdateState } from '@/services/desktopUpdates'
-import { trackProductEvent } from '@/features/analytics/lib/productAnalytics'
 
 const KITION_CONTACT_SUPPORT_URL = `${KITION_SUPPORT_URL}?subject=Kition%20Support`
 
@@ -59,12 +58,10 @@ export function SupportAndTrustSettings({
   }
 
   function openSupport(url: string) {
-    trackProductEvent('support_opened', { account_state: account.state.status })
     void openExternalURL(url)
   }
 
   function openFeedback() {
-    trackProductEvent('support_opened', { account_state: account.state.status })
     setFeedbackOpen(true)
   }
 
