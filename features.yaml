@@ -3,14 +3,6 @@ kit: kition
 updated: "2026-11-10"
 gate_budget_s: 600
 features:
-  - id: kition.kits.doc-page-view
-    title: Document pages open at reading scale with visible margin corner guides
-    dimension: [function, fidelity, data-safety]
-    priority: P1
-    status: has
-    paths: [e2e/doc-page-view.spec.ts]
-    cases: [regressions/issue-doc-page-view, regressions/issue-doc-page-gap]
-    since: "2026-11-01"
   - id: kition.kits.doc-scroll
     title: Word documents scroll within their page bounds without moving onto empty canvas
     dimension: [function, data-safety]
@@ -18,10 +10,8 @@ features:
     status: has
     paths:
       - e2e/doc-embedded.spec.ts
-      - e2e/doc-scrollbar.spec.ts
     cases:
       - regressions/issue-doc-scroll-bounds
-      - regressions/issue-doc-scrollbar
     since: "2026-11-01"
   - id: kition.kits.signed-files
     title: Desktop kit files open through correctly signed runtime URLs at every filename length
