@@ -40,7 +40,7 @@ Read the files that own the affected surface before editing:
 | `src/` | The React renderer, organized by feature domain (`src/features/<domain>`) |
 | `src-tauri/` | The Tauri desktop shell, its bundle configuration, icons, and macOS entitlements |
 | `crates/` | The Rust runtime: `kition-api` and its feature crates, which the shell runs in-process |
-| `contracts/` | JSON schemas of the interfaces Kition uses: the runtime HTTP API (`contracts/runtime/`), kits and accounts |
+| `contracts/` | JSON schemas of the interfaces Kition uses: the runtime HTTP API and the account session (`contracts/runtime/`) and the kit schemas (`contracts/kit/`); see [contracts/README.md](../contracts/README.md) |
 | `kits/` | The kit packages Kition ships, pinned in `kits.lock.json`; the kit module registry; the kit colors |
 | `features.yaml`, `cases/` | The feature catalogue and its gating tests ([docs/quality.md](../docs/quality.md)) |
 | `e2e/` | Playwright black-box tests |

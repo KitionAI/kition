@@ -5,6 +5,7 @@
  * Regenerate with: pnpm run contracts:generate
  */
 
+export * from './account-session'
 export * from './agent-local-sources'
 export * from './agent-session-events'
 export * from './agent-shell-approval'
