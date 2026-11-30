@@ -280,8 +280,8 @@ jobs:
           ref: main
           path: kition-sdk
 
-      # Beside the kit: the fonts a kit's build embeds when it has no scripts/fetch-fonts.sh (its
-      # build reads ../kition-fonts, as in the package job).
+      # Beside the kit: the fonts a kit's build embeds when it has no tools/scripts/fetch-fonts.sh
+      # (its build reads ../kition-fonts, as in the package job).
       - name: Check out kition-fonts
         uses: actions/checkout@v7
         with:
@@ -320,13 +320,13 @@ jobs:
           declared=$(node -p "require('./kition-$KIT/kit.json').version")
           [ "$declared" = "$VERSION" ] || { echo "kition-$KIT kit.json is $declared at $GITHUB_SHA; the run publishes $VERSION" >&2; exit 1; }
 
-      # A kit that embeds fonts has scripts/fetch-fonts.sh; one without it embeds the fonts of
+      # A kit that embeds fonts has tools/scripts/fetch-fonts.sh; one without it embeds the fonts of
       # kition-fonts, or none. A relative path: Git Bash's sha256sum escapes a Windows path's
       # backslashes.
       - name: The kit's fonts
         run: |
           set -euo pipefail
-          if [ -f "kition-$KIT/scripts/fetch-fonts.sh" ]; then bash "kition-$KIT/scripts/fetch-fonts.sh" "fonts-$KIT"; fi
+          if [ -f "kition-$KIT/tools/scripts/fetch-fonts.sh" ]; then bash "kition-$KIT/tools/scripts/fetch-fonts.sh" "fonts-$KIT"; fi
 
       - name: Build the headless executable
         run: |

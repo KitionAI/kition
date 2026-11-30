@@ -876,7 +876,7 @@ is npm's `dist.integrity` (SHA-512 of the tarball).
   `.github/workflows/release.yml`, job `executables`): the same runners and
   targets, Linux linked against the glibc 2.17 floor with cargo-zigbuild and
   checked with kition-sdk's `tools/glibc-floor.mjs`, the fonts of the kit's
-  `scripts/fetch-fonts.sh` when it has one (`KITION_FONTS_DIR`,
+  `tools/scripts/fetch-fonts.sh` when it has one (`KITION_FONTS_DIR`,
   `KITION_FONTS_REQUIRED=1`), else kition-fonts beside the kit. On its own
   platform the executable must answer `kit.initialize` (kition-sdk's
   `tools/kit-handshake.mjs --record`) with its kit.json's id, version and
