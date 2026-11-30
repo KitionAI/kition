@@ -29,7 +29,7 @@ const allowUnwrap = (relative, text) => {
   const lints = ['clippy::unwrap_used', 'clippy::expect_used'].filter((lint) => !new RegExp(`^#!\\[allow\\([^)]*${lint}\\b`, 'm').test(text))
   return lints.length ? `#![allow(${lints.join(', ')})]\n` : ''
 }
-// This English-only repository holds no CJK text, also not as an escape (scripts/check-i18n.py):
+// This English-only repository holds no CJK text, also not as an escape:
 // a char literal escaping a CJK code point in a copied source becomes the same char built from
 // its number, and a string literal escaping some becomes the same string formatted from their
 // numbers (`&*format!(..)`, a &str for the expression it stands in), one run of them a `{}`.

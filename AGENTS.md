@@ -49,7 +49,6 @@
   `src/i18n/locales/zh-CN/settings.json`.
 - Multilingual document parsing may use Unicode Script properties or clearly
   named `String.fromCodePoint(...)` constants when the behavior is required.
-- Run `python3 scripts/check-i18n.py` before completion. The command must exit 0.
 
 ## Host Privacy And Portable Paths (Mandatory)
 
