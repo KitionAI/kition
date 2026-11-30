@@ -4,8 +4,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -21,7 +19,6 @@ use crate::proxy::ProxyManager;
 use crate::request::Request;
 use crate::supervisor::portal_base_url;
 use crate::updates::UpdateManager;
-use crate::workspace::safety::write_atomically;
 use crate::workspace::{docstore, files, viewstate};
 use crate::{feedback, pdf, window, workspace_window};
 
@@ -184,29 +181,6 @@ pub async fn submit_feedback(state: State<'_, Desktop>, request: Option<Value>) 
 
 // --- Files and clipboard ------------------------------------------------
 
-#[tauri::command]
-pub async fn save_binary_file(
-    app: AppHandle,
-    state: State<'_, Desktop>,
-    request: Option<Value>,
-) -> CommandResult<String> {
-    let request = req(request);
-    let bytes = BASE64
-        .decode(request.str("base64_content").trim())
-        .map_err(io_error)?;
-    let default_path = state
-        .env()
-        .exports_dir
-        .join(request.str("default_filename"));
-    let Some(path) = save_dialog(&app, &request.str("dialog_title"), &default_path, false).await?
-    else {
-        return Ok(String::new());
-    };
-    let target = path.clone();
-    blocking(move || write_atomically(&target, &bytes)).await?;
-    Ok(path.to_string_lossy().into_owned())
-}
-
 fn backend_public_base_url(state: &Desktop) -> String {
     let base = state.env().backend_base_url();
     base.strip_suffix("/api").unwrap_or(&base).to_owned()
@@ -318,7 +292,6 @@ macro_rules! workspace_command {
 }
 
 workspace_command!(read_workspace_document, files::read_document);
-workspace_command!(stat_workspace_document, files::stat_document);
 workspace_command!(create_workspace_document, files::create_document);
 workspace_command!(create_workspace_folder, files::create_folder);
 workspace_command!(move_workspace_document, files::move_document);
@@ -330,23 +303,6 @@ workspace_command!(import_workspace_file, files::import_file);
 #[tauri::command]
 pub async fn list_workspace_documents(state: State<'_, Desktop>) -> CommandResult {
     state.document_list().await
-}
-
-#[tauri::command]
-pub async fn read_workspace_image(
-    state: State<'_, Desktop>,
-    request: Option<Value>,
-) -> CommandResult {
-    let root = state.workspace_root();
-    let request = req(request);
-    blocking(move || {
-        files::ensure_initialized(&root)?;
-        if request.exact_string("expected_root").as_deref() != Some(&*root.to_string_lossy()) {
-            return Err(std::io::Error::other(files::WORKSPACE_CHANGED));
-        }
-        files::read_image(&root, &request.str("path"))
-    })
-    .await
 }
 
 #[tauri::command]

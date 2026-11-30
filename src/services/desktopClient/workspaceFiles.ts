@@ -49,19 +49,6 @@ async function blobToDataURL(blob: Blob) {
   })
 }
 
-export async function saveBinaryFile(options: { dialogTitle: string; defaultFilename: string; bytes: Uint8Array }) {
-  const bridge = getDesktopBridge()
-  if (!bridge?.SaveBinaryFile) {
-    throw new Error('desktop save is unavailable')
-  }
-
-  return bridge.SaveBinaryFile({
-    dialog_title: options.dialogTitle,
-    default_filename: options.defaultFilename,
-    base64_content: uint8ArrayToBase64(options.bytes),
-  })
-}
-
 export async function savePdfFile(options: {
   dialogTitle: string
   defaultFilename: string

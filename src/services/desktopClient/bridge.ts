@@ -17,7 +17,6 @@ type KitionDesktopBridge = {
   BootstrapInitialize?: () => Promise<BootstrapInitializeResult>
   BootstrapCreateAttestation?: (request: BootstrapAttestationRequest) => Promise<BootstrapAttestationResult>
   BootstrapStatus?: () => Promise<BootstrapStatus>
-  SaveBinaryFile?: (request: SaveFileRequest) => Promise<string>
   SavePdfFile?: (request: SavePdfFileRequest) => Promise<string>
   CopyImage?: (request: { url: string }) => Promise<boolean>
   /** Prints a PDF with the system's print panel; answers whether the person printed. */
@@ -42,9 +41,7 @@ type KitionDesktopBridge = {
   ScanImages?: (request: DesktopScanRequest) => Promise<{ images: Array<{ name: string; mime: string; base64: string }> }>
   SubmitFeedback?: (request: FeedbackReportSubmissionRequest) => Promise<FeedbackReportSubmissionResponse>
   ListWorkspaceDocuments?: () => Promise<WorkspaceDocumentListResponse>
-  ReadWorkspaceImage?: (request: { path: string; expected_root: string }) => Promise<DesktopClipboardImage>
   ReadWorkspaceDocument?: (request: WorkspaceDocumentPathRequest) => Promise<WorkspaceDocument>
-  StatWorkspaceDocument?: (request: { path: string }) => Promise<{ mtime_ms: number; size: number } | null>
   WriteWorkspaceDocument?: (request: WorkspaceDocumentWriteRequest) => Promise<WorkspaceDocument>
   CreateWorkspaceDocument?: (request: WorkspaceDocumentCreateRequest) => Promise<WorkspaceDocument>
   ReadDocumentStore?: (request: DocumentStoreRequest) => Promise<DocumentStorePayload | null>

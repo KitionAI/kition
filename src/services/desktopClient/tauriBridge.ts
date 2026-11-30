@@ -64,7 +64,6 @@ export function createTauriBridge(
     BootstrapInitialize: () => command('bootstrap_initialize'),
     BootstrapCreateAttestation: () => command('bootstrap_create_attestation'),
     BootstrapStatus: () => command('bootstrap_status'),
-    SaveBinaryFile: request('save_binary_file'),
     SavePdfFile: request('save_pdf_file'),
     CopyImage: request('copy_image'),
     // The PDF as the raw body; its title in a header.
@@ -85,9 +84,7 @@ export function createTauriBridge(
     ScanImages: request('scan_images'),
     SubmitFeedback: request('submit_feedback'),
     ListWorkspaceDocuments: () => command('list_workspace_documents'),
-    ReadWorkspaceImage: request('read_workspace_image'),
     ReadWorkspaceDocument: request('read_workspace_document'),
-    StatWorkspaceDocument: request('stat_workspace_document'),
     WriteWorkspaceDocument: request('write_workspace_document'),
     CreateWorkspaceDocument: request('create_workspace_document'),
     ReadDocumentStore: request('read_document_store'),

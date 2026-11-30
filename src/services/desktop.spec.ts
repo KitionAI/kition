@@ -243,7 +243,6 @@ describe('desktop service helpers', () => {
   it('proxies desktop file export helpers through the desktop bridge', async () => {
     (window as typeof window & { kitionDesktop?: any }).kitionDesktop = {
       shell: 'tauri',
-      SaveBinaryFile: vi.fn().mockResolvedValue('/tmp/exports/doc.docx'),
       SavePdfFile: vi.fn().mockResolvedValue('/tmp/exports/doc.pdf'),
       CopyImage: vi.fn().mockResolvedValue(true),
       SubmitFeedback: vi.fn().mockResolvedValue({
@@ -254,13 +253,6 @@ describe('desktop service helpers', () => {
 
     const desktopModule = await loadDesktopModule()
 
-    await expect(
-      desktopModule.saveBinaryFile({
-        dialogTitle: 'Export Word',
-        defaultFilename: 'doc.docx',
-        bytes: new Uint8Array([1, 2, 3]),
-      }),
-    ).resolves.toBe('/tmp/exports/doc.docx')
     await expect(
       desktopModule.savePdfFile({
         dialogTitle: 'Export PDF',
@@ -286,11 +278,6 @@ describe('desktop service helpers', () => {
     })
 
     const bridge = (window as typeof window & { kitionDesktop?: any }).kitionDesktop
-    expect(bridge.SaveBinaryFile).toHaveBeenCalledWith(expect.objectContaining({
-      base64_content: 'AQID',
-      default_filename: 'doc.docx',
-      dialog_title: 'Export Word',
-    }))
     expect(bridge.SavePdfFile).toHaveBeenCalledWith({
       dialog_title: 'Export PDF',
       default_filename: 'doc.pdf',

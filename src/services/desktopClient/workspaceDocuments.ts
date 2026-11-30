@@ -359,17 +359,6 @@ export function subscribeWorkspaceDocumentExternalChanges(
   }) || (() => {})
 }
 
-export async function statWorkspaceDocument(
-  path: string,
-): Promise<{ mtime_ms: number; size: number } | null> {
-  const normalizedPath = normalizeWorkspaceDocumentPath(path)
-  const bridge = getDesktopBridge()
-  if (bridge?.StatWorkspaceDocument) {
-    return bridge.StatWorkspaceDocument({ path: normalizedPath })
-  }
-  return null
-}
-
 /** Writes a workspace document. */
 export async function writeWorkspaceDocument(path: string, content: string): Promise<WorkspaceDocument> {
   const normalizedPath = normalizeWorkspaceDocumentPath(path)

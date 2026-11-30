@@ -18,7 +18,6 @@ use crate::request::Request;
 
 pub const WORKSPACE_CHANGED: &str = "DESIGN_WORKSPACE_CHANGED";
 const MAX_IMPORT_FILE_BYTES: u64 = 50 * 1024 * 1024;
-const MAX_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 
 /// A path resolved against the workspace root.
 #[derive(Clone, Debug)]
@@ -196,17 +195,6 @@ pub fn read_document(root: &Path, request: &Request) -> io::Result<DocumentRespo
         return Err(invalid("this workspace file is not text-editable"));
     }
     document_response(&resolved.relative, &resolved.absolute)
-}
-
-pub fn stat_document(root: &Path, request: &Request) -> io::Result<Value> {
-    ensure_initialized(root)?;
-    let stat = resolve_safe(root, &request.str("path"), false, false)
-        .and_then(|resolved| fs::metadata(resolved.absolute));
-    match stat {
-        Ok(metadata) => Ok(json!({ "mtime_ms": mtime_ms(&metadata), "size": metadata.len() })),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Value::Null),
-        Err(error) => Err(error),
-    }
 }
 
 /// Resolves a document the renderer wants to save.
@@ -647,39 +635,6 @@ pub fn import_file(root: &Path, request: &Request) -> io::Result<Value> {
     )
 }
 
-/// Reads an image for the design canvas, which needs the bytes rather than
-/// a URL.
-pub fn read_image(root: &Path, relative: &str) -> io::Result<Value> {
-    let invalid_path = relative.is_empty()
-        || relative.starts_with('/')
-        || relative
-            .chars()
-            .any(|ch| ch == ':' || ch == '\\' || (ch as u32) < 0x20)
-        || relative
-            .split('/')
-            .any(|part| part.is_empty() || part == ".." || part == ".");
-    if invalid_path {
-        return Err(invalid("Invalid workspace image path"));
-    }
-    let mime = match extname(relative).to_ascii_lowercase().as_str() {
-        ".png" => "image/png",
-        ".jpg" | ".jpeg" => "image/jpeg",
-        ".webp" => "image/webp",
-        ".gif" => "image/gif",
-        _ => return Err(invalid("Unsupported image format")),
-    };
-    let absolute = assert_safe(root, &join_relative(root, relative), false)?;
-    let metadata = fs::metadata(&absolute)?;
-    if !metadata.is_file() || metadata.len() > MAX_IMAGE_BYTES {
-        return Err(invalid("Image exceeds 32 MB limit"));
-    }
-    let bytes = fs::read(&absolute)?;
-    if bytes.len() as u64 > MAX_IMAGE_BYTES {
-        return Err(invalid("Image exceeds 32 MB limit"));
-    }
-    Ok(json!({ "mime_type": mime, "base64_content": BASE64.encode(bytes) }))
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -831,10 +786,6 @@ mod tests {
         .err()
         .map(|err| err.to_string());
         assert_eq!(error.as_deref(), Some(WORKSPACE_CHANGED));
-        assert_eq!(
-            stat_document(&root, &request(json!({ "path": "missing.md" }))).ok(),
-            Some(Value::Null)
-        );
     }
 
     #[test]
@@ -859,15 +810,5 @@ mod tests {
             )
             .is_err()
         );
-    }
-
-    #[test]
-    fn reads_images_safely() {
-        let (_dir, root) = workspace();
-        fs::write(root.join("a.png"), b"png").unwrap_or_else(|err| panic!("{err}"));
-        let image = read_image(&root, "a.png").unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(image["mime_type"], json!("image/png"));
-        assert!(read_image(&root, "../a.png").is_err());
-        assert!(read_image(&root, "a.bmp").is_err());
     }
 }

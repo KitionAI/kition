@@ -42,13 +42,10 @@ describe('createTauriBridge', () => {
     const call = vi.fn().mockResolvedValue(null)
     const bridge = createTauriBridge(globals, call)
     const requestCommands = {
-      SaveBinaryFile: 'save_binary_file',
       SavePdfFile: 'save_pdf_file',
       CopyImage: 'copy_image',
       SubmitFeedback: 'submit_feedback',
-      ReadWorkspaceImage: 'read_workspace_image',
       ReadWorkspaceDocument: 'read_workspace_document',
-      StatWorkspaceDocument: 'stat_workspace_document',
       WriteWorkspaceDocument: 'write_workspace_document',
       CreateWorkspaceDocument: 'create_workspace_document',
       ReadDocumentStore: 'read_document_store',
