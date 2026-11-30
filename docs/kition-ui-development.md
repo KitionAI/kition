@@ -96,8 +96,9 @@ Kition Tessera is one npm package, `@kition/tessera` (components `@kition/tesser
 first release under `@kition` it is installed from a rehearsal copy by alias
 (`npm:@kitionstage/tessera@<version>`), so the code already imports the final name. Move it with
 `node scripts/pin-tessera.mjs <version>` (or `npm:<scope>/tessera@<version>`);
-`pnpm run check:tessera` fails when it is not one exact version or an old Tessera package
-(`@kition/tessera-ui`, `-icons`, `-tokens`) is still named.
+`pnpm run check:tessera` fails when it is not one exact version. To try a Tessera change before
+it is released, build it in a `kition-tessera` checkout beside this one and link its package:
+`pnpm add @kition/tessera@link:../kition-tessera/packages` (do not commit the change).
 
 - **Styles.** `src/app/styles.css` imports `@kition/tessera/ui/styles.css` into the `tessera` cascade
   layer, above Tailwind's reset (`reset` layer) and below everything unlayered, so a Tailwind class

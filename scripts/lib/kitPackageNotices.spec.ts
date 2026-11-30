@@ -39,7 +39,7 @@ afterEach(async () => {
 describe('bundledPackageDir', () => {
   it('names the package of a bundled module, the innermost one under pnpm, and skips the kit\'s own modules', () => {
     expect(bundledPackageDir('/w/node_modules/.pnpm/react@19.0.0/node_modules/react/index.js')).toBe('/w/node_modules/.pnpm/react@19.0.0/node_modules/react')
-    expect(bundledPackageDir('\0/w/node_modules/@kition/kit-editor/dist/index.js?commonjs-proxy')).toBe('/w/node_modules/@kition/kit-editor')
+    expect(bundledPackageDir('\0/w/node_modules/@kition/sdk/dist/index.js?commonjs-proxy')).toBe('/w/node_modules/@kition/sdk')
     expect(bundledPackageDir('/w/src/main.tsx')).toBeNull()
     expect(bundledPackageDir('\0vite/preload-helper.js')).toBeNull()
   })
@@ -58,8 +58,8 @@ describe('bundledPackageDir', () => {
 
 describe('renderKitPackageNotices', () => {
   it('groups the licence and notice files of bundled packages and linked crates', async () => {
-    const icons = await npmPackage('@kition/tessera-icons', '0.1.0', 'Apache-2.0', { LICENSE: 'Apache terms', 'LICENSE-lucide': 'ISC terms (Lucide)', NOTICE: 'Lucide notice' })
-    const editor = await npmPackage('@kition/kit-editor', '0.1.0', 'Apache-2.0', { 'dist/LICENSE': 'Apache terms', 'dist/THIRD_PARTY_NOTICES': 'Loro MIT terms' })
+    const icons = await npmPackage('@kition/tessera', '0.1.0', 'Apache-2.0', { LICENSE: 'Apache terms', 'LICENSE-lucide': 'ISC terms (Lucide)', NOTICE: 'Lucide notice' })
+    const editor = await npmPackage('@kition/sdk', '0.1.0', 'Apache-2.0', { 'dist/LICENSE': 'Apache terms', 'dist/THIRD_PARTY_NOTICES': 'Loro MIT terms' })
     const react = await npmPackage('react', '19.0.0', 'MIT', { LICENSE: 'Copyright (c) Meta\r\nMIT terms' })
     const packages = readBundledPackages([react, icons, editor, react])
     const text = renderKitPackageNotices({
@@ -70,9 +70,9 @@ describe('renderKitPackageNotices', () => {
     })
     expect(text).toContain('Third-Party Notices: the Note kit package 0.1.2')
     expect(text).toContain('3 npm packages are bundled into its editor (assets/).')
-    expect(text).toContain('@kition/kit-editor 0.1.0\nLicense: Apache-2.0\nLicense text: N1, N2')
-    expect(text).toContain('@kition/tessera-icons 0.1.0\nLicense: Apache-2.0\nLicense text: N1, N3, N4')
-    expect(text).toContain('License text N1\nPackages: @kition/kit-editor 0.1.0; @kition/tessera-icons 0.1.0')
+    expect(text).toContain('@kition/sdk 0.1.0\nLicense: Apache-2.0\nLicense text: N1, N2')
+    expect(text).toContain('@kition/tessera 0.1.0\nLicense: Apache-2.0\nLicense text: N1, N3, N4')
+    expect(text).toContain('License text N1\nPackages: @kition/sdk 0.1.0; @kition/tessera 0.1.0')
     for (const part of ['ISC terms (Lucide)', 'Lucide notice', 'Loro MIT terms', 'Copyright (c) Meta\nMIT terms', 'Alpha MIT terms', 'Alpha notice']) {
       expect(text).toContain(part)
     }
