@@ -264,7 +264,7 @@ jobs:
 
       - name: Restore the engine
         id: engine-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           key: ${{ steps.engine-key.outputs.key }}
           path: |
@@ -309,7 +309,7 @@ jobs:
 
       - name: Save the engine
         if: steps.engine-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           key: ${{ steps.engine-key.outputs.key }}
           path: |
@@ -423,7 +423,7 @@ jobs:
           ref: ${{ inputs.ref }}
 
       - name: Get the engine and the build
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: engine
           path: kition-${{ inputs.kit }}
