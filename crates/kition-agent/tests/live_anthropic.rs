@@ -1,6 +1,6 @@
 //! An agent turn against the real Anthropic Messages API that calls one kit
 //! tool. Ignored by default: it costs a few cents, needs a key, and real-model
-//! runs happen only when the owner starts them (F-QA-16).
+//! runs happen only when a maintainer starts them.
 //!
 //! Put the key in a file outside the repository (never in the command line or
 //! the repository), build the mock kit, then run:
