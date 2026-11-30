@@ -245,7 +245,34 @@ jobs:
           repository: ${{ inputs.repository }}
           ref: ${{ inputs.ref }}
 
+      # The engine is the slow part of the build and depends only on the kit's Rust side: its key
+      # hashes every tracked file outside web/, cases/ and docs/ (Rust code, Cargo files, assets),
+      # the web/ files the engine build reads, the fonts checkout and wasm-pack's version. A run
+      # whose key is cached skips Rust, wasm-pack and the engine build; only the editor is built.
+      - name: The engine's key
+        id: engine-key
+        run: |
+          set -euo pipefail
+          sum="$({
+            git -C "kition-$KIT" ls-files -s -- . ':!web' ':!cases' ':!docs' ':!*.md'
+            git -C "kition-$KIT" ls-files -s -- web/package.json web/pnpm-lock.yaml web/scripts web/build-engine.sh 2>/dev/null || true
+            git -C kition-fonts rev-parse HEAD 2>/dev/null || true
+            echo "$WASM_PACK_VERSION"
+          } | sha256sum | cut -c1-40)"
+          echo "key=engine-v1-$KIT-$sum" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the engine
+        id: engine-cache
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.engine-key.outputs.key }}
+          path: |
+            kition-${{ inputs.kit }}/web/public/engine/
+            kition-${{ inputs.kit }}/web/public/fonts/
+            kition-${{ inputs.kit }}/engine/
+
       - name: Setup Rust
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
@@ -253,17 +280,20 @@ jobs:
       # A runner pool's repository holds all 16 kits' caches, so its keys carry the kit's name
       # (else one kit could restore another's target/); a kit's own repository keeps its keys.
       - name: Cache Rust builds
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: kition-${{ inputs.kit }} -> target
           key: ${{ inputs.repository != '' && inputs.kit || '' }}
 
       - name: Setup wasm-pack
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         run: curl -fsSL https://github.com/rustwasm/wasm-pack/releases/download/${WASM_PACK_VERSION}/wasm-pack-${WASM_PACK_VERSION}-x86_64-unknown-linux-musl.tar.gz | tar -xz --strip-components=1 -C "$HOME/.cargo/bin" "wasm-pack-${WASM_PACK_VERSION}-x86_64-unknown-linux-musl/wasm-pack"
 
       # C code in the engines' dependencies (psm's assembly, through loro) is compiled for wasm32
       # with the runner's LLVM.
       - name: Use LLVM for wasm32 C code
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         run: |
           llvm="$(ls -d /usr/lib/llvm-*/bin | sort -V | tail -n 1)"
           echo "CC_wasm32_unknown_unknown=$llvm/clang" >> "$GITHUB_ENV"
@@ -273,7 +303,18 @@ jobs:
         run: pnpm --dir "kition-$KIT/web" install --frozen-lockfile
 
       - name: Build the engine
+        if: steps.engine-cache.outputs.cache-hit != 'true'
         run: pnpm --dir "kition-$KIT/web" run engine
+
+      - name: Save the engine
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.engine-key.outputs.key }}
+          path: |
+            kition-${{ inputs.kit }}/web/public/engine/
+            kition-${{ inputs.kit }}/web/public/fonts/
+            kition-${{ inputs.kit }}/engine/
 
       - name: Build the editor
         run: pnpm --dir "kition-$KIT/web" run build
