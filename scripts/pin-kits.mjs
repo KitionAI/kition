@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Pins kit packages published on npm in kits/kits.lock.json (docs/kits.md, section 4b).
 //
-//   node scripts/pin-kits.mjs board cad@0.1.1   pin these kits: the version given, else the latest
+//   node scripts/pin-kits.mjs board cad@0.1.0   pin these kits: the version given, else the latest
 //   node scripts/pin-kits.mjs --all             pin the latest of every kit in kits/modules.json
 //   ... --dry-run                               print the entries instead of writing them
 //   ... --lock <file>                           write (and check) another lock file

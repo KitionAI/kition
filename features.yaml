@@ -427,7 +427,7 @@ features:
       - scripts/lib/kitPackages.spec.ts
       - scripts/lib/fixtures/kitionstage-packages.json
       - docs/kits.md
-    gap: kits/kits.lock.json still holds the GitHub Release pins of the kits' earlier packages, which the code no longer reads, until the 16 kits are published as @kition/<kit> 0.1.0 and pinned with node scripts/pin-kits.mjs --all; until then make kit-fetch fails. The pins are checked against the real metadata of note 0.1.5 and html 0.1.3 on @kitionstage (fixtures, fake tarballs) and by hand against npm (pin-kits --dry-run, fetch-kits --lock --kits-dir --headless).
+    gap: kits/kits.lock.json still holds the GitHub Release pins of the kits' earlier packages, which the code no longer reads, until the 16 kits are published as @kition/<kit> 0.1.0 and pinned with node scripts/pin-kits.mjs --all; until then make kit-fetch fails. The pins are checked against the registry metadata of note and html 0.1.0 on @kitionstage (fixtures, fake tarballs) and by hand against npm (pin-kits --dry-run, fetch-kits --lock --kits-dir --headless).
     cases:
       - kition.kits.npm-lock/entry-format
     since: "2026-11-21"

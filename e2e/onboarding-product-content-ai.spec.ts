@@ -12,7 +12,7 @@ const OTHER_PIXEL = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP
 const stage = (kit: FrameLocator) => kit.locator('.data-inline-grid-canvas [data-ktable-grid-stage="true"]')
 /** The grid's first row's buttons sit this far below the stage's top: under the 32 px header, 4 px into the cell, at their middle. */
 const FIRST_ROW_BUTTONS = 32 + 4 + 9
-/** The AI regenerate button's side (the 0.5.0 grid draws it 18 px wide); the row's own control at its start is wider. */
+/** The AI regenerate button's side (the grid draws it 18 px wide); the row's own control at its start is wider. */
 const AI_BUTTON = 18
 
 /**

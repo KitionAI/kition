@@ -64,11 +64,11 @@ describe('renderKitPackageNotices', () => {
     const packages = readBundledPackages([react, icons, editor, react])
     const text = renderKitPackageNotices({
       kitName: 'Note',
-      version: '0.1.2',
+      version: '0.1.0',
       packages,
       crates: [await crate('alpha', 'MIT OR Apache-2.0', { 'LICENSE-MIT': 'Alpha MIT terms', NOTICE: 'Alpha notice' })],
     })
-    expect(text).toContain('Third-Party Notices: the Note kit package 0.1.2')
+    expect(text).toContain('Third-Party Notices: the Note kit package 0.1.0')
     expect(text).toContain('3 npm packages are bundled into its editor (assets/).')
     expect(text).toContain('@kition/sdk 0.1.0\nLicense: Apache-2.0\nLicense text: N1, N2')
     expect(text).toContain('@kition/tessera 0.1.0\nLicense: Apache-2.0\nLicense text: N1, N3, N4')
@@ -83,7 +83,7 @@ describe('renderKitPackageNotices', () => {
     const fastdom = await npmPackage('fastdom', '1.0.12', 'MIT', {})
     const dompurify = await npmPackage('dompurify', '3.4.17', '(MPL-2.0 OR Apache-2.0)', { LICENSE: 'Apache terms', 'LICENSE-MPL': 'MPL terms' })
     const khroma = await npmPackage('khroma', '2.1.0', null, { license: 'MIT terms' })
-    const text = renderKitPackageNotices({ kitName: 'Note', version: '0.1.2', packages: readBundledPackages([fastdom, dompurify, khroma]), crates: [] })
+    const text = renderKitPackageNotices({ kitName: 'Note', version: '0.1.0', packages: readBundledPackages([fastdom, dompurify, khroma]), crates: [] })
     expect(text).toContain('Copyright (c) 2016 Wilson Page')
     expect(text).toMatch(/^dompurify 3\.4\.17\nLicense: \(MPL-2\.0 OR Apache-2\.0\)\nUsed under: Apache-2\.0\n/m)
     expect(text).not.toContain('MPL terms')
@@ -92,13 +92,13 @@ describe('renderKitPackageNotices', () => {
 
   it('fails when a bundled package ships no licence text', async () => {
     const bare = await npmPackage('bare', '1.0.0', 'MIT', {})
-    expect(() => renderKitPackageNotices({ kitName: 'Note', version: '0.1.2', packages: readBundledPackages([bare]), crates: [] }))
+    expect(() => renderKitPackageNotices({ kitName: 'Note', version: '0.1.0', packages: readBundledPackages([bare]), crates: [] }))
       .toThrow(/ship no licence text[^]*bare 1\.0\.0/)
   })
 
   it('fails on a bundled package under a licence that is not accepted', async () => {
     const copyleft = await npmPackage('copyleft', '2.0.0', 'GPL-3.0-only', { LICENSE: 'GPL terms' })
-    expect(() => renderKitPackageNotices({ kitName: 'Note', version: '0.1.2', packages: readBundledPackages([copyleft]), crates: [] }))
+    expect(() => renderKitPackageNotices({ kitName: 'Note', version: '0.1.0', packages: readBundledPackages([copyleft]), crates: [] }))
       .toThrow(/copyleft 2\.0\.0 \(GPL-3\.0-only\)/)
   })
 })

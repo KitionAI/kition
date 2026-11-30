@@ -27,16 +27,16 @@ const STAGE = '@kitionstage'
 
 type Metadata = { name: string; version: string; dist: { integrity: string; tarball?: string }; kition: Record<string, unknown> & { build: Record<string, string> } }
 
-/** The real registry metadata of note 0.1.5 (five platforms) and html 0.1.3 (darwin-arm64 only) on @kitionstage. */
+/** The registry metadata of note 0.1.0 (five platforms) and html 0.1.0 (darwin-arm64 only) on @kitionstage. */
 const REAL: Record<string, Metadata> = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'kitionstage-packages.json'), 'utf8')).packages
 const real = (name: string): Metadata => structuredClone(REAL[name])
 const noteBuild = real(`${STAGE}/note`).kition.build
 const commits = { commit: noteBuild.commit, sdkCommit: noteBuild.sdkCommit, tesseraCommit: noteBuild.tesseraCommit, fontsCommit: noteBuild.fontsCommit }
 
-/** note 0.1.5 pinned on npm as the registry has it: npm's integrity of each tarball, sizes as published. */
+/** note 0.1.0 pinned on npm as the registry has it: npm's integrity of each tarball, sizes as published. */
 const notePin = {
   scope: STAGE,
-  version: '0.1.5',
+  version: '0.1.0',
   ...commits,
   editor: { integrity: REAL[`${STAGE}/note`].dist.integrity, size: 12_000_000 },
   platforms: Object.fromEntries(PLATFORMS.map((platform: string) => [platform, { integrity: REAL[`${STAGE}/note-${platform}`].dist.integrity, size: 9_000_000 }])),
@@ -74,7 +74,7 @@ function tarball(files: Record<string, string>, top = 'package') {
   return fs.readFileSync(path.join(stage, 'out.tgz'))
 }
 
-const kitUi = (version = '0.1.5', commit = commits.commit) => JSON.stringify({ kitId: 'kit.note', version, commit, entry: 'index.html' })
+const kitUi = (version = '0.1.0', commit = commits.commit) => JSON.stringify({ kitId: 'kit.note', version, commit, entry: 'index.html' })
 /** The note editor package's tarball: package/package.json and package/note-ui/. */
 const editorTarball = (manifest: object = real(`${STAGE}/note`), files: Record<string, string> = { 'note-ui/kit-ui.json': kitUi(), 'note-ui/index.html': '<!doctype html>' }) =>
   tarball({ 'package.json': JSON.stringify(manifest), ...files })
@@ -96,7 +96,7 @@ describe('the lock entries', () => {
   }
 
   it('reads pins of real packages (all five platforms, or one)', () => {
-    const html = { scope: STAGE, version: '0.1.3', ...commits, editor: { integrity: REAL[`${STAGE}/html`].dist.integrity, size: 11_000_000 }, platforms: { 'darwin-arm64': { integrity: REAL[`${STAGE}/html-darwin-arm64`].dist.integrity, size: 8_000_000 } } }
+    const html = { scope: STAGE, version: '0.1.0', ...commits, editor: { integrity: REAL[`${STAGE}/html`].dist.integrity, size: 11_000_000 }, platforms: { 'darwin-arm64': { integrity: REAL[`${STAGE}/html-darwin-arm64`].dist.integrity, size: 8_000_000 } } }
     write({ note: notePin, html })
     expect(Object.keys(readKitLockFile(lockFile()))).toEqual(['note', 'html'])
   })
@@ -119,24 +119,24 @@ describe('the lock entries', () => {
 
   it('writes entries replacing or adding kits, its comment first and the kits sorted, making a missing file', () => {
     writeKitLockFile(lockFile(), { note: notePin })
-    writeKitLockFile(lockFile(), { cad: { ...notePin, scope: '@kition' }, note: { ...notePin, version: '0.1.6' } })
+    writeKitLockFile(lockFile(), { cad: { ...notePin, scope: '@kition' }, note: { ...notePin, version: '0.1.1' } })
     const text = fs.readFileSync(lockFile(), 'utf8')
     expect(Object.keys(JSON.parse(text))).toEqual(['$comment', 'cad', 'note'])
     expect(JSON.parse(text).$comment).toMatch(/<scope>\/<kit> and <scope>\/<kit>-<platform>/)
-    expect(JSON.parse(text).note.version).toBe('0.1.6')
+    expect(JSON.parse(text).note.version).toBe('0.1.1')
     expect(text.endsWith('}\n')).toBe(true)
   })
 })
 
 describe('registry metadata', () => {
   it("takes the real editor package's version, integrity and build commits in its scope", () => {
-    expect(editorMetadata('note', real(`${STAGE}/note`), { scope: STAGE, version: '0.1.5' })).toEqual({ version: '0.1.5', integrity: REAL[`${STAGE}/note`].dist.integrity, commits })
-    expect(editorMetadata('html', real(`${STAGE}/html`), { scope: STAGE }).version).toBe('0.1.3')
+    expect(editorMetadata('note', real(`${STAGE}/note`), { scope: STAGE, version: '0.1.0' })).toEqual({ version: '0.1.0', integrity: REAL[`${STAGE}/note`].dist.integrity, commits })
+    expect(editorMetadata('html', real(`${STAGE}/html`), { scope: STAGE }).version).toBe('0.1.0')
   })
 
   it("refuses metadata of another scope's name, version, kit or role, or without every build commit", () => {
     expect(() => editorMetadata('note', real(`${STAGE}/note`), { scope: '@kition' })).toThrow(/name @kitionstage\/note instead of @kition\/note/)
-    expect(() => editorMetadata('note', real(`${STAGE}/note`), { scope: STAGE, version: '0.1.4' })).toThrow(/version 0\.1\.5 instead of 0\.1\.4/)
+    expect(() => editorMetadata('note', real(`${STAGE}/note`), { scope: STAGE, version: '0.1.1' })).toThrow(/version 0\.1\.0 instead of 0\.1\.1/)
     expect(() => editorMetadata('html', real(`${STAGE}/note`), { scope: STAGE })).toThrow(/name @kitionstage\/note instead of @kitionstage\/html.*kition field of kit note/)
     expect(() => editorMetadata('note', { ...real(`${STAGE}/note-linux-x64`), name: `${STAGE}/note` }, { scope: STAGE })).toThrow(/kition\.role headless instead of ui/)
     const noFonts = real(`${STAGE}/note`)
@@ -145,7 +145,7 @@ describe('registry metadata', () => {
   })
 
   it("checks a real headless package belongs to the editor's build", () => {
-    const at = { scope: STAGE, version: '0.1.5', commit: commits.commit }
+    const at = { scope: STAGE, version: '0.1.0', commit: commits.commit }
     expect(headlessMetadata('note', 'linux-x64', real(`${STAGE}/note-linux-x64`), at)).toBe(REAL[`${STAGE}/note-linux-x64`].dist.integrity)
     expect(() => headlessMetadata('note', 'linux-x64', real(`${STAGE}/note-linux-x64`), { ...at, commit: '9'.repeat(40) })).toThrow(/kition\.build\.commit f\w+ instead of the editor's 9{40}/)
     expect(() => headlessMetadata('note', 'darwin-x64', real(`${STAGE}/note-linux-x64`), at)).toThrow(/name @kitionstage\/note-linux-x64 instead of @kitionstage\/note-darwin-x64.*kition\.platform linux-x64 instead of darwin-x64/)
@@ -173,47 +173,47 @@ describe('pinKit', () => {
     return { routes, sizes }
   }
 
-  it('pins the editor and the five platforms of note 0.1.5 with their integrity and tarball size', async () => {
-    const { routes, sizes } = registryOf('note', '0.1.5')
+  it('pins the editor and the five platforms of note 0.1.0 with their integrity and tarball size', async () => {
+    const { routes, sizes } = registryOf('note', '0.1.0')
     const { asked, fetchImpl } = fakeFetch(routes)
-    const { registry, entry, missing } = await pinKit('note', '0.1.5', [A], { scope: STAGE, fetchImpl })
+    const { registry, entry, missing } = await pinKit('note', '0.1.0', [A], { scope: STAGE, fetchImpl })
     expect(registry).toBe(A)
     expect(missing).toEqual([])
     expect(Object.keys(entry)).toEqual(['scope', 'version', 'commit', 'sdkCommit', 'tesseraCommit', 'fontsCommit', 'editor', 'platforms'])
-    expect(entry).toMatchObject({ scope: STAGE, version: '0.1.5', ...commits })
+    expect(entry).toMatchObject({ scope: STAGE, version: '0.1.0', ...commits })
     expect(entry.editor).toEqual({ integrity: expect.stringMatching(/^sha512-/), size: sizes[`${STAGE}/note`] })
     expect(Object.keys(entry.platforms)).toEqual(PLATFORMS)
     expect(entry.platforms['win32-x64'].size).toBe(sizes[`${STAGE}/note-win32-x64`])
-    expect(asked).toContain(`${A}@kitionstage/note-linux-x64/-/note-linux-x64-0.1.5.tgz`)
+    expect(asked).toContain(`${A}@kitionstage/note-linux-x64/-/note-linux-x64-0.1.0.tgz`)
     // What it pins reads back as a lock entry.
     writeKitLockFile(path.join(work, 'lock.json'), { note: entry })
     expect(readKitLockFile(path.join(work, 'lock.json')).note).toEqual(entry)
   })
 
-  it("pins html 0.1.3's latest with the one platform npm has, naming the others", async () => {
-    const { fetchImpl } = fakeFetch(registryOf('html', '0.1.3').routes)
+  it("pins html 0.1.0's latest with the one platform npm has, naming the others", async () => {
+    const { fetchImpl } = fakeFetch(registryOf('html', '0.1.0').routes)
     const { entry, missing } = await pinKit('html', undefined, [A], { scope: STAGE, fetchImpl })
-    expect(entry.version).toBe('0.1.3')
+    expect(entry.version).toBe('0.1.0')
     expect(Object.keys(entry.platforms)).toEqual(['darwin-arm64'])
     expect(missing).toEqual(['darwin-x64', 'linux-arm64', 'linux-x64', 'win32-x64'])
   })
 
   it('takes the scope from KITION_NPM_SCOPE', async () => {
     vi.stubEnv('KITION_NPM_SCOPE', STAGE)
-    const { fetchImpl } = fakeFetch(registryOf('html', '0.1.3').routes)
-    expect((await pinKit('html', '0.1.3', [A], { fetchImpl })).entry.scope).toBe(STAGE)
+    const { fetchImpl } = fakeFetch(registryOf('html', '0.1.0').routes)
+    expect((await pinKit('html', '0.1.0', [A], { fetchImpl })).entry.scope).toBe(STAGE)
   })
 
   it("refuses tarballs whose bytes are not npm's integrity", async () => {
-    const { fetchImpl } = fakeFetch(registryOf('note', '0.1.5', { realIntegrity: true }).routes)
-    await expect(pinKit('note', '0.1.5', [A], { scope: STAGE, fetchImpl })).rejects.toThrow(/@kitionstage\/note@0\.1\.5: no registry has it[\s\S]*its tarball's integrity is sha512-\S+, not sha512-JUzmH0/)
+    const { fetchImpl } = fakeFetch(registryOf('note', '0.1.0', { realIntegrity: true }).routes)
+    await expect(pinKit('note', '0.1.0', [A], { scope: STAGE, fetchImpl })).rejects.toThrow(/@kitionstage\/note@0\.1\.0: no registry has it[\s\S]*its tarball's integrity is sha512-\S+, not sha512-JUzmH0/)
   })
 
   it('fails rather than leave a platform out when a registry cannot be asked about it', async () => {
-    const { routes } = registryOf('html', '0.1.3')
-    routes[metadataUrl(A, `${STAGE}/html-linux-x64`, '0.1.3')] = () => new Response('busy', { status: 503 })
+    const { routes } = registryOf('html', '0.1.0')
+    routes[metadataUrl(A, `${STAGE}/html-linux-x64`, '0.1.0')] = () => new Response('busy', { status: 503 })
     const { fetchImpl } = fakeFetch(routes)
-    await expect(pinKit('html', '0.1.3', [A, B], { scope: STAGE, fetchImpl })).rejects.toThrow(/@kitionstage\/html-linux-x64@0\.1\.3: no registry has it[\s\S]*HTTP 503/)
+    await expect(pinKit('html', '0.1.0', [A, B], { scope: STAGE, fetchImpl })).rejects.toThrow(/@kitionstage\/html-linux-x64@0\.1\.0: no registry has it[\s\S]*HTTP 503/)
   })
 
   it('fails when no registry has the version', async () => {
@@ -238,13 +238,13 @@ describe('kitPackageProblem', () => {
   })
 
   it("stamps a pin's scope, version, editor integrity and build", () => {
-    expect(publishedKitPackageStamp({ ...notePin, extra: true })).toEqual({ scope: STAGE, version: '0.1.5', integrity: notePin.editor.integrity, ...commits })
+    expect(publishedKitPackageStamp({ ...notePin, extra: true })).toEqual({ scope: STAGE, version: '0.1.0', integrity: notePin.editor.integrity, ...commits })
   })
 
   it('rejects a package without a stamp, or a local build of the pinned version and commit', () => {
     expect(kitPackageProblem(kitsDir, 'note', notePin)).toMatch(/not a fetched package/)
     stamp({ local: true, kitCommit: commits.commit, sdkCommit: commits.sdkCommit, builtAt: '2026-01-01T00:00:00Z' })
-    expect(kitPackageProblem(kitsDir, 'note', notePin)).toMatch(/a local build .*, not the published @kitionstage\/note@0\.1\.5/)
+    expect(kitPackageProblem(kitsDir, 'note', notePin)).toMatch(/a local build .*, not the published @kitionstage\/note@0\.1\.0/)
   })
 
   it('rejects a stamp that differs from the lock or is of another scope', () => {
@@ -257,7 +257,7 @@ describe('kitPackageProblem', () => {
   it('checks only kit-ui.json without the stamp check, and reports a missing package', () => {
     stamp({ local: true })
     expect(kitPackageProblem(kitsDir, 'note', notePin, { stamp: false })).toBeNull()
-    expect(kitPackageProblem(kitsDir, 'note', { ...notePin, version: '0.1.6' }, { stamp: false })).toMatch(/0\.1\.5 .* instead of 0\.1\.6/)
+    expect(kitPackageProblem(kitsDir, 'note', { ...notePin, version: '0.1.1' }, { stamp: false })).toMatch(/0\.1\.0 .* instead of 0\.1\.1/)
     expect(kitPackageProblem(kitsDir, 'html', notePin)).toMatch(/html: not in/)
   })
 })
@@ -276,18 +276,18 @@ describe('fetching a pin', () => {
     fs.mkdirSync(path.join(kitsDir, 'note-ui'), { recursive: true })
     fs.writeFileSync(path.join(kitsDir, 'note-ui', 'stale.js'), 'old')
     const { asked, fetchImpl } = fakeFetch({
-      [tarballUrl(A, `${STAGE}/note`, '0.1.5')]: () => new Response(Buffer.from('a mirror with other bytes')),
-      [tarballUrl(B, `${STAGE}/note`, '0.1.5')]: () => new Response(bytes),
+      [tarballUrl(A, `${STAGE}/note`, '0.1.0')]: () => new Response(Buffer.from('a mirror with other bytes')),
+      [tarballUrl(B, `${STAGE}/note`, '0.1.0')]: () => new Response(bytes),
     })
     expect(await fetchKitPackage('note', pinned, kitsDir, [A, B], fetchImpl)).toBe(B)
-    expect(asked).toEqual([`${A}@kitionstage/note/-/note-0.1.5.tgz`, `${B}@kitionstage/note/-/note-0.1.5.tgz`])
+    expect(asked).toEqual([`${A}@kitionstage/note/-/note-0.1.0.tgz`, `${B}@kitionstage/note/-/note-0.1.0.tgz`])
     expect(fs.readdirSync(path.join(kitsDir, 'note-ui')).sort()).toEqual([KIT_PACKAGE_STAMP, 'index.html', 'kit-ui.json'])
     expect(kitPackageProblem(kitsDir, 'note', pinned)).toBeNull()
   })
 
   it('refuses bytes of another size, and leaves the folder as it was when no registry serves the pinned bytes', async () => {
     const bytes = editorTarball()
-    const { fetchImpl } = fakeFetch({ [tarballUrl(A, `${STAGE}/note`, '0.1.5')]: () => new Response(bytes) })
+    const { fetchImpl } = fakeFetch({ [tarballUrl(A, `${STAGE}/note`, '0.1.0')]: () => new Response(bytes) })
     await expect(fetchKitPackage('note', { ...pinOf(bytes), editor: { integrity: integrityOf(bytes), size: bytes.length + 1 } }, kitsDir, [A], fetchImpl)).rejects.toThrow(
       new RegExp(`${bytes.length} bytes; the lock pins ${bytes.length + 1}`),
     )
@@ -303,7 +303,7 @@ describe('fetching a pin', () => {
     const other = real(`${STAGE}/note`)
     other.kition.build.sdkCommit = '9'.repeat(40)
     expect(() => unpackKitPackage(editorTarball(other), kitsDir, 'note', notePin)).toThrow(/kition\.build\.sdkCommit 9{40}/)
-    expect(() => unpackKitPackage(editorTarball(real(`${STAGE}/note`), { 'note-ui/kit-ui.json': kitUi('0.1.5', '8'.repeat(40)) }), kitsDir, 'note', notePin)).toThrow(/0\.1\.5 \(8{40}\) instead of 0\.1\.5/)
+    expect(() => unpackKitPackage(editorTarball(real(`${STAGE}/note`), { 'note-ui/kit-ui.json': kitUi('0.1.0', '8'.repeat(40)) }), kitsDir, 'note', notePin)).toThrow(/0\.1\.0 \(8{40}\) instead of 0\.1\.0/)
     expect(fs.existsSync(path.join(kitsDir, 'note-ui', KIT_PACKAGE_STAMP))).toBe(false)
   })
 
@@ -313,7 +313,7 @@ describe('fetching a pin', () => {
     for (const platform of ['linux-x64', 'win32-x64']) {
       const bytes = headlessTarball(platform)
       platforms[platform] = { integrity: integrityOf(bytes), size: bytes.length }
-      routes[tarballUrl(A, `${STAGE}/note-${platform}`, '0.1.5')] = () => new Response(bytes)
+      routes[tarballUrl(A, `${STAGE}/note-${platform}`, '0.1.0')] = () => new Response(bytes)
     }
     const dir = path.join(work, 'headless')
     const { fetchImpl } = fakeFetch(routes)
@@ -324,9 +324,9 @@ describe('fetching a pin', () => {
 
   it("refuses a platform package that is another platform's", async () => {
     const bytes = headlessTarball('linux-x64', real(`${STAGE}/note-darwin-x64`))
-    const { fetchImpl } = fakeFetch({ [tarballUrl(A, `${STAGE}/note-linux-x64`, '0.1.5')]: () => new Response(bytes) })
+    const { fetchImpl } = fakeFetch({ [tarballUrl(A, `${STAGE}/note-linux-x64`, '0.1.0')]: () => new Response(bytes) })
     await expect(fetchHeadlessPackages('note', { ...notePin, platforms: { 'linux-x64': { integrity: integrityOf(bytes), size: bytes.length } } }, work, [A], fetchImpl)).rejects.toThrow(
-      /@kitionstage\/note-linux-x64@0\.1\.5: differs from the lock \(name @kitionstage\/note-darwin-x64, kition\.platform darwin-x64\)/,
+      /@kitionstage\/note-linux-x64@0\.1\.0: differs from the lock \(name @kitionstage\/note-darwin-x64, kition\.platform darwin-x64\)/,
     )
   })
 })

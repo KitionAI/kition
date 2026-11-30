@@ -27,7 +27,7 @@ async function render() {
   container = document.createElement('div')
   document.body.appendChild(container)
   root = createRoot(container)
-  await act(async () => root!.render(<DocumentSchemaBanner path="Slide.kslide" kitName="Slide" kitVersion="0.5.0" />))
+  await act(async () => root!.render(<DocumentSchemaBanner path="Slide.kslide" kitName="Slide" kitVersion="0.1.0" />))
   return container
 }
 
@@ -44,7 +44,7 @@ describe('DocumentSchemaBanner', () => {
     await act(async () => setDocumentSchemaNotice('Slide.kslide', { kit: 'kit.slide', needs: 4, reads: 3 }))
     expect(banner()?.textContent).toContain('This document was edited with a newer Slide. Update to keep editing.')
     expect(container!.querySelector('[data-testid="document-schema-versions"]')?.textContent).toBe(
-      'This Kition has Slide 0.5.0, which reads documents up to version 3; this one needs version 4.',
+      'This Kition has Slide 0.1.0, which reads documents up to version 3; this one needs version 4.',
     )
   })
 

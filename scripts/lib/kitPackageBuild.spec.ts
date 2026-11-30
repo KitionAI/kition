@@ -256,7 +256,7 @@ describe('publishPlan in another npm scope (KITION_NPM_SCOPE)', () => {
 })
 
 describe('waitUntilVisible (after every publish returned)', () => {
-  const VERSION = '0.1.5'
+  const VERSION = '0.1.0'
   const MIN = 60_000
   const bytesOf = (name: string) => Buffer.from(`the tarball of ${name}`)
   const integrityOf = (bytes: Buffer) => `sha512-${crypto.createHash('sha512').update(bytes).digest('base64')}`
@@ -350,16 +350,16 @@ describe('waitUntilVisible (after every publish returned)', () => {
     expect(message).toMatch(/^@kitionstage\/note WERE published .* within 40 min\./)
     expect(message).toMatch(/Re-running this job publishes nothing again/)
     expect(publishSummary(result, 40 * MIN)).toEqual([
-      '- `@kitionstage/note-linux-x64@0.1.5`: published, visible after 0 min',
-      '- `@kitionstage/note-win32-x64@0.1.5`: published, visible after 0 min',
-      '- `@kitionstage/note@0.1.5`: published, not shown yet after 40 min',
+      '- `@kitionstage/note-linux-x64@0.1.0`: published, visible after 0 min',
+      '- `@kitionstage/note-win32-x64@0.1.0`: published, visible after 0 min',
+      '- `@kitionstage/note@0.1.0`: published, not shown yet after 40 min',
     ])
   })
 
   it('stops when npm shows a version with other bytes, also one it refused to publish again', async () => {
     const other = `sha512-${'A'.repeat(86)}==`
     const { io } = fakeRegistry({ '@kitionstage/note': { integrity: other } })
-    await expect(waitUntilVisible({ packages: entries(), registry: REGISTRY, limitMs: 40 * MIN }, io)).rejects.toThrow(/@kitionstage\/note@0\.1\.5 is on .* with the integrity sha512-A+==.* published once and never replaced/)
+    await expect(waitUntilVisible({ packages: entries(), registry: REGISTRY, limitMs: 40 * MIN }, io)).rejects.toThrow(/@kitionstage\/note@0\.1\.0 is on .* with the integrity sha512-A+==.* published once and never replaced/)
     const refused = await waitUntilVisible({ packages: entries('refused'), registry: REGISTRY, limitMs: 40 * MIN }, io).catch((error: Error) => error)
     expect(String(refused)).toMatch(/npm refused this run's publish of it/)
   })
@@ -369,9 +369,9 @@ describe('waitUntilVisible (after every publish returned)', () => {
     const packages = [{ ...entries('present')[0] }, { ...entries('refused')[1] }, { ...entries('published')[2] }]
     const result = await waitUntilVisible({ packages, registry: REGISTRY, limitMs: 40 * MIN }, io)
     expect(publishSummary(result, 40 * MIN)).toEqual([
-      '- `@kitionstage/note-linux-x64@0.1.5`: already there',
-      '- `@kitionstage/note-win32-x64@0.1.5`: already published by an earlier run (npm refused a second publish), visible after 0 min',
-      '- `@kitionstage/note@0.1.5`: published, visible after 13 min',
+      '- `@kitionstage/note-linux-x64@0.1.0`: already there',
+      '- `@kitionstage/note-win32-x64@0.1.0`: already published by an earlier run (npm refused a second publish), visible after 0 min',
+      '- `@kitionstage/note@0.1.0`: published, visible after 13 min',
     ])
   })
 
@@ -385,10 +385,10 @@ describe('kit-package-build.mjs', () => {
   const cli = (...args: string[]) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' })
 
   it('waits for the packages of outcomes.jsonl and fails at the limit naming the ones pending', () => {
-    const tarball = path.join(work, 'note-0.1.5.tgz')
+    const tarball = path.join(work, 'note-0.1.0.tgz')
     fs.writeFileSync(tarball, 'tarball bytes')
     const outcomes = path.join(work, 'outcomes.jsonl')
-    fs.writeFileSync(outcomes, `${JSON.stringify({ file: tarball, name: '@kitionstage/note', version: '0.1.5', outcome: 'published' })}\n`)
+    fs.writeFileSync(outcomes, `${JSON.stringify({ file: tarball, name: '@kitionstage/note', version: '0.1.0', outcome: 'published' })}\n`)
     const summary = path.join(work, 'summary.md')
     // Nothing answers on port 9: the package stays pending, and a limit of 0 ends after one check.
     const result = spawnSync(process.execPath, [CLI, 'wait', '--outcomes', outcomes, '--registry', 'http://127.0.0.1:9/', '--minutes', '0'], {
@@ -398,7 +398,7 @@ describe('kit-package-build.mjs', () => {
     expect(result.status).toBe(1)
     expect(result.stdout).toMatch(/^\[0 min\] 0 of 1 shown with their bytes; pending: @kitionstage\/note \(/)
     expect(result.stderr).toMatch(/@kitionstage\/note WERE published/)
-    expect(fs.readFileSync(summary, 'utf8')).toBe('- `@kitionstage/note@0.1.5`: published, not shown yet after 0 min\n')
+    expect(fs.readFileSync(summary, 'utf8')).toBe('- `@kitionstage/note@0.1.0`: published, not shown yet after 0 min\n')
     expect(cli('wait', '--outcomes', outcomes, '--registry', 'http://127.0.0.1:9/', '--minutes', 'soon').status).toBe(1)
   })
 

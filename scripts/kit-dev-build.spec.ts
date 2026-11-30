@@ -135,7 +135,7 @@ describe.skipIf(process.platform === 'win32')('kit-dev-build', () => {
   it('rebuilds a part whose output is gone or was replaced', async () => {
     const { root, kit, run, built } = await setup()
     run(true)
-    await writeFile(join(root, 'public', 'kits', 'sheet-ui', '.kition-package.json'), '{"version":"0.4.47"}')
+    await writeFile(join(root, 'public', 'kits', 'sheet-ui', '.kition-package.json'), '{"version":"0.1.0"}')
     expect(built(run(true))).toEqual(['package'])
     const binary = join(kit, 'target', 'debug', 'kition-sheet')
     const later = new Date((await stat(binary)).mtimeMs + 5_000)
