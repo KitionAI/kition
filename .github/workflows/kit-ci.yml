@@ -184,15 +184,16 @@ jobs:
           if [ -n "$BASE" ]; then args+=(--base "$BASE" --head "$HEAD_SHA"); fi
           node kition/scripts/kit-ci-plan.mjs "kition-$KIT" "${args[@]}" | tee -a "$GITHUB_OUTPUT"
 
-      # The test jobs run in Playwright's own image for this version, which has the browsers and
-      # their system packages; a kit without Playwright gets the same image (its tests need Node).
+      # The test jobs run in Kition's kit CI image for this Playwright version, which has the
+      # browsers, their system packages, Rust and xz; a kit without Playwright gets the default
+      # version's image (its tests need Node).
       - name: Which Playwright the kit uses
         id: playwright
         working-directory: kition-${{ inputs.kit }}/web
         run: |
           set -euo pipefail
           version="$(node -p "const p = require('./package.json'); const d = { ...p.dependencies, ...p.devDependencies }; (d['@playwright/test'] || d.playwright || '1.59.1').replace(/^[^0-9]*/, '')")"
-          echo "Playwright $version: mcr.microsoft.com/playwright:v$version-noble"
+          echo "Playwright $version: ghcr.io/kitionai/kit-ci:playwright-$version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
   text:
@@ -394,11 +395,12 @@ jobs:
     if: needs.plan.outputs.text_only != 'true' && needs.plan.outputs.matrix != '{"include":[]}'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    # Playwright's image for the kit's version: Chromium, WebKit and their system packages are in
-    # it, so no job downloads browsers or installs packages. --ipc=host gives Chromium the shared
-    # memory it needs.
+    # Kition's kit CI image for the kit's Playwright version (.github/ci-image, built by
+    # ci-image.yml): Playwright's image (Chromium, WebKit, their system packages) plus Rust with
+    # wasm32, wasm-pack and xz, so no job downloads browsers or installs tools. --ipc=host gives
+    # Chromium the shared memory it needs.
     container:
-      image: mcr.microsoft.com/playwright:v${{ needs.plan.outputs.playwright }}-noble
+      image: ghcr.io/kitionai/kit-ci:playwright-${{ needs.plan.outputs.playwright }}
       options: --ipc=host
     # In a container, run steps default to sh; the steps are written for bash (pipefail, arrays).
     defaults:
