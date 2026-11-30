@@ -42,8 +42,12 @@ and `cargo test --workspace`.
 
 ## Rules
 
-- The local API is unauthenticated: it binds to `127.0.0.1` only and rejects
-  requests whose `Host` header is not loopback.
+- The local API binds to `127.0.0.1` only and rejects requests whose `Host`
+  header is not loopback. Every request carries the per-launch token in the
+  `Kition-Token` header or is a signed URL (`/_signed/...`) made with it; anything
+  else gets `401` before routing. Only a short, tested list of routes stays open
+  (the health probe and the portal sign-in callback); see
+  `crates/kition-http/src/gate.rs`.
 - Contracts in `contracts/runtime/` describe what the renderer relies on.
   Change the contract, the renderer, and the runtime together.
 - Secrets never enter the repository. Signing keys, updater keys, and portal

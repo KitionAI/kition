@@ -19,10 +19,10 @@ Thank you for contributing to Kition.
 
 Read the files that own the affected surface before editing:
 
-- [`AGENTS.md`](../AGENTS.md) for the repository-wide identity, privacy, runtime, and quality
-  rules, and [`docs/quality.md`](../docs/quality.md) for tests, cases, and expected results.
+- [`docs/quality.md`](../docs/quality.md) for tests, cases, and expected results.
 - [`docs/product-ui-style.md`](../docs/product-ui-style.md) and
-  [`docs/design.md`](../docs/design.md) for UI or visual work.
+  [`docs/design.md`](../docs/design.md) for UI or visual work; `product-ui-style.md` wins where
+  the two disagree.
 - [`docs/kition-ui-development.md`](../docs/kition-ui-development.md) for frontend ownership and
   file placement.
 - [`docs/kits.md`](../docs/kits.md) for anything that touches kits.
@@ -32,6 +32,13 @@ Read the files that own the affected surface before editing:
   inspector.
 - [`SECURITY.md`](SECURITY.md) before handling credentials, authentication, updates, or private
   reports.
+
+## Product Name
+
+The product name is **Kition** (kition.ai); the desktop app is **Kition Desktop**. Do not
+introduce a historical product name, slug, package name, module name, app ID, environment prefix,
+database name, or dotfile directory into code or documentation; `python3 scripts/check-branding.py`
+checks it.
 
 ## Where the Code Is
 

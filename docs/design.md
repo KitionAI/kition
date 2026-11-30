@@ -29,6 +29,8 @@ This file holds Kition's brand: the shared rules, the Kition mark, the kit icons
 kit editor frame. The rules for every surface inside the app (the workspace shell, tabs, toolbars,
 tables, settings, the agent and scenario drawers, dark mode, small windows) are in
 [`product-ui-style.md`](product-ui-style.md); where the two disagree, `product-ui-style.md` wins.
+Read both before frontend, CSS, layout, component, or visual review work; where the current UI
+conflicts with them, the UI moves toward the documents.
 The tokens are CSS variables in `src/app/styles.css`; product components read the variables, not
 hex values.
 
