@@ -54,7 +54,7 @@ no window open on the file, the agent uses the headless kit as before.
 The same kit tools serve other harnesses as an MCP server: kition-sdk `crates/kition-kits`
 (`tools.rs`, `mcp.rs`, copied here by `scripts/sync-kit-host.mjs`) with `POST /v1/mcp/kits` on
 the running runtime (`crates/kition-kits-http`; Streamable HTTP, loopback, with the live bridge)
-and the stdio `kition-kits-mcp --workspace <folder>` without Kition (headless kits;
+and the stdio `kition mcp --workspace <folder>` (`@kition/cli`) without Kition (headless kits;
 `--list-kits` lists what it found, `--unified` serves one `kit_<action>` tool set). A kit is found
 from its KHP manifest, never from a table: the kit packages' `kit.json` the desktop shell hands
 the runtime (`public/kits/<kit>-ui/` in development), a `--kits-dir`, or the `kit.json` a headless
@@ -68,7 +68,7 @@ DeepSeek Harness runtime.
 Claude Code gets them as a plugin, kition-sdk `plugins/claude-code/kition-kits` (install with
 `claude plugin marketplace add <kition-sdk>/plugins/claude-code`, then
 `claude plugin install kition-kits@kition`): the MCP server on the project folder (`kition mcp`
-from `@kition/cli`, or `kition-kits-mcp`; `--unified`: one `kit_<action>` tool set routed to the
+from `@kition/cli`; `--unified`: one `kit_<action>` tool set routed to the
 kit by the file's extension), one `<kit>-editing` skill per kit generated from the kit's
 `agent/guide.md` (`node tools/agent-plugin-skills.mjs`, `--check` for drift), and the person's
 draft review (`/kition-kits:drafts-list`, `-compare`, `-merge`, `-discard`; merge and discard only
@@ -1116,11 +1116,7 @@ Kit repository:
    WebAssembly parity check with `KITION_WASM_ENGINE` set, and meet the
    collaboration budgets in section 7 (`tests/perf.rs`). `node
    tools/check-manifest.mjs kit.json --convergence <report.json>` then
-   reports L6. A `ts-worker` engine runs the same scenarios with kition-sdk's
-   TypeScript harness, `@kition/convergence`: a `KitEngineAdapter` subclass
-   over its `kitEngineClass` document in a vitest spec, asserting
-   `report.level6()` and writing `report.toJsonText()` to
-   `KITION_CONVERGENCE_REPORT`.
+   reports L6.
 2c. Implement `KitDocument::check` (kition-sdk `docs/platform/sets/agent.md`, A21–A23): diagnostics with
    stable `<kit>.<name>` codes, a `target`, and a `fix` command hint where
    one exists, errors first, each code covered by a synthetic test. Agents
