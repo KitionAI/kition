@@ -3,7 +3,6 @@
 mod migrate;
 pub mod rows;
 mod schema;
-pub mod seed;
 pub mod users;
 
 use std::path::{Path, PathBuf};
@@ -14,8 +13,6 @@ use kition_core::{AppError, AppResult};
 use r2d2::{Pool, PooledConnection};
 use r2d2_sqlite::SqliteConnectionManager;
 use rusqlite::Connection;
-
-pub use migrate::SCHEMA_VERSION;
 
 const DEFAULT_SQLITE_PATH: &str = "./data/local.db";
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -64,7 +61,7 @@ pub struct Db {
 
 impl Db {
     /// Opens (creating if needed) the database at `path`, restricts it to the
-    /// owner, and brings the schema up to date.
+    /// owner, brings the schema up to date, and makes the local profile.
     pub fn open(path: &str) -> AppResult<Self> {
         let path = PathBuf::from(if path.trim().is_empty() {
             DEFAULT_SQLITE_PATH
@@ -91,7 +88,8 @@ impl Db {
         };
         {
             let mut conn = db.conn()?;
-            migrate::run(&mut conn, &db.path)?;
+            migrate::run(&mut conn)?;
+            users::ensure_local_user(&conn)?;
         }
         Ok(db)
     }
@@ -112,7 +110,8 @@ impl Db {
         };
         {
             let mut conn = db.conn()?;
-            migrate::run(&mut conn, &db.path)?;
+            migrate::run(&mut conn)?;
+            users::ensure_local_user(&conn)?;
         }
         Ok(db)
     }
@@ -154,7 +153,7 @@ impl Db {
 #[cfg(unix)]
 fn restrict_permissions(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
-    // Best effort, like the legacy runtime.
+    // Best effort.
     let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
 }
 
@@ -186,13 +185,13 @@ mod tests {
         });
         let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
         conn.execute(
-            "INSERT INTO oauth_platforms (platform_id, platform_name) VALUES ('x', 'X')",
+            "INSERT INTO desktop_notification_policies (user_id) VALUES (1)",
             [],
         )
         .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(
             seen.lock().map(|v| v.clone()).unwrap_or_default(),
-            vec!["oauth_platforms".to_owned()]
+            vec!["desktop_notification_policies".to_owned()]
         );
     }
 }

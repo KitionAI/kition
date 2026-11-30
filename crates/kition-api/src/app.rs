@@ -48,8 +48,6 @@ impl Deps {
     pub fn auth(&self) -> AuthConfig {
         AuthConfig {
             db: self.db.clone(),
-            jwt_secret: self.config.jwt_secret.clone(),
-            disabled: self.config.disable_auth,
         }
     }
 }
@@ -59,10 +57,6 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
         config.api_token = kition_http::gate::new_token();
     }
     let db = Db::open(&config.sqlite_path)?;
-    if config.auto_seed {
-        let conn = db.conn()?;
-        kition_store::seed::run(&conn)?;
-    }
 
     let upload_dir = absolute(&config.upload_dir)?;
     std::fs::create_dir_all(&upload_dir)?;
@@ -116,7 +110,6 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
 
 pub fn router(deps: &Deps) -> Router {
     let api = Router::new()
-        .merge(crate::system::api_router(deps))
         .merge(kition_ai::models::router(deps.auth()))
         .merge(kition_ai::chat::router(kition_ai::chat::ChatState {
             auth: deps.auth(),
@@ -130,7 +123,6 @@ pub fn router(deps: &Deps) -> Router {
                 ai_gate: deps.ai_gate(),
             },
         ))
-        .merge(kition_ai::usage::router(deps.auth()))
         .merge(kition_kits_http::router(kition_kits_http::KitsState {
             auth: deps.auth(),
             kits: deps.kits.clone(),
@@ -369,7 +361,7 @@ fn absolute(path: &str) -> AppResult<PathBuf> {
     Ok(normalize(&cwd.join(path)))
 }
 
-/// Lexically removes `.` and `..` components, like the legacy runtime.
+/// Lexically removes `.` and `..` components.
 fn normalize(path: &Path) -> PathBuf {
     let mut out = PathBuf::new();
     for component in path.components() {
@@ -512,10 +504,7 @@ mod tests {
         let deps = build_deps(AppConfig {
             name: "test".into(),
             api_prefix: "/api/v1".into(),
-            jwt_secret: "test".into(),
             portal_base_url: "https://kition.ai".into(),
-            disable_auth: true,
-            auto_seed: true,
             sqlite_path: text(root.join("data/test.db")),
             upload_dir: text(root.join("uploads")),
             workspace_dir: text(workspace.clone()),
@@ -705,7 +694,6 @@ mod tests {
             "/",
             "/health",
             "/api/v1/desktop/runtime",
-            "/api/v1/auth/me",
             "/workspace-files/../data/api-token",
             "/workspace-files/%2e%2e/data/api-token",
             "/uploads/../data/api-token",

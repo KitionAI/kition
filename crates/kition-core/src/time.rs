@@ -2,8 +2,7 @@
 //!
 //! Every instant the runtime stores or returns is a Unix timestamp in
 //! milliseconds (`i64`): SQLite columns, HTTP JSON, and files the runtime
-//! writes. Text timestamps written by older runtimes are converted by the
-//! startup migration; [`parse_legacy`] is the only place that reads them.
+//! writes. [`parse_legacy`] is the only place that reads a text timestamp.
 //! The clock and the layouts live in `kition-time`, which builds without the
 //! runtime (for `wasm32` table documents); this module re-exports them.
 

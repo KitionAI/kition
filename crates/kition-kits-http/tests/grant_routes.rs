@@ -61,13 +61,7 @@ fn fixture() -> Fixture {
     }
     let kits = KitManager::new(Some(root.to_path_buf()), Vec::new());
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    kition_store::seed::run(&db.conn().unwrap_or_else(|err| panic!("{err}")))
-        .unwrap_or_else(|err| panic!("{err}"));
-    let auth = AuthConfig {
-        db,
-        jwt_secret: "test".into(),
-        disabled: true,
-    };
+    let auth = AuthConfig { db };
     // The same transport guard the runtime puts in front of every route: the origin checks and
     // the API token gate.
     let app = kition_http::guard(

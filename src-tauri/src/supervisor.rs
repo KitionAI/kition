@@ -94,15 +94,7 @@ impl Supervisor {
             name: "Kition Desktop API".into(),
             version: self.app_version.clone(),
             api_prefix: "/api/v1".into(),
-            // The desktop API is loopback-only and gated by the launch's API token
-            // (`api_token`); user accounts are off, so the secret signs nothing.
-            jwt_secret: uuid::Uuid::new_v4().to_string(),
             portal_base_url: portal_base_url(),
-            disable_auth: true,
-            auto_migrate: true,
-            auto_seed: true,
-            access_token_expire_minutes: 120,
-            refresh_token_expire_days: 7,
             http_port: i64::from(env.backend_port),
             api_token: self.api_token.clone(),
             allowed_origins: self

@@ -35,13 +35,11 @@ htmd = "0.2"
 lol_html = "2"
 aes-gcm = "0.10"
 base64 = "0.22"
-bcrypt = "0.17"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 chrono-tz = "0.10"
 crc32fast = "1"
 hex = "0.4"
 jsonschema = { version = "0.58", default-features = false }
-jsonwebtoken = "9"
 mime_guess = "2"
 parking_lot = { version = "0.12", features = ["arc_lock"] }
 pdf-extract = "0.12"

@@ -71,13 +71,7 @@ fn fixture() -> Option<Fixture> {
         .unwrap_or_else(|err| panic!("{err}"));
     let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(&MOCK, Some(binary))]);
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    kition_store::seed::run(&db.conn().unwrap_or_else(|err| panic!("{err}")))
-        .unwrap_or_else(|err| panic!("{err}"));
-    let auth = AuthConfig {
-        db,
-        jwt_secret: "test".into(),
-        disabled: true,
-    };
+    let auth = AuthConfig { db };
     let app = router(KitsState {
         auth,
         kits: kits.clone(),
@@ -437,13 +431,7 @@ async fn an_in_page_save_writes_only_the_document_it_names() {
         vec![(&MOCK, None), (&OTHER, None)],
     );
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    kition_store::seed::run(&db.conn().unwrap_or_else(|err| panic!("{err}")))
-        .unwrap_or_else(|err| panic!("{err}"));
-    let auth = AuthConfig {
-        db,
-        jwt_secret: "test".into(),
-        disabled: true,
-    };
+    let auth = AuthConfig { db };
     let app = router(KitsState { auth, kits });
     let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap_or_default();
 

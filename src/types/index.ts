@@ -45,25 +45,6 @@ export interface PaginationResponse<T> {
 }
 
 // Workspace data
-export interface User {
-  id: number
-  username: string
-  email: string
-  nickname?: string
-  phone?: string
-  avatar?: string
-  is_active: boolean
-  role: string
-  status?: string
-  daily_quota?: number
-  used_quota?: number
-  total_creations?: number
-  last_login_at?: ApiTimestamp | null
-  last_login_ip?: string
-  created_at: ApiTimestamp
-}
-
-
 export interface AIModel {
   id: number
   user_id: number

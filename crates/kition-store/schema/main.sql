@@ -1,7 +1,6 @@
--- Main database schema (schema version 2).
+-- Main database schema.
 -- Timestamps are Unix milliseconds stored as integers.
--- Captured from the legacy runtime on 2026-10-09, with datetime columns changed to integer.
--- Changes after the capture are made here by hand; the runtime adds missing tables, columns, and indexes at startup.
+-- The runtime adds missing tables, columns, and indexes at startup (src/migrate.rs).
 CREATE TABLE `users` (`id` integer PRIMARY KEY AUTOINCREMENT,`username` text NOT NULL,`email` text NOT NULL,`password_hash` text NOT NULL,`nickname` text,`avatar` text,`phone` text,`role` text DEFAULT "user",`status` text DEFAULT "active",`daily_quota` integer DEFAULT 100,`used_quota` integer DEFAULT 0,`total_creations` integer DEFAULT 0,`last_login_at` integer,`last_login_ip` text,`created_at` integer,`updated_at` integer,`deleted_at` integer);
 CREATE INDEX `idx_users_deleted_at` ON `users`(`deleted_at`);
 CREATE INDEX `idx_users_status` ON `users`(`status`);
@@ -20,18 +19,6 @@ CREATE INDEX `idx_ai_model_usage_logs_provider` ON `ai_model_usage_logs`(`provid
 CREATE INDEX `idx_ai_model_usage_logs_creation_id` ON `ai_model_usage_logs`(`creation_id`);
 CREATE INDEX `idx_ai_model_usage_logs_ai_model_id` ON `ai_model_usage_logs`(`ai_model_id`);
 CREATE INDEX `idx_ai_model_usage_logs_user_id` ON `ai_model_usage_logs`(`user_id`);
-CREATE TABLE `oauth_platforms` (`id` integer PRIMARY KEY AUTOINCREMENT,`platform_id` text NOT NULL,`platform_name` text NOT NULL,`description` text,`login_url` text,`platform_icon` text,`o_auth_config` JSON,`litellm_config` JSON,`quota_config` JSON,`is_enabled` numeric DEFAULT true,`created_at` integer,`updated_at` integer);
-CREATE INDEX `idx_oauth_platforms_is_enabled` ON `oauth_platforms`(`is_enabled`);
-CREATE UNIQUE INDEX `idx_oauth_platforms_platform_id` ON `oauth_platforms`(`platform_id`);
-CREATE TABLE `oauth_accounts` (`id` integer PRIMARY KEY AUTOINCREMENT,`user_id` integer NOT NULL,`platform` text NOT NULL,`account_name` text NOT NULL,`encrypted_credentials` text NOT NULL,`quota_used` integer DEFAULT 0,`quota_limit` integer DEFAULT 100000,`is_active` numeric DEFAULT true,`is_expired` numeric DEFAULT false,`expires_at` integer,`last_used_at` integer,`extra_data` JSON,`created_at` integer,`updated_at` integer);
-CREATE INDEX `idx_oauth_accounts_is_expired` ON `oauth_accounts`(`is_expired`);
-CREATE INDEX `idx_oauth_accounts_is_active` ON `oauth_accounts`(`is_active`);
-CREATE INDEX `idx_oauth_accounts_platform` ON `oauth_accounts`(`platform`);
-CREATE INDEX `idx_oauth_accounts_user_id` ON `oauth_accounts`(`user_id`);
-CREATE TABLE `oauth_usage_logs` (`id` integer PRIMARY KEY AUTOINCREMENT,`account_id` integer NOT NULL,`model` text,`prompt_tokens` integer,`completion_tokens` integer,`total_tokens` integer,`request_data` JSON,`response_data` JSON,`error_message` text,`created_at` integer);
-CREATE INDEX `idx_oauth_usage_logs_created_at` ON `oauth_usage_logs`(`created_at`);
-CREATE INDEX `idx_oauth_usage_logs_model` ON `oauth_usage_logs`(`model`);
-CREATE INDEX `idx_oauth_usage_logs_account_id` ON `oauth_usage_logs`(`account_id`);
 CREATE TABLE `desktop_bootstrap_devices` (`id` integer PRIMARY KEY AUTOINCREMENT,`device_id` text NOT NULL,`platform` text NOT NULL,`hardware_uuid_hash` text,`serial_hash` text,`board_serial_hash` text,`mac_hashes` JSON,`risk_status` text DEFAULT "trusted",`risk_score` integer DEFAULT 0,`upstream_provider` text,`upstream_token` text,`upstream_registered_at` integer,`last_seen_at` integer,`extra_data` JSON,`created_at` integer,`updated_at` integer);
 CREATE INDEX `idx_desktop_bootstrap_devices_risk_status` ON `desktop_bootstrap_devices`(`risk_status`);
 CREATE INDEX `idx_desktop_bootstrap_devices_board_serial_hash` ON `desktop_bootstrap_devices`(`board_serial_hash`);

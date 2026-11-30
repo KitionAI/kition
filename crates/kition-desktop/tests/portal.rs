@@ -125,11 +125,7 @@ async fn signs_in_restores_and_signs_out() {
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
     let portal = PortalAuth::new(&base);
     let app = kition_desktop::router(DesktopState {
-        auth: AuthConfig {
-            db: db.clone(),
-            jwt_secret: String::new(),
-            disabled: true,
-        },
+        auth: AuthConfig { db: db.clone() },
         portal: portal.clone(),
         hooks: HookRunner {
             db,

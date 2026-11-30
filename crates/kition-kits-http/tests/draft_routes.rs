@@ -95,13 +95,7 @@ fn make_draft(workspace: &Path, path: &str, base: &[u8], draft: &[u8]) {
 fn app(workspace: &Path, binary: PathBuf) -> Router {
     let kits = KitManager::new(Some(workspace.to_path_buf()), vec![(&MOCK, Some(binary))]);
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    kition_store::seed::run(&db.conn().unwrap_or_else(|err| panic!("{err}")))
-        .unwrap_or_else(|err| panic!("{err}"));
-    let auth = AuthConfig {
-        db,
-        jwt_secret: "test".into(),
-        disabled: true,
-    };
+    let auth = AuthConfig { db };
     router(KitsState { auth, kits })
 }
 

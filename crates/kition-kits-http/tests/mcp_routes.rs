@@ -16,14 +16,8 @@ use tower::ServiceExt;
 
 fn app(kits: KitManager) -> Router {
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    kition_store::seed::run(&db.conn().unwrap_or_else(|err| panic!("{err}")))
-        .unwrap_or_else(|err| panic!("{err}"));
     router(KitsState {
-        auth: AuthConfig {
-            db,
-            jwt_secret: "test".into(),
-            disabled: true,
-        },
+        auth: AuthConfig { db },
         kits,
     })
 }

@@ -80,8 +80,6 @@ fn app(mock: &Path) -> Live {
     std::fs::create_dir_all(workspace.path().join("art")).unwrap_or_else(|err| panic!("{err}"));
     std::fs::write(workspace.path().join(NOTE), "hello").unwrap_or_else(|err| panic!("{err}"));
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    kition_store::seed::run(&db.conn().unwrap_or_else(|err| panic!("{err}")))
-        .unwrap_or_else(|err| panic!("{err}"));
     let vector = kition_kits::definitions::fixture_kit("kit.vector");
     let kits = kition_kits::KitManager::new(
         Some(workspace.path().to_path_buf()),
@@ -98,11 +96,7 @@ fn app(mock: &Path) -> Live {
         kits: Some(kits),
     });
     let app = router(AgentState {
-        auth: AuthConfig {
-            db,
-            jwt_secret: "test".into(),
-            disabled: true,
-        },
+        auth: AuthConfig { db },
         agent,
         ai_gate: Arc::new(|| true),
     });

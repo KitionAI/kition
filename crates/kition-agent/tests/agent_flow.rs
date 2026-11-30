@@ -249,8 +249,6 @@ fn app_with(kits: impl FnOnce(&std::path::Path) -> Option<kition_kits::KitManage
     let uploads = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     let config = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
-    kition_store::seed::run(&db.conn().unwrap_or_else(|err| panic!("{err}")))
-        .unwrap_or_else(|err| panic!("{err}"));
     let agent = Agent::new(AgentConfig {
         db: db.clone(),
         engine: Engine::new(uploads.path().to_path_buf(), None),
@@ -263,11 +261,7 @@ fn app_with(kits: impl FnOnce(&std::path::Path) -> Option<kition_kits::KitManage
     });
     let db_handle = db.clone();
     let app = router(AgentState {
-        auth: AuthConfig {
-            db,
-            jwt_secret: "test".into(),
-            disabled: true,
-        },
+        auth: AuthConfig { db },
         agent,
         ai_gate: Arc::new(|| true),
     });

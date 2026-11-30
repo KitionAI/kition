@@ -13,7 +13,7 @@ use http::StatusCode;
 use kition_core::response::Envelope;
 use serde::Serialize;
 
-pub use auth::{AuthConfig, CurrentUser, require_admin};
+pub use auth::{AuthConfig, CurrentUser};
 pub use extract::{JsonBody, RequestContext, decode_object};
 
 /// `200 {"code":200,"message":"success","data":...}`.
@@ -29,7 +29,7 @@ pub fn ok_message(message: &str) -> Response {
     ok(serde_json::json!({ "message": message }))
 }
 
-/// The response for unknown routes, identical to the legacy router's.
+/// The response for unknown routes: a plain-text 404.
 pub async fn not_found() -> Response {
     (
         StatusCode::NOT_FOUND,

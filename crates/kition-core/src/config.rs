@@ -1,9 +1,8 @@
 //! Runtime configuration.
 //!
-//! Mirrors the legacy loader exactly: a TOML file whose keys are matched
-//! case-insensitively, with a fixed set of environment overrides. An empty
-//! environment variable counts as unset. MySQL settings are intentionally not
-//! supported; the desktop runtime stores data in SQLite only.
+//! A TOML file whose keys are matched case-insensitively, with a fixed set of
+//! environment overrides. An empty environment variable counts as unset. The
+//! runtime stores data in SQLite only.
 
 use std::path::{Path, PathBuf};
 
@@ -23,14 +22,7 @@ pub struct AppConfig {
     pub name: String,
     pub version: String,
     pub api_prefix: String,
-    pub jwt_secret: String,
     pub portal_base_url: String,
-    pub disable_auth: bool,
-    pub e2e_test_mode: bool,
-    pub access_token_expire_minutes: i64,
-    pub refresh_token_expire_days: i64,
-    pub auto_migrate: bool,
-    pub auto_seed: bool,
     pub http_port: i64,
     /// This launch's API token (`kition_http::gate`). Never read from a file or the environment:
     /// the process that embeds the runtime sets it, or the runtime makes one when it starts.
@@ -104,17 +96,10 @@ fn from_value(root: &Value, env: &dyn Fn(&str) -> Option<String>) -> AppConfig {
         name: file.string("app.name"),
         version: file.string("app.version"),
         api_prefix: file.string("app.apiPrefix"),
-        jwt_secret: file.string("app.jwtSecret"),
         portal_base_url: first_non_empty(&[
             env_str("KITION_PORTAL_BASE_URL"),
             file.string("portal.baseURL"),
         ]),
-        disable_auth: file.bool("app.disableAuth"),
-        e2e_test_mode: file.bool("app.e2eTestMode"),
-        access_token_expire_minutes: file.int("app.accessTokenExpireMinutes"),
-        refresh_token_expire_days: file.int("app.refreshTokenExpireDays"),
-        auto_migrate: file.bool("app.autoMigrate"),
-        auto_seed: file.bool("app.autoSeed"),
         http_port: first_non_empty_int(
             &env_str("KITION_DESKTOP_API_PORT"),
             file.int("server.http.port"),
@@ -207,17 +192,6 @@ impl Lookup<'_> {
             _ => 0,
         }
     }
-
-    fn bool(&self, key: &str) -> bool {
-        match self.get(key) {
-            Some(Value::Boolean(value)) => *value,
-            Some(Value::String(value)) => {
-                matches!(value.trim(), "1" | "t" | "T" | "true" | "TRUE" | "True")
-            }
-            Some(Value::Integer(value)) => *value != 0,
-            _ => false,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -231,8 +205,6 @@ mod tests {
 name = "Kition Desktop API"
 version = "2.0.0"
 apiPrefix = "/api/v1"
-disableAuth = true
-accessTokenExpireMinutes = 120
 
 [portal]
 baseURL = "https://devapi.kition.ai"
@@ -271,8 +243,6 @@ level = "error"
         let cfg = parse(&env_from(&[]));
         assert_eq!(cfg.name, "Kition Desktop API");
         assert_eq!(cfg.api_prefix, "/api/v1");
-        assert!(cfg.disable_auth);
-        assert_eq!(cfg.access_token_expire_minutes, 120);
         assert_eq!(cfg.http_port, 18101);
         assert_eq!(cfg.sqlite_path, "./data/test.db");
         assert_eq!(cfg.log_level, "error");

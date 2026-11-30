@@ -192,7 +192,7 @@ pub(crate) fn compact_remote_error(body: &[u8]) -> String {
     text.to_owned()
 }
 
-/// Decodes like the legacy runtime: `null` members keep their defaults.
+/// Decodes leniently: `null` members keep their defaults.
 pub(crate) fn decode_lenient<T: DeserializeOwned>(
     mut value: Value,
 ) -> Result<T, serde_json::Error> {
