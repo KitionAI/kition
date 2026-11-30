@@ -86,7 +86,7 @@ pinned in `kits/kits.lock.json` (see [docs/kits.md](../docs/kits.md)).
 
 Requirements:
 
-- Node.js 22.23.4
+- Node.js 24.22.1
 - pnpm 10.34.9
 - Rust (stable) and the
   [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/)

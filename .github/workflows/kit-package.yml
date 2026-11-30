@@ -83,7 +83,7 @@ permissions:
 
 env:
   PNPM_VERSION: 10.34.9
-  NODE_VERSION: '22.23.4'
+  NODE_VERSION: '24.22.1'
   WASM_PACK_VERSION: v0.13.1
   NPM_REGISTRY: https://registry.npmjs.org/
   # Read by kition-sdk's tools and scripts/lib/kitNpm.mjs, which name the packages by it.
