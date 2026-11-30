@@ -1,6 +1,6 @@
 [package]
 name = "kition-workspacestorage"
-description = "Portable workspace storage: inventory, verification, legacy migration, and state mirroring."
+description = "Mirrors agent state into the workspace folder."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,18 +12,12 @@ workspace = true
 
 [dependencies]
 kition-core = { workspace = true }
-kition-http = { workspace = true }
-kition-kits = { workspace = true }
 kition-store = { workspace = true }
 kition-workspace = { workspace = true }
 
-axum = { workspace = true }
-hex = { workspace = true }
-regex = { workspace = true }
 rusqlite = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-sha2 = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 

@@ -149,26 +149,20 @@ pub fn router(deps: &Deps) -> Router {
         agent,
         ai_gate: deps.ai_gate(),
     }));
-    // Workspace storage needs a workspace directory; without one its routes are not mounted.
-    let assets = deps
+    // Agent state is mirrored into the workspace directory, when there is one.
+    if let Some(assets) = deps
         .workspace_dir
         .as_ref()
-        .and_then(|dir| AssetStore::new(dir, Some(&deps.upload_dir)).ok());
-    let api = match assets {
-        Some(assets) => {
-            let mirror = kition_workspacestorage::StateMirror {
-                db: deps.db.clone(),
-                assets,
-            };
-            if let Err(err) = kition_workspacestorage::start_mirroring(mirror.clone()) {
-                tracing::warn!(error = %err, "workspace state mirroring is unavailable");
-            }
-            api.merge(kition_workspacestorage::router(
-                kition_workspacestorage::WorkspaceStorageState::new(deps.auth(), mirror),
-            ))
+        .and_then(|dir| AssetStore::new(dir, Some(&deps.upload_dir)).ok())
+    {
+        let mirror = kition_workspacestorage::StateMirror {
+            db: deps.db.clone(),
+            assets,
+        };
+        if let Err(err) = kition_workspacestorage::start_mirroring(mirror) {
+            tracing::warn!(error = %err, "workspace state mirroring is unavailable");
         }
-        None => api,
-    };
+    }
 
     let mut app = Router::new()
         .merge(crate::system::root_router(deps))

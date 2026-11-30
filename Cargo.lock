@@ -3150,18 +3150,12 @@ dependencies = [
 name = "kition-workspacestorage"
 version = "0.0.0"
 dependencies = [
- "axum",
- "hex",
  "kition-core",
- "kition-http",
- "kition-kits",
  "kition-store",
  "kition-workspace",
- "regex",
  "rusqlite",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "tokio",
  "tracing",

@@ -93,12 +93,5 @@
   "types src/types/index.ts ProviderOption",
   "types src/types/index.ts SelectOption",
   "types src/types/index.ts SliderConfig",
-  "types src/types/index.ts ToolFormConfig",
-  "types src/types/index.ts User",
-  "types src/types/workspaceStorage.ts PortableWorkspaceAssetReference",
-  "types src/types/workspaceStorage.ts WorkspaceStorageInventoryItem",
-  "types src/types/workspaceStorage.ts WorkspaceStorageIssue",
-  "types src/types/workspaceStorage.ts WorkspaceStorageIssueCode",
-  "types src/types/workspaceStorage.ts WorkspaceStorageMigrationState",
-  "types src/types/workspaceStorage.ts WorkspaceStorageSummary"
+  "types src/types/index.ts ToolFormConfig"
 ]

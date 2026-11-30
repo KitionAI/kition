@@ -301,36 +301,4 @@ impl StateMirror {
         }
         Ok(())
     }
-
-    /// Number of state files under `.kition/agents`.
-    pub fn count_state_files(&self) -> usize {
-        fn count(dir: &Path) -> usize {
-            std::fs::read_dir(dir)
-                .map(|entries| {
-                    entries
-                        .filter_map(Result::ok)
-                        .map(|e| {
-                            if e.path().is_dir() {
-                                count(&e.path())
-                            } else {
-                                1
-                            }
-                        })
-                        .sum()
-                })
-                .unwrap_or(0)
-        }
-        count(&self.workspace().join(".kition/agents"))
-    }
-
-    /// Agent sessions in this workspace that exist only in the database.
-    pub fn external_session_count(&self) -> i64 {
-        let Ok(conn) = self.db.conn() else { return 0 };
-        conn.query_row(
-            "SELECT COUNT(*) FROM agent_sessions WHERE deleted_at IS NULL AND workspace_root = ?1",
-            [self.root_text()],
-            |r| r.get(0),
-        )
-        .unwrap_or(0)
-    }
 }
