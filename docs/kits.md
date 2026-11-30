@@ -787,7 +787,7 @@ and restores through the kit (`replica/restore`). Only the Kition holding
 write. The store is local and stays out of Git (its own `.gitignore`): losing
 it loses history, never text, since the workspace file is the document. The Note kit's model of a `.md` file
 (schema `kit.note`, line endings, comments, identity, and merging a file
-changed on disk) is in kition-note's `docs/design.md`, section 2.
+changed on disk) is in kition-note's `docs/architecture.md`, section 2.
 
 The same history serves kits' checkpoints (Kit UI protocol section 7m,
 `docstore/checkpoints.rs`, commands `list_kit_checkpoints`,
