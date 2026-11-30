@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 
 fn kit(name: &str) -> &'static KitDefinition {
     let manifest = json!({
-        "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.3.1",
+        "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.1.0",
         "formats": [{ "id": name, "extensions": [name], "role": "edit" }],
         "agent": { "prefix": name, "tools": "document" },
         "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
@@ -51,7 +51,7 @@ fn as_kit(dir: &Path, mock: &Path, name: &str) -> PathBuf {
     std::fs::write(
         &script,
         format!(
-            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_VERSION=0.3.1 KITION_KIT_MOCK_PARTS=stack exec '{}' \"$@\"\n",
+            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_VERSION=0.1.0 KITION_KIT_MOCK_PARTS=stack exec '{}' \"$@\"\n",
             mock.display()
         ),
     )

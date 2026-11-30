@@ -41,7 +41,7 @@ use serde_json::{Value, json};
 /// by prefix in one registry per process.
 fn kit(name: &str) -> &'static KitDefinition {
     let manifest = json!({
-        "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.3.1",
+        "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.1.0",
         "formats": [{ "id": name, "extensions": [name], "role": "edit" }],
         "agent": { "prefix": name, "tools": "document" },
         "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
@@ -58,7 +58,7 @@ fn as_kit(dir: &Path, mock: &Path, name: &str, env: &str) -> PathBuf {
     let script = dir.join(format!("kition-{name}-mock.sh"));
     std::fs::write(
         &script,
-        format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_VERSION=0.3.1 {env} exec '{}' \"$@\"\n", mock.display()),
+        format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_VERSION=0.1.0 {env} exec '{}' \"$@\"\n", mock.display()),
     )
     .unwrap_or_else(|err| panic!("{err}"));
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap_or_else(|err| panic!("{err}"));
@@ -4247,7 +4247,7 @@ async fn options_the_revision_is_short_and_on_every_result_and_others_is_capped(
     }
     assert_eq!(inspected["revision"], queried["revision"], "nothing changed between the two reads");
     assert_ne!(ran["revision"], inspected["revision"], "a write moves the revision");
-    assert!(inspected["interface"].as_str().is_some_and(|interface| interface.contains("kit.gdshort") && interface.contains("0.3.1")), "{inspected}");
+    assert!(inspected["interface"].as_str().is_some_and(|interface| interface.contains("kit.gdshort") && interface.contains("0.1.0")), "{inspected}");
 
     let basis = set["revision"].as_str().unwrap_or_default().to_owned();
     let ops: Vec<Value> =
@@ -4299,7 +4299,7 @@ async fn principals_two_connections_are_two_agents_and_an_agents_undo_never_take
     let path = f.path();
     let (alpha, init) = Connection::open(&f.kits, "alpha client").await;
     let (beta, _) = Connection::open(&f.kits, "alpha client").await;
-    assert_eq!(init["serverInfo"]["version"], "0.3.1", "{init}");
+    assert_eq!(init["serverInfo"]["version"], "0.1.0", "{init}");
 
     let seen = alpha.tool("gdwho_inspect", json!({ "path": path })).await;
     assert!(seen["interface"].as_str().is_some_and(|interface| interface.contains(init["serverInfo"]["version"].as_str().unwrap_or("?"))), "{seen}");
