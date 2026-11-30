@@ -68,3 +68,5 @@ data/
 # Claude Code: local settings and worktrees
 .claude/settings.local.json
 .claude/worktrees/
+# Assets.car that the macOS bundler's actool may leave beside the Icon Composer icon.
+/src-tauri/icons/Assets.car
