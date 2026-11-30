@@ -106,70 +106,6 @@ function createSeededBrowserWorkspaceDocuments(now: string): Record<string, Brow
   }
 }
 
-const legacyKnowledgeDirectory = String.fromCodePoint(0x77e5, 0x8bc6, 0x5e93)
-const legacyKnowledgeFile = String.fromCodePoint(0x590d, 0x6742, 0x6587, 0x6863, 0x6a21, 0x677f, 0x2e, 0x6d, 0x64)
-const legacyIdeasDirectory = String.fromCodePoint(0x7075, 0x611f, 0x7b14, 0x8bb0)
-const legacyInboxFile = String.fromCodePoint(0x6536, 0x4ef6, 0x7bb1, 0x2e, 0x6d, 0x64)
-
-function migrateLegacyBrowserWorkspaceDocuments(records: Record<string, BrowserWorkspaceRecord>) {
-  const nextRecords = { ...records }
-  let changed = false
-
-  const migrations = [
-    [`${legacyKnowledgeDirectory}/${legacyKnowledgeFile}`, legacyKnowledgeFile],
-    [`${legacyIdeasDirectory}/${legacyInboxFile}`, legacyInboxFile],
-  ] as const
-
-  migrations.forEach(([legacyPath, nextPath]) => {
-    if (!nextRecords[legacyPath]) {
-      return
-    }
-    if (!nextRecords[nextPath]) {
-      nextRecords[nextPath] = nextRecords[legacyPath]
-    }
-    delete nextRecords[legacyPath]
-    changed = true
-  })
-
-  return { records: nextRecords, changed }
-}
-
-function cleanupLegacyBrowserSeedFolders(records: Record<string, BrowserWorkspaceRecord>) {
-  if (typeof window === 'undefined') {
-    return
-  }
-
-  const staleRootFolders = [
-    records[`${legacyKnowledgeDirectory}/${legacyKnowledgeFile}`] ? legacyKnowledgeDirectory : '',
-    records[`${legacyIdeasDirectory}/${legacyInboxFile}`] ? legacyIdeasDirectory : '',
-  ].filter(Boolean)
-
-  if (!staleRootFolders.length) {
-    return
-  }
-
-  const rawValue = window.localStorage.getItem(browserWorkspaceFolderStorageKey)
-  if (!rawValue) {
-    return
-  }
-
-  try {
-    const parsed = JSON.parse(rawValue)
-    if (!Array.isArray(parsed)) {
-      return
-    }
-
-    const normalizedFolders = [...new Set(parsed.map((item) => normalizeWorkspaceDocumentPath(String(item || '')).trim()).filter(Boolean))]
-    const nextFolders = normalizedFolders.filter((folderPath) => !staleRootFolders.includes(folderPath))
-
-    if (nextFolders.length !== normalizedFolders.length) {
-      saveBrowserWorkspaceFolders(nextFolders)
-    }
-  } catch {
-    // Ignore malformed legacy folder storage and let later calls rebuild it.
-  }
-}
-
 function loadBrowserWorkspaceDocuments(): Record<string, BrowserWorkspaceRecord> {
   if (typeof window === 'undefined') {
     return {}
@@ -180,13 +116,7 @@ function loadBrowserWorkspaceDocuments(): Record<string, BrowserWorkspaceRecord>
     try {
       const parsed = JSON.parse(rawValue)
       if (parsed && typeof parsed === 'object') {
-        const records = parsed as Record<string, BrowserWorkspaceRecord>
-        const migrated = migrateLegacyBrowserWorkspaceDocuments(records)
-        if (migrated.changed) {
-          cleanupLegacyBrowserSeedFolders(records)
-          saveBrowserWorkspaceDocuments(migrated.records)
-        }
-        return migrated.records
+        return parsed as Record<string, BrowserWorkspaceRecord>
       }
     } catch {
       // Recreate the browser workspace if the local cache is malformed.

@@ -457,38 +457,4 @@ describe('desktop service helpers', () => {
     await expect(desktopModule.readWorkspaceDocument('idea-notes/knowledge-home/child-page.md')).rejects.toThrow('document not found')
   })
 
-  it('migrates legacy browser workspace seeds away from default folders', async () => {
-    const homeFile = String.fromCodePoint(0x9996, 0x9875, 0x2e, 0x6d, 0x64)
-    const knowledgeDirectory = String.fromCodePoint(0x77e5, 0x8bc6, 0x5e93)
-    const knowledgeFile = String.fromCodePoint(0x590d, 0x6742, 0x6587, 0x6863, 0x6a21, 0x677f, 0x2e, 0x6d, 0x64)
-    const ideasDirectory = String.fromCodePoint(0x7075, 0x611f, 0x7b14, 0x8bb0)
-    const inboxFile = String.fromCodePoint(0x6536, 0x4ef6, 0x7bb1, 0x2e, 0x6d, 0x64)
-    window.localStorage.setItem('kition.workspace.documents.v1', JSON.stringify({
-      [homeFile]: {
-        updated_at: '2026-05-07T00:00:00.000Z',
-        content: '# Home',
-      },
-      [`${knowledgeDirectory}/${knowledgeFile}`]: {
-        updated_at: '2026-05-07T00:00:00.000Z',
-        content: '# Template',
-      },
-      [`${ideasDirectory}/${inboxFile}`]: {
-        updated_at: '2026-05-07T00:00:00.000Z',
-        content: '# Inbox',
-      },
-    }))
-    window.localStorage.setItem('kition.workspace.folders.v1', JSON.stringify([knowledgeDirectory, ideasDirectory]))
-
-    const desktopModule = await loadDesktopModule()
-    const workspace = await desktopModule.listWorkspaceDocuments()
-
-    expect(workspace.items.every((item) => item.type === 'file')).toBe(true)
-    expect(workspace.items.map((item) => item.path)).toEqual(expect.arrayContaining([
-      knowledgeFile,
-      inboxFile,
-      homeFile,
-    ]))
-    expect(window.localStorage.getItem('kition.workspace.folders.v1')).toBe('[]')
-  })
-
 })

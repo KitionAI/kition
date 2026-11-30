@@ -82,19 +82,6 @@ describe('workspacePersistence tabs', () => {
     expect(raw).not.toBeNull()
     expect(JSON.parse(raw!)).toEqual({})
   })
-
-  it('migrates legacy v1 array into the first rootPath that reads it', () => {
-    window.localStorage.setItem(
-      'kition.document.workspace-tabs.v1',
-      JSON.stringify([videosTab]),
-    )
-
-    expect(readWorkspaceTabs(ROOT_A)).toEqual([expect.objectContaining(videosTab)])
-    // Legacy key gets cleaned up.
-    expect(window.localStorage.getItem('kition.document.workspace-tabs.v1')).toBeNull()
-    // Subsequent reads from other workspaces do not see the migrated data.
-    expect(readWorkspaceTabs(ROOT_B)).toEqual([])
-  })
 })
 
 describe('workspacePersistence tree metadata', () => {

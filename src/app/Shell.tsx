@@ -24,7 +24,6 @@ import { restorePortalAccountSession } from '@/services/portalAccount'
 import { embeddedKitFor } from '@/features/workspace/components/kits/kitEditors'
 import { DocumentHistoryHost } from '@/features/history/public'
 import { maybeSeedOnboardingPack } from '@/features/onboarding/maybeSeedOnboardingPack'
-import { reconcileOnboardingWelcome } from '@/features/onboarding/reconcileOnboardingWelcome'
 import { isWorkspaceSeeded } from '@/features/onboarding/seedMarker'
 import { FirstRunActivationPanel } from '@/features/onboarding/components/FirstRunActivationPanel'
 import {
@@ -184,29 +183,14 @@ export function AppShell() {
     }
   }, [reportFirstRunError])
 
-  const prepareFirstRun = useCallback(async (path: string) => {
-    let migratedPath = ''
-    try {
-      migratedPath = await reconcileOnboardingWelcome()
-    } catch (err) {
-      reportFirstRunError(err, path)
-    }
-    return {
-      migratedPath,
-      welcomePath: await seedFirstRun(path),
-    }
-  }, [seedFirstRun, reportFirstRunError])
-
   const runFirstRun = useCallback(async (path: string) => {
-    const { migratedPath, welcomePath } = await prepareFirstRun(path)
+    const welcomePath = await seedFirstRun(path)
     if (welcomePath) {
       markWorkspaceOnboardingPending(path)
       notifyWorkspaceReload(welcomePath, true)
       setOnboardingOpen(true)
-    } else if (migratedPath) {
-      notifyWorkspaceReload(migratedPath, true)
     }
-  }, [prepareFirstRun, notifyWorkspaceReload])
+  }, [seedFirstRun, notifyWorkspaceReload])
 
   useEffect(() => {
     retryFirstRunRef.current = (path) => void runFirstRun(path)

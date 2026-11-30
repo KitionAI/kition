@@ -21,16 +21,11 @@ const mocks = vi.hoisted(() => ({
   refreshVaults: vi.fn(),
   WorkspaceScreen: vi.fn(() => null),
   maybeSeedOnboardingPack: vi.fn(),
-  reconcileOnboardingWelcome: vi.fn(),
   toastError: vi.fn(),
 }))
 
 vi.mock('@/features/onboarding/maybeSeedOnboardingPack', () => ({
   maybeSeedOnboardingPack: mocks.maybeSeedOnboardingPack,
-}))
-
-vi.mock('@/features/onboarding/reconcileOnboardingWelcome', () => ({
-  reconcileOnboardingWelcome: mocks.reconcileOnboardingWelcome,
 }))
 
 vi.mock('@kition/tessera/ui', async (importOriginal) => {
@@ -132,8 +127,6 @@ describe('AppShell portal restore', () => {
     mocks.WorkspaceScreen.mockClear()
     mocks.maybeSeedOnboardingPack.mockReset()
     mocks.maybeSeedOnboardingPack.mockResolvedValue('')
-    mocks.reconcileOnboardingWelcome.mockReset()
-    mocks.reconcileOnboardingWelcome.mockResolvedValue('')
     mocks.toastError.mockReset()
     window.history.replaceState(null, '', '/documents')
   })

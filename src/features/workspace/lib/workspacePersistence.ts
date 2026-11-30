@@ -15,11 +15,8 @@ const agentSidebarWidthStorageKey = 'kition.document.agent-sidebar.width.v1'
 const recentWorkspacePathsStorageKey = 'kition.document.recent.workspaces.v1'
 const lastActiveWorkspacePathStorageKey = 'kition.document.last-active-path.v1'
 const workspaceTabsStorageKey = 'kition.document.workspace-tabs.v2'
-const legacyWorkspaceTabsStorageKey = 'kition.document.workspace-tabs.v1'
 const workspaceAgentActiveSessionStorageKey =
   'kition.workspace.agent.active-session.v2'
-const legacyWorkspaceAgentActiveSessionStorageKey =
-  'kition.workspace.agent.active-session.v1'
 const workspaceSidebarDefaultWidth = 276
 const workspaceSidebarMinWidth = 220
 const workspaceSidebarMaxWidth = 480
@@ -211,24 +208,8 @@ export function readWorkspaceTabs(rootPath: string): WorkspaceTab[] {
     return []
   }
 
-  const rawMap = readWorkspaceTabsRawMap()
-  const rawEntry = rawMap[key]
-  if (Array.isArray(rawEntry)) {
-    return parseWorkspaceTabList(rawEntry)
-  }
-
-  const legacyRaw = readLegacyWorkspaceTabsRawArray()
-  if (legacyRaw && legacyRaw.length) {
-    const nextRaw = { ...rawMap, [key]: legacyRaw }
-    writeWorkspaceTabsRawMap(nextRaw)
-    window.localStorage.removeItem(legacyWorkspaceTabsStorageKey)
-    return parseWorkspaceTabList(legacyRaw)
-  }
-  if (window.localStorage.getItem(legacyWorkspaceTabsStorageKey) !== null) {
-    // Legacy key exists but is unparseable/empty — drop it to stop reattempts.
-    window.localStorage.removeItem(legacyWorkspaceTabsStorageKey)
-  }
-  return []
+  const rawEntry = readWorkspaceTabsRawMap()[key]
+  return Array.isArray(rawEntry) ? parseWorkspaceTabList(rawEntry) : []
 }
 
 export function writeWorkspaceTabs(rootPath: string, tabs: WorkspaceTab[]) {
@@ -291,22 +272,6 @@ function writeWorkspaceTabsRawMap(map: WorkspaceTabsRawMap) {
     return
   }
   window.localStorage.setItem(workspaceTabsStorageKey, JSON.stringify(map))
-}
-
-function readLegacyWorkspaceTabsRawArray(): unknown[] | null {
-  if (typeof window === 'undefined') {
-    return null
-  }
-  const raw = window.localStorage.getItem(legacyWorkspaceTabsStorageKey)
-  if (!raw) {
-    return null
-  }
-  try {
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : null
-  } catch {
-    return null
-  }
 }
 
 function parseWorkspaceTabList(items: unknown[]): WorkspaceTab[] {
@@ -389,20 +354,7 @@ export function readWorkspaceAgentActiveSessionId(rootPath: string): number | nu
     return null
   }
   const map = readWorkspaceAgentActiveSessionMap()
-  if (key in map) {
-    return map[key]
-  }
-  // Legacy single-value key predates per-workspace bucketing. Pull it over
-  // into the first workspace that asks so users keep their last chat focus
-  // after upgrade, then retire the old key.
-  const legacy = window.localStorage.getItem(legacyWorkspaceAgentActiveSessionStorageKey)
-  window.localStorage.removeItem(legacyWorkspaceAgentActiveSessionStorageKey)
-  const legacyId = Number(legacy || 0)
-  if (Number.isFinite(legacyId) && legacyId > 0) {
-    writeWorkspaceAgentActiveSessionMap({ ...map, [key]: legacyId })
-    return legacyId
-  }
-  return null
+  return key in map ? map[key] : null
 }
 
 export function writeWorkspaceAgentActiveSessionId(
