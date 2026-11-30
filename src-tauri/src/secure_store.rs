@@ -7,7 +7,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 const PLAINTEXT_PREFIX: &str = "plain-v1:";
-const ENCRYPTED_PREFIX: &str = "enc-v1:";
 
 pub struct SecureStore {
     directory: PathBuf,
@@ -33,19 +32,13 @@ impl SecureStore {
         fs::write(self.path(key), format!("{PLAINTEXT_PREFIX}{value}"))
     }
 
-    /// The stored value, or empty when missing. Values written by the old
-    /// keychain-backed store cannot be decrypted and read as missing.
+    /// The stored value, or empty when missing or not written by `set`.
     pub fn get(&self, key: &str) -> io::Result<String> {
         match fs::read_to_string(self.path(key)) {
-            Ok(data) => {
-                if let Some(value) = data.strip_prefix(PLAINTEXT_PREFIX) {
-                    Ok(value.to_owned())
-                } else if data.starts_with(ENCRYPTED_PREFIX) {
-                    Ok(String::new())
-                } else {
-                    Ok(data)
-                }
-            }
+            Ok(data) => Ok(data
+                .strip_prefix(PLAINTEXT_PREFIX)
+                .unwrap_or_default()
+                .to_owned()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(String::new()),
             Err(error) => Err(error),
         }
@@ -73,12 +66,9 @@ mod tests {
             .unwrap_or_else(|err| panic!("{err}"));
         assert!(dir.path().join("secrets/a_b.secret").is_file());
         assert_eq!(store.get("a/b").ok().as_deref(), Some("secret"));
-        fs::write(dir.path().join("secrets/old.secret"), "enc-v1:xyz")
+        fs::write(dir.path().join("secrets/other.secret"), "{\"a\":1}")
             .unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(store.get("old").ok().as_deref(), Some(""));
-        fs::write(dir.path().join("secrets/legacy.secret"), "{\"a\":1}")
-            .unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(store.get("legacy").ok().as_deref(), Some("{\"a\":1}"));
+        assert_eq!(store.get("other").ok().as_deref(), Some(""));
         store.delete("a/b").unwrap_or_else(|err| panic!("{err}"));
         store.delete("a/b").unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(store.get("a/b").ok().as_deref(), Some(""));

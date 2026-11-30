@@ -1,6 +1,6 @@
 [package]
 name = "kition-time"
-description = "Millisecond Unix timestamps: the clock and the legacy text layouts, with no runtime dependencies (builds for wasm32)."
+description = "Millisecond Unix timestamps: the clock and RFC 3339 text, with no runtime dependencies (builds for wasm32)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

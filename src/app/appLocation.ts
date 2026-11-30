@@ -25,17 +25,8 @@ const settingsSectionKeys: SettingsSectionKey[] = [
   'about',
 ]
 
-/** Old deep links keep working: each retired section maps to its new home. */
-const settingsSectionAliases: Record<string, SettingsSectionKey> = {
-  providers: 'models',
-  'ai-providers': 'models',
-  demos: 'general',
-  advanced: 'developer',
-}
-
 export function resolveSettingsSection(section: unknown): SettingsSectionKey {
   if (typeof section !== 'string') return 'general'
-  if (settingsSectionAliases[section]) return settingsSectionAliases[section]
   return settingsSectionKeys.includes(section as SettingsSectionKey)
     ? section as SettingsSectionKey
     : 'general'

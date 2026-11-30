@@ -21,7 +21,7 @@ describe('workspacePersistence tabs', () => {
     window.localStorage.clear()
   })
 
-  it('drops browser tabs saved by earlier versions', () => {
+  it('drops tabs of a type the workspace does not open', () => {
     window.localStorage.setItem('kition.document.workspace-tabs.v2', JSON.stringify({
       [ROOT_A]: [
         { id: 'browser:generic-web:example.com', type: 'browser', title: 'Example', provider: 'generic-web' },
@@ -89,7 +89,7 @@ describe('workspacePersistence tree metadata', () => {
     window.localStorage.clear()
   })
 
-  it('migrates legacy folder state to the new collapsed-by-default behavior', () => {
+  it('reads folder state without expandedFolders as every folder collapsed', () => {
     window.localStorage.setItem(
       'kition.document.tree.metadata.v2',
       JSON.stringify({

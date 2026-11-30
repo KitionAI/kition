@@ -1,7 +1,6 @@
 //! Row types for tables shared between features, generated with
 //! [`row_type!`]. Each type serializes to the portable snapshot format used
-//! in workspace state files (timestamps as milliseconds; legacy text
-//! timestamps are accepted when reading).
+//! in workspace state files (timestamps as milliseconds).
 
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension};
@@ -43,7 +42,6 @@ pub mod convert {
 #[doc(hidden)]
 pub mod de {
     use kition_core::Millis;
-    use kition_core::time::parse_legacy;
     use serde_json::Value;
 
     pub fn int(value: Option<Value>) -> i64 {
@@ -68,11 +66,10 @@ pub mod de {
     pub fn time(value: Option<Value>) -> Millis {
         opt_time(value).unwrap_or_default()
     }
-    /// Milliseconds, or legacy text timestamps (the legacy zero time is unset).
+    /// Milliseconds.
     pub fn opt_time(value: Option<Value>) -> Option<Millis> {
         match value? {
             Value::Number(n) => n.as_i64(),
-            Value::String(s) => parse_legacy(&s).filter(|ms| *ms != -62_135_596_800_000),
             _ => None,
         }
     }
@@ -264,10 +261,10 @@ mod tests {
             select(&conn, "user_id = ?1", &[SqlValue::Integer(2)], "id ASC").unwrap_or_default();
         assert_eq!(listed[0].title, "U");
 
-        let legacy = json!({"id": 9, "user_id": 2, "title": "Old",
-            "created_at": "2026-10-09T03:57:06Z", "updated_at": "0001-01-01T00:00:00Z"});
+        let snapshot = json!({"id": 9, "user_id": 2, "title": "Old",
+            "created_at": 1_791_518_226_000_i64});
         let old: AgentSession =
-            serde_json::from_value(legacy).unwrap_or_else(|err| panic!("{err}"));
+            serde_json::from_value(snapshot).unwrap_or_else(|err| panic!("{err}"));
         assert_eq!((old.created_at, old.updated_at), (1_791_518_226_000, 0));
         insert_if_absent(&conn, &old).unwrap_or_else(|err| panic!("{err}"));
         insert_if_absent(&conn, &old).unwrap_or_else(|err| panic!("{err}"));

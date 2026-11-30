@@ -3,16 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { appLocationPathname, leaveAppView, normalizeAppPathname, parseAppLocation, resolveSettingsSection } from './appLocation'
 
 describe('resolveSettingsSection', () => {
-  it('keeps legacy provider links pointed at the models pane', () => {
-    expect(resolveSettingsSection('providers')).toBe('models')
-    expect(resolveSettingsSection('ai-providers')).toBe('models')
-  })
-
-  it('keeps old demo and advanced links pointed at their new parent panes', () => {
-    expect(resolveSettingsSection('demos')).toBe('general')
-    expect(resolveSettingsSection('advanced')).toBe('developer')
+  it('answers the section a link names', () => {
+    expect(resolveSettingsSection('models')).toBe('models')
     expect(resolveSettingsSection('runtime')).toBe('runtime')
-    expect(resolveSettingsSection('shortcuts')).toBe('general')
+    expect(resolveSettingsSection('developer')).toBe('developer')
   })
 
   it('falls back to general for unknown or non-string sections', () => {
@@ -33,7 +27,7 @@ describe('normalizeAppPathname', () => {
 
 describe('parseAppLocation', () => {
   it('reads the settings section from the query', () => {
-    expect(parseAppLocation({ pathname: '/settings', search: '?section=providers', state: null }))
+    expect(parseAppLocation({ pathname: '/settings', search: '?section=models', state: null }))
       .toEqual({ view: 'settings', section: 'models' })
     expect(parseAppLocation({ pathname: '/settings', search: '', state: null }))
       .toEqual({ view: 'settings', section: 'general' })
