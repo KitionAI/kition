@@ -8,7 +8,7 @@ const store = {
   duplicateDocumentIdentity: vi.fn(async (..._args: unknown[]) => {}),
 }
 
-vi.mock('@/lib/docstore/documentIndex', () => store)
+vi.mock('@/lib/documentIndex', () => store)
 
 import {
   syncDocumentFileDeleted,

@@ -16,7 +16,7 @@ const writeKitReplica = vi.hoisted(() => vi.fn())
 vi.mock('./kitionHost', () => ({ writeKitReplica }))
 const bindDocumentId = vi.hoisted(() => vi.fn())
 vi.mock('@/services/desktop', () => store)
-vi.mock('@/lib/docstore/documentIndex', () => ({ bindDocumentId }))
+vi.mock('@/lib/documentIndex', () => ({ bindDocumentId }))
 
 import { KitRpcError } from '@kition/sdk/protocol'
 import { KITION_CHECKPOINTS, KITION_VIEW_STATE, kitHistoryHandlers, kitStoreError, replicaWriteCheckpoint } from './kitCheckpoints'

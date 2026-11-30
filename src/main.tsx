@@ -9,7 +9,7 @@ import { i18nReady } from './i18n'
 import { loadKitCatalog } from './lib/kitCatalog'
 import { installFileDropGuard } from './lib/fileDropGuard'
 import './app/styles.css'
-import './styles/desktop-display.css'
+import './app/desktop-display.css'
 
 installFileDropGuard()
 

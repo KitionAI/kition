@@ -54,7 +54,7 @@ describe('feature stylesheets', () => {
   it('use semantic tokens instead of raw hex colors', () => {
     const files = [
       ...cssFilesUnder(resolve(process.cwd(), 'src/features')),
-      ...cssFilesUnder(resolve(process.cwd(), 'src/styles')),
+      resolve(process.cwd(), 'src/app/desktop-display.css'),
     ]
     expect(files.length).toBeGreaterThan(0)
     const offenders = files.flatMap((file) => {

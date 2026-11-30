@@ -1,6 +1,6 @@
 import { getAIModels } from '@/api/models'
 import { loadDesktopSettings } from '@/services/desktopSettings'
-import { unwrapArrayResponse } from '@/utils/api'
+import { unwrapArrayResponse } from '@/lib/api'
 import type { AIModel, ModelCapability, RuntimeWritingModel } from '@/types'
 import type {
   DesktopProviderConfig,

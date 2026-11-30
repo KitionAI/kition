@@ -38,7 +38,7 @@ import { ONBOARDING_WELCOME_PATH } from '@/features/onboarding/onboardingManifes
 import { ExtensionDialogs, startInstalledExtensions } from '@/features/extensions/public'
 
 const CommandPalette = lazy(() =>
-  import('@/app/components/CommandPalette').then((module) => ({ default: module.CommandPalette })),
+  import('@/app/CommandPalette').then((module) => ({ default: module.CommandPalette })),
 )
 const PortalProfileDialog = lazy(() =>
   import('@/app/PortalAccountControl').then((module) => ({ default: module.PortalProfileDialog })),

@@ -4,7 +4,7 @@
  * is logged and never fails or undoes the user's operation. A document that loses its entry gets a new identity
  * (or is recognised by its hash) when next opened.
  */
-const loadDocumentIndex = () => import('@/lib/docstore/documentIndex')
+const loadDocumentIndex = () => import('@/lib/documentIndex')
 
 type DocumentIndex = Awaited<ReturnType<typeof loadDocumentIndex>>
 

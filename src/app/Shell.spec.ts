@@ -69,7 +69,7 @@ vi.mock('@/features/workspace/hooks/useWorkspaceVaults', () => ({
   }),
 }))
 
-vi.mock('@/app/components/CommandPalette', () => ({
+vi.mock('@/app/CommandPalette', () => ({
   CommandPalette: () => null,
 }))
 

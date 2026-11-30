@@ -15,7 +15,7 @@ const script = join(repositoryDir, 'scripts', 'check-workflows.mjs')
 // The kit-checkout action as it was pushed on 2026-11-21: the `ref` input's description is a
 // plain scalar holding ": ", which is not valid YAML, so GitHub could not load the action and every
 // kit's build, Rust and test jobs failed.
-const incidentAction = readFileSync(join(repositoryDir, 'scripts/lib/fixtures/check-workflows/kit-checkout-unquoted-colon.action.yml'), 'utf8')
+const incidentAction = readFileSync(join(repositoryDir, 'scripts/lib/fixtures/kit-checkout-unquoted-colon.action.yml'), 'utf8')
 
 const roots: string[] = []
 

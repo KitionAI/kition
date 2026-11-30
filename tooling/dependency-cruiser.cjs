@@ -2,8 +2,8 @@
  * Module boundary rules for the client.
  *
  * Features under src/features/<name> may depend on shared layers
- * (src/components, src/api, src/services, src/lib, src/types, src/i18n,
- * src/styles), and on other features only through that feature's public entry
+ * (src/components, src/api, src/services, src/lib, src/types, src/i18n),
+ * and on other features only through that feature's public entry
  * (src/features/<other>/public.ts). Import cycles are forbidden everywhere. Known violations live in tooling/dependency-cruiser.known.json
  * and are checked with --ignore-known so the count can only go down.
  */

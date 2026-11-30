@@ -8,7 +8,7 @@
  */
 import type { KitHostHandlers } from '@kition/sdk/host'
 import { KitRpcError, type KitCheckpoint } from '@kition/sdk/protocol'
-import { bindDocumentId } from '@/lib/docstore/documentIndex'
+import { bindDocumentId } from '@/lib/documentIndex'
 import {
   deleteKitCheckpoint,
   findKitCheckpoint,

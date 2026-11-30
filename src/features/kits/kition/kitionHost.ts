@@ -1,5 +1,5 @@
 import { writeKitFile } from '@/api/kits'
-import { bindDocumentId } from '@/lib/docstore/documentIndex'
+import { bindDocumentId } from '@/lib/documentIndex'
 import { readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocumentStore, type DocumentCheckpointInput, type KitReplicaMeta } from '@/services/desktop'
 import { resolveKitFilesRootURL, resolveKitFileURL, resolveWorkspaceFileURL } from '@/services/workspaceFiles'
 import { stampFromHeaders, type KitHost } from '../engine/kitHost'

@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { noteWorkspaceFiles, pruneDocumentStoreOnOpen } from '@/lib/docstore/documentIndex'
+import { noteWorkspaceFiles, pruneDocumentStoreOnOpen } from '@/lib/documentIndex'
 import { inferWorkspaceItemFormat, isPreviewableWorkspaceFormat } from '@/features/workspace/lib/workspace'
 import { writeLastActiveDocumentPath } from '@/features/workspace/lib/workspacePersistence'
 import {

@@ -46,9 +46,7 @@
     "src/types/**/*.tsx",
     "src/i18n/**/*.ts",
     "src/i18n/**/*.tsx",
-    "src/i18n/**/*.json",
-    "src/utils/**/*.ts",
-    "src/utils/**/*.tsx"
+    "src/i18n/**/*.json"
   ],
   "references": [{ "path": "./tooling/tsconfig.node.json" }]
 }
