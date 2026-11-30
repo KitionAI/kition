@@ -1,16 +1,4 @@
 {
-  "buildProgress": {
-    "buildingBase": "正在构建数据库…",
-    "buildingInProgress": "构建进行中",
-    "progressLabel": "构建进度：{{percent}}%",
-    "stepRunning": "{{label}}进行中",
-    "subtasks": {
-      "generateFields": "生成字段",
-      "generateAiFields": "生成 AI 字段",
-      "generateRecords": "生成记录",
-      "generateViews": "生成视图"
-    }
-  },
   "planCard": {
     "title": "计划",
     "summary": "{{total}} 步 · 已完成 {{completed}} · 进行中 {{inProgress}} · 待处理 {{pending}}"
@@ -20,24 +8,10 @@
     "fetchEyebrow": "Agent 想要访问一个网站",
     "articleEyebrow": "Agent 想要保存一篇网页文章",
     "imageEyebrow": "Agent 想要下载一张图片",
-    "parseFailed": "解析失败：{{error}}",
     "allowOnce": "允许一次",
     "rememberTitle": "允许并记住前缀“{{prefix}}”",
     "alwaysAllow": "始终允许“{{target}}”",
     "deny": "拒绝"
-  },
-  "applyPatch": {
-    "preview": "补丁预览",
-    "applied": "补丁已应用",
-    "stats_one": "{{count}} 个文件 · +{{added}} −{{removed}}",
-    "stats_other": "{{count}} 个文件 · +{{added}} −{{removed}}",
-    "kind": {
-      "add": "新增",
-      "delete": "删除",
-      "update": "更新"
-    },
-    "reject": "拒绝",
-    "apply": "应用"
   },
   "modelPicker": {
     "noModelConfigured": "未配置模型",
@@ -53,7 +27,6 @@
     "noMatches": "没有匹配的工作区文档"
   },
   "analysisWorkspace": {
-    "contextTitle": "上下文",
     "addContext": "添加上下文",
     "addCurrentDocument": "添加当前文档 · {{name}}",
     "localFolder": "本机目录",
@@ -62,7 +35,6 @@
     "current": "当前",
     "readOnlySource": "只读分析目录",
     "removeReference": "移除 {{name}}",
-    "removeCurrentDocument": "移除当前文档 {{name}}",
     "readOnly": "只读",
     "removeSource": "移除 {{name}}",
     "contextCount": "{{count}} 个参考来源"
@@ -188,7 +160,6 @@
       "streaming": "正在输出回复"
     },
     "toolDisplayName": {
-      "source_adapter_catalog": "检查来源上下文",
       "web_search": "搜索网页",
       "web_fetch": "读取网页",
       "save_image_asset": "保存图片",
@@ -203,12 +174,10 @@
       "fs_mkdir": "创建目录",
       "fs_remove": "删除路径",
       "fs_copy": "复制路径",
-      "create_markdown": "创建 Markdown",
       "artifact_write": "保存产物",
       "register_artifact": "登记产物"
     },
     "toolActionLabel": {
-      "source_adapter_catalog": "检查来源上下文",
       "web_search": "搜索网页",
       "web_fetch": "读取网页",
       "save_image_asset": "保存图片",
@@ -223,7 +192,6 @@
       "fs_mkdir": "创建目录",
       "fs_remove": "删除路径",
       "fs_copy": "复制路径",
-      "create_markdown": "创建 Markdown",
       "artifact_write": "保存产物",
       "register_artifact": "登记产物",
       "shell_exec": "运行命令"

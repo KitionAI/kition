@@ -8,7 +8,6 @@
   "select": "选择一个版本以在此查看。",
   "previewOpening": "正在打开此版本…",
   "previewFailed": "无法显示此版本。",
-  "previewEmpty": "此版本为空。",
   "restore": "恢复此版本",
   "restoring": "正在恢复…",
   "close": "关闭",

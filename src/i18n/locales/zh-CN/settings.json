@@ -1,60 +1,35 @@
 {
   "sections": {
     "general": {
-      "label": "通用",
-      "title": "桌面端基础设置"
+      "label": "通用"
     },
     "account": {
-      "label": "账户",
-      "title": "Kition 账户"
-    },
-    "onboardingGuides": {
-      "label": "入门指南",
-      "title": "Kition入门指南"
+      "label": "账户"
     },
     "models": {
-      "label": "AI 模型",
-      "title": "AI 模型"
-    },
-    "mcp": {
-      "label": "MCP",
-      "title": "MCP 服务器"
-    },
-    "shortcuts": {
-      "label": "快捷键",
-      "title": "键盘快捷键"
+      "label": "AI 模型"
     },
     "display": {
-      "label": "显示",
-      "title": "显示与外观"
+      "label": "显示"
     },
     "advanced": {
-      "label": "高级",
-      "title": "高级设置"
-    },
-    "hooks": {
-      "label": "Hooks",
-      "title": "自动化 Hooks"
+      "label": "高级"
     },
     "developer": {
-      "label": "开发者",
-      "title": "开发人员设置"
+      "label": "开发者"
     },
     "runtime": {
-      "label": "数据",
-      "title": "本地运行时状态"
+      "label": "数据"
     },
     "network": {
       "label": "网络",
       "title": "网络"
     },
     "extensions": {
-      "label": "扩展",
-      "title": "扩展"
+      "label": "扩展"
     },
     "about": {
-      "label": "关于",
-      "title": "关于 Kition"
+      "label": "关于"
     }
   },
   "network": {
@@ -136,7 +111,6 @@
     "cancel": "取消",
     "unsavedChanges": "有未保存的更改",
     "savedJustNow": "已保存 · 刚刚",
-    "resetAll": "全部重置",
     "close": "关闭设置",
     "regionLabel": "设置操作"
   },
@@ -265,50 +239,6 @@
     "disconnect": "断开连接",
     "disconnecting": "断开中…"
   },
-  "mcp": {
-    "paneTitle": "MCP 服务器",
-    "paneDescription": "连接 Model Context Protocol 服务器。",
-    "section": "服务器",
-    "configFile": "配置文件：",
-    "notConfigured": "未配置",
-    "reload": "重新加载",
-    "reloading": "加载中…",
-    "add": "新增",
-    "loading": "加载中…",
-    "empty": "尚未配置 MCP 服务器。添加一个即可让智能体调用外部工具。",
-    "connected": "已连接 · {{count}} 个工具",
-    "disconnected": "未连接",
-    "disconnectedWithError": "未连接：{{error}}",
-    "edit": "编辑",
-    "noCommandSet": "未设置命令",
-    "noUrlSet": "未设置 URL",
-    "editTitle": "编辑 {{name}}",
-    "addTitle": "新增 MCP 服务器",
-    "name": "名称",
-    "transport": "传输方式",
-    "enableServer": "启用此服务器",
-    "command": "命令",
-    "args": "参数（每行一个）",
-    "environment": "环境变量（KEY=VALUE，每行一个）",
-    "url": "URL",
-    "headers": "请求头（KEY=VALUE，每行一个）",
-    "cancelEdit": "取消编辑",
-    "saving": "保存中…",
-    "update": "更新并重连",
-    "save": "保存并连接",
-    "deleteConfirm": "删除 MCP 服务器 {{name}}？",
-    "loadFailed": "加载 MCP 服务器失败",
-    "nameRequired": "请输入服务器名称",
-    "commandRequired": "stdio 传输方式需要填写命令",
-    "urlRequired": "streamable_http 传输方式需要填写 URL",
-    "updated": "已更新并重连",
-    "added": "已添加并尝试连接",
-    "saveFailed": "保存失败",
-    "deleted": "已删除 {{name}}",
-    "deleteFailed": "删除失败",
-    "reloaded": "已重新加载所有 MCP 服务器",
-    "reloadFailed": "重新加载失败"
-  },
   "onboardingGuides": {
     "loadingManifest": "正在加载入门指南……",
     "loadFailed": "加载入门指南失败：{{message}}",
@@ -325,7 +255,6 @@
     "importAll": "全部导入",
     "imported": "已导入",
     "notImported": "未导入",
-    "seeds": "{{count}} 个示例文件",
     "import": "导入"
   },
   "general": {
@@ -396,16 +325,6 @@
     "exportsDir": "导出目录",
     "desktopOnly": "仅桌面端可用"
   },
-  "shortcuts": {
-    "paneTitle": "快捷键",
-    "paneDescription": "自定义全局快捷键。",
-    "loading": "正在加载快捷键配置…",
-    "section": "键盘快捷键",
-    "rowDescription": "聚焦输入框后按下组合键，按 Delete 清除。",
-    "inputAria": "{{label}} 快捷键",
-    "inputPlaceholder": "点击后按下组合键",
-    "restored": "快捷键已恢复为默认值"
-  },
   "display": {
     "paneTitle": "显示",
     "paneDescription": "缩放、密度、排版与动效偏好。",
@@ -439,48 +358,6 @@
       "tight": "紧凑",
       "normal": "标准",
       "loose": "宽松"
-    }
-  },
-  "hooks": {
-    "paneTitle": "Hooks",
-    "paneDescription": "响应智能体生命周期事件运行本地 Shell 命令。",
-    "loading": "正在加载 Hooks……",
-    "section": "自动化 Hooks",
-    "sectionDescription": "Hooks 是高级本地自动化功能。启用前请检查每条命令。",
-    "loadFailed": "加载 Hooks 失败",
-    "advanced": "高级 · Hooks",
-    "add": "新增 Hook",
-    "empty": "还没有 Hook。点击「新增 Hook」进行配置。",
-    "eventLine": "事件 {{event}}",
-    "matches": " · 匹配 {{matcher}}",
-    "timeout": " · 超时 {{seconds}}s",
-    "toggleAria": "启用 / 禁用 Hook",
-    "edit": "编辑",
-    "dryRun": "试运行",
-    "deleteAria": "删除 Hook",
-    "editTitle": "编辑 Hook",
-    "newTitle": "新建 Hook",
-    "editHint": "命令通过 $SHELL -lc 执行。请勿在命令中直接嵌入敏感凭据。",
-    "namePlaceholder": "名称（1-60 个字符）",
-    "matcherPlaceholder": "工具/阶段匹配 glob（选填，例如 exec_*）",
-    "timeoutPlaceholder": "超时秒数 1-300",
-    "workdirPlaceholder": "工作目录（留空 = 工作区）",
-    "commandPlaceholder": "命令，例如 date >> /tmp/k.log",
-    "nameCommandRequired": "Hook 名称和命令为必填项",
-    "saveFailed": "保存 Hook 失败",
-    "deleteFailed": "删除 Hook 失败",
-    "dryRunResult": "试运行：shell={{shell}} workdir={{workdir}} timeout={{timeout}}s command={{command}}",
-    "dryRunWorkspace": "<工作区>",
-    "dryRunFailed": "试运行失败",
-    "updateFailed": "更新 Hook 失败",
-    "events": {
-      "session_started": "会话开始",
-      "task_started": "任务开始",
-      "task_completed": "任务完成",
-      "task_failed": "任务失败",
-      "tool_called": "工具调用",
-      "user_input_needed": "等待用户输入",
-      "on_quit": "应用退出"
     }
   },
   "about": {

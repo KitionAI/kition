@@ -1,60 +1,35 @@
 {
   "sections": {
     "general": {
-      "label": "Общие",
-      "title": "Основы приложения"
+      "label": "Общие"
     },
     "account": {
-      "label": "Аккаунт",
-      "title": "Аккаунт Kition"
-    },
-    "onboardingGuides": {
-      "label": "Getting Started guides",
-      "title": "Kition Getting Started guides"
+      "label": "Аккаунт"
     },
     "models": {
-      "label": "AI-модели",
-      "title": "AI-модели"
-    },
-    "mcp": {
-      "label": "MCP",
-      "title": "Серверы MCP"
-    },
-    "shortcuts": {
-      "label": "Горячие клавиши",
-      "title": "Сочетания клавиш"
+      "label": "AI-модели"
     },
     "display": {
-      "label": "Экран",
-      "title": "Экран и внешний вид"
+      "label": "Экран"
     },
     "advanced": {
-      "label": "Дополнительно",
-      "title": "Расширенные настройки"
-    },
-    "hooks": {
-      "label": "Hooks",
-      "title": "Hooks автоматизации"
+      "label": "Дополнительно"
     },
     "developer": {
-      "label": "Разработчик",
-      "title": "Настройки разработчика"
+      "label": "Разработчик"
     },
     "runtime": {
-      "label": "Данные",
-      "title": "Состояние локальной среды"
+      "label": "Данные"
     },
     "network": {
       "label": "Сеть",
       "title": "Сеть"
     },
     "extensions": {
-      "label": "Расширения",
-      "title": "Расширения"
+      "label": "Расширения"
     },
     "about": {
-      "label": "О программе",
-      "title": "О программе Kition"
+      "label": "О программе"
     }
   },
   "network": {
@@ -136,7 +111,6 @@
     "cancel": "Отмена",
     "unsavedChanges": "Несохранённые изменения",
     "savedJustNow": "Сохранено · только что",
-    "resetAll": "Сбросить всё",
     "close": "Закрыть настройки",
     "regionLabel": "Действия настроек"
   },
@@ -265,50 +239,6 @@
     "disconnect": "Отключить",
     "disconnecting": "Отключение…"
   },
-  "mcp": {
-    "paneTitle": "Серверы MCP",
-    "paneDescription": "Подключите серверы Model Context Protocol.",
-    "section": "Серверы",
-    "configFile": "Файл конфигурации:",
-    "notConfigured": "Не настроено",
-    "reload": "Перезагрузить",
-    "reloading": "Загрузка…",
-    "add": "Добавить",
-    "loading": "Загрузка…",
-    "empty": "No MCP servers configured. Add one to let the Agent invoke external tools.",
-    "connected": "Подключено · инструментов: {{count}}",
-    "disconnected": "Отключено",
-    "disconnectedWithError": "Отключено: {{error}}",
-    "edit": "Изменить",
-    "noCommandSet": "Команда не задана",
-    "noUrlSet": "URL не задан",
-    "editTitle": "Изменить {{name}}",
-    "addTitle": "Добавить сервер MCP",
-    "name": "Название",
-    "transport": "Транспорт",
-    "enableServer": "Включить этот сервер",
-    "command": "Команда",
-    "args": "Аргументы (по одному в строке)",
-    "environment": "Окружение (KEY=VALUE, по одному в строке)",
-    "url": "URL",
-    "headers": "Заголовки (KEY=VALUE, по одному в строке)",
-    "cancelEdit": "Отменить изменение",
-    "saving": "Сохранение…",
-    "update": "Обновить и переподключить",
-    "save": "Сохранить и подключить",
-    "deleteConfirm": "Удалить сервер MCP {{name}}?",
-    "loadFailed": "Не удалось загрузить серверы MCP",
-    "nameRequired": "Введите название сервера",
-    "commandRequired": "Для транспорта stdio требуется команда",
-    "urlRequired": "Для транспорта streamable_http требуется URL",
-    "updated": "Обновлено и переподключено",
-    "added": "Добавлено, выполняется попытка подключения",
-    "saveFailed": "Не удалось сохранить",
-    "deleted": "Удалено: {{name}}",
-    "deleteFailed": "Не удалось удалить",
-    "reloaded": "Все серверы MCP перезагружены",
-    "reloadFailed": "Не удалось перезагрузить"
-  },
   "onboardingGuides": {
     "loadingManifest": "Loading Getting Started guides…",
     "loadFailed": "Failed to load Getting Started guides: {{message}}",
@@ -325,7 +255,6 @@
     "importAll": "Импортировать всё",
     "imported": "Импортировано",
     "notImported": "Не импортировано",
-    "seeds": "сидов: {{count}}",
     "import": "Импортировать"
   },
   "general": {
@@ -396,16 +325,6 @@
     "exportsDir": "Каталог экспорта",
     "desktopOnly": "Только для настольного клиента"
   },
-  "shortcuts": {
-    "paneTitle": "Горячие клавиши",
-    "paneDescription": "Настройте глобальные горячие клавиши.",
-    "loading": "Загрузка конфигурации горячих клавиш…",
-    "section": "Сочетания клавиш",
-    "rowDescription": "Установите фокус на поле ввода и нажмите сочетание клавиш. Нажмите Delete, чтобы очистить.",
-    "inputAria": "Сочетание клавиш {{label}}",
-    "inputPlaceholder": "Нажмите, затем введите сочетание клавиш",
-    "restored": "Горячие клавиши восстановлены к значениям по умолчанию"
-  },
   "display": {
     "paneTitle": "Экран",
     "paneDescription": "Настройки масштаба, плотности, типографики и анимации.",
@@ -439,48 +358,6 @@
       "tight": "Плотная",
       "normal": "Обычная",
       "loose": "Свободная"
-    }
-  },
-  "hooks": {
-    "paneTitle": "Hooks",
-    "paneDescription": "Запускайте локальные shell-команды в ответ на события жизненного цикла агента.",
-    "loading": "Загрузка Hooks…",
-    "section": "Hooks автоматизации",
-    "sectionDescription": "Hooks — это расширенные локальные автоматизации. Проверяйте каждую команду перед включением.",
-    "loadFailed": "Не удалось загрузить Hooks",
-    "advanced": "Дополнительно · Hooks",
-    "add": "Добавить Hook",
-    "empty": "Пока нет хуков. Нажмите «Добавить Hook», чтобы настроить.",
-    "eventLine": "Событие {{event}}",
-    "matches": " · совпадает с {{matcher}}",
-    "timeout": " · таймаут {{seconds}} с",
-    "toggleAria": "Включить / отключить Hook",
-    "edit": "Изменить",
-    "dryRun": "Пробный запуск",
-    "deleteAria": "Удалить Hook",
-    "editTitle": "Изменить Hook",
-    "newTitle": "Новый Hook",
-    "editHint": "Команды выполняются через $SHELL -lc. Не встраивайте чувствительные учётные данные прямо в команду.",
-    "namePlaceholder": "Название (1-60 символов)",
-    "matcherPlaceholder": "Шаблон совпадения инструмента/этапа (необязательно, напр. exec_*)",
-    "timeoutPlaceholder": "Таймаут в секундах 1-300",
-    "workdirPlaceholder": "Рабочий каталог (пусто = рабочее пространство)",
-    "commandPlaceholder": "Команда, напр. date >> /tmp/k.log",
-    "nameCommandRequired": "Требуются название и команда Hook",
-    "saveFailed": "Не удалось сохранить Hook",
-    "deleteFailed": "Не удалось удалить Hook",
-    "dryRunResult": "Пробный запуск: shell={{shell}} workdir={{workdir}} timeout={{timeout}}с command={{command}}",
-    "dryRunWorkspace": "<workspace>",
-    "dryRunFailed": "Пробный запуск не удался",
-    "updateFailed": "Не удалось обновить Hook",
-    "events": {
-      "session_started": "Сессия начата",
-      "task_started": "Задача начата",
-      "task_completed": "Задача завершена",
-      "task_failed": "Задача не выполнена",
-      "tool_called": "Инструмент вызван",
-      "user_input_needed": "Ожидание ввода пользователя",
-      "on_quit": "Выход из приложения"
     }
   },
   "about": {

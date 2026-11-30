@@ -1,60 +1,35 @@
 {
   "sections": {
     "general": {
-      "label": "Geral",
-      "title": "Noções básicas do desktop"
+      "label": "Geral"
     },
     "account": {
-      "label": "Conta",
-      "title": "Conta Kition"
-    },
-    "onboardingGuides": {
-      "label": "Getting Started guides",
-      "title": "Kition Getting Started guides"
+      "label": "Conta"
     },
     "models": {
-      "label": "Modelos de IA",
-      "title": "Modelos de IA"
-    },
-    "mcp": {
-      "label": "MCP",
-      "title": "Servidores MCP"
-    },
-    "shortcuts": {
-      "label": "Atalhos",
-      "title": "Atalhos de teclado"
+      "label": "Modelos de IA"
     },
     "display": {
-      "label": "Exibição",
-      "title": "Exibição e aparência"
+      "label": "Exibição"
     },
     "advanced": {
-      "label": "Avançado",
-      "title": "Configurações avançadas"
-    },
-    "hooks": {
-      "label": "Hooks",
-      "title": "Hooks de automação"
+      "label": "Avançado"
     },
     "developer": {
-      "label": "Desenvolvedor",
-      "title": "Configurações de desenvolvedor"
+      "label": "Desenvolvedor"
     },
     "runtime": {
-      "label": "Dados",
-      "title": "Status do runtime local"
+      "label": "Dados"
     },
     "network": {
       "label": "Rede",
       "title": "Rede"
     },
     "extensions": {
-      "label": "Extensões",
-      "title": "Extensões"
+      "label": "Extensões"
     },
     "about": {
-      "label": "Sobre",
-      "title": "Sobre o Kition"
+      "label": "Sobre"
     }
   },
   "network": {
@@ -136,7 +111,6 @@
     "cancel": "Cancelar",
     "unsavedChanges": "Alterações não salvas",
     "savedJustNow": "Salvo · agora mesmo",
-    "resetAll": "Redefinir tudo",
     "close": "Fechar configurações",
     "regionLabel": "Ações de configurações"
   },
@@ -265,50 +239,6 @@
     "disconnect": "Desconectar",
     "disconnecting": "Desconectando…"
   },
-  "mcp": {
-    "paneTitle": "Servidores MCP",
-    "paneDescription": "Conecte servidores do Model Context Protocol.",
-    "section": "Servidores",
-    "configFile": "Arquivo de configuração:",
-    "notConfigured": "Não configurado",
-    "reload": "Recarregar",
-    "reloading": "Carregando…",
-    "add": "Adicionar",
-    "loading": "Carregando…",
-    "empty": "No MCP servers configured. Add one to let the Agent invoke external tools.",
-    "connected": "Conectado · {{count}} ferramentas",
-    "disconnected": "Desconectado",
-    "disconnectedWithError": "Desconectado: {{error}}",
-    "edit": "Editar",
-    "noCommandSet": "Nenhum comando definido",
-    "noUrlSet": "Nenhuma URL definida",
-    "editTitle": "Editar {{name}}",
-    "addTitle": "Adicionar servidor MCP",
-    "name": "Nome",
-    "transport": "Transporte",
-    "enableServer": "Ativar este servidor",
-    "command": "Comando",
-    "args": "Argumentos (um por linha)",
-    "environment": "Ambiente (CHAVE=VALOR, um por linha)",
-    "url": "URL",
-    "headers": "Cabeçalhos (CHAVE=VALOR, um por linha)",
-    "cancelEdit": "Cancelar edição",
-    "saving": "Salvando…",
-    "update": "Atualizar e reconectar",
-    "save": "Salvar e conectar",
-    "deleteConfirm": "Excluir o servidor MCP {{name}}?",
-    "loadFailed": "Falha ao carregar os servidores MCP",
-    "nameRequired": "Digite o nome do servidor",
-    "commandRequired": "O transporte stdio requer um comando",
-    "urlRequired": "O transporte streamable_http requer uma URL",
-    "updated": "Atualizado e reconectado",
-    "added": "Adicionado e tentando conexão",
-    "saveFailed": "Falha ao salvar",
-    "deleted": "{{name}} excluído",
-    "deleteFailed": "Falha ao excluir",
-    "reloaded": "Todos os servidores MCP recarregados",
-    "reloadFailed": "Falha ao recarregar"
-  },
   "onboardingGuides": {
     "loadingManifest": "Loading Getting Started guides…",
     "loadFailed": "Failed to load Getting Started guides: {{message}}",
@@ -325,7 +255,6 @@
     "importAll": "Importar tudo",
     "imported": "Importado",
     "notImported": "Não importado",
-    "seeds": "{{count}} seeds",
     "import": "Importar"
   },
   "general": {
@@ -396,16 +325,6 @@
     "exportsDir": "Diretório de exportações",
     "desktopOnly": "Somente cliente desktop"
   },
-  "shortcuts": {
-    "paneTitle": "Atalhos",
-    "paneDescription": "Personalize teclas de atalho globais.",
-    "loading": "Carregando configuração de atalhos…",
-    "section": "Atalhos de teclado",
-    "rowDescription": "Foque no campo e pressione a combinação de teclas. Pressione Delete para limpar.",
-    "inputAria": "Atalho de {{label}}",
-    "inputPlaceholder": "Clique e pressione a combinação de teclas",
-    "restored": "Atalhos restaurados para os padrões"
-  },
   "display": {
     "paneTitle": "Exibição",
     "paneDescription": "Preferências de zoom, densidade, tipografia e movimento.",
@@ -439,48 +358,6 @@
       "tight": "Estreita",
       "normal": "Normal",
       "loose": "Larga"
-    }
-  },
-  "hooks": {
-    "paneTitle": "Hooks",
-    "paneDescription": "Execute comandos locais do shell em resposta a eventos do ciclo de vida do agente.",
-    "loading": "Carregando Hooks…",
-    "section": "Hooks de automação",
-    "sectionDescription": "Hooks são automações locais avançadas. Revise cada comando antes de ativá-lo.",
-    "loadFailed": "Falha ao carregar Hooks",
-    "advanced": "Avançado · Hooks",
-    "add": "Adicionar Hook",
-    "empty": "Nenhum hook ainda. Clique em \"Adicionar Hook\" para configurar um.",
-    "eventLine": "Evento {{event}}",
-    "matches": " · corresponde a {{matcher}}",
-    "timeout": " · timeout {{seconds}}s",
-    "toggleAria": "Ativar / desativar Hook",
-    "edit": "Editar",
-    "dryRun": "Execução de teste",
-    "deleteAria": "Excluir Hook",
-    "editTitle": "Editar Hook",
-    "newTitle": "Novo Hook",
-    "editHint": "Os comandos são executados via $SHELL -lc. Não inclua credenciais sensíveis diretamente no comando.",
-    "namePlaceholder": "Nome (1-60 caracteres)",
-    "matcherPlaceholder": "Glob de correspondência de ferramenta/estágio (opcional, ex.: exec_*)",
-    "timeoutPlaceholder": "Timeout em segundos 1-300",
-    "workdirPlaceholder": "Diretório de trabalho (em branco = espaço de trabalho)",
-    "commandPlaceholder": "Comando, ex.: date >> /tmp/k.log",
-    "nameCommandRequired": "O nome e o comando do Hook são obrigatórios",
-    "saveFailed": "Falha ao salvar o Hook",
-    "deleteFailed": "Falha ao excluir o Hook",
-    "dryRunResult": "Execução de teste: shell={{shell}} workdir={{workdir}} timeout={{timeout}}s command={{command}}",
-    "dryRunWorkspace": "<espaço de trabalho>",
-    "dryRunFailed": "Falha na execução de teste",
-    "updateFailed": "Falha ao atualizar o Hook",
-    "events": {
-      "session_started": "Sessão iniciada",
-      "task_started": "Tarefa iniciada",
-      "task_completed": "Tarefa concluída",
-      "task_failed": "Tarefa falhou",
-      "tool_called": "Ferramenta chamada",
-      "user_input_needed": "Aguardando entrada do usuário",
-      "on_quit": "Encerrando o app"
     }
   },
   "about": {

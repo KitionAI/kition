@@ -10,7 +10,6 @@ export const SUPPORTED_NAMESPACES = [
   'workspace',
   'workspaceLauncher',
   'agent',
-  'errors',
   'history',
 ] as const
 

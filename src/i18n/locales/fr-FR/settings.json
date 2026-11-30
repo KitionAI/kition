@@ -1,60 +1,35 @@
 {
   "sections": {
     "general": {
-      "label": "Général",
-      "title": "Notions de base du bureau"
+      "label": "Général"
     },
     "account": {
-      "label": "Compte",
-      "title": "Compte Kition"
-    },
-    "onboardingGuides": {
-      "label": "Getting Started guides",
-      "title": "Kition Getting Started guides"
+      "label": "Compte"
     },
     "models": {
-      "label": "Modèles d'IA",
-      "title": "Modèles d'IA"
-    },
-    "mcp": {
-      "label": "MCP",
-      "title": "Serveurs MCP"
-    },
-    "shortcuts": {
-      "label": "Raccourcis",
-      "title": "Raccourcis clavier"
+      "label": "Modèles d'IA"
     },
     "display": {
-      "label": "Affichage",
-      "title": "Affichage et apparence"
+      "label": "Affichage"
     },
     "advanced": {
-      "label": "Avancé",
-      "title": "Paramètres avancés"
-    },
-    "hooks": {
-      "label": "Hooks",
-      "title": "Hooks d’automatisation"
+      "label": "Avancé"
     },
     "developer": {
-      "label": "Développeur",
-      "title": "Paramètres développeur"
+      "label": "Développeur"
     },
     "runtime": {
-      "label": "Données",
-      "title": "État de l'exécution locale"
+      "label": "Données"
     },
     "network": {
       "label": "Réseau",
       "title": "Réseau"
     },
     "extensions": {
-      "label": "Extensions",
-      "title": "Extensions"
+      "label": "Extensions"
     },
     "about": {
-      "label": "À propos",
-      "title": "À propos de Kition"
+      "label": "À propos"
     }
   },
   "network": {
@@ -136,7 +111,6 @@
     "cancel": "Annuler",
     "unsavedChanges": "Modifications non enregistrées",
     "savedJustNow": "Enregistré · à l'instant",
-    "resetAll": "Tout réinitialiser",
     "close": "Fermer les paramètres",
     "regionLabel": "Actions des paramètres"
   },
@@ -265,50 +239,6 @@
     "disconnect": "Déconnecter",
     "disconnecting": "Déconnexion…"
   },
-  "mcp": {
-    "paneTitle": "Serveurs MCP",
-    "paneDescription": "Connectez des serveurs Model Context Protocol.",
-    "section": "Serveurs",
-    "configFile": "Fichier de configuration :",
-    "notConfigured": "Non configuré",
-    "reload": "Recharger",
-    "reloading": "Chargement…",
-    "add": "Ajouter",
-    "loading": "Chargement…",
-    "empty": "No MCP servers configured. Add one to let the Agent invoke external tools.",
-    "connected": "Connecté · {{count}} outils",
-    "disconnected": "Déconnecté",
-    "disconnectedWithError": "Déconnecté : {{error}}",
-    "edit": "Modifier",
-    "noCommandSet": "Aucune commande définie",
-    "noUrlSet": "Aucune URL définie",
-    "editTitle": "Modifier {{name}}",
-    "addTitle": "Ajouter un serveur MCP",
-    "name": "Nom",
-    "transport": "Transport",
-    "enableServer": "Activer ce serveur",
-    "command": "Commande",
-    "args": "Arguments (un par ligne)",
-    "environment": "Environnement (CLÉ=VALEUR, un par ligne)",
-    "url": "URL",
-    "headers": "En-têtes (CLÉ=VALEUR, un par ligne)",
-    "cancelEdit": "Annuler la modification",
-    "saving": "Enregistrement…",
-    "update": "Mettre à jour et reconnecter",
-    "save": "Enregistrer et connecter",
-    "deleteConfirm": "Supprimer le serveur MCP {{name}} ?",
-    "loadFailed": "Échec du chargement des serveurs MCP",
-    "nameRequired": "Veuillez saisir le nom du serveur",
-    "commandRequired": "Le transport stdio nécessite une commande",
-    "urlRequired": "Le transport streamable_http nécessite une URL",
-    "updated": "Mis à jour et reconnecté",
-    "added": "Ajouté et tentative de connexion en cours",
-    "saveFailed": "Échec de l'enregistrement",
-    "deleted": "{{name}} supprimé",
-    "deleteFailed": "Échec de la suppression",
-    "reloaded": "Tous les serveurs MCP rechargés",
-    "reloadFailed": "Échec du rechargement"
-  },
   "onboardingGuides": {
     "loadingManifest": "Loading Getting Started guides…",
     "loadFailed": "Failed to load Getting Started guides: {{message}}",
@@ -325,7 +255,6 @@
     "importAll": "Tout importer",
     "imported": "Importé",
     "notImported": "Non importé",
-    "seeds": "{{count}} jeux de données",
     "import": "Importer"
   },
   "general": {
@@ -396,16 +325,6 @@
     "exportsDir": "Répertoire des exports",
     "desktopOnly": "Client de bureau uniquement"
   },
-  "shortcuts": {
-    "paneTitle": "Raccourcis",
-    "paneDescription": "Personnalisez les raccourcis clavier globaux.",
-    "loading": "Chargement de la configuration des raccourcis…",
-    "section": "Raccourcis clavier",
-    "rowDescription": "Placez le focus sur le champ et appuyez sur la combinaison de touches. Appuyez sur Suppr pour effacer.",
-    "inputAria": "Raccourci {{label}}",
-    "inputPlaceholder": "Cliquez puis appuyez sur la combinaison de touches",
-    "restored": "Raccourcis restaurés aux valeurs par défaut"
-  },
   "display": {
     "paneTitle": "Affichage",
     "paneDescription": "Préférences de zoom, de densité, de typographie et d'animation.",
@@ -439,48 +358,6 @@
       "tight": "Serré",
       "normal": "Normal",
       "loose": "Aéré"
-    }
-  },
-  "hooks": {
-    "paneTitle": "Hooks",
-    "paneDescription": "Exécutez des commandes shell locales en réponse aux événements du cycle de vie de l’agent.",
-    "loading": "Chargement des Hooks…",
-    "section": "Hooks d’automatisation",
-    "sectionDescription": "Les Hooks sont des automatisations locales avancées. Vérifiez chaque commande avant de l’activer.",
-    "loadFailed": "Échec du chargement des Hooks",
-    "advanced": "Avancé · Hooks",
-    "add": "Ajouter un Hook",
-    "empty": "Aucun hook pour l'instant. Cliquez sur « Ajouter un Hook » pour en configurer un.",
-    "eventLine": "Événement {{event}}",
-    "matches": " · correspond à {{matcher}}",
-    "timeout": " · délai {{seconds}} s",
-    "toggleAria": "Activer / désactiver le Hook",
-    "edit": "Modifier",
-    "dryRun": "Exécution à blanc",
-    "deleteAria": "Supprimer le Hook",
-    "editTitle": "Modifier le Hook",
-    "newTitle": "Nouveau Hook",
-    "editHint": "Les commandes s'exécutent via $SHELL -lc. N'intégrez pas d'identifiants sensibles directement dans la commande.",
-    "namePlaceholder": "Nom (1 à 60 caractères)",
-    "matcherPlaceholder": "Glob de correspondance outil/étape (facultatif, ex. exec_*)",
-    "timeoutPlaceholder": "Délai en secondes 1 à 300",
-    "workdirPlaceholder": "Répertoire de travail (vide = espace de travail)",
-    "commandPlaceholder": "Commande, ex. date >> /tmp/k.log",
-    "nameCommandRequired": "Le nom et la commande du Hook sont requis",
-    "saveFailed": "Échec de l'enregistrement du Hook",
-    "deleteFailed": "Échec de la suppression du Hook",
-    "dryRunResult": "Exécution à blanc : shell={{shell}} workdir={{workdir}} timeout={{timeout}}s command={{command}}",
-    "dryRunWorkspace": "<espace de travail>",
-    "dryRunFailed": "Échec de l'exécution à blanc",
-    "updateFailed": "Échec de la mise à jour du Hook",
-    "events": {
-      "session_started": "Session démarrée",
-      "task_started": "Tâche démarrée",
-      "task_completed": "Tâche terminée",
-      "task_failed": "Tâche échouée",
-      "tool_called": "Outil appelé",
-      "user_input_needed": "En attente de saisie utilisateur",
-      "on_quit": "Fermeture de l'application"
     }
   },
   "about": {

@@ -8,7 +8,6 @@
   "select": "Choose a version to see it here.",
   "previewOpening": "Opening this version…",
   "previewFailed": "This version cannot be shown.",
-  "previewEmpty": "This version is empty.",
   "restore": "Restore this version",
   "restoring": "Restoring…",
   "close": "Close",

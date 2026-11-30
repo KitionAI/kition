@@ -1,16 +1,4 @@
 {
-  "buildProgress": {
-    "buildingBase": "Создание базы...",
-    "buildingInProgress": "Создание выполняется",
-    "progressLabel": "Прогресс создания: {{percent}}%",
-    "stepRunning": "{{label}} выполняется",
-    "subtasks": {
-      "generateFields": "Создать поля",
-      "generateAiFields": "Создать поля ИИ",
-      "generateRecords": "Создать записи",
-      "generateViews": "Создать представления"
-    }
-  },
   "planCard": {
     "title": "План",
     "summary": "Шагов: {{total}} · выполнено: {{completed}} · в работе: {{inProgress}} · в ожидании: {{pending}}"
@@ -20,24 +8,10 @@
     "fetchEyebrow": "Агент хочет открыть веб-сайт",
     "articleEyebrow": "Агент хочет сохранить веб-статью",
     "imageEyebrow": "Агент хочет скачать изображение",
-    "parseFailed": "Ошибка разбора: {{error}}",
     "allowOnce": "Разрешить один раз",
     "rememberTitle": "Разрешить и запомнить префикс «{{prefix}}»",
     "alwaysAllow": "Всегда разрешать «{{target}}»",
     "deny": "Запретить"
-  },
-  "applyPatch": {
-    "preview": "Предпросмотр патча",
-    "applied": "Патч применён",
-    "stats_one": "{{count}} файл · +{{added}} −{{removed}}",
-    "stats_other": "{{count}} файлов · +{{added}} −{{removed}}",
-    "kind": {
-      "add": "Добавить",
-      "delete": "Удалить",
-      "update": "Обновить"
-    },
-    "reject": "Отклонить",
-    "apply": "Применить"
   },
   "modelPicker": {
     "noModelConfigured": "Модель не настроена",
@@ -53,7 +27,6 @@
     "noMatches": "Подходящие документы не найдены"
   },
   "analysisWorkspace": {
-    "contextTitle": "Context",
     "addContext": "Add context",
     "addCurrentDocument": "Добавить текущий документ · {{name}}",
     "localFolder": "Local folder",
@@ -62,7 +35,6 @@
     "current": "Current",
     "readOnlySource": "Read-only analysis source",
     "removeReference": "Remove {{name}}",
-    "removeCurrentDocument": "Remove current document {{name}}",
     "readOnly": "Read only",
     "removeSource": "Remove {{name}}",
     "contextCount": "Источники: {{count}}"
@@ -188,7 +160,6 @@
       "streaming": "Streaming final reply"
     },
     "toolDisplayName": {
-      "source_adapter_catalog": "Inspect Source Context",
       "web_search": "Web Search",
       "web_fetch": "Web Fetch",
       "save_image_asset": "Save Image",
@@ -203,12 +174,10 @@
       "fs_mkdir": "Create Directory",
       "fs_remove": "Remove Path",
       "fs_copy": "Copy Path",
-      "create_markdown": "Create Markdown",
       "artifact_write": "Save Artifact",
       "register_artifact": "Register Artifact"
     },
     "toolActionLabel": {
-      "source_adapter_catalog": "Inspect source context",
       "web_search": "Web search",
       "web_fetch": "Web fetch",
       "save_image_asset": "Save image",
@@ -223,7 +192,6 @@
       "fs_mkdir": "Create directory",
       "fs_remove": "Remove path",
       "fs_copy": "Copy path",
-      "create_markdown": "Save Markdown",
       "artifact_write": "Save artifact",
       "register_artifact": "Register artifact",
       "shell_exec": "Run command"

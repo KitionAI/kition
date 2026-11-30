@@ -1,60 +1,35 @@
 {
   "sections": {
     "general": {
-      "label": "General",
-      "title": "Desktop basics"
+      "label": "General"
     },
     "account": {
-      "label": "Account",
-      "title": "Kition Account"
-    },
-    "onboardingGuides": {
-      "label": "Getting Started guides",
-      "title": "Kition Getting Started guides"
+      "label": "Account"
     },
     "models": {
-      "label": "AI Providers",
-      "title": "AI Providers"
-    },
-    "mcp": {
-      "label": "MCP",
-      "title": "MCP Servers"
-    },
-    "shortcuts": {
-      "label": "Shortcuts",
-      "title": "Keyboard shortcuts"
+      "label": "AI Providers"
     },
     "display": {
-      "label": "Display",
-      "title": "Display & appearance"
+      "label": "Display"
     },
     "advanced": {
-      "label": "Advanced",
-      "title": "Advanced settings"
-    },
-    "hooks": {
-      "label": "Hooks",
-      "title": "Automation Hooks"
+      "label": "Advanced"
     },
     "developer": {
-      "label": "Developer",
-      "title": "Developer settings"
+      "label": "Developer"
     },
     "runtime": {
-      "label": "Data",
-      "title": "Local runtime status"
+      "label": "Data"
     },
     "network": {
       "label": "Network",
       "title": "Network"
     },
     "extensions": {
-      "label": "Extensions",
-      "title": "Extensions"
+      "label": "Extensions"
     },
     "about": {
-      "label": "About",
-      "title": "About Kition"
+      "label": "About"
     }
   },
   "network": {
@@ -136,7 +111,6 @@
     "cancel": "Cancel",
     "unsavedChanges": "Unsaved changes",
     "savedJustNow": "Saved · just now",
-    "resetAll": "Reset all",
     "close": "Close settings",
     "regionLabel": "Settings actions"
   },
@@ -265,50 +239,6 @@
     "disconnect": "Disconnect",
     "disconnecting": "Disconnecting…"
   },
-  "mcp": {
-    "paneTitle": "MCP Servers",
-    "paneDescription": "Connect Model Context Protocol servers.",
-    "section": "Servers",
-    "configFile": "Config file:",
-    "notConfigured": "Not configured",
-    "reload": "Reload",
-    "reloading": "Loading…",
-    "add": "Add",
-    "loading": "Loading…",
-    "empty": "No MCP servers configured. Add one to let the Agent invoke external tools.",
-    "connected": "Connected · {{count}} tools",
-    "disconnected": "Disconnected",
-    "disconnectedWithError": "Disconnected: {{error}}",
-    "edit": "Edit",
-    "noCommandSet": "No command set",
-    "noUrlSet": "No URL set",
-    "editTitle": "Edit {{name}}",
-    "addTitle": "Add MCP Server",
-    "name": "Name",
-    "transport": "Transport",
-    "enableServer": "Enable this server",
-    "command": "Command",
-    "args": "Args (one per line)",
-    "environment": "Environment (KEY=VALUE, one per line)",
-    "url": "URL",
-    "headers": "Headers (KEY=VALUE, one per line)",
-    "cancelEdit": "Cancel edit",
-    "saving": "Saving…",
-    "update": "Update & reconnect",
-    "save": "Save & connect",
-    "deleteConfirm": "Delete MCP server {{name}}?",
-    "loadFailed": "Failed to load MCP servers",
-    "nameRequired": "Please enter the server name",
-    "commandRequired": "stdio transport requires a command",
-    "urlRequired": "streamable_http transport requires a URL",
-    "updated": "Updated and reconnected",
-    "added": "Added and attempting connection",
-    "saveFailed": "Save failed",
-    "deleted": "Deleted {{name}}",
-    "deleteFailed": "Delete failed",
-    "reloaded": "All MCP servers reloaded",
-    "reloadFailed": "Reload failed"
-  },
   "onboardingGuides": {
     "loadingManifest": "Loading Getting Started guides…",
     "loadFailed": "Failed to load Getting Started guides: {{message}}",
@@ -325,7 +255,6 @@
     "importAll": "Import all",
     "imported": "Imported",
     "notImported": "Not imported",
-    "seeds": "{{count}} seeds",
     "import": "Import"
   },
   "general": {
@@ -396,16 +325,6 @@
     "exportsDir": "Exports directory",
     "desktopOnly": "Desktop client only"
   },
-  "shortcuts": {
-    "paneTitle": "Shortcuts",
-    "paneDescription": "Customize global hotkeys.",
-    "loading": "Loading shortcut configuration…",
-    "section": "Keyboard shortcuts",
-    "rowDescription": "Focus the input and press the key combo. Press Delete to clear.",
-    "inputAria": "{{label}} shortcut",
-    "inputPlaceholder": "Click then press the key combination",
-    "restored": "Shortcuts restored to defaults"
-  },
   "display": {
     "paneTitle": "Display",
     "paneDescription": "Zoom, density, typography, and motion preferences.",
@@ -439,48 +358,6 @@
       "tight": "Tight",
       "normal": "Normal",
       "loose": "Loose"
-    }
-  },
-  "hooks": {
-    "paneTitle": "Hooks",
-    "paneDescription": "Run local shell commands in response to Agent lifecycle events.",
-    "loading": "Loading Hooks…",
-    "section": "Automation Hooks",
-    "sectionDescription": "Hooks are advanced local automations. Review every command before enabling it.",
-    "loadFailed": "Failed to load Hooks",
-    "advanced": "Advanced · Hooks",
-    "add": "Add Hook",
-    "empty": "No hooks yet. Click \"Add Hook\" to configure one.",
-    "eventLine": "Event {{event}}",
-    "matches": " · matches {{matcher}}",
-    "timeout": " · timeout {{seconds}}s",
-    "toggleAria": "Enable / disable Hook",
-    "edit": "Edit",
-    "dryRun": "Dry run",
-    "deleteAria": "Delete Hook",
-    "editTitle": "Edit Hook",
-    "newTitle": "New Hook",
-    "editHint": "Commands run via $SHELL -lc. Do not embed sensitive credentials directly in the command.",
-    "namePlaceholder": "Name (1-60 characters)",
-    "matcherPlaceholder": "Tool/stage match glob (optional, e.g. exec_*)",
-    "timeoutPlaceholder": "Timeout seconds 1-300",
-    "workdirPlaceholder": "Working directory (blank = workspace)",
-    "commandPlaceholder": "Command, e.g. date >> /tmp/k.log",
-    "nameCommandRequired": "Hook name and command are required",
-    "saveFailed": "Failed to save Hook",
-    "deleteFailed": "Failed to delete Hook",
-    "dryRunResult": "Dry run: shell={{shell}} workdir={{workdir}} timeout={{timeout}}s command={{command}}",
-    "dryRunWorkspace": "<workspace>",
-    "dryRunFailed": "Dry run failed",
-    "updateFailed": "Failed to update Hook",
-    "events": {
-      "session_started": "Session started",
-      "task_started": "Task started",
-      "task_completed": "Task completed",
-      "task_failed": "Task failed",
-      "tool_called": "Tool called",
-      "user_input_needed": "Awaiting user input",
-      "on_quit": "App quitting"
     }
   },
   "about": {

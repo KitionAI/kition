@@ -6,7 +6,6 @@ import enSettings from './locales/en-US/settings.json'
 import enWorkspace from './locales/en-US/workspace.json'
 import enWorkspaceLauncher from './locales/en-US/workspaceLauncher.json'
 import enAgent from './locales/en-US/agent.json'
-import enErrors from './locales/en-US/errors.json'
 import enHistory from './locales/en-US/history.json'
 
 import zhMetadata from './locales/zh-CN/metadata.json'
@@ -30,7 +29,6 @@ const resources = {
     workspace: enWorkspace,
     workspaceLauncher: enWorkspaceLauncher,
     agent: enAgent,
-    errors: enErrors,
     history: enHistory,
   },
 } as const

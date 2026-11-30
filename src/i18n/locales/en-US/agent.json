@@ -1,16 +1,4 @@
 {
-  "buildProgress": {
-    "buildingBase": "Building base...",
-    "buildingInProgress": "Building in progress",
-    "progressLabel": "Build progress: {{percent}}%",
-    "stepRunning": "{{label}} running",
-    "subtasks": {
-      "generateFields": "Generate fields",
-      "generateAiFields": "Generate AI fields",
-      "generateRecords": "Generate records",
-      "generateViews": "Generate views"
-    }
-  },
   "planCard": {
     "title": "Plan",
     "summary": "{{total}} steps · {{completed}} done · {{inProgress}} in progress · {{pending}} pending"
@@ -20,24 +8,10 @@
     "fetchEyebrow": "The agent wants to fetch a website",
     "articleEyebrow": "The agent wants to save a web article",
     "imageEyebrow": "The agent wants to download an image",
-    "parseFailed": "Parse failed: {{error}}",
     "allowOnce": "Allow once",
     "rememberTitle": "Allow and remember prefix \"{{prefix}}\"",
     "alwaysAllow": "Always allow \"{{target}}\"",
     "deny": "Deny"
-  },
-  "applyPatch": {
-    "preview": "Patch preview",
-    "applied": "Patch applied",
-    "stats_one": "{{count}} file · +{{added}} −{{removed}}",
-    "stats_other": "{{count}} files · +{{added}} −{{removed}}",
-    "kind": {
-      "add": "Add",
-      "delete": "Delete",
-      "update": "Update"
-    },
-    "reject": "Reject",
-    "apply": "Apply"
   },
   "modelPicker": {
     "noModelConfigured": "No model configured",
@@ -53,7 +27,6 @@
     "noMatches": "No matching workspace documents"
   },
   "analysisWorkspace": {
-    "contextTitle": "Context",
     "addContext": "Add context",
     "addCurrentDocument": "Add current document · {{name}}",
     "localFolder": "Local folder",
@@ -62,7 +35,6 @@
     "current": "Current",
     "readOnlySource": "Read-only analysis source",
     "removeReference": "Remove {{name}}",
-    "removeCurrentDocument": "Remove current document {{name}}",
     "readOnly": "Read only",
     "removeSource": "Remove {{name}}",
     "contextCount": "References: {{count}}"
@@ -188,7 +160,6 @@
       "streaming": "Streaming final reply"
     },
     "toolDisplayName": {
-      "source_adapter_catalog": "Inspect Source Context",
       "web_search": "Web Search",
       "web_fetch": "Web Fetch",
       "save_image_asset": "Save Image",
@@ -203,12 +174,10 @@
       "fs_mkdir": "Create Directory",
       "fs_remove": "Remove Path",
       "fs_copy": "Copy Path",
-      "create_markdown": "Create Markdown",
       "artifact_write": "Save Artifact",
       "register_artifact": "Register Artifact"
     },
     "toolActionLabel": {
-      "source_adapter_catalog": "Inspect source context",
       "web_search": "Web search",
       "web_fetch": "Web fetch",
       "save_image_asset": "Save image",
@@ -223,7 +192,6 @@
       "fs_mkdir": "Create directory",
       "fs_remove": "Remove path",
       "fs_copy": "Copy path",
-      "create_markdown": "Save Markdown",
       "artifact_write": "Save artifact",
       "register_artifact": "Register artifact",
       "shell_exec": "Run command"
