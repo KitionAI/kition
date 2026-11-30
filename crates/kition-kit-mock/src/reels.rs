@@ -46,7 +46,10 @@ pub fn parse(line: &str) -> Result<ReelLine, String> {
             .filter(|item| !item.trim().is_empty())
             .map(|item| {
                 let (a, b) = item.split_once('=').ok_or_else(|| format!("`{item}` is no `<a>=<b>`"))?;
-                Ok((a.trim().parse::<f64>().map_err(|_| format!("`{a}` is no number"))?, b.trim().parse::<f64>().map_err(|_| format!("`{b}` is no number"))?))
+                Ok((
+                    a.trim().parse::<f64>().map_err(|_| format!("`{a}` is no number"))?,
+                    b.trim().parse::<f64>().map_err(|_| format!("`{b}` is no number"))?,
+                ))
             })
             .collect()
     };
@@ -61,7 +64,8 @@ pub fn parse(line: &str) -> Result<ReelLine, String> {
 
 /// Creates the reel `line` at `index` of the root's reels.
 pub fn create(tx: &mut Tx<'_>, root: &ObjectId, index: usize, line: &ReelLine) -> Result<(), kition_kdm::KdmError> {
-    let reel = tx.create_with_id("Reel", &ObjectId::from_string(format!("reel-{}", line.name)), Map::from_iter([("name".to_owned(), json!(line.name))]))?;
+    let reel =
+        tx.create_with_id("Reel", &ObjectId::from_string(format!("reel-{}", line.name)), Map::from_iter([("name".to_owned(), json!(line.name))]))?;
     tx.list_insert(root, "reels", index, &reel)?;
     let lane = tx.create("Lane", Map::from_iter([("markers".to_owned(), line.markers.clone())]))?;
     tx.set(&reel, "body", json!(lane.to_string()))?;
@@ -104,10 +108,14 @@ pub fn lines(replica: &Replica) -> Vec<String> {
         .map(|reel| {
             let lane = lane(replica, reel);
             let list = |field: &str| lane.as_ref().and_then(|lane| replica.list(lane, field).ok()).unwrap_or_default();
-            let shots: Vec<String> =
-                list("shots").iter().map(|shot| format!("{}={}", number(replica, shot, "id") as u64, format(number(replica, shot, "amount")))).collect();
-            let keys: Vec<String> =
-                list("keys").iter().map(|key| format!("{}={}", format(number(replica, key, "time")), format(number(replica, key, "value")))).collect();
+            let shots: Vec<String> = list("shots")
+                .iter()
+                .map(|shot| format!("{}={}", number(replica, shot, "id") as u64, format(number(replica, shot, "amount"))))
+                .collect();
+            let keys: Vec<String> = list("keys")
+                .iter()
+                .map(|key| format!("{}={}", format(number(replica, key, "time")), format(number(replica, key, "value"))))
+                .collect();
             let markers = lane.as_ref().and_then(|lane| replica.get(lane, "markers").ok()).unwrap_or_else(|| json!([]));
             format!("@{}|{}|{}|{}", text(replica, reel, "name"), shots.join(","), keys.join(","), markers)
         })
@@ -176,8 +184,11 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
     let result = match command {
         "reel.shot" => (|| {
             let id = params.get("shot").and_then(|id| id.as_u64().or_else(|| id.as_str()?.parse().ok())).ok_or("`shot` is a shot's id")?;
-            let shot =
-                replica.objects_of_type("Shot").into_iter().find(|shot| number(replica, shot, "id") as u64 == id).ok_or_else(|| format!("no shot {id}"))?;
+            let shot = replica
+                .objects_of_type("Shot")
+                .into_iter()
+                .find(|shot| number(replica, shot, "id") as u64 == id)
+                .ok_or_else(|| format!("no shot {id}"))?;
             let amount = params.get("amount").and_then(Value::as_f64).ok_or("`amount` is a number")?;
             replica.transact(origin, |tx| tx.set(&shot, "amount", json!(amount))).map_err(kdm)?;
             Ok(done)

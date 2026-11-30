@@ -168,8 +168,11 @@ pub fn build(text: &str) -> Result<Replica, String> {
     let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         let root = tx.create_with_id("Deck", &ObjectId::from_string(ROOT), Map::new())?;
         for (at, (number, shapes)) in slides.iter().enumerate() {
-            let slide =
-                tx.create_with_id("Slide", &ObjectId::from_string(format!("slide-{number}")), Map::from_iter([("number".to_owned(), json!(number))]))?;
+            let slide = tx.create_with_id(
+                "Slide",
+                &ObjectId::from_string(format!("slide-{number}")),
+                Map::from_iter([("number".to_owned(), json!(number))]),
+            )?;
             tx.list_insert(&root, "slides", at, &slide)?;
             for (index, (n, text, color)) in shapes.iter().enumerate() {
                 let mut fields = Map::from_iter([("number".to_owned(), json!(n)), ("text".to_owned(), json!(text))]);
@@ -217,7 +220,8 @@ pub fn reread(replica: &mut Replica, text: &str) -> Result<(), String> {
                         continue;
                     }
                     if def.kind == kition_kdm::FieldKind::List {
-                        let wanted: Vec<_> = object[field].as_array().into_iter().flatten().filter_map(Value::as_str).map(ObjectId::from_string).collect();
+                        let wanted: Vec<_> =
+                            object[field].as_array().into_iter().flatten().filter_map(Value::as_str).map(ObjectId::from_string).collect();
                         let mut current = tx.list_items(&target, field)?;
                         for at in (0..current.len()).rev() {
                             if !wanted.contains(&current[at]) {
@@ -490,7 +494,9 @@ pub fn separators(field: &str, value: &str) -> Result<(), String> {
         };
     }
     match value.chars().find(|c| SEPARATORS.contains(c)) {
-        Some(found) => Err(format!("a shape's {field} cannot hold {found:?}: `|`, `#` and line breaks separate shapes, colours and slides in the deck's file")),
+        Some(found) => {
+            Err(format!("a shape's {field} cannot hold {found:?}: `|`, `#` and line breaks separate shapes, colours and slides in the deck's file"))
+        }
         None => Ok(()),
     }
 }
@@ -503,7 +509,9 @@ pub fn diagnostics(replica: &Replica) -> Vec<Value> {
         for shape in shapes(replica, &slide) {
             if shape_text(replica, &shape).is_empty() && (!*NESTED || (table_cells(replica, &shape).is_none() && joined(replica, &shape).is_none())) {
                 let id = tool_id(replica, &shape);
-                found.push(json!({ "code": "mock.empty-shape", "severity": "error", "target": { "id": id }, "message": format!("{id} has no text.") }));
+                found.push(
+                    json!({ "code": "mock.empty-shape", "severity": "error", "target": { "id": id }, "message": format!("{id} has no text.") }),
+                );
             }
         }
     }
@@ -570,7 +578,8 @@ fn table_cells(replica: &Replica, shape: &ObjectId) -> Option<Vec<Vec<String>>> 
     let cols = replica.list(&table, "cols").unwrap_or_default();
     let cells: std::collections::HashMap<String, Value> = replica.map_entries(&table, "cells").unwrap_or_default().into_iter().collect();
     let text = |body: &ObjectId| {
-        let texts: Vec<String> = replica.list(body, "paragraphs").unwrap_or_default().iter().map(|paragraph| string(replica, paragraph, "text")).collect();
+        let texts: Vec<String> =
+            replica.list(body, "paragraphs").unwrap_or_default().iter().map(|paragraph| string(replica, paragraph, "text")).collect();
         texts.join(&PARAGRAPHS.to_string())
     };
     let rows = replica.list(&table, "rows").unwrap_or_default();
@@ -579,7 +588,10 @@ fn table_cells(replica: &Replica, shape: &ObjectId) -> Option<Vec<Vec<String>>> 
             .map(|row| {
                 cols.iter()
                     .map(|col| {
-                        let body = cells.get(&format!("{}:{}", row.as_str(), col.as_str())).and_then(|cell| cell["body"].as_str()).map(ObjectId::from_string);
+                        let body = cells
+                            .get(&format!("{}:{}", row.as_str(), col.as_str()))
+                            .and_then(|cell| cell["body"].as_str())
+                            .map(ObjectId::from_string);
                         body.map(|body| text(&body)).unwrap_or_default()
                     })
                     .collect()
@@ -666,7 +678,8 @@ fn nested_text_of(replica: &Replica) -> String {
         for note in replica.list(&slide, "notes").unwrap_or_default() {
             items.push(format!("{NOTE}{}={}", number(replica, &note), string(replica, &note, "text")));
         }
-        let layout = referenced(replica, &slide, "layout").map(|layout| format!("{LAYOUT_OF}{}", string(replica, &layout, "name"))).unwrap_or_default();
+        let layout =
+            referenced(replica, &slide, "layout").map(|layout| format!("{LAYOUT_OF}{}", string(replica, &layout, "name"))).unwrap_or_default();
         lines.push(format!("{}{layout}:{}", number(replica, &slide), items.join("|")));
     }
     lines.join("\n")
@@ -705,12 +718,16 @@ pub fn has_shape(replica: &Replica, id: &str) -> bool {
 /// deck's text with its paragraphs joined by line breaks).
 pub fn inspect(replica: &Replica, index: usize) -> Result<Value, String> {
     let slides = slides(replica)?;
-    let slide = slides.get(index).ok_or_else(|| format!("slide index {index} is past the last slide (the deck has {}, counted from 0)", slides.len()))?;
+    let slide =
+        slides.get(index).ok_or_else(|| format!("slide index {index} is past the last slide (the deck has {}, counted from 0)", slides.len()))?;
     let listed: Vec<Value> = shapes(replica, slide)
         .iter()
         .map(|shape| {
-            let text =
-                if *NESTED { Value::String(shape_text(replica, shape).replace(PARAGRAPHS, "\n")) } else { replica.get(shape, "text").unwrap_or(Value::Null) };
+            let text = if *NESTED {
+                Value::String(shape_text(replica, shape).replace(PARAGRAPHS, "\n"))
+            } else {
+                replica.get(shape, "text").unwrap_or(Value::Null)
+            };
             let mut listed = json!({ "id": tool_id(replica, shape), "text": text });
             if let Some(rows) = (*NESTED).then(|| table_cells(replica, shape)).flatten() {
                 listed["text"] = Value::Null;
@@ -751,7 +768,9 @@ pub fn number_nested(replica: &mut Replica) -> Result<(), String> {
     }
     let kdm = |error: kition_kdm::KdmError| error.to_string();
     if !slide_numbers.is_empty() {
-        replica.transact(&Origin::system("number"), |tx| slide_numbers.iter().try_for_each(|(slide, n)| tx.set(slide, "number", json!(n)))).map_err(kdm)?;
+        replica
+            .transact(&Origin::system("number"), |tx| slide_numbers.iter().try_for_each(|(slide, n)| tx.set(slide, "number", json!(n))))
+            .map_err(kdm)?;
     }
     let mut keys = Vec::new();
     let mut notes = Vec::new();
@@ -835,7 +854,8 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
             let (shape, _, _) = shape(replica, &text("id")?)?;
             let value = text("text")?;
             separators("text", &value)?;
-            let body = replica.get(&shape, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string)).ok_or("the shape has no text body")?;
+            let body =
+                replica.get(&shape, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string)).ok_or("the shape has no text body")?;
             let at = paragraphs(replica, &shape).len();
             replica
                 .transact(origin, |tx| {
@@ -967,7 +987,11 @@ pub fn commands() -> Vec<(&'static str, &'static str, Value)> {
         ),
     ];
     if *NESTED {
-        commands.push(("shape.paragraph", "Appends a paragraph with `text` to a shape by its `id`.", on_shape(json!({ "text": { "type": "string" } }))));
+        commands.push((
+            "shape.paragraph",
+            "Appends a paragraph with `text` to a shape by its `id`.",
+            on_shape(json!({ "text": { "type": "string" } })),
+        ));
         // Targets declared as `ids`, one shape taken as `id` too; and ids in parameters that are
         // no targets (`from`, `to`).
         commands.push((

@@ -81,11 +81,12 @@ async fn answer(
 ) -> Result<Value, String> {
     // Headless reread is the mock editor's file-watcher/import operation.
     if tool == "version" && state.served != file(state) {
-        let inspected = tools::call(backend, &format!("{}_inspect", kit.agent.prefix), &json!({"path":path,"preview":false,"basis":state.native_basis}))
-            .await
-            .ok_or("missing inspect")?
-            .map_err(|error| error.structured().to_string())?
-            .output;
+        let inspected =
+            tools::call(backend, &format!("{}_inspect", kit.agent.prefix), &json!({"path":path,"preview":false,"basis":state.native_basis}))
+                .await
+                .ok_or("missing inspect")?
+                .map_err(|error| error.structured().to_string())?
+                .output;
         if let Some(since) = &state.seen
             && inspected["others"].is_object()
             && inspected["others"].get("truncated").is_none()
@@ -206,7 +207,8 @@ async fn answer(
                 return model("model.carried", json!(params)).await;
             }
             let saved = backend.context(Caller::Agent, kit.id, doc, "context.get", Map::new()).await.map_err(|e| e.to_string())?;
-            let context: Map<_, _> = ["on", "part", "time"].into_iter().filter_map(|name| params.get(name).map(|v| (name.to_owned(), v.clone()))).collect();
+            let context: Map<_, _> =
+                ["on", "part", "time"].into_iter().filter_map(|name| params.get(name).map(|v| (name.to_owned(), v.clone()))).collect();
             if !context.is_empty() {
                 backend.context(Caller::Agent, kit.id, doc, "context.set", context).await.map_err(|e| e.to_string())?;
             }

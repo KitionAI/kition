@@ -26,7 +26,8 @@ static HEAP: Cap<System> = Cap::new(System, usize::MAX);
 #[test]
 fn a_table_of_a_million_short_cells_loads_and_saves_in_about_its_own_memory() {
     let built = large::table(20_000, 50, false);
-    let costs = large::costs(&built, || HEAP.allocated(), || HEAP.max_allocated(), |tx| tx.map_set(&built.object, "cells", &built.key, json!("edited")));
+    let costs =
+        large::costs(&built, || HEAP.allocated(), || HEAP.max_allocated(), |tx| tx.map_set(&built.object, "cells", &built.key, json!("edited")));
     let per_cell = costs.store as f64 / built.entries as f64;
     println!(
         "{} records, {} cells: content {}, store {} ({per_cell:.1} bytes a cell), loading held {}, saving held {}",
@@ -41,7 +42,12 @@ fn a_table_of_a_million_short_cells_loads_and_saves_in_about_its_own_memory() {
     // map's array (about 250 bytes).
     assert!(costs.store <= built.entries * 48 + built.payload + built.objects * 320, "the store holds {} for {} cells", costs.store, built.entries);
     assert!(costs.load_peak <= costs.store / 10 * 13 + (1 << 20), "loading held {} for a store of {}", costs.load_peak, costs.store);
-    assert!(costs.snapshot_peak <= costs.snapshot_bytes / 10 * 13 + (1 << 20), "saving held {} for {} bytes", costs.snapshot_peak, costs.snapshot_bytes);
+    assert!(
+        costs.snapshot_peak <= costs.snapshot_bytes / 10 * 13 + (1 << 20),
+        "saving held {} for {} bytes",
+        costs.snapshot_peak,
+        costs.snapshot_bytes
+    );
     assert!(costs.change < 2048, "one cell's change is {} bytes", costs.change);
     large::saves_to_itself(&built);
 }

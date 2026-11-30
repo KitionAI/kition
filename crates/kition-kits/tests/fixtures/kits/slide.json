@@ -13,7 +13,7 @@
     "class": "SlideDocument",
     "contract": 2,
     "crate": "kition-slide-kit",
-    "editorState": ["/slide", "/selection", "/selectedKinds", "/target", "/editingText"]
+    "editorState": ["/slide", "/selection", "/selectedKinds", "/target", "/editingText", "/textSelected", "/selectedSlides"]
   },
   "formats": [
     {
@@ -34,6 +34,15 @@
     }
   ],
   "creates": [
+    {
+      "id": "slide",
+      "extension": "pptx",
+      "baseName": "Untitled slide",
+      "size": {
+        "width": 960,
+        "height": 540
+      }
+    },
     {
       "id": "slide",
       "extension": "kslide",

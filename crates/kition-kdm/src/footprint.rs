@@ -98,7 +98,8 @@ pub fn shift(before: &Value, after: &Value) -> Option<Value> {
 pub fn with_footprint(changes: &Value, items_of: &dyn Fn(&str, &str) -> Option<Vec<String>>) -> Value {
     let mut out = changes.clone();
     // Objects that were created, deleted or moved changed more than one field.
-    let placed: BTreeSet<&str> = ["created", "deleted", "moved"].iter().flat_map(|list| items(changes, list)).filter_map(|item| item["id"].as_str()).collect();
+    let placed: BTreeSet<&str> =
+        ["created", "deleted", "moved"].iter().flat_map(|list| items(changes, list)).filter_map(|item| item["id"].as_str()).collect();
     // Each changed object whose one change is a shift: its field and amount.
     let mut shifted: BTreeMap<&str, (String, Value)> = BTreeMap::new();
     // Each changed object whose every change is a shift: its shifts, by field.
@@ -139,7 +140,9 @@ pub fn with_footprint(changes: &Value, items_of: &dyn Fn(&str, &str) -> Option<V
                     end += 1;
                 }
                 if end - index >= MIN_RUN {
-                    footprint.push(json!({ "parent": parent, "field": field, "from": index, "count": end - index, "shift": { "field": key.0, "by": key.1 } }));
+                    footprint.push(
+                        json!({ "parent": parent, "field": field, "from": index, "count": end - index, "shift": { "field": key.0, "by": key.1 } }),
+                    );
                     covered.extend(listed.iter().skip(index).take(end - index).cloned());
                 }
                 index = end;

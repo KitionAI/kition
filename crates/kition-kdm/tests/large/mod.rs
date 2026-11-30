@@ -78,8 +78,8 @@ impl Rng {
 }
 
 const WORDS: [&str; 16] = [
-    "alpha", "beta", "gamma", "delta", "review", "shipping", "invoice", "customer", "launch", "budget", "design", "roadmap", "meeting", "draft", "final",
-    "report",
+    "alpha", "beta", "gamma", "delta", "review", "shipping", "invoice", "customer", "launch", "budget", "design", "roadmap", "meeting", "draft",
+    "final", "report",
 ];
 
 /// A synthetic document's content and what it holds.
@@ -291,8 +291,12 @@ pub fn saves_to_itself(built: &Built) {
 pub fn build_table(records: usize, fields: usize) -> (Duration, Replica) {
     let started = Instant::now();
     let keys: Vec<String> = (0..fields).map(|field| uuid(0xf, field)).collect();
-    let (replica, ()) =
-        Replica::create_with(schema(), DocId::parse(DOC).expect("a doc id"), ActorId::from_u64(1).expect("an actor"), &Origin::system("import"), |tx| {
+    let (replica, ()) = Replica::create_with(
+        schema(),
+        DocId::parse(DOC).expect("a doc id"),
+        ActorId::from_u64(1).expect("an actor"),
+        &Origin::system("import"),
+        |tx| {
             let mut rng = Rng::seeded();
             for record in 0..records {
                 let id = tx.create_with_id(
@@ -306,8 +310,9 @@ pub fn build_table(records: usize, fields: usize) -> (Duration, Replica) {
                 }
             }
             Ok(())
-        })
-        .expect("the table builds");
+        },
+    )
+    .expect("the table builds");
     (started.elapsed(), replica)
 }
 

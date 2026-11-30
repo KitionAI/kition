@@ -86,7 +86,9 @@ fn holder(replica: &Replica, parent: &str, ty: &str, id: &crate::ObjectId) -> Op
     replica.objects_of_type(parent).into_iter().find(|owner| {
         def.fields.iter().filter(|(_, field)| field.of.as_deref() == Some(ty)).any(|(name, field)| match field.kind {
             crate::FieldKind::List => replica.list(owner, name).unwrap_or_default().contains(id),
-            crate::FieldKind::Ref => replica.get(owner, name).ok().and_then(|value| value.as_str().map(str::to_owned)).as_deref() == Some(id.as_str()),
+            crate::FieldKind::Ref => {
+                replica.get(owner, name).ok().and_then(|value| value.as_str().map(str::to_owned)).as_deref() == Some(id.as_str())
+            }
             _ => false,
         })
     })

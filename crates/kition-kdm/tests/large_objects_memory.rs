@@ -39,7 +39,12 @@ fn a_sheet_of_200_000_cell_objects_loads_and_saves_in_about_its_own_memory() {
     // and 32, and a 24-byte id).
     assert!(costs.store <= built.entries * 320, "the store holds {} for {} cells", costs.store, built.entries);
     assert!(costs.load_peak <= costs.store / 10 * 13 + (1 << 20), "loading held {} for a store of {}", costs.load_peak, costs.store);
-    assert!(costs.snapshot_peak <= costs.snapshot_bytes / 10 * 13 + (1 << 20), "saving held {} for {} bytes", costs.snapshot_peak, costs.snapshot_bytes);
+    assert!(
+        costs.snapshot_peak <= costs.snapshot_bytes / 10 * 13 + (1 << 20),
+        "saving held {} for {} bytes",
+        costs.snapshot_peak,
+        costs.snapshot_bytes
+    );
     assert!(costs.change < 2048, "one cell's change is {} bytes", costs.change);
     large::saves_to_itself(&built);
 }

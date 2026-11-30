@@ -406,7 +406,9 @@ fn strip_ids(value: &mut Value, side: &Side<'_>) {
                 Value::Object(members) => Value::Object(
                     members
                         .iter()
-                        .map(|(name, member)| (name.clone(), if member.as_str().is_some_and(|id| side.exists(id)) { Value::Null } else { member.clone() }))
+                        .map(|(name, member)| {
+                            (name.clone(), if member.as_str().is_some_and(|id| side.exists(id)) { Value::Null } else { member.clone() })
+                        })
                         .collect(),
                 ),
                 other => other.clone(),
@@ -474,7 +476,8 @@ impl Pairer<'_> {
         }
         // The paired items, by their index before and after; the longest run keeping its order.
         let at_after: HashMap<&str, usize> = after.iter().enumerate().map(|(j, id)| (id.as_str(), j)).collect();
-        let anchors: Vec<(usize, usize)> = before.iter().enumerate().filter_map(|(i, id)| Some((i, *at_after.get(self.forward.get(id)?.as_str())?))).collect();
+        let anchors: Vec<(usize, usize)> =
+            before.iter().enumerate().filter_map(|(i, id)| Some((i, *at_after.get(self.forward.get(id)?.as_str())?))).collect();
         let order: Vec<usize> = anchors.iter().map(|(_, j)| *j).collect();
         let kept: Vec<(usize, usize)> = longest_increasing(&order).into_iter().filter_map(|at| anchors.get(at).copied()).collect();
         let mut bounds: Vec<(Option<usize>, Option<usize>)> = vec![(None, None)];
@@ -645,7 +648,8 @@ pub fn pair(schema: &Schema, before: &Value, after: &Value) -> Pairing {
                 let print = pairer.print(true, &id);
                 by_print.entry(print).or_default().push_back(id);
             }
-            let loose_before: Vec<String> = old.keys().filter(|id| !pairer.forward.contains_key(*id) && !held_before.contains(*id)).cloned().collect();
+            let loose_before: Vec<String> =
+                old.keys().filter(|id| !pairer.forward.contains_key(*id) && !held_before.contains(*id)).cloned().collect();
             let mut linked = false;
             for id in loose_before {
                 let print = pairer.print(false, &id);
@@ -756,7 +760,9 @@ impl Pairer<'_> {
         loop {
             let partial: Vec<String> = found
                 .iter()
-                .filter(|id| carried.get(id.as_str()).into_iter().flatten().any(|other| cycled.iter().any(|cycled| cycled == other) && !found.contains(*other)))
+                .filter(|id| {
+                    carried.get(id.as_str()).into_iter().flatten().any(|other| cycled.iter().any(|cycled| cycled == other) && !found.contains(*other))
+                })
                 .cloned()
                 .collect();
             if partial.is_empty() {
@@ -857,7 +863,9 @@ fn unpermuted(schema: &Schema, before: &Value, after: &Value, ids: &BTreeSet<Str
             if schema.field(&ty, field).ok().is_none_or(|def| def.kind != FieldKind::List) {
                 continue;
             }
-            let Some(was) = before.get("objects").and_then(|objects| objects.get(id.as_str())).and_then(|object| object.get(field.as_str())) else { continue };
+            let Some(was) = before.get("objects").and_then(|objects| objects.get(id.as_str())).and_then(|object| object.get(field.as_str())) else {
+                continue;
+            };
             let (old, new) = (list_items(was), list_items(value));
             let rest = |items: &[String]| items.iter().filter(|item| !ids.contains(*item)).cloned().collect::<Vec<_>>();
             let mut sorted = (old.clone(), new.clone());

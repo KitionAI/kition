@@ -69,7 +69,10 @@ fn tx_reads_committed_and_pending_map_keys() {
             Ok(())
         })
         .unwrap();
-    assert_eq!(replica.map_entries(&sheet, "cells").unwrap(), entries(&[("a", json!({ "f": "=1", "w": 3 })), ("b", json!("back")), ("c", json!("x"))]));
+    assert_eq!(
+        replica.map_entries(&sheet, "cells").unwrap(),
+        entries(&[("a", json!({ "f": "=1", "w": 3 })), ("b", json!("back")), ("c", json!("x"))])
+    );
 }
 
 #[test]

@@ -86,7 +86,10 @@ async fn owning_map_queries_use_tool_ids() {
     let script = bin.path().join("mock");
     std::fs::write(
         &script,
-        format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_MAPS=1 exec '{}' \"$@\"\n", mock.display()),
+        format!(
+            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_MAPS=1 exec '{}' \"$@\"\n",
+            mock.display()
+        ),
     )
     .unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -179,11 +182,14 @@ async fn queries_and_batches_the_headless_kit() {
     let wrong = call(kits, "example_query", json!({ "path": "art/Cover.psd" })).await.err().unwrap_or_default();
     assert_eq!(wrong["error"]["code"], "invalid-params");
     // Drafts live in the person's open editor: a closed file has none.
-    let draft =
-        call(kits, "example_batch", json!({ "path": path, "draft": true, "ops": [{ "op": "text.set", "target": "root", "field": "text", "text": "x" }] }))
-            .await
-            .err()
-            .unwrap_or_default();
+    let draft = call(
+        kits,
+        "example_batch",
+        json!({ "path": path, "draft": true, "ops": [{ "op": "text.set", "target": "root", "field": "text", "text": "x" }] }),
+    )
+    .await
+    .err()
+    .unwrap_or_default();
     assert_eq!(draft["error"]["code"], "not-open", "{draft}");
     let no_draft = call(kits, "example_query", json!({ "path": path, "draft": true })).await.err().unwrap_or_default();
     assert_eq!(no_draft["error"]["code"], "not-open");
@@ -229,7 +235,8 @@ async fn describe_and_batch_tell_the_fields_a_batch_cannot_set() {
     assert_eq!(full["schema"]["$defs"]["Kept"]["readOnly"], true);
     let listing = call(kits, "example_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("{err}"));
     let types = listing["types"].as_str().unwrap_or_default();
-    for marked in ["text: text (text.* ops, not set)", "handle: string, read-only", "parent: ref to Tag", "color: enum red|green", "Kept (read-only)"] {
+    for marked in ["text: text (text.* ops, not set)", "handle: string, read-only", "parent: ref to Tag", "color: enum red|green", "Kept (read-only)"]
+    {
         assert!(types.contains(marked), "{marked} in {types}");
     }
     let unknown = call(kits, "example_query", json!({ "path": path, "describe": "Tag,Shape" })).await.err().unwrap_or_default();
@@ -305,7 +312,9 @@ async fn the_tools_give_a_document_one_id_space() {
     // `describe` says which kind of id each type uses.
     let listing = call(kits, "example_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("{err}"));
     let types = listing["types"].as_str().unwrap_or_default();
-    for marked in ["Frame (ids frame:<number>)", "Cell (ids <Frame id>/cell:<number>)", "Pin (ids <number>)", "Tag (object ids)", "Note (root) (object ids)"] {
+    for marked in
+        ["Frame (ids frame:<number>)", "Cell (ids <Frame id>/cell:<number>)", "Pin (ids <number>)", "Tag (object ids)", "Note (root) (object ids)"]
+    {
         assert!(types.contains(marked), "{marked} in {types}");
     }
     let full = call(kits, "example_query", json!({ "path": path, "describe": "*" })).await.unwrap_or_else(|err| panic!("{err}"));
@@ -346,8 +355,9 @@ async fn the_tools_give_a_document_one_id_space() {
     assert_eq!(made["loaded"][1]["fields"]["frame"], "frame:2", "a reference answers the tool id it holds");
 
     // Query answers tool ids, by following fields and by id; batch and loads take them.
-    let frames =
-        call(kits, "example_query", json!({ "path": path, "follow": "frames", "fields": ["name", "link"] })).await.unwrap_or_else(|err| panic!("{err}"));
+    let frames = call(kits, "example_query", json!({ "path": path, "follow": "frames", "fields": ["name", "link"] }))
+        .await
+        .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(frames["objects"][0]["id"], "frame:1", "{frames}");
     assert_eq!(frames["objects"][1]["fields"]["link"], "frame:1", "{frames}");
     let cell = call(kits, "example_query", json!({ "path": path, "objects": ["frame:2/cell:1"] })).await.unwrap_or_else(|err| panic!("{err}"));
@@ -373,7 +383,8 @@ async fn the_tools_give_a_document_one_id_space() {
 
     // An unknown tool id is not-found and lists the ids it may have meant (A48); one that two
     // objects render is refused, listing them by the ids they answer (A44).
-    let unknown = call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "delete", "target": "frame:9" }] })).await.err().unwrap_or_default();
+    let unknown =
+        call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "delete", "target": "frame:9" }] })).await.err().unwrap_or_default();
     assert_eq!((&unknown["error"]["code"], &unknown["error"]["index"]), (&json!("not-found"), &json!(0)), "{unknown}");
     let message = unknown["error"]["message"].as_str().unwrap_or_default();
     assert!(message.contains("no object has the id `frame:9`; the ids starting `frame:` are `frame:1`"), "{message}");
@@ -388,7 +399,8 @@ async fn the_tools_give_a_document_one_id_space() {
     let pins = call(kits, "example_query", json!({ "path": path, "follow": "pins" })).await.unwrap_or_else(|err| panic!("{err}"));
     let pin = pins["objects"][0]["id"].as_str().unwrap_or_default().to_owned();
     assert!(message.contains(&pin), "the candidates are the ids query answers ({pin}): {message}");
-    let deleted = call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "delete", "target": pin }] })).await.unwrap_or_else(|err| panic!("{err}"));
+    let deleted =
+        call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "delete", "target": pin }] })).await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(deleted["results"], json!([null]), "{deleted}");
     let flags = call(kits, "example_query", json!({ "path": path, "follow": "flags" })).await.unwrap_or_else(|err| panic!("{err}"));
     // An integer tool id is a number in `_query`, as in receipts.
@@ -517,10 +529,13 @@ async fn a_failed_batch_with_a_command_changes_nothing() {
     assert_eq!(session_text(kits, false).await.0, json!(""));
 
     // On the agent's headless draft: the draft goes back to what it was before the call.
-    let drafted =
-        call(kits, "example_batch", json!({ "path": path, "draft": true, "ops": [{ "op": "text.set", "target": "root", "field": "text", "text": "draft" }] }))
-            .await
-            .unwrap_or_else(|err| panic!("{err}"));
+    let drafted = call(
+        kits,
+        "example_batch",
+        json!({ "path": path, "draft": true, "ops": [{ "op": "text.set", "target": "root", "field": "text", "text": "draft" }] }),
+    )
+    .await
+    .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(drafted["draft"], true, "{drafted}");
     let on_draft = call(
         kits,
@@ -596,10 +611,13 @@ async fn a_file_open_in_an_editor_is_queried_and_batched_live() {
     assert_eq!((read["live"].clone(), read["objects"][0]["fields"]["text"].clone()), (json!(true), json!("live text")));
     assert_eq!(kits.described("kit.example").map(|described| described["root"].clone()), Some(json!("Note")));
 
-    let edited =
-        call(&kits, "example_batch", json!({ "path": "art/Live.example", "ops": [{ "op": "text.set", "target": "root", "field": "text", "text": "x" }] }))
-            .await
-            .unwrap_or_else(|err| panic!("{err}"));
+    let edited = call(
+        &kits,
+        "example_batch",
+        json!({ "path": "art/Live.example", "ops": [{ "op": "text.set", "target": "root", "field": "text", "text": "x" }] }),
+    )
+    .await
+    .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!((edited["live"].clone(), edited["saved"].clone()), (json!(true), json!(true)));
     assert!(edited.get("version").is_none(), "replica versions are not for the model");
 
@@ -640,7 +658,8 @@ async fn a_file_open_in_an_editor_is_queried_and_batched_live() {
 #[tokio::test]
 async fn a_search_finds_a_command_by_its_keywords_and_says_which() {
     let Some(f) = fixture() else { return };
-    let found = call(&f.kits, "example_commands", json!({ "path": "art/Note.example", "query": "boilerplate" })).await.unwrap_or_else(|err| panic!("{err}"));
+    let found =
+        call(&f.kits, "example_commands", json!({ "path": "art/Note.example", "query": "boilerplate" })).await.unwrap_or_else(|err| panic!("{err}"));
     let first = &found["commands"][0];
     assert_eq!(first["id"], "text.append", "{found}");
     assert_eq!(first["matched"], json!(["Boilerplate"]), "{found}");

@@ -82,8 +82,9 @@ pub const SCHEMA: &str = r#"{
 /// Whether documents have an object model with tool ids that survive reloads and commands that
 /// name objects by place: timelines of clips, or scenes of nodes in space (`space.rs`, whose
 /// functions the ones here hand a scene to).
-pub static TRACKS: LazyLock<bool> =
-    LazyLock::new(|| *PROJECTED || *ORDER || std::env::var("KITION_KIT_MOCK_PARTS").is_ok_and(|value| matches!(value.trim(), "tracks" | "space" | "stack")));
+pub static TRACKS: LazyLock<bool> = LazyLock::new(|| {
+    *PROJECTED || *ORDER || std::env::var("KITION_KIT_MOCK_PARTS").is_ok_and(|value| matches!(value.trim(), "tracks" | "space" | "stack"))
+});
 
 /// The object model's schema: a timeline's, or a scene's.
 pub fn schema() -> &'static str {
@@ -199,7 +200,8 @@ pub fn build(text: &str) -> Result<Replica, String> {
     let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         let root = tx.create_with_id("Timeline", &ObjectId::from_string(ROOT), Map::new())?;
         for (at, (name, attrs, clips)) in tracks.iter().enumerate() {
-            let track = tx.create_with_id("Track", &ObjectId::from_string(format!("track-{name}")), Map::from_iter([("name".to_owned(), json!(name))]))?;
+            let track =
+                tx.create_with_id("Track", &ObjectId::from_string(format!("track-{name}")), Map::from_iter([("name".to_owned(), json!(name))]))?;
             for (key, value) in attrs {
                 tx.map_set(&track, "attrs", key, value.clone())?;
             }
@@ -303,7 +305,8 @@ pub fn text_of(replica: &Replica) -> String {
                 item
             })
             .collect();
-        let attrs: Vec<String> = replica.map_entries(&track, "attrs").unwrap_or_default().into_iter().map(|(key, value)| format!("{key}={value}")).collect();
+        let attrs: Vec<String> =
+            replica.map_entries(&track, "attrs").unwrap_or_default().into_iter().map(|(key, value)| format!("{key}={value}")).collect();
         let attrs = if attrs.is_empty() { String::new() } else { format!("[{}]", attrs.join(";")) };
         lines.push(format!("{}{attrs}:{}", name(replica, &track), items.join("|")));
     }
@@ -382,7 +385,9 @@ fn clip_named(replica: &Replica, id: &Value, current: usize, numbers: bool) -> O
     };
     match index_spelling(id) {
         Some(index) => nth(index),
-        None if numbers => clip_number(id).filter(|number| clip(replica, *number).is_ok()).or_else(|| nth(usize::try_from(id.as_u64()?.checked_sub(1)?).ok()?)),
+        None if numbers => {
+            clip_number(id).filter(|number| clip(replica, *number).is_ok()).or_else(|| nth(usize::try_from(id.as_u64()?.checked_sub(1)?).ok()?))
+        }
         None => clip_number(id),
     }
 }
@@ -413,9 +418,11 @@ fn tracks_named(replica: &Replica, track: Option<&str>) -> Result<Vec<ObjectId>,
     let all = tracks(replica);
     match track {
         None => Ok(all),
-        Some(wanted) => {
-            all.into_iter().find(|track| name(replica, track) == wanted).map(|track| vec![track]).ok_or_else(|| format!("no track `{wanted}` in the timeline"))
-        }
+        Some(wanted) => all
+            .into_iter()
+            .find(|track| name(replica, track) == wanted)
+            .map(|track| vec![track])
+            .ok_or_else(|| format!("no track `{wanted}` in the timeline")),
     }
 }
 
@@ -544,9 +551,11 @@ pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>, time
     let premises: Vec<Value> = match command {
         "timeline.selectAt" => objects.iter().map(|id| json!({ "id": id, "fields": [] })).collect(),
         "timeline.razor" => objects.iter().map(|id| json!({ "id": id, "positions": ["start"] })).collect(),
-        "clip.paste" | "clip.stamp" => {
-            objects.iter().map(|id| json!({ "id": id, "fields": ["opacity"], "positions": ["start"] })).chain(params.get("clip").map(opacity_of)).collect()
-        }
+        "clip.paste" | "clip.stamp" => objects
+            .iter()
+            .map(|id| json!({ "id": id, "fields": ["opacity"], "positions": ["start"] }))
+            .chain(params.get("clip").map(opacity_of))
+            .collect(),
         _ => Vec::new(),
     };
     Ok(Some(json!({ "objects": objects, "within": within, "premises": premises })))
@@ -602,8 +611,9 @@ pub fn edit(
             .and_then(|id| clip_named(replica, id, current, command == "clip.trim"))
             .ok_or_else(|| format!("`{key}` is a clip id, a whole number, or `#<n>` the n-th clip of the track"))
     };
-    let seconds =
-        |key: &str| params.get(key).and_then(Value::as_f64).filter(|value| value.is_finite()).ok_or_else(|| format!("`{key}` is a number of seconds"));
+    let seconds = |key: &str| {
+        params.get(key).and_then(Value::as_f64).filter(|value| value.is_finite()).ok_or_else(|| format!("`{key}` is a number of seconds"))
+    };
     let done = |result: Option<Value>| Ok(Edited { changed: true, result, selection: None });
     match command {
         // The editor's, not the document's: the caller moves it ([`crate::kit`]).
@@ -720,8 +730,10 @@ pub fn edit(
                     for (clip, start) in &later {
                         tx.set(clip, "start", json!(start + duration))?;
                     }
-                    let clip =
-                        tx.create("Clip", clip_fields(&ClipLine { number: next, start: at, duration, opacity: 100.0, enabled: true, effects: Vec::new() }))?;
+                    let clip = tx.create(
+                        "Clip",
+                        clip_fields(&ClipLine { number: next, start: at, duration, opacity: 100.0, enabled: true, effects: Vec::new() }),
+                    )?;
                     tx.list_insert(&track, "clips", index, &clip)
                 })
                 .map_err(kdm)?;

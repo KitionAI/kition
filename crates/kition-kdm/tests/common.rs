@@ -57,6 +57,9 @@ pub fn schema_v2() -> Arc<Schema> {
 /// The content of an empty `kit.test` document with the given `kdm` and `schemaVersion`, written
 /// by hand.
 pub fn raw_snapshot(kdm: i64, schema_version: i64) -> Vec<u8> {
-    format!("{{\"kdm\":{kdm},\"kit\":\"kit.test\",\"docId\":\"{}\",\"schemaVersion\":{schema_version},\"objects\":{{\n}}}}\n", kition_kdm::DocId::new())
-        .into_bytes()
+    format!(
+        "{{\"kdm\":{kdm},\"kit\":\"kit.test\",\"docId\":\"{}\",\"schemaVersion\":{schema_version},\"objects\":{{\n}}}}\n",
+        kition_kdm::DocId::new()
+    )
+    .into_bytes()
 }

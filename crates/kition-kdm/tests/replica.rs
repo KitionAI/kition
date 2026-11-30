@@ -13,7 +13,9 @@ fn replica() -> Replica {
 /// `count` new shapes, for tree nodes: a tree holds an object once.
 fn shapes(replica: &mut Replica, count: usize) -> Vec<ObjectId> {
     replica
-        .transact(&Origin::system("fixture"), |tx| (0..count).map(|_| tx.create("Shape", fields(json!({ "kind": "rect", "x": 0, "y": 0 })))).collect())
+        .transact(&Origin::system("fixture"), |tx| {
+            (0..count).map(|_| tx.create("Shape", fields(json!({ "kind": "rect", "x": 0, "y": 0 })))).collect()
+        })
         .unwrap()
 }
 
@@ -80,7 +82,9 @@ fn a_failed_transaction_leaves_no_trace_and_cannot_be_undone_into_existence() {
 fn edits_text_by_unicode_scalar_values() {
     let mut replica = replica();
     let (_, shape) = page_with_shape(&mut replica);
-    replica.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, &format!("{}😀{}", from_code_points(&QUARTER), from_code_points(&REVIEW)))).unwrap();
+    replica
+        .transact(&person(), |tx| tx.text_insert(&shape, "label", 0, &format!("{}😀{}", from_code_points(&QUARTER), from_code_points(&REVIEW))))
+        .unwrap();
     replica.transact(&person(), |tx| tx.text_insert(&shape, "label", 3, "!")).unwrap();
     assert_eq!(replica.text(&shape, "label").unwrap(), format!("{}😀!{}", from_code_points(&QUARTER), from_code_points(&REVIEW)));
     replica.transact(&person(), |tx| tx.text_delete(&shape, "label", 2, 2)).unwrap();
@@ -137,8 +141,9 @@ fn snapshots_reload_to_the_same_state() {
 
 #[test]
 fn refuses_a_document_of_another_kit() {
-    let other =
-        std::sync::Arc::new(kition_kdm::Schema::parse(r#"{"kdm":1,"kit":"kit.other","schemaVersion":1,"root":"A","types":{"A":{"fields":{}}}}"#).unwrap());
+    let other = std::sync::Arc::new(
+        kition_kdm::Schema::parse(r#"{"kdm":1,"kit":"kit.other","schemaVersion":1,"root":"A","types":{"A":{"fields":{}}}}"#).unwrap(),
+    );
     let snapshot = replica().snapshot().unwrap();
     assert!(matches!(Replica::load(other, &snapshot, ActorId::random()), Err(KdmError::Schema(_))));
 }
@@ -175,9 +180,10 @@ fn transactions_report_the_objects_they_changed_and_failures_report_none() {
 #[test]
 fn bulk_content_written_at_creation_is_not_undoable() {
     let origin = Origin::new(kition_kdm::OriginKind::Import, "user:test");
-    let (mut replica, page) =
-        Replica::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &origin, |tx| tx.create("Page", fields(json!({ "title": "Imported" }))))
-            .unwrap();
+    let (mut replica, page) = Replica::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &origin, |tx| {
+        tx.create("Page", fields(json!({ "title": "Imported" })))
+    })
+    .unwrap();
     assert_eq!(replica.get(&page, "title").unwrap(), json!("Imported"));
     assert!(!replica.undo().unwrap().is_done());
     assert!(replica.exists(&page));
@@ -250,8 +256,9 @@ fn a_cycle_formed_only_by_moves_inside_one_transaction_is_rejected_and_leaves_no
     let mut replica = replica();
     let (page, _) = page_with_shape(&mut replica);
     let nodes = shapes(&mut replica, 4);
-    let (a, b) =
-        replica.transact(&person(), |tx| Ok((tx.tree_create(&page, "outline", None, &nodes[0])?, tx.tree_create(&page, "outline", None, &nodes[1])?))).unwrap();
+    let (a, b) = replica
+        .transact(&person(), |tx| Ok((tx.tree_create(&page, "outline", None, &nodes[0])?, tx.tree_create(&page, "outline", None, &nodes[1])?)))
+        .unwrap();
     let before = replica.version();
     let error = replica
         .transact(&person(), |tx| {
@@ -683,7 +690,8 @@ fn loading_a_changes_only_export_says_it_is_not_a_snapshot() {
 #[test]
 fn map_values_refuse_integers_beyond_the_exact_range() {
     let schema = std::sync::Arc::new(
-        kition_kdm::Schema::parse(r#"{"kdm":1,"kit":"kit.map","schemaVersion":1,"root":"S","types":{"S":{"fields":{"cells":{"kind":"map"}}}}}"#).unwrap(),
+        kition_kdm::Schema::parse(r#"{"kdm":1,"kit":"kit.map","schemaVersion":1,"root":"S","types":{"S":{"fields":{"cells":{"kind":"map"}}}}}"#)
+            .unwrap(),
     );
     let mut replica = Replica::create(schema, DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
     let sheet = replica.transact(&person(), |tx| tx.create("S", fields(json!({})))).unwrap();
@@ -702,7 +710,8 @@ fn map_values_refuse_integers_beyond_the_exact_range() {
 #[test]
 fn values_refuse_proto_keys_at_any_depth() {
     let schema = std::sync::Arc::new(
-        kition_kdm::Schema::parse(r#"{"kdm":1,"kit":"kit.map","schemaVersion":1,"root":"S","types":{"S":{"fields":{"cells":{"kind":"map"}}}}}"#).unwrap(),
+        kition_kdm::Schema::parse(r#"{"kdm":1,"kit":"kit.map","schemaVersion":1,"root":"S","types":{"S":{"fields":{"cells":{"kind":"map"}}}}}"#)
+            .unwrap(),
     );
     let mut cells = Replica::create(schema, DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
     let sheet = cells.transact(&person(), |tx| tx.create("S", fields(json!({})))).unwrap();
@@ -718,10 +727,13 @@ fn values_refuse_proto_keys_at_any_depth() {
     let mut doc = replica();
     let (_, shape) = page_with_shape(&mut doc);
     let before = doc.version();
-    for (field, bad) in [("transform", json!({ "a": [{ "__proto__": 1 }] })), ("image", json!({ "hash": "ab", "mime": "x/y", "size": 1, "__proto__": {} }))] {
+    for (field, bad) in
+        [("transform", json!({ "a": [{ "__proto__": 1 }] })), ("image", json!({ "hash": "ab", "mime": "x/y", "size": 1, "__proto__": {} }))]
+    {
         let error = doc.transact(&person(), |tx| tx.set(&shape, field, bad.clone())).unwrap_err();
         assert!(matches!(error, KdmError::InvalidValue { .. }), "{bad}: {error:?}");
-        let created = doc.transact(&person(), |tx| tx.create("Shape", fields(json!({ "kind": "rect", "x": 0, "y": 0, field: bad.clone() })))).unwrap_err();
+        let created =
+            doc.transact(&person(), |tx| tx.create("Shape", fields(json!({ "kind": "rect", "x": 0, "y": 0, field: bad.clone() })))).unwrap_err();
         assert!(matches!(created, KdmError::InvalidValue { .. }), "{bad}: {created:?}");
     }
     assert_eq!(doc.version(), before);
@@ -733,9 +745,11 @@ fn values_refuse_proto_keys_at_any_depth() {
 fn canonical_state_writes_numbers_as_every_implementation_does() {
     let mut replica = replica();
     let (_, shape) = page_with_shape(&mut replica);
-    let values = json!([1e16, 9.1e15, -0.0, 1e-6, 0.00001, 1.5e300, 0.1 + 0.2, 12.5, 9_007_199_254_740_992_i64, 1e-7, 1.25e-5, 123e18, -1e16, 5e-324]);
+    let values =
+        json!([1e16, 9.1e15, -0.0, 1e-6, 0.00001, 1.5e300, 0.1 + 0.2, 12.5, 9_007_199_254_740_992_i64, 1e-7, 1.25e-5, 123e18, -1e16, 5e-324]);
     replica.transact(&person(), |tx| tx.set(&shape, "transform", values)).unwrap();
-    let expected = "[1e+16,9100000000000000.0,0,1e-6,0.00001,1.5e+300,0.30000000000000004,12.5,9007199254740992,1e-7,0.0000125,1.23e+20,-1e+16,5e-324]";
+    let expected =
+        "[1e+16,9100000000000000.0,0,1e-6,0.00001,1.5e+300,0.30000000000000004,12.5,9007199254740992,1e-7,0.0000125,1.23e+20,-1e+16,5e-324]";
     assert!(replica.state_json().unwrap().to_string().contains(&format!(r#""transform":{expected}"#)), "{}", replica.state_json().unwrap());
 }
 

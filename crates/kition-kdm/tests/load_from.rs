@@ -77,8 +77,9 @@ fn what_load_refuses_load_from_refuses_alike() {
     for (what, bytes) in refused {
         let loaded = Replica::load(schema(), &bytes, actor()).err().unwrap_or_else(|| panic!("{what}: load refuses it"));
         for step in [1, 5, 4096] {
-            let streamed =
-                Replica::load_from(schema(), Trickle { bytes: &bytes, step }, actor()).err().unwrap_or_else(|| panic!("{what}: load_from refuses it"));
+            let streamed = Replica::load_from(schema(), Trickle { bytes: &bytes, step }, actor())
+                .err()
+                .unwrap_or_else(|| panic!("{what}: load_from refuses it"));
             assert_eq!(std::mem::discriminant(&streamed), std::mem::discriminant(&loaded), "{what} by {step}: {streamed:?} and {loaded:?}");
         }
     }

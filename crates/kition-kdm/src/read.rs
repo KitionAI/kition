@@ -191,12 +191,16 @@ pub(crate) fn field_json(store: &Store, schema: &Schema, id: &ObjectId, name: &s
 /// [`field_json`] with `live` saying which objects exist ([`object_json_in`]).
 fn field_json_in(store: &Store, schema: &Schema, id: &ObjectId, name: &str, field: &FieldDef, live: &dyn Fn(&ObjectId) -> bool) -> Result<Value> {
     Ok(match field.kind {
-        FieldKind::Text if field.has_marks() => crate::marks::runs_json(&text(store, schema, id, name)?.map(|text| runs_of(text, field)).unwrap_or_default()),
+        FieldKind::Text if field.has_marks() => {
+            crate::marks::runs_json(&text(store, schema, id, name)?.map(|text| runs_of(text, field)).unwrap_or_default())
+        }
         FieldKind::Text => Value::String(text(store, schema, id, name)?.map(Text::string).unwrap_or_default()),
         FieldKind::List => Value::Array(list(store, schema, id, name)?.iter().map(|item| Value::String(item.to_string())).collect()),
         FieldKind::Tree => tree(store, schema, id, name)?.map_or(Value::Array(Vec::new()), |tree| tree_json(tree, live)),
         FieldKind::Map => Value::Object(
-            map(store, schema, id, name)?.map(|entries| entries.iter().map(|(key, value)| (key.to_text(), value.to_value())).collect()).unwrap_or_default(),
+            map(store, schema, id, name)?
+                .map(|entries| entries.iter().map(|(key, value)| (key.to_text(), value.to_value())).collect())
+                .unwrap_or_default(),
         ),
         _ => register(store, schema, id, name)?,
     })

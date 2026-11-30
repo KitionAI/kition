@@ -62,16 +62,20 @@ fn text(value: &Value) -> Option<String> {
 /// error: a host that showed part of it would hide the rest.
 pub fn items(command: &str, answer: Option<&Value>) -> Result<Vec<OutlineItem>, KitError> {
     let wrong = |what: String| {
-        KitError::Unavailable(format!("the outline command `{command}` {what}; it answers {{ \"items\": [{{ \"id\", \"title\", \"kind\"?, \"view\" }}] }}"))
+        KitError::Unavailable(format!(
+            "the outline command `{command}` {what}; it answers {{ \"items\": [{{ \"id\", \"title\", \"kind\"?, \"view\" }}] }}"
+        ))
     };
-    let listed = answer.and_then(|answer| answer.get("items")).and_then(Value::as_array).ok_or_else(|| wrong("answered no `items` list".to_owned()))?;
+    let listed =
+        answer.and_then(|answer| answer.get("items")).and_then(Value::as_array).ok_or_else(|| wrong("answered no `items` list".to_owned()))?;
     listed
         .iter()
         .enumerate()
         .map(|(index, item)| {
             let id = item.get("id").and_then(text).ok_or_else(|| wrong(format!("answered item {index} without an `id`")))?;
             let title = item.get("title").and_then(Value::as_str).ok_or_else(|| wrong(format!("answered item {index} without a `title`")))?;
-            let view = item.get("view").filter(|view| view.is_object()).ok_or_else(|| wrong(format!("answered item {index} without a `view` object")))?;
+            let view =
+                item.get("view").filter(|view| view.is_object()).ok_or_else(|| wrong(format!("answered item {index} without a `view` object")))?;
             Ok(OutlineItem { id, title: title.to_owned(), kind: item.get("kind").and_then(Value::as_str).map(str::to_owned), view: view.clone() })
         })
         .collect()
@@ -94,7 +98,8 @@ pub async fn outline(kits: &KitManager, path: &str) -> Result<Option<Vec<Outline
             .map_err(|failure| KitError::Unavailable(failure.message))?;
         return items(command, answer["completed"].get(0).and_then(|step| step.get("result"))).map(Some);
     }
-    let modified = std::fs::metadata(&file).and_then(|meta| meta.modified()).map_err(|_| KitError::InvalidPath(format!("`{path}` does not exist")))?;
+    let modified =
+        std::fs::metadata(&file).and_then(|meta| meta.modified()).map_err(|_| KitError::InvalidPath(format!("`{path}` does not exist")))?;
     if let Some(items) = kept(&file, modified) {
         return Ok(Some(items));
     }

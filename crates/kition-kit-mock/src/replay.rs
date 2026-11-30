@@ -20,30 +20,36 @@ pub fn schema() -> &'static str {
 }
 pub fn build(text: &str) -> Result<Replica, String> {
     let file: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    Replica::create_with(Arc::new(Schema::parse(schema()).map_err(|e| e.to_string())?), DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
-        let root = tx.create_with_id("Root", &ObjectId::from_string("replay-root"), Map::new())?;
-        for (at, item) in file["items"].as_array().into_iter().flatten().enumerate() {
-            let body = tx.create("TextBody", Map::new())?;
-            let p = tx.create("Paragraph", Map::from_iter([("text".into(), item["notes"].clone())]))?;
-            tx.list_insert(&body, "paragraphs", 0, &p)?;
-            let comp = tx.create_with_id("Comp", &ObjectId::from_string(format!("comp:{}", item["id"])), Map::new())?;
-            for (at, layer) in item["layers"].as_array().into_iter().flatten().enumerate() {
-                let layer = tx.create("Layer", layer.as_object().cloned().unwrap_or_default())?;
-                tx.list_insert(&comp, "layers", at, &layer)?;
+    Replica::create_with(
+        Arc::new(Schema::parse(schema()).map_err(|e| e.to_string())?),
+        DocId::new(),
+        ActorId::random(),
+        &Origin::system("open"),
+        |tx| {
+            let root = tx.create_with_id("Root", &ObjectId::from_string("replay-root"), Map::new())?;
+            for (at, item) in file["items"].as_array().into_iter().flatten().enumerate() {
+                let body = tx.create("TextBody", Map::new())?;
+                let p = tx.create("Paragraph", Map::from_iter([("text".into(), item["notes"].clone())]))?;
+                tx.list_insert(&body, "paragraphs", 0, &p)?;
+                let comp = tx.create_with_id("Comp", &ObjectId::from_string(format!("comp:{}", item["id"])), Map::new())?;
+                for (at, layer) in item["layers"].as_array().into_iter().flatten().enumerate() {
+                    let layer = tx.create("Layer", layer.as_object().cloned().unwrap_or_default())?;
+                    tx.list_insert(&comp, "layers", at, &layer)?;
+                }
+                let item = tx.create(
+                    "Item",
+                    Map::from_iter([
+                        ("id".into(), item["id"].clone()),
+                        ("name".into(), item["name"].clone()),
+                        ("notesBody".into(), json!(body.as_str())),
+                        ("comp".into(), json!(comp.as_str())),
+                    ]),
+                )?;
+                tx.list_insert(&root, "items", at, &item)?;
             }
-            let item = tx.create(
-                "Item",
-                Map::from_iter([
-                    ("id".into(), item["id"].clone()),
-                    ("name".into(), item["name"].clone()),
-                    ("notesBody".into(), json!(body.as_str())),
-                    ("comp".into(), json!(comp.as_str())),
-                ]),
-            )?;
-            tx.list_insert(&root, "items", at, &item)?;
-        }
-        Ok(())
-    })
+            Ok(())
+        },
+    )
     .map(|(replica, ())| replica)
     .map_err(|e| e.to_string())
 }

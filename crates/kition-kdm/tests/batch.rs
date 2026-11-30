@@ -34,8 +34,10 @@ fn raw_moves_address_every_pre_removal_gap() {
             ]});
             batch::run(&mut ReplicaTarget(&mut replica), &setup).unwrap();
             let before = replica.state_hash().unwrap();
-            let result =
-                batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"list.move","target":"root","field":"shapes","from":from,"to":to}]}));
+            let result = batch::run(
+                &mut ReplicaTarget(&mut replica),
+                &json!({"ops":[{"op":"list.move","target":"root","field":"shapes","from":from,"to":to}]}),
+            );
             if to > 4 {
                 assert_eq!(result.unwrap_err().code, BatchErrorCode::InvalidValue);
                 assert_eq!(replica.state_hash().unwrap(), before);
@@ -88,12 +90,15 @@ fn creation_only_fields_are_validated_at_creation_and_immutable_afterwards() {
     );
     for fields in [json!({"name":"New"}), json!({"kind":"invalid","name":"New"})] {
         assert_eq!(
-            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"create","type":"Item","id":"item","fields":fields}]})).unwrap_err().code,
+            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"create","type":"Item","id":"item","fields":fields}]}))
+                .unwrap_err()
+                .code,
             BatchErrorCode::InvalidValue
         );
         assert!(!replica.exists(&ObjectId::from_string("item")));
     }
-    batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"create","type":"Item","id":"item","fields":{"kind":"shape","name":"New"}}]})).unwrap();
+    batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"create","type":"Item","id":"item","fields":{"kind":"shape","name":"New"}}]}))
+        .unwrap();
     let before = replica.state_hash().unwrap();
     let error = batch::run(
         &mut ReplicaTarget(&mut replica),
@@ -227,7 +232,8 @@ fn marks_load_as_runs_and_count_scalar_values() {
 fn describe_lists_types_and_the_root() {
     let mut replica = replica_of(include_str!("fixtures/test-schema.json"));
     assert_eq!(batch::describe(&replica)["rootId"], Value::Null);
-    batch::run(&mut ReplicaTarget(&mut replica), &json!({ "ops": [{ "op": "create", "type": "Page", "id": "p", "fields": { "title": "A" } }] })).unwrap();
+    batch::run(&mut ReplicaTarget(&mut replica), &json!({ "ops": [{ "op": "create", "type": "Page", "id": "p", "fields": { "title": "A" } }] }))
+        .unwrap();
     let described = batch::describe(&replica);
     assert_eq!(described["capability"], "KitObjectModel 1.0");
     assert_eq!(described["rootId"], "p");
@@ -354,7 +360,8 @@ fn a_document_reads_the_same_with_or_without_read_only_marks() {
     let marked = Arc::new(Schema::parse(marked).unwrap());
     let plain = Arc::new(Schema::parse(&plain.to_string()).unwrap());
     let fixture: Value = serde_json::from_str(include_str!("fixtures/read-only.json")).unwrap();
-    let mut replica = Replica::create(marked.clone(), DocId::parse("01920000-0000-7000-8000-0000000000bc").unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
+    let mut replica =
+        Replica::create(marked.clone(), DocId::parse("01920000-0000-7000-8000-0000000000bc").unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
     seed_read_only(&mut replica, &fixture["seed"]);
     let reloaded = Replica::load(plain, &replica.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
     assert_eq!(reloaded.state_json().unwrap(), replica.state_json().unwrap());
@@ -406,7 +413,8 @@ fn a_read_only_owned_descendant_refuses_the_whole_deletion() {
     batch::run(&mut ReplicaTarget(&mut replica), &fixture["setup"]).unwrap();
     fixture["schema"]["types"]["Prop"]["readOnly"] = json!(true);
     let mut replica =
-        Replica::load(Arc::new(Schema::parse(&fixture["schema"].to_string()).unwrap()), &replica.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
+        Replica::load(Arc::new(Schema::parse(&fixture["schema"].to_string()).unwrap()), &replica.snapshot().unwrap(), ActorId::from_u64(2).unwrap())
+            .unwrap();
     let before = replica.state_hash().unwrap();
     assert_eq!(batch::run(&mut ReplicaTarget(&mut replica), &fixture["edit"]).unwrap_err().code, BatchErrorCode::ReadOnly);
     assert_eq!(replica.state_hash().unwrap(), before);
@@ -427,7 +435,8 @@ fn numeric_limits_refuse_invalid_batches_atomically() {
     }
     for (field, valid, invalid) in [("opacity", "valid", "invalid"), ("level", "integers", "invalidIntegers")] {
         for value in fixture[valid].as_array().unwrap() {
-            batch::run(&mut ReplicaTarget(&mut replica), &json!({ "ops": [{ "op": "set", "target": "root", "field": field, "value": value }] })).unwrap();
+            batch::run(&mut ReplicaTarget(&mut replica), &json!({ "ops": [{ "op": "set", "target": "root", "field": field, "value": value }] }))
+                .unwrap();
         }
         for value in fixture[invalid].as_array().unwrap() {
             let before = replica.state_hash().unwrap();
@@ -473,7 +482,9 @@ fn json_member_limits_validate_path_and_whole_value_writes() {
     ] {
         let before = replica.state_hash().unwrap();
         assert_eq!(
-            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":field,"value":value}]})).unwrap_err().code,
+            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":field,"value":value}]}))
+                .unwrap_err()
+                .code,
             BatchErrorCode::InvalidValue
         );
         assert_eq!(replica.state_hash().unwrap(), before);

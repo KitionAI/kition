@@ -51,8 +51,8 @@ impl Cache {
 
     pub(crate) fn remember_snapshot(&self, key: &str, basis: &str, objects: Map<String, Value>) {
         let limit = *self.limit.lock().unwrap_or_else(PoisonError::into_inner);
-        let snapshot =
-            (objects.len() <= REFERENCES && serde_json::to_vec(&objects).is_ok_and(|bytes| bytes.len() <= limit)).then(|| (basis.to_owned(), objects));
+        let snapshot = (objects.len() <= REFERENCES && serde_json::to_vec(&objects).is_ok_and(|bytes| bytes.len() <= limit))
+            .then(|| (basis.to_owned(), objects));
         self.documents.lock().unwrap_or_else(PoisonError::into_inner).entry(key.to_owned()).or_default().snapshot = snapshot;
     }
 
@@ -60,7 +60,8 @@ impl Cache {
     /// (`None`: none), replacing one captured since that turned out not to be of that state.
     pub(crate) fn restore_snapshot(&self, journals: &Journals, key: &str, objects: Option<Map<String, Value>>) {
         let basis = journals.revision(key);
-        self.documents.lock().unwrap_or_else(PoisonError::into_inner).entry(key.to_owned()).or_default().snapshot = objects.map(|objects| (basis, objects));
+        self.documents.lock().unwrap_or_else(PoisonError::into_inner).entry(key.to_owned()).or_default().snapshot =
+            objects.map(|objects| (basis, objects));
     }
 
     pub fn set_limit(&self, bytes: usize) {
@@ -153,7 +154,9 @@ impl Cache {
         }
         let Some(bytes) = doc.bytes.get(hash) else { return unavailable("bytes-unavailable") };
         let Some(offset) = params["offset"].as_u64().and_then(|n| usize::try_from(n).ok()) else { return unavailable("invalid-range") };
-        let Some(length) = params["length"].as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n <= CHUNK) else { return unavailable("invalid-range") };
+        let Some(length) = params["length"].as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n <= CHUNK) else {
+            return unavailable("invalid-range");
+        };
         if offset > bytes.len() {
             return unavailable("invalid-range");
         }
@@ -237,7 +240,8 @@ pub(crate) async fn capture_from(kits: &KitManager, key: &str, reader: super::gu
         if *size > limit.saturating_sub(captured_size) {
             continue;
         }
-        let cached = kits.inner.history.documents.lock().unwrap_or_else(PoisonError::into_inner).get(key).is_some_and(|doc| doc.bytes.contains_key(hash));
+        let cached =
+            kits.inner.history.documents.lock().unwrap_or_else(PoisonError::into_inner).get(key).is_some_and(|doc| doc.bytes.contains_key(hash));
         if cached {
             continue;
         }

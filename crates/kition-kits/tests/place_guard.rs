@@ -199,8 +199,9 @@ async fn batch_command_context_matches_run_context_and_guard() {
             f.ok(OTHER, "run", json!({"steps":[{"command":"timeline.insert","params":{"track":"V1","at":0,"duration":1}}]})).await;
         }
         let before = f.read();
-        let refused =
-            f.refused(ME, "batch", json!({"basis":basis,"ops":[{"op":"command","id":"timeline.razor","params":{"track":"V1"},"at":{"time":2.5}}]})).await;
+        let refused = f
+            .refused(ME, "batch", json!({"basis":basis,"ops":[{"op":"command","id":"timeline.razor","params":{"track":"V1"},"at":{"time":2.5}}]}))
+            .await;
         assert!(refused["conflicts"].as_array().unwrap().iter().any(|c| c["reason"] == "relocated"), "{refused}");
         assert_eq!(f.read(), before);
         let current = f.revision(ME).await;
@@ -352,8 +353,10 @@ fn shifted(changes: &Value, file: &str) -> Vec<u64> {
     for print in changes["footprint"].as_array().into_iter().flatten() {
         let track = print["parent"].as_str().unwrap_or_default();
         let line = file.lines().find(|line| line.starts_with(&format!("{track}:"))).unwrap_or_default();
-        let clips: Vec<u64> =
-            line.split_once(':').map(|(_, clips)| clips.split('|').filter_map(|clip| clip.split('=').next()?.parse().ok()).collect()).unwrap_or_default();
+        let clips: Vec<u64> = line
+            .split_once(':')
+            .map(|(_, clips)| clips.split('|').filter_map(|clip| clip.split('=').next()?.parse().ok()).collect())
+            .unwrap_or_default();
         if print["shift"]["field"] == "start" {
             let from = print["from"].as_u64().unwrap_or(0) as usize;
             let count = print["count"].as_u64().unwrap_or(0) as usize;
@@ -383,7 +386,11 @@ async fn places_a_write_by_time_after_a_ripple_insert_is_refused_as_relocated() 
     assert_eq!(entered["place"]["under"], json!([2]), "what is under the place now: {refused}");
     let left = conflict_on(&refused, 3);
     assert_eq!(left["reason"], "relocated", "{refused}");
-    assert_eq!((left["now"]["parent"].clone(), left["now"]["index"].clone(), left["now"]["start"].clone()), (json!("V1"), json!(3), json!(3)), "{refused}");
+    assert_eq!(
+        (left["now"]["parent"].clone(), left["now"]["index"].clone(), left["now"]["start"].clone()),
+        (json!("V1"), json!(3), json!(3)),
+        "{refused}"
+    );
     assert_eq!(f.read(), before, "nothing written");
     eprintln!("places: refusal {} bytes: {}", refused.to_string().len(), refused["conflicts"]);
     // After an inspect the same steps apply, to what is there now.
@@ -440,8 +447,13 @@ async fn places_a_write_by_time_after_a_change_elsewhere_applies() {
     {
         let basis = f.revision(ME).await;
         f.write_outside(changed);
-        let ran =
-            f.ok(ME, "run", json!({ "basis": basis, "steps": [{ "command": "timeline.selectAt", "params": { "track": "V1" }, "at": { "time": 2.5 } }] })).await;
+        let ran = f
+            .ok(
+                ME,
+                "run",
+                json!({ "basis": basis, "steps": [{ "command": "timeline.selectAt", "params": { "track": "V1" }, "at": { "time": 2.5 } }] }),
+            )
+            .await;
         assert!(ran["others"].is_object(), "{n}: others tells the change: {ran}");
     }
     let basis = f.revision(ME).await;
@@ -471,7 +483,8 @@ async fn places_fifty_unrelated_changes_refuse_no_write_by_place_or_by_id() {
     for round in 0..50u32 {
         f.write_outside(&with_opacity(&f.read(), pick(), round + 1));
         let started = Instant::now();
-        let steps = json!([{ "command": "timeline.selectAt", "params": { "track": "V1" }, "at": { "time": 10.5 } }, opacity(11, f64::from(round % 2))]);
+        let steps =
+            json!([{ "command": "timeline.selectAt", "params": { "track": "V1" }, "at": { "time": 10.5 } }, opacity(11, f64::from(round % 2))]);
         match f.call(ME, "run", json!({ "basis": basis, "steps": steps })).await {
             Ok(ran) => basis = ran["revision"].as_str().unwrap_or_default().to_owned(),
             Err(error) => {
@@ -495,7 +508,11 @@ async fn places_fifty_unrelated_changes_refuse_no_write_by_place_or_by_id() {
         values.sort_by(f64::total_cmp);
         values[values.len() / 2]
     };
-    eprintln!("places: 50 rounds: {by_place} writes by place and {by_id} by id refused; median {:.1} ms and {:.1} ms", median(times.0), median(times.1));
+    eprintln!(
+        "places: 50 rounds: {by_place} writes by place and {by_id} by id refused; median {:.1} ms and {:.1} ms",
+        median(times.0),
+        median(times.1)
+    );
     assert_eq!((by_place, by_id), (0, 0));
     f.shutdown().await;
 }
@@ -522,7 +539,8 @@ async fn position_an_independent_write_on_a_moved_clip_applies_and_a_dependent_o
     let Some(f) = Fixture::new("plpos", &timeline(8)) else { return };
     let basis = f.revision(ME).await;
     f.write_outside(&ripple_inserted(8, 9));
-    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.trim", "on": [3], "params": { "duration": 0.5 } }] })).await;
+    let refused =
+        f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.trim", "on": [3], "params": { "duration": 0.5 } }] })).await;
     let conflict = conflict_on(&refused, 3);
     assert_eq!((conflict["reason"].clone(), conflict["now"]["index"].clone()), (json!("relocated"), json!(3)), "{refused}");
     let ran = f.ok(ME, "run", json!({ "basis": basis, "steps": [opacity(3, 40.0)] })).await;
@@ -538,7 +556,8 @@ async fn position_a_start_change_alone_is_a_move() {
     let Some(f) = Fixture::new("plstart", &timeline(5)) else { return };
     let basis = f.revision(ME).await;
     f.write_outside("V1:1=0+1|2=1+0.5|3=1.5+1|4=2.5+1|5=3.5+1\nV2:1000=0+5");
-    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.trim", "on": [3], "params": { "duration": 0.5 } }] })).await;
+    let refused =
+        f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.trim", "on": [3], "params": { "duration": 0.5 } }] })).await;
     assert_eq!(conflict_on(&refused, 3)["reason"], "relocated", "{refused}");
     f.ok(ME, "run", json!({ "basis": basis, "steps": [opacity(3, 40.0)] })).await;
     f.shutdown().await;
@@ -573,8 +592,9 @@ async fn footprint_a_ripple_delete_states_the_shift_once() {
         );
         let basis = f.revision(ME).await;
         f.ok(OTHER, "run", json!({ "steps": [{ "command": "edit.rippleDelete", "params": { "clips": [3] } }] })).await;
-        let refused =
-            f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.trim", "on": [count], "params": { "duration": 0.5 } }] })).await;
+        let refused = f
+            .refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.trim", "on": [count], "params": { "duration": 0.5 } }] }))
+            .await;
         assert_eq!(conflict_on(&refused, count)["reason"], "relocated", "{refused}");
         // Of 5 clips two are left to shift, fewer than a footprint states; of 200, 197.
         assert_eq!(refused["others"]["footprint"].is_array(), count > 5, "{refused}");
@@ -594,7 +614,8 @@ async fn ids_integer_tool_ids_are_numbers_everywhere() {
     assert_eq!(ids(&ran["changes"]["changed"]), [json!(3)], "{ran}");
     let basis = ran["revision"].as_str().unwrap_or_default().to_owned();
     f.ok(OTHER, "run", json!({ "steps": [opacity(3, 30.0)] })).await;
-    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.trim", "on": [3], "params": { "duration": 0.5 } }] })).await;
+    let refused =
+        f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.trim", "on": [3], "params": { "duration": 0.5 } }] })).await;
     assert_eq!(ids(&refused["others"]["changed"]), [json!(3)], "{refused}");
     assert_eq!(refused["conflicts"][0]["id"], json!(3), "{refused}");
     f.shutdown().await;
@@ -611,7 +632,11 @@ async fn ids_query_and_loads_name_integer_tool_ids_as_numbers_and_parents_by_the
     let clip = f.ok(ME, "query", json!({ "objects": [6] })).await;
     assert_eq!((clip["objects"][0]["id"].clone(), clip["objects"][0]["fields"]["id"].clone()), (json!(6), json!(6)), "{clip}");
     let ran = f
-        .ok(ME, "batch", json!({ "ops": [{ "op": "set", "target": 5, "field": "opacity", "value": 10 }], "load": [{ "target": 5, "fields": ["opacity"] }] }))
+        .ok(
+            ME,
+            "batch",
+            json!({ "ops": [{ "op": "set", "target": 5, "field": "opacity", "value": 10 }], "load": [{ "target": 5, "fields": ["opacity"] }] }),
+        )
         .await;
     assert_eq!((ran["loaded"][0]["id"].clone(), ids(&ran["changes"]["changed"])), (json!(5), vec![json!(5)]), "{ran}");
     let ran = f.ok(ME, "run", json!({ "steps": [{ "command": "timeline.insert", "params": { "track": "2", "at": 0, "duration": 1 } }] })).await;
@@ -664,7 +689,8 @@ async fn parts_a_write_to_the_part_itself_is_refused_when_others_changed_it() {
     let before = f.read();
     let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [set_label("Mine")] })).await;
     assert_eq!(refused["error"]["code"], "conflict", "{refused}");
-    let conflict = refused["conflicts"].as_array().and_then(|all| all.iter().find(|c| c["id"] == "V1")).cloned().unwrap_or_else(|| panic!("{refused}"));
+    let conflict =
+        refused["conflicts"].as_array().and_then(|all| all.iter().find(|c| c["id"] == "V1")).cloned().unwrap_or_else(|| panic!("{refused}"));
     assert_eq!(conflict["reason"], "changed", "{refused}");
     assert_eq!(f.read(), before, "nothing written");
     let basis = f.revision(ME).await;
@@ -679,8 +705,12 @@ async fn parts_a_write_to_the_part_itself_is_refused_when_others_changed_it() {
     f.ok(OTHER, "run", json!({ "steps": [{ "command": "timeline.insert", "params": { "track": "V1", "at": 0, "duration": 1 } }] })).await;
     let ran = f.ok(ME, "run", json!({ "basis": basis, "steps": [set_label("B")] })).await;
     let basis = ran["revision"].as_str().unwrap_or_default().to_owned();
-    f.ok(OTHER, "run", json!({ "steps": [{ "command": "track.set", "params": { "key": "label", "value": "V2's" }, "at": { "part": { "track": "V2" } } }] }))
-        .await;
+    f.ok(
+        OTHER,
+        "run",
+        json!({ "steps": [{ "command": "track.set", "params": { "key": "label", "value": "V2's" }, "at": { "part": { "track": "V2" } } }] }),
+    )
+    .await;
     f.ok(ME, "run", json!({ "basis": basis, "steps": [set_label("C")] })).await;
     assert!(f.read().starts_with("V1[label=\"C\"]:"), "{}", f.read());
     f.shutdown().await;
@@ -706,7 +736,11 @@ async fn index_a_write_by_index_after_an_insert_is_refused_as_relocated() {
     let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [trim(json!("#3"))] })).await;
     assert_eq!(refused["error"]["code"], "conflict", "{refused}");
     let was = conflict_on(&refused, 3);
-    assert_eq!((was["reason"].clone(), was["now"]["parent"].clone(), was["now"]["index"].clone()), (json!("relocated"), json!("V1"), json!(3)), "{refused}");
+    assert_eq!(
+        (was["reason"].clone(), was["now"]["parent"].clone(), was["now"]["index"].clone()),
+        (json!("relocated"), json!("V1"), json!(3)),
+        "{refused}"
+    );
     assert_eq!(was["place"]["clip"], json!("#3"), "{refused}");
     assert_eq!(was["place"]["under"], json!([2]), "{refused}");
     assert_eq!(f.read(), before, "nothing written");
@@ -717,7 +751,11 @@ async fn index_a_write_by_index_after_an_insert_is_refused_as_relocated() {
     let basis = f.revision(ME).await;
     f.ok(ME, "run", json!({ "basis": basis, "steps": [trim(json!("#3"))] })).await;
     let refused = f
-        .refused(ME, "run", json!({ "steps": [{ "command": "clip.trim", "on": ["#3"], "params": { "duration": 0.5 }, "at": { "part": { "track": "V1" } } }] }))
+        .refused(
+            ME,
+            "run",
+            json!({ "steps": [{ "command": "clip.trim", "on": ["#3"], "params": { "duration": 0.5 }, "at": { "part": { "track": "V1" } } }] }),
+        )
         .await;
     assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
     assert!(refused["error"]["message"].as_str().is_some_and(|message| message.contains("`#3`")), "{refused}");
@@ -761,9 +799,17 @@ async fn paths_a_change_inside_a_clip_is_named_in_the_kits_words() {
     let basis = f.revision(ME).await;
     f.write_outside(&f.read().replace("blur:5", "blur:8"));
     let ran = f.ok(ME, "run", json!({ "basis": basis, "steps": [opacity(2, 40.0)] })).await;
-    assert_eq!(ran["others"]["changed"][0]["edits"], json!([{ "field": "effects.0.amount", "named": "blur.amount", "before": 5, "after": 8 }]), "{ran}");
+    assert_eq!(
+        ran["others"]["changed"][0]["edits"],
+        json!([{ "field": "effects.0.amount", "named": "blur.amount", "before": 5, "after": 8 }]),
+        "{ran}"
+    );
     let ran = f.ok(ME, "run", json!({ "steps": [{ "command": "clip.effect", "on": [1], "params": { "name": "glow", "amount": 3 } }] })).await;
-    assert_eq!(ran["changes"]["changed"][0]["edits"], json!([{ "field": "effects.1.amount", "named": "glow.amount", "before": 2, "after": 3 }]), "{ran}");
+    assert_eq!(
+        ran["changes"]["changed"][0]["edits"],
+        json!([{ "field": "effects.1.amount", "named": "glow.amount", "before": 2, "after": 3 }]),
+        "{ran}"
+    );
     f.shutdown().await;
 }
 
@@ -776,8 +822,9 @@ async fn invalid_params_come_before_the_guard() {
     let Some(f) = Fixture::new("plinv", &timeline(5)) else { return };
     let basis = f.revision(ME).await;
     f.ok(OTHER, "run", json!({ "steps": [opacity(3, 30.0)] })).await;
-    let refused =
-        f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.opacity", "on": [4], "params": { "opacity": 1, "near": "3" } }] })).await;
+    let refused = f
+        .refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.opacity", "on": [4], "params": { "opacity": 1, "near": "3" } }] }))
+        .await;
     assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
     assert!(refused["error"]["message"].as_str().is_some_and(|message| message.contains("`near`")), "{refused}");
     f.shutdown().await;
@@ -790,7 +837,8 @@ async fn invalid_types_come_before_the_guard() {
     let Some(f) = Fixture::new("pltype", &timeline(5)) else { return };
     let basis = f.revision(ME).await;
     f.ok(OTHER, "run", json!({ "steps": [opacity(3, 30.0)] })).await;
-    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.trim", "on": [3], "params": { "duration": "long" } }] })).await;
+    let refused =
+        f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "clip.trim", "on": [3], "params": { "duration": "long" } }] })).await;
     assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
     assert!(refused["error"]["message"].as_str().is_some_and(|message| message.contains("`duration`") && message.contains("a number")), "{refused}");
     f.shutdown().await;
@@ -845,10 +893,13 @@ async fn premises_a_cut_after_a_trim_that_keeps_the_clip_under_it_applies() {
 /// window).
 #[tokio::test]
 async fn exact_a_change_next_to_the_place_applies() {
-    for (n, changed) in
-        ["V1:1=0+1|2=1+1|3=2+1|9=3+1|4=4+1|5=5+1\nV2:1000=0+5", "V1:1=0+1|2=1+1|3=2+1|5=4+1\nV2:1000=0+5", "V1:1=0+1|2=1+0.5|3=2+1|4=3+1|5=4+1\nV2:1000=0+5"]
-            .iter()
-            .enumerate()
+    for (n, changed) in [
+        "V1:1=0+1|2=1+1|3=2+1|9=3+1|4=4+1|5=5+1\nV2:1000=0+5",
+        "V1:1=0+1|2=1+1|3=2+1|5=4+1\nV2:1000=0+5",
+        "V1:1=0+1|2=1+0.5|3=2+1|4=3+1|5=4+1\nV2:1000=0+5",
+    ]
+    .iter()
+    .enumerate()
     {
         let Some(f) = Fixture::new(&format!("prnext{n}"), &timeline(5)) else { return };
         let basis = f.revision(ME).await;
@@ -1048,7 +1099,8 @@ async fn places_a_step_by_id_at_a_time_is_checked_at_the_time() {
     f.ok(OTHER, "run", json!({ "steps": [{ "command": "timeline.insert", "params": { "track": "V1", "at": 2.5, "duration": 1 } }] })).await;
     let before = f.read();
     let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": stamp })).await;
-    let theirs = f.read().split(['|', '\n']).find_map(|clip| clip.strip_suffix("=2.5+1")?.parse::<u64>().ok()).unwrap_or_else(|| panic!("{}", f.read()));
+    let theirs =
+        f.read().split(['|', '\n']).find_map(|clip| clip.strip_suffix("=2.5+1")?.parse::<u64>().ok()).unwrap_or_else(|| panic!("{}", f.read()));
     assert_eq!(conflict_on(&refused, theirs)["reason"], "relocated", "{refused}");
     assert!(conflict_on(&refused, theirs)["place"]["time"] == json!(2.5), "{refused}");
     assert_eq!(f.read(), before, "nothing written");
@@ -1062,7 +1114,8 @@ async fn places_a_step_by_id_at_a_time_is_checked_at_the_time() {
 
 /// One clip, and the reel `R1` holding (through `body`, a ref it owns) shots 501 and 502, keys at
 /// 1, 2 and 3 s, and markers 7 (at 1 s) and 8 (at 2 s) in a json list.
-const REEL: &str = "V1:1=0+1\nV2:1000=0+1\n@R1|501=10,502=20|1=10,2=20,3=30|[{\"id\":7,\"name\":\"a\",\"time\":1},{\"id\":8,\"name\":\"b\",\"time\":2}]";
+const REEL: &str =
+    "V1:1=0+1\nV2:1000=0+1\n@R1|501=10,502=20|1=10,2=20,3=30|[{\"id\":7,\"name\":\"a\",\"time\":1},{\"id\":8,\"name\":\"b\",\"time\":2}]";
 
 #[tokio::test]
 async fn raw_key_references_keep_their_identity_across_saved_rereads() {
@@ -1234,7 +1287,8 @@ async fn selector_an_item_that_now_matches_touches_the_premise() {
 async fn selector_a_json_list_item_by_its_id() {
     let Some(f) = Fixture::new("seljson", REEL) else { return };
     let basis = f.revision(ME).await;
-    f.ok(OTHER, "run", json!({ "steps": [{ "command": "reel.markerAdd", "params": { "reel": "reel:R1", "id": 9, "name": "new", "time": 0.5 } }] })).await;
+    f.ok(OTHER, "run", json!({ "steps": [{ "command": "reel.markerAdd", "params": { "reel": "reel:R1", "id": 9, "name": "new", "time": 0.5 } }] }))
+        .await;
     f.ok(ME, "run", json!({ "basis": basis, "steps": [reel_marker(7, "mine", true)] })).await;
     let basis = f.revision(ME).await;
     f.ok(OTHER, "run", json!({ "steps": [reel_marker(8, "theirs", false)] })).await;

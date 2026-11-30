@@ -125,7 +125,12 @@ fn fixtures() -> Vec<(&'static str, &'static str, &'static [u8], bool)> {
         ("numbers", include_str!("fixtures/content/numbers.state.json"), include_bytes!("fixtures/content/numbers.content.json"), false),
         ("keys", include_str!("fixtures/content/keys.state.json"), include_bytes!("fixtures/content/keys.content.json"), false),
         ("snapshot", include_str!("fixtures/content/snapshot.state.json"), include_bytes!("fixtures/content/snapshot.content.json"), true),
-        ("changes-start", include_str!("fixtures/content/changes-start.state.json"), include_bytes!("fixtures/content/changes-start.content.json"), true),
+        (
+            "changes-start",
+            include_str!("fixtures/content/changes-start.state.json"),
+            include_bytes!("fixtures/content/changes-start.content.json"),
+            true,
+        ),
     ]
 }
 
@@ -148,7 +153,10 @@ fn every_fixture_loads_to_its_state_and_saves_to_its_bytes_exactly() {
 fn a_file_holds_the_header_then_one_object_per_line_then_the_closing_line() {
     let bytes = text(include_bytes!("fixtures/content/board.content.json"));
     let lines: Vec<&str> = bytes.split('\n').collect();
-    assert_eq!(lines.first().copied(), Some(r#"{"kdm":1,"kit":"kit.content","docId":"0193a5c4-0000-7000-8000-000000000001","schemaVersion":2,"objects":{"#));
+    assert_eq!(
+        lines.first().copied(),
+        Some(r#"{"kdm":1,"kit":"kit.content","docId":"0193a5c4-0000-7000-8000-000000000001","schemaVersion":2,"objects":{"#)
+    );
     // Four objects, the closing line, and the empty string after the last line's `\n`.
     assert_eq!(lines.len(), 7);
     assert_eq!(lines[5], "}}");
@@ -329,7 +337,10 @@ fn a_text_is_a_string_exactly_when_no_run_carries_a_mark() {
     assert_bytes(&replica.content_snapshot().unwrap(), expected.as_bytes(), "C8");
     let read = load(expected.as_bytes());
     assert_eq!(read.text_delta(&id("r"), "body").unwrap(), vec![kition_kdm::TextRun::new("xy")]);
-    assert_eq!(read.text_delta(&id("q"), "body").unwrap(), vec![kition_kdm::TextRun::new("a").with("bold", json!(false)), kition_kdm::TextRun::new("b")]);
+    assert_eq!(
+        read.text_delta(&id("q"), "body").unwrap(),
+        vec![kition_kdm::TextRun::new("a").with("bold", json!(false)), kition_kdm::TextRun::new("b")]
+    );
     assert_bytes(&read.content_snapshot().unwrap(), expected.as_bytes(), "C8 saved again");
 }
 
@@ -360,8 +371,10 @@ fn the_bytes_depend_on_the_state_never_on_the_schema_that_writes_them() {
         })
         .unwrap();
     let grown_bytes = grown.content_snapshot().unwrap();
-    let expected =
-        file(&[r#""b":{"$type":"Board","notes":"plain","subtitle":"S","title":"T"}"#, r#""p":{"$type":"Page","body":"also plain","name":"P","tags":["p"]}"#]);
+    let expected = file(&[
+        r#""b":{"$type":"Board","notes":"plain","subtitle":"S","title":"T"}"#,
+        r#""p":{"$type":"Page","body":"also plain","name":"P","tags":["p"]}"#,
+    ]);
     assert_bytes(&grown_bytes, expected.as_bytes(), "the new fields");
     assert_bytes(&resaved(&grown_bytes), &grown_bytes, "the new fields under the older schema");
 }
@@ -370,7 +383,8 @@ fn the_bytes_depend_on_the_state_never_on_the_schema_that_writes_them() {
 
 #[test]
 fn fields_and_types_the_schema_does_not_declare_are_kept_as_they_are() {
-    let bytes = file(&[r#""n":{"$type":"Note","body":"from a newer kit","lines":[]}"#, r#""p":{"$type":"Page","later":[],"name":"x","sub":[[0,"n"]]}"#]);
+    let bytes =
+        file(&[r#""n":{"$type":"Note","body":"from a newer kit","lines":[]}"#, r#""p":{"$type":"Page","later":[],"name":"x","sub":[[0,"n"]]}"#]);
     let replica = load(bytes.as_bytes());
     assert_eq!(replica.state_json().unwrap()["objects"]["n"], json!({ "$type": "Note" }));
     assert_bytes(&replica.content_snapshot().unwrap(), bytes.as_bytes(), "C9");
@@ -521,7 +535,8 @@ fn a_missing_final_newline_is_tolerated_and_saved_canonical() {
 
 #[test]
 fn a_container_field_written_empty_is_tolerated_and_left_out() {
-    let loose = file(&[r#""b":{"$type":"Board","notes":"","outline":[],"pages":[],"title":"T","vars":{}}"#, r#""p":{"$type":"Page","body":[],"name":"x"}"#]);
+    let loose =
+        file(&[r#""b":{"$type":"Board","notes":"","outline":[],"pages":[],"title":"T","vars":{}}"#, r#""p":{"$type":"Page","body":[],"name":"x"}"#]);
     let canonical = file(&[r#""b":{"$type":"Board","title":"T"}"#, r#""p":{"$type":"Page","name":"x"}"#]);
     assert_bytes(&resaved(loose.as_bytes()), canonical.as_bytes(), "empty containers");
 }

@@ -20,6 +20,7 @@ mod context;
 pub(crate) mod derived;
 mod errors;
 mod export;
+mod given;
 mod guard;
 pub(crate) mod history;
 mod inputs;
@@ -219,14 +220,32 @@ fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
             .replace(&format!(" in {}", first.name), " in the kit for its file type")
             .replace(first.agent.noun, "file")
     };
+    let creating: Vec<&&KitDefinition> = on.iter().filter(|kit| !kit.creates.is_empty()).collect();
     specs_of(first)
         .into_iter()
-        .map(|spec| KitToolSpec {
-            // `kit_<action>` also while the tools are each kit's own (a kit supply's `kit_inspect`).
-            name: spec.name.strip_prefix(&format!("{}_", first.agent.prefix)).map_or_else(|| spec.name.clone(), |action| format!("kit_{action}")),
-            description: words(&spec.description),
-            input_schema: serde_json::from_str(&words(&spec.input_schema.to_string())).unwrap_or(spec.input_schema),
-            writes: spec.writes,
+        .map(|spec| {
+            let mut unified = KitToolSpec {
+                // `kit_<action>` also while the tools are each kit's own (a kit supply's `kit_inspect`).
+                name: spec.name.strip_prefix(&format!("{}_", first.agent.prefix)).map_or_else(|| spec.name.clone(), |action| format!("kit_{action}")),
+                description: words(&spec.description),
+                input_schema: serde_json::from_str(&words(&spec.input_schema.to_string())).unwrap_or(spec.input_schema),
+                writes: spec.writes,
+            };
+            // What each kit creates, not the first kit's alone, its usual format first.
+            if unified.name == "kit_create"
+                && let Some(example) = creating.first()
+            {
+                unified.description = format!(
+                    "Create a new, empty file at `path` and save it, in the kit for its extension: {}. A kit's first extension is its usual format: use it unless the person names another. The file is always new: when `path` exists the next free name is used. Lists the file it wrote; edit it with the other tools.",
+                    creating.iter().map(|kit| format!("{} {}", kit.name, kit.creates.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" or "))).collect::<Vec<_>>().join("; ")
+                );
+                unified.input_schema["properties"]["path"]["description"] = json!(format!(
+                    "Workspace-relative path of the new file, for example `{}.{}`.",
+                    example.base_name,
+                    example.creates[0].0
+                ));
+            }
+            unified
         })
         .collect()
 }
@@ -269,7 +288,10 @@ fn part_schema(kit: &KitDefinition) -> Value {
             nouns
                 .iter()
                 .map(|noun| {
-                    ((*noun).to_owned(), json!({ "type": ["integer", "string"], "description": format!("A {noun}, by the id the inspect tool lists.") }))
+                    (
+                        (*noun).to_owned(),
+                        json!({ "type": ["integer", "string"], "description": format!("A {noun}, by the id the inspect tool lists.") }),
+                    )
                 })
                 .collect(),
         ),
@@ -401,7 +423,9 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         },
         KitToolSpec {
             name: tool_name(kit, Action::DraftReopen),
-            description: format!("Take your draft of a {noun} in {name} back from review to keep editing it (after {ready}); edits with `draft` also do."),
+            description: format!(
+                "Take your draft of a {noun} in {name} back from review to keep editing it (after {ready}); edits with `draft` also do."
+            ),
             input_schema: json!({
                 "type": "object",
                 "properties": { "path": path_property(kit) },
@@ -430,7 +454,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: tool_name(kit, Action::Export),
             description: format!(
-                "Export a {noun} from {name} to a new file{}, as the kit's engine draws it. The file is always new: when `to` exists the next free name is used. Lists the file it wrote; changes nothing in the {noun}.",
+                "Export a {noun} from {name} to a new file{}, as the kit's engine draws it. The file is always new: when `to` exists the next free name is used. Lists the file it wrote; changes nothing in the {noun}. A file asked for in the format it already is (a .pptx as pptx) needs no export: the answer says so (`already`), and a `to` elsewhere gets a copy of it.",
                 kit.agent.export.as_ref().map(|export| format!(" ({})", export::listed(export))).unwrap_or_default()
             ),
             input_schema: json!({
@@ -514,15 +538,23 @@ fn unified_offered(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
 pub fn offered(kits: &KitManager) -> Vec<KitToolSpec> {
     let mut specs = installed(kits);
     let Some(supply) = kits.supply() else { return specs };
-    let installed: Vec<&'static KitDefinition> =
-        kits.statuses().into_iter().filter(|status| status.installed).filter_map(|status| kits.definitions().find(|kit| kit.id == status.id)).collect();
-    let waiting: Vec<&'static KitDefinition> = supply.available().into_iter().filter(|kit| !installed.iter().any(|known| known.id == kit.id)).collect();
+    let installed: Vec<&'static KitDefinition> = kits
+        .statuses()
+        .into_iter()
+        .filter(|status| status.installed)
+        .filter_map(|status| kits.definitions().find(|kit| kit.id == status.id))
+        .collect();
+    let waiting: Vec<&'static KitDefinition> =
+        supply.available().into_iter().filter(|kit| !installed.iter().any(|known| known.id == kit.id)).collect();
     if waiting.is_empty() {
         return specs;
     }
     let names: Vec<String> = waiting.iter().map(|kit| format!("{} ({})", kit.name, kit.agent.formats)).collect();
     let note = if supply.installs() {
-        format!(" A file of a kit that is not installed yet ({}) installs that kit first, which takes a moment; its own tools then appear.", names.join("; "))
+        format!(
+            " A file of a kit that is not installed yet ({}) installs that kit first, which takes a moment; its own tools then appear.",
+            names.join("; ")
+        )
     } else {
         format!(" A file of a kit that is not installed ({}) answers how the person installs it.", names.join("; "))
     };
@@ -706,7 +738,9 @@ fn check_target_part(input: &Value, parts: Option<&[&str]>) -> Result<(), KitToo
         if let Some(value) = target.get(&id)
             && value.as_u64().is_none()
         {
-            return Err(KitToolError::invalid(format!("`target.{id}` is {value}: it is the `id` the inspect tool lists for a {key}, a whole number")));
+            return Err(KitToolError::invalid(format!(
+                "`target.{id}` is {value}: it is the `id` the inspect tool lists for a {key}, a whole number"
+            )));
         }
     }
     Ok(())
@@ -714,8 +748,13 @@ fn check_target_part(input: &Value, parts: Option<&[&str]>) -> Result<(), KitToo
 
 /// The members of `target` that name a part by one of the kit's declared nouns (`nouns`).
 fn declared_part(target: &Value, nouns: &[&str]) -> Option<Value> {
-    let named: Map<String, Value> =
-        target.as_object().into_iter().flatten().filter(|(key, _)| nouns.contains(&key.as_str())).map(|(key, value)| (key.clone(), value.clone())).collect();
+    let named: Map<String, Value> = target
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(key, _)| nouns.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
     (!named.is_empty()).then_some(Value::Object(named))
 }
 
@@ -776,18 +815,92 @@ async fn resolve_part(kits: &KitManager, view: &DocumentView, input: &Value) -> 
     let Some(executed) = part_command(kits, view, ["slide.go", "page.go"], params, &format!("part id {id}: ")).await? else {
         return Ok(None);
     };
-    let index = executed
-        .result
-        .as_ref()
-        .and_then(|r| r.get("index"))
-        .and_then(Value::as_u64)
-        .ok_or_else(|| KitToolError::invalid(format!("cannot go to part id {id}: the kit did not say which part it is; use `target: {{\"slide\": n}}`")))?;
+    let index = executed.result.as_ref().and_then(|r| r.get("index")).and_then(Value::as_u64).ok_or_else(|| {
+        KitToolError::invalid(format!("cannot go to part id {id}: the kit did not say which part it is; use `target: {{\"slide\": n}}`"))
+    })?;
     Ok(executed.document.map(|document| (index + 1, document)))
 }
 
 /// The part members of a `target` the tools address themselves: a slide or page counted from 1, or
 /// its stable id.
 const PART_MEMBERS: [&str; 4] = ["slide", "page", "slideId", "pageId"];
+
+/// A part named by an id and a number both (`{slide: 3, slideId: 275}`, `given.rs`): the id's
+/// member and value, and the number's member.
+fn id_and_number(part: &Value) -> Option<(&'static str, u64, &'static str)> {
+    let id = ["slideId", "pageId"].into_iter().find(|key| part.get(*key).and_then(Value::as_u64).is_some_and(|id| id != 0))?;
+    let number = ["slide", "page"].into_iter().find(|key| part.get(*key).and_then(Value::as_u64).is_some())?;
+    Some((id, part.get(id).and_then(Value::as_u64)?, number))
+}
+
+/// Whether the document has a part with the id `id` (`key` is `slideId` or `pageId`): in the file's
+/// open editor, an inspect in the agent's own editor state at that part; headless, the kit's part
+/// command (`slide.go`, `page.go`) inside its editor state saved and put back. A kit that can tell
+/// neither way (no editor-state hooks, no part command) is taken at its word: `true`.
+async fn has_part_id(kits: &KitManager, editor: Option<&LiveDocument>, headless: Option<&DocumentView>, key: &str, id: u64) -> bool {
+    if let Some(document) = editor {
+        return kits.bridge().call(document, "inspect", json!({ "context": { "part": { key: id } } })).await.is_ok();
+    }
+    let Some(view) = headless else { return true };
+    let mut params = Map::new();
+    params.insert("id".into(), json!(id));
+    part_command(kits, view, ["slide.go", "page.go"], params, "").await.is_ok()
+}
+
+/// The call with every part named by an id and a number both (its `target`, `view` and steps'
+/// `at.part`) settled with the document: the id when the document has a part with it (it names the
+/// same part after parts are added or moved), else the number (a model that fills in every member
+/// may guess an id beside the number it means). A kit that declares its part nouns names a part
+/// by its id alone.
+async fn settled(kits: &KitManager, kit: &KitDefinition, path: &str, input: &Value) -> Value {
+    let mut out = input.clone();
+    if kit.agent.parts.is_some() {
+        return out;
+    }
+    let mut parts: Vec<&mut Value> = Vec::new();
+    if let Value::Object(members) = &mut out {
+        for (key, value) in members.iter_mut() {
+            match key.as_str() {
+                "target" | "view" => parts.push(value),
+                "steps" => {
+                    parts.extend(value.as_array_mut().into_iter().flatten().filter_map(|step| step.get_mut("at").and_then(|at| at.get_mut("part"))))
+                }
+                _ => {}
+            }
+        }
+    }
+    parts.retain(|part| id_and_number(part).is_some());
+    if parts.is_empty() {
+        return out;
+    }
+    let editor = live(kits, kit, path).await;
+    let headless = match &editor {
+        Some(_) => None,
+        None => kits.open(Caller::Agent, path).await.ok(),
+    };
+    let saved = match &headless {
+        Some(view) => context::save(kits, view.kit_id, &view.document_id).await.ok(),
+        None => None,
+    };
+    // Without the editor-state hooks a part command would move the kit's current part for good.
+    let headless = headless.filter(|_| saved.as_ref().is_some_and(context::Saved::hooks));
+    for part in parts {
+        let Some((key, id, number)) = id_and_number(part) else { continue };
+        let has = has_part_id(kits, editor.as_ref(), headless.as_ref(), key, id).await;
+        if let Some(members) = part.as_object_mut() {
+            members.remove(if has { number } else { key });
+        }
+    }
+    if let (Some(view), Some(saved)) = (&headless, &saved) {
+        let _ = context::restore(kits, view.kit_id, &view.document_id, saved).await;
+    }
+    out
+}
+
+/// The members the tools' `target` lists for the views of the kits' render commands, beside the
+/// part members: a diagnostic's `path` or `objectId`, a timeline's `time`, `range`, `frames`,
+/// `sequence`, `comp`, a spreadsheet's `sheet` and `range`, a document's `paragraphs`.
+const VIEW_MEMBERS: [&str; 9] = ["path", "objectId", "time", "range", "frames", "sequence", "comp", "sheet", "paragraphs"];
 
 /// The view a kit's render command ([`KitAgent::render`]) takes, read from the parameter schema the
 /// kit publishes for it (`command.list`), so a kit adds a view member (`time`, `range`,
@@ -865,10 +978,21 @@ enum ViewRefused {
 /// `slideId`, `pageId`) the command's `target` does not name goes as `slide`, counted from 0 (`part`
 /// is it counted from 1); any other member it does not declare is refused, never dropped
 /// ([`ViewRefused`]). Without a `target` the kit draws the document framed to its content.
-fn render_params(input: &Value, part: Option<u64>, view: &RenderView) -> Result<Map<String, Value>, ViewRefused> {
+///
+/// Once the target names a part the command takes (a part member, or one of the kit's part
+/// `nouns` it lists), the members the tools' `target` lists for other kits' views
+/// ([`VIEW_MEMBERS`]: a timeline's `time`, a spreadsheet's `range`) that the command does not take
+/// are another kind of file's and are left out: a model that fills in every member the schema
+/// lists sends them all (`given.rs`). A member no kit's view has is still refused.
+fn render_params(input: &Value, part: Option<u64>, view: &RenderView, nouns: &[&str]) -> Result<Map<String, Value>, ViewRefused> {
     let mut params = Map::new();
     let mut target = input.get("target").and_then(Value::as_object).cloned().unwrap_or_default();
     let parts: Vec<String> = target.keys().filter(|key| PART_MEMBERS.contains(&key.as_str()) && !view.lists(key)).cloned().collect();
+    let names_part = (!parts.is_empty() && view.takes_slide())
+        || target.keys().any(|key| view.lists(key) && (PART_MEMBERS.contains(&key.as_str()) || nouns.contains(&key.as_str())));
+    if names_part && !view.open() {
+        target.retain(|key, _| view.lists(key) || parts.contains(key) || !VIEW_MEMBERS.contains(&key.as_str()));
+    }
     if let Some(first) = parts.first() {
         if view.takes_slide() {
             let part = part.ok_or_else(|| ViewRefused::Unnumbered(first.clone()))?;
@@ -1041,7 +1165,7 @@ async fn checked_render_params(
     view: impl std::future::Future<Output = RenderView>,
 ) -> Result<Map<String, Value>, KitToolError> {
     let view = if has_target(request) { view.await } else { RenderView::Unknown };
-    render_params(request, part, &view).map_err(|refused| view_refused(kit, command, &view, refused))
+    render_params(request, part, &view, kit.agent.parts.unwrap_or(&[])).map_err(|refused| view_refused(kit, command, &view, refused))
 }
 
 /// A preview drawn by the kit's own render command (KHP A24, A39) for `request` (`target`,
@@ -1060,12 +1184,42 @@ async fn rendered_preview(
     let Some(command) = kit.agent.render else { return Ok(None) };
     let params = checked_render_params(kit, command, request, part, render_view(kits, view, command)).await?;
     let caption = rendered_caption(kit, &params, view.path.as_deref().unwrap_or(&view.title));
-    let executed = kits
-        .execute(Caller::Agent, view.kit_id, &view.document_id, command, params)
-        .await
-        .map_err(|error| render_refused(kit, command, KitToolError::from(error)))?;
+    let mut params = params;
+    let executed = loop {
+        match kits.execute(Caller::Agent, view.kit_id, &view.document_id, command, params.clone()).await {
+            Err(error) if let Some(narrowed) = part_alone(kit, &params, &error.to_string()) => params = narrowed,
+            other => break other,
+        }
+    }
+    .map_err(|error| render_refused(kit, command, KitToolError::from(error)))?;
     let (png, shows) = rendered_png(kit, command, executed.result.as_ref())?;
     Ok(Some((vec![Preview { caption, png }], shows)))
+}
+
+/// The render command's parameters without the view members its refusal (`refusal`) names, when
+/// its `target` names a part beside other kits' view members ([`VIEW_MEMBERS`]): the render
+/// command's schema was not known (an editor that does not list it), so the members a model
+/// filled in for other kinds of file reached the kit (`given.rs`), which refused one. Only members
+/// the kit itself refused go, never the part. `None` when there is nothing to leave out.
+fn part_alone(kit: &KitDefinition, params: &Map<String, Value>, refusal: &str) -> Option<Map<String, Value>> {
+    let target = params.get("target")?.as_object()?;
+    let nouns = kit.agent.parts.unwrap_or(&[]);
+    let is_part = |key: &str| PART_MEMBERS.contains(&key) || nouns.contains(&key);
+    // The part is in the target, or went as the render command's `slide` (`render_params`).
+    if !target.keys().any(|key| is_part(key)) && !params.contains_key("slide") {
+        return None;
+    }
+    let refused: Vec<&String> =
+        target.keys().filter(|key| !is_part(key) && VIEW_MEMBERS.contains(&key.as_str()) && refusal.contains(&format!("target.{key}`"))).collect();
+    if refused.is_empty() {
+        return None;
+    }
+    let mut narrowed = params.clone();
+    narrowed.insert(
+        "target".into(),
+        Value::Object(target.iter().filter(|(key, _)| !refused.contains(key)).map(|(key, value)| (key.clone(), value.clone())).collect()),
+    );
+    Some(narrowed)
 }
 
 /// [`rendered_preview`] from the file's open editor (A7), through its `ai/run`, never saved.
@@ -1079,11 +1233,14 @@ async fn live_rendered_preview(
     let Some(command) = kit.agent.render else { return Ok(None) };
     let params = checked_render_params(kit, command, request, part, live_render_view(kits, document, command)).await?;
     let caption = rendered_caption(kit, &params, &document.path);
-    let answer = kits
-        .bridge()
-        .call(document, "run", json!({ "steps": [{ "command": command, "params": params }], "save": false }))
-        .await
-        .map_err(|error| render_refused(kit, command, KitToolError::from(error)))?;
+    let mut params = params;
+    let answer = loop {
+        match kits.bridge().call(document, "run", json!({ "steps": [{ "command": command, "params": params }], "save": false })).await {
+            Err(error) if let Some(narrowed) = part_alone(kit, &params, &error.to_string()) => params = narrowed,
+            other => break other,
+        }
+    }
+    .map_err(|error| render_refused(kit, command, KitToolError::from(error)))?;
     let (png, shows) = rendered_png(kit, command, export::first_result(&answer))?;
     Ok(Some((vec![Preview { caption, png }], shows)))
 }
@@ -1205,8 +1362,12 @@ fn document_content(blocks: &[Value], span: Option<(usize, Option<usize>)>) -> V
         .collect();
     let mut content = json!({ "paragraphs": paragraphs, "total": blocks.len() });
     if to < blocks.len() {
-        content["more"] =
-            json!(format!("paragraphs {from}–{} of {} shown; pass target {{\"paragraphs\": [{to}, {}]}} for the rest", to - 1, blocks.len(), blocks.len() - 1));
+        content["more"] = json!(format!(
+            "paragraphs {from}–{} of {} shown; pass target {{\"paragraphs\": [{to}, {}]}} for the rest",
+            to - 1,
+            blocks.len(),
+            blocks.len() - 1
+        ));
     }
     content
 }
@@ -1292,21 +1453,17 @@ async fn preview(kits: &KitManager, kit: &KitDefinition, view: &DocumentView, re
 /// the kit already went to (`went_to_part`, through `slide.go` or `page.go`), which its
 /// screenshot then draws.
 fn screenshot_request(input: &Value, went_to_part: bool) -> Result<PreviewRequest, KitToolError> {
-    let max_size =
-        match input.get("maxSize") {
-            None | Some(Value::Null) => PREVIEW_SIZE,
-            Some(size) => size.as_u64().filter(|size| (16..=4096).contains(size)).and_then(|size| u32::try_from(size).ok()).ok_or_else(|| {
-                KitToolError::invalid(format!("`maxSize` is {size}: the most preview pixels on the longer side, a whole number from 16 to 4096"))
-            })?,
-        };
+    let max_size = match input.get("maxSize") {
+        None | Some(Value::Null) => PREVIEW_SIZE,
+        Some(size) => size.as_u64().filter(|size| (16..=4096).contains(size)).and_then(|size| u32::try_from(size).ok()).ok_or_else(|| {
+            KitToolError::invalid(format!("`maxSize` is {size}: the most preview pixels on the longer side, a whole number from 16 to 4096"))
+        })?,
+    };
     let scale = match input.get("scale") {
         None | Some(Value::Null) => None,
-        Some(scale) => Some(
-            scale
-                .as_f64()
-                .filter(|scale| scale.is_finite() && *scale > 0.0 && *scale <= 2.0)
-                .ok_or_else(|| KitToolError::invalid(format!("`scale` is {scale}: preview pixels per document unit, above 0 and at most 2 (default 1)")))?,
-        ),
+        Some(scale) => Some(scale.as_f64().filter(|scale| scale.is_finite() && *scale > 0.0 && *scale <= 2.0).ok_or_else(|| {
+            KitToolError::invalid(format!("`scale` is {scale}: preview pixels per document unit, above 0 and at most 2 (default 1)"))
+        })?),
     };
     let mut target = input.get("target").and_then(Value::as_object).cloned().unwrap_or_default();
     if went_to_part {
@@ -1369,7 +1526,12 @@ pub(crate) async fn live(kits: &KitManager, kit: &KitDefinition, path: &str) -> 
     kits.bridge().find(path).await.filter(|document| document.kit == kit.id)
 }
 
-async fn live_preview(kits: &KitManager, kit: &KitDefinition, document: &LiveDocument, request: &PreviewRequest) -> Result<Vec<Preview>, KitToolError> {
+async fn live_preview(
+    kits: &KitManager,
+    kit: &KitDefinition,
+    document: &LiveDocument,
+    request: &PreviewRequest,
+) -> Result<Vec<Preview>, KitToolError> {
     editor_draws(kit, &document.path, request)?;
     Ok(match kits.bridge().preview(document, request.max_size).await {
         Ok(png) => vec![Preview { caption: format!("Preview of `{}` from {}.", document.path, kit.name), png }],
@@ -1412,6 +1574,9 @@ pub async fn call_as(kits: &KitManager, name: &str, input: &Value, options: Call
 
 async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
+    // The call a model meant that filled in every optional parameter (`basis: ""`, every kit's
+    // `target` members): `given.rs`.
+    let input = &given::arguments(kits, kit, input).await;
     // A kit that supports drafts says so in its manifest (`agent.drafts`, KHP A12), and only such
     // a kit offers the draft tools (A35) that hand a draft to the person. A call that asks another
     // kit for a draft is refused; so is an edit of it while the server makes the agent's edits
@@ -1421,7 +1586,8 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     let asked = input.get("draft").and_then(Value::as_bool);
     if !kit.agent.drafts && (asked == Some(true) || (asked.is_none() && options.draft && matches!(action, Action::Run | Action::Batch))) {
         let path = text_field(input, "path");
-        let why = if asked == Some(true) { "so it has no draft to edit or read" } else { "and this server makes the agent's edits drafts (`--drafts`)" };
+        let why =
+            if asked == Some(true) { "so it has no draft to edit or read" } else { "and this server makes the agent's edits drafts (`--drafts`)" };
         return Some(Err(KitToolError::new(
             ErrorCode::Unsupported,
             format!(
@@ -1436,7 +1602,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     {
         return Some(Err(error));
     }
-    let basis = match input.get("basis") {
+    let mut basis = match input.get("basis") {
         None | Some(Value::Null) => None,
         Some(Value::String(basis)) if !basis.trim().is_empty() => Some(basis.trim().to_owned()),
         Some(other) => {
@@ -1494,7 +1660,8 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         } else if writes {
             if let Some(found) = outside::take_refusal(file) {
                 let what = if action == Action::Run { "run" } else { "batch" };
-                let mut refused = KitToolError::new(ErrorCode::Failed, format!("{} Nothing was run; {what} it again with the right target.", found.summary));
+                let mut refused =
+                    KitToolError::new(ErrorCode::Failed, format!("{} Nothing was run; {what} it again with the right target.", found.summary));
                 refused.retryable = true;
                 refused.output = Some(json!({ "changedOutside": found.detail }));
                 return Some(Err(refused));
@@ -1568,6 +1735,14 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             history::capture(kits, key, &view).await;
             derived::capture(kits, key, &view).await;
         }
+    }
+    // The file's editor opened after the agent was given `basis` by the headless kit (the live
+    // window opens it for the agent's first edit): `basis` is the editor journal's beginning
+    // when the editor opened the file as that revision left it (`editor_took_over`).
+    if let (Some(document), Some(key), Some(path), Some(given)) = (followed, &key, &path, &basis)
+        && let Some(start) = editor_took_over(kits, document, key, path, given).await
+    {
+        basis = Some(start);
     }
     // What others changed since `basis`, and the guard on a write.
     let since = match (&basis, &key) {
@@ -1651,7 +1826,8 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         .await;
     let closed = answer.as_ref().is_ok_and(|out| out.output["closed"] == true);
     if !closed && let Some((path, file)) = &watched {
-        let summary = answer.as_ref().ok().and_then(|out| out.output.get("summary").or_else(|| out.output["document"].get("summary"))).and_then(Value::as_str);
+        let summary =
+            answer.as_ref().ok().and_then(|out| out.output.get("summary").or_else(|| out.output["document"].get("summary"))).and_then(Value::as_str);
         outside::remember(file, summary);
         outside::served(file, served(kits, path).await);
     }
@@ -1667,7 +1843,8 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 {
                     inputs::observe(kits, key, &view).await;
                 }
-                let revision = if writes { journal_write(kits, key, action, &out.output, recorded, agent) } else { Some(kits.inner.journals.revision(key)) };
+                let revision =
+                    if writes { journal_write(kits, key, action, &out.output, recorded, agent) } else { Some(kits.inner.journals.revision(key)) };
                 if !closed
                     && writes
                     && !in_editor
@@ -1691,6 +1868,16 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                         kits.inner.history.remember_snapshot(key, &kits.inner.journals.revision(key), objects);
                     }
                     if document.can("premises") {
+                        // The editor state the run left is the agent's doing, not the person's.
+                        if let Some(state) = guard::Reader::Editor(document)
+                            .context(kits, "state", Map::new())
+                            .await
+                            .ok()
+                            .flatten()
+                            .and_then(|answer| answer.get("state").cloned())
+                        {
+                            kits.inner.journals.settle_state(key, state);
+                        }
                         derived::capture_from(kits, key, guard::Reader::Editor(document)).await;
                         inputs::observe_from(kits, key, guard::Reader::Editor(document)).await;
                         history::capture_from(kits, key, guard::Reader::Editor(document)).await;
@@ -1804,7 +1991,8 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
     if !outside::moved(file)
         && let (Some(view), Some((document, since)), Some(key)) = (&held, &last, key)
         && document == &view.document_id
-        && let Ok(found) = kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.changes", Map::from_iter([("since".into(), json!(since))])).await
+        && let Ok(found) =
+            kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.changes", Map::from_iter([("since".into(), json!(since))])).await
         && let Some(mut changes) = found.get("changes").filter(|changes| changes.is_object()).cloned()
     {
         derived::privatize(&mut changes, kits.described(view.kit_id).as_ref());
@@ -1996,7 +2184,8 @@ async fn follow_editor(kits: &KitManager, document: &LiveDocument, key: &str) ->
                 compared["roots"] = json!(roots);
                 if guard::is_nothing(&compared) {
                     let objects: Vec<_> = after.keys().map(|id| json!(id)).collect();
-                    let answer = guard::Reader::Editor(document).context(kits, "identity", Map::from_iter([("objects".into(), json!(objects))])).await;
+                    let answer =
+                        guard::Reader::Editor(document).context(kits, "identity", Map::from_iter([("objects".into(), json!(objects))])).await;
                     let unproven = answer.ok().flatten().and_then(|answer| answer["unproven"].as_array().cloned()).unwrap_or(objects);
                     if !unproven.is_empty() {
                         compared["$identity"] = json!(unproven);
@@ -2004,10 +2193,9 @@ async fn follow_editor(kits: &KitManager, document: &LiveDocument, key: &str) ->
                 }
                 changes = Some(compared);
             }
-            if changes
-                .as_mut()
-                .is_some_and(|changes| receipts::projected_changes(kits.described(&document.kit).as_ref(), before.as_ref(), after.as_ref(), changes).is_err())
-            {
+            if changes.as_mut().is_some_and(|changes| {
+                receipts::projected_changes(kits.described(&document.kit).as_ref(), before.as_ref(), after.as_ref(), changes).is_err()
+            }) {
                 changes = None;
             }
             if let Some(changes) = &mut changes {
@@ -2033,6 +2221,28 @@ async fn follow_editor(kits: &KitManager, document: &LiveDocument, key: &str) ->
         kits.inner.history.remember_snapshot(key, &journals.revision(key), after);
     }
     Some(now)
+}
+
+/// The revision of the editor journal `key` that a `basis` the headless kit gave for `path` stands
+/// for, when the file's editor opened since (C3b keeps the editor's revisions apart from the
+/// headless kit's): the editor journal's first revision, when that is all it has (no change seen
+/// in the editor yet), the basis is the headless journal's latest revision, the headless kit holds
+/// no unsaved edit of the file, the file is as the headless kit last left it, and the editor holds
+/// no unsaved edit. Else `None`, and the basis is unknown to the editor journal as before.
+async fn editor_took_over(kits: &KitManager, document: &LiveDocument, key: &str, path: &str, basis: &str) -> Option<String> {
+    let journals = &kits.inner.journals;
+    if document.dirty || journals.has_entries(key) || matches!(journals.since(key, basis), journal::Since::Covered(_)) {
+        return None;
+    }
+    let file = kits.resolve(path).ok()?;
+    let headless = file.display().to_string();
+    if journals.revision(&headless) != basis || !outside::known(&file) || outside::moved(&file) {
+        return None;
+    }
+    if kits.held(Caller::Agent, path).await.is_some_and(|view| view.dirty) {
+        return None;
+    }
+    journals.revision_at(key, 0)
 }
 
 /// The agent the running call is made for, if a tool call is running.
@@ -2154,7 +2364,11 @@ async fn guarded(
         let named = |item: &Value, key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         let calls: Vec<(String, Option<&Value>)> = match action {
             Action::Run => steps.iter().map(|step| (named(step, "command"), step.get("params"))).collect(),
-            _ => ops.iter().filter(|op| op.get("op").and_then(Value::as_str) == Some("command")).map(|op| (named(op, "id"), op.get("params"))).collect(),
+            _ => ops
+                .iter()
+                .filter(|op| op.get("op").and_then(Value::as_str) == Some("command"))
+                .map(|op| (named(op, "id"), op.get("params")))
+                .collect(),
         };
         for (index, (command, params)) in calls.iter().enumerate() {
             if let Some(declared) = acts.get(command) {
@@ -2273,7 +2487,9 @@ async fn guarded(
                         named.remove("unknown");
                     }
                     match under {
-                        Value::Null => format!("{said} (a step names what it acts on by its place {named}, and the kit cannot say what is there now)"),
+                        Value::Null => {
+                            format!("{said} (a step names what it acts on by its place {named}, and the kit cannot say what is there now)")
+                        }
                         under => format!("{said} (a step names what it acts on by its place {named}, where {under} is now)"),
                     }
                 }
@@ -2382,7 +2598,13 @@ async fn reads_headless_draft(kits: &KitManager, _kit: &KitDefinition, path: &st
     draft && kits.headless_drafts() && (explicit || drafts::exists(kits, path))
 }
 
-async fn headless_draft_preview(kits: &KitManager, kit: &KitDefinition, path: &str, id: &str, request: &PreviewRequest) -> Result<Vec<Preview>, KitToolError> {
+async fn headless_draft_preview(
+    kits: &KitManager,
+    kit: &KitDefinition,
+    path: &str,
+    id: &str,
+    request: &PreviewRequest,
+) -> Result<Vec<Preview>, KitToolError> {
     match kits.preview_of(kit.id, id, request).await {
         Ok(png) => Ok(vec![Preview { caption: format!("Preview of your draft of `{path}` from {}.", kit.name), png }]),
         Err(error) if asks_more(request) => Err(preview_failed(kit, path, request, error)),
@@ -2401,7 +2623,12 @@ fn draft_json(view: &DocumentView, path: &str) -> Value {
     answer
 }
 
-async fn draft_preview(kits: &KitManager, kit: &KitDefinition, document: &LiveDocument, request: &PreviewRequest) -> Result<Vec<Preview>, KitToolError> {
+async fn draft_preview(
+    kits: &KitManager,
+    kit: &KitDefinition,
+    document: &LiveDocument,
+    request: &PreviewRequest,
+) -> Result<Vec<Preview>, KitToolError> {
     editor_draws(kit, &document.path, request)?;
     Ok(match kits.bridge().preview_draft(document, request.max_size).await {
         Ok(png) => vec![Preview { caption: format!("Preview of your draft of `{}` from {}.", document.path, kit.name), png }],
@@ -2485,7 +2712,8 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
         .call(&document, "run", json!({ "steps": steps, "save": false, "draft": true }))
         .await
         .map_err(|error| KitToolError::from(error).context(&format!("on the draft in the open {} editor: ", short(kit))))?;
-    if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true)) {
+    if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
+    {
         return Ok(closed_editor_run(&path, answer, true));
     }
     let previews = draft_preview(kits, kit, &document, &PreviewRequest::within(PREVIEW_SIZE)).await?;
@@ -2520,7 +2748,8 @@ async fn run_on_headless_draft(
 ) -> KitToolResult {
     let mut view = kits.document(Caller::Agent, kit.id, id).await?;
     let saved = context::save(kits, kit.id, id).await?;
-    let acts = if context::any_on(steps) { context::acts_by_id(&kits.commands(Caller::Agent, kit.id, Some(id), None).await?) } else { Default::default() };
+    let acts =
+        if context::any_on(steps) { context::acts_by_id(&kits.commands(Caller::Agent, kit.id, Some(id), None).await?) } else { Default::default() };
     let planned = context::plan(steps, target, &acts, saved.hooks(), kit.agent.parts)?;
     let receipt = receipts::before(kits, kit.name, receipts::Source::Kit { kit_id: kit.id, document_id: id }, wanted).await;
     let mut done = Vec::new();
@@ -2555,9 +2784,10 @@ async fn run_on_headless_draft(
         return Err(match drafts::reload(kits, kit, path, id).await {
             Ok(reloaded) => {
                 let restored = kits.document(Caller::Agent, kit.id, &reloaded).await.unwrap_or(view);
-                failure
-                    .message
-                    .push_str(&format!(" The {} step(s) before it were rolled back: your draft of `{path}` is as it was before the call.", done.len()));
+                failure.message.push_str(&format!(
+                    " The {} step(s) before it were rolled back: your draft of `{path}` is as it was before the call.",
+                    done.len()
+                ));
                 failure.message.push_str(&context::restore_noted(kits, kit.id, &reloaded, &saved).await.unwrap_or_default());
                 failure.with_output(json!({ "completed": [], "rolledBack": done, "draft": true, "document": draft_json(&restored, path) }))
             }
@@ -2623,6 +2853,7 @@ async fn draft_state(kits: &KitManager, kit: &'static KitDefinition, input: &Val
 
 async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, draft: bool) -> KitToolResult {
     let path = kit_path(input, kit)?;
+    let input = &settled(kits, kit, &path, input).await;
     let wants_preview = input.get("preview").and_then(Value::as_bool) == Some(true); // A55: previews on request
     // An explicit `draft: true` needs the editor; the run's default falls back to the file.
     let explicit = input.get("draft").and_then(Value::as_bool) == Some(true);
@@ -2636,8 +2867,16 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
     let mut inspection = json!({});
     if let Some(target) = input.get("target") {
         inspection["target"] = target.clone();
-        let part = kit.agent.parts.and_then(|nouns| declared_part(target, nouns)).unwrap_or_else(|| target.clone());
-        inspection["context"] = json!({"part":part});
+        // The editor sets the part as the kit's `context.set` takes it: one part member, never the
+        // target's other members (`objectId`, a timeline's `time`), which a kit that declares no
+        // part nouns refuses there.
+        let part = match kit.agent.parts {
+            Some(nouns) => Some(declared_part(target, nouns).unwrap_or_else(|| target.clone())),
+            None => declared_part(target, &PART_MEMBERS),
+        };
+        if let Some(part) = part {
+            inspection["context"] = json!({"part":part});
+        }
         if let Some(part) = target_part(kit, input) {
             inspection["part"] = json!(part);
         }
@@ -2680,7 +2919,14 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
 /// `<prefix>_inspect` on a document the headless kit holds: the file, or the agent's headless
 /// draft of it (`draft`). Both go to the `target` part, render, and answer content the same way,
 /// and the kit's editor state (its current part, its selection) is put back afterwards.
-async fn inspect_view(kits: &KitManager, kit: &'static KitDefinition, input: &Value, path: &str, mut view: DocumentView, draft: bool) -> KitToolResult {
+async fn inspect_view(
+    kits: &KitManager,
+    kit: &'static KitDefinition,
+    input: &Value,
+    path: &str,
+    mut view: DocumentView,
+    draft: bool,
+) -> KitToolResult {
     // A part one of the kit's declared nouns names (`agent.parts`), by its id: set for the inspect
     // through `context.set`, as a run's `target` is.
     let declared = kit.agent.parts.zip(input.get("target")).and_then(|(nouns, target)| declared_part(target, nouns));
@@ -2706,7 +2952,14 @@ async fn inspect_view(kits: &KitManager, kit: &'static KitDefinition, input: &Va
     })
 }
 
-async fn inspect_part(kits: &KitManager, kit: &'static KitDefinition, input: &Value, path: &str, mut view: DocumentView, draft: bool) -> KitToolResult {
+async fn inspect_part(
+    kits: &KitManager,
+    kit: &'static KitDefinition,
+    input: &Value,
+    path: &str,
+    mut view: DocumentView,
+    draft: bool,
+) -> KitToolResult {
     let wants_preview = input.get("preview").and_then(Value::as_bool) == Some(true); // A55: previews on request
     // A kit with a render command draws the call's view itself, and lists a numbered part's objects
     // by index: it is not sent to the part. A part by id is gone to (inside the editor-state
@@ -2728,8 +2981,11 @@ async fn inspect_part(kits: &KitManager, kit: &'static KitDefinition, input: &Va
         None if !wants_preview => (Vec::new(), None),
         None => {
             let request = screenshot_request(input, part.is_some())?;
-            let previews =
-                if draft { headless_draft_preview(kits, kit, path, &view.document_id, &request).await? } else { preview(kits, kit, &view, &request).await? };
+            let previews = if draft {
+                headless_draft_preview(kits, kit, path, &view.document_id, &request).await?
+            } else {
+                preview(kits, kit, &view, &request).await?
+            };
             (previews, None)
         }
     };
@@ -2775,7 +3031,10 @@ async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, dr
     let (answer, what) = if headless_draft {
         let id = drafts::document(kits, kit, &path, false).await?;
         let answer = kits.check(Caller::Agent, kit.id, &id).await?.ok_or_else(|| {
-            KitToolError::new(ErrorCode::Unsupported, format!("this version of {} cannot check documents yet; inspect the preview instead", short(kit)))
+            KitToolError::new(
+                ErrorCode::Unsupported,
+                format!("this version of {} cannot check documents yet; inspect the preview instead", short(kit)),
+            )
         })?;
         (answer, format!("your draft of `{path}`"))
     } else if draft && !kits.headless_drafts() && (open.is_some() || explicit) {
@@ -2796,7 +3055,10 @@ async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, dr
     } else {
         let view = kits.open(Caller::Agent, &path).await?;
         let answer = kits.check(Caller::Agent, view.kit_id, &view.document_id).await?.ok_or_else(|| {
-            KitToolError::new(ErrorCode::Unsupported, format!("this version of {} cannot check documents yet; inspect the preview instead", short(kit)))
+            KitToolError::new(
+                ErrorCode::Unsupported,
+                format!("this version of {} cannot check documents yet; inspect the preview instead", short(kit)),
+            )
         })?;
         (answer, format!("`{path}`"))
     };
@@ -3016,7 +3278,8 @@ fn signature(schema: &Value) -> String {
     let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
         return "{}".to_owned();
     };
-    let required: Vec<&str> = schema.get("required").and_then(Value::as_array).map(|keys| keys.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let required: Vec<&str> =
+        schema.get("required").and_then(Value::as_array).map(|keys| keys.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     // By name, whatever order the map keeps (serde_json's `preserve_order` differs between builds),
     // so the line is the same in every host and a cached prompt prefix stays the same.
     let mut named: Vec<(&String, &Value)> = properties.iter().collect();
@@ -3087,7 +3350,9 @@ impl Page {
         let start = match input.get("cursor") {
             None | Some(Value::Null) => 0,
             Some(Value::String(cursor)) if cursor.is_empty() => 0,
-            Some(Value::String(cursor)) => cursor.parse().map_err(|_| KitToolError::invalid(format!("`cursor` `{cursor}` is not a `next` this tool gave")))?,
+            Some(Value::String(cursor)) => {
+                cursor.parse().map_err(|_| KitToolError::invalid(format!("`cursor` `{cursor}` is not a `next` this tool gave")))?
+            }
             Some(_) => return Err(KitToolError::invalid("`cursor` must be the string `next` gave")),
         };
         let limit = match input.get("limit") {
@@ -3108,8 +3373,12 @@ fn paged_commands(mut found: Vec<Value>, page: Page, detail: bool) -> KitToolOut
     found.sort_by(|a, b| a["id"].as_str().unwrap_or_default().cmp(b["id"].as_str().unwrap_or_default()));
     let total = found.len();
     let end = page.start.saturating_add(page.limit).min(total);
-    let listed: Vec<Value> =
-        found.into_iter().skip(page.start).take(page.limit).map(|command| if detail { detailed_command(command) } else { brief_command(command) }).collect();
+    let listed: Vec<Value> = found
+        .into_iter()
+        .skip(page.start)
+        .take(page.limit)
+        .map(|command| if detail { detailed_command(command) } else { brief_command(command) })
+        .collect();
     let mut output = json!({ "commands": listed, "total": total });
     let summary = if page.start >= total {
         format!("No commands after the first {total}.")
@@ -3159,6 +3428,7 @@ fn listed_commands_with(query: &str, found: Vec<Value>, detail: bool) -> KitTool
 
 async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToolResult {
     let path = kit_path(input, kit)?;
+    let input = &settled(kits, kit, &path, input).await;
     let steps = input
         .get("steps")
         .and_then(Value::as_array)
@@ -3183,13 +3453,16 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
             checked_render_params(kit, command, request, target_part(kit, request), live_render_view(kits, &document, command)).await?;
         }
         // An editor that keeps a replica says what the run changed, as headless (C3b).
-        let receipt = if document.can("changes") { Some(receipts::before(kits, kit.name, receipts::Source::Editor(&document), wanted).await) } else { None };
+        let receipt =
+            if document.can("changes") { Some(receipts::before(kits, kit.name, receipts::Source::Editor(&document), wanted).await) } else { None };
         let mut answer = kits
             .bridge()
             .call(&document, "run", json!({ "steps": steps, "save": save }))
             .await
             .map_err(|failure| live_run_failure(kit, steps.len(), failure))?;
-        if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true)) {
+        if answer["closed"] == true
+            || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
+        {
             return Ok(closed_editor_run(&path, answer, false));
         }
         let request = shown.unwrap_or_else(|| json!({}));
@@ -3605,8 +3878,7 @@ fn shorten(value: &mut Value, limit: usize) -> Option<Value> {
         return None;
     }
     items.truncate(kept);
-    let mut cut =
-        json!({ "shown": kept, "total": total, "hint": "the answer was cut to fit; narrow it with the command's own parameters (a query, filter, or range)" });
+    let mut cut = json!({ "shown": kept, "total": total, "hint": "the answer was cut to fit; narrow it with the command's own parameters (a query, filter, or range)" });
     if let Some(field) = field {
         cut["field"] = Value::String(field);
     }
@@ -3653,7 +3925,10 @@ mod tests {
         crate::definitions::fixture_kits();
         let found = |severity: &str| json!({ "code": "slide.x", "severity": severity, "target": {}, "message": "x" });
         assert_eq!(diagnostics_summary("`a.pptx`", &[]), "Checked `a.pptx`: the kit found nothing wrong.");
-        assert_eq!(diagnostics_summary("`a.pptx`", &[found("error"), found("warning"), found("warning")]), "Checked `a.pptx`: 1 error, 2 warnings, no notes.");
+        assert_eq!(
+            diagnostics_summary("`a.pptx`", &[found("error"), found("warning"), found("warning")]),
+            "Checked `a.pptx`: 1 error, 2 warnings, no notes."
+        );
     }
 
     #[test]
@@ -3725,7 +4000,10 @@ mod tests {
         assert!(file_tool_hint(motion, "render mp4").is_some_and(|hint| hint.contains("motion_export")));
         assert!(file_tool_hint(motion, "new project file").is_some_and(|hint| hint.contains("motion_create")));
         assert!(file_tool_hint(motion, "text layer").is_none());
-        assert!(file_tool_hint(sheet, "export csv").is_some_and(|hint| hint.contains("sheet_export")), "sheet exports PDF, CSV and HTML for the agent");
+        assert!(
+            file_tool_hint(sheet, "export csv").is_some_and(|hint| hint.contains("sheet_export")),
+            "sheet exports PDF, CSV and HTML for the agent"
+        );
     }
 
     #[test]
@@ -3749,14 +4027,32 @@ mod tests {
         let design = kit("kit.design");
         let film = kit("kit.film");
         let html = kit("kit.html");
-        assert!(!design.agent.drafts && design.agent.object_model && film.agent.drafts && !html.agent.object_model);
+        // Every published kit keeps drafts since design, scene and html declared them (2026-11-29):
+        // the kit without them is design's manifest with `agent.drafts` false and its own prefix.
+        let mut manifest: Value = serde_json::from_str(
+            &std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kits/design.json"))
+                .unwrap_or_else(|err| panic!("{err}")),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        manifest["id"] = json!("kit.plain");
+        manifest["agent"]["prefix"] = json!("plain");
+        manifest["agent"]["drafts"] = json!(false);
+        let no_drafts = KitDefinition::from_manifest(&manifest).unwrap_or_else(|err| panic!("{err}"));
+        assert!(!no_drafts.agent.drafts && no_drafts.agent.object_model && design.agent.drafts && design.agent.object_model);
+        assert!(film.agent.drafts && html.agent.drafts && !html.agent.object_model);
         for (kit, action, offered) in [
-            (design, Action::DraftReady, false),
-            (design, Action::DraftReopen, false),
+            (no_drafts, Action::DraftReady, false),
+            (no_drafts, Action::DraftReopen, false),
+            (no_drafts, Action::Query, true),
+            (no_drafts, Action::Batch, true),
+            (design, Action::DraftReady, true),
+            (design, Action::DraftReopen, true),
             (design, Action::Query, true),
             (design, Action::Batch, true),
             (film, Action::DraftReady, true),
             (film, Action::DraftReopen, true),
+            (html, Action::DraftReady, true),
+            (html, Action::DraftReopen, true),
             (html, Action::Query, false),
             (html, Action::Batch, false),
         ] {
@@ -3825,7 +4121,8 @@ mod tests {
         assert_eq!(step_entry("format.bold", true, Some(Value::Null)), json!({ "command": "format.bold" }));
         assert_eq!(step_entry("shape.insert", true, Some(json!({ "id": 24 }))), json!({ "command": "shape.insert", "result": { "id": 24 } }));
         assert_eq!(step_entry("time.set", false, None), json!({ "command": "time.set", "changed": false }));
-        let mut answer = json!({ "completed": [{ "command": "a", "changed": true, "result": null }, { "command": "b", "changed": false, "result": 3 }] });
+        let mut answer =
+            json!({ "completed": [{ "command": "a", "changed": true, "result": null }, { "command": "b", "changed": false, "result": 3 }] });
         lean_completed(&mut answer);
         assert_eq!(answer["completed"], json!([{ "command": "a" }, { "command": "b", "changed": false, "result": 3 }]));
     }
@@ -3894,7 +4191,8 @@ mod tests {
     /// sets, says so in both forms the commands tool answers, so the model sets them in the run.
     #[test]
     fn a_command_that_reads_the_mode_or_the_active_object_says_to_set_it_in_the_run() {
-        let command = |reads: Value| json!({ "id": "mesh.extrude", "title": "Extrude", "params": { "type": "object", "x-khp-reads": reads }, "enabled": true });
+        let command =
+            |reads: Value| json!({ "id": "mesh.extrude", "title": "Extrude", "params": { "type": "object", "x-khp-reads": reads }, "enabled": true });
         for form in [detailed_command(command(json!(["mode", "selection"]))), brief_command(command(json!(["mode", "selection"])))] {
             let needs = form["dependsOn"].as_str().unwrap_or_default();
             assert!(needs.contains("mode") && needs.contains("same run") && !needs.contains("active"), "{form}");
@@ -3918,11 +4216,27 @@ mod tests {
     }
 
     #[test]
+    fn the_unified_create_tool_names_what_each_kit_creates_its_usual_format_first() {
+        let kits = crate::definitions::fixture_kits();
+        let create = unified_offered(&kits).into_iter().find(|spec| spec.name == "kit_create").unwrap_or_else(|| panic!("kit_create is offered"));
+        for kit in kits.iter().filter(|kit| !kit.creates.is_empty()) {
+            let listed = kit.creates.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" or ");
+            assert!(create.description.contains(&format!("{} {listed}", kit.name)), "{}: {}", kit.name, create.description);
+        }
+        assert!(create.description.contains("A kit's first extension is its usual format"), "{}", create.description);
+        let first = kits.iter().find(|kit| !kit.creates.is_empty()).unwrap_or_else(|| panic!("a kit creates files"));
+        assert_eq!(
+            create.input_schema["properties"]["path"]["description"],
+            json!(format!("Workspace-relative path of the new file, for example `{}.{}`.", first.base_name, first.creates[0].0))
+        );
+    }
+
+    #[test]
     fn the_default_preview_is_the_kit_s_render_framed_to_the_content() {
         crate::definitions::fixture_kits();
-        let params = render_params(&json!({ "path": "a.kdesign", "preview": true }), None, &RenderView::Unknown).unwrap_or_default();
+        let params = render_params(&json!({ "path": "a.kdesign", "preview": true }), None, &RenderView::Unknown, &[]).unwrap_or_default();
         assert_eq!(Value::Object(params), json!({ "scale": 1 }), "the document at scale 1 (KHP A39)");
-        let doubled = render_params(&json!({ "path": "a.kdesign", "scale": 2 }), None, &RenderView::Unknown).unwrap_or_default();
+        let doubled = render_params(&json!({ "path": "a.kdesign", "scale": 2 }), None, &RenderView::Unknown, &[]).unwrap_or_default();
         assert_eq!(doubled.get("scale"), Some(&json!(2)));
     }
 

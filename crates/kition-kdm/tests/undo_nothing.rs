@@ -217,7 +217,11 @@ fn an_undo_answers_the_steps_it_passed_over_and_the_one_it_took_back() {
         let first = replica.undo().unwrap();
         assert_eq!((first.passed.len(), first.taken.as_ref(), first.steps()), (0, Some(&typed), 1), "{kind:?}");
         let second = replica.undo().unwrap();
-        assert_eq!((second.passed.len(), second.taken.is_some(), second.steps()), (1, true, 2), "{kind:?}: the step that changed nothing and the typing");
+        assert_eq!(
+            (second.passed.len(), second.taken.is_some(), second.steps()),
+            (1, true, 2),
+            "{kind:?}: the step that changed nothing and the typing"
+        );
         assert_eq!(state(&replica), ("start".into(), 10, false, true), "{kind:?}");
         let none = replica.undo().unwrap();
         assert_eq!((none.steps(), none.is_done()), (0, false), "{kind:?}: an empty stack");

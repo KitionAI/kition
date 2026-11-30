@@ -1415,7 +1415,7 @@
       "writes": false
     },
     "<prefix>_export": {
-      "description": "Export a document from <Kit> to a new file, as the kit's engine draws it. The file is always new: when `to` exists the next free name is used. Lists the file it wrote; changes nothing in the document.",
+      "description": "Export a document from <Kit> to a new file, as the kit's engine draws it. The file is always new: when `to` exists the next free name is used. Lists the file it wrote; changes nothing in the document. A file asked for in the format it already is (a .pptx as pptx) needs no export: the answer says so (`already`), and a `to` elsewhere gets a copy of it.",
       "input": {
         "properties": {
           "draft": {

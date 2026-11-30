@@ -130,7 +130,8 @@ impl HostService for KitFiles {
             }
             "storage.read" => {
                 let read: FilesReadParams = params(request)?;
-                let answer = store.read(session, principal, &read.handle, read.offset.unwrap_or(0), read.length).map_err(|error| file_error(&error))?;
+                let answer =
+                    store.read(session, principal, &read.handle, read.offset.unwrap_or(0), read.length).map_err(|error| file_error(&error))?;
                 Ok(json!({ "data": base64::encode(&answer.bytes), "version": answer.version, "size": answer.size }))
             }
             "storage.list" => {
@@ -205,11 +206,19 @@ mod tests {
         let first = call(&files, "storage.write", json!({ "handle": handle, "data": base64::encode(b"one"), "offset": 0, "final": true })).unwrap();
         assert_eq!(std::fs::read(root.join("plan.grid")).unwrap(), b"one");
         // The next save replaces it, with the version the first answered; a stale one is refused.
-        let stale = call(&files, "storage.write", json!({ "handle": handle, "data": base64::encode(b"x"), "offset": 0, "final": true, "expected": "\"0-0\"" }));
+        let stale = call(
+            &files,
+            "storage.write",
+            json!({ "handle": handle, "data": base64::encode(b"x"), "offset": 0, "final": true, "expected": "\"0-0\"" }),
+        );
         assert_eq!(stale.unwrap_err().reason(), Some(ErrorReason::FileConflict));
         call(&files, "storage.write", json!({ "handle": handle, "data": base64::encode(b"tw"), "offset": 0 })).unwrap();
-        call(&files, "storage.write", json!({ "handle": handle, "data": base64::encode(b"o"), "offset": 2, "final": true, "expected": first["version"] }))
-            .unwrap();
+        call(
+            &files,
+            "storage.write",
+            json!({ "handle": handle, "data": base64::encode(b"o"), "offset": 2, "final": true, "expected": first["version"] }),
+        )
+        .unwrap();
         assert_eq!(std::fs::read(root.join("plan.grid")).unwrap(), b"two");
         let read = call(&files, "storage.read", json!({ "handle": handle })).unwrap();
         assert_eq!(base64::decode(read["data"].as_str().unwrap()).unwrap(), b"two");
@@ -231,8 +240,11 @@ mod tests {
         assert!(matches!(files.export("a.grid"), Err(FileError::Conflict(_))));
         let read_only = files.document("a.grid", true, false).unwrap();
         assert_eq!(read_only.rights, vec![Right::Read]);
-        let refused =
-            call(&files, "storage.write", json!({ "handle": read_only.handle, "data": "", "offset": 0, "final": true, "expected": read_only.version }));
+        let refused = call(
+            &files,
+            "storage.write",
+            json!({ "handle": read_only.handle, "data": "", "offset": 0, "final": true, "expected": read_only.version }),
+        );
         assert_eq!(refused.unwrap_err().reason(), Some(ErrorReason::FileNotGranted));
         let _ = std::fs::remove_dir_all(root);
     }
@@ -327,7 +339,8 @@ mod tests {
     #[test]
     fn file_not_found_never_answers_a_refused_path() {
         let (root, outside, files) = linked("refused");
-        let refusal = serde_json::to_string(&file_error(&crate::files::FileError::NotAllowed("this file is not available to the kit".into()))).unwrap();
+        let refusal =
+            serde_json::to_string(&file_error(&crate::files::FileError::NotAllowed("this file is not available to the kit".into()))).unwrap();
         let mut pairs = vec![
             ("outside the workspace", "../../../secret.png", "../../../nothing.png"),
             ("`..` above the workspace", "../../etc/passwd", "../../etc/nothing"),
@@ -350,7 +363,8 @@ mod tests {
         std::fs::write(root.join("media/a.exe"), b"MZ").unwrap();
         let store = GrantStore::new(Some(root.clone()));
         let manifest = FilesManifest { read: vec!["png".into()], ..FilesManifest::default() };
-        let session = store.open_session(SessionRequest { kit: "kit.grid", principal: "person:local", document: None, manifest, read_only: false }).unwrap();
+        let session =
+            store.open_session(SessionRequest { kit: "kit.grid", principal: "person:local", document: None, manifest, read_only: false }).unwrap();
         let grant = |path: &str| {
             let request = crate::files::GrantRequest {
                 path,

@@ -165,7 +165,10 @@ mod tests {
         assert!(matches!(parse(r#"{"jsonrpc":"2.0","id":1,"method":"kit.ping"}"#), Message::Request(Request { id: RequestId::Number(1), .. })));
         assert!(matches!(parse(r#"{"jsonrpc":"2.0","method":"kit.initialized"}"#), Message::Notification(_)));
         assert!(matches!(parse(r#"{"jsonrpc":"2.0","id":"a","result":{}}"#), Message::Response(Response { outcome: Ok(_), .. })));
-        assert!(matches!(parse(r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"nope"}}"#), Message::Response(Response { outcome: Err(_), .. })));
+        assert!(matches!(
+            parse(r#"{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"nope"}}"#),
+            Message::Response(Response { outcome: Err(_), .. })
+        ));
     }
 
     #[test]

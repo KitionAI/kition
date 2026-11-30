@@ -17,8 +17,7 @@ fn move_consequences_require_position_paths() {
 #[test]
 fn on_demand_facts_require_privacy_and_survive_describe() {
     for private in [false, true] {
-        let value =
-            json!({"kdm":1,"kit":"k","schemaVersion":1,"root":"A","types":{"A":{"fields":{},"derived":{"fact":{"onDemand":true,"premiseOnly":private}}}}});
+        let value = json!({"kdm":1,"kit":"k","schemaVersion":1,"root":"A","types":{"A":{"fields":{},"derived":{"fact":{"onDemand":true,"premiseOnly":private}}}}});
         let parsed = Schema::parse(&value.to_string());
         assert_eq!(parsed.is_ok(), private);
         if let Ok(schema) = parsed {
@@ -169,7 +168,8 @@ fn an_enum_refusal_lists_the_values() {
 #[test]
 fn a_kind_refusal_reads_as_english() {
     let schema =
-        Schema::parse(r#"{"kdm":1,"kit":"k","schemaVersion":1,"root":"A","types":{"A":{"fields":{"i":{"kind":"integer"},"n":{"kind":"number"}}}}}"#).unwrap();
+        Schema::parse(r#"{"kdm":1,"kit":"k","schemaVersion":1,"root":"A","types":{"A":{"fields":{"i":{"kind":"integer"},"n":{"kind":"number"}}}}}"#)
+            .unwrap();
     assert_eq!(schema.check_value("A", "i", &json!("x")).unwrap_err().to_string(), "field `i` of `A` expects an integer value");
     assert_eq!(schema.check_value("A", "n", &json!("x")).unwrap_err().to_string(), "field `n` of `A` expects a number value");
 }

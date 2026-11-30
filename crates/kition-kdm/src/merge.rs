@@ -377,8 +377,10 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store) ->
         let removed_only = |side: &Side, item: &ObjectId| {
             side.removed.get(key).is_some_and(|items| items.contains(item)) && !side.placed.get(key).is_some_and(|items| items.contains(item))
         };
-        let taken_by_both: Vec<&ObjectId> =
-            both(draft.taken.get(key), doc.taken.get(key)).into_iter().filter(|item| !(removed_only(&draft, item) && removed_only(&doc, item))).collect();
+        let taken_by_both: Vec<&ObjectId> = both(draft.taken.get(key), doc.taken.get(key))
+            .into_iter()
+            .filter(|item| !(removed_only(&draft, item) && removed_only(&doc, item)))
+            .collect();
         for item in &taken_by_both {
             conflicts.push(conflict(rule, id, Some(field), Some(MergeAt::Item((*item).clone())), taken));
         }
@@ -537,7 +539,13 @@ fn cycles(ops: &[Op], carried: &BTreeMap<FieldKey, Kind>, now: &Store) -> Vec<Me
                 if let Some(parent) = parent
                     && tree.would_cycle(node, parent)
                 {
-                    out.push(conflict("D7", id, Some(field), Some(MergeAt::Item(node.clone())), "the draft moves it under a node the document moved under it"));
+                    out.push(conflict(
+                        "D7",
+                        id,
+                        Some(field),
+                        Some(MergeAt::Item(node.clone())),
+                        "the draft moves it under a node the document moved under it",
+                    ));
                     continue;
                 }
                 tree.detach(node);

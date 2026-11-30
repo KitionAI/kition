@@ -227,8 +227,12 @@ pub fn text_of(replica: &Replica) -> String {
             Value::Object(fields)
         })
         .collect();
-    let materials: Vec<Value> =
-        replica.list(&ObjectId::from_string(ROOT), "materials").unwrap_or_default().iter().map(|id| replica.get(id, "name").unwrap_or(Value::Null)).collect();
+    let materials: Vec<Value> = replica
+        .list(&ObjectId::from_string(ROOT), "materials")
+        .unwrap_or_default()
+        .iter()
+        .map(|id| replica.get(id, "name").unwrap_or(Value::Null))
+        .collect();
     json!({ "nodes": nodes, "materials": materials }).to_string()
 }
 
@@ -263,11 +267,9 @@ fn local_bounds(node: &Node) -> Option<(Vec3, Vec3)> {
     }
     let mesh = node.mesh.as_ref()?;
     let first = *mesh.verts.first()?;
-    Some(
-        mesh.verts.iter().fold((first, first), |(lo, hi), point| {
-            (std::array::from_fn(|axis| lo[axis].min(point[axis])), std::array::from_fn(|axis| hi[axis].max(point[axis])))
-        }),
-    )
+    Some(mesh.verts.iter().fold((first, first), |(lo, hi), point| {
+        (std::array::from_fn(|axis| lo[axis].min(point[axis])), std::array::from_fn(|axis| hi[axis].max(point[axis])))
+    }))
 }
 
 /// A node's world location: its location plus its parents'.
@@ -348,7 +350,8 @@ pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> R
     if let Some(mode) = params.get("orderMode").and_then(Value::as_str) {
         let held = params.get("held").and_then(Value::as_array).cloned().unwrap_or_default();
         let positions = if mode == "exact" { json!(["nodes"]) } else { json!([]) };
-        let mut answer = json!({"objects":[],"premises":held.iter().map(|id|json!({"id":id,"fields":["name"],"positions":positions})).collect::<Vec<_>>()});
+        let mut answer =
+            json!({"objects":[],"premises":held.iter().map(|id|json!({"id":id,"fields":["name"],"positions":positions})).collect::<Vec<_>>()});
         if mode == "relative" || mode == "anchored" {
             answer["orders"] = json!([{"parent":ROOT,"field":"nodes","objects":held}]);
         }
@@ -420,7 +423,16 @@ pub fn covered(replica: &Replica, params: &Map<String, Value>, objects: &[Value]
         let index = match before.iter().position(|node| node.key == key) {
             Some(index) => index,
             None => {
-                before.push(Node { key, name: String::new(), location: [0.0; 3], frame: None, parent: None, hidden: false, mesh: None, bounds: Some(None) });
+                before.push(Node {
+                    key,
+                    name: String::new(),
+                    location: [0.0; 3],
+                    frame: None,
+                    parent: None,
+                    hidden: false,
+                    mesh: None,
+                    bounds: Some(None),
+                });
                 before.len() - 1
             }
         };
@@ -500,7 +512,8 @@ pub fn derived(replica: &Replica, ids: Option<&[Value]>, names: Option<&[String]
     match ids {
         Some(ids) => {
             for id in ids {
-                let node = key_of(id).and_then(|key| nodes.iter().find(|node| node.key == key)).ok_or_else(|| format!("no node {id} in the scene"))?;
+                let node =
+                    key_of(id).and_then(|key| nodes.iter().find(|node| node.key == key)).ok_or_else(|| format!("no node {id} in the scene"))?;
                 let mut values = derived_of(node, names);
                 if std::env::var_os("KITION_KIT_MOCK_WORLD_DERIVED").is_some() && names.iter().any(|name| name == "worldLocation") {
                     values.insert("worldLocation".into(), json!(world(&nodes, node)));
@@ -562,9 +575,8 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
     let target = |key: &str| -> Result<(ObjectId, Node), String> {
         let named = match (params.get(key), params.get("pick")) {
             (Some(id), _) => named(&all, id).ok_or_else(|| format!("no node {id} in the scene"))?,
-            (None, Some(at)) => {
-                pick(&all, vec3(at).ok_or("`pick` is a world point [x, y, z]")?).ok_or_else(|| format!("nothing at {at}: name the node by its key"))?
-            }
+            (None, Some(at)) => pick(&all, vec3(at).ok_or("`pick` is a world point [x, y, z]")?)
+                .ok_or_else(|| format!("nothing at {at}: name the node by its key"))?,
             (None, None) => params
                 .get("rootIndex")
                 .and_then(Value::as_u64)
@@ -643,7 +655,8 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
         "mesh.moveVertex" => {
             let (object, node) = target("node")?;
             let mut mesh = node.mesh.ok_or("the node has no mesh")?;
-            let vertex = params.get("vertex").and_then(Value::as_u64).and_then(|vertex| usize::try_from(vertex).ok()).ok_or("`vertex` is a vertex index")?;
+            let vertex =
+                params.get("vertex").and_then(Value::as_u64).and_then(|vertex| usize::try_from(vertex).ok()).ok_or("`vertex` is a vertex index")?;
             let by = offset("offset")?;
             let point = mesh.verts.get_mut(vertex).ok_or_else(|| format!("the mesh has no vertex {vertex}"))?;
             *point = std::array::from_fn(|axis| point[axis] + by[axis]);
@@ -700,8 +713,7 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
 /// key or a name), the world point (`pick`, a place), and whether the effect depends on where the
 /// node is.
 pub fn commands() -> Vec<(&'static str, &'static str, bool, Value)> {
-    let node =
-        json!({ "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "string" }], "x-khp-role": "targets", "x-khp-name": "name", "x-khp-types": ["Node"] });
+    let node = json!({ "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "string" }], "x-khp-role": "targets", "x-khp-name": "name", "x-khp-types": ["Node"] });
     let pick = json!({ "type": "array", "items": { "type": "number" }, "x-khp-role": "place" });
     let point = json!({ "type": "array", "items": { "type": "number" } });
     let props = |extra: Value| {

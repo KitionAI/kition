@@ -336,7 +336,8 @@ impl RunningKit {
         let mut routes = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
         let id = ids.iter().find(|(_, raw)| **raw == wire).map(|(id, _)| id.clone()).unwrap_or_else(|| {
             // A file slot has one main document. Preserve its public id across reclaim/restart.
-            let previous = file.then(|| routes.iter().find(|(_, route)| route.slot == self.slot && route.path.is_some()).map(|(id, _)| id.clone())).flatten();
+            let previous =
+                file.then(|| routes.iter().find(|(_, route)| route.slot == self.slot && route.path.is_some()).map(|(id, _)| id.clone())).flatten();
             previous.filter(|id| !ids.contains_key(id)).unwrap_or_else(|| format!("{}:{wire}", self.namespace))
         });
         ids.insert(id.clone(), wire);
@@ -655,7 +656,13 @@ impl KitManager {
 
     /// The kit's object model as `model.describe` last answered it, when one was asked for.
     pub fn described(&self, kit_id: &str) -> Option<Value> {
-        self.inner.described.lock().unwrap_or_else(PoisonError::into_inner).iter().find(|(id, _)| **id == kit_id).map(|(_, described)| described.clone())
+        self.inner
+            .described
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .find(|(id, _)| **id == kit_id)
+            .map(|(_, described)| described.clone())
     }
 
     /// Keeps what `model.describe` answered for `kit_id` (a live editor's or a headless kit's).
@@ -759,8 +766,9 @@ impl KitManager {
             )));
         }
         let manifest = FilesManifest { create: kit.exports.iter().map(|extension| (*extension).to_owned()).collect(), ..FilesManifest::default() };
-        let files =
-            Arc::new(KitFiles::open(Arc::clone(&self.inner.grants), kit.id, HOST_PRINCIPAL, manifest).map_err(|error| launch_error(error.to_string()))?);
+        let files = Arc::new(
+            KitFiles::open(Arc::clone(&self.inner.grants), kit.id, HOST_PRINCIPAL, manifest).map_err(|error| launch_error(error.to_string()))?,
+        );
         let services: Arc<dyn HostService> = Arc::new(crate::tools::history::Services {
             files: Arc::clone(&files),
             journals: Arc::clone(&self.inner.journals),
@@ -845,7 +853,12 @@ impl KitManager {
         })
     }
 
-    async fn call<M: RequestMethod>(&self, kit: &'static KitDefinition, caller: Caller, params: &M::Params) -> Result<(Arc<RunningKit>, M::Result), KitError> {
+    async fn call<M: RequestMethod>(
+        &self,
+        kit: &'static KitDefinition,
+        caller: Caller,
+        params: &M::Params,
+    ) -> Result<(Arc<RunningKit>, M::Result), KitError> {
         let value = serde_json::to_value(params).map_err(|error| KitError::from_client(kit, error.into()))?;
         let running = self.running_for(kit, &value).await?;
         match running.call::<M>(caller, params).await {
@@ -970,7 +983,8 @@ impl KitManager {
         let path = self.relative(target_path).ok_or_else(|| KitError::InvalidPath("the folder is not in the workspace".into()))?;
         let running = self.running_at(kit, Some(&path)).await?;
         let handle = self.handle(&running, &path, false, false)?;
-        let (_, state) = self.open_handle(kit, caller, running, handle, Some(CreateDocument { format: format.to_owned(), options: Some(options) })).await?;
+        let (_, state) =
+            self.open_handle(kit, caller, running, handle, Some(CreateDocument { format: format.to_owned(), options: Some(options) })).await?;
         let saved = DocumentRef { document_id: state.document_id.clone() };
         let (running, _) = self.call::<methods::DocumentSave>(kit, caller, &saved).await?;
         let (_, state) = self.state(kit, caller, &saved.document_id).await?;
@@ -1023,7 +1037,10 @@ impl KitManager {
         let kit = self.kit_for_path(path)?;
         let running = {
             let running = self.inner.running.lock().await;
-            running.values().find(|running| running.definition.id == kit.id && running.path.as_deref() == Some(path) && !running.host.is_closed()).cloned()?
+            running
+                .values()
+                .find(|running| running.definition.id == kit.id && running.path.as_deref() == Some(path) && !running.host.is_closed())
+                .cloned()?
         };
         let wanted = self.relative(&self.resolve(path).ok()?)?;
         let list = running.call::<methods::DocumentList>(caller, &Empty {}).await.ok()?;
@@ -1054,7 +1071,13 @@ impl KitManager {
         Ok((running, state))
     }
 
-    pub(crate) async fn view(&self, kit: &'static KitDefinition, running: &RunningKit, caller: Caller, state: DocumentState) -> Result<DocumentView, KitError> {
+    pub(crate) async fn view(
+        &self,
+        kit: &'static KitDefinition,
+        running: &RunningKit,
+        caller: Caller,
+        state: DocumentState,
+    ) -> Result<DocumentView, KitError> {
         let described = running
             .call::<methods::ViewDescribe>(caller, &DocumentRef { document_id: state.document_id.clone() })
             .await
@@ -1113,7 +1136,13 @@ impl KitManager {
         self.in_document(key, self.commands_inner(caller, kit_id, document_id, query)).await
     }
 
-    async fn commands_inner(&self, caller: Caller, kit_id: &str, document_id: Option<&str>, query: Option<&str>) -> Result<Vec<CommandView>, KitError> {
+    async fn commands_inner(
+        &self,
+        caller: Caller,
+        kit_id: &str,
+        document_id: Option<&str>,
+        query: Option<&str>,
+    ) -> Result<Vec<CommandView>, KitError> {
         let kit = self.definition(kit_id)?;
         let inner = document_id;
         let params = CommandsListParams { document_id: inner.map(str::to_owned), groups: None };
@@ -1130,7 +1159,8 @@ impl KitManager {
                 (
                     command.id.to_lowercase(),
                     command.title.to_lowercase(),
-                    format!("{} {:?} {}", command.description.as_deref().unwrap_or_default(), command.menu, command.keywords.join(" | ")).to_lowercase(),
+                    format!("{} {:?} {}", command.description.as_deref().unwrap_or_default(), command.menu, command.keywords.join(" | "))
+                        .to_lowercase(),
                 )
             })
             .collect();
@@ -1149,7 +1179,9 @@ impl KitManager {
             .zip(fields.iter())
             .map(|(command, (id, title, rest))| {
                 let all_words = !terms.is_empty()
-                    && terms.iter().all(|variants| variants.iter().any(|v| id.contains(v.as_str()) || title.contains(v.as_str()) || rest.contains(v.as_str())));
+                    && terms
+                        .iter()
+                        .all(|variants| variants.iter().any(|v| id.contains(v.as_str()) || title.contains(v.as_str()) || rest.contains(v.as_str())));
                 let score: f64 = terms
                     .iter()
                     .zip(&weights)
@@ -1221,7 +1253,14 @@ impl KitManager {
             .collect())
     }
 
-    pub async fn execute(&self, caller: Caller, kit_id: &str, document_id: &str, command: &str, params: Map<String, Value>) -> Result<ExecuteView, KitError> {
+    pub async fn execute(
+        &self,
+        caller: Caller,
+        kit_id: &str,
+        document_id: &str,
+        command: &str,
+        params: Map<String, Value>,
+    ) -> Result<ExecuteView, KitError> {
         let origin = match caller {
             Caller::User => Origin::User,
             Caller::Agent => Origin::Agent,
@@ -1260,8 +1299,13 @@ impl KitManager {
     ) -> Result<ExecuteView, KitError> {
         let kit = self.definition(kit_id)?;
         let inner = document_id;
-        let request =
-            CommandsExecuteParams { document_id: inner.to_owned(), command: command.to_owned(), params, origin, origin_label: label.map(str::to_owned) };
+        let request = CommandsExecuteParams {
+            document_id: inner.to_owned(),
+            command: command.to_owned(),
+            params,
+            origin,
+            origin_label: label.map(str::to_owned),
+        };
         let (running, executed) = self.call::<methods::CommandsExecute>(kit, caller, &request).await?;
         let document = if executed.result.as_ref().is_some_and(|result| result["closed"] == true) {
             running.files.closed(&running.wire_id(inner));
@@ -1295,7 +1339,14 @@ impl KitManager {
     /// An editor-context request of the Kit Process Protocol (section 7a: `context.get`,
     /// `context.set`, `context.restore`) on an open document; `params` gets the document's id.
     /// `Ok(None)` when the kit has no such request (a kit without the editor-state hooks).
-    pub async fn context(&self, caller: Caller, kit_id: &str, document_id: &str, method: &str, params: Map<String, Value>) -> Result<Option<Value>, KitError> {
+    pub async fn context(
+        &self,
+        caller: Caller,
+        kit_id: &str,
+        document_id: &str,
+        method: &str,
+        params: Map<String, Value>,
+    ) -> Result<Option<Value>, KitError> {
         let key = self.document_key(&serde_json::json!({ "documentId": document_id }));
         self.in_document(key, self.context_inner(caller, kit_id, document_id, method, params)).await
     }
@@ -1327,7 +1378,14 @@ impl KitManager {
         self.in_document(key, self.model_inner(caller, kit_id, document_id, method, params)).await
     }
 
-    async fn model_inner(&self, caller: Caller, kit_id: &str, document_id: &str, method: &str, mut params: Map<String, Value>) -> Result<Value, KitError> {
+    async fn model_inner(
+        &self,
+        caller: Caller,
+        kit_id: &str,
+        document_id: &str,
+        method: &str,
+        mut params: Map<String, Value>,
+    ) -> Result<Value, KitError> {
         let kit = self.definition(kit_id)?;
         let inner = document_id;
         params.insert("documentId".into(), Value::String(inner.to_owned()));
@@ -1370,7 +1428,8 @@ impl KitManager {
 
     /// The workspace files open in the running headless kits, as `(kit id, path)`.
     pub async fn open_files(&self) -> Vec<(&'static str, String)> {
-        let running: Vec<(&'static str, Arc<RunningKit>)> = self.inner.running.lock().await.values().map(|kit| (kit.definition.id, Arc::clone(kit))).collect();
+        let running: Vec<(&'static str, Arc<RunningKit>)> =
+            self.inner.running.lock().await.values().map(|kit| (kit.definition.id, Arc::clone(kit))).collect();
         let mut files = Vec::new();
         for (kit_id, kit) in running {
             let Ok(list) = self.in_document(kit.path.clone(), kit.call::<methods::DocumentList>(Caller::Agent, &Empty {})).await else {
@@ -1405,7 +1464,14 @@ impl KitManager {
         self.in_document(key, self.save_as_inner(caller, kit_id, document_id, path, format)).await
     }
 
-    async fn save_as_inner(&self, caller: Caller, kit_id: &str, document_id: &str, path: &str, format: Option<&str>) -> Result<DocumentView, KitError> {
+    async fn save_as_inner(
+        &self,
+        caller: Caller,
+        kit_id: &str,
+        document_id: &str,
+        path: &str,
+        format: Option<&str>,
+    ) -> Result<DocumentView, KitError> {
         let kit = self.definition(kit_id)?;
         let running = self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await?;
         let handle = self.handle(&running, path, false, false)?;
@@ -1678,7 +1744,9 @@ impl KitManager {
         // the workspace is refused for a new file too, and a link into a hidden folder (the
         // host's own `.kition/`) is refused as the hidden path itself would be.
         let hidden = |real: &Path| {
-            !own && real.strip_prefix(workspace).is_ok_and(|inside| inside.components().any(|part| part.as_os_str().to_string_lossy().starts_with('.')))
+            !own && real
+                .strip_prefix(workspace)
+                .is_ok_and(|inside| inside.components().any(|part| part.as_os_str().to_string_lossy().starts_with('.')))
         };
         let existing = absolute.ancestors().find(|ancestor| ancestor.exists()).unwrap_or(workspace);
         match std::fs::canonicalize(existing) {
@@ -1712,8 +1780,10 @@ fn watch_idle(manager: std::sync::Weak<Inner>, watched: std::sync::Weak<RunningK
     // launch future (maintenance itself can issue a request that restarts a process).
     let future: std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> = Box::pin(async move {
         loop {
-            let interval =
-                watched.upgrade().map(|kit| kit.limits.idle_timeout.min(std::time::Duration::from_secs(1))).unwrap_or(std::time::Duration::from_secs(1));
+            let interval = watched
+                .upgrade()
+                .map(|kit| kit.limits.idle_timeout.min(std::time::Duration::from_secs(1)))
+                .unwrap_or(std::time::Duration::from_secs(1));
             tokio::time::sleep(interval).await;
             let (Some(inner), Some(kit)) = (manager.upgrade(), watched.upgrade()) else { break };
             if kit.host.is_closed() || kit.activity.lock().unwrap_or_else(PoisonError::into_inner).stopped {

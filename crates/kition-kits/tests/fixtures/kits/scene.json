@@ -237,7 +237,7 @@
       "view.state",
       "view.restore"
     ],
-    "drafts": false,
+    "drafts": true,
     "objectModel": true,
     "layout": false,
     "render": "file.render",

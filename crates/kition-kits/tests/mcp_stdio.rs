@@ -23,8 +23,8 @@ use binary::mock_binary;
 
 /// The `version` of the manifest in `dir`.
 fn example_version(dir: &std::path::Path) -> String {
-    let manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(dir.join("kit.json")).unwrap_or_else(|err| panic!("{err}"))).unwrap_or_else(|err| panic!("{err}"));
+    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("kit.json")).unwrap_or_else(|err| panic!("{err}")))
+        .unwrap_or_else(|err| panic!("{err}"));
     manifest["version"].as_str().unwrap_or_default().to_owned()
 }
 
@@ -81,7 +81,8 @@ async fn serves_tools_errors_and_resources_over_stdio() {
     let kits = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     let example = kits.path().join("example-ui");
     std::fs::create_dir_all(&example).unwrap_or_else(|err| panic!("{err}"));
-    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/example.json"), example.join("kit.json")).unwrap_or_else(|err| panic!("{err}"));
+    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/example.json"), example.join("kit.json"))
+        .unwrap_or_else(|err| panic!("{err}"));
     let launcher = example.join(format!("kition-example{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&launcher, format!("#!/bin/sh\nexec '{}' \"$@\"\n", mock.display())).unwrap_or_else(|err| panic!("{err}"));
     std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap_or_else(|err| panic!("{err}"));
@@ -103,12 +104,13 @@ async fn serves_tools_errors_and_resources_over_stdio() {
     let stdout = child.stdout.take().unwrap_or_else(|| panic!("stdout"));
     let mut server = Server { child, stdin, lines: BufReader::new(stdout).lines(), next: 0 };
 
-    let init =
-        server.request("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } })).await;
+    let init = server
+        .request("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }))
+        .await;
     assert_eq!(init["result"]["capabilities"]["resources"]["subscribe"], false, "{init}");
     // One kit served: the server reports the kit's manifest version (KHP A34).
-    let manifest: Value =
-        serde_json::from_str(&std::fs::read_to_string(example.join("kit.json")).unwrap_or_else(|err| panic!("{err}"))).unwrap_or_else(|err| panic!("{err}"));
+    let manifest: Value = serde_json::from_str(&std::fs::read_to_string(example.join("kit.json")).unwrap_or_else(|err| panic!("{err}")))
+        .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(init["result"]["serverInfo"]["version"], manifest["version"], "{init}");
     assert!(
         init["result"]["instructions"].as_str().is_some_and(|text| text.contains("example document")),
@@ -131,7 +133,8 @@ async fn serves_tools_errors_and_resources_over_stdio() {
 
     // The arguments now come from the kit's schema.
     let listed = server.request("tools/list", json!({})).await;
-    let query = listed["result"]["tools"].as_array().and_then(|tools| tools.iter().find(|tool| tool["name"] == "example_query")).cloned().unwrap_or_default();
+    let query =
+        listed["result"]["tools"].as_array().and_then(|tools| tools.iter().find(|tool| tool["name"] == "example_query")).cloned().unwrap_or_default();
     assert_eq!(query["inputSchema"]["properties"]["fields"]["items"]["enum"], json!(["name", "tags", "text"]));
 
     let edited = server
@@ -141,7 +144,8 @@ async fn serves_tools_errors_and_resources_over_stdio() {
     assert_eq!(edited["structuredContent"]["saved"], true);
     assert_eq!(std::fs::read_to_string(workspace.path().join(path)).unwrap_or_default(), "plan B");
 
-    let failed = server.tool("example_batch", json!({ "path": path, "ops": [{ "op": "set", "target": "missing", "field": "name", "value": 1 }] })).await;
+    let failed =
+        server.tool("example_batch", json!({ "path": path, "ops": [{ "op": "set", "target": "missing", "field": "name", "value": 1 }] })).await;
     assert_eq!(failed["isError"], true);
     assert_eq!(failed["structuredContent"]["error"]["code"], "not-found", "{failed}");
     assert_eq!(failed["structuredContent"]["error"]["index"], 0);
@@ -155,7 +159,11 @@ async fn serves_tools_errors_and_resources_over_stdio() {
         .as_array()
         .map(|items| items.iter().filter_map(|item| item["uri"].as_str().map(str::to_owned)).collect())
         .unwrap_or_default();
-    assert_eq!(uris, ["khp://kits/kit.example/kit.json", "kit://notes%2FPlan.example/describe", "kit://notes%2FPlan.example/objects/root"], "{resources}");
+    assert_eq!(
+        uris,
+        ["khp://kits/kit.example/kit.json", "kit://notes%2FPlan.example/describe", "kit://notes%2FPlan.example/objects/root"],
+        "{resources}"
+    );
     // The kit's manifest is a resource, the same text as the package's kit.json (KHP K20).
     let manifest = server.request("resources/read", json!({ "uri": uris[0] })).await;
     let shipped = std::fs::read_to_string(example.join("kit.json")).unwrap_or_else(|err| panic!("{err}"));
@@ -193,7 +201,8 @@ async fn answers_tool_calls_on_the_default_thread_stack() {
     let kits = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     let example = kits.path().join("example-ui");
     std::fs::create_dir_all(&example).unwrap_or_else(|err| panic!("{err}"));
-    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/example.json"), example.join("kit.json")).unwrap_or_else(|err| panic!("{err}"));
+    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/example.json"), example.join("kit.json"))
+        .unwrap_or_else(|err| panic!("{err}"));
     let launcher = example.join(format!("kition-example{}", std::env::consts::EXE_SUFFIX));
     std::fs::write(&launcher, format!("#!/bin/sh\nexec '{}' \"$@\"\n", mock.display())).unwrap_or_else(|err| panic!("{err}"));
     std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap_or_else(|err| panic!("{err}"));
@@ -219,7 +228,9 @@ async fn answers_tool_calls_on_the_default_thread_stack() {
     let stdin = child.stdin.take().unwrap_or_else(|| panic!("stdin"));
     let stdout = child.stdout.take().unwrap_or_else(|| panic!("stdout"));
     let mut server = Server { child, stdin, lines: BufReader::new(stdout).lines(), next: 0 };
-    server.request("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } })).await;
+    server
+        .request("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "test", "version": "1" } }))
+        .await;
     server.notify("notifications/initialized").await;
 
     let inspected = server.tool("example_inspect", json!({ "path": "Plan.example", "preview": false })).await;

@@ -58,7 +58,7 @@
   "agent": {
     "prefix": "design",
     "tools": "document",
-    "drafts": false,
+    "drafts": true,
     "objectModel": true,
     "layout": false,
     "describe": {

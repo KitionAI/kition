@@ -33,7 +33,8 @@ pub const KIT_UNAVAILABLE: i64 = -32050;
 /// the kit gave one (`file_conflict`, `command_not_found`, …), else the service's own.
 pub fn service_error(error: &KitError) -> RpcError {
     let detail = error.to_string();
-    let with = |code: i64, reason: &str| RpcError { code, message: reason.replace('_', " "), data: Some(json!({ "reason": reason, "detail": detail })) };
+    let with =
+        |code: i64, reason: &str| RpcError { code, message: reason.replace('_', " "), data: Some(json!({ "reason": reason, "detail": detail })) };
     match error {
         KitError::Kit { reason: Some(reason), errors, .. } => {
             let mut rpc = RpcError::kit_detail(*reason, detail);
@@ -59,9 +60,11 @@ pub fn service_error(error: &KitError) -> RpcError {
         KitError::Timeout { .. } => with(-32051, "call_timeout"),
         KitError::MemoryLimit { .. } => with(-32052, "memory_limit"),
         KitError::Cancelled => RpcError::kit(ErrorReason::RequestCancelled),
-        KitError::NotInstalled { .. } | KitError::Launch { .. } | KitError::VersionMismatch { .. } | KitError::Stopped { .. } | KitError::Unavailable(_) => {
-            with(KIT_UNAVAILABLE, "kit_unavailable")
-        }
+        KitError::NotInstalled { .. }
+        | KitError::Launch { .. }
+        | KitError::VersionMismatch { .. }
+        | KitError::Stopped { .. }
+        | KitError::Unavailable(_) => with(KIT_UNAVAILABLE, "kit_unavailable"),
     }
 }
 
@@ -218,11 +221,14 @@ async fn handle_inner(kits: &KitManager, method: &str, request: Value) -> Result
                 ServiceOrigin::System => (Caller::User, Origin::System),
             };
             let label = execute.origin_label.as_deref();
-            to_value(kits.execute_as(caller, origin, label, &execute.kit, &execute.document_id, &execute.command, execute.params).await.map_err(failed)?)
+            to_value(
+                kits.execute_as(caller, origin, label, &execute.kit, &execute.document_id, &execute.command, execute.params).await.map_err(failed)?,
+            )
         }
         "model.describe" | "model.batch" => {
             let Value::Object(mut fields) = request else { return Err(RpcError::invalid_params("params is an object")) };
-            let kit = fields.remove("kit").and_then(|kit| kit.as_str().map(str::to_owned)).ok_or_else(|| RpcError::invalid_params("`kit` is a kit id"))?;
+            let kit =
+                fields.remove("kit").and_then(|kit| kit.as_str().map(str::to_owned)).ok_or_else(|| RpcError::invalid_params("`kit` is a kit id"))?;
             let document = fields
                 .remove("documentId")
                 .and_then(|id| id.as_str().map(str::to_owned))

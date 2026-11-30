@@ -53,8 +53,11 @@ fn kit(name: &str, command: Option<&str>, headless: bool) -> &'static KitDefinit
 fn as_kit(dir: &Path, mock: &Path, name: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let script = dir.join(format!("kition-{name}-mock.sh"));
-    std::fs::write(&script, format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_PARTS=timeline exec '{}' \"$@\"\n", mock.display()))
-        .unwrap_or_else(|err| panic!("{err}"));
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_PARTS=timeline exec '{}' \"$@\"\n", mock.display()),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap_or_else(|err| panic!("{err}"));
     script
 }
@@ -184,8 +187,7 @@ async fn an_open_editor_answers_its_own_outline_and_is_not_saved() {
     let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     // The file on disk does not matter: the editor has it open, with edits not saved yet.
     let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(kit, None)]);
-    let unsaved =
-        json!({ "completed": [{ "result": { "items": [{ "id": "t9", "title": "Not saved yet", "kind": "table", "view": { "path": "tables/t9" } }] } }] });
+    let unsaved = json!({ "completed": [{ "result": { "items": [{ "id": "t9", "title": "Not saved yet", "kind": "table", "view": { "path": "tables/t9" } }] } }] });
     let calls = editor(&kits, kit, "a.ollive", unsaved);
     let items = outline(&kits, "a.ollive").await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(

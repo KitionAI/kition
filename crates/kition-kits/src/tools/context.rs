@@ -184,7 +184,9 @@ impl Acts {
         let index = spelled.and_then(prefix);
         let index_reversed = spelled.is_some_and(|property| property.get("x-khp-index-order").and_then(Value::as_str) == Some("reversed"));
         let index_numbers = targets.as_ref().is_some_and(|(name, _)| {
-            properties.and_then(|properties| properties.get(name)).is_some_and(|property| property.get("x-khp-index-numbers") == Some(&Value::Bool(true)))
+            properties
+                .and_then(|properties| properties.get(name))
+                .is_some_and(|property| property.get("x-khp-index-numbers") == Some(&Value::Bool(true)))
         });
         let reads = params
             .get("x-khp-reads")
@@ -208,7 +210,9 @@ impl Acts {
             }
             if let Some(field) = schema["x-khp-name"].as_str().filter(|field| !field.is_empty()) {
                 let types = schema["x-khp-types"].as_array().map(|types| types.iter().filter_map(Value::as_str).map(str::to_owned).collect());
-                for text in value.as_str().into_iter().chain(value.as_array().into_iter().flatten().filter_map(Value::as_str)).filter(|text| !text.is_empty()) {
+                for text in
+                    value.as_str().into_iter().chain(value.as_array().into_iter().flatten().filter_map(Value::as_str)).filter(|text| !text.is_empty())
+                {
                     out.push((text.to_owned(), field.to_owned(), types.clone()));
                 }
             }
@@ -465,8 +469,11 @@ pub(crate) const OBJECT_ROLE: &str = "object";
 
 /// Editor state a command may read (`x-khp-reads`) that no call context member sets, and how the
 /// model is told of it.
-const UNSET: [(&str, &str); 3] =
-    [("mode", "the editor's current mode (`mode`)"), ("active", "the active layer, track or object (`active`)"), ("area", "the selected area (`area`)")];
+const UNSET: [(&str, &str); 3] = [
+    ("mode", "the editor's current mode (`mode`)"),
+    ("active", "the active layer, track or object (`active`)"),
+    ("area", "the selected area (`area`)"),
+];
 
 /// One step as the server runs it: its command and parameters (with `on` written in), and what to
 /// set before it.
@@ -527,7 +534,9 @@ pub(crate) fn check_part(part: &Value, at: &str, parts: Option<&[&str]>) -> Resu
                 return Err(KitToolError::invalid(format!("`{at}.{key}` is {value}: {key}s are counted from 1 here (the first is 1)")));
             }
             "slideId" | "pageId" if value.as_u64().is_none() => {
-                return Err(KitToolError::invalid(format!("`{at}.{key}` is {value}: it is the `id` the inspect tool lists for a part, a whole number")));
+                return Err(KitToolError::invalid(format!(
+                    "`{at}.{key}` is {value}: it is the `id` the inspect tool lists for a part, a whole number"
+                )));
             }
             _ => {}
         }
@@ -555,7 +564,8 @@ pub(crate) fn any_on(steps: &[Value]) -> bool {
 /// id an integer parameter takes as that integer ([`Acts::coerced`]), for which the
 /// commands' declarations are read.
 fn has_digits(params: Option<&Value>) -> bool {
-    let digits = |value: &Value| value.as_str().is_some_and(|text| !text.is_empty() && text.len() < 20 && text.bytes().all(|byte| byte.is_ascii_digit()));
+    let digits =
+        |value: &Value| value.as_str().is_some_and(|text| !text.is_empty() && text.len() < 20 && text.bytes().all(|byte| byte.is_ascii_digit()));
     params.and_then(Value::as_object).into_iter().flatten().any(|(_, value)| match value {
         Value::Array(items) => items.iter().any(digits),
         other => digits(other),
@@ -587,7 +597,13 @@ pub(crate) fn plan(
         .collect()
 }
 
-fn plan_step(step: &Value, target: Option<&Value>, acts: &HashMap<String, Acts>, hooks: bool, parts: Option<&[&str]>) -> Result<Planned, KitToolError> {
+fn plan_step(
+    step: &Value,
+    target: Option<&Value>,
+    acts: &HashMap<String, Acts>,
+    hooks: bool,
+    parts: Option<&[&str]>,
+) -> Result<Planned, KitToolError> {
     let Some(fields) = step.as_object() else {
         return Err(KitToolError::invalid("a step is an object `{command, params?, on?, at?}`"));
     };
@@ -696,7 +712,9 @@ fn plan_step(step: &Value, target: Option<&Value>, acts: &HashMap<String, Acts>,
             // A declared part noun has no command to go to it: only `context.set` reaches it.
             return Err(KitToolError::new(
                 ErrorCode::Unsupported,
-                format!("this kit cannot set its current part for a call (it has no `context.set`), so the part {part} cannot be honoured; nothing was run."),
+                format!(
+                    "this kit cannot set its current part for a call (it has no `context.set`), so the part {part} cannot be honoured; nothing was run."
+                ),
             ));
         } else {
             go = Some(part);
@@ -794,7 +812,9 @@ mod tests {
     #[test]
     fn on_that_cannot_be_honoured_is_refused_and_says_why() {
         let refused = |step: Value, hooks: bool| {
-            plan(&[json!({ "command": "text.append", "params": { "text": "a" } }), step], None, &acts(), hooks, None).err().unwrap_or_else(|| panic!("refused"))
+            plan(&[json!({ "command": "text.append", "params": { "text": "a" } }), step], None, &acts(), hooks, None)
+                .err()
+                .unwrap_or_else(|| panic!("refused"))
         };
         let both = refused(json!({ "command": "shape.text", "on": ["s1"], "params": { "id": "s1" } }), true);
         assert_eq!((both.code, both.index), (ErrorCode::InvalidParams, Some(1)));
@@ -836,10 +856,12 @@ mod tests {
             Acts::of(&json!({ "properties": { "clips": { "type": "array" }, "items": { "type": "array" } }, "x-khp-reads": ["selection"] })),
         );
         let planned = |step: Value| plan(&[step], None, &acts, true, None);
-        let filled = planned(json!({ "command": "clip.enable", "on": [4, 5], "params": { "on": false } })).unwrap_or_else(|error| panic!("{}", error.message));
+        let filled =
+            planned(json!({ "command": "clip.enable", "on": [4, 5], "params": { "on": false } })).unwrap_or_else(|error| panic!("{}", error.message));
         assert_eq!(filled[0].params, Map::from_iter([("on".to_owned(), json!(false)), ("clips".to_owned(), json!([4, 5]))]));
         assert_eq!(filled[0].set, None, "the declared targets take the ids; the selection is not set");
-        let selected = planned(json!({ "command": "clip.label", "on": [4], "params": { "items": [9] } })).unwrap_or_else(|error| panic!("{}", error.message));
+        let selected =
+            planned(json!({ "command": "clip.label", "on": [4], "params": { "items": [9] } })).unwrap_or_else(|error| panic!("{}", error.message));
         assert_eq!(selected[0].params["items"], json!([9]), "an id parameter that is not the declared targets goes as given");
         assert_eq!(selected[0].set, Some(Map::from_iter([("on".to_owned(), json!([4]))])), "`on` is the selection");
         for both in [
@@ -868,8 +890,9 @@ mod tests {
         acts.insert("clip.opacity".to_owned(), clip.clone());
         let many = Acts::of(&json!({ "properties": { "ids": { "type": "array", "items": { "type": "string" }, "x-khp-role": "targets" } } }));
         acts.insert("shape.many".to_owned(), many);
-        let planned = plan(&[json!({ "command": "clip.opacity", "on": ["9"] }), json!({ "command": "shape.many", "on": [7, "s2"] })], None, &acts, true, None)
-            .unwrap_or_else(|error| panic!("{}", error.message));
+        let planned =
+            plan(&[json!({ "command": "clip.opacity", "on": ["9"] }), json!({ "command": "shape.many", "on": [7, "s2"] })], None, &acts, true, None)
+                .unwrap_or_else(|error| panic!("{}", error.message));
         assert_eq!(planned[0].params["clip"], json!(9), "a numeric string for an integer id");
         assert_eq!(planned[1].params["ids"], json!(["7", "s2"]), "a number for a string id");
         let refused = clip.refuse_unknown("clip.opacity", Some(&json!({ "clip": 9, "near": "3" }))).err().unwrap_or_else(|| panic!("refused"));
@@ -947,7 +970,8 @@ mod tests {
             assert_eq!(check_part(&bad, "target", parts).err().map(|error| error.code), Some(ErrorCode::InvalidParams), "{bad}");
         }
         let target = json!({ "sequence": "seq-9" });
-        let planned = plan(&[json!({ "command": "text.append" })], Some(&target), &acts(), true, parts).unwrap_or_else(|error| panic!("{}", error.message));
+        let planned =
+            plan(&[json!({ "command": "text.append" })], Some(&target), &acts(), true, parts).unwrap_or_else(|error| panic!("{}", error.message));
         assert_eq!(planned[0].set, Some(Map::from_iter([("part".to_owned(), target.clone())])), "the part goes to the kit unchanged");
         let without_hooks = plan(&[json!({ "command": "text.append" })], Some(&target), &acts(), false, parts).err().map(|error| error.code);
         assert_eq!(without_hooks, Some(ErrorCode::Unsupported), "only context.set reaches a declared part");

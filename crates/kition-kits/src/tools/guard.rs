@@ -100,7 +100,8 @@ impl Need {
 
     /// What a kit's premise (`context.under`'s `premises`) says one call needs.
     fn of_premise(premise: &Value) -> Self {
-        let set = |key: &str| premise.get(key).and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+        let set =
+            |key: &str| premise.get(key).and_then(Value::as_array).map(|items| items.iter().filter_map(Value::as_str).map(str::to_owned).collect());
         let identities = premise["identities"]
             .as_object()
             .into_iter()
@@ -950,7 +951,8 @@ async fn relative_order(kits: &KitManager, view: Reader<'_>, order: &Value, entr
     let (Some(parent), Some(field), Some(objects)) = (id_text(&order["parent"]), order["field"].as_str(), order["objects"].as_array()) else {
         return unknown();
     };
-    let Some(held) = objects.iter().map(id_text).collect::<Option<BTreeSet<_>>>().filter(|held| !held.is_empty() && held.len() == objects.len()) else {
+    let Some(held) = objects.iter().map(id_text).collect::<Option<BTreeSet<_>>>().filter(|held| !held.is_empty() && held.len() == objects.len())
+    else {
         return unknown();
     };
     let place = (parent, field.to_owned());
@@ -961,7 +963,8 @@ async fn relative_order(kits: &KitManager, view: Reader<'_>, order: &Value, entr
         let Some(before) = entry.changes.as_ref().and_then(|changes| previous_list(&now, &place, changes)) else { return unknown() };
         if entry.author != agent && project(&before) != project(&now) {
             for id in &held {
-                let reason = if entry.changes.as_ref().and_then(|changes| listed(changes, "deleted", id)).is_some() { "deleted" } else { "relocated" };
+                let reason =
+                    if entry.changes.as_ref().and_then(|changes| listed(changes, "deleted", id)).is_some() { "deleted" } else { "relocated" };
                 found.push(Conflict::of(Some(id.clone()), reason, None));
             }
         }
@@ -997,12 +1000,19 @@ impl Reader<'_> {
             Self::Plan { source, token } => Box::pin(source.context(
                 kits,
                 "plan",
-                Map::from_iter([("action".into(), json!("read")), ("token".into(), json!(token)), ("method".into(), json!(method)), ("params".into(), params)]),
+                Map::from_iter([
+                    ("action".into(), json!("read")),
+                    ("token".into(), json!(token)),
+                    ("method".into(), json!(method)),
+                    ("params".into(), params),
+                ]),
             ))
             .await
             .ok()
             .flatten(),
-            Self::Kit(view) => kits.model(Caller::Agent, view.kit_id, &view.document_id, method, params.as_object().cloned().unwrap_or_default()).await.ok(),
+            Self::Kit(view) => {
+                kits.model(Caller::Agent, view.kit_id, &view.document_id, method, params.as_object().cloned().unwrap_or_default()).await.ok()
+            }
             Self::Editor(document) => {
                 if method == "model.readBlob" {
                     return kits.bridge().call(document, "premise", json!({"method":"blob","params":params})).await.ok();
@@ -1027,7 +1037,9 @@ impl Reader<'_> {
                 ))
                 .await
             }
-            Self::Kit(view) => kits.context(Caller::Agent, view.kit_id, &view.document_id, &format!("context.{method}"), params).await.map_err(Into::into),
+            Self::Kit(view) => {
+                kits.context(Caller::Agent, view.kit_id, &view.document_id, &format!("context.{method}"), params).await.map_err(Into::into)
+            }
             Self::Editor(document) => {
                 let mut params = params;
                 if method == "plan"
@@ -1273,8 +1285,9 @@ impl Described {
         });
         prefixed.or_else(|| {
             types.iter().find_map(|(ty, def)| {
-                let unprefixed =
-                    def.get("toolId").is_none_or(|tool| tool["prefix"].as_str().is_none_or(str::is_empty) && tool.get("parent").is_none_or(Value::is_null));
+                let unprefixed = def
+                    .get("toolId")
+                    .is_none_or(|tool| tool["prefix"].as_str().is_none_or(str::is_empty) && tool.get("parent").is_none_or(Value::is_null));
                 (ty.eq_ignore_ascii_case(noun) && unprefixed).then(|| (ty.clone(), String::new()))
             })
         })
@@ -1351,7 +1364,14 @@ async fn batch_place(kits: &KitManager, view: Reader<'_>, premises: &mut Premise
 /// refs, lists (by index) and maps of objects (by key), as the object model resolves a held
 /// path. `None` when the path names no held object first (a plain field, a JSON member, the
 /// kit's own words) or cannot be read.
-async fn nested_holder(kits: &KitManager, view: Reader<'_>, described: &Value, target: &str, ty: &str, path: &str) -> Option<(String, String, String)> {
+async fn nested_holder(
+    kits: &KitManager,
+    view: Reader<'_>,
+    described: &Value,
+    target: &str,
+    ty: &str,
+    path: &str,
+) -> Option<(String, String, String)> {
     let segments: Vec<&str> = path.split('.').collect();
     if segments.first().is_none_or(|first| first.contains(['/', '#'])) {
         return None;
@@ -1577,15 +1597,21 @@ fn strings(value: &Value) -> Option<Vec<String>> {
 
 /// Whether a loaded value is a tree as a load answers it: `[{ object, parent }]`.
 fn is_flat_tree(value: &Value) -> bool {
-    value
-        .as_array()
-        .is_some_and(|nodes| nodes.iter().all(|node| node.get("object").is_some_and(|object| id_text(object).is_some()) && node.get("parent").is_some()))
+    value.as_array().is_some_and(|nodes| {
+        nodes.iter().all(|node| node.get("object").is_some_and(|object| id_text(object).is_some()) && node.get("parent").is_some())
+    })
 }
 
 /// The objects of a tree (as a load answers it, nodes in pre-order) whose parent is `parent`
 /// (`None`: the top level), in order.
 fn tree_children(value: &Value, parent: Option<&str>) -> Vec<String> {
-    value.as_array().into_iter().flatten().filter(|node| id_text(&node["parent"]).as_deref() == parent).filter_map(|node| id_text(&node["object"])).collect()
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|node| id_text(&node["parent"]).as_deref() == parent)
+        .filter_map(|node| id_text(&node["object"]))
+        .collect()
 }
 
 /// The children of a tree node: a place in a tree is named, as change sets name it,
@@ -1692,7 +1718,14 @@ async fn held_by(kits: &KitManager, view: Reader<'_>, described: &Described, und
 /// The members `member` of the items of the list at `path` from object `id` now (an object list's
 /// items read in one load, or a json array's items), for a selector premise ([`super::selector`]);
 /// `None` when the path does not lead to a list.
-async fn list_members(kits: &KitManager, view: Reader<'_>, described: &Described, id: &str, path: &str, member: &str) -> Option<super::selector::Items> {
+async fn list_members(
+    kits: &KitManager,
+    view: Reader<'_>,
+    described: &Described,
+    id: &str,
+    path: &str,
+    member: &str,
+) -> Option<super::selector::Items> {
     enum At {
         Object(String),
         Objects(Vec<String>),
@@ -1705,7 +1738,8 @@ async fn list_members(kits: &KitManager, view: Reader<'_>, described: &Described
                 let answer = view.load(kits, json!([{ "target": object, "fields": [segment] }])).await?;
                 let loaded = &answer["loaded"][0];
                 let value = loaded["fields"].get(segment)?.clone();
-                let kind = described.field(loaded["type"].as_str().unwrap_or_default(), segment).and_then(|def| def["kind"].as_str()).unwrap_or("json");
+                let kind =
+                    described.field(loaded["type"].as_str().unwrap_or_default(), segment).and_then(|def| def["kind"].as_str()).unwrap_or("json");
                 match kind {
                     "ref" => At::Object(value.as_str()?.to_owned()),
                     "list" => At::Objects(value.as_array()?.iter().map(|item| item.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()?),
@@ -1728,7 +1762,13 @@ async fn list_members(kits: &KitManager, view: Reader<'_>, described: &Described
             let load = Value::Array(items.iter().map(|item| json!({ "target": item, "fields": [root_field(member)] })).collect());
             let answer = view.load(kits, load).await?;
             let loaded = answer["loaded"].as_array()?;
-            Some(items.iter().enumerate().map(|(at, _)| loaded.get(at).and_then(|item| super::selector::value_at(&item["fields"], member)).cloned()).collect())
+            Some(
+                items
+                    .iter()
+                    .enumerate()
+                    .map(|(at, _)| loaded.get(at).and_then(|item| super::selector::value_at(&item["fields"], member)).cloned())
+                    .collect(),
+            )
         }
         At::Json(Value::Array(items)) => Some(items.iter().map(|item| super::selector::value_at(item, member).cloned()).collect()),
         _ => None,
@@ -1783,8 +1823,9 @@ async fn lists_now<'a>(kits: &KitManager, view: Reader<'_>, places: impl Iterato
 /// Whether a changed path (`text`, `body.paragraphs.0.text`) and a wanted one are the same, or one
 /// is inside the other (a change of `body` touches `body.paragraphs.0.text`, and the reverse).
 pub(crate) fn overlaps(changed: &str, wanted: &str) -> bool {
-    let literal =
-        |path: &str| path.strip_prefix('/').map(|path| path.split('/').map(|part| part.replace("~1", "/").replace("~0", "~")).collect::<Vec<_>>().join("."));
+    let literal = |path: &str| {
+        path.strip_prefix('/').map(|path| path.split('/').map(|part| part.replace("~1", "/").replace("~0", "~")).collect::<Vec<_>>().join("."))
+    };
     let changed_literal = literal(changed);
     let wanted_literal = literal(wanted);
     let changed = changed_literal.as_deref().unwrap_or(changed);
@@ -1804,8 +1845,11 @@ fn touches_any(change: &Value, wanted: &BTreeSet<String>, skip: &dyn Fn(&str) ->
             return true;
         }
         // The same change in the kit's words: the edits at or inside this field that give one.
-        let mut named =
-            edits.iter().filter(|edit| edit["field"].as_str().is_some_and(|edit| overlaps(edit, field))).filter_map(|edit| edit["named"].as_str()).peekable();
+        let mut named = edits
+            .iter()
+            .filter(|edit| edit["field"].as_str().is_some_and(|edit| overlaps(edit, field)))
+            .filter_map(|edit| edit["named"].as_str())
+            .peekable();
         if named.peek().is_none() {
             // No word of the kit's for it: a path the kit gave in its own words may name it, when
             // it leads into what the object holds.
@@ -1915,7 +1959,9 @@ async fn json_window(
                     Some(key) => super::selector::value_at(item, key)?.clone(),
                     None => map_key.map_or_else(|| json!(ordering), |key| json!(key)),
                 };
-                if !(identity.is_string() || identity.is_number() || span.identity.is_none()) || selected.insert(identity.to_string(), ordering).is_some() {
+                if !(identity.is_string() || identity.is_number() || span.identity.is_none())
+                    || selected.insert(identity.to_string(), ordering).is_some()
+                {
                     return None;
                 }
             }
@@ -2208,8 +2254,12 @@ async fn covered_by(
             let Some(change) = entry.changes.as_ref().and_then(|changes| listed(changes, "changed", id)) else { continue };
             let ty = change["type"].as_str().unwrap_or_default();
             for field in change["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|field| relevant(ty, field)) {
-                let edits: Vec<&Value> =
-                    change["edits"].as_array().into_iter().flatten().filter(|edit| edit["field"].as_str().is_some_and(|edit| overlaps(edit, field))).collect();
+                let edits: Vec<&Value> = change["edits"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|edit| edit["field"].as_str().is_some_and(|edit| overlaps(edit, field)))
+                    .collect();
                 if edits.is_empty() || edits.iter().any(|edit| edit.get("before").is_none()) {
                     unknown.insert(root_field(field).to_owned());
                     continue;
@@ -2236,7 +2286,9 @@ async fn covered_by(
         // List order is part of a kit's hit test too. This reserved metadata is not a model field.
         if let Some(at) = entries.iter().find_map(|entry| {
             entry.changes.as_ref().and_then(|changes| {
-                listed(changes, "moved", id).and_then(|item| item.get("from")).or_else(|| listed(changes, "deleted", id).and_then(|item| item.get("at")))
+                listed(changes, "moved", id)
+                    .and_then(|item| item.get("from"))
+                    .or_else(|| listed(changes, "deleted", id).and_then(|item| item.get("at")))
             })
         }) {
             before.insert("$at".into(), at.clone());
@@ -2256,7 +2308,9 @@ async fn covered_by(
     let then: Vec<String> = then.iter().filter_map(id_text).collect();
     let said: HashMap<String, Option<bool>> =
         answer["covered"].as_array().into_iter().flatten().filter_map(|item| Some((id_text(&item["id"])?, item["covered"].as_bool()))).collect();
-    if let Some(id) = asked.iter().filter(|id| touched.get(*id).is_some_and(|touched| !touched.created)).find(|id| said.get(*id).copied().flatten().is_none()) {
+    if let Some(id) =
+        asked.iter().filter(|id| touched.get(*id).is_some_and(|touched| !touched.created)).find(|id| said.get(*id).copied().flatten().is_none())
+    {
         return Err(format!("the kit cannot say whether `{id}` was at this place at your basis: inspect again and name the objects by id"));
     }
     for item in answer["covered"].as_array().into_iter().flatten() {
@@ -2395,7 +2449,9 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
             } else if let Some(ty) = types.get(&target) {
                 Some(ty.clone())
             } else {
-                view.load(kits, json!([{"target":target,"fields":[]}])).await.and_then(|answer| answer["loaded"][0]["type"].as_str().map(str::to_owned))
+                view.load(kits, json!([{"target":target,"fields":[]}]))
+                    .await
+                    .and_then(|answer| answer["loaded"][0]["type"].as_str().map(str::to_owned))
             }
         };
         // A gone target must reach the identity guard, which can report `deleted` precisely.
@@ -2417,8 +2473,12 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
                     .map_err(|_| ())?
                     .ok_or(())?;
                 let token = plan["token"].as_str().ok_or(())?;
-                let references =
-                    plan["refs"].as_object().into_iter().flatten().filter_map(|(key, value)| id_text(value).map(|value| (key.clone(), value))).collect();
+                let references = plan["refs"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|(key, value)| id_text(value).map(|value| (key.clone(), value)))
+                    .collect();
                 let current = remap_batch(&json!({"ops":[op]}), &references);
                 let resolved = id_text(&current["ops"][0]["target"]).is_some_and(|target| !target.starts_with('$'));
                 let result = if resolved {
@@ -2474,7 +2534,9 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
             let field = field.as_str();
             let field_def = &def["fields"][field];
             if let Some(child) = field_def["of"].as_str().filter(|child| described["types"][*child]["projected"] == true)
-                && (name.starts_with("list.") || name.starts_with("tree.") || name == "set" && field_def["kind"] == "ref" && field_def["owns"] == true)
+                && (name.starts_with("list.")
+                    || name.starts_with("tree.")
+                    || name == "set" && field_def["kind"] == "ref" && field_def["owns"] == true)
             {
                 // Container edits use the projected child's contract, just as projection routing does.
                 let holder = mapped_op["target"].clone();
@@ -2535,7 +2597,8 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
                     Err(error) if matches!(error.code, super::ErrorCode::Batch(_)) => return Err(ContractError::Invalid(error)),
                     Ok(Some(plan)) => {
                         if let Some(token) = plan["token"].as_str() {
-                            let _ = view.context(kits, "plan", Map::from_iter([("action".into(), json!("end")), ("token".into(), json!(token))])).await;
+                            let _ =
+                                view.context(kits, "plan", Map::from_iter([("action".into(), json!("end")), ("token".into(), json!(token))])).await;
                         }
                     }
                     _ => {}
@@ -2611,7 +2674,11 @@ pub(crate) async fn batch_conflicts(
         let reader = token.map(|token| Reader::Plan { source: &view, token }).unwrap_or(view);
         let mut history = entries.to_vec();
         if let Some(plan) = &plan {
-            history.push(Entry { seq: history.last().map_or(1, |entry| entry.seq + 1), author: agent.to_owned(), changes: Some(plan["changes"].clone()) });
+            history.push(Entry {
+                seq: history.last().map_or(1, |entry| entry.seq + 1),
+                author: agent.to_owned(),
+                changes: Some(plan["changes"].clone()),
+            });
         }
         let references = plan
             .as_ref()
@@ -2702,7 +2769,11 @@ pub(crate) async fn conflicts(
         if let Some(plan) = &plan {
             one.steps[0].later_time = None;
             one.state.retain(|field| plan["beforeState"].get(field) == plan["state"].get(field));
-            history.push(Entry { seq: history.last().map_or(1, |entry| entry.seq + 1), author: agent.to_owned(), changes: Some(plan["changes"].clone()) });
+            history.push(Entry {
+                seq: history.last().map_or(1, |entry| entry.seq + 1),
+                author: agent.to_owned(),
+                changes: Some(plan["changes"].clone()),
+            });
         }
         for conflict in conflicts_at(kits, planned, &one, &history, agent, inputs, basis_model).await {
             add_to(&mut found, conflict);
@@ -2793,7 +2864,8 @@ async fn conflicts_at(
                 }
             }
             if let Some(changes) = &mut entry.changes
-                && let Some(private) = changes.as_object_mut().and_then(|changes| changes.remove("$premises")).and_then(|private| private.as_array().cloned())
+                && let Some(private) =
+                    changes.as_object_mut().and_then(|changes| changes.remove("$premises")).and_then(|private| private.as_array().cloned())
                 && let Some(changed) = changes["changed"].as_array_mut()
             {
                 for item in private {
@@ -2981,8 +3053,12 @@ async fn conflicts_at(
                 known = false;
             }
             if let Some(item) = listed(changes, "changed", &id).filter(|item| relevant(item)) {
-                let edits: Vec<&Value> =
-                    item["edits"].as_array().into_iter().flatten().filter(|edit| edit["field"].as_str().is_some_and(|path| overlaps(path, field))).collect();
+                let edits: Vec<&Value> = item["edits"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|edit| edit["field"].as_str().is_some_and(|path| overlaps(path, field)))
+                    .collect();
                 if edits.is_empty() {
                     known = false;
                 }
@@ -3046,11 +3122,12 @@ async fn conflicts_at(
             }
             let of_type = |ty: Option<&str>| place.types.as_ref().is_none_or(|types| ty.is_some_and(|ty| types.iter().any(|wanted| wanted == ty)));
             let known = match named.get(text.as_str()) {
-                Some(changes) => !changes.iter().any(|(list, _)| *list == "created") && of_type(changes.iter().find_map(|(_, change)| change["type"].as_str())),
-                None => view
-                    .load(kits, json!([{ "target": text, "fields": [] }]))
-                    .await
-                    .is_some_and(|answer| answer["loaded"][0]["id"].as_str().is_some_and(|id| !id.is_empty()) && of_type(answer["loaded"][0]["type"].as_str())),
+                Some(changes) => {
+                    !changes.iter().any(|(list, _)| *list == "created") && of_type(changes.iter().find_map(|(_, change)| change["type"].as_str()))
+                }
+                None => view.load(kits, json!([{ "target": text, "fields": [] }])).await.is_some_and(|answer| {
+                    answer["loaded"][0]["id"].as_str().is_some_and(|id| !id.is_empty()) && of_type(answer["loaded"][0]["type"].as_str())
+                }),
             };
             is_object.insert(text.clone(), known);
         }
@@ -3085,8 +3162,9 @@ async fn conflicts_at(
             }
         }
         let answer = answers[number].as_ref();
-        let place =
-            place.filter(|place| premises.places[*place].placed || premises.places[*place].numbers.iter().any(|(_, text)| is_object.get(text) == Some(&false)));
+        let place = place.filter(|place| {
+            premises.places[*place].placed || premises.places[*place].numbers.iter().any(|(_, text)| is_object.get(text) == Some(&false))
+        });
         let reversed = place.is_some_and(|place| premises.places[place].reversed);
         for id in answer.map(|answer| &answer["objects"]).and_then(Value::as_array).into_iter().flatten().filter_map(id_text) {
             if let Some(place) = place {
@@ -3246,7 +3324,10 @@ async fn conflicts_at(
                     Err(why) => {
                         let mut place = place_of.clone();
                         place["unknown"] = json!(why);
-                        add_to(&mut found, Conflict { id: None, reason: "unknown", now: None, place: Some(place), ty: None, cause: Some(Unavailable::Place) });
+                        add_to(
+                            &mut found,
+                            Conflict { id: None, reason: "unknown", now: None, place: Some(place), ty: None, cause: Some(Unavailable::Place) },
+                        );
                     }
                 }
                 if under["within"].as_array().is_none_or(Vec::is_empty) {
@@ -3316,7 +3397,10 @@ async fn conflicts_at(
                 if !lists.contains_key(place) && others_here {
                     let mut place = place_of.clone();
                     place["unknown"] = json!("the list holding this insertion gap cannot be read");
-                    add_to(&mut found, Conflict { id: None, reason: "unknown", now: None, place: Some(place), ty: None, cause: Some(Unavailable::Place) });
+                    add_to(
+                        &mut found,
+                        Conflict { id: None, reason: "unknown", now: None, place: Some(place), ty: None, cause: Some(Unavailable::Place) },
+                    );
                     continue;
                 }
                 let mut index = *from;
@@ -3335,14 +3419,18 @@ async fn conflicts_at(
                     index = nth_free(&edit.added, rank);
                     length += edit.added.len() as isize - edit.removed.len() as isize;
                     if by_others(entry) && (left_changed || right_changed || end_changed) {
-                        add_to(&mut found, Conflict { id: None, reason: "relocated", now: None, place: Some(place_of.clone()), ty: None, cause: None });
+                        add_to(
+                            &mut found,
+                            Conflict { id: None, reason: "relocated", now: None, place: Some(place_of.clone()), ty: None, cause: None },
+                        );
                         break;
                     }
                 }
             }
             // Exactly told: time, an index spelling, or an insertion gap.
-            let exact =
-                |window: &(Place, usize, usize, Option<Span>)| gap(window) || window.3.is_some() || stored.iter().any(|(now, _)| *now == Some(window.1));
+            let exact = |window: &(Place, usize, usize, Option<Span>)| {
+                gap(window) || window.3.is_some() || stored.iter().any(|(now, _)| *now == Some(window.1))
+            };
             for (place, _, _, span) in &windows {
                 let Some(span) = span else { continue };
                 if let Some(reason) = json_window(kits, view, &described, place, span, entries, agent).await {
@@ -3368,7 +3456,10 @@ async fn conflicts_at(
                             for (id, reason) in changed {
                                 match id {
                                     Some(id) => add_to(&mut found, conflict(&id, reason)),
-                                    None => add_to(&mut found, Conflict { id: None, reason, now: None, place: Some(place_of.clone()), ty: None, cause: None }),
+                                    None => add_to(
+                                        &mut found,
+                                        Conflict { id: None, reason, now: None, place: Some(place_of.clone()), ty: None, cause: None },
+                                    ),
                                 }
                             }
                         }
@@ -3453,7 +3544,9 @@ async fn conflicts_at(
                 Some(format!("{}{number}", step.spelling.as_deref()?))
             };
             for (now_index, basis_index) in &stored {
-                let Some(place) = windows.iter().find(|(_, from, _, _)| Some(*from) == *now_index).or(windows.first()).map(|(place, ..)| place.clone()) else {
+                let Some(place) =
+                    windows.iter().find(|(_, from, _, _)| Some(*from) == *now_index).or(windows.first()).map(|(place, ..)| place.clone())
+                else {
                     continue;
                 };
                 let Some(basis_index) = basis_index else {
@@ -3539,7 +3632,10 @@ async fn conflicts_at(
                     None if !ended && !lists.contains_key(&place) => {
                         let mut place = place_of.clone();
                         place["unknown"] = json!("the list this index counts in cannot be read: inspect again and name the object by id");
-                        add_to(&mut found, Conflict { id: None, reason: "unknown", now: None, place: Some(place), ty: None, cause: Some(Unavailable::Place) });
+                        add_to(
+                            &mut found,
+                            Conflict { id: None, reason: "unknown", now: None, place: Some(place), ty: None, cause: Some(Unavailable::Place) },
+                        );
                     }
                     None => {}
                 }
@@ -3551,7 +3647,8 @@ async fn conflicts_at(
     // the write as `relocated`, naming the object and its name now.
     for (number, step) in premises.steps.iter().enumerate() {
         for (text, field, types) in &step.names {
-            let of_type = |item: &Value| types.as_ref().is_none_or(|types| item["type"].as_str().is_some_and(|ty| types.iter().any(|wanted| wanted == ty)));
+            let of_type =
+                |item: &Value| types.as_ref().is_none_or(|types| item["type"].as_str().is_some_and(|ty| types.iter().any(|wanted| wanted == ty)));
             let by_id = others.iter().any(|entry| entry.changes.as_ref().is_some_and(|changes| changes["$renamed"].get(text).is_some()))
                 || match named.get(text.as_str()) {
                     Some(changes) => {
@@ -3581,7 +3678,14 @@ async fn conflicts_at(
                             let now = json!({ field.as_str(): edit["after"].clone() });
                             add_to(
                                 &mut found,
-                                Conflict { id: Some(id.clone()), reason: "relocated", now: Some(now), place: Some(place.clone()), ty: None, cause: None },
+                                Conflict {
+                                    id: Some(id.clone()),
+                                    reason: "relocated",
+                                    now: Some(now),
+                                    place: Some(place.clone()),
+                                    ty: None,
+                                    cause: None,
+                                },
                             );
                         }
                     }
@@ -3591,14 +3695,23 @@ async fn conflicts_at(
                         targets.entry(id).or_insert_with(Need::all);
                     }
                 }
-                for item in changes["created"].as_array().into_iter().flatten().filter(|item| of_type(item) && item["values"][field.as_str()] == wanted) {
+                for item in
+                    changes["created"].as_array().into_iter().flatten().filter(|item| of_type(item) && item["values"][field.as_str()] == wanted)
+                {
                     if let Some(id) = id_text(&item["id"]) {
-                        add_to(&mut found, Conflict { id: Some(id), reason: "relocated", now: None, place: Some(place.clone()), ty: None, cause: None });
+                        add_to(
+                            &mut found,
+                            Conflict { id: Some(id), reason: "relocated", now: None, place: Some(place.clone()), ty: None, cause: None },
+                        );
                     }
                 }
-                for item in changes["deleted"].as_array().into_iter().flatten().filter(|item| of_type(item) && item["$was"][field.as_str()] == wanted) {
+                for item in changes["deleted"].as_array().into_iter().flatten().filter(|item| of_type(item) && item["$was"][field.as_str()] == wanted)
+                {
                     if let Some(id) = id_text(&item["id"]) {
-                        add_to(&mut found, Conflict { id: Some(id), reason: "deleted", now: None, place: Some(place.clone()), ty: None, cause: None });
+                        add_to(
+                            &mut found,
+                            Conflict { id: Some(id), reason: "deleted", now: None, place: Some(place.clone()), ty: None, cause: None },
+                        );
                     }
                 }
             }
@@ -3626,7 +3739,10 @@ async fn conflicts_at(
     let mut follow_cache: HashMap<(String, String), Option<Vec<String>>> = HashMap::new();
     for (id, need) in &targets {
         if let Some(now) = others.iter().find_map(|entry| entry.changes.as_ref()?.get("$renamed")?.get(id)?.as_str()) {
-            add_to(&mut found, Conflict { id: Some(id.clone()), reason: "relocated", now: Some(json!({"id":now})), place: None, ty: None, cause: None });
+            add_to(
+                &mut found,
+                Conflict { id: Some(id.clone()), reason: "relocated", now: Some(json!({"id":now})), place: None, ty: None, cause: None },
+            );
             continue;
         }
         let mut need = need.clone();
@@ -3663,11 +3779,8 @@ async fn conflicts_at(
             if changed != Some(false) {
                 add_to(
                     &mut found,
-                    Conflict::of(Some(id.clone()), if changed == Some(true) { "changed" } else { "unknown" }, None).because(if basis_model.is_none() {
-                        Unavailable::FactBasis
-                    } else {
-                        Unavailable::Fact
-                    }),
+                    Conflict::of(Some(id.clone()), if changed == Some(true) { "changed" } else { "unknown" }, None)
+                        .because(if basis_model.is_none() { Unavailable::FactBasis } else { Unavailable::Fact }),
                 );
             }
         }
@@ -3827,7 +3940,8 @@ async fn conflicts_at(
                         listed(changes, "changed", id).is_some_and(|change| {
                             let last = selector.list.rsplit(['.', '/']).next().unwrap_or_default();
                             change["edits"].as_array().into_iter().flatten().any(|edit| {
-                                edit.get("named").is_none() && edit["field"].as_str().is_some_and(|field| field.split('.').any(|segment| segment == last))
+                                edit.get("named").is_none()
+                                    && edit["field"].as_str().is_some_and(|field| field.split('.').any(|segment| segment == last))
                             })
                         })
                     });
@@ -3958,8 +4072,11 @@ async fn conflicts_at(
         // A command's journal entry can name a raw object only through its holder's path.
         // A reread retains an exhaustive id-based diff in $objects instead: absence there
         // means unchanged, and following an old numeric path in today's list is unsound.
-        if !named.contains_key(id.as_str()) && described.is_known() && !tool_named(id) && need.fields.as_ref().is_none_or(|fields| !fields.is_empty()) {
-            'paths: for changes in others.iter().filter_map(|entry| entry.changes.as_ref()).filter(|changes| !changes["$objects"]["changed"].is_array()) {
+        if !named.contains_key(id.as_str()) && described.is_known() && !tool_named(id) && need.fields.as_ref().is_none_or(|fields| !fields.is_empty())
+        {
+            'paths: for changes in
+                others.iter().filter_map(|entry| entry.changes.as_ref()).filter(|changes| !changes["$objects"]["changed"].is_array())
+            {
                 for change in changes["changed"].as_array().into_iter().flatten() {
                     let Some(holder) = change["id"].as_str() else { continue };
                     for path in change["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).filter(|path| path.contains('.')) {
@@ -4013,8 +4130,9 @@ async fn conflicts_at(
             let (Some(root), Some(field)) = (root.clone(), described.parts_field(&ty)) else { continue };
             let parts: Place = (root, field);
             let in_parts = |place: &Place| place.1 == parts.1 && roots.contains(&place.0);
-            let at_index =
-                |item: &Value, side: &str, index: usize| item.get(side).and_then(place_of_position).is_some_and(|(place, at)| in_parts(&place) && at == index);
+            let at_index = |item: &Value, side: &str, index: usize| {
+                item.get(side).and_then(place_of_position).is_some_and(|(place, at)| in_parts(&place) && at == index)
+            };
             let Some(start) = usize::try_from(*number).ok().and_then(|number| number.checked_sub(1)) else { continue };
             let mut index = start;
             let mut verdict: Option<&'static str> = None;
@@ -4117,7 +4235,11 @@ async fn conflicts_at(
                 Err(_) => objects.clone(),
             };
             unproven.extend(
-                others.iter().filter_map(|entry| entry.changes.as_ref()).flat_map(|changes| changes["$identity"].as_array().into_iter().flatten()).cloned(),
+                others
+                    .iter()
+                    .filter_map(|entry| entry.changes.as_ref())
+                    .flat_map(|changes| changes["$identity"].as_array().into_iter().flatten())
+                    .cloned(),
             );
             for id in unproven.iter().filter(|id| objects.contains(id)).filter_map(id_text) {
                 found.insert(id.clone(), Conflict::of(Some(id), "unknown", None).because(Unavailable::Identity));
@@ -4148,8 +4270,13 @@ pub(crate) async fn unproven_identities(kits: &KitManager, document: &DocumentVi
 /// one load: a change set may tell a field at a leaf (`location.0`) or without its value.
 async fn with_positions_now(kits: &KitManager, view: Reader<'_>, found: &mut [Conflict]) {
     let fields_of = |now: &Value| -> Vec<String> {
-        let mut fields: Vec<String> =
-            now.as_object().into_iter().flatten().map(|(key, _)| key.clone()).filter(|key| !LIST_PLACE.contains(&key.as_str()) && key != "fields").collect();
+        let mut fields: Vec<String> = now
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(key, _)| key.clone())
+            .filter(|key| !LIST_PLACE.contains(&key.as_str()) && key != "fields")
+            .collect();
         fields.extend(now["fields"].as_object().into_iter().flatten().map(|(key, _)| key.clone()));
         fields
     };
@@ -4228,7 +4355,8 @@ fn named_values_only(set: &mut Value, described: Option<&Value>) {
         });
         // Its fields by name, not every path into what it holds.
         if let Some(fields) = created.get("fields").and_then(Value::as_array) {
-            let named: BTreeSet<String> = fields.iter().filter_map(Value::as_str).map(|field| field.split('.').next().unwrap_or(field).to_owned()).collect();
+            let named: BTreeSet<String> =
+                fields.iter().filter_map(Value::as_str).map(|field| field.split('.').next().unwrap_or(field).to_owned()).collect();
             created["fields"] = json!(named);
         }
     }
@@ -4338,8 +4466,10 @@ impl Told {
                 strings(value, &mut named);
             }
         }
-        let nouns =
-            nouns.map_or_else(|| DEFAULT_NOUNS.iter().map(|noun| (*noun).to_owned()).collect(), |nouns| nouns.iter().map(|noun| (*noun).to_owned()).collect());
+        let nouns = nouns.map_or_else(
+            || DEFAULT_NOUNS.iter().map(|noun| (*noun).to_owned()).collect(),
+            |nouns| nouns.iter().map(|noun| (*noun).to_owned()).collect(),
+        );
         Self { nouns, named }
     }
 
@@ -4523,7 +4653,8 @@ fn nested_tree(flat: &Value, parent: Option<&str>) -> Value {
 /// Whether `text` has the form of an object id kition-kdm mints (a UUID: 8-4-4-4-12 hex digits).
 fn minted_form(text: &str) -> bool {
     let groups: Vec<&str> = text.split('-').collect();
-    groups.len() == 5 && groups.iter().zip([8, 4, 4, 4, 12]).all(|(group, length)| group.len() == length && group.chars().all(|c| c.is_ascii_hexdigit()))
+    groups.len() == 5
+        && groups.iter().zip([8, 4, 4, 4, 12]).all(|(group, length)| group.len() == length && group.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
 /// The strings in `value` and in its objects' keys (and their `:`-separated segments).
@@ -4655,7 +4786,10 @@ pub(crate) async fn compared_from(kits: &KitManager, reader: Reader<'_>, before:
             );
             // Keep raw ids for history across list edits, with the same member precision
             // as the public diff. Whole-register edits would also hold untouched members.
-            let raw = kition_kdm::diff::diff_states(&pairing.renamed(schema, &before), &after).with_leaf_edits(schema).without_texts().to_recorded_json(schema);
+            let raw = kition_kdm::diff::diff_states(&pairing.renamed(schema, &before), &after)
+                .with_leaf_edits(schema)
+                .without_texts()
+                .to_recorded_json(schema);
             for list in LISTS {
                 changes["$objects"][list] = json!(
                     raw[list]
@@ -4772,10 +4906,8 @@ mod tests {
 
     #[test]
     fn merged_located_spans_keep_each_transition_and_bound_the_answer() {
-        let mut change =
-            json!({"id":"A","fields":["body"],"edits":[{"field":"body","before":"old","after":"middle","span":{"offset":10,"removed":"a","inserted":"b"}}]});
-        let next =
-            json!({"id":"A","fields":["body"],"edits":[{"field":"body","before":"middle","after":"new","span":{"offset":50,"removed":"c","inserted":"d"}}]});
+        let mut change = json!({"id":"A","fields":["body"],"edits":[{"field":"body","before":"old","after":"middle","span":{"offset":10,"removed":"a","inserted":"b"}}]});
+        let next = json!({"id":"A","fields":["body"],"edits":[{"field":"body","before":"middle","after":"new","span":{"offset":50,"removed":"c","inserted":"d"}}]});
         merge_change(&mut change, &next);
         assert!(change["edits"][0].get("span").is_none());
         assert_eq!(change["edits"][0]["spans"][0]["offset"], 10);
@@ -4810,7 +4942,8 @@ mod tests {
 
     #[test]
     fn premises_name_targets_parts_and_replaced_fields() {
-        let acts = HashMap::from([("shape.text".to_owned(), Acts::of(&json!({ "properties": { "id": { "type": "string", "x-khp-role": "targets" } } })))]);
+        let acts =
+            HashMap::from([("shape.text".to_owned(), Acts::of(&json!({ "properties": { "id": { "type": "string", "x-khp-role": "targets" } } })))]);
         let steps = [
             json!({ "command": "shape.text", "params": { "id": "shape:2" }, "at": { "part": { "slideId": 7 } } }),
             json!({ "command": "x", "on": ["shape:1"] }),
@@ -4851,7 +4984,8 @@ mod tests {
         let run = Premises::of_run(&steps, Some(&json!({ "slide": 2 })), &HashMap::new(), Some(&["sequence"]));
         assert!(run.named.contains(&("sequence".to_owned(), "s2".to_owned())), "{run:?}");
         assert!(run.numbered.is_empty(), "a kit that declares its nouns takes no slide numbers: {run:?}");
-        let acts = HashMap::from([("shape.color".to_owned(), Acts::of(&json!({ "properties": { "id": { "type": "string", "x-khp-role": "targets" } } })))]);
+        let acts =
+            HashMap::from([("shape.color".to_owned(), Acts::of(&json!({ "properties": { "id": { "type": "string", "x-khp-role": "targets" } } })))]);
         let batch = Premises::of_batch(
             &[
                 json!({ "op": "command", "id": "shape.color", "params": { "id": "shape:7/1", "color": "red" } }),
@@ -5031,7 +5165,8 @@ mod tests {
         let wanted = BTreeSet::from(["transform/rotation".to_owned()]);
         let held = |field: &str| described.leads_into_held("Layer", field);
         let skip = |field: &str| described.position("Layer", field);
-        let stretch = json!({ "type": "Layer", "fields": ["attrs.stretch", "outPoint"], "edits": [{ "field": "attrs.stretch", "before": 100, "after": 200 }] });
+        let stretch =
+            json!({ "type": "Layer", "fields": ["attrs.stretch", "outPoint"], "edits": [{ "field": "attrs.stretch", "before": 100, "after": 200 }] });
         assert!(!touches_any(&stretch, &wanted, &skip, &held), "a stretch is no change of the rotation");
         let inside = json!({ "type": "Layer", "fields": ["props.children.2.value"], "edits": [] });
         assert!(touches_any(&inside, &wanted, &skip, &held), "a change in the tree without words may be the rotation");
@@ -5068,7 +5203,9 @@ mod tests {
             Entry {
                 seq: 1,
                 author: "other".into(),
-                changes: Some(json!({"changed":[{"id":"paragraph","fields":["text"],"edits":[{"field":"text","before":"abcdefghij","after":"Xabcdefghij"}]}]})),
+                changes: Some(
+                    json!({"changed":[{"id":"paragraph","fields":["text"],"edits":[{"field":"text","before":"abcdefghij","after":"Xabcdefghij"}]}]}),
+                ),
             },
             Entry { seq: 2, author: "me".into(), changes: None },
         ];

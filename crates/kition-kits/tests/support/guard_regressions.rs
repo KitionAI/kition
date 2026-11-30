@@ -8,9 +8,12 @@ async fn owned_register_changes_conflict_only_with_held_members() {
     for route in ["run", "batch"] {
         for hold in ["data.parts.b", "data.parts.a", "data.parts"] {
             let file = json!({"items":[{"key":"A","name":"Alpha","data":{"a":"Original A","b":"Original B"},"extra":0}],"other":[]});
-            let f =
-                Fixture::new("ownedregister", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_BATCH=commands KITION_KIT_MOCK_OWNED_JSON=1", &file.to_string())
-                    .expect("build mock");
+            let f = Fixture::new(
+                "ownedregister",
+                "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_BATCH=commands KITION_KIT_MOCK_OWNED_JSON=1",
+                &file.to_string(),
+            )
+            .expect("build mock");
             let basis = f.revision(ME).await;
             let mut after = file.clone();
             after["items"][0]["data"]["a"] = json!("Colleague");
@@ -56,11 +59,16 @@ async fn raw_list_moves_use_pre_removal_destination_gaps() {
                 after["paragraphs"][3]["text"] = json!("Unrelated text");
                 f.write_outside(&after.to_string());
             }
-            let result =
-                f.call(ME, "batch", json!({"basis":basis,"ops":[{"op":"list.move","target":"shape:1","field":"body.paragraphs","from":from,"to":to}]})).await;
+            let result = f
+                .call(ME, "batch", json!({"basis":basis,"ops":[{"op":"list.move","target":"shape:1","field":"body.paragraphs","from":from,"to":to}]}))
+                .await;
             assert!(result.is_ok(), "{stale}/{from}/{to}: {result:?}");
             let saved: Value = serde_json::from_str(&f.read()).unwrap();
-            assert_eq!(saved["paragraphs"], json!(order.into_iter().map(|at| after["paragraphs"][at].clone()).collect::<Vec<_>>()), "{stale}/{from}/{to}");
+            assert_eq!(
+                saved["paragraphs"],
+                json!(order.into_iter().map(|at| after["paragraphs"][at].clone()).collect::<Vec<_>>()),
+                "{stale}/{from}/{to}"
+            );
             f.shutdown().await;
         }
     }
@@ -120,7 +128,10 @@ async fn outside_register_changes_conflict_only_with_held_members() {
                 let file = json!({"items":[{"key":"A","name":"Alpha","data":{"a":"Original A","b":"Original B"},"extra":0}],"other":[]});
                 let f = Fixture::new(
                     "registerreread",
-                    &format!("KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_BATCH=commands {}", if raw { "KITION_KIT_MOCK_RAW_RECORDS=1" } else { "" }),
+                    &format!(
+                        "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_BATCH=commands {}",
+                        if raw { "KITION_KIT_MOCK_RAW_RECORDS=1" } else { "" }
+                    ),
                     &file.to_string(),
                 )
                 .expect("build mock");
@@ -129,8 +140,7 @@ async fn outside_register_changes_conflict_only_with_held_members() {
                 after["items"][0]["data"]["a"] = json!("Colleague");
                 f.write_outside(&after.to_string());
                 let before = f.read();
-                let params =
-                    json!({"item":"A","hold":[hold],"write":hold,"value":if hold == "data" {json!({"a":"Agent A","b":"Agent B"})} else {json!("Agent")}});
+                let params = json!({"item":"A","hold":[hold],"write":hold,"value":if hold == "data" {json!({"a":"Agent A","b":"Agent B"})} else {json!("Agent")}});
                 let input = if route == "run" {
                     json!({"basis":basis,"steps":[{"command":"matrix.write","params":params}]})
                 } else {
@@ -204,7 +214,10 @@ async fn raw_ids_survive_outside_list_deletions() {
             if let Some(reason) = reason {
                 let error = result.expect_err("held facts must still refuse");
                 assert!(error["conflicts"].is_array(), "{route}/{change}: {error}");
-                assert!(error["conflicts"].as_array().unwrap().iter().any(|c| c["id"] == target && c["reason"] == reason), "{route}/{change}: {error}");
+                assert!(
+                    error["conflicts"].as_array().unwrap().iter().any(|c| c["id"] == target && c["reason"] == reason),
+                    "{route}/{change}: {error}"
+                );
                 assert_eq!(f.read(), before);
             } else {
                 assert!(result.is_ok(), "{route}/{change}: {result:?}");

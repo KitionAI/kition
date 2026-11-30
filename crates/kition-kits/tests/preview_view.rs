@@ -51,8 +51,11 @@ use binary::mock_binary;
 fn as_kit(dir: &Path, mock: &Path, name: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let script = dir.join(format!("kition-{name}-mock.sh"));
-    std::fs::write(&script, format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_PARTS=timeline exec '{}' \"$@\"\n", mock.display()))
-        .unwrap_or_else(|err| panic!("{err}"));
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_PARTS=timeline exec '{}' \"$@\"\n", mock.display()),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap_or_else(|err| panic!("{err}"));
     script
 }
@@ -159,7 +162,11 @@ async fn the_view_reaches_the_render_command_intact() {
     assert!(other.previews[0].caption.contains(r#"{"sequence":2,"time":1.5}"#), "{}", other.previews[0].caption);
 
     let small = f.ok("inspect", json!({ "preview": true, "target": { "time": 3 }, "scale": 2, "maxSize": 20 })).await;
-    assert_eq!((small.output["preview"]["width"].clone(), small.output["preview"]["scale"].clone()), (json!(20), json!(1.25)), "scale and maxSize go too");
+    assert_eq!(
+        (small.output["preview"]["width"].clone(), small.output["preview"]["scale"].clone()),
+        (json!(20), json!(1.25)),
+        "scale and maxSize go too"
+    );
     f.kits.shutdown().await;
 }
 

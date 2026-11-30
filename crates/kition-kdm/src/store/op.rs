@@ -195,8 +195,13 @@ pub(crate) fn inverse(op: &Op) -> Vec<Op> {
             let mut at = *index;
             was.iter()
                 .map(|run| {
-                    let insert =
-                        Op::TextInsert { id: id.clone(), field: field.clone(), index: at, text: run.insert.clone(), marks: Some(run.attributes.clone()) };
+                    let insert = Op::TextInsert {
+                        id: id.clone(),
+                        field: field.clone(),
+                        index: at,
+                        text: run.insert.clone(),
+                        marks: Some(run.attributes.clone()),
+                    };
                     at += run.insert.chars().count();
                     insert
                 })
@@ -214,12 +219,16 @@ pub(crate) fn inverse(op: &Op) -> Vec<Op> {
                 was: Vec::new(),
             })
             .collect(),
-        Op::ListInsert { id, field, index, item } => vec![Op::ListRemove { id: id.clone(), field: field.clone(), index: *index, item: Some(item.clone()) }],
+        Op::ListInsert { id, field, index, item } => {
+            vec![Op::ListRemove { id: id.clone(), field: field.clone(), index: *index, item: Some(item.clone()) }]
+        }
         Op::ListRemove { id, field, index, item: Some(item) } => {
             vec![Op::ListInsert { id: id.clone(), field: field.clone(), index: *index, item: item.clone() }]
         }
         Op::ListRemove { item: None, .. } => Vec::new(),
-        Op::ListMove { id, field, from, to, item } => vec![Op::ListMove { id: id.clone(), field: field.clone(), from: *to, to: *from, item: item.clone() }],
+        Op::ListMove { id, field, from, to, item } => {
+            vec![Op::ListMove { id: id.clone(), field: field.clone(), from: *to, to: *from, item: item.clone() }]
+        }
         Op::MapSet { id, field, key, value, was } => {
             vec![Op::MapSet { id: id.clone(), field: field.clone(), key: key.clone(), value: was.clone(), was: value.clone() }]
         }
@@ -341,8 +350,7 @@ impl Op {
                 json!({ "op": "treeCreate", "id": id_json(id), "field": &**field, "node": id_json(node), "parent": option_id_json(parent), "index": index })
             }
             Self::TreeMove { id, field, node, parent, index, was } => {
-                let mut out =
-                    json!({ "op": "treeMove", "id": id_json(id), "field": &**field, "node": id_json(node), "parent": option_id_json(parent), "index": index });
+                let mut out = json!({ "op": "treeMove", "id": id_json(id), "field": &**field, "node": id_json(node), "parent": option_id_json(parent), "index": index });
                 if let Some((parent, index)) = was {
                     put(&mut out, "wasParent", option_id_json(parent));
                     put(&mut out, "wasIndex", json!(index));
@@ -500,8 +508,13 @@ impl Change {
         let actor = value.get("actor").and_then(Value::as_str).and_then(|hex| u64::from_str_radix(hex, 16).ok()).ok_or_else(|| bad("actor"))?;
         let origin_json = value.get("origin").ok_or_else(|| bad("origin"))?;
         let (origin, schema_version) = Origin::decode_commit(&origin_json.to_string()).ok_or_else(|| bad("origin"))?;
-        let ops =
-            value.get("ops").and_then(Value::as_array).ok_or_else(|| bad("ops"))?.iter().map(|op| Op::from_json(op, schema)).collect::<Result<Vec<_>>>()?;
+        let ops = value
+            .get("ops")
+            .and_then(Value::as_array)
+            .ok_or_else(|| bad("ops"))?
+            .iter()
+            .map(|op| Op::from_json(op, schema))
+            .collect::<Result<Vec<_>>>()?;
         Ok(Self { seq, actor: ActorId::from_u64(actor)?, origin, schema_version: schema_version.unwrap_or_default(), ops })
     }
 }

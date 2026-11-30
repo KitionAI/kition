@@ -65,7 +65,8 @@ impl Fixture {
         let bin = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         std::fs::write(workspace.path().join(format!("a.{name}")), text).unwrap_or_else(|err| panic!("{err}"));
-        let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(kit(name), Some(as_kit(bin.path(), &mock, name, env)))]).with_headless_drafts();
+        let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(kit(name), Some(as_kit(bin.path(), &mock, name, env)))])
+            .with_headless_drafts();
         Some(Self { kits, name: name.to_owned(), workspace, _bin: bin })
     }
 
@@ -148,8 +149,9 @@ async fn derived_receipts_only_report_proven_public_changes() {
 #[tokio::test]
 async fn derived_receipt_schema_accepts_omitted_values_from_the_mock() {
     let file = json!({"items":[{"key":"A","name":"Anchor","data":{},"extra":0}],"other":(0..128).map(|i|json!({"key":format!("member-{i}-{}", "x".repeat(40)),"name":"Member","data":{"layer":"A"},"extra":0})).collect::<Vec<_>>()});
-    let f = Fixture::new("derivedreceipt", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_DERIVED=1 KITION_KIT_MOCK_PUBLIC_DERIVED=1", &file.to_string())
-        .expect("build mock");
+    let f =
+        Fixture::new("derivedreceipt", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_DERIVED=1 KITION_KIT_MOCK_PUBLIC_DERIVED=1", &file.to_string())
+            .expect("build mock");
     let answer = f.ok("batch", json!({"ops":[{"op":"set","target":file["other"][0]["key"],"field":"data","value":{"layer":"elsewhere"}}]})).await;
     let edits = answer["changes"]["changed"].as_array().unwrap().iter().flat_map(|change| change["edits"].as_array().into_iter().flatten());
     assert!(edits.into_iter().any(|edit| edit["field"] == "~layerItems" && edit.get("before").is_none() && edit.get("after").is_none()), "{answer}");
@@ -243,7 +245,11 @@ async fn run_a_text_edit_names_the_shape_holding_the_text_and_the_path_to_it() {
     // A paragraph added, and one taken away: the shape's edits at the items' paths.
     let added = f.ok("run", json!({ "steps": [{ "command": "shape.paragraph", "on": ["shape:9/1"], "params": { "text": "Added" } }] })).await;
     assert_eq!(added["changes"]["changed"][0]["id"], "shape:9/1", "{added}");
-    assert_eq!(added["changes"]["changed"][0]["edits"], json!([{ "field": "body.paragraphs.1", "before": null, "after": { "text": "Added" } }]), "{added}");
+    assert_eq!(
+        added["changes"]["changed"][0]["edits"],
+        json!([{ "field": "body.paragraphs.1", "before": null, "after": { "text": "Added" } }]),
+        "{added}"
+    );
     let long = "x".repeat(100);
     let cut = f.ok("run", json!({ "steps": [text("shape:7/2", &long)] })).await;
     let edits = &cut["changes"]["changed"][0]["edits"];
@@ -340,7 +346,8 @@ async fn batch_receipt_lists_at_most_fifty_objects_unless_asked_for_all_and_can_
     // 60 tags created and no entry for the note's list: 50 listed, 10 left out.
     assert_eq!(changes["truncated"], json!({ "created": 10, "changed": 0, "moved": 0, "deleted": 0 }), "{changes}");
 
-    let more: Vec<Value> = (0..60).map(|at| json!({ "op": "create", "type": "Tag", "in": "root.tags", "fields": { "name": format!("u{at}") } })).collect();
+    let more: Vec<Value> =
+        (0..60).map(|at| json!({ "op": "create", "type": "Tag", "in": "root.tags", "fields": { "name": format!("u{at}") } })).collect();
     let all = f.ok("batch", json!({ "ops": more, "changes": "all" })).await;
     assert_eq!(count(&all["changes"], "created"), 60, "{}", all["changes"]);
     assert!(all["changes"].get("truncated").is_none());
@@ -401,8 +408,11 @@ async fn unavailable_for_a_write_in_an_open_editor() {
         ("rclive_run", json!({ "path": "a.rclive", "steps": [append("!")] })),
         ("rclive_batch", json!({ "path": "a.rclive", "ops": [{ "op": "set", "target": "root", "field": "text", "value": "x" }] })),
     ] {
-        let answer =
-            tools::call(&kits, tool, &input).await.unwrap_or_else(|| panic!("{tool}")).unwrap_or_else(|error| panic!("{tool}: {}", error.message)).output;
+        let answer = tools::call(&kits, tool, &input)
+            .await
+            .unwrap_or_else(|| panic!("{tool}"))
+            .unwrap_or_else(|error| panic!("{tool}: {}", error.message))
+            .output;
         assert_eq!(answer["live"], true, "{answer}");
         assert!(answer["changes"].is_null(), "{tool}: {answer}");
         assert!(answer["changesUnavailable"].as_str().is_some_and(|why| why.contains("open in its")), "{tool}: {answer}");

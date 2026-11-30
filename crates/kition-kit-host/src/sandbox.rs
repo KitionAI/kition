@@ -77,7 +77,8 @@ pub struct SandboxPaths {
 
 /// Files of macOS any process reads to start and run (path lookup reads `/`), and the devices it
 /// uses. Nothing here holds a person's files (KHP conformance runtime list).
-pub const DARWIN_SYSTEM_FILES: &[&str] = &["/", "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/dtracehelper", "/private/var/select/sh"];
+pub const DARWIN_SYSTEM_FILES: &[&str] =
+    &["/", "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/dtracehelper", "/private/var/select/sh"];
 
 /// Folders of macOS any process reads: the system's frameworks, libraries and executables, shared
 /// data such as locales and time zones, and the dyld cache. Not `/Library/Fonts`, Homebrew
@@ -318,7 +319,13 @@ fn endpoint_socket(_endpoint: &Endpoint) -> Option<PathBuf> {
 /// What the launch `options` give a sandboxed kit to reach: `sandbox`'s folders, the executable's
 /// folder, the fonts folder `environment` (the kit's) names, `home`, and `endpoint`'s socket, by
 /// their real paths.
-pub(crate) fn paths(sandbox: &Sandbox, options: &LaunchOptions, home: &KitHome, endpoint: &Endpoint, environment: &[(OsString, OsString)]) -> SandboxPaths {
+pub(crate) fn paths(
+    sandbox: &Sandbox,
+    options: &LaunchOptions,
+    home: &KitHome,
+    endpoint: &Endpoint,
+    environment: &[(OsString, OsString)],
+) -> SandboxPaths {
     let mut package: Vec<PathBuf> = sandbox.reads.iter().map(PathBuf::as_path).map(real).collect();
     package.extend(options.executable.parent().filter(|folder| !folder.as_os_str().is_empty()).map(real));
     package.extend(environment.iter().filter(|(name, value)| name == FONTS && !value.is_empty()).map(|(_, folder)| real(Path::new(folder))));

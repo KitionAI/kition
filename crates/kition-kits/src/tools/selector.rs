@@ -48,7 +48,8 @@ impl Selector {
         let value = value.trim_start();
         // Let the JSON parser consume quoted delimiters and escapes before reading `]`.
         let mut values = serde_json::Deserializer::from_str(value).into_iter::<Value>();
-        let parsed = values.next().and_then(Result::ok).and_then(|parsed| Some((parsed, value.get(values.byte_offset()..)?.trim_start().strip_prefix(']')?)));
+        let parsed =
+            values.next().and_then(Result::ok).and_then(|parsed| Some((parsed, value.get(values.byte_offset()..)?.trim_start().strip_prefix(']')?)));
         let (value, rest) = match parsed {
             Some(parsed) => parsed,
             None => {
@@ -478,7 +479,8 @@ pub(crate) fn named_reason(
     let (Some(now), Some(keys)) = (now, keys) else { return Some("unknown") };
     let valid = |names: &Items, keys: &Items| {
         let mut seen = std::collections::BTreeSet::new();
-        names.len() == keys.len() && keys.iter().all(|key| key.as_ref().is_some_and(|key| (key.is_string() || key.is_number()) && seen.insert(key.to_string())))
+        names.len() == keys.len()
+            && keys.iter().all(|key| key.as_ref().is_some_and(|key| (key.is_string() || key.is_number()) && seen.insert(key.to_string())))
     };
     let edits = |entry: &Entry| {
         entry.changes.as_ref().map(|changes| {
@@ -582,7 +584,9 @@ impl Indexed {
         let mut reason = None;
         for entry in entries.iter().rev() {
             let Some(changes) = &entry.changes else { return Some("unknown") };
-            let Some(change) = changes["changed"].as_array().into_iter().flatten().find(|item| id_text(&item["id"]).as_deref() == Some(id)) else { continue };
+            let Some(change) = changes["changed"].as_array().into_iter().flatten().find(|item| id_text(&item["id"]).as_deref() == Some(id)) else {
+                continue;
+            };
             let Some(before) = before_value(&self.list, &after, change) else { return Some("unknown") };
             let (Some(was), Some(now)) = (occupant(&before), occupant(&after)) else { return Some("unknown") };
             if entry.author != agent {
@@ -730,7 +734,9 @@ mod tests {
         Entry {
             seq: 1,
             author: author.to_owned(),
-            changes: Some(json!({ "created": [], "deleted": [], "moved": [], "changed": [{ "id": "r", "type": "R", "fields": [], "edits": edits }] })),
+            changes: Some(
+                json!({ "created": [], "deleted": [], "moved": [], "changed": [{ "id": "r", "type": "R", "fields": [], "edits": edits }] }),
+            ),
         }
     }
 
@@ -807,9 +813,11 @@ mod tests {
     #[test]
     fn a_whole_json_list_is_compared_by_its_matching_items() {
         let s = Selector::parse("markers[id=7]").unwrap_or_else(|| panic!("parsed"));
-        let added = entry("other", json!([{ "field": "markers", "before": [{ "id": 7, "name": "a" }], "after": [{ "id": 9 }, { "id": 7, "name": "a" }] }]));
+        let added =
+            entry("other", json!([{ "field": "markers", "before": [{ "id": 7, "name": "a" }], "after": [{ "id": 9 }, { "id": 7, "name": "a" }] }]));
         assert!(!touched(&s, "markers", Some(vec![Some(json!(9)), Some(json!(7))]), &[&added], "r", "me", None));
-        let renamed = entry("other", json!([{ "field": "markers", "before": [{ "id": 7, "name": "a" }], "after": [{ "id": 9 }, { "id": 7, "name": "b" }] }]));
+        let renamed =
+            entry("other", json!([{ "field": "markers", "before": [{ "id": 7, "name": "a" }], "after": [{ "id": 9 }, { "id": 7, "name": "b" }] }]));
         assert!(touched(&s, "markers", Some(vec![Some(json!(9)), Some(json!(7))]), &[&renamed], "r", "me", None));
         // The list inside a json value told whole: unchanged there, nothing; changed, compared.
         let s = Selector::parse("seq.tracks.0.captions[id=7]").unwrap_or_else(|| panic!("parsed"));

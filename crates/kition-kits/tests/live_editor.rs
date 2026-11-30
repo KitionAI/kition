@@ -210,7 +210,13 @@ impl Editor {
 
     /// The `kit/call`s of `tool` the editor got, their arguments.
     fn got(&self, tool: &str) -> Vec<Value> {
-        self.calls.lock().unwrap_or_else(|err| panic!("{err}")).iter().filter(|(called, _)| called == tool).map(|(_, arguments)| arguments.clone()).collect()
+        self.calls
+            .lock()
+            .unwrap_or_else(|err| panic!("{err}"))
+            .iter()
+            .filter(|(called, _)| called == tool)
+            .map(|(_, arguments)| arguments.clone())
+            .collect()
     }
 
     async fn close(self) {
@@ -256,8 +262,11 @@ async fn atomic_a_failed_run_answers_what_the_editor_rolled_back_as_headless_doe
     for (at, run) in runs["runs"].as_array().into_iter().flatten().enumerate() {
         let name = run["name"].as_str().unwrap_or_default();
         let error = run["editor"].clone();
-        let editor =
-            Editor::open(&format!("lvatomic{at}"), &[], Box::new(move |tool, _| if tool == "run" { failing(&error) } else { json!({ "result": {} }) }));
+        let editor = Editor::open(
+            &format!("lvatomic{at}"),
+            &[],
+            Box::new(move |tool, _| if tool == "run" { failing(&error) } else { json!({ "result": {} }) }),
+        );
         let refused = editor.refused("run", json!({ "steps": run["steps"], "save": false })).await;
         let expected = &run["tool"];
         assert_eq!(refused["error"]["code"], expected["code"], "{name}: {refused}");
@@ -279,7 +288,11 @@ async fn atomic_an_editor_that_does_not_say_what_it_rolled_back_is_said_loudly()
         "lvolder",
         &[],
         Box::new(|tool, _| {
-            if tool == "run" { json!({ "error": { "code": -32000, "message": "step 1 (`image.crop`) failed: broken" } }) } else { json!({ "result": {} }) }
+            if tool == "run" {
+                json!({ "error": { "code": -32000, "message": "step 1 (`image.crop`) failed: broken" } })
+            } else {
+                json!({ "result": {} })
+            }
         }),
     );
     let refused = editor.refused("run", json!({ "steps": [{ "command": "layer.new" }, { "command": "image.crop" }] })).await;
@@ -448,7 +461,8 @@ async fn receipts_a_run_and_a_batch_in_the_editor_answer_what_they_changed_as_he
 #[tokio::test]
 async fn receipts_an_editor_that_cannot_say_answers_why_never_an_empty_change_set() {
     let editor = receipts_editor("lvrcno", json!({ "changes": null, "unavailable": "the version is not in this replica's history" }));
-    let answer = editor.call("run", json!({ "steps": [{ "command": "page.rename" }], "save": false })).await.unwrap_or_else(|error| panic!("{error}"));
+    let answer =
+        editor.call("run", json!({ "steps": [{ "command": "page.rename" }], "save": false })).await.unwrap_or_else(|error| panic!("{error}"));
     assert!(answer["changes"].is_null(), "{answer}");
     assert!(answer["changesUnavailable"].as_str().is_some_and(|why| why.contains("replaced while the call ran")), "{answer}");
     editor.close().await;
@@ -740,8 +754,10 @@ async fn guard_the_person_s_edit_of_another_object_is_named_in_others_and_the_wr
     // The person retitles shape:2 in the editor.
     sim.lock().unwrap_or_else(|err| panic!("{err}")).change(changed("shape:2", "text", "Two", "Mine"));
     editor.changed_by("person", 2);
-    let ran =
-        editor.call("run", json!({ "basis": basis, "steps": [set_text("shape:1", "Agent")], "save": false })).await.unwrap_or_else(|error| panic!("{error}"));
+    let ran = editor
+        .call("run", json!({ "basis": basis, "steps": [set_text("shape:1", "Agent")], "save": false }))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(ran["others"]["by"], json!(["person"]), "{ran}");
     assert_eq!(ran["others"]["changed"][0]["id"], "shape:2", "{ran}");
     assert_eq!(ran["changes"]["changed"][0]["id"], "shape:1", "the receipt is the agent's write alone: {ran}");
@@ -848,7 +864,8 @@ async fn render_a_view_member_the_editor_s_render_command_does_not_take_is_inval
 #[tokio::test]
 async fn render_the_view_reaches_the_editor_s_render_command_intact() {
     let editor = rendering_editor("lvrenderok");
-    let answer = editor.call("inspect", json!({ "preview": true, "target": { "time": 3, "sequence": "s2" } })).await.unwrap_or_else(|error| panic!("{error}"));
+    let answer =
+        editor.call("inspect", json!({ "preview": true, "target": { "time": 3, "sequence": "s2" } })).await.unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(answer["live"], true, "{answer}");
     let runs = editor.got("run");
     assert_eq!(runs.len(), 1, "{runs:?}");

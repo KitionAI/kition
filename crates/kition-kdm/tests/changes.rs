@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 
 #[test]
 fn deleted_json_basis_retains_conditional_predicate_inputs_privately() {
-    let schema = Schema::parse(r#"{"kdm":1,"kit":"kit.mock","schemaVersion":1,"root":"Item","types":{"Item":{"fields":{"data":{"kind":"json"}}}}}"#).unwrap();
+    let schema =
+        Schema::parse(r#"{"kdm":1,"kit":"kit.mock","schemaVersion":1,"root":"Item","types":{"Item":{"fields":{"data":{"kind":"json"}}}}}"#).unwrap();
     let before = json!({"objects":{"item":{"$type":"Item","data":{"owner":"selected","bytes":"observed"}}}});
     let diff = diff_states(&before, &json!({"objects":{}}));
     assert_eq!(diff.to_recorded_json(&schema)["deleted"][0]["$was"]["data"], before["objects"]["item"]["data"]);
@@ -24,7 +25,13 @@ fn deleted_json_basis_retains_conditional_predicate_inputs_privately() {
 #[test]
 fn located_text_spans_bound_unicode_deletions_replacements_and_total_bytes() {
     for (before, after, offset, removed, inserted) in [
-        (format!("{}target{}", "x".repeat(5_000), "y".repeat(5_000)), format!("{}updated{}", "x".repeat(5_000), "y".repeat(5_000)), 5_000, "target", "updated"),
+        (
+            format!("{}target{}", "x".repeat(5_000), "y".repeat(5_000)),
+            format!("{}updated{}", "x".repeat(5_000), "y".repeat(5_000)),
+            5_000,
+            "target",
+            "updated",
+        ),
         (format!("{}erase{}", "\u{1f600}".repeat(100), "z".repeat(100)), format!("{}{}", "\u{1f600}".repeat(100), "z".repeat(100)), 100, "erase", ""),
     ] {
         let a = json!({"objects":{"root":{"$type":"Doc","body":before}}});
@@ -43,7 +50,8 @@ fn located_text_spans_bound_unicode_deletions_replacements_and_total_bytes() {
     assert_eq!(span["removedLength"], 10_000);
     assert_eq!(span["complete"], false);
     assert!(span.to_string().len() < 2_048);
-    let fields = (0..500).map(|i| (format!("f{i}"), json!("x".repeat(1_000)))).chain([("$type".into(), json!("Doc"))]).collect::<serde_json::Map<_, _>>();
+    let fields =
+        (0..500).map(|i| (format!("f{i}"), json!("x".repeat(1_000)))).chain([("$type".into(), json!("Doc"))]).collect::<serde_json::Map<_, _>>();
     let mut after = fields.clone();
     for (field, value) in &mut after {
         if field != "$type" {
@@ -81,9 +89,11 @@ fn map_member_footprints_preserve_keys_and_do_not_compact_mixed_values() {
 #[test]
 fn batch_inventory_includes_detached_objects_without_writing() {
     let mut replica = set_up(&fixture());
-    let created =
-        batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"create","type":"Shape","ref":"$detached","fields":{"label":"detached","x":0}}]}))
-            .unwrap();
+    let created = batch::run(
+        &mut ReplicaTarget(&mut replica),
+        &json!({"ops":[{"op":"create","type":"Shape","ref":"$detached","fields":{"label":"detached","x":0}}]}),
+    )
+    .unwrap();
     let id = created["refs"]["$detached"].clone();
     let version = replica.version();
     let inventory = batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[],"objects":true})).unwrap();
@@ -93,7 +103,8 @@ fn batch_inventory_includes_detached_objects_without_writing() {
 
 #[test]
 fn private_text_history_keeps_long_text_marks_and_limits() {
-    let schema = Schema::parse(r#"{"kdm":1,"kit":"kit.mock","schemaVersion":1,"root":"Doc","types":{"Doc":{"fields":{"text":{"kind":"text"}}}}}"#).unwrap();
+    let schema =
+        Schema::parse(r#"{"kdm":1,"kit":"kit.mock","schemaVersion":1,"root":"Doc","types":{"Doc":{"fields":{"text":{"kind":"text"}}}}}"#).unwrap();
     let text = "x".repeat(10_000);
     for before in [json!(text), json!([{"insert":text,"attributes":{"bold":true}}])] {
         let a = json!({"objects":{"story":{"$type":"Doc","text":before}}});
@@ -121,7 +132,11 @@ fn identical_assignment_footprints_preserve_all_ids_and_full_values() {
         assert_eq!(output["footprint"], json!([{"ids":["r0","r1","r2","r3"],"edits":[{"field":"value","after":after}]}]));
         let mut incomplete = input.clone();
         incomplete["changed"][0]["edits"][0].as_object_mut().unwrap().remove("after");
-        assert_eq!(kition_kdm::footprint::with_footprint(&incomplete, &|_, _| None), incomplete, "missing values cannot form a complete assignment group");
+        assert_eq!(
+            kition_kdm::footprint::with_footprint(&incomplete, &|_, _| None),
+            incomplete,
+            "missing values cannot form a complete assignment group"
+        );
     }
 }
 
@@ -170,7 +185,10 @@ fn every_kind_of_change_is_described_by_both_paths_alike() {
         let receipt = replica.changes_since(&version).unwrap();
         assert_eq!(receipt.to_json(), case["expected"], "{name}: the receipt");
         assert_eq!(receipt.is_empty(), name == "no-effect", "{name}");
-        assert_eq!(serde_json::to_string(&receipt.to_json()).unwrap(), serde_json::to_string(&replica.changes_since(&version).unwrap().to_json()).unwrap());
+        assert_eq!(
+            serde_json::to_string(&receipt.to_json()).unwrap(),
+            serde_json::to_string(&replica.changes_since(&version).unwrap().to_json()).unwrap()
+        );
     }
 }
 
@@ -345,11 +363,13 @@ fn a_map_that_owns_holds_the_objects_its_values_name() {
         reference.as_object_mut().unwrap().remove("texts");
         assert_eq!(reference, case["expected"], "{name}: the comparison of the whole states");
     }
-    let mut replica = Replica::create(Arc::clone(&schema), DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
+    let mut replica =
+        Replica::create(Arc::clone(&schema), DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
     batch::run(&mut ReplicaTarget(&mut replica), &fixture["setup"]).unwrap();
     kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
     let version = replica.version();
-    batch::run(&mut ReplicaTarget(&mut replica), &json!({ "ops": [{ "op": "text.set", "target": "p3", "field": "text", "text": "Still loose" }] })).unwrap();
+    batch::run(&mut ReplicaTarget(&mut replica), &json!({ "ops": [{ "op": "text.set", "target": "p3", "field": "text", "text": "Still loose" }] }))
+        .unwrap();
     let receipt = replica.changes_since(&version).unwrap().to_json();
     assert_eq!(receipt["changed"][0]["id"], "p3", "a map without `owns` holds nothing: {receipt}");
     for error in fixture["schemaErrors"].as_array().unwrap() {

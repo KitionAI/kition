@@ -65,8 +65,9 @@ fn undoing_a_100000_operation_change_carried_over_a_later_edit_is_linear() {
 
 #[test]
 fn text_of_100000_runs_loads_in_linear_time() {
-    let runs: Vec<String> =
-        (0..100_000).map(|n| if n % 2 == 0 { r#"{"attributes":{"bold":true},"insert":"a"}"#.to_owned() } else { r#"{"insert":"b"}"#.to_owned() }).collect();
+    let runs: Vec<String> = (0..100_000)
+        .map(|n| if n % 2 == 0 { r#"{"attributes":{"bold":true},"insert":"a"}"#.to_owned() } else { r#"{"insert":"b"}"#.to_owned() })
+        .collect();
     let schema = std::sync::Arc::new(
         kition_kdm::Schema::parse(
             r#"{"kdm":1,"kit":"kit.runs","schemaVersion":1,"root":"Doc","types":{"Doc":{"fields":{"body":{"kind":"text","marks":{"bold":{"expand":"after"}}}}}}}"#,

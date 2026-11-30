@@ -31,8 +31,12 @@ struct Case {
     mode: &'static str,
 }
 
-const CASES: &[Case] =
-    &[Case { prefix: "example", fixture: "Plan.example", step: || json!({ "command": "text.append", "params": { "text": "# Agenda\n\n" } }), mode: "replica" }];
+const CASES: &[Case] = &[Case {
+    prefix: "example",
+    fixture: "Plan.example",
+    step: || json!({ "command": "text.append", "params": { "text": "# Agenda\n\n" } }),
+    mode: "replica",
+}];
 
 fn replica_kit() -> (tempfile::TempDir, PathBuf) {
     let mock = mock_binary().expect("build kition-kit-mock first");
@@ -254,7 +258,8 @@ async fn a_file_draft_says_why_it_is_not_a_replica() {
     let kits = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     let example = kits.path().join("example-ui");
     std::fs::create_dir_all(&example).unwrap_or_else(|err| panic!("{err}"));
-    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/example.json"), example.join("kit.json")).unwrap_or_else(|err| panic!("{err}"));
+    std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/example.json"), example.join("kit.json"))
+        .unwrap_or_else(|err| panic!("{err}"));
     let launcher = example.join(format!("kition-example{}", std::env::consts::EXE_SUFFIX));
     // The person's `drafts` commands start the kit too: the launcher names what the mock stands in for.
     let manifest = std::fs::read_to_string(example.join("kit.json")).unwrap_or_else(|err| panic!("{err}"));
@@ -487,7 +492,8 @@ async fn draft_mode_refuses_edits_of_a_kit_without_drafts() {
         assert!(message.contains("agent.drafts") && message.contains("draft: false"), "{message}");
         assert_eq!(std::fs::read_to_string(&file).unwrap_or_default(), "screen");
     }
-    let batch = server.tool("plain_batch", json!({ "path": path, "ops": [{ "op": "text.set", "target": "root", "field": "text", "text": "x" }] })).await;
+    let batch =
+        server.tool("plain_batch", json!({ "path": path, "ops": [{ "op": "text.set", "target": "root", "field": "text", "text": "x" }] })).await;
     assert_eq!(batch["structuredContent"]["error"]["code"], "unsupported", "{batch}");
     // Reads need no draft: they read the file.
     let inspected = server.tool("plain_inspect", json!({ "path": path })).await;

@@ -31,8 +31,11 @@ fn build(stored: &[u8]) -> (Vec<u8>, Vec<u8>, Vec<u8>) {
                 "children": [{ "kind": "condition", "field_name": "stage", "field_id": 2, "operator": "neq", "value": "Won", "id": "c1" }],
                 "a": 1, "b": 2, "c": 3, "d": 4, "e": 5, "f": 6, "g": 7, "h": 8,
             });
-            let shape =
-                tx.create_with_id("Shape", &ObjectId::from_string("shape-1"), fields(json!({ "kind": "rect", "x": 1, "y": 2, "transform": transform })))?;
+            let shape = tx.create_with_id(
+                "Shape",
+                &ObjectId::from_string("shape-1"),
+                fields(json!({ "kind": "rect", "x": 1, "y": 2, "transform": transform })),
+            )?;
             tx.list_insert(&page, "shapes", 0, &shape)?;
             Ok(())
         })

@@ -63,10 +63,14 @@ fn an_executable_no_kit_json_names_is_asked_which_kit_it_is() {
     let repo = tempfile::tempdir().unwrap();
     example_manifest(repo.path());
     // A kit repository's build, copied under another name: its kit.json names `kition-example`.
-    let before = script(&repo.path().join("target/kition-example-before"), &format!("KITION_KIT_MOCK_AS=kit.example:example exec '{}' \"$@\"", mock.display()));
-    for (args, env) in
-        [(vec!["--list-kits", "--kit", before.to_str().unwrap()], vec![]), (vec!["--list-kits"], vec![("KITION_KIT_EXAMPLE_BINARY", before.as_path())])]
-    {
+    let before = script(
+        &repo.path().join("target/kition-example-before"),
+        &format!("KITION_KIT_MOCK_AS=kit.example:example exec '{}' \"$@\"", mock.display()),
+    );
+    for (args, env) in [
+        (vec!["--list-kits", "--kit", before.to_str().unwrap()], vec![]),
+        (vec!["--list-kits"], vec![("KITION_KIT_EXAMPLE_BINARY", before.as_path())]),
+    ] {
         let output = run(MCP, &args, &env);
         assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
         let listed: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -89,8 +93,10 @@ fn an_executable_that_is_no_known_kit_stops_the_program() {
     std::fs::create_dir_all(&workspace).unwrap();
     let nothing = script(&dir.path().join("elsewhere/kition-nothing"), "exit 3");
     let other = script(&dir.path().join("elsewhere/kition-mock-copy"), &format!("exec '{}' \"$@\"", mock.display()));
-    let example =
-        script(&dir.path().join("elsewhere/kition-example-copy"), &format!("KITION_KIT_MOCK_AS=kit.example:example exec '{}' \"$@\"", mock.display()));
+    let example = script(
+        &dir.path().join("elsewhere/kition-example-copy"),
+        &format!("KITION_KIT_MOCK_AS=kit.example:example exec '{}' \"$@\"", mock.display()),
+    );
     let (kits, workspace) = (kits.to_str().unwrap(), workspace.to_str().unwrap());
     let cases: Vec<Case> = vec![
         // Not a kit at all.
@@ -101,9 +107,19 @@ fn an_executable_that_is_no_known_kit_stops_the_program() {
             vec![nothing.display().to_string(), "kition-nothing".into(), "kit.initialize".into()],
         ),
         (MCP, vec!["--workspace", workspace, "--kits-dir", kits, "--kit", nothing.to_str().unwrap()], vec![], vec![nothing.display().to_string()]),
-        ("serve", vec!["--workspace", workspace, "--kits-dir", kits, "--kit", nothing.to_str().unwrap()], vec![], vec![nothing.display().to_string()]),
+        (
+            "serve",
+            vec!["--workspace", workspace, "--kits-dir", kits, "--kit", nothing.to_str().unwrap()],
+            vec![],
+            vec![nothing.display().to_string()],
+        ),
         // A kit no kit.json declares.
-        (MCP, vec!["--list-kits", "--kits-dir", kits, "--kit", other.to_str().unwrap()], vec![], vec![other.display().to_string(), "kit.mock".into()]),
+        (
+            MCP,
+            vec!["--list-kits", "--kits-dir", kits, "--kit", other.to_str().unwrap()],
+            vec![],
+            vec![other.display().to_string(), "kit.mock".into()],
+        ),
         // A kit other than the one its variable names.
         (
             MCP,

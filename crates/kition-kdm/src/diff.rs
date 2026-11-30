@@ -239,7 +239,8 @@ impl StateDiff {
                 _ => position.parent = names.show(&parent),
             }
         };
-        let types: BTreeMap<String, String> = self.created.iter().chain(self.changed.iter()).map(|change| (change.id.clone(), change.ty.clone())).collect();
+        let types: BTreeMap<String, String> =
+            self.created.iter().chain(self.changed.iter()).map(|change| (change.id.clone(), change.ty.clone())).collect();
         let is_ref = |ty: &str, field: &str| schema.field(ty, field).ok().is_some_and(|def| def.kind == FieldKind::Ref);
         let nested_refs = |ty: &str, field: &str| {
             schema.field(ty, field.split('.').next().unwrap_or(field)).ok().is_some_and(|def| matches!(def.kind, FieldKind::Json | FieldKind::Map))
@@ -526,7 +527,9 @@ impl StateDiff {
     /// root's own fields).
     pub(crate) fn count_unnamed(&mut self, before: &ToolIds, after: &ToolIds, keep: &dyn Fn(&ObjectChange) -> bool) {
         let mut count = |ty: &str, list: &str| *self.unnamed.entry(ty.to_owned()).or_default().entry(list.to_owned()).or_default() += 1;
-        for (list, changes, names) in [("created", &mut self.created, after), ("changed", &mut self.changed, after), ("deleted", &mut self.deleted, before)] {
+        for (list, changes, names) in
+            [("created", &mut self.created, after), ("changed", &mut self.changed, after), ("deleted", &mut self.deleted, before)]
+        {
             changes.retain(|change| {
                 let named = names.type_of(&change.id).is_some() || keep(change);
                 if !named {
@@ -637,10 +640,18 @@ impl Told {
             let (gone, now) = if made { (&edit.before, &edit.after) } else { (&edit.after, &edit.before) };
             gone.is_null() && now.is_object()
         };
-        let created: BTreeMap<String, Map<String, Value>> =
-            self.edits.iter().filter(|edit| side(edit, true)).filter_map(|edit| Some((edit.field.clone(), edit.after.as_object()?.clone()))).collect();
-        let deleted: BTreeMap<String, Map<String, Value>> =
-            self.edits.iter().filter(|edit| side(edit, false)).filter_map(|edit| Some((edit.field.clone(), edit.before.as_object()?.clone()))).collect();
+        let created: BTreeMap<String, Map<String, Value>> = self
+            .edits
+            .iter()
+            .filter(|edit| side(edit, true))
+            .filter_map(|edit| Some((edit.field.clone(), edit.after.as_object()?.clone())))
+            .collect();
+        let deleted: BTreeMap<String, Map<String, Value>> = self
+            .edits
+            .iter()
+            .filter(|edit| side(edit, false))
+            .filter_map(|edit| Some((edit.field.clone(), edit.before.as_object()?.clone())))
+            .collect();
         let both: BTreeSet<String> = created.keys().filter(|path| deleted.contains_key(*path)).cloned().collect();
         if both.is_empty() {
             return;
@@ -674,7 +685,8 @@ const TYPE_KEY: &str = "$type";
 pub(crate) fn live_nodes(nodes: &Value, live: &dyn Fn(&str) -> bool) -> Option<Value> {
     fn dead(nodes: &Value, live: &dyn Fn(&str) -> bool) -> bool {
         nodes.as_array().into_iter().flatten().any(|node| {
-            node.get("object").and_then(Value::as_str).is_none_or(|object| !live(object)) || node.get("children").is_some_and(|children| dead(children, live))
+            node.get("object").and_then(Value::as_str).is_none_or(|object| !live(object))
+                || node.get("children").is_some_and(|children| dead(children, live))
         })
     }
     fn kept(nodes: &Value, live: &dyn Fn(&str) -> bool) -> Value {
@@ -763,7 +775,8 @@ enum Shape {
 /// Whether `value` reads as a tree: `[{ object, children }]`, not empty.
 fn is_tree(value: &Value) -> bool {
     value.as_array().is_some_and(|nodes| {
-        !nodes.is_empty() && nodes.iter().all(|node| node.get("object").is_some_and(Value::is_string) && node.get("children").is_some_and(Value::is_array))
+        !nodes.is_empty()
+            && nodes.iter().all(|node| node.get("object").is_some_and(Value::is_string) && node.get("children").is_some_and(Value::is_array))
     })
 }
 
@@ -780,7 +793,8 @@ fn is_empty_or_null(value: &Value) -> bool {
 /// when one side reads as one and the other as one too or empty. The canonical state holds no
 /// field kinds, so they are read from the values, the same in both implementations.
 fn shape_of(was: &Value, now: &Value, known: &dyn Fn(&str) -> bool) -> Shape {
-    let fits = |test: &dyn Fn(&Value) -> bool| (test(was) || test(now)) && (test(was) || is_empty_or_null(was)) && (test(now) || is_empty_or_null(now));
+    let fits =
+        |test: &dyn Fn(&Value) -> bool| (test(was) || test(now)) && (test(was) || is_empty_or_null(was)) && (test(now) || is_empty_or_null(now));
     if fits(&is_tree) {
         Shape::Tree
     } else if fits(&|value: &Value| is_list(value, known)) {
@@ -1042,7 +1056,13 @@ pub(crate) fn diff_objects(
                         diff.texts.push(TextChange { id: id.clone(), field: name.clone(), before: String::new(), after: text });
                     }
                 }
-                diff.created.push(ObjectChange { id: id.clone(), ty: type_of(object), fields: held, values: Some(values), ..ObjectChange::default() });
+                diff.created.push(ObjectChange {
+                    id: id.clone(),
+                    ty: type_of(object),
+                    fields: held,
+                    values: Some(values),
+                    ..ObjectChange::default()
+                });
             }
             (Some(object), None) => {
                 deleted_ids.insert(id.clone());

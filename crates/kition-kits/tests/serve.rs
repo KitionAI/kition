@@ -113,7 +113,10 @@ async fn a_host_opens_edits_and_saves_by_path_and_hears_of_conflicts() {
 
     let opened = service.call("documents.open", json!({ "path": "art/Note.example" })).await.unwrap();
     check("document", &opened);
-    assert_eq!((opened["kitId"].as_str(), opened["path"].as_str(), opened["dirty"].as_bool()), (Some("kit.example"), Some("art/Note.example"), Some(false)));
+    assert_eq!(
+        (opened["kitId"].as_str(), opened["path"].as_str(), opened["dirty"].as_bool()),
+        (Some("kit.example"), Some("art/Note.example"), Some(false))
+    );
     let document = json!({ "kit": "kit.example", "documentId": opened["documentId"] });
 
     // The host's own change on the person's behalf, then a save through the kit's files.*.
@@ -159,7 +162,8 @@ async fn a_host_opens_edits_and_saves_by_path_and_hears_of_conflicts() {
     assert_eq!(created["path"], "art/Note 2.example");
     assert!(workspace.join("art/Note 2.example").is_file());
 
-    let preview = service.call("documents.preview", json!({ "kit": "kit.example", "documentId": created["documentId"], "maxSize": 64 })).await.unwrap();
+    let preview =
+        service.call("documents.preview", json!({ "kit": "kit.example", "documentId": created["documentId"], "maxSize": 64 })).await.unwrap();
     check("previewResult", &preview);
     let commands = service.call("command.list", json!({ "kit": "kit.example", "documentId": created["documentId"] })).await.unwrap();
     check("commandsListResult", &commands);

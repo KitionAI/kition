@@ -153,7 +153,8 @@ impl Builder {
                 let table = self.add(None, "Table", json!({ "rows": rows, "cells": map }));
                 held.push(self.add(Some(format!("shape:{number}/9")), "Shape", json!({ "key": format!("{number}/9"), "table": table })));
             }
-            let props = json!({ "layouts": { layouts[*layout].clone(): { "follow": true } }, "pair": { format!("{}:{}", layouts[0], layouts[1]): 1 } });
+            let props =
+                json!({ "layouts": { layouts[*layout].clone(): { "follow": true } }, "pair": { format!("{}:{}", layouts[0], layouts[1]): 1 } });
             listed.push(self.add(
                 Some(format!("slide:{number}")),
                 "Slide",
@@ -170,8 +171,9 @@ fn talk(
     mint: &'static str,
     edit: impl FnOnce(&mut Vec<(u64, usize, Vec<(u64, Vec<&'static str>, Option<usize>)>)>, &mut Vec<&'static str>, &mut Vec<&'static str>),
 ) -> Value {
-    let mut slides: Vec<(u64, usize, Vec<(u64, Vec<&'static str>, Option<usize>)>)> =
-        (1..=4).map(|n| (n, (n % 2) as usize, vec![(1, vec!["Title"], None), (2, vec!["One", "Two", "Three"], if n == 4 { Some(0) } else { None })])).collect();
+    let mut slides: Vec<(u64, usize, Vec<(u64, Vec<&'static str>, Option<usize>)>)> = (1..=4)
+        .map(|n| (n, (n % 2) as usize, vec![(1, vec!["Title"], None), (2, vec!["One", "Two", "Three"], if n == 4 { Some(0) } else { None })]))
+        .collect();
     let mut media = vec!["PNG1", "PNG2"];
     let mut cells = vec!["A", "B"];
     edit(&mut slides, &mut media, &mut cells);
@@ -254,7 +256,8 @@ fn a_kit_that_keeps_object_ids_is_compared_by_them() {
     let before = talk("a", |_, _, _| {});
     // The same ids, one paragraph replaced by a new object: another object, not the same changed.
     let mut after = before.clone();
-    let paragraphs = after["objects"].as_object().unwrap().iter().find(|(_, object)| object["$type"] == "TextBody").map(|(id, _)| id.clone()).unwrap();
+    let paragraphs =
+        after["objects"].as_object().unwrap().iter().find(|(_, object)| object["$type"] == "TextBody").map(|(id, _)| id.clone()).unwrap();
     let first = after["objects"][&paragraphs]["paragraphs"][0].as_str().unwrap().to_owned();
     after["objects"].as_object_mut().unwrap().remove(&first);
     after["objects"]["new-paragraph"] = json!({ "$type": "Paragraph", "text": "Title" });
@@ -273,8 +276,9 @@ fn talk_rooted(
     mint: &'static str,
     edit: impl FnOnce(&mut Vec<(u64, usize, Vec<(u64, Vec<&'static str>, Option<usize>)>)>, &mut Vec<&'static str>, &mut Vec<&'static str>),
 ) -> Value {
-    let mut slides: Vec<(u64, usize, Vec<(u64, Vec<&'static str>, Option<usize>)>)> =
-        (1..=4).map(|n| (n, (n % 2) as usize, vec![(1, vec!["Title"], None), (2, vec!["One", "Two", "Three"], if n == 4 { Some(0) } else { None })])).collect();
+    let mut slides: Vec<(u64, usize, Vec<(u64, Vec<&'static str>, Option<usize>)>)> = (1..=4)
+        .map(|n| (n, (n % 2) as usize, vec![(1, vec!["Title"], None), (2, vec!["One", "Two", "Three"], if n == 4 { Some(0) } else { None })]))
+        .collect();
     let mut media = vec!["PNG1", "PNG2"];
     let mut cells = vec!["A", "B"];
     edit(&mut slides, &mut media, &mut cells);
@@ -313,7 +317,8 @@ fn ids_inside_json_values_and_keys_are_read_through_the_pairing() {
     // A text a person typed that equals an object id of the read before is text, not an id.
     let layout = before["objects"].as_object().unwrap().iter().find(|(_, object)| object["$type"] == "Layout").map(|(id, _)| id.clone()).unwrap();
     let with_text = |mut state: Value| {
-        let paragraph = state["objects"].as_object().unwrap().iter().find(|(_, object)| object["$type"] == "Paragraph").map(|(id, _)| id.clone()).unwrap();
+        let paragraph =
+            state["objects"].as_object().unwrap().iter().find(|(_, object)| object["$type"] == "Paragraph").map(|(id, _)| id.clone()).unwrap();
         state["objects"][&paragraph]["text"] = json!(layout.clone());
         state
     };
@@ -330,7 +335,11 @@ fn table_cells_keyed_by_object_ids_tell_one_cell_under_a_constant_root() {
     let diff = diff_read_again(&schema, &before, &after).to_json();
     assert_eq!(diff["changed"].as_array().unwrap().len(), 1, "{diff}");
     assert_eq!(diff["changed"][0]["fields"].as_array().unwrap().len(), 1, "one cell: {diff}");
-    assert_eq!((diff["changed"][0]["edits"][0]["before"].clone(), diff["changed"][0]["edits"][0]["after"].clone()), (json!("B"), json!("Bee")), "{diff}");
+    assert_eq!(
+        (diff["changed"][0]["edits"][0]["before"].clone(), diff["changed"][0]["edits"][0]["after"].clone()),
+        (json!("B"), json!("Bee")),
+        "{diff}"
+    );
 }
 
 #[test]
@@ -429,7 +438,10 @@ fn ids_inside_a_texts_run_formatting_are_read_through_the_pairing() {
         objects.insert(media.clone(), json!({ "$type": "Media", "data": data }));
         for (n, shape) in shapes.iter().enumerate() {
             let text = typed.map_or_else(|| format!("Shape {n}"), str::to_owned);
-            objects.insert(shape.clone(), json!({ "$type": "Shape", "key": format!("{n}"), "text": [{ "insert": text, "attributes": { "fill": media } }] }));
+            objects.insert(
+                shape.clone(),
+                json!({ "$type": "Shape", "key": format!("{n}"), "text": [{ "insert": text, "attributes": { "fill": media } }] }),
+            );
         }
         json!({ "objects": objects })
     };

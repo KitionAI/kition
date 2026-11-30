@@ -66,7 +66,10 @@ fn a_long_insert_is_one_undo_step_and_marks_span_its_pieces() {
     let head: String = long.chars().take(10).collect();
     let middle: String = long.chars().skip(10).take(count - 20).collect();
     let tail: String = long.chars().skip(count - 10).collect();
-    assert_eq!(replica.text_delta(&id("p1"), "text").unwrap(), vec![TextRun::new(head), TextRun::new(middle).with("bold", json!(true)), TextRun::new(tail)]);
+    assert_eq!(
+        replica.text_delta(&id("p1"), "text").unwrap(),
+        vec![TextRun::new(head), TextRun::new(middle).with("bold", json!(true)), TextRun::new(tail)]
+    );
 
     assert!(replica.undo().unwrap().is_done());
     assert_eq!(replica.text(&id("p1"), "text").unwrap(), "");
@@ -79,17 +82,19 @@ fn a_long_insert_is_one_undo_step_and_marks_span_its_pieces() {
 #[cfg(not(debug_assertions))]
 fn edits_ms(text: &str, edits: usize) -> f64 {
     let schema = Arc::new(
-        Schema::parse(r#"{"kdm":1,"kit":"kit.test-note","schemaVersion":1,"root":"Note","types":{"Note":{"fields":{"body":{"kind":"text"}}}}}"#).unwrap(),
+        Schema::parse(r#"{"kdm":1,"kit":"kit.test-note","schemaVersion":1,"root":"Note","types":{"Note":{"fields":{"body":{"kind":"text"}}}}}"#)
+            .unwrap(),
     );
     let step = text.chars().count() / (edits + 1);
     (0..3)
         .map(|_| {
-            let (mut replica, note) = Replica::create_with(Arc::clone(&schema), DocId::new(), ActorId::random(), &kition_kdm::Origin::system("import"), |tx| {
-                let note = tx.create("Note", fields(json!({})))?;
-                tx.text_insert(&note, "body", 0, text)?;
-                Ok(note)
-            })
-            .unwrap();
+            let (mut replica, note) =
+                Replica::create_with(Arc::clone(&schema), DocId::new(), ActorId::random(), &kition_kdm::Origin::system("import"), |tx| {
+                    let note = tx.create("Note", fields(json!({})))?;
+                    tx.text_insert(&note, "body", 0, text)?;
+                    Ok(note)
+                })
+                .unwrap();
             let start = std::time::Instant::now();
             replica
                 .transact(&kition_kdm::Origin::system("import"), |tx| {

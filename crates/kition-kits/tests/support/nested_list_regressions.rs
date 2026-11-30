@@ -144,7 +144,10 @@ async fn nested_raw_list_windows_retain_private_position_records() {
                     if deletion {
                         after["paragraphs"].as_array_mut().unwrap().remove(index);
                     } else {
-                        after["paragraphs"].as_array_mut().unwrap().insert(index, json!({"id":"00000000-0000-0000-0000-000000000200","text":"Outside"}));
+                        after["paragraphs"]
+                            .as_array_mut()
+                            .unwrap()
+                            .insert(index, json!({"id":"00000000-0000-0000-0000-000000000200","text":"Outside"}));
                     }
                     f.write_outside(&after.to_string());
                     let (target, field) = if raw { (BODY, "paragraphs") } else { ("shape:1", "body.paragraphs") };
@@ -160,7 +163,10 @@ async fn nested_raw_list_windows_retain_private_position_records() {
                     let result = f.call(ME, "batch", json!({"basis":basis,"ops":ops})).await;
                     let label = format!("{raw}/{operation}/{deletion}/{index}");
                     if index == 1 {
-                        if !result.as_ref().is_err_and(|error| error["conflicts"].as_array().is_some_and(|cs| cs.iter().any(|c| c["reason"] == "relocated"))) {
+                        if !result
+                            .as_ref()
+                            .is_err_and(|error| error["conflicts"].as_array().is_some_and(|cs| cs.iter().any(|c| c["reason"] == "relocated")))
+                        {
                             failures.push(format!("{label}: expected relocated, got {result:?}"));
                         }
                         assert_eq!(f.read(), after.to_string(), "a refused batch must leave the file intact: {label}");
@@ -209,7 +215,8 @@ async fn guarded_close_stops_before_later_steps() {
             if prefix {
                 steps.push(json!({"command":"text.append","params":{"text":"Prefix"}}));
             }
-            steps.extend([json!({"command":"file.close","params":{"force":true}}), json!({"command":"text.append","params":{"text":"Must not run"}})]);
+            steps
+                .extend([json!({"command":"file.close","params":{"force":true}}), json!({"command":"text.append","params":{"text":"Must not run"}})]);
             let answer = f.ok(ME, "run", json!({"basis":basis,"steps":steps})).await;
             assert_eq!(answer["closed"], true, "{answer}");
             assert_eq!(answer["notRun"], 1, "{answer}");
@@ -224,7 +231,8 @@ async fn guarded_close_stops_before_later_steps() {
 async fn guarded_close_cancellation_keeps_later_steps() {
     let f = Fixture::new("cancelcloseplan", "KITION_KIT_MOCK_CLOSE=cancel", "Original").expect("build mock");
     let basis = f.revision(ME).await;
-    let answer = f.ok(ME, "run", json!({"basis":basis,"steps":[{"command":"file.close"},{"command":"text.append","params":{"text":" after"}}]})).await;
+    let answer =
+        f.ok(ME, "run", json!({"basis":basis,"steps":[{"command":"file.close"},{"command":"text.append","params":{"text":" after"}}]})).await;
     assert_ne!(answer["closed"], true, "{answer}");
     assert_eq!(answer["completed"].as_array().unwrap().len(), 2, "{answer}");
     assert_eq!(f.read(), "Original after");
@@ -250,7 +258,11 @@ async fn nested_holder_receipts_replay_as_batch_targets() {
                 .expect("build mock");
             let moved = f.ok(ME, "batch", json!({"ops":[{"op":"list.move","target":BODY,"field":"paragraphs","from":0,"to":2}]})).await;
             let changed = &moved["changes"]["changed"][0];
-            assert_eq!((&changed["id"], &changed["fields"]), (&json!(1), &json!(["body.paragraphs"])), "the receipt names the holder by its number: {moved}");
+            assert_eq!(
+                (&changed["id"], &changed["fields"]),
+                (&json!(1), &json!(["body.paragraphs"])),
+                "the receipt names the holder by its number: {moved}"
+            );
             assert_eq!(texts(&f)[..2], ["Paragraph 1", "Paragraph 0"]);
             let mut input = json!({"ops":[{"op":"list.move","target":spelling,"field":"body.paragraphs","from":1,"to":0}]});
             if basis {

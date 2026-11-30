@@ -67,7 +67,9 @@ impl Field {
             Self::Text(text) if text.has_marks() => Some(Value::Array(text.runs().iter().map(TextRun::to_json).collect())),
             Self::Text(text) => Some(Value::String(text.string())),
             Self::List(items) => (!items.is_empty()).then(|| Value::Array(items.iter().map(|item| Value::String(item.to_string())).collect())),
-            Self::Map(entries) => (!entries.is_empty()).then(|| Value::Object(entries.iter().map(|(key, value)| (key.to_text(), value.to_value())).collect())),
+            Self::Map(entries) => {
+                (!entries.is_empty()).then(|| Value::Object(entries.iter().map(|(key, value)| (key.to_text(), value.to_value())).collect()))
+            }
             Self::Tree(tree) => {
                 let nodes: Vec<Value> = tree
                     .flat(&|_: &ObjectId| true)
@@ -89,13 +91,18 @@ impl Field {
         Ok(match def.map(|def| def.kind) {
             Some(FieldKind::Text) => match value {
                 Value::String(text) => Self::Text(Box::new(Text::plain(&text))),
-                Value::Array(runs) => Self::Text(Box::new(Text::from_runs(&runs_from_content(&runs).ok_or_else(|| bad("a string or an array of runs"))?))),
+                Value::Array(runs) => {
+                    Self::Text(Box::new(Text::from_runs(&runs_from_content(&runs).ok_or_else(|| bad("a string or an array of runs"))?)))
+                }
                 _ => return Err(bad("a string or an array of runs")),
             },
             Some(FieldKind::List) => {
                 let Value::Array(items) = value else { return Err(bad("an array of object ids")) };
                 Self::List(Box::new(
-                    items.iter().map(|item| id_from_content(item).unwrap_or_else(|| Err(bad("an array of object ids")))).collect::<Result<Vec<_>>>()?,
+                    items
+                        .iter()
+                        .map(|item| id_from_content(item).unwrap_or_else(|| Err(bad("an array of object ids"))))
+                        .collect::<Result<Vec<_>>>()?,
                 ))
             }
             Some(FieldKind::Map) => {
@@ -286,7 +293,8 @@ impl Object {
     /// field holding `null` and a field of the wrong shape ([`Field::from_content`]); a container
     /// field written empty is left out.
     pub(crate) fn from_content(fields: &Map<String, Value>, schema: &Schema) -> Result<Self> {
-        let ty = fields.get(TYPE_KEY).and_then(Value::as_str).ok_or_else(|| KdmError::Encoding("not KDM content: an object has no `$type`".into()))?;
+        let ty =
+            fields.get(TYPE_KEY).and_then(Value::as_str).ok_or_else(|| KdmError::Encoding("not KDM content: an object has no `$type`".into()))?;
         let def = schema.types.get(ty);
         let mut object = Self::new(Name::from(ty));
         for (name, value) in fields {
@@ -414,7 +422,9 @@ impl Store {
                         _ => None,
                     };
                     if let Some(missing) = missing {
-                        return Err(KdmError::Encoding(format!("not KDM content: {id}.{name} names `{missing}`, which is no object of the document")));
+                        return Err(KdmError::Encoding(format!(
+                            "not KDM content: {id}.{name} names `{missing}`, which is no object of the document"
+                        )));
                     }
                 }
             }
@@ -426,7 +436,8 @@ impl Store {
     /// their trees: what changes to those objects alone can be taken back in.
     pub(crate) fn subset(&self, ids: &std::collections::BTreeSet<ObjectId>) -> Self {
         let mut out = Self::new(self.doc_id, self.kit.clone(), self.schema_version);
-        let held: Vec<(ObjectId, Arc<Object>)> = ids.iter().filter_map(|id| self.objects.get(id).map(|object| (id.clone(), Arc::clone(object)))).collect();
+        let held: Vec<(ObjectId, Arc<Object>)> =
+            ids.iter().filter_map(|id| self.objects.get(id).map(|object| (id.clone(), Arc::clone(object)))).collect();
         for (id, object) in held {
             out.index_trees(&id, &object, true);
             out.objects.insert(id, object);
@@ -521,7 +532,9 @@ impl Store {
         let tree = self.tree(&place.owner, &place.field)?;
         let siblings = match (tree, &place.parent) {
             (Some(tree), _) if tree.contains(node) => return Err(stale(format!("`{node}` is in {}.{} already", place.owner, place.field))),
-            (Some(tree), Some(parent)) if !tree.contains(parent) => return Err(stale(format!("no node `{parent}` in {}.{}", place.owner, place.field))),
+            (Some(tree), Some(parent)) if !tree.contains(parent) => {
+                return Err(stale(format!("no node `{parent}` in {}.{}", place.owner, place.field)));
+            }
             (Some(tree), parent) => tree.children(parent.as_ref()).len(),
             (None, None) => 0,
             (None, Some(parent)) => return Err(stale(format!("no node `{parent}` in {}.{}", place.owner, place.field))),
@@ -755,7 +768,9 @@ impl Store {
             Op::TreeCreate { id, field, node, parent, index } => {
                 let siblings = match self.tree(&id, &field)? {
                     Some(tree) if tree.contains(&node) => return Err(stale(format!("`{node}` is in {id}.{field} already"))),
-                    Some(tree) if parent.as_ref().is_some_and(|parent| !tree.contains(parent)) => return Err(stale(format!("no parent node in {id}.{field}"))),
+                    Some(tree) if parent.as_ref().is_some_and(|parent| !tree.contains(parent)) => {
+                        return Err(stale(format!("no parent node in {id}.{field}")));
+                    }
                     Some(tree) => tree.children(parent.as_ref()).len(),
                     None if parent.is_some() => return Err(stale(format!("no parent node in {id}.{field}"))),
                     None => 0,

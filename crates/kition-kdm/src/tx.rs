@@ -260,7 +260,11 @@ impl<'a> Tx<'a> {
     pub fn get(&self, id: &ObjectId, field: &str) -> Result<Value> {
         let (ty, name, def) = self.field(id, field)?;
         if def.kind.is_container() {
-            return Err(KdmError::InvalidValue { ty: ty.to_owned(), field: name.to_owned(), reason: "is a container; read it with its accessor".into() });
+            return Err(KdmError::InvalidValue {
+                ty: ty.to_owned(),
+                field: name.to_owned(),
+                reason: "is a container; read it with its accessor".into(),
+            });
         }
         match self.pending_register(id, name) {
             Some(value) => Ok(value),
@@ -581,11 +585,12 @@ impl<'a> Tx<'a> {
                 parent_of.insert(node, parent);
             }
         }
-        let detach = |children: &mut HashMap<Option<ObjectId>, Vec<ObjectId>>, parent_of: &mut HashMap<ObjectId, Option<ObjectId>>, node: &ObjectId| {
-            if let Some(old) = parent_of.remove(node) {
-                children.entry(old).or_default().retain(|child| child != node);
-            }
-        };
+        let detach =
+            |children: &mut HashMap<Option<ObjectId>, Vec<ObjectId>>, parent_of: &mut HashMap<ObjectId, Option<ObjectId>>, node: &ObjectId| {
+                if let Some(old) = parent_of.remove(node) {
+                    children.entry(old).or_default().retain(|child| child != node);
+                }
+            };
         for op in &self.ops {
             match op {
                 Op::TreeCreate { id: owner, field, node, parent, .. } if owner == id && &**field == name => {

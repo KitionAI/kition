@@ -39,7 +39,10 @@ fn cascade_is_opt_in_atomic_and_names_every_descendant() {
         answer.unwrap();
         let changes = replica.changes_since(&since).unwrap().to_json();
         let deleted = changes["deleted"].as_array().unwrap();
-        assert_eq!(deleted.iter().map(|v| v["id"].as_str().unwrap()).collect::<std::collections::BTreeSet<_>>(), ["p", "c", "g"].into_iter().collect());
+        assert_eq!(
+            deleted.iter().map(|v| v["id"].as_str().unwrap()).collect::<std::collections::BTreeSet<_>>(),
+            ["p", "c", "g"].into_iter().collect()
+        );
         let after = replica.state_json().unwrap();
         let reread = kition_kdm::reread::diff_read_again(&schema, &before, &after).to_json();
         assert_eq!(reread["deleted"], changes["deleted"]);

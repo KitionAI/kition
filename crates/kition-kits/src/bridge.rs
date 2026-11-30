@@ -110,7 +110,12 @@ pub struct Bridge {
 
 impl Default for Bridge {
     fn default() -> Self {
-        Self { sessions: Mutex::default(), next_request: AtomicU64::default(), revisions: Mutex::default(), changes: tokio::sync::broadcast::channel(256).0 }
+        Self {
+            sessions: Mutex::default(),
+            next_request: AtomicU64::default(),
+            revisions: Mutex::default(),
+            changes: tokio::sync::broadcast::channel(256).0,
+        }
     }
 }
 

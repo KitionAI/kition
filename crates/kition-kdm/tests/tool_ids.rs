@@ -121,7 +121,8 @@ fn a_reply_shows_references_by_tool_id_and_leaves_member_names_and_words_alone()
     let mut replica = Replica::create(Arc::new(Schema::parse(&schema.to_string()).unwrap()), DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
     let clip = replica
         .transact(&Origin::system("open"), |tx| {
-            let project = tx.create_with_id("Project", &kition_kdm::ObjectId::from_string("project"), json!({"key":"main"}).as_object().unwrap().clone())?;
+            let project =
+                tx.create_with_id("Project", &kition_kdm::ObjectId::from_string("project"), json!({"key":"main"}).as_object().unwrap().clone())?;
             let clip = tx.create("Clip", json!({"key":3}).as_object().unwrap().clone())?;
             tx.list_insert(&project, "clips", 0, &clip)?;
             Ok(clip)

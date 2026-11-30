@@ -636,8 +636,10 @@ impl GrantStore {
             let parent = match folder {
                 None => workspace.clone(),
                 Some(id) => {
-                    let choice =
-                        session.choices.get(id).ok_or_else(|| FileError::NotGranted("this choice was not offered to this session, or it expired".into()))?;
+                    let choice = session
+                        .choices
+                        .get(id)
+                        .ok_or_else(|| FileError::NotGranted("this choice was not offered to this session, or it expired".into()))?;
                     if choice.kind != Kind::Folder {
                         return Err(FileError::BadParams("this choice is not a folder".into()));
                     }
@@ -708,8 +710,10 @@ impl GrantStore {
         let workspace = self.workspace()?.to_path_buf();
         let (path, kind) = self.with_session(session, principal, |_, session| {
             session.choices.retain(|_, choice| choice.offered.elapsed() <= CHOICE_LIFETIME);
-            let choice =
-                session.choices.get(choice).ok_or_else(|| FileError::NotGranted("this choice was not offered to this session, or it expired".into()))?;
+            let choice = session
+                .choices
+                .get(choice)
+                .ok_or_else(|| FileError::NotGranted("this choice was not offered to this session, or it expired".into()))?;
             Ok((choice.path.clone(), choice.kind))
         })?;
         let (path, kind) = match name {
@@ -734,7 +738,14 @@ impl GrantStore {
 
     /// `files/create`: a handle with right `create` on a new file, beside the session's document
     /// or in a granted folder, under an unused name (FA7, FA15). The file appears when committed.
-    pub fn create(&self, session: &str, principal: &str, suggested_name: &str, mime: Option<&str>, folder: Option<&str>) -> Result<FileStat, FileError> {
+    pub fn create(
+        &self,
+        session: &str,
+        principal: &str,
+        suggested_name: &str,
+        mime: Option<&str>,
+        folder: Option<&str>,
+    ) -> Result<FileStat, FileError> {
         self.with_session(session, principal, |_, session| {
             let parent = match folder {
                 Some(handle) => {
@@ -827,7 +838,8 @@ impl GrantStore {
                 if !session.may_read(&name, &accept) {
                     continue;
                 }
-                let Some(metadata) = still_inside(&workspace, &path).and_then(|real| std::fs::metadata(real).ok()).filter(std::fs::Metadata::is_file) else {
+                let Some(metadata) = still_inside(&workspace, &path).and_then(|real| std::fs::metadata(real).ok()).filter(std::fs::Metadata::is_file)
+                else {
                     continue;
                 };
                 let grant = Grant {
@@ -947,7 +959,11 @@ impl GrantStore {
             }
             let exists = std::fs::symlink_metadata(&path).is_ok();
             if rights.contains(&Right::Create) == exists {
-                return Err(if exists { FileError::Conflict("a file with this name exists; create never replaces one".into()) } else { unavailable() });
+                return Err(if exists {
+                    FileError::Conflict("a file with this name exists; create never replaces one".into())
+                } else {
+                    unavailable()
+                });
             }
             if rights.contains(&Right::Write) && session.read_only {
                 return Err(FileError::NotAllowed("a read-only session replaces no file".into()));
@@ -999,7 +1015,14 @@ impl GrantStore {
     }
 
     /// `storage.new` beside the document of handle `document` (`documentId` in the request).
-    pub fn create_beside(&self, session: &str, principal: &str, suggested_name: &str, mime: Option<&str>, document: &str) -> Result<FileStat, FileError> {
+    pub fn create_beside(
+        &self,
+        session: &str,
+        principal: &str,
+        suggested_name: &str,
+        mime: Option<&str>,
+        document: &str,
+    ) -> Result<FileStat, FileError> {
         self.with_session(session, principal, |_, session| {
             let parent = session.granted(document)?.path.parent().map(Path::to_path_buf).ok_or(FileError::Io)?;
             let suggested = sanitize_file_name(suggested_name);
@@ -1265,7 +1288,10 @@ pub fn sanitize_file_name(suggested: &str) -> String {
     let base = name[..base_end].to_owned();
     let reserved = matches!(base.to_ascii_lowercase().as_str(), "con" | "prn" | "aux" | "nul") || {
         let lower = base.to_ascii_lowercase();
-        (lower.starts_with("com") || lower.starts_with("lpt")) && lower.len() == 4 && lower.as_bytes()[3].is_ascii_digit() && lower.as_bytes()[3] != b'0'
+        (lower.starts_with("com") || lower.starts_with("lpt"))
+            && lower.len() == 4
+            && lower.as_bytes()[3].is_ascii_digit()
+            && lower.as_bytes()[3] != b'0'
     };
     if reserved {
         name = format!("{base}_{}", &name[base_end..]);
@@ -1296,8 +1322,12 @@ pub fn unused_name(name: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
 
 /// An unused name in `folder`, skipping names this session's uncommitted creates hold.
 fn free_name(session: &Session, folder: &Path, suggested: &str) -> Result<String, FileError> {
-    let reserved: Vec<&PathBuf> =
-        session.grants.values().filter(|grant| grant.kind == Kind::File && grant.has(Right::Create) && !grant.committed).map(|grant| &grant.path).collect();
+    let reserved: Vec<&PathBuf> = session
+        .grants
+        .values()
+        .filter(|grant| grant.kind == Kind::File && grant.has(Right::Create) && !grant.committed)
+        .map(|grant| &grant.path)
+        .collect();
     unused_name(suggested, |candidate| {
         let path = folder.join(candidate);
         reserved.contains(&&path) || std::fs::symlink_metadata(&path).is_ok()

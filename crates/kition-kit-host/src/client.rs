@@ -425,7 +425,8 @@ mod control_tests {
         let (client, _peer) = tokio::io::duplex(1);
         let (reader, writer) = tokio::io::split(client);
         let client = KitClient::new(Box::new(reader), Box::new(writer));
-        let result = tokio::time::timeout(Duration::from_secs(2), client.request("kit.ping", json!({}), Some(Duration::from_millis(10)))).await.unwrap();
+        let result =
+            tokio::time::timeout(Duration::from_secs(2), client.request("kit.ping", json!({}), Some(Duration::from_millis(10)))).await.unwrap();
         assert!(matches!(result, Err(ClientError::Timeout(_))));
         assert!(client.pending().is_empty());
     }

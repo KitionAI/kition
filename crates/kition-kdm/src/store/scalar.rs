@@ -175,7 +175,9 @@ impl Scalar {
             Self::Int(integer) => Value::from(*integer),
             Self::Big(integer) => Value::from(*integer),
             Self::Float(float) => Number::from_f64(*float).map_or(Value::Null, Value::Number),
-            Self::Short { .. } | Self::Uuid(_) | Self::Pair(_) | Self::Str(_) => Value::String(self.with_str(|text| text.unwrap_or_default().to_owned())),
+            Self::Short { .. } | Self::Uuid(_) | Self::Pair(_) | Self::Str(_) => {
+                Value::String(self.with_str(|text| text.unwrap_or_default().to_owned()))
+            }
             Self::Json(text) => serde_json::from_str(text).unwrap_or(Value::Null),
             Self::Deep(value) => (**value).clone(),
         }
@@ -202,7 +204,9 @@ impl Scalar {
             (Self::Null, Value::Null) => true,
             (Self::Bool(a), Value::Bool(b)) => a == b,
             (Self::Int(_) | Self::Big(_) | Self::Float(_), Value::Number(number)) => *self == Self::from_number(number),
-            (Self::Short { .. } | Self::Uuid(_) | Self::Pair(_) | Self::Str(_), Value::String(text)) => self.with_str(|held| held == Some(text.as_str())),
+            (Self::Short { .. } | Self::Uuid(_) | Self::Pair(_) | Self::Str(_), Value::String(text)) => {
+                self.with_str(|held| held == Some(text.as_str()))
+            }
             (Self::Json(held), Value::Array(_) | Value::Object(_)) => serde_json::from_str::<Value>(held).is_ok_and(|held| held == *value),
             (Self::Deep(held), _) => **held == *value,
             _ => false,

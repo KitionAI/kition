@@ -90,12 +90,16 @@ pub fn route(schema: &Schema, view: &View, root: &str, operation: &Value) -> Res
         let (parent, field) = destination.rsplit_once('.').ok_or_else(|| invalid("a projected destination names parent.field"))?;
         let parent = if parent == "root" { root } else { parent };
         let object = member(&view.state, "objects").get(parent).ok_or_else(|| invalid("projected destination is unavailable"))?;
-        let parent_def =
-            member(object, "$type").as_str().and_then(|ty| schema.types.get(ty)).ok_or_else(|| invalid("projected destination type is unavailable"))?;
+        let parent_def = member(object, "$type")
+            .as_str()
+            .and_then(|ty| schema.types.get(ty))
+            .ok_or_else(|| invalid("projected destination type is unavailable"))?;
         let field_def = parent_def
             .fields
             .get(field)
-            .filter(|def| (matches!(def.kind, FieldKind::List | FieldKind::Tree) || def.kind == FieldKind::Ref && def.owns) && def.of.as_deref() == Some(&ty))
+            .filter(|def| {
+                (matches!(def.kind, FieldKind::List | FieldKind::Tree) || def.kind == FieldKind::Ref && def.owns) && def.of.as_deref() == Some(&ty)
+            })
             .ok_or_else(|| invalid("projected destination must own the object's type"))?;
         if field_def.read_only || parent_def.object_read_only(|field| object.get(field).cloned()) {
             return Err(BatchError::new(BatchErrorCode::ReadOnly, None, "the projected container is read-only"));
@@ -168,11 +172,19 @@ impl View {
         let stored = state.get_mut("objects").and_then(Value::as_object_mut).ok_or_else(|| invalid("missing model objects"))?;
         let mut objects = BTreeMap::new();
         for object in projected {
-            if object.id.is_empty() || object.id == "root" || object.id.starts_with('$') || stored.contains_key(&object.id) || objects.contains_key(&object.id)
+            if object.id.is_empty()
+                || object.id == "root"
+                || object.id.starts_with('$')
+                || stored.contains_key(&object.id)
+                || objects.contains_key(&object.id)
             {
                 return Err(invalid(format!("projected id `{}` is reserved, duplicated or shadows a stored object", object.id)));
             }
-            let def = schema.types.get(&object.ty).filter(|def| def.projected).ok_or_else(|| invalid(format!("`{}` is not a projected type", object.ty)))?;
+            let def = schema
+                .types
+                .get(&object.ty)
+                .filter(|def| def.projected)
+                .ok_or_else(|| invalid(format!("`{}` is not a projected type", object.ty)))?;
             for (field, value) in &object.fields {
                 let field_def = def.fields.get(field).ok_or_else(|| invalid(format!("unknown projected field `{}.{field}`", object.ty)))?;
                 let valid = match field_def.kind {
@@ -216,7 +228,8 @@ impl View {
                     return Err(invalid("only projected trees take a parent node"));
                 }
                 if let Some(node) = &at.node {
-                    let placement = objects.get(node).and_then(|object| object.at.as_ref()).ok_or_else(|| invalid("projected tree parent is unavailable"))?;
+                    let placement =
+                        objects.get(node).and_then(|object| object.at.as_ref()).ok_or_else(|| invalid("projected tree parent is unavailable"))?;
                     if placement.parent != at.parent || placement.field != at.field {
                         return Err(invalid("projected tree parent belongs to another container"));
                     }
@@ -273,7 +286,9 @@ impl View {
 
     pub fn load(&self, root: Option<&ObjectId>, target: &str, fields: Option<&Value>) -> Result<Value, BatchError> {
         let id = if target == "root" { root.map(ToString::to_string).unwrap_or_default() } else { target.to_owned() };
-        let object = member(&self.state, "objects").get(&id).ok_or_else(|| BatchError::new(BatchErrorCode::NotFound, None, format!("no object `{target}`")))?;
+        let object = member(&self.state, "objects")
+            .get(&id)
+            .ok_or_else(|| BatchError::new(BatchErrorCode::NotFound, None, format!("no object `{target}`")))?;
         let wanted: Vec<_> = match fields {
             None | Some(Value::Null) => {
                 object.as_object().into_iter().flatten().filter(|(name, _)| name.as_str() != "$type").map(|(name, _)| name.clone()).collect()
@@ -287,7 +302,8 @@ impl View {
         for field in wanted {
             loaded.insert(field.clone(), object.get(&field).cloned().ok_or_else(|| invalid(format!("unknown field `{field}`")))?);
         }
-        let mut answer = Map::from_iter([("id".into(), json!(id)), ("type".into(), member(object, "$type").clone()), ("fields".into(), json!(loaded))]);
+        let mut answer =
+            Map::from_iter([("id".into(), json!(id)), ("type".into(), member(object, "$type").clone()), ("fields".into(), json!(loaded))]);
         if let Some(object) = self.objects.get(&id) {
             answer.insert("projected".into(), json!(true));
             if let Some(at) = &object.at {

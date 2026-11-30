@@ -634,8 +634,14 @@ impl Replica {
             .log
             .after(seq)
             .map(|entry| {
-                Change { seq: entry.seq, actor: entry.actor, origin: entry.origin.clone(), schema_version: entry.schema_version, ops: entry.ops.forward() }
-                    .to_json()
+                Change {
+                    seq: entry.seq,
+                    actor: entry.actor,
+                    origin: entry.origin.clone(),
+                    schema_version: entry.schema_version,
+                    ops: entry.ops.forward(),
+                }
+                .to_json()
             })
             .collect();
         let after_actor = self.log.get(seq).map_or(Value::Null, |entry| Value::String(format!("{:016x}", entry.actor.get())));
@@ -669,7 +675,8 @@ impl Replica {
         let schema = Arc::clone(&self.schema);
         let read = content::read(bytes, "KDM changes", &schema)?;
         let top = read.top.as_ref();
-        let doc_id = top.and_then(|top| top.get("docId")).and_then(Value::as_str).ok_or_else(|| KdmError::Encoding("not KDM changes: no `docId`".into()))?;
+        let doc_id =
+            top.and_then(|top| top.get("docId")).and_then(Value::as_str).ok_or_else(|| KdmError::Encoding("not KDM changes: no `docId`".into()))?;
         let doc_id = DocId::parse(doc_id)?;
         if doc_id != self.store.doc_id {
             return Err(KdmError::WrongDocument { expected: self.store.doc_id.to_string(), found: doc_id.to_string() });
@@ -694,7 +701,8 @@ impl Replica {
         if after > self.seq {
             return Err(KdmError::Stale(format!("the changes follow version {after}; this replica is at {}", self.seq)));
         }
-        let after_actor = value.get("after").and_then(|after| after.get("actor")).and_then(Value::as_str).and_then(|hex| u64::from_str_radix(hex, 16).ok());
+        let after_actor =
+            value.get("after").and_then(|after| after.get("actor")).and_then(Value::as_str).and_then(|hex| u64::from_str_radix(hex, 16).ok());
         if let (Some(theirs), Some(mine)) = (after_actor, self.log.get(after))
             && theirs != mine.actor.get()
         {
@@ -955,8 +963,9 @@ impl Replica {
                 cancelled.push(part.seq);
             }
             merge_undo_touches(&mut touches, &step.touches);
-            let changed =
-                kept || self.digest(&step.touches) != before || applied.get(start..).is_some_and(|ops| ops.iter().any(|op| touches_outside(op, &step.touches)));
+            let changed = kept
+                || self.digest(&step.touches) != before
+                || applied.get(start..).is_some_and(|ops| ops.iter().any(|op| touches_outside(op, &step.touches)));
             if !changed {
                 outcome.passed.push(step.touches.clone());
             }
@@ -1180,7 +1189,11 @@ impl Replica {
     /// for an earlier one).
     pub fn fork_at(&self, version: &Version, actor: ActorId) -> Result<Replica> {
         if !self.version().includes(version) {
-            return Err(KdmError::InvalidValue { ty: "$draft".into(), field: "version".into(), reason: "names changes this replica does not have".into() });
+            return Err(KdmError::InvalidValue {
+                ty: "$draft".into(),
+                field: "version".into(),
+                reason: "names changes this replica does not have".into(),
+            });
         }
         let Some((_, seq)) = version.0 else { return Err(KdmError::HistoryMissing(BEFORE_LOG.into())) };
         if seq == self.seq {
@@ -1228,7 +1241,11 @@ impl Replica {
     /// `doc_id` equal to this document's.
     pub fn copy_as_new_document(&self, doc_id: DocId, actor: ActorId) -> Result<Replica> {
         if doc_id == self.store.doc_id {
-            return Err(KdmError::InvalidValue { ty: "$copy".into(), field: "docId".into(), reason: "is this document's; a copy needs a new one".into() });
+            return Err(KdmError::InvalidValue {
+                ty: "$copy".into(),
+                field: "docId".into(),
+                reason: "is this document's; a copy needs a new one".into(),
+            });
         }
         let mut store = self.store.clone();
         store.doc_id = doc_id;
@@ -1344,7 +1361,8 @@ impl Replica {
     /// this document and line and not ahead of this replica.
     fn draft_ops(&self, changes: &[u8]) -> Result<(u64, Vec<Op>)> {
         let value = content::parse(changes, "KDM changes")?;
-        let doc_id = DocId::parse(value.get("docId").and_then(Value::as_str).ok_or_else(|| KdmError::Encoding("not KDM changes: no `docId`".into()))?)?;
+        let doc_id =
+            DocId::parse(value.get("docId").and_then(Value::as_str).ok_or_else(|| KdmError::Encoding("not KDM changes: no `docId`".into()))?)?;
         if doc_id != self.store.doc_id {
             return Err(KdmError::WrongDocument { expected: self.store.doc_id.to_string(), found: doc_id.to_string() });
         }
@@ -1565,10 +1583,15 @@ impl Replica {
     /// with these writes, now changes nothing (the kit's repair took back all the merge did) and
     /// was dropped: [`Replica::undo_depth`] is then what it was before the merge, and a kit that
     /// keeps an undo label per step keeps none for it. The changes stay in the log either way.
-    pub fn transact_in_step<R>(&mut self, scope: UndoScope, origin: &Origin, f: impl FnOnce(&mut Tx<'_>) -> Result<R>) -> Result<(R, Option<UndoScope>)> {
+    pub fn transact_in_step<R>(
+        &mut self,
+        scope: UndoScope,
+        origin: &Origin,
+        f: impl FnOnce(&mut Tx<'_>) -> Result<R>,
+    ) -> Result<(R, Option<UndoScope>)> {
         let newest = self.seq;
-        let joinable =
-            self.log.get(newest).is_some() && self.undo.get(scope).undo.last().is_some_and(|step| step.parts.last().is_some_and(|part| part.seq == newest));
+        let joinable = self.log.get(newest).is_some()
+            && self.undo.get(scope).undo.last().is_some_and(|step| step.parts.last().is_some_and(|part| part.seq == newest));
         if !joinable {
             return Err(KdmError::InvalidValue {
                 ty: "$undo".into(),

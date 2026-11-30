@@ -266,7 +266,12 @@ fn host_service_shapes_match_the_schema() {
 fn notification_shapes_match_the_schema() {
     round_trip(
         "progressParams",
-        &ProgressParams { token: kition_kit_process_protocol::RequestId::String("job-1".into()), title: "Rendering".into(), fraction: Some(0.5), done: false },
+        &ProgressParams {
+            token: kition_kit_process_protocol::RequestId::String("job-1".into()),
+            title: "Rendering".into(),
+            fraction: Some(0.5),
+            done: false,
+        },
     );
     round_trip("logParams", &LogParams { level: LogLevel::Warn, message: "slow GPU".into() });
 }

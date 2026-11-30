@@ -204,8 +204,11 @@ async fn scenarios() {
     for file in ["a.example", "b.example"] {
         std::fs::write(workspace.path().join(file), "original").unwrap();
     }
-    let limits = kition_kits::control::Limits { call_timeout: Duration::from_secs(3), idle_timeout: Duration::from_secs(2), memory_limit_bytes: None };
-    let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(definition, Some(std::env::current_exe().unwrap()))]).with_limits(limits).unwrap();
+    let limits =
+        kition_kits::control::Limits { call_timeout: Duration::from_secs(3), idle_timeout: Duration::from_secs(2), memory_limit_bytes: None };
+    let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(definition, Some(std::env::current_exe().unwrap()))])
+        .with_limits(limits)
+        .unwrap();
     let a = kits.open(Caller::Agent, "a.example").await.unwrap();
     let b = kits.open(Caller::Agent, "b.example").await.unwrap();
     assert_ne!(a.document_id, b.document_id, "process-local ids must never collide");
@@ -221,8 +224,10 @@ async fn scenarios() {
         result = &mut slow => panic!("slow request ended before progress: {result:?}"),
     };
     assert_eq!(progress.title, "Waiting");
-    let b_saved =
-        kits.execute(Caller::Agent, "kit.example", &b.document_id, "append", serde_json::Map::from_iter([("text".into(), json!(" edited"))])).await.unwrap();
+    let b_saved = kits
+        .execute(Caller::Agent, "kit.example", &b.document_id, "append", serde_json::Map::from_iter([("text".into(), json!(" edited"))]))
+        .await
+        .unwrap();
     assert_eq!(b_saved.document.unwrap().summary, "original edited", "a hung document must not block another");
     cancel.send(true).unwrap();
     assert!(matches!(slow.await, Err(KitError::Cancelled)));
@@ -250,7 +255,8 @@ async fn scenarios() {
     assert_ne!(restored.details["pid"], b.details["pid"]);
     kits.shutdown().await;
     let memory_limits = kition_kits::control::Limits { memory_limit_bytes: Some(512 * 1024 * 1024), ..limits };
-    let limited = KitManager::new(Some(workspace.path().to_path_buf()), vec![(definition, Some(std::env::current_exe().unwrap()))]).with_limits(memory_limits);
+    let limited =
+        KitManager::new(Some(workspace.path().to_path_buf()), vec![(definition, Some(std::env::current_exe().unwrap()))]).with_limits(memory_limits);
     if cfg!(target_os = "linux") {
         let limited = limited.unwrap();
         let document = limited.open(Caller::User, "a.example").await.unwrap();

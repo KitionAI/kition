@@ -35,7 +35,8 @@ fn base() -> Store {
     let schema = schema();
     let mut store = Store::new(DocId::new(), "kit.content".into(), 1);
     let board =
-        Object::from_content(json!({ "$type": "Board", "title": "Q4", "notes": "hello world", "vars": { "gap": 8 } }).as_object().unwrap(), &schema).unwrap();
+        Object::from_content(json!({ "$type": "Board", "title": "Q4", "notes": "hello world", "vars": { "gap": 8 } }).as_object().unwrap(), &schema)
+            .unwrap();
     let mut ops = vec![Op::Create { id: id("b1"), object: Box::new(board), trees: Vec::new() }];
     for (index, (page_id, name)) in [("p1", "One"), ("p2", "Two"), ("p3", "Three")].into_iter().enumerate() {
         ops.push(Op::Create { id: id(page_id), object: page(json!({ "name": name })), trees: Vec::new() });
@@ -92,7 +93,10 @@ fn operations() -> Vec<(&'static str, Op)> {
         ("text delete across runs", Op::TextDelete { id: id("p1"), field: field("body"), index: 3, count: 3, was: Vec::new() }),
         ("text delete all", Op::TextDelete { id: id("b1"), field: field("notes"), index: 0, count: 11, was: Vec::new() }),
         ("text mark", Op::TextMark { id: id("p1"), field: field("body"), start: 0, end: 6, key: "bold".into(), value: json!(true), was: Vec::new() }),
-        ("text unmark", Op::TextMark { id: id("p1"), field: field("body"), start: 0, end: 7, key: "bold".into(), value: Value::Null, was: Vec::new() }),
+        (
+            "text unmark",
+            Op::TextMark { id: id("p1"), field: field("body"), start: 0, end: 7, key: "bold".into(), value: Value::Null, was: Vec::new() },
+        ),
         (
             "text mark another key",
             Op::TextMark { id: id("p1"), field: field("body"), start: 2, end: 6, key: "link".into(), value: json!("x"), was: Vec::new() },
@@ -107,7 +111,10 @@ fn operations() -> Vec<(&'static str, Op)> {
         ("tree create", Op::TreeCreate { id: id("b1"), field: field("outline"), node: id("p9"), parent: Some(id("p3")), index: None }),
         ("tree create first", Op::TreeCreate { id: id("b1"), field: field("outline"), node: id("p9"), parent: None, index: Some(0) }),
         ("tree move to the roots", Op::TreeMove { id: id("b1"), field: field("outline"), node: id("p2"), parent: None, index: Some(0), was: None }),
-        ("tree move under another", Op::TreeMove { id: id("b1"), field: field("outline"), node: id("p3"), parent: Some(id("p2")), index: None, was: None }),
+        (
+            "tree move under another",
+            Op::TreeMove { id: id("b1"), field: field("outline"), node: id("p3"), parent: Some(id("p2")), index: None, was: None },
+        ),
         ("tree move among siblings", Op::TreeMove { id: id("b1"), field: field("outline"), node: id("p1"), parent: None, index: Some(1), was: None }),
         ("tree delete", Op::TreeDelete { id: id("b1"), field: field("outline"), node: id("p2"), was: None }),
         ("schema version", Op::SchemaVersion { version: 2, was: 0 }),
@@ -136,8 +143,10 @@ fn a_change_applied_then_inverted_gives_back_the_state() {
     let schema = schema();
     let mut store = base();
     let before = store.clone();
-    let applied = store
-        .apply_all(operations().into_iter().map(|(_, op)| op).filter(|op| !matches!(op, Op::Delete { .. } | Op::Create { .. })).take(12).collect(), &schema);
+    let applied = store.apply_all(
+        operations().into_iter().map(|(_, op)| op).filter(|op| !matches!(op, Op::Delete { .. } | Op::Create { .. })).take(12).collect(),
+        &schema,
+    );
     // Some of them conflict with each other once the earlier ones applied; the change is
     // refused whole, or applies whole.
     match applied {
@@ -194,7 +203,10 @@ fn an_operation_whose_preconditions_fail_changes_nothing() {
         ("list move of another item", Op::ListMove { id: id("b1"), field: field("pages"), from: 1, to: 0, item: Some(id("p1")) }),
         ("map set on a list", Op::MapSet { id: id("b1"), field: field("pages"), key: "k".into(), value: Some(json!(1)), was: None }),
         ("tree create of a node it holds", Op::TreeCreate { id: id("b1"), field: field("outline"), node: id("p2"), parent: None, index: None }),
-        ("tree create under a missing parent", Op::TreeCreate { id: id("b1"), field: field("outline"), node: id("p9"), parent: Some(id("p8")), index: None }),
+        (
+            "tree create under a missing parent",
+            Op::TreeCreate { id: id("b1"), field: field("outline"), node: id("p9"), parent: Some(id("p8")), index: None },
+        ),
         ("tree create beyond the siblings", Op::TreeCreate { id: id("b1"), field: field("outline"), node: id("p9"), parent: None, index: Some(3) }),
         (
             "tree move into its own subtree",
@@ -269,7 +281,10 @@ fn a_text_insert_takes_the_marks_of_its_neighbours_by_their_expand() {
     assert!(matches!(&applied, Op::TextInsert { marks: Some(marks), .. } if marks.is_empty()));
     // A link (expand none) does not grow at its end, but text typed inside it is linked.
     store
-        .apply(Op::TextMark { id: id("p1"), field: Name::from("body"), start: 0, end: 4, key: "link".into(), value: json!("u"), was: Vec::new() }, &schema)
+        .apply(
+            Op::TextMark { id: id("p1"), field: Name::from("body"), start: 0, end: 4, key: "link".into(), value: json!("u"), was: Vec::new() },
+            &schema,
+        )
         .unwrap();
     let at_end = store.apply(Op::TextInsert { id: id("p1"), field: Name::from("body"), index: 4, text: "-".into(), marks: None }, &schema).unwrap();
     assert!(matches!(&at_end, Op::TextInsert { marks: Some(marks), .. } if marks.is_empty()));
@@ -387,7 +402,8 @@ fn a_change_reads_back_from_its_json() {
         })
         .collect();
     assert_eq!(ops.len(), operations().len());
-    let change = Change { seq: 7, actor: ActorId::from_u64(42).unwrap(), origin: Origin::agent("agent:test").with_label("edit"), schema_version: 2, ops };
+    let change =
+        Change { seq: 7, actor: ActorId::from_u64(42).unwrap(), origin: Origin::agent("agent:test").with_label("edit"), schema_version: 2, ops };
     let json = change.to_json();
     let text = json.to_string();
     let read = Change::from_json(&serde_json::from_str(&text).unwrap(), &schema).expect("reads back");

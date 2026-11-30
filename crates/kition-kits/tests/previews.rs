@@ -127,7 +127,11 @@ async fn a_declared_render_command_draws_the_preview_at_the_asked_scale_and_size
     let sent = runs.lock().unwrap_or_else(|err| panic!("{err}")).clone();
     let step = &sent[0]["steps"][0];
     assert_eq!(step["command"], "file.render");
-    assert_eq!(step["params"], json!({ "target": { "path": "layer:4" }, "scale": 2, "maxSize": 300 }), "the render command gets target, scale, and maxSize");
+    assert_eq!(
+        step["params"],
+        json!({ "target": { "path": "layer:4" }, "scale": 2, "maxSize": 300 }),
+        "the render command gets target, scale, and maxSize"
+    );
     assert_eq!(sent[0]["save"], false, "a preview is never saved");
 }
 
@@ -255,7 +259,10 @@ async fn the_screenshot_preview_takes_the_call_s_scale_and_max_size_and_refuses_
     let (sharp, blunt) = (kit("sharp", None), kit("blunt", None));
     let kits = KitManager::new(
         Some(workspace.path().to_path_buf()),
-        vec![(sharp, Some(as_kit_with(bin.path(), &mock, "sharp", "KITION_KIT_MOCK_MAX_SCALE=2"))), (blunt, Some(as_kit(bin.path(), &mock, "blunt")))],
+        vec![
+            (sharp, Some(as_kit_with(bin.path(), &mock, "sharp", "KITION_KIT_MOCK_MAX_SCALE=2"))),
+            (blunt, Some(as_kit(bin.path(), &mock, "blunt"))),
+        ],
     );
 
     let shot = |input: Value| previewed(&kits, "sharp_inspect", input);
@@ -280,7 +287,10 @@ async fn the_screenshot_preview_takes_the_call_s_scale_and_max_size_and_refuses_
     for words in ["`target`", r#"{"path":"layer:4"}"#, "without `target`", "`agent.render`"] {
         assert!(untargeted.message.contains(words), "names {words}: {}", untargeted.message);
     }
-    assert!(inspect(&kits, "blunt_inspect", json!({ "path": "a.blunt", "target": { "path": "layer:4" } })).await.is_ok(), "without a preview it answers");
+    assert!(
+        inspect(&kits, "blunt_inspect", json!({ "path": "a.blunt", "target": { "path": "layer:4" } })).await.is_ok(),
+        "without a preview it answers"
+    );
     kits.shutdown().await;
 }
 

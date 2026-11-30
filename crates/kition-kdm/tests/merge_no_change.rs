@@ -202,7 +202,10 @@ fn a_write_joins_only_the_step_of_the_newest_change() {
     let refused = live.transact_in_step(UndoScope::Person, &Origin::system("view repair"), |tx| tx.set(&cube, "y", json!(7)));
     assert!(matches!(refused, Err(KdmError::InvalidValue { .. })), "no step at all");
     live.transact(&person(), |tx| tx.set(&cube, "x", json!(1))).unwrap();
-    assert!(live.transact_in_step(UndoScope::Agent, &Origin::system("view repair"), |tx| tx.set(&cube, "y", json!(7))).is_err(), "no step of that scope");
+    assert!(
+        live.transact_in_step(UndoScope::Agent, &Origin::system("view repair"), |tx| tx.set(&cube, "y", json!(7))).is_err(),
+        "no step of that scope"
+    );
     live.transact(&Origin::system("other"), |tx| tx.set(&page, "title", json!("System"))).unwrap();
     let version = live.version();
     let refused = live.transact_in_step(UndoScope::Person, &Origin::system("view repair"), |tx| tx.set(&cube, "y", json!(7)));

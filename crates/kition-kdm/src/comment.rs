@@ -281,10 +281,12 @@ mod tests {
     fn threads_sort_by_when_they_opened_and_other_types_are_refused() {
         let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
         let object = ObjectId::from_string("root");
-        let (late, _) =
-            doc.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "late", "2026-10-19T11:00:00Z"))).unwrap();
-        let (early, _) =
-            doc.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "early", "2026-10-19T09:00:00Z"))).unwrap();
+        let (late, _) = doc
+            .transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "late", "2026-10-19T11:00:00Z")))
+            .unwrap();
+        let (early, _) = doc
+            .transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "early", "2026-10-19T09:00:00Z")))
+            .unwrap();
         assert_eq!(threads(&doc).unwrap().iter().map(|thread| thread.id.clone()).collect::<Vec<_>>(), vec![early, late.clone()]);
         // A comment is not a thread.
         let comment = doc.list(&late, "comments").unwrap().remove(0);
@@ -294,8 +296,9 @@ mod tests {
 
     #[test]
     fn a_schema_without_comments_has_none_and_refuses_to_add_one() {
-        let schema =
-            Arc::new(Schema::parse(r#"{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": { "Doc": { "fields": {} } } }"#).unwrap());
+        let schema = Arc::new(
+            Schema::parse(r#"{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": { "Doc": { "fields": {} } } }"#).unwrap(),
+        );
         let mut replica = Replica::create(schema, DocId::new(), ActorId::random()).unwrap();
         assert!(threads(&replica).unwrap().is_empty());
         let object = ObjectId::from_string("root");

@@ -50,7 +50,10 @@ fn as_kit(dir: &Path, mock: &Path, name: &str) -> PathBuf {
     let script = dir.join(format!("kition-{name}-mock.sh"));
     std::fs::write(
         &script,
-        format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_VERSION=0.3.1 KITION_KIT_MOCK_PARTS=stack exec '{}' \"$@\"\n", mock.display()),
+        format!(
+            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_VERSION=0.3.1 KITION_KIT_MOCK_PARTS=stack exec '{}' \"$@\"\n",
+            mock.display()
+        ),
     )
     .unwrap_or_else(|err| panic!("{err}"));
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap_or_else(|err| panic!("{err}"));
@@ -85,7 +88,8 @@ async fn named_json_resources_report_rename_deletion_and_reassignment() {
                 if outside {
                     f.write_outside(&changed.to_string());
                 } else {
-                    f.ok(OTHER, "batch", json!({ "ops": [{ "op": "set", "target": "image", "field": "resources", "value": changed["resources"] }] })).await;
+                    f.ok(OTHER, "batch", json!({ "ops": [{ "op": "set", "target": "image", "field": "resources", "value": changed["resources"] }] }))
+                        .await;
                 }
                 let before = f.read();
                 let answer = f
@@ -137,7 +141,8 @@ async fn tree_delete_requires_child_first_and_its_receipt_agrees_with_reread() {
     ] }),
         )
         .await;
-    let ids: std::collections::BTreeSet<u64> = receipt["changes"]["deleted"].as_array().unwrap().iter().map(|item| item["id"].as_u64().unwrap()).collect();
+    let ids: std::collections::BTreeSet<u64> =
+        receipt["changes"]["deleted"].as_array().unwrap().iter().map(|item| item["id"].as_u64().unwrap()).collect();
     assert_eq!(ids, std::collections::BTreeSet::from([2, 3, 4, 5]), "{receipt}");
     assert!(receipt["changes"]["changed"].as_array().unwrap().iter().all(|change| change["fields"] == json!(["~layerCount"])), "{receipt}");
     assert_eq!(serde_json::from_str::<Value>(&f.read()).unwrap()["layers"].as_array().unwrap().len(), 2);
@@ -348,7 +353,8 @@ fn group_of(layers: &mut Value) -> &mut Vec<Value> {
 async fn an_index_under_a_group_is_refused_after_an_insert_below_it() {
     // The conflict names the layer "#2" named at `basis` and where it is now.
     if let Some((refused, _)) = after(Change::Agent(add(10, Some(2), Some(0))), by_index(2, Some(2), 50.0)).await {
-        let conflict = refused["conflicts"].as_array().and_then(|all| all.iter().find(|conflict| conflict["id"] == 4)).unwrap_or_else(|| panic!("{refused}"));
+        let conflict =
+            refused["conflicts"].as_array().and_then(|all| all.iter().find(|conflict| conflict["id"] == 4)).unwrap_or_else(|| panic!("{refused}"));
         assert_eq!(conflict["reason"], "relocated", "{refused}");
         assert_eq!(conflict["now"], json!({ "parent": "2", "field": "layers", "index": 2, "spelled": "#3" }), "{refused}");
         assert_eq!(conflict["place"]["under"], json!([3]), "\"#2\" names layer 3 now: {refused}");
@@ -356,14 +362,17 @@ async fn an_index_under_a_group_is_refused_after_an_insert_below_it() {
         panic!("the write was expected to be refused");
     }
     refused(Change::Agent(add(10, Some(2), Some(0))), by_index(2, Some(2), 50.0)).await;
-    refused(Change::Outside(|layers| group_of(layers).insert(0, json!({ "id": 10, "name": "new", "opacity": 100 }))), by_index(2, Some(2), 50.0)).await;
+    refused(Change::Outside(|layers| group_of(layers).insert(0, json!({ "id": 10, "name": "new", "opacity": 100 }))), by_index(2, Some(2), 50.0))
+        .await;
 }
 
 #[tokio::test]
 async fn an_index_at_the_top_level_is_refused_after_an_insert_below_it() {
     refused(Change::Agent(add(10, None, Some(0))), by_index(2, None, 50.0)).await;
     refused(
-        Change::Outside(|layers| layers.as_array_mut().unwrap_or_else(|| panic!("layers")).insert(0, json!({ "id": 10, "name": "new", "opacity": 100 }))),
+        Change::Outside(|layers| {
+            layers.as_array_mut().unwrap_or_else(|| panic!("layers")).insert(0, json!({ "id": 10, "name": "new", "opacity": 100 }))
+        }),
         by_index(2, None, 50.0),
     )
     .await;
@@ -424,7 +433,8 @@ async fn an_index_applies_after_a_change_above_it() {
 async fn the_roots_derived_value_is_told_after_a_write_and_after_a_file_change() {
     let Some(f) = Fixture::new("stk", &image(&layers())) else { return };
     let ran = f.ok(ME, "run", json!({ "steps": [add(10, None, None)] })).await;
-    let root = ran["changes"]["changed"].as_array().and_then(|all| all.iter().find(|change| change["id"] == "image")).unwrap_or_else(|| panic!("{ran}"));
+    let root =
+        ran["changes"]["changed"].as_array().and_then(|all| all.iter().find(|change| change["id"] == "image")).unwrap_or_else(|| panic!("{ran}"));
     assert!(root["edits"].as_array().into_iter().flatten().any(|edit| edit == &json!({ "field": "~layerCount", "before": 6, "after": 7 })), "{ran}");
     let basis = f.revision(ME).await;
     let mut changed = layers();
@@ -499,7 +509,9 @@ async fn an_index_counted_from_the_top_is_followed_from_the_top() {
     // A layer put at the bottom, or the bottom one of the group deleted: the top ones stay.
     applies(Change::Agent(add(10, None, Some(0))), from_top(1, None), 6).await;
     applies(
-        Change::Outside(|layers| layers.as_array_mut().unwrap_or_else(|| panic!("layers")).insert(0, json!({ "id": 10, "name": "new", "opacity": 100 }))),
+        Change::Outside(|layers| {
+            layers.as_array_mut().unwrap_or_else(|| panic!("layers")).insert(0, json!({ "id": 10, "name": "new", "opacity": 100 }))
+        }),
         from_top(1, None),
         6,
     )
@@ -507,7 +519,8 @@ async fn an_index_counted_from_the_top_is_followed_from_the_top() {
     applies(Change::Agent(json!({ "command": "layer.delete", "params": { "layer": 3 } })), from_top(2, Some(2)), 4).await;
     // Refused, the conflict says where the layer "#1" named is now, counted from the top.
     if let Some((refused, _)) = after(Change::Agent(add(10, None, None)), from_top(1, None)).await {
-        let conflict = refused["conflicts"].as_array().and_then(|all| all.iter().find(|conflict| conflict["id"] == 6)).unwrap_or_else(|| panic!("{refused}"));
+        let conflict =
+            refused["conflicts"].as_array().and_then(|all| all.iter().find(|conflict| conflict["id"] == 6)).unwrap_or_else(|| panic!("{refused}"));
         assert_eq!(conflict["now"]["index"], 2, "stored order, from 0: {refused}");
         assert_eq!(conflict["now"]["spelled"], "#2", "the command's order: {refused}");
         assert_eq!(conflict["place"]["under"], json!([10]), "{refused}");

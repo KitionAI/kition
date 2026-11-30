@@ -149,7 +149,9 @@ pub fn under(replica: &Replica, _command: &str, params: &Map<String, Value>) -> 
             }
         }
     }
-    Ok(Some(json!({"objects":[id],"within":within,"premises":[{"id":id,"fields":[if id.starts_with("line:") {"text"} else {"title"}],"positions":[]}]})))
+    Ok(Some(
+        json!({"objects":[id],"within":within,"premises":[{"id":id,"fields":[if id.starts_with("line:") {"text"} else {"title"}],"positions":[]}]}),
+    ))
 }
 
 pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
@@ -165,7 +167,8 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
             .map_or(Ok(length), |index| if index as usize <= length { Ok(index as usize) } else { Err("index out of range".to_owned()) })
     };
     let section_at = sections.iter().position(|section| id == format!("section:{}", section.key));
-    let line_at = sections.iter().enumerate().find_map(|(s, section)| section.lines.iter().position(|(key, _)| id == format!("line:{key}")).map(|i| (s, i)));
+    let line_at =
+        sections.iter().enumerate().find_map(|(s, section)| section.lines.iter().position(|(key, _)| id == format!("line:{key}")).map(|i| (s, i)));
     let mut result_id = id.clone();
     match command {
         "line.set" => sections[line_at.ok_or("line not found")?.0].lines[line_at.unwrap().1].1 = field("text")?,
@@ -191,7 +194,9 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
             let (s, i) = line_at.ok_or("line not found")?;
             let parent = params.get("in").and_then(Value::as_str).map(|s| s.trim_end_matches(".lines"));
             let destination = match parent {
-                Some(parent) => sections.iter().position(|section| parent == format!("section:{}", section.key)).ok_or("destination section not found")?,
+                Some(parent) => {
+                    sections.iter().position(|section| parent == format!("section:{}", section.key)).ok_or("destination section not found")?
+                }
                 None => s,
             };
             let line = sections[s].lines.remove(i);

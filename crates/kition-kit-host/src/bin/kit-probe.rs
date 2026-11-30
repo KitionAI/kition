@@ -80,7 +80,8 @@ async fn probe(args: Args) -> Result<Value, String> {
         let answer = match open(&kit, file).await {
             Ok(id) => match kit.request("file.check", json!({ "documentId": id }), LIMIT).await {
                 Ok(report) => {
-                    let codes: Vec<Value> = report["diagnostics"].as_array().map(|list| list.iter().map(|d| d["code"].clone()).collect()).unwrap_or_default();
+                    let codes: Vec<Value> =
+                        report["diagnostics"].as_array().map(|list| list.iter().map(|d| d["code"].clone()).collect()).unwrap_or_default();
                     let _ = kit.request("file.close", json!({ "documentId": id, "discardChanges": true }), LIMIT).await;
                     json!({ "codes": codes })
                 }

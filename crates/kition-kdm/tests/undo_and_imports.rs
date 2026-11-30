@@ -188,8 +188,14 @@ fn an_import_the_schema_refuses_is_refused_whole() {
         ("a list insert into a text field", json!([{ "op": "listInsert", "id": shape, "field": "label", "index": 0, "item": page }])),
         ("a text insert into a register", json!([{ "op": "textInsert", "id": page, "field": "title", "index": 0, "text": "x" }])),
         ("an item of another type", json!([{ "op": "listInsert", "id": page, "field": "shapes", "index": 0, "item": page }])),
-        ("an integer beyond 2^53", json!([{ "op": "set", "id": shape, "field": "transform", "value": { "n": 9_007_199_254_740_993_u64 }, "was": null }])),
-        ("a map entry beyond 2^53", json!([{ "op": "create", "id": "s1", "object": { "$type": "Sheet", "cells": { "a": 9_007_199_254_740_993_u64 } } }])),
+        (
+            "an integer beyond 2^53",
+            json!([{ "op": "set", "id": shape, "field": "transform", "value": { "n": 9_007_199_254_740_993_u64 }, "was": null }]),
+        ),
+        (
+            "a map entry beyond 2^53",
+            json!([{ "op": "create", "id": "s1", "object": { "$type": "Sheet", "cells": { "a": 9_007_199_254_740_993_u64 } } }]),
+        ),
         (
             "a good operation, then a refused one",
             json!([

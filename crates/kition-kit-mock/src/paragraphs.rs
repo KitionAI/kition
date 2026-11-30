@@ -43,8 +43,11 @@ pub fn build(text: &str) -> Result<Replica, String> {
             &ObjectId::from_string(SHAPE),
             json!({"key":if *NUMBERED { json!(1) } else { json!("1") },"body":BODY}).as_object().unwrap().clone(),
         )?;
-        let root =
-            tx.create_with_id("Root", &ObjectId::from_string("00000000-0000-0000-0000-000000000001"), json!({"key":"document"}).as_object().unwrap().clone())?;
+        let root = tx.create_with_id(
+            "Root",
+            &ObjectId::from_string("00000000-0000-0000-0000-000000000001"),
+            json!({"key":"document"}).as_object().unwrap().clone(),
+        )?;
         tx.list_insert(&root, "shapes", 0, &shape)?;
         for (index, paragraph) in file["paragraphs"].as_array().into_iter().flatten().enumerate() {
             let id = tx.create_with_id("Paragraph", &ObjectId::from_string(paragraph["id"].as_str().unwrap()), Map::new())?;

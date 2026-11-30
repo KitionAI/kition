@@ -90,7 +90,8 @@ impl Journal {
     fn new(document: &str) -> Self {
         use sha2::Digest as _;
         let file = document.strip_suffix(DRAFT).or_else(|| document.strip_suffix(EDITOR)).unwrap_or(document);
-        let seen = std::fs::metadata(file).ok().map(|meta| (meta.len(), meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())));
+        let seen =
+            std::fs::metadata(file).ok().map(|meta| (meta.len(), meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())));
         let digest = sha2::Sha256::digest(format!("{document}\n{seen:?}").as_bytes());
         let tag = digest.iter().take(3).map(|byte| char::from(b'a' + byte % 26)).collect();
         Self {
@@ -179,6 +180,12 @@ impl Journals {
     pub fn state(&self, document: &str) -> Option<Value> {
         self.with(document, |journal| journal.state.clone().filter(|state| !state.is_null()))
     }
+    /// Records the editor state an agent's own call left (its run moved the current part, say):
+    /// no entry, since no one else changed it, so the next call does not take it for the person's.
+    pub fn settle_state(&self, document: &str, state: Value) {
+        self.with(document, |journal| journal.state = Some(state));
+    }
+
     /// Records editor state independently of document edits and undo history.
     pub fn observe_state(&self, document: &str, state: Value) {
         let before = self.with(document, |journal| journal.state.replace(state.clone()));

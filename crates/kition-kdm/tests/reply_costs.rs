@@ -30,19 +30,20 @@ fn cell(number: usize) -> Map<String, Value> {
 /// A sheet of [`CELLS`] numbered cells; answers it, the sheet, and the first cell.
 fn sheet() -> (Replica, ObjectId, ObjectId) {
     let schema = Arc::new(Schema::parse(SCHEMA).expect("schema"));
-    let (replica, (sheet, first)) = Replica::create_with(schema, DocId::new(), ActorId::from_u64(1).expect("actor"), &Origin::system("import"), |tx| {
-        let sheet = tx.create("Sheet", Map::new())?;
-        let mut first = None;
-        for at in 0..CELLS {
-            let made = tx.create("Cell", cell(at + 1))?;
-            tx.list_insert(&sheet, "cells", at, &made)?;
-            if at == 0 {
-                first = Some(made);
+    let (replica, (sheet, first)) =
+        Replica::create_with(schema, DocId::new(), ActorId::from_u64(1).expect("actor"), &Origin::system("import"), |tx| {
+            let sheet = tx.create("Sheet", Map::new())?;
+            let mut first = None;
+            for at in 0..CELLS {
+                let made = tx.create("Cell", cell(at + 1))?;
+                tx.list_insert(&sheet, "cells", at, &made)?;
+                if at == 0 {
+                    first = Some(made);
+                }
             }
-        }
-        Ok((sheet, first.unwrap_or_default()))
-    })
-    .expect("sheet");
+            Ok((sheet, first.unwrap_or_default()))
+        })
+        .expect("sheet");
     (replica, sheet, first)
 }
 
@@ -93,19 +94,20 @@ fn replies_naming_no_object_read_no_tool_ids_and_named_ones_read_them_once_per_s
 fn a_reply_a_receipt_and_a_description_after_each_edit_cost_what_they_name() {
     const LARGE: usize = 200_000;
     let schema = Arc::new(Schema::parse(SCHEMA).expect("schema"));
-    let (mut replica, (sheet, cells)) = Replica::create_with(schema, DocId::new(), ActorId::from_u64(1).expect("actor"), &Origin::system("import"), |tx| {
-        let sheet = tx.create("Sheet", Map::new())?;
-        let mut cells = Vec::new();
-        for at in 0..LARGE {
-            let made = tx.create("Cell", cell(at + 1))?;
-            tx.list_insert(&sheet, "cells", at, &made)?;
-            if at % 2_000 == 0 {
-                cells.push((made, at + 1));
+    let (mut replica, (sheet, cells)) =
+        Replica::create_with(schema, DocId::new(), ActorId::from_u64(1).expect("actor"), &Origin::system("import"), |tx| {
+            let sheet = tx.create("Sheet", Map::new())?;
+            let mut cells = Vec::new();
+            for at in 0..LARGE {
+                let made = tx.create("Cell", cell(at + 1))?;
+                tx.list_insert(&sheet, "cells", at, &made)?;
+                if at % 2_000 == 0 {
+                    cells.push((made, at + 1));
+                }
             }
-        }
-        Ok((sheet, cells))
-    })
-    .expect("sheet");
+            Ok((sheet, cells))
+        })
+        .expect("sheet");
     let person = Origin::person("user:test");
 
     let started = Instant::now();

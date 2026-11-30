@@ -104,7 +104,9 @@ mod tests {
     }
 
     fn cells(changes: &Changes, name: &str) -> Option<Vec<(String, Option<Value>)>> {
-        changes.map_writes(&id(name)).map(|fields| fields.get("cells").into_iter().flatten().map(|(key, value)| (key.clone(), value.clone())).collect())
+        changes
+            .map_writes(&id(name))
+            .map(|fields| fields.get("cells").into_iter().flatten().map(|(key, value)| (key.clone(), value.clone())).collect())
     }
 
     #[test]

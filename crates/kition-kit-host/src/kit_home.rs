@@ -343,9 +343,17 @@ mod tests {
             assert!(passes(name), "{name}");
         }
         // KITION_REPRODUCIBLE_IDS counts a kit's ids (tests and sample builds only): no host passes it.
-        for name in
-            ["PATH", "HOME", "USER", "SSH_AUTH_SOCK", "KITION_SYNC_SECRET", "KITION_WORKSPACE", "AWS_SECRET_ACCESS_KEY", "LANG", "KITION_REPRODUCIBLE_IDS"]
-        {
+        for name in [
+            "PATH",
+            "HOME",
+            "USER",
+            "SSH_AUTH_SOCK",
+            "KITION_SYNC_SECRET",
+            "KITION_WORKSPACE",
+            "AWS_SECRET_ACCESS_KEY",
+            "LANG",
+            "KITION_REPRODUCIBLE_IDS",
+        ] {
             assert!(!passes(name), "{name}");
         }
     }

@@ -143,7 +143,10 @@ fn text_or(value: &Value, key: &str, otherwise: &str) -> String {
 }
 
 fn extension_list(value: &Value) -> Vec<String> {
-    value.as_array().map(|items| items.iter().filter_map(Value::as_str).map(|e| e.trim_start_matches('.').to_ascii_lowercase()).collect()).unwrap_or_default()
+    value
+        .as_array()
+        .map(|items| items.iter().filter_map(Value::as_str).map(|e| e.trim_start_matches('.').to_ascii_lowercase()).collect())
+        .unwrap_or_default()
 }
 
 impl KitDefinition {
@@ -242,7 +245,8 @@ impl KitDefinition {
             Some(export) => {
                 let command = text(export, "command").ok_or_else(|| format!("{id}: `agent.export` has no `command`"))?;
                 let data = text(export, "data").ok_or_else(|| format!("{id}: `agent.export` has no `data`"))?;
-                let params = export.get("params").filter(|params| params.is_object()).cloned().unwrap_or_else(|| Value::Object(serde_json::Map::new()));
+                let params =
+                    export.get("params").filter(|params| params.is_object()).cloned().unwrap_or_else(|| Value::Object(serde_json::Map::new()));
                 if export_formats.is_empty() {
                     return Err(format!("{id}: `agent.export` without `exports`"));
                 }
@@ -267,7 +271,11 @@ impl KitDefinition {
             protocol: manifest.pointer("/headless/protocol").and_then(Value::as_str).map(|protocol| leak(protocol.to_owned())),
             version: leak(text_or(manifest, "version", "0.0.0")),
             manifest: leak(source),
-            outline: manifest.pointer("/outline/command").and_then(Value::as_str).filter(|command| !command.is_empty()).map(|command| leak(command.to_owned())),
+            outline: manifest
+                .pointer("/outline/command")
+                .and_then(Value::as_str)
+                .filter(|command| !command.is_empty())
+                .map(|command| leak(command.to_owned())),
             agent: KitAgent {
                 prefix: leak(prefix),
                 drafts: agent.get("drafts").and_then(Value::as_bool).unwrap_or(false),
@@ -451,7 +459,8 @@ pub fn discover(sources: &KitSources) -> Vec<Found> {
                 // An executable without its repository's manifest: the package's kit, matched by
                 // the executable's name.
                 let name = executable.file_stem().and_then(|name| name.to_str()).unwrap_or_default();
-                let owner = manifests.iter_mut().find(|(_, (_, manifest, _))| manifest.pointer("/headless/executable").and_then(Value::as_str) == Some(name));
+                let owner =
+                    manifests.iter_mut().find(|(_, (_, manifest, _))| manifest.pointer("/headless/executable").and_then(Value::as_str) == Some(name));
                 match owner {
                     Some((_, (_, _, slot))) => *slot = Some(executable.clone()),
                     None => {
@@ -507,7 +516,8 @@ pub fn found(executables: &[PathBuf], kits_dir: Option<&Path>, sandbox: bool, li
     limits.validate()?;
     let mut given: Vec<Given> = executables.iter().map(|path| Given { path: path.clone(), variable: None }).collect();
     given.extend(KitSources::executables_from_env().into_iter().map(|(variable, path)| Given { path, variable: Some(variable) }));
-    let mut errors: Vec<String> = given.iter().filter(|given| !given.path.is_file()).map(|given| format!("{}: no such file", given.source())).collect();
+    let mut errors: Vec<String> =
+        given.iter().filter(|given| !given.path.is_file()).map(|given| format!("{}: no such file", given.source())).collect();
     let mut executables: Vec<PathBuf> = given.iter().map(|given| given.path.clone()).filter(|path| path.is_file()).collect();
     if let Some(dir) = kits_dir {
         for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
@@ -571,7 +581,11 @@ fn place(given: &Given, found: &mut Vec<Found>, sandbox: bool, limits: crate::co
     let differs = |id: &str| {
         let variable = given.variable.as_deref()?;
         (env_variable(id) != variable).then(|| {
-            format!("{source}: the executable is {id}, and {variable} is for {}: name it with {}", expected.as_deref().unwrap_or_default(), env_variable(id))
+            format!(
+                "{source}: the executable is {id}, and {variable} is for {}: name it with {}",
+                expected.as_deref().unwrap_or_default(),
+                env_variable(id)
+            )
         })
     };
     if let Some((kit, _)) = found.iter().find(|(_, executable)| executable.as_deref() == Some(given.path.as_path())) {
@@ -598,7 +612,8 @@ fn place(given: &Given, found: &mut Vec<Found>, sandbox: bool, limits: crate::co
     });
     match above {
         Some((manifest, text)) => {
-            let kit = KitDefinition::declared(&manifest, text).map_err(|error| format!("{source}: its kit.json ({id}) declares no usable kit: {error}"))?;
+            let kit =
+                KitDefinition::declared(&manifest, text).map_err(|error| format!("{source}: its kit.json ({id}) declares no usable kit: {error}"))?;
             found.push((kit, Some(given.path.clone())));
             Ok(())
         }
@@ -680,7 +695,8 @@ pub fn on_path(found: &mut [Found]) {
 #[cfg(any(test, feature = "test-kits"))]
 pub fn fixture_kits() -> Vec<&'static KitDefinition> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(root.join("tests/fixtures/kits")).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
+    let mut paths: Vec<PathBuf> =
+        std::fs::read_dir(root.join("tests/fixtures/kits")).into_iter().flatten().flatten().map(|entry| entry.path()).collect();
     paths.sort();
     let kits: Vec<&'static KitDefinition> =
         paths.iter().filter_map(|path| std::fs::read_to_string(path).ok()).filter_map(|text| KitDefinition::from_manifest_text(&text).ok()).collect();
@@ -732,7 +748,10 @@ mod tests {
         assert_eq!(kit.base_name, "Untitled sample");
         assert_eq!(kit.exports, ["png", "jpg"], "exports and the files it creates beside its documents");
         assert_eq!(kit.executable, Some("kit-sample"));
-        assert_eq!((kit.agent.prefix, kit.agent.noun, kit.agent.command, kit.agent.render), ("sample", "sample drawing", "shape.circle", Some("file.render")));
+        assert_eq!(
+            (kit.agent.prefix, kit.agent.noun, kit.agent.command, kit.agent.render),
+            ("sample", "sample drawing", "shape.circle", Some("file.render"))
+        );
         let Some(export) = &kit.agent.export else { panic!("agent.export is read") };
         assert_eq!((export.command, export.formats, export.data, export.params), ("file.exportBytes", &["png"][..], "data", r#"{"ids":[]}"#));
     }

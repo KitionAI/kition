@@ -32,7 +32,8 @@ fn nullable_nested_and_map_integer_limits_are_atomic() {
         ("other", json!({"count":1.5}), false),
     ] {
         let before = replica.state_hash().unwrap();
-        let answer = batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"map.set","target":"root","field":"parts","key":key,"value":value}]}));
+        let answer =
+            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"map.set","target":"root","field":"parts","key":key,"value":value}]}));
         assert_eq!(answer.is_ok(), valid, "{key}={value}: {answer:?}");
         if !valid {
             assert_eq!(replica.state_hash().unwrap(), before);
@@ -40,7 +41,8 @@ fn nullable_nested_and_map_integer_limits_are_atomic() {
     }
     for value in [json!(0.5), json!(-1), json!(false)] {
         assert!(
-            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":"data.doc.revision","value":value}]})).is_err()
+            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":"data.doc.revision","value":value}]}))
+                .is_err()
         );
     }
 }
@@ -51,8 +53,9 @@ fn deleting_map_metadata_revalidates_conditional_limits_atomically() {
     impl BatchTarget for Limited<'_> {
         fn value_limits(&mut self) -> Option<ValueLimits> {
             Some(Box::new(|object, path| {
-                (path == "value")
-                    .then(|| serde_json::from_value(json!({"minimum":0,"maximum":if object["fields"]["config"]["wide"]==true {10} else {1}})).unwrap())
+                (path == "value").then(|| {
+                    serde_json::from_value(json!({"minimum":0,"maximum":if object["fields"]["config"]["wide"]==true {10} else {1}})).unwrap()
+                })
             }))
         }
         fn replica(&mut self) -> Result<&Replica, BatchError> {

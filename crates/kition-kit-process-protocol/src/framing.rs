@@ -150,7 +150,10 @@ mod tests {
 
     #[test]
     fn splits_lines_across_buffer_boundaries() {
-        assert_eq!(frames(b"{\"a\":1}\n{\"b\":2}\r\n{\"c\":3}"), vec![Ok("{\"a\":1}".to_owned()), Ok("{\"b\":2}".to_owned()), Ok("{\"c\":3}".to_owned())]);
+        assert_eq!(
+            frames(b"{\"a\":1}\n{\"b\":2}\r\n{\"c\":3}"),
+            vec![Ok("{\"a\":1}".to_owned()), Ok("{\"b\":2}".to_owned()), Ok("{\"c\":3}".to_owned())]
+        );
         assert!(frames(b"").is_empty());
     }
 

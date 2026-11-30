@@ -62,7 +62,10 @@ async fn a_kit_gets_none_of_the_hosts_folders_or_environment() {
     for inherited in ["PATH", "CARGO_PKG_NAME", "CARGO_MANIFEST_DIR", "USER"] {
         assert!(!variables.contains(&inherited), "{inherited} reached the kit: {variables:?}");
     }
-    assert_eq!((found["env"]["LANG"].as_str(), found["env"]["LC_ALL"].as_str(), found["env"]["TZ"].as_str()), (Some("C.UTF-8"), Some("C.UTF-8"), Some("UTC")));
+    assert_eq!(
+        (found["env"]["LANG"].as_str(), found["env"]["LC_ALL"].as_str(), found["env"]["TZ"].as_str()),
+        (Some("C.UTF-8"), Some("C.UTF-8"), Some("UTC"))
+    );
     // Its current folder, home and temporary folder are the private folder's, and what it wrote
     // by path landed there.
     assert_eq!(std::fs::canonicalize(&cwd).unwrap(), private.join("work"));

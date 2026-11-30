@@ -91,7 +91,7 @@
   "agent": {
     "prefix": "html",
     "tools": "document",
-    "drafts": false,
+    "drafts": true,
     "objectModel": false,
     "layout": false,
     "describe": {

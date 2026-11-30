@@ -167,7 +167,13 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
     Ok(id)
 }
 
-async fn open_replica(kits: &KitManager, kit: &'static KitDefinition, path: &str, snapshot: &[u8], blobs: Option<&[u8]>) -> Result<String, KitToolError> {
+async fn open_replica(
+    kits: &KitManager,
+    kit: &'static KitDefinition,
+    path: &str,
+    snapshot: &[u8],
+    blobs: Option<&[u8]>,
+) -> Result<String, KitToolError> {
     let mut params = json!({ "name": file_name(path), "snapshot": encode(snapshot) });
     if let Some(blobs) = blobs.filter(|blobs| !blobs.is_empty()) {
         params["blobs"] = encode(blobs);
@@ -718,8 +724,13 @@ mod tests {
         batch::run(&mut ReplicaTarget(&mut draft), &edit).unwrap_or_else(|error| panic!("{error}"));
 
         let read = super::schema_of(&batch::describe(&draft)).unwrap_or_else(|error| panic!("{error}"));
-        assert_eq!(read.types.get("Item").and_then(|ty| ty.tool_id.as_ref()).map(|tool| tool.prefix.as_str()), Some("item:"), "describe keeps the toolId");
-        let diff = super::diff_of(&read, &base.snapshot().unwrap_or_default(), &draft.snapshot().unwrap_or_default()).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            read.types.get("Item").and_then(|ty| ty.tool_id.as_ref()).map(|tool| tool.prefix.as_str()),
+            Some("item:"),
+            "describe keeps the toolId"
+        );
+        let diff = super::diff_of(&read, &base.snapshot().unwrap_or_default(), &draft.snapshot().unwrap_or_default())
+            .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(
             diff["changed"],
             json!([

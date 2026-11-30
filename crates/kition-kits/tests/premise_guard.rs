@@ -56,8 +56,11 @@ use binary::mock_binary;
 fn as_kit(dir: &Path, mock: &Path, name: &str, env: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let script = dir.join(format!("kition-{name}-mock.sh"));
-    std::fs::write(&script, format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_VERSION=0.3.1 {env} exec '{}' \"$@\"\n", mock.display()))
-        .unwrap_or_else(|err| panic!("{err}"));
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.{name}:{name} KITION_KIT_MOCK_VERSION=0.3.1 {env} exec '{}' \"$@\"\n", mock.display()),
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap_or_else(|err| panic!("{err}"));
     script
 }
@@ -155,8 +158,12 @@ async fn shared_comment_batches_match_commands_and_refuse_deleted_reply_targets(
 async fn raw_contracts_also_cover_references_returned_by_commands() {
     for declared in [false, true] {
         let name = if declared { "createdcontract" } else { "batchcontract" };
-        let f = Fixture::new(name, "KITION_KIT_MOCK_ORDER=list KITION_KIT_MOCK_CREATION=command KITION_KIT_MOCK_BATCH=commands", r#"{"items":[],"other":[]}"#)
-            .expect("build mock");
+        let f = Fixture::new(
+            name,
+            "KITION_KIT_MOCK_ORDER=list KITION_KIT_MOCK_CREATION=command KITION_KIT_MOCK_BATCH=commands",
+            r#"{"items":[],"other":[]}"#,
+        )
+        .expect("build mock");
         let before = f.read();
         let result = f.call(ME, "batch", json!({"ops":[
             {"op":"command","id":"order.create","ref":"$new","params":{"name":"Created","kind":{"shape":"box","width":10},"at":0,"fixture":{"data":[137,80,78,71],"mime":"image/png"}}},
@@ -350,11 +357,18 @@ async fn private_content_basis_survives_another_agents_write() {
             let mut original = records();
             original["other"] =
                 json!((0..40).map(|i| json!({"key":format!("marker-{i:02}"),"name":"Marker","data":{"layer":"A"},"extra":0})).collect::<Vec<_>>());
-            let f = Fixture::new("privatecontent", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_DERIVED=1", &original.to_string()).expect("build mock");
+            let f =
+                Fixture::new("privatecontent", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_DERIVED=1", &original.to_string()).expect("build mock");
             let basis = f.revision(ME).await;
             let index = if related { 0 } else { 39 };
             original["other"][index]["data"]["layer"] = json!("B");
-            matrix_change(&f, outside, &original, vec![json!({"op":"set","target":format!("marker-{index:02}"),"field":"data","value":{"layer":"B"}})]).await;
+            matrix_change(
+                &f,
+                outside,
+                &original,
+                vec![json!({"op":"set","target":format!("marker-{index:02}"),"field":"data","value":{"layer":"B"}})],
+            )
+            .await;
             let saved = f.read();
             let answer = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","contentField":"~layerItems","contentRegion":0,"write":"name","value":"Agent"}}]})).await;
             let output = answer.as_ref().unwrap_or_else(|error| error);
@@ -383,7 +397,8 @@ async fn conditional_recipients_keep_departed_historical_matches() {
                     {"key":"E","name":"Second recipient","data":{"owner":"B","bytes":"second"},"extra":0},
                     {"key":"D","name":"Unrelated","data":{"owner":"elsewhere","bytes":"other"},"extra":0}
                 ]});
-                let f = Fixture::new("historicalmatches", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_CONDITIONAL=1", &file.to_string()).expect("build mock");
+                let f = Fixture::new("historicalmatches", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_CONDITIONAL=1", &file.to_string())
+                    .expect("build mock");
                 let basis = f.revision(ME).await;
                 let mut after = file.clone();
                 let key = if change == "unrelated" { "D" } else { "C" };
@@ -430,7 +445,8 @@ async fn conditional_recipients_keep_departed_historical_matches() {
 
 #[tokio::test]
 async fn conditional_recipients_do_not_hold_an_unused_parameter() {
-    let f = Fixture::new("unusedrecipient", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_CONDITIONAL=1", &records().to_string()).expect("build mock");
+    let f =
+        Fixture::new("unusedrecipient", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_CONDITIONAL=1", &records().to_string()).expect("build mock");
     let basis = f.revision(ME).await;
     f.ok(OTHER, "batch", json!({"ops":[{"op":"set","target":"B","field":"data","value":"Other"}]})).await;
     f.ok(
@@ -454,15 +470,17 @@ async fn covered_gone_is_deleted_instead_of_relocated() {
         for reason in ["deleted", "relocated", "unknown"] {
             let mut initial = records();
             initial["items"][0]["data"] = json!("held content");
-            let f = Fixture::new("mcoveredgone", &format!("KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_COVERED_GONE={reason}"), &initial.to_string())
-                .expect("build mock");
+            let f =
+                Fixture::new("mcoveredgone", &format!("KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_COVERED_GONE={reason}"), &initial.to_string())
+                    .expect("build mock");
             let basis = f.revision(ME).await;
             let mut after = initial.clone();
             after["items"][0]["data"] = json!("");
             matrix_change(&f, outside, &after, vec![json!({"op":"set","target":"A","field":"data","value":""})]).await;
             let before = f.read();
-            let result =
-                f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","range":[0,1],"value":"Mine"}}]})).await;
+            let result = f
+                .call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","range":[0,1],"value":"Mine"}}]}))
+                .await;
             matrix_result(&format!("covered-gone/{outside}/{reason}"), Some(reason), result, f.read() == before, &mut failures);
             f.shutdown().await;
         }
@@ -531,8 +549,8 @@ async fn only_declared_reference_parameters_hold_objects_matrix() {
             for kind in ["id", "name", "string", "integer", "nested-id", "nested-literal", "array-id", "array-literal"] {
                 let mut initial = records();
                 initial["other"] = json!([{"key":"17","name":"17","data":{},"extra":0}]);
-                let f =
-                    Fixture::new("mdeclaredvalues", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_BATCH=commands", &initial.to_string()).expect("build mock");
+                let f = Fixture::new("mdeclaredvalues", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_BATCH=commands", &initial.to_string())
+                    .expect("build mock");
                 let basis = f.revision(ME).await;
                 let mut after = initial.clone();
                 after["other"] = json!([]);
@@ -670,7 +688,11 @@ async fn kit_reread_between_the_servers_reads_still_reports_the_deleted_object()
     for ty in ["Item", "Thread"] {
         let f = Fixture::new("mlatereread", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_REREAD=late", &records().to_string()).expect("build mock");
         let created = f
-            .ok(ME, "batch", json!({"ops":[{"op":"create","type":ty,"ref":"$thread","fields":{"key":"thread","name":"Thread","data":{"anchor":0},"extra":0}}]}))
+            .ok(
+                ME,
+                "batch",
+                json!({"ops":[{"op":"create","type":ty,"ref":"$thread","fields":{"key":"thread","name":"Thread","data":{"anchor":0},"extra":0}}]}),
+            )
             .await;
         let id = created["refs"]["$thread"].clone();
         let basis = f.revision(ME).await;
@@ -719,7 +741,11 @@ async fn reread_carry_hook_keeps_reanchors_or_drops_replica_only_objects() {
         f.write_outside(&after.to_string());
         let saved = f.read();
         let answer = f
-            .call(ME, "batch", json!({"basis":basis,"ops":[{"op":"set","target":"thread","field":"data","value":{"anchor":2}}],"load":[{"target":"thread"}]}))
+            .call(
+                ME,
+                "batch",
+                json!({"basis":basis,"ops":[{"op":"set","target":"thread","field":"data","value":{"anchor":2}}],"load":[{"target":"thread"}]}),
+            )
             .await;
         if action == "keep" {
             let answer = answer.unwrap_or_else(|error| panic!("{action}: {error}"));
@@ -768,14 +794,21 @@ async fn empty_places_hold_absence_against_creation_matrix() {
                 let created = json!({"key":key,"name":if inside {"Held"} else {"Next"},"data":{},"extra":if inside {1} else {2}});
                 let at = if form == "gap" && inside { 1 } else { after[field].as_array().unwrap().len() };
                 after[field].as_array_mut().unwrap().insert(at, created.clone());
-                matrix_change(&f, outside, &after, vec![json!({"op":"create","type":ty,"in":format!("root.{field}"),"at":at,"fields":created})]).await;
+                matrix_change(&f, outside, &after, vec![json!({"op":"create","type":ty,"in":format!("root.{field}"),"at":at,"fields":created})])
+                    .await;
                 let saved = f.read();
                 let mut params = json!({"item":"A","emptyPlace":form,"value":"Agent"});
                 if form == "name" {
                     params["sourceName"] = json!("Held");
                 }
                 let result = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":params}]})).await;
-                matrix_result(&format!("empty-place/{outside}/{form}/{inside}"), inside.then_some("relocated"), result, f.read() == saved, &mut failures);
+                matrix_result(
+                    &format!("empty-place/{outside}/{form}/{inside}"),
+                    inside.then_some("relocated"),
+                    result,
+                    f.read() == saved,
+                    &mut failures,
+                );
                 f.shutdown().await;
             }
         }
@@ -829,7 +862,8 @@ async fn scoped_string_addresses_are_guarded_before_the_command_runs() {
     for outside in [false, true] {
         for moved in [false, true] {
             let file = json!({"items":[{"key":"A","name":"Shape","data":{},"extra":0}],"other":[]});
-            let f = Fixture::new("mscopedaddress", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_WINDOWS=address", &file.to_string()).expect("build mock");
+            let f = Fixture::new("mscopedaddress", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_WINDOWS=address", &file.to_string())
+                .expect("build mock");
             let basis = f.revision(ME).await;
             let mut after = file.clone();
             let ops = if moved {
@@ -845,7 +879,8 @@ async fn scoped_string_addresses_are_guarded_before_the_command_runs() {
             };
             matrix_change(&f, outside, &after, ops).await;
             let saved = f.read();
-            let result = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"shape:items/1","value":2}}]})).await;
+            let result =
+                f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"shape:items/1","value":2}}]})).await;
             if moved {
                 let error = result.expect_err("the scoped source is now empty");
                 assert_eq!(error["error"]["code"], "conflict", "{outside}: {error}");
@@ -950,8 +985,9 @@ async fn covered_text_content_distinguishes_change_from_relocation() {
             after["items"][0]["data"] = json!(text);
             matrix_change(&f, outside, &after, vec![json!({"op":"set","target":"A","field":"data","value":text})]).await;
             let saved = f.read();
-            let result =
-                f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","range":[5,10],"value":"Agent"}}]})).await;
+            let result = f
+                .call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","range":[5,10],"value":"Agent"}}]}))
+                .await;
             matrix_result(&format!("covered-text/{outside}/{at}"), expected, result, f.read() == saved, &mut failures);
             f.shutdown().await;
         }
@@ -988,7 +1024,13 @@ async fn content_callbacks_receive_complete_basis_text_with_bounded_retention() 
                     } else {
                         None
                     };
-                    matrix_result(&format!("content-basis/{length}/{covered}/{outside}/{related}"), expected, result, f.read() == saved, &mut failures);
+                    matrix_result(
+                        &format!("content-basis/{length}/{covered}/{outside}/{related}"),
+                        expected,
+                        result,
+                        f.read() == saved,
+                        &mut failures,
+                    );
                     f.shutdown().await;
                 }
             }
@@ -1007,10 +1049,11 @@ async fn on_demand_content_receives_complete_text_checkpoints_until_journal_evic
                     let mut original = records();
                     let text = "a".repeat(length);
                     original["items"][0]["data"] = json!(text);
-                    let f = Fixture::with("mdemandtext", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_DEMAND_TEXT=1", &original.to_string(), |kits| {
-                        kits.with_journal_limits(if evicted { 1 } else { 256 }, 20_000)
-                    })
-                    .expect("build mock");
+                    let f =
+                        Fixture::with("mdemandtext", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_DEMAND_TEXT=1", &original.to_string(), |kits| {
+                            kits.with_journal_limits(if evicted { 1 } else { 256 }, 20_000)
+                        })
+                        .expect("build mock");
                     let basis = f.revision(ME).await;
                     let mut text = text;
                     let at = if related { 3 } else { length - 1 };
@@ -1054,8 +1097,13 @@ async fn outside_rename_refuses_on_the_tool_id_the_agent_observed() {
         after["items"][0]["key"] = json!("G");
         f.write_outside(&after.to_string());
         let saved = f.read();
-        let result =
-            f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":target,"hold":["key","data"],"value":"Agent"}}]})).await;
+        let result = f
+            .call(
+                ME,
+                "run",
+                json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":target,"hold":["key","data"],"value":"Agent"}}]}),
+            )
+            .await;
         if target == "A" {
             let error = result.expect_err("the observed tool identity changed");
             assert_eq!(error["error"]["code"], "conflict", "{error}");
@@ -1083,8 +1131,9 @@ async fn private_facts_stay_precise_after_outside_rereads() {
         }
         f.write_outside(&after.to_string());
         let saved = f.read();
-        let result =
-            f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":["~layerItems"],"value":"Agent"}}]})).await;
+        let result = f
+            .call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":["~layerItems"],"value":"Agent"}}]}))
+            .await;
         let answer = if related {
             let error = result.expect_err("private fact changed");
             assert_eq!(conflict(&error, "A")["reason"], "changed", "{error}");
@@ -1128,7 +1177,11 @@ async fn real_text_marks_retain_inline_identity_and_formatting_history() {
             if formatting {
                 let saved = f.read();
                 let result = f
-                    .call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","contentRegion":[2,5],"value":"Agent"}}]}))
+                    .call(
+                        ME,
+                        "run",
+                        json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","contentRegion":[2,5],"value":"Agent"}}]}),
+                    )
                     .await;
                 if related {
                     let refused = result.expect_err("formatting inside the held range changed");
@@ -1140,7 +1193,11 @@ async fn real_text_marks_retain_inline_identity_and_formatting_history() {
             } else {
                 let answer = f.ok(ME, "inspect", json!({"basis":basis,"preview":false})).await;
                 assert!(
-                    answer["others"]["changed"].as_array().unwrap().iter().any(|item| item["id"] == "inline:1" && item["fields"] == json!(["rotation"])),
+                    answer["others"]["changed"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|item| item["id"] == "inline:1" && item["fields"] == json!(["rotation"])),
                     "{answer}"
                 );
             }
@@ -1170,7 +1227,11 @@ async fn direct_content_callbacks_compare_long_text_formatting() {
             matrix_change(&f, outside, &after, vec![json!({"op":"set","target":"A","field":"data","value":value})]).await;
             let saved = f.read();
             let result = f
-                .call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","contentRegion":[2,5],"value":"Agent"}}]}))
+                .call(
+                    ME,
+                    "run",
+                    json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","contentRegion":[2,5],"value":"Agent"}}]}),
+                )
                 .await;
             matrix_result(&format!("content-marks/{outside}/{related}"), related.then_some("changed"), result, f.read() == saved, &mut failures);
             f.shutdown().await;
@@ -1189,16 +1250,20 @@ async fn content_callbacks_receive_basis_blob_bytes_with_bounded_retention() {
             for outside in [false, true] {
                 for related in [false, true] {
                     let original = file(&[1, 0, 0, 0]);
-                    let f = Fixture::with("mcontentblob", "KITION_KIT_MOCK_ORDER=raster KITION_KIT_MOCK_COVERED_CONTENT=1", &original.to_string(), |kits| {
-                        kits.with_history_blob_limit(limit)
-                    })
+                    let f = Fixture::with(
+                        "mcontentblob",
+                        "KITION_KIT_MOCK_ORDER=raster KITION_KIT_MOCK_COVERED_CONTENT=1",
+                        &original.to_string(),
+                        |kits| kits.with_history_blob_limit(limit),
+                    )
                     .expect("build mock");
                     let basis = f.revision(ME).await;
                     let after = file(if related { &[2, 0, 0, 0] } else { &[1, 0, 0, 1] });
                     if outside {
                         f.write_outside(&after.to_string());
                     } else {
-                        f.ok(OTHER, "run", json!({"steps":[{"command":"raster.replace","params":{"pixels":after["pixels"],"hash":after["hash"]}}]})).await;
+                        f.ok(OTHER, "run", json!({"steps":[{"command":"raster.replace","params":{"pixels":after["pixels"],"hash":after["hash"]}}]}))
+                            .await;
                     }
                     let saved = f.read();
                     let (command, params) = if covered {
@@ -1247,7 +1312,11 @@ async fn long_text_and_formatting_ranges_have_complete_guard_history() {
                 matrix_change(&f, outside, &after, vec![json!({"op":"set","target":"A","field":"data","value":value})]).await;
                 let saved = f.read();
                 let result = f
-                    .call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","range":[3000,4000],"value":"Agent"}}]}))
+                    .call(
+                        ME,
+                        "run",
+                        json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","range":[3000,4000],"value":"Agent"}}]}),
+                    )
                     .await;
                 let expected = if !format && at < 3000 {
                     Some("relocated")
@@ -1271,7 +1340,8 @@ async fn time_dimension_name_and_ordinal_windows_enforce_only_held_members() {
         for ordinal in [false, true] {
             for change in ["insert-before", "delete-after", "rename", "other-value"] {
                 let original = records();
-                let f = Fixture::new("mnameordinal", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_LOCAL=1", &original.to_string()).expect("build mock");
+                let f =
+                    Fixture::new("mnameordinal", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_LOCAL=1", &original.to_string()).expect("build mock");
                 let basis = f.revision(ME).await;
                 let mut after = original.clone();
                 let ops = match change {
@@ -1316,8 +1386,12 @@ async fn time_dimension_automation_keeps_ordinal_and_time_windows_independent() 
         for change in ["trim-covered", "time-out", "other-append", "other-before", "delete-member", "value"] {
             let mut original = records();
             original["other"] = json!([{"key":"X","name":"Other","data":{},"extra":20}]);
-            let f = Fixture::new("mmixedtime", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_JOIN=1 KITION_KIT_MOCK_MIXED_WINDOWS=1", &original.to_string())
-                .expect("build mock");
+            let f = Fixture::new(
+                "mmixedtime",
+                "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_JOIN=1 KITION_KIT_MOCK_MIXED_WINDOWS=1",
+                &original.to_string(),
+            )
+            .expect("build mock");
             let basis = f.revision(ME).await;
             let mut after = original.clone();
             let ops = match change {
@@ -1344,8 +1418,9 @@ async fn time_dimension_automation_keeps_ordinal_and_time_windows_independent() 
             };
             matrix_change(&f, outside, &after, ops).await;
             let saved = f.read();
-            let answer =
-                f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":["name"],"write":"name"}}]})).await;
+            let answer = f
+                .call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":["name"],"write":"name"}}]}))
+                .await;
             let reason = match change {
                 "time-out" | "other-before" => Some("relocated"),
                 "delete-member" => Some("deleted"),
@@ -1365,8 +1440,8 @@ async fn time_dimension_json_map_windows_hold_deleted_captions() {
             let mut original = records();
             original["items"][0]["data"]["members"] =
                 json!({"caption-1":{"id":"one","time":2,"end":3,"value":"Caption"},"caption-2":{"id":"two","time":8,"end":9,"value":"After"}});
-            let f =
-                Fixture::new("mcaptionmap", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_JSON_WINDOW=interval", &original.to_string()).expect("build mock");
+            let f = Fixture::new("mcaptionmap", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_JSON_WINDOW=interval", &original.to_string())
+                .expect("build mock");
             let basis = f.revision(ME).await;
             let mut after = original.clone();
             let members = after["items"][0]["data"]["members"].as_object_mut().unwrap();
@@ -1384,8 +1459,9 @@ async fn time_dimension_json_map_windows_hold_deleted_captions() {
             }
             matrix_change(&f, outside, &after, vec![json!({"op":"set","target":"A","field":"data","value":after["items"][0]["data"]})]).await;
             let saved = f.read();
-            let result =
-                f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":["name"],"write":"name"}}]})).await;
+            let result = f
+                .call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":["name"],"write":"name"}}]}))
+                .await;
             if change == "value" {
                 result.unwrap_or_else(|error| panic!("{error}"));
             } else {
@@ -1462,7 +1538,8 @@ async fn time_dimension_raw_fields_indexes_and_marker_overwrites() {
             for operation in ["field", "remove-index", "markers", "delete"] {
                 for change in ["insert-before", "append", "delete-target", "field", "markers"] {
                     let original = records();
-                    let env = if independent { "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_BATCH_INDEPENDENT=1" } else { "KITION_KIT_MOCK_ORDER=matrix" };
+                    let env =
+                        if independent { "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_BATCH_INDEPENDENT=1" } else { "KITION_KIT_MOCK_ORDER=matrix" };
                     let f = Fixture::new("mrawtime", env, &original.to_string()).expect("build mock");
                     let basis = f.revision(ME).await;
                     let mut after = original.clone();
@@ -1505,7 +1582,13 @@ async fn time_dimension_raw_fields_indexes_and_marker_overwrites() {
                     };
                     let saved = f.read();
                     let answer = f.call(ME, "batch", json!({"basis":basis,"ops":[op]})).await;
-                    matrix_result(&format!("raw-time/{independent}/{outside}/{operation}/{change}"), expected, answer, saved == f.read(), &mut failures);
+                    matrix_result(
+                        &format!("raw-time/{independent}/{outside}/{operation}/{change}"),
+                        expected,
+                        answer,
+                        saved == f.read(),
+                        &mut failures,
+                    );
                     f.shutdown().await;
                 }
             }
@@ -1550,8 +1633,9 @@ async fn time_dimension_json_windows_replay_deleted_endpoints_and_replacements()
                 let ops = vec![json!({"op":"set","target":"A","field":"data","value":after["items"][0]["data"]})];
                 matrix_change(&f, outside, &after, ops).await;
                 let saved = f.read();
-                let answer =
-                    f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":["name"],"write":"name"}}]})).await;
+                let answer = f
+                    .call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":["name"],"write":"name"}}]}))
+                    .await;
                 let expected = (!matches!(change, "delete-after" | "insert-after" | "value")).then_some("relocated");
                 matrix_result(&format!("json-time/{outside}/{interval}/{change}"), expected, answer, saved == f.read(), &mut failures);
                 f.shutdown().await;
@@ -1628,8 +1712,7 @@ async fn single_index_and_local_integer_windows_ignore_unrelated_structure() {
 
 #[tokio::test]
 async fn identical_assignments_compact_every_id_in_receipts_and_others() {
-    let original =
-        json!({"items":(0..200).map(|i|json!({"key":format!("R{i:03}"),"name":format!("Text {i}"),"data":{},"extra":i})).collect::<Vec<_>>(),"other":[]});
+    let original = json!({"items":(0..200).map(|i|json!({"key":format!("R{i:03}"),"name":format!("Text {i}"),"data":{},"extra":i})).collect::<Vec<_>>(),"other":[]});
     let f = Fixture::new("massignments", "KITION_KIT_MOCK_ORDER=matrix", &original.to_string()).expect("build mock");
     let basis = f.revision(ME).await;
     let ops = (0..200).map(|i| json!({"op":"set","target":format!("R{i:03}"),"field":"name","value":"Uniform"})).collect::<Vec<_>>();
@@ -1724,7 +1807,10 @@ async fn unprovable_identity_refuses_only_after_outside_rereads() {
                 let (action, mut input) = if address == "batch" {
                     ("batch", json!({"ops":[{"op":"set","target":"A","field":"extra","value":"Agent"}]}))
                 } else {
-                    ("run", json!({"steps":[{"command":"matrix.write","params":{"item":if address=="name" {"Alpha"} else {"A"},"hold":[],"write":"extra"}}]}))
+                    (
+                        "run",
+                        json!({"steps":[{"command":"matrix.write","params":{"item":if address=="name" {"Alpha"} else {"A"},"hold":[],"write":"extra"}}]}),
+                    )
                 };
                 // A batch holds its list position; use an unrelated outside field edit instead.
                 if address == "batch" {
@@ -1806,7 +1892,9 @@ async fn repeated_premises_join_in_every_order_within_calls_and_runs() {
                     let commands = if steps {
                         order.iter().map(|i| json!({"command":"matrix.write","params":{"item":"A","holds":[holds[*i].clone()]}})).collect::<Vec<_>>()
                     } else {
-                        vec![json!({"command":"matrix.write","params":{"item":"A","holds":order.iter().map(|i|holds[*i].clone()).collect::<Vec<_>>()}})]
+                        vec![
+                            json!({"command":"matrix.write","params":{"item":"A","holds":order.iter().map(|i|holds[*i].clone()).collect::<Vec<_>>()}}),
+                        ]
                     };
                     let saved = f.read();
                     let answer = f.call(ME, "run", json!({"basis":basis,"steps":commands})).await;
@@ -1917,7 +2005,8 @@ async fn historical_blob_chunks_survive_boundary_reads() {
         f.write_outside(&file(&pixels));
         for at in [CHUNK - 1, CHUNK] {
             let before = f.read();
-            let answer = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"raster.rename","params":{"pick":[at,0],"name":"Agent"}}]})).await;
+            let answer =
+                f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"raster.rename","params":{"pick":[at,0],"name":"Agent"}}]})).await;
             if changed && at == CHUNK {
                 let refused = answer.expect_err("removed boundary pixel");
                 assert!(refused["conflicts"].as_array().unwrap().iter().any(|c| c["reason"] == "relocated"), "{refused}");
@@ -1983,8 +2072,9 @@ async fn historical_tile_bytes_refuse_changed_pixels_and_evicted_bytes() {
     use sha2::{Digest, Sha256};
     let file = |pixels: &[u8]| json!({"pixels":pixels,"hash":hex::encode(Sha256::digest(pixels)),"name":"Tile"});
     for (limit, pixels, reason) in [(64, vec![0, 0, 0, 1], "relocated"), (4, vec![1, 0, 0, 1], "unknown"), (0, vec![1, 0, 0, 1], "unknown")] {
-        let f = Fixture::with("mhistevict", "KITION_KIT_MOCK_ORDER=raster", &file(&[1, 0, 0, 0]).to_string(), |kits| kits.with_history_blob_limit(limit))
-            .expect("build mock");
+        let f =
+            Fixture::with("mhistevict", "KITION_KIT_MOCK_ORDER=raster", &file(&[1, 0, 0, 0]).to_string(), |kits| kits.with_history_blob_limit(limit))
+                .expect("build mock");
         let basis = f.revision(ME).await;
         f.write_outside(&file(&pixels).to_string());
         let refused = f.refused(ME, "run", json!({"basis":basis,"steps":[{"command":"raster.rename","params":{"pick":[0,0],"name":"Agent"}}]})).await;
@@ -1999,9 +2089,12 @@ async fn region_content_distinguishes_edits_inside_and_elsewhere_in_one_tile() {
     use sha2::{Digest, Sha256};
     let file = |pixels: &[u8]| json!({"pixels":pixels,"hash":hex::encode(Sha256::digest(pixels)),"name":"Tile"});
     for outside in [false, true] {
-        for (limit, pixels, reason) in [(64, vec![1, 0, 0, 1], None), (64, vec![0, 0, 0, 0], Some("changed")), (4, vec![1, 0, 0, 1], Some("unknown"))] {
-            let f = Fixture::with("mregion", "KITION_KIT_MOCK_ORDER=raster", &file(&[1, 0, 0, 0]).to_string(), |kits| kits.with_history_blob_limit(limit))
-                .expect("build mock");
+        for (limit, pixels, reason) in [(64, vec![1, 0, 0, 1], None), (64, vec![0, 0, 0, 0], Some("changed")), (4, vec![1, 0, 0, 1], Some("unknown"))]
+        {
+            let f = Fixture::with("mregion", "KITION_KIT_MOCK_ORDER=raster", &file(&[1, 0, 0, 0]).to_string(), |kits| {
+                kits.with_history_blob_limit(limit)
+            })
+            .expect("build mock");
             let basis = f.revision(ME).await;
             if outside {
                 f.write_outside(&file(&pixels).to_string());
@@ -2009,7 +2102,11 @@ async fn region_content_distinguishes_edits_inside_and_elsewhere_in_one_tile() {
                 f.ok(OTHER, "run", json!({"steps":[{"command":"raster.replace","params":{"pixels":pixels,"hash":file(&pixels)["hash"]}}]})).await;
             }
             let answer = f
-                .call(ME, "run", json!({"basis":basis,"steps":[{"command":"raster.regionRename","params":{"id":"surface","region":[0,0,1,1],"name":"Agent"}}]}))
+                .call(
+                    ME,
+                    "run",
+                    json!({"basis":basis,"steps":[{"command":"raster.regionRename","params":{"id":"surface","region":[0,0,1,1],"name":"Agent"}}]}),
+                )
                 .await;
             match reason {
                 None => assert!(answer.is_ok(), "elsewhere: {answer:?}"),
@@ -2130,7 +2227,11 @@ async fn remaining_type_replacement_receipt() {
     let f = Fixture::new("mtype", "KITION_KIT_MOCK_ORDER=matrix", &original.to_string()).expect("build mock");
     let basis = f.revision(ME).await;
     let receipt = f
-        .ok(OTHER, "batch", json!({"ops":[{"op":"delete","target":"A"},{"op":"create","type":"Other","in":"root.other","fields":original["items"][0]}]}))
+        .ok(
+            OTHER,
+            "batch",
+            json!({"ops":[{"op":"delete","target":"A"},{"op":"create","type":"Other","in":"root.other","fields":original["items"][0]}]}),
+        )
         .await;
     assert!(receipt["changes"]["deleted"].as_array().unwrap().iter().any(|v| v["id"] == "A"), "{receipt}");
     let answer = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A"}}]})).await;
@@ -2180,8 +2281,9 @@ async fn remaining_name_matrix() {
                 matrix_change(&f, outside, &changed, ops).await;
                 let saved = f.read();
                 let param = if command.contains("param") { "resource" } else { "item" };
-                let answer =
-                    f.call(ME, "run", json!({"basis":basis,"steps":[{"command":command,"params":{(param):"Alpha","typed":command.contains("yped")}}]})).await;
+                let answer = f
+                    .call(ME, "run", json!({"basis":basis,"steps":[{"command":command,"params":{(param):"Alpha","typed":command.contains("yped")}}]}))
+                    .await;
                 matrix_result(
                     &format!("name/{outside}/{command}/{change}"),
                     Some(if matches!(change, "delete" | "recreate") { "deleted" } else { "relocated" }),
@@ -2201,8 +2303,10 @@ async fn forced_close_finishes_without_a_document_view_or_save() {
     let f = Fixture::new("closing", "KITION_KIT_MOCK_CLOSE=1", "Original").expect("build mock");
     let basis = f.revision(ME).await;
     f.write_outside("Outside");
-    let answer =
-        f.call(ME, "run", json!({"basis":basis,"preview":true,"steps":[{"command":"file.close","params":{"force":true}}]})).await.expect("close completed");
+    let answer = f
+        .call(ME, "run", json!({"basis":basis,"preview":true,"steps":[{"command":"file.close","params":{"force":true}}]}))
+        .await
+        .expect("close completed");
     assert_eq!(answer["completed"][0]["result"]["closed"], true, "{answer}");
     assert_eq!(answer["closed"], true, "{answer}");
     assert_eq!(answer["saved"], false, "{answer}");
@@ -2215,13 +2319,15 @@ async fn forced_close_finishes_without_a_document_view_or_save() {
 async fn typed_owning_maps_work_in_mock_loads_and_refuse_wrong_types() {
     let mut file = records();
     file["other"] = json!([{"key":"C","name":"Other type","data":{},"extra":0}]);
-    let f = Fixture::new("typedmap", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_MAPS=1 KITION_KIT_MOCK_TYPED_MAP=1", &file.to_string()).expect("build mock");
+    let f = Fixture::new("typedmap", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_MAPS=1 KITION_KIT_MOCK_TYPED_MAP=1", &file.to_string())
+        .expect("build mock");
     let basis = f.revision(ME).await;
     let answer = f.call(ME, "batch", json!({"basis":basis,"ops":[{"op":"map.set","target":"root","field":"catalog","key":"chosen","value":"A"}],"load":[{"target":"root","fields":["catalog"]}]})).await.expect("typed map accepted");
     assert_eq!(answer["loaded"][0]["fields"]["catalog"]["chosen"], "A", "{answer}");
     let basis = answer["revision"].clone();
     let saved = f.read();
-    let error = f.refused(ME, "batch", json!({"basis":basis,"ops":[{"op":"map.set","target":"root","field":"catalog","key":"wrong","value":"C"}]})).await;
+    let error =
+        f.refused(ME, "batch", json!({"basis":basis,"ops":[{"op":"map.set","target":"root","field":"catalog","key":"wrong","value":"C"}]})).await;
     assert_eq!(error["error"]["code"], "invalid-value", "{error}");
     assert_eq!(f.read(), saved);
     f.shutdown().await;
@@ -2238,7 +2344,9 @@ async fn literal_json_paths_do_not_parse_selector_shaped_keys() {
             original["items"][0]["data"][changed_key] = json!(2);
             matrix_change(&f, outside, &original, vec![json!({"op":"set","target":"A","field":"data","value":original["items"][0]["data"]})]).await;
             let saved = f.read();
-            let result = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":["/data/flag[id=7]"]}}]})).await;
+            let result = f
+                .call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":["/data/flag[id=7]"]}}]}))
+                .await;
             if changed_key == "other" {
                 assert!(result.is_ok(), "{outside}/{changed_key}: {result:?}");
             } else {
@@ -2278,8 +2386,9 @@ async fn json_resource_addresses_report_identity_reasons() {
                     _ => "data.members.0.value",
                 };
                 let saved = f.read();
-                let answer =
-                    f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":[path],"identity":"key"}}]})).await;
+                let answer = f
+                    .call(ME, "run", json!({"basis":basis,"steps":[{"command":"matrix.write","params":{"item":"A","hold":[path],"identity":"key"}}]}))
+                    .await;
                 let reason = match (address, change) {
                     ("index", "removed" | "swapped" | "inserted") | ("name", "renamed") => Some("relocated"),
                     (_, "removed") => Some("deleted"),
@@ -2333,7 +2442,8 @@ async fn remaining_selector_matrix() {
                         "second" => list.push(json!({"key":"c","name":name,"value":3})),
                         _ => list[1]["value"] = json!(9),
                     }
-                    matrix_change(&f, outside, &changed, vec![json!({"op":"set","target":"A","field":"data","value":changed["items"][0]["data"]})]).await;
+                    matrix_change(&f, outside, &changed, vec![json!({"op":"set","target":"A","field":"data","value":changed["items"][0]["data"]})])
+                        .await;
                     let selector = format!("data.members[name={}]", serde_json::to_string(name).unwrap());
                     let mut params = json!({"item":"A","hold":[selector]});
                     if identity {
@@ -2383,7 +2493,12 @@ async fn remaining_modes_matrix() {
                 let (ops, params, command, reason) = match premise {
                     "name" => {
                         changed["items"][0]["name"] = json!("Away");
-                        (vec![json!({"op":"set","target":"A","field":"name","value":"Away"})], json!({"item":"Alpha","hold":[]}), "matrix.write", "relocated")
+                        (
+                            vec![json!({"op":"set","target":"A","field":"name","value":"Away"})],
+                            json!({"item":"Alpha","hold":[]}),
+                            "matrix.write",
+                            "relocated",
+                        )
                     }
                     "selector" => {
                         changed["items"][0]["data"]["members"][0]["value"] = json!(9);
@@ -2400,7 +2515,12 @@ async fn remaining_modes_matrix() {
                     }
                     _ => {
                         changed["items"][0]["extra"] = json!(9);
-                        (vec![json!({"op":"set","target":"A","field":"extra","value":9})], json!({"item":"A","hold":["extra"]}), "matrix.write", "changed")
+                        (
+                            vec![json!({"op":"set","target":"A","field":"extra","value":9})],
+                            json!({"item":"A","hold":["extra"]}),
+                            "matrix.write",
+                            "changed",
+                        )
                     }
                 };
                 matrix_change(&f, outside, &changed, ops).await;
@@ -2443,7 +2563,8 @@ async fn remaining_editor_state_matrix() {
                     f.write_outside(&original.to_string());
                 }
                 let saved = f.read();
-                let answer = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":format!("matrix.{state}"),"params":{"item":"A","hold":[]}}]})).await;
+                let answer =
+                    f.call(ME, "run", json!({"basis":basis,"steps":[{"command":format!("matrix.{state}"),"params":{"item":"A","hold":[]}}]})).await;
                 matrix_result(&format!("state/{outside}/{state}/{changed}"), changed.then_some("changed"), answer, f.read() == saved, &mut failures);
                 f.shutdown().await;
             }
@@ -2463,13 +2584,18 @@ async fn explicit_targets_replace_selection_reads_but_object_parameters_do_not()
         let basis = f.revision(ME).await;
         std::fs::write(&state, json!({"selection":["A"]}).to_string()).unwrap();
         let command = if declared_target { "matrix.targeted" } else { "matrix.selection" };
-        let result = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":command,"params":{"item":"A","hold":["data"],"value":"Mine"}}]})).await;
+        let result =
+            f.call(ME, "run", json!({"basis":basis,"steps":[{"command":command,"params":{"item":"A","hold":["data"],"value":"Mine"}}]})).await;
         if declared_target {
             result.unwrap_or_else(|error| panic!("an explicit declared target does not read selection: {error}"));
         } else {
             let error = result.expect_err("the kit still declares a selection read");
             assert!(
-                error["conflicts"].as_array().unwrap().iter().any(|conflict| conflict["now"]["state"] == "selection" && conflict["reason"] == "changed"),
+                error["conflicts"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|conflict| conflict["now"]["state"] == "selection" && conflict["reason"] == "changed"),
                 "{error}"
             );
         }
@@ -2495,7 +2621,10 @@ async fn distant_appends_only_conflict_when_the_kit_explicitly_holds_the_new_obj
             .await;
         if broad {
             let error = result.expect_err("the kit explicitly held the newly created object");
-            assert!(error["conflicts"].as_array().unwrap().iter().any(|conflict| conflict["id"] == "C" && conflict["reason"] == "relocated"), "{error}");
+            assert!(
+                error["conflicts"].as_array().unwrap().iter().any(|conflict| conflict["id"] == "C" && conflict["reason"] == "relocated"),
+                "{error}"
+            );
         } else {
             result.unwrap_or_else(|error| panic!("an append beyond the declared gap is independent: {error}"));
         }
@@ -2505,9 +2634,12 @@ async fn distant_appends_only_conflict_when_the_kit_explicitly_holds_the_new_obj
 
 #[tokio::test]
 async fn ordered_gap_deleted_before() {
-    let f =
-        Fixture::new("orddelete", "KITION_KIT_MOCK_ORDER=list", r#"{"items":[{"id":"A","name":"A"},{"id":"B","name":"B"},{"id":"C","name":"C"}],"other":[]}"#)
-            .expect("build mock");
+    let f = Fixture::new(
+        "orddelete",
+        "KITION_KIT_MOCK_ORDER=list",
+        r#"{"items":[{"id":"A","name":"A"},{"id":"B","name":"B"},{"id":"C","name":"C"}],"other":[]}"#,
+    )
+    .expect("build mock");
     let basis = f.revision(ME).await;
     f.write_outside(r#"{"items":[{"id":"B","name":"B"},{"id":"C","name":"C"}],"other":[]}"#);
     let refused = f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"order.gap","params":{"at":1}}]})).await.expect_err("stale gap");
@@ -2528,8 +2660,7 @@ async fn ordered_gap_edges_and_unchanged_distant_neighbours() {
                 (2, "field", 1, false),
                 (2, "field", 2, false),
             ] {
-                let original =
-                    json!({"items": (["A","B","C","D","E"].map(|id| json!({"id":id,"name":id}))),"other":[{"id":"Z","name":"Z"},{"id":"Y","name":"Y"}]});
+                let original = json!({"items": (["A","B","C","D","E"].map(|id| json!({"id":id,"name":id}))),"other":[{"id":"Z","name":"Z"},{"id":"Y","name":"Y"}]});
                 let label = format!("edge{tree}{outside}{gap}{kind}{at}");
                 let f = Fixture::new(&label, if tree { "KITION_KIT_MOCK_ORDER=tree" } else { "KITION_KIT_MOCK_ORDER=list" }, &original.to_string())
                     .expect("build mock");
@@ -2649,7 +2780,8 @@ async fn ordered_place_matrix() {
                                     }
                                     held
                                 };
-                                let source_changed = command == "source" && old_ids.iter().position(|id| id == "C") != new_ids.iter().position(|id| id == "C");
+                                let source_changed =
+                                    command == "source" && old_ids.iter().position(|id| id == "C") != new_ids.iter().position(|id| id == "C");
                                 let should_refuse = relevant(&old_ids) != relevant(&new_ids) || source_changed;
                                 let saved = f.read();
                                 let at_param = match command {
@@ -2662,8 +2794,9 @@ async fn ordered_place_matrix() {
                                     params["item"] = json!(if command == "source" { "C" } else { "Y" });
                                 }
                                 let actual_command = if command == "source" { "move" } else { command };
-                                let answer =
-                                    f.call(ME, "run", json!({"basis":basis,"steps":[{"command":format!("order.{actual_command}"),"params":params}]})).await;
+                                let answer = f
+                                    .call(ME, "run", json!({"basis":basis,"steps":[{"command":format!("order.{actual_command}"),"params":params}]}))
+                                    .await;
                                 let valid = if should_refuse {
                                     answer.as_ref().err().is_some_and(|e| {
                                         e["error"]["code"] == "conflict"
@@ -2673,9 +2806,13 @@ async fn ordered_place_matrix() {
                                 } else {
                                     answer.is_ok()
                                 };
-                                println!("MATRIX {label}: {} {}", if should_refuse { "refuse" } else { "apply" }, if valid { "PASS" } else { "FAIL" });
-                                let failure =
-                                    (!valid).then(|| format!("{label}: expected {}, got {answer:?}", if should_refuse { "refusal" } else { "apply" }));
+                                println!(
+                                    "MATRIX {label}: {} {}",
+                                    if should_refuse { "refuse" } else { "apply" },
+                                    if valid { "PASS" } else { "FAIL" }
+                                );
+                                let failure = (!valid)
+                                    .then(|| format!("{label}: expected {}, got {answer:?}", if should_refuse { "refusal" } else { "apply" }));
                                 f.shutdown().await;
                                 failure
                             });
@@ -2897,7 +3034,11 @@ async fn insertion_gap_holds_neighbours_for_agent_and_outside_edits() {
         let f = Fixture::deck(case).expect("build the mock kit first");
         let basis = f.revision(ME).await;
         if outside {
-            f.write_outside(if before { "3:\n1:1=Title|2=Body|3=Footer\n2:4=Second|5=More" } else { "1:1=Title|2=Body|3=Footer\n2:4=Second|5=More\n3:" });
+            f.write_outside(if before {
+                "3:\n1:1=Title|2=Body|3=Footer\n2:4=Second|5=More"
+            } else {
+                "1:1=Title|2=Body|3=Footer\n2:4=Second|5=More\n3:"
+            });
         } else {
             f.ok(OTHER, "run", json!({ "steps": [{ "command": "slide.insert", "params": { "index": if before { 0 } else { 2 } } }] })).await;
         }
@@ -3140,7 +3281,8 @@ async fn conflict_a_shape_moved_to_another_slide_or_shifted_in_its_list_is_reloc
     assert_eq!(moved["now"]["parent"], "slide:2", "{refused}");
 
     // Shape 2 slid from index 1 to 0 when shape 1 left its slide; shape 3 too.
-    let refused = f.refused(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": "shape:3", "field": "text", "value": "Mine" }] })).await;
+    let refused =
+        f.refused(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": "shape:3", "field": "text", "value": "Mine" }] })).await;
     assert_eq!(conflict(&refused, "shape:3")["reason"], "relocated", "{refused}");
     assert_eq!(conflict(&refused, "shape:3")["now"], json!({ "parent": "slide:1", "field": "shapes", "index": 1 }), "{refused}");
     // Shape 4 is before the end of slide 2's list, where shape 1 went: it kept its index and applies.
@@ -3153,7 +3295,8 @@ async fn conflict_field_precision_a_batch_conflicts_on_the_field_it_replaces_a_c
     let Some(f) = Fixture::deck("gdfield") else { return };
     let basis = f.revision(ME).await;
     f.ok(OTHER, "batch", json!({ "ops": [{ "op": "set", "target": "shape:1", "field": "text", "value": "Theirs" }] })).await;
-    let refused = f.refused(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": "shape:1", "field": "text", "value": "Mine" }] })).await;
+    let refused =
+        f.refused(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": "shape:1", "field": "text", "value": "Mine" }] })).await;
     assert_conflict(&refused);
     assert_eq!(conflict(&refused, "shape:1")["reason"], "changed", "{refused}");
 
@@ -3193,7 +3336,8 @@ async fn outside_with_basis_an_unrelated_change_applies_and_a_deleted_target_con
 
     let basis = ran["revision"].as_str().unwrap_or_default().to_owned();
     f.write_outside("1:1=Mine|3=Edited outside\n2:4=Second|5=More|2=Body");
-    let refused = f.refused(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": "shape:2", "field": "text", "value": "x" }] })).await;
+    let refused =
+        f.refused(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": "shape:2", "field": "text", "value": "x" }] })).await;
     assert_conflict(&refused);
     assert_eq!(conflict(&refused, "shape:2")["reason"], "relocated", "{refused}");
     f.write_outside("1:1=Mine\n2:4=Second|5=More|2=Body");
@@ -3261,7 +3405,8 @@ async fn outside_the_mock_refuses_an_agents_batch_without_its_origin_as_a_kit_pr
     let person = Some(json!({ "kind": "person", "principal": "p" }));
     assert!(f.native.model(Caller::Agent, view.kit_id, &view.document_id, "model.batch", read(person)).await.is_err());
     let agent = Some(json!({ "kind": "agent", "principal": "local" }));
-    let answer = f.native.model(Caller::Agent, view.kit_id, &view.document_id, "model.batch", read(agent)).await.unwrap_or_else(|error| panic!("{error}"));
+    let answer =
+        f.native.model(Caller::Agent, view.kit_id, &view.document_id, "model.batch", read(agent)).await.unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(answer["loaded"][0]["type"], "Deck", "{answer}");
     // The host's connection is not the agent's: its batches keep their own origin.
     f.native.model(Caller::User, view.kit_id, &view.document_id, "model.batch", read(None)).await.unwrap_or_else(|error| panic!("{error}"));
@@ -3617,7 +3762,8 @@ async fn reread_the_epoch_guard_refuses_and_the_guard_off_reports_the_same_small
     f.colleague(|text| replaced(text, "Body 19", "Edited outside"));
     let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:12/2", "Mine")] })).await;
     assert_eq!(refused["conflicts"], json!([{ "reason": "changed" }]), "{refused}");
-    let told = json!({ "by": ["outside"], "created": [], "changed": [text_edit("shape:19/2", "Body 19", "Edited outside")], "moved": [], "deleted": [] });
+    let told =
+        json!({ "by": ["outside"], "created": [], "changed": [text_edit("shape:19/2", "Body 19", "Edited outside")], "moved": [], "deleted": [] });
     assert_eq!(refused["others"], told, "{refused}");
     f.options = CallOptions { guard: Guard::Off, ..CallOptions::default() };
     let ran = f.ok(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:12/2", "Mine")] })).await;
@@ -3696,7 +3842,8 @@ async fn reread_a_connector_naming_shapes_by_object_id_is_unchanged_by_a_read() 
     let Some(f) = Fixture::talk("rrp") else { return };
     let basis = f.revision(ME).await;
     f.colleague(|text| replaced(text, "Body 19", "Edited outside"));
-    let ran = f.ok(ME, "run", json!({ "basis": basis, "steps": [{ "command": "shape.color", "params": { "id": "shape:16/6", "color": "red" } }] })).await;
+    let ran =
+        f.ok(ME, "run", json!({ "basis": basis, "steps": [{ "command": "shape.color", "params": { "id": "shape:16/6", "color": "red" } }] })).await;
     assert_eq!(ids(&ran["others"]["changed"]), ["shape:19/2"], "{ran}");
     assert!(ran["others"].to_string().len() < SMALL, "{ran}");
     assert!(f.read().contains("6>1,2#red"), "{}", f.read());
@@ -3731,9 +3878,12 @@ async fn reread_a_layout_change_is_counted_and_writes_on_slides_and_pictures_app
     let Some(f) = Fixture::talk("rrk") else { return };
     let basis = f.revision(ME).await;
     f.colleague(|text| replaced(text, "layout Title=big", "layout Title=huge"));
-    let set = f.ok(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": "slide:13", "field": "props", "value": { "note": "mine" } }] })).await;
+    let set = f
+        .ok(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": "slide:13", "field": "props", "value": { "note": "mine" } }] }))
+        .await;
     assert_eq!(set["others"]["unnamed"], json!({ "Layout": { "changed": 1 } }), "{set}");
-    let ran = f.ok(ME, "run", json!({ "basis": basis, "steps": [{ "command": "shape.color", "params": { "id": "shape:13/1", "color": "red" } }] })).await;
+    let ran =
+        f.ok(ME, "run", json!({ "basis": basis, "steps": [{ "command": "shape.color", "params": { "id": "shape:13/1", "color": "red" } }] })).await;
     assert_eq!(
         ran["others"],
         json!({ "by": ["outside"], "created": [], "changed": [], "moved": [], "deleted": [], "unnamed": { "Layout": { "changed": 1 } } }),
@@ -3764,7 +3914,11 @@ async fn reread_shapes_renumbered_by_another_program_are_unknown_until_inspected
     assert!(others["renumbered"].as_str().is_some_and(|line| line.contains("shape:12/1") && line.contains("shape:12/2")), "{others}");
     assert_eq!(f.read(), before, "nothing written");
     let again = f.refused(ME, "run", json!({ "basis": refused["revision"], "steps": [text_of("shape:12/2", "Mine")] })).await;
-    assert_eq!(again["conflicts"], json!([{ "id": "shape:12/2", "reason": "unknown" }]), "the refusal's revision does not launder the stale id: {again}");
+    assert_eq!(
+        again["conflicts"],
+        json!([{ "id": "shape:12/2", "reason": "unknown" }]),
+        "the refusal's revision does not launder the stale id: {again}"
+    );
     assert_eq!(f.read(), before, "nothing written into the other shape");
     // A write on another shape applies.
     f.ok(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:14/2", "Elsewhere")] })).await;
@@ -3815,8 +3969,9 @@ async fn reread_a_table_cell_edit_is_one_edit_under_the_tables_shape() {
     let Some(f) = Fixture::talk("rrn") else { return };
     let basis = f.revision(ME).await;
     f.colleague(|text| replaced(text, "5%a,b;c,d", "5%a,B!;c,d"));
-    let refused =
-        f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "shape.color", "params": { "id": "shape:13/5", "color": "red" } }] })).await;
+    let refused = f
+        .refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "shape.color", "params": { "id": "shape:13/5", "color": "red" } }] }))
+        .await;
     assert_eq!(refused["conflicts"], json!([{ "id": "shape:13/5", "reason": "changed" }]), "{refused}");
     let changed = &refused["others"]["changed"];
     assert_eq!(ids(changed), ["shape:13/5"], "{refused}");
@@ -4157,7 +4312,10 @@ async fn principals_two_connections_are_two_agents_and_an_agents_undo_never_take
     assert!(beta_name.starts_with("alpha-client-"), "the client's name and a suffix: {beta_name}");
     let mine = beta.tool("gdwho_inspect", json!({ "path": path, "basis": basis })).await;
     let alpha_name = mine["others"]["by"][0].as_str().unwrap_or_default().to_owned();
-    assert!(alpha_name.starts_with("alpha-client-") && alpha_name != beta_name, "same client, another connection, another agent: {alpha_name} {beta_name}");
+    assert!(
+        alpha_name.starts_with("alpha-client-") && alpha_name != beta_name,
+        "same client, another connection, another agent: {alpha_name} {beta_name}"
+    );
 
     // Beta's edit is the latest: alpha's undo would take it back, so it is refused.
     beta.tool("gdwho_run", json!({ "path": path, "steps": [text_of("shape:4", "Beta again")] })).await;
@@ -4196,7 +4354,11 @@ async fn principals_a_server_without_sessions_still_names_its_agent_and_the_edit
         }
     });
     let input = json!({ "path": "a.gdlive", "basis": "x1", "steps": [{ "command": "text.append", "params": { "text": "!" } }] });
-    let answer = tools::call(&kits, "gdlive_run", &input).await.unwrap_or_else(|| panic!("a kit tool")).expect_err("a basis needs editor history").structured();
+    let answer = tools::call(&kits, "gdlive_run", &input)
+        .await
+        .unwrap_or_else(|| panic!("a kit tool"))
+        .expect_err("a basis needs editor history")
+        .structured();
     assert_eq!(answer["error"]["code"], "conflict", "{answer}");
     assert_eq!(answer["conflicts"][0]["reason"], "unknown", "{answer}");
     kits.shutdown().await;

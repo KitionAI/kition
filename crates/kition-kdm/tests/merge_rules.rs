@@ -258,7 +258,10 @@ fn d6_moves_and_removals_of_different_items_merge_among_the_same_neighbours() {
             Ok(made)
         })
         .expect("draft");
-    assert_eq!(draft.list(&page, "shapes").expect("list"), vec![s[0].clone(), s[2].clone(), drafted.clone(), s[3].clone(), s[4].clone(), s[1].clone()]);
+    assert_eq!(
+        draft.list(&page, "shapes").expect("list"),
+        vec![s[0].clone(), s[2].clone(), drafted.clone(), s[3].clone(), s[4].clone(), s[1].clone()]
+    );
     // The document removes s0 and moves s4 to the front.
     live.transact(&person(), |tx| tx.list_remove(&page, "shapes", 0)).expect("live");
     live.transact(&person(), |tx| tx.list_move(&page, "shapes", 3, 0)).expect("live");
@@ -608,8 +611,16 @@ fn property_disjoint_list_edits_merge_keeping_each_sides_order() {
         expected.extend(draft_made.iter().cloned());
         assert_eq!(held, expected, "seed {seed}: the items");
         assert!(merged.iter().all(|item| live.exists(item)), "seed {seed}: every item names an object");
-        assert_eq!(without(&merged, &without_set(&merged, &doc_final, &draft_taken)), without(&doc_final, &draft_taken), "seed {seed}: the document's order");
-        assert_eq!(without(&merged, &without_set(&merged, &draft_final, &doc_taken)), without(&draft_final, &doc_taken), "seed {seed}: the draft's order");
+        assert_eq!(
+            without(&merged, &without_set(&merged, &doc_final, &draft_taken)),
+            without(&doc_final, &draft_taken),
+            "seed {seed}: the document's order"
+        );
+        assert_eq!(
+            without(&merged, &without_set(&merged, &draft_final, &doc_taken)),
+            without(&draft_final, &doc_taken),
+            "seed {seed}: the draft's order"
+        );
     }
 }
 

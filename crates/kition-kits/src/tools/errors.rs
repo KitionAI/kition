@@ -283,7 +283,8 @@ mod tests {
 
     #[test]
     fn failures_answer_a_code_a_message_and_what_was_done() {
-        let failed = KitToolError::new(ErrorCode::COMMAND_FAILED, "step 1 failed").at(Some(1)).with_output(json!({ "completed": [{ "command": "a" }] }));
+        let failed =
+            KitToolError::new(ErrorCode::COMMAND_FAILED, "step 1 failed").at(Some(1)).with_output(json!({ "completed": [{ "command": "a" }] }));
         assert_eq!(
             failed.structured(),
             json!({
@@ -294,7 +295,8 @@ mod tests {
         let busy = KitToolError::from(KitError::Stopped { name: "Vector" });
         assert_eq!(busy.code, ErrorCode::Unavailable);
         assert_eq!(busy.to_json()["retryable"], true);
-        let unknown = KitToolError::from(KitError::Kit { reason: Some(ErrorReason::CommandNotFound), message: "no command `x`".into(), errors: Vec::new() });
+        let unknown =
+            KitToolError::from(KitError::Kit { reason: Some(ErrorReason::CommandNotFound), message: "no command `x`".into(), errors: Vec::new() });
         assert_eq!(unknown.to_json()["code"], "unknown-command");
         let model = KitToolError::from(KitError::Model { code: "read-only".into(), index: None, message: "the document is read-only".into() });
         assert_eq!(model.code, ErrorCode::READ_ONLY);
@@ -307,8 +309,10 @@ mod tests {
             data: Some(json!({ "code": "not-found", "index": 2, "message": "op 2 failed" })),
         });
         assert_eq!((refused.code, refused.index), (ErrorCode::NOT_FOUND, Some(2)));
-        let denied =
-            KitToolError::from_bridge(BridgeFailure { message: "`file.export` is not allowed here".into(), data: Some(json!({ "reason": "not-allowed" })) });
+        let denied = KitToolError::from_bridge(BridgeFailure {
+            message: "`file.export` is not allowed here".into(),
+            data: Some(json!({ "reason": "not-allowed" })),
+        });
         assert_eq!(denied.code, ErrorCode::NotAllowed);
         let plain = KitToolError::from_bridge("step 0 (`no.such`) failed: unknown command".into());
         assert_eq!(plain.code, ErrorCode::UnknownCommand);

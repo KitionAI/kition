@@ -150,8 +150,9 @@ fn binary(id: &str, fixture: &Path) -> Executable {
         return Executable::Found(PathBuf::from(path));
     }
     let name = id.trim_start_matches("kit.");
-    let sibling =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..").join(format!("kition-{name}/target/debug/kition-{name}{}", std::env::consts::EXE_SUFFIX));
+    let sibling = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../..")
+        .join(format!("kition-{name}/target/debug/kition-{name}{}", std::env::consts::EXE_SUFFIX));
     if !sibling.is_file() {
         Executable::Missing
     } else if older(&sibling, fixture) {
@@ -163,7 +164,9 @@ fn binary(id: &str, fixture: &Path) -> Executable {
 
 /// The kit an executable was built from: the manifest beside it (`definitions::manifest_beside`).
 fn definition(executable: &Path, id: &str) -> &'static KitDefinition {
-    let Some(manifest) = kition_kits::definitions::manifest_beside(executable) else { panic!("{}: no kit.json above it names it", executable.display()) };
+    let Some(manifest) = kition_kits::definitions::manifest_beside(executable) else {
+        panic!("{}: no kit.json above it names it", executable.display())
+    };
     let kit = KitDefinition::from_manifest_text(&manifest).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(kit.id, id, "{} is {id}'s executable", executable.display());
     kition_kits::definitions::register([&kit]);
@@ -323,8 +326,11 @@ async fn the_agent_checks_previews_and_exports_a_design() {
         Some(known) => assert!(codes.iter().all(|code| known.iter().any(|known| known == code)), "every code is in the catalogue: {codes:?}"),
         None => eprintln!("no design package: the catalogue codes were not compared"),
     }
-    let target =
-        diagnostics.iter().find(|diagnostic| diagnostic["code"] == "design.off-pixel").map(|diagnostic| diagnostic["target"].clone()).unwrap_or_default();
+    let target = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic["code"] == "design.off-pixel")
+        .map(|diagnostic| diagnostic["target"].clone())
+        .unwrap_or_default();
     assert!(target["path"].as_str().is_some_and(|path| path.starts_with("layer:")), "{target}");
 
     // The diagnostic's layer, drawn by the kit on whole pixels, then twice the size.
@@ -414,7 +420,8 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
     };
 
     // The schema: the root `Design`, its layer tree of `Node` objects.
-    let described = call("design_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("design_query: {}", err.message));
+    let described =
+        call("design_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("design_query: {}", err.message));
     assert_eq!(described.output["objects"][0]["id"], "design");
     assert_eq!(described.output["objects"][0]["type"], "Design");
     let types = described.output["types"].as_str().unwrap_or_default();
@@ -514,7 +521,8 @@ async fn the_agent_reads_the_libraries_a_design_links() {
         async move { kition_kits::tools::call(kits, name, &input).await.unwrap_or_else(|| panic!("{name} is a kit tool")) }
     };
 
-    let described = call("design_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("design_query: {}", err.message));
+    let described =
+        call("design_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("design_query: {}", err.message));
     let types = described.output["types"].as_str().unwrap_or_default();
     assert!(types.contains("libraries: list of Library"), "schema v2 lists the design's libraries: {types}");
     let read = call("design_query", json!({ "path": path, "follow": "libraries", "fields": ["name", "path", "version"] }))

@@ -79,12 +79,17 @@ async fn nested_projected_tree_and_ref_premises_refuse_only_the_held_content() {
                 let basis = f.call("me", "query", json!({})).await.unwrap()["revision"].clone();
                 let id = if held { "line:a" } else { "line:c" };
                 if outside {
-                    std::fs::write(f.file(), if held { "#s=Intro\na=Colleague\n#t=More\nc=Gamma" } else { "#s=Intro\na=Alpha\n#t=More\nc=Colleague" }).unwrap();
+                    std::fs::write(
+                        f.file(),
+                        if held { "#s=Intro\na=Colleague\n#t=More\nc=Gamma" } else { "#s=Intro\na=Alpha\n#t=More\nc=Colleague" },
+                    )
+                    .unwrap();
                 } else {
                     f.call("other", "run", json!({"steps":[{"command":"line.set","params":{"id":id,"text":"Colleague"}}]})).await.unwrap();
                 }
                 let before = std::fs::read(f.file()).unwrap();
-                let result = f.call("me", "batch", json!({"basis":basis,"ops":[{"op":"set","target":"line:a","field":"text","value":"Agent"}]})).await;
+                let result =
+                    f.call("me", "batch", json!({"basis":basis,"ops":[{"op":"set","target":"line:a","field":"text","value":"Agent"}]})).await;
                 if held {
                     let error = result.unwrap_err();
                     assert_eq!(error["conflicts"][0]["reason"], "changed", "{error}");

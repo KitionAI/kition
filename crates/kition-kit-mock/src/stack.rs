@@ -140,7 +140,12 @@ pub fn build(text: &str) -> Result<Replica, String> {
             fields.insert("resources".into(), resources.clone());
         }
         let root = tx.create_with_id("Image", &ObjectId::from_string(ROOT), fields)?;
-        fn add(tx: &mut kition_kdm::Tx<'_>, root: &ObjectId, parent: Option<&kition_kdm::NodeRef>, layers: &[Layer]) -> Result<(), kition_kdm::KdmError> {
+        fn add(
+            tx: &mut kition_kdm::Tx<'_>,
+            root: &ObjectId,
+            parent: Option<&kition_kdm::NodeRef>,
+            layers: &[Layer],
+        ) -> Result<(), kition_kdm::KdmError> {
             for layer in layers {
                 let object = tx.create_with_id("Layer", &ObjectId::from_string(format!("layer-{}", layer.id)), fields_of(layer))?;
                 if *CONTAINERS {
@@ -171,7 +176,8 @@ pub fn build(text: &str) -> Result<Replica, String> {
 }
 
 fn fields_of(layer: &Layer) -> Map<String, Value> {
-    let mut fields = Map::from_iter([("id".to_owned(), json!(layer.id)), ("name".to_owned(), json!(layer.name)), ("opacity".to_owned(), json!(layer.opacity))]);
+    let mut fields =
+        Map::from_iter([("id".to_owned(), json!(layer.id)), ("name".to_owned(), json!(layer.name)), ("opacity".to_owned(), json!(layer.opacity))]);
     if let Some(value) = layer.fill_opacity {
         fields.insert("fillOpacity".to_owned(), json!(value));
     }
@@ -219,7 +225,8 @@ fn entries(replica: &Replica) -> Vec<(ObjectId, Option<ObjectId>)> {
     entries
         .iter()
         .map(|entry| {
-            let parent = entry.parent.as_ref().and_then(|parent| entries.iter().find(|other| other.node == *parent)).map(|other| other.object.clone());
+            let parent =
+                entry.parent.as_ref().and_then(|parent| entries.iter().find(|other| other.node == *parent)).map(|other| other.object.clone());
             (entry.object.clone(), parent)
         })
         .collect()
@@ -297,7 +304,11 @@ fn id_of(value: &Value) -> Option<u64> {
 
 /// The layer with id `id`.
 fn find(replica: &Replica, id: u64) -> Result<ObjectId, String> {
-    entries(replica).into_iter().map(|(object, _)| object).find(|object| layer_id(replica, object) == id).ok_or_else(|| format!("no layer {id} in the image"))
+    entries(replica)
+        .into_iter()
+        .map(|(object, _)| object)
+        .find(|object| layer_id(replica, object) == id)
+        .ok_or_else(|| format!("no layer {id} in the image"))
 }
 
 /// Whether the image has the layer `id`.
@@ -378,7 +389,8 @@ pub fn derived(replica: &Replica, ids: Option<&[Value]>) -> Result<Value, String
         for (layer, _) in entries(replica) {
             let id = layer_id(replica, &layer);
             if ids.is_none_or(|ids| ids.iter().any(|value| id_of(value) == Some(id))) {
-                objects.push(json!({"id":id,"values":{"nameLength":replica.get(&layer,"name").unwrap_or_default().as_str().unwrap_or_default().len()}}));
+                objects
+                    .push(json!({"id":id,"values":{"nameLength":replica.get(&layer,"name").unwrap_or_default().as_str().unwrap_or_default().len()}}));
             }
         }
     }

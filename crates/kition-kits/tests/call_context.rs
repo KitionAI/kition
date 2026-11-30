@@ -245,7 +245,8 @@ async fn state_a_run_saves_the_file_with_the_editor_state_put_back() {
     assert_eq!(f.read(), "a1|a2\nb1|b2|B3\n#editor slide=1", "the run's navigation to slide 2 is not in the saved file");
     assert_eq!(f.editor().await, before);
 
-    f.ok("run", json!({ "steps": [{ "command": "shape.text", "on": ["s1"], "params": { "text": "B1" }, "at": { "part": { "slideId": 102 } } }] })).await;
+    f.ok("run", json!({ "steps": [{ "command": "shape.text", "on": ["s1"], "params": { "text": "B1" }, "at": { "part": { "slideId": 102 } } }] }))
+        .await;
     assert_eq!(f.read(), "a1|a2\nB1|b2|B3\n#editor slide=1", "nor a step's `at.part`");
     f.shutdown().await;
 }
@@ -257,7 +258,11 @@ async fn state_a_run_saves_the_file_with_the_editor_state_put_back() {
 async fn state_a_mode_a_run_sets_holds_for_its_later_steps_and_is_put_back() {
     let Some(f) = Fixture::new("modal", SLIDES).await else { return };
     let listed = f.ok("commands", json!({ "query": "shape.write" })).await;
-    let write = listed["commands"].as_array().and_then(|commands| commands.iter().find(|command| command["id"] == "shape.write")).cloned().unwrap_or_default();
+    let write = listed["commands"]
+        .as_array()
+        .and_then(|commands| commands.iter().find(|command| command["id"] == "shape.write"))
+        .cloned()
+        .unwrap_or_default();
     assert_eq!(write["reads"], json!(["part", "mode"]), "{write}");
     assert!(write["dependsOn"].as_str().is_some_and(|needs| needs.contains("mode") && needs.contains("same run")), "{write}");
     let mode = || async { f.ok("inspect", json!({})).await["details"]["mode"].clone() };
@@ -316,7 +321,10 @@ async fn on_fills_the_parameter_the_command_declares_as_its_targets() {
 async fn on_and_the_target_parameter_together_or_too_many_ids_are_invalid_params() {
     let Some(f) = Fixture::new("twice", SLIDES).await else { return };
     let both = f
-        .refused("run", json!({ "target": { "slide": 1 }, "steps": [{ "command": "shape.text", "on": ["s1"], "params": { "id": "s1", "text": "X" } }] }))
+        .refused(
+            "run",
+            json!({ "target": { "slide": 1 }, "steps": [{ "command": "shape.text", "on": ["s1"], "params": { "id": "s1", "text": "X" } }] }),
+        )
         .await;
     assert_eq!(both["error"]["code"], "invalid-params", "{both}");
     assert_eq!(both["error"]["index"], 0, "{both}");
@@ -457,7 +465,8 @@ async fn parts_a_kit_that_declares_its_part_nouns_takes_them_as_target_and_at_pa
         assert_eq!(refused["error"]["code"], "invalid-params", "{target}: {refused}");
         says(&refused, &["`sequence`"]);
     }
-    let refused = f.refused("run", json!({ "steps": [{ "command": "sequence.append", "params": { "text": "!" }, "at": { "part": { "page": 2 } } }] })).await;
+    let refused =
+        f.refused("run", json!({ "steps": [{ "command": "sequence.append", "params": { "text": "!" }, "at": { "part": { "page": 2 } } }] })).await;
     assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
     says(&refused, &["`page`", "`sequence`"]);
     assert_eq!(f.read(), "a1|a2Z\nb1|b2|b3XY", "nothing ran");
@@ -467,7 +476,8 @@ async fn parts_a_kit_that_declares_its_part_nouns_takes_them_as_target_and_at_pa
 #[tokio::test]
 async fn parts_a_kit_that_declares_none_keeps_slides_and_pages() {
     let Some(f) = Fixture::new("seqnone", TIMELINE).await else { return };
-    let refused = f.refused("run", json!({ "target": { "sequence": 2 }, "steps": [{ "command": "sequence.append", "params": { "text": "X" } }] })).await;
+    let refused =
+        f.refused("run", json!({ "target": { "sequence": 2 }, "steps": [{ "command": "sequence.append", "params": { "text": "X" } }] })).await;
     assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
     says(&refused, &["`sequence`", "`slide`", "`page`"]);
     f.shutdown().await;
@@ -488,7 +498,8 @@ async fn nohooks_a_target_and_on_for_a_target_parameter_keep_working() {
 async fn nohooks_on_for_a_selection_command_is_unsupported_and_never_acts_on_the_old_selection() {
     let Some(f) = Fixture::new("oldsel", SLIDES_WITHOUT_HOOKS).await else { return };
     f.person("select.set", json!({ "ids": ["s1"] })).await;
-    let refused = f.refused("run", json!({ "target": { "slide": 1 }, "steps": [set_text("s2", "A2"), { "command": "format.mark", "on": ["s2"] }] })).await;
+    let refused =
+        f.refused("run", json!({ "target": { "slide": 1 }, "steps": [set_text("s2", "A2"), { "command": "format.mark", "on": ["s2"] }] })).await;
     assert_eq!(refused["error"]["code"], "unsupported", "{refused}");
     assert_eq!(refused["error"]["index"], 1, "{refused}");
     says(&refused, &["`format.mark`", "selection"]);

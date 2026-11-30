@@ -141,14 +141,20 @@ fn addresses_same_sequence(a: &Op, b: &Op) -> bool {
 }
 
 fn is_sequence_edit(op: &Op) -> bool {
-    matches!(op, Op::TextInsert { .. } | Op::TextDelete { .. } | Op::TextMark { .. } | Op::ListInsert { .. } | Op::ListRemove { .. } | Op::ListMove { .. })
+    matches!(
+        op,
+        Op::TextInsert { .. } | Op::TextDelete { .. } | Op::TextMark { .. } | Op::ListInsert { .. } | Op::ListRemove { .. } | Op::ListMove { .. }
+    )
 }
 
 /// A list move as the removal and the insertion it is, for transforming.
 fn split_move(op: Op) -> Vec<Op> {
     match op {
         Op::ListMove { id, field, from, to, item: Some(item) } => {
-            vec![Op::ListRemove { id: id.clone(), field: field.clone(), index: from, item: Some(item.clone()) }, Op::ListInsert { id, field, index: to, item }]
+            vec![
+                Op::ListRemove { id: id.clone(), field: field.clone(), index: from, item: Some(item.clone()) },
+                Op::ListInsert { id, field, index: to, item },
+            ]
         }
         other => vec![other],
     }
@@ -235,9 +241,15 @@ fn pair(a: Op, b: Op, tie: Tie) -> (Vec<Op>, Vec<Op>) {
         (Op::TextInsert { id, field, index: i, text: s, marks }, Op::TextDelete { id: bid, field: bfield, index: j, count: m, was }) => {
             let n = chars(&s);
             if i <= j {
-                (vec![Op::TextInsert { id, field, index: i, text: s, marks }], vec![Op::TextDelete { id: bid, field: bfield, index: j + n, count: m, was }])
+                (
+                    vec![Op::TextInsert { id, field, index: i, text: s, marks }],
+                    vec![Op::TextDelete { id: bid, field: bfield, index: j + n, count: m, was }],
+                )
             } else if i >= j + m {
-                (vec![Op::TextInsert { id, field, index: i - m, text: s, marks }], vec![Op::TextDelete { id: bid, field: bfield, index: j, count: m, was }])
+                (
+                    vec![Op::TextInsert { id, field, index: i - m, text: s, marks }],
+                    vec![Op::TextDelete { id: bid, field: bfield, index: j, count: m, was }],
+                )
             } else {
                 // Inserted inside the deleted range: the insertion stays, at the range's start.
                 let deletes = vec![
@@ -250,9 +262,15 @@ fn pair(a: Op, b: Op, tie: Tie) -> (Vec<Op>, Vec<Op>) {
         (Op::TextDelete { id, field, index: i, count: n, was }, Op::TextInsert { id: bid, field: bfield, index: j, text: t, marks }) => {
             let m = chars(&t);
             if j <= i {
-                (vec![Op::TextDelete { id, field, index: i + m, count: n, was }], vec![Op::TextInsert { id: bid, field: bfield, index: j, text: t, marks }])
+                (
+                    vec![Op::TextDelete { id, field, index: i + m, count: n, was }],
+                    vec![Op::TextInsert { id: bid, field: bfield, index: j, text: t, marks }],
+                )
             } else if j >= i + n {
-                (vec![Op::TextDelete { id, field, index: i, count: n, was }], vec![Op::TextInsert { id: bid, field: bfield, index: j - n, text: t, marks }])
+                (
+                    vec![Op::TextDelete { id, field, index: i, count: n, was }],
+                    vec![Op::TextInsert { id: bid, field: bfield, index: j - n, text: t, marks }],
+                )
             } else {
                 // The other text, inserted inside this range, is kept.
                 let deletes = vec![

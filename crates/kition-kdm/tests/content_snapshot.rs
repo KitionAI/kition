@@ -121,7 +121,10 @@ fn the_same_state_saved_by_another_replica_after_another_history_is_the_same_byt
     assert_ne!(other.version(), replica.version());
     assert_eq!(other.content_snapshot().unwrap(), replica.content_snapshot().unwrap());
     let text = String::from_utf8(replica.content_snapshot().unwrap()).unwrap();
-    assert!(text.starts_with(&format!("{{\"kdm\":1,\"kit\":\"kit.test\",\"docId\":\"{}\",\"schemaVersion\":1,\"objects\":{{\n", replica.doc_id())), "{text}");
+    assert!(
+        text.starts_with(&format!("{{\"kdm\":1,\"kit\":\"kit.test\",\"docId\":\"{}\",\"schemaVersion\":1,\"objects\":{{\n", replica.doc_id())),
+        "{text}"
+    );
     assert!(text.ends_with("\n}}\n"));
     let objects: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(objects["objects"].as_object().map(|objects| objects.len()), Some(2));

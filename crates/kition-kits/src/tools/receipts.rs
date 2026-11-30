@@ -214,7 +214,8 @@ pub(crate) fn projected_changes(
     after: Option<&Map<String, Value>>,
     changes: &mut Value,
 ) -> Result<(), &'static str> {
-    let Some(described) = described.filter(|schema| schema["types"].as_object().into_iter().flatten().any(|(_, def)| def["projected"] == true)) else {
+    let Some(described) = described.filter(|schema| schema["types"].as_object().into_iter().flatten().any(|(_, def)| def["projected"] == true))
+    else {
         return Ok(());
     };
     let (Some(before), Some(after)) = (before, after) else { return Err("projected objects could not be compared before and after this write") };
@@ -281,7 +282,16 @@ pub async fn add(kits: &KitManager, kit_name: &str, source: Source<'_>, before: 
                         let mut changes = changes.clone();
                         if let Source::Kit { kit_id, document_id } = source {
                             let described = source.described(kits).await;
-                            super::derived::after_write(kits, kit_id, document_id, described.as_ref(), since, found["version"].as_str(), &mut changes).await;
+                            super::derived::after_write(
+                                kits,
+                                kit_id,
+                                document_id,
+                                described.as_ref(),
+                                since,
+                                found["version"].as_str(),
+                                &mut changes,
+                            )
+                            .await;
                             // What the changes carry with them.
                             super::carried::mark(kits, kit_id, document_id, &mut changes).await;
                         }
@@ -484,7 +494,8 @@ fn leaf_runs(set: &mut Value) {
         let mut patterns: BTreeSet<String> = BTreeSet::new();
         for ((pattern, _), at) in runs.into_iter().filter(|(_, at)| at.len() >= kition_kdm::footprint::MIN_RUN) {
             let first = &edits[at[0]];
-            let mut entry = json!({ "field": pattern, "count": at.len(), "shift": { "by": kition_kdm::footprint::shift(&first["before"], &first["after"]) } });
+            let mut entry =
+                json!({ "field": pattern, "count": at.len(), "shift": { "by": kition_kdm::footprint::shift(&first["before"], &first["after"]) } });
             if let Some((named, _)) = first["named"].as_str().and_then(leaf_pattern) {
                 entry["named"] = json!(named);
             }
@@ -811,8 +822,10 @@ pub const DESCRIBED: &str = "The answer says what the call changed (`changes`: c
 pub fn summary(answer: &Value) -> String {
     let mut parts = Vec::new();
     if answer["changes"].is_object() {
-        let count = |list: &str| answer["changes"][list].as_array().map_or(0, Vec::len) as u64 + answer["changes"]["truncated"][list].as_u64().unwrap_or(0);
-        let counts: Vec<String> = LISTS.iter().map(|list| (list, count(list))).filter(|(_, n)| *n > 0).map(|(list, n)| format!("{n} {list}")).collect();
+        let count =
+            |list: &str| answer["changes"][list].as_array().map_or(0, Vec::len) as u64 + answer["changes"]["truncated"][list].as_u64().unwrap_or(0);
+        let counts: Vec<String> =
+            LISTS.iter().map(|list| (list, count(list))).filter(|(_, n)| *n > 0).map(|(list, n)| format!("{n} {list}")).collect();
         parts.push(if counts.is_empty() { "no object changed".to_owned() } else { format!("objects {}", counts.join(", ")) });
     }
     let diagnostics = |kind: &str| answer["diagnostics"][kind].as_array().map_or(0, Vec::len);
@@ -840,7 +853,12 @@ pub fn capped_by(mut changes: Value, cap: Option<usize>, rank: &dyn Fn(&str, &Va
     let mut ranks: std::collections::BTreeMap<u8, Vec<Vec<usize>>> = std::collections::BTreeMap::new();
     for (at, list) in LISTS.iter().enumerate() {
         for (index, item) in changes[*list].as_array().into_iter().flatten().enumerate() {
-            ranks.entry(rank(list, item)).or_insert_with(|| vec![Vec::new(); LISTS.len()]).get_mut(at).into_iter().for_each(|items| items.push(index));
+            ranks
+                .entry(rank(list, item))
+                .or_insert_with(|| vec![Vec::new(); LISTS.len()])
+                .get_mut(at)
+                .into_iter()
+                .for_each(|items| items.push(index));
         }
     }
     let mut kept: Vec<std::collections::BTreeSet<usize>> = vec![std::collections::BTreeSet::new(); LISTS.len()];

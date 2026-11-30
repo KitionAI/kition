@@ -145,7 +145,9 @@ pub async fn read(kits: &KitManager, uri: &str) -> Result<Vec<Value>, KitToolErr
         KitResource::Describe { .. } => (json!({ "path": path, "limit": 1, "describe": "*", "draft": false }), |output| {
             Some(json!({ "describe": output.get("describe")?, "schema": output.get("schema")? }))
         }),
-        KitResource::Object { id, .. } => (json!({ "path": path, "objects": [id], "draft": false }), |output| output["objects"].as_array()?.first().cloned()),
+        KitResource::Object { id, .. } => {
+            (json!({ "path": path, "objects": [id], "draft": false }), |output| output["objects"].as_array()?.first().cloned())
+        }
     };
     let output = tools::call(kits, &query, &arguments).await.ok_or_else(|| KitToolError::invalid(format!("`{query}` is not a kit tool")))??.output;
     let value = pick(output).ok_or_else(|| KitToolError::new(ErrorCode::NOT_FOUND, format!("`{uri}` names nothing")))?;
@@ -163,8 +165,14 @@ mod tests {
         assert_eq!(uri, "kit://talks%2FQ3%20review.kslide/objects/0193a%2Fx");
         assert_eq!(KitResource::parse(&uri), Some(object));
         assert_eq!(KitResource::parse("kit://a.kvector/describe"), Some(KitResource::Describe { path: "a.kvector".into() }));
-        for bad in ["kit://a.kvector", "kit:///describe", "kit://a.kvector/objects/", "kit://a.kvector/objects/a/b", "file:///a.kvector", "kit://%zz/describe"]
-        {
+        for bad in [
+            "kit://a.kvector",
+            "kit:///describe",
+            "kit://a.kvector/objects/",
+            "kit://a.kvector/objects/a/b",
+            "file:///a.kvector",
+            "kit://%zz/describe",
+        ] {
             assert_eq!(KitResource::parse(bad), None, "{bad}");
         }
     }

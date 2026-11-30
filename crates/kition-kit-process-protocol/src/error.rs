@@ -215,8 +215,9 @@ mod tests {
     /// reason it knows, which it handles as it handles any failed request.
     #[test]
     fn a_reason_the_receiver_does_not_know_is_no_reason() {
-        let later: RpcError = serde_json::from_value(serde_json::json!({ "code": -32099, "message": "later", "data": { "reason": "some_later_reason" } }))
-            .unwrap_or_else(|err| panic!("{err}"));
+        let later: RpcError =
+            serde_json::from_value(serde_json::json!({ "code": -32099, "message": "later", "data": { "reason": "some_later_reason" } }))
+                .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(later.reason(), None);
         assert_eq!(ErrorReason::from_code(later.code), None);
     }

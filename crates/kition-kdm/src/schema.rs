@@ -513,10 +513,14 @@ impl Schema {
                     _ => false,
                 };
                 if !fits {
-                    return Err(KdmError::Schema(format!("type `{ty}`: `pathName` `{path}` names no string or enum field, nor a member of a json field")));
+                    return Err(KdmError::Schema(format!(
+                        "type `{ty}`: `pathName` `{path}` names no string or enum field, nor a member of a json field"
+                    )));
                 }
             }
-            for (name, path) in [("label", &def.label), ("text", &def.text)].into_iter().filter_map(|(name, path)| path.as_ref().map(|path| (name, path))) {
+            for (name, path) in
+                [("label", &def.label), ("text", &def.text)].into_iter().filter_map(|(name, path)| path.as_ref().map(|path| (name, path)))
+            {
                 let field = path.split('.').next().unwrap_or_default();
                 let fits = match def.fields.get(field).map(|field| field.kind) {
                     Some(FieldKind::String | FieldKind::Text | FieldKind::Enum) => !path.contains('.'),
@@ -524,7 +528,9 @@ impl Schema {
                     _ => false,
                 };
                 if !fits {
-                    return Err(KdmError::Schema(format!("type `{ty}`: `{name}` `{path}` names no string, text or enum field, nor a member of a json field")));
+                    return Err(KdmError::Schema(format!(
+                        "type `{ty}`: `{name}` `{path}` names no string, text or enum field, nor a member of a json field"
+                    )));
                 }
             }
             if let Some((name, display)) = def.fields.iter().find_map(|(name, field)| field.display.as_ref().map(|display| (name, display))) {
@@ -535,7 +541,9 @@ impl Schema {
                     return Err(KdmError::Schema(format!("`{ty}.{name}`: `display` is {{ kind: \"time\", perSecond, fps? }} with positive numbers")));
                 }
             }
-            if let Some(name) = def.derived.keys().find(|name| name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')) {
+            if let Some(name) =
+                def.derived.keys().find(|name| name.is_empty() || !name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
+            {
                 return Err(KdmError::Schema(format!("type `{ty}`: derived `{name}` is no name (ASCII letters, digits and `_`)")));
             }
             if def.derived.values().any(|fact| fact.on_demand && !fact.premise_only) {
@@ -573,12 +581,15 @@ impl Schema {
                 if name.starts_with('$') || name.starts_with('~') {
                     return Err(KdmError::Schema(format!("`{ty}.{name}`: names starting with `$` or `~` are reserved")));
                 }
-                let takes_of = matches!(field.kind, FieldKind::Ref | FieldKind::List | FieldKind::Tree) || (field.kind == FieldKind::Map && field.owns);
+                let takes_of =
+                    matches!(field.kind, FieldKind::Ref | FieldKind::List | FieldKind::Tree) || (field.kind == FieldKind::Map && field.owns);
                 if field.of.is_some() && !takes_of {
                     return Err(KdmError::Schema(format!("`{ty}.{name}`: only ref, list, and tree fields take `of`")));
                 }
                 if field.owns && matches!(field.kind, FieldKind::List | FieldKind::Tree) {
-                    return Err(KdmError::Schema(format!("`{ty}.{name}`: only ref fields take `owns` (list and tree fields always own their items)")));
+                    return Err(KdmError::Schema(format!(
+                        "`{ty}.{name}`: only ref fields take `owns` (list and tree fields always own their items)"
+                    )));
                 }
                 if field.owns && !matches!(field.kind, FieldKind::Ref | FieldKind::Map) {
                     return Err(KdmError::Schema(format!("`{ty}.{name}`: only ref and map fields take `owns`")));
@@ -789,7 +800,11 @@ impl Schema {
         if let Some(of) = &def.of
             && !value.as_str().is_some_and(|id| !id.is_empty())
         {
-            return Err(KdmError::InvalidValue { ty: ty.into(), field: field.into(), reason: format!("map entry `{key}` expects the id of a `{of}`") });
+            return Err(KdmError::InvalidValue {
+                ty: ty.into(),
+                field: field.into(),
+                reason: format!("map entry `{key}` expects the id of a `{of}`"),
+            });
         }
         let entry = serde_json::json!({key: value});
         for (path, limits) in &def.members {
@@ -828,7 +843,12 @@ impl FieldDef {
     }
 }
 
-fn accepts_number(value: f64, minimum: &Option<serde_json::Number>, maximum: &Option<serde_json::Number>, multiple_of: &Option<serde_json::Number>) -> bool {
+fn accepts_number(
+    value: f64,
+    minimum: &Option<serde_json::Number>,
+    maximum: &Option<serde_json::Number>,
+    multiple_of: &Option<serde_json::Number>,
+) -> bool {
     value.is_finite()
         && minimum.as_ref().and_then(serde_json::Number::as_f64).is_none_or(|min| value >= min)
         && maximum.as_ref().and_then(serde_json::Number::as_f64).is_none_or(|max| value <= max)

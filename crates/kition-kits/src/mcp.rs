@@ -71,8 +71,12 @@ fn instructions_with(kits: &KitManager, draft_mode: bool) -> String {
     }
     let mut later = String::new();
     if let Some(supply) = kits.supply() {
-        let waiting: Vec<String> =
-            supply.available().into_iter().filter(|kit| !installed.contains(&kit.id)).map(|kit| format!("{} ({})", kit.name, kit.agent.formats)).collect();
+        let waiting: Vec<String> = supply
+            .available()
+            .into_iter()
+            .filter(|kit| !installed.contains(&kit.id))
+            .map(|kit| format!("{} ({})", kit.name, kit.agent.formats))
+            .collect();
         if !waiting.is_empty() && supply.installs() {
             later = format!(
                 " Kits installed when you first use a file of theirs (through `kit_inspect`), after which their own tools appear: {}.",
@@ -132,7 +136,9 @@ fn tool_result(outcome: tools::KitToolResult) -> Value {
             let mut content = vec![json!({ "type": "text", "text": format!("{}\n{}", output.summary, output.output) })];
             for preview in &output.previews {
                 content.push(json!({ "type": "text", "text": preview.caption }));
-                content.push(json!({ "type": "image", "mimeType": "image/png", "data": base64::engine::general_purpose::STANDARD.encode(&preview.png) }));
+                content.push(
+                    json!({ "type": "image", "mimeType": "image/png", "data": base64::engine::general_purpose::STANDARD.encode(&preview.png) }),
+                );
             }
             let structured = if output.output.is_object() { output.output } else { json!({ "value": output.output }) };
             json!({ "content": content, "structuredContent": structured, "isError": false })
@@ -433,13 +439,16 @@ async fn install_on_demand(kits: &KitManager, session: &Session, name: &str, arg
         return Ok(());
     }
     let Some(path) = arguments.get("path").and_then(Value::as_str) else { return Ok(()) };
-    let Some(extension) = path.trim().rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).filter(|extension| !extension.contains('/')) else {
+    let Some(extension) =
+        path.trim().rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).filter(|extension| !extension.contains('/'))
+    else {
         return Err(KitToolError::new(
             ErrorCode::InvalidParams,
             format!("`{path}` has no file extension, so no kit can be chosen for it: name a file with its extension"),
         ));
     };
-    let installed = |kits: &KitManager| kits.kit_for_path(path).is_some_and(|kit| kits.statuses().iter().any(|status| status.id == kit.id && status.installed));
+    let installed =
+        |kits: &KitManager| kits.kit_for_path(path).is_some_and(|kit| kits.statuses().iter().any(|status| status.id == kit.id && status.installed));
     if installed(kits) {
         return Ok(());
     }
@@ -589,7 +598,8 @@ mod tests {
 
     #[test]
     fn progress_uses_the_clients_token_and_monotonic_event_counts() {
-        let progress = ProgressParams { token: kition_kit_process_protocol::RequestId::Number(5), title: "Rendering".into(), fraction: Some(0.5), done: false };
+        let progress =
+            ProgressParams { token: kition_kit_process_protocol::RequestId::Number(5), title: "Rendering".into(), fraction: Some(0.5), done: false };
         let first = progress_message(&json!("client-token"), &progress, 1);
         let next = progress_message(&json!("client-token"), &progress, 2);
         assert_eq!(first["params"]["progressToken"], "client-token");
@@ -642,7 +652,10 @@ mod tests {
             .unwrap_or_default();
         assert_eq!(newest["result"]["protocolVersion"], PROTOCOL_VERSIONS[0]);
         assert!(handle(&kits, &json!({ "jsonrpc": "2.0", "method": "notifications/initialized" })).await.is_none());
-        assert_eq!(handle(&kits, &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" })).await.unwrap_or_default()["result"]["tools"], json!([]));
+        assert_eq!(
+            handle(&kits, &json!({ "jsonrpc": "2.0", "id": 3, "method": "tools/list" })).await.unwrap_or_default()["result"]["tools"],
+            json!([])
+        );
         let call = handle(&kits, &json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "vector_run", "arguments": {} } }))
             .await
             .unwrap_or_default();
@@ -651,10 +664,12 @@ mod tests {
         assert_eq!(listed["result"]["resources"], json!([]), "nothing is open");
         let templates = handle(&kits, &json!({ "jsonrpc": "2.0", "id": 6, "method": "resources/templates/list" })).await.unwrap_or_default();
         assert_eq!(templates["result"]["resourceTemplates"][0]["uriTemplate"], "kit://{document}/objects/{id}");
-        let missing =
-            handle(&kits, &json!({ "jsonrpc": "2.0", "id": 7, "method": "resources/read", "params": { "uri": "kit://art%2Fa.kvector/objects/root" } }))
-                .await
-                .unwrap_or_default();
+        let missing = handle(
+            &kits,
+            &json!({ "jsonrpc": "2.0", "id": 7, "method": "resources/read", "params": { "uri": "kit://art%2Fa.kvector/objects/root" } }),
+        )
+        .await
+        .unwrap_or_default();
         assert_eq!(missing["error"]["code"], resources::NOT_FOUND);
         assert_eq!(missing["error"]["data"]["error"]["code"], "invalid-params");
         let unknown = handle(&kits, &json!({ "jsonrpc": "2.0", "id": 8, "method": "prompts/list" })).await.unwrap_or_default();
@@ -668,16 +683,29 @@ mod tests {
         let binary = tempfile::NamedTempFile::new().unwrap_or_else(|err| panic!("{err}"));
         let fixture = |id: &str| crate::definitions::fixture_kit(id);
         let (design, sheet) = (fixture("kit.design"), fixture("kit.sheet"));
-        assert!(!design.agent.drafts && sheet.agent.drafts);
+        // Every published kit keeps drafts since design, scene and html declared them (2026-11-29):
+        // the kit without them is design's manifest with `agent.drafts` false and its own prefix.
+        let mut manifest: Value = serde_json::from_str(
+            &std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kits/design.json"))
+                .unwrap_or_else(|err| panic!("{err}")),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        manifest["id"] = json!("kit.plain");
+        manifest["agent"]["prefix"] = json!("plain");
+        manifest["agent"]["drafts"] = json!(false);
+        let plain = crate::definitions::KitDefinition::from_manifest(&manifest).unwrap_or_else(|err| panic!("{err}"));
+        assert!(!plain.agent.drafts && design.agent.drafts && sheet.agent.drafts);
         let serving = |served: &[&'static crate::definitions::KitDefinition]| {
             instructions(&KitManager::new(None, served.iter().map(|kit| (*kit, Some(binary.path().to_path_buf()))).collect()))
         };
-        let none = serving(&[design]);
+        let none = serving(&[plain]);
         assert!(!none.contains("draft"), "{none}");
         let all = serving(&[sheet]);
         assert!(all.contains("With `draft: true`") && all.contains("`<kit>_draft_ready`"), "{all}");
-        let some = serving(&[design, sheet]);
+        let some = serving(&[plain, sheet]);
         assert!(some.contains("Kits with drafts (`sheet_*`): with `draft: true`"), "{some}");
+        let design_too = serving(&[design, sheet]);
+        assert!(design_too.contains("With `draft: true`") && design_too.contains("`<kit>_draft_ready`"), "{design_too}");
     }
 
     #[test]
@@ -690,8 +718,9 @@ mod tests {
         assert_eq!(ok["isError"], false);
         assert_eq!(ok["structuredContent"]["path"], "a.kvector");
         assert_eq!(ok["content"][2], json!({ "type": "image", "mimeType": "image/png", "data": "iVBORw==" }));
-        let failed =
-            tool_result(Err(tools::KitToolError::new(tools::ErrorCode::COMMAND_FAILED, "step 0 failed").at(Some(0)).with_output(json!({ "completed": [] }))));
+        let failed = tool_result(Err(tools::KitToolError::new(tools::ErrorCode::COMMAND_FAILED, "step 0 failed")
+            .at(Some(0))
+            .with_output(json!({ "completed": [] }))));
         assert_eq!(failed["isError"], true);
         assert_eq!(failed["structuredContent"]["error"], json!({ "code": "command-failed", "message": "step 0 failed", "index": 0 }));
         assert!(failed["content"][0]["text"].as_str().unwrap_or_default().contains("completed"));

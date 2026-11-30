@@ -8,6 +8,9 @@
 //! editor, or the headless kit. Each passes the kit's own fixed parameters, so the open editor and
 //! the headless kit export the same thing (A26). An export is never an edit: nothing is saved,
 //! and whether the kit reports the command as a change (a view revision) is not looked at.
+//!
+//! A file asked for in the format it already is (`Deck.pptx` as pptx) is its own export
+//! ([`own_format`]): the answer says so, and a `to` elsewhere gets a copy.
 
 use base64::Engine as _;
 use serde_json::{Map, Value, json};
@@ -99,13 +102,16 @@ pub(super) fn first_result(answer: &Value) -> Option<&Value> {
 
 pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input: &Value, draft: bool) -> KitToolResult {
     let path = kit_path(input, kit)?;
+    let explicit = input.get("draft").and_then(Value::as_bool) == Some(true);
+    if !explicit && let Some(answer) = own_format(kits, kit, &path, input).await? {
+        return Ok(answer);
+    }
     let Some(export) = &kit.agent.export else {
         return Err(KitToolError::new(ErrorCode::Unsupported, format!("{} cannot export files for the agent", short(kit))));
     };
     let (format, to) = target(input, export)?;
     let params = params(export, &format, input.get("options"))?;
     let step = json!([{ "command": export.command, "params": params }]);
-    let explicit = input.get("draft").and_then(Value::as_bool) == Some(true);
     let (bytes, live_editor, from_draft) = if reads_headless_draft(kits, kit, &path, draft, explicit).await {
         let id = drafts::document(kits, kit, &path, false).await?;
         let executed = kits.execute(Caller::Agent, kit.id, &id, export.command, params).await?;
@@ -145,6 +151,48 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     ))
 }
 
+/// An export to the format the file already is (`Deck.pptx` as pptx, `report.docx` as docx): the
+/// file itself is the export. Without `to`, or with `to` naming the file, the answer says so and
+/// writes nothing; another `to` gets a copy of the file as it is on disk, under the next free name
+/// (a new file never replaces one). The copy is refused while the document holds edits its file
+/// does not have yet. `None` when the asked format is another than the file's.
+async fn own_format(kits: &KitManager, kit: &KitDefinition, path: &str, input: &Value) -> Result<Option<KitToolOutput>, KitToolError> {
+    let own = path.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
+    let to = text_field(input, "to");
+    let named = to.rsplit('/').next().unwrap_or(&to).rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase());
+    let asked = text_field(input, "format").trim_start_matches('.').to_ascii_lowercase();
+    let format = if asked.is_empty() { named.clone().unwrap_or_default() } else { asked };
+    if own.is_empty() || format != own || named.as_ref().is_some_and(|named| *named != own) {
+        return Ok(None);
+    }
+    let file = kits.resolve(path)?;
+    let to = if !to.is_empty() && named.is_none() { format!("{to}.{own}") } else { to };
+    let same = to.is_empty() || kits.resolve(&to).is_ok_and(|other| other == file);
+    let summary = |files: Value, text: String| KitToolOutput::new(text, json!({ "files": files, "format": own, "already": true }));
+    if same {
+        return Ok(Some(summary(
+            json!([{ "path": path, "created": false }]),
+            format!("`{path}` already is a .{own} file: it is the export, and nothing was written. Give the person `{path}`."),
+        )));
+    }
+    let unsaved = match live(kits, kit, path).await {
+        Some(document) => document.dirty,
+        None => kits.held(Caller::Agent, path).await.is_some_and(|view| view.dirty),
+    };
+    if unsaved {
+        return Err(KitToolError::invalid(format!(
+            "`{path}` has edits its file does not have yet: save it first (run a step with `save`), then export again; nothing was written"
+        )));
+    }
+    let bytes = std::fs::read(&file).map_err(|error| KitToolError::new(ErrorCode::Failed, format!("cannot read `{path}`: {error}")))?;
+    let written = free_name(&to, |candidate| kits.resolve(candidate).is_ok_and(|real| real.exists()));
+    kits.write_file(&written, &bytes, FileWrite::New)?;
+    Ok(Some(summary(
+        json!([{ "path": written, "version": drafts::sha256(&bytes), "created": true }]),
+        format!("`{path}` already is a .{own} file: copied it as it is to `{written}` ({} bytes).", bytes.len()),
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,7 +218,11 @@ mod tests {
         assert_eq!(Value::Object(params), json!({ "ids": [], "format": "png" }));
         let options = json!({ "scale": 2, "ids": ["1:2"], "path": "/tmp/x.png", "format": "pdf" });
         let params = super::params(&DESIGN, "png", Some(&options)).unwrap_or_default();
-        assert_eq!(Value::Object(params), json!({ "ids": ["1:2"], "scale": 2, "format": "png" }), "the agent may name layers; the format is the call's");
+        assert_eq!(
+            Value::Object(params),
+            json!({ "ids": ["1:2"], "scale": 2, "format": "png" }),
+            "the agent may name layers; the format is the call's"
+        );
         assert!(super::params(&DESIGN, "png", Some(&json!([1]))).is_err());
     }
 

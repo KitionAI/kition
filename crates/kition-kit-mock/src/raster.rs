@@ -16,9 +16,13 @@ fn root() -> ObjectId {
 pub fn build(text: &str) -> Result<Replica, String> {
     let file: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let fields = json!({"name":file["name"],"raw":file["pixels"],"tile":{"hash":file["hash"],"mime":"application/octet-stream","size":file["pixels"].as_array().unwrap().len()}});
-    Replica::create_with(Arc::new(Schema::parse(SCHEMA).map_err(|e| e.to_string())?), DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
-        tx.create_with_id("Surface", &root(), fields.as_object().unwrap().clone()).map(|_| ())
-    })
+    Replica::create_with(
+        Arc::new(Schema::parse(SCHEMA).map_err(|e| e.to_string())?),
+        DocId::new(),
+        ActorId::random(),
+        &Origin::system("open"),
+        |tx| tx.create_with_id("Surface", &root(), fields.as_object().unwrap().clone()).map(|_| ()),
+    )
     .map(|(r, ())| r)
     .map_err(|e| e.to_string())
 }

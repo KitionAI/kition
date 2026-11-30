@@ -98,13 +98,17 @@ pub fn build(text: &str) -> Result<Replica, String> {
     let file: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let schema = Arc::new(Schema::parse(schema()).map_err(|e| e.to_string())?);
     let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
-        let fields = if std::env::var_os("KITION_KIT_MOCK_ORDER_ROOT_ID").is_some() { Map::from_iter([("key".into(), json!("ordered"))]) } else { Map::new() };
+        let fields =
+            if std::env::var_os("KITION_KIT_MOCK_ORDER_ROOT_ID").is_some() { Map::from_iter([("key".into(), json!("ordered"))]) } else { Map::new() };
         let root = tx.create_with_id("Root", &ObjectId::from_string("root-order"), fields)?;
         let mut holder = root.clone();
         for depth in 1..=*DEPTH {
             let body = tx.create_with_id("Nest", &ObjectId::from_string(format!("body-order-{depth}")), Map::new())?;
-            let group =
-                tx.create_with_id("Group", &ObjectId::from_string(format!("wrapper-order-{depth}")), Map::from_iter([("body".into(), json!(body.as_str()))]))?;
+            let group = tx.create_with_id(
+                "Group",
+                &ObjectId::from_string(format!("wrapper-order-{depth}")),
+                Map::from_iter([("body".into(), json!(body.as_str()))]),
+            )?;
             tx.list_insert(&holder, "groups", 0, &group)?;
             holder = body;
         }
@@ -145,7 +149,8 @@ fn items(replica: &Replica, field: &str) -> Vec<ObjectId> {
     let root = owner();
     if *TREE {
         let entries = replica.tree(&root, "items").unwrap_or_default();
-        let group = entries.iter().find(|e| e.object.as_str() == if field == "items" { "group-order" } else { "other-group-order" }).map(|e| e.node.clone());
+        let group =
+            entries.iter().find(|e| e.object.as_str() == if field == "items" { "group-order" } else { "other-group-order" }).map(|e| e.node.clone());
         entries.into_iter().filter(|e| e.parent == group).map(|e| e.object).collect()
     } else {
         replica.list(&root, field).unwrap_or_default()
@@ -282,7 +287,8 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
     let root = owner();
     let current = items(replica, "items");
     let other = items(replica, "other");
-    let parent = if *TREE { replica.tree(&root, "items").unwrap().iter().find(|e| e.object.as_str() == "group-order").map(|e| e.node.clone()) } else { None };
+    let parent =
+        if *TREE { replica.tree(&root, "items").unwrap().iter().find(|e| e.object.as_str() == "group-order").map(|e| e.node.clone()) } else { None };
     replica
         .transact(origin, |tx| {
             if command == "order.gap" {

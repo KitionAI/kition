@@ -50,7 +50,9 @@ impl HeadlessKit {
                 let workspace = std::fs::canonicalize(workspace)?;
                 let kit = options.executable.file_stem().map(|stem| stem.to_string_lossy().into_owned()).unwrap_or_default();
                 let store = Arc::new(GrantStore::new(Some(workspace)));
-                Some(Arc::new(KitFiles::open(store, &kit, HOST_PRINCIPAL, FilesManifest::default()).map_err(|error| ClientError::Rpc(file_error(&error)))?))
+                Some(Arc::new(
+                    KitFiles::open(store, &kit, HOST_PRINCIPAL, FilesManifest::default()).map_err(|error| ClientError::Rpc(file_error(&error)))?,
+                ))
             }
         };
         let initialize_timeout = options.initialize_timeout;

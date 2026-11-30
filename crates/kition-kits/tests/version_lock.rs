@@ -23,7 +23,8 @@ use binary::mock_binary;
 /// The Example fixture manifest as a kit.
 fn example() -> &'static kition_kits::KitDefinition {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/support/example.json");
-    let manifest = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{error}"))).unwrap_or_else(|error| panic!("{error}"));
+    let manifest =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{error}"))).unwrap_or_else(|error| panic!("{error}"));
     kition_kits::KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -31,8 +32,11 @@ fn example() -> &'static kition_kits::KitDefinition {
 fn launcher(dir: &Path, mock: &Path, version: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let script = dir.join("kition-example");
-    std::fs::write(&script, format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example KITION_KIT_MOCK_VERSION={version} exec '{}' \"$@\"\n", mock.display()))
-        .unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(
+        &script,
+        format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example KITION_KIT_MOCK_VERSION={version} exec '{}' \"$@\"\n", mock.display()),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap_or_else(|error| panic!("{error}"));
     script
 }

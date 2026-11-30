@@ -321,7 +321,9 @@ pub fn describe_schema(described: &Value) -> Value {
                     schema["x-kdm-id"] = ty["toolId"].clone();
                     append(
                         &mut schema,
-                        &format!("Its id is `{form}`, as the kit's other tools write it; an object the kit has not numbered yet answers its object id."),
+                        &format!(
+                            "Its id is `{form}`, as the kit's other tools write it; an object the kit has not numbered yet answers its object id."
+                        ),
                     );
                 }
                 None if tool_ids => append(&mut schema, "Its id is its object id."),
@@ -490,8 +492,12 @@ impl Target {
 
     async fn describe(&self, kits: &KitManager, kit: &KitDefinition) -> Result<Value, KitToolError> {
         let described = match self {
-            Self::Live { document, draft } => kits.bridge().call(document, "describe", json!({ "draft": draft })).await.map_err(KitToolError::from_bridge)?,
-            Self::Headless(view) | Self::HeadlessDraft(view) => kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.describe", Map::new()).await?,
+            Self::Live { document, draft } => {
+                kits.bridge().call(document, "describe", json!({ "draft": draft })).await.map_err(KitToolError::from_bridge)?
+            }
+            Self::Headless(view) | Self::HeadlessDraft(view) => {
+                kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.describe", Map::new()).await?
+            }
         };
         kits.remember_described(kit.id, &described);
         Ok(described)
@@ -555,7 +561,10 @@ fn read_only_hint(kit: &KitDefinition, mut error: KitToolError) -> KitToolError 
 
 fn unsupported(kit: &KitDefinition, error: KitToolError) -> KitToolError {
     let lower = error.message.to_lowercase();
-    if lower.contains("not found") && lower.contains("method") || lower.contains("no object model") || lower.contains("does not answer the object model") {
+    if lower.contains("not found") && lower.contains("method")
+        || lower.contains("no object model")
+        || lower.contains("does not answer the object model")
+    {
         return KitToolError::new(
             ErrorCode::Unsupported,
             format!(
@@ -616,10 +625,9 @@ async fn follow(kits: &KitManager, target: &Target, start: String, path: &str) -
     let mut current = vec![start];
     for segment in path.split('.').map(str::trim).filter(|segment| !segment.is_empty()) {
         if let Ok(position) = segment.parse::<usize>() {
-            let picked = current
-                .get(position)
-                .cloned()
-                .ok_or_else(|| KitToolError::new(ErrorCode::NOT_FOUND, format!("`{path}`: there is no item {position} (there are {})", current.len())))?;
+            let picked = current.get(position).cloned().ok_or_else(|| {
+                KitToolError::new(ErrorCode::NOT_FOUND, format!("`{path}`: there is no item {position} (there are {})", current.len()))
+            })?;
             current = vec![picked];
             continue;
         }
@@ -631,8 +639,8 @@ async fn follow(kits: &KitManager, target: &Target, start: String, path: &str) -
         };
         let loaded = load(kits, target, vec![json!({ "target": object, "fields": [segment] })]).await?;
         let value = loaded.first().map(|object| object["fields"][segment].clone()).unwrap_or(Value::Null);
-        current =
-            ids_of(&value).ok_or_else(|| KitToolError::invalid(format!("`{path}`: `{segment}` is not a list, a tree, or a ref, so it names no objects")))?;
+        current = ids_of(&value)
+            .ok_or_else(|| KitToolError::invalid(format!("`{path}`: `{segment}` is not a list, a tree, or a ref, so it names no objects")))?;
     }
     Ok(current)
 }
@@ -822,7 +830,10 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         }
     };
     if ops.is_empty() && loads.is_empty() {
-        return Err(KitToolError::invalid(format!("`ops` is empty: give at least one operation (to only read, use {})", tool_name(kit, Action::Query))));
+        return Err(KitToolError::invalid(format!(
+            "`ops` is empty: give at least one operation (to only read, use {})",
+            tool_name(kit, Action::Query)
+        )));
     }
     let writes = !ops.is_empty();
     let wanted = super::receipts::wanted(input)?;
@@ -926,7 +937,15 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
             answer["saved"] = Value::Bool(save && writes && !view.dirty);
             answer["document"] = json!({ "path": view.path, "summary": view.summary, "dirty": view.dirty, "canUndo": view.can_undo });
             if let Some(receipt) = receipt {
-                super::receipts::add(kits, kit.name, Source::Kit { kit_id: view.kit_id, document_id: &view.document_id }, receipt, wanted, &mut answer).await;
+                super::receipts::add(
+                    kits,
+                    kit.name,
+                    Source::Kit { kit_id: view.kit_id, document_id: &view.document_id },
+                    receipt,
+                    wanted,
+                    &mut answer,
+                )
+                .await;
             }
         }
         Target::HeadlessDraft(view) => {
@@ -938,7 +957,15 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
             answer["saved"] = Value::Bool(false);
             answer["document"] = json!({ "path": path, "summary": view.summary, "dirty": view.dirty, "canUndo": view.can_undo });
             if let Some(receipt) = receipt {
-                super::receipts::add(kits, kit.name, Source::Kit { kit_id: view.kit_id, document_id: &view.document_id }, receipt, wanted, &mut answer).await;
+                super::receipts::add(
+                    kits,
+                    kit.name,
+                    Source::Kit { kit_id: view.kit_id, document_id: &view.document_id },
+                    receipt,
+                    wanted,
+                    &mut answer,
+                )
+                .await;
             }
         }
         Target::Live { document, draft } => {
@@ -961,7 +988,11 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
             tool_name(kit, Action::DraftReady)
         ),
         Target::Live { .. } => {
-            format!("Ran {ran} operations on `{path}` in its open {} editor ({}).", short(kit), if answer["saved"] == true { "saved" } else { "not saved" })
+            format!(
+                "Ran {ran} operations on `{path}` in its open {} editor ({}).",
+                short(kit),
+                if answer["saved"] == true { "saved" } else { "not saved" }
+            )
         }
         Target::Headless(_) => format!("Ran {ran} operations on `{path}` ({}).", if answer["saved"] == true { "saved" } else { "not saved" }),
     } + &super::receipts::summary(&answer);
@@ -1217,7 +1248,10 @@ mod tests {
         crate::definitions::fixture_kits();
         assert_eq!(ids_of(&json!(["a", "b"])), Some(vec!["a".to_owned(), "b".to_owned()]));
         assert_eq!(ids_of(&json!("r")), Some(vec!["r".to_owned()]));
-        assert_eq!(ids_of(&json!([{ "object": "n1", "parent": null }, { "object": "n2", "parent": "n1" }])), Some(vec!["n1".to_owned(), "n2".to_owned()]));
+        assert_eq!(
+            ids_of(&json!([{ "object": "n1", "parent": null }, { "object": "n2", "parent": "n1" }])),
+            Some(vec!["n1".to_owned(), "n2".to_owned()])
+        );
         assert_eq!(ids_of(&json!(3)), None);
     }
 }

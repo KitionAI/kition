@@ -223,7 +223,8 @@ pub(crate) fn decode(read: Read) -> Result<Content> {
             if let Some(key) = version.keys().find(|key| !matches!(key.as_str(), "lineage" | "seq" | "authorSchemaVersion")) {
                 return Err(bad(&format!("unknown key `version.{key}`")));
             }
-            let lineage = uuid_text(version.get("lineage").and_then(Value::as_str).ok_or_else(|| bad("`version.lineage` is missing"))?, "`version.lineage`")?;
+            let lineage =
+                uuid_text(version.get("lineage").and_then(Value::as_str).ok_or_else(|| bad("`version.lineage` is missing"))?, "`version.lineage`")?;
             let seq = version.get("seq").and_then(Value::as_u64).ok_or_else(|| bad("`version.seq`"))?;
             let author_schema_version = match version.get("authorSchemaVersion") {
                 None => None,
@@ -1010,7 +1011,9 @@ fn write_scalar(out: &mut Out, value: &Scalar, depth: usize) -> Result<()> {
         Scalar::Int(integer) => write_integer(out, *integer)?,
         Scalar::Big(integer) => return Err(beyond(integer)),
         Scalar::Float(float) => write_float(out, *float)?,
-        Scalar::Short { .. } | Scalar::Uuid(_) | Scalar::Pair(_) | Scalar::Str(_) => value.with_str(|text| write_string(out, text.unwrap_or_default())),
+        Scalar::Short { .. } | Scalar::Uuid(_) | Scalar::Pair(_) | Scalar::Str(_) => {
+            value.with_str(|text| write_string(out, text.unwrap_or_default()))
+        }
         Scalar::Json(text) => out.push_str(text),
         Scalar::Deep(json) => write_value(out, json, depth)?,
     }

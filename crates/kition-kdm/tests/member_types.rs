@@ -35,7 +35,8 @@ fn typed_owning_maps_enforce_values_and_roundtrip_through_tools() {
     for value in [json!("o"), json!(42), json!({"body":"c"})] {
         let before = replica.state_hash().unwrap();
         assert!(
-            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"map.set","target":"root","field":"cells","key":"B1","value":value}]})).is_err(),
+            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"map.set","target":"root","field":"cells","key":"B1","value":value}]}))
+                .is_err(),
             "accepted {value}"
         );
         assert_eq!(replica.state_hash().unwrap(), before);
@@ -58,9 +59,13 @@ fn bounded_members_require_numeric_scalars() {
     .unwrap();
     let mut replica = Replica::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
     batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"create","type":"Root","id":"r","fields":{"data":{}}}]})).unwrap();
-    for value in
-        [json!({"roughness":"bad"}), json!({"roughness":false}), json!({"roughness":null}), json!({"resolution":[2,"bad",2]}), json!({"a":{"b":false}})]
-    {
+    for value in [
+        json!({"roughness":"bad"}),
+        json!({"roughness":false}),
+        json!({"roughness":null}),
+        json!({"resolution":[2,"bad",2]}),
+        json!({"a":{"b":false}}),
+    ] {
         let before = replica.state_hash().unwrap();
         assert!(
             batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":"data","value":value}]})).is_err(),
@@ -86,6 +91,8 @@ fn nullable_member_limits_roundtrip_and_validate() {
     batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"create","type":"Root","id":"r","fields":{"data":{"count":null}}}]})).unwrap();
     assert_eq!(batch::describe(&replica)["types"]["Root"]["fields"]["data"]["members"]["count"]["nullable"], true);
     for value in [json!(1.5), json!(-1), json!(false), json!("bad")] {
-        assert!(batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":"data.count","value":value}]})).is_err());
+        assert!(
+            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":"data.count","value":value}]})).is_err()
+        );
     }
 }

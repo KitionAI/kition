@@ -139,7 +139,11 @@ impl BatchTarget for ReplicaTarget<'_> {
 }
 
 /// [`Replica::transact`] with a writer that fails with a [`BatchError`].
-pub fn transact_replica(replica: &mut Replica, origin: &Origin, write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), BatchError>) -> Result<(), BatchError> {
+pub fn transact_replica(
+    replica: &mut Replica,
+    origin: &Origin,
+    write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), BatchError>,
+) -> Result<(), BatchError> {
     let mut failed = None;
     let result = replica.transact(origin, |tx| {
         write(tx).map_err(|error| {
@@ -301,8 +305,10 @@ pub fn run(target: &mut dyn BatchTarget, request: &Value) -> Result<Value, Batch
                     .or_else(|| result.get("id").and_then(Value::as_str))
                     .ok_or_else(|| BatchError::op(index, "a bound command must return its object id"))?;
                 let replica = target.replica()?;
-                let resolved =
-                    replica.tool_ids().resolve(id, |id| replica.exists(id)).map_err(|_| BatchError::op(index, "a bound command returned no live object"))?;
+                let resolved = replica
+                    .tool_ids()
+                    .resolve(id, |id| replica.exists(id))
+                    .map_err(|_| BatchError::op(index, "a bound command returned no live object"))?;
                 refs.insert(reference.to_owned(), resolved);
             }
             if let Some(slot) = results.get_mut(index) {
@@ -352,8 +358,9 @@ pub fn run(target: &mut dyn BatchTarget, request: &Value) -> Result<Value, Batch
     for (at, entry) in loads.iter().enumerate() {
         let read = |entry: &Value| match &projected {
             Some(view) => {
-                let text =
-                    entry["target"].as_str().ok_or_else(|| BatchError::new(BatchErrorCode::InvalidOp, None, not_a_string("target", entry.get("target"))))?;
+                let text = entry["target"]
+                    .as_str()
+                    .ok_or_else(|| BatchError::new(BatchErrorCode::InvalidOp, None, not_a_string("target", entry.get("target"))))?;
                 let id = refs.get(text).map_or_else(|| text.to_owned(), ToString::to_string);
                 let root = root_id(replica).map(|id| ObjectId::from_string(names.show(&id)));
                 view.load(root.as_ref(), &id, entry.get("fields"))
@@ -408,7 +415,14 @@ pub fn value_paths<'a>(value: &'a Value, prefix: &str) -> Vec<(String, &'a Value
     }
 }
 
-fn validate_limits(tx: &Tx<'_>, schema: &Schema, names: &ToolIds, index: usize, id: &ObjectId, limits: Option<&ValueLimits>) -> Result<(), BatchError> {
+fn validate_limits(
+    tx: &Tx<'_>,
+    schema: &Schema,
+    names: &ToolIds,
+    index: usize,
+    id: &ObjectId,
+    limits: Option<&ValueLimits>,
+) -> Result<(), BatchError> {
     let Some(limits) = limits else { return Ok(()) };
     let ty = tx.object_type(id).map_err(|e| BatchError::kdm(Some(index), e))?;
     let mut fields = Map::new();
@@ -471,7 +485,10 @@ fn target_id(
         return root().ok_or_else(|| BatchError::new(BatchErrorCode::NotFound, index, "the document has no root object"));
     }
     if text.starts_with('$') {
-        return refs.get(text).cloned().ok_or_else(|| BatchError::new(BatchErrorCode::NotFound, index, format!("`{text}` is not bound in this batch")));
+        return refs
+            .get(text)
+            .cloned()
+            .ok_or_else(|| BatchError::new(BatchErrorCode::NotFound, index, format!("`{text}` is not bound in this batch")));
     }
     if text.is_empty() {
         return Err(BatchError::new(BatchErrorCode::InvalidOp, index, "a target is not empty"));
@@ -547,7 +564,10 @@ fn deletion_order(tx: &Tx<'_>, schema: &Schema, id: &ObjectId, index: usize) -> 
                 FieldKind::Ref => tx.get(&id, field).map(|value| value.as_str().map(ObjectId::from_string).into_iter().collect()),
                 FieldKind::Map => tx.map_entries(&id, field).map(|entries| {
                     let value = Value::Object(entries.into_iter().collect());
-                    crate::FieldDef::map_held(&value, |id| tx.exists(&ObjectId::from_string(id))).into_iter().map(|(id, _)| ObjectId::from_string(id)).collect()
+                    crate::FieldDef::map_held(&value, |id| tx.exists(&ObjectId::from_string(id)))
+                        .into_iter()
+                        .map(|(id, _)| ObjectId::from_string(id))
+                        .collect()
                 }),
                 _ => unreachable!(),
             }
@@ -619,7 +639,10 @@ fn not_a_string(key: &str, given: Option<&Value>) -> String {
 }
 
 fn usize_field(index: usize, op: &Value, key: &str) -> Result<usize, BatchError> {
-    op.get(key).and_then(Value::as_u64).and_then(|value| usize::try_from(value).ok()).ok_or_else(|| BatchError::op(index, format!("`{key}` is a whole number")))
+    op.get(key)
+        .and_then(Value::as_u64)
+        .and_then(|value| usize::try_from(value).ok())
+        .ok_or_else(|| BatchError::op(index, format!("`{key}` is a whole number")))
 }
 
 /// `"end"`, absent, or an index; `len` is the list's length.
@@ -627,7 +650,9 @@ fn position(index: usize, value: Option<&Value>, len: usize) -> Result<usize, Ba
     match value {
         None | Some(Value::Null) => Ok(len),
         Some(Value::String(end)) if end == "end" => Ok(len),
-        Some(value) => value.as_u64().and_then(|at| usize::try_from(at).ok()).ok_or_else(|| BatchError::op(index, "`at` is \"end\" or a whole number")),
+        Some(value) => {
+            value.as_u64().and_then(|at| usize::try_from(at).ok()).ok_or_else(|| BatchError::op(index, "`at` is \"end\" or a whole number"))
+        }
     }
 }
 
@@ -707,7 +732,9 @@ fn held_path(
                 let key = segments.get(position).ok_or_else(|| refuse(format!("`{name}` is a map: give a key after it")))?;
                 tx.map_get(&at, name, key).ok().and_then(|value| value.as_str().map(ObjectId::from_string))
             }
-            FieldKind::Ref | FieldKind::Map => return Err(refuse(format!("`{ty}.{name}` does not own what it names: a path goes through owning fields only"))),
+            FieldKind::Ref | FieldKind::Map => {
+                return Err(refuse(format!("`{ty}.{name}` does not own what it names: a path goes through owning fields only")));
+            }
             _ => return Err(refuse(format!("`{ty}.{name}` is a tree: a path does not go through trees"))),
         };
         let next = next.ok_or_else(|| refuse(format!("`{ty}.{name}` holds nothing there")))?;
@@ -720,7 +747,14 @@ fn held_path(
     Err(refuse("it names no field".to_owned()))
 }
 
-fn container_field(tx: &Tx<'_>, schema: &Schema, names: &ToolIds, index: usize, target: &ObjectId, path: &str) -> Result<(ObjectId, String), BatchError> {
+fn container_field(
+    tx: &Tx<'_>,
+    schema: &Schema,
+    names: &ToolIds,
+    index: usize,
+    target: &ObjectId,
+    path: &str,
+) -> Result<(ObjectId, String), BatchError> {
     let (id, field, inner) = held_path(tx, schema, names, index, target, path)?;
     if !inner.is_empty() {
         return Err(BatchError::op(index, "a container operation requires a container field, not a JSON member"));
@@ -728,7 +762,15 @@ fn container_field(tx: &Tx<'_>, schema: &Schema, names: &ToolIds, index: usize, 
     Ok((id, field))
 }
 
-fn text_field(tx: &Tx<'_>, schema: &Schema, names: &ToolIds, index: usize, target: &ObjectId, path: &str, op: &str) -> Result<(ObjectId, String), BatchError> {
+fn text_field(
+    tx: &Tx<'_>,
+    schema: &Schema,
+    names: &ToolIds,
+    index: usize,
+    target: &ObjectId,
+    path: &str,
+    op: &str,
+) -> Result<(ObjectId, String), BatchError> {
     if !path.contains(['.', '/']) {
         return Ok((target.clone(), path.to_owned()));
     }
@@ -772,7 +814,11 @@ fn guard(tx: &Tx<'_>, schema: &Schema, names: &ToolIds, index: usize, id: &Objec
     let Ok(ty) = tx.object_type(id) else { return Ok(()) };
     let Ok(def) = schema.type_def(&ty) else { return Ok(()) };
     if def.object_read_only(|name| tx.get(id, name).ok()) {
-        return Err(BatchError::new(BatchErrorCode::ReadOnly, Some(index), format!("`{}` is a read-only `{ty}`: the kit keeps it as it is", names.show(id))));
+        return Err(BatchError::new(
+            BatchErrorCode::ReadOnly,
+            Some(index),
+            format!("`{}` is a read-only `{ty}`: the kit keeps it as it is", names.show(id)),
+        ));
     }
     if let Some(field) = field
         && def.fields.get(field).is_some_and(|def| def.read_only)
@@ -795,7 +841,13 @@ fn guard_new(schema: &Schema, index: usize, ty: &str, fields: &Map<String, Value
 /// Refuses (`not-found`) a reference field of a `ty` given the id of no object: the object model
 /// writes references to objects that exist (KHP A48 says what to give instead). A reference may
 /// still dangle later, when its object is deleted; the data model allows that (M4a).
-fn check_refs<'v>(tx: &Tx<'_>, schema: &Schema, index: usize, ty: &str, fields: impl IntoIterator<Item = (&'v str, &'v Value)>) -> Result<(), BatchError> {
+fn check_refs<'v>(
+    tx: &Tx<'_>,
+    schema: &Schema,
+    index: usize,
+    ty: &str,
+    fields: impl IntoIterator<Item = (&'v str, &'v Value)>,
+) -> Result<(), BatchError> {
     let Ok(def) = schema.type_def(ty) else { return Ok(()) };
     for (name, value) in fields {
         let (Some(field), Some(id)) = (def.fields.get(name), value.as_str()) else { continue };
@@ -909,7 +961,12 @@ fn apply(
                         let parent = tree_parent(tx, refs, names, root, schema, index, op, &owner, &field)?;
                         tx.tree_create(&owner, &field, parent.as_ref(), &id).map_err(kdm)?;
                     }
-                    _ => return Err(BatchError::op(index, format!("`{owner_type}.{field}` is not a list or a tree; create objects in lists and trees"))),
+                    _ => {
+                        return Err(BatchError::op(
+                            index,
+                            format!("`{owner_type}.{field}` is not a list or a tree; create objects in lists and trees"),
+                        ));
+                    }
                 }
             } else if !matches!(op.get("parent"), None | Some(Value::Null)) {
                 return Err(BatchError::op(index, "`parent` places an object in a tree: give `in` too"));
@@ -1002,7 +1059,10 @@ fn apply(
                             if !mine.is_empty() {
                                 guard(tx, schema, names, index, &owner, Some(field))?;
                             }
-                            if entries.iter().any(|entry| entry.parent.as_ref().is_some_and(|parent| mine.contains(&parent)) && tx.exists(&entry.object)) {
+                            if entries
+                                .iter()
+                                .any(|entry| entry.parent.as_ref().is_some_and(|parent| mine.contains(&parent)) && tx.exists(&entry.object))
+                            {
                                 return Err(BatchError::new(
                                     BatchErrorCode::InvalidValue,
                                     Some(index),
@@ -1227,7 +1287,9 @@ pub fn read_field(replica: &Replica, id: &ObjectId, ty: &str, name: &str) -> Res
     let error = |error: KdmError| BatchError::kdm(None, error);
     let def = replica.schema().field(ty, name).map_err(error)?;
     Ok(match def.kind {
-        FieldKind::Text if def.has_marks() => Value::Array(replica.text_delta(id, name).map_err(error)?.iter().map(crate::TextRun::to_json).collect()),
+        FieldKind::Text if def.has_marks() => {
+            Value::Array(replica.text_delta(id, name).map_err(error)?.iter().map(crate::TextRun::to_json).collect())
+        }
         FieldKind::Text => Value::String(replica.text(id, name).map_err(error)?),
         FieldKind::List => Value::Array(replica.list(id, name).map_err(error)?.into_iter().map(|item| Value::String(item.to_string())).collect()),
         FieldKind::Map => Value::Object(replica.map_entries(id, name).map_err(error)?.into_iter().collect()),
@@ -1240,7 +1302,8 @@ pub fn read_field(replica: &Replica, id: &ObjectId, ty: &str, name: &str) -> Res
                     entries.push(entry);
                 }
             }
-            let object_of = |node: &crate::NodeRef| entries.iter().find(|entry| entry.node == *node).map(|entry| Value::String(entry.object.to_string()));
+            let object_of =
+                |node: &crate::NodeRef| entries.iter().find(|entry| entry.node == *node).map(|entry| Value::String(entry.object.to_string()));
             Value::Array(
                 entries
                     .iter()

@@ -188,7 +188,8 @@ pub(crate) fn declared(described: Option<&Value>) -> BTreeMap<String, Vec<String
         .into_iter()
         .flatten()
         .filter_map(|(ty, def)| {
-            let names: Vec<String> = def["derived"].as_object()?.iter().filter(|(_, fact)| fact["onDemand"] != true).map(|(name, _)| name.clone()).collect();
+            let names: Vec<String> =
+                def["derived"].as_object()?.iter().filter(|(_, fact)| fact["onDemand"] != true).map(|(name, _)| name.clone()).collect();
             (!names.is_empty()).then(|| (ty.clone(), names))
         })
         .collect()
@@ -481,7 +482,10 @@ mod tests {
         }
         let before = changes.clone();
         privatize(&mut changes, Some(&json!({"types":{"Node":{"derived":{"secret":{"premiseOnly":true}}}}})));
-        assert_eq!(changes, before, "privacy filtering must preserve public facts and the journal's private deletion basis without adding absent members");
+        assert_eq!(
+            changes, before,
+            "privacy filtering must preserve public facts and the journal's private deletion basis without adding absent members"
+        );
     }
 
     #[tokio::test]

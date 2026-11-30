@@ -54,7 +54,9 @@ impl Source for Replica {
     fn held(&self, owner: &ObjectId, field: &str, kind: FieldKind) -> Vec<ObjectId> {
         match kind {
             FieldKind::List => self.list(owner, field).unwrap_or_default(),
-            FieldKind::Tree => self.tree(owner, field).unwrap_or_default().into_iter().map(|entry| entry.object).filter(|object| self.exists(object)).collect(),
+            FieldKind::Tree => {
+                self.tree(owner, field).unwrap_or_default().into_iter().map(|entry| entry.object).filter(|object| self.exists(object)).collect()
+            }
             FieldKind::Ref => self.get(owner, field).ok().and_then(|value| value.as_str().map(ObjectId::from_string)).into_iter().collect(),
             _ => Vec::new(),
         }
@@ -164,7 +166,9 @@ fn minted(text: &str) -> bool {
 
 /// Whether a reply member named `name` holds object references ([`ToolIds::show_reply_json`]).
 fn holds_references(name: &str) -> bool {
-    matches!(name, "id" | "ids" | "object" | "objects" | "target" | "targets" | "selection" | "parent") || name.ends_with("Id") || name.ends_with("Ids")
+    matches!(name, "id" | "ids" | "object" | "objects" | "target" | "targets" | "selection" | "parent")
+        || name.ends_with("Id")
+        || name.ends_with("Ids")
 }
 
 /// One object's tool id as rendered: its type, the id, and the value it ends with.
@@ -245,7 +249,9 @@ pub enum Unresolved {
 /// A field value as the end of a tool id: an integer's digits, or a non-empty string.
 fn value_text(value: &Value) -> Option<String> {
     match value {
-        Value::Number(number) => number.as_i64().map(|n| n.to_string()).or_else(|| number.as_f64().filter(|n| n.fract() == 0.0).map(|n| format!("{n:.0}"))),
+        Value::Number(number) => {
+            number.as_i64().map(|n| n.to_string()).or_else(|| number.as_f64().filter(|n| n.fract() == 0.0).map(|n| format!("{n:.0}")))
+        }
         Value::String(text) if !text.is_empty() => Some(text.clone()),
         _ => None,
     }
@@ -348,12 +354,16 @@ impl ToolIds {
                             .map(|(child, at)| (ObjectId::from_string(child), Some(at)))
                             .collect(),
                         FieldKind::Ref => source.held(&owner, field, field_def.kind).into_iter().map(|child| (child, None)).collect(),
-                        _ => {
-                            source.held(&owner, field, field_def.kind).into_iter().enumerate().map(|(index, child)| (child, Some(index.to_string()))).collect()
-                        }
+                        _ => source
+                            .held(&owner, field, field_def.kind)
+                            .into_iter()
+                            .enumerate()
+                            .map(|(index, child)| (child, Some(index.to_string())))
+                            .collect(),
                     };
                     let names = if named_types && field_def.kind == FieldKind::List {
-                        let items: Vec<(ObjectId, Option<&String>)> = held.iter().map(|(child, _)| (child.clone(), type_of.get(child).copied())).collect();
+                        let items: Vec<(ObjectId, Option<&String>)> =
+                            held.iter().map(|(child, _)| (child.clone(), type_of.get(child).copied())).collect();
                         path_names(schema, source, &items)
                     } else {
                         Vec::new()
@@ -532,9 +542,9 @@ impl ToolIds {
         match value {
             Value::String(text) if references || minted(text) => Value::String(self.show(&ObjectId::from_string(text))),
             Value::Array(items) => Value::Array(items.iter().map(|item| self.show_reply_at(item, references)).collect()),
-            Value::Object(members) => {
-                Value::Object(members.iter().map(|(name, member)| (self.reply_key(name), self.show_reply_at(member, holds_references(name)))).collect())
-            }
+            Value::Object(members) => Value::Object(
+                members.iter().map(|(name, member)| (self.reply_key(name), self.show_reply_at(member, holds_references(name)))).collect(),
+            ),
             other => other.clone(),
         }
     }
@@ -694,7 +704,9 @@ impl ToolIds {
                 return format!("no object has the id `{text}`; {} ids start `{head}`: query or load answers them", domain.len());
             }
         }
-        format!("no object has the id `{text}`: give an id that query or load answers, `root`, or the `$name` of an object created earlier in the batch")
+        format!(
+            "no object has the id `{text}`: give an id that query or load answers, `root`, or the `$name` of an object created earlier in the batch"
+        )
     }
 }
 

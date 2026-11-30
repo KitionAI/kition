@@ -207,7 +207,11 @@ static TIMELINE: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOC
 /// by default, counted from 1; any other noun (`page`, a kit declaring a built-in noun as its own)
 /// names a sequence by the kit's own id, counted from 0.
 static PART_NOUN: LazyLock<String> = LazyLock::new(|| {
-    std::env::var("KITION_KIT_MOCK_PART_NOUN").ok().map(|noun| noun.trim().to_owned()).filter(|noun| !noun.is_empty()).unwrap_or_else(|| "sequence".to_owned())
+    std::env::var("KITION_KIT_MOCK_PART_NOUN")
+        .ok()
+        .map(|noun| noun.trim().to_owned())
+        .filter(|noun| !noun.is_empty())
+        .unwrap_or_else(|| "sequence".to_owned())
 });
 
 /// The render command of documents with a timeline ([`TIMELINE`]), the kit's `agent.render`.
@@ -447,7 +451,8 @@ impl BatchTarget for MockTarget<'_> {
         if *DECK && *deck::NESTED {
             deck::number_nested(self.replica).map_err(|message| BatchError::new(BatchErrorCode::InvalidValue, None, message))?;
         } else if self.replica.schema().has_tool_ids() {
-            kition_kdm::testing::number_tool_ids(self.replica).map_err(|error| BatchError::new(BatchErrorCode::InvalidValue, None, error.to_string()))?;
+            kition_kdm::testing::number_tool_ids(self.replica)
+                .map_err(|error| BatchError::new(BatchErrorCode::InvalidValue, None, error.to_string()))?;
         }
         Ok(())
     }
@@ -648,7 +653,14 @@ type Handled = Result<Value, RpcError>;
 
 impl Kit {
     pub fn new(token: String, fault: Fault) -> Self {
-        Self { token, fault, wrote_fault_output: AtomicBool::new(false), state: Mutex::new(State::default()), host: Mutex::default(), late: Mutex::default() }
+        Self {
+            token,
+            fault,
+            wrote_fault_output: AtomicBool::new(false),
+            state: Mutex::new(State::default()),
+            host: Mutex::default(),
+            late: Mutex::default(),
+        }
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
@@ -718,19 +730,23 @@ impl Kit {
                 Err(RpcError::kit_detail(ErrorReason::IoError, format!("the host did not answer {}", M::NAME)))
             }
         }?;
-        serde_json::from_value(outcome).map_err(|error| RpcError::kit_detail(ErrorReason::IoError, format!("the host's answer to {}: {error}", M::NAME)))
+        serde_json::from_value(outcome)
+            .map_err(|error| RpcError::kit_detail(ErrorReason::IoError, format!("the host's answer to {}: {error}", M::NAME)))
     }
 
     /// A whole file, as text, and its version (a mock document is small: one chunk at a time).
     fn read_file(&self, handle: &str) -> Result<(String, String), RpcError> {
         let mut bytes = Vec::new();
         loop {
-            let read = self.ask::<methods::FilesRead>(&FilesReadParams { handle: handle.to_owned(), offset: Some(bytes.len() as u64), length: None })?;
-            let chunk = base64::decode(&read.data).ok_or_else(|| RpcError::kit_detail(ErrorReason::IoError, "the host sent bytes that are not base64"))?;
+            let read =
+                self.ask::<methods::FilesRead>(&FilesReadParams { handle: handle.to_owned(), offset: Some(bytes.len() as u64), length: None })?;
+            let chunk =
+                base64::decode(&read.data).ok_or_else(|| RpcError::kit_detail(ErrorReason::IoError, "the host sent bytes that are not base64"))?;
             let done = chunk.is_empty() || (bytes.len() + chunk.len()) as u64 >= read.size;
             bytes.extend(chunk);
             if done {
-                let text = String::from_utf8(bytes).map_err(|_| RpcError::kit_detail(ErrorReason::UnsupportedFormat, "the file is not UTF-8 text"))?;
+                let text =
+                    String::from_utf8(bytes).map_err(|_| RpcError::kit_detail(ErrorReason::UnsupportedFormat, "the file is not UTF-8 text"))?;
                 return Ok((text, read.version));
             }
         }
@@ -809,7 +825,10 @@ impl Kit {
     fn initialize(&self, connection: &mut Connection, params: Value) -> Handled {
         let params: InitializeParams = parse(params)?;
         if params.protocol_version != PROTOCOL_VERSION {
-            return Err(RpcError::kit_detail(ErrorReason::UnsupportedProtocol, format!("this kit speaks Kit Process Protocol version {PROTOCOL_VERSION}")));
+            return Err(RpcError::kit_detail(
+                ErrorReason::UnsupportedProtocol,
+                format!("this kit speaks Kit Process Protocol version {PROTOCOL_VERSION}"),
+            ));
         }
         if params.token != self.token && self.fault != Fault::IgnoreToken {
             return Err(RpcError::kit(ErrorReason::Unauthorized));
@@ -838,7 +857,9 @@ impl Kit {
                 surfaces: vec![Surface::Headless],
                 formats: Formats { open: vec![FORMAT.to_owned()], save: vec![FORMAT.to_owned()], export: vec![FORMAT.to_owned()] },
                 features: match (*MODEL, *FILE_REPLICA) {
-                    (true, true) => vec!["view.describe".to_owned(), "model.describe".to_owned(), "model.batch".to_owned(), "file.identity".to_owned()],
+                    (true, true) => {
+                        vec!["view.describe".to_owned(), "model.describe".to_owned(), "model.batch".to_owned(), "file.identity".to_owned()]
+                    }
                     (true, false) => vec!["view.describe".to_owned(), "model.describe".to_owned(), "model.batch".to_owned()],
                     (false, _) => vec!["view.describe".to_owned()],
                 },
@@ -1225,12 +1246,15 @@ impl Kit {
             "context.covered" if *crate::matrix::MATRIX => {
                 let id = document_param(&params)?;
                 let objects = params["objects"].as_array().cloned().unwrap_or_default();
-                self.with_document(&id, |document| crate::matrix::covered(document.model()?, &params["params"], &objects).map_err(RpcError::invalid_params))
+                self.with_document(&id, |document| {
+                    crate::matrix::covered(document.model()?, &params["params"], &objects).map_err(RpcError::invalid_params)
+                })
             }
             "context.covered" if *CONTEXT && *SPACE => {
                 let id = document_param(&params)?;
                 let given = params["params"].as_object().cloned().unwrap_or_default();
-                let objects = params["objects"].as_array().cloned().ok_or_else(|| RpcError::invalid_params("`objects` lists the objects to ask about"))?;
+                let objects =
+                    params["objects"].as_array().cloned().ok_or_else(|| RpcError::invalid_params("`objects` lists the objects to ask about"))?;
                 self.with_document(&id, |document| space::covered(document.model()?, &given, &objects).map_err(RpcError::invalid_params))
             }
             "context.identity" if *crate::matrix::MATRIX => {
@@ -1252,13 +1276,18 @@ impl Kit {
             // A scene's derived values: computed now, never stored.
             "model.derived" if *crate::matrix::MATRIX && std::env::var_os("KITION_KIT_MOCK_DERIVED").is_some() => {
                 let id = document_param(&params)?;
-                self.with_document(&id, |document| crate::matrix::derived(document.model()?, params["ids"].as_array()).map_err(RpcError::invalid_params))
+                self.with_document(&id, |document| {
+                    crate::matrix::derived(document.model()?, params["ids"].as_array()).map_err(RpcError::invalid_params)
+                })
             }
             "model.derived" if *SPACE => {
                 let id = document_param(&params)?;
                 let ids = params["ids"].as_array().cloned();
-                let names: Option<Vec<String>> = params["names"].as_array().map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect());
-                self.with_document(&id, |document| space::derived(document.model()?, ids.as_deref(), names.as_deref()).map_err(RpcError::invalid_params))
+                let names: Option<Vec<String>> =
+                    params["names"].as_array().map(|names| names.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+                self.with_document(&id, |document| {
+                    space::derived(document.model()?, ids.as_deref(), names.as_deref()).map_err(RpcError::invalid_params)
+                })
             }
             // An image's derived value: the root's, by its object id.
             "model.derived" if *crate::stack::STACK => {
@@ -1314,7 +1343,8 @@ impl Kit {
             return Err(RpcError::kit(ErrorReason::UnsupportedFormat));
         }
         let created = params.create.is_some() && stat.version.is_none();
-        let (text, version) = if created { (String::new(), None) } else { self.read_file(&params.file).map(|(text, version)| (text, Some(version)))? };
+        let (text, version) =
+            if created { (String::new(), None) } else { self.read_file(&params.file).map(|(text, version)| (text, Some(version)))? };
         let (text, embedded) = split_file(text)?;
         let (text, current) = editor_line(text);
         let mut state = self.state();
@@ -1371,7 +1401,8 @@ impl Kit {
             if document.read_only && target.is_none() {
                 return Err(RpcError::kit_detail(ErrorReason::IoError, "the document is read-only"));
             }
-            let replica = if *FILE_REPLICA { Some(document.model()?.content_snapshot().map_err(|error| RpcError::internal(error.to_string()))?) } else { None };
+            let replica =
+                if *FILE_REPLICA { Some(document.model()?.content_snapshot().map_err(|error| RpcError::internal(error.to_string()))?) } else { None };
             Ok((document.text.clone(), document.current, document.file.clone(), document.name.clone(), document.version.clone(), replica))
         })?;
         let (handle, name, expected) = match target {
@@ -1570,7 +1601,8 @@ impl Kit {
             return to_value(CommandsListResult { commands });
         }
         if *DECK {
-            let commands = deck_commands().into_iter().filter(|command| params.groups.as_ref().is_none_or(|groups| groups.contains(&command.group))).collect();
+            let commands =
+                deck_commands().into_iter().filter(|command| params.groups.as_ref().is_none_or(|groups| groups.contains(&command.group))).collect();
             return to_value(CommandsListResult { commands });
         }
         let slides = SLIDES.then(slide_commands).into_iter().flatten();
@@ -1590,8 +1622,11 @@ impl Kit {
                 return to_value(CommandsExecuteResult { changed: false, result: Some(json!({"closed":false})) });
             }
             let mut state = self.state();
-            let index =
-                state.documents.iter().position(|document| document.id == params.document_id).ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
+            let index = state
+                .documents
+                .iter()
+                .position(|document| document.id == params.document_id)
+                .ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
             state.documents.remove(index);
             return to_value(CommandsExecuteResult { changed: false, result: Some(json!({"closed":true})) });
         }
@@ -1703,16 +1738,20 @@ impl Kit {
     fn execute_on_slides(&self, params: &CommandsExecuteParams, step: &mut Step) -> Handled {
         let given = &params.params;
         let index = given.get("index").and_then(Value::as_u64).map(|index| index as usize);
-        let invalid = |path: &str, message: String| invalid_command_params(vec![json!({ "path": path, "message": message, "expected": "see slide.inspect" })]);
+        let invalid =
+            |path: &str, message: String| invalid_command_params(vec![json!({ "path": path, "message": message, "expected": "see slide.inspect" })]);
         let (changed, result, state) = self.with_document(&params.document_id, |document| {
             let mut slides = slides_of(&document.text);
             let count = slides.len();
-            let past_end = |index: usize| invalid("/index", format!("slide index {index} is past the last slide (the document has {count}, counted from 0)"));
+            let past_end =
+                |index: usize| invalid("/index", format!("slide index {index} is past the last slide (the document has {count}, counted from 0)"));
             match params.command.as_str() {
                 "slide.go" => {
                     let index = match (index, given.get("id").and_then(Value::as_u64)) {
                         (Some(index), _) => index,
-                        (None, Some(id)) => (0..count).find(|at| slide_id(*at) == id).ok_or_else(|| invalid("/id", format!("no slide has id {id}")))?,
+                        (None, Some(id)) => {
+                            (0..count).find(|at| slide_id(*at) == id).ok_or_else(|| invalid("/id", format!("no slide has id {id}")))?
+                        }
                         (None, None) => return Err(invalid("", "`slide.go` takes `index` or `id`".to_owned())),
                     };
                     if index >= count {
@@ -1727,7 +1766,8 @@ impl Kit {
                 "slide.inspect" => {
                     let index = index.unwrap_or(document.current);
                     let objects = slides.get(index).ok_or_else(|| past_end(index))?;
-                    let objects: Vec<Value> = objects.iter().enumerate().map(|(at, text)| json!({ "id": format!("s{}", at + 1), "text": text })).collect();
+                    let objects: Vec<Value> =
+                        objects.iter().enumerate().map(|(at, text)| json!({ "id": format!("s{}", at + 1), "text": text })).collect();
                     Ok((false, Some(json!({ "id": slide_id(index), "index": index, "shapes": objects })), None))
                 }
                 "mode.set" => {
@@ -1736,7 +1776,8 @@ impl Kit {
                     Ok((false, None, None))
                 }
                 "select.set" => {
-                    let ids = given.get("ids").and_then(Value::as_array).ok_or_else(|| invalid("/ids", "`ids` is a list of object ids".to_owned()))?;
+                    let ids =
+                        given.get("ids").and_then(Value::as_array).ok_or_else(|| invalid("/ids", "`ids` is a list of object ids".to_owned()))?;
                     let ids: Vec<Value> = ids.clone();
                     document.selection = objects_of(&slides, document.current.min(count - 1), &ids)
                         .map_err(|message| invalid("/ids", message))?
@@ -1790,7 +1831,8 @@ impl Kit {
     /// deck's editing commands ([`deck::edit`]) on its object model, run as the request's origin.
     fn execute_on_deck(&self, params: &CommandsExecuteParams, step: &mut Step) -> Handled {
         let given = &params.params;
-        let invalid = |path: &str, message: String| invalid_command_params(vec![json!({ "path": path, "message": message, "expected": "see slide.inspect" })]);
+        let invalid =
+            |path: &str, message: String| invalid_command_params(vec![json!({ "path": path, "message": message, "expected": "see slide.inspect" })]);
         let origin = match params.origin {
             kition_kit_process_protocol::types::Origin::User => Origin::person("person:local"),
             kition_kit_process_protocol::types::Origin::Agent => Origin::agent("person:local"),
@@ -1848,7 +1890,8 @@ impl Kit {
             kition_kit_process_protocol::types::Origin::Agent => Origin::agent("person:local"),
             kition_kit_process_protocol::types::Origin::System => Origin::system("host"),
         };
-        let invalid = |message: String| invalid_command_params(vec![json!({ "path": "", "message": message, "expected": "see the command's parameters" })]);
+        let invalid =
+            |message: String| invalid_command_params(vec![json!({ "path": "", "message": message, "expected": "see the command's parameters" })]);
         let (changed, result, state) = self.with_document(&params.document_id, |document| {
             document.model()?;
             let (playhead, selection, current) = (document.playhead, document.selection.clone(), document.current);
@@ -1909,8 +1952,9 @@ impl Kit {
     /// ([`render_view`]). None of them is an edit.
     fn execute_on_timeline(&self, params: &CommandsExecuteParams) -> Handled {
         let given = &params.params;
-        let invalid =
-            |path: &str, message: String, expected: &str| invalid_command_params(vec![json!({ "path": path, "message": message, "expected": expected })]);
+        let invalid = |path: &str, message: String, expected: &str| {
+            invalid_command_params(vec![json!({ "path": path, "message": message, "expected": expected })])
+        };
         let result = self.with_document(&params.document_id, |document| {
             let count = slides_of(&document.text).len();
             match params.command.as_str() {
@@ -2018,7 +2062,8 @@ impl Kit {
                 if state.is_null() {
                     return Ok(json!({}));
                 }
-                let slide = state["slide"].as_u64().filter(|_| *SLIDES).ok_or_else(|| RpcError::invalid_params("`state` is what context.get answered"))?;
+                let slide =
+                    state["slide"].as_u64().filter(|_| *SLIDES).ok_or_else(|| RpcError::invalid_params("`state` is what context.get answered"))?;
                 document.current = slide as usize;
                 document.selection = state["selection"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
                 document.mode = state["mode"].as_str().unwrap_or("normal").to_owned();
@@ -2036,7 +2081,9 @@ impl Kit {
                     let index = match (part.get("slide").and_then(Value::as_u64), part.get("slideId").and_then(Value::as_u64)) {
                         (Some(slide), _) if slide >= 1 && (slide as usize) <= count => slide as usize - 1,
                         (Some(slide), _) => {
-                            return Err(RpcError::invalid_params(format!("slide {slide} is not a slide of this document (it has {count}, counted from 1)")));
+                            return Err(RpcError::invalid_params(format!(
+                                "slide {slide} is not a slide of this document (it has {count}, counted from 1)"
+                            )));
                         }
                         (None, Some(id)) => {
                             (0..count).find(|at| slide_id(*at) == id).ok_or_else(|| RpcError::invalid_params(format!("no slide has id {id}")))?
@@ -2066,7 +2113,9 @@ impl Kit {
             if offset > bytes.len() || length > 1024 * 1024 {
                 return Ok(json!({"available":false}));
             }
-            return Ok(json!({"available":true,"size":bytes.len(),"data":base64::encode(&bytes[offset..offset.saturating_add(length).min(bytes.len())])}));
+            return Ok(
+                json!({"available":true,"size":bytes.len(),"data":base64::encode(&bytes[offset..offset.saturating_add(length).min(bytes.len())])}),
+            );
         }
         self.ask::<methods::HistoryBlobRead>(&HistoryBlobReadParams {
             token: params["history"].as_str().unwrap_or_default().to_owned(),
@@ -2088,8 +2137,12 @@ impl Kit {
                 }
                 let (token, before, before_state, mut refs, operations, bytes) = if action == "advance" {
                     let token = params["token"].as_str().unwrap_or_default();
-                    let plan =
-                        self.state().plans.remove(token).filter(|plan| plan.document == id).ok_or_else(|| RpcError::invalid_params("plan unavailable"))?;
+                    let plan = self
+                        .state()
+                        .plans
+                        .remove(token)
+                        .filter(|plan| plan.document == id)
+                        .ok_or_else(|| RpcError::invalid_params("plan unavailable"))?;
                     (
                         token.to_owned(),
                         plan.before,
@@ -2147,7 +2200,8 @@ impl Kit {
                         if ops.as_array().into_iter().flatten().any(|op| op["ref"].as_str().is_some_and(|name| refs.contains_key(name))) {
                             return Err(RpcError::invalid_params("plan reference already bound"));
                         }
-                        let bound = refs.iter().filter_map(|(key, value)| value.as_str().map(|value| (key.clone(), ObjectId::from_string(value)))).collect();
+                        let bound =
+                            refs.iter().filter_map(|(key, value)| value.as_str().map(|value| (key.clone(), ObjectId::from_string(value)))).collect();
                         let ops = batch::resolve_values(ops, &bound);
                         let answer = self.dispatch(
                             Role::Agent,
@@ -2175,7 +2229,8 @@ impl Kit {
                     }
                     self.with_document(&token, |scratch| {
                         let replica = scratch.model()?;
-                        let changes = replica.changes_since(&before).map_err(|error| RpcError::internal(error.to_string()))?.to_recorded_json(replica.schema());
+                        let changes =
+                            replica.changes_since(&before).map_err(|error| RpcError::internal(error.to_string()))?.to_recorded_json(replica.schema());
                         Ok(json!({"token":token,"changes":changes,"beforeState":before_state,"step":params["step"],"refs":refs}))
                     })
                 })();
@@ -2368,7 +2423,8 @@ fn tracks_context(document: &mut Document, method: &str, params: &Value) -> Hand
                 selection = Some(on.iter().map(|id| id.as_str().map_or_else(|| id.to_string(), str::to_owned)).collect());
             }
             if let Some(time) = params.get("time").filter(|time| !time.is_null()) {
-                document.playhead = time.as_f64().filter(|time| *time >= 0.0).ok_or_else(|| RpcError::invalid_params(format!("`time` {time} is no time")))?;
+                document.playhead =
+                    time.as_f64().filter(|time| *time >= 0.0).ok_or_else(|| RpcError::invalid_params(format!("`time` {time} is no time")))?;
             }
             if let Some(selection) = selection {
                 document.selection = selection;
@@ -2417,7 +2473,8 @@ fn tracks_commands() -> Vec<CommandInfo> {
 
 /// The commands a deck offers ([`DECK`]).
 fn deck_commands() -> Vec<CommandInfo> {
-    let mut commands: Vec<CommandInfo> = slide_commands().into_iter().filter(|command| matches!(command.id.as_str(), "slide.go" | "slide.inspect")).collect();
+    let mut commands: Vec<CommandInfo> =
+        slide_commands().into_iter().filter(|command| matches!(command.id.as_str(), "slide.go" | "slide.inspect")).collect();
     for (id, description, params) in deck::commands() {
         commands.push(CommandInfo {
             keywords: Vec::new(),
@@ -2663,7 +2720,8 @@ fn timeline_commands() -> Vec<CommandInfo> {
 /// view it shows (`tEXt` `view`: the sequence, the frames' times and the sequence's text), so the
 /// same view of the same document answers the same bytes and any other view other bytes.
 fn render_view(text: &str, params: &Map<String, Value>) -> Result<Value, RpcError> {
-    let invalid = |path: &str, message: String| invalid_command_params(vec![json!({ "path": path, "message": message, "expected": "see file.render" })]);
+    let invalid =
+        |path: &str, message: String| invalid_command_params(vec![json!({ "path": path, "message": message, "expected": "see file.render" })]);
     if let Some(other) = params.keys().find(|key| !["target", "scale", "maxSize"].contains(&key.as_str())) {
         return Err(invalid(&format!("/{other}"), format!("unknown parameter `{other}`")));
     }
@@ -2674,7 +2732,10 @@ fn render_view(text: &str, params: &Map<String, Value>) -> Result<Value, RpcErro
         Some(other) => return Err(invalid("/target", format!("`target` is {other}: an object"))),
     };
     if let Some(other) = target.keys().find(|key| !["time", "range", "frames", "sequence"].contains(&key.as_str())) {
-        return Err(invalid(&format!("/target/{other}"), format!("unknown view member `{other}`: the view is `time`, `range`, `frames`, `sequence`")));
+        return Err(invalid(
+            &format!("/target/{other}"),
+            format!("unknown view member `{other}`: the view is `time`, `range`, `frames`, `sequence`"),
+        ));
     }
     let sequences = slides_of(text);
     let sequence = match target.get("sequence") {
@@ -2720,14 +2781,16 @@ fn render_view(text: &str, params: &Map<String, Value>) -> Result<Value, RpcErro
     };
     let scale = match params.get("scale") {
         None => 1.0,
-        Some(scale) => {
-            scale.as_f64().filter(|scale| *scale > 0.0 && *scale <= 2.0).ok_or_else(|| invalid("/scale", format!("`scale` is {scale}: above 0, at most 2")))?
-        }
+        Some(scale) => scale
+            .as_f64()
+            .filter(|scale| *scale > 0.0 && *scale <= 2.0)
+            .ok_or_else(|| invalid("/scale", format!("`scale` is {scale}: above 0, at most 2")))?,
     };
     let max_size = match params.get("maxSize") {
         None => 1024,
         Some(size) => {
-            size.as_u64().filter(|size| (16..=4096).contains(size)).ok_or_else(|| invalid("/maxSize", format!("`maxSize` is {size}: 16 to 4096")))? as u32
+            size.as_u64().filter(|size| (16..=4096).contains(size)).ok_or_else(|| invalid("/maxSize", format!("`maxSize` is {size}: 16 to 4096")))?
+                as u32
         }
     };
     let frames: Vec<Value> = times
@@ -2802,7 +2865,10 @@ fn probe() -> Value {
 /// `maxSize`; a larger scale and any `target` are refused, never answered with another image.
 fn screenshot(params: &ViewScreenshotParams) -> Handled {
     if params.target.is_some() {
-        return Err(RpcError::kit_detail(ErrorReason::InvalidParams, "the mock kit draws its whole canvas, not a `target`: call it without `target`"));
+        return Err(RpcError::kit_detail(
+            ErrorReason::InvalidParams,
+            "the mock kit draws its whole canvas, not a `target`: call it without `target`",
+        ));
     }
     let asked = params.scale.unwrap_or(1.0);
     if !(asked.is_finite() && asked > 0.0 && asked <= 2.0) {

@@ -18,17 +18,22 @@ fn loads_translate_owning_maps_and_nested_json_references() {
     let mut replica = Replica::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
     replica
         .transact(&Origin::system("open"), |tx| {
-            let root =
-                tx.create_with_id("Root", &ObjectId::from_string("raw-root"), Map::from_iter([("data".into(), json!({})), ("text".into(), json!(""))]))?;
+            let root = tx.create_with_id(
+                "Root",
+                &ObjectId::from_string("raw-root"),
+                Map::from_iter([("data".into(), json!({})), ("text".into(), json!(""))]),
+            )?;
             let child = tx.create_with_id("Child", &ObjectId::from_string("raw-child"), Map::from_iter([("key".into(), json!(7))]))?;
             tx.map_set(&root, "children", "raw-child", json!({"nested":[child.as_str()]}))?;
             tx.set(&root, "data", json!({"raw-child":{"ref":child.as_str()}}))?;
             tx.set(&root, "text", json!("literal raw-child text"))
         })
         .unwrap();
-    let answer =
-        batch::run(&mut batch::ReplicaTarget(&mut replica), &json!({"origin":{"kind":"agent","principal":"test"},"ops":[],"load":[{"target":"root"}]}))
-            .unwrap();
+    let answer = batch::run(
+        &mut batch::ReplicaTarget(&mut replica),
+        &json!({"origin":{"kind":"agent","principal":"test"},"ops":[],"load":[{"target":"root"}]}),
+    )
+    .unwrap();
     assert_eq!(
         answer["loaded"][0]["fields"],
         json!({"children":{"child:7":{"nested":["child:7"]}},"data":{"child:7":{"ref":"child:7"}},"text":"literal raw-child text"})

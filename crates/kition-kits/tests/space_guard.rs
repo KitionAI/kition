@@ -187,7 +187,9 @@ async fn held_order_forms_matrix() {
                     if conflict {
                         if !result.as_ref().err().is_some_and(|e| {
                             e["error"]["code"] == "conflict"
-                                && e["conflicts"].as_array().is_some_and(|cs| cs.iter().any(|c| c["reason"] == "relocated" || c["reason"] == "deleted"))
+                                && e["conflicts"]
+                                    .as_array()
+                                    .is_some_and(|cs| cs.iter().any(|c| c["reason"] == "relocated" || c["reason"] == "deleted"))
                         }) {
                             failures.push(format!("{outside}/{mode}/{region}/{edit}: expected refusal: {result:?}"));
                         }
@@ -224,7 +226,8 @@ async fn failed_indirect_derived_reads_refuse_unknown() {
             .await;
         }
         let before = std::fs::read(f.file()).unwrap();
-        let error = f.refused(ME, "run", json!({"basis":basis,"steps":[{"command":"node.rename","params":{"node":2,"name":"Agent","world":true}}]})).await;
+        let error =
+            f.refused(ME, "run", json!({"basis":basis,"steps":[{"command":"node.rename","params":{"node":2,"name":"Agent","world":true}}]})).await;
         assert_eq!(error["error"]["code"], json!("conflict"), "{error}");
         assert!(error["conflicts"].as_array().unwrap().iter().any(|c| c["reason"] == "unknown"), "{error}");
         assert_eq!(std::fs::read(f.file()).unwrap(), before);
@@ -248,8 +251,9 @@ async fn premise_only_derived_facts_guard_without_public_changes() {
                 assert_eq!(receipt["changes"]["changed"].as_array().unwrap().iter().any(|c| c["id"] == 2), !private, "{receipt}");
             }
             let saved = std::fs::read(f.file()).unwrap();
-            let refused =
-                f.refused(ME, "run", json!({"basis":basis,"steps":[{"command":"node.rename","params":{"node":2,"name":"Agent","world":true}}]})).await;
+            let refused = f
+                .refused(ME, "run", json!({"basis":basis,"steps":[{"command":"node.rename","params":{"node":2,"name":"Agent","world":true}}]}))
+                .await;
             assert_eq!(refused["error"]["code"], "conflict", "{refused}");
             assert!(refused["conflicts"].as_array().unwrap().iter().any(|c| c["reason"] == "changed"), "{refused}");
             assert_eq!(refused["others"].to_string().contains("worldLocation"), !private, "{refused}");
@@ -277,7 +281,8 @@ async fn mixed_public_private_coverage_keeps_the_earliest_private_value() {
                         // Observe each outside version so both edits enter the journal.
                         f.revision(OTHER).await;
                     } else {
-                        let receipt = f.ok(OTHER, "batch", json!({"changes":"all","ops":[{"op":"set","target":2,"field":"mesh","value":mesh}]})).await;
+                        let receipt =
+                            f.ok(OTHER, "batch", json!({"changes":"all","ops":[{"op":"set","target":2,"field":"mesh","value":mesh}]})).await;
                         assert!(!receipt["changes"].to_string().contains("~bounds"), "{receipt}");
                         assert!(receipt["changes"].get("$premises").is_none(), "{receipt}");
                         assert_eq!(receipt["changes"]["changed"].as_array().unwrap().iter().filter(|item| item["id"] == 2).count(), 1, "{receipt}");
@@ -328,8 +333,9 @@ async fn derived_holder_named_or_not_matrix() {
                     f.ok(OTHER, "batch", json!({"ops":[{"op":"set","target":target,"field":field,"value":value}]})).await;
                 }
                 let saved = std::fs::read(f.file()).unwrap();
-                let answer =
-                    f.call(ME, "run", json!({"basis":basis,"steps":[{"command":"node.rename","params":{"node":2,"name":"Agent","world":true}}]})).await;
+                let answer = f
+                    .call(ME, "run", json!({"basis":basis,"steps":[{"command":"node.rename","params":{"node":2,"name":"Agent","world":true}}]}))
+                    .await;
                 if changed {
                     let error = answer.expect_err("held derived fact changed");
                     assert_eq!(error["error"]["code"], "conflict", "{outside}/{named}: {error}");
@@ -374,7 +380,9 @@ async fn remaining_spatial_modes_matrix() {
                     _ => Some(if premise == "derived" { "changed" } else { "relocated" }),
                 };
                 match expected {
-                    None => assert!(answer.as_ref().err().is_none_or(|e| e["error"]["code"] != "conflict"), "{outside}/{premise}/{mode:?}: {answer:?}"),
+                    None => {
+                        assert!(answer.as_ref().err().is_none_or(|e| e["error"]["code"] != "conflict"), "{outside}/{premise}/{mode:?}: {answer:?}")
+                    }
                     Some(reason) => assert!(
                         answer.as_ref().err().is_some_and(|e| e["conflicts"].as_array().is_some_and(|cs| cs.iter().any(|c| c["reason"] == reason))),
                         "{outside}/{premise}/{mode:?}: {answer:?}"
@@ -486,7 +494,10 @@ async fn remaining_derived_and_carried_matrix() {
                 } else if premise == "world" {
                     changed["nodes"][0]["location"] = json!([10, 0, 0]);
                     changed["nodes"][1]["location"] = json!([-7, 0, 0]);
-                    vec![json!({"op":"set","target":1,"field":"location","value":[10,0,0]}), json!({"op":"set","target":2,"field":"location","value":[-7,0,0]})]
+                    vec![
+                        json!({"op":"set","target":1,"field":"location","value":[10,0,0]}),
+                        json!({"op":"set","target":2,"field":"location","value":[-7,0,0]}),
+                    ]
                 } else {
                     changed["nodes"][0]["name"] = json!("Renamed");
                     vec![json!({"op":"set","target":1,"field":"name","value":"Renamed"})]
@@ -538,9 +549,13 @@ async fn nested_position_premise_refuses_a_child_move_after_parent_transform_cha
             f.ok(OTHER, "batch", json!({ "ops": [{ "op": "set", "target": 1, "field": "frame.transform.4", "value": 20 }] })).await;
         }
         let before = std::fs::read(f.file()).unwrap();
-        let refused =
-            f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "node.move", "params": { "node": 2, "offset": [1, 0, 0] } }] })).await;
-        assert!(refused["conflicts"].as_array().unwrap().iter().any(|conflict| conflict["id"] == 1 && conflict["reason"] == "relocated"), "{refused}");
+        let refused = f
+            .refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "node.move", "params": { "node": 2, "offset": [1, 0, 0] } }] }))
+            .await;
+        assert!(
+            refused["conflicts"].as_array().unwrap().iter().any(|conflict| conflict["id"] == 1 && conflict["reason"] == "relocated"),
+            "{refused}"
+        );
         assert_eq!(std::fs::read(f.file()).unwrap(), before);
         f.shutdown().await;
     }
@@ -919,7 +934,11 @@ async fn covers_fifty_unrelated_moves_refuse_nothing() {
         values.sort_by(f64::total_cmp);
         values[values.len() / 2]
     };
-    eprintln!("covers: 50 rounds: {by_point} writes by point and {by_id} by id refused; median {:.1} ms and {:.1} ms", median(times.0), median(times.1));
+    eprintln!(
+        "covers: 50 rounds: {by_point} writes by point and {by_id} by id refused; median {:.1} ms and {:.1} ms",
+        median(times.0),
+        median(times.1)
+    );
     assert_eq!((by_point, by_id), (0, 0));
     f.shutdown().await;
 }
@@ -986,7 +1005,9 @@ async fn derived_a_receipt_tells_the_topology() {
     assert!(topology["before"].as_str().is_some_and(|before| before.starts_with("8v6f")), "{ran}");
     assert!(topology["after"].as_str().is_some_and(|after| after.starts_with("14v12f")), "{ran}");
     eprintln!("derived: subdivide receipt {} bytes: {}", ran["changes"].to_string().len(), ran["changes"]);
-    let ran = f.ok(ME, "run", json!({ "steps": [{ "command": "mesh.moveVertex", "on": [2], "params": { "vertex": 0, "offset": [0.0, 0.0, -0.1] } }] })).await;
+    let ran = f
+        .ok(ME, "run", json!({ "steps": [{ "command": "mesh.moveVertex", "on": [2], "params": { "vertex": 0, "offset": [0.0, 0.0, -0.1] } }] }))
+        .await;
     let change = &ran["changes"]["changed"][0];
     assert!(fields(change).contains(&json!("~bounds")) && !fields(change).contains(&json!("~topology")), "{ran}");
     eprintln!("derived: vertex move receipt {} bytes: {}", ran["changes"].to_string().len(), ran["changes"]);
@@ -1042,7 +1063,8 @@ async fn integers_a_number_names_an_object_only_in_a_parameter_that_says_so() {
     f.ok(ME, "run", json!({ "basis": basis, "steps": [step] })).await;
     let basis = f.revision(ME).await;
     f.outside(|nodes| node_in(nodes, 4)["name"] = json!("Again"));
-    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "node.parent", "on": [2], "params": { "parent": 4 } }] })).await;
+    let refused =
+        f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "node.parent", "on": [2], "params": { "parent": 4 } }] })).await;
     assert_eq!(conflict_on(&refused, 4)["reason"], "changed", "{refused}");
     f.shutdown().await;
 }
@@ -1112,7 +1134,8 @@ async fn names_ignore_another_types_rename_to_the_target_name() {
     let Some(f) = Fixture::new("spnametype", &start) else { return };
     let basis = f.revision(ME).await;
     f.ok(OTHER, "batch", json!({ "ops": [{ "op": "set", "target": "material-0", "field": "name", "value": "N2" }] })).await;
-    let answer = f.call(ME, "run", json!({ "basis": basis, "steps": [{ "command": "node.move", "params": { "node": "N2", "offset": [0, 1, 0] } }] })).await;
+    let answer =
+        f.call(ME, "run", json!({ "basis": basis, "steps": [{ "command": "node.move", "params": { "node": "N2", "offset": [0, 1, 0] } }] })).await;
     f.shutdown().await;
     assert!(answer.is_ok(), "{answer:?}");
 }
@@ -1122,7 +1145,8 @@ async fn names_in_non_target_parameters_are_guarded() {
     let Some(f) = Fixture::new("spnameparam", &scene(4)) else { return };
     let basis = f.revision(ME).await;
     f.ok(OTHER, "run", json!({ "steps": [rename(json!(3), "Gone")] })).await;
-    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "node.parent", "params": { "node": 2, "parent": "N3" } }] })).await;
+    let refused =
+        f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "node.parent", "params": { "node": 2, "parent": "N3" } }] })).await;
     f.shutdown().await;
     assert_eq!(conflict_on(&refused, 3)["reason"], "relocated", "{refused}");
 }
@@ -1148,7 +1172,8 @@ async fn names_of_deleted_objects_are_refused_as_deleted() {
     let Some(f) = Fixture::new("spnamedelete", &scene(4)) else { return };
     let basis = f.revision(ME).await;
     f.ok(OTHER, "run", json!({ "steps": [{ "command": "node.delete", "params": { "nodes": [2] } }] })).await;
-    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "node.move", "params": { "node": "N2", "offset": [0, 1, 0] } }] })).await;
+    let refused =
+        f.refused(ME, "run", json!({ "basis": basis, "steps": [{ "command": "node.move", "params": { "node": "N2", "offset": [0, 1, 0] } }] })).await;
     f.shutdown().await;
     assert_eq!(conflict_on(&refused, 2)["reason"], "deleted", "{refused}");
 }
@@ -1235,7 +1260,9 @@ async fn carries_a_parents_move_tells_what_it_carries() {
     let basis = f.revision(ME).await;
     let ran = f.ok(OTHER, "run", json!({ "steps": [move_by(4, [0.0, 1.0, 0.0])] })).await;
     let carries = json!({ "count": 2, "what": "world location" });
-    let told = |set: &Value| set["changed"].as_array().and_then(|items| items.iter().find(|item| item["id"] == json!(4)).map(|item| item["carries"].clone()));
+    let told = |set: &Value| {
+        set["changed"].as_array().and_then(|items| items.iter().find(|item| item["id"] == json!(4)).map(|item| item["carries"].clone()))
+    };
     assert_eq!(told(&ran["changes"]), Some(carries.clone()), "{ran}");
     let seen = f.ok(ME, "run", json!({ "basis": basis, "steps": [rename(json!(1), "Mine")] })).await;
     assert_eq!(told(&seen["others"]), Some(carries.clone()), "{seen}");

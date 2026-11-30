@@ -263,7 +263,13 @@ impl KitProcess {
             Ok(Err(LaunchError::ExitedBeforeReady))
                 if options.memory_limit_bytes.is_some()
                     && cfg!(target_os = "linux")
-                    && child.lock().unwrap_or_else(PoisonError::into_inner).try_wait().ok().flatten().is_some_and(|status| status.code() == Some(125)) =>
+                    && child
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .try_wait()
+                        .ok()
+                        .flatten()
+                        .is_some_and(|status| status.code() == Some(125)) =>
             {
                 return Err(LaunchError::MemoryLimit("Linux refused to install the address-space limit".into()));
             }

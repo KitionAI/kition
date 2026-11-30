@@ -45,7 +45,11 @@ const SEED: &str = "KITION_REPRODUCIBLE_IDS";
 
 fn build_in_a_process(path: &PathBuf, env: &[(&str, &str)]) -> Vec<u8> {
     let mut command = Command::new(std::env::current_exe().unwrap());
-    command.args(["--exact", "child_builds_a_document", "--test-threads=1", "--quiet"]).env(OUT, path).env_remove("SOURCE_DATE_EPOCH").env_remove(SEED);
+    command
+        .args(["--exact", "child_builds_a_document", "--test-threads=1", "--quiet"])
+        .env(OUT, path)
+        .env_remove("SOURCE_DATE_EPOCH")
+        .env_remove(SEED);
     for (name, value) in env {
         command.env(name, value);
     }

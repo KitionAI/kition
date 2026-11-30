@@ -235,14 +235,18 @@ fn undeclared_keys_bad_values_and_bad_ranges_are_refused() {
     let mut replica = paragraph(1, "Hello");
     let para = id("p1");
     let before = replica.version();
-    let refused = |replica: &mut Replica, f: &dyn Fn(&mut kition_kdm::Tx<'_>) -> kition_kdm::Result<()>| replica.transact(&person(), |tx| f(tx)).unwrap_err();
+    let refused =
+        |replica: &mut Replica, f: &dyn Fn(&mut kition_kdm::Tx<'_>) -> kition_kdm::Result<()>| replica.transact(&person(), |tx| f(tx)).unwrap_err();
     assert!(
         matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "text", 0, 2, "color", json!("red"))), KdmError::InvalidValue { reason, .. } if reason.contains("declares no mark `color`"))
     );
     assert!(matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "plain", 0, 0, "bold", json!(true))), KdmError::InvalidValue { .. }));
     assert!(matches!(refused(&mut replica, &|tx| tx.text_unmark(&para, "text", 0, 2, "color")), KdmError::InvalidValue { .. }));
     assert!(matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "text", 0, 2, "bold", Value::Null)), KdmError::InvalidValue { .. }));
-    assert!(matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "text", 0, 2, "bold", json!({ "n": 1u64 << 60 }))), KdmError::InvalidValue { .. }));
+    assert!(matches!(
+        refused(&mut replica, &|tx| tx.text_mark(&para, "text", 0, 2, "bold", json!({ "n": 1u64 << 60 }))),
+        KdmError::InvalidValue { .. }
+    ));
     assert!(matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "text", 0, 6, "bold", json!(true))), KdmError::OutOfRange { index: 6, len: 5 }));
     assert!(matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "text", 4, 2, "bold", json!(true))), KdmError::OutOfRange { index: 4, len: 2 }));
     assert!(matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "nope", 0, 2, "bold", json!(true))), KdmError::UnknownField { .. }));
