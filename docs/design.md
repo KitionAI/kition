@@ -153,8 +153,9 @@ rail on the left for canvas kits, collapsible panels on the right, the canvas, a
 | Menus | none; tabs open as drop-down menus or a drop-down ribbon panel | drawing, photo, video, CAD, narrow windows |
 | Classic | the 94 px ribbon | documents, sheets, slides, long manual editing |
 
-These are the only two modes: Kition allows no others (`ui.modes`), and an editable document opens
-in Classic until the person chooses one.
+These are the only two modes: Kition allows no others (`ui.modes`). Until the person chooses one,
+an editable document opens in Menus when its kit defaults to Menus (`kit.json` `ui.display`), and
+in Classic otherwise.
 
 - Surfaces stay white or light neutral: the top bar and rail on the muted surface, the ribbon on
   white, hairline borders between them, no shadow except on popovers.

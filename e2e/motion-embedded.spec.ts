@@ -30,7 +30,7 @@ async function introFixture() {
 
 test('opens a motion project in the Motion kit’s own editor, animates it, and renders through Kition', async ({ page, baseURL, browserName }, testInfo) => {
   test.setTimeout(180_000)
-  const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Intro.kmotion', await introFixture(), {}, { modes: { 'kit.motion': 'menus' } })
+  const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Intro.kmotion', await introFixture())
   try {
     await expect(kit.getByTestId('motion-status')).toContainText('1 layers', { timeout: 60_000 })
     await expect(kit.getByTestId('motion-menu-Composition')).toHaveText('Composition')

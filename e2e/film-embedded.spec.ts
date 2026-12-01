@@ -36,7 +36,7 @@ test('opens a video project in the Film kit’s own editor, edits it there, and 
   test.skip(!engine.built, 'the Film kit editor is not built into public/kits/film-ui')
   test.setTimeout(180_000)
   const clip = await fs.readFile(CLIP)
-  const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'films/Trailer.kfilm', await trailerFixture(clip), { 'clips/bars.mp4': clip }, { modes: { 'kit.film': 'menus' } })
+  const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'films/Trailer.kfilm', await trailerFixture(clip), { 'clips/bars.mp4': clip })
   try {
     await expect(kit.getByTestId('film-track-Video 1')).toContainText('bars.mp4', { timeout: 60_000 })
     await expect(kit.getByTestId('film-menu-Sequence')).toHaveText('Sequence')

@@ -278,8 +278,10 @@ Every kit draws on `@kition/sdk/editor`'s `EditorFrame`: a top bar with the kit'
 then the person's display mode: Menus (tabs open as drop-down menus or a
 drop-down ribbon panel) or Classic (the full ribbon). Kition allows only these
 two (`KitFrame` sends `ui.modes`): the mode menu lists them, Cmd+\ does
-nothing, and an editable document opens in Classic until the person chooses
-(a read-only one in Menus), whatever the kit's `kit.json` `ui.display`.
+nothing, and until the person chooses an editable document opens in the kit's
+own default (`kit.json` `ui.display`) when that is Menus (Board, Design, Film, HTML,
+Motion, Photo, Scene, Vector), else in Classic (also for a kit that says
+Single line or names none); a read-only document opens in Menus.
 `@kition/sdk/editor` keeps the choice per kit, steps a narrow Classic down to
 Menus, and sizes for touch. Canvas kits pass a tool rail of flyout slots; side
 panels sit right of the body. A kit declares its tabs as

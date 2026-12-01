@@ -3,8 +3,9 @@ id: kition.kits.display-modes/menus-and-classic
 feature: kition.kits.display-modes
 intent: >-
   KitFrame mounts every kit editor with ui.modes allowing only Menus and Classic, so the editor's
-  mode menu lists those two and Focus cannot be entered; an editable document is preset to open in
-  Classic (also for a kit whose kit.json ui.display is Single line), and a read-only one is preset
+  mode menu lists those two and Focus cannot be entered. An editable document is preset to the
+  kit's own kit.json ui.display when that is Menus, and to Classic otherwise (a kit that says
+  Single line, one that names none, or one whose kit.json does not load); a read-only one is preset
   to nothing, so the editor opens it in Menus.
 layer: gate
 dimension: function

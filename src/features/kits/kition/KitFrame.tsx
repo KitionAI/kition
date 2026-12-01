@@ -48,11 +48,22 @@ const HOST_SHORTCUTS = ['Cmd+N', 'Cmd+O', 'Cmd+W', 'Cmd+T', 'Cmd+,', 'Cmd+Q', 'C
 /**
  * The kit editors' display modes in Kition (Kit UI protocol section 9, `ui.modes`): Menus and
  * Classic only. The frame then lists only these two, never enters Focus (its Cmd+\ does nothing),
- * and steps a narrow Classic down to Menus. An editable document opens in Classic until the person
- * chooses; a read-only one presets nothing, so the frame opens it in Menus.
+ * and steps a narrow Classic down to Menus. An editable document opens in `preset` until the person
+ * chooses; a read-only one (`preset` null) presets nothing, so the frame opens it in Menus.
  */
-function kitionKitUi(readOnly: boolean): KitUiConfig {
-  return { modes: { allowed: ['menus', 'classic'], ...(readOnly ? {} : { default: 'classic' }) } }
+function kitionKitUi(preset: 'menus' | 'classic' | null): KitUiConfig {
+  return { modes: { allowed: ['menus', 'classic'], ...(preset ? { default: preset } : {}) } }
+}
+
+/**
+ * The mode an editable document of the kit in package `dir` opens in: the kit's own default
+ * (`kit.json` `ui.display`) when it is Menus, else Classic (also in place of Single line, and for
+ * a kit that names none or whose manifest does not load).
+ */
+async function kitOpeningMode(dir: string): Promise<'menus' | 'classic'> {
+  const response = await fetch(`/kits/${dir}/kit.json`, { cache: 'no-store' }).catch(() => null)
+  const manifest = response?.ok ? ((await response.json().catch(() => null)) as { ui?: { display?: unknown } } | null) : null
+  return manifest?.ui?.display === 'menus' ? 'menus' : 'classic'
 }
 
 /** A workspace-relative path the kit may name: no absolute paths, nothing above the root (UI-H2). */
@@ -394,6 +405,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview, 
         const fileStamp = preview ? (stamp ?? (await KITION_KIT_HOST.stamp(path))) : null
         files = preview ? null : await kitionFilesOption({ kit: kit.kitId, dir: kit.dir, document: made ? null : path, readOnly, pick: picker.pick })
         if (closed) return
+        const openingMode = readOnly ? null : await kitOpeningMode(kit.dir)
+        if (closed) return
         let fromPreview = preview && fileStamp ? { snapshot: preview.snapshot, blobs: preview.blobs, fileStamp } : null
         const lend = KITION_KIT_HOST.lend?.(path) ?? undefined
         const theme = kitionTheme()
@@ -406,7 +419,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview, 
           theme,
           locale: i18n.language,
           shortcuts: HOST_SHORTCUTS,
-          ui: kitionKitUi(readOnly),
+          ui: kitionKitUi(openingMode),
           capabilitySets: KITION_CAPABILITY_SETS,
           handlers: {
             ...fileHandlers({ path, made, readOnly, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved') }),

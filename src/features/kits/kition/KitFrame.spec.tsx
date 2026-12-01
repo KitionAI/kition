@@ -324,16 +324,33 @@ describe('KitFrame', () => {
     expect(keys).toEqual([{ key: '.', metaKey: true }])
   })
 
-  it('allows the kit editor only the Menus and Classic display modes, opening an editable document in Classic and a read-only one as the frame opens it', async () => {
+  it("allows the kit editor only the Menus and Classic display modes, opening an editable document in the kit's own Menus or else Classic, and a read-only one as the frame opens it", async () => {
+    // Each package's kit.json: `ui.display` Menus, Single line, none, and no manifest at all.
+    const manifests: Record<string, unknown> = { 'menus-ui': { ui: { display: 'menus' } }, 'line-ui': { ui: { display: 'line' } }, 'plain-ui': { ui: {} } }
+    vi.stubGlobal('fetch', async (url: string) => {
+      const dir = /^\/kits\/([^/]+)\/kit\.json$/.exec(url)?.[1]
+      const manifest = dir ? manifests[dir] : undefined
+      return manifest ? new Response(JSON.stringify(manifest), { status: 200 }) : new Response('', { status: 404 })
+    })
     const lastUi = () => (vi.mocked(mountKit).mock.calls.at(-1)?.[1] as unknown as { ui?: unknown }).ui
-    await mount()
-    expect(lastUi()).toEqual({ modes: { allowed: ['menus', 'classic'], default: 'classic' } })
-
-    await act(async () => root?.unmount())
-    root = null
-    await mount({ preview: { snapshot: encode('past'), blobs: encode('blobs') } })
-    expect(opened.at(-1)?.readOnly).toBe(true)
-    expect(lastUi()).toEqual({ modes: { allowed: ['menus', 'classic'] } })
+    const open = async (props: Partial<Parameters<typeof KitFrame>[0]>) => {
+      await act(async () => root?.unmount())
+      root = null
+      container?.remove()
+      await mount(props)
+      return lastUi()
+    }
+    try {
+      expect(await open({ kit: { kitId: 'kit.menus', dir: 'menus-ui' } })).toEqual({ modes: { allowed: ['menus', 'classic'], default: 'menus' } })
+      expect(await open({ kit: { kitId: 'kit.line', dir: 'line-ui' } })).toEqual({ modes: { allowed: ['menus', 'classic'], default: 'classic' } })
+      expect(await open({ kit: { kitId: 'kit.plain', dir: 'plain-ui' } })).toEqual({ modes: { allowed: ['menus', 'classic'], default: 'classic' } })
+      expect(await open({ kit: { kitId: 'kit.missing', dir: 'missing-ui' } })).toEqual({ modes: { allowed: ['menus', 'classic'], default: 'classic' } })
+      // Read-only (a past version), even of a kit that defaults to Classic: no preset, the frame opens it in Menus.
+      expect(await open({ kit: { kitId: 'kit.line', dir: 'line-ui' }, preview: { snapshot: encode('past'), blobs: encode('blobs') } })).toEqual({ modes: { allowed: ['menus', 'classic'] } })
+      expect(opened.at(-1)?.readOnly).toBe(true)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('hands the kit the replica saved with its file, whatever the file stamp (UI-R1)', async () => {

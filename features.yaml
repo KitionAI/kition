@@ -690,7 +690,7 @@ features:
       - kition.kits.host-policy/own-entry
     since: "2026-11-28"
   - id: kition.kits.display-modes
-    title: Kit editors in Kition offer only the Menus and Classic display modes, and an editable document opens in Classic
+    title: Kit editors in Kition offer only the Menus and Classic display modes, and an editable document opens in the kit's own Menus default or else Classic
     dimension: [function]
     priority: P1
     status: has
