@@ -41,5 +41,8 @@ export async function requestFromNote(page: Page, method: string, params: Record
   )
 }
 
-/** A person's gesture in the note kit, which `files/create`, `files/pick`, and `files/print` need (FA6, FA11). */
-export const noteGesture = (kit: FrameLocator) => kit.getByTestId('note-title').click()
+/**
+ * A person's gesture in the note kit, which `files/create`, `files/pick`, and `files/print` need
+ * (FA6, FA11): a click on the status bar's word count, which is in every display mode and changes nothing.
+ */
+export const noteGesture = (kit: FrameLocator) => kit.getByTestId('note-words').click()

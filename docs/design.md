@@ -146,7 +146,7 @@ Where the color shows:
 
 Every kit editor (the kits' own pages, on `@kition/sdk/editor`'s `EditorFrame`) has the same zones: a 36 px top
 bar (the kit's tabs, then the document actions, the display mode button, and Save in the project
-purple or the kit's brand color inside the kit), the command area of the display mode, the tool
+purple or the kit's brand color inside the kit; no file name, which Kition's tab shows), the command area of the display mode, the tool
 rail on the left for canvas kits, collapsible panels on the right, the canvas, and the status bar.
 
 | Mode | Command area | Use |

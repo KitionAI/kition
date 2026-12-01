@@ -103,7 +103,8 @@ test('creates a table file from the New menu and opens it in the Table kit’s e
     await expect(page.locator('[data-testid="kit-frame"][data-active="true"]')).toBeVisible({ timeout: 60_000 })
     const kit = page.frameLocator('[data-testid="kit-frame"][data-active="true"] [data-testid="kit-frame-window"]')
     await expect(kit.getByTestId('ktable-editor')).toBeVisible({ timeout: 60_000 })
-    await expect(kit.getByTestId('table-title')).toHaveText('Untitled table.ktable')
+    // Kition's tab names the document (the kit's top bar shows no file name).
+    await expect(page.locator('.document-tab.is-active')).toHaveAttribute('data-tab-title', 'Untitled table')
     await expect(page.locator('.document-tree-row', { hasText: 'Untitled table' })).toBeVisible()
   } finally {
     await host.dispose()
@@ -136,7 +137,7 @@ test('creates a second table and opens it through a valid desktop file signature
     await expect.poll(() => saves.map((save) => save.path), { timeout: 60_000 }).toEqual(['Untitled table 2.ktable'])
     const kit = page.frameLocator('[data-testid="kit-frame"][data-active="true"] [data-testid="kit-frame-window"]')
     await expect(kit.getByTestId('ktable-editor')).toBeVisible({ timeout: 60_000 })
-    await expect(kit.getByTestId('table-title')).toHaveText('Untitled table 2.ktable')
+    await expect(page.locator('.document-tab.is-active')).toHaveAttribute('data-tab-title', 'Untitled table 2')
     expect(reads).toContain('/workspace-files/Untitled table 2.ktable')
     await expect(page.getByTestId('kit-open-failed')).toHaveCount(0)
   } finally {

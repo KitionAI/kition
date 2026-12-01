@@ -281,7 +281,8 @@ keeps the shell: files, the workspace, the agent, the theme, the language, and
 its own shortcuts.
 
 Every kit draws on `@kition/sdk/editor`'s `EditorFrame`: a top bar with the kit's tabs
-(File, Home, Insert, …, or a ported app's menus) and the document actions,
+(File, Home, Insert, …, or a ported app's menus) and the document actions, and no file name
+(Kition's tab names the document),
 then the person's display mode: Menus (tabs open as drop-down menus or a
 drop-down ribbon panel) or Classic (the full ribbon). Kition allows only these
 two (`KitFrame` sends `ui.modes`): the mode menu lists them, Cmd+\ does
