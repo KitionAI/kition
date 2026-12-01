@@ -15,7 +15,10 @@
   <a href="https://kition.ai/download"><strong>Download</strong></a> ·
   <a href="https://kition.ai">Website</a> ·
   <a href="https://kition.ai/showcase">Showcase</a> ·
-  <a href="https://developer.kition.ai">Docs</a> ·
+  <a href="https://developer.kition.ai">Developers</a> ·
+  <a href="https://one.kition.ai">Kition One</a> ·
+  <a href="https://universe.kition.ai">Universe</a> ·
+  <a href="https://kitharness.org/paper">Paper</a> ·
   <a href="https://discord.gg/bFSjRDjVY">Discord</a> ·
   <a href="https://www.reddit.com/r/Kition">Reddit</a> ·
   <a href="https://x.com/KitionAI">X</a>
@@ -31,7 +34,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/readme/hero.webp" alt="Kition Desktop with a pitch deck open in the Slide editor. In the panel on the right the agent was asked to put a line from the speaker notes on the title slide; it inspected the deck, ran one command, checked the result, and the slide shows the new line." width="100%" />
+  <img src="docs/readme/hero.webp" alt="Kition Desktop with a deck called Introducing Kition open in the Slide editor: seven slides in the list and the cover, with Kition's mark and the line The open pro suite for AI, on the canvas. In the panel on the right the agent was asked to use the cover line from the speaker notes; it inspected the deck, ran one command, checked the result, and the cover shows the new line." width="100%" />
 </p>
 
 Kition is a desktop app where every file opens in a real editor: a Word document, a spreadsheet,
@@ -43,8 +46,6 @@ the file you have, changes the one slide, cell, clause or layer you asked about,
 rest as it was. You watch it work, and you decide what to keep.
 
 Everything is open source: the app, the sixteen editors and the protocol the agent speaks.
-
-> Kition Desktop is in beta. Keep backups of important files.
 
 ## Sixteen editors, one app
 
@@ -221,8 +222,7 @@ Download Kition Desktop for macOS, Windows or Linux from
 [GitHub Releases](https://github.com/KitionAI/kition/releases). It is free. The hosted AI is
 optional and paid by use; with your own model provider you pay nothing to Kition.
 
-This is a beta: expect rough edges, and keep backups of important files. Linux builds are
-experimental.
+The current release is a beta. Linux builds are experimental.
 
 ## For developers
 
