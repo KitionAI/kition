@@ -321,12 +321,34 @@ jobs:
           [ "$declared" = "$VERSION" ] || { echo "kition-$KIT kit.json is $declared at $GITHUB_SHA; the run publishes $VERSION" >&2; exit 1; }
 
       # A kit that embeds fonts has tools/scripts/fetch-fonts.sh; one without it embeds the fonts of
-      # kition-fonts, or none. A relative path: Git Bash's sha256sum escapes a Windows path's
-      # backslashes.
+      # kition-fonts, or none. The script keeps a file already in the folder whose SHA-256 matches,
+      # so the folder comes from the cache, keyed by the script (its list of files and hashes): a
+      # run downloads only what changed. An older entry of the kit is restored for a changed list.
+      - name: Restore the kit's fonts
+        id: fonts-cache
+        if: hashFiles(format('kition-{0}/tools/scripts/fetch-fonts.sh', inputs.kit)) != ''
+        uses: actions/cache/restore@v4
+        with:
+          path: fonts-${{ inputs.kit }}
+          key: kit-fonts-v1-${{ inputs.kit }}-${{ hashFiles(format('kition-{0}/tools/scripts/fetch-fonts.sh', inputs.kit)) }}
+          restore-keys: kit-fonts-v1-${{ inputs.kit }}-
+
+      # A relative path: Git Bash's sha256sum escapes a Windows path's backslashes. github.com and
+      # android.googlesource.com answer GitHub's macOS runners with 503 now and then: every curl
+      # retries.
       - name: The kit's fonts
         run: |
           set -euo pipefail
+          printf 'retry = 6\nretry-all-errors\nretry-delay = 5\n' >> "$HOME/.curlrc"
           if [ -f "kition-$KIT/tools/scripts/fetch-fonts.sh" ]; then bash "kition-$KIT/tools/scripts/fetch-fonts.sh" "fonts-$KIT"; fi
+
+      # Saved right away, so a later failure of the run still keeps them.
+      - name: Save the kit's fonts
+        if: steps.fonts-cache.outcome == 'success' && steps.fonts-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: fonts-${{ inputs.kit }}
+          key: kit-fonts-v1-${{ inputs.kit }}-${{ hashFiles(format('kition-{0}/tools/scripts/fetch-fonts.sh', inputs.kit)) }}
 
       - name: Build the headless executable
         run: |
