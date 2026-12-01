@@ -561,7 +561,7 @@ test.describe('app shell navigation', () => {
         topbar: readRegion('.app-topbar'),
         sidebarHeader: readRegion('.workspace-sidebar-header'),
         documentTab: readRegion('.document-tab'),
-        sidebarTabButton: readRegion('.workspace-sidebar-header [role="tab"]'),
+        topbarChatControl: readRegion('[data-testid="workspace-agent-open"], .workspace-agent-topbar button'),
         sidebarHeaderAction: readRegion('.workspace-sidebar-header-action'),
       }
     })
@@ -572,7 +572,7 @@ test.describe('app shell navigation', () => {
         topbar: 'drag',
         sidebarHeader: 'drag',
         documentTab: 'no-drag',
-        sidebarTabButton: 'no-drag',
+        topbarChatControl: 'no-drag',
         sidebarHeaderAction: 'no-drag',
       })
     }
@@ -590,7 +590,7 @@ test.describe('app shell navigation', () => {
         topbar: drags('.app-topbar'),
         sidebarHeader: drags('.workspace-sidebar-header'),
         documentTab: drags('.document-tab'),
-        sidebarTabButton: drags('.workspace-sidebar-header [role="tab"]'),
+        topbarChatControl: drags('[data-testid="workspace-agent-open"], .workspace-agent-topbar button'),
         sidebarHeaderAction: drags('.workspace-sidebar-header-action'),
       }
     })
@@ -598,7 +598,7 @@ test.describe('app shell navigation', () => {
       topbar: true,
       sidebarHeader: true,
       documentTab: false,
-      sidebarTabButton: false,
+      topbarChatControl: false,
       sidebarHeaderAction: false,
     })
   })
