@@ -34,11 +34,11 @@
 </p>
 
 <p align="center">
-  <img src="docs/readme/hero.webp" alt="Kition Desktop with a deck called Introducing Kition open in the Slide editor: seven slides in the list and the cover, with Kition's mark and the line The open pro suite for AI, on the canvas. In the panel on the right the agent was asked to use the cover line from the speaker notes; it inspected the deck, ran one command, checked the result, and the cover shows the new line." width="100%" />
+  <img src="docs/readme/hero.webp" alt="Kition Desktop with a slide show called Introducing Kition open in the Slide editor: seven slides in the list and the cover, with Kition's mark and the line The open pro suite for AI, on the canvas. In the panel on the right the agent was asked to use the cover line from the speaker notes; it inspected the slides, ran one command, checked the result, and the cover shows the new line." width="100%" />
 </p>
 
 Kition is a desktop app where every file opens in a real editor: a Word document, a spreadsheet,
-a slide deck, a PDF, a layered image, a video timeline, a CAD drawing, a 3D scene. Each stays an
+a set of slides, a PDF, a layered image, a video timeline, a CAD drawing, a 3D scene. Each stays an
 ordinary file in a folder on your computer.
 
 An AI agent works in the same editors. It does not hand you a new file to replace yours: it opens
@@ -177,7 +177,7 @@ open file that you review, then merge or discard. If you changed the file while 
 it does not write over your change.
 
 <p align="center">
-  <a href="https://kition.ai/showcase"><img src="https://raw.githubusercontent.com/KitionAI/kition-showcase/main/media/readme/replay.gif" alt="Six kits building real files at the same time, command by command: a concert poster as a .psd, a pitch deck as a .pptx, a quarterly workbook as a .xlsx, a resume as a .docx, a mountain lake illustration and an apartment plan as a .dxf." width="100%" /></a>
+  <a href="https://kition.ai/showcase"><img src="https://raw.githubusercontent.com/KitionAI/kition-showcase/main/media/readme/replay.gif" alt="Six kits building real files at the same time, command by command: a concert poster as a .psd, a set of pitch slides as a .pptx, a quarterly workbook as a .xlsx, a resume as a .docx, a mountain lake illustration and an apartment plan as a .dxf." width="100%" /></a>
 </p>
 
 <p align="center"><sub>Six Showcase files being built, one command at a time. Every sample on <a href="https://kition.ai/showcase">Kition Showcase</a> replays like this.</sub></p>
