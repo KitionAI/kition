@@ -1,0 +1,159 @@
+/**
+ * Checkpoints and view state for kits (Kit UI protocol sections 7m and 7n, capabilities `checkpoints` and
+ * `view-state`), over Kition's document store: the handlers `mountKit` takes as `checkpoints` and `viewState`, keyed by
+ * the document's path. The store names a document by its id in the document index, so both follow the file's renames
+ * and moves. Checkpoints live in the workspace's `.kition/docs/<docId>/history.json`; view state in the app's own data,
+ * per person and device, never in the workspace. Each checkpoint keeps its own snapshot. The store's refusals reach the
+ * kit as the protocol's reasons.
+ */
+import type { KitHostHandlers } from '@kition/sdk/host'
+import { KitRpcError, type KitCheckpoint } from '@kition/sdk/protocol'
+import { bindDocumentId } from '@/lib/documentIndex'
+import {
+  deleteKitCheckpoint,
+  findKitCheckpoint,
+  listKitCheckpoints,
+  readDocumentIndex,
+  readKitCheckpoint,
+  readViewState,
+  servesKitCheckpoints,
+  servesViewState,
+  updateKitCheckpoint,
+  writeViewState,
+  type DocumentCheckpointInput,
+} from '@/services/desktop'
+import { writeKitReplica } from './kitionHost'
+
+/** The store's errors and the protocol reasons they are (`error.data.reason` of a `-32000` refusal). */
+const REASONS: ReadonlyArray<readonly [string, string]> = [
+  ['DOCUMENT_CHECKPOINT_NOT_FOUND', 'not-found'],
+  ['DOCUMENT_CHECKPOINT_TOO_LONG', 'too-long'],
+  ['DOCUMENT_CHECKPOINT_READ_ONLY', 'read-only'],
+  // Another Kition writes this workspace's store.
+  ['DOCUMENT_STORE_READ_ONLY', 'read-only'],
+  ['VIEW_STATE_TOO_LARGE', 'too-large'],
+]
+
+function refusal(reason: string, message: string) {
+  return new KitRpcError(-32000, message, { reason })
+}
+
+/** A store error as the kit should see it: a protocol refusal when the store named one, the error itself otherwise. */
+export function kitStoreError(error: unknown): unknown {
+  const message = error instanceof Error ? error.message : String(error)
+  const known = REASONS.find(([code]) => message.includes(code))
+  return known ? refusal(known[1], message) : error
+}
+
+async function refused<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work()
+  } catch (error) {
+    throw kitStoreError(error)
+  }
+}
+
+/** The document id of the file at `path`, or `null` when the store holds nothing of it. */
+async function docIdOf(path: string): Promise<string | null> {
+  return (await readDocumentIndex()).entries[path] ?? null
+}
+
+async function knownDocId(path: string, id: string): Promise<string> {
+  const docId = await docIdOf(path)
+  if (!docId) throw refusal('not-found', `no checkpoint ${id}`)
+  return docId
+}
+
+function buffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.slice().buffer as ArrayBuffer
+}
+
+/**
+ * What a replica write records: the kit's own checkpoint (origin `kit`, with its label and description) when it asked
+ * for one, the host's save otherwise.
+ */
+export function replicaWriteCheckpoint(asked: { label?: string; description?: string; author?: string } | undefined, by: 'agent' | 'person'): DocumentCheckpointInput {
+  if (asked) {
+    return {
+      origin: 'kit',
+      author: asked.author ?? (by === 'agent' ? 'agent:kition' : 'user:local'),
+      ...(asked.label !== undefined ? { label: asked.label } : {}),
+      ...(asked.description !== undefined ? { description: asked.description } : {}),
+    }
+  }
+  return { origin: by === 'agent' ? 'agent' : 'save', author: by === 'agent' ? 'agent:kition' : 'user:local' }
+}
+
+/** `checkpoints` of `mountKit`'s handlers. */
+export const KITION_CHECKPOINTS = {
+  find: ({ path, id }: { path: string; id: string }): Promise<KitCheckpoint | null> =>
+    refused(async () => {
+      const docId = await docIdOf(path)
+      return docId ? findKitCheckpoint(docId, id) : null
+    }),
+  list: ({ path, labelled, before, limit }: { path: string; labelled?: boolean; before?: string; limit?: number }) =>
+    refused(async () => {
+      const docId = await docIdOf(path)
+      if (!docId) {
+        if (before) throw refusal('not-found', `no checkpoint ${before}`)
+        return { checkpoints: [] as KitCheckpoint[], more: false }
+      }
+      return listKitCheckpoints(docId, { ...(labelled ? { labelled } : {}), ...(before ? { before } : {}), ...(limit ? { limit } : {}) })
+    }),
+  update: ({ path, id, label, description }: { path: string; id: string; label?: string; description?: string }) =>
+    refused(async () => {
+      const docId = await knownDocId(path, id)
+      const edit = { ...(label !== undefined ? { label } : {}), ...(description !== undefined ? { description } : {}) }
+      return { checkpoint: await updateKitCheckpoint(docId, id, edit) }
+    }),
+  delete: ({ path, id }: { path: string; id: string }) =>
+    refused(async () => {
+      await deleteKitCheckpoint(await knownDocId(path, id), id)
+    }),
+  /** The snapshot the checkpoint keeps and the blobs it needs (UI-C4), whatever was written since. */
+  read: ({ path, id }: { path: string; id: string }) =>
+    refused(async () => {
+      const { checkpoint, snapshot, blobs } = await readKitCheckpoint(await knownDocId(path, id), id)
+      return { checkpoint, snapshot: buffer(snapshot), blobs: buffer(blobs) }
+    }),
+}
+
+/** `viewState` of `mountKit`'s handlers. */
+export const KITION_VIEW_STATE = {
+  read: ({ path }: { path: string }): Promise<{ state: Record<string, unknown> | null; bytes?: ArrayBuffer }> =>
+    refused(async () => {
+      const docId = await docIdOf(path)
+      if (!docId) return { state: null }
+      const kept = await readViewState(docId)
+      return kept.state && kept.bytes ? { state: kept.state, bytes: buffer(kept.bytes) } : { state: kept.state }
+    }),
+  /** Replaces it whole; `state: null` deletes it. A document the store does not know yet gets its id here. */
+  write: ({ path, state, bytes }: { path: string; state: Record<string, unknown> | null; bytes?: ArrayBuffer }) =>
+    refused(async () => {
+      const docId = state === null ? await docIdOf(path) : await bindDocumentId(path, () => crypto.randomUUID())
+      if (!docId) return
+      await writeViewState(docId, state, bytes ? new Uint8Array(bytes) : undefined)
+    }),
+}
+
+/**
+ * The replica write, checkpoints and view state of the kit editing `path` (`mountKit`'s `replicaWrite`, `checkpoints`
+ * and `viewState`). Every call names this document only (`checkPath` refuses others, UI-H2). A preview keeps nothing:
+ * its writes are dropped and it is offered neither checkpoints nor view state; without the desktop shell neither is
+ * offered.
+ */
+export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath }: { path: string; kitId: string; preview: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'replicaWrite' | 'checkpoints' | 'viewState'> {
+  const confined = <P extends { path: string }, R>(run: (params: P) => R) => (params: P) => run({ ...params, path: checkPath(params.path, path) })
+  return {
+    replicaWrite: async ({ path: wanted, checkpoint: asked, ...replica }) =>
+      preview ? {} : writeKitReplica(checkPath(wanted, path), kitId, replica, { checkpoint: replicaWriteCheckpoint(asked, lastBy()) }),
+    checkpoints: preview || !servesKitCheckpoints() ? undefined : {
+      find: confined(KITION_CHECKPOINTS.find),
+      list: confined(KITION_CHECKPOINTS.list),
+      update: confined(KITION_CHECKPOINTS.update),
+      delete: confined(KITION_CHECKPOINTS.delete),
+      read: confined(KITION_CHECKPOINTS.read),
+    },
+    viewState: preview || !servesViewState() ? undefined : { read: confined(KITION_VIEW_STATE.read), write: confined(KITION_VIEW_STATE.write) },
+  }
+}

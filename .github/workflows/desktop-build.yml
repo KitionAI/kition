@@ -1,0 +1,269 @@
+name: Desktop build
+
+# Builds Kition Desktop's installers from one commit for the chosen targets, as workflow artifacts
+# named <artifact_prefix><target> (dist-desktop/*: src-tauri/scripts/build.mjs). It publishes
+# nothing. Two workflows call it:
+#
+# - Publish Release (publish-release.yml): a release, updater on. The build carries the updater's
+#   public key (vars.KITION_UPDATER_PUBKEY) and signs its update archives (.sig) with
+#   TAURI_SIGNING_PRIVATE_KEY, which Publish Release turns into latest.json.
+# - Test Package (test-package.yml): a test build, updater off. The build gets neither, so it has
+#   no update archives or signatures and checks for no updates itself (src-tauri/src/updates.rs
+#   answers "unsigned build"); its identity is dev.
+#
+# macOS builds are signed and notarized with the Developer ID when sign_macos is on (the `release`
+# environment's secrets). The kits come from the packages a kit lock pins (scripts/fetch-kits.mjs):
+# kits/kits.lock.json, or for a test build another lock file in the repository, for example one
+# pinned from @kitionstage (`KITION_NPM_SCOPE=@kitionstage node scripts/pin-kits.mjs --all --lock
+# kits/kits.stage.lock.json`), which then stands in for kits/kits.lock.json in this build only.
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit (or tag) to build
+        required: true
+        type: string
+      targets:
+        description: all, or one target (darwin-arm64, darwin-x64, windows-x64 or linux-x64)
+        required: true
+        type: string
+      build_identity:
+        description: dev (a test build, updater off) or rc or stable (a release, updater on)
+        required: true
+        type: string
+      updater:
+        description: Build an updatable app (updater key and signed update archives); only for rc and stable
+        required: true
+        type: boolean
+      sign_macos:
+        description: Sign and notarize the macOS app with the Developer ID
+        required: false
+        default: true
+        type: boolean
+      kits_lock:
+        description: The kit lock whose packages the app ships (a repository path under kits/)
+        required: false
+        default: kits/kits.lock.json
+        type: string
+      artifact_prefix:
+        description: The artifacts' names before the target, for example desktop- (desktop-darwin-arm64)
+        required: false
+        default: desktop-
+        type: string
+    outputs:
+      triples:
+        description: The Rust target triples built, separated by commas
+        value: ${{ jobs.plan.outputs.triples }}
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '24.22.1'
+  PNPM_VERSION: '10.34.9'
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+      triples: ${{ steps.targets.outputs.triples }}
+    steps:
+      - name: Select the desktop targets
+        id: targets
+        shell: bash
+        env:
+          TARGETS: ${{ inputs.targets }}
+          IDENTITY: ${{ inputs.build_identity }}
+          UPDATER: ${{ inputs.updater }}
+          PREFIX: ${{ inputs.artifact_prefix }}
+          KITS_LOCK: ${{ inputs.kits_lock }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs')
+          const { TARGETS: targets, IDENTITY: identity, UPDATER: updater, PREFIX: prefix, KITS_LOCK: kitsLock } = process.env
+          // A release is updatable and a test build is not: dev never carries the updater key.
+          if (!['dev', 'rc', 'stable'].includes(identity)) throw new Error(`unknown build identity: ${identity}`)
+          if ((updater === 'true') !== (identity !== 'dev')) throw new Error(`build identity ${identity} with updater ${updater}: rc and stable are updatable, dev is not`)
+          if (identity !== 'dev' && kitsLock !== 'kits/kits.lock.json') throw new Error('a release ships the kits of kits/kits.lock.json')
+          if (!/^kits\/[A-Za-z0-9._-]+\.json$/.test(kitsLock)) throw new Error(`the kit lock must be a .json file directly under kits/: ${kitsLock}`)
+          if (!/^[a-z][a-z0-9-]*$/.test(prefix)) throw new Error(`not an artifact prefix: ${prefix}`)
+          // Every desktop build a release has; `targets` names one by its artifact name without the prefix.
+          const builds = [
+            { os: 'macos-15', triple: 'aarch64-apple-darwin', platform: 'darwin', target: 'darwin-arm64' },
+            { os: 'macos-15-intel', triple: 'x86_64-apple-darwin', platform: 'darwin', target: 'darwin-x64' },
+            { os: 'windows-2022', triple: 'x86_64-pc-windows-msvc', platform: 'win32', target: 'windows-x64' },
+            { os: 'ubuntu-22.04', triple: 'x86_64-unknown-linux-gnu', platform: 'linux', target: 'linux-x64' },
+          ]
+          const selected = targets === 'all' ? builds : builds.filter((build) => build.target === targets)
+          if (!selected.length) throw new Error(`unknown desktop targets: ${targets}`)
+          const include = selected.map(({ target, ...build }) => ({ ...build, artifact: `${prefix}${target}` }))
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `matrix=${JSON.stringify({ include })}\ntriples=${selected.map((build) => build.triple).join(',')}\n`,
+          )
+          NODE
+
+  build:
+    needs: plan
+    # The Developer ID and the updater's signing key are the `release` environment's secrets; a
+    # build with neither needs no environment.
+    environment: ${{ (inputs.updater || inputs.sign_macos) && 'release' || '' }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout the commit to build
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          lfs: true
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.triple }}
+
+      - name: Install Linux web view libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+
+      - name: Install client dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Use another kit lock for this build
+        # Only in this runner's checkout; nothing is committed.
+        if: inputs.kits_lock != 'kits/kits.lock.json'
+        shell: bash
+        env:
+          KITS_LOCK: ${{ inputs.kits_lock }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          test -f "$KITS_LOCK" || { echo "no kit lock $KITS_LOCK at $REF" >&2; exit 1; }
+          cp "$KITS_LOCK" kits/kits.lock.json
+
+      - name: Fetch the kit packages
+        # The kit packages the lock pins, from npm (npmjs.org, else npmmirror.com) or a kit's Release.
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/fetch-kits.mjs
+          node scripts/fetch-kits.mjs --check
+
+      - name: Select Xcode 26 for the macOS app icon
+        # The bundler compiles icons/icon.icon into Assets.car with actool 26 or later; with an
+        # older Xcode it ships only the icns, which macOS 26 and later draw with a second edge.
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcode="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -n 1)"
+          sudo xcode-select --switch "$xcode/Contents/Developer"
+          actool --version --output-format human-readable-text
+
+      - name: Configure macOS signing and notarization
+        if: runner.os == 'macOS' && inputs.sign_macos
+        shell: bash
+        env:
+          MACOS_CSC_P12_BASE64: ${{ secrets.MACOS_CSC_P12_BASE64 }}
+          MACOS_CSC_KEY_PASSWORD: ${{ secrets.MACOS_CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID_VALUE: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_VALUE: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$MACOS_CSC_P12_BASE64" || -z "$APPLE_API_KEY_P8" || -z "$APPLE_API_KEY_ID_VALUE" || -z "$APPLE_API_ISSUER_VALUE" ]]; then
+            echo "macOS signing and App Store Connect API key secrets are required" >&2
+            exit 1
+          fi
+          api_key="$RUNNER_TEMP/AuthKey.p8"
+          printf '%s' "$APPLE_API_KEY_P8" > "$api_key"
+          {
+            echo "APPLE_CERTIFICATE=$MACOS_CSC_P12_BASE64"
+            echo "APPLE_CERTIFICATE_PASSWORD=$MACOS_CSC_KEY_PASSWORD"
+            echo "APPLE_SIGNING_IDENTITY=Developer ID Application: Heartie Technology Limited (X3FLP9863V)"
+            echo "APPLE_API_KEY=$APPLE_API_KEY_ID_VALUE"
+            echo "APPLE_API_ISSUER=$APPLE_API_ISSUER_VALUE"
+            echo "APPLE_API_KEY_PATH=$api_key"
+          } >> "$GITHUB_ENV"
+
+      - name: Build desktop installer
+        shell: bash
+        env:
+          KITION_BUILD_IDENTITY: ${{ inputs.build_identity }}
+          # Empty for a test build: no updater key in the app, no update archives or signatures.
+          KITION_UPDATER_PUBKEY: ${{ inputs.updater && vars.KITION_UPDATER_PUBKEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.updater && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.updater && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+        run: pnpm run dist:desktop -- --target ${{ matrix.triple }}
+
+      - name: Verify installers
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          UPDATER: ${{ inputs.updater }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+
+          const installerExtensions = {
+            darwin: ['.dmg'],
+            win32: ['-setup.exe'],
+            linux: ['.AppImage'],
+          }[process.env.PLATFORM]
+          const outputs = fs.readdirSync('dist-desktop')
+          const installers = outputs.filter((name) => installerExtensions.some((extension) => name.endsWith(extension)))
+          if (installers.length !== 1) {
+            throw new Error(`Expected one ${process.env.PLATFORM} installer, found ${installers.length}`)
+          }
+          // A release has one signed update archive; a test build has no update archive at all.
+          const updatable = process.env.UPDATER === 'true'
+          const signatures = outputs.filter((name) => name.endsWith('.sig'))
+          if (signatures.length !== (updatable ? 1 : 0)) {
+            throw new Error(`Expected ${updatable ? 'one signed update archive' : 'no update signature'}, found ${signatures.length}`)
+          }
+          if (!updatable && outputs.some((name) => name.endsWith('.app.tar.gz') || name === 'latest.json')) {
+            throw new Error(`A build without the updater has an update archive or manifest: ${outputs.join(', ')}`)
+          }
+          console.log(JSON.stringify({ outputs }))
+          NODE
+
+      - name: Verify macOS code signatures
+        if: runner.os == 'macOS' && inputs.sign_macos
+        shell: bash
+        env:
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          set -euo pipefail
+          app="target/$TRIPLE/release/bundle/macos/Kition.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          details="$(codesign --display --verbose=4 "$app" 2>&1)"
+          grep -Fq 'Authority=Developer ID Application: Heartie Technology Limited' <<<"$details"
+          grep -Fq 'TeamIdentifier=X3FLP9863V' <<<"$details"
+          printf '%s\n' "$details" | grep -E '^(Authority|TeamIdentifier)='
+
+      - name: Upload desktop build outputs
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist-desktop/*
+          if-no-files-found: error

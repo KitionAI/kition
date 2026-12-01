@@ -1,0 +1,69 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { forgetUntitledDocument, openUntitledDocument, registerUntitledSave, saveUntitledDocument, untitledDocument, untitledDocumentSaved, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from './untitledDocuments'
+import { openKitDocument } from './kitionFiles'
+
+const encode = (text: string) => new TextEncoder().encode(text)
+
+function listen(event: string) {
+  const heard: unknown[] = []
+  const listener = (each: Event) => heard.push((each as CustomEvent).detail)
+  window.addEventListener(event, listener)
+  return { heard, stop: () => window.removeEventListener(event, listener) }
+}
+
+describe('documents a kit made (KitFiles 1.2 FA19)', () => {
+  const stops: Array<() => void> = []
+  afterEach(() => stops.splice(0).forEach((stop) => stop()))
+
+  it('opens bytes as a new tab in the kit that opens their extension, and keeps them only in memory', () => {
+    const opened = listen(UNTITLED_OPEN_EVENT)
+    stops.push(opened.stop)
+    const bytes = encode('%PDF-1.7')
+    expect(openUntitledDocument({ bytes, name: 'Report, pages 2-3.pdf' })).toBe(true)
+    const [detail] = opened.heard as Array<{ id: string; name: string; format: string }>
+    expect(detail).toMatchObject({ name: 'Report, pages 2-3.pdf', format: 'pdf' })
+    const made = untitledDocument(detail!.id)!
+    expect(new TextDecoder().decode(made.bytes)).toBe('%PDF-1.7')
+    // A copy: the kit's buffer may be reused.
+    bytes[0] = 0
+    expect(new Uint8Array(made.bytes)[0]).toBe(37)
+    forgetUntitledDocument(detail!.id)
+    expect(untitledDocument(detail!.id)).toBeNull()
+  })
+
+  it('answers false for a type no kit of this build opens', () => {
+    const opened = listen(UNTITLED_OPEN_EVENT)
+    stops.push(opened.stop)
+    expect(openUntitledDocument({ bytes: encode('x'), name: 'notes.unknownext' })).toBe(false)
+    expect(opened.heard).toEqual([])
+  })
+
+  it('saves through its editor before its tab closes, and its tab becomes the saved file', async () => {
+    const opened = listen(UNTITLED_OPEN_EVENT)
+    const saved = listen(UNTITLED_SAVED_EVENT)
+    stops.push(opened.stop, saved.stop)
+    openUntitledDocument({ bytes: encode('%PDF'), name: 'Out.pdf' })
+    const { id } = opened.heard[0] as { id: string }
+    expect(await saveUntitledDocument(id)).toBe(false)
+    const save = vi.fn(async () => true)
+    const withdraw = registerUntitledSave(id, save)
+    expect(await saveUntitledDocument(id)).toBe(true)
+    withdraw()
+    expect(await saveUntitledDocument(id)).toBe(false)
+    untitledDocumentSaved(id, 'exports/Out.pdf')
+    expect(saved.heard).toEqual([{ id, path: 'exports/Out.pdf' }])
+    expect(untitledDocument(id)).toBeNull()
+  })
+
+  it('openKitDocument: bytes become an untitled tab, a workspace file its tab, a hidden or outside place nothing', async () => {
+    const untitled = listen(UNTITLED_OPEN_EVENT)
+    const paths = listen('kition:workspace:open-path')
+    stops.push(untitled.stop, paths.stop)
+    expect(await openKitDocument({ bytes: encode('%PDF'), name: 'A.pdf', placement: 'window', gesture: false })).toBe(true)
+    expect(untitled.heard).toHaveLength(1)
+    expect(await openKitDocument({ ref: 'in/a.pdf', name: 'a.pdf', placement: 'tab', gesture: true })).toBe(true)
+    expect(await openKitDocument({ ref: '.kition/docs/x.pdf', name: 'x.pdf', placement: 'tab', gesture: true })).toBe(false)
+    expect(await openKitDocument({ ref: '.chosen/token/Out.pdf', name: 'Out.pdf', placement: 'tab', gesture: true })).toBe(false)
+    expect(paths.heard).toEqual([{ path: 'in/a.pdf' }])
+  })
+})

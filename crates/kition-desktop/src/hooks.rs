@@ -1,0 +1,407 @@
+//! User-configured shell hooks fired by desktop and Agent lifecycle events.
+
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use kition_core::{Millis, now_millis};
+use kition_store::Db;
+use rusqlite::{Row, params};
+
+#[derive(Debug, Clone, Default)]
+pub struct Hook {
+    pub id: i64,
+    pub user_id: i64,
+    pub name: String,
+    pub event: String,
+    pub matcher: String,
+    pub command: String,
+    pub workdir: String,
+    pub timeout_seconds: i64,
+    pub enabled: bool,
+    pub last_run_at: Option<Millis>,
+    pub last_exit_code: Option<i64>,
+    pub created_at: Millis,
+    pub updated_at: Millis,
+}
+
+const COLUMNS: &str = "id, user_id, name, event, matcher, command, workdir, timeout_seconds, enabled, last_run_at, last_exit_code, \
+    created_at, updated_at";
+
+fn from_row(r: &Row<'_>) -> rusqlite::Result<Hook> {
+    let text = |i: usize| -> rusqlite::Result<String> {
+        Ok(r.get::<_, Option<String>>(i)?.unwrap_or_default())
+    };
+    Ok(Hook {
+        id: r.get(0)?,
+        user_id: r.get(1)?,
+        name: text(2)?,
+        event: text(3)?,
+        matcher: text(4)?,
+        command: text(5)?,
+        workdir: text(6)?,
+        timeout_seconds: r.get::<_, Option<i64>>(7)?.unwrap_or(5),
+        enabled: r.get::<_, Option<bool>>(8)?.unwrap_or(true),
+        last_run_at: r.get(9)?,
+        last_exit_code: r.get(10)?,
+        created_at: r.get::<_, Option<i64>>(11)?.unwrap_or_default(),
+        updated_at: r.get::<_, Option<i64>>(12)?.unwrap_or_default(),
+    })
+}
+
+/// The shell hooks run in: the user's login shell, or `cmd` on Windows.
+pub(crate) fn login_shell() -> String {
+    let (variable, fallback) = if cfg!(windows) {
+        ("ComSpec", "cmd.exe")
+    } else {
+        ("SHELL", "/bin/sh")
+    };
+    std::env::var(variable)
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| fallback.into())
+}
+
+/// Event metadata hooks can match against.
+#[derive(Debug, Clone, Default)]
+pub struct Event {
+    pub name: String,
+    pub tool_name: String,
+    pub stage: String,
+}
+
+/// `path.Match` glob semantics: `*`, `?`, `[...]` (with `^` negation and
+/// ranges), and `\` escapes; `/` is never matched by a wildcard. A
+/// malformed pattern matches nothing.
+pub fn glob_match(pattern: &str, name: &str) -> bool {
+    fn class(pattern: &[char], mut i: usize, c: char) -> Option<(bool, usize)> {
+        let negated = pattern.get(i) == Some(&'^');
+        if negated {
+            i += 1;
+        }
+        let mut matched = false;
+        let mut first = true;
+        loop {
+            let mut lo = *pattern.get(i)?;
+            if lo == ']' && !first {
+                return Some((matched != negated, i + 1));
+            }
+            first = false;
+            if lo == '\\' {
+                i += 1;
+                lo = *pattern.get(i)?;
+            }
+            i += 1;
+            let mut hi = lo;
+            if pattern.get(i) == Some(&'-') && pattern.get(i + 1).is_some_and(|c| *c != ']') {
+                hi = pattern[i + 1];
+                i += 2;
+                if hi == '\\' {
+                    hi = *pattern.get(i)?;
+                    i += 1;
+                }
+            }
+            if lo <= c && c <= hi {
+                matched = true;
+            }
+        }
+    }
+    fn walk(p: &[char], n: &[char]) -> Option<bool> {
+        match p.first() {
+            None => Some(n.is_empty()),
+            Some('*') => {
+                let rest = &p[1..];
+                for split in 0..=n.len() {
+                    if split > 0 && n[split - 1] == '/' {
+                        break;
+                    }
+                    if walk(rest, &n[split..])? {
+                        return Some(true);
+                    }
+                }
+                // Validate the rest of the pattern even when nothing matched.
+                walk(rest, &[]).map(|_| false)
+            }
+            Some('?') => match n.first() {
+                Some(c) if *c != '/' => walk(&p[1..], &n[1..]),
+                _ => walk(&p[1..], &[]).map(|_| false),
+            },
+            Some('[') => {
+                let Some(c) = n.first().copied().filter(|c| *c != '/') else {
+                    class(p, 1, '\0')?;
+                    return Some(false);
+                };
+                let (ok, next) = class(p, 1, c)?;
+                if ok {
+                    walk(&p[next..], &n[1..])
+                } else {
+                    walk(&p[next..], &[]).map(|_| false)
+                }
+            }
+            Some('\\') => {
+                let literal = *p.get(1)?;
+                if n.first() == Some(&literal) {
+                    walk(&p[2..], &n[1..])
+                } else {
+                    walk(&p[2..], &[]).map(|_| false)
+                }
+            }
+            Some(literal) => {
+                if n.first() == Some(literal) {
+                    walk(&p[1..], &n[1..])
+                } else {
+                    walk(&p[1..], &[]).map(|_| false)
+                }
+            }
+        }
+    }
+    let p: Vec<char> = pattern.chars().collect();
+    let n: Vec<char> = name.chars().collect();
+    walk(&p, &n).unwrap_or(false)
+}
+
+fn matcher_allows(matcher: &str, event: &Event) -> bool {
+    let pattern = matcher.trim();
+    if pattern.is_empty() {
+        return true;
+    }
+    let target = if event.tool_name.is_empty() {
+        &event.stage
+    } else {
+        &event.tool_name
+    };
+    glob_match(pattern, target)
+}
+
+/// Runs matching hooks in the background and records each exit code.
+#[derive(Clone)]
+pub struct HookRunner {
+    pub db: Db,
+    /// Hook logs go to `<logs_dir>/hooks`.
+    pub logs_dir: Option<PathBuf>,
+    pub workspace_dir: Option<PathBuf>,
+}
+
+impl HookRunner {
+    pub fn dispatch(&self, user_id: i64, event: Event) {
+        if user_id <= 0 || event.name.trim().is_empty() {
+            return;
+        }
+        let runner = self.clone();
+        tokio::spawn(async move {
+            let db = runner.db.clone();
+            let name = event.name.clone();
+            let hooks = db
+                .run(move |conn| {
+                    let mut statement = conn.prepare(&format!(
+                        "SELECT {COLUMNS} FROM desktop_hooks WHERE user_id = ?1 AND event = ?2 AND enabled = 1 AND deleted_at IS NULL"
+                    ))?;
+                    Ok(statement.query_map(params![user_id, name], from_row)?.collect::<Result<Vec<_>, _>>()?)
+                })
+                .await;
+            let hooks = match hooks {
+                Ok(hooks) => hooks,
+                Err(err) => {
+                    tracing::warn!(error = %err, "failed to load desktop hooks");
+                    return;
+                }
+            };
+            for hook in hooks
+                .into_iter()
+                .filter(|h| matcher_allows(&h.matcher, &event))
+            {
+                let runner = runner.clone();
+                tokio::spawn(async move { runner.run_one(hook).await });
+            }
+        });
+    }
+
+    async fn run_one(&self, hook: Hook) {
+        let workdir = if hook.workdir.is_empty() {
+            self.workspace_dir.clone()
+        } else {
+            Some(PathBuf::from(&hook.workdir))
+        };
+        let timeout = Duration::from_secs(
+            u64::try_from(hook.timeout_seconds)
+                .unwrap_or(0)
+                .clamp(1, 300),
+        );
+        let timeout = if hook.timeout_seconds <= 0 {
+            Duration::from_secs(5)
+        } else {
+            timeout
+        };
+        let exit_code = self.run_shell(&hook, workdir.as_deref(), timeout).await;
+        let now = now_millis();
+        let db = self.db.clone();
+        let (id, user_id) = (hook.id, hook.user_id);
+        let result = db
+            .run(move |conn| {
+                conn.execute(
+                    "UPDATE desktop_hooks SET last_run_at = ?1, last_exit_code = ?2, updated_at = ?1 WHERE id = ?3 AND user_id = ?4",
+                    params![now, exit_code, id, user_id],
+                )?;
+                Ok(())
+            })
+            .await;
+        if let Err(err) = result {
+            tracing::warn!(error = %err, "failed to record a desktop hook result");
+        }
+    }
+
+    async fn run_shell(&self, hook: &Hook, workdir: Option<&Path>, timeout: Duration) -> i64 {
+        let mut command = tokio::process::Command::new(login_shell());
+        command
+            .arg(if cfg!(windows) { "/C" } else { "-lc" })
+            .arg(&hook.command)
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+        if let Some(dir) = workdir.filter(|d| !d.as_os_str().is_empty()) {
+            command.current_dir(dir);
+        }
+        let log = self.open_log(hook.id);
+        match &log {
+            Some((_, file)) => {
+                use std::io::Write;
+                let mut header = file.try_clone().ok();
+                if let Some(header) = header.as_mut() {
+                    let _ = writeln!(
+                        header,
+                        "[{}] event={} command={:?} workdir={:?} timeout={}s",
+                        now_millis(),
+                        hook.event,
+                        hook.command,
+                        workdir.map(|d| d.display().to_string()).unwrap_or_default(),
+                        hook.timeout_seconds
+                    );
+                }
+                command.stdout(
+                    file.try_clone()
+                        .map(Stdio::from)
+                        .unwrap_or_else(|_| Stdio::null()),
+                );
+                command.stderr(
+                    file.try_clone()
+                        .map(Stdio::from)
+                        .unwrap_or_else(|_| Stdio::null()),
+                );
+            }
+            None => {
+                command.stdout(Stdio::null()).stderr(Stdio::null());
+            }
+        }
+        let exit_code = match command.spawn() {
+            Err(_) => -1,
+            Ok(mut child) => match tokio::time::timeout(timeout, child.wait()).await {
+                Ok(Ok(status)) => status.code().map_or(-1, i64::from),
+                Ok(Err(_)) => -1,
+                Err(_) => {
+                    let _ = child.kill().await;
+                    -1
+                }
+            },
+        };
+        if let Some((path, mut file)) = log {
+            use std::io::Write;
+            let _ = writeln!(
+                file,
+                "[{}] exit_code={exit_code} log={}",
+                now_millis(),
+                path.display()
+            );
+        }
+        exit_code
+    }
+
+    fn open_log(&self, hook_id: i64) -> Option<(PathBuf, std::fs::File)> {
+        let dir = self.logs_dir.as_ref()?.join("hooks");
+        std::fs::create_dir_all(&dir).ok()?;
+        let path = dir.join(format!("{hook_id}-{}.log", now_millis() / 1000));
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&path)
+            .ok()?;
+        Some((path, file))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_like_path_match() {
+        assert!(glob_match("exec_*", "exec_command"));
+        assert!(!glob_match("exec_*", "exec/command"));
+        assert!(glob_match("a?c", "abc"));
+        assert!(glob_match("[a-c]x", "bx"));
+        assert!(!glob_match("[^a-c]x", "bx"));
+        assert!(glob_match("\\*", "*"));
+        assert!(!glob_match("[", "a"), "malformed patterns match nothing");
+        assert!(!glob_match("a*[", "abc"));
+        assert!(glob_match("*", ""));
+        assert!(matcher_allows("", &Event::default()));
+        assert!(matcher_allows(
+            "plan*",
+            &Event {
+                stage: "planning".into(),
+                ..Event::default()
+            }
+        ));
+    }
+
+    #[tokio::test]
+    async fn runs_hooks_and_records_exit_codes() {
+        let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
+        let logs = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        {
+            let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+            for (command, matcher) in [("exit 3", ""), ("exit 0", "other_*")] {
+                conn.execute(
+                    "INSERT INTO desktop_hooks (user_id, name, event, matcher, command, timeout_seconds, enabled) \
+                     VALUES (1, 'h', 'task_failed', ?1, ?2, 5, 1)",
+                    params![matcher, command],
+                )
+                .unwrap_or_else(|err| panic!("{err}"));
+            }
+        }
+        let runner = HookRunner {
+            db: db.clone(),
+            logs_dir: Some(logs.path().to_path_buf()),
+            workspace_dir: None,
+        };
+        runner.dispatch(
+            1,
+            Event {
+                name: "task_failed".into(),
+                tool_name: "exec_command".into(),
+                ..Event::default()
+            },
+        );
+        let mut codes = Vec::new();
+        for _ in 0..100 {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
+            let mut statement = conn
+                .prepare("SELECT last_exit_code FROM desktop_hooks ORDER BY id ASC")
+                .unwrap_or_else(|err| panic!("{err}"));
+            codes = statement
+                .query_map([], |row| row.get::<_, Option<i64>>(0))
+                .and_then(Iterator::collect)
+                .unwrap_or_default();
+            if codes[0].is_some() {
+                break;
+            }
+        }
+        assert_eq!(codes, vec![Some(3), None]);
+        assert!(
+            std::fs::read_dir(logs.path().join("hooks"))
+                .map(|d| d.count())
+                .unwrap_or(0)
+                >= 1
+        );
+    }
+}

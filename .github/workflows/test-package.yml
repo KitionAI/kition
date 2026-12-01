@@ -1,0 +1,159 @@
+name: Test Package
+
+# Builds Kition Desktop's installers from a chosen ref for testing, without a release: the workflow artifacts kition-test-<target>, and, only when the input `prerelease`
+# asks for it, a public GitHub pre-release tagged test-<yyyymmdd>-<sha7> with notes saying it is a
+# test build. The build is the shared desktop build (desktop-build.yml) with the updater off.
+#
+# A test build is never offered to anyone as an update, and changes nothing a release reads:
+# - no version number changes: the app shows package.json's version at that commit;
+# - the app carries no updater key, so an installed test build checks for no updates itself, and
+#   the build has no update archives or signatures (desktop-build.yml checks it);
+# - the pre-release holds only the installers (src-tauri/scripts/test-package.mjs refuses
+#   latest.json, signatures and update archives), is marked pre-release and never latest: the
+#   stable channel reads releases/latest/download/latest.json, and GitHub's latest release is never
+#   a pre-release; the beta channel reads only the release `updater-beta`, which Publish Release
+#   alone writes;
+# - nothing is published to npm, and no kits index changes.
+#
+# Kits: the app ships the kit packages a lock pins (scripts/fetch-kits.mjs), by default
+# kits/kits.lock.json. `kits_lock` names another lock file committed under kits/ at that ref, for
+# example the kits rehearsed on @kitionstage: `KITION_NPM_SCOPE=@kitionstage node
+# scripts/pin-kits.mjs --all --lock kits/kits.stage.lock.json`.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The branch, tag or commit to build
+        required: true
+        default: main
+        type: string
+      targets:
+        description: The desktop targets to build
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - darwin-arm64
+          - darwin-x64
+          - windows-x64
+          - linux-x64
+      sign_macos:
+        description: Sign and notarize the macOS app with the Developer ID
+        required: true
+        default: true
+        type: boolean
+      kits_lock:
+        description: The kit lock whose packages the app ships (a file under kits/ at that ref)
+        required: true
+        default: kits/kits.lock.json
+        type: string
+      prerelease:
+        description: Also publish a public GitHub pre-release tagged test-<yyyymmdd>-<sha7>; off, the installers are workflow artifacts only
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - name: Checkout this workflow's scripts
+        uses: actions/checkout@v7
+
+      - name: Resolve the ref and name the test build
+        id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          sha="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${REF}" --jq .sha)"
+          tag="$(node src-tauri/scripts/test-package.mjs tag --sha "$sha")"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Test build $tag of $REF at $sha" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: plan
+    uses: ./.github/workflows/desktop-build.yml
+    with:
+      ref: ${{ needs.plan.outputs.sha }}
+      targets: ${{ inputs.targets }}
+      build_identity: dev
+      updater: false
+      sign_macos: ${{ inputs.sign_macos }}
+      kits_lock: ${{ inputs.kits_lock }}
+      artifact_prefix: kition-test-
+    secrets: inherit
+
+  prerelease:
+    if: inputs.prerelease
+    needs:
+      - plan
+      - build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout this workflow's scripts
+        uses: actions/checkout@v7
+
+      - name: Download the installers
+        uses: actions/download-artifact@v8
+        with:
+          pattern: kition-test-*
+          path: test-artifacts
+
+      - name: Stage the installers and the notes
+        shell: bash
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          REF: ${{ inputs.ref }}
+          KITS_LOCK: ${{ inputs.kits_lock }}
+          SIGNED_MACOS: ${{ inputs.sign_macos }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          node src-tauri/scripts/test-package.mjs stage --artifacts test-artifacts --out test-assets --tag "$TAG"
+          node src-tauri/scripts/test-package.mjs notes --tag "$TAG" --sha "$SHA" --ref "$REF" \
+            --kits-lock "$KITS_LOCK" --signed-macos "$SIGNED_MACOS" --run "$RUN_URL" > "$RUNNER_TEMP/notes.md"
+
+      - name: Publish the test pre-release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $TAG exists already: a test build of this commit was published today" >&2
+            exit 1
+          fi
+          mapfile -d '' files < <(find test-assets -type f -print0)
+          gh release create "$TAG" "${files[@]}" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$SHA" \
+            --prerelease \
+            --latest=false \
+            --title "Kition Desktop test build $TAG" \
+            --notes-file "$RUNNER_TEMP/notes.md"
+          release_json="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease,isDraft,assets)"
+          if [[ "$(jq -r '.isPrerelease' <<<"$release_json")" != "true" ]]; then
+            echo "Release $TAG is not a pre-release" >&2
+            exit 1
+          fi
+          if jq -e '.assets[] | select(.name == "latest.json" or (.name | endswith(".sig")) or (.name | endswith(".app.tar.gz")))' <<<"$release_json" >/dev/null; then
+            echo "Release $TAG holds a file an updater reads" >&2
+            exit 1
+          fi

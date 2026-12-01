@@ -1,0 +1,64 @@
+type UpdatePhase =
+  | 'idle' | 'unsupported' | 'checking' | 'up-to-date'
+  | 'available' | 'downloading' | 'downloaded' | 'error'
+
+type UpdateErrorKind = 'network' | 'verification' | 'disk' | 'rate-limit' | 'other'
+
+export type UpdateState =
+  | { phase: 'idle' }
+  | { phase: 'unsupported'; reason: string }
+  | { phase: 'checking' }
+  | { phase: 'up-to-date'; currentVersion?: string }
+  | { phase: 'available'; version?: string; releaseNotes?: string; releaseDate?: string }
+  | { phase: 'downloading'; percent: number; transferred: number; total: number; bytesPerSecond: number }
+  | { phase: 'downloaded'; version?: string }
+  | { phase: 'error'; message: string; errorKind: UpdateErrorKind; phaseAtError: UpdatePhase }
+
+type Bridge = {
+  UpdatesGetState?: () => Promise<UpdateState>
+  UpdatesCheck?: () => Promise<UpdateState>
+  UpdatesDownload?: () => Promise<void>
+  UpdatesInstall?: () => Promise<void>
+  UpdatesSetBetaChannel?: (enabled: boolean) => Promise<void>
+  UpdatesSetAutoCheck?: (enabled: boolean) => Promise<void>
+  EventsOn?: (name: string, cb: (s: UpdateState) => void) => () => void
+  updatesEvent?: string
+}
+
+function bridge(): Bridge | null {
+  return (globalThis as any).kitionDesktop ?? null
+}
+
+const UNSUPPORTED: UpdateState = { phase: 'unsupported', reason: 'web preview' }
+
+export async function getUpdateState(): Promise<UpdateState> {
+  return (await bridge()?.UpdatesGetState?.()) ?? UNSUPPORTED
+}
+
+export async function checkForUpdates(): Promise<UpdateState> {
+  return (await bridge()?.UpdatesCheck?.()) ?? UNSUPPORTED
+}
+
+export async function downloadUpdate(): Promise<void> {
+  await bridge()?.UpdatesDownload?.()
+}
+
+export async function installUpdate(): Promise<void> {
+  await bridge()?.UpdatesInstall?.()
+}
+
+export async function setBetaChannel(enabled: boolean): Promise<void> {
+  await bridge()?.UpdatesSetBetaChannel?.(enabled)
+}
+
+export async function setAutoCheckUpdates(enabled: boolean): Promise<void> {
+  await bridge()?.UpdatesSetAutoCheck?.(enabled)
+}
+
+export function subscribeToUpdates(cb: (state: UpdateState) => void): () => void {
+  const b = bridge()
+  if (!b?.EventsOn || !b?.updatesEvent) {
+    return () => {}
+  }
+  return b.EventsOn(b.updatesEvent, cb)
+}

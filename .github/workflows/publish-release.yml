@@ -1,0 +1,273 @@
+name: Publish Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: SemVer without the v prefix
+        required: true
+        type: string
+      targets:
+        description: Desktop targets to build; a published release needs all
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - darwin-arm64
+      publish:
+        description: Publish the Release; when off, the installers stay in the draft
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: '24.22.1'
+  PNPM_VERSION: '10.34.9'
+  RELEASE_TAG: v${{ inputs.version }}
+
+jobs:
+  validate-release:
+    runs-on: ubuntu-latest
+    environment: release
+    outputs:
+      build_identity: ${{ steps.classify.outputs.build_identity }}
+      prerelease: ${{ steps.classify.outputs.prerelease }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Validate source version
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs')
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+          if (pkg.version !== process.env.RELEASE_TAG.slice(1)) {
+            throw new Error('release tag and package version are not aligned')
+          }
+          NODE
+
+      - name: Classify immutable release tag
+        id: classify
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          import { classifyReleaseTag } from './src-tauri/scripts/build-identity.mjs'
+
+          const result = classifyReleaseTag(process.env.RELEASE_TAG)
+          fs.appendFileSync(
+            process.env.GITHUB_OUTPUT,
+            `build_identity=${result.buildIdentity}\nprerelease=${result.prerelease}\n`,
+          )
+          NODE
+
+      - name: Check the desktop targets
+        # desktop-build.yml selects the builds; a published release has every one.
+        shell: bash
+        env:
+          TARGETS: ${{ inputs.targets }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          set -euo pipefail
+          if [[ "$PUBLISH" == "true" && "$TARGETS" != "all" ]]; then
+            echo "a published release has every platform: dispatch with targets all, or with publish off to fill the draft" >&2
+            exit 1
+          fi
+
+      - name: Verify installer draft Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          releases_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100")"
+          release_json="$(jq -e -c --arg tag "$RELEASE_TAG" '
+            map(select(.tag_name == $tag))
+            | if length == 1 then .[0] else empty end
+          ' <<<"$releases_json")"
+          if [[ "$(jq -r '.draft' <<<"$release_json")" != "true" ]]; then
+            echo "Release $RELEASE_TAG must still be a draft" >&2
+            exit 1
+          fi
+
+  verify-client:
+    name: Verify release client
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+          lfs: true
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.x'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --prefer-offline
+
+      - name: Fetch the kit packages
+        # The kit packages kits/kits.lock.json pins, from npm (npmjs.org, else npmmirror.com).
+        run: node scripts/fetch-kits.mjs
+
+      - name: Check the kit engines against the kit engine contract
+        run: pnpm run check:kit-modules
+
+      - name: Run repository, security, build, and unit checks
+        run: pnpm run check
+
+      - name: Enforce the production performance budget
+        run: pnpm run perf:budget
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run renderer and desktop end-to-end tests
+        run: xvfb-run -a pnpm run test:e2e:ci
+
+      - name: Run the table regression completion gate
+        run: pnpm run test:table:e2e
+
+      - name: Run the Table kit completion gate
+        run: pnpm run test:ktable:e2e
+
+  build-desktop:
+    # The installers, updatable: the shared desktop build (desktop-build.yml), which Test Package
+    # also calls with the updater off.
+    needs:
+      - validate-release
+      - verify-client
+    uses: ./.github/workflows/desktop-build.yml
+    with:
+      ref: v${{ inputs.version }}
+      targets: ${{ inputs.targets }}
+      build_identity: ${{ needs.validate-release.outputs.build_identity }}
+      updater: true
+      sign_macos: true
+      artifact_prefix: desktop-
+    secrets: inherit
+
+  publish:
+    needs:
+      - validate-release
+      - build-desktop
+    runs-on: ubuntu-latest
+    environment: release
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - name: Download desktop artifacts
+        uses: actions/download-artifact@v8
+        with:
+          path: desktop-artifacts
+
+      - name: Stage release assets and the updater manifest
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+          TRIPLES: ${{ needs.build-desktop.outputs.triples }}
+        run: |
+          set -euo pipefail
+          node src-tauri/scripts/stage-release-assets.mjs \
+            --artifacts desktop-artifacts \
+            --out release-assets \
+            --version "$VERSION" \
+            --tag "$RELEASE_TAG" \
+            --repository "$GITHUB_REPOSITORY" \
+            --targets "$TRIPLES"
+
+      - name: Upload installers to draft Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mapfile -d '' files < <(find release-assets -type f -print0)
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber "${files[@]}"
+
+      - name: Verify draft Release assets
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          releases_json="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100")"
+          release_json="$(jq -e -c --arg tag "$RELEASE_TAG" '
+            map(select(.tag_name == $tag))
+            | if length == 1 then .[0] else empty end
+          ' <<<"$releases_json")"
+          if [[ "$(jq -r '.draft' <<<"$release_json")" != "true" ]]; then
+            echo "Release $RELEASE_TAG was published before verification" >&2
+            exit 1
+          fi
+          assets="$(jq -r '.assets[].name' <<<"$release_json")"
+          while IFS= read -r file; do
+            name="$(basename "$file")"
+            if ! grep -Fxq "$name" <<<"$assets"; then
+              echo "Missing uploaded desktop asset: $name" >&2
+              exit 1
+            fi
+          done < <(find release-assets -type f -print | sort)
+
+      - name: Publish verified Release
+        if: inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.validate-release.outputs.prerelease }}
+        run: |
+          set -euo pipefail
+          gh release edit "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft=false \
+            --prerelease="$PRERELEASE"
+
+      - name: Point the beta update channel at this release
+        if: inputs.publish
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # Beta installs read latest.json from the rolling updater-beta release,
+          # so they receive both prereleases and stable releases.
+          if ! gh release view updater-beta --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create updater-beta \
+              --repo "$GITHUB_REPOSITORY" \
+              --prerelease \
+              --target "$(git rev-parse HEAD)" \
+              --title "Updater beta channel" \
+              --notes "Update manifest for installs on the beta channel. Download installers from the versioned releases."
+          fi
+          gh release upload updater-beta release-assets/latest.json --repo "$GITHUB_REPOSITORY" --clobber

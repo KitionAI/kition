@@ -1,0 +1,17 @@
+[
+  "exports src/api/desktop.ts completeBootstrap",
+  "exports src/api/desktop.ts requestBootstrapChallenge",
+  "exports src/services/consoleCredits.ts CONSOLE_CREDITS_EXHAUSTED_CODE",
+  "exports src/services/consoleCredits.ts CONSOLE_CREDITS_EXHAUSTED_EVENT",
+  "exports src/services/consoleCredits.ts emitConsoleCreditsExhausted",
+  "exports src/services/portalAccount.ts PORTAL_ACCOUNT_STORAGE_KEY",
+  "exports src/services/portalAccount.ts PortalAccountRestoreFailure",
+  "exports src/services/portalAccount.ts savePortalAccountSession",
+  "types src/api/desktop.ts BootstrapChallengeRequest",
+  "types src/api/desktop.ts BootstrapChallengeResponse",
+  "types src/api/desktop.ts BootstrapCompleteRequest",
+  "types src/api/desktop.ts BootstrapCompleteResponse",
+  "types src/api/desktop.ts DesktopBootstrapEnvelope",
+  "types src/api/desktop.ts PortalCreditSummary",
+  "types src/services/portalAccount.ts PortalAccountRestoreFailureCode"
+]

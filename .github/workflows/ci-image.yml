@@ -1,0 +1,54 @@
+# Builds Kition's kit CI image (.github/ci-image/Dockerfile) and pushes it as
+# ghcr.io/kitionai/kit-ci:playwright-<version>. The test jobs of kit-ci.yml run in it, in the kit
+# repositories and in the runner pools, so the package must stay public (pulled without
+# credentials). A push to main that changes the image rebuilds it for the default Playwright
+# version; for another version (a kit that moves its Playwright), start this workflow by hand
+# with that version before the kit's CI needs it.
+name: CI image
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/ci-image/**
+      - .github/workflows/ci-image.yml
+  workflow_dispatch:
+    inputs:
+      playwright:
+        description: The Playwright version the image is based on, for example 1.59.1
+        default: '1.59.1'
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: ci-image-${{ inputs.playwright || 'default' }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: Build and push the kit CI image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Build and push
+        env:
+          PLAYWRIGHT: ${{ inputs.playwright || '1.59.1' }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$PLAYWRIGHT" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Playwright version '$PLAYWRIGHT' is not x.y.z"
+            exit 1
+          fi
+          image="ghcr.io/kitionai/kit-ci:playwright-$PLAYWRIGHT"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
+          docker build --pull --build-arg "PLAYWRIGHT=$PLAYWRIGHT" -t "$image" .github/ci-image
+          docker run --rm "$image" bash -c 'cargo --version && rustup target list --installed | grep -x wasm32-unknown-unknown && wasm-pack --version && xz --version | head -1 && node --version'
+          docker push "$image"
+          echo "Pushed $image" >> "$GITHUB_STEP_SUMMARY"

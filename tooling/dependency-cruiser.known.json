@@ -1,0 +1,432 @@
+[
+  {
+    "type": "dependency",
+    "from": "src/features/agent/components/AgentAiComposer.tsx",
+    "to": "src/features/account/hooks/useKitionAccount.ts",
+    "unresolvedTo": "@/features/account/hooks/useKitionAccount",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "type-only",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/agent/components/AgentChatPanel.tsx",
+    "to": "src/features/account/hooks/useKitionAccount.ts",
+    "unresolvedTo": "@/features/account/hooks/useKitionAccount",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "type-only",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/agent/components/AgentChatPanel.tsx",
+    "to": "src/features/account/lib/accountState.ts",
+    "unresolvedTo": "@/features/account/lib/accountState",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/agent/components/AgentConversation.tsx",
+    "to": "src/features/settings/hooks/useDesktopSettings.ts",
+    "unresolvedTo": "@/features/settings/hooks/useDesktopSettings",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/agent/lib/documentMentions.ts",
+    "to": "src/features/workspace/lib/workspace.ts",
+    "unresolvedTo": "@/features/workspace/lib/workspace",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/onboarding/components/FirstRunActivationPanel.tsx",
+    "to": "src/features/account/hooks/useKitionAccount.ts",
+    "unresolvedTo": "@/features/account/hooks/useKitionAccount",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/onboarding/components/FirstRunActivationPanel.tsx",
+    "to": "src/features/account/lib/accountState.ts",
+    "unresolvedTo": "@/features/account/lib/accountState",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/settings/AiModelsPane.tsx",
+    "to": "src/features/account/hooks/useKitionAccount.ts",
+    "unresolvedTo": "@/features/account/hooks/useKitionAccount",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/settings/AiModelsPane.tsx",
+    "to": "src/features/account/lib/accountLinks.ts",
+    "unresolvedTo": "@/features/account/lib/accountLinks",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/settings/AiModelsPane.tsx",
+    "to": "src/features/account/lib/accountState.ts",
+    "unresolvedTo": "@/features/account/lib/accountState",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/settings/OnboardingGuidesPanel.tsx",
+    "to": "src/features/onboarding/onboardingGuideManifest.ts",
+    "unresolvedTo": "@/features/onboarding/onboardingGuideManifest",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/settings/useImportOnboardingGuides.ts",
+    "to": "src/features/onboarding/onboardingGuideManifest.ts",
+    "unresolvedTo": "@/features/onboarding/onboardingGuideManifest",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/support/components/SupportAndTrustSettings.tsx",
+    "to": "src/features/account/hooks/useKitionAccount.ts",
+    "unresolvedTo": "@/features/account/hooks/useKitionAccount",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/support/components/SupportAndTrustSettings.tsx",
+    "to": "src/features/account/lib/accountLinks.ts",
+    "unresolvedTo": "@/features/account/lib/accountLinks",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/support/components/SupportAndTrustSettings.tsx",
+    "to": "src/features/settings/primitives.tsx",
+    "unresolvedTo": "@/features/settings/primitives",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/support/lib/supportDiagnostics.ts",
+    "to": "src/features/account/lib/accountState.ts",
+    "unresolvedTo": "@/features/account/lib/accountState",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "type-only",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/workspace/components/WorkspaceAgentSidebar.tsx",
+    "to": "src/features/agent/components/AgentChatPanel.tsx",
+    "unresolvedTo": "@/features/agent/components/AgentChatPanel",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/workspace/components/WorkspaceScreen.tsx",
+    "to": "src/features/settings/DesktopSettingsPage.tsx",
+    "unresolvedTo": "@/features/settings/DesktopSettingsPage",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "type-only",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/workspace/components/WorkspaceScreen.tsx",
+    "to": "src/features/settings/hooks/useDesktopSettings.ts",
+    "unresolvedTo": "@/features/settings/hooks/useDesktopSettings",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/workspace/components/WorkspaceScreenSidebar.tsx",
+    "to": "src/features/account/hooks/useKitionAccount.ts",
+    "unresolvedTo": "@/features/account/hooks/useKitionAccount",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/workspace/components/WorkspaceScreenSidebar.tsx",
+    "to": "src/features/account/lib/accountLinks.ts",
+    "unresolvedTo": "@/features/account/lib/accountLinks",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/workspace/components/WorkspaceScreenSidebar.tsx",
+    "to": "src/features/account/lib/accountState.ts",
+    "unresolvedTo": "@/features/account/lib/accountState",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/workspace/components/WorkspaceScreenSidebar.tsx",
+    "to": "src/features/updates/UpdateBanner.tsx",
+    "unresolvedTo": "@/features/updates/UpdateBanner",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/workspace/hooks/useWorkspaceEditorPanels.ts",
+    "to": "src/features/agent/lib/agentConfig.ts",
+    "unresolvedTo": "@/features/agent/lib/agentConfig",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  },
+  {
+    "type": "dependency",
+    "from": "src/features/workspace/lib/agentPaneContext.ts",
+    "to": "src/features/agent/lib/paneEmptyState.ts",
+    "unresolvedTo": "@/features/agent/lib/paneEmptyState",
+    "dependencyTypes": [
+      "aliased",
+      "aliased-tsconfig",
+      "aliased-tsconfig-paths",
+      "local",
+      "type-only",
+      "import"
+    ],
+    "rule": {
+      "severity": "error",
+      "name": "no-feature-internals"
+    }
+  }
+]

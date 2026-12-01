@@ -1,0 +1,11 @@
+{
+  "common": {
+    "internal_error": "服务器内部错误",
+    "bad_request": "请求参数错误"
+  },
+  "auth": {
+    "local_user_missing": "本地用户资料不存在",
+    "unauthorized": "未授权，请重新登录",
+    "ai_login_required": "使用 AI 功能需要先登录云端账号"
+  }
+}

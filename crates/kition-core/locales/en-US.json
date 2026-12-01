@@ -1,0 +1,11 @@
+{
+  "common": {
+    "internal_error": "Internal server error",
+    "bad_request": "Invalid request parameters"
+  },
+  "auth": {
+    "local_user_missing": "The local profile does not exist",
+    "unauthorized": "Unauthorized, please sign in again",
+    "ai_login_required": "Please sign in to your cloud account to use AI features"
+  }
+}

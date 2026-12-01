@@ -1,0 +1,21 @@
+format: 1
+id: kition.kits.host-policy/own-entry
+feature: kition.kits.host-policy
+intent: >-
+  policy.preferences answers only the calling kit's entry of the administrator's policy file: preferences with plain values and valid names, and the locked names; a missing, unreadable or malformed file is no policy.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/kitHostActions.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitHostActions.spec.ts]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, policy]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-28"

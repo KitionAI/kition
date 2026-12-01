@@ -1,0 +1,72 @@
+# Root-level ignore rules.
+
+# Local environment
+.env
+.env.*
+!.env.example
+!.env.*.example
+.envrc
+.python-version
+*.p8
+*.p12
+/docs/license/
+/.kition/
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Logs and temporary files
+*.log
+*.pid
+*.pid.lock
+*.seed
+*.tmp
+*.temp
+.cache/
+
+# Local Python tooling
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+logs
+
+src-tauri/gen/
+/target/
+src-tauri/target/
+
+# JavaScript dependencies and build output
+node_modules/
+.vite/
+dist/
+dist-ssr/
+dist-desktop/
+# Kit packages: built by scripts/build-kit-ui.sh or fetched by scripts/fetch-kits.mjs.
+/public/kits/
+# The extension host's sandbox and panel pages: copied from @kition/sdk by tooling/vite.config.ts.
+/public/extensions/
+dist-electron/
+playwright-report/
+test-results/
+/e2e/title-body-alignment.png
+data/
+*.tsbuildinfo
+
+# Implementation plans and design specs are kept outside this public repository.
+/docs/superpowers/
+
+# Claude Code: local settings and worktrees
+.claude/settings.local.json
+.claude/worktrees/
+# Assets.car that the macOS bundler's actool may leave beside the Icon Composer icon.
+/src-tauri/icons/Assets.car

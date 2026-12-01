@@ -1,0 +1,24 @@
+format: 1
+id: kition.platform.test-packages/no-update-offer
+feature: kition.platform.test-packages
+intent: >-
+  A test package can never be offered as an update. Its tag is test-<yyyymmdd>-<sha7> of the built
+  commit, never a release tag. Staging its pre-release copies only the installers, named
+  Kition-<version>-<tag>-<os>-<arch>, and refuses a build that holds an update manifest
+  (latest.json), an update signature or an update archive, staging nothing; an empty build is
+  refused. Its notes say it is a test build no installed Kition is offered as an update. An
+  unsigned build (no updater key) collects only its installer: a macOS build has no update archive.
+layer: gate
+source:
+  kind: synthetic
+  from: src-tauri/scripts/test-package.mjs
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src-tauri/scripts/test-package.spec.ts, src-tauri/scripts/release-artifacts.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-29"

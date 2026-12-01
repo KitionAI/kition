@@ -1,0 +1,619 @@
+name: Kit CI
+
+# Tests one kit on GitHub-hosted runners. Each kit's .github/workflows/ci.yml calls it (written
+# by scripts/kit-ci-install.mjs); scripts/kit-ci.sh drives it from a developer's machine (push a
+# commit to the kit's ci/agent branch, wait, read the failures, land it on main). See docs/kits.md.
+#
+# Jobs:
+# - plan: the kit's test jobs (scripts/kit-ci-plan.mjs: one per `test`/`test:*` script), and
+#   whether the change is text-only (below).
+# - build: the WebAssembly engine and the editor build, shared with the test jobs as the
+#   artifact `engine`.
+# - rust: fmt, clippy and `cargo test --workspace`, each run to the end so one run reports every
+#   failure; then, when they pass, the kit's `cargo xtask ci` (its layer, wasm and asset checks).
+# - test: one job per test script, at most `max_parallel` at once (6 unless the kit's
+#   .github/kit-ci.json says otherwise), so a kit's run holds at most 8 of the organization's
+#   concurrent jobs. A failed job uploads its test-results, playwright-report and runner
+#   diagnostics (kit-ci-diagnostics: memory over time, Playwright's browser log, the kernel log)
+#   as `evidence-<job>`.
+#
+# Text-only path: a push to ci/** or a pull request whose files, against the merge base with main,
+# are all on the text-only list in scripts/kit-ci-plan.mjs (Markdown at the root, directly in
+# .github/ and under docs/ outside attribution.md, parity/ and features/; .claude/; LICENSE* and
+# NOTICE* at the root; .github/CODEOWNERS and .github/ISSUE_TEMPLATE/) skips build, rust and test.
+# The `Text only` job checks the files instead (UTF-8 text, `git diff --check`) and the run ends
+# green in about a minute. An empty change, any other file (a case's .yaml, a comment in a .rs),
+# the nightly run and a run started by hand (`scripts/kit-ci.sh push <kit> --full`) take the full run.
+#
+# Runner pools. GitHub Free gives an organization 20 concurrent jobs, and a run counts against the
+# organization that owns the repository it runs in. A runner pool is another organization with one
+# public repository written by scripts/kit-ci-runner-repo.mjs: one workflow per kit
+# (`on: workflow_dispatch` with the input `sha`) that calls this workflow with
+# `repository: KitionAI/kition-<kit>` and `ref: <sha>`, so the jobs run on the pool's 20 and test
+# the kit's commit. Without those inputs (every kit's own ci.yml) this workflow tests the calling
+# repository's commit, as before. A pool run is always a full run: scripts/kit-ci.sh decides
+# text-only on the developer's machine and keeps such a change at home. Everything a pool run reads
+# is public (the kit, kition-sdk, kition-tessera, kition-fonts, this workflow and the kit-checkout
+# action at main), so the pool repository's own GITHUB_TOKEN is enough: no step needs a secret or a
+# KitionAI permission. Every run names what it tested: the line `kit-ci-tested <repository>@<sha>`
+# in the plan job's log, the summary's first heading, and the artifact `tested` (tested.json:
+# repository, sha, kit), which `scripts/kit-ci.sh land` checks before it lands a pool run.
+# The Rust caches of a pool run carry the kit's name (a pool repository holds all 16 kits' caches);
+# artifacts belong to their run, so their names need none. scripts/kit-ci.sh, docs/kits.md and
+# scripts/kit-ci-pools.json say how the driver picks a pool and how to add one.
+
+on:
+  workflow_call:
+    inputs:
+      kit:
+        description: The kit's name, for example photo (its repository is kition-<kit>)
+        required: true
+        type: string
+      repository:
+        description: >-
+          The kit repository to test (owner/name). Empty: the calling repository. A runner pool
+          sets it to KitionAI/kition-<kit>, with `ref`.
+        required: false
+        type: string
+        default: ''
+      ref:
+        description: >-
+          The commit to test, a full 40-character SHA; needed with `repository`. Empty: the commit
+          that started the run.
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+env:
+  KIT: ${{ inputs.kit }}
+  # The repository under test: the calling one, or the kit a runner pool names.
+  KIT_REPOSITORY: ${{ inputs.repository || github.repository }}
+  WASM_PACK_VERSION: v0.13.1
+
+# Ubuntu 24.04: Playwright 1.59 has no browsers for ubuntu-latest (26.04).
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      max_parallel: ${{ steps.plan.outputs.max_parallel }}
+      xtask: ${{ steps.plan.outputs.xtask }}
+      text_only: ${{ steps.plan.outputs.text_only }}
+      playwright: ${{ steps.playwright.outputs.version }}
+      base: ${{ steps.base.outputs.base }}
+      head: ${{ steps.base.outputs.head }}
+    steps:
+      - name: Check the inputs
+        env:
+          INPUT_REPOSITORY: ${{ inputs.repository }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_REF" ] && ! [[ "$INPUT_REF" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::ref must be a full commit SHA (40 lowercase hex characters), not '$INPUT_REF'"
+            exit 1
+          fi
+          if [ -n "$INPUT_REPOSITORY" ] && [ -z "$INPUT_REF" ]; then
+            echo "::error::a run for another repository ($INPUT_REPOSITORY) needs ref, the commit to test"
+            exit 1
+          fi
+
+      - name: Check out the kit
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          path: kition-${{ inputs.kit }}
+
+      # What this run tests, in three places: a log line, the summary's first heading, and the
+      # artifact `tested` that scripts/kit-ci.sh land checks for a runner-pool run.
+      - name: Name the commit under test
+        run: |
+          set -euo pipefail
+          tested="$(git -C "kition-$KIT" rev-parse HEAD)"
+          echo "kit-ci-tested $KIT_REPOSITORY@$tested"
+          echo "### Testing [$KIT_REPOSITORY@${tested:0:12}]($GITHUB_SERVER_URL/$KIT_REPOSITORY/commit/$tested)" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Run in \`$GITHUB_REPOSITORY\` for the commit \`$tested\` of \`$KIT_REPOSITORY\`." >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/tested"
+          printf '{"repository":"%s","sha":"%s","kit":"%s","run":"%s/%s"}\n' "$KIT_REPOSITORY" "$tested" "$KIT" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > "$RUNNER_TEMP/tested/tested.json"
+
+      - name: Upload the proof of what was tested
+        uses: actions/upload-artifact@v7
+        with:
+          name: tested
+          path: ${{ runner.temp }}/tested/tested.json
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Check out Kition's scripts
+        uses: actions/checkout@v7
+        with:
+          repository: KitionAI/kition
+          ref: main
+          path: kition
+          sparse-checkout: scripts
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.1'
+
+      # The merge base with main (a push) or with the pull request's base. Nightly and hand-started
+      # runs get none, so they always test everything; so does a runner-pool run (another
+      # repository: the driver decided text-only before it dispatched) and any failure here.
+      - name: Find the merge base with main
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ inputs.repository == '' && github.event_name || 'runner-pool' }}
+          REPO: ${{ inputs.repository || github.repository }}
+          SHA: ${{ inputs.ref || github.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -uo pipefail
+          base=""
+          head="$SHA"
+          case "$EVENT" in
+            push) base="$(gh api "repos/$REPO/compare/main...$SHA" -q .merge_base_commit.sha)" || base="" ;;
+            pull_request) head="$PR_HEAD"; base="$(gh api "repos/$REPO/compare/$PR_BASE...$PR_HEAD" -q .merge_base_commit.sha)" || base="" ;;
+          esac
+          if [ -n "$base" ] && ! git -C "kition-$KIT" fetch --quiet --no-tags --depth=1 origin "$base" "$head"; then
+            echo "could not fetch $base and $head: full run"
+            base=""
+          fi
+          echo "event $EVENT, base ${base:-none}, head $head"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "head=$head" >> "$GITHUB_OUTPUT"
+
+      - name: List the test jobs
+        id: plan
+        env:
+          BASE: ${{ steps.base.outputs.base }}
+          HEAD_SHA: ${{ steps.base.outputs.head }}
+        run: |
+          set -euo pipefail
+          args=(--github-output --summary "$GITHUB_STEP_SUMMARY")
+          if [ -n "$BASE" ]; then args+=(--base "$BASE" --head "$HEAD_SHA"); fi
+          node kition/scripts/kit-ci-plan.mjs "kition-$KIT" "${args[@]}" | tee -a "$GITHUB_OUTPUT"
+
+      # The test jobs run in Kition's kit CI image for this Playwright version, which has the
+      # browsers, their system packages, Rust and xz; a kit without Playwright gets the default
+      # version's image (its tests need Node).
+      - name: Which Playwright the kit uses
+        id: playwright
+        working-directory: kition-${{ inputs.kit }}/web
+        run: |
+          set -euo pipefail
+          version="$(node -p "const p = require('./package.json'); const d = { ...p.dependencies, ...p.devDependencies }; (d['@playwright/test'] || d.playwright || '1.59.1').replace(/^[^0-9]*/, '')")"
+          echo "Playwright $version: ghcr.io/kitionai/kit-ci:playwright-$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  text:
+    name: Text only
+    needs: plan
+    if: needs.plan.outputs.text_only == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the kit
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          path: kition-${{ inputs.kit }}
+
+      - name: Check out Kition's scripts
+        uses: actions/checkout@v7
+        with:
+          repository: KitionAI/kition
+          ref: main
+          path: kition
+          sparse-checkout: scripts
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.1'
+
+      - name: Check the changed text
+        env:
+          BASE: ${{ needs.plan.outputs.base }}
+          HEAD_SHA: ${{ needs.plan.outputs.head }}
+        run: |
+          set -euo pipefail
+          git -C "kition-$KIT" fetch --quiet --no-tags --depth=1 origin "$BASE" "$HEAD_SHA"
+          node kition/scripts/kit-ci-plan.mjs "kition-$KIT" --check-text --base "$BASE" --head "$HEAD_SHA" --summary "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build
+    needs: plan
+    if: needs.plan.outputs.text_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out
+        uses: KitionAI/kition/.github/actions/kit-checkout@main
+        with:
+          kit: ${{ inputs.kit }}
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
+
+      # The engine is the slow part of the build and depends only on the kit's Rust side: its key
+      # hashes every tracked file outside web/, cases/ and docs/ (Rust code, Cargo files, assets),
+      # the web/ files the engine build reads, the fonts checkout and wasm-pack's version. A run
+      # whose key is cached skips Rust, wasm-pack and the engine build; only the editor is built.
+      - name: The engine's key
+        id: engine-key
+        run: |
+          set -euo pipefail
+          sum="$({
+            git -C "kition-$KIT" ls-files -s -- . ':!web' ':!cases' ':!docs' ':!*.md'
+            git -C "kition-$KIT" ls-files -s -- web/package.json web/pnpm-lock.yaml web/scripts web/build-engine.sh 2>/dev/null || true
+            git -C kition-fonts rev-parse HEAD 2>/dev/null || true
+            echo "$WASM_PACK_VERSION"
+          } | sha256sum | cut -c1-40)"
+          echo "key=engine-v1-$KIT-$sum" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the engine
+        id: engine-cache
+        uses: actions/cache/restore@v4
+        with:
+          key: ${{ steps.engine-key.outputs.key }}
+          path: |
+            kition-${{ inputs.kit }}/web/public/engine/
+            kition-${{ inputs.kit }}/web/public/fonts/
+            kition-${{ inputs.kit }}/engine/
+
+      - name: Setup Rust
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      # A runner pool's repository holds all 16 kits' caches, so its keys carry the kit's name
+      # (else one kit could restore another's target/); a kit's own repository keeps its keys.
+      - name: Cache Rust builds
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kition-${{ inputs.kit }} -> target
+          key: ${{ inputs.repository != '' && inputs.kit || '' }}
+
+      - name: Setup wasm-pack
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        run: curl -fsSL https://github.com/rustwasm/wasm-pack/releases/download/${WASM_PACK_VERSION}/wasm-pack-${WASM_PACK_VERSION}-x86_64-unknown-linux-musl.tar.gz | tar -xz --strip-components=1 -C "$HOME/.cargo/bin" "wasm-pack-${WASM_PACK_VERSION}-x86_64-unknown-linux-musl/wasm-pack"
+
+      # C code in the engines' dependencies (psm's assembly, through loro) is compiled for wasm32
+      # with the runner's LLVM.
+      - name: Use LLVM for wasm32 C code
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        run: |
+          llvm="$(ls -d /usr/lib/llvm-*/bin | sort -V | tail -n 1)"
+          echo "CC_wasm32_unknown_unknown=$llvm/clang" >> "$GITHUB_ENV"
+          echo "AR_wasm32_unknown_unknown=$llvm/llvm-ar" >> "$GITHUB_ENV"
+
+      - name: Install the editor's dependencies
+        run: pnpm --dir "kition-$KIT/web" install --frozen-lockfile
+
+      - name: Build the engine
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        run: pnpm --dir "kition-$KIT/web" run engine
+
+      - name: Save the engine
+        if: steps.engine-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          key: ${{ steps.engine-key.outputs.key }}
+          path: |
+            kition-${{ inputs.kit }}/web/public/engine/
+            kition-${{ inputs.kit }}/web/public/fonts/
+            kition-${{ inputs.kit }}/engine/
+
+      - name: Build the editor
+        run: pnpm --dir "kition-$KIT/web" run build
+
+      - name: Share the engine and the build
+        uses: actions/upload-artifact@v7
+        with:
+          name: engine
+          path: |
+            kition-${{ inputs.kit }}/web/public/engine/
+            kition-${{ inputs.kit }}/web/public/fonts/
+            kition-${{ inputs.kit }}/web/dist/
+            kition-${{ inputs.kit }}/engine/
+          retention-days: 3
+          if-no-files-found: error
+
+  rust:
+    name: Rust
+    needs: plan
+    if: needs.plan.outputs.text_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: KitionAI/kition/.github/actions/kit-checkout@main
+        with:
+          kit: ${{ inputs.kit }}
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
+          pnpm-cache: 'false'
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+
+      # A runner pool's repository holds all 16 kits' caches, so its keys carry the kit's name
+      # (else one kit could restore another's target/); a kit's own repository keeps its keys.
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kition-${{ inputs.kit }} -> target
+          key: ${{ inputs.repository != '' && inputs.kit || '' }}
+
+      - name: Use LLVM for wasm32 C code
+        run: |
+          llvm="$(ls -d /usr/lib/llvm-*/bin | sort -V | tail -n 1)"
+          echo "CC_wasm32_unknown_unknown=$llvm/clang" >> "$GITHUB_ENV"
+          echo "AR_wasm32_unknown_unknown=$llvm/llvm-ar" >> "$GITHUB_ENV"
+
+      # fmt, clippy and the tests run as separate steps that each finish (--keep-going,
+      # --no-fail-fast), so one run reports every failure; then the kit's own `cargo xtask ci`
+      # adds its other checks (layers, wasm, assets), reusing the build.
+      - name: cargo fmt
+        working-directory: kition-${{ inputs.kit }}
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        if: ${{ !cancelled() }}
+        working-directory: kition-${{ inputs.kit }}
+        run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
+
+      - name: cargo test
+        if: ${{ !cancelled() }}
+        working-directory: kition-${{ inputs.kit }}
+        run: cargo test --workspace --no-fail-fast
+
+      - name: cargo xtask ci
+        if: needs.plan.outputs.xtask == 'true'
+        working-directory: kition-${{ inputs.kit }}
+        run: cargo xtask ci
+
+  test:
+    name: ${{ matrix.name }}
+    needs: [plan, build]
+    if: needs.plan.outputs.text_only != 'true' && needs.plan.outputs.matrix != '{"include":[]}'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # Kition's kit CI image for the kit's Playwright version (.github/ci-image, built by
+    # ci-image.yml): Playwright's image (Chromium, WebKit, their system packages) plus Rust with
+    # wasm32, wasm-pack and xz, so no job downloads browsers or installs tools. --ipc=host gives
+    # Chromium the shared memory it needs.
+    container:
+      image: ghcr.io/kitionai/kit-ci:playwright-${{ needs.plan.outputs.playwright }}
+      options: --ipc=host
+    # In a container, run steps default to sh; the steps are written for bash (pipefail, arrays).
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Playwright's WebKit reports a Mac navigator.platform on Linux unless this is set, so editors
+      # would expect Cmd shortcuts while the tests (and real Linux users) press Ctrl.
+      PLAYWRIGHT_NO_UA_PLATFORM: '1'
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJSON(needs.plan.outputs.max_parallel) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Check out
+        uses: KitionAI/kition/.github/actions/kit-checkout@main
+        with:
+          kit: ${{ inputs.kit }}
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
+
+      - name: Get the engine and the build
+        uses: actions/download-artifact@v7
+        with:
+          name: engine
+          path: kition-${{ inputs.kit }}
+
+      - name: Install dependencies
+        env:
+          DIR: ${{ matrix.dir }}
+        run: |
+          set -euo pipefail
+          pnpm --dir "kition-$KIT/web" install --frozen-lockfile
+          if [ "$DIR" != web ]; then pnpm --dir "kition-$KIT/$DIR" install --frozen-lockfile; fi
+
+      # Runner diagnostics, for a test that fails without saying why (a WebKit page that closes by
+      # itself mid-test, "Target page, context or browser has been closed", gone on rerun, where
+      # nothing tells a crash from a kill for memory). While the tests run, nothing reaches
+      # the job log and nothing changes how they run:
+      # - memory.log: one line every 5 s (UTC time, MB used, MB available, MB of swap used, load,
+      #   memory pressure avg10, the three largest processes by RSS), from a background loop this
+      #   step starts and the step after the tests stops;
+      # - pw-browser-<pid>.log: Playwright's browser log (DEBUG=pw:browser: each browser's launch,
+      #   its stderr and stdout, how its process exited), one file per Node.js process through a
+      #   preload in NODE_OPTIONS (Playwright's own DEBUG_FILE would be one file that each process
+      #   truncates). A test command that sets DEBUG or DEBUG_FILE itself keeps them. Playwright's
+      #   is the only debug namespace enabled; Vite adds a request-timing middleware when DEBUG is
+      #   set, which logs only for vite:time.
+      # On failure the job records the runner's state and its kernel log, prints a summary (lines
+      # starting `kit-ci-diag`, which `scripts/kit-ci.sh failures` collects) and uploads the folder
+      # as kit-ci-diagnostics/ in the evidence. A green job uploads and prints none of it.
+      - name: Start the runner diagnostics
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          diag="$RUNNER_TEMP/kit-ci-diagnostics"
+          mkdir -p "$diag"
+          cat > "$diag/pw-browser-log.cjs" <<'EOF'
+          // kit-ci.yml: Playwright's browser log (DEBUG=pw:browser) into a file of this process.
+          const dir = process.env.KIT_CI_PW_LOG_DIR
+          if (dir) {
+            const inherited = process.env.KIT_CI_PW_LOG_FILE
+            if (inherited && process.env.DEBUG_FILE === inherited) delete process.env.DEBUG_FILE
+            delete process.env.KIT_CI_PW_LOG_FILE
+            if (!process.env.DEBUG_FILE && (!process.env.DEBUG || process.env.DEBUG === 'pw:browser')) {
+              const { threadId } = require('node:worker_threads')
+              const file = `${dir}/pw-browser-${process.pid}${threadId ? `-${threadId}` : ''}.log`
+              process.env.DEBUG = 'pw:browser'
+              process.env.DEBUG_FILE = file
+              process.env.KIT_CI_PW_LOG_FILE = file
+            }
+          }
+          EOF
+          cat > "$diag/sampler.sh" <<'EOF'
+          #!/usr/bin/env bash
+          # kit-ci.yml: memory and the largest processes every 5 s, one line each, into $1.
+          while :; do
+            {
+              printf '%s ' "$(date -u +%FT%TZ)"
+              awk '/^MemTotal:/{t=$2} /^MemAvailable:/{a=$2} /^SwapTotal:/{st=$2} /^SwapFree:/{sf=$2} END{printf "%d %d %d ", (t-a)/1024, a/1024, (st-sf)/1024}' /proc/meminfo
+              printf '%s %s ' "$(cut -d' ' -f1 /proc/loadavg)" "$(awk '/^some/{sub("avg10=","",$2); print $2}' /proc/pressure/memory 2>/dev/null || echo -)"
+              ps -eo rss=,comm= --sort=-rss | head -n 3 | awk '{n=$2; for (i=3; i<=NF; i++) n=n"_"$i; printf "%s:%dM ", n, $1/1024}'
+              echo
+            } >>"$1" 2>/dev/null
+            sleep 5
+          done
+          EOF
+          {
+            echo "# kit-ci memory samples every 5 s; total_mb=$(awk '/^MemTotal:/{print int($2/1024)}' /proc/meminfo) cpus=$(nproc)"
+            echo "# time used_mb available_mb swap_used_mb load1 psi_some_avg10 largest_processes"
+          } >"$diag/memory.log"
+          # Its own process group (setsid), so the step after the tests stops its `sleep` too.
+          setsid nohup bash "$diag/sampler.sh" "$diag/memory.log" </dev/null >/dev/null 2>&1 &
+          echo "$!" >"$diag/sampler.pid"
+          echo "runner diagnostics: memory every 5 s and Playwright's browser log in $diag (kept on failure)"
+
+      - name: pnpm run ${{ matrix.script }}
+        env:
+          DIR: ${{ matrix.dir }}
+          SCRIPT: ${{ matrix.script }}
+        run: |
+          preload="$RUNNER_TEMP/kit-ci-diagnostics/pw-browser-log.cjs"
+          if [ -f "$preload" ]; then
+            export KIT_CI_PW_LOG_DIR="${preload%/*}" NODE_OPTIONS="--require=$preload${NODE_OPTIONS:+ $NODE_OPTIONS}"
+          fi
+          pnpm --dir "kition-$KIT/$DIR" run "$SCRIPT"
+
+      - name: Stop the runner diagnostics
+        if: always()
+        continue-on-error: true
+        run: |
+          pid_file="$RUNNER_TEMP/kit-ci-diagnostics/sampler.pid"
+          if [ -f "$pid_file" ]; then
+            pid="$(cat "$pid_file")"
+            kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
+            rm -f "$pid_file"
+          fi
+
+      # The summary lines start with `kit-ci-diag` (scripts/kit-ci.sh failures prints them); the
+      # long outputs are folded groups in the log and files in the evidence's kit-ci-diagnostics/.
+      - name: Record the runner's state and kernel log
+        if: failure()
+        continue-on-error: true
+        timeout-minutes: 3
+        env:
+          SLUG: ${{ matrix.slug }}
+        run: |
+          # Best effort: no command here may end the step (GitHub's bash runs with -e).
+          set +e
+          diag="$RUNNER_TEMP/kit-ci-diagnostics"
+          mkdir -p "$diag"
+          cd "$diag" || exit 0
+          # A process that loaded Playwright but launched no browser (`playwright install`) leaves an empty log.
+          rm -f sampler.sh pw-browser-log.cjs
+          find . -maxdepth 1 -name 'pw-browser-*.log' -empty -delete
+          {
+            echo "== free -m"; free -m
+            echo "== nproc"; nproc
+            echo "== df -h (workspace, tmp)"; df -h "$GITHUB_WORKSPACE" /tmp "$RUNNER_TEMP"
+            echo "== uptime"; uptime
+            echo "== ps aux --sort=-rss | head -30"; ps aux --sort=-rss | head -30
+            echo "== core dumps"; cat /proc/sys/kernel/core_pattern
+            if command -v coredumpctl >/dev/null; then sudo -n coredumpctl --no-pager list --since=-2h 2>&1 | tail -n 20; fi
+          } >system.txt 2>&1
+          sudo -n dmesg -T >dmesg-full.txt 2>&1 || dmesg -T >dmesg-full.txt 2>&1 || true
+          tail -n 200 dmesg-full.txt >kernel.txt
+          grep -i -E "out of memory|oom-kill|killed process" dmesg-full.txt >kernel-oom.txt || true
+          grep -i -E "segfault|general protection|traps:" dmesg-full.txt >kernel-crash.txt || true
+          rm -f dmesg-full.txt
+          if command -v journalctl >/dev/null; then
+            {
+              echo "== journalctl -k --since -30min"; sudo -n journalctl -k --no-pager --since "-30min" 2>&1 | tail -n 100
+              echo "== journalctl -u systemd-oomd --since -60min"; sudo -n journalctl -u systemd-oomd --no-pager --since "-60min" 2>&1 | tail -n 30
+            } >journal.txt
+          fi
+          group() { echo "::group::$1"; shift; cat "$@" 2>/dev/null; echo "::endgroup::"; }
+          group "Runner state: free -m, nproc, df -h, uptime, ps aux by RSS, core dumps" system.txt
+          group "Kernel log: the last 200 lines of dmesg -T" kernel.txt
+          [ ! -f journal.txt ] || group "Kernel journal (30 min) and systemd-oomd (60 min)" journal.txt
+          if [ -f memory.log ]; then
+            echo "::group::Memory every 5 s (the last 120 samples; all of them in the evidence)"
+            head -n 2 memory.log; tail -n +3 memory.log | tail -n 120
+            echo "::endgroup::"
+          fi
+          browser_logs=(pw-browser-*.log)
+          if [ -e "${browser_logs[0]}" ]; then
+            echo "::group::Playwright browser logs (DEBUG=pw:browser): the last 40 lines of each"
+            for f in "${browser_logs[@]}"; do echo "== $f ($(wc -l <"$f") lines)"; tail -n 40 "$f" | cut -c1-400; done
+            echo "::endgroup::"
+          fi
+          if [ -f memory.log ]; then
+            awk '
+              /^# kit-ci/ { for (i = 1; i <= NF; i++) if ($i ~ /^total_mb=/) total = substr($i, 10) }
+              /^#/ || NF < 3 { next }
+              { n++; top = ""; for (i = 7; i <= NF; i++) top = top " " $i }
+              n == 1 || $2 + 0 > peak { peak = $2 + 0; at = $1; peak_top = top }
+              n == 1 || $3 + 0 < low { low = $3 + 0; low_at = $1 }
+              $4 + 0 > swap { swap = $4 + 0 }
+              END {
+                if (!n) { print "kit-ci-diag memory: no samples"; exit }
+                printf "kit-ci-diag memory: peak %d MB used of %s MB at %s, lowest %d MB available at %s, peak swap %d MB (%d samples); largest then:%s\n", peak, total, at, low, low_at, swap + 0, n, peak_top
+              }' memory.log
+          else
+            echo "kit-ci-diag memory: no samples (the sampler did not start)"
+          fi
+          if [ -s kernel-oom.txt ]; then
+            head -n 20 kernel-oom.txt | sed 's/^/kit-ci-diag oom: /'
+          else
+            echo "kit-ci-diag oom: none (no out-of-memory or killed-process line in the kernel log)"
+          fi
+          if [ -s kernel-crash.txt ]; then
+            head -n 20 kernel-crash.txt | sed 's/^/kit-ci-diag crash: /'
+          else
+            echo "kit-ci-diag crash: none (no segfault, general protection or trap line in the kernel log)"
+          fi
+          if [ -e "${browser_logs[0]}" ]; then
+            grep -h -E "<launched>|<process did exit" "${browser_logs[@]}" | tail -n 12 | cut -c1-300 | sed 's/^/kit-ci-diag browser: /'
+          else
+            echo "kit-ci-diag browser: no Playwright browser log"
+          fi
+          echo "kit-ci-diag files: kit-ci-diagnostics/ in the artifact evidence-$SLUG"
+          dest="$GITHUB_WORKSPACE/kition-$KIT/web/kit-ci-diagnostics"
+          mkdir -p "$dest" && cp -R "$diag/." "$dest/"
+          exit 0
+
+      - name: Upload the evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-${{ matrix.slug }}
+          path: |
+            kition-${{ inputs.kit }}/web/test-results/
+            kition-${{ inputs.kit }}/web/playwright-report/
+            kition-${{ inputs.kit }}/web/kit-ci-diagnostics/
+          retention-days: 7
+          if-no-files-found: ignore

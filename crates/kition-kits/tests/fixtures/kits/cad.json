@@ -1,0 +1,148 @@
+{
+  "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
+  "khp": "1.0",
+  "level": "basic",
+  "id": "kit.cad",
+  "name": "CAD",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "distribution": "plugin",
+  "engine": {
+    "runtime": "rust-wasm",
+    "module": "kition_cad_kit",
+    "class": "CadDocument",
+    "contract": 2,
+    "crate": "kition-cad-kit",
+    "editorState": ["/space", "/viewport", "/view", "/selection", "/selectedObjects", "/viewRequest", "/prompt", "/running", "/drafting", "/units"]
+  },
+  "formats": [
+    {
+      "id": "cad",
+      "extensions": [
+        "dxf"
+      ],
+      "mime": "image/vnd.dxf",
+      "role": "edit"
+    }
+  ],
+  "creates": [
+    {
+      "id": "cad",
+      "extension": "dxf",
+      "baseName": "Untitled CAD",
+      "size": {
+        "width": 420,
+        "height": 297
+      }
+    }
+  ],
+  "exports": [
+    {
+      "extension": "pdf",
+      "mime": "application/pdf",
+      "command": "file.export"
+    },
+    {
+      "extension": "svg",
+      "mime": "image/svg+xml",
+      "command": "file.export"
+    },
+    {
+      "extension": "png",
+      "mime": "image/png",
+      "command": "file.export"
+    }
+  ],
+  "capabilities": [
+    "engine-tools",
+    "kdm"
+  ],
+  "extras": {
+    "setBackdrop": {
+      "params": [
+        "color: string"
+      ],
+      "returns": "void",
+      "description": "Draws the drawing on the editor's canvas colour (#rrggbb) from now on, colour 7 black or white against it, and leaves the grid to the editor, which draws it over its whole canvas."
+    }
+  },
+  "ui": {
+    "mode": "embedded",
+    "display": "classic",
+    "entry": "ui/index.html",
+    "menus": [
+      "File",
+      "Edit",
+      "View",
+      "Insert",
+      "Format",
+      "Tools",
+      "Draw",
+      "Dimension",
+      "Modify"
+    ],
+    "layout": "canvas",
+    "brand": {
+      "light": "#4f6d8a",
+      "dark": "#8eabc8"
+    }
+  },
+  "agent": {
+    "prefix": "cad",
+    "tools": "document",
+    "drafts": true,
+    "objectModel": true,
+    "layout": false,
+    "parts": [
+      "layout"
+    ],
+    "render": "file.render",
+    "export": {
+      "command": "file.export",
+      "data": "data"
+    },
+    "describe": {
+      "noun": "CAD drawing",
+      "fileTypes": ".dxf",
+      "reports": "its spaces (Model and each layout) and layers with their ids and object counts, its blocks and named views, and the current layer",
+      "covers": "drawing, modifying, dimensions, layers, blocks, and the classic CAD commands; `command.runLine` runs any command-line entry",
+      "queries": "`circle`, `layer`, or `dimension`",
+      "example": "circle"
+    }
+  },
+  "headless": {
+    "executable": "kition-cad",
+    "protocol": "kition-kit/1",
+    "features": [
+      "view.describe",
+      "file.check",
+      "file.identity",
+      "model.open",
+      "model.import",
+      "model.export",
+      "model.save",
+      "model.describe",
+      "model.batch"
+    ],
+    "capabilities": [
+      "document-text"
+    ]
+  },
+  "model": {
+    "schema": "crates/kdm/kdm-model/model/schema.json",
+    "schemaVersion": 1
+  },
+  "collaboration": {
+    "merge": [
+      "structured",
+      "overlay"
+    ],
+    "leases": [
+      "constraints"
+    ],
+    "serverValidation": false
+  },
+  "objectModel": {
+    "namespace": "Cad"
+  }
+}

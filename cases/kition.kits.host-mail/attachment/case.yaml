@@ -1,0 +1,21 @@
+format: 1
+id: kition.kits.host-mail/attachment
+feature: kition.kits.host-mail
+intent: >-
+  mail.send writes the kit's bytes under a cleaned name to a folder of its own and opens a new message in the person's mail app with it attached and the subject and well-formed recipients the kit gave; it refuses a request without bytes.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/kitHostActions.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitHostActions.spec.ts]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, mail]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-28"

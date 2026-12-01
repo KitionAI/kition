@@ -1,0 +1,282 @@
+#!/usr/bin/env node
+// What Kition still carries of kition-sdk as copies. The Kit UI protocol's host side, the Kit Data
+// Model, the sync client, the object model and the extension host come from the npm package
+// @kition/sdk (/host, /protocol, /kdm, /sync, /script, /script/kits, /extensions,
+// /extensions/runtime; tooling/vite.config.ts copies its sandbox and panel pages into
+// public/extensions/). This script copies what no npm package ships:
+// - the standard's schemas (kit.json, the Kit Process Protocol, the kit tools, the Kits Service
+//   API: kition-sdk schemas/), in contracts/kit/;
+// - the Rust crates (crates/kition-kdm, the Kit Process Protocol's host side and the kits' MCP
+//   server), with manifests written here for this workspace;
+// - the example extension the end-to-end tests install (examples/extensions/title-case), in
+//   e2e/fixtures/extensions/title-case/.
+//
+//   node scripts/sync-kit-host.mjs          copy them from ../kition-sdk (or KITION_SDK)
+//   node scripts/sync-kit-host.mjs --check  fail when the copy differs (skipped without kition-sdk)
+import fs from 'node:fs'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+
+const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
+const sdk = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
+const header = (source) => `// Copied from kition-sdk ${source} by scripts/sync-kit-host.mjs; change it there, not here.\n`
+// Kition denies unwrap and expect in its own code; kition-sdk does not, and its copied crates
+// follow its lints: each crate root (a library, a program, a test) allows them, but for a lint
+// the file already allows itself (clippy refuses an attribute that names a lint twice).
+const crateRoot = (relative) => ['src/lib.rs', 'src/main.rs'].includes(relative) || /^src\/bin\/[^/]+\.rs$/.test(relative) || relative.startsWith('tests/')
+const allowUnwrap = (relative, text) => {
+  if (!crateRoot(relative)) return ''
+  const lints = ['clippy::unwrap_used', 'clippy::expect_used'].filter((lint) => !new RegExp(`^#!\\[allow\\([^)]*${lint}\\b`, 'm').test(text))
+  return lints.length ? `#![allow(${lints.join(', ')})]\n` : ''
+}
+// This English-only repository holds no CJK text, also not as an escape:
+// a char literal escaping a CJK code point in a copied source becomes the same char built from
+// its number, and a string literal escaping some becomes the same string formatted from their
+// numbers (`&*format!(..)`, a &str for the expression it stands in), one run of them a `{}`.
+const cjk = (code) => (code >= 0x3400 && code <= 0x9fff) || (code >= 0xf900 && code <= 0xfaff) || (code >= 0x20000 && code <= 0x2fa1f) || (code >= 0x3040 && code <= 0x31ff) || (code >= 0xac00 && code <= 0xd7af)
+const numberedChar = (hex) => `char::from_u32(0x${hex}).unwrap_or(char::REPLACEMENT_CHARACTER)`
+const numberedString = (literal, body) => {
+  const runs = []
+  const pieces = body.match(/\\u\{[0-9a-fA-F]{1,6}\}|\\.|[{}]|[^\\{}]+/g) ?? []
+  let format = ''
+  for (const piece of pieces) {
+    const hex = piece.match(/^\\u\{([0-9a-fA-F]{1,6})\}$/)?.[1]
+    if (hex !== undefined && cjk(Number.parseInt(hex, 16))) {
+      if (format.endsWith('{}') && runs.at(-1)?.open) runs.at(-1).codes.push(`0x${hex}`)
+      else {
+        runs.push({ codes: [`0x${hex}`], open: true })
+        format += '{}'
+      }
+      continue
+    }
+    if (runs.length) runs.at(-1).open = false
+    format += piece === '{' ? '{{' : piece === '}' ? '}}' : piece
+  }
+  const args = runs.map(({ codes }) => `[${codes.join(', ')}].into_iter().filter_map(char::from_u32).collect::<String>()`)
+  return runs.length ? `&*format!("${format}", ${args.join(', ')})` : literal
+}
+const numberedCjk = (text) =>
+  text
+    .replace(/'\\u\{([0-9a-fA-F]{1,6})\}'/g, (literal, hex) => (cjk(Number.parseInt(hex, 16)) ? numberedChar(hex) : literal))
+    .split('\n')
+    .map((line) => (/\\u\{/.test(line) ? line.replace(/"((?:[^"\\\n]|\\.)*)"/g, numberedString) : line))
+    .join('\n')
+const files = [
+  // JSON has no comments; the schema's $id names its source.
+  { source: 'schemas/kit.schema.json', out: 'contracts/kit/kit.schema.json', rewrite: (text) => text },
+]
+
+if (!fs.existsSync(path.join(sdk, 'schemas')) || !fs.existsSync(path.join(sdk, 'crates/kition-kdm'))) {
+  if (process.argv.includes('--check')) {
+    console.log(`SKIP kit schema, Rust crate, and example extension copies: no kition-sdk at ${sdk}`)
+    process.exit(0)
+  }
+  console.error(`no kition-sdk at ${sdk}; set KITION_SDK`)
+  process.exit(1)
+}
+
+// The example extension, which the end-to-end tests install.
+for (const name of ['extension.json', 'extension.mjs', 'panel.html']) {
+  files.push({ source: `examples/extensions/title-case/${name}`, out: `e2e/fixtures/extensions/title-case/${name}`, binary: true })
+}
+// A copied crate's manifest from its features (or, without any, its dependencies) on: Kition writes
+// the [package] and [lints] sections itself.
+const manifestSections = (text) =>
+  text.slice(Math.min(...['[features]', '[dependencies]'].map((heading) => text.indexOf(heading)).filter((at) => at >= 0)))
+// The Rust KDM (crates/kition-kdm): its sources and tests, unchanged, so they run against this
+// workspace's dependency features (serde_json `preserve_order`), with a manifest written here.
+const rustKdm = 'crates/kition-kdm'
+// Tests that kition-sdk runs and this repository does not carry: nested_text.rs reads one of
+// kition-sdk's regression cases (cases/regressions/issue-29-nested-text) and, like
+// kition-kits' tests/draft_compare.rs, inserts CJK text, which this English-only repository
+// does not hold. cross_language.rs compares a change export with its fixture as pretty-printed JSON,
+// whose key order follows serde_json's map: sorted in kition-sdk, insertion order here
+// (`preserve_order`), so equal changes print differently; kition-sdk runs it.
+const rustSkipped = new Set([`${rustKdm}/tests/nested_text.rs`, `${rustKdm}/tests/cross_language.rs`, 'crates/kition-kits/tests/draft_compare.rs'])
+// The sources' own folders (src/store/) too, and the tests' modules (tests/large/); the tests'
+// fixtures folder is copied below.
+const sourceDirs = (dir) => [dir, ...fs.readdirSync(path.join(sdk, rustKdm, dir), { withFileTypes: true }).filter((entry) => entry.isDirectory() && `${dir}/${entry.name}` !== 'tests/fixtures').sort((a, b) => a.name.localeCompare(b.name)).flatMap((entry) => sourceDirs(`${dir}/${entry.name}`))]
+const rustKdmSourceDirs = [...sourceDirs('src'), ...sourceDirs('tests')]
+for (const dir of rustKdmSourceDirs) {
+  for (const name of fs.readdirSync(path.join(sdk, rustKdm, dir)).filter((name) => name.endsWith('.rs') && !rustSkipped.has(`${rustKdm}/${dir}/${name}`)).sort()) {
+    const source = `${rustKdm}/${dir}/${name}`
+    files.push({ source, out: source, rewrite: (text) => header(source) + allowUnwrap(`${dir}/${name}`, text) + numberedCjk(text) })
+  }
+}
+// The ts-*.json fixtures are the TypeScript fixtures' states as non-ASCII JSON, which this
+// English-only repository does not carry; the Rust tests compare their SHA-256 (ts-*.sha256) instead.
+const skippedFixtures = new Set(['ts-page.json', 'ts-shallow.json', 'ts-new-document.json', 'ts-shallow-export.json', 'ts-content.json'])
+// The fixtures folder may hold folders of its own (tests/fixtures/content/).
+const rustKdmFixtureDirs = []
+const copyFixtures = (relative) => {
+  rustKdmFixtureDirs.push(relative)
+  for (const entry of fs.readdirSync(path.join(sdk, relative), { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.isDirectory()) copyFixtures(`${relative}/${entry.name}`)
+    else if (entry.isFile() && !skippedFixtures.has(entry.name)) files.push({ source: `${relative}/${entry.name}`, out: `${relative}/${entry.name}`, binary: true })
+  }
+}
+copyFixtures(`${rustKdm}/tests/fixtures`)
+// kition-sdk's lint (unwrap and expect allowed in tests) and format configurations, for this crate only.
+files.push({ source: '.clippy.toml', out: `${rustKdm}/.clippy.toml`, binary: true })
+files.push({ source: '.rustfmt.toml', out: `${rustKdm}/.rustfmt.toml`, binary: true })
+files.push({
+  source: `${rustKdm}/Cargo.toml`,
+  out: `${rustKdm}/Cargo.toml`,
+  rewrite: (text) => {
+    const dependencies = manifestSections(text)
+    return `# Copied from kition-sdk ${rustKdm} by scripts/sync-kit-host.mjs; change it there, not here.
+[package]
+name = "kition-kdm"
+description = "Kit Data Model: the typed, replicated document model every Kition kit declares its document in."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+${dependencies}`
+  },
+})
+// The Kit Process Protocol's host side and the kits' MCP server (crates/kition-kit-process-protocol,
+// kition-kit-host, kition-kit-mock, kition-kits, with kition-kits-mcp): their sources, tests, and
+// fixtures, unchanged but for the schemas' place (kition-sdk `schemas/`, here `contracts/kit/`),
+// with manifests written here. Kition serves them over HTTP in crates/kition-kits-http.
+const rustKitCrates = ['crates/kition-kit-process-protocol', 'crates/kition-kit-host', 'crates/kition-kit-mock', 'crates/kition-kits']
+const schemaPlace = (text) =>
+  text
+    .replaceAll('../../../schemas/', '../../../contracts/kit/')
+    .replaceAll('/../../schemas/', '/../../contracts/kit/')
+    .replaceAll('`schemas/kit-process-protocol.schema.json`', '`contracts/kit/kit-process-protocol.schema.json`')
+    .replaceAll('schemas/mcp-tools.schema.json', 'contracts/kit/mcp-tools.schema.json')
+    .replaceAll('schemas/kits-service.schema.json', 'contracts/kit/kits-service.schema.json')
+const walk = (dir, prefix = '') =>
+  fs
+    .readdirSync(path.join(dir, prefix), { withFileTypes: true })
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .flatMap((entry) => {
+      const relative = prefix ? `${prefix}/${entry.name}` : entry.name
+      if (entry.isDirectory()) return entry.name === 'target' ? [] : walk(dir, relative)
+      return entry.name === '.DS_Store' ? [] : [relative]
+    })
+// kition-kits' tests/hosts.rs runs kition-sdk's host examples (examples/hosts: Python, Node, Go),
+// which this repository does not carry; it is kition-sdk's test of its examples, not of the host.
+rustSkipped.add('crates/kition-kits/tests/hosts.rs')
+// kition-kits' tests/sdk_kits.rs is Kition's own: kition-sdk's copy tests the Note kit alone, and
+// Kition's cases also run it on the kits Kition ships (the Design kit's previews, exports, object
+// model, and linked libraries among them), with these fixtures.
+rustSkipped.add('crates/kition-kits/tests/sdk_kits.rs')
+const kitionOwned = new Set([
+  'crates/kition-kits/tests/sdk_kits.rs',
+  ...[
+    'App.kdesign',
+    'Budget.xlsx',
+    'Design System.kdesign',
+    'Drawing.kvector',
+    'Edit.kfilm',
+    'Flyer.klayout',
+    'Letter.docx',
+    'Motion.kmotion',
+    'Page.html',
+    'Plan.dxf',
+    'Plan.kboard',
+    'Report.pdf',
+    'Room.kscene',
+    'Screen.kdesign',
+    'Slide.kslide',
+    'Tasks.ktable',
+  ].map((name) => `crates/kition-kits/tests/fixtures/${name}`),
+])
+const rustKitDirs = []
+for (const crate of rustKitCrates) {
+  const relatives = walk(path.join(sdk, crate)).filter((relative) => !rustSkipped.has(`${crate}/${relative}`))
+  for (const relative of relatives) {
+    if (relative === 'Cargo.toml') continue
+    const source = `${crate}/${relative}`
+    if (relative.endsWith('.rs')) files.push({ source, out: source, rewrite: (text) => header(source) + allowUnwrap(relative, text) + schemaPlace(text) })
+    else files.push({ source, out: source, binary: true })
+  }
+  for (const dir of new Set(relatives.map((relative) => path.posix.dirname(relative)).filter((dir) => dir !== '.'))) {
+    rustKitDirs.push({ dir: `${crate}/${dir}`, ext: dir.includes('fixtures') ? '' : '.rs', all: dir.includes('fixtures') })
+  }
+  files.push({ source: '.clippy.toml', out: `${crate}/.clippy.toml`, binary: true })
+  files.push({ source: '.rustfmt.toml', out: `${crate}/.rustfmt.toml`, binary: true })
+  files.push({
+    source: `${crate}/Cargo.toml`,
+    out: `${crate}/Cargo.toml`,
+    rewrite: (text) => {
+      const field = (key) => text.match(new RegExp(`^${key} = "(.*)"$`, 'm'))?.[1] ?? ''
+      const rest = text.slice(text.indexOf('\n', text.indexOf('[lints]')) + 1).replace(/^workspace = true\n+/, '')
+      return `# Copied from kition-sdk ${crate}/Cargo.toml by scripts/sync-kit-host.mjs; change it there, not here.
+[package]
+name = "${field('name')}"
+description = "${field('description')}"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+${rest}`
+    },
+  })
+}
+// The Kit Process Protocol's schema, the kit tools' schemas, and the Kits Service API's schema
+// (`kition-kits serve`) (kition-sdk `schemas/`).
+for (const name of ['kit-process-protocol.schema.json', 'mcp-tools.schema.json', 'kits-service.schema.json']) {
+  files.push({ source: `schemas/${name}`, out: `contracts/kit/${name}`, rewrite: (text) => text })
+}
+// A copy whose source file is gone is stale too. Only files this script wrote (they start
+// with its header, or sit in the copied fixtures folder) count, so a hand-written file is never
+// removed.
+const copyDirs = [
+  ...rustKdmSourceDirs.map((dir) => ({ dir: `${rustKdm}/${dir}`, ext: '.rs' })),
+  ...rustKdmFixtureDirs.map((dir) => ({ dir, ext: '', all: true })),
+  ...rustKitDirs,
+]
+const copies = new Set(files.map((file) => file.out))
+const copiedHere = (file) => fs.readFileSync(file, 'utf8').startsWith('// Copied from kition-sdk ')
+const kdmOrphans = copyDirs.flatMap(({ dir, ext, all }) => {
+  const full = path.join(repo, dir)
+  if (!fs.existsSync(full)) return []
+  return fs
+    .readdirSync(full, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(ext) && !copies.has(`${dir}/${entry.name}`))
+    .filter((entry) => !kitionOwned.has(`${dir}/${entry.name}`))
+    .filter((entry) => all || copiedHere(path.join(full, entry.name)))
+    .map((entry) => `${dir}/${entry.name}`)
+})
+
+let stale = 0
+for (const name of kdmOrphans) {
+  if (process.argv.includes('--check')) {
+    console.log(`FAIL ${name} has no source in kition-sdk; run node scripts/sync-kit-host.mjs`)
+    stale += 1
+  } else {
+    fs.rmSync(path.join(repo, name))
+    console.log(`removed ${name}`)
+  }
+}
+for (const file of files) {
+  const out = path.join(repo, file.out)
+  const wanted = file.binary
+    ? fs.readFileSync(path.join(sdk, file.source))
+    : Buffer.from(file.rewrite(fs.readFileSync(path.join(sdk, file.source), 'utf8')))
+  const current = fs.existsSync(out) ? fs.readFileSync(out) : Buffer.alloc(0)
+  if (current.equals(wanted)) continue
+  if (process.argv.includes('--check')) {
+    console.log(`FAIL ${file.out} differs from kition-sdk ${file.source}; run node scripts/sync-kit-host.mjs`)
+    stale += 1
+  } else {
+    fs.mkdirSync(path.dirname(out), { recursive: true })
+    fs.writeFileSync(out, wanted)
+    console.log(`wrote ${file.out}`)
+  }
+}
+if (stale) process.exit(1)
+if (process.argv.includes('--check')) console.log('PASS kit schema, Rust crate, and example extension copies match kition-sdk')

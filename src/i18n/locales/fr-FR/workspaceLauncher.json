@@ -1,0 +1,71 @@
+{
+  "title": "Espace de travail",
+  "subtitle": "Version {{version}}",
+  "actions": {
+    "create": {
+      "cancel": "Annuler"
+    },
+    "open": {
+      "title": "Ouvrir un espace de travail local",
+      "description": "Utilisez un dossier existant de cette machine comme espace de travail.",
+      "button": "Ouvrir"
+    }
+  },
+  "openMode": {
+    "title": "Comment voulez-vous ouvrir {{name}} ?",
+    "description": "Gardez l'espace de travail actuel ouvert ou remplacez-le dans cette fenêtre.",
+    "current": {
+      "title": "Remplacer la fenêtre actuelle",
+      "description": "Basculez cette fenêtre vers l'espace de travail sélectionné.",
+      "button": "Ouvrir ici"
+    },
+    "new": {
+      "title": "Ouvrir dans une nouvelle fenêtre",
+      "description": "Gardez cet espace ouvert et lancez une fenêtre indépendante.",
+      "button": "Ouvrir une nouvelle fenêtre"
+    },
+    "cancel": "Annuler"
+  },
+  "vault": {
+    "menu": {
+      "rename": "Renommer",
+      "remove": "Retirer de la liste"
+    },
+    "renameTitle": "Renommer l'espace de travail",
+    "renamePlaceholder": "Nom de l'espace de travail",
+    "removeConfirm": "Retirer cet espace de travail de la liste ? Le dossier sur le disque reste intact.",
+    "empty": "Aucun espace de travail pour l'instant. Créez-en un ou ouvrez-en un pour commencer.",
+    "more": "Plus"
+  },
+  "errors": {
+    "missingName": "Veuillez saisir un nom d'espace de travail.",
+    "switch": "Échec du changement d'espace de travail : {{message}}",
+    "newWindow": "Impossible d'ouvrir une nouvelle fenêtre d'espace de travail."
+  },
+  "firstRun": {
+    "seedError": "Impossible de préparer les fichiers de démarrage. Réessayez, ou continuez sans eux.",
+    "seedRetry": "Réessayer",
+    "dialogLabel": "Bien démarrer",
+    "eyebrow": "Bien démarrer",
+    "workspaceTitle": "Votre espace de travail est prêt",
+    "workspaceDescription": "Kition conserve les documents et les fichiers table file dans le dossier que vous avez choisi.",
+    "workspaceLocal": "Stocké localement sur cet appareil",
+    "providerDescription": "Vous pourrez changer de fournisseur plus tard. Les documents et les tables fonctionnent sans compte ni clé API.",
+    "choice": {
+      "cloud": "Kition Cloud",
+      "cloudDescription": "IA hébergée avec Kition Account, sans clé API séparée.",
+      "byo": "Utiliser votre propre clé API",
+      "byoDescription": "Connectez OpenAI, Anthropic, DeepSeek ou un autre fournisseur compatible.",
+      "local": "Local uniquement",
+      "localDescription": "Open the welcome guide and explore local documents and tables without an account or API key."
+    },
+    "skip": "Ignorer pour l'instant",
+    "startCloud": "Se connecter et ouvrir Agent",
+    "agentPrompt": "Résume cette page de bienvenue et ajoute ci-dessous une courte liste pour bien démarrer.",
+    "cancelSignIn": "Annuler la connexion",
+    "configureModels": "Ouvrir Modèles d'IA",
+    "startLocal": "Open welcome guide",
+    "cloudCreditsEmpty": "Vos crédits Kition Cloud sont épuisés. Rechargez-les depuis Kition Account.",
+    "cloudUnavailable": "Kition Account est temporairement indisponible."
+  }
+}

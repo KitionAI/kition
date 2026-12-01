@@ -1,0 +1,35 @@
+{
+  "title": "Histórico de versões",
+  "open": "Histórico de versões",
+  "device": "Neste dispositivo",
+  "empty": "Ainda não há versões. O Kition registra uma ao salvar, depois que um agente edita e a cada poucos minutos enquanto você edita.",
+  "reading": "Lendo o histórico…",
+  "readFailed": "Não foi possível ler o histórico deste documento.",
+  "select": "Escolha uma versão para vê-la aqui.",
+  "previewOpening": "Abrindo esta versão…",
+  "previewFailed": "Não é possível mostrar esta versão.",
+  "restore": "Restaurar esta versão",
+  "restoring": "Restaurando…",
+  "close": "Fechar",
+  "restored": "Versão restaurada",
+  "restoredUndoable": "A restauração é uma única alteração: desfaça-a como qualquer edição.",
+  "restoreFailed": "Não foi possível restaurar esta versão",
+  "restoreLabel": "Versão de {{time}}",
+  "you": "Você",
+  "agent": "Agente",
+  "origin": {
+    "save": "Salvo",
+    "agent": "Editado pelo agente",
+    "script": "Editado por um script",
+    "edit": "Salvo automaticamente",
+    "open": "Aberto",
+    "other": "Versão"
+  },
+  "store": {
+    "readOnlyTitle": "O histórico de versões é somente leitura nesta janela",
+    "readOnlyOther": "O Kition em {{host}} mantém o histórico deste espaço de trabalho, então esta janela não registra versões. Suas edições continuam sendo salvas nos seus arquivos.",
+    "readOnlySame": "Outra janela do Kition neste computador mantém o histórico deste espaço de trabalho, então esta janela não registra versões. Suas edições continuam sendo salvas nos seus arquivos.",
+    "readOnlyUnknown": "Esta janela não pode manter o histórico deste espaço de trabalho, então não registra versões. Suas edições continuam sendo salvas nos seus arquivos.",
+    "writable": "Esta janela agora mantém o histórico de versões do espaço de trabalho."
+  }
+}

@@ -1,0 +1,74 @@
+{
+  "actions": {
+    "confirm": "Confirmar",
+    "cancel": "Cancelar",
+    "save": "Salvar",
+    "close": "Fechar",
+    "loading": "Carregando…",
+    "showPassword": "Mostrar senha",
+    "hidePassword": "Ocultar senha",
+    "dismiss": "Dispensar",
+    "closeDrawer": "Fechar painel",
+    "resizeDrawer": "Redimensionar painel"
+  },
+  "commandPalette": {
+    "badge": "Comando",
+    "hint": "Executar comandos, navegar",
+    "placeholder": "Executar comandos, ir para configurações…",
+    "navigation": "Navegação",
+    "backToWorkspace": "Voltar ao espaço de trabalho",
+    "backToWorkspaceHint": "Visualização principal atual",
+    "openSettings": "Abrir configurações",
+    "openSettingsHint": "Configuração de runtime e provedor",
+    "close": "Fechar",
+    "extensions": "Extensões",
+    "runScript": "Executar script…",
+    "runScriptHint": "Executa um script .mjs do espaço de trabalho neste documento",
+    "shortcuts": "⌘K abre a paleta; dentro de um editor de kit, pressione ⌘."
+  },
+  "viewport": {
+    "tooNarrow": "A janela é muito estreita. O editor pode não ser totalmente utilizável neste tamanho. Amplie a janela para pelo menos 480px."
+  },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "paneTitle": "{{label}} stopped responding",
+    "paneTitleGeneric": "This view stopped responding",
+    "description": "The rest of Kition keeps working. Retry, or reload the app if it happens again.",
+    "retry": "Retry",
+    "reload": "Reload Kition",
+    "details": "Error details"
+  },
+  "dialogs": {
+    "accountInfo": "Informações da conta",
+    "rightDrawer": "Painel direito",
+    "rightSheet": "Folha direita"
+  },
+  "credits": {
+    "exhaustedTitle": "Os créditos do Kition acabaram",
+    "topUp": "Adicionar créditos"
+  },
+  "extensions": {
+    "commandFailed": "{{title}} falhou",
+    "runScript": {
+      "title": "Executar script",
+      "description": "Executa um script .mjs do espaço de trabalho em {{document}}. O script pode ler e alterar o documento e executar os seus comandos; não pode acessar a rede.",
+      "pathLabel": "Caminho do script no espaço de trabalho",
+      "placeholder": "scripts/review.mjs",
+      "run": "Executar",
+      "cancel": "Cancelar",
+      "notAScript": "Escolha um arquivo .mjs",
+      "noDocument": "Abra primeiro um documento de kit",
+      "done": "{{name}} executado",
+      "failed": "{{name}} falhou"
+    },
+    "panel": {
+      "show": "Mostrar painel: {{title}}",
+      "close": "Fechar painel",
+      "opening": "Abrindo painel…",
+      "failed": "Não foi possível abrir o painel"
+    }
+  },
+  "notice": {
+    "technicalDetails": "Detalhes técnicos"
+  }
+}
