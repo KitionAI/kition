@@ -64,6 +64,7 @@ pub fn router(state: DesktopState) -> Router {
             "/desktop/notifications",
             get(get_notifications).put(put_notifications),
         )
+        .route("/desktop/hooks", get(list_hooks))
         .route("/desktop/hooks/lifecycle", post(dispatch_lifecycle_hook))
         .with_state(state)
 }
@@ -420,6 +421,13 @@ async fn put_notifications(
         notifications::write(conn, user_id, policy)
     })
     .await?))
+}
+
+/// The user's hooks, read-only: what the runner would fire.
+async fn list_hooks(State(state): State<DesktopState>, user: CurrentUser) -> AppResult<Response> {
+    let user_id = user.user.id;
+    let items = blocking(&state, move |conn| hooks::list(conn, user_id)).await?;
+    Ok(ok(json!({"items": items})))
 }
 
 #[derive(Debug, Default, serde::Deserialize)]

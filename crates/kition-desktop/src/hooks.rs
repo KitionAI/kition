@@ -4,9 +4,11 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-use kition_core::{Millis, now_millis};
+use kition_core::{AppError, AppResult, Millis, now_millis};
 use kition_store::Db;
-use rusqlite::{Row, params};
+use rusqlite::{Connection, Row, params};
+use serde::Serialize;
+use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, Default)]
 pub struct Hook {
@@ -47,6 +49,75 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<Hook> {
         created_at: r.get::<_, Option<i64>>(11)?.unwrap_or_default(),
         updated_at: r.get::<_, Option<i64>>(12)?.unwrap_or_default(),
     })
+}
+
+/// Keeps an absolute workdir's basename but replaces its parents with a
+/// short hash, so API responses never echo full local paths.
+pub(crate) fn redact_workdir(path: &str) -> String {
+    if path.is_empty() || !Path::new(path).is_absolute() {
+        return path.to_owned();
+    }
+    let base = Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "/".into());
+    format!(
+        "{base}#{}",
+        hex::encode(&Sha256::digest(path.as_bytes())[..4])
+    )
+}
+
+/// A hook as the token holder reads it.
+#[derive(Debug, Serialize)]
+pub struct HookView {
+    pub id: i64,
+    pub name: String,
+    pub event: String,
+    pub matcher: String,
+    pub command: String,
+    pub workdir: String,
+    pub timeout_seconds: i64,
+    pub enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_run_at: Option<Millis>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_exit_code: Option<i64>,
+    pub created_at: Millis,
+    pub updated_at: Millis,
+}
+
+impl From<Hook> for HookView {
+    fn from(h: Hook) -> Self {
+        Self {
+            id: h.id,
+            workdir: redact_workdir(&h.workdir),
+            name: h.name,
+            event: h.event,
+            matcher: h.matcher,
+            command: h.command,
+            timeout_seconds: h.timeout_seconds,
+            enabled: h.enabled,
+            last_run_at: h.last_run_at,
+            last_exit_code: h.last_exit_code,
+            created_at: h.created_at,
+            updated_at: h.updated_at,
+        }
+    }
+}
+
+/// A user's hooks, oldest first.
+pub(crate) fn list(conn: &Connection, user_id: i64) -> AppResult<Vec<HookView>> {
+    let mut statement = conn.prepare(&format!(
+        "SELECT {COLUMNS} FROM desktop_hooks WHERE user_id = ?1 AND deleted_at IS NULL ORDER BY id ASC"
+    ))?;
+    let hooks = statement
+        .query_map([user_id], from_row)?
+        .collect::<Result<Vec<_>, _>>();
+    Ok(hooks
+        .map_err(|_| AppError::internal("Failed to read hooks"))?
+        .into_iter()
+        .map(HookView::from)
+        .collect())
 }
 
 /// The shell hooks run in: the user's login shell, or `cmd` on Windows.
@@ -351,6 +422,18 @@ mod tests {
                 ..Event::default()
             }
         ));
+    }
+
+    #[test]
+    fn redacts_absolute_workdirs() {
+        assert_eq!(redact_workdir("rel/dir"), "rel/dir");
+        let absolute = if cfg!(windows) {
+            r"C:\tmp\project"
+        } else {
+            "/tmp/project"
+        };
+        let redacted = redact_workdir(absolute);
+        assert!(redacted.starts_with("project#") && redacted.len() == "project#".len() + 8);
     }
 
     #[tokio::test]
