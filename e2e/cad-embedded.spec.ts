@@ -28,7 +28,7 @@ async function entitiesOf(bytes: Buffer) {
 }
 
 // The tests click the Classic ribbon's tools (CAD opens in Menus), which needs a wide window (Home:
-// about 1630 px beside the sidebar); a narrower one steps down to Single line.
+// about 1630 px beside the sidebar); a narrower one steps down to Menus.
 test.use({ viewport: { width: 1920, height: 1000 } })
 
 test('opens a drawing in the CAD kit’s own editor, draws in it, and saves it through Kition', async ({ page, baseURL, browserName }, testInfo) => {

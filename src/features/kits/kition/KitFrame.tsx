@@ -9,7 +9,7 @@ import { FileNotice } from '@/components/states'
 import { notify } from '@/lib/notify'
 import { documentCommentAccess } from '@/services/documentComments'
 import { useDocumentSchemaNotice } from '@/services/documentSchema'
-import { mountKit, type KitConnection, type KitHostHandlers, type KitLinksPickParams, type KitOpenParams, type KitOpenResult } from '@kition/sdk/host'
+import { mountKit, type KitConnection, type KitHostHandlers, type KitLinksPickParams, type KitOpenParams, type KitOpenResult, type KitUiConfig } from '@kition/sdk/host'
 import { KITION_CAPABILITY_SETS } from './capabilitySets'
 import { kitSchemaNotices } from './kitSchemaNotices'
 import { KITION_KIT_HOST, readKitFile, readKitReplica, stampKitFile } from './kitionHost'
@@ -44,6 +44,16 @@ export type EmbeddedKit = { kitId: string; dir: string; entry?: string }
  * inside a kit instead, a key no kit binds (kit-editor's RESERVED_SHORTCUTS).
  */
 const HOST_SHORTCUTS = ['Cmd+N', 'Cmd+O', 'Cmd+W', 'Cmd+T', 'Cmd+,', 'Cmd+Q', 'Cmd+P', 'Cmd+.']
+
+/**
+ * The kit editors' display modes in Kition (Kit UI protocol section 9, `ui.modes`): Menus and
+ * Classic only. The frame then lists only these two, never enters Focus (its Cmd+\ does nothing),
+ * and steps a narrow Classic down to Menus. An editable document opens in Classic until the person
+ * chooses; a read-only one presets nothing, so the frame opens it in Menus.
+ */
+function kitionKitUi(readOnly: boolean): KitUiConfig {
+  return { modes: { allowed: ['menus', 'classic'], ...(readOnly ? {} : { default: 'classic' }) } }
+}
 
 /** A workspace-relative path the kit may name: no absolute paths, nothing above the root (UI-H2). */
 function workspacePath(path: string) {
@@ -396,6 +406,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview, 
           theme,
           locale: i18n.language,
           shortcuts: HOST_SHORTCUTS,
+          ui: kitionKitUi(readOnly),
           capabilitySets: KITION_CAPABILITY_SETS,
           handlers: {
             ...fileHandlers({ path, made, readOnly, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved') }),

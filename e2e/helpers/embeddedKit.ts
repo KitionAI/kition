@@ -52,7 +52,7 @@ export async function serveWorkspace(page: Page, root: string) {
 }
 
 /** A kit editor's display mode, by kit id: kit-editor keeps the person's choice in the page's storage. */
-export type KitModes = Record<string, 'menus' | 'line' | 'classic'>
+export type KitModes = Record<string, 'menus' | 'classic'>
 
 /**
  * Pins kit editors' display modes before the page loads, for specs that click the Classic ribbon or

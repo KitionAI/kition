@@ -1,0 +1,24 @@
+format: 1
+id: kition.kits.display-modes/menus-and-classic
+feature: kition.kits.display-modes
+intent: >-
+  KitFrame mounts every kit editor with ui.modes allowing only Menus and Classic, so the editor's
+  mode menu lists those two and Focus cannot be entered; an editable document is preset to open in
+  Classic (also for a kit whose kit.json ui.display is Single line), and a read-only one is preset
+  to nothing, so the editor opens it in Menus.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: src/features/kits/kition/KitFrame.spec.tsx
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-01"

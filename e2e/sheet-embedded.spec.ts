@@ -29,7 +29,7 @@ async function cellOf(bytes: Buffer, cell: string) {
   return value
 }
 
-// The tests click the Classic ribbon, which needs a wide window (Home: about 1680 px beside the sidebar); a narrower one steps down to Single line.
+// The tests click the Classic ribbon, which needs a wide window (Home: about 1680 px beside the sidebar); a narrower one steps down to Menus.
 test.use({ viewport: { width: 2000, height: 1000 } })
 
 test('opens a workbook in the Sheet kit’s own editor, edits it there, and saves it through Kition', async ({ page, baseURL, browserName }, testInfo) => {

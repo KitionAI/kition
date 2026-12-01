@@ -324,6 +324,18 @@ describe('KitFrame', () => {
     expect(keys).toEqual([{ key: '.', metaKey: true }])
   })
 
+  it('allows the kit editor only the Menus and Classic display modes, opening an editable document in Classic and a read-only one as the frame opens it', async () => {
+    const lastUi = () => (vi.mocked(mountKit).mock.calls.at(-1)?.[1] as unknown as { ui?: unknown }).ui
+    await mount()
+    expect(lastUi()).toEqual({ modes: { allowed: ['menus', 'classic'], default: 'classic' } })
+
+    await act(async () => root?.unmount())
+    root = null
+    await mount({ preview: { snapshot: encode('past'), blobs: encode('blobs') } })
+    expect(opened.at(-1)?.readOnly).toBe(true)
+    expect(lastUi()).toEqual({ modes: { allowed: ['menus', 'classic'] } })
+  })
+
   it('hands the kit the replica saved with its file, whatever the file stamp (UI-R1)', async () => {
     store.replica = { snapshot: encode('saved'), blobs: new ArrayBuffer(0), fileStamp: 'v0' }
     await mount()

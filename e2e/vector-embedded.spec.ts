@@ -21,7 +21,7 @@ async function logoFixture() {
 test('opens a drawing in the Vector kit’s own editor, draws in it, and saves it through Kition', async ({ page, baseURL }, testInfo) => {
   test.skip(!engine.built, 'the Vector kit editor is not built into public/kits/vector-ui')
   test.setTimeout(120_000)
-  const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Logo.kvector', await logoFixture())
+  const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Logo.kvector', await logoFixture(), {}, { modes: { 'kit.vector': 'menus' } })
   try {
     await expect(kit.getByTestId('vector-status')).toContainText('1 objects', { timeout: 60_000 })
     await expect(kit.getByTestId('vector-menu-Object')).toHaveText('Object')

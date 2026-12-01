@@ -689,3 +689,16 @@ features:
     cases:
       - kition.kits.host-policy/own-entry
     since: "2026-11-28"
+  - id: kition.kits.display-modes
+    title: Kit editors in Kition offer only the Menus and Classic display modes, and an editable document opens in Classic
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/kits/kition/KitFrame.tsx
+      - src/features/kits/kition/KitFrame.spec.tsx
+      - docs/kits.md
+      - docs/design.md
+    cases:
+      - kition.kits.display-modes/menus-and-classic
+    since: "2026-12-01"

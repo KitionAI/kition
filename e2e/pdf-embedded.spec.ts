@@ -29,7 +29,7 @@ async function pagesOf(bytes: Buffer) {
   return pages
 }
 
-// The tests click the Classic ribbon, which needs a wide window (Home: about 1030 px beside the sidebar); a narrower one steps down to Single line.
+// The tests click the Classic ribbon, which needs a wide window (Home: about 1030 px beside the sidebar); a narrower one steps down to Menus.
 test.use({ viewport: { width: 1440, height: 900 } })
 
 test('opens a PDF in the PDF kit’s own editor, edits it there, and saves it through Kition', async ({ page, baseURL, browserName }, testInfo) => {

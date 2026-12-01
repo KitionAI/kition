@@ -19,9 +19,9 @@ test('edits, comments on, and saves a note: the file keeps its line endings and 
   const name = 'Plan.md'
   const { kit, saves } = await openNote(page, baseURL!, name, PLAN, {}, { persist: true })
   await expect(kit.getByTestId('note-title')).toContainText('Plan')
-  // kit-editor's editor frame, in the kit's default display mode (kit.json `ui.display`), around the
-  // engine's canvas.
-  await expect(kit.locator('.kui-app')).toHaveAttribute('data-mode', 'line')
+  // kit-editor's editor frame, around the engine's canvas, in the display mode Kition presets: Classic
+  // (the kit's own default in kit.json `ui.display`, Single line, is not one of Kition's two modes).
+  await expect(kit.locator('.kui-app')).toHaveAttribute('data-chosen-mode', 'classic')
   await expect(kit.locator('[data-testid="note-canvas"] canvas').first()).toBeVisible()
   await waitForNoteText(page, 'Goals for the quarter.')
 

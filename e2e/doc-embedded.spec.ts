@@ -48,7 +48,7 @@ async function textOf(bytes: Buffer) {
   return text
 }
 
-// The tests click the Classic ribbon, which needs a wide window: a narrower one steps down to Single line.
+// The tests click the Classic ribbon, which needs a wide window: a narrower one steps down to Menus.
 test.use({ viewport: { width: 1920, height: 1000 } })
 
 test('scrolling a Word document stops at the first and last page', async ({ page, baseURL }, testInfo) => {

@@ -20,7 +20,7 @@ async function posterFixture(width = 480, height = 320) {
 test('opens an image in the Photo kit’s own editor, paints in it, and saves it through Kition', async ({ page, baseURL }, testInfo) => {
   test.skip(!engine.built, 'the Photo kit editor is not built into public/kits/photo-ui')
   test.setTimeout(120_000)
-  const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Poster.psd', await posterFixture())
+  const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Poster.psd', await posterFixture(), {}, { modes: { 'kit.photo': 'menus' } })
   try {
     await expect(kit.getByTestId('photo-status')).toContainText('2 layers', { timeout: 60_000 })
     await expect(kit.getByTestId('photo-menu-Image')).toHaveText('Image')

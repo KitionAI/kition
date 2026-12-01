@@ -276,15 +276,15 @@ its own shortcuts.
 Every kit draws on `@kition/sdk/editor`'s `EditorFrame`: a top bar with the kit's tabs
 (File, Home, Insert, …, or a ported app's menus) and the document actions,
 then the person's display mode: Menus (tabs open as drop-down menus or a
-drop-down ribbon panel), Single line (one row of the tab's main commands),
-Classic (the full ribbon), or Focus (no chrome but a floating bar, Cmd+\).
-`@kition/sdk/editor` keeps the choice per kit, steps down when the window is too narrow, and
-sizes for touch. Photo, Vector, Film, Motion, and CAD default to Menus; Doc,
-Sheet, Slide, PDF, and Layout to Single line (`kit.json` `ui.display`). Canvas
-kits pass a tool rail of flyout slots; side panels sit right of the body. A
-kit declares its tabs as `{ id, label, view?, ribbon?, menu? }`
-(`catalogTabs` and `commandMenuTabs` build menu tabs) and marks Single line
-items with `primary`.
+drop-down ribbon panel) or Classic (the full ribbon). Kition allows only these
+two (`KitFrame` sends `ui.modes`): the mode menu lists them, Cmd+\ does
+nothing, and an editable document opens in Classic until the person chooses
+(a read-only one in Menus), whatever the kit's `kit.json` `ui.display`.
+`@kition/sdk/editor` keeps the choice per kit, steps a narrow Classic down to
+Menus, and sizes for touch. Canvas kits pass a tool rail of flyout slots; side
+panels sit right of the body. A kit declares its tabs as
+`{ id, label, view?, ribbon?, menu? }` (`catalogTabs` and `commandMenuTabs`
+build menu tabs).
 
 - `scripts/build-kit-ui.sh <kit>` builds the kit's engine and editor into
   `public/kits/<kit>-ui/` with a `kit-ui.json` marker (`make kit-ui-<kit>`;
