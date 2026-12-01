@@ -145,7 +145,9 @@
       "@xmldom/xmldom@>=0.9.0 <0.9.12": "0.9.12",
       "postcss-selector-parser@>=6.0.0 <6.1.5": "6.1.5",
       "source-map-js": "1.2.2",
-      "katex@<0.18.2": "0.18.11"
+      "katex@<0.18.2": "0.18.11",
+      "cross-spawn@>=7.0.0 <7.1.0": "7.1.2",
+      "minimatch@>=10.0.0 <11.0.1": "11.0.10"
     },
     "patchedDependencies": {
       "brace-expansion@5.0.12": "tooling/patches/brace-expansion@5.0.12.patch"
