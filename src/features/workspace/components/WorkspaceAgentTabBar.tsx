@@ -1,6 +1,6 @@
 import type { ApiTimestamp } from '@/types'
 import { toEpochMs } from '@/lib/timestamps'
-import { BotIcon as Bot, ChevronsRightIcon as ChevronsRight, RotateCcwClockIcon as History, PlusIcon as Plus, SearchIcon as Search, XIcon as X } from '@kition/tessera/icons/react'
+import { BotIcon as Bot, ChevronsRightIcon as ChevronsRight, RotateCcwClockIcon as History, PlusIcon as Plus, SearchIcon as Search, SparklesIcon as Sparkles, XIcon as X } from '@kition/tessera/icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
@@ -231,7 +231,19 @@ export function WorkspaceAgentTabBar({
   }
 
   if (!open) {
-    return null
+    return createPortal(
+      <button
+        type="button"
+        className="workspace-agent-sidebar-icon ml-auto"
+        onClick={onToggleOpen}
+        title={t('agentTabs.openChat')}
+        aria-label={t('agentTabs.openChat')}
+        data-testid="workspace-agent-open"
+      >
+        <Sparkles className="size-4" />
+      </button>,
+      portal,
+    )
   }
 
   return createPortal(

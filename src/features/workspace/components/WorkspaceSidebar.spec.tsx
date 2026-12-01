@@ -44,11 +44,14 @@ afterEach(() => {
 })
 
 describe('WorkspaceSidebar', () => {
-  it('shows the Files tab', async () => {
-    await mount(defaultProps())
+  it('keeps only the collapse action in the header', async () => {
+    const onToggleSidebar = vi.fn()
+    await mount(defaultProps({ onToggleSidebar }))
 
-    const tabs = Array.from(container.querySelectorAll('.workspace-sidebar-tabs button'))
-    expect(tabs.map((tab) => tab.getAttribute('aria-label'))).toEqual(['Files'])
+    const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.workspace-sidebar-header button'))
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Collapse sidebar'])
+    act(() => buttons[0].click())
+    expect(onToggleSidebar).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the header create action available when the workspace tree is empty', async () => {

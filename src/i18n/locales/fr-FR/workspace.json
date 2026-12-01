@@ -47,9 +47,6 @@
     }
   },
   "sidebar": {
-    "tabs": {
-      "files": "Fichiers"
-    },
     "collapseSection": "Réduire {{name}}",
     "expandSection": "Développer {{name}}",
     "newPage": "Nouvelle page",
@@ -129,7 +126,14 @@
     "openInSystem": "Ouvrir dans le système",
     "showInFinder": "Afficher dans le Finder",
     "previewUnsupported": "{{label}} · L'aperçu dans l'application n'est pas encore pris en charge",
-    "previewTip": "Vous pouvez toujours mentionner ce fichier avec @ pour que l'IA l'analyse directement, ou cliquer sur « Ouvrir dans le système » pour le consulter avec une application native."
+    "previewTip": "Vous pouvez toujours mentionner ce fichier avec @ pour que l'IA l'analyse directement, ou cliquer sur « Ouvrir dans le système » pour le consulter avec une application native.",
+    "readOnly": "Lecture seule",
+    "zoomIn": "Zoom avant",
+    "zoomOut": "Zoom arrière",
+    "fit": "Ajuster",
+    "actualSize": "Taille réelle",
+    "loading": "Chargement…",
+    "textTruncated": "Ce fichier est volumineux : seuls ses 512 premiers Ko sont affichés. Ouvrez-le dans l’application système pour voir la suite."
   },
   "folderDialog": {
     "title": "Nouveau dossier",

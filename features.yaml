@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-11-10"
+updated: "2026-11-30"
 gate_budget_s: 600
 features:
   - id: kition.kits.doc-scroll
@@ -228,6 +228,18 @@ features:
       - regressions/issue-save-error-plain
       - regressions/issue-html-large-file
     since: "2026-11-06"
+  - id: kition.shell.viewer
+    title: A file no kit edits opens read only in the Viewer, centred, with one toolbar for every kind
+    dimension: [function]
+    priority: P1
+    status: partial
+    paths:
+      - src/features/workspace/components/WorkspaceFileViewerPane.tsx
+      - src/features/workspace/hooks/useWorkspaceFileOpener.ts
+    gap: Text is shown plain, without syntax colours, and only its first 512 KB; a picture has no pan by drag or pinch zoom; archives, fonts and 3D files get the card only.
+    cases:
+      - kition.shell.viewer/read-only-files
+    since: "2026-11-30"
   - id: kition.kit-protocol.theme
     title: Kits follow Kition's colour scheme at open and on every switch (`ui/theme`, UI-H6)
     dimension: [function, fidelity]

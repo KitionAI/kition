@@ -53,7 +53,9 @@ def main():
     write(brand / 'kition-lockup-dark.svg', mark.lockup_dark_svg())
     write_kits()
 
-    tile = mark.icon_tile(256)
+    # The in-app mark sits on the dark tile, like the desktop icon: the soft tile washes out on
+    # the white surfaces it is shown on.
+    tile = mark.icon_tile(256, surface=mark.APP)
     for target in ('public/logo-mark.png', 'public/onboarding/logo.png', 'docs/readme/kition-logo-mark.png'):
         save(tile, ROOT / target)
     save(mark.small_icon_png(32), ROOT / 'public/favicon.png')

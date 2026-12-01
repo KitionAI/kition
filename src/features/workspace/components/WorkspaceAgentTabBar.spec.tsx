@@ -42,10 +42,16 @@ function renderTabBar(open: boolean, onToggleOpen = vi.fn()) {
 }
 
 describe('WorkspaceAgentTabBar', () => {
-  it('leaves the topbar empty while the floating launcher owns the closed state', () => {
-    renderTabBar(false)
+  it('shows only Open AI Chat in the topbar while the pane is closed', () => {
+    const onToggleOpen = vi.fn()
+    renderTabBar(false, onToggleOpen)
 
-    expect(portal.childElementCount).toBe(0)
+    expect(portal.childElementCount).toBe(1)
+    const open = portal.querySelector<HTMLButtonElement>('[data-testid="workspace-agent-open"]')
+    expect(open?.getAttribute('aria-label')).toBe('Open AI Chat')
+
+    act(() => open?.click())
+    expect(onToggleOpen).toHaveBeenCalledTimes(1)
   })
 
   it('collapses the open panel from the double-chevron control', () => {

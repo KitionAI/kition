@@ -666,11 +666,11 @@ test.describe('app shell navigation', () => {
 
     await page.locator('.workspace-agent-tab-close').click()
 
-    await expect(page.getByTestId('agent-floating-launcher')).toBeVisible()
+    await expect(page.getByTestId('workspace-agent-open')).toBeVisible()
     await expect(page.getByPlaceholder('Plan, write, or ask anything…')).toHaveCount(0)
     expect(deletedSessionUrls).toEqual([])
 
-    await page.getByTestId('agent-floating-launcher').click()
+    await page.getByTestId('workspace-agent-open').click()
 
     await expect(page.getByRole('tab', { name: 'New chat', selected: true }))
       .toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })

@@ -85,3 +85,67 @@ describe('WorkspaceFileViewerPane image clipboard', () => {
     expect(copyImage).not.toHaveBeenCalled()
   })
 })
+
+describe('WorkspaceFileViewerPane read-only Viewer', () => {
+  async function renderFile(path: string, format: string) {
+    await act(async () => root.render(createElement(WorkspaceFileViewerPane, { path, format, active: true })))
+  }
+  const actions = () => Array.from(container.querySelectorAll('.workspace-file-viewer__actions button')).map((button) => button.textContent || button.getAttribute('aria-label'))
+
+  it('gives every file the same toolbar, a picture with zoom and copy as well', async () => {
+    await render()
+    expect(container.querySelector('.workspace-file-viewer__name')?.textContent).toBe('Generated preview')
+    expect(Array.from(container.querySelectorAll('.workspace-file-viewer__format-chip')).at(-1)?.textContent).toBe('Read only')
+    expect(actions()).toEqual(['Zoom out', 'Fit', 'Zoom in', 'Copy image', 'Open in system', 'Show in Finder'])
+
+    await renderFile('Media/Clip.mp4', 'video')
+    expect(container.querySelector('video')?.getAttribute('src')).toBe('/workspace-files/Media/Clip.mp4')
+    expect(actions().slice(-2)).toEqual(['Open in system', 'Show in Finder'])
+    expect(actions()).not.toContain('Zoom in')
+  })
+
+  it('switches a picture between fit and actual size', async () => {
+    await render()
+    const image = container.querySelector('img')!
+    Object.defineProperty(image, 'naturalWidth', { value: 400 })
+    Object.defineProperty(image, 'naturalHeight', { value: 200 })
+    await act(async () => image.dispatchEvent(new Event('load')))
+    const zoom = container.querySelector<HTMLButtonElement>('[data-testid="file-viewer-zoom"]')!
+    await act(async () => zoom.click())
+    expect(zoom.textContent).toBe('100%')
+    expect(image.style.width).toBe('400px')
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Zoom in"]')!.click())
+    expect(zoom.textContent).toBe('125%')
+    expect(image.style.width).toBe('500px')
+    await act(async () => zoom.click())
+    expect(zoom.textContent).toBe('Fit')
+    expect(image.style.width).toBe('')
+  })
+
+  it('plays a sound in the pane', async () => {
+    await renderFile('Media/Voice.mp3', 'audio')
+    expect(container.querySelector('audio')?.getAttribute('src')).toBe('/workspace-files/Media/Voice.mp3')
+  })
+
+  it('shows a text file as text, and a file that cannot be read as a card with the system app', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response('line one\nline two'))
+    await renderFile('Notes/log.txt', 'text')
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(fetchMock).toHaveBeenCalledWith('/workspace-files/Notes/log.txt')
+    expect(container.querySelector('[data-testid="file-viewer-text"]')?.textContent).toBe('line one\nline two')
+
+    fetchMock.mockRejectedValueOnce(new Error('offline'))
+    await renderFile('Notes/other.txt', 'text')
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+    expect(container.querySelector('[data-testid="file-viewer-text"]')).toBeNull()
+    expect(container.querySelector('.workspace-file-viewer__primary')?.textContent).toBe('Open in system')
+    fetchMock.mockRestore()
+  })
+
+  it('offers the system app for a file it cannot show', async () => {
+    await renderFile('Archive/data.bin', 'binary')
+    expect(container.querySelector('.workspace-file-viewer__placeholder-path')?.textContent).toBe('Archive/data.bin')
+    expect(container.querySelector('.workspace-file-viewer__primary')?.textContent).toBe('Open in system')
+  })
+})
+

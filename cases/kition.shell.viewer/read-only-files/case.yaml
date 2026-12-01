@@ -1,0 +1,24 @@
+format: 1
+id: kition.shell.viewer/read-only-files
+feature: kition.shell.viewer
+intent: >-
+  A file no kit of this build edits opens in the Viewer, read only, with the same toolbar for every
+  kind (its name, its kind, Read only, Open in system, Show in Finder): a picture is centred and
+  fits the pane, zooms and switches to its actual size, and copies from the toolbar or its menu; a
+  clip and a sound play in the pane; a text file shows as text; a file that cannot be shown gets a
+  card that says so and offers the system app.
+layer: gate
+source:
+  kind: probe
+  from: owner's desktop review, 2026-11-30
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceFileViewerPane.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-11-30"
+timeout_s: 60

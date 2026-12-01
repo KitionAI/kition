@@ -9,4 +9,3 @@ export {
 export { appendAgentLocalSource, extractAgentLocalPathReference } from './lib/agentLocalSources'
 export { useWorkspaceAgent } from './hooks/useWorkspaceAgent'
 export { emptyAgentSessionView } from './lib/agentSessionView'
-export { AgentFloatingLauncher } from './components/AgentFloatingLauncher'

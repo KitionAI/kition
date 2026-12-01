@@ -47,9 +47,6 @@
     }
   },
   "sidebar": {
-    "tabs": {
-      "files": "Archivos"
-    },
     "collapseSection": "Contraer {{name}}",
     "expandSection": "Expandir {{name}}",
     "newPage": "Nueva página",
@@ -129,7 +126,14 @@
     "openInSystem": "Abrir en el sistema",
     "showInFinder": "Mostrar en Finder",
     "previewUnsupported": "{{label}} · La vista previa en la aplicación aún no es compatible",
-    "previewTip": "Aún puedes mencionar este archivo con @ para que la IA lo analice directamente, o hacer clic en \"Abrir en el sistema\" para verlo con una aplicación nativa."
+    "previewTip": "Aún puedes mencionar este archivo con @ para que la IA lo analice directamente, o hacer clic en \"Abrir en el sistema\" para verlo con una aplicación nativa.",
+    "readOnly": "Solo lectura",
+    "zoomIn": "Acercar",
+    "zoomOut": "Alejar",
+    "fit": "Ajustar",
+    "actualSize": "Tamaño real",
+    "loading": "Cargando…",
+    "textTruncated": "Este archivo es grande: solo se muestran sus primeros 512 KB. Ábrelo en la aplicación del sistema para ver el resto."
   },
   "folderDialog": {
     "title": "Nueva carpeta",

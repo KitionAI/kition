@@ -183,13 +183,9 @@ test('workspace chat can auto-open saved docs and target @{mentions}', async ({ 
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByTestId('document-tree')).toBeVisible()
 
-    const floatingLauncher = page.getByTestId('agent-floating-launcher')
-    await expect(floatingLauncher).toBeVisible()
-    await expect(floatingLauncher).toHaveCSS('width', '56px')
-    await expect(floatingLauncher).toHaveCSS('height', '56px')
-    await expect(floatingLauncher).toHaveCSS('bottom', '64px')
-    await expect(floatingLauncher.locator('.agent-floating-launcher__icon')).toBeVisible()
-    await floatingLauncher.click()
+    const openChat = page.getByTestId('workspace-agent-open')
+    await expect(openChat).toBeVisible()
+    await openChat.click()
     await page.locator('button[aria-label="New chat"]').click()
     await expect(page.locator('.agent-chat-panel')).toBeVisible()
     await page.getByTestId('workspace-agent-collapse').click()
@@ -307,7 +303,7 @@ test('AI-SCENE-001: the agent summarizes the open onboarding guide, writes only 
   }
   const { host, saves } = await openInKitFrame(page, baseURL!, guide, original, {}, { routes })
   try {
-    await page.getByTestId('agent-floating-launcher').click()
+    await page.getByTestId('workspace-agent-open').click()
     const composer = page.locator('.agent-ai-composer textarea')
     await expect(composer).toBeVisible()
     const assistant = page.locator('.agent-message.is-assistant')

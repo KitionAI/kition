@@ -47,9 +47,6 @@
     }
   },
   "sidebar": {
-    "tabs": {
-      "files": "Files"
-    },
     "collapseSection": "Collapse {{name}}",
     "expandSection": "Expand {{name}}",
     "newPage": "New page",
@@ -129,7 +126,14 @@
     "openInSystem": "Open in system",
     "showInFinder": "Show in Finder",
     "previewUnsupported": "{{label}} · In-app preview is not supported yet",
-    "previewTip": "You can still @-mention this file so the AI can parse it directly, or click \"Open in system\" to view it with a native app."
+    "previewTip": "You can still @-mention this file so the AI can parse it directly, or click \"Open in system\" to view it with a native app.",
+    "readOnly": "Read only",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Fit",
+    "actualSize": "Actual size",
+    "loading": "Loading…",
+    "textTruncated": "This file is large: only its first 512 KB are shown. Open it in the system app to see the rest."
   },
   "folderDialog": {
     "title": "New folder",

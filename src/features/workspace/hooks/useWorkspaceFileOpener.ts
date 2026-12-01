@@ -2,11 +2,10 @@ import type { Dispatch, SetStateAction } from 'react'
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { noteWorkspaceFiles, pruneDocumentStoreOnOpen } from '@/lib/documentIndex'
-import { inferWorkspaceItemFormat, isPreviewableWorkspaceFormat } from '@/features/workspace/lib/workspace'
+import { inferWorkspaceItemFormat } from '@/features/workspace/lib/workspace'
 import { writeLastActiveDocumentPath } from '@/features/workspace/lib/workspacePersistence'
 import {
   listWorkspaceDocuments,
-  openWorkspaceFile,
   subscribeWorkspaceDocumentExternalChanges,
   type WorkspaceDocument,
   type WorkspaceDocumentFormat,
@@ -23,11 +22,9 @@ type UseWorkspaceFileOpenerOptions = {
   setTreeItems: Dispatch<SetStateAction<WorkspaceDocumentTreeItem[]>>
 }
 
-const errorMessage = (reason: unknown) => (reason instanceof Error ? reason.message : String(reason ?? ''))
-
 /**
- * Opens the workspace's files: a file a kit edits or Kition previews (notes among them) opens in
- * its file tab, any other one in the system's app. Keeps the tree in step with files added or
+ * Opens the workspace's files, each in its file tab: a kit's editor, or the read-only Viewer for a
+ * file no kit of this build edits. Keeps the tree in step with files added or
  * removed on disk, and the document store's index in step with the workspace.
  */
 export function useWorkspaceFileOpener({
@@ -50,31 +47,17 @@ export function useWorkspaceFileOpener({
     return Promise.resolve()
   }
 
-  async function openDocument(path: string) {
-    const previousActivePath = activeResourcePath
+  /** Opens a file in its tab: the kit's editor, or the Viewer for a file no kit edits. */
+  function openDocument(path: string) {
+    onError('')
+    onFeedback('')
+    const format = files.find((item) => item.path === path)?.format || inferWorkspaceItemFormat(path)
+    writeLastActiveDocumentPath(path)
     flushSync(() => {
       setActiveResourcePath(path)
     })
-    onError('')
-    onFeedback('')
-    try {
-      const format = files.find((item) => item.path === path)?.format || inferWorkspaceItemFormat(path)
-      if (isPreviewableWorkspaceFormat(format)) {
-        writeLastActiveDocumentPath(path)
-        onOpenFileViewerTab(path, format)
-        return
-      }
-      const openError = await openWorkspaceFile(path)
-      if (openError) {
-        setActiveResourcePath(previousActivePath)
-        onError(`Failed to open file: ${openError}`)
-        return
-      }
-      onFeedback(`Requested system to open ${path}`)
-    } catch (requestError: unknown) {
-      setActiveResourcePath(previousActivePath)
-      onError(errorMessage(requestError) || 'Failed to open file')
-    }
+    onOpenFileViewerTab(path, format)
+    return Promise.resolve()
   }
 
   // A file the tree should show appeared or went away.

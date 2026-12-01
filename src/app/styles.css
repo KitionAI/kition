@@ -1815,20 +1815,112 @@
     @apply text-xs text-muted-foreground;
   }
 
+  /* The Viewer: the read-only pane of a file no kit edits. */
+  .workspace-file-viewer {
+    @apply flex h-full min-h-0 w-full flex-col bg-background;
+  }
+
+  .workspace-file-viewer__toolbar {
+    @apply flex h-10 shrink-0 items-center gap-3 border-b px-3;
+    border-bottom-color: var(--document-border, hsl(var(--border)));
+  }
+
+  .workspace-file-viewer__title {
+    @apply flex min-w-0 flex-1 items-center gap-2;
+  }
+
+  .workspace-file-viewer__name {
+    @apply min-w-0 truncate text-sm font-medium text-foreground;
+  }
+
+  .workspace-file-viewer__format-chip {
+    @apply shrink-0 rounded border px-1.5 py-0.5 text-[11px] leading-none text-muted-foreground;
+  }
+
+  .workspace-file-viewer__actions {
+    @apply flex shrink-0 items-center gap-0.5;
+  }
+
+  .workspace-file-viewer__action {
+    @apply inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2 text-xs text-muted-foreground transition-colors duration-fast ease-standard hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .workspace-file-viewer__zoom {
+    @apply min-w-12 justify-center tabular-nums;
+  }
+
+  .workspace-file-viewer__separator {
+    @apply mx-1 h-4 w-px bg-border;
+  }
+
+  .workspace-file-viewer__body {
+    @apply relative min-h-0 flex-1 overflow-auto bg-secondary/40;
+  }
+
+  /* Centres what it holds, and lets a zoomed picture scroll from its top left corner. */
+  .workspace-file-viewer__stage {
+    @apply grid h-full w-full place-items-center p-6;
+    /* One cell that cannot grow past the pane, so "fit" has a size to fit into. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .workspace-file-viewer__stage.is-zoomed {
+    @apply h-auto min-h-full w-max min-w-full;
+    grid-template: auto / auto;
+  }
+
+  .workspace-file-viewer__image {
+    @apply block max-h-full max-w-full rounded-sm object-contain shadow-sm;
+    /* A checkerboard shows through a transparent picture, so it is not mistaken for a blank one. */
+    background: repeating-conic-gradient(hsl(var(--muted)) 0% 25%, hsl(var(--background)) 0% 50%) 50% / 16px 16px;
+  }
+
+  .workspace-file-viewer__stage.is-zoomed .workspace-file-viewer__image {
+    @apply max-h-none max-w-none;
+  }
+
+  .workspace-file-viewer__video {
+    @apply max-h-full max-w-full rounded-xl bg-black shadow-sm;
+  }
+
+  .workspace-file-viewer__iframe {
+    @apply block h-full w-full border-0 bg-background;
+  }
+
+  .workspace-file-viewer__card {
+    @apply flex w-full max-w-md flex-col items-center gap-3 rounded-xl border bg-card p-8 text-center;
+  }
+
+  .workspace-file-viewer__placeholder-title {
+    @apply text-sm font-medium text-foreground;
+  }
+
+  .workspace-file-viewer__placeholder-tip {
+    @apply text-xs leading-relaxed text-muted-foreground;
+  }
+
+  .workspace-file-viewer__placeholder-path {
+    @apply max-w-full break-all font-mono text-[11px] text-muted-foreground;
+  }
+
+  .workspace-file-viewer__primary {
+    @apply mt-1 inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground transition-colors duration-fast ease-standard hover:bg-primary/90 disabled:opacity-50;
+  }
+
+  .workspace-file-viewer__text-scroll {
+    @apply min-h-full bg-background;
+  }
+
+  .workspace-file-viewer__notice {
+    @apply border-b bg-muted/60 px-4 py-2 text-xs text-muted-foreground;
+  }
+
+  .workspace-file-viewer__text {
+    @apply m-0 whitespace-pre-wrap break-words px-6 py-4 font-mono text-[13px] leading-relaxed text-foreground outline-none;
+  }
+
   .workspace-sidebar-header {
     @apply flex h-9 shrink-0 items-center gap-1.5 px-2.5 pt-1.5;
-  }
-
-  .workspace-sidebar-tabs {
-    @apply flex items-center gap-0.5;
-  }
-
-  .workspace-sidebar-tab {
-    @apply inline-grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-[background-color,color,transform] duration-fast ease-standard hover:bg-muted hover:text-foreground active:scale-95;
-  }
-
-  .workspace-sidebar-tab.is-active {
-    @apply bg-muted text-foreground;
   }
 
   .workspace-sidebar-header-action {
@@ -2421,120 +2513,8 @@
     animation: workspace-agent-sidebar-enter 180ms ease-out;
   }
 
-  .agent-floating-launcher {
-    @apply fixed z-[70] grid size-14 place-items-center border-0 bg-transparent p-0 text-foreground outline-none;
-    right: max(1.25rem, env(safe-area-inset-right));
-    bottom: max(4rem, env(safe-area-inset-bottom));
-    animation: agent-floating-launcher-enter 220ms ease-out;
-    transition:
-      transform 180ms ease,
-      filter 180ms ease;
-  }
-
-  /* A kit's editor reaches to the right edge with its own panels (a layer list and its buttons)
-     and draws its own "Ask agent" in its menu bar, and the topbar keeps the Agent toggle; the
-     launcher would only cover the kit's controls, so it steps aside while a kit's editor is in
-     front (not while it is opening or could not open, when there is no Ask agent to use). */
-  body:has(.kit-frame[data-active='true'][data-ready='true']) .agent-floating-launcher {
-    display: none;
-  }
-
-  /* A right sheet is modal (a backdrop over the page) and keeps its actions in a footer at the
-     bottom right, where the launcher floats above it; the launcher steps aside while one is open. */
-  body:has([data-testid='right-sheet']) .agent-floating-launcher {
-    display: none;
-  }
-
-  .agent-floating-launcher:hover {
-    transform: translateY(-2px);
-    filter: brightness(1.08);
-  }
-
-  .agent-floating-launcher:active {
-    transform: translateY(0) scale(0.94);
-  }
-
-  .agent-floating-launcher:focus-visible {
-    border-radius: 18px;
-    box-shadow:
-      0 0 0 3px hsl(var(--ring) / 0.35);
-  }
-
-  .agent-floating-launcher__icon {
-    @apply pointer-events-none block size-full select-none overflow-visible;
-    filter: drop-shadow(0 5px 8px hsl(var(--foreground) / 0.16));
-    animation: agent-floating-icon-idle 4.2s ease-in-out infinite;
-  }
-
-  /* Kition purple, easing to a slightly lighter purple toward the tail. */
-  .agent-floating-launcher__stop-start {
-    stop-color: hsl(var(--primary));
-  }
-
-  .agent-floating-launcher__stop-end {
-    stop-color: color-mix(in srgb, hsl(var(--primary)) 80%, white);
-  }
-
-  .agent-floating-launcher__eyes {
-    transform-box: fill-box;
-    transform-origin: center;
-    animation: agent-floating-icon-blink 4.8s ease-in-out infinite;
-  }
-
-  @keyframes workspace-agent-sidebar-enter {
-    from {
-      opacity: 0;
-      transform: translateX(18px);
-    }
-    to {
-      opacity: 1;
-      transform: translateX(0);
-    }
-  }
-
-  @keyframes agent-floating-launcher-enter {
-    from {
-      opacity: 0;
-      transform: translateY(12px) scale(0.72);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0) scale(1);
-    }
-  }
-
-  @keyframes agent-floating-icon-idle {
-    0%, 50%, 100% {
-      transform: translateY(0) rotate(0deg);
-    }
-    25% {
-      transform: translateY(-1px);
-    }
-    84% {
-      transform: rotate(0deg);
-    }
-    89% {
-      transform: rotate(-1.5deg);
-    }
-    94% {
-      transform: rotate(1deg);
-    }
-  }
-
-  @keyframes agent-floating-icon-blink {
-    0%, 42%, 46%, 48%, 100% {
-      transform: scaleY(1);
-    }
-    44%, 47% {
-      transform: scaleY(0.06);
-    }
-  }
-
   @media (prefers-reduced-motion: reduce) {
-    .workspace-agent-sidebar,
-    .agent-floating-launcher,
-    .agent-floating-launcher__icon,
-    .agent-floating-launcher__eyes {
+    .workspace-agent-sidebar {
       animation: none;
     }
   }

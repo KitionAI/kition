@@ -246,14 +246,6 @@ export function isDuplicableWorkspaceFormat(format?: WorkspaceDocumentFormat) {
   return isEditableWorkspaceFormat(format)
 }
 
-/**
- * Formats that open in a Kition tab rather than the system app. Office files a kit edits (Doc,
- * PowerPoint, Excel) open in the kit's editor, or the file preview when the kit's engine is not built in.
- */
-export function isPreviewableWorkspaceFormat(format?: WorkspaceDocumentFormat) {
-  return format === 'html' || format === 'markdown' || format === 'image' || format === 'pdf' || format === 'pptx' || format === 'docx' || format === 'xlsx' || format === 'video' || Boolean(kitForWorkspaceFormat(format))
-}
-
 export function isSupportedWorkspaceFormat(format?: WorkspaceDocumentFormat) {
   return Boolean(format && format !== 'binary')
 }

@@ -1,5 +1,5 @@
 import type { KitCreationItem } from '@/features/workspace/hooks/useKitCreations'
-import { ChevronDownIcon as ChevronDown, ChevronRightIcon as ChevronRight, FolderIcon as Folder, LoaderCircleIcon as LoaderCircle, PanelLeftCloseIcon as PanelLeftClose, PlusIcon as Plus, RefreshCwIcon as RefreshCw } from '@kition/tessera/icons/react'
+import { ChevronDownIcon as ChevronDown, ChevronRightIcon as ChevronRight, LoaderCircleIcon as LoaderCircle, PanelLeftCloseIcon as PanelLeftClose, PlusIcon as Plus, RefreshCwIcon as RefreshCw } from '@kition/tessera/icons/react'
 import { type ClipboardEvent as ReactClipboardEvent, type DragEvent as ReactDragEvent, type ReactNode, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { WorkspaceCreateMenu } from '@/features/workspace/components/WorkspaceCreateMenu'
@@ -146,19 +146,6 @@ export function WorkspaceSidebar({
       tabIndex={onPasteFiles ? 0 : undefined}
     >
       <div className="workspace-sidebar-header" onDoubleClick={handleDesktopChromeDoubleClick}>
-        <div className="workspace-sidebar-tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected
-            className="workspace-sidebar-tab is-active"
-            aria-label={t('sidebar.tabs.files')}
-            title={t('sidebar.tabs.files')}
-            data-testid="sidebar-tab-files"
-          >
-            <Folder className="size-4" />
-          </button>
-        </div>
         {onToggleSidebar ? (
           <button
             type="button"

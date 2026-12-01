@@ -47,9 +47,6 @@
     }
   },
   "sidebar": {
-    "tabs": {
-      "files": "文件"
-    },
     "collapseSection": "折叠 {{name}}",
     "expandSection": "展开 {{name}}",
     "newPage": "新建页面",
@@ -129,7 +126,14 @@
     "openInSystem": "用系统应用打开",
     "showInFinder": "在访达中显示",
     "previewUnsupported": "{{label}} · 暂不支持应用内预览",
-    "previewTip": "你仍可以用 @ 提及此文件，让 AI 直接解析，或点击“用系统应用打开”使用原生应用查看。"
+    "previewTip": "你仍可以用 @ 提及此文件，让 AI 直接解析，或点击“用系统应用打开”使用原生应用查看。",
+    "readOnly": "只读",
+    "zoomIn": "放大",
+    "zoomOut": "缩小",
+    "fit": "适应窗口",
+    "actualSize": "实际大小",
+    "loading": "加载中…",
+    "textTruncated": "文件较大，只显示前 512 KB。用系统应用打开可查看全部内容。"
   },
   "folderDialog": {
     "title": "新建文件夹",

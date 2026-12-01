@@ -345,8 +345,8 @@ export async function openAgentWorkspace(page: Page) {
 }
 
 /**
- * Opens the Agent's pane as a person does: the floating launcher, or, while a kit's editor is the
- * active tab (which hides the launcher), the kit's own Ask Agent.
+ * Opens the Agent's pane as a person does: Open AI Chat in the topbar, or, when that is not
+ * there, the kit's own Ask Agent.
  */
 export async function openAgentPane(page: Page) {
   const launcher = page.getByRole('button', { name: 'Open AI Chat', exact: true })

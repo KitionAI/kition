@@ -2,10 +2,6 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('@/features/agent/public', () => ({
-  AgentFloatingLauncher: ({ visible }: { visible: boolean }) => createElement('div', { 'data-testid': 'launcher', 'data-visible': String(visible) }),
-}))
-
 type TabBarProps = Record<string, unknown>
 let lastTabBarProps: TabBarProps = {}
 vi.mock('@/features/workspace/components/WorkspaceAgentTabBar', () => ({
@@ -56,7 +52,7 @@ afterEach(async () => {
 })
 
 describe('WorkspaceAgentChrome', () => {
-  it('routes close scopes through the panel and hides the launcher while the pane is open', async () => {
+  it('routes close scopes through the panel while the pane is open', async () => {
     const panel = buildPanel()
     await act(async () => {
       root!.render(createElement(WorkspaceAgentChrome, { portal: null, panel, sessions }))
@@ -76,14 +72,16 @@ describe('WorkspaceAgentChrome', () => {
     props.onSelectSession(sessions[0])
     expect(panel.showSession).toHaveBeenCalledWith(1)
     expect(lastTabBarProps.activeSessionId).toBe(2)
-    expect(container.querySelector('[data-testid="launcher"]')?.getAttribute('data-visible')).toBe('false')
+    expect(lastTabBarProps.open).toBe(true)
   })
 
-  it('shows the launcher when the pane is closed', async () => {
+  it('tells the tab bar when the pane is closed', async () => {
+    const panel = buildPanel({ open: false, activeSession: null })
     await act(async () => {
-      root!.render(createElement(WorkspaceAgentChrome, { portal: null, panel: buildPanel({ open: false, activeSession: null }), sessions }))
+      root!.render(createElement(WorkspaceAgentChrome, { portal: null, panel, sessions }))
     })
-    expect(container.querySelector('[data-testid="launcher"]')?.getAttribute('data-visible')).toBe('true')
+    expect(lastTabBarProps.open).toBe(false)
+    expect(lastTabBarProps.onToggleOpen).toBe(panel.toggle)
     expect(lastTabBarProps.activeSessionId).toBeNull()
   })
 

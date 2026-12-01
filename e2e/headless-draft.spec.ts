@@ -73,7 +73,6 @@ test('a headless agent draft is marked in the tree, reviewed, and merged by the 
     expect(box!.x).toBeGreaterThanOrEqual(0)
     await expect(page.getByTestId('headless-draft-merge')).toBeInViewport({ ratio: 1 })
     await expect(page.getByTestId('headless-draft-discard')).toBeInViewport({ ratio: 1 })
-    await expect(page.getByTestId('agent-floating-launcher')).toBeHidden()
     await page.screenshot({ path: path.join(os.homedir(), '.cache', 'hd', 'headless-draft-review.png') })
 
     // The file changed since the draft forked: the runtime refuses, and the person confirms.

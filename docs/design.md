@@ -53,12 +53,12 @@ in kit hues, and the three unused cells as faint purple slots that complete the
 mosaic. It is flat, like the kit icons: no gloss, bevel, or 3D render. It sits
 on one of two tiles (256 × 256, radius 58, a 3-unit rim):
 
-- **Soft tile**, the in-app mark: the kit-icon tile, a 16% tint of `#5645d4` =
-  `#e4e1f8` with a rim in `#5645d4` at 18%, so Kition reads as the sibling of
-  its kits on white surfaces.
-- **Dark tile**, the desktop icon, the touch icon, and the favicons: `#17142e`
-  with a rim in `#8b7cf0` at 28% and the dark-surface colors. These sit on
-  wallpapers, docks, and tab strips, where the soft tile washes out.
+- **Dark tile**, the in-app mark, the desktop icon, the touch icon, and the
+  favicons: `#17142e` with a rim in `#8b7cf0` at 28% and the dark-surface
+  colors. Kition looks the same in the app as in the dock, and the soft tile
+  washes out on white surfaces, wallpapers, docks, and tab strips.
+- **Soft tile**, only where the mark sits in a row of kit icons: the kit-icon
+  tile, a 16% tint of `#5645d4` = `#e4e1f8` with a rim in `#5645d4` at 18%.
 
 | Part | Light (soft tile, white surfaces) | Dark (dark tile, dark surfaces) |
 | --- | --- | --- |
@@ -83,7 +83,8 @@ own reads as a tile within a tile.
 | --- | --- | --- |
 | App icon | `src-tauri/icons/icon.icon` (Icon Composer: the bare dark tile and the flat mark; macOS draws the shape, edge, and shadow) | Desktop icon on macOS 26 and later |
 | App icon, earlier | `src-tauri/icons/` icns, ico, and PNGs (dark tile, from a 1024 render on the macOS 824 grid) | Desktop icon on Windows, Linux, and macOS 11 to 15 |
-| App tile | `public/logo-mark.png` (256), `public/brand/kition-icon-flat.svg` (soft tile) | In-app mark (`KitionLogoMark`, 40 px and above), README, onboarding |
+| App tile | `public/logo-mark.png` (256, dark tile) | In-app mark (`KitionLogoMark`, 40 px and above), README, onboarding |
+| Soft tile | `public/brand/kition-icon-flat.svg` | The mark on the kit-icon tile, next to kit icons |
 | Touch icon | `public/brand/kition-apple-touch-icon.png` (180, square, opaque, dark tile) | `apple-touch-icon` on the web; the platform rounds the corners |
 | Small cut | `public/favicon.png` (32), `public/favicon-16.png` (16), `public/brand/kition-icon-small.svg` (dark tile) | Favicons and anything 32 px and below |
 | Symbol | `public/brand/kition-symbol.svg` | Mark without a tile on white and light surfaces |
