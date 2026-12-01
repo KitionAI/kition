@@ -179,6 +179,9 @@ function WorkspaceFileViewer({ path, format, active }: WorkspaceFileViewerPanePr
     try {
       setBusy('open')
       await openWorkspaceFile(path)
+    } catch (error) {
+      // The system's app could not open it (none is set for the kind, or the file is gone).
+      notify.error(error instanceof Error ? error.message : String(error))
     } finally {
       setBusy(null)
     }

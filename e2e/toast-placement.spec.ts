@@ -11,8 +11,9 @@ test('a workspace error toast leaves the tab strip clickable', async ({ page, ba
   await openNote(page, baseURL!, 'Offline.md', '# Offline\n\nKeep this.\n', { 'data.json': Buffer.from('{}') }, {
     desktop: { overrides: { open_workspace_file: () => 'No application can open data.json' } },
   })
-  // A JSON file opens in the system's application, which fails here.
+  // A JSON file opens read only in the Viewer; opening it in the system's application fails here.
   await page.locator('.document-tree-row', { hasText: 'data.json' }).first().click()
+  await page.getByTestId('file-viewer').getByRole('button', { name: 'Open in system' }).click()
   const toast = page.locator('.kui-toast').first()
   await expect(toast).toBeVisible({ timeout: 10_000 })
 

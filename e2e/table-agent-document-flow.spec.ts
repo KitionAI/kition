@@ -190,8 +190,8 @@ test('workspace chat can auto-open saved docs and target @{mentions}', async ({ 
     await expect(page.locator('.agent-chat-panel')).toBeVisible()
     await page.getByTestId('workspace-agent-collapse').click()
     await expect(page.locator('.agent-chat-panel')).toBeHidden()
-    await expect(floatingLauncher).toBeVisible()
-    await floatingLauncher.click()
+    await expect(openChat).toBeVisible()
+    await openChat.click()
     await expect(page.locator('.agent-chat-panel')).toBeVisible()
 
     const composer = page.locator('.agent-ai-composer textarea')
