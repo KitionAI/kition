@@ -702,3 +702,17 @@ features:
     cases:
       - kition.kits.display-modes/menus-and-classic
     since: "2026-12-01"
+  - id: kition.kits.blank-new
+    title: A person's New makes the kit's blank document when its module exports createBlankDocument; every other new document uses create
+    dimension: [function]
+    priority: P2
+    status: has
+    paths:
+      - src/features/kits/engine/kitModule.ts
+      - src/features/kits/engine/kitModule.spec.ts
+      - src/features/kits/engine/createKitFile.ts
+      - src/features/workspace/hooks/useKitCreations.ts
+      - docs/kits.md
+    cases:
+      - kition.kits.blank-new/module-function
+    since: "2026-12-01"

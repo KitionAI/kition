@@ -1,0 +1,25 @@
+format: 1
+id: kition.kits.blank-new/module-function
+feature: kition.kits.blank-new
+intent: >-
+  A new document a person makes from the create menu comes from the kit module's
+  createBlankDocument(name, width, height) when the module exports it, called with create's
+  arguments, and is the document it returns; a module without it makes the document with its
+  document class's create as before. Every other new document (a kit link's create, a project
+  from a clip) uses create even when the module has createBlankDocument.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  from: src/features/kits/engine/kitModule.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/engine/kitModule.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+timeout_s: 60
+since: "2026-12-01"

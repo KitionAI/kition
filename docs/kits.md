@@ -211,7 +211,7 @@ The JavaScript class the macro generates (`KitModuleDocument` in
 | Member | Meaning |
 | --- | --- |
 | `static open(name, bytes)` | Opens file bytes; `name`'s extension picks the format |
-| `static create(name, width, height)` | A new blank document (for New) |
+| `static create(name, width, height)` | A new document (for New, unless the module exports `createBlankDocument`, below) |
 | `static contractVersion()` | The contract the SDK implements (now 1); Kition refuses newer ones |
 | `width`, `height` | Document size in document pixels |
 | `revision` (`u64`, a `bigint` in JS) | Moves with every change |
@@ -224,6 +224,13 @@ The JavaScript class the macro generates (`KitModuleDocument` in
 | `save(name?)` | The document as file bytes. It must **not** mark the document saved |
 | `markSaved()` | Marks the last `save` as written. Kition calls it only after the file reached the disk |
 | `free()` | Releases the document |
+
+Beside the class, a module may export one optional function:
+`createBlankDocument(name, width, height)`, with `create`'s arguments, returning a document of the
+class. It is the document a person's New makes (the create menu, `useKitCreations`): Table's
+starter table with empty records to type into. Kition calls it only there, and `create` when the
+module has none; everything else that makes a document (a kit link's `create`, a project from a
+clip, agents and the headless runtime) uses `create` (`createKitModuleDocument`).
 
 Commands must include `edit.undo` and `edit.redo`; the shared frame's Undo and
 Redo call them. They work in an undo scope (engine contract 2 E14a,

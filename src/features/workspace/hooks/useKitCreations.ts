@@ -32,7 +32,8 @@ export function useKitCreations({ refreshWorkspaceDocuments, openPath, onError }
   const create = useCallback(async (entry: KitEditorEntry & { create: KitCreateSpec }, folder?: string) => {
     try {
       const path = await unusedWorkspacePath(folder || '', entry.create.baseName, entry.create.extension)
-      await createKitFile(KITION_KIT_HOST, entry.engine, path, entry.create.size)
+      // A person's New: the kit's blank document (Table: empty records to type into).
+      await createKitFile(KITION_KIT_HOST, entry.engine, path, entry.create.size, undefined, 'blank')
       await refreshWorkspaceDocuments(path, { silent: true })
       openPath(path)
     } catch (error) {

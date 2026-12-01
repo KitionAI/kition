@@ -1,4 +1,4 @@
-import type { KitCommand, KitModuleManifest } from './kitModule'
+import type { KitCommand, KitModuleCreation, KitModuleManifest } from './kitModule'
 import type { LentFiles } from './lentFiles'
 
 /** What the page keeps in sync about the open document after every request that can change it. */
@@ -15,7 +15,7 @@ export type KitEngineInfo = {
 
 export type KitEngineRequest =
   | { method: 'open'; manifest: KitModuleManifest; name: string; bytes: ArrayBuffer; lent: LentFiles | null; replica?: { snapshot: ArrayBuffer; blobs: ArrayBuffer } | null }
-  | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null }
+  | { method: 'create'; manifest: KitModuleManifest; name: string; width: number; height: number; lent: LentFiles | null; creation: KitModuleCreation }
   | { method: 'execute'; command: string; params: Record<string, unknown> }
   | { method: 'render'; x: number; y: number; scale: number; width: number; height: number }
   | { method: 'renderArea'; x0: number; y0: number; x1: number; y1: number; width: number; height: number }
@@ -69,15 +69,16 @@ export class KitEngine {
 
   /**
    * Starts a worker with a new, empty document made by the kit's SDK; nothing is written yet.
-   * `lent` lets it read other files, for example the clip a video project is made from.
+   * `lent` lets it read other files, for example the clip a video project is made from; `creation`
+   * `blank` makes a person's New (`createKitModuleDocument`).
    */
-  static async create(manifest: KitModuleManifest, name: string, width: number, height: number, lent: LentFiles | null = null) {
+  static async create(manifest: KitModuleManifest, name: string, width: number, height: number, lent: LentFiles | null = null, creation: KitModuleCreation = 'plain') {
     const worker = new Worker(new URL('./kitEngine.worker.ts', import.meta.url), { type: 'module' })
     const engine = new KitEngine(worker, CLOSED_INFO)
     worker.onmessage = (event: MessageEvent<KitEngineResponse>) => engine.settle(event.data)
     worker.onerror = (event) => engine.fail(new Error(event.message || 'the kit engine stopped'))
     try {
-      engine.info = (await engine.call({ method: 'create', manifest, name, width, height, lent })) as KitEngineInfo
+      engine.info = (await engine.call({ method: 'create', manifest, name, width, height, lent, creation })) as KitEngineInfo
       return engine
     } catch (error) {
       engine.dispose()

@@ -49,7 +49,7 @@ async function handle(request: KitEngineRequest): Promise<{ value: unknown; tran
       const sdk = await loadKitModule(request.manifest)
       lendFiles(request.lent)
       doc?.free()
-      doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height)
+      doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height, request.creation)
       return { value: info(doc) }
     }
     case 'execute': {
