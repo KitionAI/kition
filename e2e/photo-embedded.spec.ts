@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -75,6 +76,13 @@ test('keeps a PSD’s replica across a save and a reopen, and opens a file chang
     expect((await fs.stat(path.join(store, docId, 'blobs'))).isDirectory()).toBe(true)
     const saved = await replicaVersion(page, name)
     expect(saved).not.toBe('')
+    // The manifest (store format 3) names the snapshot in state.bin by its hash, and the version it holds.
+    const manifest = async () => {
+      const meta = await readJson(`${docId}/meta.json`)
+      const state = await fs.readFile(path.join(store, docId, 'state.bin')).catch(() => Buffer.alloc(0))
+      return { format: meta.format, version: Buffer.from(meta.version ?? '', 'base64').toString('hex'), stateMatches: meta.state?.sha256 === createHash('sha256').update(state).digest('hex') }
+    }
+    await expect.poll(manifest, { timeout: 15_000 }).toEqual({ format: 3, version: saved, stateMatches: true })
 
     // Reopened, the image is the replica it was saved with.
     const reopened = await reopen()
@@ -82,13 +90,14 @@ test('keeps a PSD’s replica across a save and a reopen, and opens a file chang
     await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
     await expect(reopened.getByTestId('photo-unsaved')).toHaveCount(0)
 
-    // A second save appends only its changes after the stored snapshot; reopened, the image is both.
+    // A second save replaces the stored snapshot whole with one of both edits; reopened, the image is both.
     await reopened.getByTestId('photo-layer-new').click()
     await expect(reopened.getByTestId('photo-status')).toContainText('4 layers')
     await reopened.getByTestId('photo-save').click()
     await expect(reopened.getByTestId('photo-unsaved')).toHaveCount(0, { timeout: 30_000 })
-    await expect.poll(async () => (await readJson(`${docId}/meta.json`)).changes?.length ?? 0, { timeout: 15_000 }).toBe(1)
     const appended = await replicaVersion(page, name)
+    expect(appended).not.toBe(saved)
+    await expect.poll(manifest, { timeout: 15_000 }).toEqual({ format: 3, version: appended, stateMatches: true })
     const again = await reopen()
     await expect(again.getByTestId('photo-status')).toContainText('4 layers', { timeout: 60_000 })
     await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(appended)
