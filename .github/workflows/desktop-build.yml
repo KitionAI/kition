@@ -188,9 +188,12 @@ jobs:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
           APPLE_API_KEY_ID_VALUE: ${{ secrets.APPLE_API_KEY_ID }}
           APPLE_API_ISSUER_VALUE: ${{ secrets.APPLE_API_ISSUER }}
+          # The signing identity (the certificate's name) and its team are secrets too: the repository
+          # and its public logs never name the account.
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
         run: |
           set -euo pipefail
-          if [[ -z "$MACOS_CSC_P12_BASE64" || -z "$APPLE_API_KEY_P8" || -z "$APPLE_API_KEY_ID_VALUE" || -z "$APPLE_API_ISSUER_VALUE" ]]; then
+          if [[ -z "$MACOS_CSC_P12_BASE64" || -z "$APPLE_API_KEY_P8" || -z "$APPLE_API_KEY_ID_VALUE" || -z "$APPLE_API_ISSUER_VALUE" || -z "$MACOS_SIGN_IDENTITY" ]]; then
             echo "macOS signing and App Store Connect API key secrets are required" >&2
             exit 1
           fi
@@ -199,7 +202,7 @@ jobs:
           {
             echo "APPLE_CERTIFICATE=$MACOS_CSC_P12_BASE64"
             echo "APPLE_CERTIFICATE_PASSWORD=$MACOS_CSC_KEY_PASSWORD"
-            echo "APPLE_SIGNING_IDENTITY=Developer ID Application: Heartie Technology Limited (X3FLP9863V)"
+            echo "APPLE_SIGNING_IDENTITY=$MACOS_SIGN_IDENTITY"
             echo "APPLE_API_KEY=$APPLE_API_KEY_ID_VALUE"
             echo "APPLE_API_ISSUER=$APPLE_API_ISSUER_VALUE"
             echo "APPLE_API_KEY_PATH=$api_key"
@@ -252,13 +255,15 @@ jobs:
         shell: bash
         env:
           TRIPLE: ${{ matrix.triple }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          MACOS_TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}
         run: |
           set -euo pipefail
           app="target/$TRIPLE/release/bundle/macos/Kition.app"
           codesign --verify --deep --strict --verbose=2 "$app"
           details="$(codesign --display --verbose=4 "$app" 2>&1)"
-          grep -Fq 'Authority=Developer ID Application: Heartie Technology Limited' <<<"$details"
-          grep -Fq 'TeamIdentifier=X3FLP9863V' <<<"$details"
+          grep -Fq "Authority=$MACOS_SIGN_IDENTITY" <<<"$details"
+          grep -Fq "TeamIdentifier=$MACOS_TEAM_ID" <<<"$details"
           printf '%s\n' "$details" | grep -E '^(Authority|TeamIdentifier)='
 
       - name: Upload desktop build outputs
