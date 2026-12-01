@@ -49,7 +49,11 @@ test('opens a scene in the Scene kit’s own editor, edits it, and saves it thro
     await page.mouse.click(viewport.x + viewport.width / 2, viewport.y + viewport.height / 2)
     await expect(outliner('Cube')).toHaveAttribute('data-selected', 'true')
     await expect(outliner('Ball')).not.toHaveAttribute('data-selected', 'true')
+    // Shift+D copies the cube and moves the copy with the pointer; Enter ends the move where it
+    // started, and only then is the copy part of the document (a save during the move holds the
+    // scene before it).
     await page.keyboard.press('Shift+D')
+    await page.keyboard.press('Enter')
     await expect(kit.getByTestId('scene-status')).toContainText('5 objects')
     await page.screenshot({ path: testInfo.outputPath('scene-embedded.png') })
 

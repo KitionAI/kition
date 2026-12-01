@@ -51,8 +51,8 @@ test('opens a drawing in the CAD kit’s own editor, draws in it, and saves it t
     await expect(kit.getByTestId('cad-unsaved')).toBeVisible()
 
     // A circle drawn with the ribbon's tool on the canvas.
-    await kit.getByTestId('cad-tool-circle').click()
-    await expect(kit.getByTestId('cad-tool-circle')).toHaveAttribute('aria-pressed', 'true')
+    await kit.getByTestId('cad-tool-circle.add').click()
+    await expect(kit.getByTestId('cad-tool-circle.add')).toHaveAttribute('aria-pressed', 'true')
     const region = (await kit.getByTestId('cad-canvas-region').boundingBox())!
     await page.mouse.click(region.x + region.width * 0.7, region.y + region.height * 0.4)
     await page.mouse.click(region.x + region.width * 0.7 + 30, region.y + region.height * 0.4)

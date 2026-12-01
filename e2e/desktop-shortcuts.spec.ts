@@ -9,7 +9,7 @@ test('desktop shortcuts keep select-all in inputs', async ({ page, baseURL }) =>
   const host = await installDesktopHost(page)
   try {
     await mockLocalWorkspaceApi(page)
-    await page.goto(new URL('/settings?section=providers', baseURL as string).toString(), { waitUntil: 'commit' })
+    await page.goto(new URL('/settings?section=models', baseURL as string).toString(), { waitUntil: 'commit' })
     await page.waitForLoadState('domcontentloaded')
     // The mocked workspace is empty, so its first run seeds the guide and then opens activation
     // over the page, a second or two in. It is skipped once it is there: opened later, between

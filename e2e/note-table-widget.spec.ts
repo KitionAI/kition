@@ -197,7 +197,8 @@ test('the Delete column menu item shows the warning colour', async ({ page, base
   await columnMenu(page, kit, 0)
   const deleteItem = kit.getByTestId('note-table-menu-item').filter({ hasText: 'Delete column' })
   await expect(deleteItem).toBeVisible()
-  await expect(deleteItem).toHaveClass(/is-warning/)
+  // Tessera's MenuItem marks the warning (danger) tone with `data-tone`.
+  await expect(deleteItem).toHaveAttribute('data-tone', 'danger')
 })
 
 test('arrow keys move through the column menu items, and Enter runs the selected one', async ({ page, baseURL, browserName }) => {
@@ -205,15 +206,16 @@ test('arrow keys move through the column menu items, and Enter runs the selected
   const { kit, saves } = await openTable(page, baseURL!, original)
   await columnMenu(page, kit, 1)
   const items = kit.getByTestId('note-table-menu-item')
-  await expect(kit.locator('[data-testid="note-table-menu-item"].is-selected')).toHaveCount(1)
-  await expect(items.nth(0)).toHaveClass(/is-selected/)
+  // Tessera's ContextMenu: the keyboard's selected item is the focused one.
+  await expect(kit.locator('[data-testid="note-table-menu-item"]:focus')).toHaveCount(1)
+  await expect(items.nth(0)).toBeFocused()
 
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('ArrowDown')
-  await expect(items.nth(2)).toHaveClass(/is-selected/)
+  await expect(items.nth(2)).toBeFocused()
   await page.keyboard.press('ArrowUp')
   // Insert column right.
-  await expect(items.nth(1)).toHaveClass(/is-selected/)
+  await expect(items.nth(1)).toBeFocused()
 
   await page.keyboard.press('Enter')
   await expect(kit.getByTestId('note-table-menu')).toHaveCount(0)
@@ -251,7 +253,7 @@ test('the column align menu items align every cell of the column', async ({ page
   const original = '| A | B | C |\n|---|---|---|\n| 1 | 2 | 3 |\n| x | y | z |\n'
   const { kit, saves } = await openTable(page, baseURL!, original)
   await columnMenu(page, kit, 1)
-  await kit.getByTestId('note-table-menu-item').filter({ hasText: 'Align center' }).dispatchEvent('mousedown')
+  await kit.getByTestId('note-table-menu-item').filter({ hasText: 'Align center' }).click()
   await expect(kit.getByTestId('note-table-menu')).toHaveCount(0)
   await expect.poll(async () => (await noteText(page)).split('\n')[1].split('|')[2]).toMatch(/^\s*:-+:\s*$/)
 

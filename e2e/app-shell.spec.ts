@@ -420,9 +420,9 @@ test.describe('app shell navigation', () => {
   })
 
   for (const [section, expected] of [
-    ['providers', 'AI Providers'],
-    ['demos', 'General'],
-    ['advanced', 'Developer'],
+    ['models', 'AI Providers'],
+    ['general', 'General'],
+    ['developer', 'Developer'],
     ['runtime', 'Data'],
     ['account', 'Account'],
     ['shortcuts', 'General'],
@@ -434,7 +434,7 @@ test.describe('app shell navigation', () => {
       await page.goto(`/settings?section=${section}`)
       await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
       await expect(page.locator('.settings-nav-button.is-active')).toHaveText(expected)
-      if (section === 'runtime' || section === 'advanced') {
+      if (section === 'runtime' || section === 'developer') {
         await expect(page.getByRole('button', { name: 'Advanced', exact: true })).toHaveAttribute('aria-expanded', 'true')
       }
     })

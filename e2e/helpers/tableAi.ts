@@ -86,5 +86,5 @@ export async function recordMenu(kit: FrameLocator, row = 0) {
   const position = { x: 145, y: 48 + row * 33 }
   await stage(kit).click({ position })
   await stage(kit).click({ position, button: 'right' })
-  await expect(kit.getByRole('button', { name: 'Duplicate record' })).toBeVisible()
+  await expect(kit.getByRole('menuitem', { name: 'Duplicate record' })).toBeVisible()
 }

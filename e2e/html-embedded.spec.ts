@@ -125,13 +125,13 @@ test('preserves unsaved source when disk changes', async ({ page, baseURL }) => 
     await expect(kit.getByTestId('html-unsaved')).toBeVisible()
     const disk = '<!doctype html><p>Changed on disk</p>'
     await writeFile(join(host.root, 'Conflict.html'), disk)
-    await expect(kit.getByTestId('html-conflict')).toBeVisible({ timeout: 15_000 })
+    await expect(kit.getByTestId('html-file-changed')).toBeVisible({ timeout: 15_000 })
     await expect(source).toHaveValue(edited)
     await kit.getByTestId('html-save').click()
-    await expect(kit.getByTestId('html-conflict')).toBeVisible()
+    await expect(kit.getByTestId('html-file-changed')).toBeVisible()
     expect(saves).toHaveLength(0)
     await kit.getByTestId('html-keep-mine').click()
-    await expect(kit.getByTestId('html-conflict')).toHaveCount(0)
+    await expect(kit.getByTestId('html-file-changed')).toHaveCount(0)
     await kit.getByTestId('html-save').click()
     await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe(edited)
   } finally {

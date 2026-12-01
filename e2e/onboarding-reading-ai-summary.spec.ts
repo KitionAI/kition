@@ -34,7 +34,7 @@ test('AI-SCENE-004: the Reading Tracker summarizes the asked row once, keeps the
     expect(requests).toHaveLength(0)
 
     await recordMenu(kit, 0)
-    await kit.getByRole('button', { name: 'Regenerate AI fields' }).click()
+    await kit.getByRole('menuitem', { name: 'Regenerate AI fields' }).click()
     await expect.poll(() => requests.length, { timeout: 30_000 }).toBe(1)
     expect(requests[0]).toMatchObject({ purpose: 'ai-field', output: 'text', runtimeModel: expect.objectContaining({ model_name: 'gpt-test' }) })
     const prompt = promptText(requests[0])
@@ -44,12 +44,12 @@ test('AI-SCENE-004: the Reading Tracker summarizes the asked row once, keeps the
 
     // A rerun replaces the cell once rather than appending to it.
     await recordMenu(kit, 0)
-    await kit.getByRole('button', { name: 'Regenerate AI fields' }).click()
+    await kit.getByRole('menuitem', { name: 'Regenerate AI fields' }).click()
     await expect.poll(() => requests.length, { timeout: 30_000 }).toBe(2)
 
     // A model that times out says so and leaves the summary it had.
     await recordMenu(kit, 0)
-    await kit.getByRole('button', { name: 'Regenerate AI fields' }).click()
+    await kit.getByRole('menuitem', { name: 'Regenerate AI fields' }).click()
     await expect(kit.getByText(/took too long to answer/)).toBeVisible({ timeout: 30_000 })
     expect(requests).toHaveLength(3)
 
@@ -65,7 +65,7 @@ test('AI-SCENE-004: the Reading Tracker summarizes the asked row once, keeps the
 
     // The cell can be retried after the timeout.
     await recordMenu(kit, 0)
-    await kit.getByRole('button', { name: 'Regenerate AI fields' }).click()
+    await kit.getByRole('menuitem', { name: 'Regenerate AI fields' }).click()
     await expect.poll(() => requests.length, { timeout: 30_000 }).toBe(4)
     await kit.getByTestId('table-save').click()
     await expect(kit.getByTestId('table-unsaved')).toHaveCount(0, { timeout: 30_000 })

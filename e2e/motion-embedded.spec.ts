@@ -32,7 +32,7 @@ test('opens a motion project in the Motion kit’s own editor, animates it, and 
   test.setTimeout(180_000)
   const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Intro.kmotion', await introFixture())
   try {
-    await expect(kit.getByTestId('motion-status')).toContainText('1 layers', { timeout: 60_000 })
+    await expect(kit.getByTestId('motion-status')).toContainText('1 layer', { timeout: 60_000 })
     await expect(kit.getByTestId('motion-menu-Composition')).toHaveText('Composition')
     await expect(page.getByTestId('kit-opening')).toHaveCount(0)
 
@@ -46,14 +46,17 @@ test('opens a motion project in the Motion kit’s own editor, animates it, and 
     await expect(kit.getByTestId('motion-unsaved')).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('motion-embedded.png') })
 
-    // Rendering writes an MP4 beside the project, as a new file (host/write, export).
+    // Rendering writes an MP4 beside the project, as a new file (host/write, export), named after the
+    // composition ('Comp 1'). Render opens the export dialog; its Render button renders with the
+    // defaults (whole composition, MP4).
     await kit.getByTestId('motion-render').click()
-    await expect.poll(() => saves.map((save) => save.path), { timeout: 120_000 }).toContain('Intro.mp4')
+    await kit.getByTestId('motion-export-dialog-ok').click()
+    await expect.poll(() => saves.map((save) => save.path), { timeout: 120_000 }).toContain('Comp 1.mp4')
 
     await kit.getByTestId('motion-save').click()
     await expect(kit.getByTestId('motion-unsaved')).toHaveCount(0)
     expect(saves.map((save) => save.path)).toContain('Intro.kmotion')
-    if (canReadBlobBodies(browserName)) expect(saves.find((save) => save.path === 'Intro.mp4')!.bytes.subarray(4, 8).toString()).toBe('ftyp')
+    if (canReadBlobBodies(browserName)) expect(saves.find((save) => save.path === 'Comp 1.mp4')!.bytes.subarray(4, 8).toString()).toBe('ftyp')
   } finally {
     await host.dispose()
   }
@@ -71,7 +74,7 @@ test('keeps a motion project’s replica across a save and a reopen, and opens a
     return openTreeFile(page, name)
   }
   try {
-    await expect(kit.getByTestId('motion-status')).toContainText('1 layers', { timeout: 60_000 })
+    await expect(kit.getByTestId('motion-status')).toContainText('1 layer', { timeout: 60_000 })
     // A new text layer, then save.
     await kit.getByTestId('motion-new-layer').click()
     await kit.getByTestId('motion-new-text').click()
@@ -97,7 +100,7 @@ test('keeps a motion project’s replica across a save and a reopen, and opens a
     // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new replica.
     await fs.writeFile(path.join(host.root, name), await introFixture())
     const changed = await reopen()
-    await expect(changed.getByTestId('motion-status')).toContainText('1 layers', { timeout: 60_000 })
+    await expect(changed.getByTestId('motion-status')).toContainText('1 layer', { timeout: 60_000 })
     await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
     expect(await replicaVersion(page, name)).not.toBe(saved)
   } finally {

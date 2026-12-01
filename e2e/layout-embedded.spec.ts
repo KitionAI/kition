@@ -24,6 +24,8 @@ test('opens a layout in the Layout kit’s own editor, edits it there, and saves
   try {
     await expect(kit.getByTestId('layout-status')).toHaveText('1 page', { timeout: 60_000 })
     await expect(kit.getByTestId('layout-menu-Layout')).toHaveText('Layout')
+    // In a frame narrower than 1360 px the dock is one column: Pages and Layers share a tab group.
+    await kit.getByTestId('layout-dock-tab-pages').click()
     await expect(kit.getByTestId('layout-spread-0')).toBeVisible()
     await expect(page.getByTestId('kit-opening')).toHaveCount(0)
 
@@ -31,6 +33,7 @@ test('opens a layout in the Layout kit’s own editor, edits it there, and saves
     await kit.getByTestId('layout-add-page').click()
     await expect(kit.getByTestId('layout-status')).toHaveText('2 pages')
     await expect(kit.getByTestId('layout-unsaved')).toBeVisible()
+    await kit.getByTestId('layout-dock-tab-layers').click()
     await kit.getByTestId('layout-new-layer').click()
     await expect(kit.getByTestId('layout-layers').getByText('Layer 2')).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('layout-embedded.png') })

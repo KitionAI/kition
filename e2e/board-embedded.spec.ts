@@ -35,7 +35,7 @@ test('opens a board in the Board kit’s own editor, draws on it, and saves it t
   test.setTimeout(120_000)
   const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Plan.kboard', await planFixture())
   try {
-    await expect(kit.getByTestId('board-status')).toContainText('1 elements', { timeout: 60_000 })
+    await expect(kit.getByTestId('board-status')).toContainText('1 element', { timeout: 60_000 })
     await expect(page.getByTestId('kit-opening')).toHaveCount(0)
 
     // Draw a rectangle with the shape tool, in an empty part of the view.

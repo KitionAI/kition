@@ -76,7 +76,7 @@ const stage = (kit: FrameLocator) => kit.locator('.data-inline-grid-canvas [data
 async function recordMenu(kit: FrameLocator) {
   await stage(kit).click({ position: { x: 145, y: 48 } })
   await stage(kit).click({ position: { x: 145, y: 48 }, button: 'right' })
-  await expect(kit.getByRole('button', { name: 'Duplicate record' })).toBeVisible()
+  await expect(kit.getByRole('menuitem', { name: 'Duplicate record' })).toBeVisible()
 }
 
 test('the Table kit is packaged with Kition', () => {
@@ -194,7 +194,7 @@ test('a host write reaches the open table live, keeps the person’s unsaved edi
 
     // The person duplicates the record: an unsaved edit of their own.
     await recordMenu(kit)
-    await kit.getByRole('button', { name: 'Duplicate record' }).click()
+    await kit.getByRole('menuitem', { name: 'Duplicate record' }).click()
     await expect(records(kit)).toContainText('2 records')
     await expect(kit.getByTestId('table-unsaved')).toBeVisible()
 
@@ -213,7 +213,7 @@ test('a host write reaches the open table live, keeps the person’s unsaved edi
 
     // The person's model answers the AI field (host/generate), through the runtime.
     await recordMenu(kit)
-    await kit.getByRole('button', { name: 'Regenerate AI fields' }).click()
+    await kit.getByRole('menuitem', { name: 'Regenerate AI fields' }).click()
     await expect.poll(() => generated.length, { timeout: 30_000 }).toBe(1)
     expect(generated[0]).toMatchObject({ purpose: 'ai-field', output: 'text', runtimeModel: expect.objectContaining({ model_name: 'gpt-test', provider_type: 'openai' }) })
     expect(JSON.stringify(generated[0].messages)).toContain('Write a tagline')
@@ -238,7 +238,7 @@ test('Kition serves no design action, so the record menu offers none (host/actio
   try {
     await expect(records(kit)).toContainText('1 record', { timeout: 60_000 })
     await recordMenu(kit)
-    await expect(kit.getByRole('button', { name: 'Create design from record' })).toHaveCount(0)
+    await expect(kit.getByRole('menuitem', { name: 'Create design from record' })).toHaveCount(0)
   } finally {
     await host.dispose()
   }
