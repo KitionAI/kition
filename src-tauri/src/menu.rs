@@ -1,4 +1,4 @@
-//! The native application menu. Windows has none, matching earlier releases.
+//! The native application menu.
 
 use tauri::menu::{AboutMetadataBuilder, Menu, MenuEvent, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Runtime};
@@ -13,9 +13,6 @@ pub const QUIT: &str = "quit";
 const RELOAD_WINDOW: &str = "reload-window";
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
-    if cfg!(windows) {
-        return Ok(None);
-    }
     let macos = cfg!(target_os = "macos");
     let menu = Menu::new(app)?;
     if macos {
@@ -46,6 +43,19 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
                 )
                 .build()?,
         )?;
+    }
+    menu.append(
+        &SubmenuBuilder::with_id(app, "file", "File")
+            .item(
+                &MenuItemBuilder::with_id("file.saveAs", "Save As…")
+                    .enabled(false)
+                    .accelerator("CmdOrCtrl+Shift+S")
+                    .build(app)?,
+            )
+            .build()?,
+    )?;
+    if cfg!(windows) {
+        return Ok(Some(menu));
     }
     menu.append(
         &SubmenuBuilder::new(app, "Edit")
@@ -92,6 +102,9 @@ pub enum MenuAction {
 
 pub fn action(event: &MenuEvent) -> Option<MenuAction> {
     let id = event.id().as_ref();
+    if id == "file.saveAs" {
+        return Some(MenuAction::Renderer("file.saveAs"));
+    }
     if id == NAVIGATE_SETTINGS {
         return Some(MenuAction::Renderer(NAVIGATE_SETTINGS));
     }
@@ -107,4 +120,27 @@ pub fn action(event: &MenuEvent) -> Option<MenuAction> {
 
 pub fn emit_renderer_action<R: Runtime>(app: &AppHandle<R>, action: &str) {
     let _ = app.emit(MENU_EVENT, serde_json::json!({ "action": action }));
+}
+
+#[tauri::command]
+pub fn set_save_as_enabled(
+    app: AppHandle,
+    enabled: bool,
+    file_label: String,
+    save_as_label: String,
+) -> Result<(), String> {
+    if let Some(file) = app.menu().and_then(|menu| menu.get("file"))
+        && let Some(submenu) = file.as_submenu()
+        && let Some(item) = submenu.get("file.saveAs")
+        && let Some(row) = item.as_menuitem()
+    {
+        submenu
+            .set_text(file_label)
+            .map_err(|error| error.to_string())?;
+        row.set_text(save_as_label)
+            .map_err(|error| error.to_string())?;
+        row.set_enabled(enabled)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }

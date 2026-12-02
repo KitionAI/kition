@@ -37,6 +37,7 @@ tauri-plugin-updater = "2"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 gethostname = "1"
+whoami = { version = "1.6", default-features = false }
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 notify = "8"

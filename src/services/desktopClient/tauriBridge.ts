@@ -3,6 +3,8 @@
  * method maps to one native command, so the rest of the renderer keeps using
  * the same bridge contract it always has.
  */
+import { createKitStrings } from '@kition/sdk/editor'
+import { getI18nInstance } from '@/i18n'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -45,6 +47,13 @@ export function createTauriBridge(
     call(name, args).then((value) => value as T, (error: unknown) => { throw asError(error) })
   const request = (name: string) => (payload?: unknown) => command(name, { request: payload ?? null })
 
+  let saveAsEnabled = false
+  const setSaveAsEnabled = (enabled: boolean) => {
+    saveAsEnabled = enabled
+    const t = createKitStrings({}, getI18nInstance().language)
+    return command<void>('set_save_as_enabled', { enabled, fileLabel: t('commonFile'), saveAsLabel: t('saveFileAs') })
+  }
+
   return {
     shell: 'tauri' as const,
     backendOrigin: globals.backendOrigin,
@@ -52,6 +61,9 @@ export function createTauriBridge(
     updatesEvent: DESKTOP_UPDATES_EVENT,
     documentExternalChangeEvent: DESKTOP_DOCUMENT_EXTERNAL_CHANGE_EVENT,
     documentStoreAccessEvent: DESKTOP_DOCUMENT_STORE_ACCESS_EVENT,
+    SetSaveAsEnabled: setSaveAsEnabled,
+    RefreshFileMenu: () => setSaveAsEnabled(saveAsEnabled),
+    LocalDisplayName: () => command<string>('local_display_name'),
     DesktopInfo: () => command('desktop_info'),
     BackendStatus: () => command('backend_status'),
     RetryBackendStart: () => command('retry_backend_start'),
@@ -111,8 +123,10 @@ export function createTauriBridge(
     ChooseFilesToImport: () => command('choose_files_to_import'),
     ChooseKitFiles: request('choose_kit_files'),
     // The file as the raw body; the chosen place's token in a header.
-    WriteChosenFile: (token: string, bytes: Uint8Array) =>
-      call('write_chosen_file', bytes, { headers: { 'kition-chosen-file': token } }).then((written) => written === true, (error: unknown) => { throw asError(error) }),
+    WriteChosenFile: (token: string, bytes: Uint8Array, keepForReveal?: boolean) =>
+      call('write_chosen_file', bytes, { headers: { 'kition-chosen-file': token, ...(keepForReveal ? { 'kition-reveal-receipt': '1' } : {}) } }).then((written) => written === true, (error: unknown) => { throw asError(error) }),
+    RevealChosenFile: (token: string) => command<boolean>('reveal_chosen_file', { token }),
+    ForgetChosenFiles: (tokens: string[]) => command<void>('forget_chosen_files', { tokens }),
     RevealWorkspaceFolder: request('reveal_workspace_folder'),
     ChooseWorkspaceFolder: () => command('choose_workspace_folder'),
     SetWorkspaceFolder: request('set_workspace_folder'),
@@ -211,6 +225,10 @@ function installLeaveGuard(bridge: ReturnType<typeof createTauriBridge>) {
     })
     .catch((error: unknown) => console.warn('[desktop] could not watch the window closing', error))
   bridge.EventsOn(bridge.menuEvent, (payload: { action?: string } | null) => {
+    if (payload?.action === 'file.saveAs') {
+      window.dispatchEvent(new Event('kition:workspace:save-as'))
+      return
+    }
     const leave = LEAVE_MENU_ACTIONS[payload?.action ?? '']
     if (!leave) return
     void mayLeaveDesktop(leave).then((may) => (may ? bridge.WindowAction(leave) : undefined))
@@ -223,6 +241,9 @@ export function installTauriBridge() {
   if (globals?.shell !== 'tauri') return
   const bridge = createTauriBridge(globals)
   window.kitionDesktop = bridge
+  const refreshMenu = () => { void bridge.RefreshFileMenu().catch((error: unknown) => console.warn('[desktop] could not update the File menu', error)) }
+  refreshMenu()
+  getI18nInstance().on('languageChanged', refreshMenu)
   installWindowDragging()
   installDevtoolsShortcut(bridge)
   installLeaveGuard(bridge)

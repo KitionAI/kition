@@ -7,6 +7,8 @@ import type { AgentLocalSource } from '@/types/agentLocalSource'
 type KitionDesktopBridge = {
   shell?: string
   backendOrigin?: string
+  SetSaveAsEnabled?: (enabled: boolean) => Promise<void>
+  LocalDisplayName?: () => Promise<string>
   DesktopInfo?: () => Promise<DesktopInfo>
   BackendStatus?: () => Promise<DesktopBackendStatus>
   RetryBackendStart?: () => Promise<DesktopBackendStatus>
@@ -73,7 +75,9 @@ type KitionDesktopBridge = {
   /** The system's file dialog for a kit's `files/pick` (KitFiles 1.2 FA6), starting in the workspace. */
   ChooseKitFiles?: (request: KitFilesChooseRequest) => Promise<KitFilesChooseResponse>
   /** Writes a file to the place outside the workspace the person chose in `ChooseKitFiles` (its token), once. */
-  WriteChosenFile?: (token: string, bytes: Uint8Array) => Promise<boolean>
+  WriteChosenFile?: (token: string, bytes: Uint8Array, keepForReveal?: boolean) => Promise<boolean>
+  RevealChosenFile?: (token: string) => Promise<boolean>
+  ForgetChosenFiles?: (tokens: string[]) => Promise<void>
   RevealWorkspaceFolder?: (request?: Partial<WorkspaceDocumentPathRequest>) => Promise<string>
   ChooseWorkspaceFolder?: () => Promise<WorkspaceDocumentListResponse | null>
   SetWorkspaceFolder?: (request: WorkspaceFolderRequest) => Promise<WorkspaceDocumentListResponse>

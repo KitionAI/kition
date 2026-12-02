@@ -14,6 +14,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
+use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
 
 use crate::desktop::{Desktop, MAIN_WINDOW, blocking};
@@ -26,6 +27,38 @@ type CommandResult<T = Value> = Result<T, String>;
 fn chosen_places() -> &'static Mutex<HashMap<String, PathBuf>> {
     static PLACES: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
     PLACES.get_or_init(Mutex::default)
+}
+
+/// Read-only receipts for exports, released when their editor closes.
+fn written_places() -> &'static Mutex<HashMap<String, PathBuf>> {
+    static PLACES: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
+    PLACES.get_or_init(Mutex::default)
+}
+
+#[tauri::command]
+pub fn reveal_chosen_file(app: AppHandle, token: String) -> CommandResult<bool> {
+    let path = written_places()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&token)
+        .cloned();
+    let Some(path) = path.filter(|path| path.is_file()) else {
+        return Ok(false);
+    };
+    app.opener()
+        .reveal_item_in_dir(path)
+        .map_err(|error| error.to_string())?;
+    Ok(true)
+}
+
+#[tauri::command]
+pub fn forget_chosen_files(tokens: Vec<String>) {
+    let mut places = written_places()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    for token in tokens {
+        places.remove(&token);
+    }
 }
 
 /// `path` as a workspace path (`/`-separated, relative to `root`), or `None` when it is outside the
@@ -183,7 +216,21 @@ pub async fn write_chosen_file(request: tauri::ipc::Request<'_>) -> CommandResul
         .remove(token)
         .ok_or_else(|| "this place was not chosen, or was written already".to_owned())?;
     let bytes = bytes.clone();
-    blocking(move || write_atomically(&place, &bytes)).await?;
+    let receipt = request
+        .headers()
+        .contains_key("kition-reveal-receipt")
+        .then(|| token.to_owned());
+    blocking(move || {
+        write_atomically(&place, &bytes)?;
+        if let Some(token) = receipt {
+            written_places()
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(token, place);
+        }
+        Ok(())
+    })
+    .await?;
     Ok(true)
 }
 

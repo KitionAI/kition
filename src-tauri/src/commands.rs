@@ -179,6 +179,19 @@ pub async fn submit_feedback(state: State<'_, Desktop>, request: Option<Value>) 
     feedback::submit(&state.http(), &portal_base_url(), &req(request)).await
 }
 
+/// The name configured on this system account, for the author of a document comment.
+#[tauri::command]
+pub async fn local_display_name() -> CommandResult<String> {
+    blocking(|| {
+        let full_name = whoami::fallible::realname().unwrap_or_default();
+        if !full_name.trim().is_empty() {
+            return Ok(full_name);
+        }
+        whoami::fallible::username()
+    })
+    .await
+}
+
 // --- Files and clipboard ------------------------------------------------
 
 fn backend_public_base_url(state: &Desktop) -> String {
