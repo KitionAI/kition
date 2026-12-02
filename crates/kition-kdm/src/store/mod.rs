@@ -839,7 +839,12 @@ impl Store {
     /// [`Store::apply_all`] for operations from another replica: each checked against the schema
     /// on the state it applies to ([`check::checked`]) before it applies.
     pub(crate) fn apply_all_checked(&mut self, ops: Vec<Op>, schema: &Schema) -> Result<Vec<Op>> {
-        self.apply_each(ops, schema, |store, op| check::checked(op, store, schema).and_then(|op| store.apply(op, schema)))
+        self.apply_each(ops, schema, |store, op| store.apply_checked(op, schema))
+    }
+
+    pub(crate) fn apply_checked(&mut self, op: Op, schema: &Schema) -> Result<Op> {
+        let op = check::checked(op, self, schema)?;
+        self.apply(op, schema)
     }
 
     /// Applies `ops` in order with `apply`, each answer in its operation's place (no second list of
@@ -911,8 +916,11 @@ impl Store {
                 let end = index.saturating_add(count).min(held.len());
                 (index < end).then(|| Op::TextDelete { id, field, index, count: end - index, was })
             }
-            Op::TextMark { id, field, start, end, key, value, was } => {
+            Op::TextMark { id, field, start, end, key, value, mut was } => {
                 let Some(Field::Text(held)) = self.object(&id)?.get(&field) else { return None };
+                if end > held.len() {
+                    transform::map_mark_segments(&mut was, |at| at.min(held.len()));
+                }
                 let end = end.min(held.len());
                 (start < end).then_some(Op::TextMark { id, field, start, end, key, value, was })
             }

@@ -1,4 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/src/tx.rs by scripts/sync-kit-host.mjs; change it there, not here.
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value};
@@ -7,10 +8,10 @@ use crate::overlay::{ListEdit, ListState, Overlay, TreeState};
 use crate::read;
 use crate::store::op::{Name, Op};
 use crate::store::scalar::Scalar;
-use crate::store::text::Text;
+use crate::store::text::{Marks, Text};
 use crate::store::{Field, Object, Store};
 use crate::value::canonical;
-use crate::{FieldDef, FieldKind, KdmError, NodeRef, ObjectId, Result, Schema, TextRun};
+use crate::{Expand, FieldDef, FieldKind, KdmError, NodeRef, ObjectId, Result, Schema, TextRun};
 
 /// The form of an object id a host chooses (generated ids are UUID v7, which also match).
 const OBJECT_ID_PATTERN: &str = "[A-Za-z0-9][A-Za-z0-9:_-]{0,127}";
@@ -275,13 +276,55 @@ impl<'a> Tx<'a> {
     /// Inserts `content` at `index`, counted in Unicode scalar values.
     pub fn text_insert(&mut self, id: &ObjectId, field: &str, index: usize, content: &str) -> Result<()> {
         let name = self.container_field(id, field, FieldKind::Text)?;
+        self.insert_text(id, name, index, content, None)
+    }
+
+    /// Batch insertion at the start of a text also takes marks which expand after
+    /// from its first character. Explicit attributes replace all inherited marks.
+    pub(crate) fn batch_text_insert(
+        &mut self,
+        id: &ObjectId,
+        field: &str,
+        index: usize,
+        content: &str,
+        attributes: Option<&Map<String, Value>>,
+    ) -> Result<()> {
+        let name = self.container_field(id, field, FieldKind::Text)?;
+        let (_, _, def) = self.field(id, name)?;
+        let marks = match attributes {
+            Some(attributes) => {
+                let mut marks = Marks::new();
+                for (key, value) in attributes {
+                    self.check_mark(id, name, key, value)?;
+                    marks.insert(key.clone(), canonical(value.clone()));
+                }
+                Some(marks)
+            }
+            None if index == 0 && !def.marks.is_empty() => {
+                let text = self.staged_text(id, name)?;
+                let marks = text
+                    .as_ref()
+                    .and_then(|text| text.marks_at(0))
+                    .into_iter()
+                    .flatten()
+                    .filter(|(key, _)| def.marks.get(*key).is_some_and(|mark| mark.expand != Expand::None))
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect();
+                Some(marks)
+            }
+            None => None,
+        };
+        self.insert_text(id, name, index, content, marks)
+    }
+
+    fn insert_text(&mut self, id: &ObjectId, name: &'a str, index: usize, content: &str, marks: Option<Marks>) -> Result<()> {
         let len = self.text_length(id, name)?;
         if index > len {
             return Err(KdmError::OutOfRange { index, len });
         }
         self.overlay.texts.insert((id.clone(), name), len.saturating_add(content.chars().count()));
         let field = self.name(name);
-        self.ops.push(Op::TextInsert { id: id.clone(), field, index, text: content.to_owned(), marks: None });
+        self.ops.push(Op::TextInsert { id: id.clone(), field, index, text: content.to_owned(), marks });
         Ok(())
     }
 
@@ -328,6 +371,16 @@ impl<'a> Tx<'a> {
     /// JSON and not `null` (remove a mark with [`Tx::text_unmark`]). An empty range changes
     /// nothing.
     pub fn text_mark(&mut self, id: &ObjectId, field: &str, start: usize, end: usize, key: &str, value: Value) -> Result<()> {
+        let (name, key) = self.check_mark(id, field, key, &value)?;
+        if !self.mark_range(id, name, start, end)? {
+            return Ok(());
+        }
+        let field = self.name(name);
+        self.ops.push(Op::TextMark { id: id.clone(), field, start, end, key: key.to_owned(), value: canonical(value), was: Vec::new() });
+        Ok(())
+    }
+
+    fn check_mark(&self, id: &ObjectId, field: &str, key: &str, value: &Value) -> Result<(&'a str, &'a str)> {
         let (name, key) = self.mark_key(id, field, key)?;
         if value.is_null() {
             let (ty, _, _) = self.field(id, field)?;
@@ -338,16 +391,11 @@ impl<'a> Tx<'a> {
             });
         }
         let (ty, _, _) = self.field(id, field)?;
-        nesting_refusal(ty, name, &value)?;
-        if let Some(reason) = crate::schema::unportable(&value) {
+        nesting_refusal(ty, name, value)?;
+        if let Some(reason) = crate::schema::unportable(value) {
             return Err(KdmError::InvalidValue { ty: ty.to_owned(), field: name.to_owned(), reason: format!("mark `{key}` {reason}") });
         }
-        if !self.mark_range(id, name, start, end)? {
-            return Ok(());
-        }
-        let field = self.name(name);
-        self.ops.push(Op::TextMark { id: id.clone(), field, start, end, key: key.to_owned(), value: canonical(value), was: Vec::new() });
-        Ok(())
+        Ok((name, key))
     }
 
     /// Removes mark `key` from the characters `start..end` of a text field. Characters without
@@ -738,7 +786,7 @@ impl<'a> Tx<'a> {
     /// transaction's insertions, deletions and marks replayed on a copy, as the store applies them
     /// (an insertion without marks takes its neighbours' by their `expand`). `None` when the field
     /// holds no text and the transaction wrote none.
-    fn staged_text(&self, id: &ObjectId, name: &'a str) -> Result<Option<Text>> {
+    fn staged_text(&self, id: &ObjectId, name: &'a str) -> Result<Option<Cow<'_, Text>>> {
         let ty = self.type_of(id)?;
         let committed = if self.overlay.is_created(id) { None } else { read::text(self.store, self.schema, id, name)? };
         let ours = |op_id: &ObjectId, field: &str| op_id == id && field == name;
@@ -746,7 +794,7 @@ impl<'a> Tx<'a> {
             Op::TextInsert { id, field, .. } | Op::TextDelete { id, field, .. } | Op::TextMark { id, field, .. } => ours(id, field),
             _ => false,
         });
-        let Some(first) = ops.next() else { return Ok(committed.cloned()) };
+        let Some(first) = ops.next() else { return Ok(committed.map(Cow::Borrowed)) };
         let mut text = committed.cloned().unwrap_or_default();
         for op in std::iter::once(first).chain(ops) {
             match op {
@@ -766,7 +814,7 @@ impl<'a> Tx<'a> {
                 _ => {}
             }
         }
-        Ok(Some(text))
+        Ok(Some(Cow::Owned(text)))
     }
 
     /// The schema's names of a text field and of one of its declared mark keys.

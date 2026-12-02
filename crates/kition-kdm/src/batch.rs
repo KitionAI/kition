@@ -1115,7 +1115,11 @@ fn apply(
             let (id, field) = text_field(tx, schema, names, index, &id, str_field(index, op, "field")?, name)?;
             let field = field.as_str();
             guard(tx, schema, names, index, &id, Some(field))?;
-            tx.text_insert(&id, field, usize_field(index, op, "index")?, str_field(index, op, "text")?).map_err(kdm)?;
+            let attributes = op
+                .get("attributes")
+                .map(|value| value.as_object().ok_or_else(|| BatchError::op(index, "attributes must be an object")))
+                .transpose()?;
+            tx.batch_text_insert(&id, field, usize_field(index, op, "index")?, str_field(index, op, "text")?, attributes).map_err(kdm)?;
             Ok(Value::Null)
         }
         "text.delete" => {

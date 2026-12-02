@@ -15,10 +15,20 @@
 //   node scripts/sync-kit-host.mjs --check  fail when the copy differs (skipped without kition-sdk)
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import { execFileSync } from 'node:child_process'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
-const sdk = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
+const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
+// Rust sources and protocol schemas paired with @kitionstage/sdk@0.1.1-stage.13.
+const revision = '18b4640be9aeb7e8521ddf4a1bd01e5e410e81a6'
+let sdk = checkout
+if (fs.existsSync(path.join(checkout, '.git'))) {
+  sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
+  process.on('exit', () => fs.rmSync(sdk, { recursive: true, force: true }))
+  const archive = execFileSync('git', ['archive', revision, 'crates', 'schemas', 'examples/extensions/title-case', 'cases/regressions/issue-live-plan-state/steps.json', '.clippy.toml', '.rustfmt.toml'], { cwd: checkout, maxBuffer: 64 << 20 })
+  execFileSync('tar', ['-x', '-C', sdk], { input: archive })
+}
 const header = (source) => `// Copied from kition-sdk ${source} by scripts/sync-kit-host.mjs; change it there, not here.\n`
 // Kition denies unwrap and expect in its own code; kition-sdk does not, and its copied crates
 // follow its lints: each crate root (a library, a program, a test) allows them, but for a lint
@@ -147,6 +157,7 @@ ${dependencies}`
 const rustKitCrates = ['crates/kition-kit-process-protocol', 'crates/kition-kit-host', 'crates/kition-kit-mock', 'crates/kition-kits']
 const schemaPlace = (text) =>
   text
+    .replaceAll('../../../cases/regressions/issue-live-plan-state/steps.json', 'fixtures/live-plan-state.json')
     .replaceAll('../../../schemas/', '../../../contracts/kit/')
     .replaceAll('/../../schemas/', '/../../contracts/kit/')
     .replaceAll('`schemas/kit-process-protocol.schema.json`', '`contracts/kit/kit-process-protocol.schema.json`')
@@ -168,6 +179,8 @@ rustSkipped.add('crates/kition-kits/tests/hosts.rs')
 // Kition's cases also run it on the kits Kition ships (the Design kit's previews, exports, object
 // model, and linked libraries among them), with these fixtures.
 rustSkipped.add('crates/kition-kits/tests/sdk_kits.rs')
+// The copied live editor test reads this command sequence.
+files.push({ source: 'cases/regressions/issue-live-plan-state/steps.json', out: 'crates/kition-kits/tests/fixtures/live-plan-state.json', binary: true })
 const kitionOwned = new Set([
   'crates/kition-kits/tests/sdk_kits.rs',
   ...[

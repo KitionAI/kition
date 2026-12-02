@@ -312,6 +312,7 @@ pub(crate) enum Unavailable {
     History,
     Place,
     State,
+    Plan,
     Input,
     ContentBasis,
     Content,
@@ -329,6 +330,7 @@ impl Unavailable {
             Self::History => "Change history unavailable: the server cannot reconstruct the changes since the basis",
             Self::Place => "Place basis unavailable: the objects, order or content at the held place cannot be compared",
             Self::State => "Editor state unavailable: the state this command reads cannot be compared with its basis",
+            Self::Plan => "Premise plan unavailable: the kit could not establish the document after an earlier step",
             Self::Input => "External input basis unavailable: a consumed input has no comparable observed fingerprint",
             Self::ContentBasis => "Content basis unavailable: the complete prior field value was not retained or cannot be reconstructed",
             Self::Content => "Content comparison unavailable: the kit cannot compare the held region, or its historical blob bytes are unavailable",
@@ -412,9 +414,23 @@ fn id_text(value: &Value) -> Option<String> {
 const DEFAULT_NOUNS: [&str; 2] = ["slide", "page"];
 
 impl Premises {
-    pub(crate) fn reads_state(&self) -> bool {
-        !self.state.is_empty()
+    pub(crate) fn first_state_read(&self) -> Option<&str> {
+        self.state.first().map(String::as_str)
     }
+
+    pub(crate) fn state_conflict(&self, field: &str) -> Conflict {
+        let mut conflict = Conflict::unknown().because(Unavailable::State);
+        let Some(step) = self.steps.iter().find(|step| step.state.contains(field)) else { return conflict };
+
+        let index = step.ask.step;
+        let command = &step.ask.command;
+        let detail = format!(
+            "step {index} `{command}` reads `{field}` without a comparable editor state. Name the target or context explicitly when supported. To use the current editor state, split this step into its own call without a basis"
+        );
+        conflict.place = Some(json!({"step":index,"command":command,"state":field,"unknown":detail}));
+        conflict
+    }
+
     /// A command's parameters: the declared target parameter's ids are targets (into `ids`, with
     /// what the command needs of them). Other parameters hold ids only at schema-declared
     /// reference positions; ordinary values never infer a reference from their spelling.
@@ -520,10 +536,22 @@ impl Premises {
             let given_targets =
                 declared.and_then(|acts| acts.targets.as_ref()).and_then(|(param, _)| step.get("params")?.get(param)).filter(|ids| !ids.is_null());
             if let Some(acts) = declared {
+                // The part is named by the step's `at.part` or the run's `target`, by a parameter
+                // that names it (`"x-khp-part": "value"`, Slide's `onSlide`), or by target ids
+                // that name their own part (`"x-khp-part": "ids"`, Slide's `shape:<guid>`).
+                let part_param = acts.parts.iter().any(|name| params.get(name).is_some_and(|value| !value.is_null()));
+                let part_ids = acts.targets_name_part && {
+                    let ids: Vec<&Value> = match given_targets.or_else(|| step.get("on")) {
+                        Some(Value::Array(items)) => items.iter().collect(),
+                        Some(other) => vec![other],
+                        None => Vec::new(),
+                    };
+                    !ids.is_empty() && ids.iter().all(|id| id.as_str().is_some_and(|text| !text.is_empty() && text.parse::<i64>().is_err()))
+                };
                 for read in &acts.reads {
                     let explicit = match read.as_str() {
                         "selection" => step.get("on").is_some() || given_targets.is_some(),
-                        "part" => part.is_some(),
+                        "part" => part.is_some() || part_param || part_ids,
                         "time" => step.get("at").and_then(|at| at.get("time")).is_some(),
                         _ => false,
                     };
@@ -655,6 +683,9 @@ impl Premises {
             })
             .collect();
         let mut premises = Self::of_run(&commands, None, acts, None);
+        for (step, (index, _)) in premises.steps.iter_mut().zip(ops.iter().enumerate().filter(|(_, op)| op["op"] == "command")) {
+            step.ask.step = index;
+        }
         premises.raw_values = Some((ops.to_vec(), premises.mentioned.clone()));
         let named = |text: &str| !text.is_empty() && !text.starts_with('$') && text != "root";
         let mut targets: BTreeMap<String, Need> = BTreeMap::new();
@@ -2626,6 +2657,51 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
     Ok(guarded)
 }
 
+/// Read the document after the preceding step, preserving both the replay error and
+/// the command whose premises would have been checked on that document.
+async fn after_step(
+    kits: &KitManager,
+    view: Reader<'_>,
+    active: Option<&str>,
+    index: usize,
+    previous: &Value,
+    command: &str,
+) -> Result<Value, Box<Conflict>> {
+    let mut params = Map::from_iter([
+        ("action".into(), json!(if active.is_some() { "advance" } else { "begin" })),
+        ("token".into(), json!(active)),
+        ("step".into(), json!(index)),
+        ("steps".into(), json!([])),
+    ]);
+    let batch = previous.get("op").is_some();
+    params.insert(if batch { "ops" } else { "steps" }.into(), json!([previous]));
+    let answer = view.context(kits, "plan", params).await;
+    let why = match answer {
+        Ok(Some(plan)) if plan["token"].is_string() || (!batch && plan["closed"] == true) => return Ok(plan),
+        Ok(_) => "the kit returned no plan token".into(),
+        Err(error) => error.message,
+    };
+    let prior = step_name(previous);
+    let detail = format!(
+        "checking step {index} `{command}` after step {} `{prior}`: {why}. To retry, split the plan into smaller guarded calls and use the ids returned by earlier calls",
+        index - 1
+    );
+    let mut conflict = Conflict::unknown().because(Unavailable::Plan);
+    conflict.place = Some(json!({"step":index,"command":command,"unknown":detail}));
+    Err(Box::new(conflict))
+}
+
+fn step_name(step: &Value) -> &str {
+    let key = if step["op"] == "command" {
+        "id"
+    } else if step.get("op").is_some() {
+        "op"
+    } else {
+        "command"
+    };
+    step[key].as_str().unwrap_or_default()
+}
+
 pub(crate) async fn batch_conflicts(
     kits: &KitManager,
     view: Reader<'_>,
@@ -2648,26 +2724,15 @@ pub(crate) async fn batch_conflicts(
         let plan = if index == 0 {
             None
         } else {
-            view.context(
-                kits,
-                "plan",
-                Map::from_iter([
-                    ("action".into(), json!(if active.is_some() { "advance" } else { "begin" })),
-                    ("token".into(), json!(active)),
-                    ("steps".into(), json!([])),
-                    ("ops".into(), json!(if active.is_some() { &ops[index - 1..index] } else { &ops[..index] })),
-                    ("step".into(), json!(index)),
-                ]),
-            )
-            .await
-            .ok()
-            .flatten()
+            match after_step(kits, view, active.as_deref(), index, &ops[index - 1], step_name(&ops[index])).await {
+                Ok(plan) => Some(plan),
+                Err(conflict) => {
+                    add_to(&mut found, *conflict);
+                    break;
+                }
+            }
         };
         let token = plan.as_ref().and_then(|plan| plan["token"].as_str());
-        if index > 0 && token.is_none() {
-            add_to(&mut found, Conflict::unknown().because(Unavailable::State));
-            break;
-        }
         if let Some(token) = token {
             active = Some(token.to_owned());
         }
@@ -2726,7 +2791,7 @@ pub(crate) async fn conflicts(
         return conflicts_at(kits, view, premises, entries, agent, inputs, basis_model).await;
     }
     let mut found = BTreeMap::new();
-    let mut prefix: Vec<Value> = Vec::new();
+    let mut previous = None;
     let mut active: Option<String> = None;
     for (index, step) in premises.steps.iter().enumerate() {
         let mut one = premises.clone();
@@ -2736,30 +2801,18 @@ pub(crate) async fn conflicts(
         for place in &mut one.places {
             place.step = 0;
         }
-        let plan = if index == 0 {
-            None
+        let plan = if let Some(previous) = &previous {
+            match after_step(kits, view, active.as_deref(), index, previous, &step.ask.command).await {
+                Ok(plan) if plan["closed"] == true => break,
+                Ok(plan) => Some(plan),
+                Err(conflict) => {
+                    add_to(&mut found, *conflict);
+                    break;
+                }
+            }
         } else {
-            view.context(
-                kits,
-                "plan",
-                Map::from_iter([
-                    ("action".into(), json!(if active.is_some() { "advance" } else { "begin" })),
-                    ("token".into(), json!(active)),
-                    ("steps".into(), json!(if active.is_some() { &prefix[prefix.len() - 1..] } else { &prefix[..] })),
-                    ("step".into(), json!(index)),
-                ]),
-            )
-            .await
-            .ok()
-            .flatten()
+            None
         };
-        if plan.as_ref().is_some_and(|plan| plan["closed"] == true) {
-            break;
-        }
-        if index > 0 && plan.as_ref().and_then(|plan| plan["token"].as_str()).is_none() {
-            add_to(&mut found, Conflict::unknown().because(Unavailable::State));
-            break;
-        }
         let token = plan.as_ref().and_then(|plan| plan["token"].as_str());
         if let Some(token) = token {
             active = Some(token.to_owned());
@@ -2788,7 +2841,7 @@ pub(crate) async fn conflicts(
         if let Some(time) = step.ask.time {
             context.insert("time".into(), json!(time));
         }
-        prefix.push(json!({"command":step.ask.command,"params":step.ask.params,"context":context}));
+        previous = Some(json!({"command":step.ask.command,"params":step.ask.params,"context":context}));
         if !found.is_empty() {
             break;
         }
@@ -2922,7 +2975,7 @@ async fn conflicts_at(
                 if before != after {
                     found.insert(format!("$state.{state}"), Conflict::of(None, "changed", Some(json!({"state": state}))));
                 } else if before.is_none() && change["before"] != change["after"] {
-                    found.insert(format!("$state.{state}"), Conflict::unknown().because(Unavailable::State));
+                    found.insert(format!("$state.{state}"), premises.state_conflict(state));
                 }
             }
         }
@@ -4963,6 +5016,52 @@ mod tests {
         );
         assert_eq!(batch.targets.keys().collect::<Vec<_>>(), ["shape:1", "slide:2"]);
         assert_eq!(batch.targets["shape:1"], Need::fields(BTreeSet::from(["text".to_owned()])));
+    }
+
+    /// Case `regressions/issue-part-named-by-params`: in the file's open editor a step can name
+    /// its slide only by a parameter (`onSlide`) or by ids that name their slide (`at` and
+    /// `target` are refused there), and such a step does not read the current part: a change of
+    /// the person's editor state is not a premise of it.
+    #[test]
+    fn a_part_parameter_or_ids_naming_their_part_name_the_part() {
+        let acts = HashMap::from([(
+            "format.color".to_owned(),
+            Acts::of(&json!({
+                "properties": {
+                    "ids": { "type": "array", "items": { "oneOf": [{ "type": "integer" }, { "type": "string" }] }, "x-khp-role": "targets", "x-khp-part": "ids" },
+                    "onSlide": { "type": "integer", "x-khp-role": "place", "x-khp-part": "value" },
+                    "color": { "type": "string" }
+                },
+                "x-khp-reads": ["selection", "part"]
+            })),
+        )]);
+        let reads_part = |step: Value| Premises::of_run(&[step], None, &acts, None).state.contains("part");
+        assert!(
+            !reads_part(json!({ "command": "format.color", "params": { "ids": [272, 273], "onSlide": 1, "color": "#fff" } })),
+            "onSlide names it"
+        );
+        assert!(
+            !reads_part(json!({ "command": "format.color", "params": { "ids": ["shape:01a2307ae0cc728cba4a560795b02e2c"], "color": "#fff" } })),
+            "tool ids name it"
+        );
+        assert!(
+            !reads_part(json!({ "command": "format.color", "on": ["shape:01a2307ae0cc728cba4a560795b02e2c"], "params": { "color": "#fff" } })),
+            "so in `on`"
+        );
+        assert!(reads_part(json!({ "command": "format.color", "params": { "ids": [272], "color": "#fff" } })), "a number is on the current slide");
+        assert!(reads_part(json!({ "command": "format.color", "params": { "ids": ["272"], "color": "#fff" } })), "so is a numeric string");
+        assert!(reads_part(json!({ "command": "format.color", "params": { "ids": [272, "shape:1"], "color": "#fff" } })), "one number among them");
+        assert!(
+            reads_part(json!({ "command": "format.color", "params": { "ids": [272], "onSlide": null, "color": "#fff" } })),
+            "a null onSlide names none"
+        );
+        assert!(reads_part(json!({ "command": "format.color", "params": { "color": "#fff" } })), "the selection on the current slide");
+        let plain = HashMap::from([(
+            "format.color".to_owned(),
+            Acts::of(&json!({ "properties": { "ids": { "type": "array", "x-khp-role": "targets" } }, "x-khp-reads": ["part"] })),
+        )]);
+        let step = json!({ "command": "format.color", "params": { "ids": ["shape:1"] } });
+        assert!(Premises::of_run(&[step], None, &plain, None).state.contains("part"), "without `x-khp-part` ids say nothing of the part");
     }
 
     #[test]

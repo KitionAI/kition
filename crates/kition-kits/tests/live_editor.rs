@@ -484,7 +484,7 @@ async fn receipts_a_call_that_asks_for_neither_reads_no_diagnostics_and_answers_
 // ---- The revision chain and the premise guard ----
 
 #[tokio::test]
-async fn implicit_live_state_reads_refuse_unknown_without_a_state_history() {
+async fn live_plan_state_implicit_live_state_reads_refuse_unknown_without_a_state_history() {
     let editor = Editor::open(
         "lvstateunknown",
         &["changes", "context"],
@@ -502,6 +502,38 @@ async fn implicit_live_state_reads_refuse_unknown_without_a_state_history() {
     let basis = editor.call("inspect", json!({})).await.unwrap()["revision"].clone();
     let refused = editor.refused("run", json!({"basis":basis,"steps":[{"command":"shape.mode"}],"save":false})).await;
     assert!(refused["conflicts"].as_array().unwrap().iter().any(|c| c["reason"] == "unknown"), "{refused}");
+    let message = refused["error"]["message"].as_str().unwrap();
+    for detail in ["step 0 `shape.mode`", "reads `mode`", "split", "without a basis"] {
+        assert!(message.contains(detail), "{message}");
+    }
+    assert!(editor.got("run").is_empty());
+    editor.close().await;
+}
+
+#[tokio::test]
+async fn live_plan_state_refusal_names_the_failed_prefix_and_the_next_step() {
+    let calls: Value = serde_json::from_str(include_str!("fixtures/live-plan-state.json")).unwrap();
+    let editor = Editor::open(
+        "lvplanprefix",
+        &["changes", "premises"],
+        Box::new(|tool, arguments| match tool {
+            "version" => json!({"result":{"version":"v1"}}),
+            "inspect" => json!({"result":{"document":{"summary":"one slide"}}}),
+            "commands" => json!({"result":{"commands":[],"total":0}}),
+            "premise" if arguments["method"] == "plan" => match arguments["params"]["action"].as_str() {
+                Some("begin") => json!({"result":{"token":"scratch","changes":{}}}),
+                Some("advance") => json!({"error":{"code":-32000,"message":"none of the shapes [260] is on slide 1"}}),
+                _ => json!({"result":null}),
+            },
+            _ => json!({"result":{}}),
+        }),
+    );
+    let basis = editor.call("inspect", json!({})).await.unwrap()["revision"].clone();
+    let error = editor.refused("run", json!({"steps": calls["8"], "basis": basis})).await;
+    let message = error["error"]["message"].as_str().unwrap();
+    for detail in ["step 1 `format.fontSize`", "step 2 `format.color`", "shapes [260]", "split", "ids returned"] {
+        assert!(message.contains(detail), "{message}");
+    }
     assert!(editor.got("run").is_empty());
     editor.close().await;
 }

@@ -18,6 +18,10 @@ use crate::store::{Field, Store};
 use crate::tool_ids::ToolIds;
 use crate::{ActorId, Changes, DocId, KDM_VERSION, KdmError, NodeRef, ObjectId, Origin, OriginKind, Result, Schema, TextRun, Tx, UndoScope};
 
+mod live;
+mod touched;
+use live::Live;
+
 /// The undo steps a scope keeps; the oldest beyond go.
 const MAX_STEPS: usize = 100;
 
@@ -32,6 +36,10 @@ const LOG_BYTES: usize = 64 << 20;
 pub struct Version(Option<([u8; 16], u64)>);
 
 impl Version {
+    pub(crate) fn ticket() -> Self {
+        Self::at(new_lineage(), 0)
+    }
+
     /// The version before everything: every version includes it.
     pub fn empty() -> Self {
         Self(None)
@@ -123,13 +131,14 @@ pub(crate) fn merge_undo_touches(into: &mut Vec<UndoTouch>, more: &[UndoTouch]) 
 /// What one [`Replica::undo_in`] or [`Replica::redo_in`] (and [`Replica::undo`], [`Replica::redo`])
 /// took off its stack, top first, each step by its write footprint ([`Replica::undo_touches_in`]).
 ///
-/// A step with nothing left to change (its objects gone since, or its own changes cancelling
+/// In ordinary editing, a step with nothing left to change (its objects gone since, or its own changes cancelling
 /// out) is **passed over**: it leaves the stack and changes nothing, and the call goes on to the
 /// step below it. When one is taken back (`taken`), the steps passed over on the way join it: the
 /// one redo (or undo) step the call leaves brings back all of them together. When none is (the
 /// stack was empty, or held only steps to pass over), `taken` is `None`, the steps passed over
 /// are gone from the stack all the same, and nothing changed: so [`Replica::can_undo_in`] is
 /// true before such a call and false after it, and the call answers that it did nothing.
+/// In live editing the call consumes a single step, even when that step has no surviving effect.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UndoOutcome {
     /// The steps passed over, top first.
@@ -244,17 +253,26 @@ struct Log {
     base: u64,
     entries: VecDeque<Entry>,
     bytes: usize,
+    /// Earliest record needed by a live export or a rebase in progress.
+    retain_from: Option<u64>,
 }
 
 impl Log {
     fn starting_at(base: u64) -> Self {
-        Self { base, entries: VecDeque::new(), bytes: 0 }
+        Self { base, entries: VecDeque::new(), bytes: 0, retain_from: None }
     }
 
     fn push(&mut self, entry: Entry) {
         self.bytes += entry.size;
         self.entries.push_back(entry);
+        self.trim();
+    }
+
+    fn trim(&mut self) {
         while self.entries.len() > LOG_CHANGES || (self.bytes > LOG_BYTES && self.entries.len() > 1) {
+            if self.retain_from.is_some_and(|seq| self.entries.front().is_some_and(|entry| entry.seq >= seq)) {
+                break;
+            }
             let Some(first) = self.entries.pop_front() else { break };
             self.bytes -= first.size;
             self.base = first.seq;
@@ -308,6 +326,7 @@ pub struct Replica {
     seq: u64,
     log: Log,
     undo: Histories,
+    live: Option<Live>,
     /// Set between [`Replica::begin_undo_group`] and [`Replica::end_undo_group`].
     grouping: bool,
     changed: Changes,
@@ -362,6 +381,7 @@ impl Replica {
             seq,
             log: Log::starting_at(seq),
             undo: Histories::default(),
+            live: None,
             grouping: false,
             changed: Changes::default(),
             author_schema: None,
@@ -535,6 +555,9 @@ impl Replica {
     fn commit(&mut self, origin: &Origin, ops: Ops, schema_version: u32, cancels: Vec<u64>) -> u64 {
         self.state_changed();
         self.track_roots(&ops.ops, !ops.inverted);
+        if self.live.is_some_and(|live| live.agreed == self.seq) {
+            self.lineage = new_lineage();
+        }
         self.seq += 1;
         let size = if ops.inverted { 96 } else { 96 + size_of_ops(&ops.ops) };
         self.author_schema = self.author_schema.max(Some(schema_version));
@@ -620,6 +643,18 @@ impl Replica {
     /// on this replica's line and in its log; otherwise a snapshot ([`Replica::snapshot`]). The bytes carry the document's
     /// id; see [`Replica::import_changes`].
     pub fn export_changes(&self, since: &Version) -> Result<Vec<u8>> {
+        use crate::live_port::LiveRequest;
+        match LiveRequest::exporting(since) {
+            Some(LiveRequest::Export) => {
+                return if self.live.is_some_and(|live| live.agreed == self.seq) { Ok(Vec::new()) } else { self.export_live() };
+            }
+            Some(LiveRequest::TouchedObjects(batches)) => {
+                let sets = self.touched_objects(&batches)?;
+                let ids: Vec<Vec<&str>> = sets.iter().map(|set| set.iter().map(ObjectId::as_str).collect()).collect();
+                return serde_json::to_vec(&ids).map_err(|e| KdmError::Encoding(e.to_string()));
+            }
+            _ => {}
+        }
         match &since.0 {
             Some((lineage, seq)) if *lineage == self.lineage && *seq <= self.seq && self.log.covers(*seq) => self.changes_bytes(*seq),
             // Ahead on this line: this replica has nothing that one lacks.
@@ -630,9 +665,14 @@ impl Replica {
 
     /// The changes after `seq` (in the log) as bytes.
     fn changes_bytes(&self, seq: u64) -> Result<Vec<u8>> {
+        self.change_range(seq, self.seq, self.lineage)
+    }
+
+    fn change_range(&self, seq: u64, end: u64, lineage: [u8; 16]) -> Result<Vec<u8>> {
         let changes: Vec<Value> = self
             .log
             .after(seq)
+            .take_while(|entry| entry.seq <= end)
             .map(|entry| {
                 Change {
                     seq: entry.seq,
@@ -648,7 +688,7 @@ impl Replica {
         let bytes = serde_json::to_vec(&json!({
             "kdm": KDM_VERSION,
             "docId": self.store.doc_id.to_string(),
-            "lineage": Uuid::from_bytes(self.lineage).to_string(),
+            "lineage": Uuid::from_bytes(lineage).to_string(),
             "after": { "seq": seq, "actor": after_actor },
             "changes": changes,
         }))
@@ -671,6 +711,9 @@ impl Replica {
     /// version above this replica's schema are [`KdmError::NewerSchema`]. A refused import changes
     /// nothing.
     pub fn import_changes(&mut self, bytes: &[u8]) -> Result<BTreeSet<ObjectId>> {
+        if let Some(request) = crate::live_port::LiveRequest::from_import(bytes) {
+            return request.apply(self, |_, _| Ok(()));
+        }
         // A snapshot's objects are read straight into store objects (never a JSON tree of them).
         let schema = Arc::clone(&self.schema);
         let read = content::read(bytes, "KDM changes", &schema)?;
@@ -683,9 +726,17 @@ impl Replica {
         }
         if top.is_some_and(|top| top.contains_key("changes")) {
             let content::Read { top, .. } = read;
-            return self.import_change_list(&Value::Object(top.unwrap_or_default()));
+            let before = self.seq;
+            let changed = self.import_change_list(&Value::Object(top.unwrap_or_default()))?;
+            if self.seq > before && self.live.is_some_and(|live| live.agreed == before) {
+                self.lineage = new_lineage();
+            }
+            return Ok(changed);
         }
         if read.objects.is_some() {
+            if self.live.is_some() {
+                return Err(KdmError::Stale("a live session starts from its save point".into()));
+            }
             return self.import_snapshot(read);
         }
         Err(KdmError::Encoding("not KDM changes: neither changes nor a snapshot".into()))
@@ -797,7 +848,7 @@ impl Replica {
     /// changed.
     pub fn take_back_to(&mut self, version: &Version) -> Result<BTreeSet<ObjectId>> {
         let Some((lineage, seq)) = version.0 else { return Err(KdmError::HistoryMissing(VERSION_NOT_HELD.into())) };
-        if lineage != self.lineage || seq > self.seq {
+        if lineage != self.lineage || seq > self.seq || self.live.is_some_and(|live| seq < live.agreed) {
             return Err(KdmError::HistoryMissing(VERSION_NOT_HELD.into()));
         }
         if !self.log.covers(seq) {
@@ -805,6 +856,11 @@ impl Replica {
         }
         let objects = changes_of(&self.log.after(seq).flat_map(|entry| entry.ops.forward()).collect::<Vec<_>>()).objects().clone();
         self.rewind(seq)?;
+        if let Some(live) = self.live
+            && seq == live.agreed
+        {
+            self.lineage = live.lineage;
+        }
         self.undo.drop_after(seq);
         self.end_undo_group();
         self.changed.extend(Changes::from(objects.clone()));
@@ -921,12 +977,16 @@ impl Replica {
             steps += 1;
             let before = self.digest(&step.touches);
             let mut kept = false;
-            let mut exact = step.parts.len() == 1;
+            let mut exact = self.live.is_none() && step.parts.len() == 1;
             let start = applied.len();
             for part in step.parts.iter().rev() {
                 let backward = part.ops.backward();
                 let later = self.carried_over(part.seq, &backward, &cancelled);
-                let (ops, moved) = through(backward, &later);
+                let (ops, moved) = if self.live.is_some() {
+                    crate::store::transform::through_with(backward, &later, crate::store::transform::Tie::Live)
+                } else {
+                    through(backward, &later)
+                };
                 exact &= !moved;
                 for op in ops {
                     // An operation with nothing left to act on (its object gone) is skipped.
@@ -934,7 +994,7 @@ impl Replica {
                         exact = false;
                         continue;
                     };
-                    if !self.holds_what_it_replaces(&fitted) {
+                    if self.live.is_none() && !self.holds_what_it_replaces(&fitted) {
                         // Kept: reported with the value it keeps, which is what the replica holds.
                         match &fitted {
                             Op::MapSet { id, field, key, .. } => {
@@ -968,6 +1028,9 @@ impl Replica {
                 || applied.get(start..).is_some_and(|ops| ops.iter().any(|op| touches_outside(op, &step.touches)));
             if !changed {
                 outcome.passed.push(step.touches.clone());
+                if self.live.is_some() {
+                    break;
+                }
             }
             if changed {
                 done = true;
@@ -1188,7 +1251,7 @@ impl Replica {
     /// ([`KdmError::InvalidValue`] otherwise) and its log still holds ([`KdmError::HistoryMissing`]
     /// for an earlier one).
     pub fn fork_at(&self, version: &Version, actor: ActorId) -> Result<Replica> {
-        if !self.version().includes(version) {
+        if !self.holds_version(version) {
             return Err(KdmError::InvalidValue {
                 ty: "$draft".into(),
                 field: "version".into(),
@@ -1294,10 +1357,15 @@ impl Replica {
         diff_of_objects(&self.store, &|id: &ObjectId| self.store.contains(id), &merged.store, &self.schema, &touched)
     }
 
+    fn holds_version(&self, version: &Version) -> bool {
+        self.version().includes(version) || self.live.is_some_and(|live| Version::at(live.lineage, live.agreed).includes(version))
+    }
+
     /// A copy of this replica with its log, to merge a draft into for a comparison.
     fn scratch(&self) -> Result<Replica> {
         let mut merged = self.fork(self.actor)?;
         merged.log = self.log.clone();
+        merged.live = self.live;
         Ok(merged)
     }
 
@@ -1306,7 +1374,7 @@ impl Replica {
     /// the changes since then wrote: what a merge and the kit's repair after it changed, for the
     /// summary a merge answers.
     pub fn diff_since(&self, since: &Version) -> Result<crate::diff::StateDiff> {
-        if !self.version().includes(since) {
+        if !self.holds_version(since) {
             return Err(KdmError::HistoryMissing(VERSION_NOT_HELD.into()));
         }
         let seq = since.0.map_or(0, |(_, seq)| seq);
@@ -1370,14 +1438,16 @@ impl Replica {
         let Some(list) = value.get("changes").and_then(Value::as_array) else {
             return Err(KdmError::Stale("a draft's changes are changes, not a snapshot".into()));
         };
-        if lineage.map(|lineage| *lineage.as_bytes()) != Some(self.lineage) {
-            return Err(KdmError::Stale(OTHER_LINE.into()));
-        }
         let base = value
             .get("after")
             .and_then(|after| after.get("seq"))
             .and_then(Value::as_u64)
             .ok_or_else(|| KdmError::Encoding("not KDM changes: no `after`".into()))?;
+        if !lineage.is_some_and(|line| {
+            *line.as_bytes() == self.lineage || self.live.is_some_and(|live| live.lineage == *line.as_bytes() && base <= live.agreed)
+        }) {
+            return Err(KdmError::Stale(OTHER_LINE.into()));
+        }
         if base > self.seq {
             return Err(KdmError::Stale(format!("the draft follows version {base}; this replica is at {}", self.seq)));
         }
@@ -1659,7 +1729,7 @@ impl Replica {
     /// hold (another document's, one from before a reload, one older than the log) is
     /// [`KdmError::HistoryMissing`].
     pub fn changes_since(&self, since: &Version) -> Result<crate::diff::StateDiff> {
-        if !self.version().includes(since) {
+        if !self.holds_version(since) {
             return Err(KdmError::HistoryMissing(VERSION_NOT_HELD.into()));
         }
         let schema = &self.schema;
@@ -1769,13 +1839,7 @@ fn touches_of(ops: &[Op]) -> Vec<UndoTouch> {
                 {
                     fields.insert(field.to_string());
                 }
-                let item = match op {
-                    Op::ListInsert { item, .. } => Some(item),
-                    Op::ListRemove { item: Some(item), .. } | Op::ListMove { item: Some(item), .. } => Some(item),
-                    Op::TreeCreate { node, .. } | Op::TreeMove { node, .. } | Op::TreeDelete { node, .. } => Some(node),
-                    _ => None,
-                };
-                if let Some(item) = item {
+                if let Some((_, _, item)) = op.placement() {
                     touches.entry(item.to_string()).or_insert_with(|| Some(BTreeSet::new()));
                 }
             }
@@ -1838,14 +1902,14 @@ fn applying_failed(error: KdmError) -> KdmError {
 
 /// A replica's undo histories, one per undo scope (M12a). Each treats the other's transactions
 /// as it treats imported changes: they are not its steps, and its undo keeps them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Histories {
     person: History,
     agent: History,
 }
 
 /// The undo and redo steps of one scope, last on top.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct History {
     undo: Vec<Step>,
     redo: Vec<Step>,
@@ -1856,6 +1920,7 @@ struct History {
 
 /// One undo (or redo) step: one change, or the changes of one undo group, with its original
 /// write footprint.
+#[derive(Clone)]
 struct Step {
     parts: Vec<Part>,
     touches: Vec<UndoTouch>,

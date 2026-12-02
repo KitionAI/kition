@@ -55,6 +55,35 @@
       ],
       "description": "default: ships with a host; plugin: installed on demand (platform K11)."
     },
+    "common": {
+      "const": "1.0",
+      "description": "The kit conforms to KitCommon 1.0 (platform docs/platform/sets/common.md, CM1, K26): tools/check-common.mjs then fails on every rule the kit neither meets nor lists in commonExempt."
+    },
+    "commonExempt": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "The rules of KitCommon that cannot apply to the kit, each with its reason (CM2, K26): one entry per rule (CM-S7) or rule group (CM-F).",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rule",
+          "reason"
+        ],
+        "properties": {
+          "rule": {
+            "type": "string",
+            "pattern": "^(CM3|CM-[FCST]([1-9][0-9]*)?)$",
+            "description": "A rule (CM-F7, CM-S2), a group (CM-F, CM-C, CM-S, CM-T), or CM3 (no kit-local copy of a shared component)."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Why the rule cannot apply to this kit, in one sentence."
+          }
+        }
+      }
+    },
     "engine": {
       "type": "object",
       "additionalProperties": false,
@@ -427,8 +456,8 @@
           "description": "The kit draws its editor (embedded, over the Kit UI protocol), platform K8. There is no host-drawn mode (\"host\")."
         },
         "display": {
-          "enum": ["menus", "line", "classic"],
-          "description": "The editor's default display mode (platform U5c): menus, a single line of commands, or the classic ribbon. Focus is entered, never a default."
+          "enum": ["menus", "classic"],
+          "description": "The editor's default display mode (platform U5c): menus, or the classic ribbon."
         },
         "entry": {
           "type": "string",

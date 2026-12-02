@@ -491,3 +491,84 @@ fn json_member_limits_validate_path_and_whole_value_writes() {
     }
     batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":"data.roughness","value":0.3}]})).unwrap();
 }
+
+fn marked_paragraph() -> Replica {
+    let mut replica = replica_of(include_str!("fixtures/marks-schema.json"));
+    batch::run(
+        &mut ReplicaTarget(&mut replica),
+        &json!({"ops":[
+            {"op":"create","type":"Para","id":"p"},
+            {"op":"text.insert","target":"p","field":"text","index":0,"text":"A🌱B"},
+            {"op":"text.mark","target":"p","field":"text","start":0,"end":2,"key":"bold","value":true},
+            {"op":"text.mark","target":"p","field":"text","start":0,"end":2,"key":"link","value":"url"},
+            {"op":"text.mark","target":"p","field":"text","start":0,"end":2,"key":"lead","value":1},
+            {"op":"text.mark","target":"p","field":"text","start":0,"end":2,"key":"wide","value":1},
+            {"op":"text.mark","target":"p","field":"text","start":2,"end":3,"key":"italic","value":true}
+        ]}),
+    )
+    .unwrap();
+    replica
+}
+
+#[test]
+fn batch_insert_inherits_the_caret_formatting() {
+    for (index, expected) in [
+        (0, json!({"bold":true,"lead":1,"wide":1})),
+        (1, json!({"bold":true,"link":"url","lead":1,"wide":1})),
+        (2, json!({"bold":true,"wide":1})),
+        (3, json!({"italic":true})),
+    ] {
+        let mut replica = marked_paragraph();
+        let answer = batch::run(
+            &mut ReplicaTarget(&mut replica),
+            &json!({"ops":[
+            {"op":"text.insert","target":"p","field":"text","index":index,"text":"新"},
+            {"op":"text.delete","target":"p","field":"text","index":index+1,"count":3-index},
+            {"op":"text.delete","target":"p","field":"text","index":0,"count":index}
+        ],"load":[{"target":"p","fields":["text"]}]}),
+        )
+        .unwrap();
+        assert_eq!(answer["loaded"][0]["fields"]["text"], json!([{"insert":"新","attributes":expected}]), "index {index}");
+    }
+}
+
+#[test]
+fn batch_insert_uses_exact_attributes_and_sees_pending_edits() {
+    let mut replica = marked_paragraph();
+    let answer = batch::run(
+        &mut ReplicaTarget(&mut replica),
+        &json!({"ops":[
+        {"op":"text.insert","target":"p","field":"text","index":1,"text":"plain","attributes":{}},
+        {"op":"text.insert","target":"p","field":"text","index":0,"text":"x","attributes":{"italic":true}},
+        {"op":"text.insert","target":"p","field":"text","index":0,"text":"y"}
+    ],"load":[{"target":"p","fields":["text"]}]}),
+    )
+    .unwrap();
+    let runs = &answer["loaded"][0]["fields"]["text"];
+    assert_eq!(runs[0], json!({"insert":"yx","attributes":{"italic":true}}));
+    assert_eq!(runs[2], json!({"insert":"plain"}));
+}
+
+#[test]
+fn batch_insert_rejects_invalid_attributes_atomically() {
+    let mut replica = marked_paragraph();
+    let before = replica.state_hash().unwrap();
+    for (attrs, code) in [
+        (json!({"unknown":true}), "invalid-value"),
+        (json!({"bold":null}), "invalid-value"),
+        (json!({"bold":9007199254740993_i64}), "invalid-value"),
+        (Value::Null, "invalid-op"),
+        (json!([]), "invalid-op"),
+    ] {
+        let err = batch::run(
+            &mut ReplicaTarget(&mut replica),
+            &json!({"ops":[
+                {"op":"text.delete","target":"p","field":"text","index":0,"count":1},
+                {"op":"text.insert","target":"p","field":"text","index":0,"text":"x","attributes":attrs}
+            ]}),
+        )
+        .unwrap_err();
+        assert_eq!((err.index, err.code.as_str()), (Some(1), code));
+        assert_eq!(replica.state_hash().unwrap(), before);
+    }
+}

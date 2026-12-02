@@ -1,0 +1,495 @@
+// Copied from kition-sdk crates/kition-kdm/tests/live_editing.rs by scripts/sync-kit-host.mjs; change it there, not here.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+//! Live editors share a save point and submit opaque batches to one ordered log.
+mod common;
+
+use std::sync::Arc;
+
+use common::{fields, person};
+use kition_kdm::{ActorId, DocId, ObjectId, Replica, Schema};
+use serde_json::{Value, json};
+
+fn actor(id: u64) -> ActorId {
+    ActorId::from_u64(id).unwrap()
+}
+
+struct Document {
+    line: Replica,
+    shape: ObjectId,
+    page: ObjectId,
+    sheet: ObjectId,
+}
+
+fn document() -> Document {
+    let mut schema: Value = serde_json::from_str(include_str!("fixtures/test-schema.json")).unwrap();
+    schema["types"]["Shape"]["fields"]["label"]["marks"] = json!({"color":{"expand":"none"}});
+    let schema = Arc::new(Schema::parse(&schema.to_string()).unwrap());
+    let (line, (shape, page, sheet)) = Replica::create_with(schema, DocId::new(), actor(1), &person(), |tx| {
+        let page = tx.create("Page", fields(json!({"title":"old"})))?;
+        let shape = tx.create("Shape", fields(json!({"kind":"rect","x":0,"y":0})))?;
+        tx.text_insert(&shape, "label", 0, "abcd")?;
+        let sheet = tx.create("Sheet", fields(json!({})))?;
+        Ok((shape, page, sheet))
+    })
+    .unwrap();
+    Document { line, shape, page, sheet }
+}
+
+fn editor(line: &Replica, id: u64) -> Replica {
+    let mut replica = line.fork(actor(id)).unwrap();
+    replica.start_live(0).unwrap();
+    replica
+}
+
+fn pending(r: &Replica) -> Vec<u8> {
+    r.export_live().unwrap()
+}
+
+fn count(bytes: &[u8]) -> usize {
+    serde_json::from_slice::<Value>(bytes).unwrap()["changes"].as_array().unwrap().len()
+}
+
+fn submit(author: &mut Replica, peer: &mut Replica, seq: u64) -> Vec<u8> {
+    let bytes = pending(author);
+    author.accept_live(seq, &bytes).unwrap();
+    peer.receive_live(seq, &bytes).unwrap();
+    bytes
+}
+
+fn submit_and_check_replay(author: &mut Replica, peer: &mut Replica, seq: u64, replay: &mut Replica) {
+    replay.import_changes(&submit(author, peer, seq)).unwrap();
+    let expected = replay.snapshot().unwrap();
+    assert_eq!(author.snapshot().unwrap(), expected);
+    assert_eq!(peer.snapshot().unwrap(), expected);
+}
+
+#[test]
+fn all_position_pairs_keep_the_intended_characters() {
+    for remote_insert in [false, true] {
+        for local_insert in [false, true] {
+            for p in 0..4 {
+                for q in 0..4 {
+                    let Document { line, shape, .. } = document();
+                    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+                    for (r, insert, index, value) in [(&mut a, remote_insert, p, "R"), (&mut b, local_insert, q, "L")] {
+                        r.transact(&person(), |tx| {
+                            if insert { tx.text_insert(&shape, "label", index, value) } else { tx.text_delete(&shape, "label", index, 1) }
+                        })
+                        .unwrap();
+                    }
+                    submit(&mut a, &mut b, 1);
+                    let mut expected = String::new();
+                    for (i, c) in "abcd".chars().enumerate() {
+                        if remote_insert && i == p {
+                            expected.push('R');
+                        }
+                        if local_insert && i == q {
+                            expected.push('L');
+                        }
+                        if (remote_insert || i != p) && (local_insert || i != q) {
+                            expected.push(c);
+                        }
+                    }
+                    assert_eq!(b.text(&shape, "label").unwrap(), expected, "{remote_insert} {p}, {local_insert} {q}");
+                    if !remote_insert && !local_insert && p == q {
+                        assert_eq!(count(&pending(&b)), 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn range_properties_follow_survivors_and_local_writes_win_overlap() {
+    let Document { line, shape, .. } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    a.transact(&person(), |tx| {
+        tx.text_mark(&shape, "label", 0, 4, "color", json!("red"))?;
+        tx.text_delete(&shape, "label", 0, 1)?;
+        tx.text_insert(&shape, "label", 1, "X")
+    })
+    .unwrap();
+    b.transact(&person(), |tx| tx.text_mark(&shape, "label", 0, 3, "color", json!("blue"))).unwrap();
+    submit(&mut a, &mut b, 1);
+    let runs = b.text_delta(&shape, "label").unwrap();
+    assert_eq!(
+        runs.iter().map(|r| (r.insert.as_str(), &r.attributes["color"])).collect::<Vec<_>>(),
+        vec![("b", &json!("blue")), ("X", &json!("red")), ("c", &json!("blue")), ("d", &json!("red"))]
+    );
+    submit(&mut b, &mut a, 2);
+    assert_eq!(a.content_snapshot().unwrap(), b.content_snapshot().unwrap());
+}
+
+#[test]
+fn deletion_wins_and_a_pending_register_shadows_the_agreed_write() {
+    for local_delete in [true, false] {
+        let Document { mut line, shape, page, .. } = document();
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        for (r, delete, title) in [(&mut a, !local_delete, "remote"), (&mut b, local_delete, "local")] {
+            r.transact(&person(), |tx| {
+                tx.set(&page, "title", json!(title))?;
+                if delete { tx.delete(&shape) } else { tx.text_insert(&shape, "label", 1, "Q") }
+            })
+            .unwrap();
+        }
+        line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+        assert!(!b.exists(&shape));
+        assert_eq!(b.get(&page, "title").unwrap(), json!("local"));
+        submit_and_check_replay(&mut b, &mut a, 2, &mut line);
+        assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+        b.undo().unwrap();
+        assert_eq!(b.get(&page, "title").unwrap(), json!("old"));
+        submit_and_check_replay(&mut b, &mut a, 3, &mut line);
+        assert!(b.redo().unwrap().is_done());
+        assert_eq!(b.get(&page, "title").unwrap(), json!("local"));
+        submit_and_check_replay(&mut b, &mut a, 4, &mut line);
+        assert!(a.undo().unwrap().is_done());
+        assert_eq!(a.get(&page, "title").unwrap(), json!("old"));
+        submit_and_check_replay(&mut a, &mut b, 5, &mut line);
+    }
+}
+
+#[test]
+fn either_map_writer_can_restore_the_key_it_saw() {
+    for old in [Some(json!("old")), None] {
+        let Document { mut line, sheet, .. } = document();
+        if let Some(value) = &old {
+            line.transact(&person(), |tx| tx.map_set(&sheet, "cells", "k", value.clone())).unwrap();
+        }
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        for (editor, value) in [(&mut a, "remote"), (&mut b, "local")] {
+            editor.transact(&person(), |tx| tx.map_set(&sheet, "cells", "k", json!(value))).unwrap();
+        }
+        line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+        // The key stays pending through another receive.
+        a.transact(&person(), |tx| tx.map_set(&sheet, "cells", "other", json!(1))).unwrap();
+        line.import_changes(&submit(&mut a, &mut b, 2)).unwrap();
+        submit_and_check_replay(&mut b, &mut a, 3, &mut line);
+        assert!(b.undo().unwrap().is_done());
+        assert_eq!(b.map_entries(&sheet, "cells").unwrap().iter().any(|(key, _)| key == "k"), old.is_some());
+        let old = old.unwrap_or(Value::Null);
+        assert_eq!(b.map_get(&sheet, "cells", "k").unwrap(), old);
+        assert_eq!(b.map_get(&sheet, "cells", "other").unwrap(), json!(1));
+        submit_and_check_replay(&mut b, &mut a, 4, &mut line);
+        assert!(b.redo().unwrap().is_done());
+        assert_eq!(b.map_get(&sheet, "cells", "k").unwrap(), json!("local"));
+        submit_and_check_replay(&mut b, &mut a, 5, &mut line);
+        // Take back the two submissions by the first writer in their own order.
+        assert!(a.undo().unwrap().is_done());
+        submit_and_check_replay(&mut a, &mut b, 6, &mut line);
+        assert_eq!(a.map_get(&sheet, "cells", "k").unwrap(), json!("local"));
+        assert!(a.undo().unwrap().is_done());
+        assert_eq!(a.map_get(&sheet, "cells", "k").unwrap(), old);
+        submit_and_check_replay(&mut a, &mut b, 7, &mut line);
+    }
+}
+
+#[test]
+fn the_first_writer_can_undo_as_soon_as_the_overwrite_is_agreed() {
+    let Document { mut line, shape, page, sheet } = document();
+    let write = |r: &mut Replica, value: &str| {
+        r.transact(&person(), |tx| {
+            tx.set(&page, "title", json!(value))?;
+            tx.map_set(&sheet, "cells", "k", json!(value))?;
+            tx.text_mark(&shape, "label", 1, 3, "color", json!(value))
+        })
+        .unwrap();
+    };
+    write(&mut line, "old");
+    let old = line.content_snapshot().unwrap();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    write(&mut a, "remote");
+    write(&mut b, "local");
+    line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+    let remote = line.snapshot().unwrap();
+    let version = line.version();
+    submit_and_check_replay(&mut b, &mut a, 2, &mut line);
+    // Rewinding the ordered log can still recover the first write from the second writer.
+    assert_eq!(b.fork_at(&version, actor(4)).unwrap().snapshot().unwrap(), remote);
+    let local = line.content_snapshot().unwrap();
+    assert!(a.undo().unwrap().is_done());
+    assert_eq!(a.content_snapshot().unwrap(), old);
+    submit_and_check_replay(&mut a, &mut b, 3, &mut line);
+    assert!(a.redo().unwrap().is_done());
+    assert_eq!(a.content_snapshot().unwrap(), local);
+    submit_and_check_replay(&mut a, &mut b, 4, &mut line);
+}
+
+#[test]
+fn either_mark_writer_can_restore_the_values_on_its_surviving_range() {
+    let Document { mut line, shape, .. } = document();
+    line.transact(&person(), |tx| {
+        tx.text_mark(&shape, "label", 0, 2, "color", json!("old"))?;
+        tx.text_mark(&shape, "label", 2, 3, "color", json!("green"))
+    })
+    .unwrap();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    b.transact(&person(), |tx| tx.text_mark(&shape, "label", 0, 4, "color", json!("local"))).unwrap();
+    a.transact(&person(), |tx| {
+        tx.text_insert(&shape, "label", 2, "X")?;
+        tx.text_mark(&shape, "label", 2, 3, "color", json!("inserted"))?;
+        tx.text_delete(&shape, "label", 0, 1)
+    })
+    .unwrap();
+    line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
+    a.transact(&person(), |tx| tx.text_mark(&shape, "label", 0, 4, "color", json!("remote"))).unwrap();
+    line.import_changes(&submit(&mut a, &mut b, 2)).unwrap();
+    let runs = |r: &Replica| {
+        r.text_delta(&shape, "label").unwrap().into_iter().map(|run| (run.insert, run.attributes.get("color").cloned())).collect::<Vec<_>>()
+    };
+    let run = |s: &str, color: &str| (s.to_owned(), Some(json!(color)));
+    let local = vec![run("b", "local"), run("X", "remote"), run("cd", "local")];
+    assert_eq!(runs(&b), local);
+    submit_and_check_replay(&mut b, &mut a, 3, &mut line);
+    assert!(b.undo().unwrap().is_done());
+    assert_eq!(runs(&b), vec![run("b", "old"), run("X", "remote"), run("c", "green"), ("d".into(), None)]);
+    submit_and_check_replay(&mut b, &mut a, 4, &mut line);
+    assert!(b.redo().unwrap().is_done());
+    assert_eq!(runs(&b), local);
+    submit_and_check_replay(&mut b, &mut a, 5, &mut line);
+    assert!(a.undo().unwrap().is_done());
+    assert_eq!(runs(&a), vec![run("b", "old"), run("X", "inserted"), run("c", "green"), ("d".into(), None)]);
+    submit_and_check_replay(&mut a, &mut b, 6, &mut line);
+}
+
+#[test]
+fn undo_and_redo_append_inverses_across_other_authors() {
+    let Document { line, shape, page, sheet } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    a.transact(&person(), |tx| {
+        tx.text_insert(&shape, "label", 1, "XY")?;
+        tx.map_set(&sheet, "cells", "k", json!(1))?;
+        tx.set(&page, "title", json!("mine"))
+    })
+    .unwrap();
+    submit(&mut a, &mut b, 1);
+    b.transact(&person(), |tx| {
+        tx.text_insert(&shape, "label", 2, "!")?;
+        tx.text_delete(&shape, "label", 3, 1)?;
+        tx.map_set(&sheet, "cells", "k", json!(2))?;
+        tx.set(&page, "title", json!("later"))
+    })
+    .unwrap();
+    submit(&mut b, &mut a, 2);
+    assert!(a.undo().unwrap().is_done());
+    assert_eq!(a.text(&shape, "label").unwrap(), "a!bcd");
+    assert_eq!(a.get(&page, "title").unwrap(), json!("old"));
+    assert_eq!(a.map_get(&sheet, "cells", "k").unwrap(), Value::Null);
+    submit(&mut a, &mut b, 3);
+    assert!(a.redo().unwrap().is_done());
+    assert_eq!(a.text(&shape, "label").unwrap(), "aX!bcd");
+    assert_eq!(a.get(&page, "title").unwrap(), json!("later"));
+    assert_eq!(a.map_get(&sheet, "cells", "k").unwrap(), json!(2));
+    submit(&mut a, &mut b, 4);
+    assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+}
+
+#[test]
+fn a_later_removal_cancels_the_only_inverse() {
+    let Document { line, shape, .. } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 1, "X")).unwrap();
+    submit(&mut a, &mut b, 1);
+    b.transact(&person(), |tx| tx.text_delete(&shape, "label", 1, 1)).unwrap();
+    submit(&mut b, &mut a, 2);
+    assert!(!a.undo().unwrap().is_done());
+    assert_eq!(count(&pending(&a)), 0);
+    assert_eq!(a.text(&shape, "label").unwrap(), "abcd");
+}
+
+#[test]
+fn undo_consumes_one_submission_even_if_a_peer_removed_its_entire_effect() {
+    let Document { line, shape, page, .. } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    a.transact(&person(), |tx| tx.set(&page, "title", json!("first"))).unwrap();
+    submit(&mut a, &mut b, 1);
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 1, "X")).unwrap();
+    submit(&mut a, &mut b, 2);
+    b.transact(&person(), |tx| tx.text_delete(&shape, "label", 1, 1)).unwrap();
+    submit(&mut b, &mut a, 3);
+
+    let version = a.version();
+    let undo = a.undo().unwrap();
+    assert!(!undo.is_done());
+    assert_eq!(undo.passed.len(), 1);
+    assert_eq!(a.version(), version);
+    assert_eq!(count(&pending(&a)), 0);
+    assert_eq!(a.get(&page, "title").unwrap(), json!("first"));
+    assert!(a.undo().unwrap().is_done());
+    submit(&mut a, &mut b, 4);
+    assert_eq!(b.get(&page, "title").unwrap(), json!("old"));
+    assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+}
+
+#[test]
+fn an_acknowledgement_covers_only_the_bytes_submitted() {
+    let Document { line, shape, .. } = document();
+    let mut a = editor(&line, 2);
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, "A")).unwrap();
+    let first = pending(&a);
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 1, "B")).unwrap();
+    assert!(a.accept_live(2, &first).is_err());
+    assert!(a.receive_live(2, &first).is_err());
+    assert_eq!(count(&pending(&a)), 2);
+    a.accept_live(1, &first).unwrap();
+    assert_eq!(count(&pending(&a)), 1);
+    assert!(a.accept_live(2, &first).is_err());
+    assert_eq!(a.text(&shape, "label").unwrap(), "ABabcd");
+}
+
+struct Random(u64);
+impl Random {
+    fn pick(&mut self, limit: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1);
+        ((self.0 >> 32) as usize) % limit
+    }
+}
+
+fn schedule(seed: u64, editors: usize) {
+    let Document { mut line, shape, page, sheet } = document();
+    let save = line.fork(actor(10)).unwrap();
+    let mut log: Vec<Vec<u8>> = Vec::new();
+    let mut peers: Vec<_> = (0..editors).map(|i| (editor(&line, 2 + i as u64), 0)).collect();
+    let mut rng = Random(seed);
+    for turn in 0..(80 + editors) {
+        let i = if turn < 80 { rng.pick(editors) } else { turn - 80 };
+        let (r, synced) = &mut peers[i];
+        if turn < 80 && rng.pick(3) != 0 {
+            let len = r.text(&shape, "label").unwrap().chars().count();
+            let list = r.list(&page, "shapes").unwrap();
+            let tree = r.tree(&page, "outline").unwrap();
+            let kind = rng.pick(15);
+            let r_candidates: Vec<_> = r.objects_of_type("Shape").into_iter().filter(|id| r.get(id, "kind").unwrap() == "ellipse").collect();
+            r.transact(&person(), |tx| match kind {
+                0 => tx.set(&page, "title", json!(turn.to_string())),
+                1 => tx.map_set(&sheet, "cells", &rng.pick(3).to_string(), json!(turn)),
+                2 if len > 0 => tx.text_delete(&shape, "label", rng.pick(len), 1),
+                3 if len > 0 => tx.text_mark(&shape, "label", 0, 1 + rng.pick(len), "color", json!(i)),
+                4 if !list.is_empty() => tx.list_remove(&page, "shapes", rng.pick(list.len())),
+                5 if !tree.is_empty() => tx.tree_delete(&page, "outline", &tree[rng.pick(tree.len())].node),
+                8 if list.len() > 1 => tx.list_move(&page, "shapes", rng.pick(list.len()), rng.pick(list.len())),
+                9 => tx.map_delete(&sheet, "cells", &rng.pick(3).to_string()),
+                10 | 11 => {
+                    let objects = &r_candidates;
+                    if objects.is_empty() {
+                        tx.create("Shape", fields(json!({"kind":"ellipse","x":1,"y":1})))?;
+                        Ok(())
+                    } else if kind == 10 {
+                        tx.delete(&objects[rng.pick(objects.len())])
+                    } else {
+                        tx.set(&objects[rng.pick(objects.len())], "y", json!(turn))
+                    }
+                }
+                6 | 7 => {
+                    let made = tx.create("Shape", fields(json!({"kind":"rect","x":0,"y":0})))?;
+                    tx.list_insert(&page, "shapes", rng.pick(list.len() + 1), &made)?;
+                    tx.tree_create(&page, "outline", None, &made)?;
+                    Ok(())
+                }
+                _ => tx.text_insert(&shape, "label", rng.pick(len + 1), "\u{1f342}"),
+            })
+            .unwrap();
+        } else {
+            while *synced < log.len() {
+                r.receive_live((*synced + 1) as u64, &log[*synced]).unwrap();
+                *synced += 1;
+                let mut replay = save.fork(actor(20)).unwrap();
+                for batch in &log[..*synced] {
+                    replay.import_changes(batch).unwrap();
+                }
+                replay.import_changes(&pending(r)).unwrap();
+                assert_eq!(replay.content_snapshot().unwrap(), r.content_snapshot().unwrap(), "rebase at turn {turn}");
+            }
+            let batch = pending(r);
+            if count(&batch) > 0 {
+                line.import_changes(&batch).unwrap();
+                log.push(batch);
+                *synced += 1;
+                r.accept_live(*synced as u64, &log[*synced - 1]).unwrap();
+                assert_eq!(r.snapshot().unwrap(), line.snapshot().unwrap());
+            }
+        }
+    }
+    let mut replay = save;
+    for batch in &log {
+        replay.import_changes(batch).unwrap();
+    }
+    for (mut r, synced) in peers {
+        for (n, batch) in log.iter().enumerate().skip(synced) {
+            r.receive_live((n + 1) as u64, batch).unwrap();
+        }
+        assert_eq!(r.snapshot().unwrap(), replay.snapshot().unwrap());
+    }
+}
+
+#[test]
+fn seeded_schedules_converge_to_save_point_plus_log() {
+    for editors in [2, 3] {
+        for seed in 1..=64 {
+            eprintln!("editors={editors} seed={seed}");
+            schedule(seed, editors);
+        }
+    }
+}
+
+#[test]
+fn list_positions_distinguish_two_occurrences_of_one_object() {
+    for insert in [true, false] {
+        let Document { mut line, shape, page, .. } = document();
+        line.transact(&person(), |tx| {
+            tx.list_insert(&page, "shapes", 0, &shape)?;
+            tx.list_insert(&page, "shapes", 1, &shape)
+        })
+        .unwrap();
+        let (mut first, mut second) = (editor(&line, 2), editor(&line, 3));
+        for (i, r) in [&mut first, &mut second].into_iter().enumerate() {
+            r.transact(&person(), |tx| if insert { tx.list_insert(&page, "shapes", 1, &shape) } else { tx.list_remove(&page, "shapes", i) }).unwrap();
+        }
+        submit(&mut first, &mut second, 1);
+        assert_eq!(second.list(&page, "shapes").unwrap().len(), if insert { 4 } else { 0 });
+        submit(&mut second, &mut first, 2);
+        assert_eq!(first.snapshot().unwrap(), second.snapshot().unwrap());
+    }
+}
+
+#[test]
+fn deleting_a_tree_parent_keeps_a_concurrently_added_child_as_a_root() {
+    let Document { mut line, page, shape, .. } = document();
+    let parent = line.transact(&person(), |tx| tx.tree_create(&page, "outline", None, &shape)).unwrap();
+    for local_delete in [false, true] {
+        let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+        let (placing, deleting) = if local_delete { (&mut a, &mut b) } else { (&mut b, &mut a) };
+        let child = placing
+            .transact(&person(), |tx| {
+                let child = tx.create("Shape", fields(json!({"kind":"rect","x":0,"y":0})))?;
+                tx.tree_create(&page, "outline", Some(&parent), &child)?;
+                Ok(child)
+            })
+            .unwrap();
+        deleting.transact(&person(), |tx| tx.delete(&shape)).unwrap();
+        submit(&mut a, &mut b, 1);
+        assert!(!b.exists(&shape));
+        let tree = b.tree(&page, "outline").unwrap();
+        assert_eq!(tree.len(), 1);
+        assert_eq!(tree[0].object, child);
+        assert!(tree[0].parent.is_none());
+        submit(&mut b, &mut a, 2);
+        assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+    }
+}
+
+#[test]
+fn an_open_typing_group_can_span_two_distinct_submissions() {
+    let Document { line, shape, .. } = document();
+    let mut a = editor(&line, 2);
+    a.begin_undo_group().unwrap();
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, "A")).unwrap();
+    let first = pending(&a);
+    a.transact(&person(), |tx| tx.text_insert(&shape, "label", 1, "B")).unwrap();
+    a.accept_live(1, &first).unwrap();
+    a.accept_live(2, &pending(&a)).unwrap();
+    a.end_undo_group();
+    assert!(a.undo().unwrap().is_done());
+    assert_eq!(a.text(&shape, "label").unwrap(), "Aabcd");
+}

@@ -206,11 +206,11 @@ fn apply(replica: &mut Replica, doc: &ObjectId, origin: &Origin, edits: &[Edit])
                     Edit::ListRemove(at) => tx.list_remove(doc, "items", *at)?,
                     Edit::ListMove(from, to) => tx.list_move(doc, "items", *from, *to)?,
                     Edit::TreeCreate(object, parent) => {
-                        let parent = parent.as_ref().map(&node).transpose()?;
+                        let parent = parent.as_ref().map(node).transpose()?;
                         tx.tree_create(doc, "outline", parent.as_ref(), object)?;
                     }
                     Edit::TreeMove(object, parent) => {
-                        let parent = parent.as_ref().map(&node).transpose()?;
+                        let parent = parent.as_ref().map(node).transpose()?;
                         tx.tree_move(doc, "outline", &node(object)?, parent.as_ref())?;
                     }
                     Edit::TreeDelete(object) => tx.tree_delete(doc, "outline", &node(object)?)?,

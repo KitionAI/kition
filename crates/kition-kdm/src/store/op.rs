@@ -141,6 +141,19 @@ pub(crate) enum Op {
 }
 
 impl Op {
+    /// The container and the particular item inserted, removed or moved by an applied operation.
+    pub(crate) fn placement(&self) -> Option<(&ObjectId, &Name, &ObjectId)> {
+        match self {
+            Self::ListInsert { id, field, item, .. }
+            | Self::ListRemove { id, field, item: Some(item), .. }
+            | Self::ListMove { id, field, item: Some(item), .. } => Some((id, field, item)),
+            Self::TreeCreate { id, field, node, .. } | Self::TreeMove { id, field, node, .. } | Self::TreeDelete { id, field, node, .. } => {
+                Some((id, field, node))
+            }
+            _ => None,
+        }
+    }
+
     /// The object whose state the operation changes; `None` for the document's schema version.
     pub(crate) fn object(&self) -> Option<&ObjectId> {
         match self {

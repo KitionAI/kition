@@ -101,6 +101,13 @@ pub(crate) struct Acts {
     /// `"x-khp-position": "independent"`: what the command does to its target does not depend on
     /// where the target is.
     pub(crate) independent: bool,
+    /// The parameters marked `"x-khp-part": "value"`: they name the part the command acts on (a
+    /// slide, a page), so a step that gives one does not read the current part.
+    pub(crate) parts: Vec<String>,
+    /// `"x-khp-part": "ids"` on the target parameter: a string id given there (in it or in a
+    /// step's `on`) names the part its object is on, so a step whose targets are all such ids does
+    /// not read the current part. A whole number does not name a part.
+    pub(crate) targets_name_part: bool,
     /// The parameters the command takes, when its schema takes no others
     /// (`additionalProperties: false`).
     pub(crate) known: Option<Vec<String>>,
@@ -197,10 +204,24 @@ impl Acts {
             .map(|properties| properties.iter().filter(|(_, property)| role(property, "place")).map(|(name, _)| name.clone()).collect())
             .unwrap_or_default();
         let independent = params.get("x-khp-position").and_then(Value::as_str) == Some("independent");
+        let parts = properties
+            .map(|properties| {
+                properties
+                    .iter()
+                    .filter(|(_, property)| property.get("x-khp-part").and_then(Value::as_str) == Some("value"))
+                    .map(|(name, _)| name.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        let targets_name_part = targets.as_ref().is_some_and(|(name, _)| {
+            properties
+                .and_then(|properties| properties.get(name))
+                .is_some_and(|property| property.get("x-khp-part").and_then(Value::as_str) == Some("ids"))
+        });
         let known = (params.get("additionalProperties") == Some(&Value::Bool(false)))
             .then(|| properties.map(|properties| properties.keys().cloned().collect()).unwrap_or_default());
         let properties = properties.cloned().unwrap_or_default();
-        Self { targets, id_type, index, index_reversed, index_numbers, reads, places, independent, known, properties }
+        Self { targets, id_type, index, index_reversed, index_numbers, reads, places, independent, parts, targets_name_part, known, properties }
     }
 
     pub(crate) fn named_values(&self, params: &Value) -> Vec<(String, String, Option<Vec<String>>)> {

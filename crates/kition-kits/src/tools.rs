@@ -2452,8 +2452,10 @@ async fn guarded(
         }
     };
     let premises = premises_of(&acts);
-    let conflicts = if premises.reads_state() && kits.inner.journals.state(key).is_none() {
-        vec![guard::Conflict::unknown().because(guard::Unavailable::State)]
+    let conflicts = if let Some(field) = premises.first_state_read()
+        && kits.inner.journals.state(key).is_none()
+    {
+        vec![premises.state_conflict(field)]
     } else {
         let basis = input["basis"].as_str().and_then(|basis| kits.inner.derived.history(kits, key, basis, agent));
         if action == Action::Batch {

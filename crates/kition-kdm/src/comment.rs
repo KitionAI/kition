@@ -2,13 +2,13 @@
 //! Comments (KitModel rule M23).
 //!
 //! People discuss a document in **comment threads** anchored to its objects. A thread is an object
-//! of the reserved type `CommentThread`: where it is anchored (`anchor`, a JSON value naming an
-//! object and optionally a field and a range in it), whether it is resolved, and its comments in
+//! of the reserved type `CommentThread`: where it is anchored (`anchor`, a [`CommentAnchor`]: its
+//! objects, its page, and optionally a field, a range and a point), whether it is resolved, and its comments in
 //! order. Each comment is an object of the reserved type `Comment`: who wrote it (`author`, a
 //! principal id; a file's own author name for comments imported from a file), their display name
 //! when it was written, the text, and when (`created`, ISO 8601 UTC).
 //!
-//! Comments live beside the content, never inside it: a thread points at its object, and nothing
+//! Comments live beside the content, never inside it: a thread points at its objects, and nothing
 //! in the content points back. So a principal that may only comment (the `commenter` role of the
 //! sync protocol, 1.6) changes only `CommentThread` and `Comment` objects, which a server checks
 //! by the objects a change touches, without knowing the kit.
@@ -42,35 +42,56 @@ pub fn is_comment_type(ty: &str) -> bool {
     ty == COMMENT_THREAD_TYPE || ty == COMMENT_TYPE
 }
 
-/// Where a thread is anchored: an object of the document, and optionally a field of it and a range
-/// in that field (character offsets in a `text` field when the thread was made; `quote` is the
-/// text the range held then, so an editor can find it again after edits around it). A kit MAY add
-/// keys of its own (a point on a slide, a cell), kept in `extra`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Where a thread is anchored (`KitCommon 1.0` CM-C3): the same structure in every kit and in the
+/// host's comment anchors (Kit UI protocol `KitCommentAnchor`). `ids` are the objects the thread is
+/// on, `field` the field of the object when the anchor is inside one, `range` a range of text or
+/// cells in that field (character offsets in a `text` field when the thread was made), `point` a
+/// point in document units relative to the object or the page, `page` the page, slide, sheet or
+/// artboard, `quote` the text the range held then (so an editor finds it again after edits around
+/// it, and shows the thread when the anchor is gone), and `label` a short name of the place
+/// ("B4", "Slide 3"). An anchor names `ids`, a `page`, or both ([`CommentAnchor::names_a_place`]).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CommentAnchor {
-    pub object: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ids: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub field: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub range: Option<AnchorRange>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point: Option<AnchorPoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub page: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
-    #[serde(flatten)]
-    pub extra: Map<String, Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 impl CommentAnchor {
     /// An anchor on a whole object.
     pub fn object(id: &ObjectId) -> Self {
-        Self { object: id.as_str().to_owned(), field: None, range: None, quote: None, extra: Map::new() }
+        Self { ids: vec![id.as_str().to_owned()], ..Self::default() }
+    }
+
+    /// Whether the anchor names a place: objects, a page, or both.
+    pub fn names_a_place(&self) -> bool {
+        !self.ids.is_empty() || self.page.is_some()
     }
 }
 
-/// A range of characters in a `text` field: `[start, end)`.
+/// A range of characters in a `text` field (or of cells in a field): `[start, end)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AnchorRange {
     pub start: u64,
     pub end: u64,
+}
+
+/// A point in document units, relative to the anchor's object or its page.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct AnchorPoint {
+    pub x: f64,
+    pub y: f64,
 }
 
 /// A comment to write: who, their display name, the text, and when (ISO 8601 UTC).
@@ -104,9 +125,9 @@ pub struct CommentThread {
 }
 
 impl CommentThread {
-    /// The anchor, when it is a well-formed [`CommentAnchor`].
+    /// The anchor, when it is a well-formed [`CommentAnchor`] that names a place.
     pub fn anchor(&self) -> Option<CommentAnchor> {
-        serde_json::from_value(self.anchor.clone()).ok()
+        serde_json::from_value::<CommentAnchor>(self.anchor.clone()).ok().filter(CommentAnchor::names_a_place)
     }
 }
 
@@ -133,8 +154,16 @@ fn thread_of(tx: &Tx<'_>, thread: &ObjectId) -> Result<()> {
 }
 
 /// Opens a thread at `anchor` with its first comment; answers the thread's and the comment's ids.
-/// Fails as [`Tx::create`] does for a schema without the comment types.
+/// Fails as [`Tx::create`] does for a schema without the comment types, and for an anchor that
+/// names no place.
 pub fn add_thread(tx: &mut Tx<'_>, anchor: &CommentAnchor, comment: &NewComment) -> Result<(ObjectId, ObjectId)> {
+    if !anchor.names_a_place() {
+        return Err(KdmError::InvalidValue {
+            ty: COMMENT_THREAD_TYPE.into(),
+            field: "anchor".into(),
+            reason: "an anchor names ids, a page, or both".into(),
+        });
+    }
     let anchor = serde_json::to_value(anchor).map_err(|error| KdmError::InvalidValue {
         ty: COMMENT_THREAD_TYPE.into(),
         field: "anchor".into(),
@@ -251,6 +280,8 @@ mod tests {
             range: Some(AnchorRange { start: 2, end: 5 }),
             quote: Some("llo".into()),
             field: Some("body".into()),
+            page: Some("p1".into()),
+            label: Some("Page 1".into()),
             ..CommentAnchor::object(&object)
         };
         let (thread, first) =
@@ -303,5 +334,24 @@ mod tests {
         assert!(threads(&replica).unwrap().is_empty());
         let object = ObjectId::from_string("root");
         assert!(replica.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "x", "t"))).is_err());
+    }
+
+    #[test]
+    fn an_anchor_is_one_structure_and_names_a_place() {
+        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let pinned = CommentAnchor {
+            page: Some("artboard-2".into()),
+            point: Some(AnchorPoint { x: 12.5, y: 40.5 }),
+            label: Some("Artboard 2".into()),
+            ..CommentAnchor::default()
+        };
+        let (thread, _) = doc.transact(&Origin::person("a"), |tx| add_thread(tx, &pinned, &said("a", "here", "2026-12-01T09:00:00Z"))).unwrap();
+        let found = threads(&doc).unwrap();
+        assert_eq!(found[0].anchor, serde_json::json!({ "page": "artboard-2", "point": { "x": 12.5, "y": 40.5 }, "label": "Artboard 2" }));
+        assert_eq!(found[0].anchor(), Some(pinned));
+        assert!(doc.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::default(), &said("a", "nowhere", "t"))).is_err());
+        // An anchor that names neither objects nor a page reads as none.
+        let stored = CommentThread { id: thread, anchor: serde_json::json!({ "object": "root" }), resolved: false, comments: Vec::new() };
+        assert_eq!(stored.anchor(), None);
     }
 }

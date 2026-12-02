@@ -23,6 +23,7 @@ use std::collections::HashSet;
 use std::mem;
 
 use super::op::{Name, Op, TreePlace, inverse};
+use super::text::MarkSegment;
 use crate::{ObjectId, TextRun};
 
 /// The text, list or tree fields an operation edits the positions of: its own field for a text,
@@ -115,6 +116,8 @@ pub(crate) enum Tie {
     /// The operations it is carried over come first: a draft's item inserted where the document
     /// inserted one since comes after the document's (data model 6.6, rule D6).
     Merge,
+    /// Agreed items come first. Multiple list positions can hold the same object.
+    Live,
 }
 
 /// [`through`], with `tie` deciding the order of two items inserted at one list or tree position.
@@ -158,6 +161,12 @@ fn split_move(op: Op) -> Vec<Op> {
         }
         other => vec![other],
     }
+}
+
+/// Carries a transaction over the agreed changes and keeps their positions relative to the
+/// next pending transaction. Both sequences start on the same state.
+pub(crate) fn live_pair(local: Vec<Op>, agreed: Vec<Op>) -> (Vec<Op>, Vec<Op>) {
+    xform(local.into_iter().flat_map(split_move).collect(), agreed.into_iter().flat_map(split_move).collect(), Tie::Live)
 }
 
 /// Two sequences of operations made on one state (neither holding a list move), transformed
@@ -210,13 +219,21 @@ fn chars(text: &str) -> usize {
     text.chars().count()
 }
 
+/// Carry the prior values of a mark along with the characters that held them.
+pub(super) fn map_mark_segments(segments: &mut Vec<MarkSegment>, position: impl Fn(usize) -> usize) {
+    segments.retain_mut(|(start, end, _)| {
+        *start = position(*start);
+        *end = position(*end);
+        *start < *end
+    });
+}
+
 /// Two operations made on one state, transformed against each other: `a` to apply after `b`, `b`
 /// to apply after `a`. At one position, `b`'s text comes first, and `a`'s list item does
 /// ([`Tie::Undo`]) or `b`'s ([`Tie::Merge`]). Answers none for an operation left with nothing to do.
 fn pair(a: Op, b: Op, tie: Tie) -> (Vec<Op>, Vec<Op>) {
-    if tie == Tie::Merge
-        && let Some(both) = both_removed(&a, &b)
-    {
+    let merge_identity = tie == Tie::Merge || (tie == Tie::Live && !matches!(a, Op::ListInsert { .. } | Op::ListRemove { .. }));
+    if merge_identity && let Some(both) = both_removed(&a, &b) {
         return both;
     }
     if share_a_tree(&a, &b) {
@@ -300,26 +317,31 @@ fn pair(a: Op, b: Op, tie: Tie) -> (Vec<Op>, Vec<Op>) {
                 nonempty(vec![Op::TextDelete { id: bid, field: bfield, index: j - before_b, count: m - overlap, was: bwas }]),
             )
         }
-        (Op::TextMark { id, field, start, end, key, value, was }, b @ Op::TextInsert { .. }) => {
+        (Op::TextMark { id, field, start, end, key, value, mut was }, b @ Op::TextInsert { .. }) => {
             let Op::TextInsert { index: j, ref text, .. } = b else { return (Vec::new(), vec![b]) };
             let m = chars(text);
             let marks = if j <= start {
+                map_mark_segments(&mut was, |at| at + m);
                 vec![Op::TextMark { id, field, start: start + m, end: end + m, key, value, was }]
             } else if j >= end {
                 vec![Op::TextMark { id, field, start, end, key, value, was }]
             } else {
                 // Not spread over the other text inserted inside the range.
+                let mut right = was.clone();
+                map_mark_segments(&mut was, |at| at.min(j));
+                map_mark_segments(&mut right, |at| at.max(j) + m);
                 vec![
-                    Op::TextMark { id: id.clone(), field: field.clone(), start, end: j, key: key.clone(), value: value.clone(), was: Vec::new() },
-                    Op::TextMark { id, field, start: j + m, end: end + m, key, value, was: Vec::new() },
+                    Op::TextMark { id: id.clone(), field: field.clone(), start, end: j, key: key.clone(), value: value.clone(), was },
+                    Op::TextMark { id, field, start: j + m, end: end + m, key, value, was: right },
                 ]
             };
             (marks, vec![b])
         }
-        (Op::TextMark { id, field, start, end, key, value, was }, b @ Op::TextDelete { .. }) => {
+        (Op::TextMark { id, field, start, end, key, value, mut was }, b @ Op::TextDelete { .. }) => {
             let Op::TextDelete { index: j, count: m, .. } = b else { return (Vec::new(), vec![b]) };
             let map = |at: usize| if at > j { at - (at - j).min(m) } else { at };
             let (start, end) = (map(start), map(end));
+            map_mark_segments(&mut was, map);
             let marks = if start < end { vec![Op::TextMark { id, field, start, end, key, value, was }] } else { Vec::new() };
             (marks, vec![b])
         }
@@ -351,6 +373,9 @@ fn pair(a: Op, b: Op, tie: Tie) -> (Vec<Op>, Vec<Op>) {
         (Op::ListRemove { id, field, index: i, item }, b @ Op::ListRemove { .. }) => {
             let Op::ListRemove { index: j, .. } = b else { return (Vec::new(), vec![b]) };
             if i == j {
+                if tie == Tie::Live {
+                    return (Vec::new(), Vec::new());
+                }
                 // The same item: an undo's removal stays, to find the item wherever a move put it
                 // (`Store::fit` skips it when the item is gone).
                 (vec![Op::ListRemove { id, field, index: i, item }], Vec::new())

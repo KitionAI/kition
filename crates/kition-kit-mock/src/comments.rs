@@ -33,7 +33,7 @@ pub fn build(text: &str) -> Result<Replica, String> {
             let thread = tx.create_with_id(
                 "CommentThread",
                 &ObjectId::from_string(name),
-                Map::from_iter([("anchor".into(), json!({"object":"root-comments"})), ("resolved".into(), json!(false))]),
+                Map::from_iter([("anchor".into(), json!({"ids":["root-comments"]})), ("resolved".into(), json!(false))]),
             )?;
             let comment = tx.create_with_id(
                 "Comment",
