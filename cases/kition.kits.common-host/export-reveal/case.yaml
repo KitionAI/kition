@@ -1,0 +1,19 @@
+format: 1
+id: kition.kits.common-host/export-reveal
+feature: kition.kits.common-host
+intent: >-
+  The export notice selects the file the frame wrote, including a collision-renamed export. Only a path this session exported or a committed file handle can reveal a file.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/KitFrame.spec.tsx
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, -t, "reveals the actual export"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-01"

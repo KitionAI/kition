@@ -137,7 +137,8 @@ vi.mock('@/services/desktop', async (importOriginal) => ({
   })),
 }))
 
-import { mountKit } from '@kition/sdk/host'
+import { filesCapabilities, mountKit, openFileSession } from '@kition/sdk/host'
+import { PORTAL_ACCOUNT_STORAGE_KEY } from '@/services/portalAccount'
 import { KitFrame } from './KitFrame'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -419,5 +420,85 @@ describe('KitFrame', () => {
     // The document itself, through Kition's own service, wherever it is.
     await expect(kit.read({ path: PATH })).resolves.toMatchObject({ version: 'v1' })
     expect(reads).toEqual({ host: [PATH], kit: ['Shared/cover.png', 'Clips/intro.mp4'] })
+  })
+})
+
+describe('KitCommon host', () => {
+  const options = () => vi.mocked(mountKit).mock.calls.at(-1)![1]
+  beforeEach(() => {
+    vi.stubGlobal('fetch', async () => Response.json({ files: { create: ['pdf'], print: true } }))
+  })
+  afterEach(() => {
+    delete window.kitionDesktop
+    localStorage.removeItem(PORTAL_ACCOUNT_STORAGE_KEY)
+    vi.unstubAllGlobals()
+  })
+
+  it('reveals the actual export written by this frame', async () => {
+    const reveal = vi.fn().mockResolvedValue('')
+    window.kitionDesktop = { RevealWorkspaceFolder: reveal }
+    await mount()
+    const files = options().files!
+    expect(filesCapabilities(files)).toContain('files-reveal')
+    const session = openFileSession({ ...files, gesture: () => true })
+    try {
+      const { path } = await opened[0].write({ mode: 'export', path: 'Shared/Poster.mp4', bytes: encode('movie') })
+      expect(path).toBe('Shared/Poster 2.mp4')
+      await expect(session.serve('files/reveal', { path })).resolves.toEqual({ revealed: true })
+      expect(reveal).toHaveBeenCalledWith({ path })
+      await expect(session.serve('files/reveal', { path: 'Shared/Kit.test' })).rejects.toMatchObject({ data: { reason: 'file-not-granted' } })
+      expect(reveal).toHaveBeenCalledTimes(1)
+    } finally {
+      await session.end()
+    }
+  })
+
+  it('opens the frame with the signed-in comment author and configured name', async () => {
+    localStorage.setItem(PORTAL_ACCOUNT_STORAGE_KEY, JSON.stringify({ access_token: 'test', user_id: 42, user_email: 'river@example.test', expires_at: Date.now() + 60000 }))
+    window.kitionDesktop = { LocalDisplayName: async () => 'River Lee' }
+    await mount()
+    expect(options().document.comments).toEqual({ me: 'user:42', name: 'River Lee', canComment: true, othersReadOnly: true })
+  })
+
+  it('asks before Save As, writes the given bytes and opens the chosen workspace file', async () => {
+    await mount()
+    const saveAs = options().handlers.services?.['file.saveAs']
+    expect(saveAs).toBeTypeOf('function')
+    const params = { name: 'Second.test', format: 'test', bytes: encode('current unsaved revision') }
+    const cancelled = saveAs!(params)
+    await settle()
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-cancel"]')!.click())
+    expect(await cancelled).toEqual({ path: null })
+    expect(writes).toEqual([])
+    const open = vi.fn()
+    window.addEventListener('kition:workspace:open-path', open)
+    try {
+      const saved = saveAs!(params)
+      await settle()
+      await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-confirm"]')!.click())
+      expect(await saved).toEqual({ path: 'Shared/Second.test' })
+      expect((await import('@/api/kits')).writeKitFile).toHaveBeenCalledWith('Shared/Second.test', new Uint8Array(params.bytes), {})
+      await settle()
+      expect(open.mock.calls[0][0].detail.path).toBe('Shared/Second.test')
+    } finally {
+      window.removeEventListener('kition:workspace:open-path', open)
+    }
+  })
+
+  it('gives the frame Mod+P and prints its PDF in the system dialog', async () => {
+    const print = vi.fn().mockResolvedValue(false)
+    window.kitionDesktop = { PrintPdf: print }
+    await mount()
+    const files = options().files!
+    expect(filesCapabilities(files)).toContain('print')
+    const session = openFileSession({ ...files, gesture: () => true })
+    try {
+      const pdf = encode('%PDF-1.7')
+      await expect(session.serve('files/print', { bytes: pdf, mime: 'application/pdf', title: 'Poster' })).resolves.toEqual({ printed: false })
+      expect(print).toHaveBeenCalledWith(new Uint8Array(pdf), 'Poster')
+      expect(options().shortcuts).not.toContain('Cmd+P')
+    } finally {
+      await session.end()
+    }
   })
 })

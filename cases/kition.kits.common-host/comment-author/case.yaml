@@ -1,0 +1,19 @@
+format: 1
+id: kition.kits.common-host/comment-author
+feature: kition.kits.common-host
+intent: >-
+  Each kit receives the current person’s stable principal and display name for the comments they write.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/KitFrame.spec.tsx
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, -t, "opens the frame with the signed-in"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-01"

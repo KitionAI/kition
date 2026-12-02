@@ -1,0 +1,19 @@
+format: 1
+id: kition.kits.common-host/save-as
+feature: kition.kits.common-host
+intent: >-
+  Save As asks for a destination, writes the current document bytes only after confirmation, and opens the chosen workspace document. Cancellation keeps the source open.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/KitFrame.spec.tsx
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, -t, "asks before Save As"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-01"

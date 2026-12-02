@@ -1,0 +1,19 @@
+format: 1
+id: kition.kits.common-host/system-print
+feature: kition.kits.common-host
+intent: >-
+  A print-capable kit owns Mod+P and sends its PDF and title to the native print dialog. Cancellation is returned to the frame.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/KitFrame.spec.tsx
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, -t, "gives the frame Mod"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-01"

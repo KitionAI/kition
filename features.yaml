@@ -603,6 +603,21 @@ features:
     cases:
       - kition.kits.files-desktop/open-pick-save
     since: "2026-11-28"
+  - id: kition.kits.common-host
+    title: Kit editors can reveal exports, attribute comments, save as a workspace document and print through Kition Desktop
+    dimension: [function, platform]
+    priority: P1
+    status: has
+    paths:
+      - src/features/kits/kition/KitFrame.tsx
+      - src/features/kits/kition/kitionFiles.ts
+      - src/features/kits/kition/KitFrame.spec.tsx
+    cases:
+      - kition.kits.common-host/export-reveal
+      - kition.kits.common-host/comment-author
+      - kition.kits.common-host/save-as
+      - kition.kits.common-host/system-print
+    since: "2026-12-01"
   - id: kition.kits.host-print
     title: A kit's own print dialog lists this computer's printers and their papers, trays, two-sided modes and grayscale, and submits a job of the kit's PDF without the system dialog, every value checked against the printer
     dimension: [platform, function]
