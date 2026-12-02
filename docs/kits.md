@@ -417,6 +417,11 @@ build menu tabs).
     workspace operation takes for a path) and writes it once, atomically,
     with `write_chosen_file`. No path of the person's machine reaches the kit
     or the page.
+  - `files/reveal` selects a completed export in the system file manager. The kit
+    can give the path its own `host/write` returned or a live handle it wrote.
+    For a destination outside the workspace, the shell keeps a reveal-only
+    receipt until the editor closes. The Desktop package patch supplies the
+    host dispatch missing from SDK stage.13.
   - `files/print` prints the kit's PDF with the system's print dialog
     (`print_pdf`), for a kit whose manifest says `files.print`.
   - `files/openDocument` (capability `files-open`, FA19) opens a kit's bytes
@@ -434,6 +439,14 @@ build menu tabs).
     the request from the `@kition/sdk` release that has KitFiles 1.2
     (kition-sdk `0c84cca`); with an older pin the kit does not see
     `files-open` and hides what needs it.
+- File **Save As…** and the kit service `file.saveAs` use the workspace
+  picker. The native menu asks the open editor to save its current state.
+  The service accepts the kit's serialized bytes. Both open the chosen
+  workspace file after writing it. Mod+P goes to the editor for printing.
+- The frame receives the person's comment identity in `document.comments`.
+  The display name comes from the operating system account. A signed-in
+  account supplies its user id and, if the system name is unavailable,
+  its account email. A local installation has a stable public author id.
 - A past version the version history shows opens with `document.readOnly`.
   `@kition/sdk/editor`'s engine worker then refuses every edit (reason `read-only`) by
   its exported `READ_ONLY_RULES`, and the editor shows View only instead of

@@ -112,3 +112,22 @@ test('keeps a PSD’s replica across a save and a reopen, and opens a file chang
     await host.dispose()
   }
 })
+
+test("Photo's File menu saves its current image through Desktop's Save As service", async ({ page, baseURL }) => {
+  const original = await posterFixture(64, 64)
+  const { host, kit } = await openInKitFrame(page, baseURL!, 'Poster.psd', original, {}, { persist: true })
+  try {
+    await expect(kit.getByTestId('photo-status')).toContainText('2 layers')
+    await kit.getByTestId('photo-layer-new').click()
+    await expect(kit.getByTestId('photo-status')).toContainText('3 layers')
+    await kit.getByTestId('photo-menu-File').click()
+    await kit.getByTestId('photo-file-save-as').click()
+    await page.getByTestId('kit-file-picker-name').fill('Second.psd')
+    await page.getByTestId('kit-file-picker-confirm').click()
+    await expect(page.locator('[data-active="true"][data-testid="kit-frame"]')).toHaveAttribute('data-path', 'Second.psd')
+    await expect(kit.getByTestId('photo-status')).toContainText('3 layers')
+    expect(await fs.readFile(path.join(host.root, 'Poster.psd'))).toEqual(original)
+  } finally {
+    await host.dispose()
+  }
+})
