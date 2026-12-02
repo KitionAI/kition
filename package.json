@@ -150,7 +150,8 @@
       "minimatch@>=10.0.0 <11.0.1": "11.0.10"
     },
     "patchedDependencies": {
-      "brace-expansion@5.0.12": "tooling/patches/brace-expansion@5.0.12.patch"
+      "brace-expansion@5.0.12": "tooling/patches/brace-expansion@5.0.12.patch",
+      "@kitionstage/sdk@0.1.1-stage.13": "tooling/patches/@kitionstage__sdk@0.1.1-stage.13.patch"
     },
     "auditConfig": {
       "ignoreGhsas": [
