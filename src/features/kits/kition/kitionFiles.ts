@@ -1,4 +1,5 @@
 import { endKitFileSession, grantKitFile, openKitFileSession, writeKitFileChunk } from '@/api/kits'
+import { getDesktopBridge } from '@/services/desktopClient/bridge'
 import { listWorkspaceDocuments, type WorkspaceDocumentTreeItem } from '@/services/desktop'
 import { FILE_ERROR_REASONS, KitRpcError, type KitFileErrorReason, type KitFilesPickParams } from '@kition/sdk/protocol'
 import { fileError, type KitFileEntry, type KitFilesManifest, type KitFilesOptions, type KitFilesStorage } from '@kition/sdk/host'
@@ -18,6 +19,21 @@ const LISTING_MS = 1000
 export function visiblePath(ref: string) {
   const parts = ref.split('/')
   return Boolean(ref) && !ref.includes('\\') && parts.every((part) => part !== '' && part !== '..' && !part.startsWith('.'))
+}
+
+async function revealWorkspaceFile(ref: string) {
+  if (!visiblePath(ref)) return false
+  const reveal = getDesktopBridge()?.RevealWorkspaceFolder
+  return reveal ? (await reveal({ path: ref }).catch(() => null)) === '' : false
+}
+
+/** The path form of files/reveal is limited to successful host/write exports of this frame. */
+export function kitionExportReveal(exports: ReadonlySet<string>) {
+  if (!getDesktopBridge()?.RevealWorkspaceFolder) return undefined
+  return (path: string) => {
+    if (!exports.has(path)) throw fileError('file-not-granted', 'this session did not export that file')
+    return revealWorkspaceFile(path)
+  }
 }
 
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
@@ -79,6 +95,8 @@ export async function openKitDocument(document: KitionOpenedDocument) {
 function kitionFilesStorage({ kit, document, manifest, readOnly }: { kit: string; document: string | null; manifest: KitFilesManifest; readOnly: boolean }) {
   let session: Promise<string> | null = null
   // Chosen places written, and the version each answered.
+  const forget = getDesktopBridge()?.ForgetChosenFiles
+  let ended = false
   const chosenWritten = new Map<string, string>()
   let listing: { at: number; value: Promise<Listing> } | null = null
 
@@ -125,7 +143,8 @@ function kitionFilesStorage({ kit, document, manifest, readOnly }: { kit: string
       if (token) {
         if (mode.mode !== 'create' || chosenWritten.has(ref)) throw fileError('already-committed', 'this place was written already')
         try {
-          await writeChosenPlace(token, bytes)
+          await writeChosenPlace(token, bytes, Boolean(forget))
+          if (ended) await forget?.([token])
         } catch {
           throw fileError('io-error', 'the host could not write the file')
         }
@@ -181,6 +200,10 @@ function kitionFilesStorage({ kit, document, manifest, readOnly }: { kit: string
     storage,
     /** Ends the runtime grant session, if one was opened: its handles expire. */
     end: async () => {
+      ended = true
+      const tokens = [...chosenWritten.keys()].map(chosenPlaceToken).filter((token): token is string => token !== null)
+      if (tokens.length) await forget?.(tokens)
+      chosenWritten.clear()
       const opened = session
       session = null
       if (opened) await opened.then(endKitFileSession).catch(() => undefined)
@@ -202,11 +225,17 @@ async function kitFilesManifest(dir: string): Promise<KitFilesManifest | null> {
  * `pick` as its picker, Kition's printing for a kit that may print, and new documents opened in
  * tabs (`files/openDocument`, capability `files-open`). `end` closes the grant session.
  */
-export async function kitionFilesOption({ kit, dir, document, readOnly, pick }: { kit: string; dir: string; document: string | null; readOnly: boolean; pick: (params: KitFilesPickParams) => Promise<string[]> }) {
+export async function kitionFilesOption({ kit, dir, document, readOnly, pick, revealExport, principal }: { revealExport?: (path: string) => Promise<boolean>; principal: string; kit: string; dir: string; document: string | null; readOnly: boolean; pick: (params: KitFilesPickParams) => Promise<string[]> }) {
   const manifest = await kitFilesManifest(dir)
   if (!manifest) return null
   const { storage, end } = kitionFilesStorage({ kit, document, manifest, readOnly })
   const print = manifest.print ? kitionPrint() : undefined
-  const option: KitFilesOptions & { openDocument: typeof openKitDocument } = { storage, kit, principal: 'user:local', manifest, pick, openDocument: openKitDocument, ...(print ? { print } : {}) }
+  const reveal: KitFilesOptions['reveal'] = revealExport && (async (target) => {
+    if ('path' in target) return revealExport(target.path)
+    const token = chosenPlaceToken(target.ref)
+    if (token) return (await getDesktopBridge()?.RevealChosenFile?.(token)) ?? false
+    return revealWorkspaceFile(target.ref)
+  })
+  const option: KitFilesOptions = { storage, kit, principal, manifest, reveal, pick, openDocument: openKitDocument, ...(print ? { print } : {}) }
   return { option, end }
 }

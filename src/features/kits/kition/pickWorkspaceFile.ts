@@ -24,9 +24,9 @@ export function chosenPlaceToken(ref: string) {
 }
 
 /** Writes a file to a place outside the workspace the person chose (once): the desktop shell holds its path. */
-export async function writeChosenPlace(token: string, bytes: Uint8Array) {
+export async function writeChosenPlace(token: string, bytes: Uint8Array, keepForReveal = false) {
   const write = getDesktopBridge()?.WriteChosenFile
-  if (!write || !(await write(token, bytes))) throw new Error('the chosen place could not be written')
+  if (!write || !(keepForReveal ? await write(token, bytes, true) : await write(token, bytes))) throw new Error('the chosen place could not be written')
 }
 
 /** A browser file chooser; answers the chosen files, none when the person cancels. */

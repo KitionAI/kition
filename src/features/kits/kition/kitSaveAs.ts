@@ -1,0 +1,87 @@
+import { extensionOf, sanitizeFileName, type KitConnection, type KitServiceParams } from '@kition/sdk/host'
+import { KitRpcError } from '@kition/sdk/protocol'
+import { WORKSPACE_RELOAD_EVENT } from '@/api/invalidation'
+import { notifyKitFileChanged, writeKitFile } from '@/api/kits'
+import { openWithUnsavedEdits } from './kitBridge'
+import { saveFailureText } from './kitFailures'
+import { visiblePath } from './kitionFiles'
+import { untitledDocumentSaved } from './untitledDocuments'
+import type { WorkspacePickRequest } from './WorkspaceFilePicker'
+
+export const SAVE_AS_EVENT = 'kition:workspace:save-as'
+
+type SaveDestination = { path: string; write: (bytes: ArrayBuffer) => Promise<void> }
+type SaveAsDocument = {
+  path: string
+  untitledId: string | null
+  pick: (request: WorkspacePickRequest) => Promise<string[]>
+  revision: () => number
+}
+
+const fileLimit = 2 ** 31 // PUT /kits/files
+
+/** A single editor's Save As. A kit can hand over its bytes through the service. From the native
+ * menu, document/save asks the running kit to serialize its own format, including unsaved edits. */
+export function kitSaveAs({ path, untitledId, pick, revision }: SaveAsDocument) {
+  let pending = false
+  let destination: SaveDestination | null = null
+
+  async function choose(name: string, extension: string, save: (target: SaveDestination) => Promise<void>) {
+    if (pending) return { path: null }
+    pending = true
+    const startingRevision = revision()
+    try {
+      const suggested = sanitizeFileName(name)
+      const suggestedName = extension && extensionOf(suggested) !== extension ? `${suggested}.${extension}` : suggested
+      let replacement: string | undefined
+      const [target] = await pick({
+        purpose: 'Save As', mode: 'save', suggestedName, accept: extension ? [extension] : [],
+        workspaceOnly: true, confirmReplacement: (selected) => { replacement = selected },
+      })
+      if (!target) return { path: null }
+      if (!visiblePath(target) || (extension && extensionOf(target) !== extension)) throw new KitRpcError(-32000, 'choose a workspace file of the same format', { reason: 'not-allowed' })
+      const write = async (bytes: ArrayBuffer) => {
+        if (bytes.byteLength > fileLimit) throw new KitRpcError(-32602, 'the document exceeds the host file limit')
+        if (target !== path && openWithUnsavedEdits(target)) throw new KitRpcError(-32000, 'the destination has unsaved edits', { reason: 'not-allowed' })
+        try {
+          await writeKitFile(target, new Uint8Array(bytes), replacement === target ? { document: target } : {})
+        } catch (error) {
+          throw new KitRpcError(-32000, saveFailureText(error), { reason: 'failed' })
+        }
+      }
+      await save({ path: target, write })
+      notifyKitFileChanged(target)
+      window.dispatchEvent(new CustomEvent(WORKSPACE_RELOAD_EVENT, { detail: { treeOnly: true } }))
+      // Let the service reply before replacing its frame. Preserve any newer unsaved edits in
+      // their source tab if an edit raced the picker or the write.
+      window.setTimeout(() => {
+        const replace = revision() === startingRevision
+        if (untitledId && replace) untitledDocumentSaved(untitledId, target)
+        else window.dispatchEvent(new CustomEvent('kition:workspace:open-path', { detail: { path: target, savedFrom: replace && !untitledId ? path : undefined } }))
+      }, 0)
+      return { path: target }
+    } finally {
+      pending = false
+    }
+  }
+
+  return {
+    service: ({ name, format, bytes }: KitServiceParams<'file.saveAs'>['params']) => {
+      if (bytes.byteLength > fileLimit) throw new KitRpcError(-32602, 'the document exceeds the host file limit')
+      return choose(name || path, format?.toLowerCase() || extensionOf(path), (target) => target.write(bytes))
+    },
+    menu: (connection: KitConnection) => choose(path, extensionOf(path), async (target) => {
+      let written = false
+      destination = { path: target.path, write: async (bytes) => { await target.write(bytes); written = true } }
+      try {
+        await connection.save()
+        if (!written) throw new KitRpcError(-32000, 'the editor could not save the document', { reason: 'failed' })
+      } finally {
+        destination = null
+      }
+    }),
+    // Only host/write in save mode and its associated replica write use this destination. The
+    // callers still validate the incoming path against the document that owns this session.
+    destination: () => destination,
+  }
+}

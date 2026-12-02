@@ -109,13 +109,16 @@ export function useWorkspaceTabControllers({
   // A kit link asks to open a path; route it by file type.
   useEffect(() => {
     const handler = (event: Event) => {
-      const detail = (event as CustomEvent).detail as { path?: string; vaultPath?: string }
+      const detail = (event as CustomEvent).detail as { path?: string; vaultPath?: string; savedFrom?: string }
       const path = detail?.path || detail?.vaultPath
-      if (path) void openDocument(path)
+      if (!path) return
+      void openDocument(path).then(() => {
+        if (detail.savedFrom && detail.savedFrom !== path) closeWorkspaceTab(`file-viewer:${detail.savedFrom}`)
+      })
     }
     window.addEventListener('kition:workspace:open-path', handler)
     return () => window.removeEventListener('kition:workspace:open-path', handler)
-  }, [openDocument])
+  }, [closeWorkspaceTab, openDocument])
 
   return { handleCloseWorkspaceTabById, openFileViewerTab }
 }

@@ -113,7 +113,7 @@ vi.mock('./kitionHost', () => ({
 
 const writes: Array<{ path: string; document?: string }> = []
 vi.mock('@/api/kits', () => ({ notifyKitFileChanged: () => undefined, writeKitFile: vi.fn(async (path: string, _bytes: Uint8Array, options?: { document?: string }) => void writes.push({ path, ...options })) }))
-vi.mock('./kitBridge', () => ({ registerBridgeEditor: () => () => undefined, reportBridgeChange: () => undefined }))
+vi.mock('./kitBridge', () => ({ openWithUnsavedEdits: () => false, registerBridgeEditor: () => () => undefined, reportBridgeChange: () => undefined }))
 vi.mock('./kitTestBridge', () => ({ registerKitTestFrame: () => () => undefined }))
 vi.mock('./pickWorkspaceFile', async (original) => ({ ...(await original<typeof import('./pickWorkspaceFile')>()), pickWorkspaceFile: async () => null }))
 
@@ -453,11 +453,55 @@ describe('KitCommon host', () => {
     }
   })
 
+  it('reveals a file written outside the workspace using only the chosen token', async () => {
+    const reveal = vi.fn(async () => true)
+    const forget = vi.fn(async () => {})
+    const write = vi.fn(async () => true)
+    window.kitionDesktop = {
+      RevealWorkspaceFolder: vi.fn(async () => ''), WriteChosenFile: write, RevealChosenFile: reveal, ForgetChosenFiles: forget,
+      ChooseKitFiles: async () => ({ canceled: false, chosen: [{ token: 'chosen-1', name: 'Poster.pdf' }] }),
+    }
+    await mount()
+    const session = openFileSession({ ...options().files!, gesture: () => true })
+    try {
+      const choosing = session.serve('files/pick', { purpose: 'Export', mode: 'save', accept: ['pdf'], suggestedName: 'Poster.pdf' })
+      await settle()
+      await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-import"]')!.click())
+      const { files } = await choosing as { files: { handle: string }[] }
+      const handle = files[0].handle
+      const bytes = encode('PDF bytes')
+      await session.serve('files/write', { handle, bytes, offset: 0, final: true })
+      expect(write).toHaveBeenCalledWith('chosen-1', new Uint8Array(bytes), true)
+      await expect(session.serve('files/reveal', { handle })).resolves.toEqual({ revealed: true })
+      expect(reveal).toHaveBeenCalledWith('chosen-1')
+      reveal.mockResolvedValueOnce(false)
+      await expect(session.serve('files/reveal', { handle })).resolves.toEqual({ revealed: false })
+    } finally {
+      await session.end()
+      await act(async () => root!.unmount())
+      root = null
+    }
+    expect(forget).toHaveBeenCalledWith(['chosen-1'])
+  })
+
   it('opens the frame with the signed-in comment author and configured name', async () => {
     localStorage.setItem(PORTAL_ACCOUNT_STORAGE_KEY, JSON.stringify({ access_token: 'test', user_id: 42, user_email: 'river@example.test', expires_at: Date.now() + 60000 }))
     window.kitionDesktop = { LocalDisplayName: async () => 'River Lee' }
     await mount()
     expect(options().document.comments).toEqual({ me: 'user:42', name: 'River Lee', canComment: true, othersReadOnly: true })
+  })
+
+  it('keeps the local comment author when the person changes their display name', async () => {
+    const status = { installation_id: 'test-install', official_build: false, available: false, build_channel: 'community', state: 'unavailable', diagnostics: { code: '', title: '', message: '', detail: '', support_id: '', retryable: false, next_action: '' } }
+    window.kitionDesktop = { BootstrapStatus: async () => status, LocalDisplayName: async () => 'River Lee' }
+    const { kitCommentIdentity } = await import('@/services/documentComments')
+    const first = await kitCommentIdentity(false)
+    window.kitionDesktop.LocalDisplayName = async () => 'River Cook'
+    expect((await kitCommentIdentity(false)).me).toBe(first.me)
+    expect(first.name).toBe('River Lee')
+    expect((await kitCommentIdentity(false)).name).toBe('River Cook')
+    status.installation_id = 'other-install'
+    expect((await kitCommentIdentity(false)).me).not.toBe(first.me)
   })
 
   it('asks before Save As, writes the given bytes and opens the chosen workspace file', async () => {
@@ -483,6 +527,15 @@ describe('KitCommon host', () => {
     } finally {
       window.removeEventListener('kition:workspace:open-path', open)
     }
+  })
+
+  it('asks before Save As from the Desktop File menu without a kit service request', async () => {
+    await mount()
+    window.dispatchEvent(new Event('kition:workspace:save-as'))
+    await settle()
+    expect(document.querySelector('[data-testid="kit-file-picker"]')?.getAttribute('data-mode')).toBe('save')
+    await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-cancel"]')!.click())
+    expect(writes).toEqual([])
   })
 
   it('gives the frame Mod+P and prints its PDF in the system dialog', async () => {

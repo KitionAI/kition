@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FileIcon as File, FolderIcon as Folder, UploadIcon as Upload } from '@kition/tessera/icons/react'
 import { Button, Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle, TextInput } from '@kition/tessera/ui'
@@ -15,7 +15,7 @@ type Entry = { path: string; name: string; folder: string; kind: 'file' | 'folde
  * What a kit asks the picker for: files, a folder, or a place to save (`files/pick`), or existing
  * files to link where they are (`links/pick`, mode `link`).
  */
-export type WorkspacePickRequest = KitFilesPickParams | ({ mode: 'link' } & KitLinksPickParams)
+export type WorkspacePickRequest = (KitFilesPickParams & { workspaceOnly?: boolean; confirmReplacement?: (path: string) => void }) | ({ mode: 'link' } & KitLinksPickParams)
 
 const parentOf = (path: string) => path.split('/').slice(0, -1).join('/')
 
@@ -82,10 +82,13 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
   const canSave = Boolean(name.trim()) && (!accept.length || accept.includes(saveExtension))
   const target = folder ? `${folder}/${savedName}` : savedName
   const replaces = request.mode === 'save' && canSave && Boolean(entries?.some((entry) => entry.kind === 'file' && entry.path === target))
-  const confirm = () => onSettle(request.mode === 'save' ? (canSave ? [target] : []) : chosen)
+  const confirm = () => {
+    if (request.mode === 'save' && replaces) request.confirmReplacement?.(target)
+    onSettle(request.mode === 'save' ? (canSave ? [target] : []) : chosen)
+  }
   // The system's own dialog (KitFiles 1.2 FA6): files to open (copied in from outside the
   // workspace), a folder of the workspace, or a place to save anywhere on this computer.
-  const fromComputer = request.mode === 'open' || (request.mode !== 'link' && hasSystemPicker())
+  const fromComputer = request.mode === 'open' || (request.mode !== 'link' && !request.workspaceOnly && hasSystemPicker())
   const chooseOnComputer = async () => {
     if (request.mode === 'link') return
     setImporting(true)
@@ -146,7 +149,7 @@ function WorkspaceFilePicker({ request, documentPath, onSettle }: { request: Wor
           <Button size="md" variant="subtle" onClick={() => onSettle([])} data-testid="kit-file-picker-cancel">
             {t('kitEditor.filePicker.cancel')}
           </Button>
-          <Button size="md" variant="primary" disabled={request.mode === 'save' ? !canSave : !chosen.length} onClick={confirm} data-testid="kit-file-picker-confirm">
+          <Button size="md" variant="primary" disabled={request.mode === 'save' ? entries === null || !canSave : !chosen.length} onClick={confirm} data-testid="kit-file-picker-confirm">
             {t(`kitEditor.filePicker.confirm.${request.mode}`)}
           </Button>
         </ModalFooter>
@@ -187,12 +190,22 @@ function PickerRow({ icon, name, detail, selected, onSelect, onConfirm, testId }
  */
 export function useWorkspacePicker(documentPath: string): { pick: (request: WorkspacePickRequest) => Promise<string[]>; dialog: ReactNode } {
   const [asked, setAsked] = useState<{ request: WorkspacePickRequest; settle: (paths: string[]) => void } | null>(null)
-  const pick = useCallback((request: WorkspacePickRequest) => new Promise<string[]>((settle) => setAsked({ request, settle })), [])
+  const pending = useRef<((paths: string[]) => void) | null>(null)
+  useEffect(() => () => {
+    pending.current?.([])
+    pending.current = null
+  }, [documentPath])
+  const pick = useCallback((request: WorkspacePickRequest) => new Promise<string[]>((settle) => {
+    if (pending.current) return settle([])
+    pending.current = settle
+    setAsked({ request, settle })
+  }), [])
   const dialog = asked ? (
     <WorkspaceFilePicker
       request={asked.request}
       documentPath={documentPath}
       onSettle={(paths) => {
+        pending.current = null
         asked.settle(paths)
         setAsked(null)
       }}

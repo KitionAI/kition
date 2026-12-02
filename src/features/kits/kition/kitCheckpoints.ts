@@ -142,11 +142,15 @@ export const KITION_VIEW_STATE = {
  * its writes are dropped and it is offered neither checkpoints nor view state; without the desktop shell neither is
  * offered.
  */
-export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath }: { path: string; kitId: string; preview: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'replicaWrite' | 'checkpoints' | 'viewState'> {
+export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath, saveDestination }: { saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'replicaWrite' | 'checkpoints' | 'viewState'> {
   const confined = <P extends { path: string }, R>(run: (params: P) => R) => (params: P) => run({ ...params, path: checkPath(params.path, path) })
   return {
-    replicaWrite: async ({ path: wanted, checkpoint: asked, ...replica }) =>
-      preview ? {} : writeKitReplica(checkPath(wanted, path), kitId, replica, { checkpoint: replicaWriteCheckpoint(asked, lastBy()) }),
+    replicaWrite: async ({ path: wanted, checkpoint: asked, ...replica }) => {
+      const document = checkPath(wanted, path)
+      const target = saveDestination?.()
+      if (preview && !target) return {}
+      return writeKitReplica(target ?? document, kitId, replica, { checkpoint: replicaWriteCheckpoint(asked, lastBy()) })
+    },
     checkpoints: preview || !servesKitCheckpoints() ? undefined : {
       find: confined(KITION_CHECKPOINTS.find),
       list: confined(KITION_CHECKPOINTS.list),
