@@ -623,6 +623,29 @@ features:
       - kition.kits.common-host/save-as
       - kition.kits.common-host/system-print
     since: "2026-12-01"
+  - id: kition.kits.file-menu
+    title: A kit editor's File menu runs the workspace's New, Rename, Move to, Show in Finder and Delete for its document, and its Ask Agent replaces Open AI Chat in the topbar
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/kits/kition/kitFileServices.ts
+      - src/features/kits/kition/kitFileServices.spec.ts
+      - src/features/kits/kition/KitFrame.tsx
+      - src/features/workspace/lib/documentFileActions.ts
+      - src/features/workspace/lib/documentFileActions.spec.ts
+      - src/features/workspace/hooks/useKitFileActions.ts
+      - src/features/workspace/hooks/useKitFileActions.spec.tsx
+      - src/features/workspace/components/WorkspaceDocumentDialogs.tsx
+      - src/features/workspace/components/WorkspaceAgentChrome.tsx
+      - src/features/workspace/components/WorkspaceAgentChrome.spec.tsx
+      - src/features/workspace/components/WorkspaceAgentTabBar.tsx
+      - docs/kits.md
+    gap: "`file.new`, `file.move`, `file.reveal` and `file.delete` reach the kit only from the @kition/sdk release that lists them; the pinned 0.1.1-stage.13 drops them, so until the pin moves the unit tests call the services directly. Kition Desktop has no quick open, so it serves no `file.open`."
+    cases:
+      - kition.kits.file-menu/host-services
+      - kition.kits.file-menu/agent-launcher
+    since: "2026-12-02"
   - id: kition.kits.host-print
     title: A kit's own print dialog lists this computer's printers and their papers, trays, two-sided modes and grayscale, and submits a job of the kit's PDF without the system dialog, every value checked against the printer
     dimension: [platform, function]

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 
 import { mockAgentTurn } from './helpers/agentStream'
 import { installDocumentStoreBridge } from './helpers/documentStore'
+import { expectAgentLauncher, openAgentPane } from './helpers/markdownDocument'
 import { mockLocalWorkspaceApi } from './helpers/mockApi'
 import { getWorkspaceStorageKey } from '../src/features/onboarding/workspaceStorageKey'
 
@@ -340,7 +341,7 @@ test.describe('app shell navigation', () => {
     await expect(page).toHaveURL(/\/documents$/)
     await expect(page.getByTestId('document-editor')).toBeVisible()
     await expect(page.getByTestId('document-editor')).toHaveAttribute('data-preserve-probe', 'alive')
-    await expect(page.getByRole('button', { name: 'Open AI Chat' })).toBeEnabled()
+    await expectAgentLauncher(page)
     await settingsButton.click()
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
     await page.getByRole('button', { name: 'Close settings', exact: true }).click()
@@ -520,7 +521,7 @@ test.describe('app shell navigation', () => {
     await page.getByRole('button', { name: 'Close settings', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0)
 
-    await page.getByRole('button', { name: 'Open AI Chat' }).click()
+    await openAgentPane(page)
     await page.getByRole('button', { name: 'New chat' }).click()
     await expect(page.getByRole('tab', { name: 'New chat', selected: true }))
       .toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
@@ -547,6 +548,10 @@ test.describe('app shell navigation', () => {
     await expect(page.locator('.app-topbar')).toBeVisible()
     await expect(page.locator('.workspace-sidebar-header')).toBeVisible()
     await expect(page.locator('.document-tab').first()).toBeVisible()
+    // The open document's kit editor has its own Ask Agent, so the topbar shows no Open AI Chat
+    // beside it: the topbar's chat controls are the chat tab bar's, with the Agent's pane open.
+    await openAgentPane(page)
+    await expect(page.locator('.workspace-agent-topbar button').first()).toBeVisible()
 
     const appRegionReport = await page.evaluate(() => {
       const readRegion = (selector: string) => {
@@ -615,7 +620,7 @@ test.describe('app shell navigation', () => {
     await page.goto('/')
     await expect(page).toHaveURL(/\/documents$/)
 
-    await page.getByRole('button', { name: 'Open AI Chat' }).click()
+    await openAgentPane(page)
     await page.getByRole('button', { name: 'New chat' }).click()
 
     await expect(page.getByRole('tab', { name: 'New chat', selected: true }))
@@ -634,7 +639,7 @@ test.describe('app shell navigation', () => {
     await page.goto('/documents')
     await expect(page.getByTestId('document-editor')).toBeVisible()
 
-    await page.getByRole('button', { name: 'Open AI Chat' }).click()
+    await openAgentPane(page)
     await expect(page.getByRole('tab', { name: 'New chat', selected: true }))
       .toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
 
@@ -660,17 +665,17 @@ test.describe('app shell navigation', () => {
     await page.goto('/documents')
     await expect(page.getByTestId('document-editor')).toBeVisible()
 
-    await page.getByRole('button', { name: 'Open AI Chat' }).click()
+    await openAgentPane(page)
     await expect(page.getByRole('tab', { name: 'New chat', selected: true }))
       .toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
 
     await page.locator('.workspace-agent-tab-close').click()
 
-    await expect(page.getByTestId('workspace-agent-open')).toBeVisible()
+    await expectAgentLauncher(page)
     await expect(page.getByPlaceholder('Plan, write, or ask anything…')).toHaveCount(0)
     expect(deletedSessionUrls).toEqual([])
 
-    await page.getByTestId('workspace-agent-open').click()
+    await openAgentPane(page)
 
     await expect(page.getByRole('tab', { name: 'New chat', selected: true }))
       .toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
@@ -705,7 +710,7 @@ test.describe('app shell navigation', () => {
 
     await page.goto('/documents')
     await expect(page.getByTestId('document-editor')).toBeVisible()
-    await page.getByRole('button', { name: 'Open AI Chat' }).click()
+    await openAgentPane(page)
     await page.getByRole('button', { name: 'New chat' }).click()
 
     const currentDocumentChip = page.getByTestId('agent-composer-context')

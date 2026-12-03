@@ -8,6 +8,7 @@ import { mockLocalWorkspaceApi } from './helpers/mockApi'
 import { dismissFirstRunActivation } from './helpers/onboarding'
 import { openInKitFrame } from './helpers/embeddedKit'
 import { configureModel } from './helpers/tableAi'
+import { expectAgentLauncher, openAgentPane } from './helpers/markdownDocument'
 
 test('workspace chat can auto-open saved docs and target @{mentions}', async ({ page, baseURL }) => {
   test.setTimeout(90_000)
@@ -183,15 +184,13 @@ test('workspace chat can auto-open saved docs and target @{mentions}', async ({ 
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByTestId('document-tree')).toBeVisible()
 
-    const openChat = page.getByTestId('workspace-agent-open')
-    await expect(openChat).toBeVisible()
-    await openChat.click()
+    await openAgentPane(page)
     await page.locator('button[aria-label="New chat"]').click()
     await expect(page.locator('.agent-chat-panel')).toBeVisible()
     await page.getByTestId('workspace-agent-collapse').click()
     await expect(page.locator('.agent-chat-panel')).toBeHidden()
-    await expect(openChat).toBeVisible()
-    await openChat.click()
+    await expectAgentLauncher(page)
+    await openAgentPane(page)
     await expect(page.locator('.agent-chat-panel')).toBeVisible()
 
     const composer = page.locator('.agent-ai-composer textarea')
@@ -303,7 +302,7 @@ test('AI-SCENE-001: the agent summarizes the open onboarding guide, writes only 
   }
   const { host, saves } = await openInKitFrame(page, baseURL!, guide, original, {}, { routes })
   try {
-    await page.getByTestId('workspace-agent-open').click()
+    await openAgentPane(page)
     const composer = page.locator('.agent-ai-composer textarea')
     await expect(composer).toBeVisible()
     const assistant = page.locator('.agent-message.is-assistant')

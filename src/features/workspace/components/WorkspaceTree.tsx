@@ -18,7 +18,7 @@ import {
   type WorkspaceTreeDropPosition,
   type WorkspaceTreeNode,
 } from '@/features/workspace/lib/workspace'
-import { getChildFolderPathForNode } from '@/features/workspace/lib/workspaceTree'
+import { getMoveDestinations } from '@/features/workspace/lib/workspaceTree'
 import { parseKitPartPath } from '@/features/workspace/lib/kitOutlineChildren'
 import { hasWorkspaceOutline } from '@/services/workspaceFormats'
 import { cn } from '@/lib/cn'
@@ -252,12 +252,7 @@ export function WorkspaceTree({
         const paddingLeft = 8 + depth * 14
         const dropPosition = currentDropIndicator?.path === node.path ? currentDropIndicator.position : null
 
-        const nodeChildPrefix = `${getChildFolderPathForNode(node)}/`
-        const moveOptions = moveTargets.filter((target) => (
-          target.path !== node.path
-          && target.path !== node.parentPath
-          && !target.path.startsWith(nodeChildPrefix)
-        ))
+        const moveOptions = getMoveDestinations(node, moveTargets)
 
         function handleDragOver(event: ReactDragEvent<HTMLDivElement>) {
           event.preventDefault()

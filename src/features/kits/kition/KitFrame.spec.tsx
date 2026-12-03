@@ -235,6 +235,20 @@ describe('KitFrame', () => {
     expect(await cancelled).toEqual([])
   })
 
+  it("offers the workspace's File menu flows as host services, and none to a preview", async () => {
+    const fileActions = { newDocument: vi.fn(async () => false), rename: vi.fn(async () => 'Renamed.test'), move: vi.fn(async () => true), reveal: vi.fn(async () => true), delete: vi.fn(async () => true) }
+    await mount({ fileActions })
+    const services = (vi.mocked(mountKit).mock.calls.at(-1)?.[1] as unknown as { handlers: { services: Record<string, (params: unknown) => Promise<unknown>> } }).handlers.services
+    expect(Object.keys(services).sort()).toEqual(['file.delete', 'file.move', 'file.new', 'file.rename', 'file.reveal', 'file.saveAs'])
+    expect(await services['file.new']({})).toEqual({ done: false })
+    expect(await services['file.rename']({ name: 'Renamed' })).toEqual({ name: 'Renamed.test' })
+    expect(fileActions.rename).toHaveBeenCalledWith('Renamed')
+    expect(await services['file.delete']({})).toEqual({ done: true })
+    await act(async () => root?.unmount())
+    await mount({ fileActions, preview: { snapshot: new ArrayBuffer(0), blobs: new ArrayBuffer(0) } })
+    expect((vi.mocked(mountKit).mock.calls.at(-1)?.[1] as unknown as { handlers: { services?: unknown } }).handlers.services).toBeUndefined()
+  })
+
   it('offers no links/pick to a preview', async () => {
     await mount({ preview: { snapshot: new ArrayBuffer(0), blobs: new ArrayBuffer(0) } })
     expect(lastHandlers().pickLinks).toBeUndefined()

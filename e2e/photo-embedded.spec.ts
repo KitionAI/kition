@@ -26,9 +26,10 @@ test('opens an image in the Photo kit’s own editor, paints in it, and saves it
     await expect(kit.getByTestId('photo-status')).toContainText('2 layers', { timeout: 60_000 })
     await expect(kit.getByTestId('photo-menu-Image')).toHaveText('Image')
     await expect(page.getByTestId('kit-opening')).toHaveCount(0)
-    // Nothing of Kition floats over the kit, whose panels reach the right edge: Open AI Chat is
-    // in the topbar, beside the kit's own "Ask agent".
-    await expect(page.getByTestId('workspace-agent-open')).toBeVisible()
+    // Nothing of Kition floats over the kit, whose panels reach the right edge, and the kit's own
+    // Ask Agent opens the Agent: the topbar shows no Open AI Chat beside it.
+    await expect(kit.locator('[data-kit-ui-id="action:agent"]')).toBeVisible()
+    await expect(page.getByTestId('workspace-agent-open')).toHaveCount(0)
 
     // A brush stroke on the canvas, then a new layer from the Layers panel.
     const region = (await kit.getByTestId('photo-canvas-region').boundingBox())!

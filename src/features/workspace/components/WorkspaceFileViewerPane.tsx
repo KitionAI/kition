@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn'
 import { copyImageToClipboard, openWorkspaceFile, revealWorkspaceFolder } from '@/services/desktop'
 import { resolveWorkspaceFileURL } from '@/services/workspaceFiles'
 import type { WorkspaceDocumentFormat } from '@/services/desktop'
+import type { KitFileActions } from '@/features/kits/public'
 import {
   getWorkspaceItemFormatLabel,
   getWorkspaceItemIcon,
@@ -22,6 +23,7 @@ type WorkspaceFileViewerPaneProps = {
   format: WorkspaceDocumentFormat
   active: boolean
   onOpenAgent?: () => void
+  fileActions?: KitFileActions
 }
 
 function basenameFromPath(path: string) {
@@ -40,7 +42,7 @@ function parentFolderFromPath(path: string) {
 export function WorkspaceFileViewerPane(props: WorkspaceFileViewerPaneProps) {
   const kit = kitEditorFor(props.format)
   if (kit) {
-    return <KitFilePane kit={kit} path={props.path} active={props.active} onOpenAgent={props.onOpenAgent} />
+    return <KitFilePane kit={kit} path={props.path} active={props.active} onOpenAgent={props.onOpenAgent} fileActions={props.fileActions} />
   }
   return <WorkspaceFileViewer {...props} />
 }

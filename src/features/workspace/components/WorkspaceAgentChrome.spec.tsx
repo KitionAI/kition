@@ -11,9 +11,24 @@ vi.mock('@/features/workspace/components/WorkspaceAgentTabBar', () => ({
   },
 }))
 
-import type { AgentSession } from '@/api/agent'
+// The kit editor shown now, as KitFrame registers it (kitConnections).
+let activeKit: { path: string } | null = null
+const activeKitListeners = new Set<() => void>()
+vi.mock('@/features/kits/public', () => ({
+  activeKitDocument: () => activeKit,
+  subscribeActiveKitDocument: (listener: () => void) => {
+    activeKitListeners.add(listener)
+    return () => activeKitListeners.delete(listener)
+  },
+}))
 
-import { agentSessionReference, WorkspaceAgentChrome, type WorkspaceAgentPanelState } from './WorkspaceAgentChrome'
+import type { AgentSession } from '@/api/agent'
+import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
+
+import { agentSessionReference, showsAgentLauncher, WorkspaceAgentChrome, type WorkspaceAgentPanelState } from './WorkspaceAgentChrome'
+
+const kitTab = { id: 'file-viewer:Deck.kslide', type: 'file-viewer', path: 'Deck.kslide', title: 'Deck', format: 'kslide' } as unknown as WorkspaceTab
+const galleryTab = { id: 'gallery:image', type: 'gallery', kind: 'image', title: 'Images' } as unknown as WorkspaceTab
 
 const sessions = [{ id: 1, title: 'One' }, { id: 2, title: '' }, { id: 3, title: 'Three' }] as AgentSession[]
 
@@ -43,6 +58,7 @@ beforeEach(() => {
   document.body.appendChild(container)
   root = createRoot(container)
   lastTabBarProps = {}
+  activeKit = null
 })
 
 afterEach(async () => {
@@ -83,6 +99,35 @@ describe('WorkspaceAgentChrome', () => {
     expect(lastTabBarProps.open).toBe(false)
     expect(lastTabBarProps.onToggleOpen).toBe(panel.toggle)
     expect(lastTabBarProps.activeSessionId).toBeNull()
+    expect(lastTabBarProps.showOpenButton).toBe(true)
+  })
+
+  it('hides Open AI Chat once the kit editor in front is open, and shows it again when it closes', async () => {
+    const panel = buildPanel({ open: false, activeSession: null })
+    await act(async () => {
+      root!.render(createElement(WorkspaceAgentChrome, { portal: null, panel, sessions, activeWorkspaceTab: kitTab }))
+    })
+    // Still opening: the kit shows no Ask Agent yet.
+    expect(lastTabBarProps.showOpenButton).toBe(true)
+    await act(async () => {
+      activeKit = { path: 'Deck.kslide' }
+      for (const listener of activeKitListeners) listener()
+    })
+    expect(lastTabBarProps.showOpenButton).toBe(false)
+    await act(async () => {
+      activeKit = null
+      for (const listener of activeKitListeners) listener()
+    })
+    expect(lastTabBarProps.showOpenButton).toBe(true)
+  })
+
+  it('shows Open AI Chat everywhere but in front of an open kit editor', () => {
+    expect(showsAgentLauncher(undefined, null)).toBe(true)
+    expect(showsAgentLauncher(undefined, 'Deck.kslide')).toBe(true)
+    expect(showsAgentLauncher(galleryTab, 'Deck.kslide')).toBe(true)
+    expect(showsAgentLauncher(kitTab, null)).toBe(true)
+    expect(showsAgentLauncher(kitTab, 'Other.kslide')).toBe(true)
+    expect(showsAgentLauncher(kitTab, 'Deck.kslide')).toBe(false)
   })
 
   it('references a chat by title or number', () => {

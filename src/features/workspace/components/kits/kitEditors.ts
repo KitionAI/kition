@@ -1,5 +1,6 @@
 import menu from '../../../../../kits/menu.json'
 import type { KitIconId } from '@/components/KitIcon'
+import type { KitFileActions } from '@/features/kits/public'
 import { kitById, kitByName, kitCatalog, type KitCatalogEntry, type KitCreate } from '@/lib/kitCatalog'
 import type { WorkspaceDocumentFormat } from '@/services/desktop'
 import { kitForWorkspaceFormat } from '@/services/workspaceFormats'
@@ -10,6 +11,8 @@ export type KitEditorProps = {
   /** The tab is in front. */
   active: boolean
   onOpenAgent?: () => void
+  /** The workspace's flows for the document, offered in the kit's File menu. */
+  fileActions?: KitFileActions
 }
 
 /**

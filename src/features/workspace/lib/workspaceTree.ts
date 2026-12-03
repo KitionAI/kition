@@ -56,6 +56,19 @@ export function getChildFolderPathForNode(node: WorkspaceTreeNode) {
   return parentPath ? `${parentPath}/${stem}` : stem
 }
 
+/**
+ * Where "Move to" may put `node`: each of `targets` but the node itself, its parent, and
+ * anything inside it. The workspace root is offered besides these when `node.parentPath` is set.
+ */
+export function getMoveDestinations(node: WorkspaceTreeNode, targets: readonly WorkspaceTreeNode[]) {
+  const nodeChildPrefix = `${getChildFolderPathForNode(node)}/`
+  return targets.filter((target) => (
+    target.path !== node.path
+    && target.path !== node.parentPath
+    && !target.path.startsWith(nodeChildPrefix)
+  ))
+}
+
 function sortWorkspaceTreeNodes(
   nodes: WorkspaceTreeNode[],
   parentPath: string,

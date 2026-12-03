@@ -142,6 +142,13 @@
     "cancel": "Отмена",
     "create": "Создать"
   },
+  "documentDialog": {
+    "renameTitle": "Переименовать",
+    "renameDescription": "Введите новое имя для «{{name}}».",
+    "rename": "Переименовать",
+    "moveTitle": "Переместить «{{name}}» в",
+    "cancel": "Отмена"
+  },
   "media": {
     "images": "Изображения",
     "videos": "Видео",

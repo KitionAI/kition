@@ -1,0 +1,19 @@
+format: 1
+id: kition.kits.file-menu/agent-launcher
+feature: kition.kits.file-menu
+intent: >-
+  While the tab in front is a workspace file whose kit editor is open, the topbar shows no Open AI Chat, since the editor's own Ask Agent opens the same pane; everywhere else, and while that editor is still opening or failed to open, Open AI Chat shows.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/workspace/components/WorkspaceAgentChrome.spec.tsx
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceAgentChrome.spec.tsx, src/features/workspace/components/WorkspaceAgentTabBar.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-02"

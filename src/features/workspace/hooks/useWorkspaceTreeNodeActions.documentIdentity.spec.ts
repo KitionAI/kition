@@ -117,7 +117,7 @@ async function storeEntry(docId: string) {
   })
 }
 
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<unknown>) {
   await act(async () => {
     await action()
   })

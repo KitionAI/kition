@@ -443,6 +443,24 @@ build menu tabs).
   picker. The native menu asks the open editor to save its current state.
   The service accepts the kit's serialized bytes. Both open the chosen
   workspace file after writing it. Mod+P goes to the editor for printing.
+- The kit's File menu shows the document rows Kition serves as host services
+  (Kit UI protocol section 7k), for a workspace file only (not a past version
+  or a document not saved yet), through the sidebar tree's own flows
+  (`kitFileServices.ts`, `useKitFileActions.ts`): `file.new` opens the
+  sidebar's + menu, `file.rename` and `file.move` ask in a dialog (rename
+  prefilled with the kit's name, Move to with the tree's destinations) and
+  then rename or move as the tree does, `file.reveal` shows the file in
+  Finder or Explorer (the desktop app only), and `file.delete` asks, moves
+  the file to the Trash and closes its tab. Each answers `done: false` when
+  the person cancels. Kition Desktop has no quick open, version history for
+  the person, or sharing, so it serves no `file.open`, `file.history` or
+  `share.open`. The pinned `@kition/sdk` (0.1.1-stage.13) does not list
+  `file.new`, `file.move`, `file.reveal` and `file.delete` yet and drops them;
+  they reach the kit once the pin moves to a release that lists them.
+- A kit editor's top bar has Ask Agent (`openAgent`), which opens the same
+  Agent pane as the topbar's Open AI Chat (✦). While the tab in front is a
+  workspace file whose kit editor is open, the topbar leaves ✦ out; it shows
+  everywhere else, and while that editor is still opening or failed to open.
 - The frame receives the person's comment identity in `document.comments`.
   The display name comes from the operating system account. A signed-in
   account supplies its user id and, if the system name is unavailable,

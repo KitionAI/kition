@@ -38,6 +38,7 @@ function getSessionHistoryGroup(value: ApiTimestamp): SessionHistoryGroupKey {
 export function WorkspaceAgentTabBar({
   portal,
   open,
+  showOpenButton = true,
   activeSessionId,
   sessions,
   openSessions,
@@ -55,6 +56,8 @@ export function WorkspaceAgentTabBar({
 }: {
   portal: HTMLElement | null
   open: boolean
+  /** Whether Open AI Chat shows while the pane is closed (not beside a kit editor's own Ask Agent). */
+  showOpenButton?: boolean
   activeSessionId: number | null
   sessions: AgentSession[]
   openSessions: AgentSession[]
@@ -231,6 +234,7 @@ export function WorkspaceAgentTabBar({
   }
 
   if (!open) {
+    if (!showOpenButton) return null
     return createPortal(
       <button
         type="button"

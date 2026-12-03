@@ -344,16 +344,30 @@ export async function openAgentWorkspace(page: Page) {
   return host
 }
 
-/**
- * Opens the Agent's pane as a person does: Open AI Chat in the topbar, or, when that is not
- * there, the kit's own Ask Agent.
- */
-export async function openAgentPane(page: Page) {
-  const launcher = page.getByRole('button', { name: 'Open AI Chat', exact: true })
-  if (await launcher.isVisible().catch(() => false)) {
-    await launcher.click()
-    return
-  }
+/** Open AI Chat in the topbar, and the Ask Agent of the kit editor in front. */
+function agentLaunchers(page: Page) {
   const kit = page.frameLocator('[data-testid="kit-frame"][data-active="true"] [data-testid="kit-frame-window"]')
-  await kit.locator('[data-kit-ui-id="action:agent"]').click()
+  return { topbar: page.getByRole('button', { name: 'Open AI Chat', exact: true }), kit: kit.locator('[data-kit-ui-id="action:agent"]') }
+}
+
+/**
+ * Exactly one control opens the Agent's pane while it is closed: the kit's own Ask Agent while a
+ * kit editor is in front (Kition then shows no Open AI Chat), else Open AI Chat in the topbar.
+ * Answers which one.
+ */
+export async function expectAgentLauncher(page: Page) {
+  const { topbar, kit } = agentLaunchers(page)
+  let shown: 'topbar' | 'kit' | null = null
+  await expect.poll(async () => {
+    const [inTopbar, inKit] = [await topbar.isVisible().catch(() => false), await kit.isVisible().catch(() => false)]
+    shown = inTopbar === inKit ? null : inTopbar ? 'topbar' : 'kit'
+    return shown
+  }).not.toBeNull()
+  return shown! as 'topbar' | 'kit'
+}
+
+/** Opens the Agent's pane as a person does, with the one control that opens it (`expectAgentLauncher`). */
+export async function openAgentPane(page: Page) {
+  const { topbar, kit } = agentLaunchers(page)
+  await ((await expectAgentLauncher(page)) === 'topbar' ? topbar : kit).click()
 }

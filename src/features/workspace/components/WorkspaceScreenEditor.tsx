@@ -17,6 +17,8 @@ export type WorkspaceScreenEditorInput = {
   templateDialogs: Pick<ReturnType<typeof useWorkspaceTemplateDialogs>, 'openDocumentTemplateDialog'>
   /** A new table file, from the Table kit. */
   onCreateTable: () => void
+  /** The workspace's flows for a document a kit edits (useKitFileActions). */
+  kitFileActions?: WorkspaceEditorContentProps['kitFileActions']
   /** The workspace's first-run setup is still running (Shell). */
   preparing?: boolean
 }
@@ -37,6 +39,7 @@ export function buildWorkspaceEditorContentProps(input: WorkspaceScreenEditorInp
       openAgentPanel()
       window.dispatchEvent(new CustomEvent('kition:agent:focus-composer'))
     },
+    kitFileActions: input.kitFileActions,
     preparing: input.preparing,
     workspaceTabs: input.workspaceTabs,
   }

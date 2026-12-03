@@ -34,6 +34,7 @@ import { openConfirmedUrl, useOpenUrlConfirmation } from './KitOpenUrlDialog'
 import { openFailureKind, openFailureLimit, saveFailureText } from './kitFailures'
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
 import { kitSaveAs, SAVE_AS_EVENT } from './kitSaveAs'
+import { kitFileServices, type KitFileActions } from './kitFileServices'
 import { kitionExportReveal, kitionFilesOption } from './kitionFiles'
 import { useWorkspacePicker, type WorkspacePickRequest } from './WorkspaceFilePicker'
 
@@ -362,8 +363,12 @@ function linkHandlers(latest: { current: { onOpenLink?: (params: KitOpenParams) 
  * `untitled` opens a document a kit made (`files/openDocument`, KitFiles 1.2 FA19) instead of a
  * workspace file: `path` is then its name. It opens from memory, and its first save asks where
  * (`saveUntitled`); until then it is no editor of a file (no agent, history, or bridge).
+ *
+ * `fileActions` are the workspace's flows for the document (New, Rename, Move, Show in Finder,
+ * Delete), which the kit's File menu offers as host services; never for a preview or an untitled
+ * document.
  */
-export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview, untitled }: { kit: EmbeddedKit; path: string; active: boolean; onOpenAgent?: () => void; onOpenLink?: (params: KitOpenParams) => Promise<KitOpenResult>; preview?: KitPreview; untitled?: { id: string } }) {
+export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActions, preview, untitled }: { kit: EmbeddedKit; path: string; active: boolean; onOpenAgent?: () => void; onOpenLink?: (params: KitOpenParams) => Promise<KitOpenResult>; fileActions?: KitFileActions; preview?: KitPreview; untitled?: { id: string } }) {
   const { t, i18n } = useTranslation('workspace')
   const frame = useRef<HTMLIFrameElement>(null)
   const saveAsMenu = useRef<(() => Promise<unknown>) | null>(null)
@@ -371,8 +376,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview, 
   const [failure, setFailure] = useState<string | null>(null)
   const openUrl = useOpenUrlConfirmation()
   const picker = useWorkspacePicker(path)
-  const latest = useRef({ onOpenAgent, onOpenLink, askUrl: openUrl.ask, t })
-  latest.current = { onOpenAgent, onOpenLink, askUrl: openUrl.ask, t }
+  const latest = useRef({ onOpenAgent, onOpenLink, fileActions, askUrl: openUrl.ask, t })
+  latest.current = { onOpenAgent, onOpenLink, fileActions, askUrl: openUrl.ask, t }
   // A preview shows a past version: read-only.
   const readOnly = Boolean(preview)
   // Counts the kits opened again (after a failed open), each in a new page: a kit page answers one handshake.
@@ -434,7 +439,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, preview, 
           capabilitySets: KITION_CAPABILITY_SETS,
           handlers: {
             revealExport,
-            services: preview ? undefined : { 'file.saveAs': saveAs.service },
+            services: preview ? undefined : { 'file.saveAs': saveAs.service, ...kitFileServices(detached ? undefined : latest.current.fileActions, () => latest.current.fileActions) },
             ...fileHandlers({ path, made, readOnly, exports, saveAs, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved') }),
             pick: async ({ accept }) => ({ path: await pickWorkspaceFile(path, accept) }),
             // Files the kit links where they are (`links/pick`): not for a preview or a read-only

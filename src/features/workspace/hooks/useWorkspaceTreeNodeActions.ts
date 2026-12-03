@@ -108,13 +108,14 @@ export function useWorkspaceTreeNodeActions({
   const confirm = useConfirm()
   const { t } = useTranslation('workspace')
 
+  /** Asks, then moves `node` to the system Trash and closes its tabs; true once it is there. */
   const deleteDocumentNode = useCallback(async (node: WorkspaceTreeNode) => {
     if (node.virtual) {
-      return
+      return false
     }
     if (node.type === 'file' && !isSupportedWorkspaceFormat(node.format || inferWorkspaceItemFormat(node.path))) {
       setError(t('errors.fileTypeNotDeletable'))
-      return
+      return false
     }
 
     const childFolderPath = getChildFolderPathForNode(node)
@@ -130,7 +131,7 @@ export function useWorkspaceTreeNodeActions({
       confirmLabel: t('tree.delete'),
       variant: 'danger',
     }))) {
-      return
+      return false
     }
 
     setSaving(true)
@@ -167,8 +168,10 @@ export function useWorkspaceTreeNodeActions({
 
       await applyWorkspaceDocumentList(response)
       setFeedback(isFolder ? 'Folder moved to Trash' : 'Document moved to Trash')
+      return true
     } catch (requestError: any) {
       setError(requestError?.message || (isFolder ? 'Failed to move folder to Trash' : 'Failed to move document to Trash'))
+      return false
     } finally {
       setSaving(false)
     }
@@ -385,14 +388,15 @@ export function useWorkspaceTreeNodeActions({
     t,
   ])
 
-  const renameWorkspaceNode = useCallback(async (node: WorkspaceTreeNode, nextTitle: string) => {
+  /** Renames `node` to `nextTitle`; its new path, or null when nothing was renamed. */
+  const renameWorkspaceNode = useCallback(async (node: WorkspaceTreeNode, nextTitle: string): Promise<string | null> => {
     const trimmed = String(nextTitle || '').trim()
     if (node.virtual || !trimmed || trimmed === node.title) {
-      return
+      return null
     }
     if (holdsUnsavedKitEdits(node)) {
       setError(t('errors.saveBeforeOrganizing', { name: node.title }))
-      return
+      return null
     }
 
     setSaving(true)
@@ -415,7 +419,7 @@ export function useWorkspaceTreeNodeActions({
             : undefined,
         )
         setFeedback(t('feedback.renamed'))
-        return
+        return movedPath
       }
 
       const targetName = renameWorkspaceDocumentPath(node.path, trimmed).split('/').pop() || ''
@@ -427,8 +431,10 @@ export function useWorkspaceTreeNodeActions({
       remapWorkspaceTabPaths(node.path, moved.path)
       setFeedback(t('feedback.renamed'))
       await refreshWorkspaceDocuments(moved.path)
+      return moved.path
     } catch (requestError: any) {
       setError(requestError?.message || 'Failed to rename')
+      return null
     } finally {
       setSaving(false)
     }
@@ -445,27 +451,28 @@ export function useWorkspaceTreeNodeActions({
     updateTreeMetadata,
   ])
 
+  /** Moves `node` into `targetNode` (the root when null); true once it moved. */
   const moveWorkspaceNodeToFolder = useCallback(async (
     node: WorkspaceTreeNode,
     targetNode: WorkspaceTreeNode | null,
   ) => {
     if (node.virtual) {
-      return
+      return false
     }
 
     const destinationFolder = targetNode ? getChildFolderPathForNode(targetNode) : ''
     const currentFolder = getDocumentParentPath(node.filePath || node.path)
     if (currentFolder === destinationFolder) {
       setFeedback(t('feedback.alreadyInLocation'))
-      return
+      return false
     }
     if (destinationFolder === node.path || destinationFolder.startsWith(`${node.path}/`)) {
       setError('A node cannot be moved into its own subfolder.')
-      return
+      return false
     }
     if (holdsUnsavedKitEdits(node)) {
       setError(t('errors.saveBeforeOrganizing', { name: node.title }))
-      return
+      return false
     }
 
     if (node.type === 'folder') {
@@ -491,18 +498,19 @@ export function useWorkspaceTreeNodeActions({
             : undefined,
         )
         setFeedback(targetNode ? `Moved folder "${node.title}" to ${targetNode.title}` : `Moved folder "${node.title}" to root`)
+        return true
       } catch (requestError: any) {
         setError(requestError?.message || 'Failed to move folder')
+        return false
       } finally {
         setSaving(false)
       }
-      return
     }
 
     const draggedChildFolder = getChildFolderPathForNode(node)
     if (destinationFolder === draggedChildFolder || destinationFolder.startsWith(`${draggedChildFolder}/`)) {
       setError('A page cannot be moved into its own child page.')
-      return
+      return false
     }
 
     setSaving(true)
@@ -521,8 +529,10 @@ export function useWorkspaceTreeNodeActions({
       }
       setFeedback(targetNode ? `Moved under ${targetNode.title}` : 'Moved to root')
       await refreshWorkspaceDocuments(moved.path)
+      return true
     } catch (requestError: any) {
       setError(requestError?.message || 'Failed to move page')
+      return false
     } finally {
       setSaving(false)
     }

@@ -45,6 +45,7 @@ import { WorkspaceAgentPane } from '@/features/workspace/components/WorkspaceAge
 import { useWorkspaceSidebarNavigation } from '@/features/workspace/hooks/useWorkspaceSidebarNavigation'
 import { useWorkspaceCreateMenu } from '@/features/workspace/hooks/useWorkspaceCreateMenu'
 import { useKitCreations } from '@/features/workspace/hooks/useKitCreations'
+import { useKitFileActions, useNewDocumentRequest } from '@/features/workspace/hooks/useKitFileActions'
 import { onShowWorkspaceFile } from '@/features/workspace/lib/workspaceFileRequests'
 import { useWorkspaceAgentComposer } from '@/features/workspace/hooks/useWorkspaceAgentComposer'
 import { useWorkspaceErrorNotice } from '@/features/workspace/hooks/useWorkspaceErrorNotice'
@@ -52,7 +53,7 @@ import { inferWorkspaceItemFormat, isEditableWorkspaceFormat, isImageWorkspaceFo
 import { resolveAgentActiveDocument } from '@/features/workspace/lib/agentPaneContext'
 import { buildWorkspaceAgentTurnUpdate } from '@/features/workspace/lib/agentTurnUpdate'
 import { notify } from '@/lib/notify'
-import { isDesktopRuntime, type WorkspaceDocumentFormat } from '@/services/desktop'
+import { isDesktopRuntime, revealWorkspaceFolder, type WorkspaceDocumentFormat } from '@/services/desktop'
 
 
 type WorkspaceScreenProps = {
@@ -396,6 +397,7 @@ export function WorkspaceScreen({
     onError: setError,
   })
 
+  const newDocumentRequest = useNewDocumentRequest(workspaceTree.createMenuOpen)
   const createMenuActions = useWorkspaceCreateMenu({
     createFlows,
     createMenuFolder,
@@ -406,6 +408,21 @@ export function WorkspaceScreen({
     openDocumentTemplateDialog,
     kitCreations,
     onCloseProfile,
+    onChosen: newDocumentRequest.chosen,
+  })
+
+  // A kit's File menu: the same New, Rename, Move to, Show in Finder and Delete as the sidebar's.
+  const kitFileActions = useKitFileActions({
+    nodes: workspaceTree.flatTreeNodes,
+    moveTargets: workspaceMoveTargets,
+    newDocument: () => newDocumentRequest.request(() => {
+      if (chrome.sidebarCollapsed) toggleSidebarCollapsed()
+      createMenuActions.onOpenCreateMenu()
+    }),
+    rename: renameWorkspaceNode,
+    move: treeActions.moveWorkspaceNodeToFolder,
+    remove: deleteDocumentNode,
+    reveal: isDesktopRuntime() ? revealWorkspaceFolder : undefined,
   })
 
   // The empty state's "New table": a table file from the Table kit, at the workspace root.
@@ -421,12 +438,14 @@ export function WorkspaceScreen({
         tabs={{ workspaceTabs, activeWorkspaceTab, activeWorkspaceTabId, activateWorkspaceTab, closeTab: handleCloseWorkspaceTabById }}
         onCloseProfile={onCloseProfile}
       />
-      <WorkspaceAgentChrome portal={topbarActionsPortal} panel={agentPanel} sessions={agentSessions} />
+      <WorkspaceAgentChrome portal={topbarActionsPortal} panel={agentPanel} sessions={agentSessions} activeWorkspaceTab={activeWorkspaceTab} />
       {unsavedClose.dialog}
       <WorkspaceDialogs
         saving={saving}
         createFlows={createFlows}
         templateDialogs={templateDialogs}
+        documentDialogs={kitFileActions}
+        treeIcons={treeMetadata.icons}
       />
       <WorkspaceLayout
         sidebarWidth={effectiveSidebarWidth}
@@ -476,6 +495,7 @@ export function WorkspaceScreen({
               agentPanel,
               templateDialogs,
               onCreateTable: createTableFile,
+              kitFileActions: kitFileActions.actionsFor,
               preparing,
             }}
           />

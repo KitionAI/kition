@@ -5,6 +5,7 @@ import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import { PaneErrorTrigger } from '@/features/workspace/testing/paneErrorTrigger'
 import { WorkspaceEmptyState } from '@/features/workspace/components/WorkspaceEmptyState'
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
+import type { KitFileActions } from '@/features/kits/public'
 import { cn } from '@/lib/cn'
 
 const WorkspaceMediaPanel = lazy(() =>
@@ -64,6 +65,8 @@ type WorkspaceEditorContentProps = {
   onCreateDocument: () => void
   onCreateTable: () => void
   onOpenAgent: () => void
+  /** The workspace's flows for a document a kit edits (its File menu's New, Rename, Move, …). */
+  kitFileActions?: (path: string) => KitFileActions
   /** The workspace's first-run setup is still running: its empty home (and its create buttons) waits for it. */
   preparing?: boolean
   workspaceTabs: WorkspaceTab[]
@@ -76,6 +79,7 @@ export function WorkspaceEditorContent({
   onCreateDocument,
   onCreateTable,
   onOpenAgent,
+  kitFileActions,
   preparing = false,
   workspaceTabs,
 }: WorkspaceEditorContentProps) {
@@ -112,6 +116,7 @@ export function WorkspaceEditorContent({
                 format={tab.format}
                 active={activeWorkspaceTabId === tab.id}
                 onOpenAgent={onOpenAgent}
+                fileActions={kitFileActions?.(tab.path)}
               />
             </EditorPaneBoundary>
           </div>

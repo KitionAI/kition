@@ -1,0 +1,19 @@
+format: 1
+id: kition.kits.file-menu/host-services
+feature: kition.kits.file-menu
+intent: >-
+  A kit's File menu rows New, Rename, Move to, Show in Finder and Delete run the same flows as the sidebar tree for the document the kit shows, ask in Kition's own dialogs, and answer done only when the person went through with them; a preview gets none of them.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/workspace/lib/documentFileActions.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitFileServices.spec.ts, src/features/workspace/lib/documentFileActions.spec.ts, src/features/workspace/hooks/useKitFileActions.spec.tsx, src/features/kits/kition/KitFrame.spec.tsx, -t, "File menu|kitFileServices|documentFileActions|useKitFileActions|useNewDocumentRequest"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-02"

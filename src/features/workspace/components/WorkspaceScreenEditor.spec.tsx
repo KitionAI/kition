@@ -35,6 +35,12 @@ describe('buildWorkspaceEditorContentProps', () => {
     expect(listener).toHaveBeenCalledTimes(1)
   })
 
+  it("hands the kit editors the workspace's File menu flows", () => {
+    const kitFileActions = vi.fn(() => ({}))
+    const { input } = buildInput({ kitFileActions })
+    expect(buildWorkspaceEditorContentProps(input).kitFileActions).toBe(kitFileActions)
+  })
+
   it('opens the note templates at the workspace root, and a new table file, from the empty state', () => {
     const { input, templateDialogs, onCreateTable } = buildInput()
     const props = buildWorkspaceEditorContentProps(input)

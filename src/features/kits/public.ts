@@ -6,6 +6,7 @@
  */
 export { createKitFile } from './engine/createKitFile'
 export { KitFrame, type EmbeddedKit } from './kition/KitFrame'
+export type { KitFileActions } from './kition/kitFileServices'
 export { revealInKit } from './kition/kitViews'
 export { KitDraftTabMark } from './kition/KitDraftTabMark'
 export { HeadlessDraftBadge, HeadlessDraftReviewHost } from './kition/HeadlessDraftReview'

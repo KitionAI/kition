@@ -145,9 +145,12 @@ Where the color shows:
 ## Kit editor frame and display modes
 
 Every kit editor (the kits' own pages, on `@kition/sdk/editor`'s `EditorFrame`) has the same zones: a 36 px top
-bar (the kit's tabs, then the document actions, the display mode button, and Save in the project
-purple or the kit's brand color inside the kit; no file name, which Kition's tab shows), the command area of the display mode, the tool
-rail on the left for canvas kits, collapsible panels on the right, the canvas, and the status bar.
+bar (the kit's menus or tabs, then Comments, the save state, Ask Agent in soft purple, and More, which holds the
+display mode; no file name, which Kition's tab shows; no Undo, Redo or Export buttons), the command area of the
+display mode (Classic's ribbon starts with Undo and Redo, as Office's), the tool rail on the left for canvas kits,
+collapsible panels on the right, the canvas, and the status bar. File opens a menu in both modes, ordered as Word's
+and Google Docs' are (KitCommon CM-S1): the save state, New and Open, the outputs, the file itself (Rename, Move,
+Show in Finder, Delete), the kit's own rows, Properties.
 
 | Mode | Command area | Use |
 | --- | --- | --- |
@@ -158,12 +161,15 @@ These are the only two modes: Kition allows no others (`ui.modes`). Until the pe
 an editable document opens in Menus when its kit defaults to Menus (`kit.json` `ui.display`), and
 in Classic otherwise.
 
-- Surfaces stay white or light neutral: the top bar and rail on the muted surface, the ribbon on
-  white, hairline borders between them, no shadow except on popovers.
+- Surfaces stay white or light neutral: the top bar and the ribbon on white (the document's
+  surface, so Kition's active tab runs into the top bar below it), the rail on the muted surface,
+  hairline borders between them, no shadow except on popovers.
+- While a kit document is open, its top bar's Ask Agent is the only agent button: Kition's own
+  agent button in the window's top bar shows only on screens without a kit editor.
 - Controls keep the 8 px radius; nothing in the frame is a pill. A group without primary items is
   one labeled button with a chevron, not an icon alone.
-- When the window is too narrow for the ribbon the frame steps down from Classic to Menus and the
-  mode button shows a small dot in the primary color.
+- When the window is too narrow for the ribbon the frame steps down from Classic to Menus; More's
+  display mode rows still check the chosen mode.
 - On a coarse pointer (tablets) hit targets grow to 44 px, the command row and top bar to 48 px,
   menu rows to 40 px.
 - A view-only document shows only viewing tabs (View, Review) and no tool rail, and opens in Menus.

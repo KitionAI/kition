@@ -142,6 +142,13 @@
     "cancel": "Cancelar",
     "create": "Crear"
   },
+  "documentDialog": {
+    "renameTitle": "Cambiar nombre",
+    "renameDescription": "Introduce un nuevo nombre para «{{name}}».",
+    "rename": "Cambiar nombre",
+    "moveTitle": "Mover «{{name}}» a",
+    "cancel": "Cancelar"
+  },
   "media": {
     "images": "Imágenes",
     "videos": "Vídeos",

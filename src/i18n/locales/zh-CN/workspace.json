@@ -142,6 +142,13 @@
     "cancel": "取消",
     "create": "创建"
   },
+  "documentDialog": {
+    "renameTitle": "重命名",
+    "renameDescription": "为“{{name}}”输入新名称。",
+    "rename": "重命名",
+    "moveTitle": "将“{{name}}”移动到",
+    "cancel": "取消"
+  },
   "media": {
     "images": "图片",
     "videos": "视频",

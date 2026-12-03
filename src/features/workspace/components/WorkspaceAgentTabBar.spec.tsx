@@ -22,12 +22,13 @@ afterEach(() => {
   portal.remove()
 })
 
-function renderTabBar(open: boolean, onToggleOpen = vi.fn()) {
+function renderTabBar(open: boolean, onToggleOpen = vi.fn(), showOpenButton?: boolean) {
   act(() => {
     root = createRoot(container)
     root.render(createElement(WorkspaceAgentTabBar, {
       portal,
       open,
+      showOpenButton,
       activeSessionId: null,
       sessions: [],
       openSessions: [],
@@ -52,6 +53,17 @@ describe('WorkspaceAgentTabBar', () => {
 
     act(() => open?.click())
     expect(onToggleOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves Open AI Chat out beside a kit editor that has its own Ask Agent', () => {
+    renderTabBar(false, vi.fn(), false)
+    expect(portal.childElementCount).toBe(0)
+    expect(portal.querySelector('[data-testid="workspace-agent-open"]')).toBeNull()
+  })
+
+  it('keeps the open pane\'s tab bar whatever the editor offers', () => {
+    renderTabBar(true, vi.fn(), false)
+    expect(portal.querySelector('[data-testid="workspace-agent-collapse"]')).toBeTruthy()
   })
 
   it('collapses the open panel from the double-chevron control', () => {
