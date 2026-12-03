@@ -44,7 +44,7 @@ type UseKitFileActionsOptions = Omit<DocumentFileFlows, 'node' | 'askName' | 'as
 
 /**
  * The workspace's flows for a document a kit edits (`KitFrame`'s `fileActions`): the tree's
- * rename, move, delete, and reveal, and the sidebar's New. A kit's request has no tree row to
+ * rename, move, delete, and reveal, the sidebar's New, and the document's version history. A kit's request has no tree row to
  * edit in place, so Rename and Move to ask in a dialog (rename prefilled with the kit's
  * suggestion, Kit UI protocol UI-V5; Move to with the tree's destinations).
  */
@@ -95,6 +95,7 @@ export function useKitFileActions({ nodes, moveTargets, ...flows }: UseKitFileAc
     move: (node, target) => latest.current.flows.move(node, target),
     remove: (node) => latest.current.flows.remove(node),
     reveal: latest.current.flows.reveal ? (wanted) => latest.current.flows.reveal!(wanted) : undefined,
+    history: latest.current.flows.history ? (wanted) => latest.current.flows.history!(wanted) : undefined,
   }), [askFolder, askName])
 
   return {

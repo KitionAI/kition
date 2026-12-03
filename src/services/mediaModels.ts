@@ -67,6 +67,9 @@ export function canUseDesktopProvider(
   return Boolean(provider.baseUrl && (provider.apiKey || provider.accessToken))
 }
 
+/** The image model a Kition Cloud request names when the account lists none; Kition Cloud ignores it. */
+const KITION_CLOUD_IMAGE_MODEL = 'image'
+
 export function resolvePreferredDesktopMediaModel(
   settings: DesktopSettingsState,
   capability: ModelCapability,
@@ -90,6 +93,11 @@ export function resolvePreferredDesktopMediaModel(
       && supportsDiscoveredDesktopModelCapability(candidate, capability)
     ))
     if (modelName) return buildDesktopRuntimeModel(kind, provider, modelName)
+    // Kition Cloud makes images with the model it chooses and ignores the one a request names,
+    // so a signed-in account makes images even when no listed model is named as an image model.
+    if (kind === 'kition_console' && capability === 'image') {
+      return buildDesktopRuntimeModel(kind, provider, selectedModel || provider.discoveredModels?.[0] || KITION_CLOUD_IMAGE_MODEL)
+    }
   }
 
   return undefined

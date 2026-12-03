@@ -1,0 +1,25 @@
+format: 1
+id: kition.history.compare/states-and-text
+feature: kition.history.compare
+intent: >-
+  Two states of one document (two checkpoints, a checkpoint and the last saved state, or an empty
+  document and the first checkpoint) compare object by object through the Kit Data Model's
+  diff_states, with no kit named; a snapshot that is not such a state is refused as not comparable.
+  The history dialog asks for "Changes in this version" (the checkpoint before it to it) and "Compare
+  with current" (it to the last saved state), and shows the counts by type, each changed text as a
+  line diff with unchanged lines collapsed and the changed words marked, and the other field edits.
+layer: gate
+source:
+  kind: synthetic
+  from: src-tauri/src/workspace/docstore/compare.rs, src/features/history/textDiff.spec.ts, src/features/history/DocumentHistoryDialog.spec.tsx
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "workspace::docstore::compare" }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/history/, src/services/desktopClient/documentStore.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-02"

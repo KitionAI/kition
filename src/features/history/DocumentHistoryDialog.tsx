@@ -6,7 +6,8 @@ import { Button, Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader
 import { KitFrame, type EmbeddedKit } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import { historyDocumentFor, type HistoryDocument } from './historyDocuments'
-import { loadHistory, previewOf, restoreEntry, type HistoryEntry, type HistoryPreview } from './historyModel'
+import { HistoryComparePane } from './HistoryComparePane'
+import { compareEntry, loadHistory, previewOf, restoreEntry, type CompareMode, type HistoryComparison, type HistoryEntry, type HistoryPreview } from './historyModel'
 
 const ORIGINS = new Set(['save', 'agent', 'script', 'edit', 'open'])
 
@@ -63,6 +64,29 @@ function PreviewPane({ document, preview, kit }: { document: HistoryDocument; pr
   return <KitFrame kit={kit} path={document.path} active preview={kitPreview} />
 }
 
+/** What the pane beside the list shows of the chosen version: the version itself, or a comparison. */
+type PaneMode = 'preview' | CompareMode
+const PANE_MODES: readonly PaneMode[] = ['preview', 'version', 'current']
+
+/** A comparison's error as the pane tells it: a document whose versions are not Kit Data Model states, or any other failure. */
+function compareFailure(error: unknown): 'notComparable' | 'failed' {
+  return String(error instanceof Error ? error.message : error).includes('DOCUMENT_STATE_NOT_COMPARABLE') ? 'notComparable' : 'failed'
+}
+
+function ComparePaneState({ comparison }: { comparison: { diff: HistoryComparison | null; failed: 'notComparable' | 'failed' | null } | null }) {
+  const { t } = useTranslation('history')
+  if (comparison?.failed) return <p className="p-5 text-[13px] text-muted-foreground" role="alert">{t(`compare.${comparison.failed}`)}</p>
+  if (!comparison?.diff) {
+    return (
+      <p className="flex items-center gap-2 p-5 text-[13px] text-muted-foreground">
+        <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+        {t('compare.loading')}
+      </p>
+    )
+  }
+  return <HistoryComparePane diff={comparison.diff} />
+}
+
 /**
  * The version history of the document open at `path`: this device's checkpoints; a chosen version is shown read-only
  * (the document's kit draws it from the checkpoint's snapshot), and restored by the kit as one new change.
@@ -76,6 +100,8 @@ export function DocumentHistoryDialog({ path, onClose, kitFor }: { path: string;
   const [selected, setSelected] = useState<HistoryEntry | null>(null)
   const [preview, setPreview] = useState<{ id: string; preview: HistoryPreview | null; failed: boolean } | null>(null)
   const [restoring, setRestoring] = useState(false)
+  const [mode, setMode] = useState<PaneMode>('preview')
+  const [comparison, setComparison] = useState<{ key: string; diff: HistoryComparison | null; failed: 'notComparable' | 'failed' | null } | null>(null)
 
   useEffect(() => {
     if (!document) return undefined
@@ -107,6 +133,23 @@ export function DocumentHistoryDialog({ path, onClose, kitFor }: { path: string;
       live = false
     }
   }, [document, selected])
+
+  useEffect(() => {
+    if (!document || !selected || !entries || mode === 'preview') return undefined
+    let live = true
+    const key = `${mode}:${selected.id}`
+    setComparison({ key, diff: null, failed: null })
+    void compareEntry(document, entries, selected, mode).then(
+      (diff) => live && setComparison({ key, diff, failed: null }),
+      (error: unknown) => {
+        console.warn('[history] could not compare versions', error)
+        if (live) setComparison({ key, diff: null, failed: compareFailure(error) })
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [document, entries, selected, mode])
 
   const restore = async () => {
     if (!document || !selected || restoring) return
@@ -150,18 +193,35 @@ export function DocumentHistoryDialog({ path, onClose, kitFor }: { path: string;
               </div>
             )}
           </nav>
-          <div className="relative min-w-0 flex-1 bg-surface-soft" data-testid="history-preview">
-            {!selected ? (
-              <p className="p-5 text-[13px] text-muted-foreground">{t('select')}</p>
-            ) : preview?.failed ? (
-              <p className="p-5 text-[13px] text-muted-foreground" role="alert">{t('previewFailed')}</p>
-            ) : !preview?.preview || !document ? (
-              <p className="flex items-center gap-2 p-5 text-[13px] text-muted-foreground">
-                <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
-                {t('previewOpening')}
-              </p>
+          <div className="flex min-w-0 flex-1 flex-col bg-surface-soft">
+            {selected ? (
+              <div className="flex shrink-0 items-center gap-1 border-b bg-background px-3 py-2" role="group" aria-label={t('view.label')} data-testid="history-modes">
+                {PANE_MODES.map((each) => (
+                  <Button key={each} size="sm" variant="ghost" pressed={mode === each} onClick={() => setMode(each)} data-testid={`history-mode-${each}`}>
+                    {t(`view.${each}`)}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+            {selected && mode !== 'preview' ? (
+              <div className="min-h-0 flex-1" data-testid="history-comparison">
+                <ComparePaneState comparison={comparison?.key === `${mode}:${selected.id}` ? comparison : null} />
+              </div>
             ) : (
-              <PreviewPane key={preview.id} document={document} preview={preview.preview} kit={kit} />
+              <div className="relative min-h-0 flex-1" data-testid="history-preview">
+                {!selected ? (
+                  <p className="p-5 text-[13px] text-muted-foreground">{t('select')}</p>
+                ) : preview?.failed ? (
+                  <p className="p-5 text-[13px] text-muted-foreground" role="alert">{t('previewFailed')}</p>
+                ) : !preview?.preview || !document ? (
+                  <p className="flex items-center gap-2 p-5 text-[13px] text-muted-foreground">
+                    <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />
+                    {t('previewOpening')}
+                  </p>
+                ) : (
+                  <PreviewPane key={preview.id} document={document} preview={preview.preview} kit={kit} />
+                )}
+              </div>
             )}
           </div>
         </div>

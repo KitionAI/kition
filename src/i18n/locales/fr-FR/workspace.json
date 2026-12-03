@@ -293,7 +293,14 @@
     },
     "untitledNotSaved": "Non enregistré : aucun emplacement n'a été choisi pour le nouveau document.",
     "untitledGone": "Ce nouveau document n'est plus ouvert. Demandez à l'éditeur qui l'a créé de l'ouvrir à nouveau.",
-    "beforeCloseFailed": "Le document n'a pas pu se préparer à la fermeture. Fermez-le à nouveau pour le fermer tel quel."
+    "beforeCloseFailed": "Le document n'a pas pu se préparer à la fermeture. Fermez-le à nouveau pour le fermer tel quel.",
+    "sendCopy": {
+      "title": "Envoyer une copie",
+      "reveal": "Afficher dans le Finder",
+      "saved": "{{name}} enregistré.",
+      "missing": "{{name}} enregistré, mais {{count}} pièces jointes auxquelles il renvoie manquent dans cet espace de travail et ne sont pas dans la copie.",
+      "failed": "La copie n'a pas pu être créée : {{reason}}"
+    }
   },
   "documentSchema": {
     "label": "Avis de version plus récente",

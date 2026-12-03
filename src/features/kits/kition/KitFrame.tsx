@@ -34,7 +34,8 @@ import { openConfirmedUrl, useOpenUrlConfirmation } from './KitOpenUrlDialog'
 import { openFailureKind, openFailureLimit, saveFailureText } from './kitFailures'
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
 import { kitSaveAs, SAVE_AS_EVENT } from './kitSaveAs'
-import { kitFileServices, type KitFileActions } from './kitFileServices'
+import { kitAssetServices, kitFileServices, type KitFileActions } from './kitFileServices'
+import { kitSendCopy, unpackBeforeOpening } from './kitPackages'
 import { kitionExportReveal, kitionFilesOption } from './kitionFiles'
 import { useWorkspacePicker, type WorkspacePickRequest } from './WorkspaceFilePicker'
 
@@ -413,6 +414,9 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
     const start = async () => {
       try {
         if (untitledId && !made) throw new Error(latest.current.t('kitEditor.untitledGone'))
+        // A copy someone sent (a Kition package) becomes its document, its assets the workspace's, before it opens.
+        if (!detached) await unpackBeforeOpening(path)
+        if (closed) return
         const { bytes, stamp } = await ownReader(made)(path)
         if (closed) return
         // A preview opens its snapshot alone: the kit gets no file bytes, so that the snapshot is the
@@ -439,7 +443,13 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           capabilitySets: KITION_CAPABILITY_SETS,
           handlers: {
             revealExport,
-            services: preview ? undefined : { 'file.saveAs': saveAs.service, ...kitFileServices(detached ? undefined : latest.current.fileActions, () => latest.current.fileActions) },
+            services: preview
+              ? kitAssetServices({ readOnly: true })
+              : {
+                  'file.saveAs': saveAs.service,
+                  ...kitFileServices(detached ? undefined : latest.current.fileActions, () => latest.current.fileActions),
+                  ...kitAssetServices({ readOnly, sendCopy: detached ? undefined : kitSendCopy({ path, kitId: kit.kitId, t: () => latest.current.t, beforePacking: async () => { if (state.dirty && mounted) await mounted.save() } }) }),
+                },
             ...fileHandlers({ path, made, readOnly, exports, saveAs, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved') }),
             pick: async ({ accept }) => ({ path: await pickWorkspaceFile(path, accept) }),
             // Files the kit links where they are (`links/pick`): not for a preview or a read-only

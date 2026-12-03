@@ -91,6 +91,18 @@ describe('documentFileActions', () => {
     expect(workspace.reveal).not.toHaveBeenCalled()
   })
 
+  it('shows the document\'s version history for the kit\'s File > Version History, where the workspace offers it', async () => {
+    const history = vi.fn(() => true)
+    await expect(documentFileActions(deck.path, flows({ history })).history!()).resolves.toBe(true)
+    expect(history).toHaveBeenCalledWith(deck.path)
+    const none = vi.fn(() => false)
+    await expect(documentFileActions(deck.path, flows({ history: none })).history!()).resolves.toBe(false)
+    const unlisted = vi.fn(() => true)
+    await expect(documentFileActions(deck.path, flows({ node: () => undefined, history: unlisted })).history!()).resolves.toBe(false)
+    expect(unlisted).not.toHaveBeenCalled()
+    expect(documentFileActions(deck.path, flows()).history).toBeUndefined()
+  })
+
   it('does nothing for a part of a file\'s outline', async () => {
     const workspace = flows({ node: () => treeNode(deck.path, { virtual: true } as Partial<WorkspaceTreeNode>) })
     await expect(documentFileActions(deck.path, workspace).delete!()).resolves.toBe(false)

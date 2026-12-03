@@ -19,7 +19,7 @@ use crate::proxy::ProxyManager;
 use crate::request::Request;
 use crate::supervisor::portal_base_url;
 use crate::updates::UpdateManager;
-use crate::workspace::{docstore, files, viewstate};
+use crate::workspace::{assets, docstore, files, package, viewstate};
 use crate::{feedback, pdf, window, workspace_window};
 
 type CommandResult<T = Value> = Result<T, String>;
@@ -371,6 +371,116 @@ document_store_command!(find_kit_checkpoint, docstore::checkpoints::find_request
 document_store_command!(update_kit_checkpoint, docstore::checkpoints::update_request);
 document_store_command!(delete_kit_checkpoint, docstore::checkpoints::delete_request);
 document_store_command!(read_kit_checkpoint, docstore::checkpoints::read_request);
+// Two of a document's states compared, for the version history.
+document_store_command!(compare_document_states, docstore::compare::request);
+// The workspace's asset store (`.kition/objects/sha256`, host services `asset.put` and `asset.get`).
+document_store_command!(put_asset, assets::put_request);
+document_store_command!(get_asset, assets::get_request);
+
+/// The workspace file `path` and its bytes, for a package.
+fn workspace_file(root: &Path, request: &Request) -> std::io::Result<(files::Resolved, Vec<u8>)> {
+    files::ensure_initialized(root)?;
+    files::check_expected_root(root, request)?;
+    let resolved = files::resolve_safe(root, &request.str("path"), false, false)?;
+    let bytes = std::fs::read(&resolved.absolute)?;
+    Ok((resolved, bytes))
+}
+
+/// File ▸ Send a Copy… (host service `file.sendCopy`): `{ path, kit, text?, dialog_title,
+/// expected_root? }` packs the workspace file with every asset it refers to (`package`), asks
+/// where to save the package, and writes it there. Answers `{ path, name, assets, missing }`;
+/// `path` is null when the person cancelled.
+#[tauri::command]
+pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> CommandResult {
+    let request = req(request);
+    let kit = request.trimmed("kit");
+    if kit.is_empty() || kit.len() > 64 || !kit.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err("a package names the kit of its document".into());
+    }
+    let title = match request.str("dialog_title") {
+        value if value.is_empty() => "Send a Copy".to_owned(),
+        value => value,
+    };
+    let text = request.bool("text");
+    let packing = request.clone();
+    let handle = app.clone();
+    let packed = blocking(move || {
+        let state = handle.state::<Desktop>();
+        let root = state.workspace_root();
+        let (resolved, bytes) = workspace_file(&root, &packing)?;
+        let references =
+            package::referenced_assets(&root, &state.guarded, &resolved.relative, &bytes)?;
+        let file_name = resolved
+            .relative
+            .rsplit('/')
+            .next()
+            .unwrap_or_default()
+            .to_owned();
+        package::pack(
+            &root,
+            &package::PackRequest {
+                file_name: &file_name,
+                kit: &kit,
+                document: &bytes,
+                references: &references,
+                text,
+            },
+        )
+    })
+    .await?;
+    let default_path = app.state::<Desktop>().env().exports_dir.join(&packed.name);
+    let Some(path) = save_dialog(&app, &title, &default_path, false).await? else {
+        return Ok(
+            json!({ "path": null, "name": packed.name, "assets": packed.assets.len(), "missing": packed.missing }),
+        );
+    };
+    let target = path.clone();
+    let bytes = packed.bytes;
+    blocking(move || crate::workspace::safety::write_atomically(&target, &bytes)).await?;
+    // The toast's Show in Finder reveals the copy by this token (`reveal_chosen_file`).
+    let reveal = crate::kit_files::remember_written(path.clone());
+    Ok(json!({
+        "path": path.to_string_lossy(),
+        "reveal": reveal,
+        "name": packed.name,
+        "assets": packed.assets.len(),
+        "missing": packed.missing,
+    }))
+}
+
+/// `{ path, expected_root? }`: when the workspace file is a Kition package (`package`), puts its
+/// assets into the asset store and replaces the file with the package's document, then answers
+/// `{ unpacked: true, kit, assets, added }`; any other file is left as it is (`{ unpacked: false }`).
+#[tauri::command]
+pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) -> CommandResult {
+    blocking(move || {
+        let state = app.state::<Desktop>();
+        let root = state.workspace_root();
+        let request = req(request);
+        files::ensure_initialized(&root)?;
+        files::check_expected_root(&root, &request)?;
+        let resolved = files::resolve_safe(&root, &request.str("path"), false, false)?;
+        let not_a_package = || Ok(json!({ "unpacked": false }));
+        // Most files are no ZIP: four bytes tell, without reading the file.
+        let mut signature = [0u8; 4];
+        let read = std::fs::File::open(&resolved.absolute)
+            .and_then(|mut file| std::io::Read::read_exact(&mut file, &mut signature));
+        if read.is_err() || !package::looks_like_zip(&signature) {
+            return not_a_package();
+        }
+        // Read, unpack and replace as one step, so that two opens of the file unpack it once.
+        state.guarded.exclusive(&resolved.absolute, || {
+            let bytes = std::fs::read(&resolved.absolute)?;
+            let Some(unpacked) = package::unpack(&root, &bytes)? else {
+                return not_a_package();
+            };
+            state.mark_self_write(&resolved.absolute);
+            crate::workspace::safety::write_atomically(&resolved.absolute, &unpacked.document)?;
+            Ok(json!({ "unpacked": true, "kit": unpacked.kit, "assets": unpacked.assets, "added": unpacked.added }))
+        })
+    })
+    .await
+}
 
 macro_rules! view_state_command {
     ($name:ident, $op:path) => {

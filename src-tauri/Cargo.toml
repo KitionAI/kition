@@ -24,6 +24,7 @@ tauri-build = { version = "2", features = [] }
 kition-api = { workspace = true }
 kition-core = { workspace = true }
 kition-http = { workspace = true }
+kition-kdm = { path = "../crates/kition-kdm" }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tauri = { version = "2.12", features = ["devtools", "image-png", "macos-proxy"] }
@@ -52,6 +53,7 @@ tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process"
 trash = "5"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
+zip = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

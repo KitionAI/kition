@@ -293,7 +293,14 @@
     },
     "untitledNotSaved": "未保存：没有为新文档选择保存位置。",
     "untitledGone": "这个新文档已不再打开。请让创建它的编辑器重新打开。",
-    "beforeCloseFailed": "文档没能完成关闭前的处理。再关闭一次即按现状关闭。"
+    "beforeCloseFailed": "文档没能完成关闭前的处理。再关闭一次即按现状关闭。",
+    "sendCopy": {
+      "title": "发送副本",
+      "reveal": "在访达中显示",
+      "saved": "已保存 {{name}}。",
+      "missing": "已保存 {{name}}，但它引用的 {{count}} 个附件不在这个工作区里，副本中没有它们。",
+      "failed": "无法生成副本：{{reason}}"
+    }
   },
   "documentSchema": {
     "label": "新版本提示",

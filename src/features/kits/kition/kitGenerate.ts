@@ -87,7 +87,11 @@ export async function kitionGenerate(params: KitGenerateParams): Promise<KitGene
   if (params.output !== 'text' && params.output !== 'image') refuse('failed', `unknown output ${String(params.output)}`)
   if (!Array.isArray(params.messages) || !params.messages.length) refuse('failed', 'the request has no messages')
   const runtimeModel = await resolveGenerateRuntimeModel(params.output, params.model).catch((error: unknown) => refuse('unavailable', error instanceof Error ? error.message : String(error)))
-  if (!runtimeModel) refuse('unavailable', 'Configure a model in Settings first.')
+  // An image needs a provider that makes images and a model of it named as one (`gpt-image-1`,
+  // `dall-e-3`, `flux…`); a text model set up is not enough, so say which is missing.
+  if (!runtimeModel) refuse('unavailable', params.output === 'image'
+    ? 'No image model is set up. In Settings ▸ AI, add a provider that makes images (OpenAI, Anthropic, Kition Cloud or a custom one) and choose an image model such as gpt-image-1. DeepSeek and Kimi make text only.'
+    : 'Configure a model in Settings first.')
   try {
     const answer = await generateForKit({
       purpose,

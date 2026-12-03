@@ -127,6 +127,32 @@ describe('resolvePreferredDesktopMediaModel', () => {
     })
   })
 
+  it('makes images through a signed-in Kition Cloud account that lists only text models (it chooses the image model itself)', () => {
+    const result = resolvePreferredDesktopMediaModel({
+      models: {
+        activeProvider: 'kition_console',
+        selectedModelByProvider: { kition_console: 'gpt-5.5' },
+      },
+      providers: {
+        kition_console: {
+          enabled: true,
+          label: 'Kition Cloud',
+          baseUrl: 'https://kition.ai/api/llm/v1',
+          apiKey: '',
+          accessToken: 'portal-token',
+          discoveredModels: ['gpt-5.5', 'deepseek-chat'],
+        },
+      },
+    } as any, 'image')
+
+    expect(result).toMatchObject({ provider_type: 'kition_console', model_name: 'gpt-5.5' })
+    // Signed out, it makes none.
+    expect(resolvePreferredDesktopMediaModel({
+      models: { activeProvider: 'kition_console', selectedModelByProvider: {} },
+      providers: { kition_console: { enabled: true, label: 'Kition Cloud', baseUrl: 'https://kition.ai/api/llm/v1', apiKey: '', accessToken: '', discoveredModels: [] } },
+    } as any, 'image')).toBeUndefined()
+  })
+
   it('falls back to another enabled provider with an image model', () => {
     const result = resolvePreferredDesktopMediaModel({
       models: {

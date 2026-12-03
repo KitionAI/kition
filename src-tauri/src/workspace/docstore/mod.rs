@@ -10,7 +10,8 @@
 //!   <docId>/                   one document (`entry`, `blobs`, `history`)
 //! ```
 //!
-//! `checkpoints` serves the history to kits (Kit UI protocol section 7m).
+//! `checkpoints` serves the history to kits (Kit UI protocol section 7m);
+//! `compare` compares two of a document's states for the version history.
 //! Where the person was in a document (its view state, section 7n) is not
 //! kept here but in the app's own data: see `super::viewstate`.
 //!
@@ -31,6 +32,7 @@ use sha2::{Digest, Sha256};
 
 pub mod blobs;
 pub mod checkpoints;
+pub mod compare;
 pub mod entry;
 pub mod history;
 pub mod lock;

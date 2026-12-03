@@ -31,5 +31,33 @@
     "readOnlySame": "Une autre fenêtre Kition sur cet ordinateur conserve l'historique de cet espace de travail, cette fenêtre n'enregistre donc pas de versions. Vos modifications sont toujours enregistrées dans vos fichiers.",
     "readOnlyUnknown": "Cette fenêtre ne peut pas conserver l'historique de cet espace de travail et n'enregistre donc pas de versions. Vos modifications sont toujours enregistrées dans vos fichiers.",
     "writable": "Cette fenêtre conserve désormais l'historique des versions de l'espace de travail."
+  },
+  "view": {
+    "label": "Afficher",
+    "preview": "Aperçu",
+    "version": "Modifications de cette version",
+    "current": "Comparer avec la version actuelle"
+  },
+  "compare": {
+    "loading": "Comparaison…",
+    "failed": "Impossible de comparer ces versions.",
+    "notComparable": "Les versions de ce document ne peuvent pas être comparées.",
+    "none": "Aucune modification.",
+    "summary": "{{added}} ajouté(s) · {{changed}} modifié(s) · {{removed}} supprimé(s)",
+    "added_one": "{{count}} ajouté",
+    "added_other": "{{count}} ajoutés",
+    "changed_one": "{{count}} modifié",
+    "changed_other": "{{count}} modifiés",
+    "removed_one": "{{count}} supprimé",
+    "removed_other": "{{count}} supprimés",
+    "moved_one": "{{count}} déplacé",
+    "moved_other": "{{count}} déplacés",
+    "untyped": "Objet",
+    "texts": "Modifications du texte",
+    "fields": "Autres modifications",
+    "skipped_one": "{{count}} ligne inchangée",
+    "skipped_other": "{{count}} lignes inchangées",
+    "more_one": "et {{count}} de plus",
+    "more_other": "et {{count}} de plus"
   }
 }

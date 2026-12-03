@@ -3,4 +3,4 @@
  * store, `.kition/docs/`), each with its own snapshot; showing a past version and restoring it as one new change. Import from here, never from internal modules (enforced by
  * tooling/dependency-cruiser.cjs).
  */
-export { canShowDocumentHistory, DocumentHistoryHost, requestDocumentHistory } from './DocumentHistoryHost'
+export { canShowDocumentHistory, DocumentHistoryHost, requestDocumentHistory, showDocumentHistory } from './DocumentHistoryHost'

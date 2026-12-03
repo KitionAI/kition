@@ -340,47 +340,28 @@ async function baseFixture() {
   return { bytes, leads: first.id, people: people.id, dashboard: dashboards[0].id }
 }
 
-test('the tree lists a table file’s tables and dashboards, and opens the file in the kit at the one clicked', async ({ page, baseURL }) => {
+test('the tree lists a table file with no parts under it: the editor\'s own sidebar lists its tables and dashboards', async ({ page, baseURL }) => {
   test.setTimeout(120_000)
-  const { bytes, leads, people, dashboard } = await baseFixture()
+  const { bytes } = await baseFixture()
   const described: string[] = []
-  // The file's outline, as the runtime answers it from the Table kit (`file.outline`) for the one file the tree reads.
+  // Were the tree to ask for the file's outline, it would get these parts.
   const routes = async (page: Page) => {
     await page.route(/\/api\/v1\/kits\/outline\?path=/, async (route) => {
       const path = new URL(route.request().url()).searchParams.get('path') ?? ''
       described.push(path)
-      const part = (kind: string, id: number | string, title: string) => ({ id: String(id), title, kind, view: { path: `${kind}s/${id}` } })
-      await fulfillJson(route, {
-        code: 200,
-        message: 'success',
-        data: { path, items: [part('table', leads, 'Leads'), part('table', people, 'People'), part('dashboard', dashboard, 'Overview')] },
-      })
+      await fulfillJson(route, { code: 200, message: 'success', data: { path, items: [{ id: '1', title: 'Leads', kind: 'table', view: { path: 'tables/1' } }] } })
     })
   }
   const { host } = await openKitWorkspace(page, baseURL!, { 'Base.ktable': bytes }, { routes })
   try {
     const row = page.locator('.document-tree-row', { hasText: 'Base' }).first()
     await expect(row).toBeVisible({ timeout: 30_000 })
-    // A file's outline is read for the tree only once it is expanded.
-    expect(described).toEqual([])
-    await row.locator('.document-tree-lead-toggle').click()
-    const child = (title: string) => page.locator('.document-tree-row', { hasText: title }).first()
-    await expect(child('People')).toBeVisible()
-    await expect(child('Overview')).toBeVisible()
-    expect(described).toEqual(['Base.ktable'])
-
-    // The dashboard opens the file in the kit, showing that dashboard.
-    await child('Overview').click()
+    // The file row has nothing to expand, the tree never asks for its outline, and no part row shows.
+    await expect(row.locator('.document-tree-lead-toggle')).toHaveCount(0)
+    await row.click()
     await expect(page.locator('[data-testid="kit-frame"][data-active="true"]')).toBeVisible({ timeout: 60_000 })
-    const kit = page.frameLocator('[data-testid="kit-frame"][data-active="true"] [data-testid="kit-frame-window"]')
-    await expect(kit.getByTestId(`dashboard-tab-${dashboard}`)).toHaveAttribute('aria-current', 'page', { timeout: 60_000 })
-    await expect(kit.getByTestId('dashboard-editor-pane')).toBeVisible()
-
-    // Another table of the open file: the open editor shows it.
-    await child('People').click()
-    await expect(kit.getByTestId(`table-tab-${people}`)).toHaveAttribute('aria-current', 'page')
-    await expect(kit.getByTestId('ktable-editor')).toBeVisible()
-    await expect(page.locator('[data-testid="kit-frame"][data-active="true"]')).toHaveCount(1)
+    await expect(page.locator('.document-tree-row', { hasText: 'Leads' })).toHaveCount(0)
+    expect(described).toEqual([])
   } finally {
     await host.dispose()
   }

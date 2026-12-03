@@ -2,10 +2,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  CURRENT_DOCUMENT_STATE,
   DOCUMENT_INDEX_CONFLICT,
   type DocumentIndex,
   type DocumentStoreEntry,
   type KitReplicaMeta,
+  compareDocumentStates,
   deleteDocumentStore,
   isDocumentIndexConflict,
   isValidDocumentId,
@@ -135,6 +137,22 @@ describe('kit replicas in the document store', () => {
     expect(Array.from((await readDocumentStore(DOC))?.blobs || [])).toEqual([2, 3])
     await writeDocumentStore(DOC, entry([4]))
     expect((await readDocumentStore(DOC))?.blobs).toBeUndefined()
+  })
+})
+
+describe('comparing two states of a document', () => {
+  it('asks the desktop shell for the comparison of two checkpoints, or of one and the last saved state', async () => {
+    const diff = { created: [], changed: [{ id: 'a', type: 'Paragraph', fields: ['text'] }], moved: [], deleted: [], texts: [{ id: 'a', field: 'text', before: 'x', after: 'y' }] }
+    const bridge = { CompareDocumentStates: vi.fn().mockResolvedValue(diff) }
+    window.kitionDesktop = bridge
+    await expect(compareDocumentStates(DOC, 'c1', CURRENT_DOCUMENT_STATE)).resolves.toEqual(diff)
+    expect(bridge.CompareDocumentStates).toHaveBeenLastCalledWith({ doc_id: DOC, before: 'c1', after: 'current' })
+    await compareDocumentStates(DOC, null, 'c1')
+    expect(bridge.CompareDocumentStates).toHaveBeenLastCalledWith({ doc_id: DOC, before: null, after: 'c1' })
+  })
+
+  it('refuses in the browser preview, which keeps no checkpoints', async () => {
+    await expect(compareDocumentStates(DOC, 'c1', CURRENT_DOCUMENT_STATE)).rejects.toThrow('comparing versions needs the desktop app')
   })
 })
 

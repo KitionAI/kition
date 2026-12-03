@@ -19,6 +19,8 @@ export type DocumentFileFlows = {
   remove: (node: WorkspaceTreeNode) => Promise<boolean>
   /** The tree's Show in Finder / Explorer; only where the desktop app reaches the file manager. */
   reveal?: (path: string) => Promise<unknown>
+  /** Shows the version history of the document open at `path`: false when it has none to show. */
+  history?: (path: string) => boolean
 }
 
 /**
@@ -47,6 +49,7 @@ export function documentFileActions(path: string, flows: DocumentFileFlows): Kit
       const current = node()
       return current ? flows.remove(current) : false
     },
+    ...(flows.history ? { history: async () => Boolean(node()) && flows.history!(path) } : {}),
     ...(flows.reveal
       ? {
           reveal: async () => {

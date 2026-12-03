@@ -293,7 +293,14 @@
     },
     "untitledNotSaved": "Not saved: no place was chosen for the new document.",
     "untitledGone": "This new document is no longer open. Ask the editor that made it to open it again.",
-    "beforeCloseFailed": "The document could not get ready to close. Close it again to close it as it is."
+    "beforeCloseFailed": "The document could not get ready to close. Close it again to close it as it is.",
+    "sendCopy": {
+      "title": "Send a Copy",
+      "reveal": "Show in Finder",
+      "saved": "Saved {{name}}.",
+      "missing": "Saved {{name}}, but {{count}} attachments it refers to are missing from this workspace and are not in the copy.",
+      "failed": "The copy could not be made: {{reason}}"
+    }
   },
   "documentSchema": {
     "label": "Newer version notice",

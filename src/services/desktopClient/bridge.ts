@@ -58,10 +58,20 @@ type KitionDesktopBridge = {
   UpdateKitCheckpoint?: (request: DocumentStoreRequest & { id: string; label?: string; description?: string }) => Promise<{ checkpoint: KitCheckpoint }>
   DeleteKitCheckpoint?: (request: DocumentStoreRequest & { id: string }) => Promise<void | null>
   ReadKitCheckpoint?: (request: DocumentStoreRequest & { id: string }) => Promise<{ checkpoint: KitCheckpoint; snapshot_base64: string; blobs_base64: string }>
+  /** Two of a document's states compared object by object (`before` null: from an empty document); each side a checkpoint id or `current`. */
+  CompareDocumentStates?: (request: DocumentStoreRequest & { before: string | null; after: string }) => Promise<DocumentStateDiff>
   /** A document's view state, kept in the app's own data (Kit UI protocol section 7n). */
   ReadViewState?: (request: DocumentStoreRequest) => Promise<{ state: Record<string, unknown> | null; bytes_base64?: string }>
   WriteViewState?: (request: DocumentStoreRequest & { state: Record<string, unknown> | null; bytes_base64?: string }) => Promise<void | null>
   DocumentStoreStatus?: () => Promise<DocumentStoreStatus>
+  /** Keeps bytes in the workspace's asset store (`.kition/objects/sha256`); answers their SHA-256 (host service `asset.put`). */
+  PutAsset?: (request: AssetPutRequest) => Promise<{ hash: string }>
+  /** An asset by its hash, or `null` when the store does not have it (host service `asset.get`). */
+  GetAsset?: (request: AssetGetRequest) => Promise<AssetPayload | null>
+  /** Packs a workspace file with its assets and saves the package where the person chooses (host service `file.sendCopy`). */
+  SendWorkspaceCopy?: (request: WorkspaceCopyRequest) => Promise<WorkspaceCopyResult>
+  /** Unpacks the workspace file in place when it is a Kition package; any other file is left as it is. */
+  UnpackWorkspacePackage?: (request: WorkspacePackageRequest) => Promise<WorkspaceUnpackResult>
   /** The event the shell sends with a new `DocumentStoreStatus` when this window takes the store lock over or loses it. */
   documentStoreAccessEvent?: string
   CreateWorkspaceFolder?: (request: WorkspaceFolderCreateRequest) => Promise<WorkspaceFolderCreateResponse>
@@ -308,6 +318,31 @@ export type DocumentCheckpointInput = {
 }
 
 /** One page of a document's checkpoints: newest first, at most `limit` (200), only labelled ones, only older than `before`. */
+/** Where an object sits: the object whose list or tree field holds it, that field, and its index. */
+export type DocumentStatePosition = { parent: string; field: string; index: number }
+
+/** One object of a comparison: its id, its `$type`, the fields concerned, and (changed) each field's value before and after. */
+export type DocumentObjectChange = {
+  id: string
+  type: string
+  fields: string[]
+  values?: Record<string, unknown>
+  at?: DocumentStatePosition
+  edits?: Array<{ field: string; before: unknown; after: unknown; named?: string }>
+}
+
+/**
+ * What changed between two states of one document (Kit Data Model `diff_states`): objects created, changed, moved
+ * and deleted, and each changed text-like field's plain text before and after.
+ */
+export type DocumentStateDiff = {
+  created: DocumentObjectChange[]
+  changed: DocumentObjectChange[]
+  moved: Array<{ id: string; type: string; from: DocumentStatePosition | null; to: DocumentStatePosition | null }>
+  deleted: DocumentObjectChange[]
+  texts: Array<{ id: string; field: string; before: string; after: string }>
+}
+
 export type KitCheckpointQuery = {
   labelled?: boolean
   before?: string
@@ -337,6 +372,51 @@ export type DocumentStoreStatus = {
   writable: boolean
   holder: { host: string; pid: number; started: number; heartbeat: number; sameHost: boolean } | null
 }
+
+/** An asset to keep: its bytes (base64), its type, and the hash the caller expects them to have. */
+export type AssetPutRequest = {
+  expected_root?: string
+  bytes_base64: string
+  mime: string
+  hash?: string
+}
+
+export type AssetGetRequest = {
+  expected_root?: string
+  hash: string
+}
+
+export type AssetPayload = {
+  bytes_base64: string
+  mime: string
+}
+
+/** A workspace file to pack: its kit, whether it is a text document (packed as `<name>.zip` with plain links), and the save dialog's title. */
+export type WorkspaceCopyRequest = {
+  expected_root?: string
+  path: string
+  kit: string
+  text?: boolean
+  dialog_title?: string
+}
+
+/** Where the package was saved (`null`: the person cancelled), its file name, how many assets it holds, and the referenced assets the store lacks. */
+export type WorkspaceCopyResult = {
+  path: string | null
+  /** The token `RevealChosenFile` shows the saved copy by. */
+  reveal?: string
+  name: string
+  assets: number
+  missing: string[]
+}
+
+export type WorkspacePackageRequest = {
+  expected_root?: string
+  path: string
+}
+
+/** Whether the file was a package and is now its document; its kit, its assets, and how many of them were new to the store. */
+export type WorkspaceUnpackResult = { unpacked: false } | { unpacked: true; kit: string; assets: number; added: number }
 
 export type DocumentIndexRequest = {
   expected_root?: string

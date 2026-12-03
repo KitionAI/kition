@@ -490,6 +490,35 @@ features:
       - kition.kits.checkpoints/view-state-outside-workspace
       - kition.kits.checkpoints/host-calls
     since: "2026-11-23"
+  - id: kition.history.compare
+    title: The version history shows what a version changed and what changed since, object by object, with changed texts as line and word diffs
+    dimension: [function]
+    priority: P2
+    status: partial
+    paths:
+      - src-tauri/src/workspace/docstore/compare.rs
+      - src/services/desktopClient/documentStore.ts
+      - src/features/history/**
+    gap: "Experimental. Compares only snapshots that are Kit Data Model state JSON of one replica (objects paired by id); a kit that writes another snapshot encoding is told its versions cannot be compared. The browser preview keeps no checkpoints and compares nothing."
+    cases:
+      - kition.history.compare/states-and-text
+    since: "2026-12-02"
+  - id: kition.kits.assets
+    title: Kits keep attachments in the workspace's asset store by hash, and a document leaves packed with them (Send a Copy) and comes back unpacked
+    dimension: [function, data-safety, security]
+    priority: P1
+    status: partial
+    paths:
+      - src-tauri/src/workspace/assets.rs
+      - src-tauri/src/workspace/package.rs
+      - src-tauri/src/workspace/package/**
+      - src/services/desktopClient/assetStore.ts
+      - src/features/kits/kition/kitPackages.ts
+      - src/features/kits/kition/kitFileServices.ts
+    gap: "The kits move to kition-asset: references one by one; a document that refers to assets only inside compressed file content and has no replica yet packs without them. The browser preview keeps assets in memory and sends no copies."
+    cases:
+      - kition.kits.assets/store-and-packages
+    since: "2026-12-03"
   - id: kition.onboarding.ai-fields
     title: The onboarding tables' AI fields run on request for the asked cell, from that row
     dimension: [ai, function, data-safety]

@@ -35,6 +35,17 @@ fn written_places() -> &'static Mutex<HashMap<String, PathBuf>> {
     PLACES.get_or_init(Mutex::default)
 }
 
+/// Keeps `path`, a file Kition just wrote outside the workspace, for `reveal_chosen_file`: the page
+/// gets the token, never the path.
+pub(crate) fn remember_written(path: PathBuf) -> String {
+    let token = uuid::Uuid::new_v4().to_string();
+    written_places()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(token.clone(), path);
+    token
+}
+
 #[tauri::command]
 pub fn reveal_chosen_file(app: AppHandle, token: String) -> CommandResult<bool> {
     let path = written_places()

@@ -19,6 +19,13 @@ export function canShowDocumentHistory(path: string) {
   return historyDocumentFor(path) !== null
 }
 
+/** Shows the version history of the document open at `path` (a kit's File > Version History); false when it has none. */
+export function showDocumentHistory(path: string) {
+  if (!canShowDocumentHistory(path)) return false
+  requestDocumentHistory(path)
+  return true
+}
+
 /**
  * Tells the person when this window does not write the workspace's document store (another Kition holds its lock,
  * on this computer or on another device that syncs the workspace), and when it takes the store over.

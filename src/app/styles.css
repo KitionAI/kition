@@ -1432,6 +1432,12 @@
     border-color: var(--document-border, hsl(var(--border)));
   }
 
+  .document-create-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+  }
+
   .document-create-menu--portal {
     @apply w-48 p-1;
     /* Portaled instance is positioned via inline style; clear the legacy

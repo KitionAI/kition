@@ -108,14 +108,20 @@ export function WorkspaceCreateMenu({
       right: 'auto',
       bottom: 'auto',
     }
+    // Under the menu, a transparent layer over the window: a press beside the menu lands here
+    // (the sidebar's click-outside guard closes the menu), also over a kit editor's frame, whose
+    // presses never reach this window (a kit's File ▸ New opens this menu).
     return createPortal(
-      <div
-        className={`${menuClassName} document-create-menu-anchor document-create-menu--portal`}
-        data-placement={placement}
-        style={portalStyle}
-      >
-        {content}
-      </div>,
+      <>
+        <div className="document-create-menu-backdrop" aria-hidden="true" data-testid="create-menu-backdrop" />
+        <div
+          className={`${menuClassName} document-create-menu-anchor document-create-menu--portal`}
+          data-placement={placement}
+          style={portalStyle}
+        >
+          {content}
+        </div>
+      </>,
       document.body,
     )
   }

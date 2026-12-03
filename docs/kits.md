@@ -451,12 +451,41 @@ build menu tabs).
   prefilled with the kit's name, Move to with the tree's destinations) and
   then rename or move as the tree does, `file.reveal` shows the file in
   Finder or Explorer (the desktop app only), and `file.delete` asks, moves
-  the file to the Trash and closes its tab. Each answers `done: false` when
-  the person cancels. Kition Desktop has no quick open, version history for
-  the person, or sharing, so it serves no `file.open`, `file.history` or
-  `share.open`. The pinned `@kition/sdk` (0.1.1-stage.13) does not list
-  `file.new`, `file.move`, `file.reveal` and `file.delete` yet and drops them;
+  the file to the Trash and closes its tab, and `file.history` opens the
+  document's version history (`done: false` when the document has none to
+  show). Each answers `done: false` when the person cancels. Kition Desktop
+  has no quick open or sharing, so it serves no `file.open` or `share.open`.
+  The pinned `@kition/sdk` (0.1.1-stage.13) does not list `file.new`,
+  `file.move`, `file.reveal`, `file.history` and `file.delete` yet and drops them;
   they reach the kit once the pin moves to a release that lists them.
+- Attachments (assets). In the workspace a document is unpacked: it refers to an
+  attachment as `kition-asset:<sha256>` (lowercase hex of the bytes) and never holds
+  its bytes; what is shared is packed. The bytes are in the workspace's asset store,
+  `.kition/objects/sha256/<first two hex>/<hash>` with `<hash>.json` (`mime`, `size`),
+  shared by every document and kit (`src-tauri/src/workspace/assets.rs`). The store
+  computes the hash itself, writes an object once and never changes it, and reads back
+  only bytes that still hash to their name. Kition serves the host services
+  `asset.get` to every kit frame (a past version too), `asset.put` unless the document
+  is read-only (`kitFileServices.ts`, `assetStore.ts`); the browser preview keeps
+  assets in memory.
+- File ▸ Send a Copy… (`file.sendCopy`, the desktop app, a workspace file) saves the
+  editor, packs the file and asks where to save the package
+  (`src-tauri/src/workspace/package.rs`, `kitPackages.ts`). The package is a ZIP in the
+  file's own name and extension: `kition.json` (`{ "format": "kition-package/1", "kit",
+  "document": "document/<file>" }`), `document/<file>` (the file's bytes as they are),
+  and `objects/sha256/<hash>` with `<hash>.json` for every asset it refers to (pictures,
+  video and sound stored, not compressed again). Which assets: every
+  `kition-asset:<hash>` in the file's bytes and in its replica's stored state
+  (`.kition/docs/<docId>/state.bin`), whichever kit wrote them; one the store lacks is
+  left out and the person is told. A text document (Kition's Markdown, plain text and
+  HTML) leaves as `<name>.zip`: `<file>` with each reference written as
+  `assets/<hash>.<ext>`, the assets in `assets/`, and `kition.json` (`"document":
+  "<file>"`, `"assets": "assets/"`), so any editor of the format shows the pictures once
+  unzipped. Before a kit opens a workspace file, and when a file is imported, a Kition
+  package (a ZIP whose `kition.json` names `kition-package/1`) is unpacked: its assets
+  go into the store (each verified against its hash, those the store has skipped) and
+  the file becomes its document (a text package's links written back). Nothing else is
+  unpacked, a Word file or any other ZIP included.
 - A kit editor's top bar has Ask Agent (`openAgent`), which opens the same
   Agent pane as the topbar's Open AI Chat (✦). While the tab in front is a
   workspace file whose kit editor is open, the topbar leaves ✦ out; it shows
@@ -672,8 +701,9 @@ today.
 ### A file's outline in the workspace tree
 
 A kit whose documents have parts names the engine command that lists them in
-its manifest (`kit.json` `outline.command`, platform K24): a table file's
-tables and dashboards (`file.outline`), a deck's slides. The kit catalog
+its manifest (`kit.json` `outline.command`, platform K24). No kit declares one
+today: Table's editor lists its tables and dashboards in its own sidebar, so a
+table file shows no parts in the tree (owner 2026-12-03). The kit catalog
 reads that (`outline`), and the workspace tree lets any such file expand. The
 tree reads an expanded file's outline through `GET /v1/kits/outline?path=`
 (`contracts/runtime/kits.schema.json` `outline`; `fetchKitOutline` in
@@ -823,7 +853,14 @@ crash reads as one of the written versions; a folder of another layout reads
 as none and the next write replaces it. Its `history.json` is the version
 history on this device, each checkpoint with its own snapshot
 (`states/<sha256>`, the same bytes once), which `src/features/history/` shows
-and restores through the kit (`replica/restore`). Only the Kition holding
+and restores through the kit (`replica/restore`). The history also compares two
+states (`docstore/compare.rs`, command `compare_document_states`: two checkpoints,
+or a checkpoint and `current`, the last saved state): a snapshot that is Kit
+Data Model state JSON is compared object by object with `kition-kdm`'s
+`diff_states` (objects pair by id, as one replica keeps them), and any other
+snapshot is refused as `DOCUMENT_STATE_NOT_COMPARABLE`. A kit's File > Version
+History (host service `file.history`) opens the same dialog for its document.
+Only the Kition holding
 `store.lock` writes; another Kition reads the store and says why it does not
 write. The store is local and stays out of Git (its own `.gitignore`): losing
 it loses history, never text, since the workspace file is the document. The Note kit's model of a `.md` file

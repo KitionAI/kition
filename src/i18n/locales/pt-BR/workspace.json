@@ -293,7 +293,14 @@
     },
     "untitledNotSaved": "Não salvo: nenhum local foi escolhido para o novo documento.",
     "untitledGone": "Este novo documento não está mais aberto. Peça ao editor que o criou para abri-lo de novo.",
-    "beforeCloseFailed": "O documento não conseguiu se preparar para fechar. Feche-o de novo para fechá-lo como está."
+    "beforeCloseFailed": "O documento não conseguiu se preparar para fechar. Feche-o de novo para fechá-lo como está.",
+    "sendCopy": {
+      "title": "Enviar uma cópia",
+      "reveal": "Mostrar no Finder",
+      "saved": "{{name}} salvo.",
+      "missing": "{{name}} salvo, mas {{count}} anexos a que ele se refere faltam neste espaço de trabalho e não estão na cópia.",
+      "failed": "Não foi possível fazer a cópia: {{reason}}"
+    }
   },
   "documentSchema": {
     "label": "Aviso de versão mais recente",

@@ -15,6 +15,7 @@ import {
 } from '@/features/workspace/lib/workspaceTree'
 import { getKitionAccountLinks, isKitionAccountSessionUsable, useKitionAccount } from '@/features/account/public'
 import { useWorkspaceAgent } from '@/features/agent/public'
+import { showDocumentHistory } from '@/features/history/public'
 import type { SettingsSectionKey } from '@/features/settings/DesktopSettingsPage'
 import { useDesktopSettings } from '@/features/settings/hooks/useDesktopSettings'
 import { WorkspaceEditorFrame } from '@/features/workspace/components/WorkspaceEditorFrame'
@@ -423,6 +424,7 @@ export function WorkspaceScreen({
     move: treeActions.moveWorkspaceNodeToFolder,
     remove: deleteDocumentNode,
     reveal: isDesktopRuntime() ? revealWorkspaceFolder : undefined,
+    history: showDocumentHistory,
   })
 
   // The empty state's "New table": a table file from the Table kit, at the workspace root.

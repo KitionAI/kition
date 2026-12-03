@@ -61,11 +61,18 @@ export function WorkspaceSidebar({
         onCloseCreateMenu()
       }
     }
+    // A press inside a kit editor (an iframe: a kit's File ▸ New opens this menu) never reaches this
+    // window; it takes the focus instead, so the window's blur closes the menu too. A menu opened
+    // while the focus is in the kit's frame takes the focus back first, so that press blurs.
+    const handleBlur = () => onCloseCreateMenu()
+    if (document.activeElement instanceof HTMLIFrameElement) document.activeElement.blur()
     window.addEventListener('mousedown', handlePointerDown)
     window.addEventListener('keydown', handleKeyDown)
+    window.addEventListener('blur', handleBlur)
     return () => {
       window.removeEventListener('mousedown', handlePointerDown)
       window.removeEventListener('keydown', handleKeyDown)
+      window.removeEventListener('blur', handleBlur)
     }
   }, [createMenuOpen, onCloseCreateMenu])
   const { t } = useTranslation('workspace')

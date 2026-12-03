@@ -8,6 +8,7 @@
 import {
   type DocumentCheckpointInput,
   type DocumentIndexPayload,
+  type DocumentStateDiff,
   type DocumentStorePayload,
   type DocumentStoreStatus,
   type DocumentStoreWriteRequest,
@@ -20,7 +21,7 @@ import type { KitCheckpoint } from '@kition/sdk/protocol'
 import { normalizeWorkspaceDocumentPath } from './workspaceDocuments'
 import { uint8ArrayToBase64 } from './workspaceFiles'
 
-export type { DocumentCheckpointInput, DocumentStoreStatus, DocumentStoreWritten, KitReplicaMeta } from './bridge'
+export type { DocumentCheckpointInput, DocumentObjectChange, DocumentStateDiff, DocumentStoreStatus, DocumentStoreWritten, KitReplicaMeta } from './bridge'
 
 /** The error a guarded index write fails with when another writer changed the index since it was read. */
 export const DOCUMENT_INDEX_CONFLICT = 'DOCUMENT_INDEX_CONFLICT'
@@ -262,6 +263,21 @@ export async function readKitCheckpoint(docId: string, id: string, options?: Doc
   checkDocumentId(docId)
   const answer = await kitBridge().ReadKitCheckpoint({ doc_id: docId, id, ...rootRequest(options) })
   return { checkpoint: answer.checkpoint, snapshot: base64ToBytes(answer.snapshot_base64 ?? ''), blobs: base64ToBytes(answer.blobs_base64 ?? '', 'blobs') }
+}
+
+/** A side of a comparison: a checkpoint id, or the document's last saved state. */
+export const CURRENT_DOCUMENT_STATE = 'current'
+
+/**
+ * What changed from `before` to `after`, two states of `docId` (each a checkpoint id or `CURRENT_DOCUMENT_STATE`;
+ * `before` null: from an empty document). Only the desktop shell compares; the browser preview keeps no checkpoints.
+ */
+export async function compareDocumentStates(docId: string, before: string | null, after: string, options?: DocumentStoreOptions): Promise<DocumentStateDiff> {
+  checkDocumentId(docId)
+  const bridge = getDesktopBridge()
+  if (!bridge?.CompareDocumentStates) throw new Error('comparing versions needs the desktop app')
+  const diff = await bridge.CompareDocumentStates({ doc_id: docId, before, after, ...rootRequest(options) })
+  return { created: diff?.created ?? [], changed: diff?.changed ?? [], moved: diff?.moved ?? [], deleted: diff?.deleted ?? [], texts: diff?.texts ?? [] }
 }
 
 /** `docId`'s view state on this device (`state: null` for none or a damaged one). */

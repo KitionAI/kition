@@ -593,7 +593,33 @@ pub fn import_file(root: &Path, request: &Request) -> io::Result<Value> {
     ensure_initialized(root)?;
     check_expected_root(root, request)?;
     let folder = request.trimmed("folder");
-    let requested = sanitize_imported_filename(&request.str("filename"));
+    let mut requested = sanitize_imported_filename(&request.str("filename"));
+    let mut bytes = if let Some(source) = request.string("source_path") {
+        let metadata = fs::metadata(&source)?;
+        if !metadata.is_file() {
+            return Err(invalid("source is not a file"));
+        }
+        if metadata.len() > MAX_IMPORT_FILE_BYTES {
+            return Err(invalid("file exceeds 50 MB import limit"));
+        }
+        fs::read(&source)?
+    } else if let Some(content) = request.string("base64_content") {
+        let bytes = BASE64
+            .decode(content.trim())
+            .map_err(|error| invalid(format!("invalid base64 content: {error}")))?;
+        if bytes.len() as u64 > MAX_IMPORT_FILE_BYTES {
+            return Err(invalid("file exceeds 50 MB import limit"));
+        }
+        bytes
+    } else {
+        return Err(invalid("missing source_path or base64_content"));
+    };
+    // A copy someone sent (a Kition package, a text document's `.zip` included) comes in
+    // unpacked: its assets into the store, its document as the file.
+    if let Some(unpacked) = super::package::unpack(root, &bytes)? {
+        requested = sanitize_imported_filename(&unpacked.file_name);
+        bytes = unpacked.document;
+    }
     if !formats::is_supported(&requested) {
         return Err(invalid("unsupported workspace file type"));
     }
@@ -607,27 +633,7 @@ pub fn import_file(root: &Path, request: &Request) -> io::Result<Value> {
     let filename = unique_imported_target(&folder_resolved.absolute, &requested)?;
     let target = folder_resolved.absolute.join(&filename);
     assert_safe(root, &target, true)?;
-
-    if let Some(source) = request.string("source_path") {
-        let metadata = fs::metadata(&source)?;
-        if !metadata.is_file() {
-            return Err(invalid("source is not a file"));
-        }
-        if metadata.len() > MAX_IMPORT_FILE_BYTES {
-            return Err(invalid("file exceeds 50 MB import limit"));
-        }
-        write_atomically(&target, &fs::read(&source)?)?;
-    } else if let Some(content) = request.string("base64_content") {
-        let bytes = BASE64
-            .decode(content.trim())
-            .map_err(|error| invalid(format!("invalid base64 content: {error}")))?;
-        if bytes.len() as u64 > MAX_IMPORT_FILE_BYTES {
-            return Err(invalid("file exceeds 50 MB import limit"));
-        }
-        write_atomically(&target, &bytes)?;
-    } else {
-        return Err(invalid("missing source_path or base64_content"));
-    }
+    write_atomically(&target, &bytes)?;
     list_with(
         root,
         "imported_path",
@@ -809,6 +815,47 @@ mod tests {
                 &request(json!({ "filename": "x.exe", "base64_content": "aGk=" }))
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn imports_a_sent_copy_unpacked() {
+        use crate::workspace::{assets, package};
+        let (_sender, from) = workspace();
+        let hash =
+            assets::put(&from, b"picture", "image/png", None).unwrap_or_else(|err| panic!("{err}"));
+        let note = format!("![beach](kition-asset:{hash})\n");
+        let references = std::collections::BTreeSet::from([hash.clone()]);
+        let packed = package::pack(
+            &from,
+            &package::PackRequest {
+                file_name: "Trip.md",
+                kit: "kit.example",
+                document: note.as_bytes(),
+                references: &references,
+                text: true,
+            },
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(packed.name, "Trip.zip");
+        let (_dir, root) = workspace();
+        let imported = import_file(
+            &root,
+            &request(
+                json!({ "filename": packed.name, "base64_content": BASE64.encode(&packed.bytes) }),
+            ),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(imported["imported_path"], json!("Trip.md"));
+        assert_eq!(
+            fs::read_to_string(root.join("Trip.md")).unwrap_or_else(|err| panic!("{err}")),
+            note
+        );
+        assert_eq!(
+            assets::get(&root, &hash)
+                .unwrap_or_else(|err| panic!("{err}"))
+                .map(|asset| asset.bytes),
+            Some(b"picture".to_vec())
         );
     }
 }

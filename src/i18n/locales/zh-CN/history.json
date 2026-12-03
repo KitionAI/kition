@@ -31,5 +31,33 @@
     "readOnlySame": "这台电脑上的另一个 Kition 窗口正在保存此工作区的历史，因此此窗口不记录版本。你的编辑仍会保存到文件中。",
     "readOnlyUnknown": "此窗口无法保存此工作区的历史，因此不记录版本。你的编辑仍会保存到文件中。",
     "writable": "此窗口现在会保存工作区的版本历史。"
+  },
+  "view": {
+    "label": "显示",
+    "preview": "预览",
+    "version": "此版本的更改",
+    "current": "与当前版本比较"
+  },
+  "compare": {
+    "loading": "正在比较…",
+    "failed": "无法比较这些版本。",
+    "notComparable": "此文档的版本无法比较。",
+    "none": "没有更改。",
+    "summary": "新增 {{added}} · 更改 {{changed}} · 删除 {{removed}}",
+    "added_one": "新增 {{count}}",
+    "added_other": "新增 {{count}}",
+    "changed_one": "更改 {{count}}",
+    "changed_other": "更改 {{count}}",
+    "removed_one": "删除 {{count}}",
+    "removed_other": "删除 {{count}}",
+    "moved_one": "移动 {{count}}",
+    "moved_other": "移动 {{count}}",
+    "untyped": "对象",
+    "texts": "文本更改",
+    "fields": "其他更改",
+    "skipped_one": "{{count}} 行未更改",
+    "skipped_other": "{{count}} 行未更改",
+    "more_one": "还有 {{count}} 项",
+    "more_other": "还有 {{count}} 项"
   }
 }

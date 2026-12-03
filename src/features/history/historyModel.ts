@@ -4,7 +4,7 @@
  * kit as one new change (`replica/restore`), never by replacing the document.
  */
 import type { KitCheckpoint } from '@kition/sdk/protocol'
-import { readDocumentHistory, readDocumentIndex, readKitCheckpoint } from '@/services/desktop'
+import { compareDocumentStates, CURRENT_DOCUMENT_STATE, readDocumentHistory, readDocumentIndex, readKitCheckpoint, type DocumentStateDiff } from '@/services/desktop'
 import type { HistoryDocument } from './historyDocuments'
 
 export type HistoryEntry = KitCheckpoint
@@ -35,4 +35,22 @@ export async function previewOf(document: HistoryDocument, entry: HistoryEntry):
 export async function restoreEntry(document: HistoryDocument, entry: HistoryEntry, label: string): Promise<void> {
   const { snapshot, blobs } = await previewOf(document, entry)
   await document.restore(snapshot, blobs, label)
+}
+
+/** What a comparison of a version shows: what that version changed, or what changed from it to now. */
+export type CompareMode = 'version' | 'current'
+
+export type HistoryComparison = DocumentStateDiff
+
+/**
+ * The comparison `mode` asks for `entry`, one of `entries` (newest first): `version` is from the checkpoint before it
+ * (none: from an empty document) to it; `current` is from it to the document's last saved state.
+ */
+export async function compareEntry(document: HistoryDocument, entries: readonly HistoryEntry[], entry: HistoryEntry, mode: CompareMode): Promise<HistoryComparison> {
+  const storeId = await storeIdFor(document.path)
+  if (!storeId) throw new Error(`no history of ${document.path}`)
+  if (mode === 'current') return compareDocumentStates(storeId, entry.id, CURRENT_DOCUMENT_STATE)
+  const index = entries.findIndex((each) => each.id === entry.id)
+  const previous = index >= 0 ? entries[index + 1] : undefined
+  return compareDocumentStates(storeId, previous?.id ?? null, entry.id)
 }

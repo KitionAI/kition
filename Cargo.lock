@@ -2889,6 +2889,7 @@ dependencies = [
  "kition-api",
  "kition-core",
  "kition-http",
+ "kition-kdm",
  "libc",
  "notify",
  "objc2",
@@ -2924,6 +2925,7 @@ dependencies = [
  "whoami",
  "windows",
  "windows-core",
+ "zip 4.6.1",
 ]
 
 [[package]]

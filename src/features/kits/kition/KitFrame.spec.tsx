@@ -235,18 +235,37 @@ describe('KitFrame', () => {
     expect(await cancelled).toEqual([])
   })
 
-  it("offers the workspace's File menu flows as host services, and none to a preview", async () => {
+  it("offers the workspace's File menu flows and asset store as host services, and a preview only asset.get", async () => {
     const fileActions = { newDocument: vi.fn(async () => false), rename: vi.fn(async () => 'Renamed.test'), move: vi.fn(async () => true), reveal: vi.fn(async () => true), delete: vi.fn(async () => true) }
     await mount({ fileActions })
     const services = (vi.mocked(mountKit).mock.calls.at(-1)?.[1] as unknown as { handlers: { services: Record<string, (params: unknown) => Promise<unknown>> } }).handlers.services
-    expect(Object.keys(services).sort()).toEqual(['file.delete', 'file.move', 'file.new', 'file.rename', 'file.reveal', 'file.saveAs'])
+    expect(Object.keys(services).sort()).toEqual(['asset.get', 'asset.put', 'file.delete', 'file.move', 'file.new', 'file.rename', 'file.reveal', 'file.saveAs'])
     expect(await services['file.new']({})).toEqual({ done: false })
     expect(await services['file.rename']({ name: 'Renamed' })).toEqual({ name: 'Renamed.test' })
     expect(fileActions.rename).toHaveBeenCalledWith('Renamed')
     expect(await services['file.delete']({})).toEqual({ done: true })
     await act(async () => root?.unmount())
     await mount({ fileActions, preview: { snapshot: new ArrayBuffer(0), blobs: new ArrayBuffer(0) } })
-    expect((vi.mocked(mountKit).mock.calls.at(-1)?.[1] as unknown as { handlers: { services?: unknown } }).handlers.services).toBeUndefined()
+    expect(Object.keys((vi.mocked(mountKit).mock.calls.at(-1)?.[1] as unknown as { handlers: { services: Record<string, unknown> } }).handlers.services)).toEqual(['asset.get'])
+  })
+
+  it('unpacks a sent copy before the kit opens it, and offers Send a Copy for a workspace file in the desktop app', async () => {
+    const UnpackWorkspacePackage = vi.fn(async (_request: { path: string }) => ({ unpacked: false as const }))
+    const SendWorkspaceCopy = vi.fn(async () => ({ path: '/tmp/Poster.test', name: 'Poster.test', assets: 1, missing: [] }))
+    window.kitionDesktop = { UnpackWorkspacePackage, SendWorkspaceCopy }
+    try {
+      await mount()
+      expect(UnpackWorkspacePackage).toHaveBeenCalledWith({ path: PATH })
+      expect(UnpackWorkspacePackage.mock.invocationCallOrder[0]).toBeLessThan(vi.mocked(mountKit).mock.invocationCallOrder.at(-1)!)
+      const services = lastHandlers().services as unknown as Record<string, (params: unknown) => Promise<unknown>>
+      expect(await services['file.sendCopy']({})).toEqual({ done: true })
+      expect(SendWorkspaceCopy).toHaveBeenCalledWith({ path: PATH, kit: KIT.kitId, text: false, dialog_title: expect.any(String) })
+      await act(async () => root?.unmount())
+      await mount({ preview: { snapshot: new ArrayBuffer(0), blobs: new ArrayBuffer(0) } })
+      expect(UnpackWorkspacePackage).toHaveBeenCalledOnce()
+    } finally {
+      delete window.kitionDesktop
+    }
   })
 
   it('offers no links/pick to a preview', async () => {
