@@ -354,7 +354,14 @@ build menu tabs).
   `https:`, `http:`, or `mailto:` address in the system's browser after the
   person confirmed it in a dialog that names the site, with its ASCII form
   for a non-ASCII host name (`KitOpenUrlDialog.tsx`, OP8). Neither is
-  offered to a preview. A change of the frame's file on disk (the desktop
+  offered to a preview. Save as the kit's own format (Save as Kition Document
+  with a `.docx` open): the kit writes the new file beside its document with
+  `host.exportFile`, then sends `host/open` for the path it got (`link.path`,
+  from the root with a leading `/`, placement `tab`); when that file is one
+  the frame exported, with no edit since, and the same kit edits it, Kition
+  shows it in the same tab in the document's place, as Save As does, and the
+  Office file stays as it was last saved (`kitExports.ts`). Any other
+  `host/open`, or placement `beside`, opens a tab as above. A change of the frame's file on disk (the desktop
   watcher) reaches the kit at once as `document/fileChanged` with the file's
   new stamp (`kitFileChanges.ts`). It mounts on the protocol's `ready`
   handshake, never the frame's `load` event, and abandons a mount its effect
@@ -485,7 +492,11 @@ build menu tabs).
   package (a ZIP whose `kition.json` names `kition-package/1`) is unpacked: its assets
   go into the store (each verified against its hash, those the store has skipped) and
   the file becomes its document (a text package's links written back). Nothing else is
-  unpacked, a Word file or any other ZIP included.
+  unpacked, a Word file or any other ZIP included. Only a document of Kition's own
+  formats (a kit format whose `mime` is `application/vnd.kition.*`: `.kdoc`, `.ksheet`,
+  `.kslide`, `.kboard`, ...) and a text document are packed: a document of another
+  application's format (`.docx`, `.xlsx`, `.pptx`, `.pdf`, `.psd`) holds its pictures
+  itself, so its copy is the file as it is, under its own name (`package::send_copy`).
 - A kit editor's top bar has Ask Agent (`openAgent`), which opens the same
   Agent pane as the topbar's Open AI Chat (✦). While the tab in front is a
   workspace file whose kit editor is open, the topbar leaves ✦ out; it shows

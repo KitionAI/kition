@@ -5,11 +5,49 @@
 //! `kit.`), and is read from the kits' manifests (`install_kits`): no kit's extension is written
 //! here. The renderer infers the same way (`src/services/workspaceFormats.ts`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{PoisonError, RwLock};
 
 /// The extensions the kits of this build open, lowercase with the dot, each with its kit's name.
 static KIT_FORMATS: RwLock<Option<HashMap<String, String>>> = RwLock::new(None);
+
+/// The extensions of Kition's own document formats (`native_extensions`), lowercase with the dot.
+static NATIVE_FORMATS: RwLock<Option<HashSet<String>>> = RwLock::new(None);
+
+/// The MIME types of Kition's own document formats start with this (`application/vnd.kition.doc+zip`).
+const NATIVE_MIME: &str = "application/vnd.kition.";
+
+/// The extensions of a kit manifest's formats that are Kition's own (their `mime` is
+/// `application/vnd.kition.*`, as `.kdoc`, `.kboard`, `.ktable`): a document of one refers to
+/// its attachments in the asset store and leaves the workspace packed (`package`). The kit's
+/// other formats (`.docx`, `.pdf`, `.psd`) are other applications' and carry their own bytes.
+fn native_extensions(manifest: &str) -> Vec<String> {
+    let Ok(manifest) = serde_json::from_str::<serde_json::Value>(manifest) else {
+        return Vec::new();
+    };
+    let formats = manifest
+        .get("formats")
+        .and_then(serde_json::Value::as_array);
+    formats
+        .into_iter()
+        .flatten()
+        .filter(|format| {
+            format
+                .get("mime")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|mime| mime.to_ascii_lowercase().starts_with(NATIVE_MIME))
+        })
+        .filter_map(|format| format.get("extensions")?.as_array())
+        .flatten()
+        .filter_map(serde_json::Value::as_str)
+        .map(|extension| {
+            format!(
+                ".{}",
+                extension.trim_start_matches('.').to_ascii_lowercase()
+            )
+        })
+        .collect()
+}
 
 /// The extensions a kit manifest (`kit.json`) opens, with the kit's name: those it edits, and
 /// those it only views.
@@ -66,6 +104,13 @@ pub fn install_kits<S: AsRef<str>>(manifests: &[S]) {
         }
     }
     *KIT_FORMATS.write().unwrap_or_else(PoisonError::into_inner) = Some(formats);
+    let native = manifests
+        .iter()
+        .flat_map(|manifest| native_extensions(manifest.as_ref()))
+        .collect();
+    *NATIVE_FORMATS
+        .write()
+        .unwrap_or_else(PoisonError::into_inner) = Some(native);
 }
 
 /// The manifests in a kits folder (`<dir>/<kit>-ui/kit.json`), in folder order.
@@ -150,6 +195,18 @@ pub fn is_supported(path: &str) -> bool {
     infer_format(path) != "binary"
 }
 
+/// Whether the file at `path` is of one of Kition's own document formats (`native_extensions`).
+pub fn is_native(path: &str) -> bool {
+    #[cfg(test)]
+    tests::install_test_kits();
+    let extension = extension(path);
+    NATIVE_FORMATS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .as_ref()
+        .is_some_and(|native| native.contains(&extension))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,6 +247,41 @@ mod tests {
         );
         assert_eq!(manifest_formats(r#"{"id":"ink","formats":[]}"#), None);
         assert_eq!(manifest_formats("not json"), None);
+    }
+
+    #[test]
+    fn knows_kition_s_own_formats_by_their_mime_type() {
+        let doc = r#"{"id":"kit.doc","formats":[
+            {"extensions":["kdoc"],"mime":"application/vnd.kition.doc+zip","role":"edit"},
+            {"extensions":["docx"],"mime":"application/vnd.openxmlformats-officedocument.wordprocessingml.document","role":"edit"},
+            {"extensions":["html","htm"],"mime":"text/html","role":"view"}]}"#;
+        assert_eq!(native_extensions(doc), vec![".kdoc".to_owned()]);
+        let table = r#"{"id":"kit.table","formats":[{"extensions":[".KTable"],"mime":"Application/vnd.kition.table+sqlite3"}]}"#;
+        assert_eq!(native_extensions(table), vec![".ktable".to_owned()]);
+        assert!(
+            native_extensions(r#"{"id":"kit.ink","formats":[{"extensions":["kink"]}]}"#).is_empty()
+        );
+        assert!(native_extensions("not json").is_empty());
+        // The kits of this build: their own formats, never another application's.
+        for path in [
+            "talks/Launch.KSLIDE",
+            "plans/Roadmap.kboard",
+            "data/Tasks.ktable",
+        ] {
+            assert!(is_native(path), "{path}");
+        }
+        for path in [
+            "talks/Launch.pptx",
+            "a/b.docx",
+            "a/b.xlsx",
+            "a/b.pdf",
+            "art/Cover.psd",
+            "a/b.md",
+            "a/b.kitable",
+            "kslide",
+        ] {
+            assert!(!is_native(path), "{path}");
+        }
     }
 
     #[test]

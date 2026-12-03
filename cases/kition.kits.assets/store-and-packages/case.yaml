@@ -4,8 +4,10 @@ feature: kition.kits.assets
 intent: >-
   An attachment is kept once in the workspace's .kition/objects/sha256/<2>/<hash> under the SHA-256
   the store computes itself, never rewritten, never read back damaged, and no name leaves the store.
-  Send a Copy packs the workspace file with every kition-asset it or its replica refers to (one ZIP in
-  the file's own extension, a text document as a .zip any editor reads), and opening or importing
+  Send a Copy packs a document of Kition's own format (.kdoc, .ksheet, .kslide, .kboard, ...) with every
+  kition-asset it or its replica refers to (one ZIP in the file's own extension, a text document as a
+  .zip any editor reads), gives another application's format (.docx, .xlsx, .pptx, .pdf) as the file
+  itself, and opening or importing
   such a package unpacks it, verifying every asset; no other file, a ZIP included, is ever unpacked.
   Kit editors get asset.get always, asset.put when they may edit, and file.sendCopy for a workspace file.
 layer: gate

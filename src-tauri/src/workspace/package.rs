@@ -24,6 +24,10 @@
 //! stored state (`.kition/docs/<docId>/state.bin`), whichever kit wrote them.
 //! A file is a package only when it is a ZIP whose `kition.json` names this
 //! format; nothing else is ever unpacked.
+//!
+//! Only Kition's own formats and text documents are packed (`send_copy`): a
+//! document of another application's format (`.docx`, `.xlsx`, `.pptx`,
+//! `.pdf`) holds its attachments itself, and its copy is the file.
 
 use std::collections::BTreeSet;
 use std::io::{self, Cursor, Read, Write as _};
@@ -35,6 +39,7 @@ use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 use super::assets::{self, Asset, DEFAULT_MIME, clean_mime, is_hash, sha256_hex};
 use super::docstore;
+use super::formats;
 use super::guarded::GuardedWrites;
 use super::safety::invalid;
 
@@ -222,6 +227,23 @@ fn entry_name(file_name: &str) -> io::Result<String> {
         return Err(invalid("a package needs the document's file name"));
     }
     Ok(name.to_owned())
+}
+
+/// What File ▸ Send a Copy… gives for a workspace file: a document of one of
+/// Kition's own formats (`formats::is_native`: `.kdoc`, `.ksheet`, `.kslide`,
+/// `.kboard`, …) or a text document is packed (`pack`); a document of another
+/// application's format (`.docx`, `.xlsx`, `.pptx`, `.pdf`, `.psd`) carries its
+/// attachments itself, so its copy is the file, byte for byte, under its name.
+pub fn send_copy(root: &Path, request: &PackRequest<'_>) -> io::Result<Packed> {
+    if request.text || formats::is_native(request.file_name) {
+        return pack(root, request);
+    }
+    Ok(Packed {
+        name: entry_name(request.file_name)?,
+        bytes: request.document.to_vec(),
+        assets: Vec::new(),
+        missing: Vec::new(),
+    })
 }
 
 /// Packs a document with every referenced asset the store has.

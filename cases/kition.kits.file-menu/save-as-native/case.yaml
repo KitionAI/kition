@@ -1,0 +1,19 @@
+format: 1
+id: kition.kits.file-menu/save-as-native
+feature: kition.kits.file-menu
+intent: >-
+  Save as Kition Document (Sheet, Slide) writes the kit's own format beside the Office file through host.exportFile and then asks host/open for the path it got: Kition shows that new file in the same tab in the Office file's place, so the person keeps editing it and the Office file stays as it was last saved. Only a file the frame exported, with no edit since, that the same kit edits; any other host/open, or placement beside, opens a tab as a link does.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/kits/kition/kitExports.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitExports.spec.ts, src/features/kits/kition/KitFrame.spec.tsx, -t, "kitExports|exported in its own format"]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-03"

@@ -387,8 +387,9 @@ fn workspace_file(root: &Path, request: &Request) -> std::io::Result<(files::Res
 }
 
 /// File ▸ Send a Copy… (host service `file.sendCopy`): `{ path, kit, text?, dialog_title,
-/// expected_root? }` packs the workspace file with every asset it refers to (`package`), asks
-/// where to save the package, and writes it there. Answers `{ path, name, assets, missing }`;
+/// expected_root? }` packs the workspace file with every asset it refers to (`package`; a file
+/// of another application's format, such as `.docx`, is copied as it is), asks where to save the
+/// copy, and writes it there. Answers `{ path, name, assets, missing }`;
 /// `path` is null when the person cancelled.
 #[tauri::command]
 pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> CommandResult {
@@ -416,7 +417,7 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
             .next()
             .unwrap_or_default()
             .to_owned();
-        package::pack(
+        package::send_copy(
             &root,
             &package::PackRequest {
                 file_name: &file_name,

@@ -137,6 +137,16 @@ vi.mock('@/services/desktop', async (importOriginal) => ({
   })),
 }))
 
+// `.ktest` files are the test kit's own format (Save as Kition Document writes one beside the document).
+vi.mock('@/services/workspaceFormats', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/services/workspaceFormats')>()
+  return {
+    ...original,
+    inferWorkspaceItemFormat: (path: string) => (path.endsWith('.ktest') ? 'ktest' : original.inferWorkspaceItemFormat(path)),
+    kitForWorkspaceFormat: (format: string, options?: { views?: boolean }) => (format === 'ktest' ? { id: 'kit.test' } : original.kitForWorkspaceFormat(format, options)),
+  }
+})
+
 import { filesCapabilities, mountKit, openFileSession } from '@kition/sdk/host'
 import { PORTAL_ACCOUNT_STORAGE_KEY } from '@/services/portalAccount'
 import { KitFrame } from './KitFrame'
@@ -213,6 +223,35 @@ describe('KitFrame', () => {
     await act(async () => root?.unmount())
     await mount()
     expect(lastHandlers().open).toBeUndefined()
+  })
+
+  it('shows a file the kit exported in its own format in this tab when the kit opens it, and opens any other as a link', async () => {
+    const onOpenLink = vi.fn(async () => ({ opened: true }))
+    const shown: unknown[] = []
+    const listen = (event: Event) => void shown.push((event as CustomEvent).detail)
+    window.addEventListener('kition:workspace:open-path', listen)
+    try {
+      await mount({ onOpenLink })
+      const { path } = await opened[0].write({ mode: 'export', path: 'Shared/Poster.ktest', bytes: encode('native') })
+      expect(path).toBe('Shared/Poster.ktest')
+      // Another kit's export, and the same file asked beside, open as links.
+      const other = await opened[0].write({ mode: 'export', path: 'Shared/Poster.mp4', bytes: encode('movie') })
+      await lastHandlers().open!({ link: { path: `/${other.path}` }, placement: 'tab' })
+      await lastHandlers().open!({ link: { path: 'Poster.ktest' }, placement: 'beside' })
+      expect(onOpenLink).toHaveBeenCalledTimes(2)
+      expect(await lastHandlers().open!({ link: { path: 'Poster.ktest' }, placement: 'tab' })).toEqual({ opened: true })
+      await settle()
+      expect(onOpenLink).toHaveBeenCalledTimes(2)
+      expect(shown).toEqual([{ path: 'Shared/Poster.ktest', savedFrom: PATH }])
+      // An edit after the export: the new file no longer holds the document as shown, so it opens beside it.
+      lastHandlers().changed!({ dirty: true, revision: 7, title: 'Poster' })
+      await lastHandlers().open!({ link: { path: 'Poster.ktest' }, placement: 'tab' })
+      await settle()
+      expect(onOpenLink).toHaveBeenCalledTimes(3)
+      expect(shown).toHaveLength(1)
+    } finally {
+      window.removeEventListener('kition:workspace:open-path', listen)
+    }
   })
 
   it('links workspace files where they are (links/pick): only visible files of accept, not the document, nothing imported or copied', async () => {

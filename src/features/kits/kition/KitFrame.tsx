@@ -37,6 +37,7 @@ import { kitSaveAs, SAVE_AS_EVENT } from './kitSaveAs'
 import { kitAssetServices, kitFileServices, type KitFileActions } from './kitFileServices'
 import { kitSendCopy, unpackBeforeOpening } from './kitPackages'
 import { kitionExportReveal, kitionFilesOption } from './kitionFiles'
+import { kitExports, openInPlace, type KitExports } from './kitExports'
 import { useWorkspacePicker, type WorkspacePickRequest } from './WorkspaceFilePicker'
 
 /** An embedded kit UI in Kition: its package under `public/kits/<dir>/`. */
@@ -253,7 +254,7 @@ function ownReader(made: UntitledKitDocument | null): (path: string) => Promise<
  * `host/read`, `host/stamp`, and `host/write` for the frame of `path`: a document a kit made
  * (`made`) reads from memory, has no stamp, and asks where at its first save.
  */
-function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved }: { saveAs: ReturnType<typeof kitSaveAs>; exports: Set<string>; path: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write'> {
+function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved }: { saveAs: ReturnType<typeof kitSaveAs>; exports: Pick<KitExports, 'add'>; path: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write'> {
   return {
     read: (params) => readForKit(path, params, ownReader(made)),
     stamp: (params) => stampForKit(path, params, Boolean(made)),
@@ -347,10 +348,20 @@ function kitionRequests(writable: boolean, host: KitHostActionContext | null): P
   return { ...(writable ? { generate: (params) => kitionGenerate(params), fetchImage: kitionFetchImage } : {}), ...(Object.keys(actions).length ? { actions } : {}) }
 }
 
-function linkHandlers(latest: { current: { onOpenLink?: (params: KitOpenParams) => Promise<KitOpenResult>; askUrl: (url: string) => Promise<boolean> } }): Pick<KitHostHandlers, 'open' | 'openUrl'> {
+/**
+ * `host/open` and `host/openUrl`. A file the frame just exported in its own kit's format opens in this tab in the
+ * document's place (`kitExports`: Save as Kition Document and the like); any other file through `onOpenLink`.
+ */
+function linkHandlers(latest: { current: { onOpenLink?: (params: KitOpenParams) => Promise<KitOpenResult>; askUrl: (url: string) => Promise<boolean> } }, inPlace?: { path: string; exports: KitExports }): Pick<KitHostHandlers, 'open' | 'openUrl'> {
   const { onOpenLink } = latest.current
+  const open = (params: KitOpenParams) => {
+    const target = inPlace?.exports.replacement(params, inPlace.path)
+    if (!target || !inPlace) return (latest.current.onOpenLink ?? onOpenLink)!(params)
+    openInPlace(target, inPlace.path)
+    return Promise.resolve({ opened: true })
+  }
   return {
-    open: onOpenLink ? (params) => (latest.current.onOpenLink ?? onOpenLink)(params) : undefined,
+    open: onOpenLink ? open : undefined,
     openUrl: openConfirmedUrl((url) => latest.current.askUrl(url)),
   }
 }
@@ -409,8 +420,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
     // the kit's one handshake from the run that replaces it.
     const abandon = new AbortController()
     const saveAs = kitSaveAs({ path, untitledId, pick: picker.pick, revision: () => state.revision })
-    const exports = new Set<string>()
-    const revealExport = preview ? undefined : kitionExportReveal(exports)
+    const exports = kitExports({ kitId: kit.kitId, revision: () => state.revision })
+    const revealExport = preview ? undefined : kitionExportReveal(exports.paths)
     const start = async () => {
       try {
         if (untitledId && !made) throw new Error(latest.current.t('kitEditor.untitledGone'))
@@ -468,7 +479,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
               saveDestination: () => saveAs.destination()?.path,
             }),
             openAgent: !detached && latest.current.onOpenAgent ? () => latest.current.onOpenAgent?.() : undefined,
-            ...(preview ? {} : linkHandlers(latest)),
+            ...(preview ? {} : linkHandlers(latest, detached ? undefined : { path, exports })),
             changed: (next) => {
               const agentEdit = next.by === 'agent'
               state = { dirty: next.dirty, revision: next.revision }

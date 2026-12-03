@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-11-30"
+updated: "2026-12-03"
 gate_budget_s: 600
 features:
   - id: kition.kits.doc-scroll
@@ -661,6 +661,8 @@ features:
       - src/features/kits/kition/kitFileServices.ts
       - src/features/kits/kition/kitFileServices.spec.ts
       - src/features/kits/kition/KitFrame.tsx
+      - src/features/kits/kition/kitExports.ts
+      - src/features/kits/kition/kitExports.spec.ts
       - src/features/workspace/lib/documentFileActions.ts
       - src/features/workspace/lib/documentFileActions.spec.ts
       - src/features/workspace/hooks/useKitFileActions.ts
@@ -674,6 +676,7 @@ features:
     cases:
       - kition.kits.file-menu/host-services
       - kition.kits.file-menu/agent-launcher
+      - kition.kits.file-menu/save-as-native
     since: "2026-12-02"
   - id: kition.kits.host-print
     title: A kit's own print dialog lists this computer's printers and their papers, trays, two-sided modes and grayscale, and submits a job of the kit's PDF without the system dialog, every value checked against the printer

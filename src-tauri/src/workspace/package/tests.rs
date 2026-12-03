@@ -359,3 +359,42 @@ fn a_damaged_or_hostile_package_is_refused() {
     );
     assert!(!root.join("evil").exists());
 }
+
+#[test]
+fn a_copy_of_kition_s_own_format_is_a_package_and_of_another_application_s_the_file() {
+    let (_dir, root) = workspace();
+    let png = ok(assets::put(&root, PNG, "image/png", None));
+    let references = BTreeSet::from([png.clone()]);
+    let document = format!("PK\x03\x04 a deck that shows kition-asset:{png}").into_bytes();
+    let request = |file_name| PackRequest {
+        file_name,
+        kit: "kit.slide",
+        document: &document,
+        references: &references,
+        text: false,
+    };
+    // Kition's own format: the package of the asset standard, under the same extension.
+    let native = ok(send_copy(&root, &request("Launch.kslide")));
+    assert_eq!(native.name, "Launch.kslide");
+    assert_eq!(native.assets, vec![png.clone()]);
+    assert!(is_package(&native.bytes));
+    assert_eq!(entries(&native.bytes)["document/Launch.kslide"].0, document);
+    // Another application's format (its pictures are inside it): the file itself, unchanged.
+    for name in ["Launch.pptx", "Plan.docx", "Budget.xlsx", "Scan.pdf"] {
+        let copy = ok(send_copy(&root, &request(name)));
+        assert_eq!(copy.name, name);
+        assert_eq!(copy.bytes, document, "{name}");
+        assert!(copy.assets.is_empty() && copy.missing.is_empty(), "{name}");
+        assert!(!is_package(&copy.bytes), "{name}");
+    }
+    // A text document is packed as a ZIP whatever its extension says.
+    let text = ok(send_copy(
+        &root,
+        &PackRequest {
+            text: true,
+            ..request("Notes.md")
+        },
+    ));
+    assert_eq!(text.name, "Notes.zip");
+    assert!(is_package(&text.bytes));
+}
