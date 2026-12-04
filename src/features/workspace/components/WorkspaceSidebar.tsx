@@ -219,7 +219,7 @@ export function WorkspaceSidebar({
           </div>
           <div
             className={cn(
-              'document-tree-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto rounded-lg px-2.5 pb-2',
+              'document-tree-scroll min-h-0 flex-1 overflow-x-hidden overflow-y-auto rounded-lg px-2.5',
               fileDragOver && 'bg-primary/5 ring-1 ring-inset ring-primary/40',
             )}
             data-testid="document-tree-drop-zone"

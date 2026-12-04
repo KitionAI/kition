@@ -294,6 +294,7 @@
   .app-shell.is-document-route {
     @apply pl-0;
     height: 100vh;
+    height: 100dvh;
     min-height: 0;
     overflow: hidden;
     overscroll-behavior: none;
@@ -831,6 +832,8 @@
     grid-template-columns: var(--app-sidebar-width, 272px) minmax(0, 1fr);
     grid-template-rows: 2.25rem minmax(0, 1fr);
     height: calc(100vh - var(--desktop-titlebar-offset));
+    /* The visible viewport: the sidebar's footer and the kit frame end at the window's bottom edge. */
+    height: calc(100dvh - var(--desktop-titlebar-offset));
     min-height: 0;
   }
 
@@ -859,6 +862,8 @@
 
   .document-sidebar-resizer {
     @apply absolute bottom-0 top-0 z-30 w-2 cursor-col-resize bg-transparent p-0 outline-none;
+    left: calc(var(--app-sidebar-width, 272px) - 4px);
+    touch-action: none;
   }
 
   .document-sidebar-resizer::before {
@@ -867,12 +872,15 @@
   }
 
   .document-sidebar-resizer:hover::before,
-  .document-sidebar-resizer:focus-visible::before {
+  .document-sidebar-resizer:focus-visible::before,
+  .document-sidebar-resizer[data-dragging='true']::before {
     background: hsl(var(--ring) / 0.45);
   }
 
   .document-right-pane-resizer {
     @apply fixed bottom-0 top-0 z-50 w-2 cursor-col-resize bg-transparent p-0 outline-none;
+    right: calc(var(--workspace-agent-sidebar-width, 408px) - 4px);
+    touch-action: none;
   }
 
   .document-right-pane-resizer::before {
@@ -881,8 +889,35 @@
   }
 
   .document-right-pane-resizer:hover::before,
-  .document-right-pane-resizer:focus-visible::before {
+  .document-right-pane-resizer:focus-visible::before,
+  .document-right-pane-resizer[data-dragging='true']::before {
     background: hsl(var(--ring) / 0.45);
+  }
+
+  /* While a pane edge is dragged (paneResize.ts): a transparent shield over the window keeps kit
+     frames from swallowing the pointer, nothing is selected, and the topbar follows without its
+     transition. */
+  .pane-resize-shield {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483000;
+    cursor: col-resize;
+    background: transparent;
+  }
+
+  :root[data-pane-resizing='true'],
+  :root[data-pane-resizing='true'] * {
+    cursor: col-resize;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  :root[data-pane-resizing='true'] iframe {
+    pointer-events: none;
+  }
+
+  :root[data-pane-resizing='true'] .app-topbar {
+    transition: none;
   }
 
   .document-sidebar {
@@ -905,7 +940,11 @@
     padding-left: 78px;
   }
 
+  /* The tree scrolls inside the space above the sidebar's footer; its end keeps a footer's height
+     of room, so the last row scrolls fully clear of the footer's edge, also by keyboard. */
   .document-tree-scroll {
+    padding-bottom: calc(var(--workspace-status-height) + 0.5rem);
+    scroll-padding-bottom: calc(var(--workspace-status-height) + 0.5rem);
     scrollbar-color: hsl(215 14% 68% / 0.58) transparent;
     scrollbar-width: thin;
   }
@@ -2657,12 +2696,12 @@
 
   @media (max-width: 1280px) {
     .document-workspace {
-      grid-template-columns: var(--document-sidebar-width, 260px) minmax(0, 1fr);
+      grid-template-columns: var(--app-sidebar-width, 260px) minmax(0, 1fr);
     }
 
     .document-workspace.has-right-pane {
       grid-template-columns:
-        var(--document-sidebar-width, 260px)
+        var(--app-sidebar-width, 260px)
         minmax(0, 1fr)
         minmax(320px, var(--workspace-agent-sidebar-width, 408px));
     }

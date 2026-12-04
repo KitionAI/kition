@@ -135,6 +135,8 @@ features:
       - regressions/issue-release-welcome-focus
       - regressions/issue-display-settings-revert
       - regressions/issue-narrow-sidebar-controls
+      - regressions/issue-sidebar-resize-drag
+      - regressions/issue-sidebar-tree-footer
       - regressions/issue-seed-error-toast
       - regressions/issue-account-pane-title
       - regressions/issue-about-switches

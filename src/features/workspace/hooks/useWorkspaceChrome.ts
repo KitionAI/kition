@@ -9,6 +9,7 @@ import {
   writeWorkspaceSidebarWidth,
 } from '@/features/workspace/lib/workspacePersistence'
 import type { WorkspaceMediaKind } from '@/features/workspace/lib/workspace'
+import { startPaneResize } from '@/features/workspace/lib/paneResize'
 
 type WorkspaceSidebarSection = 'private' | WorkspaceMediaKind
 export function useWorkspaceChrome() {
@@ -45,63 +46,43 @@ export function useWorkspaceChrome() {
     }))
   }, [])
 
+  // A drag writes the width to CSS custom properties once per frame (no React render per move);
+  // the state and the stored width change once, when the pointer is released.
   const handleWorkspaceSidebarResize = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
-    event.preventDefault()
-
-    const startX = event.clientX
-    const startWidth = workspaceSidebarWidth
-    let nextWidth = startWidth
-    const previousCursor = document.body.style.cursor
-    const previousUserSelect = document.body.style.userSelect
-
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-
-    function handlePointerMove(pointerEvent: PointerEvent) {
-      nextWidth = clampWorkspaceSidebarWidth(startWidth + pointerEvent.clientX - startX)
-      setWorkspaceSidebarWidth(nextWidth)
-      document.documentElement.style.setProperty('--app-sidebar-width', `${nextWidth}px`)
-    }
-
-    function handlePointerUp() {
-      document.body.style.cursor = previousCursor
-      document.body.style.userSelect = previousUserSelect
-      writeWorkspaceSidebarWidth(nextWidth)
-      window.removeEventListener('pointermove', handlePointerMove)
-      window.removeEventListener('pointerup', handlePointerUp)
-    }
-
-    window.addEventListener('pointermove', handlePointerMove)
-    window.addEventListener('pointerup', handlePointerUp)
+    startPaneResize(event, {
+      startWidth: workspaceSidebarWidth,
+      direction: 1,
+      clamp: clampWorkspaceSidebarWidth,
+      apply: (width, handle) => {
+        const value = `${width}px`
+        document.documentElement.style.setProperty('--app-sidebar-width', value)
+        handle.closest<HTMLElement>('.document-workspace')?.style.setProperty('--app-sidebar-width', value)
+      },
+      commit: (width) => {
+        setWorkspaceSidebarWidth(width)
+        writeWorkspaceSidebarWidth(width)
+      },
+    })
   }, [workspaceSidebarWidth])
 
   const handleAgentSidebarResize = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
-    event.preventDefault()
-
-    const startX = event.clientX
-    const startWidth = agentSidebarWidth
-    let nextWidth = startWidth
-    const previousCursor = document.body.style.cursor
-    const previousUserSelect = document.body.style.userSelect
-
-    document.body.style.cursor = 'col-resize'
-    document.body.style.userSelect = 'none'
-
-    function handlePointerMove(pointerEvent: PointerEvent) {
-      nextWidth = clampAgentSidebarWidth(startWidth - (pointerEvent.clientX - startX))
-      setAgentSidebarWidth(nextWidth)
-    }
-
-    function handlePointerUp() {
-      document.body.style.cursor = previousCursor
-      document.body.style.userSelect = previousUserSelect
-      writeAgentSidebarWidth(nextWidth)
-      window.removeEventListener('pointermove', handlePointerMove)
-      window.removeEventListener('pointerup', handlePointerUp)
-    }
-
-    window.addEventListener('pointermove', handlePointerMove)
-    window.addEventListener('pointerup', handlePointerUp)
+    startPaneResize(event, {
+      startWidth: agentSidebarWidth,
+      direction: -1,
+      clamp: clampAgentSidebarWidth,
+      apply: (width, handle) => {
+        const value = `${width}px`
+        const root = document.documentElement
+        if (root.style.getPropertyValue('--workspace-agent-sidebar-width')) {
+          root.style.setProperty('--workspace-agent-sidebar-width', value)
+        }
+        handle.closest<HTMLElement>('.document-workspace')?.style.setProperty('--workspace-agent-sidebar-width', value)
+      },
+      commit: (width) => {
+        setAgentSidebarWidth(width)
+        writeAgentSidebarWidth(width)
+      },
+    })
   }, [agentSidebarWidth])
 
   return {

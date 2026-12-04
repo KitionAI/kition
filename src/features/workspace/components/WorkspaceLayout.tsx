@@ -29,7 +29,8 @@ export function WorkspaceLayout({
     <div
       className={cn('document-workspace', rightPane && 'has-right-pane')}
       style={{
-        '--document-sidebar-width': `${sidebarWidth}px`,
+        // A resize drag writes these properties directly (paneResize.ts); the resizers follow them.
+        '--app-sidebar-width': `${sidebarWidth}px`,
         ...(rightPaneWidth
           ? { '--workspace-agent-sidebar-width': `${rightPaneWidth}px` }
           : {}),
@@ -53,7 +54,7 @@ export function WorkspaceLayout({
       <button
         type="button"
         className="document-sidebar-resizer"
-        style={{ left: `${sidebarWidth - 4}px`, display: sidebarWidth <= 0 ? 'none' : undefined }}
+        style={sidebarWidth <= 0 ? { display: 'none' } : undefined}
         onPointerDown={onResizeSidebar}
         aria-label={t('layout.resizeSidebar')}
         aria-orientation="vertical"
@@ -67,7 +68,6 @@ export function WorkspaceLayout({
         <button
           type="button"
           className="document-right-pane-resizer"
-          style={{ right: `${rightPaneWidth - 4}px` }}
           onPointerDown={onResizeRightPane}
           aria-label={t('layout.resizeChat')}
           aria-orientation="vertical"

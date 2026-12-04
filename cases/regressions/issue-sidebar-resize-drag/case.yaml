@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-sidebar-resize-drag
+feature: kition.platform.release-checks
+intent: Dragging the sidebar's edge follows the pointer smoothly, also across a kit frame; moves are written once per frame without a React render, the width stays within 220-480px, and it is stored once when the pointer is released.
+layer: gate
+source:
+  kind: probe
+  from: owner's desktop review, 2026-12-03
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/workspace-sidebar-layout.spec.ts, -g, dragging the sidebar edge, --workers=1, --output=target/gate/sidebar-resize-drag]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+timeout_s: 60
+since: "2026-12-03"

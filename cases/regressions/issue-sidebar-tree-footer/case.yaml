@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-sidebar-tree-footer
+feature: kition.platform.release-checks
+intent: The sidebar's file tree scrolls inside the space above the footer (workspace, account and credits), so its last row scrolls fully into view and nothing covers it; with the sidebar collapsed the editor reaches the window's bottom edge uncovered.
+layer: gate
+source:
+  kind: probe
+  from: owner's desktop review, 2026-12-03
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/workspace-sidebar-layout.spec.ts, -g, every tree row, --workers=1, --output=target/gate/sidebar-tree-footer]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+timeout_s: 60
+since: "2026-12-03"
