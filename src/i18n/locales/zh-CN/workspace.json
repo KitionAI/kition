@@ -20,10 +20,10 @@
     },
     "folder": "文件夹",
     "group": {
-      "documents": "文档",
-      "data": "数据",
-      "visual": "视觉",
-      "media": "影音"
+      "office": "办公",
+      "design": "设计",
+      "media": "影音",
+      "engineering": "工程"
     }
   },
   "emptyState": {

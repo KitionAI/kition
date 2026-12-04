@@ -18,13 +18,13 @@ describe('WorkspaceCreateMenu', () => {
         open: true,
         onCreateFolder: vi.fn(),
         kitCreations: [
-          { id: 'note', label: 'createMenu.format.note', kit: 'note', group: 'documents', extension: 'md', onCreate: vi.fn() },
-          { id: 'board', label: 'createMenu.format.board', kit: 'board', group: 'visual', extension: 'kboard', onCreate: onCreateBoard },
-          { id: 'photo', label: 'createMenu.format.photo', kit: 'photo', group: 'visual', extension: 'psd', onCreate: vi.fn() },
-          { id: 'slide', label: 'createMenu.format.slide', kit: 'slide', group: 'visual', extension: 'kslide', onCreate: vi.fn() },
-          { id: 'sheet', label: 'createMenu.format.sheet', kit: 'sheet', group: 'data', extension: 'xlsx', onCreate: vi.fn() },
-          { id: 'table', label: 'createMenu.format.table', kit: 'table', group: 'data', extension: 'ktable', onCreate: vi.fn() },
-          { id: 'doc', label: 'createMenu.format.doc', kit: 'doc', group: 'documents', extension: 'docx', onCreate: vi.fn() },
+          { id: 'note', label: 'createMenu.format.note', kit: 'note', group: 'office', extension: 'md', onCreate: vi.fn() },
+          { id: 'board', label: 'createMenu.format.board', kit: 'board', group: 'office', extension: 'kboard', onCreate: onCreateBoard },
+          { id: 'photo', label: 'createMenu.format.photo', kit: 'photo', group: 'design', extension: 'psd', onCreate: vi.fn() },
+          { id: 'slide', label: 'createMenu.format.slide', kit: 'slide', group: 'office', extension: 'kslide', onCreate: vi.fn() },
+          { id: 'sheet', label: 'createMenu.format.sheet', kit: 'sheet', group: 'office', extension: 'xlsx', onCreate: vi.fn() },
+          { id: 'table', label: 'createMenu.format.table', kit: 'table', group: 'office', extension: 'ktable', onCreate: vi.fn() },
+          { id: 'doc', label: 'createMenu.format.doc', kit: 'doc', group: 'office', extension: 'docx', onCreate: vi.fn() },
           { id: 'film', label: 'createMenu.format.film', kit: 'film', group: 'media', extension: 'kfilm', onCreate: vi.fn() },
         ],
       }))
@@ -35,10 +35,10 @@ describe('WorkspaceCreateMenu', () => {
       items: Array.from(group.querySelectorAll('button')).map((button) => button.textContent?.trim()),
     }))
     // Every type is a kit's or Kition's own; portable formats show their extension.
+    // The groups and their order are the website's (owner, 2026-12-04): Office, Design, Media, Engineering.
     expect(groups).toEqual([
-      { label: 'Documents', items: ['Note.md', 'Doc.docx'] },
-      { label: 'Data', items: ['Table', 'Sheet.xlsx'] },
-      { label: 'Visual', items: ['Slide', 'Board', 'Photo.psd'] },
+      { label: 'Office', items: ['Note.md', 'Table', 'Board', 'Doc.docx', 'Sheet.xlsx', 'Slide'] },
+      { label: 'Design', items: ['Photo.psd'] },
       { label: 'Media', items: ['Film'] },
     ])
     const options = Array.from(container.querySelectorAll('button'))
@@ -83,9 +83,9 @@ describe('WorkspaceCreateMenu', () => {
         open: true,
         onCreateFolder: vi.fn(),
         kitCreations: [
-          { id: 'note', label: 'createMenu.format.note', kit: 'note', group: 'documents', extension: 'md', onCreate: vi.fn() },
-          { id: 'table', label: 'createMenu.format.table', kit: 'table', group: 'data', extension: 'ktable', onCreate: vi.fn() },
-          { id: 'board', label: 'createMenu.format.board', kit: 'board', group: 'visual', extension: 'kboard', onCreate: vi.fn() },
+          { id: 'note', label: 'createMenu.format.note', kit: 'note', group: 'office', extension: 'md', onCreate: vi.fn() },
+          { id: 'table', label: 'createMenu.format.table', kit: 'table', group: 'office', extension: 'ktable', onCreate: vi.fn() },
+          { id: 'board', label: 'createMenu.format.board', kit: 'board', group: 'office', extension: 'kboard', onCreate: vi.fn() },
           { id: 'film', label: 'createMenu.format.film', kit: 'film', group: 'media', extension: 'kfilm', onCreate: vi.fn() },
         ],
       }))

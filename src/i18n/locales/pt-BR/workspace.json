@@ -20,10 +20,10 @@
     },
     "folder": "Pasta",
     "group": {
-      "documents": "Documentos",
-      "data": "Dados",
-      "visual": "Visual",
-      "media": "Mídia"
+      "office": "Escritório",
+      "design": "Design",
+      "media": "Mídia",
+      "engineering": "Engenharia"
     }
   },
   "emptyState": {

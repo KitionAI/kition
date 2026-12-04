@@ -20,10 +20,10 @@
     },
     "folder": "Carpeta",
     "group": {
-      "documents": "Documentos",
-      "data": "Datos",
-      "visual": "Visual",
-      "media": "Multimedia"
+      "office": "Ofimática",
+      "design": "Diseño",
+      "media": "Multimedia",
+      "engineering": "Ingeniería"
     }
   },
   "emptyState": {

@@ -20,10 +20,10 @@
     },
     "folder": "Dossier",
     "group": {
-      "documents": "Documents",
-      "data": "Données",
-      "visual": "Visuel",
-      "media": "Médias"
+      "office": "Bureautique",
+      "design": "Design",
+      "media": "Médias",
+      "engineering": "Ingénierie"
     }
   },
   "emptyState": {

@@ -20,10 +20,10 @@
     },
     "folder": "Папка",
     "group": {
-      "documents": "Документы",
-      "data": "Данные",
-      "visual": "Графика",
-      "media": "Медиа"
+      "office": "Офис",
+      "design": "Дизайн",
+      "media": "Медиа",
+      "engineering": "Инженерия"
     }
   },
   "emptyState": {

@@ -20,10 +20,10 @@
     },
     "folder": "Folder",
     "group": {
-      "documents": "Documents",
-      "data": "Data",
-      "visual": "Visual",
-      "media": "Media"
+      "office": "Office",
+      "design": "Design",
+      "media": "Media",
+      "engineering": "Engineering"
     }
   },
   "emptyState": {
