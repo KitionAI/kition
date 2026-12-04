@@ -56,6 +56,15 @@ describe('Send a Copy', () => {
     expect(notify.warning).toHaveBeenCalledWith('kitEditor.sendCopy.missing {"name":"Report.kexample","count":1}')
   })
 
+  it('carries the files the document links, as its kit reported them, and counts the ones not found', async () => {
+    const SendWorkspaceCopy = vi.fn().mockResolvedValue({ path: '/tmp/Cut.kfilm', name: 'Cut.kfilm', assets: 0, missing: [], linked: 1, unlinked: ['../clips/gone.mov'] })
+    window.kitionDesktop = { SendWorkspaceCopy }
+    const send = kitSendCopy({ path: 'films/Cut.kfilm', kitId: 'kit.film', t, links: () => ['../clips/a.mov', '../clips/gone.mov'], beforePacking: async () => {} })!
+    await expect(send()).resolves.toBe(true)
+    expect(SendWorkspaceCopy).toHaveBeenCalledWith({ path: 'films/Cut.kfilm', kit: 'kit.film', text: false, links: ['../clips/a.mov', '../clips/gone.mov'], dialog_title: 'kitEditor.sendCopy.title' })
+    expect(notify.warning).toHaveBeenCalledWith('kitEditor.sendCopy.missing {"name":"Cut.kfilm","count":1}')
+  })
+
   it('offers Show in Finder for the saved copy, by the token the shell gave', async () => {
     const RevealChosenFile = vi.fn(async () => true)
     window.kitionDesktop = { SendWorkspaceCopy: async () => ({ path: '/Users/me/Trip.zip', reveal: 'token-1', name: 'Trip.zip', assets: 1, missing: [] }), RevealChosenFile }

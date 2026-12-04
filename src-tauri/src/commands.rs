@@ -386,10 +386,11 @@ fn workspace_file(root: &Path, request: &Request) -> std::io::Result<(files::Res
     Ok((resolved, bytes))
 }
 
-/// File ▸ Send a Copy… (host service `file.sendCopy`): `{ path, kit, text?, dialog_title,
-/// expected_root? }` packs the workspace file with every asset it refers to (`package`; a file
-/// of another application's format, such as `.docx`, is copied as it is), asks where to save the
-/// copy, and writes it there. Answers `{ path, name, assets, missing }`;
+/// File ▸ Send a Copy… (host service `file.sendCopy`): `{ path, kit, text?, links?, dialog_title,
+/// expected_root? }` packs the workspace file with every asset it refers to and every workspace
+/// file it links (`links`, document-relative, as its kit reported them; `package`; a file of
+/// another application's format, such as `.docx`, is copied as it is), asks where to save the
+/// copy, and writes it there. Answers `{ path, name, assets, missing, linked, unlinked }`;
 /// `path` is null when the person cancelled.
 #[tauri::command]
 pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> CommandResult {
@@ -403,6 +404,18 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
         value => value,
     };
     let text = request.bool("text");
+    // The workspace files the document links (its kit's `links/changed`): carried with it.
+    let links: Vec<String> = request
+        .value("links")
+        .and_then(Value::as_array)
+        .map(|links| {
+            links
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
     let packing = request.clone();
     let handle = app.clone();
     let packed = blocking(move || {
@@ -417,6 +430,11 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
             .next()
             .unwrap_or_default()
             .to_owned();
+        let (linked, unlinked) = if text {
+            (Vec::new(), Vec::new())
+        } else {
+            package::linked_files(&root, &resolved.relative, &links)?
+        };
         package::send_copy(
             &root,
             &package::PackRequest {
@@ -425,14 +443,17 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
                 document: &bytes,
                 references: &references,
                 text,
+                linked: &linked,
             },
         )
+        .map(|packed| (packed, linked.len(), unlinked))
     })
     .await?;
+    let (packed, linked, unlinked) = packed;
     let default_path = app.state::<Desktop>().env().exports_dir.join(&packed.name);
     let Some(path) = save_dialog(&app, &title, &default_path, false).await? else {
         return Ok(
-            json!({ "path": null, "name": packed.name, "assets": packed.assets.len(), "missing": packed.missing }),
+            json!({ "path": null, "name": packed.name, "assets": packed.assets.len(), "missing": packed.missing, "linked": linked, "unlinked": unlinked }),
         );
     };
     let target = path.clone();
@@ -446,6 +467,8 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
         "name": packed.name,
         "assets": packed.assets.len(),
         "missing": packed.missing,
+        "linked": linked,
+        "unlinked": unlinked,
     }))
 }
 
@@ -477,7 +500,9 @@ pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) ->
             };
             state.mark_self_write(&resolved.absolute);
             crate::workspace::safety::write_atomically(&resolved.absolute, &unpacked.document)?;
-            Ok(json!({ "unpacked": true, "kit": unpacked.kit, "assets": unpacked.assets, "added": unpacked.added }))
+            // The files the document links, beside it where its links name them (existing ones kept).
+            let linked = package::write_linked(&root, &resolved.relative, &unpacked.linked)?;
+            Ok(json!({ "unpacked": true, "kit": unpacked.kit, "assets": unpacked.assets, "added": unpacked.added, "linked": linked }))
         })
     })
     .await

@@ -36,6 +36,7 @@ import { getDesktopBridge } from '@/services/desktopClient/bridge'
 import { kitSaveAs, SAVE_AS_EVENT } from './kitSaveAs'
 import { kitAssetServices, kitFileServices, type KitFileActions } from './kitFileServices'
 import { kitSendCopy, unpackBeforeOpening } from './kitPackages'
+import { forgetKitLinks, kitLinkPaths, setKitLinks } from './kitLinks'
 import { kitionExportReveal, kitionFilesOption } from './kitionFiles'
 import { kitExports, openInPlace, type KitExports } from './kitExports'
 import { useWorkspacePicker, type WorkspacePickRequest } from './WorkspaceFilePicker'
@@ -459,7 +460,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
               : {
                   'file.saveAs': saveAs.service,
                   ...kitFileServices(detached ? undefined : latest.current.fileActions, () => latest.current.fileActions),
-                  ...kitAssetServices({ readOnly, sendCopy: detached ? undefined : kitSendCopy({ path, kitId: kit.kitId, t: () => latest.current.t, beforePacking: async () => { if (state.dirty && mounted) await mounted.save() } }) }),
+                  ...kitAssetServices({ readOnly, sendCopy: detached ? undefined : kitSendCopy({ path, kitId: kit.kitId, t: () => latest.current.t, links: () => kitLinkPaths(path), beforePacking: async () => { if (state.dirty && mounted) await mounted.save() } }) }),
                 },
             ...fileHandlers({ path, made, readOnly, exports, saveAs, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved') }),
             pick: async ({ accept }) => ({ path: await pickWorkspaceFile(path, accept) }),
@@ -488,6 +489,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
             },
             notify: showKitNotice,
             draftChanged: (info) => setKitDraft(path, info),
+            // The workspace files the document links (KitLinks LK4), packed with a copy it sends.
+            linksChanged: preview || detached ? undefined : (links) => setKitLinks(path, links),
             ...kitionRequests(!preview && !readOnly, preview ? null : { kitId: kit.kitId, files: files?.option.manifest ?? null, path, saves: !readOnly && !made, pick: picker.pick }),
             ...schema?.handlers,
             shortcut: relayShortcut,
@@ -532,6 +535,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
         const stopFileChanges = followKitFileChanges(path, mounted, KITION_KIT_HOST.stamp)
         withdraw = () => {
           stopFileChanges()
+          forgetKitLinks(path)
           // A draft lives in its kit's page: it goes when the kit closes.
           setKitDraft(path, { state: 'none', revision: null })
           schema?.detach()

@@ -113,6 +113,48 @@ fn references_come_from_the_file_and_from_its_replica() {
 }
 
 #[test]
+fn references_inside_a_compressed_entry_of_a_zip_document_are_found() {
+    let (_dir, root) = workspace();
+    let locks = GuardedWrites::default();
+    let deflated = sha256_hex(b"in content.json");
+    let plain = sha256_hex(b"in a stored entry");
+    let content = format!("{{\"objects\":[{{\"lut\":\"kition-asset:{deflated}\"}}]}}").repeat(20);
+    let mut writer = ZipWriter::new(Cursor::new(Vec::new()));
+    let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+    let deflate = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    ok(writer.start_file("mimetype", stored).map_err(zip_error));
+    ok(std::io::Write::write_all(
+        &mut writer,
+        b"application/vnd.kition.film+zip",
+    ));
+    ok(writer
+        .start_file("content.json", deflate)
+        .map_err(zip_error));
+    ok(std::io::Write::write_all(&mut writer, content.as_bytes()));
+    ok(writer.start_file("notes.txt", stored).map_err(zip_error));
+    ok(std::io::Write::write_all(
+        &mut writer,
+        format!("kition-asset:{plain}").as_bytes(),
+    ));
+    let bytes = ok(writer.finish().map_err(zip_error)).into_inner();
+    let mut raw = BTreeSet::new();
+    scan(&bytes, &mut raw);
+    assert!(
+        !raw.contains(&deflated),
+        "the control: the deflated reference is not in the raw bytes"
+    );
+    let found = ok(referenced_assets(&root, &locks, "Cut.kfilm", &bytes));
+    assert_eq!(found, BTreeSet::from([deflated, plain]));
+    // Bytes that only look like a ZIP are scanned as bytes.
+    let mut fake = b"PK\x03\x04 not a zip ".to_vec();
+    fake.extend_from_slice(format!("kition-asset:{}", sha256_hex(b"raw")).as_bytes());
+    assert_eq!(
+        ok(referenced_assets(&root, &locks, "Fake.kfilm", &fake)),
+        BTreeSet::from([sha256_hex(b"raw")])
+    );
+}
+
+#[test]
 fn a_package_holds_the_document_and_every_asset_it_refers_to() {
     let (_dir, root) = workspace();
     let png = ok(assets::put(&root, PNG, "image/png", None));
@@ -129,6 +171,7 @@ fn a_package_holds_the_document_and_every_asset_it_refers_to() {
             document: &document,
             references: &references,
             text: false,
+            linked: &[],
         },
     ));
     assert_eq!(packed.name, "Report.ktable");
@@ -191,6 +234,7 @@ fn a_text_package_is_a_zip_any_editor_reads() {
             document: note.as_bytes(),
             references: &references,
             text: true,
+            linked: &[],
         },
     ));
     assert_eq!(packed.name, "Trip.zip");
@@ -224,6 +268,7 @@ fn unpacking_puts_the_assets_into_the_store_and_answers_the_document() {
             document: document.as_bytes(),
             references: &BTreeSet::from([png.clone()]),
             text: false,
+            linked: &[],
         },
     ));
 
@@ -236,7 +281,8 @@ fn unpacking_puts_the_assets_into_the_store_and_answers_the_document() {
             document: document.clone().into_bytes(),
             kit: "kit.board".into(),
             assets: 1,
-            added: 1
+            added: 1,
+            linked: Vec::new(),
         }
     );
     assert_eq!(
@@ -266,6 +312,7 @@ fn a_text_package_unpacks_with_its_links_written_back() {
             document: note.as_bytes(),
             references: &BTreeSet::from([png.clone()]),
             text: true,
+            linked: &[],
         },
     ));
     let (_receiver, to) = workspace();
@@ -372,6 +419,7 @@ fn a_copy_of_kition_s_own_format_is_a_package_and_of_another_application_s_the_f
         document: &document,
         references: &references,
         text: false,
+        linked: &[],
     };
     // Kition's own format: the package of the asset standard, under the same extension.
     let native = ok(send_copy(&root, &request("Launch.kslide")));
@@ -392,9 +440,127 @@ fn a_copy_of_kition_s_own_format_is_a_package_and_of_another_application_s_the_f
         &root,
         &PackRequest {
             text: true,
+            linked: &[],
             ..request("Notes.md")
         },
     ));
     assert_eq!(text.name, "Notes.zip");
     assert!(is_package(&text.bytes));
+}
+
+#[test]
+fn a_link_names_a_workspace_path_from_the_document_s_folder() {
+    let at = |document: &str, link: &str| linked_workspace_path(document, link);
+    assert_eq!(
+        at("films/Cut.kfilm", "../clips/a.mov").as_deref(),
+        Some("clips/a.mov")
+    );
+    assert_eq!(
+        at("films/Cut.kfilm", "media/a.mov").as_deref(),
+        Some("films/media/a.mov")
+    );
+    assert_eq!(at("Cut.kfilm", "a.mov").as_deref(), Some("a.mov"));
+    for (document, link) in [
+        ("Cut.kfilm", "../a.mov"),
+        ("films/Cut.kfilm", "/etc/passwd"),
+        ("films/Cut.kfilm", "C:/a.mov"),
+        ("films/Cut.kfilm", "a\\b.mov"),
+        ("films/Cut.kfilm", "./a.mov"),
+        ("films/Cut.kfilm", "a//b.mov"),
+        ("films/Cut.kfilm", "../.kition/assets/x"),
+        ("films/Cut.kfilm", ""),
+    ] {
+        assert_eq!(at(document, link), None, "{document} → {link}");
+    }
+}
+
+#[test]
+fn a_copy_carries_the_files_its_document_links_and_unpacks_them_beside_it() {
+    let (_dir, root) = workspace();
+    ok(fs::create_dir_all(root.join("films")));
+    ok(fs::create_dir_all(root.join("clips")));
+    let movie = b"\x00\x00\x00\x18ftypmp42 a movie".to_vec();
+    ok(fs::write(root.join("clips/a.mov"), &movie));
+    let links = vec![
+        "../clips/a.mov".to_owned(),
+        "../clips/gone.mov".to_owned(),
+        "/etc/passwd".to_owned(),
+        "../clips/a.mov".to_owned(),
+    ];
+    let (linked, unlinked) = ok(linked_files(&root, "films/Cut.kfilm", &links));
+    assert_eq!(
+        linked
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect::<Vec<_>>(),
+        ["../clips/a.mov"],
+        "each once"
+    );
+    assert_eq!(unlinked, ["../clips/gone.mov", "/etc/passwd"]);
+    let document = b"PK\x03\x04 a film".to_vec();
+    let packed = ok(send_copy(
+        &root,
+        &PackRequest {
+            file_name: "Cut.kfilm",
+            kit: "kit.film",
+            document: &document,
+            references: &BTreeSet::new(),
+            text: false,
+            linked: &linked,
+        },
+    ));
+    let inside = entries(&packed.bytes);
+    assert_eq!(
+        inside.get("linked/0/a.mov"),
+        Some(&(movie.clone(), true)),
+        "stored as it is"
+    );
+    let manifest: Value = serde_json::from_slice(&inside["kition.json"].0).unwrap_or_default();
+    assert_eq!(
+        manifest["linked"],
+        json!([{ "entry": "linked/0/a.mov", "path": "../clips/a.mov" }])
+    );
+
+    // Opened in another workspace: the document, and the movie where its link names it.
+    let (_other, elsewhere) = workspace();
+    let unpacked = ok(unpack(&elsewhere, &packed.bytes)).unwrap_or_else(|| panic!("a package"));
+    assert_eq!(unpacked.document, document);
+    assert_eq!(unpacked.linked.len(), 1);
+    ok(fs::create_dir_all(elsewhere.join("shared")));
+    let written = ok(write_linked(
+        &elsewhere,
+        "shared/Cut.kfilm",
+        &unpacked.linked,
+    ));
+    assert_eq!(written, ["clips/a.mov"]);
+    assert_eq!(ok(fs::read(elsewhere.join("clips/a.mov"))), movie);
+    // A file already there is kept; a link that would leave the workspace is not written.
+    ok(fs::write(elsewhere.join("clips/a.mov"), b"theirs"));
+    assert!(
+        ok(write_linked(
+            &elsewhere,
+            "shared/Cut.kfilm",
+            &unpacked.linked
+        ))
+        .is_empty()
+    );
+    assert_eq!(ok(fs::read(elsewhere.join("clips/a.mov"))), b"theirs");
+    assert!(
+        ok(write_linked(&elsewhere, "Cut.kfilm", &unpacked.linked)).is_empty(),
+        "../clips from the root leaves the workspace"
+    );
+
+    // A hostile manifest's path is never written outside the workspace.
+    let hostile = zip_of(&[
+        ("kition.json", br#"{"format":"kition-package/1","kit":"kit.film","document":"document/Cut.kfilm","linked":[{"entry":"linked/0/x","path":"../../../../etc/x"},{"entry":"document/Cut.kfilm","path":"y"}]}"#),
+        ("document/Cut.kfilm", b"film"),
+        ("linked/0/x", b"x"),
+    ]);
+    let opened = ok(unpack(&elsewhere, &hostile)).unwrap_or_else(|| panic!("a package"));
+    assert_eq!(
+        opened.linked.len(),
+        1,
+        "an entry outside linked/ is no linked file"
+    );
+    assert!(ok(write_linked(&elsewhere, "shared/Cut.kfilm", &opened.linked)).is_empty());
 }

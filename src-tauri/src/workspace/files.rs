@@ -616,9 +616,11 @@ pub fn import_file(root: &Path, request: &Request) -> io::Result<Value> {
     };
     // A copy someone sent (a Kition package, a text document's `.zip` included) comes in
     // unpacked: its assets into the store, its document as the file.
+    let mut linked = Vec::new();
     if let Some(unpacked) = super::package::unpack(root, &bytes)? {
         requested = sanitize_imported_filename(&unpacked.file_name);
         bytes = unpacked.document;
+        linked = unpacked.linked;
     }
     if !formats::is_supported(&requested) {
         return Err(invalid("unsupported workspace file type"));
@@ -634,11 +636,10 @@ pub fn import_file(root: &Path, request: &Request) -> io::Result<Value> {
     let target = folder_resolved.absolute.join(&filename);
     assert_safe(root, &target, true)?;
     write_atomically(&target, &bytes)?;
-    list_with(
-        root,
-        "imported_path",
-        &join_relative_path(&folder, &filename),
-    )
+    let imported = join_relative_path(&folder, &filename);
+    // The files a packed document links, beside it where its links name them (existing ones kept).
+    super::package::write_linked(root, &imported, &linked)?;
+    list_with(root, "imported_path", &imported)
 }
 
 #[cfg(test)]
@@ -834,6 +835,7 @@ mod tests {
                 document: note.as_bytes(),
                 references: &references,
                 text: true,
+                linked: &[],
             },
         )
         .unwrap_or_else(|err| panic!("{err}"));

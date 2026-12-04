@@ -64,10 +64,10 @@ export function servesWorkspaceCopies(): boolean {
  * Packs the workspace file `path` (a `kit` document) with every asset it refers to and saves the package where the
  * person chooses. A `text` document leaves as `<name>.zip` that any editor of its format reads.
  */
-export async function sendWorkspaceCopy(request: { path: string; kit: string; text: boolean; dialogTitle: string }): Promise<WorkspaceCopyResult> {
+export async function sendWorkspaceCopy(request: { path: string; kit: string; text: boolean; links?: string[]; dialogTitle: string }): Promise<WorkspaceCopyResult> {
   const bridge = getDesktopBridge()
   if (!bridge?.SendWorkspaceCopy) throw new Error('sending a copy needs the desktop app')
-  return bridge.SendWorkspaceCopy({ path: request.path, kit: request.kit, text: request.text, dialog_title: request.dialogTitle })
+  return bridge.SendWorkspaceCopy({ path: request.path, kit: request.kit, text: request.text, ...(request.links?.length ? { links: request.links } : {}), dialog_title: request.dialogTitle })
 }
 
 /**

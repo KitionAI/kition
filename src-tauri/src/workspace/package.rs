@@ -12,7 +12,14 @@
 //!   document/<file>            the workspace file, byte for byte
 //!   objects/sha256/<hash>      each asset the document refers to
 //!   objects/sha256/<hash>.json { "mime", "size" }
+//!   linked/<n>/<file>          each workspace file the document links (a film's media)
 //! ```
+//!
+//! The files a document links where they are (`KitLinks 1.0`: a project's video and audio files,
+//! which no asset store holds) come along when the kit reported them (`links/changed`): the
+//! manifest's `"linked": [{ "entry": "linked/<n>/<file>", "path": "<document-relative path>" }]`
+//! names where each one goes beside the document, and unpacking writes each one there unless a
+//! file is there already (`write_linked`).
 //!
 //! A text document (Markdown, plain text, HTML) leaves as `<name>.zip` that
 //! any editor of its format reads once unzipped: `<file>` at the top with each
@@ -20,8 +27,10 @@
 //! `assets/`, and the same `kition.json` (`"document": "<file>"`, `"assets":
 //! "assets/"`) so that Kition unpacks it too.
 //!
-//! Which assets: the references in the document's bytes and in its replica's
-//! stored state (`.kition/docs/<docId>/state.bin`), whichever kit wrote them.
+//! Which assets: the references in the document's bytes (and, for a ZIP
+//! container, in every entry inflated: a kit's `content.json` is deflated) and
+//! in its replica's stored state (`.kition/docs/<docId>/state.bin`), whichever
+//! kit wrote them.
 //! A file is a package only when it is a ZIP whose `kition.json` names this
 //! format; nothing else is ever unpacked.
 //!
@@ -71,6 +80,42 @@ pub fn scan(bytes: &[u8], found: &mut BTreeSet<String>) {
     }
 }
 
+/// The most entries of a ZIP document [`scan_document`] reads.
+const MAX_SCANNED_ENTRIES: usize = 10_000;
+/// The most bytes of one ZIP entry [`scan_document`] inflates.
+const MAX_SCANNED_ENTRY: u64 = 256 << 20;
+
+/// [`scan`] of a workspace document: its bytes, and, when it is a ZIP (a
+/// kit's native container such as `.kboard`, `.klayout` or `.kfilm`, whose
+/// `content.json` is deflated), every entry's inflated bytes too, so a
+/// reference inside a compressed entry is found. An entry that does not
+/// read is skipped; a ZIP that does not open is scanned as bytes only.
+pub fn scan_document(bytes: &[u8], found: &mut BTreeSet<String>) {
+    scan(bytes, found);
+    if !bytes.starts_with(ZIP_SIGNATURE) {
+        return;
+    }
+    let Ok(mut archive) = ZipArchive::new(Cursor::new(bytes)) else {
+        return;
+    };
+    for index in 0..archive.len().min(MAX_SCANNED_ENTRIES) {
+        let Ok(entry) = archive.by_index(index) else {
+            continue;
+        };
+        if entry.is_dir() || entry.compression() == CompressionMethod::Stored {
+            continue;
+        }
+        let mut inflated = Vec::new();
+        if entry
+            .take(MAX_SCANNED_ENTRY)
+            .read_to_end(&mut inflated)
+            .is_ok()
+        {
+            scan(&inflated, found);
+        }
+    }
+}
+
 fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack
         .windows(needle.len())
@@ -86,7 +131,7 @@ pub fn referenced_assets(
     document: &[u8],
 ) -> io::Result<BTreeSet<String>> {
     let mut found = BTreeSet::new();
-    scan(document, &mut found);
+    scan_document(document, &mut found);
     let index = docstore::read_index(root, locks)?;
     if let Some(doc_id) = index.entries.get(path)
         && let Some(entry) = docstore::read_entry(root, locks, doc_id)?
@@ -202,6 +247,116 @@ pub struct Packed {
     pub missing: Vec<String>,
 }
 
+/// A workspace file a document links, for its package: the link's document-relative path (as
+/// the kit reported it, `../clips/a.mov`) and the file's bytes.
+#[derive(Debug, PartialEq, Eq)]
+pub struct LinkedFile {
+    pub path: String,
+    pub bytes: Vec<u8>,
+}
+
+/// The most linked files one package carries.
+pub const MAX_LINKED: usize = 1_000;
+const LINKED_DIR: &str = "linked/";
+
+/// The workspace path the link `link` (document-relative, `KitLinks 1.0` HC-P2) of the workspace
+/// document `document` names, normalised; `None` for a link that is absolute, holds a backslash or
+/// an empty or `.` segment, climbs above the workspace, or names Kition's own `.kition` folder.
+pub fn linked_workspace_path(document: &str, link: &str) -> Option<String> {
+    if !is_link_path(link) {
+        return None;
+    }
+    let mut parts: Vec<&str> = document
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect();
+    parts.pop();
+    for segment in link.split('/') {
+        match segment {
+            "" | "." => return None,
+            ".." => {
+                parts.pop()?;
+            }
+            name => parts.push(name),
+        }
+    }
+    if parts.is_empty() || parts.first() == Some(&".kition") {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
+/// Whether `link` is a document-relative path (HC-P2): not absolute, no drive or scheme, no
+/// backslash, no empty or `.` segment (`..` segments may climb to a sibling folder).
+fn is_link_path(link: &str) -> bool {
+    !link.is_empty()
+        && !link.starts_with('/')
+        && !link.contains(['\\', '\0', ':'])
+        && link
+            .split('/')
+            .all(|segment| !segment.is_empty() && segment != ".")
+}
+
+/// The workspace files the document `document` (workspace-relative) links, read for its package:
+/// those found, and the links that name no readable file of the workspace (left out).
+pub fn linked_files(
+    root: &Path,
+    document: &str,
+    links: &[String],
+) -> io::Result<(Vec<LinkedFile>, Vec<String>)> {
+    let mut found = Vec::new();
+    let mut missing = Vec::new();
+    let mut seen = BTreeSet::new();
+    for link in links.iter().take(MAX_LINKED) {
+        if !seen.insert(link.clone()) {
+            continue;
+        }
+        let Some(path) = linked_workspace_path(document, link) else {
+            missing.push(link.clone());
+            continue;
+        };
+        let read = super::files::resolve_safe(root, &path, false, false).and_then(|resolved| {
+            let meta = std::fs::metadata(&resolved.absolute)?;
+            if !meta.is_file() || meta.len() > MAX_ENTRY {
+                return Err(invalid("not a file a package carries"));
+            }
+            std::fs::read(&resolved.absolute)
+        });
+        match read {
+            Ok(bytes) => found.push(LinkedFile {
+                path: link.clone(),
+                bytes,
+            }),
+            Err(_) => missing.push(link.clone()),
+        }
+    }
+    Ok((found, missing))
+}
+
+/// Writes the linked files an unpacked package carried beside its document, now at the workspace
+/// path `document`: each where its link names it, unless a file is there already (that one is
+/// kept) or the link leaves the workspace. Answers the workspace paths written.
+pub fn write_linked(root: &Path, document: &str, linked: &[LinkedFile]) -> io::Result<Vec<String>> {
+    let mut written = Vec::new();
+    for file in linked {
+        let Some(path) = linked_workspace_path(document, &file.path) else {
+            continue;
+        };
+        let Ok(resolved) = super::files::resolve_safe(root, &path, false, true) else {
+            continue;
+        };
+        if resolved.absolute.exists() {
+            continue;
+        }
+        if let Some(parent) = resolved.absolute.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        super::safety::write_atomically(&resolved.absolute, &file.bytes)?;
+        written.push(path);
+    }
+    Ok(written)
+}
+
 /// What a package is for.
 pub struct PackRequest<'a> {
     /// The workspace file's name (its last path segment).
@@ -214,6 +369,8 @@ pub struct PackRequest<'a> {
     pub references: &'a BTreeSet<String>,
     /// A text document: pack it as `<name>.zip` with plain links.
     pub text: bool,
+    /// The workspace files the document links (`linked_files`), carried with it.
+    pub linked: &'a [LinkedFile],
 }
 
 fn zip_error(error: zip::result::ZipError) -> io::Error {
@@ -289,7 +446,20 @@ pub fn pack(root: &Path, request: &PackRequest<'_>) -> io::Result<Packed> {
         format!("{stem}.zip")
     } else {
         let document = format!("{DOCUMENT_DIR}{file_name}");
-        let manifest = json!({ "format": FORMAT, "kit": request.kit, "document": document });
+        let mut linked = Vec::new();
+        for (index, file) in request.linked.iter().enumerate() {
+            let name = entry_name(&file.path)?;
+            linked.push((format!("{LINKED_DIR}{index}/{name}"), file));
+        }
+        let mut manifest = json!({ "format": FORMAT, "kit": request.kit, "document": document });
+        if !linked.is_empty() {
+            manifest["linked"] = Value::Array(
+                linked
+                    .iter()
+                    .map(|(entry, file)| json!({ "entry": entry, "path": file.path }))
+                    .collect(),
+            );
+        }
         add(MANIFEST, &manifest_bytes(&manifest)?, false)?;
         add(
             &document,
@@ -308,6 +478,10 @@ pub fn pack(root: &Path, request: &PackRequest<'_>) -> io::Result<Packed> {
                 &manifest_bytes(&record)?,
                 false,
             )?;
+        }
+        // A linked file (a video, a sound) is stored: it is compressed already, or large.
+        for (entry, file) in &linked {
+            add(entry, &file.bytes, true)?;
         }
         file_name.clone()
     };
@@ -350,6 +524,9 @@ pub struct Unpacked {
     /// The assets the package held; `added` of them were new to the store.
     pub assets: usize,
     pub added: usize,
+    /// The workspace files the document links that the package carried, to write beside it
+    /// (`write_linked`).
+    pub linked: Vec<LinkedFile>,
 }
 
 /// Whether `bytes` start as a ZIP does (a cheap first test before `unpack`).
@@ -477,7 +654,34 @@ pub fn unpack(root: &Path, bytes: &[u8]) -> io::Result<Option<Unpacked>> {
         }
         count += 1;
     }
+    let mut linked = Vec::new();
+    if !text {
+        for record in manifest
+            .get("linked")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .take(MAX_LINKED)
+        {
+            let (Some(entry), Some(path)) = (
+                record.get("entry").and_then(Value::as_str),
+                record.get("path").and_then(Value::as_str),
+            ) else {
+                continue;
+            };
+            if !entry.starts_with(LINKED_DIR) || !is_link_path(path) {
+                continue;
+            }
+            if let Some(bytes) = read_entry(&mut archive, entry, MAX_ENTRY)? {
+                linked.push(LinkedFile {
+                    path: path.to_owned(),
+                    bytes,
+                });
+            }
+        }
+    }
     Ok(Some(Unpacked {
+        linked,
         file_name,
         document,
         kit: manifest

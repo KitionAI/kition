@@ -397,6 +397,8 @@ export type WorkspaceCopyRequest = {
   path: string
   kit: string
   text?: boolean
+  /** The workspace files the document links, document-relative, as its kit reported them: carried with it. */
+  links?: string[]
   dialog_title?: string
 }
 
@@ -408,6 +410,9 @@ export type WorkspaceCopyResult = {
   name: string
   assets: number
   missing: string[]
+  /** How many files the document links the copy carries, and the links that name no workspace file. */
+  linked?: number
+  unlinked?: string[]
 }
 
 export type WorkspacePackageRequest = {
