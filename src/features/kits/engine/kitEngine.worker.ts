@@ -12,6 +12,8 @@ import { lendFiles } from './lentFiles'
 declare const self: DedicatedWorkerGlobalScope
 
 let doc: KitModuleDocument | null = null
+/** The open document's file name: a kit picks the format it saves in from the extension (`.ksheet`, not `.xlsx`). */
+let docName: string | undefined
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
 const CONTRACT = new Set(['free', 'execute', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica'])
@@ -42,6 +44,7 @@ async function handle(request: KitEngineRequest): Promise<{ value: unknown; tran
       const sdk = await loadKitModule(request.manifest)
       lendFiles(request.lent)
       doc?.free()
+      docName = request.name
       doc = openKitModuleDocument(sdk, request.manifest, request.name, new Uint8Array(request.bytes), request.replica ? { snapshot: new Uint8Array(request.replica.snapshot), blobs: new Uint8Array(request.replica.blobs) } : null)
       return { value: info(doc) }
     }
@@ -49,6 +52,7 @@ async function handle(request: KitEngineRequest): Promise<{ value: unknown; tran
       const sdk = await loadKitModule(request.manifest)
       lendFiles(request.lent)
       doc?.free()
+      docName = request.name
       doc = createKitModuleDocument(sdk, request.manifest, request.name, request.width, request.height, request.creation)
       return { value: info(doc) }
     }
@@ -73,7 +77,7 @@ async function handle(request: KitEngineRequest): Promise<{ value: unknown; tran
       return { value: JSON.parse(open.disabledCommands()) as string[] }
     }
     case 'save': {
-      const bytes = opened().save()
+      const bytes = opened().save(docName)
       return { value: bytes.buffer, transfer: [bytes.buffer] }
     }
     case 'invoke': {
