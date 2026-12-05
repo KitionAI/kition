@@ -20,7 +20,7 @@ export type PaneResizeOptions = {
   commit: (width: number) => void
 }
 
-export const PANE_RESIZE_SHIELD_CLASS = 'pane-resize-shield'
+const PANE_RESIZE_SHIELD_CLASS = 'pane-resize-shield'
 
 export function startPaneResize(event: ReactPointerEvent<HTMLElement>, options: PaneResizeOptions) {
   if (event.button !== 0) return

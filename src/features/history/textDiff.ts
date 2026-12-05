@@ -6,7 +6,7 @@
  * set aside. A difference too large to search (`MAX_EDITS`) is told as everything removed then everything added.
  */
 
-export type DiffKind = 'same' | 'added' | 'removed'
+type DiffKind = 'same' | 'added' | 'removed'
 export type DiffOp = { kind: DiffKind; text: string }
 
 /** A run of a changed line's text: `changed` when this side alone has it. */
@@ -20,7 +20,7 @@ export type DiffRow = DiffLine | { kind: 'skipped'; count: number }
 /** The most edits the search looks for before it gives up and tells the middle whole. */
 const MAX_EDITS = 2000
 /** How many unchanged lines a diff shows around each change, by default. */
-export const CONTEXT_LINES = 3
+const CONTEXT_LINES = 3
 
 /** The shortest edit script from `a` to `b` (no common head or tail), as ops. */
 function shortestEdit(a: readonly string[], b: readonly string[]): DiffOp[] | null {
@@ -102,7 +102,7 @@ export function diffTokens(a: readonly string[], b: readonly string[]): DiffOp[]
 const LINE_BREAK = /\r\n|\r|\n/
 
 /** The lines of `text`; an empty text has none. */
-export function splitLines(text: string): string[] {
+function splitLines(text: string): string[] {
   return text ? text.split(LINE_BREAK) : []
 }
 

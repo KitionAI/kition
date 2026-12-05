@@ -4,7 +4,6 @@
   "exports src/services/consoleCredits.ts CONSOLE_CREDITS_EXHAUSTED_CODE",
   "exports src/services/consoleCredits.ts CONSOLE_CREDITS_EXHAUSTED_EVENT",
   "exports src/services/consoleCredits.ts emitConsoleCreditsExhausted",
-  "exports src/services/portalAccount.ts PORTAL_ACCOUNT_STORAGE_KEY",
   "exports src/services/portalAccount.ts PortalAccountRestoreFailure",
   "exports src/services/portalAccount.ts savePortalAccountSession",
   "types src/api/desktop.ts BootstrapChallengeRequest",

@@ -234,12 +234,12 @@ License: MIT
 Homepage: https://github.com/jridgewell/sourcemaps/tree/main/packages/trace-mapping
 License text: 25
 
-@kitionstage/sdk 0.1.1-stage.13
+@kitionstage/sdk 0.1.1-stage.20
 License: Apache-2.0
 Homepage: https://github.com/KitionAI/kition-sdk/tree/main/packages/sdk#readme
 License text: 27
 
-@kitionstage/tessera 0.1.0-stage.22
+@kitionstage/tessera 0.1.0-stage.26
 License: Apache-2.0
 Homepage: https://tessera.kition.ai
 License text: 13, 28
@@ -1459,7 +1459,7 @@ License: Apache-2.0
 Homepage: https://github.com/eslint/doctrine
 License text: 13, 130, 131
 
-dompurify 3.4.17
+dompurify 3.5.1
 License: (MPL-2.0 OR Apache-2.0)
 Used under: Apache-2.0
 Note: Kition uses DOMPurify under the Apache License 2.0, one of its two licences; DOMPurify is (c) Cure53 and other contributors.
@@ -3438,7 +3438,7 @@ THE SOFTWARE.
 ================================================================================
 
 License text 13
-Packages: @chevrotain/types 11.1.2; @humanwhocodes/config-array 0.13.0; @humanwhocodes/module-importer 1.0.1; @kitionstage/tessera 0.1.0-stage.22; baseline-browser-mapping 2.11.34; doctrine 3.0.0; dompurify 3.4.17
+Packages: @chevrotain/types 11.1.2; @humanwhocodes/config-array 0.13.0; @humanwhocodes/module-importer 1.0.1; @kitionstage/tessera 0.1.0-stage.26; baseline-browser-mapping 2.11.34; doctrine 3.0.0; dompurify 3.5.1
 
 Apache License
                            Version 2.0, January 2004
@@ -4099,7 +4099,7 @@ SOFTWARE.
 ================================================================================
 
 License text 27
-Packages: @kitionstage/sdk 0.1.1-stage.13; @tauri-apps/api 2.12.4; @tauri-apps/cli 2.12.6; xml-name-validator 5.0.0
+Packages: @kitionstage/sdk 0.1.1-stage.20; @tauri-apps/api 2.12.4; @tauri-apps/cli 2.12.6; xml-name-validator 5.0.0
 
 Apache License
                            Version 2.0, January 2004
@@ -4281,7 +4281,7 @@ Apache License
 ================================================================================
 
 License text 28
-Packages: @kitionstage/tessera 0.1.0-stage.22
+Packages: @kitionstage/tessera 0.1.0-stage.26
 
 Kition Tessera
 Copyright 2026 the Kition authors. Licensed under the Apache License, Version 2.0 (see LICENSE).

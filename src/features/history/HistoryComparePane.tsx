@@ -29,7 +29,7 @@ function countsByType(diff: HistoryComparison): Array<[string, Counts]> {
 }
 
 /** A field's value as an edit row shows it: a string as is, anything else as JSON, cut to `VALUE_SHOWN`. */
-export function shownValue(value: unknown): string {
+function shownValue(value: unknown): string {
   const text = value === undefined ? '' : typeof value === 'string' ? JSON.stringify(value) : (JSON.stringify(value) ?? String(value))
   return text.length > VALUE_SHOWN ? `${text.slice(0, VALUE_SHOWN)}…` : text
 }
