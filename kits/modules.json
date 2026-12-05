@@ -265,10 +265,10 @@
     "module": "kition_scene_kit",
     "class": "SceneDocument",
     "name": "Room.kscene",
-    "edit": {
-      "command": "object.addUvSphere",
-      "params": { "location": [2, 0, 1], "radius": 0.5 }
-    }
+    "edit": [
+      { "command": "object.addUvSphere", "params": { "location": [2, 0, 1], "radius": 0.5 } },
+      { "command": "edit.deselectAll", "params": {} }
+    ]
   },
   "design": {
     "repository": "KitionAI/kition-design",
