@@ -1,0 +1,135 @@
+kit: layout
+file: Menu.klayout
+size: { width: 595, height: 842 }
+try: Raise the flat white to 4.75
+steps:
+  # A4 page on a two-column grid with margins and guides.
+  - { command: layout.documentSetup, params: { bleed: 9 } }
+  - { command: layout.marginsAndColumns, params: { margins: { top: 48, bottom: 48, inside: 48, outside: 48 }, columns: 2, gutter: 36 } }
+  - { command: guide.add, params: { spread: 0, orientation: horizontal, position: 250 } }
+  - { command: guide.add, params: { spread: 0, orientation: horizontal, position: 300 } }
+  - { command: guide.add, params: { spread: 0, orientation: horizontal, position: 690 } }
+  - { command: guide.add, params: { spread: 0, orientation: horizontal, position: 712 } }
+  - { command: guide.add, params: { spread: 0, orientation: vertical, position: 297.5 } }
+
+  # Brand colours.
+  - { command: swatch.add, params: { name: Lantern Green, color: "#1f4d3a" } }
+  - { command: swatch.add, params: { name: Cream, color: "#f4ecdf" } }
+  - { command: swatch.add, params: { name: Amber, color: "#e0a43a" } }
+  - { command: swatch.add, params: { name: Charcoal, color: "#26221f" } }
+  - { command: swatch.add, params: { name: Terracotta, color: "#c8553d" } }
+  - { command: page.background, params: { color: Cream } }
+
+  # Paragraph and character styles.
+  - { command: style.character.add, params: { name: Price, chars: { fontFamily: Inter, fontStyle: SemiBold, size: 11.5, fill: Lantern Green } } }
+  - { command: style.paragraph.add, params: { name: Wordmark, para: { align: center, hyphenate: false }, chars: { fontFamily: Inter, fontStyle: SemiBold, size: 30, leading: { kind: points, value: 36 }, tracking: 300, fill: Cream } } }
+  - { command: style.paragraph.add, params: { name: Tagline, para: { align: center, spaceBefore: 4 }, chars: { fontFamily: Source Serif 4, fontStyle: Italic, size: 15, leading: { kind: points, value: 20 }, fill: Amber } } }
+  - { command: style.paragraph.add, params: { name: Kicker, para: { align: center, spaceBefore: 14 }, chars: { fontFamily: Inter, fontStyle: Medium, size: 8.5, tracking: 220, capitalization: allCaps, fill: Cream } } }
+  - { command: style.paragraph.add, params: { name: Section, para: { spaceBefore: 30, spaceAfter: 4, hyphenate: false, keepWithNext: 2, ruleBelow: { on: true, weight: 0.75, color: Amber, offset: 6, columnWidth: true } }, chars: { fontFamily: Inter, fontStyle: SemiBold, size: 10, leading: { kind: points, value: 13 }, tracking: 260, capitalization: allCaps, fill: Terracotta } } }
+  - { command: style.paragraph.add, params: { name: Item, para: { spaceBefore: 16, hyphenate: false, tabs: [{ position: 231.5, align: right, leader: "." }], grepStyles: [{ style: Price, pattern: "\\t[0-9.]+$" }] }, chars: { fontFamily: Source Serif 4, fontStyle: Semibold, size: 14, leading: { kind: points, value: 18 }, fill: Charcoal } } }
+  - { command: style.paragraph.add, params: { name: Description, para: { spaceBefore: 1, rightIndent: 18, hyphenate: false }, chars: { fontFamily: Inter, fontStyle: Regular, size: 9.5, leading: { kind: points, value: 13 }, fill: Charcoal } } }
+  - { command: style.paragraph.add, params: { name: Offer Label, para: { align: center, spaceAfter: 6 }, chars: { fontFamily: Inter, fontStyle: SemiBold, size: 8, tracking: 200, capitalization: allCaps, fill: Cream } } }
+  - { command: style.paragraph.add, params: { name: Offer, para: { align: center, hyphenate: false }, chars: { fontFamily: Source Serif 4, fontStyle: Italic, size: 15, leading: { kind: points, value: 19 }, fill: Cream } } }
+  - { command: style.paragraph.add, params: { name: Footer, para: { align: center, spaceBefore: 4 }, chars: { fontFamily: Inter, fontStyle: Regular, size: 9.5, leading: { kind: points, value: 13 }, fill: Cream } } }
+  - { command: style.paragraph.add, params: { name: Footer Head, para: { align: center, spaceAfter: 2 }, chars: { fontFamily: Inter, fontStyle: SemiBold, size: 8, tracking: 220, capitalization: allCaps, fill: Amber } } }
+
+  # Header band and the lantern mark.
+  - { command: frame.add, params: { rect: [-9, -9, 604, 250], content: unassigned }, as: band }
+  - { command: object.fill, params: { ids: [$band.id], swatch: Lantern Green } }
+  - { command: object.stroke, params: { ids: [$band.id], swatch: "[None]" } }
+  - { command: path.add, params: { anchors: [{ p: [287.5, 66], out: [287.5, 45] }, { p: [307.5, 66], in: [307.5, 45] }] }, as: handle }
+  - { command: object.stroke, params: { ids: [$handle.id], swatch: Cream, weight: 2.5, cap: round } }
+  - { command: frame.add, params: { rect: [281.5, 64, 313.5, 72], content: unassigned }, as: cap }
+  - { command: frame.add, params: { rect: [279.5, 72, 315.5, 120], content: unassigned }, as: body }
+  - { command: frame.add, params: { shape: ellipse, rect: [290.5, 84, 304.5, 108], content: unassigned }, as: flame }
+  - { command: frame.add, params: { rect: [283.5, 120, 311.5, 126], content: unassigned }, as: base }
+  - { command: object.fill, params: { ids: [$cap.id, $base.id, $flame.id], swatch: Cream } }
+  - { command: object.fill, params: { ids: [$body.id], swatch: Amber } }
+  - { command: object.stroke, params: { ids: [$cap.id, $base.id, $flame.id], swatch: "[None]" } }
+  - { command: object.stroke, params: { ids: [$body.id], swatch: Cream, weight: 2.5 } }
+  - { command: object.cornerOptions, params: { ids: [$body.id], shape: rounded, size: 10 } }
+  - { command: object.cornerOptions, params: { ids: [$cap.id, $base.id], shape: rounded, size: 3 } }
+  - { command: object.dropShadow, params: { ids: [$body.id], on: true, distance: 0, size: 18, opacity: 70, color: Amber } }
+  - { command: arrange.group, params: { ids: [$handle.id, $cap.id, $body.id, $flame.id, $base.id] }, as: lantern }
+
+  - { command: frame.add, params: { rect: [48, 138, 547, 240], text: "LANTERN COFFEE\nGood coffee, close to home.\nMenu  ·  from Saturday 13 March 2027" }, as: masthead }
+  - { command: text.select, params: { story: $masthead.story, anchor: 0, focus: 1 } }
+  - { command: style.paragraph.apply, params: { name: Wordmark } }
+  - { command: text.select, params: { story: $masthead.story, anchor: 15, focus: 16 } }
+  - { command: style.paragraph.apply, params: { name: Tagline } }
+  - { command: text.select, params: { story: $masthead.story, anchor: 43, focus: 44 } }
+  - { command: style.paragraph.apply, params: { name: Kicker } }
+  - { command: text.exitToFrame, params: {} }
+
+  # Ornament between the header and the menu.
+  - { command: path.add, params: { anchors: [{ p: [48, 275] }, { p: [282, 275] }] }, as: ruleLeft }
+  - { command: path.add, params: { anchors: [{ p: [313, 275] }, { p: [547, 275] }] }, as: ruleRight }
+  - { command: object.stroke, params: { ids: [$ruleLeft.id, $ruleRight.id], swatch: Lantern Green, weight: 0.75 } }
+  - { command: tool.polygonSettings, params: { sides: 4, starInset: 0 } }
+  - { command: frame.add, params: { shape: polygon, sides: 4, rect: [291.5, 269, 303.5, 281], content: unassigned }, as: diamond }
+  - { command: object.fill, params: { ids: [$diamond.id], swatch: Amber } }
+  - { command: object.stroke, params: { ids: [$diamond.id], swatch: "[None]" } }
+
+  # The menu: one story in a two-column frame.
+  - { command: frame.add, params: { rect: [48, 300, 547, 690], text: "Coffee\nEspresso\t3.00\nA double shot of the house blend.\nFlat white\t4.50\nDouble ristretto and silky steamed milk.\nLatte\t4.75\nEspresso, steamed milk and soft foam.\nCold brew\t4.50\nSteeped for eighteen hours, over ice.\nPour-over\t5.00\nSingle-origin beans, brewed to order.\nTea\nChai\t4.50\nBlack tea with cardamom and ginger.\uE002\nBakery\nButter croissant\t3.75\nLaminated by hand, baked every morning.\nCardamom bun\t4.25\nOur signature knot in cardamom sugar.\nKitchen\nAvocado toast\t9.50\nSourdough, avocado, lemon and chilli.\nGranola bowl\t8.00\nHouse granola, yoghurt, fruit and honey." }, as: menu }
+  - { command: object.textFrameOptions, params: { ids: [$menu.id], columns: 2, gutter: 36 } }
+  - { command: story.get, params: { frame: $menu.id }, as: menuText }
+  - { command: text.select, params: { story: $menu.story, anchor: 0, focus: $menuText.length } }
+  - { command: style.paragraph.apply, params: { name: Description } }
+  - { command: edit.find, params: { text: "\\t", grep: true, story: $menu.story, scope: story }, as: items }
+  - { command: edit.find, params: { text: "^(Coffee|Tea|Bakery|Kitchen)$", grep: true, story: $menu.story, scope: story }, as: sections }
+  - { command: text.select, params: { story: $menu.story, anchor: $items.matches.0.start, focus: $items.matches.0.end } }
+  - { command: style.paragraph.apply, params: { name: Item } }
+  - { command: text.select, params: { story: $menu.story, anchor: $items.matches.1.start, focus: $items.matches.1.end } }
+  - { command: style.paragraph.apply, params: { name: Item } }
+  - { command: text.select, params: { story: $menu.story, anchor: $items.matches.2.start, focus: $items.matches.2.end } }
+  - { command: style.paragraph.apply, params: { name: Item } }
+  - { command: text.select, params: { story: $menu.story, anchor: $items.matches.3.start, focus: $items.matches.3.end } }
+  - { command: style.paragraph.apply, params: { name: Item } }
+  - { command: text.select, params: { story: $menu.story, anchor: $items.matches.4.start, focus: $items.matches.4.end } }
+  - { command: style.paragraph.apply, params: { name: Item } }
+  - { command: text.select, params: { story: $menu.story, anchor: $items.matches.5.start, focus: $items.matches.5.end } }
+  - { command: style.paragraph.apply, params: { name: Item } }
+  - { command: text.select, params: { story: $menu.story, anchor: $items.matches.6.start, focus: $items.matches.6.end } }
+  - { command: style.paragraph.apply, params: { name: Item } }
+  - { command: text.select, params: { story: $menu.story, anchor: $items.matches.7.start, focus: $items.matches.7.end } }
+  - { command: style.paragraph.apply, params: { name: Item } }
+  - { command: text.select, params: { story: $menu.story, anchor: $items.matches.8.start, focus: $items.matches.8.end } }
+  - { command: style.paragraph.apply, params: { name: Item } }
+  - { command: text.select, params: { story: $menu.story, anchor: $items.matches.9.start, focus: $items.matches.9.end } }
+  - { command: style.paragraph.apply, params: { name: Item } }
+  - { command: text.select, params: { story: $menu.story, anchor: $sections.matches.0.start, focus: $sections.matches.0.end } }
+  - { command: style.paragraph.apply, params: { name: Section } }
+  - { command: text.select, params: { story: $menu.story, anchor: $sections.matches.1.start, focus: $sections.matches.1.end } }
+  - { command: style.paragraph.apply, params: { name: Section } }
+  - { command: text.select, params: { story: $menu.story, anchor: $sections.matches.2.start, focus: $sections.matches.2.end } }
+  - { command: style.paragraph.apply, params: { name: Section } }
+  - { command: text.select, params: { story: $menu.story, anchor: $sections.matches.3.start, focus: $sections.matches.3.end } }
+  - { command: style.paragraph.apply, params: { name: Section } }
+  - { command: text.exitToFrame, params: {} }
+
+  # Opening-weekend offer at the foot of the second column.
+  - { command: frame.add, params: { rect: [314.5, 598, 547, 690], text: "Opening weekend  ·  13–14 March\nA free cardamom bun\nwith any coffee." }, as: offer }
+  - { command: object.fill, params: { ids: [$offer.id], swatch: Terracotta } }
+  - { command: object.cornerOptions, params: { ids: [$offer.id], shape: rounded, size: 8 } }
+  - { command: object.textFrameOptions, params: { ids: [$offer.id], inset: [12, 18, 12, 18], verticalJustification: center } }
+  - { command: object.textWrap, params: { ids: [$offer.id], mode: boundingBox, offset: 12 } }
+  - { command: story.get, params: { frame: $offer.id }, as: offerText }
+  - { command: text.select, params: { story: $offer.story, anchor: 0, focus: $offerText.length } }
+  - { command: style.paragraph.apply, params: { name: Offer } }
+  - { command: text.select, params: { story: $offer.story, anchor: 0, focus: 1 } }
+  - { command: style.paragraph.apply, params: { name: Offer Label } }
+  - { command: text.exitToFrame, params: {} }
+
+  # Footer band: hours and address.
+  - { command: frame.add, params: { rect: [-9, 712, 604, 851], content: unassigned }, as: foot }
+  - { command: object.fill, params: { ids: [$foot.id], swatch: Lantern Green } }
+  - { command: object.stroke, params: { ids: [$foot.id], swatch: "[None]" } }
+  - { command: frame.add, params: { rect: [48, 712, 547, 842], text: "Hours\nMon–Fri 7:00–18:00  ·  Sat–Sun 8:00–17:00\n14 Marlow Street  ·  lanterncoffee.example  ·  hello@lanterncoffee.example" }, as: footer }
+  - { command: object.textFrameOptions, params: { ids: [$footer.id], verticalJustification: center } }
+  - { command: story.get, params: { frame: $footer.id }, as: footerText }
+  - { command: text.select, params: { story: $footer.story, anchor: 0, focus: $footerText.length } }
+  - { command: style.paragraph.apply, params: { name: Footer } }
+  - { command: text.select, params: { story: $footer.story, anchor: 0, focus: 1 } }
+  - { command: style.paragraph.apply, params: { name: Footer Head } }
+  - { command: text.exitToFrame, params: {} }

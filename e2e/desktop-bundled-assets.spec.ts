@@ -5,13 +5,32 @@ import { expect, test } from '@playwright/test'
 
 import { installDesktopHost } from './helpers/desktopHost'
 
+const ONBOARDING_DIR = path.join(process.cwd(), 'public', 'onboarding')
+
+// The sample project, one file per editor; the first run copies each file byte for byte.
+const SAMPLE_PROJECT_FILES = [
+  'Opening brief.md',
+  'Launch tasks.ktable',
+  'Opening plan.kboard',
+  'Loan proposal.docx',
+  'First-year budget.xlsx',
+  'Opening pitch.pptx',
+  'Catering order form.pdf',
+  'Landing page.html',
+  'Opening poster.psd',
+  'Logo.kvector',
+  'Menu.klayout',
+  'Ordering app.kdesign',
+  'Opening teaser.kfilm',
+  'Logo reveal.kmotion',
+  'Floor plan.dxf',
+  'Espresso cup.kscene',
+]
+
 const EXPECTED_FIRST_RUN_FILES = [
   'Getting Started/Welcome to Kition.md',
   'Getting Started/logo.png',
-  'Getting Started/Projects & Planning/Task Tracker.ktable',
-  'Getting Started/AI & Creative/Receipt OCR Table.ktable',
-  'Getting Started/Operations & Analytics/Business Analytics Dashboard.ktable',
-  'Getting Started/Sales & Customer/Simple Client CRM.ktable',
+  ...SAMPLE_PROJECT_FILES.map((filename) => `Getting Started/Lantern Coffee/${filename}`),
 ]
 
 test('the desktop renderer loads onboarding and brand assets from its own origin', async ({ page, baseURL }) => {
@@ -25,7 +44,7 @@ test('the desktop renderer loads onboarding and brand assets from its own origin
         version?: number
         welcome?: { asset?: string }
         images?: Array<{ asset?: string }>
-        tables?: Array<{ asset?: string }>
+        packs?: Array<{ files?: Array<{ asset?: string }> }>
       }
       const guideManifestResponse = await fetch('/onboarding/guides.json')
       const guideManifest = await guideManifestResponse.json() as {
@@ -34,7 +53,7 @@ test('the desktop renderer loads onboarding and brand assets from its own origin
       const onboardingAssetPaths = [
         manifest.welcome?.asset,
         ...(manifest.images || []).map((item) => item.asset),
-        ...(manifest.tables || []).map((item) => item.asset),
+        ...(manifest.packs || []).flatMap((pack) => (pack.files || []).map((item) => item.asset)),
         ...(guideManifest.guides || []).flatMap((guide) => [
           guide.slug && guide.intro ? `${guide.slug}/${guide.intro}` : '',
           guide.slug && guide.tableFile ? `${guide.slug}/${guide.tableFile}` : '',
@@ -98,6 +117,21 @@ test('first-run seeding writes the Getting Started files into the desktop worksp
       }
     })), { timeout: 30_000 }).toEqual(EXPECTED_FIRST_RUN_FILES.map(() => true))
     await expect(page.getByText(/Couldn't set up your Getting Started files/)).toHaveCount(0)
+    for (const filename of SAMPLE_PROJECT_FILES) {
+      const built = await fs.readFile(path.join(ONBOARDING_DIR, 'project', filename))
+      await expect.poll(async () => {
+        const seeded = await fs.readFile(path.join(host.root, 'Getting Started', 'Lantern Coffee', filename))
+        return seeded.equals(built)
+      }, { message: filename }).toBe(true)
+    }
+    // The first run adds the sample project only: the table templates and the guides are added
+    // from Settings on request.
+    const gettingStarted = await fs.readdir(path.join(host.root, 'Getting Started'))
+    expect(gettingStarted.filter((name) => !name.startsWith('.')).sort()).toEqual([
+      'Lantern Coffee',
+      'Welcome to Kition.md',
+      'logo.png',
+    ])
   } finally {
     await host.dispose()
   }

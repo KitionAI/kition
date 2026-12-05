@@ -1,0 +1,130 @@
+kit: pdf
+file: Catering order form.pdf
+size: { width: 612, height: 792 }
+try: Fill in the form for Priya Nair, 12 croissants, delivery on 20 March 2027
+steps:
+  # Bands, rules and the lantern mark, drawn as comments and merged into the page.
+  - { command: comment.add, params: { anchor: { page: "1" }, type: rectangle, rect: [0, 0, 612, 112], color: "#1f4d3a", fill: "#1f4d3a", width: 0 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: rectangle, rect: [0, 112, 612, 116], color: "#e0a43a", fill: "#e0a43a", width: 0 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: ink, strokes: [[[63, 36], [63.7, 32.6], [65.6, 29.6], [68.6, 27.7], [72, 27], [75.4, 27.7], [78.4, 29.6], [80.3, 32.6], [81, 36]]], color: "#f4ecdf", width: 2 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: rectangle, rect: [62, 35, 82, 41], color: "#f4ecdf", fill: "#f4ecdf", width: 0 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: oval, rect: [58, 40, 86, 76], color: "#f4ecdf", fill: "#f4ecdf", width: 0 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: oval, rect: [64, 47, 80, 69], color: "#e0a43a", fill: "#e0a43a", width: 0 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: rectangle, rect: [62, 74, 82, 79], color: "#f4ecdf", fill: "#f4ecdf", width: 0 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: line, from: [54, 200], to: [558, 200], color: "#1f4d3a", width: 0.75 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: line, from: [54, 370], to: [558, 370], color: "#1f4d3a", width: 0.75 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: rectangle, rect: [54, 382, 558, 404], color: "#1f4d3a", fill: "#1f4d3a", width: 0 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: rectangle, rect: [54, 432, 558, 460], color: "#f4ecdf", fill: "#f4ecdf", width: 0 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: rectangle, rect: [54, 488, 558, 516], color: "#f4ecdf", fill: "#f4ecdf", width: 0 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: line, from: [54, 546], to: [558, 546], color: "#1f4d3a", width: 1 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: rectangle, rect: [330, 614, 558, 640], color: "#1f4d3a", fill: "#1f4d3a", width: 0 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: rectangle, rect: [54, 700, 558, 748], color: "#f4ecdf", fill: "#f4ecdf", width: 0 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: line, from: [222, 710], to: [222, 738], color: "#d8cbb4", width: 0.75 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: line, from: [390, 710], to: [390, 738], color: "#d8cbb4", width: 0.75 } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: rectangle, rect: [0, 766, 612, 792], color: "#1f4d3a", fill: "#1f4d3a", width: 0 } }
+  - { command: file.flatten, params: { comments: true } }
+  # Header.
+  - { command: page.addText, params: { page: 1, at: [100, 32], width: 260, text: LANTERN COFFEE, size: 22, bold: true, color: "#ffffff" } }
+  - { command: page.addText, params: { page: 1, at: [100, 60], width: 260, text: "Good coffee, close to home.", size: 10, italic: true, color: "#e0a43a" } }
+  - { command: page.addText, params: { page: 1, at: [100, 76], width: 260, text: "14 Marlow Street", size: 9.5, color: "#f4ecdf" } }
+  - { command: page.addText, params: { page: 1, at: [358, 36], width: 200, text: OFFICE CATERING, size: 15, bold: true, color: "#e0a43a", align: right } }
+  - { command: page.addText, params: { page: 1, at: [358, 58], width: 200, text: "Order form", size: 10, color: "#f4ecdf", align: right } }
+  - { command: page.addText, params: { page: 1, at: [358, 76], width: 200, text: "lanterncoffee.example", size: 9.5, color: "#f4ecdf", align: right } }
+  - { command: page.addText, params: { page: 1, at: [54, 136], width: 504, text: "Coffee and pastries for your meetings, baked at our counter and delivered to your office. Fill in the form, save it and email it to us: the totals work themselves out as you type.", size: 10.5, color: "#26221f" } }
+  # 1 Your details
+  - { command: page.addText, params: { page: 1, at: [54, 182], width: 300, text: "1   Your details", size: 12, bold: true, color: "#1f4d3a" } }
+  - { command: page.addText, params: { page: 1, at: [54, 212], width: 240, text: Name, size: 8.5, color: "#6b625a" } }
+  - { command: page.addText, params: { page: 1, at: [316, 212], width: 240, text: Company, size: 8.5, color: "#6b625a" } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [54, 224, 300, 244], name: name } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [316, 224, 558, 244], name: company } }
+  - { command: page.addText, params: { page: 1, at: [54, 256], width: 240, text: Phone, size: 8.5, color: "#6b625a" } }
+  - { command: page.addText, params: { page: 1, at: [316, 256], width: 240, text: Delivery date, size: 8.5, color: "#6b625a" } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [54, 268, 300, 288], name: phone } }
+  - { command: form.addField, params: { page: 1, type: date, rect: [316, 268, 558, 288], name: delivery_date } }
+  - { command: page.addText, params: { page: 1, at: [54, 300], width: 504, text: Delivery address, size: 8.5, color: "#6b625a" } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [54, 312, 558, 332], name: delivery_address } }
+  # 2 Your order
+  - { command: page.addText, params: { page: 1, at: [54, 352], width: 300, text: "2   Your order", size: 12, bold: true, color: "#1f4d3a" } }
+  - { command: page.addText, params: { page: 1, at: [64, 388], width: 250, text: Item, size: 10, bold: true, color: "#ffffff" } }
+  - { command: page.addText, params: { page: 1, at: [330, 388], width: 70, text: Price, size: 10, bold: true, color: "#ffffff", align: right } }
+  - { command: page.addText, params: { page: 1, at: [412, 388], width: 50, text: Qty, size: 10, bold: true, color: "#ffffff", align: center } }
+  - { command: page.addText, params: { page: 1, at: [470, 388], width: 78, text: Total, size: 10, bold: true, color: "#ffffff", align: right } }
+  - { command: page.addText, params: { page: 1, at: [64, 413], width: 260, text: "Coffee box, 10 cups of pour-over", size: 10.5, color: "#26221f" } }
+  - { command: page.addText, params: { page: 1, at: [330, 413], width: 70, text: "50.00", size: 10.5, color: "#26221f", align: right } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [417, 409, 457, 427], name: qty_coffee } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [470, 411, 548, 429], name: total_coffee } }
+  - { command: page.addText, params: { page: 1, at: [64, 441], width: 260, text: "Butter croissant", size: 10.5, color: "#26221f" } }
+  - { command: page.addText, params: { page: 1, at: [330, 441], width: 70, text: "3.75", size: 10.5, color: "#26221f", align: right } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [417, 437, 457, 455], name: qty_croissant } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [470, 439, 548, 457], name: total_croissant } }
+  - { command: page.addText, params: { page: 1, at: [64, 469], width: 260, text: "Cardamom bun", size: 10.5, color: "#26221f" } }
+  - { command: page.addText, params: { page: 1, at: [330, 469], width: 70, text: "4.25", size: 10.5, color: "#26221f", align: right } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [417, 465, 457, 483], name: qty_bun } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [470, 467, 548, 485], name: total_bun } }
+  - { command: page.addText, params: { page: 1, at: [64, 497], width: 260, text: "Granola bowl", size: 10.5, color: "#26221f" } }
+  - { command: page.addText, params: { page: 1, at: [330, 497], width: 70, text: "8.00", size: 10.5, color: "#26221f", align: right } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [417, 493, 457, 511], name: qty_granola } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [470, 495, 548, 513], name: total_granola } }
+  - { command: page.addText, params: { page: 1, at: [64, 525], width: 260, text: "Avocado toast", size: 10.5, color: "#26221f" } }
+  - { command: page.addText, params: { page: 1, at: [330, 525], width: 70, text: "9.50", size: 10.5, color: "#26221f", align: right } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [417, 521, 457, 539], name: qty_toast } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [470, 523, 548, 541], name: total_toast } }
+  # Totals (right) and options (left).
+  - { command: page.addText, params: { page: 1, at: [338, 564], width: 120, text: Subtotal, size: 10.5, color: "#26221f" } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [470, 562, 548, 580], name: subtotal } }
+  - { command: page.addText, params: { page: 1, at: [338, 590], width: 130, text: "Delivery (free over 100)", size: 10.5, color: "#26221f" } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [470, 588, 548, 606], name: delivery } }
+  - { command: page.addText, params: { page: 1, at: [338, 621], width: 120, text: Amount due, size: 12, bold: true, color: "#ffffff" } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [450, 618, 548, 638], name: total } }
+  - { command: page.addText, params: { page: 1, at: [54, 560], width: 240, text: Options, size: 8.5, color: "#6b625a" } }
+  - { command: form.addField, params: { page: 1, type: checkbox, rect: [54, 574, 66, 586], name: oat_milk } }
+  - { command: page.addText, params: { page: 1, at: [72, 575], width: 230, text: "Oat milk in every coffee", size: 10, color: "#26221f" } }
+  - { command: form.addField, params: { page: 1, type: checkbox, rect: [54, 594, 66, 606], name: gluten_free } }
+  - { command: page.addText, params: { page: 1, at: [72, 595], width: 230, text: "Gluten-free options for some guests", size: 10, color: "#26221f" } }
+  - { command: page.addText, params: { page: 1, at: [54, 618], width: 240, text: "Notes (allergies, access, a time window)", size: 8.5, color: "#6b625a" } }
+  - { command: form.addField, params: { page: 1, type: text, rect: [54, 630, 300, 680], name: notes, multiline: true } }
+  # How to order.
+  - { command: page.addText, params: { page: 1, at: [330, 650], width: 228, text: "Prices in US dollars. Delivery is 6.00 on orders under 100.", size: 8.5, italic: true, color: "#6b625a" } }
+  - { command: page.addText, params: { page: 1, at: [70, 712], width: 160, text: ORDER, size: 8, bold: true, color: "#c8553d" } }
+  - { command: page.addText, params: { page: 1, at: [70, 726], width: 160, text: "Orders by 15:00 the day before", size: 10, bold: true, color: "#26221f" } }
+  - { command: page.addText, params: { page: 1, at: [238, 712], width: 160, text: SEND, size: 8, bold: true, color: "#c8553d" } }
+  - { command: page.addText, params: { page: 1, at: [238, 726], width: 160, text: "hello@lanterncoffee.example", size: 10, color: "#1f4d3a" } }
+  - { command: page.addText, params: { page: 1, at: [406, 712], width: 150, text: WE DELIVER, size: 8, bold: true, color: "#c8553d" } }
+  - { command: page.addText, params: { page: 1, at: [406, 726], width: 150, text: "Monday to Friday, from 7:00", size: 10, color: "#26221f" } }
+  - { command: page.addText, params: { page: 1, at: [54, 774], width: 504, text: "Lantern Coffee  ·  14 Marlow Street  ·  lanterncoffee.example  ·  hello@lanterncoffee.example", size: 8.5, color: "#f4ecdf", align: center } }
+  # Field styles and calculations.
+  - command: form.setProps
+    params:
+      fields: [name, company, phone, delivery_date, delivery_address, notes]
+      fontSize: 10
+      appearance: { border: "#b9a98f", fill: "#fbf7f0", width: 1 }
+  - { command: form.setProps, params: { field: delivery_date, format: { type: date, pattern: "d mmmm yyyy" } } }
+  - command: form.setProps
+    params:
+      fields: [qty_coffee, qty_croissant, qty_bun, qty_granola, qty_toast]
+      align: center
+      fontSize: 10.5
+      format: { type: number, decimals: 0 }
+      appearance: { border: "#b9a98f", fill: "#ffffff", width: 1 }
+  - command: form.setProps
+    params:
+      fields: [total_coffee, total_croissant, total_bun, total_granola, total_toast, subtotal, delivery]
+      align: right
+      readOnly: true
+      fontSize: 10.5
+      format: { type: number, decimals: 2, separator: 0 }
+      appearance: { border: none, fill: none }
+  - { command: form.setProps, params: { field: total_coffee, calculate: { notation: "qty_coffee * 50" } } }
+  - { command: form.setProps, params: { field: total_croissant, calculate: { notation: "qty_croissant * 3.75" } } }
+  - { command: form.setProps, params: { field: total_bun, calculate: { notation: "qty_bun * 4.25" } } }
+  - { command: form.setProps, params: { field: total_granola, calculate: { notation: "qty_granola * 8" } } }
+  - { command: form.setProps, params: { field: total_toast, calculate: { notation: "qty_toast * 9.5" } } }
+  - { command: form.setProps, params: { field: subtotal, calculate: { op: sum, fields: [total_coffee, total_croissant, total_bun, total_granola, total_toast] } } }
+  - { command: form.setScript, params: { field: delivery, event: calculate, script: "var s = this.getField(\"subtotal\").value; event.value = (s > 0 && s < 100) ? 6 : 0;" } }
+  - { command: form.setProps, params: { field: total, readOnly: true, align: right, fontSize: 12, calculate: { notation: "subtotal + delivery" }, format: { type: number, decimals: 2, separator: 0, currency: "$$" }, appearance: { border: none, fill: none, text_color: "#ffffff" } } }
+  # What the PDF does beyond the form: links, a highlight and a note.
+  - { command: link.add, params: { page: 1, rect: [440, 74, 558, 88], url: "https://lanterncoffee.example" } }
+  - { command: link.add, params: { page: 1, rect: [236, 722, 380, 740], url: "mailto:hello@lanterncoffee.example" } }
+  - { command: comment.add, params: { anchor: { page: "1" }, type: highlight, find: "Orders by 15:00 the day before", color: "#e0a43a", author: Ana Ruiz } }
+  - { command: comment.add, params: { anchor: { page: "1", point: { x: 198, y: 703 } }, type: note, body: "We bake to order, so this is the latest we can take an order for the next morning.", author: Ana Ruiz, color: "#e0a43a" } }
+  - { command: file.properties, params: { set: { title: "Lantern Coffee catering order form", author: Lantern Coffee, subject: "Office catering order" } } }

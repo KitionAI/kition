@@ -2,164 +2,64 @@
 
 # Welcome to Kition
 
-Kition brings Markdown documents, structured tables, and AI Chat together in one focused workspace. This welcome document and the ready-to-open examples are grouped inside **Getting Started**.
+Kition is sixteen professional editors in one app. Every file opens in a real editor, stays an ordinary file in this folder, and can be changed by you or by an AI agent working in the same editor.
 
-> [!tip] Everything here is editable
-> This page is a plain Markdown file. Keep the sections that help, rewrite them for your team, or delete the page after you are comfortable with the workspace.
+The folder **Lantern Coffee** next to this note is a sample project: a café preparing to open, in sixteen files, one for each editor. Nothing in it is a screenshot. Open any file and edit it.
 
-## Start with one useful action
+> [!tip] Three minutes
+> 1. Open [[Getting Started/Lantern Coffee/First-year budget.xlsx]] and look at the Forecast sheet.
+> 2. Open **AI Chat** in the top bar and type: `Change the rent to 4,500 and tell me the new break-even month`
+> 3. Watch one cell change and the forecast follow. The rest of the workbook is as it was, and Undo takes the change back.
 
-- **Write**: edit this document, add a checklist item, or create an `[[internal link]]`.
-- **Organize**: create a folder and move related documents or tables into it.
-- **Use a template**: open **Template Center** and choose a starting structure.
-- **Ask**: open AI Chat and ask Kition to summarize the active document or table.
+## The sample project
 
-## How Kition fits together
+Each line is a file, what it is, and one request you can type to the agent while that file is open. Every request changes one named thing and leaves the rest alone.
 
-```mermaid
-flowchart LR
-    You([You]) --> Docs[Markdown documents]
-    You --> Tables[Structured tables]
-    You --> Chat[AI Chat]
-    Chat --> Docs
-    Chat --> Tables
-    Docs --> Workspace[(Local workspace)]
-    Tables --> Workspace
-```
+### Office
 
-Documents remain portable files. Tables keep typed fields, views, and records together.
+- [[Getting Started/Lantern Coffee/Opening brief.md]]: the project's front page, a Markdown note. `Mark "Staff hired" as done and add a task for ordering the pastry case`
+- [[Getting Started/Lantern Coffee/Launch tasks.ktable]]: the task tracker, with grid, board and calendar views. `Mark 'Install espresso machine' as done`
+- [[Getting Started/Lantern Coffee/Opening plan.kboard]]: a whiteboard with a mind map and a timeline. `Add a branch "Parking" under Space`
+- [[Getting Started/Lantern Coffee/Loan proposal.docx]]: a three-page Word document. `Change the contingency line in the budget table to 12,000 and update the total`
+- [[Getting Started/Lantern Coffee/First-year budget.xlsx]]: an Excel workbook with formulas and charts. `Change the rent to 4,500 and tell me the new break-even month`
+- [[Getting Started/Lantern Coffee/Opening pitch.pptx]]: seven PowerPoint slides with real charts. `Change the opening date on every slide to 20 March`
+- [[Getting Started/Lantern Coffee/Catering order form.pdf]]: a fillable PDF form that adds up its own totals. `Fill in the form for Priya Nair, 12 croissants, delivery on 20 March 2027`
 
-## What makes Kition useful
+### Design
 
-| Capability | What it means | What to try |
-| --- | --- | --- |
-| Portable documents | Notes remain readable `.md` files. | Edit this page and inspect it outside Kition. |
-| Structured data | Related records and field types stay together. | Create a table from Template Center. |
-| Multiple views | One table can use grid, kanban, calendar, or gallery views. | Add a second view to a table. |
-| Published forms | A configured form can collect remote submissions. | Publish a form and submit one test response. |
-| AI fields and chat | AI can work with selected fields or active workspace context. | Ask for a summary before requesting changes. |
+- [[Getting Started/Lantern Coffee/Landing page.html]]: the one-page website. `Change the hero button to say "See the menu" and make it amber`
+- [[Getting Started/Lantern Coffee/Opening poster.psd]]: a layered image, saved as PSD. `Change the date line to "Opening Saturday 20 March"`
+- [[Getting Started/Lantern Coffee/Logo.kvector]]: the logo sheet, in vectors. `Make the lantern's glow a warmer orange in every version`
+- [[Getting Started/Lantern Coffee/Menu.klayout]]: the printed menu, a page layout with styles. `Raise the flat white to 4.75`
+- [[Getting Started/Lantern Coffee/Ordering app.kdesign]]: three app screens built from components. `Make the primary button amber with charcoal text on all screens`
 
-## Explore the template library
+### Media
 
-Open **Template Center** from the workspace create menu. Each template creates an independent `.ktable` file, so you can safely change fields, views, records, and forms without modifying the original template.
+- [[Getting Started/Lantern Coffee/Opening teaser.kfilm]]: an 18-second video edit on a timeline. `Make the first dissolve one second long`
+- [[Getting Started/Lantern Coffee/Logo reveal.kmotion]]: a five-second logo animation. `Make the glow bloom half a second later`
 
-The built-in templates cover different kinds of work:
+### Engineering
 
-| Template | Best for | Notable structure |
-| --- | --- | --- |
-| [[Getting Started/Projects & Planning/Task Tracker.ktable]] | Delivery planning and ownership | Status, priority, assignee, and due-date views |
-| [[Getting Started/Sales & Customer/Simple Client CRM.ktable]] | Prospects, clients, quotes, and follow-up | Relationship and pipeline fields |
-| [[Getting Started/Sales & Customer/Leads Landing Page.ktable]] | Capturing and qualifying inbound leads | Pipeline, source, and estimated-value fields |
-| [[Getting Started/Sales & Customer/SDR Cold Call Manager.ktable]] | Prioritizing outbound calls and follow-up | Call stages, attempts, calendar, and ownership |
-| [[Getting Started/Projects & Planning/Product Launch Website.ktable]] | Coordinating a site from concept to publication | Content, assets, owners, and launch stages |
-| [[Getting Started/Projects & Planning/Project Gantt Planner.ktable]] | Planning project dependencies and delivery dates | Timeline-ready dates, progress, status, and owners |
-| [[Getting Started/Operations & Analytics/Business Analytics Dashboard.ktable]] | Revenue, cost, margin, and collections | Metric-oriented records and summaries |
-| [[Getting Started/AI & Creative/Receipt OCR Table.ktable]] | Turning receipt images into searchable data | Attachments, OCR text, structured JSON, and review status |
-| [[Getting Started/AI & Creative/YouTube & TikTok Thumbnail Generator.ktable]] | Creating distinct social cover concepts | Portrait input, story brief, prompt, and generated image fields |
-| [[Getting Started/AI & Creative/Batch Product Designer.ktable]] | Developing product concepts and campaign assets | Creative briefs, image fields, and social copy |
-| [[Getting Started/Operations & Analytics/Restaurant Operations.ktable]] | Reservations, guest preferences, and private events | Calendar and kanban views |
+- [[Getting Started/Lantern Coffee/Floor plan.dxf]]: the café's floor plan, drawn to size in millimetres. `Turn the table in the corner nook 45 degrees`
+- [[Getting Started/Lantern Coffee/Espresso cup.kscene]]: a lit 3D scene for product shots. `Make the saucer Lantern green`
 
-> [!note] Template copies are independent
-> If a filename ends in `2`, `3`, or another number, it is a separate copy. Keep the version you are using and remove extra experiments when you no longer need them.
+## What to notice
 
-## Keep example templates together
+| | |
+| --- | --- |
+| Real formats | The document is a `.docx`, the workbook an `.xlsx`, the slides a `.pptx`, the image a `.psd`, the drawing a `.dxf`. Open them in other software and they are still that file. |
+| Your files | Everything is an ordinary file in a folder on your computer. |
+| The agent edits in place | It does not hand you a new file. It opens the one you have, changes the slide, cell, clause or layer you asked about, and tells you what changed. |
+| You stay in charge | You see each change in the editor as it happens, and Undo works on the agent's edits as it does on yours. |
+| Open | The app, the sixteen editors and the protocol the agent speaks are open source. |
 
-The **Getting Started** folder is divided by purpose so the workspace root stays calm and each example is easy to find. For ongoing work, create project folders and move active tables closer to their related documents.
+## Without an agent
 
-A simple organization can look like this:
+Every file here is also just a file in an editor. Drag a table in the floor plan, retime a clip in the teaser, change a formula in the budget, restyle a heading in the proposal. To use the agent, open **AI Chat** and sign in or add your own model in **Settings**.
 
-```text
-Getting Started/
-  Welcome to Kition.md
-  logo.png
-  AI & Creative/
-    Batch Product Designer.ktable
-    Receipt OCR Table.ktable
-    YouTube & TikTok Thumbnail Generator.ktable
-  Sales & Customer/
-    Leads Landing Page.ktable
-    SDR Cold Call Manager.ktable
-    Simple Client CRM.ktable
-  Projects & Planning/
-    Product Launch Website.ktable
-    Project Gantt Planner.ktable
-    Task Tracker.ktable
-  Operations & Analytics/
-    Business Analytics Dashboard.ktable
-    Restaurant Operations.ktable
-Projects/
-  Product launch/
-  Customer research/
-Archive/
-```
+## Make it yours
 
-Normal Markdown notes, imported images, and project files do not need to move into Getting Started. Use the folder for the welcome guide and template examples, not as a permanent home for everything.
-
-## Build structured tables
-
-Table fields can hold text, numbers, dates, choices, checkboxes, attachments, formulas, relations, lookups, and AI-generated values.
-
-A formula can turn quantity and unit price into a total without changing either source field:
-
-```text
-quantity * unit_price
-```
-
-For general compound growth, Markdown math remains available in documents:
-
-$$
-V_n = V_0(1 + r)^n
-$$
-
-For a starting value of $V_0 = 100$, a rate of $r = 0.08$, and $n = 5$ periods:
-
-$$
-V_5 = 100(1.08)^5 \approx 146.93
-$$
-
-## Work with AI Chat
-
-Useful first prompts are concrete and scoped to the active file.
-
-With this page active:
-
-```text
-Summarize this guide in five bullets and add a checklist for my first Kition session.
-```
-
-With a template table active:
-
-```text
-Review this table, identify missing values, and propose a cleanup plan without changing any records yet.
-```
-
-With Receipt OCR Table active:
-
-```text
-Explain the extraction fields and suggest a validation checklist for newly uploaded receipts.
-```
-
-AI Chat should explain planned changes before modifying workspace content. You remain in control of provider settings, tool access, and the files it can reach.
-
-## Explore optional onboarding guides
-
-Open **Settings > Onboarding Guides** when you want a larger, guided example. Import only the guide that matches the work you want to test.
-
-| Guide | What it demonstrates | Requirement |
-| --- | --- | --- |
-| Receipt Extraction | A reusable structured extraction prompt | AI provider to run again |
-| Product Content | Image and copy generation fields | Image-capable AI provider to run again |
-
-> [!note] Optional guides stay optional
-> The first-run workspace contains this root-level welcome page plus categorized, ready-to-open templates inside Getting Started. Optional guides appear only when you import them.
-
-## Recommended first session
-
-- [ ] Edit this page and save it.
-- [ ] Open two templates from this folder and compare their views.
-- [ ] Rename the template copy you want to use for a real project.
-- [ ] Add a kanban or calendar view to a table.
-- [ ] Ask AI Chat to summarize one active file.
-- [ ] Remove unused template copies after testing.
-
-These onboarding files are yours to change. Build the workspace around real work, and keep your source files under your own control.
+- [ ] Open three files from different groups above.
+- [ ] Ask the agent for one change, then undo it.
+- [ ] Create a new file of your own in the editor you liked most.
+- [ ] Delete **Getting Started** when you no longer need it. **Settings > General > Sample data** brings the sample project back.

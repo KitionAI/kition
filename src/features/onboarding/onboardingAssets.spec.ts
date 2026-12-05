@@ -4,47 +4,120 @@ import { relative, resolve } from 'node:path'
 
 const dir = resolve(__dirname, '../../../public/onboarding')
 
+type PackFile = { asset: string; filename: string }
+type Pack = { id: string; name: string; summary: string; folder: string; firstRun?: boolean; files: PackFile[] }
+
+const SAMPLE_PROJECT_FILES = [
+  'Opening brief.md',
+  'Launch tasks.ktable',
+  'Opening plan.kboard',
+  'Loan proposal.docx',
+  'First-year budget.xlsx',
+  'Opening pitch.pptx',
+  'Catering order form.pdf',
+  'Landing page.html',
+  'Opening poster.psd',
+  'Logo.kvector',
+  'Menu.klayout',
+  'Ordering app.kdesign',
+  'Opening teaser.kfilm',
+  'Logo reveal.kmotion',
+  'Floor plan.dxf',
+  'Espresso cup.kscene',
+]
+
+const TABLE_TEMPLATES: PackFile[] = [
+  { asset: 'templates/task-tracker.ktable', filename: 'Task Tracker.ktable' },
+  { asset: 'templates/thumbnail-generator.ktable', filename: 'YouTube & TikTok Thumbnail Generator.ktable' },
+  { asset: 'templates/receipt-ocr-table.ktable', filename: 'Receipt OCR Table.ktable' },
+  { asset: 'templates/leads-landing-page.ktable', filename: 'Leads Landing Page.ktable' },
+  { asset: 'templates/sdr-cold-call-manager.ktable', filename: 'SDR Cold Call Manager.ktable' },
+  { asset: 'templates/product-launch-website.ktable', filename: 'Product Launch Website.ktable' },
+  { asset: 'templates/batch-product-designer.ktable', filename: 'Batch Product Designer.ktable' },
+  { asset: 'templates/simple-client-crm.ktable', filename: 'Simple Client CRM.ktable' },
+  { asset: 'templates/restaurant-operations.ktable', filename: 'Restaurant Operations.ktable' },
+  { asset: 'templates/business-analytics-dashboard.ktable', filename: 'Business Analytics Dashboard.ktable' },
+  { asset: 'templates/project-gantt-planner.ktable', filename: 'Project Gantt Planner.ktable' },
+]
+
+/** The leading bytes of each file kind whose signature is simple to check. */
+const SIGNATURES: Record<string, string> = {
+  '.pdf': '%PDF',
+  '.docx': 'PK\u0003\u0004',
+  '.xlsx': 'PK\u0003\u0004',
+  '.pptx': 'PK\u0003\u0004',
+  '.psd': '8BPS',
+  '.ktable': 'SQLite format 3\u0000',
+}
+
+const MB = 1024 * 1024
+
+function readManifest() {
+  return JSON.parse(readFileSync(resolve(dir, 'manifest.json'), 'utf8')) as {
+    version: number
+    folder: string
+    welcome: { filename: string; asset: string; folder?: string }
+    images: PackFile[]
+    packs: Pack[]
+    [key: string]: unknown
+  }
+}
+
+function extension(filename: string) {
+  const dot = filename.lastIndexOf('.')
+  return dot > 0 ? filename.slice(dot).toLowerCase() : ''
+}
+
 describe('onboarding static assets', () => {
   it('manifest references files that all exist on disk', () => {
-    const manifest = JSON.parse(readFileSync(resolve(dir, 'manifest.json'), 'utf8'))
-    expect(manifest.version).toBe(20)
+    const manifest = readManifest()
+    expect(manifest.version).toBe(21)
     expect(manifest.folder).toBe('Getting Started')
     expect(typeof manifest.welcome.filename).toBe('string')
     expect(manifest.welcome.asset).toBe('welcome.md')
     expect(manifest.welcome.folder).toBe('Getting Started')
     expect(existsSync(resolve(dir, manifest.welcome.asset))).toBe(true)
-    expect(manifest.documents).toEqual([])
-    expect(manifest.tables.map((table: { filename: string }) => table.filename)).toEqual([
-      'Task Tracker.ktable',
-      'YouTube & TikTok Thumbnail Generator.ktable',
-      'Receipt OCR Table.ktable',
-      'Leads Landing Page.ktable',
-      'SDR Cold Call Manager.ktable',
-      'Product Launch Website.ktable',
-      'Batch Product Designer.ktable',
-      'Simple Client CRM.ktable',
-      'Restaurant Operations.ktable',
-      'Business Analytics Dashboard.ktable',
-      'Project Gantt Planner.ktable',
+    expect(Object.keys(manifest).sort()).toEqual(['folder', 'images', 'packs', 'version', 'welcome'])
+    expect(manifest.images).toEqual([
+      { asset: 'logo.png', filename: 'logo.png' },
     ])
-    expect(manifest.tables.map((table: { folder?: string }) => table.folder)).toEqual([
-      'Projects & Planning',
-      'AI & Creative',
-      'AI & Creative',
-      'Sales & Customer',
-      'Sales & Customer',
-      'Projects & Planning',
-      'AI & Creative',
-      'Sales & Customer',
-      'Operations & Analytics',
-      'Operations & Analytics',
-      'Projects & Planning',
-    ])
-    for (const table of manifest.tables) {
+    expect(existsSync(resolve(dir, manifest.images[0].asset))).toBe(true)
+    expect(manifest.guides).toBeUndefined()
+    expect(existsSync(resolve(dir, 'demos'))).toBe(false)
+
+    expect(manifest.packs.map((pack) => pack.id)).toEqual(['lantern-coffee', 'table-templates'])
+    expect(manifest.packs.map((pack) => pack.name)).toEqual(['Lantern Coffee', 'Table templates'])
+    expect(manifest.packs.map((pack) => pack.folder)).toEqual(['Lantern Coffee', 'Table templates'])
+    expect(manifest.packs.map((pack) => pack.firstRun === true)).toEqual([true, false])
+    for (const pack of manifest.packs) {
+      expect(Object.keys(pack).every((key) => ['id', 'name', 'summary', 'folder', 'firstRun', 'files'].includes(key))).toBe(true)
+      expect(pack.summary.length).toBeGreaterThan(0)
+    }
+
+    const [project, templates] = manifest.packs
+    expect(project.files).toEqual(SAMPLE_PROJECT_FILES.map((filename) => ({ asset: `project/${filename}`, filename })))
+    expect(templates.files).toEqual(TABLE_TEMPLATES)
+    // Nothing is built into the project folder that the manifest does not ship.
+    expect(readdirSync(resolve(dir, 'project')).sort()).toEqual([...SAMPLE_PROJECT_FILES].sort())
+
+    for (const pack of manifest.packs) {
+      for (const file of pack.files) {
+        const path = resolve(dir, file.asset)
+        expect(existsSync(path), file.asset).toBe(true)
+        const bytes = readFileSync(path)
+        expect(bytes.byteLength, file.asset).toBeGreaterThan(0)
+        const signature = SIGNATURES[extension(file.filename)]
+        if (signature) {
+          expect(bytes.subarray(0, signature.length).toString('latin1'), file.asset).toBe(signature)
+        }
+      }
+    }
+    const html = readFileSync(resolve(dir, 'project/Landing page.html'), 'utf8')
+    expect(html.slice(0, 15).toLowerCase()).toBe('<!doctype html>')
+
+    for (const table of templates.files) {
       const bytes = readFileSync(resolve(dir, table.asset))
-      expect(bytes.subarray(0, 16).toString('utf8')).toBe('SQLite format 3\u0000')
       expect(bytes.byteLength).toBeGreaterThan(100_000)
-      expect(typeof table.filename).toBe('string')
       if ([
         'Batch Product Designer.ktable',
         'Receipt OCR Table.ktable',
@@ -55,27 +128,44 @@ describe('onboarding static assets', () => {
         expect(bytes.includes(Buffer.from('image/png'))).toBe(false)
       }
     }
-    expect(manifest.images).toEqual([
-      { asset: 'logo.png', filename: 'logo.png' },
-    ])
-    expect(existsSync(resolve(dir, manifest.images[0].asset))).toBe(true)
-    expect(manifest.guides).toBeUndefined()
-    expect(existsSync(resolve(dir, 'demos'))).toBe(false)
+  })
+
+  it('keeps the first-run sample project small', () => {
+    const manifest = readManifest()
+    let total = 0
+    for (const pack of manifest.packs.filter((each) => each.firstRun)) {
+      for (const file of pack.files) {
+        const size = readFileSync(resolve(dir, file.asset)).byteLength
+        expect(size, file.asset).toBeLessThanOrEqual(1.5 * MB)
+        total += size
+      }
+    }
+    expect(total).toBeGreaterThan(0)
+    expect(total).toBeLessThan(6 * MB)
   })
 
   it('keeps every first-run file inside Getting Started', () => {
-    const manifest = JSON.parse(readFileSync(resolve(dir, 'manifest.json'), 'utf8'))
+    const manifest = readManifest()
     expect(manifest.folder).toBe('Getting Started')
     expect(manifest.welcome).toMatchObject({
       filename: 'Welcome to Kition.md',
       folder: 'Getting Started',
     })
-    expect([...new Set(manifest.tables.map((table: { folder: string }) => table.folder))].sort()).toEqual([
-      'AI & Creative',
-      'Operations & Analytics',
-      'Projects & Planning',
-      'Sales & Customer',
-    ])
+    const firstRun = manifest.packs.filter((pack) => pack.firstRun)
+    expect(firstRun.map((pack) => pack.folder)).toEqual(['Lantern Coffee'])
+    // A pack folder and a file name are one plain name each, so every file lands in
+    // Getting Started/<pack folder>/<file name> and nowhere else.
+    const plainName = /^[^/\\]+$/
+    for (const pack of manifest.packs) {
+      expect(pack.folder).toMatch(plainName)
+      expect(pack.folder.startsWith('.')).toBe(false)
+      for (const file of pack.files) {
+        expect(file.filename).toMatch(plainName)
+        expect(file.filename.startsWith('.')).toBe(false)
+      }
+      expect(new Set(pack.files.map((file) => file.filename.toLowerCase())).size).toBe(pack.files.length)
+    }
+    for (const image of manifest.images) expect(image.filename).toMatch(plainName)
   })
 
   it('keeps every optional onboarding guide valid for on-demand import', () => {
@@ -111,27 +201,20 @@ describe('onboarding static assets', () => {
     expect(actual.sort()).toEqual([...referenced].sort())
   })
 
-  it('ships a rich English welcome guide focused on the starter files', () => {
+  it('ships one English welcome note that links every file of the sample project', () => {
     const english = readFileSync(resolve(dir, 'welcome.md'), 'utf8')
-    expect(english).toContain('# Welcome to Kition')
-    expect(english).toContain('![Kition](logo.png)')
-    expect(english).toContain('```mermaid')
-    expect(english).toContain('V_n = V_0(1 + r)^n')
-    expect(english).toContain('Template Center')
-    expect(english).toContain('Receipt OCR Table')
-    expect(english).toContain('[[Getting Started/Operations & Analytics/Restaurant Operations.ktable]]')
-    expect(english).toContain('Settings > Onboarding Guides')
-    expect(english).toContain('```text')
-    expect(english).toContain('| Capability | What it means | What to try |')
-    expect(english).toContain('> [!tip]')
-    expect(english).toContain('> [!note]')
-    expect(english).toContain('- [ ] Edit this page and save it.')
-    expect(english.split('\n').length).toBeGreaterThan(100)
-    expect(english).not.toContain('Contact Directory')
-    expect(english).toContain('[[Getting Started/Projects & Planning/Task Tracker.ktable]]')
-    expect(english).not.toContain('Workflow Examples/')
+    expect(english.startsWith('![Kition](logo.png)')).toBe(true)
+    expect(english).toMatch(/^# Welcome to Kition/m)
+    for (const filename of SAMPLE_PROJECT_FILES) {
+      expect(english).toContain(`[[Getting Started/Lantern Coffee/${filename}]]`)
+    }
+    expect(english).not.toContain('Template Center')
+    for (const folder of ['Projects & Planning', 'AI & Creative', 'Sales & Customer', 'Operations & Analytics']) {
+      expect(english).not.toContain(`[[Getting Started/${folder}/`)
+    }
+    // The only table it links is the sample project's.
+    expect(english).not.toMatch(/\[\[(?!Getting Started\/Lantern Coffee\/)[^\]]*\.ktable\]\]/)
     expect(english.toLowerCase()).not.toContain('workflow')
-    expect(english).not.toContain('Guides/Email Automation/')
 
     expect(readdirSync(dir).filter((name) => /^welcome\..+\.md$/.test(name))).toEqual([])
   })

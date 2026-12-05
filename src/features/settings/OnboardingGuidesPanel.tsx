@@ -6,16 +6,29 @@ import {
   useImportOnboardingGuides,
   type OnboardingGuideManifest,
 } from './useImportOnboardingGuides'
+import { useImportOnboardingPacks, type OnboardingPackImportStatus } from './useImportOnboardingPacks'
 import { DownloadIcon as Download, FolderCheckIcon as FolderCheck, LoaderCircleIcon as Loader2, RefreshCwIcon as RefreshCw, SparklesIcon as Sparkles, XIcon as X } from '@kition/tessera/icons/react'
 import { useTranslation } from '@/i18n'
 import { SettingsPaneHeader } from './primitives'
-import { ONBOARDING_GUIDE_MANIFEST_URL } from '@/features/onboarding/onboardingGuideManifest'
+import {
+  ONBOARDING_GUIDE_MANIFEST_URL,
+  fetchOnboardingManifest,
+  onboardingPackFolder,
+  onboardingPackImported,
+  type OnboardingManifest,
+} from '@/features/onboarding/public'
 import { readBundledAssetText } from '@/lib/bundledAssets'
 
 type LoadState =
   | { kind: 'loading' }
   | { kind: 'error'; message: string }
-  | { kind: 'ready'; manifest: OnboardingGuideManifest; items: WorkspaceDocumentTreeItem[]; rootPath: string }
+  | {
+    kind: 'ready'
+    manifest: OnboardingGuideManifest
+    packManifest: OnboardingManifest
+    items: WorkspaceDocumentTreeItem[]
+    rootPath: string
+  }
 
 export function OnboardingGuidesPanel({ onClose }: { onClose?: () => void } = {}) {
   const dialogRef = useDialogFocus<HTMLElement>()
@@ -25,12 +38,13 @@ export function OnboardingGuidesPanel({ onClose }: { onClose?: () => void } = {}
   const load = useCallback(async () => {
     setState({ kind: 'loading' })
     try {
-      const [manifest, ws] = await Promise.all([
+      const [manifest, packManifest, ws] = await Promise.all([
         readBundledAssetText(ONBOARDING_GUIDE_MANIFEST_URL)
           .then((text) => JSON.parse(text) as OnboardingGuideManifest),
+        fetchOnboardingManifest(),
         listWorkspaceDocuments(),
       ])
-      setState({ kind: 'ready', manifest, items: ws.items, rootPath: ws.root_path })
+      setState({ kind: 'ready', manifest, packManifest, items: ws.items, rootPath: ws.root_path })
     } catch (err) {
       setState({ kind: 'error', message: (err as Error).message || 'load failed' })
     }
@@ -117,9 +131,10 @@ function OnboardingGuidesPanelReady(props: {
   const { status, importSingle, importAll } = useImportOnboardingGuides(
     state.manifest, state.items, refreshWorkspace,
   )
+  const { status: packStatus, importPack } = useImportOnboardingPacks(state.packManifest, refreshWorkspace)
 
   const noWorkspace = !state.rootPath
-  const busy = status.kind === 'running'
+  const busy = status.kind === 'running' || packStatus.kind === 'running'
 
   return (
     <div className="settings-pane">
@@ -133,6 +148,53 @@ function OnboardingGuidesPanelReady(props: {
           {t('onboardingGuides.needWorkspace')}
         </div>
       ) : null}
+
+      <div className="mb-3 text-[13px] font-semibold uppercase text-muted-foreground">
+        {t('onboardingGuides.packs')}
+      </div>
+      <PackImportNotice status={packStatus} manifest={state.packManifest} />
+      <div className="mb-6 grid gap-3">
+        {state.packManifest.packs.map((pack) => {
+          const imported = onboardingPackImported(state.items, state.packManifest, pack)
+          const running = packStatus.kind === 'running' && packStatus.packId === pack.id
+          return (
+            <Card key={pack.id} data-testid={`onboarding-pack-${pack.id}`}>
+              <CardContent className="flex items-start justify-between gap-3 p-5">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium">{pack.name}</span>
+                    {imported ? (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700">
+                        <FolderCheck className="h-3 w-3" /> {t('onboardingGuides.imported')}
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                        {t('onboardingGuides.notImported')}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground line-clamp-2">{pack.summary}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {t('onboardingGuides.fileCount', { count: pack.files.length })}
+                  </p>
+                </div>
+                <Button
+                  onClick={() => void importPack(pack.id)}
+                  disabled={noWorkspace || busy}
+                  size="sm"
+                  variant={imported ? 'secondary' : 'primary'}
+                >
+                  {running
+                    ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> {t('onboardingGuides.importing')}</>
+                    : imported
+                      ? t('onboardingGuides.addMissing')
+                      : <><Download className="mr-2 h-4 w-4" /> {t('onboardingGuides.import')}</>}
+                </Button>
+              </CardContent>
+            </Card>
+          )
+        })}
+      </div>
 
       {status.kind === 'running' ? (
         <div className="mb-3 text-xs text-muted-foreground">
@@ -206,4 +268,22 @@ function OnboardingGuidesPanelReady(props: {
       </div>
     </div>
   )
+}
+
+function PackImportNotice({ status, manifest }: { status: OnboardingPackImportStatus; manifest: OnboardingManifest }) {
+  const { t } = useTranslation('settings')
+  if (status.kind !== 'done' && status.kind !== 'error') return null
+  const pack = manifest.packs.find((each) => each.id === status.packId)
+  if (!pack) return null
+  if (status.kind === 'error') {
+    return <div className="mb-3 text-sm text-red-600">{t('onboardingGuides.importFailed', { message: status.message })}</div>
+  }
+  const folder = onboardingPackFolder(manifest, pack)
+  const message = status.added === 0
+    ? t('onboardingGuides.packComplete', { name: pack.name, folder })
+    : [
+      t('onboardingGuides.packAdded', { count: status.added, folder }),
+      status.kept > 0 ? t('onboardingGuides.packKept', { count: status.kept }) : '',
+    ].filter(Boolean).join(' ')
+  return <div className="mb-3 text-sm text-muted-foreground" role="status">{message}</div>
 }

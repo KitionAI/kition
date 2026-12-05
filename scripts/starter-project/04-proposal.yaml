@@ -1,0 +1,311 @@
+kit: doc
+file: Loan proposal.docx
+try: Change the contingency line in the budget table to 12,000 and update the total
+# Each doc_run call starts with the caret at the start of the document, and the build tool sends
+# at most 40 steps in one call. So every 30 or so steps one step is saved (`as: sN`) and the next
+# step puts the caret back where it was (`select.range` from `$sN`), which also starts a new call.
+steps:
+  # Styles first: Caladea headings, Carlito body, Lantern green and amber.
+  - { command: spelling.proofing }
+  - { command: theme.fonts, params: { heading: Caladea, body: Carlito } }
+  - { command: page.margins, params: { top: 72, bottom: 72, left: 72, right: 72 } }
+  - { command: style.set, params: { style: Normal, chr: { size: 11 }, para: { spaceAfter: 8, lineSpacing: { rule: multiple, value: 1.15 } } } }
+  - { command: style.set, params: { style: Title, chr: { font: Caladea, size: 34, bold: true, spacing: 0, color: { Rgb: [31, 77, 58] } }, para: { spaceAfter: 4 } } }
+  - { command: style.set, params: { style: Subtitle, chr: { size: 13, italic: false, spacing: 0, color: { Rgb: [38, 34, 31] } }, para: { spaceAfter: 16, lineSpacing: { rule: multiple, value: 1.1 } } } }
+  - { command: style.set, params: { style: Heading 1, chr: { font: Caladea, size: 16, bold: true, color: { Rgb: [31, 77, 58] } }, para: { spaceBefore: 18, spaceAfter: 6, keepNext: true } } }
+  - { command: style.add, params: { name: Kicker, basedOn: Normal } }
+  - { command: style.set, params: { style: Kicker, chr: { size: 10, bold: true, spacing: 2, color: { Rgb: [200, 133, 30] } }, para: { spaceAfter: 6 } } }
+  - { command: style.add, params: { name: Figure, basedOn: Normal } }
+  - { command: style.set, params: { style: Figure, chr: { font: Caladea, size: 18, bold: true, color: { Rgb: [31, 77, 58] } }, para: { spaceAfter: 0, lineSpacing: { rule: multiple, value: 1 } } } }
+  - { command: style.add, params: { name: Figure Label, basedOn: Normal } }
+  - { command: style.set, params: { style: Figure Label, chr: { size: 9, color: { Rgb: [92, 84, 76] } }, para: { spaceAfter: 0, lineSpacing: { rule: multiple, value: 1 } } } }
+  - { command: style.add, params: { name: Byline, basedOn: Normal } }
+  - { command: style.set, params: { style: Byline, chr: { size: 9.5, color: { Rgb: [92, 84, 76] } }, para: { spaceBefore: 10, spaceAfter: 4 } } }
+
+  # Title block.
+  - { command: paragraph.style, params: { style: Kicker } }
+  - { command: text.insert, params: { text: LOAN PROPOSAL } }
+  - { command: text.newParagraph }
+  - { command: paragraph.style, params: { style: Title } }
+  - { command: text.insert, params: { text: Lantern Coffee } }
+  - { command: text.newParagraph }
+  - { command: paragraph.style, params: { style: Subtitle } }
+  - { command: text.insert, params: { text: "A request for a business loan of $60,000 to open a neighbourhood café and bakery counter at 14 Marlow Street." } }
+  - { command: text.newParagraph }
+  # Four key figures in a one-row table of cream cells.
+  - { command: table.insert, params: { rows: 1, cols: 4 } }
+  - { command: table.selectTable }
+  - { command: table.borders, params: { kind: none } }
+  - { command: table.borders, params: { kind: inside, width: 6, color: "FFFFFF" } }
+  - { command: table.shading, params: { color: "F4ECDF" } }
+  - { command: select.collapse }
+  - { command: table.cellMargins, params: { top: 8, bottom: 8, left: 10, right: 10 } }
+  - { command: paragraph.style, params: { style: Figure } }
+  - { command: text.insert, params: { text: "$$60,000" }, as: s1 }
+  - { command: select.range, params: { anchor: $s1.anchor, focus: $s1.focus } }
+  - { command: text.newParagraph }
+  - { command: paragraph.style, params: { style: Figure Label } }
+  - { command: text.insert, params: { text: Loan requested } }
+  - { command: text.tab }
+  - { command: paragraph.style, params: { style: Figure } }
+  - { command: text.insert, params: { text: "$$100,000" } }
+  - { command: text.newParagraph }
+  - { command: paragraph.style, params: { style: Figure Label } }
+  - { command: text.insert, params: { text: Opening budget } }
+  - { command: text.tab }
+  - { command: paragraph.style, params: { style: Figure } }
+  - { command: text.insert, params: { text: 13 March } }
+  - { command: text.newParagraph }
+  - { command: paragraph.style, params: { style: Figure Label } }
+  - { command: text.insert, params: { text: "Opening day, 2027" } }
+  - { command: text.tab }
+  - { command: paragraph.style, params: { style: Figure } }
+  - { command: text.insert, params: { text: Month 5 } }
+  - { command: text.newParagraph }
+  - { command: paragraph.style, params: { style: Figure Label } }
+  - { command: text.insert, params: { text: Forecast break-even } }
+  - { command: caret.docEnd }
+  - { command: paragraph.style, params: { style: Byline } }
+  - { command: text.insert, params: { text: "Prepared by Ana Ruiz, owner, with Priya Nair, accountant · December 2026" } }
+  - { command: text.newParagraph, as: s2 }
+  - { command: select.range, params: { anchor: $s2.anchor, focus: $s2.focus } }
+  - { command: paragraph.style, params: { style: Normal } }
+
+  # Summary.
+  - { command: paragraph.style, params: { style: Heading 1 } }
+  - { command: text.insert, params: { text: Summary } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "Lantern Coffee is a neighbourhood café and bakery counter that opens at 14 Marlow Street on Saturday 13 March 2027. It will serve good coffee, fresh pastries and simple breakfasts to the people who live and work around it. The opening costs come to $100,000. Ana Ruiz, the owner, is putting in $40,000 of her own money, and we ask the bank for a loan of $60,000 to cover the rest. Our forecast grows sales from $26,000 in the first month to $44,000 by month twelve and reaches break-even in month five." } }
+  - { command: text.newParagraph }
+
+  # The café.
+  - { command: paragraph.style, params: { style: Heading 1 } }
+  - { command: text.insert, params: { text: The café } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "The lease on 14 Marlow Street is signed on 4 January. The fit-out turns it into a café that is easy to stop at on the way to work and pleasant to sit in at the weekend." } }
+  - { command: text.newParagraph }
+  - { command: paragraph.bullets }
+  - { command: text.insert, params: { text: "Space: 84 m² (12 m × 7 m) with 28 seats, a counter along the back wall and a window bar on the street side." } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "Hours: Monday to Friday 7:00–18:00, Saturday and Sunday 8:00–17:00." } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "Menu: espresso $3.00, flat white $4.50, pour-over $5.00, butter croissant $3.75, cardamom bun $4.25, avocado toast $9.50 and granola bowl $8.00." } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "Opening offer: a free cardamom bun with any coffee on the opening weekend, 13–14 March." } }
+  - { command: text.newParagraph }
+  - { command: paragraph.bullets }
+  - { command: text.insert, params: { text: "The fit-out runs from 11 January to 19 February, the equipment is installed from 22 to 26 February, and the staff are hired by 26 February and trained from 1 to 5 March. Neighbours are invited to a soft opening on 6 March, a week before the doors open." } }
+  - { command: text.newParagraph }
+
+  # The market.
+  - { command: paragraph.style, params: { style: Heading 1 } }
+  - { command: text.insert, params: { text: The market }, as: s3 }
+  - { command: select.range, params: { anchor: $s3.anchor, focus: $s3.focus } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "Marlow Street is a residential street with small offices and shops at its corner, and it has no café of its own. People here walk to buy their bread and their coffee, so a café that opens at seven catches commuters on their way out and parents after the school run, while the weekend hours suit families and friends who want to sit for an hour." } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "Our customers are regulars, not passers-by. We will win them with coffee made with care, pastries baked every morning and a room that feels close to home. Mei Tanaka's lantern sign, menu and website give the café one clear look from the street to the cup." } }
+  - { command: text.newParagraph }
+
+  # Opening budget.
+  - { command: paragraph.style, params: { style: Heading 1 } }
+  - { command: text.insert, params: { text: Opening budget } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "The opening budget is $100,000. It covers everything up to the first day of trading; the running costs after that are paid from sales." } }
+  - { command: text.newParagraph }
+  - { command: table.insert, params: { rows: 8, cols: 3 } }
+  - { command: table.newStyle, params: { name: Lantern Table, wholeTable: { borders: false, size: 10.5 }, para: { spaceAfter: 0, lineSpacing: { rule: multiple, value: 1 } }, headerRow: { fill: "1F4D3A", color: "FFFFFF", bold: true }, bandedRows: { fill: "F4ECDF" }, lastRow: { bold: true, fill: "E8D9BF" }, apply: true } }
+  - { command: table.look, params: { headerRow: true, bandedRows: true, totalRow: true, firstColumn: false } }
+  - { command: table.cellMargins, params: { top: 4, bottom: 4, left: 8, right: 8 } }
+  - { command: text.insert, params: { text: Item } }
+  - { command: table.columnWidth, params: { width: 130 } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: What it pays for } }
+  - { command: table.columnWidth, params: { width: 248 } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "Amount ($)" } }
+  - { command: table.columnWidth, params: { width: 90 } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: Fit-out }, as: s4 }
+  - { command: select.range, params: { anchor: $s4.anchor, focus: $s4.focus } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "Counter, seating, lighting and plumbing" } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "48,000" } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: Equipment } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "Espresso machine, grinders and oven" } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "27,500" } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: Opening stock } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "Coffee, milk, flour, cups and packaging" } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "6,200" } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: Licences and permits } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "Food business, signage and music licences" } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "3,800" }, as: s5 }
+  - { command: select.range, params: { anchor: $s5.anchor, focus: $s5.focus } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: Marketing } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "Sign, menus, website, opening weekend" } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "4,500" } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: Contingency } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "Held back for surprises in the fit-out" } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "10,000" } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: Total } }
+  - { command: text.tab }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "100,000" } }
+  - { command: format.alignRight }
+  - { command: table.selectTable }
+  - { command: paragraph.spacing, params: { before: 0, after: 0 } }
+  - { command: paragraph.lineSpacing, params: { value: 1 } }
+  - { command: table.rowHeight, params: { height: 22, rule: atLeast } }
+  - { command: paragraph.keepNext, params: { value: true } }
+  - { command: select.collapse }
+  - { command: caret.docEnd, as: s6 }
+  - { command: select.range, params: { anchor: $s6.anchor, focus: $s6.focus } }
+  - { command: paragraph.spacing, params: { before: 12 } }
+  - { command: text.insert, params: { text: "The budget is funded by the owner and the loan:" } }
+  - { command: paragraph.keepNext, params: { value: true } }
+  - { command: text.newParagraph }
+  - { command: paragraph.spacing, params: { before: 0 } }
+  - { command: table.insert, params: { rows: 4, cols: 3 } }
+  - { command: table.style, params: { style: Lantern Table } }
+  - { command: table.look, params: { headerRow: true, bandedRows: true, totalRow: true, firstColumn: false } }
+  - { command: table.cellMargins, params: { top: 4, bottom: 4, left: 8, right: 8 } }
+  - { command: text.insert, params: { text: Source } }
+  - { command: table.columnWidth, params: { width: 288 } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "Amount ($)" } }
+  - { command: table.columnWidth, params: { width: 90 } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: Share } }
+  - { command: table.columnWidth, params: { width: 90 } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "Owner's investment (Ana Ruiz)" } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "40,000" } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "40%" }, as: s7 }
+  - { command: select.range, params: { anchor: $s7.anchor, focus: $s7.focus } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: Bank loan (this request) } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "60,000" } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "60%" } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: Total } }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "100,000" } }
+  - { command: format.alignRight }
+  - { command: text.tab }
+  - { command: text.insert, params: { text: "100%" } }
+  - { command: format.alignRight }
+  - { command: table.selectTable }
+  - { command: paragraph.spacing, params: { before: 0, after: 0 } }
+  - { command: paragraph.lineSpacing, params: { value: 1 } }
+  - { command: table.rowHeight, params: { height: 22, rule: atLeast } }
+  - { command: paragraph.keepNext, params: { value: true } }
+  - { command: select.collapse }
+  - { command: paragraph.keepNext, params: { value: false } }
+  - { command: caret.docEnd, as: s8 }
+  - { command: select.range, params: { anchor: $s8.anchor, focus: $s8.focus } }
+
+  # Forecast.
+  - { command: paragraph.style, params: { style: Heading 1 } }
+  - { command: text.insert, params: { text: Forecast } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "We forecast sales of $26,000 in the first month, growing steadily to $44,000 by month twelve as regulars come back and word spreads along the street. The monthly running costs are rent of $4,200, staff of $14,500 and utilities of $900, with supplies at 30% of sales." } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "On these figures the café covers all of its costs, including the loan repayments, from month five. Priya Nair has checked the forecast, and the full twelve-month budget is attached to this proposal." } }
+  - { command: text.newParagraph }
+
+  # Repayment.
+  - { command: paragraph.style, params: { style: Heading 1 } }
+  - { command: text.insert, params: { text: Repayment } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "We ask for the $60,000 over five years, repaid in equal monthly instalments from month six, once the café has passed break-even. The espresso machine, the oven and the rest of the equipment, $27,500 at cost, can stand as security, and Ana Ruiz will give a personal guarantee for the balance." } }
+  - { command: text.newParagraph }
+  - { command: text.insert, params: { text: "The contingency of $10,000 is held back for the fit-out; whatever is left of it stays in the business account as a cushion for the first months of trading." } }
+  - { command: text.newParagraph }
+
+  # The team.
+  - { command: paragraph.style, params: { style: Heading 1 } }
+  - { command: text.insert, params: { text: The team } }
+  - { command: text.newParagraph }
+  - { command: format.bold, params: { value: true } }
+  - { command: text.insert, params: { text: "Ana Ruiz, owner. " } }
+  - { command: format.bold, params: { value: false } }
+  - { command: text.insert, params: { text: "Ana runs the business, the money and the front of house, and puts in $40,000 of her own savings." } }
+  - { command: text.newParagraph }
+  - { command: format.bold, params: { value: true } }
+  - { command: text.insert, params: { text: "Tom Becker, head barista. " } }
+  - { command: format.bold, params: { value: false } }
+  - { command: text.insert, params: { text: "Tom sets the coffee menu, chooses the equipment and trains the staff before the opening." }, as: s9 }
+  - { command: select.range, params: { anchor: $s9.anchor, focus: $s9.focus } }
+  - { command: text.newParagraph }
+  - { command: format.bold, params: { value: true } }
+  - { command: text.insert, params: { text: "Mei Tanaka, designer. " } }
+  - { command: format.bold, params: { value: false } }
+  - { command: text.insert, params: { text: "Mei designed the lantern mark, the sign, the menu and the website." } }
+  - { command: text.newParagraph }
+  - { command: format.bold, params: { value: true } }
+  - { command: text.insert, params: { text: "Sam Okafor, fit-out contractor. " } }
+  - { command: format.bold, params: { value: false } }
+  - { command: text.insert, params: { text: "Sam builds the counter, the seating and the window bar between 11 January and 19 February." } }
+  - { command: text.newParagraph }
+  - { command: format.bold, params: { value: true } }
+  - { command: text.insert, params: { text: "Priya Nair, accountant. " } }
+  - { command: format.bold, params: { value: false } }
+  - { command: text.insert, params: { text: "Priya keeps the books, prepared the budget and the forecast, and reports to the bank every quarter." } }
+  - { command: text.newParagraph }
+  - { command: paragraph.spacing, params: { before: 14 } }
+  - { command: format.set, params: { props: { italic: true } } }
+  - { command: text.insert, params: { text: "Lantern Coffee · 14 Marlow Street · hello@lanterncoffee.example · lanterncoffee.example" }, as: s10 }
+
+  # Running header and footer, set last so their formatting stays out of the body.
+  - { command: select.range, params: { anchor: $s10.anchor, focus: $s10.focus } }
+  - { command: header.edit }
+  - { command: paragraph.tabs, params: { clear: [234, 468], set: [ { pos: 468, align: right } ] } }
+  - { command: format.set, params: { props: { font: Caladea, size: 9.5, bold: true, italic: false, spacing: 1.5, color: { Rgb: [31, 77, 58] } } } }
+  - { command: text.insert, params: { text: LANTERN COFFEE } }
+  - { command: format.set, params: { props: { font: Carlito, size: 9, bold: false, spacing: 0, color: { Rgb: [92, 84, 76] } } } }
+  - { command: text.insert, params: { text: "\tLoan proposal · $60,000" } }
+  - { command: paragraph.borders, params: { kind: bottom, width: 0.75, color: "E0A43A" } }
+  - { command: header.close }
+  - { command: footer.edit }
+  - { command: paragraph.tabs, params: { clear: [234, 468], set: [ { pos: 468, align: right } ] } }
+  - { command: format.set, params: { props: { font: Carlito, size: 8.5, bold: false, italic: false, color: { Rgb: [92, 84, 76] } } } }
+  - { command: text.insert, params: { text: "Good coffee, close to home.\tPage " } }
+  - { command: field.insert, params: { instr: PAGE, result: "1" } }
+  - { command: text.insert, params: { text: " of " } }
+  - { command: field.insert, params: { instr: NUMPAGES, result: "3" } }
+  - { command: header.close }
+  - { command: field.updateAll }

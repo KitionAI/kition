@@ -173,23 +173,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/features/settings/OnboardingGuidesPanel.tsx",
-    "to": "src/features/onboarding/onboardingGuideManifest.ts",
-    "unresolvedTo": "@/features/onboarding/onboardingGuideManifest",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/features/settings/useImportOnboardingGuides.ts",
     "to": "src/features/onboarding/onboardingGuideManifest.ts",
     "unresolvedTo": "@/features/onboarding/onboardingGuideManifest",

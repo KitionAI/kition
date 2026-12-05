@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern Coffee: good coffee, close to home</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Inter, sans-serif; color: #26221f; background: #f4ecdf; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 40px; }
+  nav { background: #1f4d3a; color: #f4ecdf; }
+  nav .wrap { display: flex; align-items: center; justify-content: space-between; height: 72px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 15px; letter-spacing: 3px; }
+  .links { display: flex; gap: 28px; font-size: 14px; color: #cfdcd3; }
+  .hero { background: #1f4d3a; color: #f4ecdf; padding: 40px 0 72px; }
+  .hero .wrap { display: flex; align-items: center; gap: 48px; }
+  .copy { flex: 1.4; }
+  .eyebrow { display: inline-block; padding: 7px 14px; border-radius: 999px; background: rgba(244,236,223,0.12); color: #e0a43a; font-size: 13px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; }
+  h1 { font-weight: 600; font-size: 64px; line-height: 1.05; margin: 22px 0 12px; letter-spacing: -1px; }
+  .tagline { font-size: 26px; font-style: italic; color: #f4ecdf; margin: 0 0 14px; }
+  .lede { font-size: 17px; line-height: 1.6; color: #cfdcd3; max-width: 500px; margin: 0 0 30px; }
+  .actions { display: flex; align-items: center; gap: 22px; }
+  .button { display: inline-block; padding: 15px 28px; border-radius: 12px; background: #f4ecdf; color: #1f4d3a; font-weight: 700; font-size: 16px; text-decoration: none; box-shadow: 0 10px 24px rgba(0,0,0,0.22); }
+  .when { font-size: 14px; color: #cfdcd3; line-height: 1.5; }
+  .when b { display: block; color: #f4ecdf; font-size: 15px; }
+  .art { flex: 1; display: flex; justify-content: center; }
+  .glow { width: 300px; height: 300px; border-radius: 50%; background: radial-gradient(circle, rgba(224,164,58,0.55) 0%, rgba(224,164,58,0.18) 45%, rgba(224,164,58,0) 70%); display: flex; align-items: center; justify-content: center; }
+  .offer { background: #e0a43a; color: #26221f; }
+  .offer .wrap { display: flex; align-items: center; justify-content: center; gap: 16px; padding-top: 18px; padding-bottom: 18px; font-size: 17px; }
+  .offer .tag { background: #26221f; color: #e0a43a; font-size: 12px; font-weight: 800; letter-spacing: 2px; padding: 6px 12px; border-radius: 999px; white-space: nowrap; }
+  section.block { padding: 64px 0 8px; }
+  .kicker { color: #c8553d; font-size: 13px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase; margin: 0 0 8px; }
+  h2 { font-size: 38px; font-weight: 600; color: #1f4d3a; margin: 0 0 28px; letter-spacing: -0.5px; }
+  .serve { display: flex; gap: 24px; }
+  .card { flex: 1; background: #fffaf2; border-radius: 20px; padding: 28px; box-shadow: 0 1px 0 rgba(38,34,31,0.06), 0 12px 30px rgba(31,77,58,0.08); }
+  .icon { width: 56px; height: 56px; border-radius: 16px; background: #1f4d3a; display: flex; align-items: center; justify-content: center; margin-bottom: 18px; }
+  .card h3 { font-size: 20px; margin: 0 0 8px; color: #1f4d3a; }
+  .card p { font-size: 15px; line-height: 1.55; color: #5a524b; margin: 0; }
+  .menu { background: #fffaf2; border-radius: 24px; padding: 36px 44px; display: flex; gap: 56px; box-shadow: 0 12px 30px rgba(31,77,58,0.08); }
+  .col { flex: 1; }
+  .col h3 { font-size: 13px; letter-spacing: 3px; text-transform: uppercase; color: #c8553d; margin: 0 0 14px; padding-bottom: 10px; border-bottom: 2px solid #1f4d3a; }
+  .item { display: flex; align-items: baseline; gap: 10px; padding: 9px 0; font-size: 17px; }
+  .item .name { font-weight: 600; }
+  .dots { flex: 1; border-bottom: 2px dotted #c9bba6; }
+  .price { font-variant-numeric: tabular-nums; font-weight: 700; color: #1f4d3a; }
+  .note { font-size: 14px; color: #5a524b; margin: 16px 0 0; }
+  .visit { display: flex; gap: 24px; }
+  .hours { flex: 1; background: #1f4d3a; color: #f4ecdf; border-radius: 20px; padding: 30px 32px; }
+  .hours h3, .where h3 { font-size: 13px; letter-spacing: 3px; text-transform: uppercase; margin: 0 0 18px; color: #e0a43a; }
+  .row { display: flex; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid rgba(244,236,223,0.18); font-size: 18px; }
+  .row b { font-variant-numeric: tabular-nums; white-space: nowrap; margin-left: 16px; }
+  .hours-note { font-size: 14px; line-height: 1.5; color: #cfdcd3; margin: 18px 0 0; }
+  .where { flex: 1.3; background: #fffaf2; border-radius: 20px; padding: 30px 32px; box-shadow: 0 12px 30px rgba(31,77,58,0.08); }
+  .where h3 { color: #c8553d; }
+  .where .address { font-size: 28px; font-weight: 600; color: #1f4d3a; margin: 0 0 6px; }
+  .where p { font-size: 15px; color: #5a524b; line-height: 1.55; margin: 0 0 16px; }
+  .map { height: 92px; border-radius: 14px; background: #e9dfcf; position: relative; overflow: hidden; }
+  .street { position: absolute; background: #fffaf2; }
+  .pin { position: absolute; left: 58%; top: 26px; width: 22px; height: 22px; border-radius: 50% 50% 50% 0; background: #c8553d; transform: rotate(-45deg); }
+  .pin-label { position: absolute; left: 58%; top: 56px; margin-left: -28px; font-size: 12px; font-weight: 700; color: #26221f; }
+  .street-name { position: absolute; left: calc(22% + 26px); top: 40px; font-size: 9px; font-weight: 800; letter-spacing: 2px; color: #8a7d6b; }
+  footer { background: #26221f; color: #cfc6b8; margin-top: 64px; }
+  footer .wrap { display: flex; align-items: center; justify-content: space-between; padding-top: 30px; padding-bottom: 30px; font-size: 14px; }
+  footer .brand { color: #f4ecdf; font-size: 13px; }
+  footer .contact { display: flex; gap: 24px; }
+  @media (max-width: 760px) {
+    .wrap { padding: 0 24px; }
+    nav .wrap { height: 60px; }
+    .links { display: none; }
+    .art { display: none; }
+    .hero { padding: 16px 0 36px; }
+    h1 { font-size: 46px; margin: 16px 0 8px; }
+    .tagline { font-size: 22px; }
+    .lede { font-size: 16px; margin-bottom: 24px; }
+    .offer .wrap { justify-content: flex-start; font-size: 15px; gap: 12px; padding-top: 14px; padding-bottom: 14px; }
+    section.block { padding-top: 48px; }
+    h2 { font-size: 32px; margin-bottom: 22px; }
+    .serve { flex-direction: column; gap: 14px; }
+    .card { display: flex; gap: 20px; padding: 22px; }
+    .icon { flex: none; margin: 0; }
+    .menu { padding: 26px 24px; gap: 28px; }
+    .item { font-size: 15px; }
+    .visit { flex-direction: column; gap: 16px; }
+    footer { margin-top: 48px; }
+    footer .wrap { flex-direction: column; align-items: flex-start; gap: 12px; }
+    footer .contact { flex-wrap: wrap; gap: 6px 20px; }
+  }
+</style>
+</head>
+<body>
+  <nav>
+    <div class="wrap">
+      <div class="brand">
+        <svg width="26" height="34" viewBox="0 0 26 34" aria-hidden="true"><path d="M7 8 A6 6 0 0 1 19 8" fill="none" stroke="#f4ecdf" stroke-width="2.2"/><rect x="5" y="7" width="16" height="4" rx="1.5" fill="#f4ecdf"/><rect x="4" y="11" width="18" height="19" rx="7" fill="#e0a43a" stroke="#f4ecdf" stroke-width="2"/><rect x="7" y="30" width="12" height="3" rx="1.2" fill="#f4ecdf"/></svg>
+        LANTERN COFFEE
+      </div>
+      <div class="links"><span>What we serve</span><span>Menu</span><span>Hours</span><span>Visit</span></div>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <div class="wrap">
+      <div class="copy">
+        <span class="eyebrow">Opening Saturday 13 March 2027</span>
+        <h1>Lantern Coffee</h1>
+        <p class="tagline">Good coffee, close to home.</p>
+        <p class="lede">A neighbourhood café and bakery counter on Marlow Street. Espresso and pour-over, cardamom buns from our own oven, and 28 seats to stay a while.</p>
+        <div class="actions">
+          <a class="button" href="#visit">Plan your visit</a>
+          <div class="when"><b>Doors open at 8:00</b>14 Marlow Street</div>
+        </div>
+      </div>
+      <div class="art">
+        <div class="glow">
+          <svg width="150" height="200" viewBox="0 0 150 200" role="img" aria-label="The Lantern Coffee lantern">
+            <path d="M47 46 A28 28 0 0 1 103 46" fill="none" stroke="#f4ecdf" stroke-width="9" stroke-linecap="round"/>
+            <rect x="38" y="40" width="74" height="18" rx="7" fill="#f4ecdf"/>
+            <rect x="30" y="58" width="90" height="112" rx="36" fill="#e0a43a" stroke="#f4ecdf" stroke-width="8"/>
+            <ellipse cx="75" cy="112" rx="22" ry="30" fill="#f6c76a"/>
+            <rect x="44" y="170" width="62" height="14" rx="6" fill="#f4ecdf"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="offer">
+    <div class="wrap"><span class="tag">OPENING WEEKEND</span><span><b>13–14 March:</b> a free cardamom bun with any coffee.</span></div>
+  </div>
+
+  <section class="block">
+    <div class="wrap">
+      <p class="kicker">What we serve</p>
+      <h2>Made here, every morning</h2>
+      <div class="serve">
+        <div class="card">
+          <div class="icon"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M5 11 H21 V19 A7 7 0 0 1 14 26 H12 A7 7 0 0 1 5 19 Z" fill="#f4ecdf"/><path d="M21 13 H23 A3.5 3.5 0 0 1 23 20 H21" fill="none" stroke="#f4ecdf" stroke-width="2.4"/><path d="M10 4 Q12 6 10 8 M15 4 Q17 6 15 8" fill="none" stroke="#e0a43a" stroke-width="2" stroke-linecap="round"/></svg></div>
+          <div>
+            <h3>Coffee</h3>
+            <p>Espresso, flat whites and lattes from a seasonal house blend, plus pour-over and cold brew from single origins.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="icon"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="16" r="10" fill="#e0a43a"/><path d="M15 16 m-5 0 a5 5 0 1 1 5 5" fill="none" stroke="#f4ecdf" stroke-width="2.2" stroke-linecap="round"/></svg></div>
+          <div>
+            <h3>Bakery counter</h3>
+            <p>Butter croissants and cardamom buns baked behind the counter every morning, until they run out.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="icon"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><path d="M4 14 H26 A11 11 0 0 1 4 14 Z" fill="#f4ecdf"/><circle cx="11" cy="11" r="3" fill="#e0a43a"/><circle cx="17" cy="10" r="3" fill="#c8553d"/><circle cx="22" cy="12" r="2.4" fill="#e0a43a"/></svg></div>
+          <div>
+            <h3>Breakfast</h3>
+            <p>Avocado toast on sourdough and a granola bowl with yoghurt and fruit, served all day at the window bar.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="menu">
+    <div class="wrap">
+      <p class="kicker">Menu</p>
+      <h2>Prices for opening day</h2>
+      <div class="menu">
+        <div class="col">
+          <h3>Coffee &amp; tea</h3>
+          <div class="item"><span class="name">Espresso</span><span class="dots"></span><span class="price">$3.00</span></div>
+          <div class="item"><span class="name">Flat white</span><span class="dots"></span><span class="price">$4.50</span></div>
+          <div class="item"><span class="name">Latte</span><span class="dots"></span><span class="price">$4.75</span></div>
+          <div class="item"><span class="name">Cold brew</span><span class="dots"></span><span class="price">$4.50</span></div>
+          <div class="item"><span class="name">Pour-over</span><span class="dots"></span><span class="price">$5.00</span></div>
+          <div class="item"><span class="name">Chai</span><span class="dots"></span><span class="price">$4.50</span></div>
+        </div>
+        <div class="col">
+          <h3>Bakery &amp; breakfast</h3>
+          <div class="item"><span class="name">Butter croissant</span><span class="dots"></span><span class="price">$3.75</span></div>
+          <div class="item"><span class="name">Cardamom bun</span><span class="dots"></span><span class="price">$4.25</span></div>
+          <div class="item"><span class="name">Avocado toast</span><span class="dots"></span><span class="price">$9.50</span></div>
+          <div class="item"><span class="name">Granola bowl</span><span class="dots"></span><span class="price">$8.00</span></div>
+          <p class="note">Opening weekend, 13–14 March: a cardamom bun is on us with any coffee.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="block" id="visit">
+    <div class="wrap">
+      <p class="kicker">Hours &amp; address</p>
+      <h2>Come by</h2>
+      <div class="visit">
+        <div class="hours">
+          <h3>Opening hours</h3>
+          <div class="row"><span>Monday to Friday</span><b>7:00–18:00</b></div>
+          <div class="row"><span>Saturday and Sunday</span><b>8:00–17:00</b></div>
+          <div class="row"><span>Opening day, 13 March</span><b>from 8:00</b></div>
+          <p class="hours-note">Neighbours are invited to a preview morning on Saturday 6 March.</p>
+        </div>
+        <div class="where">
+          <h3>Find us</h3>
+          <p class="address">14 Marlow Street</p>
+          <p>28 seats, a counter along the back wall and a window bar on the street side.</p>
+          <div class="map" role="img" aria-label="Map: Lantern Coffee on Marlow Street">
+            <div class="street" style="left:0;right:0;top:38px;height:14px"></div>
+            <div class="street" style="left:22%;top:0;bottom:0;width:12px"></div>
+            <div class="street" style="left:82%;top:0;bottom:0;width:12px"></div>
+            <div class="pin"></div>
+            <div class="pin-label">Lantern</div>
+            <div class="street-name">MARLOW STREET</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="wrap">
+      <div class="brand">LANTERN COFFEE</div>
+      <div class="contact"><span>lanterncoffee.example</span><span>hello@lanterncoffee.example</span><span>14 Marlow Street</span></div>
+    </div>
+  </footer>
+</body>
+</html>

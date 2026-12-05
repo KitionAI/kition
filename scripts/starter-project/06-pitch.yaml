@@ -1,0 +1,423 @@
+kit: slide
+file: Opening pitch.pptx
+try: Change the opening date on every slide to 20 March
+steps:
+  # Theme: the brand colours and fonts, a cream background, and a footer on the slide master
+  - { command: theme.colors, params: { colors: { dk1: "#26221f", lt1: "#ffffff", dk2: "#1f4d3a", lt2: "#f4ecdf", accent1: "#1f4d3a", accent2: "#e0a43a", accent3: "#c8553d", accent4: "#6f8f7e", accent5: "#b8a68a", accent6: "#26221f" } } }
+  - { command: theme.fonts, params: { major: Lora, minor: Inter } }
+  - { command: view.slideMaster, params: { master: 0, layout: null } }
+  - { command: shape.insert, params: { preset: rect, rect: [64, 494, 832, 1] } }
+  - { command: shape.fill, params: { color: "#d9ccb8" } }
+  - { command: shape.line, params: { none: true } }
+  - { command: textBox.insert, params: { rect: [56, 502, 400, 20], text: LANTERN COFFEE } }
+  - { command: format.fontSize, params: { size: 9 } }
+  - { command: format.bold, params: { on: true } }
+  - { command: format.spacing, params: { pt: 2 } }
+  - { command: format.color, params: { color: "#1f4d3a" } }
+  - { command: textBox.insert, params: { rect: [504, 502, 400, 20], text: "Opening pitch  ·  March 2027" } }
+  - { command: format.fontSize, params: { size: 9 } }
+  - { command: format.color, params: { color: "#8a7f72" } }
+  - { command: format.align, params: { align: right } }
+  - { command: view.closeMaster, params: {} }
+  - { command: slide.layout, params: { layout: blank, index: 0 } }
+  - { command: slide.background, params: { color: "#f4ecdf", all: true } }
+
+  # 1 - Cover
+  - { command: slide.background, params: { color: "#1f4d3a", index: 0 } }
+  - { command: slide.hideBackgroundGraphics, params: { hide: true }, at: &s1 { part: { slide: 1 } } }
+  - { command: shape.insert, params: { preset: ellipse, rect: [590, 110, 320, 320] }, at: *s1, as: halo }
+  - { command: shape.fill, params: { ids: [$halo.id], gradient: { stops: [[0, "#e0a43a"], [0.45, "#3d6a45"], [1, "#1f4d3a"]], kind: radial } }, at: *s1 }
+  - { command: shape.line, params: { ids: [$halo.id], none: true }, at: *s1 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [705, 96, 90, 84] }, at: *s1, as: handle }
+  - { command: shape.fill, params: { ids: [$handle.id], none: true }, at: *s1 }
+  - { command: shape.line, params: { ids: [$handle.id], color: "#f4ecdf", width: 8 }, at: *s1 }
+  - { command: shape.insert, params: { preset: trapezoid, rect: [692, 146, 116, 34] }, at: *s1, as: cap }
+  - { command: shape.insert, params: { preset: roundRect, rect: [682, 176, 136, 186], adj: [22000] }, at: *s1, as: body }
+  - { command: shape.fill, params: { ids: [$body.id], color: "#26221f" }, at: *s1 }
+  - { command: shape.line, params: { ids: [$body.id], color: "#f4ecdf", width: 5 }, at: *s1 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [716, 210, 68, 118] }, at: *s1, as: glow }
+  - { command: shape.fill, params: { ids: [$glow.id], color: "#e0a43a" }, at: *s1 }
+  - { command: shape.line, params: { ids: [$glow.id], none: true }, at: *s1 }
+  - { command: shape.effects, params: { ids: [$glow.id], glow: { color: "#e0a43a", radius: 16 } }, at: *s1 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [692, 358, 116, 22], adj: [50000] }, at: *s1, as: base }
+  - { command: shape.fill, params: { ids: [$cap.id, $base.id], color: "#f4ecdf" }, at: *s1 }
+  - { command: shape.line, params: { ids: [$cap.id, $base.id], none: true }, at: *s1 }
+  - { command: textBox.insert, params: { rect: [56, 168, 560, 72], text: LANTERN COFFEE }, at: *s1, as: name }
+  - { command: format.fontName, params: { ids: [$name.id], family: Lora }, at: *s1 }
+  - { command: format.fontSize, params: { ids: [$name.id], size: 50 }, at: *s1 }
+  - { command: format.bold, params: { ids: [$name.id], on: true }, at: *s1 }
+  - { command: format.color, params: { ids: [$name.id], color: "#f4ecdf" }, at: *s1 }
+  - { command: textBox.insert, params: { rect: [56, 240, 560, 44], text: "Good coffee, close to home." }, at: *s1, as: tagline }
+  - { command: format.fontName, params: { ids: [$tagline.id], family: Lora }, at: *s1 }
+  - { command: format.fontSize, params: { ids: [$tagline.id], size: 26 }, at: *s1 }
+  - { command: format.italic, params: { ids: [$tagline.id], on: true }, at: *s1 }
+  - { command: format.color, params: { ids: [$tagline.id], color: "#e0a43a" }, at: *s1 }
+  - { command: shape.insert, params: { preset: rect, rect: [64, 302, 56, 4] }, at: *s1, as: rule }
+  - { command: shape.fill, params: { ids: [$rule.id], color: "#e0a43a" }, at: *s1 }
+  - { command: shape.line, params: { ids: [$rule.id], none: true }, at: *s1 }
+  - { command: textBox.insert, params: { rect: [56, 318, 560, 30], text: "Opening pitch  ·  March 2027" }, at: *s1, as: occasion }
+  - { command: format.fontSize, params: { ids: [$occasion.id], size: 17 }, at: *s1 }
+  - { command: format.color, params: { ids: [$occasion.id], color: "#f4ecdf" }, at: *s1 }
+  - { command: textBox.insert, params: { rect: [56, 470, 560, 22], text: "Ana Ruiz, owner  ·  14 Marlow Street  ·  lanterncoffee.example" }, at: *s1, as: byline }
+  - { command: format.fontSize, params: { ids: [$byline.id], size: 11 }, at: *s1 }
+  - { command: format.color, params: { ids: [$byline.id], color: "#a9c1b4" }, at: *s1 }
+  - { command: slide.notes, params: { index: 0, text: "Thank you for making the time. I'm Ana Ruiz, and Lantern Coffee is the neighbourhood café and bakery counter I am opening at 14 Marlow Street on Saturday 13 March 2027. In one line: good coffee, close to home." } }
+
+  # 2 - The idea
+  - { command: slide.new, params: { layout: blank, at: 1 } }
+  - { command: textBox.insert, params: { rect: [56, 38, 600, 22], text: THE IDEA }, at: &s2 { part: { slide: 2 } }, as: i_eyebrow }
+  - { command: textBox.insert, params: { rect: [56, 60, 848, 52], text: "A neighbourhood café with a bakery counter" }, at: *s2, as: i_title }
+  - { command: shape.insert, params: { preset: roundRect, rect: [64, 146, 264, 318], adj: [5000] }, at: *s2, as: i_c1 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [348, 146, 264, 318], adj: [5000] }, at: *s2, as: i_c2 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [632, 146, 264, 318], adj: [5000] }, at: *s2, as: i_c3 }
+  - { command: shape.fill, params: { ids: [$i_c1.id, $i_c2.id, $i_c3.id], color: "#fffaf3" }, at: *s2 }
+  - { command: shape.line, params: { ids: [$i_c1.id, $i_c2.id, $i_c3.id], none: true }, at: *s2 }
+  - { command: shape.effects, params: { ids: [$i_c1.id, $i_c2.id, $i_c3.id], shadow: { color: "#b8a68a", blur: 14, dist: 3, dir: 90 } }, at: *s2 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [88, 172, 52, 52], text: "1" }, at: *s2, as: i_n1 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [372, 172, 52, 52], text: "2" }, at: *s2, as: i_n2 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [656, 172, 52, 52], text: "3" }, at: *s2, as: i_n3 }
+  - { command: shape.fill, params: { ids: [$i_n1.id, $i_n3.id], color: "#1f4d3a" }, at: *s2 }
+  - { command: shape.fill, params: { ids: [$i_n2.id], color: "#e0a43a" }, at: *s2 }
+  - { command: shape.line, params: { ids: [$i_n1.id, $i_n2.id, $i_n3.id], none: true }, at: *s2 }
+  - { command: format.color, params: { ids: [$i_n1.id, $i_n3.id], color: "#f4ecdf" }, at: *s2 }
+  - { command: format.color, params: { ids: [$i_n2.id], color: "#26221f" }, at: *s2 }
+  - { command: textBox.insert, params: { rect: [80, 244, 236, 34], text: Coffee done properly }, at: *s2, as: i_h1 }
+  - { command: textBox.insert, params: { rect: [364, 244, 236, 34], text: A real bakery counter }, at: *s2, as: i_h2 }
+  - { command: textBox.insert, params: { rect: [648, 244, 236, 34], text: A room for the street }, at: *s2, as: i_h3 }
+  - { command: textBox.insert, params: { rect: [80, 284, 236, 160], text: "Espresso, flat whites, pour-over and cold brew, made by head barista Tom Becker." }, at: *s2, as: i_b1 }
+  - { command: textBox.insert, params: { rect: [364, 284, 236, 160], text: "Butter croissants and cardamom buns every morning; avocado toast and granola bowls all day." }, at: *s2, as: i_b2 }
+  - { command: textBox.insert, params: { rect: [648, 284, 236, 160], text: "28 seats, a window bar on the street side, and open seven days a week." }, at: *s2, as: i_b3 }
+  - { command: shape.insert, params: { preset: rect, rect: [88, 404, 216, 1] }, at: *s2, as: i_r1 }
+  - { command: shape.insert, params: { preset: rect, rect: [372, 404, 216, 1] }, at: *s2, as: i_r2 }
+  - { command: shape.insert, params: { preset: rect, rect: [656, 404, 216, 1] }, at: *s2, as: i_r3 }
+  - { command: shape.fill, params: { ids: [$i_r1.id, $i_r2.id, $i_r3.id], color: "#e6dccb" }, at: *s2 }
+  - { command: shape.line, params: { ids: [$i_r1.id, $i_r2.id, $i_r3.id], none: true }, at: *s2 }
+  - { command: textBox.insert, params: { rect: [80, 414, 236, 28], text: "Espresso from $3.00" }, at: *s2, as: i_f1 }
+  - { command: textBox.insert, params: { rect: [364, 414, 236, 28], text: "Baked here every morning" }, at: *s2, as: i_f2 }
+  - { command: textBox.insert, params: { rect: [648, 414, 236, 28], text: "Open from 7:00 on weekdays" }, at: *s2, as: i_f3 }
+  - { command: format.fontSize, params: { ids: [$i_f1.id, $i_f2.id, $i_f3.id], size: 14 }, at: *s2 }
+  - { command: format.bold, params: { ids: [$i_f1.id, $i_f2.id, $i_f3.id], on: true }, at: *s2 }
+  - { command: format.color, params: { ids: [$i_f1.id, $i_f2.id, $i_f3.id], color: "#1f4d3a" }, at: *s2 }
+  - { command: format.fontSize, params: { ids: [$i_eyebrow.id], size: 12 }, at: *s2 }
+  - { command: format.bold, params: { ids: [$i_eyebrow.id], on: true }, at: *s2 }
+  - { command: format.spacing, params: { ids: [$i_eyebrow.id], pt: 3 }, at: *s2 }
+  - { command: format.color, params: { ids: [$i_eyebrow.id], color: "#1f4d3a" }, at: *s2 }
+  - { command: format.fontName, params: { ids: [$i_title.id, $i_n1.id, $i_n2.id, $i_n3.id, $i_h1.id, $i_h2.id, $i_h3.id], family: Lora }, at: *s2 }
+  - { command: format.bold, params: { ids: [$i_title.id, $i_n1.id, $i_n2.id, $i_n3.id, $i_h1.id, $i_h2.id, $i_h3.id], on: true }, at: *s2 }
+  - { command: format.fontSize, params: { ids: [$i_title.id], size: 30 }, at: *s2 }
+  - { command: format.color, params: { ids: [$i_title.id, $i_h1.id, $i_h2.id, $i_h3.id], color: "#26221f" }, at: *s2 }
+  - { command: format.fontSize, params: { ids: [$i_n1.id, $i_n2.id, $i_n3.id], size: 22 }, at: *s2 }
+  - { command: format.fontSize, params: { ids: [$i_h1.id, $i_h2.id, $i_h3.id], size: 20 }, at: *s2 }
+  - { command: format.fontSize, params: { ids: [$i_b1.id, $i_b2.id, $i_b3.id], size: 16 }, at: *s2 }
+  - { command: format.color, params: { ids: [$i_b1.id, $i_b2.id, $i_b3.id], color: "#4a433d" }, at: *s2 }
+  - { command: format.lineSpacing, params: { ids: [$i_b1.id, $i_b2.id, $i_b3.id], lines: 1.25 }, at: *s2 }
+  - { command: slide.notes, params: { index: 1, text: "Three things make Lantern Coffee: coffee made with care, a bakery counter that is busy from the first hour, and a room people want to sit in." } }
+
+  # 3 - The place
+  - { command: slide.new, params: { layout: blank, at: 2 } }
+  - { command: textBox.insert, params: { rect: [56, 38, 600, 22], text: THE PLACE }, at: &s3 { part: { slide: 3 } }, as: p_eyebrow }
+  - { command: textBox.insert, params: { rect: [56, 60, 848, 52], text: "84 m² on Marlow Street, with room for 28" }, at: *s3, as: p_title }
+  - { command: shape.insert, params: { preset: rect, rect: [64, 146, 432, 252] }, at: *s3, as: p_room }
+  - { command: shape.fill, params: { ids: [$p_room.id], color: "#fffaf3" }, at: *s3 }
+  - { command: shape.line, params: { ids: [$p_room.id], color: "#26221f", width: 3 }, at: *s3 }
+  - { command: shape.insert, params: { preset: rect, rect: [76, 158, 300, 30], text: Counter }, at: *s3, as: p_counter }
+  - { command: shape.fill, params: { ids: [$p_counter.id], color: "#1f4d3a" }, at: *s3 }
+  - { command: shape.insert, params: { preset: rect, rect: [92, 380, 300, 12] }, at: *s3, as: p_bar }
+  - { command: shape.fill, params: { ids: [$p_bar.id], color: "#e0a43a" }, at: *s3 }
+  - { command: shape.insert, params: { preset: rect, rect: [420, 395, 52, 6] }, at: *s3, as: p_door }
+  - { command: shape.fill, params: { ids: [$p_door.id], color: "#fffaf3" }, at: *s3 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [104, 220, 32, 32] }, at: *s3, as: p_t1 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [184, 220, 32, 32] }, at: *s3, as: p_t2 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [264, 220, 32, 32] }, at: *s3, as: p_t3 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [104, 292, 32, 32] }, at: *s3, as: p_t4 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [184, 292, 32, 32] }, at: *s3, as: p_t5 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [264, 292, 32, 32] }, at: *s3, as: p_t6 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [356, 216, 100, 40], adj: [12000] }, at: *s3, as: p_t7 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [356, 288, 100, 40], adj: [12000] }, at: *s3, as: p_t8 }
+  - { command: shape.fill, params: { ids: [$p_t1.id, $p_t2.id, $p_t3.id, $p_t4.id, $p_t5.id, $p_t6.id, $p_t7.id, $p_t8.id], color: "#b8a68a" }, at: *s3 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [104, 360, 12, 12] }, at: *s3, as: p_s1 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [140, 360, 12, 12] }, at: *s3, as: p_s2 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [176, 360, 12, 12] }, at: *s3, as: p_s3 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [212, 360, 12, 12] }, at: *s3, as: p_s4 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [248, 360, 12, 12] }, at: *s3, as: p_s5 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [284, 360, 12, 12] }, at: *s3, as: p_s6 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [320, 360, 12, 12] }, at: *s3, as: p_s7 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [356, 360, 12, 12] }, at: *s3, as: p_s8 }
+  - { command: shape.fill, params: { ids: [$p_s1.id, $p_s2.id, $p_s3.id, $p_s4.id, $p_s5.id, $p_s6.id, $p_s7.id, $p_s8.id], color: "#6f8f7e" }, at: *s3 }
+  - { command: shape.line, params: { ids: [$p_counter.id, $p_bar.id, $p_door.id, $p_t1.id, $p_t2.id, $p_t3.id, $p_t4.id, $p_t5.id, $p_t6.id, $p_t7.id, $p_t8.id, $p_s1.id, $p_s2.id, $p_s3.id, $p_s4.id, $p_s5.id, $p_s6.id, $p_s7.id, $p_s8.id], none: true }, at: *s3 }
+  - { command: format.fontSize, params: { ids: [$p_counter.id], size: 11 }, at: *s3 }
+  - { command: format.bold, params: { ids: [$p_counter.id], on: true }, at: *s3 }
+  - { command: format.color, params: { ids: [$p_counter.id], color: "#f4ecdf" }, at: *s3 }
+  - { command: textBox.insert, params: { rect: [56, 402, 448, 20], text: "12 m  ×  7 m  ·  counter on the back wall  ·  window bar and door on the street" }, at: *s3, as: p_dims }
+  - { command: format.fontSize, params: { ids: [$p_dims.id], size: 11 }, at: *s3 }
+  - { command: format.color, params: { ids: [$p_dims.id], color: "#6b6259" }, at: *s3 }
+  - { command: textBox.insert, params: { rect: [552, 146, 344, 20], text: ADDRESS }, at: *s3, as: p_l1 }
+  - { command: textBox.insert, params: { rect: [552, 166, 344, 52], text: 14 Marlow Street }, at: *s3, as: p_v1 }
+  - { command: textBox.insert, params: { rect: [552, 228, 344, 20], text: SPACE }, at: *s3, as: p_l2 }
+  - { command: textBox.insert, params: { rect: [552, 248, 344, 52], text: "84 m²  ·  28 seats" }, at: *s3, as: p_v2 }
+  - { command: textBox.insert, params: { rect: [552, 310, 344, 20], text: HOURS }, at: *s3, as: p_l3 }
+  - { command: textBox.insert, params: { rect: [552, 330, 344, 52], text: "Mon–Fri 7:00–18:00\nSat–Sun 8:00–17:00" }, at: *s3, as: p_v3 }
+  - { command: textBox.insert, params: { rect: [552, 392, 344, 20], text: OPENING DAY }, at: *s3, as: p_l4 }
+  - { command: textBox.insert, params: { rect: [552, 412, 344, 52], text: "Saturday 13 March 2027, 8:00" }, at: *s3, as: p_v4 }
+  - { command: format.fontSize, params: { ids: [$p_eyebrow.id], size: 12 }, at: *s3 }
+  - { command: format.fontSize, params: { ids: [$p_l1.id, $p_l2.id, $p_l3.id, $p_l4.id], size: 10 }, at: *s3 }
+  - { command: format.bold, params: { ids: [$p_eyebrow.id, $p_l1.id, $p_l2.id, $p_l3.id, $p_l4.id], on: true }, at: *s3 }
+  - { command: format.spacing, params: { ids: [$p_eyebrow.id, $p_l1.id, $p_l2.id, $p_l3.id, $p_l4.id], pt: 3 }, at: *s3 }
+  - { command: format.color, params: { ids: [$p_eyebrow.id, $p_l1.id, $p_l2.id, $p_l3.id, $p_l4.id], color: "#1f4d3a" }, at: *s3 }
+  - { command: format.fontName, params: { ids: [$p_title.id], family: Lora }, at: *s3 }
+  - { command: format.fontSize, params: { ids: [$p_title.id], size: 30 }, at: *s3 }
+  - { command: format.bold, params: { ids: [$p_title.id], on: true }, at: *s3 }
+  - { command: format.color, params: { ids: [$p_title.id, $p_v1.id, $p_v2.id, $p_v3.id, $p_v4.id], color: "#26221f" }, at: *s3 }
+  - { command: format.fontSize, params: { ids: [$p_v1.id, $p_v2.id, $p_v3.id, $p_v4.id], size: 17 }, at: *s3 }
+  - { command: slide.notes, params: { index: 2, text: "The lease is signed on 4 January. Sam Okafor's team does the fit-out from 11 January to 19 February: the counter along the back wall, the window bar, and the seating." } }
+
+  # 4 - The menu
+  - { command: slide.new, params: { layout: blank, at: 3 } }
+  - { command: textBox.insert, params: { rect: [56, 38, 600, 22], text: THE MENU }, at: &s4 { part: { slide: 4 } }, as: m_eyebrow }
+  - { command: textBox.insert, params: { rect: [56, 60, 848, 52], text: "A short menu, priced for every day" }, at: *s4, as: m_title }
+  - command: table.insert
+    params:
+      rows: 7
+      cols: 2
+      rect: [64, 146, 400, 318]
+      data:
+        - [Coffee, Price]
+        - [Espresso, "$$3.00"]
+        - [Flat white, "$$4.50"]
+        - [Latte, "$$4.75"]
+        - [Cold brew, "$$4.50"]
+        - [Pour-over, "$$5.00"]
+        - [Chai, "$$4.50"]
+    at: *s4
+    as: menu
+  - { command: table.style, params: { id: $menu.id, style: none }, at: *s4 }
+  - { command: table.cellFill, params: { id: $menu.id, color: "#fffaf3" }, at: *s4 }
+  - { command: table.cellFill, params: { id: $menu.id, color: "#1f4d3a", cells: [[0, 0], [0, 1]] }, at: *s4 }
+  - { command: table.border, params: { id: $menu.id, edges: insideH, color: "#e6dccb", width: 1 }, at: *s4 }
+  - { command: table.cellFormat, params: { id: $menu.id, anchor: center, margins: [18, 18, 4, 4] }, at: *s4 }
+  - { command: table.columnWidth, params: { id: $menu.id, col: 0, width: 290 }, at: *s4 }
+  - { command: table.columnWidth, params: { id: $menu.id, col: 1, width: 110 }, at: *s4 }
+  - { command: format.fontSize, params: { ids: [$menu.id], size: 16 }, at: *s4 }
+  - { command: format.color, params: { ids: [$menu.id], color: "#26221f" }, at: *s4 }
+  # cell selections last only within one step that has `at`, so go to the slide and select there
+  - { command: slide.go, params: { index: 3 } }
+  - { command: table.selectCells, params: { id: $menu.id, from: [0, 1], to: [6, 1] } }
+  - { command: format.align, params: { align: right } }
+  - { command: table.selectCells, params: { id: $menu.id, from: [0, 0], to: [0, 1] } }
+  - { command: format.bold, params: { on: true } }
+  - { command: format.color, params: { color: "#f4ecdf" } }
+  - { command: shape.insert, params: { preset: roundRect, rect: [496, 146, 192, 151], adj: [6000] }, at: *s4, as: m_c1 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [704, 146, 192, 151], adj: [6000] }, at: *s4, as: m_c2 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [496, 313, 192, 151], adj: [6000] }, at: *s4, as: m_c3 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [704, 313, 192, 151], adj: [6000] }, at: *s4, as: m_c4 }
+  - { command: shape.fill, params: { ids: [$m_c1.id, $m_c2.id, $m_c3.id, $m_c4.id], color: "#fffaf3" }, at: *s4 }
+  - { command: shape.line, params: { ids: [$m_c1.id, $m_c2.id, $m_c3.id, $m_c4.id], none: true }, at: *s4 }
+  - { command: shape.effects, params: { ids: [$m_c1.id, $m_c2.id, $m_c3.id, $m_c4.id], shadow: { color: "#b8a68a", blur: 14, dist: 3, dir: 90 } }, at: *s4 }
+  - { command: textBox.insert, params: { rect: [506, 160, 172, 30], text: Butter croissant }, at: *s4, as: m_n1 }
+  - { command: textBox.insert, params: { rect: [714, 160, 172, 30], text: Cardamom bun }, at: *s4, as: m_n2 }
+  - { command: textBox.insert, params: { rect: [506, 327, 172, 30], text: Avocado toast }, at: *s4, as: m_n3 }
+  - { command: textBox.insert, params: { rect: [714, 327, 172, 30], text: Granola bowl }, at: *s4, as: m_n4 }
+  - { command: textBox.insert, params: { rect: [506, 190, 172, 44], text: Baked here every morning }, at: *s4, as: m_d1 }
+  - { command: textBox.insert, params: { rect: [714, 190, 172, 44], text: "Free with any coffee on opening weekend" }, at: *s4, as: m_d2 }
+  - { command: textBox.insert, params: { rect: [506, 357, 172, 44], text: Served all day }, at: *s4, as: m_d3 }
+  - { command: textBox.insert, params: { rect: [714, 357, 172, 44], text: Breakfast and lunch }, at: *s4, as: m_d4 }
+  - { command: textBox.insert, params: { rect: [506, 244, 172, 40], text: "$$3.75" }, at: *s4, as: m_p1 }
+  - { command: textBox.insert, params: { rect: [714, 244, 172, 40], text: "$$4.25" }, at: *s4, as: m_p2 }
+  - { command: textBox.insert, params: { rect: [506, 411, 172, 40], text: "$$9.50" }, at: *s4, as: m_p3 }
+  - { command: textBox.insert, params: { rect: [714, 411, 172, 40], text: "$$8.00" }, at: *s4, as: m_p4 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [790, 254, 92, 24], adj: [50000], text: OPENING OFFER }, at: *s4, as: m_offer }
+  - { command: shape.fill, params: { ids: [$m_offer.id], color: "#e0a43a" }, at: *s4 }
+  - { command: shape.line, params: { ids: [$m_offer.id], none: true }, at: *s4 }
+  - { command: format.margins, params: { ids: [$m_offer.id], left: 0, right: 0, top: 0, bottom: 0 }, at: *s4 }
+  - { command: format.fontSize, params: { ids: [$m_offer.id], size: 8 }, at: *s4 }
+  - { command: format.color, params: { ids: [$m_offer.id], color: "#26221f" }, at: *s4 }
+  - { command: format.fontSize, params: { ids: [$m_eyebrow.id], size: 12 }, at: *s4 }
+  - { command: format.bold, params: { ids: [$m_eyebrow.id, $m_offer.id], on: true }, at: *s4 }
+  - { command: format.spacing, params: { ids: [$m_eyebrow.id], pt: 3 }, at: *s4 }
+  - { command: format.spacing, params: { ids: [$m_offer.id], pt: 1 }, at: *s4 }
+  - { command: format.color, params: { ids: [$m_eyebrow.id, $m_p1.id, $m_p2.id, $m_p3.id, $m_p4.id], color: "#1f4d3a" }, at: *s4 }
+  - { command: format.fontName, params: { ids: [$m_title.id, $m_n1.id, $m_n2.id, $m_n3.id, $m_n4.id, $m_p1.id, $m_p2.id, $m_p3.id, $m_p4.id], family: Lora }, at: *s4 }
+  - { command: format.bold, params: { ids: [$m_title.id, $m_n1.id, $m_n2.id, $m_n3.id, $m_n4.id, $m_p1.id, $m_p2.id, $m_p3.id, $m_p4.id], on: true }, at: *s4 }
+  - { command: format.fontSize, params: { ids: [$m_title.id], size: 30 }, at: *s4 }
+  - { command: format.color, params: { ids: [$m_title.id, $m_n1.id, $m_n2.id, $m_n3.id, $m_n4.id], color: "#26221f" }, at: *s4 }
+  - { command: format.fontSize, params: { ids: [$m_n1.id, $m_n2.id, $m_n3.id, $m_n4.id], size: 18 }, at: *s4 }
+  - { command: format.fontSize, params: { ids: [$m_d1.id, $m_d2.id, $m_d3.id, $m_d4.id], size: 12 }, at: *s4 }
+  - { command: format.color, params: { ids: [$m_d1.id, $m_d2.id, $m_d3.id, $m_d4.id], color: "#6b6259" }, at: *s4 }
+  - { command: format.fontSize, params: { ids: [$m_p1.id, $m_p2.id, $m_p3.id, $m_p4.id], size: 26 }, at: *s4 }
+  - { command: slide.notes, params: { index: 3, text: "Ten items, all in US dollars. The cardamom bun is the signature: on opening weekend it is free with any coffee." } }
+
+  # 5 - The opening budget
+  - { command: slide.new, params: { layout: blank, at: 4 } }
+  - { command: textBox.insert, params: { rect: [56, 38, 600, 22], text: THE OPENING BUDGET }, at: &s5 { part: { slide: 5 } }, as: b_eyebrow }
+  - { command: textBox.insert, params: { rect: [56, 60, 848, 52], text: "$$100,000 to open the doors" }, at: *s5, as: b_title }
+  - command: chart.insert
+    params:
+      type: bar
+      rect: [56, 140, 556, 340]
+      categories: ["Licences and permits  $3,800", "Marketing  $4,500", "Opening stock  $6,200", "Contingency  $10,000", "Equipment  $27,500", "Fit-out  $48,000"]
+      series:
+        - { name: Opening budget, values: [3800, 4500, 6200, 10000, 27500, 48000], color: "#1f4d3a" }
+    at: *s5
+    as: b_chart
+  - { command: chart.options, params: { id: $b_chart.id, title: null, legend: null, dataLabels: false, gridlines: false, gapWidth: 50 }, at: *s5 }
+  - { command: drawing.chart, params: { id: $b_chart.id, yAxis: { hidden: true } }, at: *s5 }
+  - { command: format.fontSize, params: { ids: [$b_chart.id], size: 13 }, at: *s5 }
+  - { command: format.color, params: { ids: [$b_chart.id], color: "#26221f" }, at: *s5 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [636, 140, 260, 340], adj: [5000] }, at: *s5, as: b_card }
+  - { command: shape.fill, params: { ids: [$b_card.id], color: "#fffaf3" }, at: *s5 }
+  - { command: shape.line, params: { ids: [$b_card.id], none: true }, at: *s5 }
+  - { command: shape.effects, params: { ids: [$b_card.id], shadow: { color: "#b8a68a", blur: 14, dist: 3, dir: 90 } }, at: *s5 }
+  - { command: textBox.insert, params: { rect: [652, 154, 228, 20], text: FUNDED BY }, at: *s5, as: b_fund }
+  - command: chart.insert
+    params:
+      type: doughnut
+      rect: [666, 176, 200, 180]
+      categories: [Bank loan, Owner]
+      series:
+        - { name: Funding, values: [60000, 40000] }
+    at: *s5
+    as: b_split
+  - { command: chart.options, params: { id: $b_split.id, title: null, legend: null, dataLabels: false, colors: ["#e0a43a", "#1f4d3a"] }, at: *s5 }
+  - { command: shape.insert, params: { preset: rect, rect: [660, 376, 12, 12] }, at: *s5, as: b_k1 }
+  - { command: shape.insert, params: { preset: rect, rect: [660, 428, 12, 12] }, at: *s5, as: b_k2 }
+  - { command: shape.fill, params: { ids: [$b_k1.id], color: "#e0a43a" }, at: *s5 }
+  - { command: shape.fill, params: { ids: [$b_k2.id], color: "#1f4d3a" }, at: *s5 }
+  - { command: shape.line, params: { ids: [$b_k1.id, $b_k2.id], none: true }, at: *s5 }
+  - { command: textBox.insert, params: { rect: [676, 366, 210, 30], text: "$$60,000  ·  60%" }, at: *s5, as: b_a1 }
+  - { command: textBox.insert, params: { rect: [676, 392, 210, 20], text: Bank loan }, at: *s5, as: b_t1 }
+  - { command: textBox.insert, params: { rect: [676, 418, 210, 30], text: "$$40,000  ·  40%" }, at: *s5, as: b_a2 }
+  - { command: textBox.insert, params: { rect: [676, 444, 210, 20], text: "Owner, Ana Ruiz" }, at: *s5, as: b_t2 }
+  - { command: format.fontSize, params: { ids: [$b_eyebrow.id], size: 12 }, at: *s5 }
+  - { command: format.fontSize, params: { ids: [$b_fund.id], size: 10 }, at: *s5 }
+  - { command: format.bold, params: { ids: [$b_eyebrow.id, $b_fund.id], on: true }, at: *s5 }
+  - { command: format.spacing, params: { ids: [$b_eyebrow.id, $b_fund.id], pt: 3 }, at: *s5 }
+  - { command: format.color, params: { ids: [$b_eyebrow.id, $b_fund.id], color: "#1f4d3a" }, at: *s5 }
+  - { command: format.fontName, params: { ids: [$b_title.id, $b_a1.id, $b_a2.id], family: Lora }, at: *s5 }
+  - { command: format.bold, params: { ids: [$b_title.id, $b_a1.id, $b_a2.id], on: true }, at: *s5 }
+  - { command: format.fontSize, params: { ids: [$b_title.id], size: 30 }, at: *s5 }
+  - { command: format.color, params: { ids: [$b_title.id, $b_a1.id, $b_a2.id], color: "#26221f" }, at: *s5 }
+  - { command: format.fontSize, params: { ids: [$b_a1.id, $b_a2.id], size: 18 }, at: *s5 }
+  - { command: format.fontSize, params: { ids: [$b_t1.id, $b_t2.id], size: 12 }, at: *s5 }
+  - { command: format.color, params: { ids: [$b_t1.id, $b_t2.id], color: "#6b6259" }, at: *s5 }
+  - { command: slide.notes, params: { index: 4, text: "Fit-out and equipment are three quarters of the budget. The fit-out is Sam Okafor's fixed quote, and the $10,000 contingency is there for surprises in an old building. Priya Nair has checked every line. I am putting in $40,000 myself and asking the bank for $60,000." } }
+
+  # 6 - First-year forecast
+  - { command: slide.new, params: { layout: blank, at: 5 } }
+  - { command: textBox.insert, params: { rect: [56, 38, 600, 22], text: THE FIRST YEAR }, at: &s6 { part: { slide: 6 } }, as: f_eyebrow }
+  - { command: textBox.insert, params: { rect: [56, 60, 848, 52], text: "Sales grow from $26,000 to $44,000 a month" }, at: *s6, as: f_title }
+  - command: chart.insert
+    params:
+      type: column
+      rect: [56, 140, 556, 340]
+      categories: [Mar, Apr, May, Jun, Jul, Aug, Sep, Oct, Nov, Dec, Jan, Feb]
+      series:
+        - { name: Monthly sales, values: [26000, 27500, 28500, 29500, 30500, 32000, 34000, 36000, 38000, 40000, 42000, 44000], color: "#1f4d3a" }
+        - { name: Running costs, values: [27400, 27850, 28150, 28450, 28750, 29200, 29800, 30400, 31000, 31600, 32200, 32800], color: "#e0a43a", type: line }
+    at: *s6
+    as: f_chart
+  - { command: chart.options, params: { id: $f_chart.id, title: null, legend: t, dataLabels: false, gridlines: true, gapWidth: 50 }, at: *s6 }
+  - { command: drawing.chart, params: { id: $f_chart.id, yAxis: { numberFormat: "$$#,##0", min: 0 } }, at: *s6 }
+  - { command: format.fontSize, params: { ids: [$f_chart.id], size: 11 }, at: *s6 }
+  - { command: format.color, params: { ids: [$f_chart.id], color: "#4a433d" }, at: *s6 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [636, 140, 260, 150], adj: [6000] }, at: *s6, as: f_call }
+  - { command: shape.fill, params: { ids: [$f_call.id], color: "#c8553d" }, at: *s6 }
+  - { command: shape.line, params: { ids: [$f_call.id], none: true }, at: *s6 }
+  - { command: textBox.insert, params: { rect: [652, 154, 228, 20], text: THE TURNING POINT }, at: *s6, as: f_cl }
+  - { command: textBox.insert, params: { rect: [652, 176, 228, 72], text: "Break-even in month five" }, at: *s6, as: f_breakeven }
+  - { command: textBox.insert, params: { rect: [652, 248, 228, 34], text: "Opening losses are paid back." }, at: *s6, as: f_cs }
+  - { command: shape.insert, params: { preset: roundRect, rect: [636, 306, 260, 174], adj: [5000] }, at: *s6, as: f_card }
+  - { command: shape.fill, params: { ids: [$f_card.id], color: "#fffaf3" }, at: *s6 }
+  - { command: shape.line, params: { ids: [$f_card.id], none: true }, at: *s6 }
+  - { command: shape.effects, params: { ids: [$f_card.id], shadow: { color: "#b8a68a", blur: 14, dist: 3, dir: 90 } }, at: *s6 }
+  - { command: textBox.insert, params: { rect: [652, 320, 228, 20], text: RUNNING COSTS A MONTH }, at: *s6, as: f_rl }
+  - { command: textBox.insert, params: { rect: [652, 346, 130, 120], text: "Rent\nStaff\nUtilities\nSupplies" }, at: *s6, as: f_rk }
+  - { command: textBox.insert, params: { rect: [760, 346, 120, 120], text: "$$4,200\n$14,500\n$900\n30% of sales" }, at: *s6, as: f_rv }
+  - { command: format.fontSize, params: { ids: [$f_eyebrow.id], size: 12 }, at: *s6 }
+  - { command: format.fontSize, params: { ids: [$f_cl.id, $f_rl.id], size: 10 }, at: *s6 }
+  - { command: format.bold, params: { ids: [$f_eyebrow.id, $f_cl.id, $f_rl.id], on: true }, at: *s6 }
+  - { command: format.spacing, params: { ids: [$f_eyebrow.id, $f_cl.id, $f_rl.id], pt: 3 }, at: *s6 }
+  - { command: format.color, params: { ids: [$f_eyebrow.id, $f_rl.id], color: "#1f4d3a" }, at: *s6 }
+  - { command: format.color, params: { ids: [$f_cl.id, $f_cs.id], color: "#ffffff" }, at: *s6 }
+  - { command: format.fontName, params: { ids: [$f_title.id, $f_breakeven.id], family: Lora }, at: *s6 }
+  - { command: format.bold, params: { ids: [$f_title.id, $f_breakeven.id], on: true }, at: *s6 }
+  - { command: format.fontSize, params: { ids: [$f_title.id], size: 30 }, at: *s6 }
+  - { command: format.color, params: { ids: [$f_title.id, $f_rk.id, $f_rv.id], color: "#26221f" }, at: *s6 }
+  - { command: format.fontSize, params: { ids: [$f_breakeven.id], size: 26 }, at: *s6 }
+  - { command: format.color, params: { ids: [$f_breakeven.id], color: "#ffffff" }, at: *s6 }
+  - { command: format.fontSize, params: { ids: [$f_cs.id], size: 12 }, at: *s6 }
+  - { command: format.fontSize, params: { ids: [$f_rk.id, $f_rv.id], size: 14 }, at: *s6 }
+  - { command: format.paragraph, params: { ids: [$f_rk.id, $f_rv.id], spaceAfter: 8 }, at: *s6 }
+  - { command: format.align, params: { ids: [$f_rv.id], align: right }, at: *s6 }
+  - { command: format.bold, params: { ids: [$f_rv.id], on: true }, at: *s6 }
+  - { command: slide.notes, params: { index: 5, text: "Sales start at $26,000 in March and reach $44,000 by February. Running costs are rent, staff, utilities and supplies at 30% of sales. Priya Nair's workbook has the month-by-month figures." } }
+
+  # 7 - Timeline and close
+  - { command: slide.new, params: { layout: blank, at: 6 } }
+  - { command: textBox.insert, params: { rect: [56, 38, 600, 22], text: THE ROAD TO OPENING DAY }, at: &s7 { part: { slide: 7 } }, as: t_eyebrow }
+  - { command: textBox.insert, params: { rect: [56, 60, 848, 52], text: "From signed lease to open doors" }, at: *s7, as: t_title }
+  - { command: shape.insert, params: { preset: rect, rect: [120, 205, 720, 3] }, at: *s7, as: t_line }
+  - { command: shape.fill, params: { ids: [$t_line.id], color: "#d9ccb8" }, at: *s7 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [111, 197.5, 18, 18] }, at: *s7, as: t_d1 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [231, 197.5, 18, 18] }, at: *s7, as: t_d2 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [351, 197.5, 18, 18] }, at: *s7, as: t_d3 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [471, 197.5, 18, 18] }, at: *s7, as: t_d4 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [591, 197.5, 18, 18] }, at: *s7, as: t_d5 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [711, 197.5, 18, 18] }, at: *s7, as: t_d6 }
+  - { command: shape.insert, params: { preset: ellipse, rect: [824, 190.5, 32, 32] }, at: *s7, as: t_d7 }
+  - { command: shape.fill, params: { ids: [$t_d1.id, $t_d2.id, $t_d3.id, $t_d4.id, $t_d5.id, $t_d6.id], color: "#1f4d3a" }, at: *s7 }
+  - { command: shape.fill, params: { ids: [$t_d7.id], color: "#e0a43a" }, at: *s7 }
+  - { command: shape.line, params: { ids: [$t_line.id, $t_d1.id, $t_d2.id, $t_d3.id, $t_d4.id, $t_d5.id, $t_d6.id], none: true }, at: *s7 }
+  - { command: shape.line, params: { ids: [$t_d7.id], color: "#f4ecdf", width: 4 }, at: *s7 }
+  - { command: shape.effects, params: { ids: [$t_d7.id], glow: { color: "#e0a43a", radius: 8 } }, at: *s7 }
+  - { command: textBox.insert, params: { rect: [62, 160, 116, 24], text: 4 Jan }, at: *s7, as: t_w1 }
+  - { command: textBox.insert, params: { rect: [182, 160, 116, 24], text: "11 Jan – 19 Feb" }, at: *s7, as: t_w2 }
+  - { command: textBox.insert, params: { rect: [302, 160, 116, 24], text: "22–26 Feb" }, at: *s7, as: t_w3 }
+  - { command: textBox.insert, params: { rect: [422, 160, 116, 24], text: 26 Feb }, at: *s7, as: t_w4 }
+  - { command: textBox.insert, params: { rect: [542, 160, 116, 24], text: "1–5 Mar" }, at: *s7, as: t_w5 }
+  - { command: textBox.insert, params: { rect: [662, 160, 116, 24], text: 6 Mar }, at: *s7, as: t_w6 }
+  - { command: textBox.insert, params: { rect: [782, 160, 116, 24], text: 13 Mar }, at: *s7, as: t_w7 }
+  - { command: textBox.insert, params: { rect: [62, 232, 116, 48], text: Lease signed }, at: *s7, as: t_e1 }
+  - { command: textBox.insert, params: { rect: [182, 232, 116, 48], text: Fit-out }, at: *s7, as: t_e2 }
+  - { command: textBox.insert, params: { rect: [302, 232, 116, 48], text: Equipment installed }, at: *s7, as: t_e3 }
+  - { command: textBox.insert, params: { rect: [422, 232, 116, 48], text: Staff hired }, at: *s7, as: t_e4 }
+  - { command: textBox.insert, params: { rect: [542, 232, 116, 48], text: Training }, at: *s7, as: t_e5 }
+  - { command: textBox.insert, params: { rect: [662, 232, 116, 48], text: Soft opening for neighbours }, at: *s7, as: t_e6 }
+  - { command: textBox.insert, params: { rect: [782, 232, 116, 48], text: "Opening day, 8:00" }, at: *s7, as: t_e7 }
+  - { command: format.align, params: { ids: [$t_w1.id, $t_w2.id, $t_w3.id, $t_w4.id, $t_w5.id, $t_w6.id, $t_w7.id, $t_e1.id, $t_e2.id, $t_e3.id, $t_e4.id, $t_e5.id, $t_e6.id, $t_e7.id], align: center }, at: *s7 }
+  - { command: format.fontSize, params: { ids: [$t_w1.id, $t_w2.id, $t_w3.id, $t_w4.id, $t_w5.id, $t_w6.id, $t_w7.id], size: 13 }, at: *s7 }
+  - { command: format.bold, params: { ids: [$t_w1.id, $t_w2.id, $t_w3.id, $t_w4.id, $t_w5.id, $t_w6.id, $t_w7.id, $t_e7.id], on: true }, at: *s7 }
+  - { command: format.color, params: { ids: [$t_w1.id, $t_w2.id, $t_w3.id, $t_w4.id, $t_w5.id, $t_w6.id, $t_w7.id], color: "#1f4d3a" }, at: *s7 }
+  - { command: format.fontSize, params: { ids: [$t_e1.id, $t_e2.id, $t_e3.id, $t_e4.id, $t_e5.id, $t_e6.id, $t_e7.id], size: 13 }, at: *s7 }
+  - { command: format.color, params: { ids: [$t_e1.id, $t_e2.id, $t_e3.id, $t_e4.id, $t_e5.id, $t_e6.id, $t_e7.id], color: "#4a433d" }, at: *s7 }
+  - { command: shape.insert, params: { preset: roundRect, rect: [64, 312, 832, 160], adj: [6000] }, at: *s7, as: t_band }
+  - { command: shape.fill, params: { ids: [$t_band.id], color: "#1f4d3a" }, at: *s7 }
+  - { command: shape.line, params: { ids: [$t_band.id], none: true }, at: *s7 }
+  - { command: textBox.insert, params: { rect: [88, 336, 480, 48], text: See you on Marlow Street. }, at: *s7, as: t_close }
+  - { command: textBox.insert, params: { rect: [88, 388, 460, 52], text: "Opening weekend, 13–14 March: a free cardamom bun with any coffee." }, at: *s7, as: t_offer }
+  - { command: shape.insert, params: { preset: rect, rect: [600, 340, 3, 104] }, at: *s7, as: t_vr }
+  - { command: shape.fill, params: { ids: [$t_vr.id], color: "#e0a43a" }, at: *s7 }
+  - { command: shape.line, params: { ids: [$t_vr.id], none: true }, at: *s7 }
+  - { command: textBox.insert, params: { rect: [616, 340, 270, 104], text: "Ana Ruiz, owner\nhello@lanterncoffee.example\nlanterncoffee.example" }, at: *s7, as: t_contact }
+  - { command: format.fontSize, params: { ids: [$t_eyebrow.id], size: 12 }, at: *s7 }
+  - { command: format.bold, params: { ids: [$t_eyebrow.id], on: true }, at: *s7 }
+  - { command: format.spacing, params: { ids: [$t_eyebrow.id], pt: 3 }, at: *s7 }
+  - { command: format.color, params: { ids: [$t_eyebrow.id], color: "#1f4d3a" }, at: *s7 }
+  - { command: format.fontName, params: { ids: [$t_title.id, $t_close.id], family: Lora }, at: *s7 }
+  - { command: format.bold, params: { ids: [$t_title.id, $t_close.id], on: true }, at: *s7 }
+  - { command: format.fontSize, params: { ids: [$t_title.id, $t_close.id], size: 30 }, at: *s7 }
+  - { command: format.color, params: { ids: [$t_title.id], color: "#26221f" }, at: *s7 }
+  - { command: format.color, params: { ids: [$t_close.id, $t_contact.id], color: "#f4ecdf" }, at: *s7 }
+  - { command: format.fontSize, params: { ids: [$t_offer.id], size: 16 }, at: *s7 }
+  - { command: format.color, params: { ids: [$t_offer.id], color: "#f4ecdf" }, at: *s7 }
+  - { command: format.fontSize, params: { ids: [$t_contact.id], size: 14 }, at: *s7 }
+  - { command: format.paragraph, params: { ids: [$t_contact.id], spaceAfter: 8 }, at: *s7 }
+  - { command: slide.notes, params: { index: 6, text: "From the lease on 4 January to opening day on 13 March. The soft opening on 6 March is for neighbours, and on opening weekend everyone gets a free cardamom bun with any coffee. Thank you, and do get in touch: hello@lanterncoffee.example." } }
+
+  # A fade into every slide
+  - { command: transition.set, params: { kind: fade, duration: 600, index: 0 } }
+  - { command: transition.set, params: { kind: fade, duration: 600, index: 1 } }
+  - { command: transition.set, params: { kind: fade, duration: 600, index: 2 } }
+  - { command: transition.set, params: { kind: fade, duration: 600, index: 3 } }
+  - { command: transition.set, params: { kind: fade, duration: 600, index: 4 } }
+  - { command: transition.set, params: { kind: fade, duration: 600, index: 5 } }
+  - { command: transition.set, params: { kind: fade, duration: 600, index: 6 } }

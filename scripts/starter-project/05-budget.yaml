@@ -1,0 +1,153 @@
+kit: sheet
+file: First-year budget.xlsx
+try: Change the rent to 4,500 and tell me the new break-even month
+steps:
+  # Opening costs: the $100,000 budget and how it is funded
+  - { command: sheet.rename, params: { name: Opening costs } }
+  - command: range.setValues
+    params:
+      range: "'Opening costs'!A1"
+      values:
+        - ["Lantern Coffee · Opening budget"]
+        - ["14 Marlow Street · opening Saturday 13 March 2027 · US dollars"]
+        - [null]
+        - [Opening cost, Amount, Share, Notes]
+        - [Fit-out, 48000, "=B5/$B$11", "Sam Okafor, 11 January to 19 February"]
+        - [Equipment, 27500, "=B6/$B$11", "Espresso machine and ovens, installed 22–26 February"]
+        - [Opening stock, 6200, "=B7/$B$11", "Coffee, milk, flour, butter, cups and bags"]
+        - [Licences and permits, 3800, "=B8/$B$11", "Food business licence, signage permit"]
+        - [Marketing, 4500, "=B9/$B$11", "Opening weekend offer, posters, website"]
+        - [Contingency, 10000, "=B10/$B$11", "Held back for overruns"]
+        - [Total, "=SUM(B5:B10)", "=SUM(C5:C10)", null]
+        - [null]
+        - [Funding, Amount, Share, Notes]
+        - [Owner, 40000, "=B14/$B$16", "Ana Ruiz, own savings"]
+        - [Bank loan, 60000, "=B15/$B$16", "See the loan proposal"]
+        - [Total funding, "=SUM(B14:B15)", "=SUM(C14:C15)", null]
+        - [Funding less costs, "=B16-B11", null, "=IF(B17>=0,\"Fully funded\",\"Funding gap\")"]
+  - { command: format.fontSize, params: { range: "'Opening costs'!A1", size: 20 } }
+  - { command: format.bold, params: { range: "'Opening costs'!A1", on: true } }
+  - { command: format.color, params: { range: "'Opening costs'!A1", color: "#1f4d3a" } }
+  - { command: format.color, params: { range: "'Opening costs'!A2", color: "#6b6259" } }
+  - { command: row.setHeight, params: { rows: "1:1", sheet: Opening costs, height: 30 } }
+  - { command: format.fillColor, params: { range: "'Opening costs'!A4:D4", color: "#1f4d3a" } }
+  - { command: format.fillColor, params: { range: "'Opening costs'!A13:D13", color: "#1f4d3a" } }
+  - { command: format.color, params: { range: "'Opening costs'!A4:D4", color: "#ffffff" } }
+  - { command: format.color, params: { range: "'Opening costs'!A13:D13", color: "#ffffff" } }
+  - { command: format.bold, params: { range: "'Opening costs'!A4:D4", on: true } }
+  - { command: format.bold, params: { range: "'Opening costs'!A13:D13", on: true } }
+  - { command: format.alignRight, params: { range: "'Opening costs'!B4:C4" } }
+  - { command: format.alignRight, params: { range: "'Opening costs'!B13:C13" } }
+  - { command: format.numberFormat, params: { range: "'Opening costs'!B5:B11", format: "$$#,##0" } }
+  - { command: format.numberFormat, params: { range: "'Opening costs'!B14:B17", format: "$$#,##0" } }
+  - { command: format.numberFormat, params: { range: "'Opening costs'!C5:C11", format: "0.0%" } }
+  - { command: format.numberFormat, params: { range: "'Opening costs'!C14:C16", format: "0.0%" } }
+  - { command: format.color, params: { range: "'Opening costs'!D5:D10", color: "#6b6259" } }
+  - { command: format.color, params: { range: "'Opening costs'!D14:D15", color: "#6b6259" } }
+  - { command: format.borders, params: { range: "'Opening costs'!A5:D10", preset: insideHorizontal, color: "#e6dccb" } }
+  - { command: format.bold, params: { range: "'Opening costs'!A11:D11", on: true } }
+  - { command: format.bold, params: { range: "'Opening costs'!A16:D17", on: true } }
+  - { command: format.fillColor, params: { range: "'Opening costs'!A11:D11", color: "#f4ecdf" } }
+  - { command: format.fillColor, params: { range: "'Opening costs'!A16:D16", color: "#f4ecdf" } }
+  - { command: format.borders, params: { range: "'Opening costs'!A11:D11", preset: topDoubleBottom, color: "#1f4d3a" } }
+  - { command: format.borders, params: { range: "'Opening costs'!A16:D16", preset: topDoubleBottom, color: "#1f4d3a" } }
+  - { command: format.color, params: { range: "'Opening costs'!D17", color: "#1f4d3a" } }
+  - { command: column.setWidth, params: { cols: "A:A", sheet: Opening costs, width: 150 } }
+  - { command: column.setWidth, params: { cols: "B:C", sheet: Opening costs, width: 84 } }
+  - { command: column.setWidth, params: { cols: "D:D", sheet: Opening costs, width: 360 } }
+  - { command: column.setWidth, params: { cols: "E:E", sheet: Opening costs, width: 24 } }
+  - { command: chart.insert, params: { range: "'Opening costs'!A4:B10", type: doughnut, at: F4, width: 380, height: 300 }, as: costsChart }
+  - command: chart.set
+    at: { part: { sheet: Opening costs } }
+    params: { chart: $costsChart.chart, title: "Where the $100,000 goes", legend: right }
+  - command: chart.changeColors
+    at: { part: { sheet: Opening costs } }
+    params: { chart: $costsChart.chart, colors: ["#1f4d3a", "#e0a43a", "#c8553d", "#26221f", "#6f9a7f", "#d8c3a0"] }
+
+  # Forecast: twelve months from the opening, driven by the assumptions in B5:B8
+  - { command: sheet.insert, params: { name: Forecast }, as: forecast }
+  # the freeze acts on the active sheet: activate the new sheet and freeze in the same call;
+  # the header row and the assumptions above it stay in view
+  - { command: sheet.activate, params: { sheet: $forecast.name } }
+  - { command: view.freezeRows, params: { cell: A11 } }
+  - command: range.setValues
+    params:
+      range: Forecast!A1
+      values:
+        - ["Lantern Coffee · First-year forecast"]
+        - ["March 2027 to February 2028 · US dollars · change the blue assumptions and the forecast follows"]
+        - [null]
+        - [Assumptions, null, null, Results, null, null]
+        - [Rent per month, 4200, null, Break-even month, null, "=IFERROR(INDEX(A11:A22,MATCH(TRUE,I11:I22>0,0)),\"Not yet\")"]
+        - [Staff per month, 14500, null, Months to break even, null, "=IFERROR(MATCH(TRUE,I11:I22>0,0),\"Over 12\")"]
+        - ["Supplies, share of sales", 0.3, null, Sales to cover costs, null, "=(B5+B6+B8)/(1-B7)"]
+        - [Utilities per month, 900, null, "Profit, year one", null, "=H23"]
+        - [null]
+        - [Month, Sales, Rent, Staff, Supplies, Utilities, Total costs, Profit, Cumulative profit]
+        - ["=DATE(2027,3,1)", 26000, "=$B$5", "=$B$6", "=B11*$B$7", "=$B$8", "=SUM(C11:F11)", "=B11-G11", "=H11"]
+        - ["=EDATE(A11,1)", 27500, "=$B$5", "=$B$6", "=B12*$B$7", "=$B$8", "=SUM(C12:F12)", "=B12-G12", "=I11+H12"]
+        - ["=EDATE(A12,1)", 28500, "=$B$5", "=$B$6", "=B13*$B$7", "=$B$8", "=SUM(C13:F13)", "=B13-G13", "=I12+H13"]
+        - ["=EDATE(A13,1)", 29500, "=$B$5", "=$B$6", "=B14*$B$7", "=$B$8", "=SUM(C14:F14)", "=B14-G14", "=I13+H14"]
+        - ["=EDATE(A14,1)", 30500, "=$B$5", "=$B$6", "=B15*$B$7", "=$B$8", "=SUM(C15:F15)", "=B15-G15", "=I14+H15"]
+        - ["=EDATE(A15,1)", 32000, "=$B$5", "=$B$6", "=B16*$B$7", "=$B$8", "=SUM(C16:F16)", "=B16-G16", "=I15+H16"]
+        - ["=EDATE(A16,1)", 34000, "=$B$5", "=$B$6", "=B17*$B$7", "=$B$8", "=SUM(C17:F17)", "=B17-G17", "=I16+H17"]
+        - ["=EDATE(A17,1)", 36000, "=$B$5", "=$B$6", "=B18*$B$7", "=$B$8", "=SUM(C18:F18)", "=B18-G18", "=I17+H18"]
+        - ["=EDATE(A18,1)", 38000, "=$B$5", "=$B$6", "=B19*$B$7", "=$B$8", "=SUM(C19:F19)", "=B19-G19", "=I18+H19"]
+        - ["=EDATE(A19,1)", 40000, "=$B$5", "=$B$6", "=B20*$B$7", "=$B$8", "=SUM(C20:F20)", "=B20-G20", "=I19+H20"]
+        - ["=EDATE(A20,1)", 42000, "=$B$5", "=$B$6", "=B21*$B$7", "=$B$8", "=SUM(C21:F21)", "=B21-G21", "=I20+H21"]
+        - ["=EDATE(A21,1)", 44000, "=$B$5", "=$B$6", "=B22*$B$7", "=$B$8", "=SUM(C22:F22)", "=B22-G22", "=I21+H22"]
+        - [Year one, "=SUM(B11:B22)", "=SUM(C11:C22)", "=SUM(D11:D22)", "=SUM(E11:E22)", "=SUM(F11:F22)", "=SUM(G11:G22)", "=SUM(H11:H22)", "=I22"]
+  - { command: format.fontSize, params: { range: "Forecast!A1", size: 20 } }
+  - { command: format.bold, params: { range: "Forecast!A1", on: true } }
+  - { command: format.color, params: { range: "Forecast!A1", color: "#1f4d3a" } }
+  - { command: format.color, params: { range: "Forecast!A2", color: "#6b6259" } }
+  - { command: row.setHeight, params: { rows: "1:1", sheet: Forecast, height: 30 } }
+  # assumptions and results
+  - { command: format.fillColor, params: { range: "Forecast!A4:B4", color: "#e0a43a" } }
+  - { command: format.fillColor, params: { range: "Forecast!D4:F4", color: "#26221f" } }
+  - { command: format.color, params: { range: "Forecast!A4:B4", color: "#26221f" } }
+  - { command: format.color, params: { range: "Forecast!D4:F4", color: "#ffffff" } }
+  - { command: format.bold, params: { range: "Forecast!A4:F4", on: true } }
+  - { command: format.fillColor, params: { range: "Forecast!A5:B8", color: "#f4ecdf" } }
+  - { command: format.color, params: { range: "Forecast!B5:B8", color: "#1d4ed8" } }
+  - { command: format.bold, params: { range: "Forecast!B5:B8", on: true } }
+  - { command: format.numberFormat, params: { range: "Forecast!B5:B6", format: "$$#,##0" } }
+  - { command: format.numberFormat, params: { range: "Forecast!B7", format: "0%" } }
+  - { command: format.numberFormat, params: { range: "Forecast!B8", format: "$$#,##0" } }
+  - { command: format.borders, params: { range: "Forecast!A5:B8", preset: outside, color: "#e0a43a" } }
+  - { command: format.fillColor, params: { range: "Forecast!D5:F8", color: "#f3f1ee" } }
+  - { command: format.borders, params: { range: "Forecast!D5:F8", preset: outside, color: "#26221f" } }
+  - { command: format.bold, params: { range: "Forecast!F5:F8", on: true } }
+  - { command: format.alignRight, params: { range: "Forecast!F5:F8" } }
+  - { command: format.numberFormat, params: { range: "Forecast!F5", format: "mmm yyyy" } }
+  - { command: format.numberFormat, params: { range: "Forecast!F7:F8", format: "$$#,##0" } }
+  - { command: format.fillColor, params: { range: "Forecast!D5:F5", color: "#1f4d3a" } }
+  - { command: format.color, params: { range: "Forecast!D5:F5", color: "#ffffff" } }
+  - { command: cell.mergeAcross, params: { range: "Forecast!D4:E8" } }
+  # the monthly table
+  - { command: format.fillColor, params: { range: "Forecast!A10:I10", color: "#1f4d3a" } }
+  - { command: format.color, params: { range: "Forecast!A10:I10", color: "#ffffff" } }
+  - { command: format.bold, params: { range: "Forecast!A10:I10", on: true } }
+  - { command: format.alignRight, params: { range: "Forecast!B10:I10" } }
+  - { command: format.numberFormat, params: { range: "Forecast!A11:A22", format: "mmm yyyy" } }
+  - { command: format.alignLeft, params: { range: "Forecast!A11:A22" } }
+  - { command: format.numberFormat, params: { range: "Forecast!B11:I23", format: "$$#,##0;-$#,##0" } }
+  - { command: format.color, params: { range: "Forecast!B11:B22", color: "#1d4ed8" } }
+  - { command: format.borders, params: { range: "Forecast!A11:I22", preset: insideHorizontal, color: "#e6dccb" } }
+  - { command: format.bold, params: { range: "Forecast!G11:G23", on: true } }
+  - { command: format.bold, params: { range: "Forecast!A23:I23", on: true } }
+  - { command: format.fillColor, params: { range: "Forecast!A23:I23", color: "#f4ecdf" } }
+  - { command: format.borders, params: { range: "Forecast!A23:I23", preset: topDoubleBottom, color: "#1f4d3a" } }
+  - { command: conditionalFormat.apply, params: { range: "Forecast!H11:I22", rule: { type: cellIs, operator: lessThan, value: 0, style: { fill: "#f6ddd6", font: { color: "#c8553d" } } } } }
+  - { command: conditionalFormat.apply, params: { range: "Forecast!H11:I22", rule: { type: cellIs, operator: greaterThanOrEqual, value: 0, style: { font: { color: "#1f4d3a" } } } } }
+  - { command: column.setWidth, params: { cols: "A:A", sheet: Forecast, width: 160 } }
+  - { command: column.setWidth, params: { cols: "B:H", sheet: Forecast, width: 84 } }
+  - { command: column.setWidth, params: { cols: "I:I", sheet: Forecast, width: 130 } }
+  - { command: chart.insert, params: { range: "Forecast!A10:B22,G10:G22,I10:I22", type: combo, seriesTypes: [column, column, line], at: A25, width: 820, height: 320 }, as: forecastChart }
+  - command: chart.set
+    at: { part: { sheet: Forecast } }
+    params: { chart: $forecastChart.chart, title: "Sales and costs by month, with cumulative profit", legend: bottom }
+  - command: chart.changeColors
+    at: { part: { sheet: Forecast } }
+    params: { chart: $forecastChart.chart, colors: ["#1f4d3a", "#e0a43a", "#c8553d"] }
+preview: { target: { sheet: Forecast, range: "A1:I42" } }

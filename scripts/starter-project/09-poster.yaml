@@ -1,0 +1,68 @@
+kit: photo
+file: Opening poster.psd
+size: { width: 900, height: 1200 }
+try: Change the date line to "Opening Saturday 20 March"
+steps:
+  # Background: a green gradient, a warm glow behind the lantern, a halo cut at the ground line and a warming filter
+  - { command: layer.newFillLayer.gradient, params: { from: "#245a43", to: "#0f261c", angle: 90, style: linear }, as: bg }
+  - { command: layer.delete, params: { layer: 1 } }
+  - { command: gradient.fill.set, params: { layer: $bg.layer, stops: [[0, "#13321f"], [0.32, "#245a43"], [1, "#0e231a"]], angle: -90 } }
+  - { command: layer.setProps, params: { layer: $bg.layer, name: Green Gradient } }
+  - { command: shape.add, params: { kind: ellipse, rect: [397.5, 300, 105, 150], fill: "#e0a43a", name: Warm Glow }, as: glow }
+  - { command: layer.layerStyle.outerGlow, params: { layer: $glow.layer, color: "#e8a83c", opacity: 62, size: 187.5, spread: 0 } }
+  - { command: shape.add, params: { kind: ellipse, rect: [300, 223, 300, 300], fill: null, stroke: { width: 1.5, color: "#e0a43a" }, name: Halo Rings }, as: rings }
+  - { command: shape.add, params: { kind: ellipse, rect: [251.5, 174, 397.5, 397.5], addTo: $rings.layer } }
+  - { command: shape.add, params: { kind: ellipse, rect: [202.5, 125.5, 495, 495], addTo: $rings.layer } }
+  - { command: select.rect, params: { x: 0, y: 0, width: 900, height: 504 } }
+  - { command: layer.layerMask.revealSelection, params: { layer: Halo Rings } }
+  - { command: edit.deselectAll, params: {} }
+  - { command: layer.setProps, params: { layer: $rings.layer, opacity: 0.45 } }
+  - { command: layer.newAdjustmentLayer.photoFilter, params: { filter: warming85, density: 18, preserveLuminosity: true }, as: warm }
+  - { command: layer.setProps, params: { layer: $warm.layer, name: Warm Tone } }
+
+  # Motif: the lantern, drawn from shapes with gradient fills and glow styles
+  - { command: shape.add, params: { kind: ellipse, rect: [437.5, 160.5, 25.5, 25.5], fill: null, stroke: { width: 5.5, color: "#f4ecdf" }, name: Ring }, as: ring }
+  - { command: shape.add, params: { kind: path, fill: null, stroke: { width: 7, color: "#f4ecdf", cap: round }, name: Handle, path: { subpaths: [{ closed: false, knots: [{ anchor: [396, 247.5], out: [396, 208.5] }, { anchor: [450, 189], in: [417, 189], out: [483, 189] }, { anchor: [504, 247.5], in: [504, 208.5] }] }] } }, as: handle }
+  - { command: shape.add, params: { kind: path, fill: { gradient: { stops: [[0, "#f4ecdf"], [1, "#cbbb9f"]], angle: -90 } }, name: Cap, path: { subpaths: [{ knots: [[418.5, 223.5], [481.5, 223.5], [517.5, 265.5], [382.5, 265.5]] }] } }, as: cap }
+  - { command: shape.add, params: { kind: roundedRect, rect: [370.5, 262.5, 159, 18], radii: [9, 9, 9, 9], fill: "#f4ecdf", name: Cap Rim }, as: rim }
+  - { command: shape.add, params: { kind: roundedRect, rect: [384, 280.5, 132, 184.5], radii: [43.5, 43.5, 43.5, 43.5], fill: { gradient: { stops: [[0, "#fff4cc"], [0.5, "#f3c35c"], [1, "#e0a43a"]], style: radial } }, name: Glass }, as: glass }
+  - { command: layer.layerStyle.outerGlow, params: { layer: $glass.layer, color: "#f2b84b", opacity: 75, size: 82.5, spread: 8 } }
+  - { command: layer.layerStyle.innerGlow, params: { layer: $glass.layer, color: "#c8553d", opacity: 45, size: 21, source: edge } }
+  - { command: shape.add, params: { kind: path, fill: null, stroke: { width: 4.5, color: "#1f4d3a", cap: round }, name: Frame Bars, path: { subpaths: [{ closed: false, knots: [[427.5, 285], [427.5, 460.5]] }, { closed: false, knots: [[472.5, 285], [472.5, 460.5]] }] } }, as: bars }
+  - { command: layer.setProps, params: { layer: $bars.layer, opacity: 0.85 } }
+  - { command: shape.add, params: { kind: path, fill: { gradient: { stops: [[0, "#ffffff"], [0.6, "#ffe9a8"], [1, "#f2a93b"]], style: radial } }, name: Flame, path: { subpaths: [{ knots: [[450, 327], { anchor: [469.5, 381], in: [466.5, 352.5], out: [471, 396] }, { anchor: [450, 406.5], in: [463.5, 406.5], out: [436.5, 406.5] }, { anchor: [430.5, 381], in: [429, 396], out: [433.5, 352.5] }] }] } }, as: flame }
+  - { command: layer.layerStyle.outerGlow, params: { layer: $flame.layer, color: "#fff1c2", opacity: 90, size: 27, spread: 10 } }
+  - { command: shape.add, params: { kind: roundedRect, rect: [370.5, 462, 159, 19.5], radii: [10, 10, 10, 10], fill: "#f4ecdf", name: Base Rim }, as: base }
+  - { command: shape.add, params: { kind: path, fill: { gradient: { stops: [[0, "#e6dccb"], [1, "#b9a98d"]], angle: -90 } }, name: Foot, path: { subpaths: [{ knots: [[391.5, 481.5], [508.5, 481.5], [492, 504], [408, 504]] }] } }, as: foot }
+  - { command: layer.layerStyle.dropShadow, params: { layer: $foot.layer, color: "#0b1f17", opacity: 55, distance: 7.5, size: 13.5, angle: 90 } }
+  - { command: shape.add, params: { kind: line, from: [187.5, 505], to: [712.5, 505], weight: 1.5, fill: "#e0a43a", name: Ground Line }, as: ground }
+
+  # Type: brand, date, offer, tagline, address and web address
+  - { command: text.add, params: { x: 450, y: 99, text: A NEIGHBOURHOOD CAFÉ & BAKERY, font: Inter, size: 16.5, weight: 500, tracking: 380, color: "#e0a43a", align: center, name: Kicker }, as: kicker }
+  - { command: text.add, params: { x: 450, y: 660, text: LANTERN, font: Inter, size: 126, weight: 600, tracking: 30, color: "#f4ecdf", align: center, name: Brand }, as: brand }
+  - { command: layer.layerStyle.dropShadow, params: { layer: $brand.layer, color: "#0b1f17", opacity: 45, distance: 4.5, size: 10.5, angle: 90 } }
+  - { command: text.add, params: { x: 466.5, y: 718.5, text: COFFEE, font: Inter, size: 37.5, weight: 600, tracking: 900, color: "#e0a43a", align: center, name: Brand Line }, as: brandline }
+  - { command: shape.add, params: { kind: line, from: [166.5, 705], to: [274.5, 705], weight: 2.5, fill: "#e0a43a", name: Rule Left }, as: ruleleft }
+  - { command: shape.add, params: { kind: line, from: [625.5, 705], to: [733.5, 705], weight: 2.5, fill: "#e0a43a", name: Rule Right }, as: ruleright }
+  - { command: text.add, params: { x: 450, y: 810, text: Opening Saturday 13 March, font: Inter, size: 49.5, weight: 600, color: "#f4ecdf", align: center, name: Date }, as: date }
+  - { command: shape.add, params: { kind: roundedRect, rect: [113, 848, 675, 135], radii: [12, 12, 12, 12], fill: "#f4ecdf", name: Offer Ticket }, as: card }
+  - { command: select.rect, params: { x: 113, y: 848, width: 675, height: 135 } }
+  - { command: select.rect, params: { x: 93, y: 896, width: 39, height: 39, ellipse: true, mode: subtract } }
+  - { command: select.rect, params: { x: 768, y: 896, width: 39, height: 39, ellipse: true, mode: subtract } }
+  - { command: layer.layerMask.revealSelection, params: { layer: Offer Ticket } }
+  - { command: edit.deselectAll, params: {} }
+  - { command: layer.layerStyle.dropShadow, params: { layer: $card.layer, color: "#0b1f17", opacity: 50, distance: 9, size: 21, angle: 90 } }
+  - { command: shape.add, params: { kind: roundedRect, rect: [125, 860, 651, 111], radii: [7.5, 7.5, 7.5, 7.5], fill: null, stroke: { width: 1.5, color: "#c8553d", dashes: [4, 3] }, name: Perforation }, as: perf }
+  - { command: text.add, params: { box: [150, 879, 600, 82.5], text: "A free cardamom bun with any coffee, opening weekend", font: Inter, size: 31.5, weight: 500, color: "#26221f", align: center, name: Offer }, as: offer }
+  - { command: text.setStyle, params: { layer: $offer.layer, range: [2, 19], color: "#1f4d3a", weight: 600 } }
+  - { command: text.add, params: { x: 450, y: 1046.5, text: "Good coffee, close to home.", font: Inter, size: 27, color: "#f4ecdf", align: center, name: Tagline }, as: tagline }
+  - { command: shape.add, params: { kind: line, from: [75, 1080], to: [825, 1080], weight: 1.5, fill: "#e0a43a", name: Footer Rule }, as: footrule }
+  - { command: layer.setProps, params: { layer: $footrule.layer, opacity: 0.6 } }
+  - { command: text.add, params: { x: 75, y: 1125, text: 14 MARLOW STREET, font: Inter, size: 18, weight: 600, tracking: 200, color: "#f4ecdf", align: left, name: Address }, as: address }
+  - { command: text.add, params: { x: 825, y: 1125, text: lanterncoffee.example, font: Inter, size: 18, weight: 500, tracking: 60, color: "#e0a43a", align: right, name: Web }, as: web }
+
+  # Groups, so the Layers panel reads Type, Offer, Motif, Background
+  - { command: layer.groupLayers, params: { name: Background }, on: [$bg.layer, $glow.layer, $rings.layer, $warm.layer] }
+  - { command: layer.groupLayers, params: { name: Motif }, on: [$ring.layer, $handle.layer, $cap.layer, $rim.layer, $glass.layer, $bars.layer, $flame.layer, $base.layer, $foot.layer, $ground.layer] }
+  - { command: layer.groupLayers, params: { name: Offer }, on: [$card.layer, $perf.layer, $offer.layer] }
+  - { command: layer.groupLayers, params: { name: Type }, on: [$kicker.layer, $brand.layer, $brandline.layer, $ruleleft.layer, $ruleright.layer, $date.layer, $tagline.layer, $footrule.layer, $address.layer, $web.layer] }

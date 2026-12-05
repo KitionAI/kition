@@ -1,0 +1,22 @@
+format: 1
+id: kition.onboarding.sample-project/first-run
+feature: kition.onboarding.sample-project
+intent: >-
+  The first run of an empty workspace adds the welcome note, the logo and the Lantern Coffee sample
+  project, sixteen files under Getting Started/Lantern Coffee, each copied byte for byte as built,
+  and nothing else; the bundled files exist, have their format's leading bytes and stay small.
+layer: gate
+source:
+  kind: synthetic
+  from: starter project decision, 2026-12-05
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/onboarding/onboardingAssets.spec.ts, src/features/onboarding/seedOnboardingPack.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-05"
+timeout_s: 60

@@ -3,3 +3,5 @@ public/templates/batch-product-designer/**/*.webp filter=lfs diff=lfs merge=lfs 
 public/templates/receipt-ocr-database/**/*.webp filter=lfs diff=lfs merge=lfs -text
 # The KDM copy's fixtures are exact bytes (content.json is LF only): never converted on checkout.
 crates/kition-kdm/tests/fixtures/** -text
+# The sample project files are exactly what the kits wrote (the DXF has CRLF line ends): never converted.
+public/onboarding/project/** -text

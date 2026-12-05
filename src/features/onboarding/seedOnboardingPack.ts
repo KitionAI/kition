@@ -3,12 +3,12 @@ import {
   importWorkspaceFile,
   writeWorkspaceDocument,
 } from '@/services/desktop'
-import type { OnboardingGuide, OnboardingGuideManifest } from './onboardingGuideManifest'
 import { readBundledAssetBytes, readBundledAssetText } from '@/lib/bundledAssets'
 import {
   ONBOARDING_BASE,
   fetchOnboardingManifest,
 } from './onboardingManifest'
+import { importOnboardingPack, uint8ToBase64 } from './onboardingPacks'
 
 export type SeedDeps = {
   fetchText: (url: string) => Promise<string>
@@ -26,85 +26,10 @@ const defaultDeps: SeedDeps = {
   importFile: (req) => importWorkspaceFile(req),
 }
 
-function uint8ToBase64(bytes: Uint8Array): string {
-  let binary = ''
-  const chunk = 0x8000
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + chunk)))
-  }
-  return btoa(binary)
-}
-
-async function importBinaryAssets(
-  files: Array<{ url: string; folder: string; filename: string }>,
-  deps: SeedDeps,
-): Promise<void> {
-  const queue = [...files]
-  const concurrency = 3
-
-  async function worker() {
-    while (queue.length > 0) {
-      const file = queue.shift()
-      if (!file) return
-      const bytes = await deps.fetchBinary(file.url)
-      await deps.importFile({
-        folder: file.folder,
-        filename: file.filename,
-        base64_content: uint8ToBase64(bytes),
-      })
-    }
-  }
-
-  await Promise.all(Array.from({ length: concurrency }, () => worker()))
-}
-
-async function seedOnboardingGuide(
-  guideBase: string,
-  guideRoot: string,
-  guide: OnboardingGuide,
-  deps: SeedDeps,
-): Promise<void> {
-  const guideFolder = `${guideRoot}/${guide.displayName}`
-  const seedsFolder = `${guideFolder}/seeds`
-  const assetsFolder = `${guideFolder}/assets`
-
-  await deps.createFolder({ parent_folder: guideRoot, name: guide.displayName })
-  if (guide.seeds.length > 0) {
-    await deps.createFolder({ parent_folder: guideFolder, name: 'seeds' })
-  }
-  if ((guide.assets?.length ?? 0) > 0) {
-    await deps.createFolder({ parent_folder: guideFolder, name: 'assets' })
-  }
-
-  const intro = await deps.fetchText(`${guideBase}/${guide.slug}/${guide.intro}`)
-  await deps.writeDocument(`${guideFolder}/${guide.intro}`, intro)
-
-  const files: Array<{ url: string; folder: string; filename: string }> = []
-  if (guide.tableFile) {
-    files.push({
-      url: `${guideBase}/${guide.slug}/${guide.tableFile}`,
-      folder: guideFolder,
-      filename: guide.tableFile,
-    })
-  }
-  for (const filename of guide.seeds) {
-    files.push({
-      url: `${guideBase}/${guide.slug}/seeds/${filename}`,
-      folder: seedsFolder,
-      filename,
-    })
-  }
-  for (const filename of guide.assets ?? []) {
-    files.push({
-      url: `${guideBase}/${guide.slug}/assets/${filename}`,
-      folder: assetsFolder,
-      filename,
-    })
-  }
-  await importBinaryAssets(files, deps)
-}
-
-/** Adds the onboarding files to the active workspace. Returns the welcome document path. */
+/**
+ * Adds the first-run files to an empty workspace: the welcome note, the images, and every pack
+ * marked `firstRun`, each file copied as it was built. Returns the welcome document path.
+ */
 export async function seedOnboardingPack(deps: SeedDeps = defaultDeps): Promise<string> {
   const manifest = await fetchOnboardingManifest(deps.fetchText)
   const folder = manifest.folder
@@ -129,39 +54,8 @@ export async function seedOnboardingPack(deps: SeedDeps = defaultDeps): Promise<
     })
   }
 
-  const productFolders = new Set<string>()
-  for (const item of [...manifest.tables, ...(manifest.documents ?? [])]) {
-    if (item.folder?.trim()) productFolders.add(item.folder.trim())
-  }
-  if (manifest.guides?.folder?.trim()) productFolders.add(manifest.guides.folder.trim())
-  for (const productFolder of productFolders) {
-    await deps.createFolder({ parent_folder: folder, name: productFolder })
-  }
-
-  for (const document of manifest.documents ?? []) {
-    const body = await deps.fetchText(`${ONBOARDING_BASE}/${document.asset}`)
-    const documentFolder = document.folder ? `${folder}/${document.folder}` : folder
-    await deps.writeDocument(`${documentFolder}/${document.filename}`, body)
-  }
-
-  for (const table of manifest.tables) {
-    const bytes = await deps.fetchBinary(`${ONBOARDING_BASE}/${table.asset}`)
-    await deps.importFile({
-      folder: table.folder ? `${folder}/${table.folder}` : folder,
-      filename: table.filename,
-      base64_content: uint8ToBase64(bytes),
-    })
-  }
-
-  if (manifest.guides) {
-    const manifestURL = `${ONBOARDING_BASE}/${manifest.guides.manifest}`
-    const guideManifest = JSON.parse(await deps.fetchText(manifestURL)) as OnboardingGuideManifest
-    const guideRoot = manifest.guides.folder
-      ? `${folder}/${manifest.guides.folder}`
-      : folder
-    for (const guide of guideManifest.guides) {
-      await seedOnboardingGuide(ONBOARDING_BASE, guideRoot, guide, deps)
-    }
+  for (const pack of manifest.packs.filter((each) => each.firstRun)) {
+    await importOnboardingPack(manifest, pack, deps)
   }
 
   return welcomePath

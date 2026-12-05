@@ -1,0 +1,100 @@
+kit: board
+file: Opening plan.kboard
+size: { width: 2400, height: 1350 }
+try: Add a branch "Parking" under Space
+steps:
+  - {"command":"element.add","params":{"elements":[{"kind":"text","position":[60,44],"text":"Opening plan","fontSize":48,"strokeColor":"#1f4d3a"},{"kind":"text","position":[62,112],"text":"Lantern Coffee · 14 Marlow Street · opens Saturday 13 March 2027, 8:00","fontSize":22,"strokeColor":"#26221f"}]},"as":"heading"}
+  - {"command":"element.add","params":{"elements":[{"kind":"shape","shapeStyle":"mind-node","position":[560,676],"size":[280,104],"text":"Lantern Coffee\nopening · 13 March","fillColor":"#1f4d3a","strokeColor":"#f4ecdf","fillStyle":"solid","fontSize":23}]},"as":"root"}
+  - {"command":"mindmap.setDirection","params":{"node":"$root.created.0","direction":"both"}}
+  - {"command":"mindmap.addChild","params":{"node":"$root.created.0","text":"Menu","side":"right"},"as":"b0"}
+  - {"command":"element.set","params":{"id":"$b0.node","set":{"size":[150,58],"fontSize":22,"fillColor":"#f7ded6","fillStyle":"solid","strokeColor":"#c8553d","strokeSize":"m"}}}
+  - {"command":"element.set","params":{"id":"$b0.created.0","set":{"strokeColor":"#c8553d","strokeSize":"m"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b0.node","text":"Espresso $3.00 · latte $4.75"},"as":"b0k0"}
+  - {"command":"element.set","params":{"id":"$b0k0.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b0k0.created.0","set":{"strokeColor":"#c8553d"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b0.node","text":"Cold brew and pour-over"},"as":"b0k1"}
+  - {"command":"element.set","params":{"id":"$b0k1.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b0k1.created.0","set":{"strokeColor":"#c8553d"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b0.node","text":"Croissant, cardamom bun"},"as":"b0k2"}
+  - {"command":"element.set","params":{"id":"$b0k2.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b0k2.created.0","set":{"strokeColor":"#c8553d"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b0.node","text":"Avocado toast $9.50"},"as":"b0k3"}
+  - {"command":"element.set","params":{"id":"$b0k3.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b0k3.created.0","set":{"strokeColor":"#c8553d"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$root.created.0","text":"Space","side":"right"},"as":"b1"}
+  - {"command":"element.set","params":{"id":"$b1.node","set":{"size":[150,58],"fontSize":22,"fillColor":"#d9e6dd","fillStyle":"solid","strokeColor":"#1f4d3a","strokeSize":"m"}}}
+  - {"command":"element.set","params":{"id":"$b1.created.0","set":{"strokeColor":"#1f4d3a","strokeSize":"m"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b1.node","text":"84 m², 12 m × 7 m"},"as":"b1k0"}
+  - {"command":"element.set","params":{"id":"$b1k0.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b1k0.created.0","set":{"strokeColor":"#1f4d3a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b1.node","text":"28 seats"},"as":"b1k1"}
+  - {"command":"element.set","params":{"id":"$b1k1.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b1k1.created.0","set":{"strokeColor":"#1f4d3a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b1.node","text":"Counter on the back wall"},"as":"b1k2"}
+  - {"command":"element.set","params":{"id":"$b1k2.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b1k2.created.0","set":{"strokeColor":"#1f4d3a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b1.node","text":"Window bar on the street"},"as":"b1k3"}
+  - {"command":"element.set","params":{"id":"$b1k3.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b1k3.created.0","set":{"strokeColor":"#1f4d3a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$root.created.0","text":"Team","side":"right"},"as":"b2"}
+  - {"command":"element.set","params":{"id":"$b2.node","set":{"size":[150,58],"fontSize":22,"fillColor":"#e0a43a","fillStyle":"solid","strokeColor":"#26221f","strokeSize":"m"}}}
+  - {"command":"element.set","params":{"id":"$b2.created.0","set":{"strokeColor":"#e0a43a","strokeSize":"m"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b2.node","text":"Ana Ruiz, owner"},"as":"b2k0"}
+  - {"command":"element.set","params":{"id":"$b2k0.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b2k0.created.0","set":{"strokeColor":"#e0a43a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b2.node","text":"Tom Becker, head barista"},"as":"b2k1"}
+  - {"command":"element.set","params":{"id":"$b2k1.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b2k1.created.0","set":{"strokeColor":"#e0a43a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b2.node","text":"Staff hired by 26 February"},"as":"b2k2"}
+  - {"command":"element.set","params":{"id":"$b2k2.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b2k2.created.0","set":{"strokeColor":"#e0a43a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$root.created.0","text":"Suppliers","side":"left"},"as":"b3"}
+  - {"command":"element.set","params":{"id":"$b3.node","set":{"size":[150,58],"fontSize":22,"fillColor":"#f4ecdf","fillStyle":"solid","strokeColor":"#26221f","strokeSize":"m"}}}
+  - {"command":"element.set","params":{"id":"$b3.created.0","set":{"strokeColor":"#26221f","strokeSize":"m"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b3.node","text":"Sam Okafor, fit-out"},"as":"b3k0"}
+  - {"command":"element.set","params":{"id":"$b3k0.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b3k0.created.0","set":{"strokeColor":"#26221f"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b3.node","text":"Equipment $27,500"},"as":"b3k1"}
+  - {"command":"element.set","params":{"id":"$b3k1.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b3k1.created.0","set":{"strokeColor":"#26221f"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b3.node","text":"Opening stock $6,200"},"as":"b3k2"}
+  - {"command":"element.set","params":{"id":"$b3k2.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b3k2.created.0","set":{"strokeColor":"#26221f"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$root.created.0","text":"Marketing","side":"left"},"as":"b4"}
+  - {"command":"element.set","params":{"id":"$b4.node","set":{"size":[150,58],"fontSize":22,"fillColor":"#e0a43a","fillStyle":"solid","strokeColor":"#26221f","strokeSize":"m"}}}
+  - {"command":"element.set","params":{"id":"$b4.created.0","set":{"strokeColor":"#e0a43a","strokeSize":"m"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b4.node","text":"Free cardamom bun offer"},"as":"b4k0"}
+  - {"command":"element.set","params":{"id":"$b4k0.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b4k0.created.0","set":{"strokeColor":"#e0a43a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b4.node","text":"Soft opening for neighbours"},"as":"b4k1"}
+  - {"command":"element.set","params":{"id":"$b4k1.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b4k1.created.0","set":{"strokeColor":"#e0a43a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b4.node","text":"Logo by Mei Tanaka"},"as":"b4k2"}
+  - {"command":"element.set","params":{"id":"$b4k2.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b4k2.created.0","set":{"strokeColor":"#e0a43a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b4.node","text":"lanterncoffee.example"},"as":"b4k3"}
+  - {"command":"element.set","params":{"id":"$b4k3.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b4k3.created.0","set":{"strokeColor":"#e0a43a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$root.created.0","text":"Budget","side":"left"},"as":"b5"}
+  - {"command":"element.set","params":{"id":"$b5.node","set":{"size":[150,58],"fontSize":22,"fillColor":"#d9e6dd","fillStyle":"solid","strokeColor":"#1f4d3a","strokeSize":"m"}}}
+  - {"command":"element.set","params":{"id":"$b5.created.0","set":{"strokeColor":"#1f4d3a","strokeSize":"m"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b5.node","text":"$$100,000 to open"},"as":"b5k0"}
+  - {"command":"element.set","params":{"id":"$b5k0.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b5k0.created.0","set":{"strokeColor":"#1f4d3a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b5.node","text":"Owner $40k, bank loan $60k"},"as":"b5k1"}
+  - {"command":"element.set","params":{"id":"$b5k1.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b5k1.created.0","set":{"strokeColor":"#1f4d3a"}}}
+  - {"command":"mindmap.addChild","params":{"node":"$b5.node","text":"Break-even in month five"},"as":"b5k2"}
+  - {"command":"element.set","params":{"id":"$b5k2.node","set":{"size":[280,52],"fontSize":18}}}
+  - {"command":"element.set","params":{"id":"$b5k2.created.0","set":{"strokeColor":"#1f4d3a"}}}
+  - {"command":"layout.mindmap","params":{"root":"$root.created.0"}}
+  - {"command":"element.add","params":{"elements":[{"kind":"frame","position":[1480,170],"size":[860,380],"text":"","fillColor":"#f4ecdf","strokeColor":"#f4ecdf"}]},"as":"f1"}
+  - {"command":"element.add","params":{"elements":[{"kind":"text","parent":"$f1.created.0","position":[1516,200],"text":"Ideas for opening weekend","fontSize":28,"strokeColor":"#1f4d3a"},{"kind":"text","parent":"$f1.created.0","position":[1516,244],"text":"Saturday and Sunday, 13–14 March · a free cardamom bun with any coffee","fontSize":18,"strokeColor":"#26221f"},{"kind":"shape","shapeStyle":"sticky","parent":"$f1.created.0","position":[1510,310],"size":[185,185],"text":"Latte art for the first 50 cups","fillColor":"#f6d58e","strokeColor":"#26221f","fontSize":20},{"kind":"shape","shapeStyle":"sticky","parent":"$f1.created.0","position":[1715,310],"size":[185,185],"text":"Chalkboard sign on Marlow Street","fillColor":"#f2c1b3","strokeColor":"#26221f","fontSize":20},{"kind":"shape","shapeStyle":"sticky","parent":"$f1.created.0","position":[1920,310],"size":[185,185],"text":"Pour-over tasting at 10:00","fillColor":"#c5dccd","strokeColor":"#26221f","fontSize":20},{"kind":"shape","shapeStyle":"sticky","parent":"$f1.created.0","position":[2125,310],"size":[185,185],"text":"Stamp card: tenth coffee free","fillColor":"#f6d58e","strokeColor":"#26221f","fontSize":20}]},"as":"notes"}
+  - {"command":"element.add","params":{"elements":[{"kind":"frame","position":[1480,590],"size":[860,690],"text":"","fillColor":"#f4ecdf","strokeColor":"#f4ecdf"}]},"as":"f2"}
+  - {"command":"element.add","params":{"elements":[{"kind":"text","parent":"$f2.created.0","position":[1516,620],"text":"Road to opening day","fontSize":28,"strokeColor":"#1f4d3a"},{"kind":"shape","shapeType":"pill","parent":"$f2.created.0","position":[1520,700],"size":[210,56],"text":"4 Jan","fillColor":"#e0a43a","fillStyle":"solid","strokeColor":"#26221f","fontSize":19},{"kind":"shape","parent":"$f2.created.0","position":[1760,700],"size":[540,56],"text":"Lease signed","fillColor":"#1f4d3a","fillStyle":"solid","strokeColor":"#f4ecdf","roundness":10,"fontSize":20},{"kind":"shape","shapeType":"pill","parent":"$f2.created.0","position":[1520,782],"size":[210,56],"text":"11 Jan – 19 Feb","fillColor":"#e0a43a","fillStyle":"solid","strokeColor":"#26221f","fontSize":19},{"kind":"shape","parent":"$f2.created.0","position":[1760,782],"size":[540,56],"text":"Fit-out with Sam Okafor","fillColor":"#1f4d3a","fillStyle":"solid","strokeColor":"#f4ecdf","roundness":10,"fontSize":20},{"kind":"shape","shapeType":"pill","parent":"$f2.created.0","position":[1520,864],"size":[210,56],"text":"22–26 Feb","fillColor":"#e0a43a","fillStyle":"solid","strokeColor":"#26221f","fontSize":19},{"kind":"shape","parent":"$f2.created.0","position":[1760,864],"size":[540,56],"text":"Equipment installed","fillColor":"#1f4d3a","fillStyle":"solid","strokeColor":"#f4ecdf","roundness":10,"fontSize":20},{"kind":"shape","shapeType":"pill","parent":"$f2.created.0","position":[1520,946],"size":[210,56],"text":"by 26 Feb","fillColor":"#e0a43a","fillStyle":"solid","strokeColor":"#26221f","fontSize":19},{"kind":"shape","parent":"$f2.created.0","position":[1760,946],"size":[540,56],"text":"Staff hired","fillColor":"#1f4d3a","fillStyle":"solid","strokeColor":"#f4ecdf","roundness":10,"fontSize":20},{"kind":"shape","shapeType":"pill","parent":"$f2.created.0","position":[1520,1028],"size":[210,56],"text":"1–5 Mar","fillColor":"#e0a43a","fillStyle":"solid","strokeColor":"#26221f","fontSize":19},{"kind":"shape","parent":"$f2.created.0","position":[1760,1028],"size":[540,56],"text":"Barista training","fillColor":"#1f4d3a","fillStyle":"solid","strokeColor":"#f4ecdf","roundness":10,"fontSize":20},{"kind":"shape","shapeType":"pill","parent":"$f2.created.0","position":[1520,1110],"size":[210,56],"text":"6 Mar","fillColor":"#e0a43a","fillStyle":"solid","strokeColor":"#26221f","fontSize":19},{"kind":"shape","parent":"$f2.created.0","position":[1760,1110],"size":[540,56],"text":"Soft opening for neighbours","fillColor":"#1f4d3a","fillStyle":"solid","strokeColor":"#f4ecdf","roundness":10,"fontSize":20},{"kind":"shape","shapeType":"pill","parent":"$f2.created.0","position":[1520,1192],"size":[210,56],"text":"13 Mar","fillColor":"#c8553d","fillStyle":"solid","strokeColor":"#f4ecdf","fontSize":19},{"kind":"shape","parent":"$f2.created.0","position":[1760,1192],"size":[540,56],"text":"Opening day, 8:00","fillColor":"#c8553d","fillStyle":"solid","strokeColor":"#f4ecdf","roundness":10,"fontSize":20}]},"as":"events"}
+  - {"command":"connector.add","params":{"from":{"element":"$events.created.2","anchor":[0.5,1]},"to":{"element":"$events.created.4","anchor":[0.5,0]},"type":"straight","endArrowhead":"triangle","style":{"strokeColor":"#1f4d3a","strokeSize":"m"}}}
+  - {"command":"connector.add","params":{"from":{"element":"$events.created.4","anchor":[0.5,1]},"to":{"element":"$events.created.6","anchor":[0.5,0]},"type":"straight","endArrowhead":"triangle","style":{"strokeColor":"#1f4d3a","strokeSize":"m"}}}
+  - {"command":"connector.add","params":{"from":{"element":"$events.created.6","anchor":[0.5,1]},"to":{"element":"$events.created.8","anchor":[0.5,0]},"type":"straight","endArrowhead":"triangle","style":{"strokeColor":"#1f4d3a","strokeSize":"m"}}}
+  - {"command":"connector.add","params":{"from":{"element":"$events.created.8","anchor":[0.5,1]},"to":{"element":"$events.created.10","anchor":[0.5,0]},"type":"straight","endArrowhead":"triangle","style":{"strokeColor":"#1f4d3a","strokeSize":"m"}}}
+  - {"command":"connector.add","params":{"from":{"element":"$events.created.10","anchor":[0.5,1]},"to":{"element":"$events.created.12","anchor":[0.5,0]},"type":"straight","endArrowhead":"triangle","style":{"strokeColor":"#1f4d3a","strokeSize":"m"}}}
+  - {"command":"connector.add","params":{"from":{"element":"$events.created.12","anchor":[0.5,1]},"to":{"element":"$events.created.14","anchor":[0.5,0]},"type":"straight","endArrowhead":"triangle","style":{"strokeColor":"#1f4d3a","strokeSize":"m"}}}

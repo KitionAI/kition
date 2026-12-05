@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-12-03"
+updated: "2026-12-05"
 gate_budget_s: 600
 features:
   - id: kition.kits.doc-scroll
@@ -568,6 +568,28 @@ features:
     cases:
       - kition.onboarding.ai-scenarios/agent-document
     since: "2026-11-06"
+  - id: kition.onboarding.sample-project
+    title: The first run of an empty workspace adds the sample project; Settings adds a pack on request without replacing a file
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - public/onboarding/manifest.json
+      - public/onboarding/welcome.md
+      - public/onboarding/project/**
+      - public/onboarding/templates/**
+      - src/features/onboarding/onboardingManifest.ts
+      - src/features/onboarding/onboardingPacks.ts
+      - src/features/onboarding/seedOnboardingPack.ts
+      - src/features/onboarding/maybeSeedOnboardingPack.ts
+      - src/features/settings/OnboardingGuidesPanel.tsx
+      - src/features/settings/useImportOnboardingPacks.ts
+      - e2e/desktop-bundled-assets.spec.ts
+    cases:
+      - kition.onboarding.sample-project/first-run
+      - kition.onboarding.sample-project/first-run-desktop
+      - kition.onboarding.sample-project/import-keeps-files
+    since: "2026-12-05"
   - id: kition.kits.host-names-no-kit
     title: Kition's own code names no kit (its id, its own extension, its engine)
     dimension: [platform]

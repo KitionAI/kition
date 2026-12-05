@@ -1,0 +1,104 @@
+kit: cad
+file: Floor plan.dxf
+try: Turn the table in the corner nook 45 degrees
+preview: { maxSize: 2048 }
+steps:
+  - {"command":"drafting.grid","params":{"on":false}}
+  - {"command":"drafting.lineweightDisplay","params":{"on":true}}
+  - {"command":"file.setLimits","params":{"min":[-900,-3500],"max":[13300,8300]}}
+  - {"command":"dimensionStyle.open","params":{"name":"Plan-1to50","DIMSCALE":50,"DIMTXT":2.8,"DIMASZ":1.5,"DIMTSZ":1.2,"DIMEXO":1.5,"DIMEXE":1.5,"DIMGAP":0.8,"DIMDEC":0},"as":"dimstyle"}
+  - {"command":"layer.add","params":{"name":"Walls","color":"7","lineweight":"0.50"}}
+  - {"command":"layer.add","params":{"name":"Doors-Windows","color":"58,143,200","lineweight":"0.25"}}
+  - {"command":"layer.add","params":{"name":"Furniture","color":"59,125,94","lineweight":"0.18"}}
+  - {"command":"layer.add","params":{"name":"Counter","color":"224,164,58","lineweight":"0.35"}}
+  - {"command":"layer.add","params":{"name":"Dimensions","color":"200,85,61","lineweight":"0.13"}}
+  - {"command":"layer.add","params":{"name":"Text","color":"7"}}
+  - {"command":"layer.setCurrent","params":{"name":"Walls"}}
+  - {"command":"rectangle.add","params":{"p1":[0,0],"p2":[400,200]},"as":"w0"}
+  - {"command":"rectangle.add","params":{"p1":[1300,0],"p2":[2400,200]},"as":"w1"}
+  - {"command":"rectangle.add","params":{"p1":[8800,0],"p2":[9800,200]},"as":"w2"}
+  - {"command":"rectangle.add","params":{"p1":[11400,0],"p2":[12000,200]},"as":"w3"}
+  - {"command":"rectangle.add","params":{"p1":[0,6800],"p2":[12000,7000]},"as":"w4"}
+  - {"command":"rectangle.add","params":{"p1":[0,200],"p2":[200,6800]},"as":"w5"}
+  - {"command":"rectangle.add","params":{"p1":[11800,200],"p2":[12000,6800]},"as":"w6"}
+  - {"command":"rectangle.add","params":{"p1":[9300,2300],"p2":[11800,2400]},"as":"w7"}
+  - {"command":"rectangle.add","params":{"p1":[9300,2400],"p2":[9400,2950]},"as":"w8"}
+  - {"command":"rectangle.add","params":{"p1":[9300,3750],"p2":[9400,5500]},"as":"w9"}
+  - {"command":"rectangle.add","params":{"p1":[9300,6300],"p2":[9400,6800]},"as":"w10"}
+  - {"command":"rectangle.add","params":{"p1":[9400,3900],"p2":[11800,4000]},"as":"w11"}
+  - {"command":"hatch.add","params":{"handles":["$w0.handle","$w1.handle","$w2.handle","$w3.handle","$w4.handle","$w5.handle","$w6.handle","$w7.handle","$w8.handle","$w9.handle","$w10.handle","$w11.handle"],"pattern":"SOLID"},"as":"wallfill"}
+  - {"command":"arrange.sendToBack","params":{"handles":["$wallfill.handle"]}}
+  - {"command":"layer.setCurrent","params":{"name":"Doors-Windows"}}
+  - {"command":"rectangle.add","params":{"p1":[2400,0],"p2":[8800,200]}}
+  - {"command":"line.add","params":{"points":[[2400,100],[8800,100]]}}
+  - {"command":"rectangle.add","params":{"p1":[9800,0],"p2":[11400,200]}}
+  - {"command":"line.add","params":{"points":[[9800,100],[11400,100]]}}
+  - {"command":"line.add","params":{"points":[[400,200],[400,1100]]}}
+  - {"command":"arc.add","params":{"center":[400,200],"radius":900,"start":0,"end":90}}
+  - {"command":"line.add","params":{"points":[[9400,2950],[10200,2950]]}}
+  - {"command":"arc.add","params":{"center":[9400,2950],"radius":800,"start":0,"end":90}}
+  - {"command":"line.add","params":{"points":[[9400,5500],[10200,5500]]}}
+  - {"command":"arc.add","params":{"center":[9400,5500],"radius":800,"start":0,"end":90}}
+  - {"command":"layer.setCurrent","params":{"name":"Counter"}}
+  - {"command":"polyline.add","params":{"points":[[3000,4700],[8400,4700],[8400,5400],[3700,5400],[3700,6300],[3000,6300]],"closed":true}}
+  - {"command":"rectangle.add","params":{"p1":[3000,6300],"p2":[9300,6800]},"as":"backbar"}
+  - {"command":"hatch.add","params":{"handles":["$backbar.handle"],"pattern":"ANSI31","scale":30},"as":"barhatch"}
+  - {"command":"rectangle.add","params":{"p1":[4000,4780],"p2":[5800,5320]}}
+  - {"command":"line.add","params":{"points":[[4000,5050],[5800,5050]]}}
+  - {"command":"rectangle.add","params":{"p1":[6200,4850],"p2":[6600,5250]}}
+  - {"command":"rectangle.add","params":{"p1":[6900,4800],"p2":[7900,5300],"fillet":40}}
+  - {"command":"rectangle.add","params":{"p1":[8000,4850],"p2":[8300,5250],"fillet":40}}
+  - {"command":"layer.setCurrent","params":{"name":"Furniture"}}
+  - {"command":"rectangle.add","params":{"p1":[-400,-400],"p2":[400,400]},"as":"t4a"}
+  - {"command":"rectangle.add","params":{"p1":[-225,500],"p2":[225,920],"fillet":60},"as":"t4b"}
+  - {"command":"rectangle.add","params":{"p1":[-225,-920],"p2":[225,-500],"fillet":60},"as":"t4c"}
+  - {"command":"rectangle.add","params":{"p1":[500,-225],"p2":[920,225],"fillet":60},"as":"t4d"}
+  - {"command":"rectangle.add","params":{"p1":[-920,-225],"p2":[-500,225],"fillet":60},"as":"t4e"}
+  - {"command":"block.addDialog","params":{"name":"TABLE-4","base":[0,0],"handles":["$t4a.handle","$t4b.handle","$t4c.handle","$t4d.handle","$t4e.handle"],"keep":"delete","description":"Table 800 x 800 with four chairs"}}
+  - {"command":"rectangle.add","params":{"p1":[-350,-350],"p2":[350,350]},"as":"t2a"}
+  - {"command":"rectangle.add","params":{"p1":[450,-225],"p2":[870,225],"fillet":60},"as":"t2b"}
+  - {"command":"rectangle.add","params":{"p1":[-870,-225],"p2":[-450,225],"fillet":60},"as":"t2c"}
+  - {"command":"block.addDialog","params":{"name":"TABLE-2","base":[0,0],"handles":["$t2a.handle","$t2b.handle","$t2c.handle"],"keep":"delete","description":"Table 700 x 700 with two chairs"}}
+  - {"command":"block.insert","params":{"name":"TABLE-4","at":[2650,2900]}}
+  - {"command":"block.insert","params":{"name":"TABLE-4","at":[7450,2900]}}
+  - {"command":"block.insert","params":{"name":"TABLE-4","at":[10600,1250]}}
+  - {"command":"block.insert","params":{"name":"TABLE-2","at":[5050,2900]}}
+  - {"command":"block.insert","params":{"name":"TABLE-2","at":[1500,4900]}}
+  - {"command":"block.insert","params":{"name":"TABLE-2","at":[1500,6000]}}
+  - {"command":"rectangle.add","params":{"p1":[2600,200],"p2":[8600,650]}}
+  - {"command":"circle.add","params":{"center":[2900,900],"radius":180},"as":"stool"}
+  - {"command":"object.arrayRectangular","params":{"handles":["$stool.handle"],"rows":1,"cols":10,"colSpacing":600,"rowSpacing":1}}
+  - {"command":"rectangle.add","params":{"p1":[11200,4500],"p2":[11700,6700]}}
+  - {"command":"rectangle.add","params":{"p1":[9900,6250],"p2":[11100,6700]}}
+  - {"command":"rectangle.add","params":{"p1":[11550,2950],"p2":[11780,3450]}}
+  - {"command":"ellipse.add","params":{"center":[11300,3200],"major":[250,0],"ratio":0.7}}
+  - {"command":"rectangle.add","params":{"p1":[10450,3500],"p2":[10950,3880],"fillet":60}}
+  - {"command":"layer.setCurrent","params":{"name":"Text"}}
+  - {"command":"text.add","params":{"at":[5900,4080],"text":"CAFÉ  -  28 SEATS","height":200,"justify":"MC"}}
+  - {"command":"text.add","params":{"at":[6000,5850],"text":"COUNTER","height":200,"justify":"MC"}}
+  - {"command":"text.add","params":{"at":[4900,5180],"text":"PASTRY","height":90,"justify":"MC"}}
+  - {"command":"text.add","params":{"at":[7400,5050],"text":"ESPRESSO","height":90,"justify":"MC"}}
+  - {"command":"text.add","params":{"at":[5600,425],"text":"WINDOW BAR  -  10 STOOLS","height":150,"justify":"MC"}}
+  - {"command":"text.add","params":{"at":[10300,4950],"text":"BACK OF HOUSE","height":140,"justify":"MC"}}
+  - {"command":"text.add","params":{"at":[10300,4700],"text":"6.7 sq m","height":120,"justify":"MC"}}
+  - {"command":"text.add","params":{"at":[10600,2650],"text":"WC","height":200,"justify":"MC"}}
+  - {"command":"text.add","params":{"at":[1150,1350],"text":"ENTRANCE","height":150,"justify":"MC"}}
+  - {"command":"text.add","params":{"at":[6000,-1350],"text":"MARLOW STREET","height":260,"justify":"MC"}}
+  - {"command":"line.add","params":{"points":[[0,-1650],[12000,-1650]]}}
+  - {"command":"rectangle.add","params":{"p1":[0,-3300],"p2":[12000,-2000]}}
+  - {"command":"line.add","params":{"points":[[0,-2700],[12000,-2700]]}}
+  - {"command":"line.add","params":{"points":[[4400,-3300],[4400,-2700]]}}
+  - {"command":"line.add","params":{"points":[[8400,-3300],[8400,-2700]]}}
+  - {"command":"text.add","params":{"at":[300,-2350],"text":"Lantern Coffee · 14 Marlow Street · Floor plan · 1:50","height":240,"justify":"ML"}}
+  - {"command":"text.add","params":{"at":[300,-3000],"text":"84 sq m  ·  28 seats","height":160,"justify":"ML"}}
+  - {"command":"text.add","params":{"at":[4700,-3000],"text":"Drawn: Sam Okafor","height":160,"justify":"ML"}}
+  - {"command":"text.add","params":{"at":[8700,-3000],"text":"A-101  ·  Rev A  ·  mm","height":160,"justify":"ML"}}
+  - {"command":"layer.setCurrent","params":{"name":"Dimensions"}}
+  - {"command":"dimension.addLinear","params":{"p1":[0,0],"p2":[400,0],"at":[200,-600]}}
+  - {"command":"dimension.addContinue","params":{"points":[[1300,0],[2400,0],[8800,0],[9800,0],[11400,0],[12000,0]]}}
+  - {"command":"dimension.addLinear","params":{"p1":[0,7000],"p2":[12000,7000],"at":[6000,7700]}}
+  - {"command":"dimension.addLinear","params":{"p1":[12000,0],"p2":[12000,7000],"at":[12700,3500]}}
+  - {"command":"dimension.addLinear","params":{"p1":[9400,4000],"p2":[11800,4000],"at":[10300,4200]}}
+  - {"command":"dimension.addLinear","params":{"p1":[3000,4700],"p2":[8400,4700],"at":[5700,4450]}}
+  - {"command":"object.count","params":{"block":"TABLE-4"},"as":"four"}
+  - {"command":"object.count","params":{"block":"TABLE-2"},"as":"two"}

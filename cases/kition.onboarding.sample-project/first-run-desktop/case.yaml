@@ -1,0 +1,24 @@
+format: 1
+id: kition.onboarding.sample-project/first-run-desktop
+feature: kition.onboarding.sample-project
+intent: >-
+  In the desktop shell a new, empty workspace gets Getting Started with the welcome note, the logo
+  and the sample project, every sample file identical to the bundled one, and no other folder: the
+  table templates and the guides are added only from Settings.
+layer: gate
+source:
+  kind: synthetic
+  from: starter project decision, 2026-12-05
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/desktop-bundled-assets.spec.ts, -g, "first-run seeding", --workers=1]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-05"
+tags: [browser]
+requires: [chromium]
+timeout_s: 60

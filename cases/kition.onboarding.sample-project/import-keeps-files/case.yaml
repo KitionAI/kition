@@ -1,0 +1,23 @@
+format: 1
+id: kition.onboarding.sample-project/import-keeps-files
+feature: kition.onboarding.sample-project
+intent: >-
+  Settings > General > Sample data lists the packs (name, summary, number of files, imported or
+  not) before the guides, and importing a pack adds only the files that are missing from its folder:
+  a file already there, whatever the case of its name, is never replaced or copied beside, and the
+  pane says how many files it added and kept.
+layer: gate
+source:
+  kind: synthetic
+  from: starter project decision, 2026-12-05
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/onboarding/onboardingPacks.spec.ts, src/features/settings/useImportOnboardingPacks.spec.ts, src/features/settings/OnboardingGuidesPanel.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-05"
+timeout_s: 60

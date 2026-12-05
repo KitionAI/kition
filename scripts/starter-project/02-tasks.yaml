@@ -1,0 +1,172 @@
+kit: table
+file: Launch tasks.ktable
+try: Mark 'Install espresso machine' as done
+steps:
+  - { command: table.delete, params: { tableId: 1 } }
+  - command: table.add
+    as: t
+    params:
+      title: Launch tasks
+      name: tasks
+      description: Everything that has to happen before Lantern Coffee opens on Saturday 13 March 2027.
+      fields:
+        - { name: task, title: Task, type: text, primary: true }
+        - name: status
+          title: Status
+          type: single_select
+          options: { choices: [To do, In progress, Done], choice_tones: { To do: gray, In progress: yellow, Done: green } }
+        - name: owner
+          title: Owner
+          type: single_select
+          options: { choices: [Ana Ruiz, Tom Becker, Mei Tanaka, Sam Okafor, Priya Nair], choice_tones: { Ana Ruiz: green, Tom Becker: blue, Mei Tanaka: purple, Sam Okafor: yellow, Priya Nair: red } }
+        - name: phase
+          title: Phase
+          type: single_select
+          options: { choices: ["1. Lease", "2. Fit-out", "3. Equipment", "4. Team", "5. Marketing", "6. Opening"], choice_tones: { "1. Lease": purple, "2. Fit-out": yellow, "3. Equipment": blue, "4. Team": red, "5. Marketing": gray, "6. Opening": green } }
+        - { name: due, title: Due, type: date, options: { date_format: year_month_day_dash } }
+        - name: priority
+          title: Priority
+          type: single_select
+          options: { choices: [High, Medium, Low], choice_tones: { High: red, Medium: yellow, Low: gray } }
+        - { name: cost, title: Cost ($), type: number }
+        - { name: done, title: Done, type: checkbox }
+        - { name: notes, title: Notes, type: long_text }
+  - command: table.add
+    as: s
+    params:
+      title: Suppliers
+      name: suppliers
+      fields:
+        - { name: supplier, title: Supplier, type: text, primary: true }
+        - { name: supplies, title: Supplies, type: text }
+        - { name: contact, title: Contact, type: text }
+        - { name: lead_time, title: Lead time (days), type: number }
+  - command: edit.transact
+    as: srec
+    params:
+      ops:
+        - op: records.create
+          tableId: $s.result.id
+          records:
+            - { supplier: Marlow Joinery, supplies: Counter and window bar, contact: build@marlowjoinery.example, lead_time: 21 }
+            - { supplier: Brightline Electrical, supplies: Wiring and lighting, contact: jobs@brightline.example, lead_time: 10 }
+            - { supplier: Crema Equipment, supplies: Espresso machine and grinders, contact: sales@cremaequipment.example, lead_time: 28 }
+            - { supplier: Coldroom Kitchens, supplies: "Fridges, oven and dishwasher", contact: orders@coldroom.example, lead_time: 21 }
+            - { supplier: Northside Roasters, supplies: Coffee beans, contact: wholesale@northsideroasters.example, lead_time: 7 }
+            - { supplier: Hillcrest Dairy, supplies: Milk and oat milk, contact: trade@hillcrestdairy.example, lead_time: 2 }
+            - { supplier: Riverside Print, supplies: Menus and posters, contact: hello@riversideprint.example, lead_time: 5 }
+  - command: field.add
+    as: link
+    params: { tableId: $t.result.id, name: supplier, title: Supplier, type: link_to_record, options: { target_table_id: $s.result.id, allow_multiple: false } }
+  - command: field.add
+    as: back
+    params: { tableId: $s.result.id, name: tasks, title: Tasks, type: link_to_record, options: { target_table_id: $t.result.id, allow_multiple: true, symmetric_field_id: $link.result.id } }
+  - command: edit.transact
+    as: trec
+    params:
+      ops:
+        - op: records.create
+          tableId: $t.result.id
+          records:
+            - { task: Sign the lease for 14 Marlow Street, status: Done, owner: Ana Ruiz, phase: "1. Lease", due: "2027-01-04", priority: High, done: true, notes: "84 m² shop unit, rent $4,200 a month" }
+            - { task: Agree the opening budget, status: Done, owner: Priya Nair, phase: "1. Lease", due: "2027-01-06", priority: High, done: true, notes: "$$100,000: owner 40,000, bank loan 60,000" }
+            - { task: Send the loan proposal to the bank, status: Done, owner: Ana Ruiz, phase: "1. Lease", due: "2027-01-08", priority: High, done: true, notes: "Bank loan of $60,000" }
+            - { task: Licences and permits, status: In progress, owner: Priya Nair, phase: "1. Lease", due: "2027-02-12", priority: High, cost: 3800, done: false, notes: Food registration and signage permit }
+            - { task: Sign the fit-out contract, status: Done, owner: Sam Okafor, phase: "2. Fit-out", due: "2027-01-08", priority: High, cost: 48000, done: true, notes: Fit-out runs 11 January to 19 February }
+            - { task: Strip-out and demolition, status: Done, owner: Sam Okafor, phase: "2. Fit-out", due: "2027-01-15", priority: Medium, done: true }
+            - { task: Plumbing and electrics, status: Done, owner: Sam Okafor, phase: "2. Fit-out", due: "2027-01-29", priority: High, done: true }
+            - { task: Build the counter along the back wall, status: In progress, owner: Sam Okafor, phase: "2. Fit-out", due: "2027-02-10", priority: High, done: false }
+            - { task: Build the window bar, status: In progress, owner: Sam Okafor, phase: "2. Fit-out", due: "2027-02-12", priority: Medium, done: false, notes: "Street side, six stools" }
+            - { task: "Flooring, paint and lighting", status: To do, owner: Sam Okafor, phase: "2. Fit-out", due: "2027-02-17", priority: Medium, done: false }
+            - { task: Fit-out handover and snag list, status: To do, owner: Ana Ruiz, phase: "2. Fit-out", due: "2027-02-19", priority: High, done: false }
+            - { task: Order espresso machine and grinders, status: Done, owner: Tom Becker, phase: "3. Equipment", due: "2027-01-20", priority: High, cost: 16000, done: true }
+            - { task: "Order fridges, oven and dishwasher", status: Done, owner: Tom Becker, phase: "3. Equipment", due: "2027-01-22", priority: Medium, cost: 11500, done: true }
+            - { task: Install espresso machine, status: To do, owner: Tom Becker, phase: "3. Equipment", due: "2027-02-24", priority: High, done: false, notes: Install window 22–26 February }
+            - { task: Order opening stock, status: To do, owner: Tom Becker, phase: "3. Equipment", due: "2027-03-03", priority: Medium, cost: 6200, done: false, notes: "Beans, milk, pastry ingredients, cups" }
+            - { task: Hire three baristas and a baker, status: In progress, owner: Tom Becker, phase: "4. Team", due: "2027-02-26", priority: High, done: false, notes: Two hired so far }
+            - { task: Staff training week, status: To do, owner: Tom Becker, phase: "4. Team", due: "2027-03-05", priority: High, done: false, notes: "1–5 March, on the new machine" }
+            - { task: Finish the logo and colours, status: Done, owner: Mei Tanaka, phase: "5. Marketing", due: "2027-01-22", priority: Medium, done: true }
+            - { task: Opening poster, status: In progress, owner: Mei Tanaka, phase: "5. Marketing", due: "2027-02-15", priority: Medium, done: false, notes: "Free cardamom bun offer, 13–14 March" }
+            - { task: Launch the website, status: To do, owner: Mei Tanaka, phase: "5. Marketing", due: "2027-02-26", priority: Medium, done: false, notes: lanterncoffee.example }
+            - { task: Print menus, status: To do, owner: Mei Tanaka, phase: "5. Marketing", due: "2027-03-01", priority: Low, done: false }
+            - { task: Invite neighbours to the soft opening, status: To do, owner: Ana Ruiz, phase: "6. Opening", due: "2027-02-27", priority: Low, done: false }
+            - { task: Soft opening for neighbours, status: To do, owner: Ana Ruiz, phase: "6. Opening", due: "2027-03-06", priority: High, done: false }
+            - { task: Opening day, status: To do, owner: Ana Ruiz, phase: "6. Opening", due: "2027-03-13", priority: High, done: false, notes: "Doors open 8:00" }
+  - command: edit.transact
+    params:
+      ops:
+        - op: cells.set
+          tableId: $t.result.id
+          records:
+            - { rowKey: $trec.result.created.7, values: { supplier: [$srec.result.created.0] } }
+            - { rowKey: $trec.result.created.8, values: { supplier: [$srec.result.created.0] } }
+            - { rowKey: $trec.result.created.9, values: { supplier: [$srec.result.created.1] } }
+            - { rowKey: $trec.result.created.6, values: { supplier: [$srec.result.created.1] } }
+            - { rowKey: $trec.result.created.11, values: { supplier: [$srec.result.created.2] } }
+            - { rowKey: $trec.result.created.13, values: { supplier: [$srec.result.created.2] } }
+            - { rowKey: $trec.result.created.12, values: { supplier: [$srec.result.created.3] } }
+            - { rowKey: $trec.result.created.14, values: { supplier: [$srec.result.created.4] } }
+            - { rowKey: $trec.result.created.18, values: { supplier: [$srec.result.created.6] } }
+            - { rowKey: $trec.result.created.20, values: { supplier: [$srec.result.created.6] } }
+  # The first view: every task, grouped by phase and in date order.
+  - command: tableView.set
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, title: By phase }
+  - command: tableView.setGroups
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, items: [{ field_id: $t.result.fields.3.id, direction: asc }] }
+  - command: tableView.setSorts
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, items: [{ field_id: $t.result.fields.4.id, direction: asc }] }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, fieldId: $t.result.fields.3.id, visible: false }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, fieldId: $t.result.fields.0.id, width: 300 }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, fieldId: $t.result.fields.8.id, width: 320 }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, fieldId: $t.result.fields.5.id, width: 120 }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, fieldId: $t.result.fields.6.id, width: 120 }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, fieldId: $t.result.fields.7.id, width: 90 }
+  - command: tableView.add
+    as: board
+    params: { tableId: $t.result.id, title: Board, type: kanban, config: { groups: [{ field_name: status, direction: asc }] } }
+  - command: tableView.add
+    as: cal
+    params: { tableId: $t.result.id, title: Calendar, type: calendar }
+  - command: tableView.setSorts
+    params: { tableId: $t.result.id, viewId: $cal.result.id, items: [{ field_id: $t.result.fields.4.id, direction: asc }] }
+  - command: tableView.add
+    as: ana
+    params: { tableId: $t.result.id, title: Ana's open tasks, type: grid }
+  - command: tableView.setFilterTree
+    params:
+      tableId: $t.result.id
+      viewId: $ana.result.id
+      tree: { conjunction: and, children: [{ condition: { field_id: $t.result.fields.2.id, operator: eq, value: Ana Ruiz } }, { condition: { field_id: $t.result.fields.1.id, operator: neq, value: Done } }] }
+  - command: tableView.setSorts
+    params: { tableId: $t.result.id, viewId: $ana.result.id, items: [{ field_id: $t.result.fields.4.id, direction: asc }] }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.0.id, width: 320 }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.8.id, width: 320 }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.2.id, visible: false }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.6.id, visible: false }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.7.id, visible: false }
+  - command: tableView.setField
+    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $link.result.id, visible: false }
+  # Suppliers: wide enough for every contact and the tasks they serve.
+  - command: tableView.set
+    params: { tableId: $s.result.id, viewId: $s.result.views.0.id, title: All suppliers }
+  - command: tableView.setField
+    params: { tableId: $s.result.id, viewId: $s.result.views.0.id, fieldId: $s.result.fields.0.id, width: 200 }
+  - command: tableView.setField
+    params: { tableId: $s.result.id, viewId: $s.result.views.0.id, fieldId: $s.result.fields.1.id, width: 260 }
+  - command: tableView.setField
+    params: { tableId: $s.result.id, viewId: $s.result.views.0.id, fieldId: $s.result.fields.2.id, width: 300 }
+  - command: tableView.setField
+    params: { tableId: $s.result.id, viewId: $s.result.views.0.id, fieldId: $s.result.fields.3.id, width: 170 }
+  - command: tableView.setField
+    params: { tableId: $s.result.id, viewId: $s.result.views.0.id, fieldId: $back.result.id, width: 520 }
