@@ -478,35 +478,35 @@
   },
   "table": {
     "scope": "@kition",
-    "version": "0.1.1",
-    "commit": "7bf6ffe8ce212261f53b42661c315e5e94410124",
-    "sdkCommit": "313c4411efe523b320ef104afedebf5bbe0c24b2",
-    "tesseraCommit": "d0c1ab0946d74933b78bf238a33dff37ce416f39",
+    "version": "0.1.2",
+    "commit": "6a953842243276aca8e654a73dec853147f5246c",
+    "sdkCommit": "6b06b65d13bcdab12d535d4ffe4eb45821718528",
+    "tesseraCommit": "853312032fc94d783d28535bcb8e22dbf60ecf43",
     "fontsCommit": "e134229b231747a5814de1e705c5f533d34500f1",
     "editor": {
-      "integrity": "sha512-5QUysbg5jysrvuiob8FiPlaCNCP7EXG7n9VzLyqri/2hnUsKF7JJhSdZu6uXtuEfSDBf80bQaW8xTvVdoNfc5Q==",
-      "size": 20400104
+      "integrity": "sha512-uMC/flX/6Pt4C4yrXwF44wMmVmPmv1Wi+wCnj6D0A4dKKrfSuwBrHa/wAcsfMLVqTsty0NgUnydpnm2TH5CbbQ==",
+      "size": 20405663
     },
     "platforms": {
       "darwin-arm64": {
-        "integrity": "sha512-OumH8ObdNC8lp/lliKLGMvhB8cYMDkD7TfkPUzTljG6meUckiluOa9u8PWysrKzojm8WRxhONNlN3zTwGnF4aA==",
+        "integrity": "sha512-GQrMtJv7lzSH1ENI9aSBtiESKqkyCMDbCzoDFp1/Fh3Ucgsc5PQe353gfvYChh3+4qrGGNWX3UmMbg7cuB4igw==",
         "size": 14195550
       },
       "darwin-x64": {
-        "integrity": "sha512-cFPaU+Um2FvglrqaRU/K1l1vTJgQByhoSpQkC3oPgsZAgfeFcYxZrXwgxu6qn8b5fMbaYIMsdwdV94O0wrOoNg==",
-        "size": 14720851
+        "integrity": "sha512-FdNqjpnC5dfPZifFnFcG367DFaSh/JQqACEsXuvrGvTOH1C3OwBgowjkoFENlHyJxgu3Qv2V0ttcW82i8tcOTQ==",
+        "size": 14720850
       },
       "linux-arm64": {
-        "integrity": "sha512-Y7ZCEoPGU2vytNtOpbB2Uu3g/QaT0G8TmIX7/LApWIAeC9jjiCCRz3lpBciVm5aBSBEDfq03XN0iKaVpoYRwaA==",
-        "size": 13790163
+        "integrity": "sha512-Naz+e2mA8XmoDvsWVLOktJRgNAwB9DTXrrYpUjruOBHmFEsxBfO/40kD/3Ztole6BHSfh6dUMNqYAn7MTj722Q==",
+        "size": 13790164
       },
       "linux-x64": {
-        "integrity": "sha512-JbOgzFQsV3JcJ32M3wUoM7gpzlurfhm0rP1MWos0xbofCBP+wppp1/5Eu2Stt9Q6CnF63/wKgMwny2VfMD8y9Q==",
-        "size": 14476000
+        "integrity": "sha512-MvLnljI8KEjPkV7/7kYLGIkI/4k+Gc7vcTzw4N3gL1VUSlpm4ub06qwaVyiUX8NuyzPzED+afCcWlwoCGLLNPQ==",
+        "size": 14476001
       },
       "win32-x64": {
-        "integrity": "sha512-WQH4lAlGc163HNXkZ66DNpaV+xmX+WJfVqWHMtz43srIRgEmD74zelDPfjoWJoKGaEDN1KMaTUK+j7bxTq137Q==",
-        "size": 14746768
+        "integrity": "sha512-NERXjJCEvigQtAZad3ydK4ttmQ+GG9ovssxRHzS39lfj42/xTOwC1llzqNkwwAwPai5t9XnL99BGqbtKBIib0g==",
+        "size": 14746769
       }
     }
   },
