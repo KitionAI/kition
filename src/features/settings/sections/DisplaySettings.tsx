@@ -1,13 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { applyDesktopAppearance, applyDesktopDisplay, createDefaultDesktopDisplaySettings, createDefaultDesktopSettings, loadDesktopSettings, saveDesktopSettings } from '@/services/desktopSettings'
 import type { DesktopDisplaySettings, DesktopSettingsState, DesktopThemeMode } from '@/types/desktopSettings'
 import { cn } from '@/lib/cn'
 import { Button, Select, TextInput } from '@kition/tessera/ui'
 import { SettingsPaneHeader, SettingsSection, SettingsRow, SettingsActionBar } from '@/features/settings/primitives'
-import { isPristine } from '@/features/settings/dirty'
 import { useTranslation } from '@/i18n'
 import { RotateCcwIcon as RotateCcw } from '@kition/tessera/icons/react'
-import { preserveLiveThemePreview } from '@/features/settings/sections/themePreview'
 
 const themeModeOptions: Array<{ value: DesktopThemeMode }> = [
   { value: 'light' },
@@ -44,89 +42,113 @@ type DisplaySectionProps = {
   onUpdateTheme: (value: DesktopThemeMode) => void
 }
 
+/** How long a slider or a typed number waits for the next change before it is saved (ms). */
+export const DISPLAY_SAVE_DELAY_MS = 400
+
+/** The fields that change continuously (a slider, a typed number): their saves wait for the last change. */
+const continuousFields = new Set<keyof DesktopDisplaySettings>(['zoomLevel', 'codeFontSize'])
+
+/**
+ * The Display pane. Every change applies at once and is saved at once (a slider or a typed number
+ * after it settles): there is no Save button, which at the bottom of the dialog is easy to miss.
+ * Saves run one after another and each saves the pane's latest state, so the last change wins.
+ */
 export function DisplaySettings() {
   const { t } = useTranslation('settings')
   const [settings, setSettings] = useState<DesktopSettingsState>(createDefaultDesktopSettings())
-  const [pristine, setPristine] = useState<DesktopSettingsState>(createDefaultDesktopSettings())
   const [feedback, setFeedback] = useState('')
-  const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
+  const latest = useRef(settings)
+  const mounted = useRef(true)
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const saves = useRef<Promise<void>>(Promise.resolve())
 
   useEffect(() => {
-    let mounted = true
+    mounted.current = true
     loadDesktopSettings()
       .then((value) => {
-        if (mounted) {
+        if (mounted.current) {
+          latest.current = value
           setSettings(value)
-          setPristine(value)
         }
       })
       .finally(() => {
-        if (mounted) {
+        if (mounted.current) {
           setLoading(false)
         }
       })
     return () => {
-      mounted = false
+      mounted.current = false
+      // A change still waiting for its save is saved as the pane closes.
+      if (timer.current !== null) {
+        clearTimeout(timer.current)
+        timer.current = null
+        saveLatest()
+      }
     }
   }, [])
+
+  /** Queues a save of the pane's latest state (after the saves already running). */
+  function saveLatest(feedbackOnDone?: string) {
+    saves.current = saves.current.then(async () => {
+      try {
+        await saveDesktopSettings(latest.current)
+        if (mounted.current) {
+          setFeedback(feedbackOnDone ?? '')
+          setLastSavedAt(Date.now())
+        }
+      } catch (error: any) {
+        if (mounted.current) {
+          setFeedback(error?.message || t('display.saveFailed'))
+        }
+      }
+    })
+  }
+
+  /** Shows `next` and saves it: at once, or after `delay` ms without another change. */
+  function commit(next: DesktopSettingsState, delay = 0) {
+    latest.current = next
+    setSettings(next)
+    if (timer.current !== null) {
+      clearTimeout(timer.current)
+      timer.current = null
+    }
+    if (delay > 0) {
+      timer.current = setTimeout(() => {
+        timer.current = null
+        saveLatest()
+      }, delay)
+    } else {
+      saveLatest()
+    }
+  }
 
   function updateDisplay<Field extends keyof DesktopDisplaySettings>(
     field: Field,
     value: DesktopDisplaySettings[Field],
   ) {
-    setFeedback('')
-    const next = { ...settings, display: { ...settings.display, [field]: value } }
-    setSettings(next)
+    const next = { ...latest.current, display: { ...latest.current.display, [field]: value } }
     applyDesktopDisplay(next.display)
+    commit(next, continuousFields.has(field) ? DISPLAY_SAVE_DELAY_MS : 0)
   }
 
   function updateTheme(value: DesktopThemeMode) {
-    setFeedback('')
-    const next = { ...settings, general: { ...settings.general, theme: value } }
-    setSettings(next)
+    const next = { ...latest.current, general: { ...latest.current.general, theme: value } }
     applyDesktopAppearance(value)
+    commit(next)
   }
 
-  async function handleSave() {
-    setSaving(true)
-    try {
-      const saved = await saveDesktopSettings(preserveLiveThemePreview(settings))
-      setSettings(saved)
-      setPristine(saved)
-      applyDesktopDisplay(saved.display)
-      setFeedback(t('common.saved'))
-      setLastSavedAt(Date.now())
-    } catch (error: any) {
-      setFeedback(error?.message || t('display.saveFailed'))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  function handleCancel() {
-    setSettings(pristine)
-    applyDesktopDisplay(pristine.display)
-    applyDesktopAppearance(pristine.general.theme)
-    setFeedback('')
-  }
-
-  async function resetToDefaults() {
+  function resetToDefaults() {
     const defaults = createDefaultDesktopDisplaySettings()
-    const next = preserveLiveThemePreview({
-      ...settings,
-      display: defaults,
-    })
-    setSettings(next)
-    setPristine(next)
     applyDesktopDisplay(defaults)
-    try {
-      await saveDesktopSettings(next)
-      setFeedback(t('display.restored'))
-    } catch (error: any) {
-      setFeedback(error?.message || t('common.restoreFailed'))
+    latest.current = { ...latest.current, display: defaults }
+    setSettings(latest.current)
+    if (timer.current !== null) {
+      clearTimeout(timer.current)
+      timer.current = null
     }
+    saveLatest(t('display.restored'))
   }
 
   if (loading) {
@@ -147,16 +169,12 @@ export function DisplaySettings() {
       <DisplayTypographySection display={display} theme={settings.general.theme} onUpdate={updateDisplay} onUpdateTheme={updateTheme} />
       {feedback ? <div className="settings-feedback">{feedback}</div> : null}
       <SettingsActionBar
-        dirty={
-          !isPristine(settings.display, pristine.display)
-          || settings.general.theme !== pristine.general.theme
-        }
-        onSave={handleSave}
-        onCancel={handleCancel}
-        saving={saving}
+        dirty={false}
+        onSave={() => undefined}
+        onCancel={() => undefined}
         lastSavedAt={lastSavedAt}
         destructive={
-          <Button variant="secondary" size="sm" onClick={() => void resetToDefaults()}>
+          <Button variant="secondary" size="sm" onClick={resetToDefaults}>
             <RotateCcw className="size-4" />
             {t('display.restoreDefaults')}
           </Button>

@@ -213,9 +213,8 @@ test('desktop settings persist a dark theme after reload', async ({ page }) => {
   await page.goto('/settings?section=display')
   await page.getByRole('button', { name: 'Dark', exact: true }).click()
 
-  const saveButton = page.getByRole('button', { name: 'Save', exact: true })
-  await expect(saveButton).toBeEnabled()
-  await saveButton.click()
+  // The Display pane saves each change at once: it has no Save button.
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
   await expect(page.getByTestId('settings-action-bar-saved')).toBeVisible()
   await expect.poll(() => secureStore.get('kition.desktop.settings.v1') || '').toContain('"theme":"dark"')
 
@@ -236,7 +235,7 @@ test('desktop settings apply dark theme across the document workspace', async ({
 
   await page.goto('/settings?section=display')
   await page.getByRole('button', { name: 'Dark', exact: true }).click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.getByTestId('settings-action-bar-saved')).toBeVisible()
 
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect(page.locator('html')).toHaveAttribute('data-desktop-theme', 'dark')
@@ -298,7 +297,7 @@ test('settings action bar stays above scrolling display controls', async ({ page
   expect(probe.topmost).toBe(true)
 })
 
-test('desktop settings keep a live light-theme preview after syncing provider models', async ({ page }) => {
+test('desktop settings keep a light theme chosen in Display after syncing provider models', async ({ page }) => {
   const secureStore = new Map<string, string>([
     ['kition.desktop.settings.v1', JSON.stringify({ general: { theme: 'dark' } })],
   ])
@@ -325,7 +324,9 @@ test('desktop settings keep a live light-theme preview after syncing provider mo
   await page.getByLabel('API key').fill('desktop-test-key')
   await page.getByRole('button', { name: 'Sync now', exact: true }).click()
 
-  await expect.poll(() => secureStore.get('kition.desktop.settings.v1') || '').toContain('"theme":"dark"')
+  // The Display pane saved Light at once; the provider sync saves it again, not the old Dark.
+  await expect(page.locator('.settings-provider-metadata')).toContainText('2')
+  await expect.poll(() => secureStore.get('kition.desktop.settings.v1') || '').toContain('"theme":"light"')
   await expect(page.locator('html')).not.toHaveClass(/dark/)
   await expect(page.locator('html')).toHaveAttribute('data-desktop-theme', 'light')
 })
