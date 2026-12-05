@@ -2,8 +2,9 @@ format: 1
 id: regressions/issue-display-settings-revert
 feature: kition.platform.release-checks
 intent: >-
-  Settings previews a theme live while the person moves between panes, but closing
-  Settings without saving puts the saved theme and display back, so unsaved choices never stick.
+  A theme chosen in Settings > Display applies and is saved at once (the pane has no Save
+  button), so closing Settings keeps it. Rewritten with the owner on 2026-12-05, when the
+  Display pane's Save bar was removed.
 layer: gate
 source:
   kind: probe
@@ -12,7 +13,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/settings-desktop.spec.ts, -g, "closing settings without saving puts the saved theme back", --workers=1]
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/settings-desktop.spec.ts, -g, "a theme chosen in Display stays after closing settings", --workers=1]
 expected:
   - actual: out:exec
     compare: exit

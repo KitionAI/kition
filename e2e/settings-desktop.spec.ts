@@ -331,7 +331,7 @@ test('desktop settings keep a light theme chosen in Display after syncing provid
   await expect(page.locator('html')).toHaveAttribute('data-desktop-theme', 'light')
 })
 
-test('closing settings without saving puts the saved theme back', async ({ page }) => {
+test('a theme chosen in Display stays after closing settings', async ({ page }) => {
   const secureStore = new Map<string, string>([
     ['kition.desktop.settings.v1', JSON.stringify({ general: { theme: 'light' } })],
   ])
@@ -346,11 +346,12 @@ test('closing settings without saving puts the saved theme back', async ({ page 
   await page.getByRole('button', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
 
+  // The Display pane saves each change at once: closing Settings keeps it.
   await page.getByRole('button', { name: 'Close settings', exact: true }).click()
   await expect(page).toHaveURL(/\/documents$/)
-  await expect(page.locator('html')).not.toHaveClass(/dark/)
-  await expect(page.locator('html')).toHaveAttribute('data-desktop-theme-mode', 'light')
-  expect(secureStore.get('kition.desktop.settings.v1') || '').toContain('"theme":"light"')
+  await expect(page.locator('html')).toHaveClass(/dark/)
+  await expect(page.locator('html')).toHaveAttribute('data-desktop-theme-mode', 'dark')
+  await expect.poll(() => secureStore.get('kition.desktop.settings.v1') || '').toContain('"theme":"dark"')
 })
 
 test('closing a directly opened settings route returns to the workspace', async ({ page }) => {
