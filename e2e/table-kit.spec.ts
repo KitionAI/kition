@@ -94,7 +94,7 @@ test('creates a table file from the New menu and opens it in the Table kit’s e
     await expect(page.locator('.document-tree-row').first()).toBeVisible({ timeout: 30_000 })
     await dismissFirstRunActivation(page)
     await page.locator('.document-private-heading .document-create-menu-anchor > button').click()
-    await expect(page.getByRole('group', { name: 'Data' }).getByTestId('workspace-create-table')).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Office' }).getByTestId('workspace-create-table')).toBeVisible()
     await page.getByTestId('workspace-create-table').click()
 
     // The page made the file with the kit's engine and wrote it to the workspace…

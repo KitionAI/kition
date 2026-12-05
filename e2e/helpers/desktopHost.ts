@@ -606,6 +606,28 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     reveal_workspace_folder: () => '',
     // A kit asks before it opens a file whether it is a Kition package (a copy someone sent) to unpack in place. The
     // workspaces of these specs hold no package, so every file stays as it is; src-tauri's package tests cover unpacking.
+    // The workspace's asset store (src-tauri/src/workspace/assets.rs): `.kition/objects/sha256/<2 hex>/<hash>` with a
+    // `<hash>.json` record of its type; an object is named by the hash of its bytes and read back only while they match.
+    put_asset: async ({ request }) => {
+      const bytes = Buffer.from(String(request?.bytes_base64 ?? '').trim(), 'base64')
+      const hash = sha256(bytes)
+      if (request?.hash && request.hash !== hash) throw new Error("the asset's bytes do not hash to its name")
+      const file = path.join(activeRoot, '.kition', 'objects', 'sha256', hash.slice(0, 2), hash)
+      await fs.mkdir(path.dirname(file), { recursive: true })
+      await fs.writeFile(file, bytes)
+      await fs.writeFile(`${file}.json`, `${JSON.stringify({ mime: String(request?.mime || 'application/octet-stream'), size: bytes.length }, null, 2)}\n`)
+      return { hash }
+    },
+    get_asset: async ({ request }) => {
+      const hash = String(request?.hash ?? '')
+      if (!/^[0-9a-f]{64}$/.test(hash)) return null
+      const file = path.join(activeRoot, '.kition', 'objects', 'sha256', hash.slice(0, 2), hash)
+      const bytes = await readIfPresent(file)
+      if (!bytes || sha256(bytes) !== hash) return null
+      const record = await readIfPresent(`${file}.json`)
+      const mime = record ? String(JSON.parse(record.toString('utf8'))?.mime || 'application/octet-stream') : 'application/octet-stream'
+      return { bytes_base64: bytes.toString('base64'), mime }
+    },
     unpack_workspace_package: ({ request }) => {
       resolve(request?.path)
       return { unpacked: false }

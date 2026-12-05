@@ -134,7 +134,9 @@ test('the agent edits a drawing open in the page through the Kit AI bridge', asy
     expect(undone.completed).toEqual([{ command: 'edit.undo', changed: true, result: expect.anything() }])
     expect(undone.document.canUndo).toBe(false)
     await expect(view.getByTestId('vector-status')).toContainText('1 objects')
-    await expect(view.getByRole('button', { name: 'Undo' })).toBeDisabled()
+    // The kit opens in Menus (its kit.json `ui.display`): the person's Undo is Edit ▸ Undo.
+    await view.getByTestId('vector-menu-Edit').click()
+    await expect(view.getByTestId('vector-cmd-edit.undo')).toBeDisabled()
   } finally {
     await host.dispose()
   }

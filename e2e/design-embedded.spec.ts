@@ -71,7 +71,7 @@ test('makes a new design with the Design kit’s engine from the create menu and
   const { host, saves } = await openKitWorkspace(page, baseURL!, {}, { persist: true })
   try {
     await page.locator('.document-private-heading .document-create-menu-anchor > button').click()
-    await page.getByRole('group', { name: 'Visual' }).getByTestId('workspace-create-design').click()
+    await page.getByRole('group', { name: 'Design' }).getByTestId('workspace-create-design').click()
     await expect.poll(() => saves.map((save) => save.path), { timeout: 60_000 }).toEqual(['Untitled design.kdesign'])
     // The starter design: one frame of the create size.
     expect(await layersOf(saves[0]!.bytes)).toBe(1)

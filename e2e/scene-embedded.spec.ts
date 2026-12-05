@@ -71,7 +71,7 @@ test('makes a new scene with the Scene kit’s engine from the create menu and o
   const { host, saves } = await openKitWorkspace(page, baseURL!, {}, { persist: true })
   try {
     await page.locator('.document-private-heading .document-create-menu-anchor > button').click()
-    await page.getByRole('group', { name: 'Visual' }).getByTestId('workspace-create-scene').click()
+    await page.getByRole('group', { name: 'Engineering' }).getByTestId('workspace-create-scene').click()
     await expect.poll(() => saves.map((save) => save.path), { timeout: 60_000 }).toEqual(['Untitled scene.kscene'])
     expect(await objectsOf(saves[0]!.bytes)).toEqual(['Cube', 'Light', 'Camera'])
     await expect(page.locator('[data-testid="kit-frame"][data-active="true"]')).toBeVisible()
@@ -88,7 +88,9 @@ test('path traces a scene with parallel workers inside Kition’s kit frame', as
   const { host, kit } = await openInKitFrame(page, baseURL!, 'Room.kscene', await roomFixture())
   try {
     await expect(kit.getByTestId('scene-status')).toContainText('4 objects', { timeout: 60_000 })
-    await kit.getByTestId('scene-render').click()
+    // Render ▸ Render Image (the top bar holds no Render button since the kit frame redesign).
+    await kit.getByTestId('scene-menu-Render').click()
+    await kit.getByTestId('scene-cmd-render.image').click()
     await expect(kit.getByTestId('scene-render-dialog')).toBeVisible()
     await kit.getByTestId('scene-render-engine-path').click()
     if ((await kit.getByTestId('scene-render-cancel').count()) === 1) await kit.getByTestId('scene-render-cancel').click()

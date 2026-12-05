@@ -47,15 +47,17 @@ test('opens a motion project in the Motion kit’s own editor, animates it, and 
     await page.screenshot({ path: testInfo.outputPath('motion-embedded.png') })
 
     // Rendering writes an MP4 beside the project, as a new file (host/write, export), named after the
-    // composition ('Comp 1'). Render opens the export dialog; its Render button renders with the
-    // defaults (whole composition, MP4).
-    await kit.getByTestId('motion-render').click()
-    await kit.getByTestId('motion-export-dialog-ok').click()
+    // composition ('Comp 1'). File ▸ Export ▸ More Export Options… opens kit-editor's export dialog;
+    // its Export button renders with the defaults (whole composition, MP4).
+    await kit.getByTestId('motion-menu-File').click()
+    await kit.getByTestId('motion-file-export-menu').hover()
+    await kit.getByTestId('motion-file-export-more').click()
+    await kit.getByTestId('motion-export-dialog-export').click()
     await expect.poll(() => saves.map((save) => save.path), { timeout: 120_000 }).toContain('Comp 1.mp4')
 
-    await kit.getByTestId('motion-save').click()
-    await expect(kit.getByTestId('motion-unsaved')).toHaveCount(0)
-    expect(saves.map((save) => save.path)).toContain('Intro.kmotion')
+    // The Motion kit saves by itself (its frame has no Save button): the project is written through Kition.
+    await expect(kit.getByTestId('motion-unsaved')).toHaveCount(0, { timeout: 30_000 })
+    await expect.poll(() => saves.map((save) => save.path), { timeout: 30_000 }).toContain('Intro.kmotion')
     if (canReadBlobBodies(browserName)) expect(saves.find((save) => save.path === 'Comp 1.mp4')!.bytes.subarray(4, 8).toString()).toBe('ftyp')
   } finally {
     await host.dispose()

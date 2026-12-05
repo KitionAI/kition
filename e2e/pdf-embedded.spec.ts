@@ -54,8 +54,9 @@ test('opens a PDF in the PDF kit’s own editor, edits it there, and saves it th
     await kit.getByTestId('pdf-thumb-0').click()
     await expect(kit.getByTestId('pdf-status')).toHaveText('Page 1 of 3')
     await kit.getByTestId('pdf-thumb-0').press('ControlOrMeta+f')
-    await kit.getByTestId('pdf-find-text').fill('oxygen')
-    await expect(kit.getByTestId('pdf-find-count')).toHaveText('1/1')
+    // kit-editor's shared find bar (KitCommon).
+    await kit.getByTestId('pdf-find-bar-input').fill('oxygen')
+    await expect(kit.getByTestId('pdf-find-bar-count')).toHaveText('1 of 1')
     await expect(kit.getByTestId('pdf-status')).toHaveText('Page 2 of 3')
     await page.screenshot({ path: testInfo.outputPath('pdf-embedded.png') })
 

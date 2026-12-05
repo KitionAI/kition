@@ -43,7 +43,7 @@ test('a new workspace offers its create menu only once its first-run setup has s
 
     // A menu opened now stays open: nothing of the setup is left to take it away.
     await create.click()
-    const photo = page.getByRole('group', { name: 'Visual' }).getByTestId('workspace-create-photo')
+    const photo = page.getByRole('group', { name: 'Design' }).getByTestId('workspace-create-photo')
     await expect(photo).toBeVisible()
     await expect(page.getByText('Loading local directory')).toHaveCount(0)
   } finally {

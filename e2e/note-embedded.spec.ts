@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -20,9 +21,9 @@ test('edits, comments on, and saves a note: the file keeps its line endings and 
   const { kit, saves } = await openNote(page, baseURL!, name, PLAN, {}, { persist: true })
   // Kition's tab names the note (the kit's top bar shows no file name).
   await expect(page.locator('.document-tab.is-active')).toHaveAttribute('data-tab-title', 'Plan')
-  // kit-editor's editor frame, around the engine's canvas, in Classic: the kit's own default
-  // (kit.json `ui.display`), which Kition presets.
-  await expect(kit.locator('.kui-app')).toHaveAttribute('data-chosen-mode', 'classic')
+  // kit-editor's editor frame, around the engine's canvas, in the kit's own default mode
+  // (kit.json `ui.display`, Menus for the Note kit), which Kition presets.
+  await expect(kit.locator('.kui-app')).toHaveAttribute('data-chosen-mode', 'menus')
   await expect(kit.locator('[data-testid="note-canvas"] canvas').first()).toBeVisible()
   await waitForNoteText(page, 'Goals for the quarter.')
 
@@ -34,13 +35,15 @@ test('edits, comments on, and saves a note: the file keeps its line endings and 
 
   // A comment on the selection is the engine's command; it comes back to the editor.
   await caretAfter(page, kit, 'Ship', { select: true })
-  await kit.getByTestId('note-comments-toggle').click()
-  await kit.getByTestId('note-comments-new').click()
-  await kit.getByTestId('note-comment-panel-new-input').fill('Which release?')
-  await kit.getByTestId('note-comment-panel-new-send').click()
-  await expect(kit.getByTestId('note-comment-panel-thread')).toHaveCount(1)
-  await expect(kit.getByTestId('note-comment-panel-comment')).toContainText('Which release?')
-  await expect(kit.getByTestId('note-comments-count')).toHaveText('1')
+  // The comments panel is kit-editor's shared one (KitCommon), opened from the note's Comments button.
+  await kit.getByTestId('note-comments').click()
+  await kit.getByTestId('note-comments-panel-new').click()
+  const composer = kit.locator('[data-testid="note-comments-panel"] textarea').first()
+  await composer.fill('Which release?')
+  await composer.press('ControlOrMeta+Enter')
+  await expect(kit.getByTestId('note-comments-panel-thread')).toHaveCount(1)
+  await expect(kit.getByTestId('note-comments-panel-thread-body')).toContainText('Which release?')
+  await expect(kit.getByTestId('note-comments-panel-count')).toHaveText('1')
   await page.screenshot({ path: testInfo.outputPath('note-embedded.png') })
 
   await kit.getByTestId('note-save').click()
@@ -55,7 +58,7 @@ test('edits, comments on, and saves a note: the file keeps its line endings and 
   const again = page.frameLocator('[data-testid="kit-frame"][data-active="true"] [data-testid="kit-frame-window"]')
   await expect(again.getByTestId('note-editor')).toBeVisible({ timeout: 60_000 })
   await waitForNoteText(page, 'Then grow.')
-  await expect(again.getByTestId('note-comments-count')).toHaveText('1', { timeout: 30_000 })
+  await expect(again.getByTestId('note-comments')).toHaveText('1', { timeout: 30_000 })
 })
 
 test('a note follows its file changed on disk: in place without unsaved edits, by the person’s choice with them', async ({ page, baseURL }) => {
@@ -112,10 +115,11 @@ test('keeps a CRLF note with a byte order mark byte for byte, unedited and edite
   expect(saved.toString('utf8')).toBe('\ufeff# Bom\r\n\r\nFirst line. Edited.\r\n')
 })
 
-test('an image pasted into a note is kept in the workspace, beside the note', async ({ page, baseURL, browserName }) => {
+test('an image pasted into a note is kept in the workspace’s asset store and linked by its hash', async ({ page, baseURL, browserName }) => {
   const name = 'Notes/Pictures.md'
   const { kit, host } = await openNote(page, baseURL!, name, '# Pictures\n\nThe end.\n', {}, { persist: true })
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGMIc70CRAwQCgAmOgW99kNaOgAAAABJRU5ErkJggg==', 'base64')
+  const hash = createHash('sha256').update(png).digest('hex')
   // On a line of its own, so the note draws the picture once the caret leaves it.
   await caretAfter(page, kit, 'The end.')
   await page.keyboard.press('Enter')
@@ -124,12 +128,16 @@ test('an image pasted into a note is kept in the workspace, beside the note', as
     data.items.add(new File([new Uint8Array(bytes)], 'dot.png', { type: 'image/png' }))
     sink.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
   }, [...png])
-  // The kit creates it through KitFiles (`files/create`): a new file, never replacing one, beside the note.
-  const pasted = async () => (await fs.readdir(path.join(host.root, 'Notes'))).filter((file) => file.startsWith('pasted-') && file.endsWith('.png'))
-  await expect.poll(pasted, { timeout: 15_000 }).toHaveLength(1)
-  if (canReadBlobBodies(browserName)) expect((await fs.readFile(path.join(host.root, 'Notes', (await pasted())[0]))).equals(png)).toBe(true)
-  // The note links it relative to its folder, and draws it once the caret is elsewhere.
-  await expect.poll(() => noteText(page)).toContain(`](${(await pasted())[0]})`)
+  // The kit keeps it through the host's asset store (`asset.put`, kition.kits.assets): one object named by its hash,
+  // in the workspace's `.kition/objects/sha256/`; nothing is written beside the note.
+  const stored = path.join(host.root, '.kition', 'objects', 'sha256', hash.slice(0, 2), hash)
+  await expect.poll(() => fs.stat(stored).then(() => true, () => false), { timeout: 15_000 }).toBe(true)
+  if (canReadBlobBodies(browserName)) expect((await fs.readFile(stored)).equals(png)).toBe(true)
+  expect((await fs.readdir(path.join(host.root, 'Notes'))).filter((file) => file.endsWith('.png'))).toEqual([])
+  // The note links it by its hash, and draws it once the caret is elsewhere.
+  await expect.poll(() => noteText(page)).toContain(`](kition-asset:${hash})`)
+  // The link wraps onto a second row: two rows up leaves its line.
   await page.keyboard.press('ArrowUp')
-  await expect.poll(() => notePictures(page), { timeout: 15_000 }).toEqual([expect.stringContaining('pasted-')])
+  await page.keyboard.press('ArrowUp')
+  await expect.poll(() => notePictures(page), { timeout: 15_000 }).toEqual([expect.stringContaining(hash)])
 })

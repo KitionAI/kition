@@ -63,7 +63,7 @@ test('makes a new board with the Board kit’s engine from the create menu and o
   const { host, saves } = await openKitWorkspace(page, baseURL!, {}, { persist: true })
   try {
     await page.locator('.document-private-heading .document-create-menu-anchor > button').click()
-    await page.getByRole('group', { name: 'Visual' }).getByTestId('workspace-create-board').click()
+    await page.getByRole('group', { name: 'Office' }).getByTestId('workspace-create-board').click()
     await expect.poll(() => saves.map((save) => save.path), { timeout: 60_000 }).toEqual(['Untitled board.kboard'])
     expect(await elementsOf(saves[0]!.bytes)).toBe(0)
     await expect(page.locator('[data-testid="kit-frame"][data-active="true"]')).toBeVisible()

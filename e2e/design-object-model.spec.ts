@@ -137,7 +137,9 @@ test("the agent reads and edits an open design through its object model, and eac
     await expect(layers).toContainText('Agent note', { timeout: 15_000 })
 
     // The person's Undo takes back the person's rectangle, not the agent's newer text.
-    await kit.getByTestId('design-undo').click()
+    // In Menus (the kit's kit.json `ui.display`) the person's Undo is Edit ▸ Undo.
+    await kit.getByTestId('design-menu-Edit').click()
+    await kit.getByTestId('design-cmd-edit.undo').click()
     await expect.poll(() => liveLayers(page, file)).toBe(3)
     await expect(layers).toContainText('Agent note')
 

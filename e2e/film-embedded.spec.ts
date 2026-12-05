@@ -52,7 +52,11 @@ test('opens a video project in the Film kit’s own editor, edits it there, and 
     await page.screenshot({ path: testInfo.outputPath('film-embedded.png') })
 
     // The export arrives through host/write (export) beside the project.
-    await kit.getByTestId('film-export').click()
+    // File ▸ Export ▸ More Export Options… opens kit-editor's export dialog (the top bar holds no Export).
+    await kit.getByTestId('film-menu-File').click()
+    await kit.getByTestId('film-file-export-menu').hover()
+    await kit.getByTestId('film-file-export-more').click()
+    await kit.getByTestId('film-export-dialog-export').click()
     await expect.poll(() => saves.map((save) => save.path), { timeout: 150_000 }).toContain('films/Trailer.mp4')
     await kit.getByTestId('film-save').click()
     await expect(kit.getByTestId('film-unsaved')).toHaveCount(0)

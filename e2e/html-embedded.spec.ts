@@ -16,7 +16,7 @@ test('creates HTML from the workspace, edits it, and reopens the saved source', 
   const { host, saves } = await openKitWorkspace(page, baseURL!, {}, { persist: true })
   try {
     await page.locator('.document-private-heading .document-create-menu-anchor > button').click()
-    await page.getByRole('group', { name: 'Documents' }).getByTestId('workspace-create-html').click()
+    await page.getByRole('group', { name: 'Office' }).getByTestId('workspace-create-html').click()
     await expect.poll(() => saves.map((save) => save.path), { timeout: 60_000 }).toEqual(['Untitled HTML.html'])
     expect(saves[0]!.bytes.toString()).toContain('<!doctype html>')
     const kit = page.frameLocator('[data-testid="kit-frame-window"][title="Untitled HTML.html"]')
@@ -182,7 +182,7 @@ test('runs JavaScript timers and repeated preview clicks while saving only sourc
     await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe(editedSource)
     await expect(source).toHaveValue(editedSource)
     await expect(kit.getByTestId('html-unsaved')).toHaveCount(0)
-    await expect(kit.getByTestId('html-diagnostics')).toHaveText('No rendering diagnostics')
+    await expect(kit.getByTestId('html-diagnostics')).toHaveCount(0)
   } finally {
     await host.dispose()
   }
@@ -211,7 +211,7 @@ test('renders Canvas images and activates a label without persisting runtime pix
     await kit.getByTestId('html-save').click()
     await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe(editedSource)
     await expect(source).toHaveValue(editedSource)
-    await expect(kit.getByTestId('html-diagnostics')).toHaveText('No rendering diagnostics')
+    await expect(kit.getByTestId('html-diagnostics')).toHaveCount(0)
   } finally {
     await host.dispose()
   }
@@ -276,7 +276,7 @@ if(choice.value==='ready'&&ctx.measureText('Canvas text').width>20)document.body
     await source.fill(`${html}\n`)
     await kit.getByTestId('html-save').click()
     await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe(`${html}\n`)
-    await expect(kit.getByTestId('html-diagnostics')).toHaveText('No rendering diagnostics')
+    await expect(kit.getByTestId('html-diagnostics')).toHaveCount(0)
   } finally {
     await host.dispose()
   }
@@ -310,7 +310,7 @@ document.body.onclick=()=>{ctx.fontKerning='auto';if(ctx.measureText('AVATAR').w
     await source.fill(`${html}\n`)
     await kit.getByTestId('html-save').click()
     await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe(`${html}\n`)
-    await expect(kit.getByTestId('html-diagnostics')).toHaveText('No rendering diagnostics')
+    await expect(kit.getByTestId('html-diagnostics')).toHaveCount(0)
   } finally {
     await host.dispose()
   }
@@ -344,7 +344,7 @@ document.body.onclick=()=>{ctx.reset();ctx.font='32px Inter';if(ctx.letterSpacin
     await source.fill(`${html}\n`)
     await kit.getByTestId('html-save').click()
     await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe(`${html}\n`)
-    await expect(kit.getByTestId('html-diagnostics')).toHaveText('No rendering diagnostics')
+    await expect(kit.getByTestId('html-diagnostics')).toHaveCount(0)
   } finally {
     await host.dispose()
   }
@@ -380,7 +380,7 @@ document.body.onclick=()=>{ctx.font={toString(){canvas.height=canvas.height;retu
     await source.fill(`${html}\n`)
     await kit.getByTestId('html-save').click()
     await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe(`${html}\n`)
-    await expect(kit.getByTestId('html-diagnostics')).toHaveText('No rendering diagnostics')
+    await expect(kit.getByTestId('html-diagnostics')).toHaveCount(0)
   } finally {
     await host.dispose()
   }
@@ -413,7 +413,7 @@ document.body.onclick=()=>{ctx.font='32px Inter';ctx.fillStyle='#5645d4';ctx.fil
     await source.fill(`${html}\n`)
     await kit.getByTestId('html-save').click()
     await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe(`${html}\n`)
-    await expect(kit.getByTestId('html-diagnostics')).toHaveText('No rendering diagnostics')
+    await expect(kit.getByTestId('html-diagnostics')).toHaveCount(0)
   } finally {
     await host.dispose()
   }
@@ -445,7 +445,7 @@ document.body.onclick=()=>{ctx.translate({valueOf(){canvas.width=canvas.width;re
     await source.fill(`${html}\n`)
     await kit.getByTestId('html-save').click()
     await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe(`${html}\n`)
-    await expect(kit.getByTestId('html-diagnostics')).toHaveText('No rendering diagnostics')
+    await expect(kit.getByTestId('html-diagnostics')).toHaveCount(0)
   } finally {
     await host.dispose()
   }
@@ -477,7 +477,7 @@ document.body.onclick=()=>{const seen=[];ctx.setLineDash({[Symbol.iterator](){le
     await source.fill(`${html}\n`)
     await kit.getByTestId('html-save').click()
     await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe(`${html}\n`)
-    await expect(kit.getByTestId('html-diagnostics')).toHaveText('No rendering diagnostics')
+    await expect(kit.getByTestId('html-diagnostics')).toHaveCount(0)
   } finally {
     await host.dispose()
   }
