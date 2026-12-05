@@ -1,0 +1,6 @@
+{
+  "$comment": "Kition's community pages: the website's SITE_LINKS (githubRepo, discord, reddit). The one place these addresses live: communityLinks.ts reads it for the window's marks, src-tauri/src/menu.rs (include_str!) for the Help menu.",
+  "github": "https://github.com/KitionAI/kition",
+  "discord": "https://discord.gg/xKu4UZp3q8",
+  "reddit": "https://www.reddit.com/r/Kition"
+}

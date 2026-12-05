@@ -1,32 +1,23 @@
-import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { cn } from '@/lib/cn'
 import { openExternalURL } from '@/services/desktop'
 
 import { DiscordMark, GithubMark, RedditMark } from './BrandMarks'
-import { COMMUNITY_LINKS, formatCompactCount, refreshGithubStars, storedGithubStars, type CommunityLinkId } from './communityLinks'
+import { COMMUNITY_LINKS, type CommunityLinkId } from './communityLinks'
 
 const MARKS: Record<CommunityLinkId, typeof GithubMark> = { github: GithubMark, discord: DiscordMark, reddit: RedditMark }
 
 /**
- * Kition's community at the top bar's end: GitHub (with the repository's star count), Discord and
- * Reddit, each a quiet brand mark that takes its brand's colour on hover and opens its page in the
- * system's browser.
+ * Kition's community at the window's top left, after the macOS window controls: the GitHub,
+ * Discord and Reddit marks, quiet until hovered (then in their brand's colour), each opening its
+ * page in the system's browser. The sidebar's header shows them while the sidebar is open, the top
+ * bar while it is collapsed (`placement`).
  */
-export function CommunityLinks() {
+export function CommunityLinks({ placement }: { placement: 'sidebar' | 'topbar' }) {
   const { t } = useTranslation('workspace')
-  const [stars, setStars] = useState<number | null>(() => storedGithubStars())
-  useEffect(() => {
-    let live = true
-    void refreshGithubStars().then((count) => {
-      if (live) setStars(count)
-    })
-    return () => {
-      live = false
-    }
-  }, [])
   return (
-    <div className="app-topbar-community" data-testid="community-links">
+    <div className={cn('community-links', placement === 'topbar' ? 'community-links--topbar' : 'community-links--sidebar')} data-testid={`community-links-${placement}`}>
       {COMMUNITY_LINKS.map(({ id, url }) => {
         const Mark = MARKS[id]
         const label = t(`community.${id}`)
@@ -34,7 +25,7 @@ export function CommunityLinks() {
           <button
             key={id}
             type="button"
-            className="app-topbar-community-link"
+            className="community-link"
             data-brand={id}
             onClick={() => void openExternalURL(url)}
             aria-label={label}
@@ -42,11 +33,6 @@ export function CommunityLinks() {
             data-testid={`community-link-${id}`}
           >
             <Mark />
-            {id === 'github' && stars !== null ? (
-              <span className="app-topbar-community-count" data-testid="community-github-stars">
-                ★ {formatCompactCount(stars)}
-              </span>
-            ) : null}
           </button>
         )
       })}

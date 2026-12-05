@@ -507,6 +507,7 @@ export function AppShell() {
             {sidebarDrawerOpen ? <X className="size-4" /> : <Menu className="size-4" />}
           </button>
         ) : null}
+        <CommunityLinks placement="topbar" />
         <div className="flex h-full min-w-0 flex-1 items-center">
           <div className="document-top-nav document-top-nav--tabs">
             <div ref={topbarLeadingPortalRef} className="document-topbar-tabs" data-testid="document-topbar-tabs" />
@@ -520,7 +521,6 @@ export function AppShell() {
             {runtimeLabel}
           </span>
         ) : null}
-        <CommunityLinks />
         <div className="app-topbar-chat">
           <div ref={topbarActionsPortalRef} className="flex h-full min-w-0 flex-1 items-center gap-2" data-testid="document-topbar-actions" />
         </div>

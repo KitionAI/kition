@@ -395,47 +395,45 @@
     @apply flex min-w-0 flex-1 items-center gap-2;
   }
 
-  /* Kition's community at the top bar's end: quiet brand marks that take their brand's colour on
-     hover (src/features/community/TopbarCommunity.tsx). */
-  .app-topbar-community {
-    @apply flex h-full shrink-0 items-center gap-0.5 pl-2;
+  /* Kition's community at the window's top left, after the macOS window controls
+     (src/features/community/TopbarCommunity.tsx): quiet brand marks that take their brand's colour
+     on hover. The sidebar's header shows them while the sidebar is open, the top bar while it is
+     collapsed. */
+  .community-links {
+    @apply flex shrink-0 items-center gap-0.5;
   }
 
-  .app-topbar-community-link {
-    @apply inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-md px-0 text-muted-foreground transition-colors hover:bg-muted;
+  .community-links--topbar {
+    @apply h-full pr-1;
+    display: none;
   }
 
-  .app-topbar-community-link:has(.app-topbar-community-count) {
-    @apply pl-2 pr-1.5;
+  :root[data-sidebar-collapsed='true'] .app-shell:not(.is-narrow) .community-links--topbar {
+    display: flex;
   }
 
-  .app-topbar-community-link > svg {
-    @apply size-4 shrink-0;
+  .community-link {
+    @apply inline-grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted;
   }
 
-  .app-topbar-community-link[data-brand='github']:hover {
+  .community-link > svg {
+    @apply size-4;
+  }
+
+  .community-link[data-brand='github']:hover {
     @apply text-foreground;
   }
 
-  .app-topbar-community-link[data-brand='discord']:hover {
+  .community-link[data-brand='discord']:hover {
     color: #5865f2;
   }
 
-  .app-topbar-community-link[data-brand='reddit']:hover {
+  .community-link[data-brand='reddit']:hover {
     color: #ff4500;
   }
 
-  .app-topbar-community-link:focus-visible {
+  .community-link:focus-visible {
     @apply outline-none ring-2 ring-ring;
-  }
-
-  .app-topbar-community-count {
-    @apply whitespace-nowrap rounded-full bg-muted px-1.5 text-[11px] font-medium leading-4 text-muted-foreground;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .app-shell.is-narrow .app-topbar-community-count {
-    @apply hidden;
   }
 
   .app-topbar-chat {

@@ -7,6 +7,7 @@ import type { WorkspaceImportEntry } from '@/features/workspace/hooks/useWorkspa
 import { handleDesktopChromeDoubleClick } from '@/lib/windowChrome'
 import { carriesFiles } from '@/lib/fileDropGuard'
 import { cn } from '@/lib/cn'
+import { CommunityLinks } from '@/features/community/public'
 
 export function WorkspaceSidebar({
   loading,
@@ -153,6 +154,7 @@ export function WorkspaceSidebar({
       tabIndex={onPasteFiles ? 0 : undefined}
     >
       <div className="workspace-sidebar-header" onDoubleClick={handleDesktopChromeDoubleClick}>
+        <CommunityLinks placement="sidebar" />
         {onToggleSidebar ? (
           <button
             type="button"

@@ -306,7 +306,9 @@ test.describe('app shell navigation', () => {
     await expect(settingsButton).toBeVisible()
     const settingsBox = await settingsButton.boundingBox()
     expect(settingsBox).not.toBeNull()
-    expect(settingsBox!.x).toBeLessThan(80)
+    // Settings ends the sidebar's footer row, at the sidebar's right edge (owner, 2026-12-04).
+    expect(settingsBox!.x + settingsBox!.width).toBeLessThanOrEqual(treeBox!.x + treeBox!.width)
+    expect(treeBox!.x + treeBox!.width - (settingsBox!.x + settingsBox!.width)).toBeLessThan(24)
 
     await page.getByTestId('document-editor').evaluate((element) => {
       element.setAttribute('data-preserve-probe', 'alive')

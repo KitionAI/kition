@@ -11,26 +11,21 @@ const WINDOW_ACTION_PREFIX: &str = "window:";
 /// `window_action` (`src/services/desktopLeave.ts`).
 pub const QUIT: &str = "quit";
 const RELOAD_WINDOW: &str = "reload-window";
-/// Kition's community, each opened in the system's browser: the menu row's id, its label, and its
-/// address (the website's `SITE_LINKS` and the sidebar's Community menu,
-/// `src/features/community/communityLinks.ts`).
-pub const COMMUNITY: [(&str, &str, &str); 3] = [
-    (
-        "community:discord",
-        "Join the Discord",
-        "https://discord.gg/bFSjRDjVY",
-    ),
-    (
-        "community:reddit",
-        "Kition on Reddit",
-        "https://www.reddit.com/r/Kition",
-    ),
-    (
-        "community:github",
-        "Star Kition on GitHub",
-        "https://github.com/KitionAI/kition",
-    ),
+/// Kition's community in the Help menu: each row's id, its label, and the key of its address in
+/// `src/features/community/community-links.json`, the one place the addresses live (the window's
+/// marks read it too).
+const COMMUNITY: [(&str, &str, &str); 3] = [
+    ("community:discord", "Join the Discord", "discord"),
+    ("community:reddit", "Kition on Reddit", "reddit"),
+    ("community:github", "Star Kition on GitHub", "github"),
 ];
+const COMMUNITY_ADDRESSES: &str = include_str!("../../src/features/community/community-links.json");
+
+/// The address `community-links.json` gives for `key`.
+fn community_address(key: &str) -> Option<String> {
+    let addresses: serde_json::Value = serde_json::from_str(COMMUNITY_ADDRESSES).ok()?;
+    addresses.get(key)?.as_str().map(str::to_owned)
+}
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
     let macos = cfg!(target_os = "macos");
@@ -124,7 +119,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
 pub enum MenuAction {
     Renderer(&'static str),
     Window(String),
-    External(&'static str),
+    External(String),
 }
 
 pub fn action(event: &MenuEvent) -> Option<MenuAction> {
@@ -132,8 +127,8 @@ pub fn action(event: &MenuEvent) -> Option<MenuAction> {
 }
 
 fn action_for(id: &str) -> Option<MenuAction> {
-    if let Some((_, _, url)) = COMMUNITY.iter().find(|(row, _, _)| *row == id) {
-        return Some(MenuAction::External(url));
+    if let Some((_, _, key)) = COMMUNITY.iter().find(|(row, _, _)| *row == id) {
+        return community_address(key).map(MenuAction::External);
     }
     if id == "file.saveAs" {
         return Some(MenuAction::Renderer("file.saveAs"));
@@ -184,20 +179,37 @@ mod tests {
 
     #[test]
     fn help_rows_open_the_community_in_the_browser() {
+        let rows: Vec<_> = COMMUNITY
+            .iter()
+            .map(|(id, label, _)| (*label, action_for(id)))
+            .collect();
         assert_eq!(
-            COMMUNITY.map(|(_, label, url)| (label, url)),
+            rows,
             [
-                ("Join the Discord", "https://discord.gg/bFSjRDjVY"),
-                ("Kition on Reddit", "https://www.reddit.com/r/Kition"),
+                (
+                    "Join the Discord",
+                    Some(MenuAction::External(
+                        community_address("discord").unwrap_or_default()
+                    ))
+                ),
+                (
+                    "Kition on Reddit",
+                    Some(MenuAction::External(
+                        "https://www.reddit.com/r/Kition".into()
+                    ))
+                ),
                 (
                     "Star Kition on GitHub",
-                    "https://github.com/KitionAI/kition"
+                    Some(MenuAction::External(
+                        "https://github.com/KitionAI/kition".into()
+                    ))
                 ),
             ]
         );
-        for (id, _, url) in COMMUNITY {
-            assert_eq!(action_for(id), Some(MenuAction::External(url)));
-            assert!(crate::external::normalize_external_url(url).is_ok());
+        for (_, _, key) in COMMUNITY {
+            let url = community_address(key).unwrap_or_default();
+            assert!(url.starts_with("https://"), "{key}: {url}");
+            assert!(crate::external::normalize_external_url(&url).is_ok());
         }
         assert_eq!(
             action_for("window:center"),

@@ -19,7 +19,7 @@
   <a href="https://one.kition.ai">Kition One</a> ·
   <a href="https://universe.kition.ai">Universe</a> ·
   <a href="https://kitharness.org/paper">Paper</a> ·
-  <a href="https://discord.gg/bFSjRDjVY">Discord</a> ·
+  <a href="https://discord.gg/xKu4UZp3q8">Discord</a> ·
   <a href="https://www.reddit.com/r/Kition">Reddit</a> ·
   <a href="https://x.com/KitionAI">X</a>
 </p>
@@ -236,7 +236,7 @@ The current release is a beta. Linux builds are experimental.
 
 ## Community
 
-Questions and ideas are welcome on [Discord](https://discord.gg/bFSjRDjVY) and
+Questions and ideas are welcome on [Discord](https://discord.gg/xKu4UZp3q8) and
 [Reddit](https://www.reddit.com/r/Kition); news is on [X](https://x.com/KitionAI). Issues and pull
 requests are welcome here. Report security issues through [SECURITY.md](.github/SECURITY.md), not
 a public issue.

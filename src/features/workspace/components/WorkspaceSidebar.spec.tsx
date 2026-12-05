@@ -44,13 +44,13 @@ afterEach(() => {
 })
 
 describe('WorkspaceSidebar', () => {
-  it('keeps only the collapse action in the header', async () => {
+  it('keeps only the community marks and the collapse action in the header', async () => {
     const onToggleSidebar = vi.fn()
     await mount(defaultProps({ onToggleSidebar }))
 
     const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.workspace-sidebar-header button'))
-    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Collapse sidebar'])
-    act(() => buttons[0].click())
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Star Kition on GitHub', 'Join the Discord', 'Kition on Reddit', 'Collapse sidebar'])
+    act(() => buttons[3].click())
     expect(onToggleSidebar).toHaveBeenCalledTimes(1)
   })
 

@@ -183,23 +183,36 @@ test.describe('workspace sidebar layout', () => {
     expect(new Set(icons).size).toBe(1)
   })
 
-  test('the top bar ends with GitHub, Discord and Reddit, after the tabs and clear of them', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('kition.community.github-stars.v1', JSON.stringify({ count: 1234, checkedAt: Date.now() })))
+  test('GitHub, Discord and Reddit sit at the top left: in the sidebar header while it is open, in the top bar while it is collapsed', async ({ page }) => {
     await openLongWorkspace(page)
     await page.locator('.document-tree-row', { hasText: 'note-01' }).click()
-    const links = page.getByTestId('community-links').locator('button')
-    await expect(links).toHaveCount(3)
-    expect(await links.evaluateAll((elements) => elements.map((element) => element.getAttribute('title')))).toEqual(['Star Kition on GitHub', 'Join the Discord', 'Kition on Reddit'])
-    await expect(page.getByTestId('community-github-stars')).toHaveText('★ 1.2k')
+    const titles = ['Star Kition on GitHub', 'Join the Discord', 'Kition on Reddit']
+    const inSidebar = page.getByTestId('community-links-sidebar').locator('button')
+    await expect(inSidebar).toHaveCount(3)
+    expect(await inSidebar.evaluateAll((elements) => elements.map((element) => element.getAttribute('title')))).toEqual(titles)
+    await expect(page.getByTestId('community-links-topbar')).toBeHidden()
+    const collapse = (await page.getByRole('button', { name: 'Collapse sidebar' }).boundingBox())!
+    const sidebarMarks = await inSidebar.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON() as DOMRect))
+    for (const mark of sidebarMarks) {
+      expect(mark.width).toBe(mark.height)
+      expect(mark.x + mark.width).toBeLessThanOrEqual(collapse.x)
+      expect(Math.abs(mark.y + mark.height / 2 - (collapse.y + collapse.height / 2))).toBeLessThanOrEqual(1)
+    }
+    expect(await page.locator('[data-testid="community-github-stars"]').count()).toBe(0)
+
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-sidebar-collapsed', 'true')
+    const inTopbar = page.getByTestId('community-links-topbar').locator('button')
+    await expect(inTopbar.first()).toBeVisible()
+    expect(await inTopbar.evaluateAll((elements) => elements.map((element) => element.getAttribute('title')))).toEqual(titles)
+    const expand = (await page.getByTestId('workspace-sidebar-expand').boundingBox())!
     const topbar = (await page.locator('.app-topbar').boundingBox())!
-    const group = (await page.getByTestId('community-links').boundingBox())!
-    const tabs = (await page.getByTestId('document-topbar-tabs').boundingBox())!
-    expect(group.y).toBeGreaterThanOrEqual(topbar.y)
-    expect(group.y + group.height).toBeLessThanOrEqual(topbar.y + topbar.height)
-    expect(group.x).toBeGreaterThanOrEqual(tabs.x + tabs.width)
-    expect(topbar.x + topbar.width - (group.x + group.width)).toBeLessThanOrEqual(120)
-    const [, discord, reddit] = await links.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON() as DOMRect))
-    expect(discord.width).toBe(discord.height)
-    expect(reddit.width).toBe(discord.width)
+    const topbarMarks = await inTopbar.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON() as DOMRect))
+    for (const mark of topbarMarks) {
+      expect(mark.x + mark.width).toBeLessThanOrEqual(expand.x)
+      expect(mark.y).toBeGreaterThanOrEqual(topbar.y)
+      expect(mark.y + mark.height).toBeLessThanOrEqual(topbar.y + topbar.height)
+    }
+    expect(topbarMarks[0].x - topbar.x).toBeLessThanOrEqual(16)
   })
 })
