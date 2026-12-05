@@ -506,13 +506,15 @@ features:
       - kition.history.compare/states-and-text
     since: "2026-12-02"
   - id: kition.community.links
-    title: The sidebar's Community menu and the native Help menu open Kition's Discord, Reddit and GitHub in the system's browser
+    title: The top bar's GitHub (with its star count), Discord and Reddit marks and the native Help menu open Kition's community pages in the system's browser
     dimension: [function]
     priority: P2
     status: has
     paths:
       - src/features/community/**
       - src/features/workspace/components/WorkspaceScreenSidebar.tsx
+      - src/components/CreditUsageBadge.tsx
+      - src/lib/compactCount.ts
       - src-tauri/src/menu.rs
     cases:
       - kition.community.links/menus

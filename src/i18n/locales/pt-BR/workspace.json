@@ -167,12 +167,7 @@
     "switchWorkspaceTitle": "Trocar de espaço de trabalho (⌘⇧O)",
     "profile": "Perfil",
     "settings": "Configurações",
-    "community": "Comunidade",
-    "communityLinks": {
-      "discord": "Entre no Discord",
-      "reddit": "Kition no Reddit",
-      "github": "Dê uma estrela ao Kition no GitHub"
-    }
+    "profileCredits": "{{credits}} créditos"
   },
   "errors": {
     "fileTypeNotDeletable": "Este tipo de arquivo ainda não pode ser excluído da biblioteca de documentos.",
@@ -438,5 +433,10 @@
         "description": "Clarify product, design, engineering, and launch ownership across handoffs."
       }
     }
+  },
+  "community": {
+    "github": "Dê uma estrela ao Kition no GitHub",
+    "discord": "Entre no Discord",
+    "reddit": "Kition no Reddit"
   }
 }

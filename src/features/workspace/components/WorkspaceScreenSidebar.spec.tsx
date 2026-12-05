@@ -11,8 +11,7 @@ vi.mock('./WorkspaceSidebarPanel', () => ({ WorkspaceSidebarPanel: () => null })
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 
-import { COMMUNITY_LINKS } from '@/features/community/communityLinks'
-import { openExternalURL, revealWorkspaceFolder } from '@/services/desktop'
+import { revealWorkspaceFolder } from '@/services/desktop'
 
 import { buildWorkspaceSidebarPanelProps, WorkspaceScreenSidebarFooter, type WorkspaceScreenSidebarInput } from './WorkspaceScreenSidebar'
 
@@ -103,32 +102,14 @@ describe('buildWorkspaceSidebarPanelProps', () => {
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 describe('WorkspaceScreenSidebarFooter', () => {
-  it('lists the community under Community, each opened in the system browser at its address', async () => {
-    expect(COMMUNITY_LINKS).toEqual([
-      { id: 'discord', url: 'https://discord.gg/bFSjRDjVY' },
-      { id: 'reddit', url: 'https://www.reddit.com/r/Kition' },
-      { id: 'github', url: 'https://github.com/KitionAI/kition' },
-    ])
+  it('is [workspace][profile] at the start and Settings at the end, with no community button', async () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
-    await act(async () => root.render(createElement(WorkspaceScreenSidebarFooter, { onOpenSettings: vi.fn() })))
-    const button = container.querySelector<HTMLButtonElement>('[data-testid="community-nav-button"]')!
-    expect(button.getAttribute('aria-label')).toBe('Community')
-    await act(async () => button.click())
-    const menu = document.querySelector('[data-testid="community-menu"]')!
-    expect(menu.textContent).toContain('Community')
-    const rows = ['discord', 'reddit', 'github'].map((id) => document.querySelector<HTMLButtonElement>(`[data-testid="community-link-${id}"]`)!)
-    expect(rows.map((row) => row.textContent?.trim())).toEqual(['Join the Discord', 'Kition on Reddit', 'Star Kition on GitHub'])
-    for (const [index, row] of rows.entries()) {
-      await act(async () => row.click())
-      expect(vi.mocked(openExternalURL)).toHaveBeenLastCalledWith(COMMUNITY_LINKS[index].url)
-      if (index < rows.length - 1) {
-        await act(async () => button.click())
-        rows[index + 1] = document.querySelector<HTMLButtonElement>(`[data-testid="community-link-${COMMUNITY_LINKS[index + 1].id}"]`)!
-      }
-    }
-    expect(vi.mocked(openExternalURL)).toHaveBeenCalledTimes(3)
+    await act(async () => root.render(createElement(WorkspaceScreenSidebarFooter, { onOpenSettings: vi.fn(), onOpenProfile: vi.fn(), onOpenVaultLauncher: vi.fn() })))
+    const groups = [...container.querySelectorAll('.document-agent-nav-group')].map((group) => [...group.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')))
+    expect(groups).toEqual([['Switch workspace', 'Profile'], ['Settings']])
+    expect(container.querySelector('[data-testid="portal-credit-summary"]')).toBeNull()
     await act(async () => root.unmount())
     container.remove()
   })

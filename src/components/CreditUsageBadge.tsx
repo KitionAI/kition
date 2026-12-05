@@ -2,6 +2,7 @@ import type { ButtonHTMLAttributes, HTMLAttributes, MouseEvent } from 'react'
 import { TriangleAlertIcon as AlertTriangle, ZapIcon as Zap } from '@kition/tessera/icons/react'
 
 import { cn } from '@/lib/cn'
+import { formatCompactCount } from '@/lib/compactCount'
 
 type SharedAttrs = Pick<
   HTMLAttributes<HTMLElement>,
@@ -24,7 +25,12 @@ type CreditUsageBadgeProps = SharedAttrs & {
   onViewCredits?: () => void
   /** Override for the inline top-up button. Falls back to opening `topupUrl`. */
   onTopup?: () => void
-  variant?: 'default' | 'compact'
+  /**
+   * `compact`: one row, the balance only, the rest in the tooltip. `inline`: the same, as a part of
+   * another control (the sidebar's profile button): no click of its own, no Top up, the balance
+   * abbreviated from 10,000 on (12.3k, 1.99M).
+   */
+  variant?: 'default' | 'compact' | 'inline'
 }
 
 const WARN_RATIO = 0.3
@@ -86,8 +92,9 @@ export function CreditUsageBadge({
   const ratio = total > 0 ? Math.min(1, balance / total) : 0
   const percent = Math.round(ratio * 100)
   const tone = classifyTone(balance, total)
-  const compact = variant === 'compact'
-  const interactive = Boolean(onViewCredits)
+  const inline = variant === 'inline'
+  const compact = variant === 'compact' || inline
+  const interactive = Boolean(onViewCredits) && !inline
   const balanceLabel = formatCreditValue(balance)
   const totalLabel = formatCreditValue(total)
   const amountLabel = `${balanceLabel} / ${totalLabel}`
@@ -96,7 +103,7 @@ export function CreditUsageBadge({
   // The full X / Y, percent, and reset hint remain available through title.
   const metaLine = compact ? null : resetLine
   const showTrack = !compact
-  const showTopup = tone === 'danger' && Boolean(topupUrl)
+  const showTopup = tone === 'danger' && Boolean(topupUrl) && !inline
 
   const handleTopup = (event: MouseEvent<HTMLButtonElement>) => {
     event.stopPropagation()
@@ -175,6 +182,23 @@ export function CreditUsageBadge({
       >
         {body}
       </button>
+    )
+  }
+
+  if (inline) {
+    return (
+      <span
+        className={cn(classes, 'credit-usage-card--inline')}
+        title={detailLabel}
+        data-tone={tone}
+        {...(props as HTMLAttributes<HTMLSpanElement>)}
+      >
+        <span className="credit-usage-card__main">
+          <Icon className="credit-usage-card__icon" aria-hidden="true" />
+          <span className="credit-usage-card__label">Credits</span>
+          <span className="credit-usage-card__amount">{formatCompactCount(balance, { plainBelow: 10_000 })}</span>
+        </span>
+      </span>
     )
   }
 

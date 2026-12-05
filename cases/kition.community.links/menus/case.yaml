@@ -2,23 +2,27 @@ format: 1
 id: kition.community.links/menus
 feature: kition.community.links
 intent: >-
-  Kition's community is one choice away: the sidebar footer's Community button opens a menu headed
-  Community with "Join the Discord" (https://discord.gg/bFSjRDjVY), "Kition on Reddit"
-  (https://www.reddit.com/r/Kition) and "Star Kition on GitHub" (https://github.com/KitionAI/kition),
-  and the native Help menu has the same three rows; each opens its address in the system's browser,
-  never inside the app.
+  Kition's community is one click away: the top bar ends with the GitHub mark (with the repository's
+  star count, asked of GitHub at most once a day and shown as 1.2k, or no count when GitHub cannot
+  be asked), the Discord mark and the Reddit mark, each opening https://github.com/KitionAI/kition,
+  https://discord.gg/bFSjRDjVY or https://www.reddit.com/r/Kition in the system's browser, never in
+  the app; the native Help menu has "Join the Discord", "Kition on Reddit" and "Star Kition on
+  GitHub" with the same addresses.
 layer: gate
 source:
   kind: synthetic
-  from: src-tauri/src/menu.rs, src/features/workspace/components/WorkspaceScreenSidebar.spec.tsx
+  from: src-tauri/src/menu.rs, src/features/community/communityLinks.spec.ts, src/features/community/TopbarCommunity.spec.tsx, e2e/workspace-sidebar-layout.spec.ts
   license: owned
 input: []
 steps:
   - cargo-test: { package: kition-app, filter: "menu::tests" }
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceScreenSidebar.spec.tsx]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/community/]
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/workspace-sidebar-layout.spec.ts, -g, the top bar ends, --workers=1, --output=target/gate/community-topbar]
 expected:
   - actual: out:exec
     compare: exit
     value: 0
+requires: [chromium]
 since: "2026-12-04"

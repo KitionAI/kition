@@ -395,6 +395,49 @@
     @apply flex min-w-0 flex-1 items-center gap-2;
   }
 
+  /* Kition's community at the top bar's end: quiet brand marks that take their brand's colour on
+     hover (src/features/community/TopbarCommunity.tsx). */
+  .app-topbar-community {
+    @apply flex h-full shrink-0 items-center gap-0.5 pl-2;
+  }
+
+  .app-topbar-community-link {
+    @apply inline-flex h-8 min-w-8 items-center justify-center gap-1.5 rounded-md px-0 text-muted-foreground transition-colors hover:bg-muted;
+  }
+
+  .app-topbar-community-link:has(.app-topbar-community-count) {
+    @apply pl-2 pr-1.5;
+  }
+
+  .app-topbar-community-link > svg {
+    @apply size-4 shrink-0;
+  }
+
+  .app-topbar-community-link[data-brand='github']:hover {
+    @apply text-foreground;
+  }
+
+  .app-topbar-community-link[data-brand='discord']:hover {
+    color: #5865f2;
+  }
+
+  .app-topbar-community-link[data-brand='reddit']:hover {
+    color: #ff4500;
+  }
+
+  .app-topbar-community-link:focus-visible {
+    @apply outline-none ring-2 ring-ring;
+  }
+
+  .app-topbar-community-count {
+    @apply whitespace-nowrap rounded-full bg-muted px-1.5 text-[11px] font-medium leading-4 text-muted-foreground;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .app-shell.is-narrow .app-topbar-community-count {
+    @apply hidden;
+  }
+
   .app-topbar-chat {
     @apply -mr-6 flex h-full shrink-0 items-center gap-2 pl-3 pr-2;
     width: var(--workspace-agent-sidebar-width, auto);
@@ -1780,9 +1823,37 @@
     @apply ml-auto;
   }
 
-  .document-agent-nav .document-agent-credit {
-    @apply min-w-0 flex-none rounded-md py-0;
-    height: var(--workspace-nav-button-size);
+  /* The profile button carries the credit balance when there is one: one pill, the person and
+     the balance, tinted as the credits run low. */
+  .document-agent-profile.has-credits {
+    @apply w-auto gap-1.5 px-1.5;
+  }
+
+  .document-agent-profile .credit-usage-card--inline {
+    @apply flex h-auto min-w-0 border-0 bg-transparent p-0;
+    box-shadow: none;
+  }
+
+  .document-agent-profile .credit-usage-card--inline .credit-usage-card__main {
+    @apply flex items-center gap-0.5;
+  }
+
+  .document-agent-profile .credit-usage-card--inline .credit-usage-card__icon {
+    color: var(--credit-card-accent);
+  }
+
+  .document-agent-profile .credit-usage-card--inline .credit-usage-card__amount {
+    @apply flex-none text-xs font-semibold leading-none;
+  }
+
+  .document-agent-profile:has(.credit-usage-card--warn) {
+    background-color: hsl(var(--warning-background) / 0.55);
+    box-shadow: inset 0 0 0 1px hsl(var(--warning-border));
+  }
+
+  .document-agent-profile:has(.credit-usage-card--danger) {
+    background-color: hsl(var(--destructive-background) / 0.55);
+    box-shadow: inset 0 0 0 1px hsl(var(--destructive-border));
   }
 
   .document-agent-settings {

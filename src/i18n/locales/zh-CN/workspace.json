@@ -167,12 +167,7 @@
     "switchWorkspaceTitle": "切换工作区 (⌘⇧O)",
     "profile": "个人资料",
     "settings": "设置",
-    "community": "社区",
-    "communityLinks": {
-      "discord": "加入 Discord 社区",
-      "reddit": "Reddit 社区",
-      "github": "在 GitHub 上点 Star"
-    }
+    "profileCredits": "{{credits}} 积分"
   },
   "errors": {
     "fileTypeNotDeletable": "此类文件暂时无法从文档库中删除。",
@@ -438,5 +433,10 @@
         "description": "明确交接的产品、设计、工程和发布所有权。"
       }
     }
+  },
+  "community": {
+    "github": "在 GitHub 上点 Star",
+    "discord": "加入 Discord 社区",
+    "reddit": "Reddit 社区"
   }
 }

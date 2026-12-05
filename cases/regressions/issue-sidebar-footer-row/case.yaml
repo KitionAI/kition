@@ -1,7 +1,7 @@
 format: 1
 id: regressions/issue-sidebar-footer-row
 feature: kition.community.links
-intent: The sidebar footer row is [workspace][profile], the credit badge at its own width, then Community and Settings together at the row's end; every icon button is one square of the same size, icon size and muted colour, with no background until it is hovered or active.
+intent: The sidebar footer row is [workspace][profile, with the credit balance in the same pill when there is one] at the start and Settings at the row's end; every icon button is one square of the same size, icon size and muted colour, with no background until it is hovered or active. The balance is abbreviated from 10,000 on (12.3k, 1.99M), its whole figure in the tooltip, and the pill takes the warning or danger tint as credits run low.
 layer: gate
 source:
   kind: probe
@@ -11,6 +11,8 @@ input: []
 steps:
   - exec:
       cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/workspace-sidebar-layout.spec.ts, -g, the footer row, --workers=1, --output=target/gate/sidebar-footer-row]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/components/CreditUsageBadge.spec.tsx, src/features/workspace/components/WorkspaceScreenSidebar.spec.tsx]
 expected:
   - actual: out:exec
     compare: exit

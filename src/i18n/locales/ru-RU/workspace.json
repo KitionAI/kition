@@ -167,12 +167,7 @@
     "switchWorkspaceTitle": "Сменить рабочую область (⌘⇧O)",
     "profile": "Профиль",
     "settings": "Настройки",
-    "community": "Сообщество",
-    "communityLinks": {
-      "discord": "Присоединиться к Discord",
-      "reddit": "Kition на Reddit",
-      "github": "Поставить звезду Kition на GitHub"
-    }
+    "profileCredits": "{{credits}} кредитов"
   },
   "errors": {
     "fileTypeNotDeletable": "Этот тип файла пока нельзя удалить из библиотеки документов.",
@@ -438,5 +433,10 @@
         "description": "Clarify product, design, engineering, and launch ownership across handoffs."
       }
     }
+  },
+  "community": {
+    "github": "Поставить звезду Kition на GitHub",
+    "discord": "Присоединиться к Discord",
+    "reddit": "Kition на Reddit"
   }
 }

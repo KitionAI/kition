@@ -36,6 +36,7 @@ import {
 } from '@/features/onboarding/onboardingState'
 import { ONBOARDING_WELCOME_PATH } from '@/features/onboarding/onboardingManifest'
 import { ExtensionDialogs, startInstalledExtensions } from '@/features/extensions/public'
+import { CommunityLinks } from '@/features/community/public'
 
 const CommandPalette = lazy(() =>
   import('@/app/CommandPalette').then((module) => ({ default: module.CommandPalette })),
@@ -519,6 +520,7 @@ export function AppShell() {
             {runtimeLabel}
           </span>
         ) : null}
+        <CommunityLinks />
         <div className="app-topbar-chat">
           <div ref={topbarActionsPortalRef} className="flex h-full min-w-0 flex-1 items-center gap-2" data-testid="document-topbar-actions" />
         </div>

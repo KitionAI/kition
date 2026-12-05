@@ -149,14 +149,14 @@ test.describe('workspace sidebar layout', () => {
     await expect.poll(async () => Math.round((await sidebar.boundingBox())!.width)).toBe(480)
   })
 
-  test('the footer row: one size for every icon button, the workspace group at the start and Community with Settings at the end', async ({ page }) => {
+  test('the footer row: one size for every icon button, the workspace group at the start and Settings at the end', async ({ page }) => {
     await openLongWorkspace(page)
     const nav = page.getByTestId('workspace-sidebar-nav')
+    await expect(page.getByTestId('workspace-settings-nav-button')).toBeVisible()
     const buttons = nav.locator('button.document-agent-settings')
-    await expect(page.getByTestId('community-nav-button')).toBeVisible()
     const names = await buttons.evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label')))
-    expect(names.slice(-2)).toEqual(['Community', 'Settings'])
-    expect(names[0]).toBe(names.includes('Switch workspace') ? 'Switch workspace' : 'Profile')
+    expect(names.at(-1)).toBe('Settings')
+    expect(names).not.toContain('Community')
     const boxes = await buttons.evaluateAll((elements) => elements.map((element) => {
       const box = element.getBoundingClientRect()
       return { x: box.x, y: box.y, width: box.width, height: box.height }
@@ -168,15 +168,12 @@ test.describe('workspace sidebar layout', () => {
       expect(box.width).toBe(box.height)
       expect(box.y).toBe(boxes[0].y)
     }
-    // Community and Settings sit together at the row's end; the start group's buttons sit together too.
+    // Settings sits at the row's end; the start group's buttons sit side by side.
     const row = (await nav.boundingBox())!
-    const [community, settings] = boxes.slice(-2)
-    const gap = settings.x - (community.x + community.width)
-    expect(gap).toBeGreaterThanOrEqual(0)
-    expect(gap).toBeLessThanOrEqual(8)
+    const settings = boxes.at(-1)!
     expect(row.x + row.width - (settings.x + settings.width)).toBeLessThanOrEqual(12)
-    for (let index = 1; index < boxes.length - 2; index += 1) {
-      expect(boxes[index].x - (boxes[index - 1].x + boxes[index - 1].width)).toBe(gap)
+    for (let index = 1; index < boxes.length - 1; index += 1) {
+      expect(boxes[index].x - (boxes[index - 1].x + boxes[index - 1].width)).toBe(4)
     }
     // Every icon is drawn the same size and in the same muted colour.
     const icons = await buttons.evaluateAll((elements) => elements.map((element) => {
@@ -184,9 +181,25 @@ test.describe('workspace sidebar layout', () => {
       return `${svg.width}x${svg.height} ${getComputedStyle(element).color}`
     }))
     expect(new Set(icons).size).toBe(1)
-    await page.getByTestId('community-nav-button').click()
-    await expect(page.getByTestId('community-menu')).toContainText('Join the Discord')
-    await expect(page.getByTestId('community-menu')).toContainText('Kition on Reddit')
-    await expect(page.getByTestId('community-menu')).toContainText('Star Kition on GitHub')
+  })
+
+  test('the top bar ends with GitHub, Discord and Reddit, after the tabs and clear of them', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('kition.community.github-stars.v1', JSON.stringify({ count: 1234, checkedAt: Date.now() })))
+    await openLongWorkspace(page)
+    await page.locator('.document-tree-row', { hasText: 'note-01' }).click()
+    const links = page.getByTestId('community-links').locator('button')
+    await expect(links).toHaveCount(3)
+    expect(await links.evaluateAll((elements) => elements.map((element) => element.getAttribute('title')))).toEqual(['Star Kition on GitHub', 'Join the Discord', 'Kition on Reddit'])
+    await expect(page.getByTestId('community-github-stars')).toHaveText('★ 1.2k')
+    const topbar = (await page.locator('.app-topbar').boundingBox())!
+    const group = (await page.getByTestId('community-links').boundingBox())!
+    const tabs = (await page.getByTestId('document-topbar-tabs').boundingBox())!
+    expect(group.y).toBeGreaterThanOrEqual(topbar.y)
+    expect(group.y + group.height).toBeLessThanOrEqual(topbar.y + topbar.height)
+    expect(group.x).toBeGreaterThanOrEqual(tabs.x + tabs.width)
+    expect(topbar.x + topbar.width - (group.x + group.width)).toBeLessThanOrEqual(120)
+    const [, discord, reddit] = await links.evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON() as DOMRect))
+    expect(discord.width).toBe(discord.height)
+    expect(reddit.width).toBe(discord.width)
   })
 })

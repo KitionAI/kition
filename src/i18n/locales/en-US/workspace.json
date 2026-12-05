@@ -167,12 +167,7 @@
     "switchWorkspaceTitle": "Switch workspace (⌘⇧O)",
     "profile": "Profile",
     "settings": "Settings",
-    "community": "Community",
-    "communityLinks": {
-      "discord": "Join the Discord",
-      "reddit": "Kition on Reddit",
-      "github": "Star Kition on GitHub"
-    }
+    "profileCredits": "{{credits}} credits"
   },
   "errors": {
     "fileTypeNotDeletable": "This file type cannot be deleted from the document library yet.",
@@ -438,5 +433,10 @@
         "description": "Clarify product, design, engineering, and launch ownership across handoffs."
       }
     }
+  },
+  "community": {
+    "github": "Star Kition on GitHub",
+    "discord": "Join the Discord",
+    "reddit": "Kition on Reddit"
   }
 }
