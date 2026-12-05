@@ -1762,44 +1762,41 @@
     @apply mx-2.5 my-2;
   }
 
+  /* The sidebar's footer row: [workspace][profile] [credits] … [community][settings]. Every icon
+     button is one square of the same size and colour; the credit badge takes its natural width,
+     and the end group sits at the row's right edge. */
   .document-agent-nav {
+    --workspace-nav-button-size: calc(var(--workspace-status-height) - 4px);
     @apply flex items-center gap-1 border-t px-2.5;
     height: var(--workspace-status-height);
     border-top-color: var(--document-border, hsl(var(--border)));
   }
 
-  .document-agent-nav > .document-agent-settings,
-  .document-agent-nav > .document-agent-credit {
-    @apply rounded-lg py-0;
-    height: calc(var(--workspace-status-height) - 4px);
+  .document-agent-nav-group {
+    @apply flex flex-none items-center gap-1;
   }
 
-  .document-agent-nav > .document-agent-settings {
-    @apply w-auto;
+  .document-agent-nav-end {
+    @apply ml-auto;
   }
 
-  .document-agent-nav > .document-agent-settings:first-child {
-    @apply min-w-0;
-  }
-
-  .document-agent-nav > .document-agent-settings > span {
-    @apply min-w-0 flex-1 truncate text-left;
-  }
-
-  .document-agent-credit {
-    @apply flex-1;
+  .document-agent-nav .document-agent-credit {
+    @apply min-w-0 flex-none rounded-md py-0;
+    height: var(--workspace-nav-button-size);
   }
 
   .document-agent-settings {
-    @apply flex w-full items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground;
+    @apply inline-flex flex-none items-center justify-center rounded-md p-0 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground;
+    width: var(--workspace-nav-button-size);
+    height: var(--workspace-nav-button-size);
   }
 
-  .document-agent-settings {
-    @apply h-9 font-medium;
+  .document-agent-settings:focus-visible {
+    @apply outline-none ring-2 ring-ring;
   }
 
   .document-agent-settings.is-active {
-    @apply bg-background text-foreground;
+    @apply bg-muted text-foreground;
   }
 
   .document-media-gallery-panel {

@@ -148,4 +148,45 @@ test.describe('workspace sidebar layout', () => {
     await expect(page.getByTestId('document-tree')).toBeVisible()
     await expect.poll(async () => Math.round((await sidebar.boundingBox())!.width)).toBe(480)
   })
+
+  test('the footer row: one size for every icon button, the workspace group at the start and Community with Settings at the end', async ({ page }) => {
+    await openLongWorkspace(page)
+    const nav = page.getByTestId('workspace-sidebar-nav')
+    const buttons = nav.locator('button.document-agent-settings')
+    await expect(page.getByTestId('community-nav-button')).toBeVisible()
+    const names = await buttons.evaluateAll((elements) => elements.map((element) => element.getAttribute('aria-label')))
+    expect(names.slice(-2)).toEqual(['Community', 'Settings'])
+    expect(names[0]).toBe(names.includes('Switch workspace') ? 'Switch workspace' : 'Profile')
+    const boxes = await buttons.evaluateAll((elements) => elements.map((element) => {
+      const box = element.getBoundingClientRect()
+      return { x: box.x, y: box.y, width: box.width, height: box.height }
+    }))
+    for (const box of boxes) {
+      expect(box.width).toBeGreaterThan(20)
+      expect(box.width).toBe(boxes[0].width)
+      expect(box.height).toBe(boxes[0].height)
+      expect(box.width).toBe(box.height)
+      expect(box.y).toBe(boxes[0].y)
+    }
+    // Community and Settings sit together at the row's end; the start group's buttons sit together too.
+    const row = (await nav.boundingBox())!
+    const [community, settings] = boxes.slice(-2)
+    const gap = settings.x - (community.x + community.width)
+    expect(gap).toBeGreaterThanOrEqual(0)
+    expect(gap).toBeLessThanOrEqual(8)
+    expect(row.x + row.width - (settings.x + settings.width)).toBeLessThanOrEqual(12)
+    for (let index = 1; index < boxes.length - 2; index += 1) {
+      expect(boxes[index].x - (boxes[index - 1].x + boxes[index - 1].width)).toBe(gap)
+    }
+    // Every icon is drawn the same size and in the same muted colour.
+    const icons = await buttons.evaluateAll((elements) => elements.map((element) => {
+      const svg = element.querySelector('svg')!.getBoundingClientRect()
+      return `${svg.width}x${svg.height} ${getComputedStyle(element).color}`
+    }))
+    expect(new Set(icons).size).toBe(1)
+    await page.getByTestId('community-nav-button').click()
+    await expect(page.getByTestId('community-menu')).toContainText('Join the Discord')
+    await expect(page.getByTestId('community-menu')).toContainText('Kition on Reddit')
+    await expect(page.getByTestId('community-menu')).toContainText('Star Kition on GitHub')
+  })
 })

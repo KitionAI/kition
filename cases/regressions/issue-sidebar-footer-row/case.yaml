@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-sidebar-footer-row
+feature: kition.community.links
+intent: The sidebar footer row is [workspace][profile], the credit badge at its own width, then Community and Settings together at the row's end; every icon button is one square of the same size, icon size and muted colour, with no background until it is hovered or active.
+layer: gate
+source:
+  kind: probe
+  from: owner's desktop review, 2026-12-04
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/workspace-sidebar-layout.spec.ts, -g, the footer row, --workers=1, --output=target/gate/sidebar-footer-row]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+requires: [chromium]
+timeout_s: 60
+since: "2026-12-04"

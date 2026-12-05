@@ -512,9 +512,11 @@ features:
     status: has
     paths:
       - src/features/community/**
+      - src/features/workspace/components/WorkspaceScreenSidebar.tsx
       - src-tauri/src/menu.rs
     cases:
       - kition.community.links/menus
+      - regressions/issue-sidebar-footer-row
     since: "2026-12-04"
   - id: kition.kits.assets
     title: Kits keep attachments in the workspace's asset store by hash, and a document leaves packed with them (Send a Copy) and comes back unpacked

@@ -116,31 +116,33 @@ export function WorkspaceScreenSidebarFooter({
   return (
     <div className="workspace-sidebar-footer">
       <UpdateBanner />
-      <div className="document-agent-nav">
-        {onOpenVaultLauncher ? (
-          <button
-            type="button"
-            className="document-agent-settings"
-            onClick={onOpenVaultLauncher}
-            aria-label={t('footer.switchWorkspace')}
-            title={t('footer.switchWorkspaceTitle')}
-            data-testid="workspace-launcher-nav-button"
-          >
-            <FolderOpen className="size-4" />
-          </button>
-        ) : null}
-        {onOpenProfile ? (
-          <button
-            type="button"
-            className={cn('document-agent-settings', activeItem === 'profile' && 'is-active')}
-            onClick={onOpenProfile}
-            aria-label={t('footer.profile')}
-            title={t('footer.profile')}
-            data-testid="profile-nav-button"
-          >
-            <UserRound className="size-4" />
-          </button>
-        ) : null}
+      <div className="document-agent-nav" data-testid="workspace-sidebar-nav">
+        <div className="document-agent-nav-group">
+          {onOpenVaultLauncher ? (
+            <button
+              type="button"
+              className="document-agent-settings"
+              onClick={onOpenVaultLauncher}
+              aria-label={t('footer.switchWorkspace')}
+              title={t('footer.switchWorkspaceTitle')}
+              data-testid="workspace-launcher-nav-button"
+            >
+              <FolderOpen className="size-4" />
+            </button>
+          ) : null}
+          {onOpenProfile ? (
+            <button
+              type="button"
+              className={cn('document-agent-settings', activeItem === 'profile' && 'is-active')}
+              onClick={onOpenProfile}
+              aria-label={t('footer.profile')}
+              title={t('footer.profile')}
+              data-testid="profile-nav-button"
+            >
+              <UserRound className="size-4" />
+            </button>
+          ) : null}
+        </div>
         {showCredits ? (
           <CreditUsageBadge
             className="document-agent-credit"
@@ -154,16 +156,19 @@ export function WorkspaceScreenSidebarFooter({
             data-testid="portal-credit-summary"
           />
         ) : null}
-        <CommunityMenu />
-        <button
-          type="button"
-          className="document-agent-settings"
-          onClick={onOpenSettings}
-          aria-label={t('footer.settings')}
-          title={t('footer.settings')}
-        >
-          <Settings2 className="size-4" />
-        </button>
+        <div className="document-agent-nav-group document-agent-nav-end">
+          <CommunityMenu />
+          <button
+            type="button"
+            className="document-agent-settings"
+            onClick={onOpenSettings}
+            aria-label={t('footer.settings')}
+            title={t('footer.settings')}
+            data-testid="workspace-settings-nav-button"
+          >
+            <Settings2 className="size-4" />
+          </button>
+        </div>
       </div>
     </div>
   )
