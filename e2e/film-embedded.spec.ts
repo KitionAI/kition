@@ -58,9 +58,10 @@ test('opens a video project in the Film kit’s own editor, edits it there, and 
     await kit.getByTestId('film-file-export-more').click()
     await kit.getByTestId('film-export-dialog-export').click()
     await expect.poll(() => saves.map((save) => save.path), { timeout: 150_000 }).toContain('films/Trailer.mp4')
-    await kit.getByTestId('film-save').click()
-    await expect(kit.getByTestId('film-unsaved')).toHaveCount(0)
-    expect(saves.map((save) => save.path)).toContain('films/Trailer.kfilm')
+    // The Film kit saves by itself a moment after the last change (kit-editor's autosave), so by the
+    // end of the export the project is written through Kition.
+    await expect(kit.getByTestId('film-unsaved')).toHaveCount(0, { timeout: 30_000 })
+    await expect.poll(() => saves.map((save) => save.path), { timeout: 30_000 }).toContain('films/Trailer.kfilm')
   } finally {
     await host.dispose()
   }
