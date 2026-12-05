@@ -604,6 +604,12 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     },
     open_workspace_file: () => '',
     reveal_workspace_folder: () => '',
+    // A kit asks before it opens a file whether it is a Kition package (a copy someone sent) to unpack in place. The
+    // workspaces of these specs hold no package, so every file stays as it is; src-tauri's package tests cover unpacking.
+    unpack_workspace_package: ({ request }) => {
+      resolve(request?.path)
+      return { unpacked: false }
+    },
     import_workspace_file: async ({ request }) => {
       checkRoot(request || {})
       const folder = String(request?.folder || '').trim()
