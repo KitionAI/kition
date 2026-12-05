@@ -1108,7 +1108,8 @@ test.describe('app shell navigation', () => {
 
     await page.getByRole('button', { name: 'Display', exact: true }).click()
     await page.getByRole('button', { name: 'Dark', exact: true }).click()
-    await page.getByRole('button', { name: 'Save', exact: true }).click()
+    // The Display pane saves each change at once (no Save bar).
+    await expect(page.getByTestId('settings-action-bar-saved')).toBeVisible()
     await expect(page.locator('html')).toHaveClass(/dark/)
 
     await page.getByRole('button', { name: 'General', exact: true }).click()
