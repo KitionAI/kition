@@ -14,10 +14,11 @@ const RELOAD_WINDOW: &str = "reload-window";
 /// Kition's community in the Help menu: each row's id, its label, and the key of its address in
 /// `src/features/community/community-links.json`, the one place the addresses live (the window's
 /// marks read it too).
-const COMMUNITY: [(&str, &str, &str); 3] = [
+const COMMUNITY: [(&str, &str, &str); 4] = [
     ("community:discord", "Join the Discord", "discord"),
     ("community:reddit", "Kition on Reddit", "reddit"),
     ("community:github", "Star Kition on GitHub", "github"),
+    ("community:sponsor", "Sponsor Kition", "sponsor"),
 ];
 const COMMUNITY_ADDRESSES: &str = include_str!("../../src/features/community/community-links.json");
 
@@ -203,6 +204,10 @@ mod tests {
                     Some(MenuAction::External(
                         "https://github.com/KitionAI/kition".into()
                     ))
+                ),
+                (
+                    "Sponsor Kition",
+                    Some(MenuAction::External("https://sponsor.kition.ai".into()))
                 ),
             ]
         );

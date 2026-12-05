@@ -432,6 +432,10 @@
     color: #ff4500;
   }
 
+  .community-link[data-brand='sponsor']:hover {
+    color: #ea4aaa;
+  }
+
   .community-link:focus-visible {
     @apply outline-none ring-2 ring-ring;
   }

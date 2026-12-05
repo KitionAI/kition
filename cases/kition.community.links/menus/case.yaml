@@ -2,12 +2,13 @@ format: 1
 id: kition.community.links/menus
 feature: kition.community.links
 intent: >-
-  Kition's community is one click away: the GitHub, Discord and Reddit marks sit at the window's
-  top left, after the macOS window controls and before the sidebar toggle (in the sidebar's header
-  while it is open, in the top bar while it is collapsed), each opening
-  https://github.com/KitionAI/kition, https://discord.gg/xKu4UZp3q8 or https://www.reddit.com/r/Kition
-  in the system's browser, never in the app, and asking no site for anything; the native Help menu
-  has "Join the Discord", "Kition on Reddit" and "Star Kition on GitHub" with the same addresses.
+  Kition's community is one click away: the GitHub, Discord and Reddit marks and Sponsor (a heart)
+  sit at the window's top left, after the macOS window controls and before the sidebar toggle (in
+  the sidebar's header while it is open, in the top bar while it is collapsed), each opening
+  https://github.com/KitionAI/kition, https://discord.gg/xKu4UZp3q8, https://www.reddit.com/r/Kition
+  or https://sponsor.kition.ai in the system's browser, never in the app, and asking no site for
+  anything; the native Help menu has "Join the Discord", "Kition on Reddit", "Star Kition on
+  GitHub" and "Sponsor Kition" with the same addresses.
 layer: gate
 source:
   kind: synthetic

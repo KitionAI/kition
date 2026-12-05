@@ -9,6 +9,7 @@ export const COMMUNITY_LINKS = [
   { id: 'github', url: addresses.github },
   { id: 'discord', url: addresses.discord },
   { id: 'reddit', url: addresses.reddit },
+  { id: 'sponsor', url: addresses.sponsor },
 ] as const
 
 export type CommunityLinkId = (typeof COMMUNITY_LINKS)[number]['id']

@@ -183,12 +183,12 @@ test.describe('workspace sidebar layout', () => {
     expect(new Set(icons).size).toBe(1)
   })
 
-  test('GitHub, Discord and Reddit sit at the top left: in the sidebar header while it is open, in the top bar while it is collapsed', async ({ page }) => {
+  test('GitHub, Discord, Reddit and Sponsor sit at the top left: in the sidebar header while it is open, in the top bar while it is collapsed', async ({ page }) => {
     await openLongWorkspace(page)
     await page.locator('.document-tree-row', { hasText: 'note-01' }).click()
-    const titles = ['Star Kition on GitHub', 'Join the Discord', 'Kition on Reddit']
+    const titles = ['Star Kition on GitHub', 'Join the Discord', 'Kition on Reddit', 'Sponsor Kition']
     const inSidebar = page.getByTestId('community-links-sidebar').locator('button')
-    await expect(inSidebar).toHaveCount(3)
+    await expect(inSidebar).toHaveCount(4)
     expect(await inSidebar.evaluateAll((elements) => elements.map((element) => element.getAttribute('title')))).toEqual(titles)
     await expect(page.getByTestId('community-links-topbar')).toBeHidden()
     const collapse = (await page.getByRole('button', { name: 'Collapse sidebar' }).boundingBox())!

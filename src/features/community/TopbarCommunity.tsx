@@ -1,16 +1,17 @@
+import type { ComponentType } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/cn'
 import { openExternalURL } from '@/services/desktop'
 
-import { DiscordMark, GithubMark, RedditMark } from './BrandMarks'
+import { DiscordMark, GithubMark, HeartMark, RedditMark } from './BrandMarks'
 import { COMMUNITY_LINKS, type CommunityLinkId } from './communityLinks'
 
-const MARKS: Record<CommunityLinkId, typeof GithubMark> = { github: GithubMark, discord: DiscordMark, reddit: RedditMark }
+const MARKS: Record<CommunityLinkId, ComponentType> = { github: GithubMark, discord: DiscordMark, reddit: RedditMark, sponsor: HeartMark }
 
 /**
  * Kition's community at the window's top left, after the macOS window controls: the GitHub,
- * Discord and Reddit marks, quiet until hovered (then in their brand's colour), each opening its
+ * Discord and Reddit marks and Sponsor (a heart), quiet until hovered (then in their brand's colour), each opening its
  * page in the system's browser. The sidebar's header shows them while the sidebar is open, the top
  * bar while it is collapsed (`placement`).
  */

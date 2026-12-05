@@ -17,6 +17,7 @@ describe('CommunityLinks', () => {
       { id: 'github', url: 'https://github.com/KitionAI/kition' },
       { id: 'discord', url: expect.stringMatching(/^https:\/\/discord\.(gg|com)\/\S+$/) },
       { id: 'reddit', url: 'https://www.reddit.com/r/Kition' },
+      { id: 'sponsor', url: 'https://sponsor.kition.ai' },
     ])
   })
 
@@ -27,8 +28,8 @@ describe('CommunityLinks', () => {
     const root = createRoot(container)
     await act(async () => root.render(createElement(CommunityLinks, { placement: 'sidebar' })))
     const buttons = [...container.querySelectorAll<HTMLButtonElement>('button')]
-    expect(buttons.map((button) => button.title)).toEqual(['Star Kition on GitHub', 'Join the Discord', 'Kition on Reddit'])
-    expect(buttons.map((button) => button.textContent)).toEqual(['', '', ''])
+    expect(buttons.map((button) => button.title)).toEqual(['Star Kition on GitHub', 'Join the Discord', 'Kition on Reddit', 'Sponsor Kition'])
+    expect(buttons.map((button) => button.textContent)).toEqual(['', '', '', ''])
     for (const button of buttons) await act(async () => button.click())
     expect(vi.mocked(openExternalURL).mock.calls.map(([url]) => url)).toEqual(COMMUNITY_LINKS.map(({ url }) => url))
     expect(fetcher).not.toHaveBeenCalled()

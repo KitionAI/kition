@@ -49,8 +49,8 @@ describe('WorkspaceSidebar', () => {
     await mount(defaultProps({ onToggleSidebar }))
 
     const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>('.workspace-sidebar-header button'))
-    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Star Kition on GitHub', 'Join the Discord', 'Kition on Reddit', 'Collapse sidebar'])
-    act(() => buttons[3].click())
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(['Star Kition on GitHub', 'Join the Discord', 'Kition on Reddit', 'Sponsor Kition', 'Collapse sidebar'])
+    act(() => buttons[4].click())
     expect(onToggleSidebar).toHaveBeenCalledTimes(1)
   })
 

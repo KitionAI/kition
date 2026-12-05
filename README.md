@@ -21,6 +21,7 @@
   <a href="https://kitharness.org/paper">Paper</a> ·
   <a href="https://discord.gg/xKu4UZp3q8">Discord</a> ·
   <a href="https://www.reddit.com/r/Kition">Reddit</a> ·
+  <a href="https://sponsor.kition.ai">Sponsor</a> ·
   <a href="https://x.com/KitionAI">X</a>
 </p>
 

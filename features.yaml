@@ -506,7 +506,7 @@ features:
       - kition.history.compare/states-and-text
     since: "2026-12-02"
   - id: kition.community.links
-    title: The GitHub, Discord and Reddit marks at the window's top left and the native Help menu open Kition's community pages in the system's browser
+    title: The GitHub, Discord, Reddit and Sponsor marks at the window's top left and the native Help menu open Kition's community and sponsor pages in the system's browser
     dimension: [function]
     priority: P2
     status: has
