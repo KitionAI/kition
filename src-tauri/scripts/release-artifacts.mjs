@@ -22,7 +22,8 @@ export function describeTarget(triple) {
       : triple.includes('linux')
         ? 'linux'
         : ''
-  if (!arch || !os) throw new Error(`unsupported desktop target: ${triple}`)
+  // macOS builds are for Apple silicon only.
+  if (!arch || !os || (os === 'macos' && arch !== 'arm64')) throw new Error(`unsupported desktop target: ${triple}`)
   return { os, arch }
 }
 
@@ -31,10 +32,8 @@ export function plannedArtifacts({ bundleDir, version, triple }) {
   const { os, arch } = describeTarget(triple)
   const prefix = `Kition-${version}-${os}-${arch}`
   if (os === 'macos') {
-    // The bundler names DMGs `aarch64` on Apple silicon and `x64` on Intel.
-    const dmgArch = arch === 'x64' ? 'x64' : 'aarch64'
     return [
-      { from: path.join(bundleDir, 'dmg', `Kition_${version}_${dmgArch}.dmg`), to: `${prefix}.dmg` },
+      { from: path.join(bundleDir, 'dmg', `Kition_${version}_aarch64.dmg`), to: `${prefix}.dmg` },
       // The update archive: the bundler writes it only for an updatable (signed) build.
       { from: path.join(bundleDir, 'macos', 'Kition.app.tar.gz'), to: `${prefix}.app.tar.gz`, updater: true, updateOnly: true },
     ]
@@ -72,7 +71,7 @@ export async function collectArtifacts({ bundleDir, outputDir, version, triple, 
 }
 
 /** The desktop targets a complete release ships, as Rust target triples. */
-export const releaseTargets = ['aarch64-apple-darwin', 'x86_64-apple-darwin', 'x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu']
+export const releaseTargets = ['aarch64-apple-darwin', 'x86_64-pc-windows-msvc', 'x86_64-unknown-linux-gnu']
 
 /**
  * Every file a release of `version` publishes for `targets`: by default every

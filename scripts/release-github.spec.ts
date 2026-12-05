@@ -55,7 +55,7 @@ describe('release-github CLI', () => {
   it('builds the required desktop asset list', () => {
     expect(desktopAssetNames('0.1.3')).toContain('Kition-0.1.3-windows-x64-setup.exe')
     expect(desktopAssetNames('0.1.3')).toContain('Kition-0.1.3-macos-arm64.dmg')
-    expect(desktopAssetNames('0.1.3')).toContain('Kition-0.1.3-macos-x64.app.tar.gz.sig')
+    expect(desktopAssetNames('0.1.3')).toContain('Kition-0.1.3-macos-arm64.app.tar.gz.sig')
     expect(desktopAssetNames('0.1.3')).toContain('latest.json')
   })
 

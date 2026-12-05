@@ -18171,7 +18171,7 @@ SOFTWARE.
 
 Rust Crate Inventory
 
-611 third-party crates are compiled into the Kition desktop app for aarch64-apple-darwin, x86_64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu.
+611 third-party crates are compiled into the Kition desktop app for aarch64-apple-darwin, x86_64-pc-windows-msvc, x86_64-unknown-linux-gnu.
 Licences used: MIT: 554, Unicode-3.0: 20, Apache-2.0: 14, MPL-2.0: 8, BSD-3-Clause: 7, ISC: 6, Zlib: 3, BSL-1.0: 2, CC0-1.0: 2, CDLA-Permissive-2.0: 1, MIT-0: 1.
 
 adler2 2.0.1
