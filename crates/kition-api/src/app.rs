@@ -136,6 +136,7 @@ pub fn router(deps: &Deps) -> Router {
             "http://127.0.0.1:{}{}/desktop/portal/callback",
             deps.config.http_port, deps.config.api_prefix
         ),
+        focus: kition_desktop::registered_app_focus(),
     }));
     let agent = crate::agent::build(deps);
     let api = api.merge(crate::kit_images::router(

@@ -2888,6 +2888,7 @@ dependencies = [
  "image",
  "kition-api",
  "kition-core",
+ "kition-desktop",
  "kition-http",
  "kition-kdm",
  "libc",

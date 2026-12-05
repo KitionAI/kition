@@ -9,6 +9,7 @@ pub mod notifications;
 pub mod portal;
 
 use std::path::PathBuf;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use axum::Router;
 use axum::body::Bytes;
@@ -27,6 +28,28 @@ pub use portal::PortalAuth;
 use crate::body::Body;
 use crate::portal::{ConnectSession, RemoteAccount, RemoteStart, SessionPayload};
 
+/// Brings the desktop app to the front. The sign-in callback is served by the app itself (loopback),
+/// so when the browser finishes a sign-in the app raises its own window: no `kition://` link is
+/// needed, which another app may have claimed.
+pub trait AppFocus: Send + Sync {
+    fn bring_to_front(&self);
+}
+
+static APP_FOCUS: RwLock<Option<Arc<dyn AppFocus>>> = RwLock::new(None);
+
+/// The desktop shell registers how it raises its window; the runtime's router reads it.
+pub fn register_app_focus(focus: Arc<dyn AppFocus>) {
+    *APP_FOCUS.write().unwrap_or_else(PoisonError::into_inner) = Some(focus);
+}
+
+/// What the desktop shell registered, if anything (none in a headless runtime).
+pub fn registered_app_focus() -> Option<Arc<dyn AppFocus>> {
+    APP_FOCUS
+        .read()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+}
+
 #[derive(Clone)]
 pub struct DesktopState {
     pub auth: AuthConfig,
@@ -36,6 +59,8 @@ pub struct DesktopState {
     /// Where the portal sends the browser after sign-in, e.g.
     /// `http://127.0.0.1:18101/api/v1/desktop/portal/callback`.
     pub callback_url: String,
+    /// Raises the app's window when a sign-in completes.
+    pub focus: Option<Arc<dyn AppFocus>>,
 }
 
 impl axum::extract::FromRef<DesktopState> for AuthConfig {
@@ -265,7 +290,7 @@ fn escape_html(value: &str) -> String {
 }
 
 fn callback_page(status: StatusCode, success: bool, message: &str) -> Response {
-    let (state_class, title, label, detail, icon, footer, script) = if success {
+    let (state_class, title, label, detail, icon, footer) = if success {
         (
             "portal-callback--success",
             "Login complete",
@@ -273,7 +298,6 @@ fn callback_page(status: StatusCode, success: bool, message: &str) -> Response {
             "Your browser session is now linked to the desktop app.",
             include_str!("callback/success_icon.html"),
             include_str!("callback/success_footer.html"),
-            include_str!("callback/launch_script.html"),
         )
     } else {
         (
@@ -283,7 +307,6 @@ fn callback_page(status: StatusCode, success: bool, message: &str) -> Response {
             "Return to Kition and start the sign-in again.",
             include_str!("callback/error_icon.html"),
             include_str!("callback/error_footer.html"),
-            "",
         )
     };
     // The message is user-influenced, so it is substituted last.
@@ -294,7 +317,6 @@ fn callback_page(status: StatusCode, success: bool, message: &str) -> Response {
         .replace("__STATUS_LABEL__", &escape_html(label))
         .replace("__STATUS_DETAIL__", &escape_html(detail))
         .replace("__FOOTER__", footer)
-        .replace("__LAUNCH_SCRIPT__", script)
         .replace("__MESSAGE__", &escape_html(message));
     (
         status,
@@ -355,10 +377,13 @@ async fn portal_callback(
         session_state,
         SessionPayload::from_remote(&token, &remote, remote.expires_at.unwrap_or(0)),
     );
+    if let Some(focus) = &state.focus {
+        focus.bring_to_front();
+    }
     callback_page(
         StatusCode::OK,
         true,
-        "Your account is connected. Kition should reopen automatically.",
+        "Your account is connected. Kition is back in front; you can close this tab.",
     )
 }
 

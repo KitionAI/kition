@@ -23,6 +23,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 kition-api = { workspace = true }
 kition-core = { workspace = true }
+kition-desktop = { workspace = true }
 kition-http = { workspace = true }
 kition-kdm = { path = "../crates/kition-kdm" }
 tracing = { workspace = true }
@@ -61,7 +62,7 @@ libc = "0.2"
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", features = ["NSPrintInfo", "NSPrintOperation", "NSView", "NSResponder", "NSWindow", "NSGraphics"] }
+objc2-app-kit = { version = "0.3", features = ["NSApplication", "NSPrintInfo", "NSPrintOperation", "NSView", "NSResponder", "NSWindow", "NSGraphics"] }
 objc2-foundation = { version = "0.3", features = ["NSArray", "NSData", "NSDictionary", "NSError", "NSGeometry", "NSString", "NSURL", "NSValue"] }
 objc2-web-kit = { version = "0.3", features = ["WKWebView", "objc2-app-kit"] }
 

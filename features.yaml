@@ -110,6 +110,8 @@ features:
       - src/services/providerModelCatalog.ts
       - src-tauri/src/workspace/docstore/lock.rs
       - src-tauri/src/lib.rs
+      - src-tauri/src/app_focus.rs
+      - crates/kition-desktop/src/lib.rs
       - e2e/shortcuts.spec.ts
       - e2e/app-shell.spec.ts
       - e2e/helpers/onboarding.ts
@@ -145,6 +147,7 @@ features:
       - regressions/issue-macos-app-icon-edge
       - regressions/issue-first-run-create-menu
       - regressions/issue-scene-click-before-ready
+      - regressions/issue-sign-in-returns-to-app
     since: "2026-10-31"
   - id: kition.platform.test-packages
     title: Test Package builds Kition Desktop's installers from a chosen ref, as workflow artifacts and on request a pre-release tagged test-<yyyymmdd>-<sha7>, with the shared desktop build and the updater off, so no installed Kition is ever offered a test build as an update and no version changes

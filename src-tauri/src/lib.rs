@@ -1,6 +1,7 @@
 //! The Kition desktop shell: a Tauri app that hosts the renderer, supervises
 //! the local runtime, and exposes `window.kitionDesktop` through commands.
 
+mod app_focus;
 mod bootstrap;
 mod commands;
 mod desktop;
@@ -120,6 +121,10 @@ fn bundled_kit_manifests(
 
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let handle = app.handle().clone();
+    // A browser sign-in brings this window to the front (the runtime serves its callback).
+    kition_desktop::register_app_focus(std::sync::Arc::new(app_focus::WindowFocus(handle.clone())));
+    #[cfg(target_os = "macos")]
+    app_focus::claim_url_scheme(&app.config().identifier);
     if let Some(menu) = menu::build(&handle)? {
         app.set_menu(menu)?;
     }

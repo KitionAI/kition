@@ -9,11 +9,27 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::{get, post};
 use http_body_util::BodyExt;
 use kition_desktop::discover::{DiscoverRequest, discover};
-use kition_desktop::{DesktopState, HookRunner, PortalAuth};
+use kition_desktop::{AppFocus, DesktopState, HookRunner, PortalAuth};
 use kition_http::AuthConfig;
 use kition_store::Db;
 use serde_json::{Value, json};
 use tower::ServiceExt;
+
+/// Counts how often the app was brought to the front.
+#[derive(Default)]
+struct Raised(Mutex<usize>);
+
+impl AppFocus for Raised {
+    fn bring_to_front(&self) {
+        *self.0.lock().unwrap_or_else(|err| panic!("{err}")) += 1;
+    }
+}
+
+impl Raised {
+    fn count(&self) -> usize {
+        *self.0.lock().unwrap_or_else(|err| panic!("{err}"))
+    }
+}
 
 #[derive(Clone, Default)]
 struct Seen(Arc<Mutex<Vec<(String, Value, String)>>>);
@@ -124,6 +140,7 @@ async fn signs_in_restores_and_signs_out() {
     let (base, seen) = fake_portal().await;
     let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
     let portal = PortalAuth::new(&base);
+    let raised = Arc::new(Raised::default());
     let app = kition_desktop::router(DesktopState {
         auth: AuthConfig { db: db.clone() },
         portal: portal.clone(),
@@ -134,6 +151,7 @@ async fn signs_in_restores_and_signs_out() {
         },
         workspace_dir: None,
         callback_url: "http://127.0.0.1:9999/api/v1/desktop/portal/callback".into(),
+        focus: Some(raised.clone()),
     });
 
     let (status, body) = call(&app, "POST", "/desktop/portal/connect/start", Value::Null).await;
@@ -167,6 +185,11 @@ async fn signs_in_restores_and_signs_out() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("Login complete") && page.contains("kition://auth/complete"));
+    // The app raises its own window; the page only offers kition:// as a button, never navigates
+    // to it by itself (another app may have claimed the scheme).
+    assert_eq!(raised.count(), 1);
+    assert!(!page.contains("<script"), "the page runs no script");
+    assert!(!page.contains("location.href"));
     let exchange = &seen.all()[1].1;
     assert_eq!(
         (exchange["challenge_id"].as_str(), exchange["code"].as_str()),
@@ -197,6 +220,7 @@ async fn signs_in_restores_and_signs_out() {
         Value::Null,
     )
     .await;
+    assert_eq!(raised.count(), 1, "a failed sign-in does not raise the app");
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(page.contains("no longer valid"));
 

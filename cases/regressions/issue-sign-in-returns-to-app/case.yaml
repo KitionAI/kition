@@ -1,0 +1,18 @@
+format: 1
+id: regressions/issue-sign-in-returns-to-app
+feature: kition.platform.release-checks
+intent: After a browser sign-in, Kition comes back to the front by itself. The sign-in callback, served by the app on loopback, raises the app's main window; the page says sign-in is complete, runs no script, and never navigates to kition:// by itself (another app may have claimed the scheme), keeping Open Kition as a button. A macOS release build makes itself the kition:// handler at startup when another app holds it.
+layer: gate
+source:
+  kind: probe
+  from: owner's desktop sign-in, 2026-12-05 (a development Electron.app had claimed kition://)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-desktop, test: portal, filter: "signs_in_restores_and_signs_out" }
+  - cargo-test: { package: kition-app, filter: "app_focus::tests" }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-05"
