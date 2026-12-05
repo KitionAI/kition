@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { WorkspaceDocumentTreeItem } from '@/services/desktop'
 import type { OnboardingPack } from './onboardingManifest'
 import {
+  firstRunFolders,
   importOnboardingPack,
   onboardingPackFolder,
   onboardingPackImported,
@@ -124,5 +125,21 @@ describe('importOnboardingPack', () => {
 
     await expect(importOnboardingPack(manifest, pack, deps)).rejects.toThrow('disk full')
     expect(deps.importFile).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('firstRunFolders', () => {
+  it('names Getting Started and the folder of each first-run pack', async () => {
+    const folders = await firstRunFolders(async () => ({
+      version: 21,
+      folder: 'Getting Started',
+      welcome: { filename: 'Welcome to Kition.md', asset: 'welcome.md' },
+      packs: [
+        { ...pack, firstRun: true },
+        { ...pack, id: 'later', folder: 'Later' },
+      ],
+    }))
+
+    expect(folders).toEqual(['Getting Started', 'Getting Started/Sample'])
   })
 })

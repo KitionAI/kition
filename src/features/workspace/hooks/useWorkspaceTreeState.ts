@@ -1,5 +1,6 @@
 import { hasWorkspaceOutline } from '@/services/workspaceFormats'
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { WORKSPACE_RELOAD_EVENT } from '@/api/invalidation'
 import type { SetStateAction, Dispatch } from 'react'
 import {
   getDefaultWorkspaceTreeMetadata,
@@ -140,6 +141,16 @@ export function useWorkspaceTreeState(): UseWorkspaceTreeStateResult {
       return { ...current, expandedFolders: [...expandedFolders] }
     })
   }, [updateTreeMetadata])
+
+  // A reload may name folders to show open (the first-run setup names the ones it wrote).
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const folders = (event as CustomEvent<{ expandFolders?: string[] } | undefined>).detail?.expandFolders
+      if (Array.isArray(folders)) expandFolders(folders)
+    }
+    window.addEventListener(WORKSPACE_RELOAD_EVENT, handler)
+    return () => window.removeEventListener(WORKSPACE_RELOAD_EVENT, handler)
+  }, [expandFolders])
 
   const setWorkspaceItemIcon = useCallback((path: string, icon: string | null) => {
     updateTreeMetadata((current) => {

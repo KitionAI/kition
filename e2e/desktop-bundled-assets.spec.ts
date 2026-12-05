@@ -124,6 +124,11 @@ test('first-run seeding writes the Getting Started files into the desktop worksp
         return seeded.equals(built)
       }, { message: filename }).toBe(true)
     }
+    // The file tree shows the sample project open: a folder is closed until something opens it,
+    // and a closed Lantern Coffee hides every sample file.
+    const tree = page.getByTestId('document-tree')
+    await expect(tree.getByText(/^Opening pitch/)).toBeVisible()
+    await expect(tree.getByText(/^Espresso cup/)).toBeVisible()
     // The first run adds the sample project only: the table templates and the guides are added
     // from Settings on request.
     const gettingStarted = await fs.readdir(path.join(host.root, 'Getting Started'))

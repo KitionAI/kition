@@ -35,6 +35,7 @@ import {
   type OnboardingProviderChoice,
 } from '@/features/onboarding/onboardingState'
 import { ONBOARDING_WELCOME_PATH } from '@/features/onboarding/onboardingManifest'
+import { firstRunFolders } from '@/features/onboarding/onboardingPacks'
 import { ExtensionDialogs, startInstalledExtensions } from '@/features/extensions/public'
 import { CommunityLinks } from '@/features/community/public'
 
@@ -146,10 +147,10 @@ export function AppShell() {
     setLauncherVariant((current) => (current === 'dialog' ? null : current))
   }, [])
 
-  const notifyWorkspaceReload = useCallback((preferredPath?: string, onlyWhenEmpty = false) => {
+  const notifyWorkspaceReload = useCallback((preferredPath?: string, onlyWhenEmpty = false, expandFolders: string[] = []) => {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(
-        new CustomEvent('kition:workspace-reload', { detail: { preferredPath, onlyWhenEmpty } }),
+        new CustomEvent('kition:workspace-reload', { detail: { preferredPath, onlyWhenEmpty, expandFolders } }),
       )
     }
   }, [])
@@ -177,7 +178,10 @@ export function AppShell() {
     const welcomePath = await seedFirstRun(path)
     if (welcomePath) {
       markWorkspaceOnboardingPending(path)
-      notifyWorkspaceReload(welcomePath, true)
+      // The file tree shows folders closed: open the ones the setup just wrote, so the sample
+      // files are in sight next to the welcome note.
+      const folders = await firstRunFolders().catch(() => [])
+      notifyWorkspaceReload(welcomePath, true, folders)
       setOnboardingOpen(true)
     }
   }, [seedFirstRun, notifyWorkspaceReload])

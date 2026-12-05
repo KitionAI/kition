@@ -84,4 +84,31 @@ describe('useWorkspaceTreeState folder expansion', () => {
     expect(treeState?.expandedPaths).toEqual(new Set(['Articles']))
   })
 
+
+  it('opens the folders a workspace reload names', () => {
+    const state = mountTreeState()
+    loadTree(state)
+    expect(treeState!.expandedPaths.has('Articles')).toBe(false)
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('kition:workspace-reload', {
+        detail: { expandFolders: ['Articles', 'Articles/Drafts'] },
+      }))
+    })
+
+    expect(treeState!.expandedPaths.has('Articles')).toBe(true)
+    expect(treeState!.expandedPaths.has('Articles/Drafts')).toBe(true)
+  })
+
+  it('leaves folders as they are on a reload that names none', () => {
+    const state = mountTreeState()
+    loadTree(state)
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent('kition:workspace-reload', { detail: { treeOnly: true } }))
+      window.dispatchEvent(new Event('kition:workspace-reload'))
+    })
+
+    expect(treeState!.expandedPaths.size).toBe(0)
+  })
 })

@@ -1,5 +1,5 @@
 import type { WorkspaceDocumentTreeItem } from '@/services/desktop'
-import { ONBOARDING_BASE, type OnboardingManifest, type OnboardingPack } from './onboardingManifest'
+import { ONBOARDING_BASE, fetchOnboardingManifest, type OnboardingManifest, type OnboardingPack } from './onboardingManifest'
 
 export type PackImportDeps = {
   fetchBinary: (url: string) => Promise<Uint8Array>
@@ -89,4 +89,15 @@ export async function importOnboardingPack(
   await Promise.all(Array.from({ length: 3 }, () => worker()))
   if (firstError) throw firstError
   return result
+}
+
+/** The folders the first-run setup writes: Getting Started and each first-run pack's folder. */
+export async function firstRunFolders(
+  fetchManifest: () => Promise<OnboardingManifest> = fetchOnboardingManifest,
+): Promise<string[]> {
+  const manifest = await fetchManifest()
+  return [
+    manifest.folder,
+    ...manifest.packs.filter((pack) => pack.firstRun).map((pack) => onboardingPackFolder(manifest, pack)),
+  ]
 }
