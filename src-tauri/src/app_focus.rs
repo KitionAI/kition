@@ -31,6 +31,7 @@ fn activate_app() {
 }
 
 /// Whether Kition should take the `kition` scheme: when no app handles it, or another one does.
+#[cfg(any(target_os = "macos", test))]
 pub fn should_claim_scheme(current: Option<&str>, ours: &str) -> bool {
     current.is_none_or(|handler| !handler.eq_ignore_ascii_case(ours))
 }
