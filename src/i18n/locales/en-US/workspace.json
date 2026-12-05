@@ -166,7 +166,13 @@
     "switchWorkspace": "Switch workspace",
     "switchWorkspaceTitle": "Switch workspace (⌘⇧O)",
     "profile": "Profile",
-    "settings": "Settings"
+    "settings": "Settings",
+    "community": "Community",
+    "communityLinks": {
+      "discord": "Join the Discord",
+      "reddit": "Kition on Reddit",
+      "github": "Star Kition on GitHub"
+    }
   },
   "errors": {
     "fileTypeNotDeletable": "This file type cannot be deleted from the document library yet.",

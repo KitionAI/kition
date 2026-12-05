@@ -29,6 +29,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
+use tauri_plugin_opener::OpenerExt;
 
 use crate::desktop::{Desktop, MAIN_WINDOW};
 use crate::env::{DesktopEnv, env_value};
@@ -68,6 +69,11 @@ fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
         Some(menu::MenuAction::Renderer(action)) => menu::emit_renderer_action(app, action),
         Some(menu::MenuAction::Window(action)) => {
             if let Err(error) = window::window_action(app, &action) {
+                eprintln!("{error}");
+            }
+        }
+        Some(menu::MenuAction::External(url)) => {
+            if let Err(error) = app.opener().open_url(url, None::<&str>) {
                 eprintln!("{error}");
             }
         }

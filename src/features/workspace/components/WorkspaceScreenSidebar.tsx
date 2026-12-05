@@ -1,9 +1,11 @@
-import { FolderOpenIcon as FolderOpen, Settings2Icon as Settings2, UserRoundIcon as UserRound } from '@kition/tessera/icons/react'
+import { FolderOpenIcon as FolderOpen, GlobeIcon as Globe, MessageSquareIcon as MessageSquare, Settings2Icon as Settings2, StarIcon as Star, UserRoundIcon as UserRound, UsersIcon as Users } from '@kition/tessera/icons/react'
+import { MenuButton, MenuGroup, MenuItem } from '@kition/tessera/ui'
 import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CreditUsageBadge } from '@/components/CreditUsageBadge'
 import { useKitionAccount } from '@/features/account/hooks/useKitionAccount'
+import { COMMUNITY_LINKS, type CommunityLinkId } from '@/features/community/communityLinks'
 import { getKitionAccountLinks } from '@/features/account/lib/accountLinks'
 import { isKitionAccountAuthenticated } from '@/features/account/lib/accountState'
 import { UpdateBanner } from '@/features/updates/UpdateBanner'
@@ -152,6 +154,7 @@ export function WorkspaceScreenSidebarFooter({
             data-testid="portal-credit-summary"
           />
         ) : null}
+        <CommunityMenu />
         <button
           type="button"
           className="document-agent-settings"
@@ -163,5 +166,45 @@ export function WorkspaceScreenSidebarFooter({
         </button>
       </div>
     </div>
+  )
+}
+
+const COMMUNITY_ICONS: Record<CommunityLinkId, typeof Globe> = { discord: MessageSquare, reddit: Globe, github: Star }
+
+/** Kition's community (Discord, Reddit, GitHub), each opened in the system's browser. */
+function CommunityMenu() {
+  const { t } = useTranslation('workspace')
+  return (
+    <MenuButton
+      placement="auto"
+      label={t('footer.community')}
+      menuTestId="community-menu"
+      trigger={({ open, toggle }) => (
+        <button
+          type="button"
+          className={cn('document-agent-settings', open && 'is-active')}
+          onClick={toggle}
+          aria-label={t('footer.community')}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          title={t('footer.community')}
+          data-testid="community-nav-button"
+        >
+          <Users className="size-4" />
+        </button>
+      )}
+    >
+      <MenuGroup label={t('footer.community')}>
+        {COMMUNITY_LINKS.map(({ id, url }) => (
+          <MenuItem
+            key={id}
+            icon={COMMUNITY_ICONS[id]}
+            label={t(`footer.communityLinks.${id}`)}
+            onSelect={() => void openExternalURL(url)}
+            testId={`community-link-${id}`}
+          />
+        ))}
+      </MenuGroup>
+    </MenuButton>
   )
 }

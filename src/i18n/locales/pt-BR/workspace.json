@@ -166,7 +166,13 @@
     "switchWorkspace": "Trocar de espaço de trabalho",
     "switchWorkspaceTitle": "Trocar de espaço de trabalho (⌘⇧O)",
     "profile": "Perfil",
-    "settings": "Configurações"
+    "settings": "Configurações",
+    "community": "Comunidade",
+    "communityLinks": {
+      "discord": "Entre no Discord",
+      "reddit": "Kition no Reddit",
+      "github": "Dê uma estrela ao Kition no GitHub"
+    }
   },
   "errors": {
     "fileTypeNotDeletable": "Este tipo de arquivo ainda não pode ser excluído da biblioteca de documentos.",

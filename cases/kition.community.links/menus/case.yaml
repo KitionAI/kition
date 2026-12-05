@@ -1,0 +1,24 @@
+format: 1
+id: kition.community.links/menus
+feature: kition.community.links
+intent: >-
+  Kition's community is one choice away: the sidebar footer's Community button opens a menu headed
+  Community with "Join the Discord" (https://discord.gg/bFSjRDjVY), "Kition on Reddit"
+  (https://www.reddit.com/r/Kition) and "Star Kition on GitHub" (https://github.com/KitionAI/kition),
+  and the native Help menu has the same three rows; each opens its address in the system's browser,
+  never inside the app.
+layer: gate
+source:
+  kind: synthetic
+  from: src-tauri/src/menu.rs, src/features/workspace/components/WorkspaceScreenSidebar.spec.tsx
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "menu::tests" }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceScreenSidebar.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-04"

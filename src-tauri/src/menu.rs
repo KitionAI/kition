@@ -11,6 +11,26 @@ const WINDOW_ACTION_PREFIX: &str = "window:";
 /// `window_action` (`src/services/desktopLeave.ts`).
 pub const QUIT: &str = "quit";
 const RELOAD_WINDOW: &str = "reload-window";
+/// Kition's community, each opened in the system's browser: the menu row's id, its label, and its
+/// address (the website's `SITE_LINKS` and the sidebar's Community menu,
+/// `src/features/community/communityLinks.ts`).
+pub const COMMUNITY: [(&str, &str, &str); 3] = [
+    (
+        "community:discord",
+        "Join the Discord",
+        "https://discord.gg/bFSjRDjVY",
+    ),
+    (
+        "community:reddit",
+        "Kition on Reddit",
+        "https://www.reddit.com/r/Kition",
+    ),
+    (
+        "community:github",
+        "Star Kition on GitHub",
+        "https://github.com/KitionAI/kition",
+    ),
+];
 
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
     let macos = cfg!(target_os = "macos");
@@ -90,18 +110,31 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
             .item(&minimize.build(app)?)
             .build()?,
     )?;
+    let mut help = SubmenuBuilder::with_id(app, "help", "Help");
+    for (id, label, _) in COMMUNITY {
+        help = help.item(&MenuItemBuilder::with_id(id, label).build(app)?);
+    }
+    menu.append(&help.build()?)?;
     Ok(Some(menu))
 }
 
-/// The menu actions the app handles: a renderer navigation, or a window
-/// action such as `center`.
+/// The menu actions the app handles: a renderer navigation, a window
+/// action such as `center`, or an address for the system's browser.
+#[derive(Debug, PartialEq, Eq)]
 pub enum MenuAction {
     Renderer(&'static str),
     Window(String),
+    External(&'static str),
 }
 
 pub fn action(event: &MenuEvent) -> Option<MenuAction> {
-    let id = event.id().as_ref();
+    action_for(event.id().as_ref())
+}
+
+fn action_for(id: &str) -> Option<MenuAction> {
+    if let Some((_, _, url)) = COMMUNITY.iter().find(|(row, _, _)| *row == id) {
+        return Some(MenuAction::External(url));
+    }
     if id == "file.saveAs" {
         return Some(MenuAction::Renderer("file.saveAs"));
     }
@@ -143,4 +176,33 @@ pub fn set_save_as_enabled(
             .map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn help_rows_open_the_community_in_the_browser() {
+        assert_eq!(
+            COMMUNITY.map(|(_, label, url)| (label, url)),
+            [
+                ("Join the Discord", "https://discord.gg/bFSjRDjVY"),
+                ("Kition on Reddit", "https://www.reddit.com/r/Kition"),
+                (
+                    "Star Kition on GitHub",
+                    "https://github.com/KitionAI/kition"
+                ),
+            ]
+        );
+        for (id, _, url) in COMMUNITY {
+            assert_eq!(action_for(id), Some(MenuAction::External(url)));
+            assert!(crate::external::normalize_external_url(url).is_ok());
+        }
+        assert_eq!(
+            action_for("window:center"),
+            Some(MenuAction::Window("center".into()))
+        );
+        assert_eq!(action_for("community:other"), None);
+    }
 }

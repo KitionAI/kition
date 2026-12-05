@@ -166,7 +166,13 @@
     "switchWorkspace": "切换工作区",
     "switchWorkspaceTitle": "切换工作区 (⌘⇧O)",
     "profile": "个人资料",
-    "settings": "设置"
+    "settings": "设置",
+    "community": "社区",
+    "communityLinks": {
+      "discord": "加入 Discord 社区",
+      "reddit": "Reddit 社区",
+      "github": "在 GitHub 上点 Star"
+    }
   },
   "errors": {
     "fileTypeNotDeletable": "此类文件暂时无法从文档库中删除。",

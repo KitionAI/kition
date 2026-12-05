@@ -166,7 +166,13 @@
     "switchWorkspace": "Changer d'espace de travail",
     "switchWorkspaceTitle": "Changer d'espace de travail (⌘⇧O)",
     "profile": "Profil",
-    "settings": "Paramètres"
+    "settings": "Paramètres",
+    "community": "Communauté",
+    "communityLinks": {
+      "discord": "Rejoindre le Discord",
+      "reddit": "Kition sur Reddit",
+      "github": "Mettre une étoile à Kition sur GitHub"
+    }
   },
   "errors": {
     "fileTypeNotDeletable": "Ce type de fichier ne peut pas encore être supprimé de la bibliothèque de documents.",

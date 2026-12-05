@@ -8,9 +8,13 @@ vi.mock('@/features/account/hooks/useKitionAccount', () => ({ useKitionAccount: 
 vi.mock('@/features/updates/UpdateBanner', () => ({ UpdateBanner: () => null }))
 vi.mock('./WorkspaceSidebarPanel', () => ({ WorkspaceSidebarPanel: () => null }))
 
-import { revealWorkspaceFolder } from '@/services/desktop'
+import { act, createElement } from 'react'
+import { createRoot } from 'react-dom/client'
 
-import { buildWorkspaceSidebarPanelProps, type WorkspaceScreenSidebarInput } from './WorkspaceScreenSidebar'
+import { COMMUNITY_LINKS } from '@/features/community/communityLinks'
+import { openExternalURL, revealWorkspaceFolder } from '@/services/desktop'
+
+import { buildWorkspaceSidebarPanelProps, WorkspaceScreenSidebarFooter, type WorkspaceScreenSidebarInput } from './WorkspaceScreenSidebar'
 
 function buildInput(overrides: Partial<WorkspaceScreenSidebarInput> = {}) {
   const treeActions = {
@@ -93,5 +97,39 @@ describe('buildWorkspaceSidebarPanelProps', () => {
     expect(buildWorkspaceSidebarPanelProps(buildInput().input).loading).toBe(false)
     expect(buildWorkspaceSidebarPanelProps(buildInput({ preparing: true }).input).loading).toBe(true)
     expect(buildWorkspaceSidebarPanelProps(buildInput({ preparing: false }).input).loading).toBe(false)
+  })
+})
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+describe('WorkspaceScreenSidebarFooter', () => {
+  it('lists the community under Community, each opened in the system browser at its address', async () => {
+    expect(COMMUNITY_LINKS).toEqual([
+      { id: 'discord', url: 'https://discord.gg/bFSjRDjVY' },
+      { id: 'reddit', url: 'https://www.reddit.com/r/Kition' },
+      { id: 'github', url: 'https://github.com/KitionAI/kition' },
+    ])
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => root.render(createElement(WorkspaceScreenSidebarFooter, { onOpenSettings: vi.fn() })))
+    const button = container.querySelector<HTMLButtonElement>('[data-testid="community-nav-button"]')!
+    expect(button.getAttribute('aria-label')).toBe('Community')
+    await act(async () => button.click())
+    const menu = document.querySelector('[data-testid="community-menu"]')!
+    expect(menu.textContent).toContain('Community')
+    const rows = ['discord', 'reddit', 'github'].map((id) => document.querySelector<HTMLButtonElement>(`[data-testid="community-link-${id}"]`)!)
+    expect(rows.map((row) => row.textContent?.trim())).toEqual(['Join the Discord', 'Kition on Reddit', 'Star Kition on GitHub'])
+    for (const [index, row] of rows.entries()) {
+      await act(async () => row.click())
+      expect(vi.mocked(openExternalURL)).toHaveBeenLastCalledWith(COMMUNITY_LINKS[index].url)
+      if (index < rows.length - 1) {
+        await act(async () => button.click())
+        rows[index + 1] = document.querySelector<HTMLButtonElement>(`[data-testid="community-link-${COMMUNITY_LINKS[index + 1].id}"]`)!
+      }
+    }
+    expect(vi.mocked(openExternalURL)).toHaveBeenCalledTimes(3)
+    await act(async () => root.unmount())
+    container.remove()
   })
 })

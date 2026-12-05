@@ -166,7 +166,13 @@
     "switchWorkspace": "Сменить рабочую область",
     "switchWorkspaceTitle": "Сменить рабочую область (⌘⇧O)",
     "profile": "Профиль",
-    "settings": "Настройки"
+    "settings": "Настройки",
+    "community": "Сообщество",
+    "communityLinks": {
+      "discord": "Присоединиться к Discord",
+      "reddit": "Kition на Reddit",
+      "github": "Поставить звезду Kition на GitHub"
+    }
   },
   "errors": {
     "fileTypeNotDeletable": "Этот тип файла пока нельзя удалить из библиотеки документов.",
