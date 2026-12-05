@@ -656,6 +656,38 @@ describe('AgentChatPanel Kition Account readiness', () => {
     expect((container.querySelector('[aria-label="Send"]') as HTMLButtonElement).disabled).toBe(false)
   })
 
+  it('offers a top-up, never a sign-in, in the composer of a signed-in account with low credits', async () => {
+    const onHostedAccountBilling = vi.fn()
+    const onHostedAccountConnect = vi.fn()
+    await mount(createElement(AgentChatPanel, makeMinimalProps({
+      draft: 'use remaining credits',
+      hostedAccountStatus: 'credits_low',
+      onHostedAccountBilling,
+      onHostedAccountConnect,
+    })))
+
+    const composerAction = container.querySelector('[data-testid="agent-composer-kition-account"]') as HTMLButtonElement
+    expect(composerAction.textContent).toBe('Top up credits')
+    expect(composerAction.disabled).toBe(false)
+    expect(container.textContent).not.toContain('Sign in')
+    await act(async () => {
+      composerAction.click()
+    })
+    expect(onHostedAccountBilling).toHaveBeenCalledTimes(1)
+    expect(onHostedAccountConnect).not.toHaveBeenCalled()
+    expect((container.querySelector('[aria-label="Send"]') as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('asks a signed-out account to sign in, in the empty state and the composer', async () => {
+    await mount(createElement(AgentChatPanel, makeMinimalProps({
+      hostedAccountStatus: 'signed_out',
+      onHostedAccountConnect: vi.fn(),
+    })))
+
+    expect(container.querySelector('[data-testid="agent-empty-kition-account"]')?.textContent).toBe('Sign in to use Kition Cloud')
+    expect(container.querySelector('[data-testid="agent-composer-kition-account"]')?.textContent).toBe('Sign in to use Kition Cloud')
+  })
+
   it('blocks hosted sends and opens billing when credits are empty', async () => {
     const onHostedAccountBilling = vi.fn()
     await mount(createElement(AgentChatPanel, makeMinimalProps({

@@ -26,6 +26,12 @@ describe('account presentation', () => {
     })
   })
 
+  it('shows no subscription pill for an account without a subscription', () => {
+    expect(getSubscriptionStatus({ ...baseSession, subscription_status: 'none' })).toEqual({ status: 'unknown', fallback: '' })
+    expect(getSubscriptionStatus({ ...baseSession, subscription_status: 'free' })).toEqual({ status: 'unknown', fallback: '' })
+    expect(getSubscriptionStatus({ ...baseSession, subscription_status: '' })).toEqual({ status: 'unknown', fallback: '' })
+  })
+
   it('keeps recurring and purchased credits separate', () => {
     expect(getAccountCreditLines({
       ...baseSession,

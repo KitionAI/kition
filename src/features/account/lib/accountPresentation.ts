@@ -51,6 +51,8 @@ export function getSubscriptionStatus(session: PortalAccountSession): {
   if (status === 'past_due') return { status: 'payment_required', fallback: '' }
   if (status === 'canceled' || status === 'cancelled') return { status: 'canceled', fallback: '' }
   if (status === 'inactive') return { status: 'inactive', fallback: '' }
+  // No subscription (a free account): no status pill, rather than "None" beside the plan's name.
+  if (status === 'none' || status === 'free') return { status: 'unknown', fallback: '' }
   return { status: 'unknown', fallback: status ? titleCase(status) : '' }
 }
 

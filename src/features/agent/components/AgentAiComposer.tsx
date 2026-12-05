@@ -11,6 +11,7 @@ import { AgentComposerContext } from '@/features/agent/components/AgentComposerC
 import { AgentModelPicker } from '@/features/agent/components/AgentModelPicker'
 import { AgentKitEditModeToggle } from '@/features/agent/components/AgentKitEditModeToggle'
 import type { KitionAccountStatus } from '@/features/account/hooks/useKitionAccount'
+import { hostedAccountAction } from '@/features/agent/lib/hostedAccountAction'
 import type { AgentModelOption } from '@/features/agent/lib/agentConfig'
 import {
   findAgentMentionQuery,
@@ -80,6 +81,7 @@ export function AgentAiComposer({
   onStop,
 }: AgentAiComposerProps) {
   const { t } = useTranslation('agent')
+  const accountAction = hostedAccountAction(hostedAccountStatus)
   const [highlightedMentionIndex, setHighlightedMentionIndex] = useState(0)
   const [mentionMenuDismissed, setMentionMenuDismissed] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
@@ -404,29 +406,19 @@ export function AgentAiComposer({
           <button type="button" className="agent-ai-configure" onClick={onConfigureModel}>
             Configure
           </button>
-        ) : hostedAccountStatus && hostedAccountStatus !== 'ready' ? (
+        ) : accountAction ? (
           <button
             type="button"
             className="agent-ai-configure"
-            onClick={hostedAccountStatus === 'credits_empty'
+            onClick={accountAction.run === 'billing'
               ? onHostedAccountBilling
-              : hostedAccountStatus === 'connecting'
+              : accountAction.run === 'cancel'
                 ? onHostedAccountCancel
                 : onHostedAccountConnect}
-            disabled={hostedAccountStatus === 'loading'}
+            disabled={accountAction.disabled}
             data-testid="agent-composer-kition-account"
           >
-            {hostedAccountStatus === 'credits_empty'
-              ? t('emptyState.kitionAccount.topUp')
-              : hostedAccountStatus === 'loading'
-              ? t('emptyState.kitionAccount.checking')
-              : hostedAccountStatus === 'connecting'
-                ? t('emptyState.kitionAccount.cancel')
-                : hostedAccountStatus === 'temporary_error'
-                  ? t('emptyState.kitionAccount.retry')
-                  : hostedAccountStatus === 'expired'
-                    ? t('emptyState.kitionAccount.signInAgain')
-                    : t('emptyState.kitionAccount.signIn')}
+            {t(`emptyState.kitionAccount.${accountAction.label}`)}
           </button>
         ) : null}
         <button

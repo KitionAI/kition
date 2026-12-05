@@ -11,7 +11,7 @@ import { AgentAiComposer } from './AgentAiComposer'
 import { AgentChangedFilesCard, AgentConversation } from './AgentConversation'
 import { AgentPanelEmptyState } from './AgentPanelChrome'
 import type { KitionAccountStatus } from '@/features/account/hooks/useKitionAccount'
-import { isKitionAccountUsable } from '@/features/account/lib/accountState'
+import { hostedAccountAction } from '@/features/agent/lib/hostedAccountAction'
 import type { AgentMentionableDocument } from '@/features/agent/lib/documentMentions'
 import { type AgentPaneContext, emptyStateForPane } from '@/features/agent/lib/paneEmptyState'
 import type { AgentModelOption } from '@/features/agent/lib/agentConfig'
@@ -100,7 +100,8 @@ export function AgentChatPanel({
   progressCard,
 }: AgentChatPanelProps) {
   const hostedAccountBusy = hostedAccountStatus === 'loading' || hostedAccountStatus === 'connecting'
-  const hostedAccountBlocked = Boolean(hostedAccountStatus && !isKitionAccountUsable(hostedAccountStatus))
+  const accountAction = hostedAccountAction(hostedAccountStatus)
+  const hostedAccountBlocked = Boolean(accountAction?.blocking)
   const hostedAccountCreditsEmpty = hostedAccountStatus === 'credits_empty'
   const canSend = !busy && !hostedAccountBusy && !hostedAccountCreditsEmpty
   const composerCanSend = canSend && draft.trim().length > 0
@@ -203,25 +204,15 @@ export function AgentChatPanel({
             ) : hostedAccountBlocked ? (
               <div className="agent-chat-empty-cta">
                 <Button size="md" variant="primary"
-                  onClick={hostedAccountCreditsEmpty
+                  onClick={accountAction?.run === 'billing'
                     ? onHostedAccountBilling
-                    : hostedAccountStatus === 'connecting'
+                    : accountAction?.run === 'cancel'
                       ? onHostedAccountCancel
                       : onHostedAccountConnect}
-                  disabled={hostedAccountStatus === 'loading'}
+                  disabled={accountAction?.disabled}
                   data-testid="agent-empty-kition-account"
                 >
-                  {hostedAccountStatus === 'credits_empty'
-                    ? t('emptyState.kitionAccount.topUp')
-                    : hostedAccountStatus === 'loading'
-                    ? t('emptyState.kitionAccount.checking')
-                    : hostedAccountStatus === 'connecting'
-                      ? t('emptyState.kitionAccount.cancel')
-                      : hostedAccountStatus === 'temporary_error'
-                        ? t('emptyState.kitionAccount.retry')
-                        : hostedAccountStatus === 'expired'
-                          ? t('emptyState.kitionAccount.signInAgain')
-                        : t('emptyState.kitionAccount.signIn')}
+                  {accountAction ? t(`emptyState.kitionAccount.${accountAction.label}`) : null}
                 </Button>
               </div>
             ) : (
