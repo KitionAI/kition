@@ -1,4 +1,5 @@
 import { endKitFileSession, grantKitFile, openKitFileSession, writeKitFileChunk } from '@/api/kits'
+import { WORKSPACE_RELOAD_EVENT } from '@/api/invalidation'
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
 import { listWorkspaceDocuments, type WorkspaceDocumentTreeItem } from '@/services/desktop'
 import { FILE_ERROR_REASONS, KitRpcError, type KitFileErrorReason, type KitFilesPickParams } from '@kition/sdk/protocol'
@@ -192,6 +193,8 @@ function kitionFilesStorage({ kit, document, manifest, readOnly }: { kit: string
         throw refusal(error)
       }
       listing = null
+      // A new file is one the tree does not list yet, and the watcher reports no write of Kition's own.
+      if (mode.mode === 'create') window.dispatchEvent(new CustomEvent(WORKSPACE_RELOAD_EVENT, { detail: { treeOnly: true } }))
       return { version }
     },
   }

@@ -136,6 +136,8 @@ async function writeForKit(path: string, readOnly: boolean, { path: wanted, byte
   }
   // The workspace tree reads the saved file's outline again.
   notifyKitFileChanged(target)
+  // An export or a new file is a file the tree does not list yet, and the watcher reports no write of Kition's own.
+  if (mode !== 'save') window.dispatchEvent(new CustomEvent(WORKSPACE_RELOAD_EVENT, { detail: { treeOnly: true } }))
   return { path: target, version: (await KITION_KIT_HOST.stamp(target)) ?? '' }
 }
 

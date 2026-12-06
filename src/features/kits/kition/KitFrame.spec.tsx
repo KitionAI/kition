@@ -525,6 +525,22 @@ describe('KitCommon host', () => {
     }
   })
 
+  it('asks the file tree to read the folder again after an export, and not after a save', async () => {
+    const reloads: unknown[] = []
+    const listen = (event: Event) => void reloads.push((event as CustomEvent).detail)
+    window.addEventListener('kition:workspace-reload', listen)
+    try {
+      await mount()
+      await opened[0].write({ mode: 'save', path: PATH, bytes: encode('saved') })
+      expect(reloads).toEqual([])
+      const { path } = await opened[0].write({ mode: 'export', path: 'Shared/Poster.pdf', bytes: encode('pdf') })
+      expect(path).toBe('Shared/Poster.pdf')
+      expect(reloads).toEqual([{ treeOnly: true }])
+    } finally {
+      window.removeEventListener('kition:workspace-reload', listen)
+    }
+  })
+
   it('reveals a file written outside the workspace using only the chosen token', async () => {
     const reveal = vi.fn(async () => true)
     const forget = vi.fn(async () => {})
