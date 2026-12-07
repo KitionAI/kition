@@ -28,38 +28,42 @@ fn community_address(key: &str) -> Option<String> {
     addresses.get(key)?.as_str().map(str::to_owned)
 }
 
+/// The menu bar of macOS. Linux and Windows have none: the window's own top bar and each
+/// editor's menus (File, Edit, ...) inside the window are the menus there, and a second row of
+/// native menus above them would repeat them. F12 opens the developer tools there
+/// (`src/services/desktopClient/tauriBridge.ts`).
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
-    let macos = cfg!(target_os = "macos");
-    let menu = Menu::new(app)?;
-    if macos {
-        let about = AboutMetadataBuilder::new()
-            .name(Some("Kition Desktop"))
-            .version(Some(app.package_info().version.to_string()))
-            .copyright(Some(
-                "Copyright \u{a9} 2026 the Kition authors. Licensed under the Apache License 2.0.",
-            ))
-            .comments(Some(
-                "Documents, data tables, and AI agents in one workspace.",
-            ))
-            .build();
-        menu.append(
-            &SubmenuBuilder::new(app, "Kition")
-                .about(Some(about))
-                .separator()
-                .services()
-                .separator()
-                .hide()
-                .hide_others()
-                .show_all()
-                .separator()
-                .item(
-                    &MenuItemBuilder::with_id(QUIT, "Quit Kition Desktop")
-                        .accelerator("CmdOrCtrl+Q")
-                        .build(app)?,
-                )
-                .build()?,
-        )?;
+    if !cfg!(target_os = "macos") {
+        return Ok(None);
     }
+    let menu = Menu::new(app)?;
+    let about = AboutMetadataBuilder::new()
+        .name(Some("Kition Desktop"))
+        .version(Some(app.package_info().version.to_string()))
+        .copyright(Some(
+            "Copyright \u{a9} 2026 the Kition authors. Licensed under the Apache License 2.0.",
+        ))
+        .comments(Some(
+            "Documents, data tables, and AI agents in one workspace.",
+        ))
+        .build();
+    menu.append(
+        &SubmenuBuilder::new(app, "Kition")
+            .about(Some(about))
+            .separator()
+            .services()
+            .separator()
+            .hide()
+            .hide_others()
+            .show_all()
+            .separator()
+            .item(
+                &MenuItemBuilder::with_id(QUIT, "Quit Kition Desktop")
+                    .accelerator("CmdOrCtrl+Q")
+                    .build(app)?,
+            )
+            .build()?,
+    )?;
     menu.append(
         &SubmenuBuilder::with_id(app, "file", "File")
             .item(
@@ -70,9 +74,6 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
             )
             .build()?,
     )?;
-    if cfg!(windows) {
-        return Ok(Some(menu));
-    }
     menu.append(
         &SubmenuBuilder::new(app, "Edit")
             .undo()
@@ -91,12 +92,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
             .build()?,
     )?;
     let devtools = MenuItemBuilder::with_id("window:toggle-devtools", "Toggle Developer Tools")
-        .accelerator(if macos { "Alt+CmdOrCtrl+I" } else { "F12" })
+        .accelerator("Alt+CmdOrCtrl+I")
         .build(app)?;
-    let mut minimize = MenuItemBuilder::with_id("window:minimise", "Minimize");
-    if macos {
-        minimize = minimize.accelerator("CmdOrCtrl+M");
-    }
+    let minimize =
+        MenuItemBuilder::with_id("window:minimise", "Minimize").accelerator("CmdOrCtrl+M");
     menu.append(
         &SubmenuBuilder::new(app, "Window")
             .item(&MenuItemBuilder::with_id("window:center", "Center Window").build(app)?)

@@ -447,7 +447,7 @@ build menu tabs).
     (kition-sdk `0c84cca`); with an older pin the kit does not see
     `files-open` and hides what needs it.
 - File **Save As…** and the kit service `file.saveAs` use the workspace
-  picker. The native menu asks the open editor to save its current state.
+  picker. The native menu (macOS only; Linux and Windows have no menu bar) asks the open editor to save its current state.
   The service accepts the kit's serialized bytes. Both open the chosen
   workspace file after writing it. Mod+P goes to the editor for printing.
 - The kit's File menu shows the document rows Kition serves as host services
