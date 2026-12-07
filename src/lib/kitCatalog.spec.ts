@@ -93,6 +93,17 @@ describe('the kit catalog', () => {
     expect(knownWorkspaceExtensions()).toEqual(expect.arrayContaining(['md', 'png', 'kink', 'oink']))
   })
 
+  it('opens an image a kit edits in that kit, and every other image in Kition\'s viewer', () => {
+    installKitCatalog([{ ...INK, formats: [...INK.formats, { id: 'svg', extensions: ['svg'], mime: 'image/svg+xml', role: 'edit' }] }, MEMO])
+    expect(inferWorkspaceItemFormat('art/Logo.svg')).toBe('ink')
+    expect(inferWorkspaceItemFormat('art/Logo.SVG')).toBe('ink')
+    expect(inferWorkspaceItemFormat('Photo.png')).toBe('image')
+    installKitCatalog([{ ...INK, formats: [...INK.formats, { id: 'svg', extensions: ['svg'], role: 'view' }] }, MEMO])
+    expect(inferWorkspaceItemFormat('art/Logo.svg')).toBe('image')
+    installKitCatalog([INK, MEMO])
+    expect(inferWorkspaceItemFormat('art/Logo.svg')).toBe('image')
+  })
+
   it('finds the kit of a format: the kit of that name, or the kit that edits the format\'s usual extension', () => {
     installKitCatalog([INK, MEMO])
     expect(kitForWorkspaceFormat('ink')?.id).toBe('kit.ink')

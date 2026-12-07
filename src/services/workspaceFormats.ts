@@ -33,10 +33,17 @@ function workspacePathExtension(path: string) {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
 }
 
-/** Kition's own format for the path, or the name of the kit that edits (or only views) it, or `binary`. */
+/**
+ * Kition's own format for the path, or the name of the kit that edits (or only views) it, or `binary`.
+ * Kition only shows images; an image extension a kit of this build edits (a drawing kit's `.svg`) opens
+ * in that kit.
+ */
 export function inferWorkspaceItemFormat(path: string): WorkspaceDocumentFormat {
   const extension = workspacePathExtension(path)
-  return hostFormatByExtension.get(extension) ?? kitEditingExtension(extension)?.name ?? kitViewingExtension(extension)?.name ?? 'binary'
+  const host = hostFormatByExtension.get(extension)
+  const editing = kitEditingExtension(extension)
+  if (host === 'image' && editing) return editing.name
+  return host ?? editing?.name ?? kitViewingExtension(extension)?.name ?? 'binary'
 }
 
 /**
