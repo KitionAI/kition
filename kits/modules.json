@@ -22,7 +22,7 @@
           ]
         ],
         "size": 6,
-        "color": "#ff0000"
+        "color": { "rgb": "#ff0000" }
       }
     }
   },
@@ -36,8 +36,8 @@
       {
         "command": "item.newColorMatte",
         "params": {
-          "color": "#ff0000",
-          "seconds": 2
+          "color": { "rgb": "#ff0000" },
+          "duration": { "seconds": 2 }
         }
       },
       {
@@ -45,7 +45,7 @@
         "params": {
           "item": "$0.item",
           "track": "V1",
-          "seconds": 0
+          "time": { "seconds": 0 }
         }
       }
     ]
@@ -76,7 +76,7 @@
       "command": "layer.newSolid",
       "params": {
         "name": "Red",
-        "color": "#ff0000"
+        "color": { "rgb": "#ff0000" }
       }
     }
   },
@@ -90,12 +90,12 @@
       {
         "command": "frame.add",
         "params": {
-          "rect": [
-            10,
-            10,
-            40,
-            30
-          ],
+          "frame": {
+            "x": 10,
+            "y": 10,
+            "width": 40,
+            "height": 30
+          },
           "content": "unassigned"
         }
       },
@@ -137,12 +137,12 @@
       "command": "shape.insert",
       "params": {
         "preset": "ellipse",
-        "rect": [
-          100,
-          100,
-          200,
-          120
-        ]
+        "frame": {
+          "x": 100,
+          "y": 100,
+          "width": 200,
+          "height": 120
+        }
       }
     }
   },
@@ -222,8 +222,8 @@
               "y": 40
             },
             "size": {
-              "w": 160,
-              "h": 100
+              "width": 160,
+              "height": 100
             }
           }
         ]
