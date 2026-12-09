@@ -1013,17 +1013,34 @@ is npm's `dist.integrity` (SHA-512 of the tarball).
   pools of the kit CI (section 4c) also hold a Package workflow,
   `.github/workflows/package.yml`, a copy of `scripts/kit-package-pool.yml`,
   which calls `kit-package.yml` with the kit's repository and a commit of it
-  (inputs `repository` and `ref`). `scripts/kit-package-pools.sh dispatch
-  <kit>...` sends each kit's origin/main to the least loaded place; without
-  `--publish` it is a dry run (`publish: false`: everything is built, packed
-  and checked, npm is asked what it would publish, and nothing is published).
-  It refuses a kit whose origin/main is not its local main, a kit with a
-  Package run queued or running anywhere, and with `--publish` a version npm
-  already has; `status` and `wait` follow the runs. A pool publishes with its
-  repository secret `NPM_TOKEN` and **without provenance** (input
-  `provenance: false`): npm accepts provenance only from the repository
-  package.json names, KitionAI/kition-<kit>. A kit's own Package run passes
-  none of these inputs and publishes with provenance as above.
+  (inputs `repository` and `ref`) and, unless told to publish, as a dry run
+  (`publish: false`: everything is built, packed and checked, npm is asked
+  what it would publish, nothing is published, no npm token is passed). A
+  kit's own Package run then takes such a build: its plan looks for a
+  successful pool dry run named `package <kit> <commit> dry-run` of exactly
+  its commit whose artifacts hold every package it wants
+  (`scripts/kit-package-prebuilt.mjs find`); the package and headless jobs
+  download them instead of building, check each (name, version,
+  `repository.url`, `kition.build.commit`, kit.json, the executable's format;
+  on a runner of the platform also the glibc floor and the handshake, while
+  the macOS packages are only checked, on ubuntu-latest), and the publish job
+  publishes them with provenance as above. A download or check that fails
+  fails the job; delete the pool run's artifacts to have the next run build
+  everything itself, as it does whenever there is no such pool build. **The
+  npm provenance of such a package names the kit's own Package run in
+  KitionAI/kition-<kit>, which checked and published it, while its bytes were
+  built by the pool run of the same commit and the same reusable workflow.
+  That pool run is named in the publishing run's notice and job summary (pool
+  repository, run number, and each package's SHA-256), not in the package.**
+  `scripts/kit-package-pools.sh build <kit>...` starts the pool builds of the
+  kits' origin/main in the least loaded pools, `publish <kit>...` starts each
+  kit's own Package run once its pool build passed, and `status` and `wait`
+  follow both. They refuse a kit whose origin/main is not its local main, a
+  kit with a Package run queued or running anywhere, and a version npm
+  already has. A pool may also publish by itself (`dispatch --publish
+  --no-provenance`, input `provenance: false`, its repository secret
+  `NPM_TOKEN`), then **without provenance**: npm accepts provenance only from
+  the repository package.json names, KitionAI/kition-<kit>.
 - **Pinning**: `node scripts/pin-kits.mjs <kit>[@<version>]...` (or `--all`)
   reads the registry's metadata of the kit's editor package in the scope
   `KITION_NPM_SCOPE` names (default `@kition`) at that version, or its

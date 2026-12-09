@@ -28,6 +28,19 @@ name: Kit package
 # the repository package.json names (KitionAI/kition-<kit>), never from a pool's. The defaults are
 # a kit's own run: its repository and commit, publish, with provenance.
 #
+# A kit's own run (no `repository` input, scope @kition) takes a pool's build when there is one:
+# the plan looks for a successful pool dry run of exactly this kit and commit (`package <kit>
+# <sha> dry-run`, scripts/kit-package-prebuilt.mjs find) whose artifacts hold every package the
+# plan wants and that this run's token can download. Then the package and headless jobs download
+# those packages instead of building them, check them (scripts/kit-package-prebuilt.mjs ui and
+# headless: package.json's name, version, repository and kition.build.commit, kit.json, the
+# executable's format; on a runner of the platform also the glibc floor and the handshake, as after
+# a build; macOS platforms are only checked, on ubuntu-latest, their handshake having been checked
+# by the pool's job on macOS) and upload them under the names the publish job reads, which then
+# publishes them as always, with provenance. A download or check that fails fails the job (no
+# silent rebuild): delete the pool run's artifacts to have the next run build at home. Without
+# such a pool build the run builds everything itself, as it always did.
+#
 # - plan: the version, what https://registry.npmjs.org lacks of it (kition-sdk's
 #   tools/kit-npm-package.mjs missing), and what to build (scripts/kit-package-build.mjs plan). A
 #   version is one build: when npm has some of its packages, they must have been built from the
@@ -128,8 +141,10 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       ui: ${{ steps.plan.outputs.ui }}
       platforms: ${{ steps.plan.outputs.platforms }}
-      matrix: ${{ steps.plan.outputs.matrix }}
+      matrix: ${{ steps.prebuilt.outputs.prebuilt_matrix || steps.plan.outputs.matrix }}
       build: ${{ steps.plan.outputs.build }}
+      prebuilt_repo: ${{ steps.prebuilt.outputs.prebuilt_repo }}
+      prebuilt_run: ${{ steps.prebuilt.outputs.prebuilt_run }}
     steps:
       - name: Check out the kit
         uses: actions/checkout@v7
@@ -185,6 +200,32 @@ jobs:
           cat plan.txt
           if grep -qx 'build=false' plan.txt; then echo "::notice::npm has every package of $KIT $version; nothing to build"; fi
 
+      # A kit's own run (not a pool's, scope @kition): a runner pool's dry run of this kit and
+      # commit that built every package the plan wants, or nothing (then the run builds them, as
+      # without pools). Never fails the run: any problem means no pool build.
+      - name: A runner pool's build of this commit
+        id: prebuilt
+        if: inputs.repository == '' && (inputs.scope || '@kition') == '@kition' && steps.plan.outputs.build == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIT: ${{ inputs.kit }}
+          KIT_COMMIT: ${{ github.sha }}
+          UI: ${{ steps.plan.outputs.ui }}
+          PLATFORMS: ${{ steps.plan.outputs.platforms }}
+          MATRIX: ${{ steps.plan.outputs.matrix }}
+        run: |
+          set -euo pipefail
+          node kition/scripts/kit-package-prebuilt.mjs find --kit "$KIT" --commit "$KIT_COMMIT" --ui "$UI" --platforms "$PLATFORMS" --matrix "$MATRIX" > prebuilt.txt
+          cat prebuilt.txt
+          if [ -s prebuilt.txt ]; then
+            repo=$(sed -n 's/^prebuilt_repo=//p' prebuilt.txt)
+            run=$(sed -n 's/^prebuilt_run=//p' prebuilt.txt)
+            echo "::notice::the packages of $KIT ${KIT_COMMIT:0:12} come from the runner pool's build $repo run $run; they are checked here and published by this run"
+            printf '### Built in a runner pool\n\n%s run [%s](https://github.com/%s/actions/runs/%s) built the packages of %s at %s; this run checks and publishes them.\n' "$repo" "$run" "$repo" "$run" "$KIT" "$KIT_COMMIT" >> "$GITHUB_STEP_SUMMARY"
+            cat prebuilt.txt >> "$GITHUB_OUTPUT"
+          fi
+
   package:
     name: Package ${{ inputs.kit }}
     needs: plan
@@ -230,6 +271,7 @@ jobs:
           path: kition-fonts
 
       - name: Setup pnpm
+        if: needs.plan.outputs.prebuilt_run == ''
         uses: pnpm/action-setup@v6
         with:
           version: ${{ env.PNPM_VERSION }}
@@ -240,31 +282,65 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Setup Rust
+        if: needs.plan.outputs.prebuilt_run == ''
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
 
       - name: Cache Rust builds
+        if: needs.plan.outputs.prebuilt_run == ''
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: kition-${{ inputs.kit }} -> target
 
       - name: Setup wasm-pack
+        if: needs.plan.outputs.prebuilt_run == ''
         run: curl -fsSL https://github.com/rustwasm/wasm-pack/releases/download/${WASM_PACK_VERSION}/wasm-pack-${WASM_PACK_VERSION}-x86_64-unknown-linux-musl.tar.gz | tar -xz --strip-components=1 -C "$HOME/.cargo/bin" "wasm-pack-${WASM_PACK_VERSION}-x86_64-unknown-linux-musl/wasm-pack"
 
       # C code in the engines' dependencies (psm's assembly, through loro) is compiled for wasm32
       # with the runner's LLVM.
       - name: Use LLVM for wasm32 C code
+        if: needs.plan.outputs.prebuilt_run == ''
         run: |
           llvm="$(ls -d /usr/lib/llvm-*/bin | sort -V | tail -n 1)"
           echo "CC_wasm32_unknown_unknown=$llvm/clang" >> "$GITHUB_ENV"
           echo "AR_wasm32_unknown_unknown=$llvm/llvm-ar" >> "$GITHUB_ENV"
 
       - name: Build and pack the editor package
+        if: needs.plan.outputs.prebuilt_run == ''
         run: kition/scripts/package-kit.sh "$KIT" npm-ui
         env:
           KIT: ${{ inputs.kit }}
           KIT_REPOSITORY: ${{ inputs.repository || github.repository }}
+
+      # The runner pool's editor package (plan output prebuilt_run), instead of building it.
+      - name: Download the runner pool's editor package
+        if: needs.plan.outputs.prebuilt_run != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: npm-ui
+          path: npm-ui
+          repository: ${{ needs.plan.outputs.prebuilt_repo }}
+          run-id: ${{ needs.plan.outputs.prebuilt_run }}
+          github-token: ${{ github.token }}
+
+      - name: Check the runner pool's editor package
+        if: needs.plan.outputs.prebuilt_run != ''
+        env:
+          KIT: ${{ inputs.kit }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          KIT_COMMIT: ${{ github.sha }}
+          KIT_REPOSITORY: ${{ github.repository }}
+          POOL: ${{ needs.plan.outputs.prebuilt_repo }}
+          POOL_RUN: ${{ needs.plan.outputs.prebuilt_run }}
+        run: |
+          set -euo pipefail
+          files=$(ls -A npm-ui)
+          [ "$files" = "kition-$KIT-$VERSION.tgz" ] || { echo "::error::$POOL run $POOL_RUN: artifact npm-ui holds '$files', not kition-$KIT-$VERSION.tgz; nothing is published (delete that run's artifacts to build here)"; exit 1; }
+          tar -xzOf "npm-ui/$files" package/package.json > prebuilt-package.json
+          node kition/scripts/kit-package-prebuilt.mjs ui --package-json prebuilt-package.json --kit "$KIT" --version "$VERSION" --commit "$KIT_COMMIT" --repository "$KIT_REPOSITORY" --scope "$KITION_NPM_SCOPE" \
+            || { echo "::error::$POOL run $POOL_RUN: its editor package is not $KIT $VERSION of $KIT_REPOSITORY at $KIT_COMMIT; nothing is published"; exit 1; }
+          printf '### %s editor package\n\nBuilt by %s run %s, checked here: %s (sha256 %s)\n' "$KIT_REPOSITORY" "$POOL" "$POOL_RUN" "$files" "$(sha256sum "npm-ui/$files" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -332,16 +408,17 @@ jobs:
           ref: main
           path: kition-fonts
 
-      - uses: dtolnay/rust-toolchain@stable
+      - if: needs.plan.outputs.prebuilt_run == ''
+        uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
 
-      - if: matrix.glibc
+      - if: matrix.glibc && needs.plan.outputs.prebuilt_run == ''
         uses: mlugg/setup-zig@v2
         with:
           version: 0.14.1
 
-      - if: matrix.glibc
+      - if: matrix.glibc && needs.plan.outputs.prebuilt_run == ''
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild
@@ -352,6 +429,7 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Cache Rust builds
+        if: needs.plan.outputs.prebuilt_run == ''
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: kition-${{ inputs.kit }} -> target
@@ -369,7 +447,7 @@ jobs:
       # run downloads only what changed. An older entry of the kit is restored for a changed list.
       - name: Restore the kit's fonts
         id: fonts-cache
-        if: hashFiles(format('kition-{0}/tools/scripts/fetch-fonts.sh', inputs.kit)) != ''
+        if: needs.plan.outputs.prebuilt_run == '' && hashFiles(format('kition-{0}/tools/scripts/fetch-fonts.sh', inputs.kit)) != ''
         uses: actions/cache/restore@v4
         with:
           path: fonts-${{ inputs.kit }}
@@ -380,6 +458,7 @@ jobs:
       # android.googlesource.com answer GitHub's macOS runners with 503 now and then: every curl
       # retries.
       - name: The kit's fonts
+        if: needs.plan.outputs.prebuilt_run == ''
         run: |
           set -euo pipefail
           printf 'retry = 6\nretry-all-errors\nretry-delay = 5\n' >> "$HOME/.curlrc"
@@ -394,6 +473,7 @@ jobs:
           key: kit-fonts-v1-${{ inputs.kit }}-${{ hashFiles(format('kition-{0}/tools/scripts/fetch-fonts.sh', inputs.kit)) }}
 
       - name: Build the headless executable
+        if: needs.plan.outputs.prebuilt_run == ''
         run: |
           set -euo pipefail
           if [ -d "fonts-$KIT" ]; then
@@ -409,6 +489,7 @@ jobs:
       # it wrote, named as the package of the scope), as a tar so the executable keeps its mode on
       # the way to the publish job.
       - name: Check the executable and write its package
+        if: needs.plan.outputs.prebuilt_run == ''
         run: |
           set -euo pipefail
           exe=""; [ "$RUNNER_OS" = Windows ] && exe=".exe"
@@ -425,6 +506,56 @@ jobs:
           # The folder's name by Node, which reads a Windows path too.
           name=$(node -e 'console.log(require("path").basename(process.argv[1]))' "$folder")
           tar -cf "headless/kit-$KIT-$PLATFORM.tar" -C headless/npm "$name"
+
+      # The runner pool's package of this platform (plan output prebuilt_run), instead of building
+      # it: the same tar, checked (kit-package-prebuilt.mjs headless; the glibc floor on Linux; on
+      # a runner of the platform also the handshake, as after a build), then uploaded unchanged.
+      - name: Download the runner pool's package
+        if: needs.plan.outputs.prebuilt_run != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: npm-${{ matrix.platform }}
+          path: prebuilt
+          repository: ${{ needs.plan.outputs.prebuilt_repo }}
+          run-id: ${{ needs.plan.outputs.prebuilt_run }}
+          github-token: ${{ github.token }}
+
+      - name: Check the runner pool's package
+        if: needs.plan.outputs.prebuilt_run != ''
+        env:
+          POOL: ${{ needs.plan.outputs.prebuilt_repo }}
+          POOL_RUN: ${{ needs.plan.outputs.prebuilt_run }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$POOL run $POOL_RUN, $PLATFORM: $1; nothing is published (delete that run's artifacts to build here)"; exit 1; }
+          tarball="kit-$KIT-$PLATFORM.tar"
+          files=$(ls -A prebuilt)
+          [ "$files" = "$tarball" ] || fail "artifact npm-$PLATFORM holds '$files', not $tarball"
+          mkdir -p prebuilt-folder
+          tar -xf "prebuilt/$tarball" -C prebuilt-folder
+          [ "$(ls -A prebuilt-folder)" = "$KIT-$PLATFORM" ] || fail "$tarball holds '$(ls -A prebuilt-folder)', not the folder $KIT-$PLATFORM"
+          dir="prebuilt-folder/$KIT-$PLATFORM"
+          node kition/scripts/kit-package-prebuilt.mjs headless --dir "$dir" --kit "$KIT" --platform "$PLATFORM" --version "$VERSION" \
+            --commit "$KIT_COMMIT" --repository "$KIT_REPOSITORY" --scope "$KITION_NPM_SCOPE" --kit-json "kition-$KIT/kit.json" || fail "its package is not $KIT $VERSION of $KIT_REPOSITORY at $KIT_COMMIT for $PLATFORM"
+          exe=""; [ "$PLATFORM" = win32-x64 ] && exe=".exe"
+          if [ -n "$GLIBC" ]; then
+            (cd "$dir" && node "$GITHUB_WORKSPACE/kition-sdk/tools/glibc-floor.mjs" --max "$GLIBC" "kition-$KIT") || fail "the glibc floor"
+          fi
+          case "$PLATFORM/$RUNNER_OS/$RUNNER_ARCH" in
+            darwin-arm64/macOS/ARM64 | darwin-x64/macOS/X64 | linux-arm64/Linux/ARM64 | linux-x64/Linux/X64 | win32-x64/Windows/X64)
+              out="prebuilt-bin"
+              mkdir -p "$out"
+              cp "$dir/kition-$KIT$exe" "$dir/kit.json" "$out/"
+              node kition-sdk/tools/kit-handshake.mjs --record "$out" || fail "the handshake"
+              node kition/scripts/kit-package-build.mjs check --kit "$KIT" --platform "$PLATFORM" --dir "$out" || fail "the check of its handshake"
+              checked="checked, with its handshake on $RUNNER_OS $RUNNER_ARCH" ;;
+            *)
+              checked="checked on $RUNNER_OS $RUNNER_ARCH without running it (the pool's job on $PLATFORM ran its handshake)" ;;
+          esac
+          mkdir -p headless
+          cp "prebuilt/$tarball" "headless/$tarball"
+          printf '### %s %s\n\nBuilt by %s run %s, %s: %s (sha256 %s)\n' "$KIT_REPOSITORY" "$PLATFORM" "$POOL" "$POOL_RUN" "$checked" "$tarball" "$(sha256sum "headless/$tarball" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
+          echo "$PLATFORM: $checked"
 
       - uses: actions/upload-artifact@v7
         with:

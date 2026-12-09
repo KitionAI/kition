@@ -1,30 +1,35 @@
 #!/usr/bin/env bash
 #
-# Builds (and with --publish publishes) kits' npm packages in the runner pools as well as at home,
-# so the 32 macOS jobs of a release (darwin-arm64 and darwin-x64 per kit) are not held to the five
-# concurrent macOS jobs of one GitHub organization.
+# Builds kits' npm packages in the runner pools and publishes them from the kits' own repositories
+# (with npm provenance), so the 32 macOS jobs of a release (darwin-arm64 and darwin-x64 per kit) are
+# not held to the five concurrent macOS jobs of one GitHub organization (docs/kits.md, 4b).
 #
-#   scripts/kit-package-pools.sh dispatch [--publish] [--no-home] [--to <owner/repo>] <kit>...
+#   scripts/kit-package-pools.sh build [--to <owner/repo>] <kit>...
+#   scripts/kit-package-pools.sh publish [--build-at-home] <kit>...
 #   scripts/kit-package-pools.sh status <kit>...
 #   scripts/kit-package-pools.sh wait <kit>...
+#   scripts/kit-package-pools.sh dispatch --publish --no-provenance [--no-home] [--to <place>] <kit>...
 #
-# dispatch, per kit: the commit is the kit's origin/main, which must also be the local main of
-# <workspace>/kition-<kit>. It refuses the kit when a Package run of it is queued or running
+# Every command but status and wait takes the kit's origin/main, which must also be the local main
+# of <workspace>/kition-<kit>, and refuses the kit when a Package run of it is queued or running
 # anywhere (the kit's own package.yml, or a pool run named `package <kit> ...`), when a place does
-# not answer, and, with --publish, when npm has @kition/<kit>@<kit.json version> already (finish
-# such a version by re-running the failed jobs of its run: gh run rerun <run> -R <repo> --failed).
-# Then it sends the kit to the least loaded place (queued and running macOS work: 2 per Package
-# run, also counting Kition's Desktop builds and kition-sdk's release at home; home first on a
-# tie, then the pools in scripts/kit-ci-pools.json order) and prints the run's URL.
-# - A pool: gh workflow run package.yml -R <pool> -f kit=<kit> -f sha=<commit> -f publish=<bool>
-#   (scripts/kit-package-pool.yml, copied to every pool as .github/workflows/package.yml). Without
-#   --publish it is a dry run: everything built and checked, nothing published, no token used. A
-#   pool publishes with its NPM_TOKEN and without npm provenance (npm accepts provenance only from
-#   KitionAI/kition-<kit>, which package.json names).
-# - Home (only with --publish; --no-home leaves it out): the kit's own Package workflow,
-#   gh workflow run package.yml -R KitionAI/kition-<kit> --ref main, exactly as by hand (with
-#   provenance).
-# --to sends every kit to that place (a pool's owner/repo, or KitionAI for home) whatever the load.
+# not answer, or when npm has @kition/<kit>@<kit.json version> already (finish such a version by
+# re-running the failed jobs of its run: gh run rerun <run> -R <repo> --failed).
+#
+# build: a pool's dry run of the kit (gh workflow run package.yml -R <pool> -f kit=<kit>
+#   -f sha=<commit> -f publish=false; scripts/kit-package-pool.yml, copied to every pool as
+#   .github/workflows/package.yml), in the least loaded pool (2 per queued or running Package run;
+#   the pools in scripts/kit-ci-pools.json order on a tie), or --to <pool>. It builds, packs and
+#   checks every package and publishes nothing.
+# publish: once a pool's build of that commit passed (a successful run named
+#   `package <kit> <sha> dry-run`; --build-at-home: none needed), the kit's own Package workflow,
+#   gh workflow run package.yml -R KitionAI/kition-<kit> --ref main. It finds the pool's build,
+#   checks it, and publishes it with provenance (kit-package.yml, scripts/kit-package-prebuilt.mjs);
+#   without one it builds everything itself, as always.
+# dispatch --publish --no-provenance: the whole run in a pool (or at home, whichever is least
+#   loaded; --no-home: pools only), publishing from the pool with its NPM_TOKEN and without npm
+#   provenance (npm accepts provenance only from KitionAI/kition-<kit>). Only when the owner gives up
+#   provenance. `dispatch` without --publish is `build`.
 #
 # status prints, per kit, the newest Package run in each place; wait waits until the newest run of
 # each kit is completed and exits 1 when any did not succeed.
@@ -35,7 +40,7 @@
 set -euo pipefail
 
 usage() {
-  sed -n '7,9p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '7,11p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -51,12 +56,16 @@ KITS="board cad design doc film html layout motion note pdf photo scene sheet sl
 command="$1"
 shift
 publish=false
+no_provenance=0
+build_at_home=0
 use_home=1
 to=""
 kits=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --publish) publish=true ;;
+    --no-provenance) no_provenance=1 ;;
+    --build-at-home) build_at_home=1 ;;
     --no-home) use_home=0 ;;
     --to) [ $# -ge 2 ] || usage; to="$2"; shift ;;
     -*) usage ;;
@@ -65,7 +74,19 @@ while [ $# -gt 0 ]; do
   shift
 done
 [ ${#kits[@]} -gt 0 ] || usage
-if [ "$command" != dispatch ] && { [ "$publish" = true ] || [ "$use_home" = 0 ] || [ -n "$to" ]; }; then usage; fi
+case "$command" in
+  build) { [ "$publish" = false ] && [ "$no_provenance" = 0 ] && [ "$build_at_home" = 0 ] && [ "$use_home" = 1 ]; } || usage
+    command=dispatch ;;
+  dispatch)
+    [ "$build_at_home" = 0 ] || usage
+    if [ "$publish" = true ] && [ "$no_provenance" = 0 ]; then
+      echo "dispatch --publish publishes from a pool without npm provenance: say --no-provenance, or use build then publish (with provenance)" >&2
+      exit 2
+    fi ;;
+  publish) { [ "$publish" = false ] && [ "$no_provenance" = 0 ] && [ "$use_home" = 1 ] && [ -z "$to" ]; } || usage ;;
+  status | wait) { [ "$publish" = false ] && [ "$no_provenance" = 0 ] && [ "$build_at_home" = 0 ] && [ "$use_home" = 1 ] && [ -z "$to" ]; } || usage ;;
+  *) usage ;;
+esac
 
 read_pools() {
   [ "$pools_file" != none ] || return 0
@@ -108,12 +129,95 @@ places() {
   [ -z "$pools" ] || echo "$pools"
 }
 
+# The guards of every command that starts a run. Sets sha and version for <kit>, or prints why
+# not and returns 1.
+check_kit() {
+  local kit="$1" slug="$HOME_ORG/kition-$1" repo="$workspace/kition-$1" local_sha n busy npm_out
+  sha="$(gh api "repos/$slug/commits/main" -q .sha 2>/dev/null || true)"
+  local_sha="$("$GIT" -C "$repo" rev-parse --verify -q refs/heads/main 2>/dev/null || true)"
+  if [ -z "$sha" ] || [ "$sha" != "$local_sha" ]; then
+    echo "$kit: refused: origin/main is ${sha:-unknown}, local main of $repo is ${local_sha:-missing}" >&2
+    return 1
+  fi
+  version="$(gh api "repos/$slug/contents/kit.json?ref=$sha" -q .content 2>/dev/null | base64 --decode | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).version))' 2>/dev/null || true)"
+  [ -n "$version" ] || { echo "$kit: refused: cannot read kit.json at ${sha:0:12}" >&2; return 1; }
+  # Any Package run of this kit queued or running anywhere: refuse (one Package run of a kit at a time).
+  busy=""
+  n="$(active_count "$slug" package.yml '')"
+  [ -n "$n" ] || { echo "$kit: refused: $slug did not answer" >&2; return 1; }
+  [ "$n" = 0 ] || busy="$slug"
+  while IFS= read -r pool; do
+    [ -n "$pool" ] || continue
+    n="$(active_count "$pool" package.yml "package $kit ")"
+    if [ -z "$n" ]; then busy="$busy $pool(no answer)"; elif [ "$n" != 0 ]; then busy="$busy $pool"; fi
+  done <<<"$pools"
+  if [ -n "$busy" ]; then
+    echo "$kit: refused: a Package run of $kit is queued or running (or the place did not answer): $busy" >&2
+    return 1
+  fi
+  npm_out="$(npm view "@kition/$kit@$version" version 2>&1 || true)"
+  if [ "$npm_out" = "$version" ]; then
+    echo "$kit: refused: npm has @kition/$kit@$version already (finish its run with gh run rerun <run> --failed)" >&2
+    return 1
+  elif ! grep -q 'E404' <<<"$npm_out"; then
+    echo "$kit: refused: npm did not answer for @kition/$kit@$version: $npm_out" >&2
+    return 1
+  fi
+}
+
+# Starts the kit's own Package workflow on main and prints its run id; warns when the run is not of <sha>.
+dispatch_home() {
+  local kit="$1" sha="$2" slug="$HOME_ORG/kition-$1" before run=""
+  before="$(gh run list -R "$slug" --workflow package.yml --limit 20 --json databaseId -q 'map(.databaseId) | max // 0' 2>/dev/null || echo 0)"
+  gh workflow run package.yml -R "$slug" --ref main >/dev/null
+  for _ in $(seq 1 20); do
+    run="$(gh run list -R "$slug" --workflow package.yml --limit 20 --json databaseId,headSha \
+      -q "map(select(.databaseId > $before)) | sort_by(.databaseId) | last // empty | \"\\(.databaseId) \\(.headSha)\"" 2>/dev/null || true)"
+    [ -n "$run" ] && break
+    sleep 6
+  done
+  [ -n "$run" ] || { echo "$kit: dispatched at home but the run did not show up: gh run list -R $slug --workflow package.yml" >&2; return 1; }
+  [ "${run#* }" = "$sha" ] || echo "$kit: WARNING: the home run builds ${run#* }, not $sha (main moved)" >&2
+  echo "${run%% *}"
+}
+
+# The newest successful pool build of <kit> at <sha>: "<pool> <run>", or nothing.
+pool_build() {
+  local kit="$1" sha="$2" pool id
+  while IFS= read -r pool; do
+    [ -n "$pool" ] || continue
+    id="$(gh run list -R "$pool" --workflow package.yml --status success --limit 50 --json databaseId,displayTitle \
+      -q "map(select(.displayTitle == \"package $kit $sha dry-run\")) | sort_by(.databaseId) | last // empty | .databaseId" 2>/dev/null || true)"
+    if [ -n "$id" ]; then echo "$pool $id"; return; fi
+  done <<<"$pools"
+}
+
+lock_dispatch() {
+  # One dispatcher at a time on this machine: the checks and the dispatch are one step.
+  lock="${TMPDIR:-/tmp}/kit-package-pools.lock"
+  mkdir "$lock" 2>/dev/null || { echo "another kit-package-pools.sh is starting runs (or $lock was left behind: remove it)" >&2; exit 2; }
+  trap 'rmdir "$lock"' EXIT
+}
+
 case "$command" in
+  publish)
+    lock_dispatch
+    failed=0
+    for kit in "${kits[@]}"; do
+      check_kit "$kit" || { failed=1; continue; }
+      built="$(pool_build "$kit" "$sha")"
+      if [ -z "$built" ] && [ "$build_at_home" = 0 ]; then
+        echo "$kit: refused: no successful pool build of ${sha:0:12} (scripts/kit-package-pools.sh build $kit, then wait; or --build-at-home)" >&2
+        failed=1; continue
+      fi
+      id="$(dispatch_home "$kit" "$sha")" || { failed=1; continue; }
+      echo "$kit $version ${sha:0:12} publish at home${built:+ from the pool build $built}: run $id $(run_url "$HOME_ORG" "$kit" "$id")"
+    done
+    exit "$failed"
+    ;;
+
   dispatch)
-    # One dispatcher at a time on this machine: the checks and the dispatch are one step.
-    lock="${TMPDIR:-/tmp}/kit-package-pools.lock"
-    mkdir "$lock" 2>/dev/null || { echo "another kit-package-pools.sh dispatch is running (or $lock was left behind: remove it)" >&2; exit 2; }
-    trap 'rmdir "$lock"' EXIT
+    lock_dispatch
 
     # macOS load per place: 2 per queued or running Package run; at home also Kition's Desktop
     # builds and kition-sdk's release (2 macOS jobs each).
@@ -153,41 +257,7 @@ case "$command" in
     failed=0
     for kit in "${kits[@]}"; do
       slug="$HOME_ORG/kition-$kit"
-      repo="$workspace/kition-$kit"
-      sha="$(gh api "repos/$slug/commits/main" -q .sha 2>/dev/null || true)"
-      local_sha="$("$GIT" -C "$repo" rev-parse --verify -q refs/heads/main 2>/dev/null || true)"
-      if [ -z "$sha" ] || [ "$sha" != "$local_sha" ]; then
-        echo "$kit: refused: origin/main is ${sha:-unknown}, local main of $repo is ${local_sha:-missing}" >&2
-        failed=1; continue
-      fi
-      version="$(gh api "repos/$slug/contents/kit.json?ref=$sha" -q .content 2>/dev/null | base64 --decode | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).version))' 2>/dev/null || true)"
-      [ -n "$version" ] || { echo "$kit: refused: cannot read kit.json at ${sha:0:12}" >&2; failed=1; continue; }
-
-      # Any Package run of this kit queued or running anywhere: refuse (one Package run of a kit at a time).
-      busy=""
-      n="$(active_count "$slug" package.yml '')"
-      [ -n "$n" ] || { echo "$kit: refused: $slug did not answer" >&2; failed=1; continue; }
-      [ "$n" = 0 ] || busy="$slug"
-      while IFS= read -r pool; do
-        [ -n "$pool" ] || continue
-        n="$(active_count "$pool" package.yml "package $kit ")"
-        if [ -z "$n" ]; then busy="$busy $pool(no answer)"; elif [ "$n" != 0 ]; then busy="$busy $pool"; fi
-      done <<<"$pools"
-      if [ -n "$busy" ]; then
-        echo "$kit: refused: a Package run of $kit is queued or running (or the place did not answer): $busy" >&2
-        failed=1; continue
-      fi
-
-      if [ "$publish" = true ]; then
-        npm_out="$(npm view "@kition/$kit@$version" version 2>&1 || true)"
-        if [ "$npm_out" = "$version" ]; then
-          echo "$kit: refused: npm has @kition/$kit@$version already (finish its run with gh run rerun <run> --failed)" >&2
-          failed=1; continue
-        elif ! grep -q 'E404' <<<"$npm_out"; then
-          echo "$kit: refused: npm did not answer for @kition/$kit@$version: $npm_out" >&2
-          failed=1; continue
-        fi
-      fi
+      check_kit "$kit" || { failed=1; continue; }
 
       # The least loaded place, home first on a tie (candidates are in that order).
       bi=0
@@ -199,18 +269,7 @@ case "$command" in
 
       if [ "$best" = "$HOME_ORG" ]; then
         [ "$publish" = true ] || { echo "$kit: home has no dry run; use a pool (--to <pool>)" >&2; failed=1; continue; }
-        before="$(gh run list -R "$slug" --workflow package.yml --limit 20 --json databaseId -q 'map(.databaseId) | max // 0' 2>/dev/null || echo 0)"
-        gh workflow run package.yml -R "$slug" --ref main >/dev/null
-        run=""
-        for _ in $(seq 1 20); do
-          run="$(gh run list -R "$slug" --workflow package.yml --limit 20 --json databaseId,headSha \
-            -q "map(select(.databaseId > $before)) | sort_by(.databaseId) | last // empty | \"\\(.databaseId) \\(.headSha)\"" 2>/dev/null || true)"
-          [ -n "$run" ] && break
-          sleep 6
-        done
-        [ -n "$run" ] || { echo "$kit: dispatched at home but the run did not show up: gh run list -R $slug --workflow package.yml" >&2; failed=1; continue; }
-        [ "${run#* }" = "$sha" ] || echo "$kit: WARNING: the home run builds ${run#* }, not $sha (main moved)" >&2
-        id="${run%% *}"
+        id="$(dispatch_home "$kit" "$sha")" || { failed=1; continue; }
       else
         before="$(gh run list -R "$best" --workflow package.yml --limit 20 --json databaseId -q 'map(.databaseId) | max // 0' 2>/dev/null || echo 0)"
         gh workflow run package.yml -R "$best" -f kit="$kit" -f sha="$sha" -f publish="$publish" >/dev/null

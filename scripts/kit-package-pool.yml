@@ -9,10 +9,12 @@ name: package
 # finds the run by its name.
 #
 # `publish` is false unless asked for: a dry run builds and checks every package and publishes
-# nothing (it is given no npm token). A real run publishes with the secret NPM_TOKEN and without npm
-# provenance: npm accepts provenance only from the repository package.json names
-# (KitionAI/kition-<kit>), and this run is in another repository. Never cancelled by a newer
-# dispatch: a publish is never cut short.
+# nothing (it is given no npm token). Its artifacts are what the kit's own Package run in
+# KitionAI/kition-<kit> takes, checks and publishes with npm provenance (kit-package.yml,
+# scripts/kit-package-prebuilt.mjs), so keep this run's name `package <kit> <sha> dry-run`. A run
+# with publish=true publishes with the secret NPM_TOKEN and without npm provenance: npm accepts
+# provenance only from the repository package.json names (KitionAI/kition-<kit>), and this run is
+# in another repository. Never cancelled by a newer dispatch: a publish is never cut short.
 
 on:
   workflow_dispatch:
