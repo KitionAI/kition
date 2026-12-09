@@ -24,7 +24,10 @@ workspace="$(dirname "$repo_root")"
 kit_dir="$workspace/kition-$kit"
 repository="$(node -e "const kit = require('$repo_root/kits/modules.json')['$kit']; if (!kit) process.exit(1); console.log(kit.repository)")" \
   || { echo "kits/modules.json has no kit \"$kit\"" >&2; exit 2; }
-[[ "${GITHUB_REPOSITORY:-}" == "$repository" ]] || { echo "kit $kit is published from $repository, not ${GITHUB_REPOSITORY:-an unknown repository}" >&2; exit 2; }
+# The kit's repository: KIT_REPOSITORY (kit-package.yml sets it; a runner pool's run names the kit's
+# repository there, not the pool's), else the run's repository.
+building_repository="${KIT_REPOSITORY:-${GITHUB_REPOSITORY:-}}"
+[[ "$building_repository" == "$repository" ]] || { echo "kit $kit is published from $repository, not ${building_repository:-an unknown repository}" >&2; exit 2; }
 for checkout in "$kit_dir" "$workspace/kition-sdk" "$workspace/kition-tessera" "$workspace/kition-fonts"; do
   [[ -d "$checkout/.git" ]] || { echo "no checkout at $checkout" >&2; exit 1; }
 done

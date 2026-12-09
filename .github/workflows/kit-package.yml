@@ -18,6 +18,16 @@ name: Kit package
 # <scope>/<kit>-<platform>, publishes with the secret NPM_TOKEN_STAGE instead of NPM_TOKEN, and
 # asks npmmirror for no copy. The input `platforms` limits a run to the platforms it names.
 #
+# A runner pool (Kition's scripts/kit-package-pools.sh and scripts/kit-package-pool.yml: a
+# repository in another GitHub organization, whose macOS runners do not count against KitionAI's
+# five) calls it with four more inputs, which a kit's own Package workflow never passes:
+# `repository` and `ref` name the kit's repository and the commit to build (empty: the calling
+# repository and the run's commit, as for a kit's own run); `publish: false` builds, packs and
+# checks everything and asks npm what it would publish, and publishes nothing (a dry run, without
+# any npm token); `provenance: false` publishes without npm provenance, which npm accepts only from
+# the repository package.json names (KitionAI/kition-<kit>), never from a pool's. The defaults are
+# a kit's own run: its repository and commit, publish, with provenance.
+#
 # - plan: the version, what https://registry.npmjs.org lacks of it (kition-sdk's
 #   tools/kit-npm-package.mjs missing), and what to build (scripts/kit-package-build.mjs plan). A
 #   version is one build: when npm has some of its packages, they must have been built from the
@@ -70,6 +80,26 @@ on:
         required: false
         default: '@kition'
         type: string
+      repository:
+        description: The kit's repository (owner/name), for a runner pool; empty for the calling repository
+        required: false
+        default: ''
+        type: string
+      ref:
+        description: The kit's commit to build (the full 40-character SHA) when `repository` is given; empty for the run's commit
+        required: false
+        default: ''
+        type: string
+      publish:
+        description: Publish on npm; false builds and checks everything and publishes nothing (a dry run)
+        required: false
+        default: true
+        type: boolean
+      provenance:
+        description: Publish with npm provenance (npm accepts it only from the repository package.json names)
+        required: false
+        default: true
+        type: boolean
     secrets:
       NPM_TOKEN:
         description: An npm token that may publish the @kition packages
@@ -104,7 +134,8 @@ jobs:
       - name: Check out the kit
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref || github.sha }}
           path: kition-${{ inputs.kit }}
 
       - name: Check out Kition
@@ -130,10 +161,17 @@ jobs:
         id: plan
         env:
           KIT: ${{ inputs.kit }}
-          REPOSITORY: ${{ github.repository }}
+          REPOSITORY: ${{ inputs.repository || github.repository }}
+          KIT_COMMIT: ${{ inputs.ref || github.sha }}
+          INPUT_REPOSITORY: ${{ inputs.repository }}
           ONLY_PLATFORMS: ${{ inputs.platforms }}
         run: |
           set -euo pipefail
+          # A runner pool names the kit's repository and a full commit, which the checkout is.
+          if [ -n "$INPUT_REPOSITORY" ]; then
+            [[ "$KIT_COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "with repository $INPUT_REPOSITORY, ref must be a full 40-character commit SHA, not \"$KIT_COMMIT\"" >&2; exit 2; }
+            [ "$(git -C "kition-$KIT" rev-parse HEAD)" = "$KIT_COMMIT" ] || { echo "the checkout of $INPUT_REPOSITORY is not $KIT_COMMIT" >&2; exit 2; }
+          fi
           expected=$(node -e "const kit = require('./kition/kits/modules.json')[process.argv[1]]; if (!kit) process.exit(1); console.log(kit.repository)" "$KIT") \
             || { echo "kits/modules.json has no kit \"$KIT\"" >&2; exit 2; }
           [ "$expected" = "$REPOSITORY" ] || { echo "kit $KIT is published from $expected, not $REPOSITORY" >&2; exit 2; }
@@ -142,7 +180,7 @@ jobs:
           echo "$NPM_REGISTRY lacks of $KIT $version: $(cat missing.json)"
           # A rehearsal may name the platforms it wants (input `platforms`): the plan leaves the others
           # out, so they are neither built nor published, nor expected on npm.
-          node kition/scripts/kit-package-build.mjs plan --kit "$KIT" --version "$version" --commit "$GITHUB_SHA" --missing missing.json --registry "$NPM_REGISTRY" --only "$ONLY_PLATFORMS" > plan.txt
+          node kition/scripts/kit-package-build.mjs plan --kit "$KIT" --version "$version" --commit "$KIT_COMMIT" --missing missing.json --registry "$NPM_REGISTRY" --only "$ONLY_PLATFORMS" > plan.txt
           cat plan.txt >> "$GITHUB_OUTPUT"
           cat plan.txt
           if grep -qx 'build=false' plan.txt; then echo "::notice::npm has every package of $KIT $version; nothing to build"; fi
@@ -159,7 +197,8 @@ jobs:
       - name: Check out the kit
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref || github.sha }}
           path: kition-${{ inputs.kit }}
 
       - name: Check out Kition
@@ -225,6 +264,7 @@ jobs:
         run: kition/scripts/package-kit.sh "$KIT" npm-ui
         env:
           KIT: ${{ inputs.kit }}
+          KIT_REPOSITORY: ${{ inputs.repository || github.repository }}
 
       - uses: actions/upload-artifact@v7
         with:
@@ -251,6 +291,8 @@ jobs:
     env:
       KIT: ${{ inputs.kit }}
       VERSION: ${{ needs.plan.outputs.version }}
+      KIT_REPOSITORY: ${{ inputs.repository || github.repository }}
+      KIT_COMMIT: ${{ inputs.ref || github.sha }}
       TARGET: ${{ matrix.target }}
       PLATFORM: ${{ matrix.platform }}
       # Linux: the glibc floor, the oldest glibc the executables run on (kition-sdk's
@@ -263,7 +305,8 @@ jobs:
       - name: Check out the kit
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.sha }}
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref || github.sha }}
           path: kition-${{ inputs.kit }}
 
       - name: Check out Kition
@@ -318,7 +361,7 @@ jobs:
         run: |
           set -euo pipefail
           declared=$(node -p "require('./kition-$KIT/kit.json').version")
-          [ "$declared" = "$VERSION" ] || { echo "kition-$KIT kit.json is $declared at $GITHUB_SHA; the run publishes $VERSION" >&2; exit 1; }
+          [ "$declared" = "$VERSION" ] || { echo "kition-$KIT kit.json is $declared at $KIT_COMMIT; the run publishes $VERSION" >&2; exit 1; }
 
       # A kit that embeds fonts has tools/scripts/fetch-fonts.sh; one without it embeds the fonts of
       # kition-fonts, or none. The script keeps a file already in the folder whose SHA-256 matches,
@@ -378,7 +421,7 @@ jobs:
           fi
           node kition-sdk/tools/kit-handshake.mjs --record "$out"
           node kition/scripts/kit-package-build.mjs check --kit "$KIT" --platform "$PLATFORM" --dir "$out"
-          folder=$(node kition-sdk/tools/kit-npm-package.mjs headless --dir "$out" --platform "$PLATFORM" --out headless/npm --commit "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY")
+          folder=$(node kition-sdk/tools/kit-npm-package.mjs headless --dir "$out" --platform "$PLATFORM" --out headless/npm --commit "$KIT_COMMIT" --repository "$KIT_REPOSITORY")
           # The folder's name by Node, which reads a Windows path too.
           name=$(node -e 'console.log(require("path").basename(process.argv[1]))' "$folder")
           tar -cf "headless/kit-$KIT-$PLATFORM.tar" -C headless/npm "$name"
@@ -407,7 +450,7 @@ jobs:
       # npm provenance: the registry checks the run's OIDC token.
       id-token: write
     concurrency:
-      group: kit-package-publish-${{ github.repository }}
+      group: kit-package-publish-${{ inputs.repository || github.repository }}
       cancel-in-progress: false
     env:
       KIT: ${{ inputs.kit }}
@@ -482,6 +525,19 @@ jobs:
             exit 1
           fi
 
+      # A dry run (input `publish: false`, a runner pool's default): what the run would publish, as
+      # phase A asks it (`state`: publish, or published with the same bytes; a version npm holds
+      # with other bytes fails here as it would stop phase A), and nothing is published.
+      - name: What would be published (dry run, nothing is published)
+        if: ${{ !inputs.publish }}
+        run: |
+          set -euo pipefail
+          mapfile -t tarballs < <(jq -r '.publish[]' publish-plan.json)
+          for file in "${tarballs[@]}"; do
+            echo "$(basename "$file"): $(node kition-sdk/tools/kit-npm-package.mjs state --tarball "$file" --registry "$NPM_REGISTRY")"
+          done
+          echo "::notice::dry run: ${#tarballs[@]} tarballs built and checked; nothing was published"
+
       # Phase A: publish every package npm lacks, without waiting for any. `state` is asked for every
       # tarball first and exits 1 when npm holds the version with other bytes, which stops the run
       # before anything is published: a version is published once. `--tag latest` is said outright:
@@ -492,9 +548,12 @@ jobs:
       # lists each tarball with what happened to it: published, present (npm had the same bytes)
       # or refused.
       - name: Publish what npm lacks
+        if: ${{ inputs.publish }}
         env:
           # @kition publishes with NPM_TOKEN; any other scope (a rehearsal) with NPM_TOKEN_STAGE.
           NODE_AUTH_TOKEN: ${{ (inputs.scope || '@kition') == '@kition' && secrets.NPM_TOKEN || secrets.NPM_TOKEN_STAGE }}
+          # --no-provenance only when a runner pool asks for it (input `provenance: false`).
+          PROVENANCE: ${{ inputs.provenance && '--provenance' || '--no-provenance' }}
         run: |
           set -euo pipefail
           if [ "$KITION_NPM_SCOPE" != '@kition' ] && [ -z "$NODE_AUTH_TOKEN" ]; then
@@ -518,7 +577,7 @@ jobs:
                 outcome=present
                 echo "$name is on npm already, with the same bytes" ;;
               publish)
-                if npm publish "$file" --access public --provenance --tag latest 2>&1 | tee npm-publish.log; then
+                if npm publish "$file" --access public "$PROVENANCE" --tag latest 2>&1 | tee npm-publish.log; then
                   outcome=published
                   published+=("$name")
                   echo "published $name"
@@ -545,6 +604,7 @@ jobs:
       # nothing again; it only waits for them and checks their bytes. The job summary lists each
       # package: already there, or published and when npm showed it.
       - name: Wait until npm shows every package
+        if: ${{ inputs.publish }}
         run: node kition/scripts/kit-package-build.mjs wait --outcomes outcomes.jsonl --registry "$NPM_REGISTRY" --minutes "$VISIBLE_WAIT_MINUTES"
 
       # npmmirror (registry.npmmirror.com, which kition tries after npmjs.org and which mainland
@@ -552,7 +612,7 @@ jobs:
       # Asking it to copy the kit's packages now makes them installable there sooner. A refusal is
       # only a warning: kition falls back to npmjs.org. Not for another scope than @kition (a rehearsal).
       - name: Ask npmmirror to copy the packages
-        if: (inputs.scope || '@kition') == '@kition'
+        if: inputs.publish && (inputs.scope || '@kition') == '@kition'
         continue-on-error: true
         run: |
           for name in $(jq -r '.publish[]' publish-plan.json | xargs -n1 -I{} tar -xzOf {} package/package.json | jq -r .name | sort -u); do

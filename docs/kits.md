@@ -1008,6 +1008,22 @@ is npm's `dist.integrity` (SHA-512 of the tarball).
   packages the same way, `<scope>/<kit>` and `<scope>/<kit>-<platform>`,
   publishes with the secret `NPM_TOKEN_STAGE`, and asks npmmirror for no copy;
   pinning and fetching with that variable set read that scope's packages.
+- **Runner pools**: one organization runs at most five macOS jobs at once,
+  and a version needs two per kit (darwin-arm64, darwin-x64). The runner
+  pools of the kit CI (section 4c) also hold a Package workflow,
+  `.github/workflows/package.yml`, a copy of `scripts/kit-package-pool.yml`,
+  which calls `kit-package.yml` with the kit's repository and a commit of it
+  (inputs `repository` and `ref`). `scripts/kit-package-pools.sh dispatch
+  <kit>...` sends each kit's origin/main to the least loaded place; without
+  `--publish` it is a dry run (`publish: false`: everything is built, packed
+  and checked, npm is asked what it would publish, and nothing is published).
+  It refuses a kit whose origin/main is not its local main, a kit with a
+  Package run queued or running anywhere, and with `--publish` a version npm
+  already has; `status` and `wait` follow the runs. A pool publishes with its
+  repository secret `NPM_TOKEN` and **without provenance** (input
+  `provenance: false`): npm accepts provenance only from the repository
+  package.json names, KitionAI/kition-<kit>. A kit's own Package run passes
+  none of these inputs and publishes with provenance as above.
 - **Pinning**: `node scripts/pin-kits.mjs <kit>[@<version>]...` (or `--all`)
   reads the registry's metadata of the kit's editor package in the scope
   `KITION_NPM_SCOPE` names (default `@kition`) at that version, or its

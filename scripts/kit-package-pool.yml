@@ -1,0 +1,61 @@
+name: package
+
+# Builds one commit of a public kit repository (KitionAI/kition-<kit>) into its npm packages with
+# Kition's reusable kit Package workflow (KitionAI/kition .github/workflows/kit-package.yml at
+# main), on this organization's runners: its macOS runners do not count against the five of the
+# KitionAI organization. Kition keeps this file as scripts/kit-package-pool.yml and copies it to
+# every runner pool as .github/workflows/package.yml; it is started by Kition's
+# scripts/kit-package-pools.sh (gh workflow run package.yml -f kit=<kit> -f sha=<commit>), which
+# finds the run by its name.
+#
+# `publish` is false unless asked for: a dry run builds and checks every package and publishes
+# nothing (no npm token needed). A real run publishes with the secret NPM_TOKEN and without npm
+# provenance: npm accepts provenance only from the repository package.json names
+# (KitionAI/kition-<kit>), and this run is in another repository. Never cancelled by a newer
+# dispatch: a publish is never cut short.
+
+on:
+  workflow_dispatch:
+    inputs:
+      kit:
+        description: The kit
+        required: true
+        type: choice
+        options: [board, cad, design, doc, film, html, layout, motion, note, pdf, photo, scene, sheet, slide, table, vector]
+      sha:
+        description: The commit of KitionAI/kition-<kit> to build (the full 40-character SHA of its main)
+        required: true
+        type: string
+      publish:
+        description: Publish on npm (with the secret NPM_TOKEN, without provenance); false is a dry run that publishes nothing
+        required: false
+        default: false
+        type: boolean
+      platforms:
+        description: Only these platforms (separated by commas); empty for every platform
+        required: false
+        default: ''
+        type: string
+
+run-name: package ${{ inputs.kit }} ${{ inputs.sha }}${{ inputs.publish && ' publish' || ' dry-run' }}
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: package-${{ inputs.kit }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    uses: KitionAI/kition/.github/workflows/kit-package.yml@main
+    with:
+      kit: ${{ inputs.kit }}
+      repository: KitionAI/kition-${{ inputs.kit }}
+      ref: ${{ inputs.sha }}
+      platforms: ${{ inputs.platforms }}
+      publish: ${{ inputs.publish }}
+      provenance: false
+    secrets:
+      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
