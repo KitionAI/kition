@@ -10,37 +10,37 @@ steps:
       name: tasks
       description: Everything that has to happen before Lantern Coffee opens on Saturday 13 March 2027.
       fields:
-        - { name: task, title: Task, type: text, primary: true }
+        - { name: task, title: Task, kind: text, primary: true }
         - name: status
           title: Status
-          type: single_select
-          options: { choices: [To do, In progress, Done], choice_tones: { To do: gray, In progress: yellow, Done: green } }
+          kind: singleSelect
+          options: { choices: [To do, In progress, Done], choiceTones: { To do: { preset: gray }, In progress: { preset: yellow }, Done: { preset: green } } }
         - name: owner
           title: Owner
-          type: single_select
-          options: { choices: [Ana Ruiz, Tom Becker, Mei Tanaka, Sam Okafor, Priya Nair], choice_tones: { Ana Ruiz: green, Tom Becker: blue, Mei Tanaka: purple, Sam Okafor: yellow, Priya Nair: red } }
+          kind: singleSelect
+          options: { choices: [Ana Ruiz, Tom Becker, Mei Tanaka, Sam Okafor, Priya Nair], choiceTones: { Ana Ruiz: { preset: green }, Tom Becker: { preset: blue }, Mei Tanaka: { preset: purple }, Sam Okafor: { preset: yellow }, Priya Nair: { preset: red } } }
         - name: phase
           title: Phase
-          type: single_select
-          options: { choices: ["1. Lease", "2. Fit-out", "3. Equipment", "4. Team", "5. Marketing", "6. Opening"], choice_tones: { "1. Lease": purple, "2. Fit-out": yellow, "3. Equipment": blue, "4. Team": red, "5. Marketing": gray, "6. Opening": green } }
-        - { name: due, title: Due, type: date, options: { date_format: year_month_day_dash } }
+          kind: singleSelect
+          options: { choices: ["1. Lease", "2. Fit-out", "3. Equipment", "4. Team", "5. Marketing", "6. Opening"], choiceTones: { "1. Lease": { preset: purple }, "2. Fit-out": { preset: yellow }, "3. Equipment": { preset: blue }, "4. Team": { preset: red }, "5. Marketing": { preset: gray }, "6. Opening": { preset: green } } }
+        - { name: due, title: Due, kind: date, options: { dateFormat: yearMonthDayDash } }
         - name: priority
           title: Priority
-          type: single_select
-          options: { choices: [High, Medium, Low], choice_tones: { High: red, Medium: yellow, Low: gray } }
-        - { name: cost, title: Cost ($), type: number }
-        - { name: done, title: Done, type: checkbox }
-        - { name: notes, title: Notes, type: long_text }
+          kind: singleSelect
+          options: { choices: [High, Medium, Low], choiceTones: { High: { preset: red }, Medium: { preset: yellow }, Low: { preset: gray } } }
+        - { name: cost, title: Cost ($), kind: number }
+        - { name: done, title: Done, kind: checkbox }
+        - { name: notes, title: Notes, kind: longText }
   - command: table.add
     as: s
     params:
       title: Suppliers
       name: suppliers
       fields:
-        - { name: supplier, title: Supplier, type: text, primary: true }
-        - { name: supplies, title: Supplies, type: text }
-        - { name: contact, title: Contact, type: text }
-        - { name: lead_time, title: Lead time (days), type: number }
+        - { name: supplier, title: Supplier, kind: text, primary: true }
+        - { name: supplies, title: Supplies, kind: text }
+        - { name: contact, title: Contact, kind: text }
+        - { name: lead_time, title: Lead time (days), kind: number }
   - command: edit.transact
     as: srec
     params:
@@ -57,10 +57,10 @@ steps:
             - { supplier: Riverside Print, supplies: Menus and posters, contact: hello@riversideprint.example, lead_time: 5 }
   - command: field.add
     as: link
-    params: { tableId: $t.result.id, name: supplier, title: Supplier, type: link_to_record, options: { target_table_id: $s.result.id, allow_multiple: false } }
+    params: { tableId: $t.result.id, name: supplier, title: Supplier, kind: linkToRecord, options: { targetTable: $s.result.id, allowMultiple: false } }
   - command: field.add
     as: back
-    params: { tableId: $s.result.id, name: tasks, title: Tasks, type: link_to_record, options: { target_table_id: $t.result.id, allow_multiple: true, symmetric_field_id: $link.result.id } }
+    params: { tableId: $s.result.id, name: tasks, title: Tasks, kind: linkToRecord, options: { targetTable: $t.result.id, allowMultiple: true, symmetricField: $link.result.id } }
   - command: edit.transact
     as: trec
     params:
@@ -112,11 +112,11 @@ steps:
   - command: tableView.set
     params: { tableId: $t.result.id, viewId: $t.result.views.0.id, title: By phase }
   - command: tableView.setGroups
-    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, items: [{ field_id: $t.result.fields.3.id, direction: asc }] }
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, items: [{ fieldId: $t.result.fields.3.id, direction: asc }] }
   - command: tableView.setSorts
-    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, items: [{ field_id: $t.result.fields.4.id, direction: asc }] }
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, items: [{ fieldId: $t.result.fields.4.id, direction: asc }] }
   - command: tableView.setField
-    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, fieldId: $t.result.fields.3.id, visible: false }
+    params: { tableId: $t.result.id, viewId: $t.result.views.0.id, fieldId: $t.result.fields.3.id, hidden: true }
   - command: tableView.setField
     params: { tableId: $t.result.id, viewId: $t.result.views.0.id, fieldId: $t.result.fields.0.id, width: 300 }
   - command: tableView.setField
@@ -129,34 +129,34 @@ steps:
     params: { tableId: $t.result.id, viewId: $t.result.views.0.id, fieldId: $t.result.fields.7.id, width: 90 }
   - command: tableView.add
     as: board
-    params: { tableId: $t.result.id, title: Board, type: kanban, config: { groups: [{ field_name: status, direction: asc }] } }
+    params: { tableId: $t.result.id, title: Board, kind: kanban, config: { groups: [{ fieldName: status, direction: asc }] } }
   - command: tableView.add
     as: cal
-    params: { tableId: $t.result.id, title: Calendar, type: calendar }
+    params: { tableId: $t.result.id, title: Calendar, kind: calendar }
   - command: tableView.setSorts
-    params: { tableId: $t.result.id, viewId: $cal.result.id, items: [{ field_id: $t.result.fields.4.id, direction: asc }] }
+    params: { tableId: $t.result.id, viewId: $cal.result.id, items: [{ fieldId: $t.result.fields.4.id, direction: asc }] }
   - command: tableView.add
     as: ana
-    params: { tableId: $t.result.id, title: Ana's open tasks, type: grid }
+    params: { tableId: $t.result.id, title: Ana's open tasks, kind: grid }
   - command: tableView.setFilterTree
     params:
       tableId: $t.result.id
       viewId: $ana.result.id
-      tree: { conjunction: and, children: [{ condition: { field_id: $t.result.fields.2.id, operator: eq, value: Ana Ruiz } }, { condition: { field_id: $t.result.fields.1.id, operator: neq, value: Done } }] }
+      tree: { conjunction: and, children: [{ condition: { fieldId: $t.result.fields.2.id, operator: is, value: Ana Ruiz } }, { condition: { fieldId: $t.result.fields.1.id, operator: isNot, value: Done } }] }
   - command: tableView.setSorts
-    params: { tableId: $t.result.id, viewId: $ana.result.id, items: [{ field_id: $t.result.fields.4.id, direction: asc }] }
+    params: { tableId: $t.result.id, viewId: $ana.result.id, items: [{ fieldId: $t.result.fields.4.id, direction: asc }] }
   - command: tableView.setField
     params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.0.id, width: 320 }
   - command: tableView.setField
     params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.8.id, width: 320 }
   - command: tableView.setField
-    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.2.id, visible: false }
+    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.2.id, hidden: true }
   - command: tableView.setField
-    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.6.id, visible: false }
+    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.6.id, hidden: true }
   - command: tableView.setField
-    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.7.id, visible: false }
+    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $t.result.fields.7.id, hidden: true }
   - command: tableView.setField
-    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $link.result.id, visible: false }
+    params: { tableId: $t.result.id, viewId: $ana.result.id, fieldId: $link.result.id, hidden: true }
   # Suppliers: wide enough for every contact and the tasks they serve.
   - command: tableView.set
     params: { tableId: $s.result.id, viewId: $s.result.views.0.id, title: All suppliers }

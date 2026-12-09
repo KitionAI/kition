@@ -6,18 +6,18 @@ steps:
   # Each _run call of the build puts the current layer back: layer.setCurrent (or layer.highlight of the object a step reads)
   # opens every call that adds art to the Mark, Wordmark, Badge or Swatches layer.
   # Brand swatches: the five colours as global swatches, plus Glow, the colour at the edge of every glass
-  - { command: swatch.new, params: { name: Lantern green, color: "#1f4d3a", global: true } }
-  - { command: swatch.new, params: { name: Lantern cream, color: "#f4ecdf", global: true } }
-  - { command: swatch.new, params: { name: Lantern amber, color: "#e0a43a", global: true } }
-  - { command: swatch.new, params: { name: Lantern charcoal, color: "#26221f", global: true } }
-  - { command: swatch.new, params: { name: Lantern terracotta, color: "#c8553d", global: true } }
-  - { command: swatch.new, params: { name: Lantern glow, color: "#e0a43a", global: true } }
+  - { command: swatch.new, params: { name: Lantern green, color: { rgb: "#1f4d3a" }, global: true } }
+  - { command: swatch.new, params: { name: Lantern cream, color: { rgb: "#f4ecdf" }, global: true } }
+  - { command: swatch.new, params: { name: Lantern amber, color: { rgb: "#e0a43a" }, global: true } }
+  - { command: swatch.new, params: { name: Lantern charcoal, color: { rgb: "#26221f" }, global: true } }
+  - { command: swatch.new, params: { name: Lantern terracotta, color: { rgb: "#c8553d" }, global: true } }
+  - { command: swatch.new, params: { name: Lantern glow, color: { rgb: "#e0a43a" }, global: true } }
   - { command: swatch.newGroup, params: { name: Lantern Coffee, swatches: [Lantern green, Lantern cream, Lantern amber, Lantern charcoal, Lantern terracotta, Lantern glow] } }
   # Sheet: the paper, four panels and their captions
   - { command: layer.setProps, params: { name: Sheet } }
   - { command: shape.rectangle, params: { x: 0, y: 0, width: 1600, height: 1100 } }
   - { command: paint.setStroke, params: { none: true } }
-  - { command: paint.setFill, params: { color: "#fbf8f3" } }
+  - { command: paint.setFill, params: { color: { rgb: "#fbf8f3" } } }
   - { command: shape.rectangle, params: { x: 60, y: 120, width: 700, height: 540, radius: 14 } }
   - { command: paint.setFill, params: { swatch: Lantern cream } }
   - { command: paint.setStroke, params: { none: true } }
@@ -27,29 +27,29 @@ steps:
   - { command: paint.setStroke, params: { none: true } }
   - { command: edit.deselectAll, params: {  } }
   - { command: shape.rectangle, params: { x: 790, y: 405, width: 750, height: 255, radius: 14 } }
-  - { command: paint.setFill, params: { color: "#ffffff" } }
-  - { command: paint.setStroke, params: { color: "#e4ddd0" } }
-  - { command: stroke.set, params: { weight: 1.5 } }
+  - { command: paint.setFill, params: { color: { rgb: "#ffffff" } } }
+  - { command: paint.setStroke, params: { color: { rgb: "#e4ddd0" } } }
+  - { command: stroke.set, params: { strokeWidth: 1.5 } }
   - { command: edit.deselectAll, params: {  } }
   - { command: shape.rectangle, params: { x: 60, y: 690, width: 400, height: 350, radius: 14 } }
   - { command: paint.setFill, params: { swatch: Lantern cream } }
   - { command: paint.setStroke, params: { none: true } }
   - { command: edit.deselectAll, params: {  } }
-  - { command: text.add, params: { x: 84, y: 154, text: PRIMARY LOCKUP, size: 12, font: Inter, style: SemiBold, color: "#8a7f6e" }, as: cap1 }
+  - { command: text.add, params: { x: 84, y: 154, text: PRIMARY LOCKUP, fontSize: 12, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#8a7f6e" } }, as: cap1 }
   - { command: text.setStyle, params: { id: "$cap1.id", tracking: 200 } }
-  - { command: text.add, params: { x: 814, y: 154, text: REVERSED, size: 12, font: Inter, style: SemiBold, color: "#9fbcae" }, as: cap2 }
+  - { command: text.add, params: { x: 814, y: 154, text: REVERSED, fontSize: 12, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#9fbcae" } }, as: cap2 }
   - { command: text.setStyle, params: { id: "$cap2.id", tracking: 200 } }
-  - { command: text.add, params: { x: 814, y: 439, text: ONE COLOUR, size: 12, font: Inter, style: SemiBold, color: "#8a8580" }, as: cap3 }
+  - { command: text.add, params: { x: 814, y: 439, text: ONE COLOUR, fontSize: 12, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#8a8580" } }, as: cap3 }
   - { command: text.setStyle, params: { id: "$cap3.id", tracking: 200 } }
-  - { command: text.add, params: { x: 84, y: 724, text: BADGE, size: 12, font: Inter, style: SemiBold, color: "#8a7f6e" }, as: cap4 }
+  - { command: text.add, params: { x: 84, y: 724, text: BADGE, fontSize: 12, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#8a7f6e" } }, as: cap4 }
   - { command: text.setStyle, params: { id: "$cap4.id", tracking: 200 } }
-  - { command: text.add, params: { x: 490, y: 724, text: BRAND COLOURS, size: 12, font: Inter, style: SemiBold, color: "#8a7f6e" }, as: capColours }
+  - { command: text.add, params: { x: 490, y: 724, text: BRAND COLOURS, fontSize: 12, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#8a7f6e" } }, as: capColours }
   - { command: text.setStyle, params: { id: "$capColours.id", tracking: 200 } }
-  - { command: text.add, params: { x: 60, y: 76, text: Lantern Coffee, size: 30, font: Source Serif 4, color: "#26221f" }, as: title }
-  - { command: text.add, params: { x: 268, y: 76, text: LOGO SHEET, size: 13, font: Inter, style: SemiBold, color: "#c8553d" }, as: title2 }
+  - { command: text.add, params: { x: 60, y: 76, text: Lantern Coffee, fontSize: 30, fontFamily: Source Serif 4, color: { rgb: "#26221f" } }, as: title }
+  - { command: text.add, params: { x: 268, y: 76, text: LOGO SHEET, fontSize: 13, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#c8553d" } }, as: title2 }
   - { command: text.setStyle, params: { id: "$title2.id", tracking: 240 } }
-  - { command: text.add, params: { x: 1540, y: 76, text: "Identity v1  ·  Mei Tanaka  ·  14 Marlow Street", size: 14, font: Inter, color: "#8a8580" }, as: meta }
-  - { command: text.setStyle, params: { id: "$meta.id", justify: right } }
+  - { command: text.add, params: { x: 1540, y: 76, text: "Identity v1  ·  Mei Tanaka  ·  14 Marlow Street", fontSize: 14, fontFamily: Inter, color: { rgb: "#8a8580" } }, as: meta }
+  - { command: text.setStyle, params: { id: "$meta.id", align: right } }
   - { command: edit.deselectAll, params: {  } }
   # Mark: the lantern, drawn once per version from paths and shapes, each version a named group
   - { command: layer.new, params: { name: Mark }, as: layerMark }
@@ -58,7 +58,7 @@ steps:
   - { command: path.add, params: { d: M384.9 216 L384.9 200.2 A25.1 25.1 0 0 1 435.1 200.2 L435.1 216 }, as: m1handle }
   - { command: paint.setFill, params: { none: true } }
   - { command: paint.setStroke, params: { swatch: Lantern green } }
-  - { command: stroke.set, params: { weight: 8.6, cap: round, join: round } }
+  - { command: stroke.set, params: { strokeWidth: 8.6, cap: round, join: round } }
   - { command: path.add, params: { d: M387.6 205.4 L432.4 205.4 C440.4 205.4 443 214.7 449.6 223.9 C453.6 230.5 458.8 234.5 464.1 237.1 L468.1 237.1 A7.9 7.9 0 0 1 468.1 253 L351.9 253 A7.9 7.9 0 0 1 351.9 237.1 L355.9 237.1 C361.2 234.5 366.4 230.5 370.4 223.9 C377 214.7 379.6 205.4 387.6 205.4 Z }, as: m1cap }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern green } }
@@ -67,13 +67,13 @@ steps:
   - { command: paint.setFill, params: { swatch: Lantern green } }
   - { command: shape.rectangle, params: { x: 366.4, y: 263.5, width: 87.1, height: 121.4, radius: 22.4 }, as: m1glass }
   - { command: paint.setStroke, params: { none: true } }
-  - { command: paint.setFill, params: { gradient: { kind: radial, stops: [{ offset: 0, color: "#fbe6ad" }, { offset: 0.55, color: "#f2c25e" }, { offset: 1, swatch: Lantern glow }] } } }
+  - { command: paint.setFill, params: { gradient: { kind: radial, stops: [{ offset: 0, color: { rgb: "#fbe6ad" } }, { offset: 0.55, color: { rgb: "#f2c25e" } }, { offset: 1, swatch: Lantern glow }] } } }
   - { command: path.add, params: { d: M410 287.3 C415.3 307.1 431.1 320.3 431.1 342.7 C431.1 357.2 421.9 369.1 410 369.1 C398.1 369.1 388.9 357.2 388.9 342.7 C388.9 320.3 404.7 307.1 410 287.3 Z }, as: m1flame }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern terracotta } }
   - { command: path.add, params: { d: M410 319 C414 330.8 421.9 338.8 421.9 350.6 C421.9 358.6 416.6 363.8 410 363.8 C403.4 363.8 398.1 358.6 398.1 350.6 C398.1 338.8 406 330.8 410 319 Z }, as: m1core }
   - { command: paint.setStroke, params: { none: true } }
-  - { command: paint.setFill, params: { color: "#fff1cf" } }
+  - { command: paint.setFill, params: { color: { rgb: "#fff1cf" } } }
   - { command: path.add, params: { d: M351.9 395.5 L468.1 395.5 A7.9 7.9 0 0 1 468.1 411.4 L460.2 411.4 L452.2 424.6 C450.9 426.5 449.6 427.2 447 427.2 L373 427.2 C370.4 427.2 369.1 426.5 367.8 424.6 L359.8 411.4 L351.9 411.4 A7.9 7.9 0 0 1 351.9 395.5 Z }, as: m1base }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern green } }
@@ -87,7 +87,7 @@ steps:
   - { command: path.add, params: { d: M977 187.5 L977 176.1 A18.1 18.1 0 0 1 1013.1 176.1 L1013.1 187.5 }, as: m2handle }
   - { command: paint.setFill, params: { none: true } }
   - { command: paint.setStroke, params: { swatch: Lantern cream } }
-  - { command: stroke.set, params: { weight: 6.2, cap: round, join: round } }
+  - { command: stroke.set, params: { strokeWidth: 6.2, cap: round, join: round } }
   - { command: path.add, params: { d: M978.9 179.9 L1011.2 179.9 C1016.9 179.9 1018.8 186.6 1023.5 193.2 C1026.4 198 1030.2 200.8 1034 202.7 L1036.8 202.7 A5.7 5.7 0 0 1 1036.8 214.1 L953.2 214.1 A5.7 5.7 0 0 1 953.2 202.7 L956.1 202.7 C959.9 200.8 963.7 198 966.5 193.2 C971.3 186.6 973.2 179.9 978.9 179.9 Z }, as: m2cap }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern cream } }
@@ -96,14 +96,14 @@ steps:
   - { command: paint.setFill, params: { swatch: Lantern cream } }
   - { command: shape.rectangle, params: { x: 963.7, y: 221.7, width: 62.7, height: 87.4, radius: 16.2 }, as: m2glass }
   - { command: paint.setStroke, params: { none: true } }
-  - { command: paint.setFill, params: { gradient: { kind: radial, stops: [{ offset: 0, color: "#fbe6ad" }, { offset: 0.55, color: "#f2c25e" }, { offset: 1, swatch: Lantern glow }] } } }
-  - { command: effect.apply, params: { effect: stylize.outerGlow, params: { color: "#e0a43a", blur: 22, opacity: 55 } } }
+  - { command: paint.setFill, params: { gradient: { kind: radial, stops: [{ offset: 0, color: { rgb: "#fbe6ad" } }, { offset: 0.55, color: { rgb: "#f2c25e" } }, { offset: 1, swatch: Lantern glow }] } } }
+  - { command: effect.apply, params: { effect: stylize.outerGlow, params: { color: { rgb: "#e0a43a" }, blur: 22, opacity: 55 } } }
   - { command: path.add, params: { d: M995 238.8 C998.8 253.1 1010.2 262.6 1010.2 278.7 C1010.2 289.2 1003.6 297.7 995 297.7 C986.5 297.7 979.8 289.2 979.8 278.7 C979.8 262.6 991.2 253.1 995 238.8 Z }, as: m2flame }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern terracotta } }
   - { command: path.add, params: { d: M995 261.6 C997.9 270.2 1003.6 275.9 1003.6 284.4 C1003.6 290.1 999.8 293.9 995 293.9 C990.3 293.9 986.5 290.1 986.5 284.4 C986.5 275.9 992.2 270.2 995 261.6 Z }, as: m2core }
   - { command: paint.setStroke, params: { none: true } }
-  - { command: paint.setFill, params: { color: "#fff1cf" } }
+  - { command: paint.setFill, params: { color: { rgb: "#fff1cf" } } }
   - { command: path.add, params: { d: M953.2 316.7 L1036.8 316.7 A5.7 5.7 0 0 1 1036.8 328.1 L1031.1 328.1 L1025.4 337.6 C1024.5 339 1023.5 339.5 1021.6 339.5 L968.4 339.5 C966.5 339.5 965.6 339 964.6 337.6 L958.9 328.1 L953.2 328.1 A5.7 5.7 0 0 1 953.2 316.7 Z }, as: m2base }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern cream } }
@@ -117,7 +117,7 @@ steps:
   - { command: path.add, params: { d: M977 472.5 L977 461.1 A18.1 18.1 0 0 1 1013.1 461.1 L1013.1 472.5 }, as: m3handle }
   - { command: paint.setFill, params: { none: true } }
   - { command: paint.setStroke, params: { swatch: Lantern charcoal } }
-  - { command: stroke.set, params: { weight: 6.2, cap: round, join: round } }
+  - { command: stroke.set, params: { strokeWidth: 6.2, cap: round, join: round } }
   - { command: path.add, params: { d: M978.9 464.9 L1011.2 464.9 C1016.9 464.9 1018.8 471.6 1023.5 478.2 C1026.4 483 1030.2 485.8 1034 487.7 L1036.8 487.7 A5.7 5.7 0 0 1 1036.8 499.1 L953.2 499.1 A5.7 5.7 0 0 1 953.2 487.7 L956.1 487.7 C959.9 485.8 963.7 483 966.5 478.2 C971.3 471.6 973.2 464.9 978.9 464.9 Z }, as: m3cap }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern charcoal } }
@@ -126,13 +126,13 @@ steps:
   - { command: paint.setFill, params: { swatch: Lantern charcoal } }
   - { command: shape.rectangle, params: { x: 963.7, y: 506.7, width: 62.7, height: 87.4, radius: 16.2 }, as: m3glass }
   - { command: paint.setStroke, params: { none: true } }
-  - { command: paint.setFill, params: { color: "#ffffff" } }
+  - { command: paint.setFill, params: { color: { rgb: "#ffffff" } } }
   - { command: path.add, params: { d: M995 523.8 C998.8 538.1 1010.2 547.6 1010.2 563.7 C1010.2 574.2 1003.6 582.7 995 582.7 C986.5 582.7 979.8 574.2 979.8 563.7 C979.8 547.6 991.2 538.1 995 523.8 Z }, as: m3flame }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern charcoal } }
   - { command: path.add, params: { d: M995 546.6 C997.9 555.2 1003.6 560.9 1003.6 569.4 C1003.6 575.1 999.8 578.9 995 578.9 C990.3 578.9 986.5 575.1 986.5 569.4 C986.5 560.9 992.2 555.2 995 546.6 Z }, as: m3core }
   - { command: paint.setStroke, params: { none: true } }
-  - { command: paint.setFill, params: { color: "#ffffff" } }
+  - { command: paint.setFill, params: { color: { rgb: "#ffffff" } } }
   - { command: path.add, params: { d: M953.2 601.7 L1036.8 601.7 A5.7 5.7 0 0 1 1036.8 613.1 L1031.1 613.1 L1025.4 622.6 C1024.5 624 1023.5 624.5 1021.6 624.5 L968.4 624.5 C966.5 624.5 965.6 624 964.6 622.6 L958.9 613.1 L953.2 613.1 A5.7 5.7 0 0 1 953.2 601.7 Z }, as: m3base }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern charcoal } }
@@ -145,41 +145,41 @@ steps:
   # Wordmark: LANTERN in Source Serif 4, COFFEE spaced out in Inter, in each lockup
   - { command: layer.new, params: { name: Wordmark }, as: layerWordmark }
   - { command: edit.deselectAll, params: {  } }
-  - { command: text.add, params: { x: 414.5, y: 530, text: LANTERN, size: 66, font: Source Serif 4, color: "#1f4d3a" }, as: pL }
-  - { command: text.setStyle, params: { id: "$pL.id", justify: center, tracking: 120 } }
+  - { command: text.add, params: { x: 414.5, y: 530, text: LANTERN, fontSize: 66, fontFamily: Source Serif 4, color: { rgb: "#1f4d3a" } }, as: pL }
+  - { command: text.setStyle, params: { id: "$pL.id", align: center, tracking: 120 } }
   - { command: layer.setCurrent, params: { id: "$layerWordmark.id" } }
-  - { command: paint.setStroke, params: { color: "#1f4d3a", ids: ["$pL.id"] } }
-  - { command: stroke.set, params: { weight: 1.3, join: round, ids: ["$pL.id"] } }
-  - { command: text.add, params: { x: 414.5, y: 568, text: COFFEE, size: 17, font: Inter, style: SemiBold, color: "#1f4d3a" }, as: pC }
-  - { command: text.setStyle, params: { id: "$pC.id", justify: center, tracking: 620 } }
+  - { command: paint.setStroke, params: { color: { rgb: "#1f4d3a" }, ids: ["$pL.id"] } }
+  - { command: stroke.set, params: { strokeWidth: 1.3, join: round, ids: ["$pL.id"] } }
+  - { command: text.add, params: { x: 414.5, y: 568, text: COFFEE, fontSize: 17, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#1f4d3a" } }, as: pC }
+  - { command: text.setStyle, params: { id: "$pC.id", align: center, tracking: 620 } }
   - { command: layer.setCurrent, params: { id: "$layerWordmark.id" } }
   - { command: path.add, params: { d: M270 562 L336 562 } }
   - { command: paint.setFill, params: { none: true } }
   - { command: paint.setStroke, params: { swatch: Lantern amber } }
-  - { command: stroke.set, params: { weight: 2, cap: round } }
+  - { command: stroke.set, params: { strokeWidth: 2, cap: round } }
   - { command: path.add, params: { d: M484 562 L550 562 } }
   - { command: paint.setFill, params: { none: true } }
   - { command: paint.setStroke, params: { swatch: Lantern amber } }
-  - { command: stroke.set, params: { weight: 2, cap: round } }
+  - { command: stroke.set, params: { strokeWidth: 2, cap: round } }
   - { command: edit.deselectAll, params: {  } }
-  - { command: text.add, params: { x: 410, y: 620, text: "Good coffee, close to home.", size: 18, font: Source Serif 4, color: "#6f6656" }, as: tagline }
-  - { command: text.setStyle, params: { id: "$tagline.id", justify: center } }
+  - { command: text.add, params: { x: 410, y: 620, text: "Good coffee, close to home.", fontSize: 18, fontFamily: Source Serif 4, color: { rgb: "#6f6656" } }, as: tagline }
+  - { command: text.setStyle, params: { id: "$tagline.id", align: center } }
   - { command: layer.setCurrent, params: { id: "$layerWordmark.id" } }
-  - { command: text.add, params: { x: 1082, y: 247, text: LANTERN, size: 56, font: Source Serif 4, color: "#f4ecdf" }, as: rL }
-  - { command: text.setStyle, params: { id: "$rL.id", justify: left, tracking: 120 } }
+  - { command: text.add, params: { x: 1082, y: 247, text: LANTERN, fontSize: 56, fontFamily: Source Serif 4, color: { rgb: "#f4ecdf" } }, as: rL }
+  - { command: text.setStyle, params: { id: "$rL.id", align: left, tracking: 120 } }
   - { command: layer.setCurrent, params: { id: "$layerWordmark.id" } }
-  - { command: paint.setStroke, params: { color: "#f4ecdf", ids: ["$rL.id"] } }
-  - { command: stroke.set, params: { weight: 1.1, join: round, ids: ["$rL.id"] } }
-  - { command: text.add, params: { x: 1082, y: 284, text: COFFEE, size: 15, font: Inter, style: SemiBold, color: "#f4ecdf" }, as: rC }
-  - { command: text.setStyle, params: { id: "$rC.id", justify: left, tracking: 620 } }
+  - { command: paint.setStroke, params: { color: { rgb: "#f4ecdf" }, ids: ["$rL.id"] } }
+  - { command: stroke.set, params: { strokeWidth: 1.1, join: round, ids: ["$rL.id"] } }
+  - { command: text.add, params: { x: 1082, y: 284, text: COFFEE, fontSize: 15, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#f4ecdf" } }, as: rC }
+  - { command: text.setStyle, params: { id: "$rC.id", align: left, tracking: 620 } }
   - { command: layer.setCurrent, params: { id: "$layerWordmark.id" } }
-  - { command: text.add, params: { x: 1082, y: 532, text: LANTERN, size: 56, font: Source Serif 4, color: "#26221f" }, as: oL }
-  - { command: text.setStyle, params: { id: "$oL.id", justify: left, tracking: 120 } }
+  - { command: text.add, params: { x: 1082, y: 532, text: LANTERN, fontSize: 56, fontFamily: Source Serif 4, color: { rgb: "#26221f" } }, as: oL }
+  - { command: text.setStyle, params: { id: "$oL.id", align: left, tracking: 120 } }
   - { command: layer.setCurrent, params: { id: "$layerWordmark.id" } }
-  - { command: paint.setStroke, params: { color: "#26221f", ids: ["$oL.id"] } }
-  - { command: stroke.set, params: { weight: 1.1, join: round, ids: ["$oL.id"] } }
-  - { command: text.add, params: { x: 1082, y: 569, text: COFFEE, size: 15, font: Inter, style: SemiBold, color: "#26221f" }, as: oC }
-  - { command: text.setStyle, params: { id: "$oC.id", justify: left, tracking: 620 } }
+  - { command: paint.setStroke, params: { color: { rgb: "#26221f" }, ids: ["$oL.id"] } }
+  - { command: stroke.set, params: { strokeWidth: 1.1, join: round, ids: ["$oL.id"] } }
+  - { command: text.add, params: { x: 1082, y: 569, text: COFFEE, fontSize: 15, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#26221f" } }, as: oC }
+  - { command: text.setStyle, params: { id: "$oC.id", align: left, tracking: 620 } }
   - { command: layer.setCurrent, params: { id: "$layerWordmark.id" } }
   - { command: edit.deselectAll, params: {  } }
   # Badge: a round stamp with the name and address set on two arcs around the mark
@@ -191,21 +191,21 @@ steps:
   - { command: shape.ellipse, params: { x: 124, y: 732, width: 272, height: 272 } }
   - { command: paint.setFill, params: { none: true } }
   - { command: paint.setStroke, params: { swatch: Lantern cream } }
-  - { command: stroke.set, params: { weight: 1.5 } }
+  - { command: stroke.set, params: { strokeWidth: 1.5 } }
   - { command: shape.ellipse, params: { x: 167, y: 775, width: 186, height: 186 } }
   - { command: paint.setFill, params: { none: true } }
   - { command: paint.setStroke, params: { swatch: Lantern cream } }
-  - { command: stroke.set, params: { weight: 2 } }
+  - { command: stroke.set, params: { strokeWidth: 2 } }
   - { command: edit.deselectAll, params: {  } }
   - { command: path.add, params: { d: M153 868 A107 107 0 0 1 367 868 }, as: bTopArc }
   - { command: layer.highlight, params: { ids: ["$bTopArc.id"] } }
-  - { command: text.addInPath, params: { path: "$bTopArc.id", mode: onPath, text: LANTERN COFFEE, size: 22, font: Source Sans 3, style: Bold, color: "#f4ecdf" }, as: bTop }
-  - { command: text.setStyle, params: { id: "$bTop.id", justify: center, tracking: 170 } }
+  - { command: text.addInPath, params: { path: "$bTopArc.id", mode: onPath, text: LANTERN COFFEE, fontSize: 22, fontFamily: Source Sans 3, fontStyle: Bold, color: { rgb: "#f4ecdf" } }, as: bTop }
+  - { command: text.setStyle, params: { id: "$bTop.id", align: center, tracking: 170 } }
   - { command: layer.setCurrent, params: { id: "$layerBadge.id" } }
   - { command: path.add, params: { d: M137 868 A123 123 0 0 0 383 868 }, as: bBottomArc }
   - { command: layer.highlight, params: { ids: ["$bBottomArc.id"] } }
-  - { command: text.addInPath, params: { path: "$bBottomArc.id", mode: onPath, text: "14 MARLOW STREET", size: 15, font: Source Sans 3, style: Semibold, color: "#e0a43a" }, as: bBottom }
-  - { command: text.setStyle, params: { id: "$bBottom.id", justify: center, tracking: 260 } }
+  - { command: text.addInPath, params: { path: "$bBottomArc.id", mode: onPath, text: "14 MARLOW STREET", fontSize: 15, fontFamily: Source Sans 3, fontStyle: Semibold, color: { rgb: "#e0a43a" } }, as: bBottom }
+  - { command: text.setStyle, params: { id: "$bBottom.id", align: center, tracking: 260 } }
   - { command: layer.setCurrent, params: { id: "$layerBadge.id" } }
   - { command: edit.deselectAll, params: {  } }
   - { command: shape.ellipse, params: { x: 141.5, y: 864.5, width: 7, height: 7 } }
@@ -219,7 +219,7 @@ steps:
   - { command: path.add, params: { d: M248.6 833.8 L248.6 826.6 A11.4 11.4 0 0 1 271.4 826.6 L271.4 833.8 }, as: m4handle }
   - { command: paint.setFill, params: { none: true } }
   - { command: paint.setStroke, params: { swatch: Lantern cream } }
-  - { command: stroke.set, params: { weight: 3.9, cap: round, join: round } }
+  - { command: stroke.set, params: { strokeWidth: 3.9, cap: round, join: round } }
   - { command: path.add, params: { d: M249.8 829 L270.2 829 C273.8 829 275 833.2 278 837.4 C279.8 840.4 282.2 842.2 284.6 843.4 L286.4 843.4 A3.6 3.6 0 0 1 286.4 850.6 L233.6 850.6 A3.6 3.6 0 0 1 233.6 843.4 L235.4 843.4 C237.8 842.2 240.2 840.4 242 837.4 C245 833.2 246.2 829 249.8 829 Z }, as: m4cap }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern cream } }
@@ -228,13 +228,13 @@ steps:
   - { command: paint.setFill, params: { swatch: Lantern cream } }
   - { command: shape.rectangle, params: { x: 240.2, y: 855.4, width: 39.6, height: 55.2, radius: 10.2 }, as: m4glass }
   - { command: paint.setStroke, params: { none: true } }
-  - { command: paint.setFill, params: { gradient: { kind: radial, stops: [{ offset: 0, color: "#fbe6ad" }, { offset: 0.55, color: "#f2c25e" }, { offset: 1, swatch: Lantern glow }] } } }
+  - { command: paint.setFill, params: { gradient: { kind: radial, stops: [{ offset: 0, color: { rgb: "#fbe6ad" } }, { offset: 0.55, color: { rgb: "#f2c25e" } }, { offset: 1, swatch: Lantern glow }] } } }
   - { command: path.add, params: { d: M260 866.2 C262.4 875.2 269.6 881.2 269.6 891.4 C269.6 898 265.4 903.4 260 903.4 C254.6 903.4 250.4 898 250.4 891.4 C250.4 881.2 257.6 875.2 260 866.2 Z }, as: m4flame }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern terracotta } }
   - { command: path.add, params: { d: M260 880.6 C261.8 886 265.4 889.6 265.4 895 C265.4 898.6 263 901 260 901 C257 901 254.6 898.6 254.6 895 C254.6 889.6 258.2 886 260 880.6 Z }, as: m4core }
   - { command: paint.setStroke, params: { none: true } }
-  - { command: paint.setFill, params: { color: "#fff1cf" } }
+  - { command: paint.setFill, params: { color: { rgb: "#fff1cf" } } }
   - { command: path.add, params: { d: M233.6 915.4 L286.4 915.4 A3.6 3.6 0 0 1 286.4 922.6 L282.8 922.6 L279.2 928.6 C278.6 929.5 278 929.8 276.8 929.8 L243.2 929.8 C242 929.8 241.4 929.5 240.8 928.6 L237.2 922.6 L233.6 922.6 A3.6 3.6 0 0 1 233.6 915.4 Z }, as: m4base }
   - { command: paint.setStroke, params: { none: true } }
   - { command: paint.setFill, params: { swatch: Lantern cream } }
@@ -251,46 +251,46 @@ steps:
   - { command: paint.setFill, params: { swatch: Lantern green } }
   - { command: paint.setStroke, params: { none: true } }
   - { command: edit.deselectAll, params: {  } }
-  - { command: text.add, params: { x: 510, y: 776, text: PRIMARY, size: 11, font: Inter, style: SemiBold, color: "#f4ecdf" }, as: swr0 }
+  - { command: text.add, params: { x: 510, y: 776, text: PRIMARY, fontSize: 11, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#f4ecdf" } }, as: swr0 }
   - { command: text.setStyle, params: { id: "$swr0.id", tracking: 180 } }
   - { command: layer.setCurrent, params: { id: "$layerSwatches.id" } }
-  - { command: text.add, params: { x: 510, y: 992, text: Lantern green, size: 18, font: Inter, style: SemiBold, color: "#f4ecdf" }, as: swn0 }
-  - { command: text.add, params: { x: 510, y: 1017, text: "#1F4D3A", size: 14, font: JetBrains Mono, color: "#f4ecdf" }, as: swh0 }
+  - { command: text.add, params: { x: 510, y: 992, text: Lantern green, fontSize: 18, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#f4ecdf" } }, as: swn0 }
+  - { command: text.add, params: { x: 510, y: 1017, text: "#1F4D3A", fontSize: 14, fontFamily: JetBrains Mono, color: { rgb: "#f4ecdf" } }, as: swh0 }
   - { command: shape.rectangle, params: { x: 705, y: 745, width: 190, height: 295, radius: 14 }, as: sw1 }
   - { command: paint.setFill, params: { swatch: Lantern cream } }
-  - { command: paint.setStroke, params: { color: "#e2d8c6" } }
-  - { command: stroke.set, params: { weight: 1.5 } }
+  - { command: paint.setStroke, params: { color: { rgb: "#e2d8c6" } } }
+  - { command: stroke.set, params: { strokeWidth: 1.5 } }
   - { command: edit.deselectAll, params: {  } }
-  - { command: text.add, params: { x: 725, y: 776, text: BACKGROUND, size: 11, font: Inter, style: SemiBold, color: "#26221f" }, as: swr1 }
+  - { command: text.add, params: { x: 725, y: 776, text: BACKGROUND, fontSize: 11, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#26221f" } }, as: swr1 }
   - { command: text.setStyle, params: { id: "$swr1.id", tracking: 180 } }
   - { command: layer.setCurrent, params: { id: "$layerSwatches.id" } }
-  - { command: text.add, params: { x: 725, y: 992, text: Cream, size: 18, font: Inter, style: SemiBold, color: "#26221f" }, as: swn1 }
-  - { command: text.add, params: { x: 725, y: 1017, text: "#F4ECDF", size: 14, font: JetBrains Mono, color: "#26221f" }, as: swh1 }
+  - { command: text.add, params: { x: 725, y: 992, text: Cream, fontSize: 18, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#26221f" } }, as: swn1 }
+  - { command: text.add, params: { x: 725, y: 1017, text: "#F4ECDF", fontSize: 14, fontFamily: JetBrains Mono, color: { rgb: "#26221f" } }, as: swh1 }
   - { command: shape.rectangle, params: { x: 920, y: 745, width: 190, height: 295, radius: 14 }, as: sw2 }
   - { command: paint.setFill, params: { swatch: Lantern amber } }
   - { command: paint.setStroke, params: { none: true } }
   - { command: edit.deselectAll, params: {  } }
-  - { command: text.add, params: { x: 940, y: 776, text: GLOW, size: 11, font: Inter, style: SemiBold, color: "#26221f" }, as: swr2 }
+  - { command: text.add, params: { x: 940, y: 776, text: GLOW, fontSize: 11, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#26221f" } }, as: swr2 }
   - { command: text.setStyle, params: { id: "$swr2.id", tracking: 180 } }
   - { command: layer.setCurrent, params: { id: "$layerSwatches.id" } }
-  - { command: text.add, params: { x: 940, y: 992, text: Amber, size: 18, font: Inter, style: SemiBold, color: "#26221f" }, as: swn2 }
-  - { command: text.add, params: { x: 940, y: 1017, text: "#E0A43A", size: 14, font: JetBrains Mono, color: "#26221f" }, as: swh2 }
+  - { command: text.add, params: { x: 940, y: 992, text: Amber, fontSize: 18, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#26221f" } }, as: swn2 }
+  - { command: text.add, params: { x: 940, y: 1017, text: "#E0A43A", fontSize: 14, fontFamily: JetBrains Mono, color: { rgb: "#26221f" } }, as: swh2 }
   - { command: shape.rectangle, params: { x: 1135, y: 745, width: 190, height: 295, radius: 14 }, as: sw3 }
   - { command: paint.setFill, params: { swatch: Lantern charcoal } }
   - { command: paint.setStroke, params: { none: true } }
   - { command: edit.deselectAll, params: {  } }
-  - { command: text.add, params: { x: 1155, y: 776, text: TEXT, size: 11, font: Inter, style: SemiBold, color: "#f4ecdf" }, as: swr3 }
+  - { command: text.add, params: { x: 1155, y: 776, text: TEXT, fontSize: 11, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#f4ecdf" } }, as: swr3 }
   - { command: text.setStyle, params: { id: "$swr3.id", tracking: 180 } }
   - { command: layer.setCurrent, params: { id: "$layerSwatches.id" } }
-  - { command: text.add, params: { x: 1155, y: 992, text: Charcoal, size: 18, font: Inter, style: SemiBold, color: "#f4ecdf" }, as: swn3 }
-  - { command: text.add, params: { x: 1155, y: 1017, text: "#26221F", size: 14, font: JetBrains Mono, color: "#f4ecdf" }, as: swh3 }
+  - { command: text.add, params: { x: 1155, y: 992, text: Charcoal, fontSize: 18, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#f4ecdf" } }, as: swn3 }
+  - { command: text.add, params: { x: 1155, y: 1017, text: "#26221F", fontSize: 14, fontFamily: JetBrains Mono, color: { rgb: "#f4ecdf" } }, as: swh3 }
   - { command: shape.rectangle, params: { x: 1350, y: 745, width: 190, height: 295, radius: 14 }, as: sw4 }
   - { command: paint.setFill, params: { swatch: Lantern terracotta } }
   - { command: paint.setStroke, params: { none: true } }
   - { command: edit.deselectAll, params: {  } }
-  - { command: text.add, params: { x: 1370, y: 776, text: ACCENT, size: 11, font: Inter, style: SemiBold, color: "#f4ecdf" }, as: swr4 }
+  - { command: text.add, params: { x: 1370, y: 776, text: ACCENT, fontSize: 11, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#f4ecdf" } }, as: swr4 }
   - { command: text.setStyle, params: { id: "$swr4.id", tracking: 180 } }
   - { command: layer.setCurrent, params: { id: "$layerSwatches.id" } }
-  - { command: text.add, params: { x: 1370, y: 992, text: Terracotta, size: 18, font: Inter, style: SemiBold, color: "#f4ecdf" }, as: swn4 }
-  - { command: text.add, params: { x: 1370, y: 1017, text: "#C8553D", size: 14, font: JetBrains Mono, color: "#f4ecdf" }, as: swh4 }
+  - { command: text.add, params: { x: 1370, y: 992, text: Terracotta, fontSize: 18, fontFamily: Inter, fontStyle: SemiBold, color: { rgb: "#f4ecdf" } }, as: swn4 }
+  - { command: text.add, params: { x: 1370, y: 1017, text: "#C8553D", fontSize: 14, fontFamily: JetBrains Mono, color: { rgb: "#f4ecdf" } }, as: swh4 }
   - { command: edit.deselectAll, params: {  } }

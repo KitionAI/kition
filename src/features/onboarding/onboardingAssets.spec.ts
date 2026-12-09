@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync, existsSync, readdirSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
 
 const dir = resolve(__dirname, '../../../public/onboarding')
 
@@ -47,10 +48,27 @@ const SIGNATURES: Record<string, string> = {
   '.xlsx': 'PK\u0003\u0004',
   '.pptx': 'PK\u0003\u0004',
   '.psd': '8BPS',
-  '.ktable': 'SQLite format 3\u0000',
+  '.ktable': 'PK\u0003\u0004',
 }
 
 const MB = 1024 * 1024
+
+/** A file's bytes from a ZIP container (a Kition document file), by its local file header. */
+function containerEntry(bytes: Buffer, name: string) {
+  for (let at = 0; bytes.readUInt32LE(at) === 0x04034b50; ) {
+    const method = bytes.readUInt16LE(at + 8)
+    const size = bytes.readUInt32LE(at + 18)
+    const nameLength = bytes.readUInt16LE(at + 26)
+    const extraLength = bytes.readUInt16LE(at + 28)
+    const start = at + 30 + nameLength + extraLength
+    if (bytes.subarray(at + 30, at + 30 + nameLength).toString('utf8') === name) {
+      const data = bytes.subarray(start, start + size)
+      return method === 0 ? data : inflateRawSync(data)
+    }
+    at = start + size
+  }
+  throw new Error(`no ${name} in the container`)
+}
 
 function readManifest() {
   return JSON.parse(readFileSync(resolve(dir, 'manifest.json'), 'utf8')) as {
@@ -115,17 +133,19 @@ describe('onboarding static assets', () => {
     const html = readFileSync(resolve(dir, 'project/Landing page.html'), 'utf8')
     expect(html.slice(0, 15).toLowerCase()).toBe('<!doctype html>')
 
+    // A table template is a Table document file (a ZIP container whose content.json is the
+    // document) that holds its sample records.
     for (const table of templates.files) {
-      const bytes = readFileSync(resolve(dir, table.asset))
-      expect(bytes.byteLength).toBeGreaterThan(100_000)
+      const content = containerEntry(readFileSync(resolve(dir, table.asset)), 'content.json')
+      expect(content.includes(Buffer.from('"$type":"Record"')), table.asset).toBe(true)
       if ([
         'Batch Product Designer.ktable',
         'Receipt OCR Table.ktable',
         'YouTube & TikTok Thumbnail Generator.ktable',
       ].includes(table.filename)) {
-        expect(bytes.includes(Buffer.from('kition-bundled:/templates/'))).toBe(true)
-        expect(bytes.includes(Buffer.from('image/webp'))).toBe(true)
-        expect(bytes.includes(Buffer.from('image/png'))).toBe(false)
+        expect(content.includes(Buffer.from('kition-bundled:/templates/'))).toBe(true)
+        expect(content.includes(Buffer.from('image/webp'))).toBe(true)
+        expect(content.includes(Buffer.from('image/png'))).toBe(false)
       }
     }
   })

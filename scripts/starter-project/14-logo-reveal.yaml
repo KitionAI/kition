@@ -3,53 +3,56 @@ file: Logo reveal.kmotion
 size: { width: 1280, height: 720 }
 try: Make the glow bloom half a second later
 steps:
-  - { command: comp.settings, params: { name: Logo reveal, duration: 5, frameRate: 30, background: "#1f4d3a" } }
+  - { command: comp.settings, params: { name: Logo reveal, duration: { seconds: 5 }, frameRate: 30, background: { rgb: "#1f4d3a" } } }
   # Backdrop: Lantern green with a soft radial falloff
-  - { command: layer.newSolid, params: { name: Backdrop, color: "#1f4d3a" }, as: bg }
-  - { command: effect.apply, params: { layers: [$bg.layer], effect: Gradient Ramp, params: { shape: 1, start: [640, 290], end: [640, 1080], startColor: "#2a6650", endColor: "#123024" } } }
+  - { command: layer.newSolid, params: { name: Backdrop, color: { rgb: "#1f4d3a" } }, as: bg }
+  - { command: effect.apply, params: { layers: [$bg.layer], effect: Gradient Ramp, params: { shape: radialRamp, start: [640, 290], end: [640, 1080], startColor: { rgb: "#2a6650" }, endColor: { rgb: "#123024" } } } }
   # Amber glow behind the lantern: blooms in after the mark lands
-  - { command: layer.newShape, params: { kind: ellipse, name: Glow, size: [300, 300], fill: "#e0a43a", position: [640, 300] }, as: glow }
+  - { command: layer.newShape, params: { kind: ellipse, name: Glow, size: [300, 300], fill: { rgb: "#e0a43a" }, position: [640, 300] }, as: glow }
   - { command: effect.apply, params: { layers: [$glow.layer], effect: Gaussian Blur, params: { blurriness: 90 } } }
-  - { command: layer.setBlendMode, params: { layers: [$glow.layer], mode: Screen } }
-  - { command: prop.addKey, params: { layer: $glow.layer, path: transform/opacity, time: 1.0, value: 0 } }
-  - { command: prop.addKey, params: { layer: $glow.layer, path: transform/opacity, time: 2.0, value: 55 } }
-  - { command: prop.addKey, params: { layer: $glow.layer, path: transform/scale, time: 1.0, value: [40, 40, 100] } }
-  - { command: prop.addKey, params: { layer: $glow.layer, path: transform/scale, time: 2.0, value: [100, 100, 100] } }
+  - { command: layer.setBlendMode, params: { layers: [$glow.layer], mode: screen } }
+  - { command: prop.addKey, params: { layer: $glow.layer, path: transform/opacity, time: { seconds: 1.0 }, value: 0 } }
+  - { command: prop.addKey, params: { layer: $glow.layer, path: transform/opacity, time: { seconds: 2.0 }, value: 0.55 } }
+  - { command: prop.addKey, params: { layer: $glow.layer, path: transform/scale, time: { seconds: 1.0 }, value: [0.4, 0.4, 1] } }
+  - { command: prop.addKey, params: { layer: $glow.layer, path: transform/scale, time: { seconds: 2.0 }, value: [1, 1, 1] } }
   - { command: keyframe.applyEase, params: { layer: $glow.layer, path: transform/scale, preset: out } }
   - { command: keyframe.applyEase, params: { layer: $glow.layer, path: transform/opacity, preset: smooth } }
   # The lantern mark: body, cap, handle and base in one shape layer
-  - { command: layer.newShape, params: { kind: rounded, name: Lantern, size: [92, 120], fillGradient: ["#ffe2a0", "#e0a43a"], fillType: radial, stroke: "#f4ecdf", strokeWidth: 6, position: [640, 300] }, as: lantern }
-  - { command: shape.newShape, params: { layer: $lantern.layer, kind: rounded, size: [112, 24], position: [640, 228], fill: "#f4ecdf", space: comp }, as: cap }
-  - { command: shape.newShape, params: { layer: $lantern.layer, kind: rounded, size: [120, 22], position: [640, 370], fill: "#f4ecdf", space: comp }, as: base }
-  - { command: shape.newPath, params: { layer: $lantern.layer, space: comp, closed: false, fill: false, stroke: "#f4ecdf", strokeWidth: 8, vertices: [[608, 218], [640, 176], [672, 218]], inTangents: [[0, 0], [-22, 0], [0, -22]], outTangents: [[0, -22], [22, 0], [0, 0]] }, as: handle }
-  - { command: shape.newShape, params: { layer: $lantern.layer, kind: ellipse, size: [22, 34], position: [640, 306], fill: "#fff6e0", space: comp }, as: flame }
+  - { command: layer.newShape, params: { kind: roundedRectangle, name: Lantern, size: [92, 120], fillGradient: [{ rgb: "#ffe2a0" }, { rgb: "#e0a43a" }], fillType: radial, stroke: { rgb: "#f4ecdf" }, strokeWidth: 6, position: [640, 300] }, as: lantern }
+  - { command: shape.newShape, params: { layer: $lantern.layer, kind: roundedRectangle, size: [112, 24], position: [640, 228], fill: { rgb: "#f4ecdf" }, space: comp }, as: cap }
+  - { command: shape.newShape, params: { layer: $lantern.layer, kind: roundedRectangle, size: [120, 22], position: [640, 370], fill: { rgb: "#f4ecdf" }, space: comp }, as: base }
+  - { command: shape.newPath, params: { layer: $lantern.layer, space: comp, closed: false, fill: false, stroke: { rgb: "#f4ecdf" }, strokeWidth: 8, vertices: [[608, 218], [640, 176], [672, 218]], inTangents: [[0, 0], [-22, 0], [0, -22]], outTangents: [[0, -22], [22, 0], [0, 0]] }, as: handle }
+  - { command: shape.newShape, params: { layer: $lantern.layer, kind: ellipse, size: [22, 34], position: [640, 306], fill: { rgb: "#fff6e0" }, space: comp }, as: flame }
   - { command: prop.renameGroup, params: { layer: $lantern.layer, prop: $flame.group, name: Flame } }
   - { command: prop.renameGroup, params: { layer: $lantern.layer, prop: $cap.group, name: Cap } }
   - { command: prop.renameGroup, params: { layer: $lantern.layer, prop: $base.group, name: Base } }
   - { command: prop.renameGroup, params: { layer: $lantern.layer, prop: $handle.group, name: Handle } }
-  - { command: layer.addShapeItem, params: { layer: $lantern.layer, kind: trim, group: $handle.group } }
-  - { command: prop.addKey, params: { layer: $lantern.layer, path: contents/Handle/contents/trim/end, time: 0.5, value: 0 } }
-  - { command: prop.addKey, params: { layer: $lantern.layer, path: contents/Handle/contents/trim/end, time: 1.1, value: 100 } }
-  - { command: keyframe.applyEase, params: { layer: $lantern.layer, path: contents/Handle/contents/trim/end, preset: smooth } }
-  - { command: prop.addKey, params: { layer: $lantern.layer, path: transform/scale, time: 0.2, value: [0, 0, 100] } }
-  - { command: prop.addKey, params: { layer: $lantern.layer, path: transform/scale, time: 0.9, value: [100, 100, 100] } }
+  - { command: layer.addShapeItem, params: { layer: $lantern.layer, kind: trimPaths, group: $handle.group } }
+  - { command: prop.addKey, params: { layer: $lantern.layer, path: contents/group#2/contents/trimPaths/end, time: { seconds: 0.5 }, value: 0 } }
+  - { command: prop.addKey, params: { layer: $lantern.layer, path: contents/group#2/contents/trimPaths/end, time: { seconds: 1.1 }, value: 1 } }
+  - { command: keyframe.applyEase, params: { layer: $lantern.layer, path: contents/group#2/contents/trimPaths/end, preset: smooth } }
+  - { command: prop.addKey, params: { layer: $lantern.layer, path: transform/scale, time: { seconds: 0.2 }, value: [0, 0, 1] } }
+  - { command: prop.addKey, params: { layer: $lantern.layer, path: transform/scale, time: { seconds: 0.9 }, value: [1, 1, 1] } }
   - { command: keyframe.applyEase, params: { layer: $lantern.layer, path: transform/scale, preset: pop } }
-  - { command: layer.style.add, params: { layers: [$lantern.layer], style: outerGlow, params: { color: "#e0a43a", opacity: 60, size: 24 } } }
+  - { command: layer.style.add, params: { layers: [$lantern.layer], style: outerGlow, params: { color: { rgb: "#e0a43a" }, opacity: 0.6, size: 24 } } }
   # Wordmark and tagline
-  - { command: layer.newText, params: { text: LANTERN COFFEE, position: [640, 470], size: 60, font: Inter, style: Bold, fill: "#f4ecdf", justify: center, tracking: 200 }, as: word }
-  - { command: layer.style.add, params: { layers: [$word.layer], style: dropShadow, params: { opacity: 35, size: 14, distance: 4 } } }
-  - { command: layer.applyTextPreset, params: { layer: $word.layer, preset: letterpress, start: 1.5, stagger: 2 } }
-  - { command: light.sheen, params: { layer: $word.layer, start: 3.4, frames: 30, color: "#fff4d6" } }
-  - { command: layer.newText, params: { text: "Good coffee, close to home.", position: [640, 530], size: 28, font: Inter, style: Medium, fill: "#e0a43a", justify: center, tracking: 40 }, as: tag }
-  - { command: prop.addKey, params: { layer: $tag.layer, path: transform/opacity, time: 2.7, value: 0 } }
-  - { command: prop.addKey, params: { layer: $tag.layer, path: transform/opacity, time: 3.4, value: 100 } }
-  - { command: prop.addKey, params: { layer: $tag.layer, path: transform/position, time: 2.7, value: [640, 546, 0] } }
-  - { command: prop.addKey, params: { layer: $tag.layer, path: transform/position, time: 3.4, value: [640, 530, 0] } }
+  - { command: layer.newText, params: { text: LANTERN COFFEE, position: [640, 470], fontSize: 60, fontFamily: Inter, style: Bold, fill: { rgb: "#f4ecdf" }, justify: center, tracking: 200 }, as: word }
+  - { command: layer.style.add, params: { layers: [$word.layer], style: dropShadow, params: { opacity: 0.35, size: 14, distance: 4 } } }
+  - { command: layer.applyTextPreset, params: { layer: $word.layer, preset: letterpress, start: { seconds: 1.5 }, stagger: 2 } }
+  - { command: light.sheen, params: { layer: $word.layer, start: { seconds: 3.4 }, frames: 30 } }
+  # The sheen's light colour (its two light sweeps)
+  - { command: prop.set, params: { layer: $word.layer, path: "effects/#2/lightColor", value: { rgb: "#fff4d6" } } }
+  - { command: prop.set, params: { layer: $word.layer, path: "effects/#3/lightColor", value: { rgb: "#fff4d6" } } }
+  - { command: layer.newText, params: { text: "Good coffee, close to home.", position: [640, 530], fontSize: 28, fontFamily: Inter, style: Medium, fill: { rgb: "#e0a43a" }, justify: center, tracking: 40 }, as: tag }
+  - { command: prop.addKey, params: { layer: $tag.layer, path: transform/opacity, time: { seconds: 2.7 }, value: 0 } }
+  - { command: prop.addKey, params: { layer: $tag.layer, path: transform/opacity, time: { seconds: 3.4 }, value: 1 } }
+  - { command: prop.addKey, params: { layer: $tag.layer, path: transform/position, time: { seconds: 2.7 }, value: [640, 546, 0] } }
+  - { command: prop.addKey, params: { layer: $tag.layer, path: transform/position, time: { seconds: 3.4 }, value: [640, 530, 0] } }
   - { command: keyframe.applyEase, params: { layer: $tag.layer, path: transform/position, preset: out } }
   # One null carries the whole lockup through a slow settle
   - { command: layer.newNull, params: { name: Lockup }, as: lockup }
   - { command: layer.setParent, params: { layers: [$glow.layer, $lantern.layer, $word.layer, $tag.layer], parent: $lockup.layer } }
-  - { command: prop.addKey, params: { layer: $lockup.layer, path: transform/scale, time: 0, value: [106, 106, 100] } }
-  - { command: prop.addKey, params: { layer: $lockup.layer, path: transform/scale, time: 5, value: [100, 100, 100] } }
+  - { command: prop.addKey, params: { layer: $lockup.layer, path: transform/scale, time: { seconds: 0 }, value: [1.06, 1.06, 1] } }
+  - { command: prop.addKey, params: { layer: $lockup.layer, path: transform/scale, time: { seconds: 5 }, value: [1, 1, 1] } }
   - { command: keyframe.applyEase, params: { layer: $lockup.layer, path: transform/scale, preset: out } }
-preview: { target: { time: 4.5 } }
+preview: { target: { time: { seconds: 4.5 } } }

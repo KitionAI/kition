@@ -7,99 +7,99 @@ steps:
   - { command: file.openDemoProject }
   - { command: project.delete, params: { items: [21, 27] } }
   - { command: sequence.new, params: { name: Opening Teaser, width: 1280, height: 720, fps: 24, video: 3, audio: 1 }, as: sequence }
-  - { command: item.newColorMatte, params: { color: "#1f4d3a", seconds: 4 }, as: matte }
+  - { command: item.newColorMatte, params: { color: { rgb: "#1f4d3a" }, duration: { seconds: 4 } }, as: matte }
   - { command: clip.rename, params: { item: $matte.item, name: Lantern Green } }
 
   # Video 1: a Lantern green card, three morning shots, the green end card.
-  - { command: timeline.place, params: { item: $matte.item, track: V1, seconds: 0, duration: 1016064000000 }, as: open }
-  - { command: timeline.place, params: { item: 9, track: V1, seconds: 4, sourceIn: 508032000000, duration: 1016064000000, audio: false }, as: forest }
-  - { command: timeline.place, params: { item: 5, track: V1, seconds: 8, sourceIn: 1016064000000, duration: 889056000000, audio: false }, as: sunrise }
-  - { command: timeline.place, params: { item: 7, track: V1, seconds: 11.5, sourceIn: 762048000000, duration: 635040000000, audio: false }, as: street }
-  - { command: timeline.place, params: { item: $matte.item, track: V1, seconds: 14, duration: 1016064000000 }, as: end }
-  - { command: sequence.applyVideoTransition, params: { clip: $forest.clips.0, edge: in, effect: cross_dissolve, frames: 18 } }
-  - { command: sequence.applyVideoTransition, params: { clip: $sunrise.clips.0, edge: in, effect: cross_dissolve, frames: 18 } }
-  - { command: sequence.applyVideoTransition, params: { clip: $street.clips.0, edge: in, effect: cross_dissolve, frames: 18 } }
-  - { command: sequence.applyVideoTransition, params: { clip: $end.clips.0, edge: in, effect: cross_dissolve, frames: 24 } }
+  - { command: timeline.place, params: { item: $matte.item, track: V1, time: { seconds: 0 }, duration: 1016064000000 }, as: open }
+  - { command: timeline.place, params: { item: 9, track: V1, time: { seconds: 4 }, sourceIn: 508032000000, duration: 1016064000000, audio: false }, as: forest }
+  - { command: timeline.place, params: { item: 5, track: V1, time: { seconds: 8 }, sourceIn: 1016064000000, duration: 889056000000, audio: false }, as: sunrise }
+  - { command: timeline.place, params: { item: 7, track: V1, time: { seconds: 11.5 }, sourceIn: 762048000000, duration: 635040000000, audio: false }, as: street }
+  - { command: timeline.place, params: { item: $matte.item, track: V1, time: { seconds: 14 }, duration: 1016064000000 }, as: end }
+  - { command: sequence.applyVideoTransition, params: { clip: $forest.clips.0, edge: in, effect: crossDissolve, duration: { seconds: 0.75 } } }
+  - { command: sequence.applyVideoTransition, params: { clip: $sunrise.clips.0, edge: in, effect: crossDissolve, duration: { seconds: 0.75 } } }
+  - { command: sequence.applyVideoTransition, params: { clip: $street.clips.0, edge: in, effect: crossDissolve, duration: { seconds: 0.75 } } }
+  - { command: sequence.applyVideoTransition, params: { clip: $end.clips.0, edge: in, effect: crossDissolve, duration: { seconds: 1 } } }
 
   # A gentle push-in on each shot.
-  - { command: effect.setParam, params: { clip: $forest.clips.0, effect: motion, param: scale, value: 100, seconds: 3.5 } }
-  - { command: effect.setParam, params: { clip: $forest.clips.0, effect: motion, param: scale, value: 110, seconds: 8.5 } }
-  - { command: effect.setParam, params: { clip: $sunrise.clips.0, effect: motion, param: scale, value: 100, seconds: 7.6 } }
-  - { command: effect.setParam, params: { clip: $sunrise.clips.0, effect: motion, param: scale, value: 108, seconds: 11.9 } }
-  - { command: effect.setParam, params: { clip: $street.clips.0, effect: motion, param: scale, value: 104, seconds: 11.1 } }
-  - { command: effect.setParam, params: { clip: $street.clips.0, effect: motion, param: scale, value: 110, seconds: 14.5 } }
+  - { command: effect.setParam, params: { clip: $forest.clips.0, effect: motion, param: scale, value: 1, time: { seconds: 3.5 } } }
+  - { command: effect.setParam, params: { clip: $forest.clips.0, effect: motion, param: scale, value: 1.1, time: { seconds: 8.5 } } }
+  - { command: effect.setParam, params: { clip: $sunrise.clips.0, effect: motion, param: scale, value: 1, time: { seconds: 7.6 } } }
+  - { command: effect.setParam, params: { clip: $sunrise.clips.0, effect: motion, param: scale, value: 1.08, time: { seconds: 11.9 } } }
+  - { command: effect.setParam, params: { clip: $street.clips.0, effect: motion, param: scale, value: 1.04, time: { seconds: 11.1 } } }
+  - { command: effect.setParam, params: { clip: $street.clips.0, effect: motion, param: scale, value: 1.1, time: { seconds: 14.5 } } }
 
   # Video 2: the opening card, the lantern mark above LANTERN COFFEE.
-  - { command: graphics.newEllipse, params: { position: [640, 236], size: [46, 46], seconds: 3.8, track: 1, time: 0 }, as: card }
-  - { command: graphics.set, params: { clip: $card.clip, layer: 0, props: { name: Handle, fill: false, stroke: true, stroke_color: "#f4ecdf", stroke_width: 5, stroke_type: Center } } }
-  - { command: graphics.newRectangle, params: { clip: $card.clip, position: [640, 246], size: [86, 14] } }
-  - { command: graphics.set, params: { clip: $card.clip, layer: 1, props: { name: Cap, fill_color: "#f4ecdf", corner_radius: 5 } } }
-  - { command: graphics.newRectangle, params: { clip: $card.clip, position: [640, 294], size: [66, 84] } }
-  - { command: graphics.set, params: { clip: $card.clip, layer: 2, props: { name: Glow, fill_color: "#e0a43a", corner_radius: 24, shadow: true, shadow_color: "#e0a43a", shadow_opacity: 70, shadow_distance: 0, shadow_size: 6, shadow_blur: 40 } } }
-  - { command: graphics.newRectangle, params: { clip: $card.clip, position: [640, 343], size: [74, 10] } }
-  - { command: graphics.set, params: { clip: $card.clip, layer: 3, props: { name: Base, fill_color: "#f4ecdf", corner_radius: 4 } } }
-  - { command: graphics.newText, params: { clip: $card.clip, text: LANTERN COFFEE, position: [640, 448], size: 76, fontStyle: Bold } }
-  - { command: graphics.set, params: { clip: $card.clip, layer: 4, props: { name: Title, align: center, tracking: 260, fill_color: "#f4ecdf" } } }
-  - { command: effect.setParam, params: { clip: $card.clip, effect: opacity, param: opacity, value: 0, seconds: 0 } }
-  - { command: effect.setParam, params: { clip: $card.clip, effect: opacity, param: opacity, value: 100, seconds: 1.2 } }
-  - { command: effect.setParam, params: { clip: $card.clip, effect: opacity, param: opacity, value: 100, seconds: 3.2 } }
-  - { command: effect.setParam, params: { clip: $card.clip, effect: opacity, param: opacity, value: 0, seconds: 3.8 } }
-  - { command: effect.setParam, params: { clip: $card.clip, effect: motion, param: scale, value: 106, seconds: 0 } }
-  - { command: effect.setParam, params: { clip: $card.clip, effect: motion, param: scale, value: 100, seconds: 1.6 } }
+  - { command: graphics.newEllipse, params: { frame: { x: 617, y: 213, width: 46, height: 46 }, duration: { seconds: 3.8 }, track: 1, time: 0 }, as: card }
+  - { command: graphics.set, params: { clip: $card.clip, layer: 0, props: { name: Handle, fill: false, stroke: true, strokeColor: { rgb: "#f4ecdf" }, strokeWidth: 5, strokeType: center } } }
+  - { command: graphics.newRectangle, params: { clip: $card.clip, frame: { x: 597, y: 239, width: 86, height: 14 } } }
+  - { command: graphics.set, params: { clip: $card.clip, layer: 1, props: { name: Cap, fillColor: { rgb: "#f4ecdf" }, cornerRadius: 5 } } }
+  - { command: graphics.newRectangle, params: { clip: $card.clip, frame: { x: 607, y: 252, width: 66, height: 84 } } }
+  - { command: graphics.set, params: { clip: $card.clip, layer: 2, props: { name: Glow, fillColor: { rgb: "#e0a43a" }, cornerRadius: 24, shadow: true, shadowColor: { rgb: "#e0a43a" }, shadowOpacity: 0.7, shadowDistance: 0, shadowSize: 6, shadowBlur: 40 } } }
+  - { command: graphics.newRectangle, params: { clip: $card.clip, frame: { x: 603, y: 338, width: 74, height: 10 } } }
+  - { command: graphics.set, params: { clip: $card.clip, layer: 3, props: { name: Base, fillColor: { rgb: "#f4ecdf" }, cornerRadius: 4 } } }
+  - { command: graphics.newText, params: { clip: $card.clip, text: LANTERN COFFEE, position: [640, 448], fontSize: 76, fontStyle: Bold } }
+  - { command: graphics.set, params: { clip: $card.clip, layer: 4, props: { name: Title, align: center, tracking: 260, fillColor: { rgb: "#f4ecdf" } } } }
+  - { command: effect.setParam, params: { clip: $card.clip, effect: opacity, param: opacity, value: 0, time: { seconds: 0 } } }
+  - { command: effect.setParam, params: { clip: $card.clip, effect: opacity, param: opacity, value: 1, time: { seconds: 1.2 } } }
+  - { command: effect.setParam, params: { clip: $card.clip, effect: opacity, param: opacity, value: 1, time: { seconds: 3.2 } } }
+  - { command: effect.setParam, params: { clip: $card.clip, effect: opacity, param: opacity, value: 0, time: { seconds: 3.8 } } }
+  - { command: effect.setParam, params: { clip: $card.clip, effect: motion, param: scale, value: 1.06, time: { seconds: 0 } } }
+  - { command: effect.setParam, params: { clip: $card.clip, effect: motion, param: scale, value: 1, time: { seconds: 1.6 } } }
   # Video 3: the kicker arrives after the name.
-  - { command: graphics.newText, params: { text: NEIGHBOURHOOD CAFE AND BAKERY, position: [640, 498], size: 20, fontStyle: SemiBold, seconds: 3, track: 2, time: 203212800000 }, as: kicker }
-  - { command: graphics.set, params: { clip: $kicker.clip, layer: 0, props: { name: Kicker, align: center, tracking: 500, fill_color: "#e0a43a" } } }
-  - { command: effect.setParam, params: { clip: $kicker.clip, effect: opacity, param: opacity, value: 0, seconds: 0.8 } }
-  - { command: effect.setParam, params: { clip: $kicker.clip, effect: opacity, param: opacity, value: 100, seconds: 1.6 } }
-  - { command: effect.setParam, params: { clip: $kicker.clip, effect: opacity, param: opacity, value: 100, seconds: 3.2 } }
-  - { command: effect.setParam, params: { clip: $kicker.clip, effect: opacity, param: opacity, value: 0, seconds: 3.8 } }
+  - { command: graphics.newText, params: { text: NEIGHBOURHOOD CAFE AND BAKERY, position: [640, 498], fontSize: 20, fontStyle: SemiBold, duration: { seconds: 3 }, track: 2, time: 203212800000 }, as: kicker }
+  - { command: graphics.set, params: { clip: $kicker.clip, layer: 0, props: { name: Kicker, align: center, tracking: 500, fillColor: { rgb: "#e0a43a" } } } }
+  - { command: effect.setParam, params: { clip: $kicker.clip, effect: opacity, param: opacity, value: 0, time: { seconds: 0.8 } } }
+  - { command: effect.setParam, params: { clip: $kicker.clip, effect: opacity, param: opacity, value: 1, time: { seconds: 1.6 } } }
+  - { command: effect.setParam, params: { clip: $kicker.clip, effect: opacity, param: opacity, value: 1, time: { seconds: 3.2 } } }
+  - { command: effect.setParam, params: { clip: $kicker.clip, effect: opacity, param: opacity, value: 0, time: { seconds: 3.8 } } }
 
   # The tagline as a lower third over the forest.
-  - { command: graphics.newRectangle, params: { position: [380, 600], size: [600, 96], seconds: 3.2, track: 1, time: 1168473600000 }, as: tagline }
-  - { command: graphics.set, params: { clip: $tagline.clip, layer: 0, props: { name: Plate, fill_color: "#1f4d3a", opacity: 92, corner_radius: 6 } } }
-  - { command: graphics.newRectangle, params: { clip: $tagline.clip, position: [84, 600], size: [8, 96] } }
-  - { command: graphics.set, params: { clip: $tagline.clip, layer: 1, props: { name: Accent, fill_color: "#e0a43a" } } }
-  - { command: graphics.newText, params: { clip: $tagline.clip, text: "Good coffee, close to home.", position: [112, 598], size: 38, fontStyle: Bold } }
-  - { command: graphics.set, params: { clip: $tagline.clip, layer: 2, props: { name: Tagline, fill_color: "#f4ecdf" } } }
-  - { command: graphics.newText, params: { clip: $tagline.clip, text: LANTERN COFFEE, position: [114, 632], size: 17, fontStyle: SemiBold } }
-  - { command: graphics.set, params: { clip: $tagline.clip, layer: 3, props: { name: Name, fill_color: "#e0a43a", tracking: 300 } } }
-  - { command: effect.setParam, params: { clip: $tagline.clip, effect: motion, param: position, value: [540, 360], seconds: 4.6 } }
-  - { command: effect.setParam, params: { clip: $tagline.clip, effect: motion, param: position, value: [640, 360], seconds: 5.1 } }
-  - { command: effect.setParam, params: { clip: $tagline.clip, effect: opacity, param: opacity, value: 0, seconds: 4.6 } }
-  - { command: effect.setParam, params: { clip: $tagline.clip, effect: opacity, param: opacity, value: 100, seconds: 5.1 } }
-  - { command: effect.setParam, params: { clip: $tagline.clip, effect: opacity, param: opacity, value: 100, seconds: 7.3 } }
-  - { command: effect.setParam, params: { clip: $tagline.clip, effect: opacity, param: opacity, value: 0, seconds: 7.8 } }
+  - { command: graphics.newRectangle, params: { frame: { x: 80, y: 552, width: 600, height: 96 }, duration: { seconds: 3.2 }, track: 1, time: 1168473600000 }, as: tagline }
+  - { command: graphics.set, params: { clip: $tagline.clip, layer: 0, props: { name: Plate, fillColor: { rgb: "#1f4d3a", alpha: 0.92 }, cornerRadius: 6 } } }
+  - { command: graphics.newRectangle, params: { clip: $tagline.clip, frame: { x: 80, y: 552, width: 8, height: 96 } } }
+  - { command: graphics.set, params: { clip: $tagline.clip, layer: 1, props: { name: Accent, fillColor: { rgb: "#e0a43a" } } } }
+  - { command: graphics.newText, params: { clip: $tagline.clip, text: "Good coffee, close to home.", position: [112, 598], fontSize: 38, fontStyle: Bold } }
+  - { command: graphics.set, params: { clip: $tagline.clip, layer: 2, props: { name: Tagline, fillColor: { rgb: "#f4ecdf" } } } }
+  - { command: graphics.newText, params: { clip: $tagline.clip, text: LANTERN COFFEE, position: [114, 632], fontSize: 17, fontStyle: SemiBold } }
+  - { command: graphics.set, params: { clip: $tagline.clip, layer: 3, props: { name: Name, fillColor: { rgb: "#e0a43a" }, tracking: 300 } } }
+  - { command: effect.setParam, params: { clip: $tagline.clip, effect: motion, param: position, value: [540, 360], time: { seconds: 4.6 } } }
+  - { command: effect.setParam, params: { clip: $tagline.clip, effect: motion, param: position, value: [640, 360], time: { seconds: 5.1 } } }
+  - { command: effect.setParam, params: { clip: $tagline.clip, effect: opacity, param: opacity, value: 0, time: { seconds: 4.6 } } }
+  - { command: effect.setParam, params: { clip: $tagline.clip, effect: opacity, param: opacity, value: 1, time: { seconds: 5.1 } } }
+  - { command: effect.setParam, params: { clip: $tagline.clip, effect: opacity, param: opacity, value: 1, time: { seconds: 7.3 } } }
+  - { command: effect.setParam, params: { clip: $tagline.clip, effect: opacity, param: opacity, value: 0, time: { seconds: 7.8 } } }
 
   # The opening offer over the sunrise.
-  - { command: graphics.newText, params: { text: OPENING WEEKEND ONLY, position: [640, 566], size: 20, fontStyle: SemiBold, seconds: 2.8, track: 1, time: 2209939200000 }, as: offer }
-  - { command: graphics.set, params: { clip: $offer.clip, layer: 0, props: { name: Kicker, align: center, tracking: 500, fill_color: "#e0a43a", shadow: true } } }
-  - { command: graphics.newText, params: { clip: $offer.clip, text: A free cardamom bun with any coffee, position: [640, 628], size: 50, fontStyle: Bold } }
-  - { command: graphics.set, params: { clip: $offer.clip, layer: 1, props: { name: Offer, align: center, fill_color: "#ffffff", shadow: true } } }
-  - { command: effect.setParam, params: { clip: $offer.clip, effect: opacity, param: opacity, value: 0, seconds: 8.7 } }
-  - { command: effect.setParam, params: { clip: $offer.clip, effect: opacity, param: opacity, value: 100, seconds: 9.2 } }
-  - { command: effect.setParam, params: { clip: $offer.clip, effect: opacity, param: opacity, value: 100, seconds: 11 } }
-  - { command: effect.setParam, params: { clip: $offer.clip, effect: opacity, param: opacity, value: 0, seconds: 11.5 } }
+  - { command: graphics.newText, params: { text: OPENING WEEKEND ONLY, position: [640, 566], fontSize: 20, fontStyle: SemiBold, duration: { seconds: 2.8 }, track: 1, time: 2209939200000 }, as: offer }
+  - { command: graphics.set, params: { clip: $offer.clip, layer: 0, props: { name: Kicker, align: center, tracking: 500, fillColor: { rgb: "#e0a43a" }, shadow: true } } }
+  - { command: graphics.newText, params: { clip: $offer.clip, text: A free cardamom bun with any coffee, position: [640, 628], fontSize: 50, fontStyle: Bold } }
+  - { command: graphics.set, params: { clip: $offer.clip, layer: 1, props: { name: Offer, align: center, fillColor: { rgb: "#ffffff" }, shadow: true } } }
+  - { command: effect.setParam, params: { clip: $offer.clip, effect: opacity, param: opacity, value: 0, time: { seconds: 8.7 } } }
+  - { command: effect.setParam, params: { clip: $offer.clip, effect: opacity, param: opacity, value: 1, time: { seconds: 9.2 } } }
+  - { command: effect.setParam, params: { clip: $offer.clip, effect: opacity, param: opacity, value: 1, time: { seconds: 11 } } }
+  - { command: effect.setParam, params: { clip: $offer.clip, effect: opacity, param: opacity, value: 0, time: { seconds: 11.5 } } }
 
   # The end card: the name, the date and the street.
-  - { command: graphics.newText, params: { text: LANTERN COFFEE, position: [640, 300], size: 64, fontStyle: Bold, seconds: 3.6, track: 1, time: 3657830400000 }, as: date }
-  - { command: graphics.set, params: { clip: $date.clip, layer: 0, props: { name: Name, align: center, tracking: 260, fill_color: "#f4ecdf" } } }
-  - { command: graphics.newRectangle, params: { clip: $date.clip, position: [640, 346], size: [64, 4] } }
-  - { command: graphics.set, params: { clip: $date.clip, layer: 1, props: { name: Rule, fill_color: "#e0a43a" } } }
-  - { command: graphics.newText, params: { clip: $date.clip, text: "Opening Saturday 13 March · 14 Marlow Street", position: [640, 412], size: 40, fontStyle: SemiBold } }
-  - { command: graphics.set, params: { clip: $date.clip, layer: 2, props: { name: Date, align: center, fill_color: "#ffffff" } } }
-  - { command: effect.setParam, params: { clip: $date.clip, effect: opacity, param: opacity, value: 0, seconds: 14.4 } }
-  - { command: effect.setParam, params: { clip: $date.clip, effect: opacity, param: opacity, value: 100, seconds: 15.2 } }
-  - { command: graphics.newText, params: { text: LANTERNCOFFEE.EXAMPLE, position: [640, 470], size: 20, fontStyle: SemiBold, seconds: 3, track: 2, time: 3810240000000 }, as: web }
-  - { command: graphics.set, params: { clip: $web.clip, layer: 0, props: { name: Web, align: center, tracking: 400, fill_color: "#e0a43a" } } }
-  - { command: effect.setParam, params: { clip: $web.clip, effect: opacity, param: opacity, value: 0, seconds: 15 } }
-  - { command: effect.setParam, params: { clip: $web.clip, effect: opacity, param: opacity, value: 100, seconds: 15.8 } }
+  - { command: graphics.newText, params: { text: LANTERN COFFEE, position: [640, 300], fontSize: 64, fontStyle: Bold, duration: { seconds: 3.6 }, track: 1, time: 3657830400000 }, as: date }
+  - { command: graphics.set, params: { clip: $date.clip, layer: 0, props: { name: Name, align: center, tracking: 260, fillColor: { rgb: "#f4ecdf" } } } }
+  - { command: graphics.newRectangle, params: { clip: $date.clip, frame: { x: 608, y: 344, width: 64, height: 4 } } }
+  - { command: graphics.set, params: { clip: $date.clip, layer: 1, props: { name: Rule, fillColor: { rgb: "#e0a43a" } } } }
+  - { command: graphics.newText, params: { clip: $date.clip, text: "Opening Saturday 13 March · 14 Marlow Street", position: [640, 412], fontSize: 40, fontStyle: SemiBold } }
+  - { command: graphics.set, params: { clip: $date.clip, layer: 2, props: { name: Date, align: center, fillColor: { rgb: "#ffffff" } } } }
+  - { command: effect.setParam, params: { clip: $date.clip, effect: opacity, param: opacity, value: 0, time: { seconds: 14.4 } } }
+  - { command: effect.setParam, params: { clip: $date.clip, effect: opacity, param: opacity, value: 1, time: { seconds: 15.2 } } }
+  - { command: graphics.newText, params: { text: LANTERNCOFFEE.EXAMPLE, position: [640, 470], fontSize: 20, fontStyle: SemiBold, duration: { seconds: 3 }, track: 2, time: 3810240000000 }, as: web }
+  - { command: graphics.set, params: { clip: $web.clip, layer: 0, props: { name: Web, align: center, tracking: 400, fillColor: { rgb: "#e0a43a" } } } }
+  - { command: effect.setParam, params: { clip: $web.clip, effect: opacity, param: opacity, value: 0, time: { seconds: 15 } } }
+  - { command: effect.setParam, params: { clip: $web.clip, effect: opacity, param: opacity, value: 1, time: { seconds: 15.8 } } }
 
   # Audio 1: the ambient score, faded in and out.
-  - { command: timeline.place, params: { item: 11, track: A1, seconds: 0, duration: 4572288000000, video: false }, as: score }
-  - { command: effect.setParam, params: { clip: $score.clips.0, effect: volume, param: level, value: -40, seconds: 0 } }
-  - { command: effect.setParam, params: { clip: $score.clips.0, effect: volume, param: level, value: -8, seconds: 2 } }
-  - { command: effect.setParam, params: { clip: $score.clips.0, effect: volume, param: level, value: -8, seconds: 15.5 } }
-  - { command: effect.setParam, params: { clip: $score.clips.0, effect: volume, param: level, value: -40, seconds: 18 } }
+  - { command: timeline.place, params: { item: 11, track: A1, time: { seconds: 0 }, duration: 4572288000000, video: false }, as: score }
+  - { command: effect.setParam, params: { clip: $score.clips.0, effect: volume, param: level, value: -40, time: { seconds: 0 } } }
+  - { command: effect.setParam, params: { clip: $score.clips.0, effect: volume, param: level, value: -8, time: { seconds: 2 } } }
+  - { command: effect.setParam, params: { clip: $score.clips.0, effect: volume, param: level, value: -8, time: { seconds: 15.5 } } }
+  - { command: effect.setParam, params: { clip: $score.clips.0, effect: volume, param: level, value: -40, time: { seconds: 18 } } }
 
   # Names that read in the timeline.
   - { command: clip.rename, params: { clip: $card.clip, name: Opening title } }
@@ -110,8 +110,8 @@ steps:
   - { command: clip.rename, params: { clip: $web.clip, name: Web address } }
 
   # Markers for the beats of the cut.
-  - { command: marker.add, params: { target: program, seconds: 0, name: Title, color: Green } }
-  - { command: marker.add, params: { target: program, seconds: 4.6, name: Tagline, color: Yellow } }
-  - { command: marker.add, params: { target: program, seconds: 8.7, name: Opening offer, color: Orange } }
-  - { command: marker.add, params: { target: program, seconds: 14.4, name: Date and address, color: Red } }
+  - { command: marker.add, params: { target: program, time: { seconds: 0 }, name: Title, color: green } }
+  - { command: marker.add, params: { target: program, time: { seconds: 4.6 }, name: Tagline, color: yellow } }
+  - { command: marker.add, params: { target: program, time: { seconds: 8.7 }, name: Opening offer, color: mango } }
+  - { command: marker.add, params: { target: program, time: { seconds: 14.4 }, name: Date and address, color: rose } }
 preview: { target: { time: 2.5 } }
