@@ -26,7 +26,7 @@ async function trailerFixture(clip: Buffer, clipPath = '../clips/bars.mp4') {
   const sdk = await engine.load()
   const doc = sdk.FilmDocument.create('Trailer.kfilm', 320, 180)
   const imported = JSON.parse(doc.execute('file.import', JSON.stringify({ paths: [clipPath] }))) as { items: number[] }
-  doc.execute('timeline.place', JSON.stringify({ item: imported.items[0], track: 'V1', seconds: 0 }))
+  doc.execute('timeline.place', JSON.stringify({ item: imported.items[0], track: 'V1', time: { seconds: 0 } }))
   const bytes = Buffer.from(doc.save())
   doc.free()
   return bytes

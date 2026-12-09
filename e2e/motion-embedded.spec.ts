@@ -17,11 +17,11 @@ test.beforeAll(() => {
 async function introFixture() {
   const sdk = await engine.load()
   const doc = sdk.MotionDocument.create('Intro.kmotion', 640, 360)
-  doc.execute('comp.settings', JSON.stringify({ duration: 2 }))
-  doc.execute('layer.newSolid', JSON.stringify({ name: 'Red', color: '#ff0000' }))
+  doc.execute('comp.settings', JSON.stringify({ duration: { seconds: 2 } }))
+  doc.execute('layer.newSolid', JSON.stringify({ name: 'Red', color: { rgb: '#FF0000' } }))
   const layer = (JSON.parse(doc.inspect()) as { info: { layers: Array<{ id: number }> } }).info.layers[0].id
-  doc.execute('prop.addKey', JSON.stringify({ layer, path: 'transform/opacity', time: 0, value: 0 }))
-  doc.execute('prop.addKey', JSON.stringify({ layer, path: 'transform/opacity', time: 1, value: 100 }))
+  doc.execute('prop.addKey', JSON.stringify({ layer, path: 'transform/opacity', time: { seconds: 0 }, value: 0 }))
+  doc.execute('prop.addKey', JSON.stringify({ layer, path: 'transform/opacity', time: { seconds: 1 }, value: 1 }))
   doc.execute('layer.select', JSON.stringify({ layers: [] }))
   const bytes = doc.save()
   doc.free()

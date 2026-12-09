@@ -30,7 +30,7 @@ async function slidesFixture() {
   const sdk = await loadSdk()
   const doc = sdk.SlideDocument.create('Launch.kslide', 960, 540)
   doc.execute('slide.new', '{}')
-  doc.execute('shape.insert', JSON.stringify({ preset: 'rect', rect: [380, 170, 200, 200] }))
+  doc.execute('shape.insert', JSON.stringify({ preset: 'rect', frame: { x: 380, y: 170, width: 200, height: 200 } }))
   doc.execute('slide.go', JSON.stringify({ index: 0 }))
   const bytes = doc.save()
   doc.free()

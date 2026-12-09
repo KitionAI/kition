@@ -94,11 +94,11 @@ async function libraryFixtures() {
   const [starter] = (JSON.parse(doc.query('layers', '{}')) as { rows: Array<{ id: number }> }).rows
   run('edit.delete', { ids: [starter!.id] })
   const button = run('frame.add', { x: 0, y: 0, width: 160, height: 44, name: 'Button/Primary' }).id!
-  run('node.set', { id: button, props: { fill: '#5645d4', cornerRadius: 8 } })
+  run('node.set', { id: button, props: { fill: { rgb: '#5645D4' }, cornerRadius: 8 } })
   run('component.add', { ids: [button] })
   run('library.publish', { description: 'A primary button.' })
   const v1 = Buffer.from(doc.save())
-  run('node.set', { id: button, props: { fill: '#e5484d' } })
+  run('node.set', { id: button, props: { fill: { rgb: '#E5484D' } } })
   run('library.publish', { description: 'Primary buttons are red.' })
   const v2 = Buffer.from(doc.save())
   doc.free()
@@ -116,11 +116,11 @@ async function styledLibraryFixture() {
   const [starter] = (JSON.parse(doc.query('layers', '{}')) as { rows: Array<{ id: number }> }).rows
   run('edit.delete', { ids: [starter!.id] })
   const button = run('frame.add', { x: 0, y: 0, width: 160, height: 44, name: 'Button/Primary' }).id!
-  run('node.set', { id: button, props: { fill: '#5645d4', cornerRadius: 8 } })
-  run('style.add', { type: 'paint', name: 'Brand/Primary', from: button })
+  run('node.set', { id: button, props: { fill: { rgb: '#5645D4' }, cornerRadius: 8 } })
+  run('style.add', { kind: 'paint', name: 'Brand/Primary', from: button })
   run('component.add', { ids: [button] })
   const theme = run('variable.addCollection', { name: 'Theme', modes: ['Light', 'Dark'] }).id!
-  run('variable.add', { collection: theme, name: 'Primary', type: 'color', values: { Light: '#ffffff', Dark: '#000000' } })
+  run('variable.add', { collection: theme, name: 'Primary', kind: 'color', values: { Light: { rgb: '#FFFFFF' }, Dark: { rgb: '#000000' } } })
   run('library.publish', { description: 'Brand styles.' })
   const bytes = Buffer.from(doc.save())
   doc.free()
@@ -132,10 +132,10 @@ async function libraryUse(bytes: Buffer) {
   const sdk = await engine.load()
   const doc = sdk.DesignDocument.open('Saved.kdesign', bytes)
   const files = (JSON.parse(doc.query('library.files', '{}')) as { files: Array<{ path: string }> }).files.map((file) => file.path)
-  type Row = { id: number; type: string; children?: Row[] }
+  type Row = { id: number; kind: string; children?: Row[] }
   const flat = (rows: Row[]): Row[] => rows.flatMap((row) => [row, ...flat(row.children ?? [])])
   const rows = flat((JSON.parse(doc.query('layers', JSON.stringify({ all: true }))) as { rows: Row[] }).rows)
-  const fills = rows.filter((row) => row.type === 'INSTANCE').map((row) => JSON.stringify((JSON.parse(doc.query('node', JSON.stringify({ id: row.id }))) as { fills?: unknown }).fills))
+  const fills = rows.filter((row) => row.kind === 'instance').map((row) => JSON.stringify((JSON.parse(doc.query('node', JSON.stringify({ id: row.id }))) as { fills?: unknown }).fills))
   doc.free()
   return { files, fills }
 }

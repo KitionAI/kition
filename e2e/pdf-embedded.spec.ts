@@ -12,9 +12,9 @@ const engine = kitEngine<{ PdfDocument: { create(name: string, width: number, he
 async function guideFixture() {
   const sdk = await engine.load()
   const doc = sdk.PdfDocument.create('Guide.pdf', 612, 792)
-  doc.execute('page.addText', JSON.stringify({ page: 1, text: 'Field guide', at: [72, 90], size: 24, width: 468 }))
+  doc.execute('page.addText', JSON.stringify({ page: 1, text: 'Field guide', at: [72, 90], fontSize: 24, width: 468 }))
   doc.execute('page.insertBlank', JSON.stringify({ at: 2 }))
-  doc.execute('page.addText', JSON.stringify({ page: 2, text: 'Green comes from oxygen.', at: [72, 90], size: 12, width: 468 }))
+  doc.execute('page.addText', JSON.stringify({ page: 2, text: 'Green comes from oxygen.', at: [72, 90], fontSize: 12, width: 468 }))
   doc.execute('bookmark.add', JSON.stringify({ page: 2, title: 'Colors' }))
   const bytes = doc.save()
   doc.free()

@@ -26,7 +26,7 @@ function caller(doc: NodeTableDocument) {
   }
 }
 
-type Field = { id: number; name: string; title: string; is_primary?: boolean }
+type Field = { id: number; name: string; title: string; isPrimary?: boolean }
 type Record_ = { id: number; values: Record<string, unknown> }
 
 /** A table of leads made by the engine the page runs: a title and an AI tagline. */
@@ -36,8 +36,8 @@ async function leadsFixture() {
   const call = caller(doc)
   const [table] = call<{ tables: Array<{ id: number; fields: Field[] }> }>('file.get').tables
   call('table.set', { tableId: table.id, title: 'Leads' })
-  for (const field of table.fields.filter((field) => !field.is_primary)) call('field.delete', { tableId: table.id, fieldId: field.id })
-  call('field.add', { tableId: table.id, title: 'Tagline', type: 'text', options: { ai_config: { type: 'text_generation', prompt: 'Write a tagline', enabled: true } } })
+  for (const field of table.fields.filter((field) => !field.isPrimary)) call('field.delete', { tableId: table.id, fieldId: field.id })
+  call('field.add', { tableId: table.id, title: 'Tagline', kind: 'ai', options: { aiConfig: { kind: 'textGeneration', prompt: 'Write a tagline', enabled: true } } })
   call('record.add', { tableId: table.id, values: { title: 'Ada' } })
   doc.markSaved()
   const bytes = Buffer.from(doc.save())
@@ -332,7 +332,7 @@ async function baseFixture() {
   const [first] = call<{ tables: Array<{ id: number }> }>('file.get').tables
   call('table.set', { tableId: first.id, title: 'Leads' })
   const people = call<{ id: number }>('table.add', { title: 'People' })
-  call('dashboard.set', { dashboardId: 'overview', title: 'Overview', source_table_id: first.id, layout: [], widgets: [] })
+  call('dashboard.set', { dashboardId: 'overview', title: 'Overview', sourceTable: first.id, layout: [], widgets: [] })
   const dashboards = call<{ items: Array<{ id: string }> }>('dashboard.list').items
   doc.markSaved()
   const bytes = Buffer.from(doc.save())
