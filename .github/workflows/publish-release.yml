@@ -15,6 +15,7 @@ on:
         options:
           - all
           - darwin-arm64
+          - darwin-x64
       publish:
         description: Publish the Release; when off, the installers stay in the draft
         required: true

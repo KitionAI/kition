@@ -36,6 +36,7 @@ on:
         options:
           - all
           - darwin-arm64
+          - darwin-x64
           - windows-x64
           - linux-x64
       sign_macos:

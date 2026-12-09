@@ -24,6 +24,7 @@ body:
       label: Platform
       options:
         - macOS Apple Silicon
+        - macOS Intel
         - Windows x64
         - Linux
         - Renderer-only development

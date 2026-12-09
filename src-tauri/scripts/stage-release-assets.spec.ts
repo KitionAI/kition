@@ -31,7 +31,7 @@ describe('stageReleaseAssets', () => {
 
     expect(staged).toContain('latest.json')
     const manifest = JSON.parse(await fs.readFile(path.join(out, 'latest.json'), 'utf8'))
-    expect(Object.keys(manifest.platforms).sort()).toEqual(['darwin-aarch64', 'linux-x86_64', 'windows-x86_64'])
+    expect(Object.keys(manifest.platforms).sort()).toEqual(['darwin-aarch64', 'darwin-x86_64', 'linux-x86_64', 'windows-x86_64'])
     expect(manifest.platforms['windows-x86_64'].url).toBe(
       'https://github.com/KitionAI/kition/releases/download/v2.0.0/Kition-2.0.0-windows-x64-setup.exe',
     )

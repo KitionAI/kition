@@ -14,13 +14,16 @@ afterEach(async () => {
 describe('release artifacts', () => {
   it('describes supported targets', () => {
     expect(describeTarget('aarch64-apple-darwin')).toEqual({ os: 'macos', arch: 'arm64' })
+    expect(describeTarget('x86_64-apple-darwin')).toEqual({ os: 'macos', arch: 'x64' })
     expect(describeTarget('x86_64-pc-windows-msvc')).toEqual({ os: 'windows', arch: 'x64' })
     expect(describeTarget('x86_64-unknown-linux-gnu')).toEqual({ os: 'linux', arch: 'x64' })
     expect(() => describeTarget('riscv64gc-unknown-linux-gnu')).toThrow('unsupported desktop target')
-    expect(() => describeTarget('x86_64-apple-darwin')).toThrow('unsupported desktop target')
   })
 
   it('plans stable release names', () => {
+    const intel = plannedArtifacts({ bundleDir: '/b', version: '1.2.3', triple: 'x86_64-apple-darwin' })
+    expect(intel.map((item) => item.to)).toEqual(['Kition-1.2.3-macos-x64.dmg', 'Kition-1.2.3-macos-x64.app.tar.gz'])
+    expect(intel[0].from).toBe(path.join('/b', 'dmg', 'Kition_1.2.3_x64.dmg'))
     const silicon = plannedArtifacts({ bundleDir: '/b', version: '1.2.3', triple: 'aarch64-apple-darwin' })
     expect(silicon.map((item) => item.to)).toEqual(['Kition-1.2.3-macos-arm64.dmg', 'Kition-1.2.3-macos-arm64.app.tar.gz'])
     expect(silicon[0].from).toBe(path.join('/b', 'dmg', 'Kition_1.2.3_aarch64.dmg'))
@@ -85,9 +88,11 @@ describe('expectedReleaseAssets', () => {
     const names = expectedReleaseAssets('2.0.0')
     expect(names).toContain('Kition-2.0.0-macos-arm64.dmg')
     expect(names).toContain('Kition-2.0.0-macos-arm64.app.tar.gz.sig')
+    expect(names).toContain('Kition-2.0.0-macos-x64.dmg')
+    expect(names).toContain('Kition-2.0.0-macos-x64.app.tar.gz.sig')
     expect(names).toContain('Kition-2.0.0-windows-x64-setup.exe.sig')
     expect(names).toContain('Kition-2.0.0-linux-x64.AppImage')
-    expect(names).toHaveLength(7)
+    expect(names).toHaveLength(10)
   })
 
   it('lists only the files of the targets asked for', () => {
