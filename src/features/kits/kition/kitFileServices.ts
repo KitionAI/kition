@@ -22,28 +22,14 @@ export type KitFileActions = {
   history?: () => Promise<boolean>
 }
 
-type Done = Promise<{ done: boolean }>
-
-/**
- * `file.new`, `file.move`, `file.reveal`, `file.history` and `file.delete` are in the Kit UI protocol but not in the
- * pinned `@kition/sdk` (0.1.1-stage.13): its `KitHostService` lacks them and its `mountKit` drops
- * them, so they are typed here and reach the kit once the pin lists them. Delete this type (and
- * use `KitHostHandlers['services']` alone) then.
- */
-type FileMenuServices = {
-  'file.new'?: () => Done
-  'file.move'?: () => Done
-  'file.reveal'?: () => Done
-  'file.history'?: () => Done
-  'file.delete'?: () => Done
-}
+type Services = NonNullable<KitHostHandlers['services']>
 
 /**
  * The host services for the File menu's document rows. `available` are the flows the frame had
  * when it mounted (the kit lists its services once); each request runs the flow `current()` has
  * then, so a later render's callbacks are the ones that run.
  */
-export function kitFileServices(available: KitFileActions | undefined, current: () => KitFileActions | undefined): Pick<NonNullable<KitHostHandlers['services']>, 'file.rename'> & FileMenuServices {
+export function kitFileServices(available: KitFileActions | undefined, current: () => KitFileActions | undefined): Pick<Services, 'file.new' | 'file.rename' | 'file.move' | 'file.reveal' | 'file.history' | 'file.delete'> {
   if (!available) return {}
   const done = (run: (actions: KitFileActions) => Promise<boolean> | undefined) => async () => {
     const actions = current()
@@ -60,21 +46,11 @@ export function kitFileServices(available: KitFileActions | undefined, current: 
 }
 
 /**
- * `asset.put`, `asset.get` and `file.sendCopy` are in the Kit UI protocol but not in the pinned `@kition/sdk`
- * (0.1.1-stage.13), so they are typed here like the File menu's rows above; delete this type with that one.
- */
-type AssetServices = {
-  'asset.put'?: (params: { bytes: ArrayBuffer; mime: string; name?: string }) => Promise<{ hash: string }>
-  'asset.get'?: (params: { hash: string }) => Promise<{ asset: { bytes: ArrayBuffer; mime: string } | null }>
-  'file.sendCopy'?: () => Done
-}
-
-/**
  * The workspace's asset store for a kit frame: `asset.get` for every frame (a past version shows its pictures too),
  * `asset.put` unless the document is read-only, and File ▸ Send a Copy… when `sendCopy` is given (a workspace file
  * in the desktop app), which answers whether the copy was saved.
  */
-export function kitAssetServices({ readOnly, sendCopy }: { readOnly: boolean; sendCopy?: () => Promise<boolean> }): AssetServices {
+export function kitAssetServices({ readOnly, sendCopy }: { readOnly: boolean; sendCopy?: () => Promise<boolean> }): Pick<Services, 'asset.put' | 'asset.get' | 'file.sendCopy'> {
   return {
     'asset.get': async ({ hash }) => ({ asset: await getAsset(hash) }),
     ...(readOnly ? {} : { 'asset.put': async ({ bytes, mime }: { bytes: ArrayBuffer; mime: string }) => ({ hash: await putAsset(bytes, mime) }) }),

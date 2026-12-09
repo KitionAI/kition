@@ -714,7 +714,7 @@ features:
       - src/features/workspace/components/WorkspaceAgentChrome.spec.tsx
       - src/features/workspace/components/WorkspaceAgentTabBar.tsx
       - docs/kits.md
-    gap: "`file.new`, `file.move`, `file.reveal` and `file.delete` reach the kit only from the @kition/sdk release that lists them; the pinned 0.1.1-stage.13 drops them, so until the pin moves the unit tests call the services directly. Kition Desktop has no quick open, so it serves no `file.open`."
+    gap: "Kition Desktop has no quick open, so it serves no `file.open`."
     cases:
       - kition.kits.file-menu/host-services
       - kition.kits.file-menu/agent-launcher
