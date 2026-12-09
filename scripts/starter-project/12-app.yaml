@@ -10,105 +10,105 @@ steps:
   - { command: edit.selectAll, params: {  }, as: initial }
   - { command: page.list, params: {  }, as: pages }
   - { command: page.rename, params: { id: $pages.0.id, name: Screens } }
-  - { command: page.setBackground, params: { id: $pages.0.id, color: "#e6dfd3" } }
+  - { command: page.setBackground, params: { id: $pages.0.id, color: { rgb: "#e6dfd3" } } }
   - { command: page.add, params: { name: Components }, as: lib }
-  - { command: page.setBackground, params: { id: $lib.id, color: "#e6dfd3" } }
+  - { command: page.setBackground, params: { id: $lib.id, color: { rgb: "#e6dfd3" } } }
   - { command: variable.addCollection, params: { name: Lantern, modes: [Brand] }, as: palette }
-  - { command: variable.add, params: { collection: $palette.id, name: "brand/green", type: color, value: "#1f4d3a", description: "Lantern green: primary actions, selected states" }, as: v_green }
-  - { command: variable.add, params: { collection: $palette.id, name: "brand/cream", type: color, value: "#f4ecdf", description: "Screen background, text on green" }, as: v_cream }
-  - { command: variable.add, params: { collection: $palette.id, name: "brand/amber", type: color, value: "#e0a43a", description: "The lantern's glow" }, as: v_amber }
-  - { command: variable.add, params: { collection: $palette.id, name: "brand/charcoal", type: color, value: "#26221f", description: Text and icons }, as: v_charcoal }
-  - { command: variable.add, params: { collection: $palette.id, name: "brand/terracotta", type: color, value: "#c8553d", description: One accent per screen }, as: v_terracotta }
-  - { command: style.add, params: { type: text, name: Display, value: { fontFamily: Inter, fontStyle: Bold, fontSize: 28, letterSpacing: "-2%" } } }
-  - { command: style.add, params: { type: text, name: Item name, value: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 16 } } }
-  - { command: style.add, params: { type: text, name: Body, value: { fontFamily: Inter, fontStyle: Regular, fontSize: 15, lineHeight: "150%" } } }
-  - { command: style.add, params: { type: text, name: Caption, value: { fontFamily: Inter, fontStyle: Regular, fontSize: 13 } } }
-  - { command: style.add, params: { type: text, name: Overline, value: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, letterSpacing: "8%" } } }
+  - { command: variable.add, params: { collection: $palette.id, name: "brand/green", kind: color, value: { rgb: "#1f4d3a" }, description: "Lantern green: primary actions, selected states" }, as: v_green }
+  - { command: variable.add, params: { collection: $palette.id, name: "brand/cream", kind: color, value: { rgb: "#f4ecdf" }, description: "Screen background, text on green" }, as: v_cream }
+  - { command: variable.add, params: { collection: $palette.id, name: "brand/amber", kind: color, value: { rgb: "#e0a43a" }, description: "The lantern's glow" }, as: v_amber }
+  - { command: variable.add, params: { collection: $palette.id, name: "brand/charcoal", kind: color, value: { rgb: "#26221f" }, description: Text and icons }, as: v_charcoal }
+  - { command: variable.add, params: { collection: $palette.id, name: "brand/terracotta", kind: color, value: { rgb: "#c8553d" }, description: One accent per screen }, as: v_terracotta }
+  - { command: style.add, params: { kind: text, name: Display, value: { fontFamily: Inter, fontStyle: Bold, fontSize: 28, letterSpacing: "-2%" } } }
+  - { command: style.add, params: { kind: text, name: Item name, value: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 16 } } }
+  - { command: style.add, params: { kind: text, name: Body, value: { fontFamily: Inter, fontStyle: Regular, fontSize: 15, lineHeight: "150%" } } }
+  - { command: style.add, params: { kind: text, name: Caption, value: { fontFamily: Inter, fontStyle: Regular, fontSize: 13 } } }
+  - { command: style.add, params: { kind: text, name: Overline, value: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, letterSpacing: "8%" } } }
 
   # Components (page "Components")
-  - { command: text.add, params: { text: "Lantern Coffee: app components", x: 0, y: -64, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 24, fills: ["#26221f"] } }, at: { part: { pageId: $lib.id } }, as: n1 }
-  - { command: node.add, params: { type: component, name: Status bar, x: 0, y: 0, width: 390, height: 44, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, padding: [0, 26, 0, 32], fill: "none", sizingH: fixed, sizingV: fixed } }, as: status, at: { part: { pageId: $lib.id } } }
-  - { command: text.add, params: { text: "8:03", x: 0, y: 0, parent: $status.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 15, fills: ["#26221f"] } }, as: n2 }
-  - { command: node.add, params: { type: frame, parent: $status.id, name: Indicators, props: { layout: horizontal, gap: 7, crossAlign: center, fill: "none", sizingH: hug, sizingV: hug } }, as: ind }
-  - { command: node.add, params: { type: frame, parent: $ind.id, name: Signal, props: { layout: horizontal, gap: 2, crossAlign: max, fill: "none", sizingH: hug, sizingV: hug } }, as: sig }
-  - { command: node.add, params: { type: rectangle, parent: $sig.id, name: Bar 1, width: 3, height: 5, props: { cornerRadius: 1, fill: "#26221f" } }, as: n3 }
-  - { command: node.add, params: { type: rectangle, parent: $sig.id, name: Bar 2, width: 3, height: 7, props: { cornerRadius: 1, fill: "#26221f" } }, as: n4 }
-  - { command: node.add, params: { type: rectangle, parent: $sig.id, name: Bar 3, width: 3, height: 9, props: { cornerRadius: 1, fill: "#26221f" } }, as: n5 }
-  - { command: node.add, params: { type: rectangle, parent: $sig.id, name: Bar 4, width: 3, height: 11, props: { cornerRadius: 1, fill: "#26221f" } }, as: n6 }
-  - { command: node.add, params: { type: frame, parent: $ind.id, name: Battery, props: { layout: horizontal, padding: 2, cornerRadius: 4, fill: "none", stroke: "#26221f", strokeWeight: 1, sizingH: hug, sizingV: hug } }, as: bat }
-  - { command: node.add, params: { type: rectangle, parent: $bat.id, name: Charge, width: 18, height: 8, props: { cornerRadius: 2, fill: "#26221f" } }, as: n7 }
-  - { command: node.add, params: { type: component, name: Type=Primary, x: 0, y: 120, props: { layout: horizontal, mainAlign: center, crossAlign: center, padding: [16, 24, 16, 24], cornerRadius: 16, fill: "#1f4d3a", sizingH: hug, sizingV: hug } }, as: btnP, at: { part: { pageId: $lib.id } } }
-  - { command: text.add, params: { text: Add to order, x: 0, y: 0, parent: $btnP.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 16, fills: ["#f4ecdf"] } }, as: n8 }
-  - { command: node.add, params: { type: component, name: Type=Secondary, x: 200, y: 120, props: { layout: horizontal, mainAlign: center, crossAlign: center, padding: [15, 23, 15, 23], cornerRadius: 16, fill: "none", stroke: "#1f4d3a", strokeWeight: 1.5, sizingH: hug, sizingV: hug } }, as: btnS, at: { part: { pageId: $lib.id } } }
-  - { command: text.add, params: { text: Add to order, x: 0, y: 0, parent: $btnS.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 16, fills: ["#1f4d3a"] } }, as: n9 }
+  - { command: text.add, params: { text: "Lantern Coffee: app components", x: 0, y: -64, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 24, fills: [{ rgb: "#26221f" }] } }, at: { part: { pageId: $lib.id } }, as: n1 }
+  - { command: node.add, params: { kind: component, name: Status bar, x: 0, y: 0, width: 390, height: 44, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, padding: [0, 26, 0, 32], fill: "none", sizingH: fixed, sizingV: fixed } }, as: status, at: { part: { pageId: $lib.id } } }
+  - { command: text.add, params: { text: "8:03", x: 0, y: 0, parent: $status.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 15, fills: [{ rgb: "#26221f" }] } }, as: n2 }
+  - { command: node.add, params: { kind: frame, parent: $status.id, name: Indicators, props: { layout: horizontal, gap: 7, crossAlign: center, fill: "none", sizingH: hug, sizingV: hug } }, as: ind }
+  - { command: node.add, params: { kind: frame, parent: $ind.id, name: Signal, props: { layout: horizontal, gap: 2, crossAlign: max, fill: "none", sizingH: hug, sizingV: hug } }, as: sig }
+  - { command: node.add, params: { kind: rectangle, parent: $sig.id, name: Bar 1, width: 3, height: 5, props: { cornerRadius: 1, fill: { rgb: "#26221f" } } }, as: n3 }
+  - { command: node.add, params: { kind: rectangle, parent: $sig.id, name: Bar 2, width: 3, height: 7, props: { cornerRadius: 1, fill: { rgb: "#26221f" } } }, as: n4 }
+  - { command: node.add, params: { kind: rectangle, parent: $sig.id, name: Bar 3, width: 3, height: 9, props: { cornerRadius: 1, fill: { rgb: "#26221f" } } }, as: n5 }
+  - { command: node.add, params: { kind: rectangle, parent: $sig.id, name: Bar 4, width: 3, height: 11, props: { cornerRadius: 1, fill: { rgb: "#26221f" } } }, as: n6 }
+  - { command: node.add, params: { kind: frame, parent: $ind.id, name: Battery, props: { layout: horizontal, padding: 2, cornerRadius: 4, fill: "none", stroke: { rgb: "#26221f" }, strokeWeight: 1, sizingH: hug, sizingV: hug } }, as: bat }
+  - { command: node.add, params: { kind: rectangle, parent: $bat.id, name: Charge, width: 18, height: 8, props: { cornerRadius: 2, fill: { rgb: "#26221f" } } }, as: n7 }
+  - { command: node.add, params: { kind: component, name: Type=Primary, x: 0, y: 120, props: { layout: horizontal, mainAlign: center, crossAlign: center, padding: [16, 24, 16, 24], cornerRadius: 16, fill: { rgb: "#1f4d3a" }, sizingH: hug, sizingV: hug } }, as: btnP, at: { part: { pageId: $lib.id } } }
+  - { command: text.add, params: { text: Add to order, x: 0, y: 0, parent: $btnP.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 16, fills: [{ rgb: "#f4ecdf" }] } }, as: n8 }
+  - { command: node.add, params: { kind: component, name: Type=Secondary, x: 200, y: 120, props: { layout: horizontal, mainAlign: center, crossAlign: center, padding: [15, 23, 15, 23], cornerRadius: 16, fill: "none", stroke: { rgb: "#1f4d3a" }, strokeWeight: 1.5, sizingH: hug, sizingV: hug } }, as: btnS, at: { part: { pageId: $lib.id } } }
+  - { command: text.add, params: { text: Add to order, x: 0, y: 0, parent: $btnS.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 16, fills: [{ rgb: "#1f4d3a" }] } }, as: n9 }
   - { command: component.combineVariants, params: { ids: [$btnP.id, $btnS.id] }, as: button }
-  - { command: node.set, params: { ids: [$button.id], props: { name: Button, x: 0, y: 100, layout: horizontal, gap: 24, crossAlign: center, strokeWeight: 1, stroke: "#9747FF", dashes: [6, 4], cornerRadius: 16, fill: "#ffffff", padding: 24, sizingH: hug, sizingV: hug } } }
-  - { command: node.add, params: { type: component, name: State=Selected, x: 0, y: 260, props: { layout: horizontal, mainAlign: center, crossAlign: center, padding: [9, 16, 9, 16], cornerRadius: 999, fill: "#1f4d3a", sizingH: hug, sizingV: hug } }, as: chipOn, at: { part: { pageId: $lib.id } } }
-  - { command: text.add, params: { text: Coffee, x: 0, y: 0, parent: $chipOn.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: ["#f4ecdf"] } }, as: n10 }
-  - { command: node.add, params: { type: component, name: State=Default, x: 120, y: 260, props: { layout: horizontal, mainAlign: center, crossAlign: center, padding: [8, 15, 8, 15], cornerRadius: 999, fill: "#ffffff", stroke: "#e2d6c4", strokeWeight: 1, sizingH: hug, sizingV: hug } }, as: chipOff, at: { part: { pageId: $lib.id } } }
-  - { command: text.add, params: { text: Coffee, x: 0, y: 0, parent: $chipOff.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: ["#26221f"] } }, as: n11 }
+  - { command: node.set, params: { ids: [$button.id], props: { name: Button, x: 0, y: 100, layout: horizontal, gap: 24, crossAlign: center, strokeWeight: 1, stroke: { rgb: "#9747FF" }, dashes: [6, 4], cornerRadius: 16, fill: { rgb: "#ffffff" }, padding: 24, sizingH: hug, sizingV: hug } } }
+  - { command: node.add, params: { kind: component, name: State=Selected, x: 0, y: 260, props: { layout: horizontal, mainAlign: center, crossAlign: center, padding: [9, 16, 9, 16], cornerRadius: 999, fill: { rgb: "#1f4d3a" }, sizingH: hug, sizingV: hug } }, as: chipOn, at: { part: { pageId: $lib.id } } }
+  - { command: text.add, params: { text: Coffee, x: 0, y: 0, parent: $chipOn.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: [{ rgb: "#f4ecdf" }] } }, as: n10 }
+  - { command: node.add, params: { kind: component, name: State=Default, x: 120, y: 260, props: { layout: horizontal, mainAlign: center, crossAlign: center, padding: [8, 15, 8, 15], cornerRadius: 999, fill: { rgb: "#ffffff" }, stroke: { rgb: "#e2d6c4" }, strokeWeight: 1, sizingH: hug, sizingV: hug } }, as: chipOff, at: { part: { pageId: $lib.id } } }
+  - { command: text.add, params: { text: Coffee, x: 0, y: 0, parent: $chipOff.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: [{ rgb: "#26221f" }] } }, as: n11 }
   - { command: component.combineVariants, params: { ids: [$chipOn.id, $chipOff.id] }, as: chip }
-  - { command: node.set, params: { ids: [$chip.id], props: { name: Chip, x: 0, y: 240, layout: horizontal, gap: 16, crossAlign: center, strokeWeight: 1, stroke: "#9747FF", dashes: [6, 4], cornerRadius: 16, fill: "#ffffff", padding: 24, sizingH: hug, sizingV: hug } } }
-  - { command: node.add, params: { type: component, name: Menu row, x: 0, y: 380, width: 350, props: { layout: horizontal, gap: 14, crossAlign: center, padding: [12, 14, 12, 12], cornerRadius: 18, fill: "#ffffff", sizingH: fixed, sizingV: hug } }, as: row, at: { part: { pageId: $lib.id } } }
-  - { command: node.add, params: { type: frame, parent: $row.id, name: Thumb, width: 56, height: 56, props: { cornerRadius: 14, fill: "#efe2cc" } }, as: thumb }
-  - { command: node.add, params: { type: ellipse, parent: $thumb.id, name: Cup, x: 12, y: 12, width: 32, height: 32, props: { fill: "#ffffff" } } }
-  - { command: node.add, params: { type: ellipse, parent: $thumb.id, name: Coffee, x: 17, y: 17, width: 22, height: 22, props: { fill: "#c89a6e" } } }
-  - { command: node.add, params: { type: frame, parent: $row.id, name: Text, props: { layout: vertical, gap: 3, fill: "none", sizingH: fill, sizingV: hug } }, as: rowText }
-  - { command: text.add, params: { text: Flat white, x: 0, y: 0, parent: $rowText.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 16, fills: ["#26221f"] } }, as: n12 }
-  - { command: text.add, params: { text: "Ristretto, silky milk", x: 0, y: 0, parent: $rowText.id, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 13, fills: ["#6b6259"] } }, as: n13 }
-  - { command: text.add, params: { text: $$4.50, x: 0, y: 0, parent: $row.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 15, fills: ["#26221f"] } }, as: n14 }
-  - { command: node.add, params: { type: frame, parent: $row.id, name: Add, width: 32, height: 32, props: { layout: horizontal, mainAlign: center, crossAlign: center, cornerRadius: 999, fill: "#1f4d3a", sizingH: fixed, sizingV: fixed } }, as: rowAdd }
-  - { command: text.add, params: { text: "+", x: 0, y: 0, parent: $rowAdd.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 18, fills: ["#f4ecdf"] } }, as: n15 }
-  - { command: node.add, params: { type: component, name: Quantity stepper, x: 0, y: 500, props: { layout: horizontal, gap: 18, crossAlign: center, padding: [14, 18, 14, 18], cornerRadius: 16, fill: "#ffffff", stroke: "#e2d6c4", strokeWeight: 1, sizingH: hug, sizingV: hug } }, as: stepper, at: { part: { pageId: $lib.id } } }
-  - { command: text.add, params: { text: "−", x: 0, y: 0, parent: $stepper.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 18, fills: ["#1f4d3a"] } }, as: n16 }
-  - { command: text.add, params: { text: "1", x: 0, y: 0, parent: $stepper.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 16, fills: ["#26221f"] } }, as: n17 }
-  - { command: text.add, params: { text: "+", x: 0, y: 0, parent: $stepper.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 18, fills: ["#1f4d3a"] } }, as: n18 }
-  - { command: node.add, params: { type: component, name: Tab=Menu, x: 0, y: 620, width: 390, height: 84, props: { layout: horizontal, crossAlign: min, padding: [12, 24, 0, 24], fill: "#ffffff", stroke: "#e2d6c4", strokeSides: [1, 0, 0, 0], strokeWeight: 1, sizingH: fixed, sizingV: fixed } }, as: tabA, at: { part: { pageId: $lib.id } } }
-  - { command: node.add, params: { type: frame, parent: $tabA.id, name: Menu, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabA0 }
-  - { command: node.add, params: { type: rectangle, parent: $tabA0.id, name: Icon, width: 18, height: 18, props: { cornerRadius: [3, 3, 9, 9], fill: "#1f4d3a" } }, as: n19 }
-  - { command: text.add, params: { text: Menu, x: 0, y: 0, parent: $tabA0.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 11, fills: ["#1f4d3a"] } }, as: n20 }
-  - { command: node.add, params: { type: frame, parent: $tabA.id, name: Orders, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabA1 }
-  - { command: node.add, params: { type: rectangle, parent: $tabA1.id, name: Icon, width: 15, height: 18, props: { cornerRadius: 3, fill: "#a39a8f" } } }
-  - { command: text.add, params: { text: Orders, x: 0, y: 0, parent: $tabA1.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 11, fills: ["#6b6259"] } } }
-  - { command: node.add, params: { type: frame, parent: $tabA.id, name: Rewards, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabA2 }
-  - { command: node.add, params: { type: star, parent: $tabA2.id, name: Icon, width: 18, height: 18, props: { pointCount: 5, innerRadius: 0.45, fill: "#a39a8f" } } }
-  - { command: text.add, params: { text: Rewards, x: 0, y: 0, parent: $tabA2.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 11, fills: ["#6b6259"] } } }
-  - { command: node.add, params: { type: component, name: Tab=Orders, x: 0, y: 720, width: 390, height: 84, props: { layout: horizontal, crossAlign: min, padding: [12, 24, 0, 24], fill: "#ffffff", stroke: "#e2d6c4", strokeSides: [1, 0, 0, 0], strokeWeight: 1, sizingH: fixed, sizingV: fixed } }, as: tabB, at: { part: { pageId: $lib.id } } }
-  - { command: node.add, params: { type: frame, parent: $tabB.id, name: Menu, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabB0 }
-  - { command: node.add, params: { type: rectangle, parent: $tabB0.id, name: Icon, width: 18, height: 18, props: { cornerRadius: [3, 3, 9, 9], fill: "#a39a8f" } } }
-  - { command: text.add, params: { text: Menu, x: 0, y: 0, parent: $tabB0.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 11, fills: ["#6b6259"] } } }
-  - { command: node.add, params: { type: frame, parent: $tabB.id, name: Orders, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabB1 }
-  - { command: node.add, params: { type: rectangle, parent: $tabB1.id, name: Icon, width: 15, height: 18, props: { cornerRadius: 3, fill: "#1f4d3a" } }, as: n21 }
-  - { command: text.add, params: { text: Orders, x: 0, y: 0, parent: $tabB1.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 11, fills: ["#1f4d3a"] } }, as: n22 }
-  - { command: node.add, params: { type: frame, parent: $tabB.id, name: Rewards, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabB2 }
-  - { command: node.add, params: { type: star, parent: $tabB2.id, name: Icon, width: 18, height: 18, props: { pointCount: 5, innerRadius: 0.45, fill: "#a39a8f" } } }
-  - { command: text.add, params: { text: Rewards, x: 0, y: 0, parent: $tabB2.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 11, fills: ["#6b6259"] } } }
+  - { command: node.set, params: { ids: [$chip.id], props: { name: Chip, x: 0, y: 240, layout: horizontal, gap: 16, crossAlign: center, strokeWeight: 1, stroke: { rgb: "#9747FF" }, dashes: [6, 4], cornerRadius: 16, fill: { rgb: "#ffffff" }, padding: 24, sizingH: hug, sizingV: hug } } }
+  - { command: node.add, params: { kind: component, name: Menu row, x: 0, y: 380, width: 350, props: { layout: horizontal, gap: 14, crossAlign: center, padding: [12, 14, 12, 12], cornerRadius: 18, fill: { rgb: "#ffffff" }, sizingH: fixed, sizingV: hug } }, as: row, at: { part: { pageId: $lib.id } } }
+  - { command: node.add, params: { kind: frame, parent: $row.id, name: Thumb, width: 56, height: 56, props: { cornerRadius: 14, fill: { rgb: "#efe2cc" } } }, as: thumb }
+  - { command: node.add, params: { kind: ellipse, parent: $thumb.id, name: Cup, x: 12, y: 12, width: 32, height: 32, props: { fill: { rgb: "#ffffff" } } } }
+  - { command: node.add, params: { kind: ellipse, parent: $thumb.id, name: Coffee, x: 17, y: 17, width: 22, height: 22, props: { fill: { rgb: "#c89a6e" } } } }
+  - { command: node.add, params: { kind: frame, parent: $row.id, name: Text, props: { layout: vertical, gap: 3, fill: "none", sizingH: fill, sizingV: hug } }, as: rowText }
+  - { command: text.add, params: { text: Flat white, x: 0, y: 0, parent: $rowText.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 16, fills: [{ rgb: "#26221f" }] } }, as: n12 }
+  - { command: text.add, params: { text: "Ristretto, silky milk", x: 0, y: 0, parent: $rowText.id, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 13, fills: [{ rgb: "#6b6259" }] } }, as: n13 }
+  - { command: text.add, params: { text: $$4.50, x: 0, y: 0, parent: $row.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 15, fills: [{ rgb: "#26221f" }] } }, as: n14 }
+  - { command: node.add, params: { kind: frame, parent: $row.id, name: Add, width: 32, height: 32, props: { layout: horizontal, mainAlign: center, crossAlign: center, cornerRadius: 999, fill: { rgb: "#1f4d3a" }, sizingH: fixed, sizingV: fixed } }, as: rowAdd }
+  - { command: text.add, params: { text: "+", x: 0, y: 0, parent: $rowAdd.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 18, fills: [{ rgb: "#f4ecdf" }] } }, as: n15 }
+  - { command: node.add, params: { kind: component, name: Quantity stepper, x: 0, y: 500, props: { layout: horizontal, gap: 18, crossAlign: center, padding: [14, 18, 14, 18], cornerRadius: 16, fill: { rgb: "#ffffff" }, stroke: { rgb: "#e2d6c4" }, strokeWeight: 1, sizingH: hug, sizingV: hug } }, as: stepper, at: { part: { pageId: $lib.id } } }
+  - { command: text.add, params: { text: "−", x: 0, y: 0, parent: $stepper.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 18, fills: [{ rgb: "#1f4d3a" }] } }, as: n16 }
+  - { command: text.add, params: { text: "1", x: 0, y: 0, parent: $stepper.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 16, fills: [{ rgb: "#26221f" }] } }, as: n17 }
+  - { command: text.add, params: { text: "+", x: 0, y: 0, parent: $stepper.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 18, fills: [{ rgb: "#1f4d3a" }] } }, as: n18 }
+  - { command: node.add, params: { kind: component, name: Tab=Menu, x: 0, y: 620, width: 390, height: 84, props: { layout: horizontal, crossAlign: min, padding: [12, 24, 0, 24], fill: { rgb: "#ffffff" }, stroke: { rgb: "#e2d6c4" }, strokeSides: [1, 0, 0, 0], strokeWeight: 1, sizingH: fixed, sizingV: fixed } }, as: tabA, at: { part: { pageId: $lib.id } } }
+  - { command: node.add, params: { kind: frame, parent: $tabA.id, name: Menu, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabA0 }
+  - { command: node.add, params: { kind: rectangle, parent: $tabA0.id, name: Icon, width: 18, height: 18, props: { cornerRadius: [3, 3, 9, 9], fill: { rgb: "#1f4d3a" } } }, as: n19 }
+  - { command: text.add, params: { text: Menu, x: 0, y: 0, parent: $tabA0.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 11, fills: [{ rgb: "#1f4d3a" }] } }, as: n20 }
+  - { command: node.add, params: { kind: frame, parent: $tabA.id, name: Orders, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabA1 }
+  - { command: node.add, params: { kind: rectangle, parent: $tabA1.id, name: Icon, width: 15, height: 18, props: { cornerRadius: 3, fill: { rgb: "#a39a8f" } } } }
+  - { command: text.add, params: { text: Orders, x: 0, y: 0, parent: $tabA1.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 11, fills: [{ rgb: "#6b6259" }] } } }
+  - { command: node.add, params: { kind: frame, parent: $tabA.id, name: Rewards, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabA2 }
+  - { command: node.add, params: { kind: star, parent: $tabA2.id, name: Icon, width: 18, height: 18, props: { pointCount: 5, innerRadius: 0.45, fill: { rgb: "#a39a8f" } } } }
+  - { command: text.add, params: { text: Rewards, x: 0, y: 0, parent: $tabA2.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 11, fills: [{ rgb: "#6b6259" }] } } }
+  - { command: node.add, params: { kind: component, name: Tab=Orders, x: 0, y: 720, width: 390, height: 84, props: { layout: horizontal, crossAlign: min, padding: [12, 24, 0, 24], fill: { rgb: "#ffffff" }, stroke: { rgb: "#e2d6c4" }, strokeSides: [1, 0, 0, 0], strokeWeight: 1, sizingH: fixed, sizingV: fixed } }, as: tabB, at: { part: { pageId: $lib.id } } }
+  - { command: node.add, params: { kind: frame, parent: $tabB.id, name: Menu, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabB0 }
+  - { command: node.add, params: { kind: rectangle, parent: $tabB0.id, name: Icon, width: 18, height: 18, props: { cornerRadius: [3, 3, 9, 9], fill: { rgb: "#a39a8f" } } } }
+  - { command: text.add, params: { text: Menu, x: 0, y: 0, parent: $tabB0.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 11, fills: [{ rgb: "#6b6259" }] } } }
+  - { command: node.add, params: { kind: frame, parent: $tabB.id, name: Orders, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabB1 }
+  - { command: node.add, params: { kind: rectangle, parent: $tabB1.id, name: Icon, width: 15, height: 18, props: { cornerRadius: 3, fill: { rgb: "#1f4d3a" } } }, as: n21 }
+  - { command: text.add, params: { text: Orders, x: 0, y: 0, parent: $tabB1.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 11, fills: [{ rgb: "#1f4d3a" }] } }, as: n22 }
+  - { command: node.add, params: { kind: frame, parent: $tabB.id, name: Rewards, props: { layout: vertical, gap: 5, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: tabB2 }
+  - { command: node.add, params: { kind: star, parent: $tabB2.id, name: Icon, width: 18, height: 18, props: { pointCount: 5, innerRadius: 0.45, fill: { rgb: "#a39a8f" } } } }
+  - { command: text.add, params: { text: Rewards, x: 0, y: 0, parent: $tabB2.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 11, fills: [{ rgb: "#6b6259" }] } } }
   - { command: component.combineVariants, params: { ids: [$tabA.id, $tabB.id] }, as: tabbar }
-  - { command: node.set, params: { ids: [$tabbar.id], props: { name: Tab bar, x: 0, y: 600, layout: vertical, gap: 16, strokeWeight: 1, stroke: "#9747FF", dashes: [6, 4], cornerRadius: 16, fill: "#faf6ef", padding: 24, sizingH: hug, sizingV: hug } } }
+  - { command: node.set, params: { ids: [$tabbar.id], props: { name: Tab bar, x: 0, y: 600, layout: vertical, gap: 16, strokeWeight: 1, stroke: { rgb: "#9747FF" }, dashes: [6, 4], cornerRadius: 16, fill: { rgb: "#faf6ef" }, padding: 24, sizingH: hug, sizingV: hug } } }
 
   # Screen 1: Menu (the document's first frame)
-  - { command: node.set, params: { ids: [$initial.selection.0], props: { name: Menu, x: 0, y: 0, width: 390, height: 844, fill: "#f4ecdf", clip: true } } }
+  - { command: node.set, params: { ids: [$initial.selection.0], props: { name: Menu, x: 0, y: 0, width: 390, height: 844, fill: { rgb: "#f4ecdf" }, clip: true } } }
   - { command: instance.add, params: { component: $status.id, parent: $initial.selection.0, x: 0, y: 0 }, as: sb1 }
-  - { command: node.add, params: { type: frame, parent: $initial.selection.0, name: Content, x: 0, y: 44, width: 390, props: { layout: vertical, gap: 18, padding: [10, 20, 0, 20], fill: "none", sizingV: hug } }, as: m }
-  - { command: node.add, params: { type: frame, parent: $m.id, name: Header, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: mHead }
-  - { command: node.add, params: { type: frame, parent: $mHead.id, name: Pick-up, props: { layout: vertical, gap: 2, fill: "none", sizingH: hug, sizingV: hug } }, as: mPick }
-  - { command: text.add, params: { text: Pick up at, x: 0, y: 0, parent: $mPick.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 13, fills: ["#6b6259"] } } }
-  - { command: text.add, params: { text: "14 Marlow Street", x: 0, y: 0, parent: $mPick.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 17, fills: ["#26221f"] } }, as: n23 }
-  - { command: node.add, params: { type: frame, parent: $mHead.id, name: Lantern mark, width: 44, height: 44, props: { cornerRadius: 999, fill: "#1f4d3a" } }, as: mark }
-  - { command: node.add, params: { type: vector, parent: $mark.id, name: Handle, x: 17, y: 8, path: M0 7 C0 0 10 0 10 7, props: { stroke: "#f4ecdf", strokeWeight: 2, strokeCap: round, fill: "none" } }, as: handle }
-  - { command: node.add, params: { type: rectangle, parent: $mark.id, name: Cap, x: 15, y: 13, width: 14, height: 4, props: { cornerRadius: 2, fill: "#f4ecdf" } }, as: n24 }
-  - { command: node.add, params: { type: rectangle, parent: $mark.id, name: Glow, x: 16, y: 17, width: 12, height: 17, props: { cornerRadius: 6, fill: "#e0a43a" } }, as: n25 }
-  - { command: node.add, params: { type: rectangle, parent: $mark.id, name: Base, x: 17, y: 33, width: 10, height: 3, props: { cornerRadius: 1.5, fill: "#f4ecdf" } }, as: n26 }
-  - { command: text.add, params: { text: "What can we get you?", x: 0, y: 0, parent: $m.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 28, fills: ["#26221f"], letterSpacing: "-2%" } }, as: n27 }
-  - { command: node.add, params: { type: frame, parent: $m.id, name: Opening offer, props: { layout: horizontal, gap: 14, crossAlign: center, padding: 16, cornerRadius: 18, fill: "#e0a43a", sizingH: fill, sizingV: hug } }, as: offer }
-  - { command: node.add, params: { type: frame, parent: $offer.id, name: Bun, width: 48, height: 48, props: { cornerRadius: 999, fill: "#f4ecdf" } }, as: bun }
-  - { command: node.add, params: { type: ellipse, parent: $bun.id, name: Swirl, x: 10, y: 10, width: 28, height: 28, props: { fill: "#c8553d" } }, as: n28 }
-  - { command: node.add, params: { type: ellipse, parent: $bun.id, name: Centre, x: 17, y: 17, width: 14, height: 14, props: { fill: "#f0c47c" } } }
-  - { command: node.add, params: { type: frame, parent: $offer.id, name: Copy, props: { layout: vertical, gap: 3, fill: "none", sizingH: fill, sizingV: hug } }, as: offCopy }
-  - { command: text.add, params: { text: OPENING WEEKEND, x: 0, y: 0, parent: $offCopy.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, fills: ["#26221f"], letterSpacing: "8%" } }, as: n29 }
-  - { command: text.add, params: { text: A free cardamom bun, x: 0, y: 0, parent: $offCopy.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 17, fills: ["#26221f"] } }, as: n30 }
-  - { command: text.add, params: { text: "with any coffee, 13–14 March", x: 0, y: 0, parent: $offCopy.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 13, fills: ["#26221f"] } }, as: n31 }
-  - { command: node.add, params: { type: frame, parent: $m.id, name: Categories, props: { layout: horizontal, gap: 8, fill: "none", sizingH: hug, sizingV: hug } }, as: cats }
+  - { command: node.add, params: { kind: frame, parent: $initial.selection.0, name: Content, x: 0, y: 44, width: 390, props: { layout: vertical, gap: 18, padding: [10, 20, 0, 20], fill: "none", sizingV: hug } }, as: m }
+  - { command: node.add, params: { kind: frame, parent: $m.id, name: Header, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: mHead }
+  - { command: node.add, params: { kind: frame, parent: $mHead.id, name: Pick-up, props: { layout: vertical, gap: 2, fill: "none", sizingH: hug, sizingV: hug } }, as: mPick }
+  - { command: text.add, params: { text: Pick up at, x: 0, y: 0, parent: $mPick.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 13, fills: [{ rgb: "#6b6259" }] } } }
+  - { command: text.add, params: { text: "14 Marlow Street", x: 0, y: 0, parent: $mPick.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 17, fills: [{ rgb: "#26221f" }] } }, as: n23 }
+  - { command: node.add, params: { kind: frame, parent: $mHead.id, name: Lantern mark, width: 44, height: 44, props: { cornerRadius: 999, fill: { rgb: "#1f4d3a" } } }, as: mark }
+  - { command: node.add, params: { kind: vector, parent: $mark.id, name: Handle, x: 17, y: 8, path: M0 7 C0 0 10 0 10 7, props: { stroke: { rgb: "#f4ecdf" }, strokeWeight: 2, strokeCap: round, fill: "none" } }, as: handle }
+  - { command: node.add, params: { kind: rectangle, parent: $mark.id, name: Cap, x: 15, y: 13, width: 14, height: 4, props: { cornerRadius: 2, fill: { rgb: "#f4ecdf" } } }, as: n24 }
+  - { command: node.add, params: { kind: rectangle, parent: $mark.id, name: Glow, x: 16, y: 17, width: 12, height: 17, props: { cornerRadius: 6, fill: { rgb: "#e0a43a" } } }, as: n25 }
+  - { command: node.add, params: { kind: rectangle, parent: $mark.id, name: Base, x: 17, y: 33, width: 10, height: 3, props: { cornerRadius: 1.5, fill: { rgb: "#f4ecdf" } } }, as: n26 }
+  - { command: text.add, params: { text: "What can we get you?", x: 0, y: 0, parent: $m.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 28, fills: [{ rgb: "#26221f" }], letterSpacing: "-2%" } }, as: n27 }
+  - { command: node.add, params: { kind: frame, parent: $m.id, name: Opening offer, props: { layout: horizontal, gap: 14, crossAlign: center, padding: 16, cornerRadius: 18, fill: { rgb: "#e0a43a" }, sizingH: fill, sizingV: hug } }, as: offer }
+  - { command: node.add, params: { kind: frame, parent: $offer.id, name: Bun, width: 48, height: 48, props: { cornerRadius: 999, fill: { rgb: "#f4ecdf" } } }, as: bun }
+  - { command: node.add, params: { kind: ellipse, parent: $bun.id, name: Swirl, x: 10, y: 10, width: 28, height: 28, props: { fill: { rgb: "#c8553d" } } }, as: n28 }
+  - { command: node.add, params: { kind: ellipse, parent: $bun.id, name: Centre, x: 17, y: 17, width: 14, height: 14, props: { fill: { rgb: "#f0c47c" } } } }
+  - { command: node.add, params: { kind: frame, parent: $offer.id, name: Copy, props: { layout: vertical, gap: 3, fill: "none", sizingH: fill, sizingV: hug } }, as: offCopy }
+  - { command: text.add, params: { text: OPENING WEEKEND, x: 0, y: 0, parent: $offCopy.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, fills: [{ rgb: "#26221f" }], letterSpacing: "8%" } }, as: n29 }
+  - { command: text.add, params: { text: A free cardamom bun, x: 0, y: 0, parent: $offCopy.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 17, fills: [{ rgb: "#26221f" }] } }, as: n30 }
+  - { command: text.add, params: { text: "with any coffee, 13–14 March", x: 0, y: 0, parent: $offCopy.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 13, fills: [{ rgb: "#26221f" }] } }, as: n31 }
+  - { command: node.add, params: { kind: frame, parent: $m.id, name: Categories, props: { layout: horizontal, gap: 8, fill: "none", sizingH: hug, sizingV: hug } }, as: cats }
   - { command: instance.add, params: { component: $chip.id, parent: $cats.id, x: 0, y: 0 }, as: cat1 }
   - { command: instance.add, params: { component: $chip.id, parent: $cats.id, x: 0, y: 0 }, as: cat2 }
   - { command: instance.setProperties, params: { ids: [$cat2.id], properties: { State: Default } } }
@@ -118,10 +118,10 @@ steps:
   - { command: instance.setProperties, params: { ids: [$cat3.id], properties: { State: Default } } }
   - { command: node.get, params: { id: $cat3.id }, as: cat3Node }
   - { command: node.set, params: { ids: [$cat3Node.children.0.id], props: { characters: Breakfast } } }
-  - { command: node.add, params: { type: frame, parent: $m.id, name: Section, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: sec }
-  - { command: text.add, params: { text: Coffee, x: 0, y: 0, parent: $sec.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 18, fills: ["#26221f"] } }, as: n32 }
-  - { command: text.add, params: { text: "6 drinks", x: 0, y: 0, parent: $sec.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 13, fills: ["#6b6259"] } } }
-  - { command: node.add, params: { type: frame, parent: $m.id, name: Menu list, props: { layout: vertical, gap: 10, fill: "none", sizingH: fill, sizingV: hug } }, as: list }
+  - { command: node.add, params: { kind: frame, parent: $m.id, name: Section, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: sec }
+  - { command: text.add, params: { text: Coffee, x: 0, y: 0, parent: $sec.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 18, fills: [{ rgb: "#26221f" }] } }, as: n32 }
+  - { command: text.add, params: { text: "6 drinks", x: 0, y: 0, parent: $sec.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 13, fills: [{ rgb: "#6b6259" }] } } }
+  - { command: node.add, params: { kind: frame, parent: $m.id, name: Menu list, props: { layout: vertical, gap: 10, fill: "none", sizingH: fill, sizingV: hug } }, as: list }
   - { command: instance.add, params: { component: $row.id, parent: $list.id, x: 0, y: 0 }, as: r1 }
   - { command: node.set, params: { ids: [$r1.id], props: { sizingH: fill, name: Espresso } } }
   - { command: node.get, params: { id: $r1.id }, as: r1Node }
@@ -130,7 +130,7 @@ steps:
   - { command: node.set, params: { ids: [$r1C1.children.1.id], props: { characters: A short double shot } } }
   - { command: node.set, params: { ids: [$r1Node.children.2.id], props: { characters: $$3.00 } } }
   - { command: node.get, params: { id: $r1Node.children.0.id }, as: r1C0 }
-  - { command: node.set, params: { ids: [$r1C0.children.1.id], props: { fill: "#6b3f22" } } }
+  - { command: node.set, params: { ids: [$r1C0.children.1.id], props: { fill: { rgb: "#6b3f22" } } } }
   - { command: instance.add, params: { component: $row.id, parent: $list.id, x: 0, y: 0 }, as: r2 }
   - { command: node.set, params: { ids: [$r2.id], props: { sizingH: fill, name: Flat white } } }
   - { command: instance.add, params: { component: $row.id, parent: $list.id, x: 0, y: 0 }, as: r3 }
@@ -141,7 +141,7 @@ steps:
   - { command: node.set, params: { ids: [$r3C1.children.1.id], props: { characters: "Mellow, with more milk" } } }
   - { command: node.set, params: { ids: [$r3Node.children.2.id], props: { characters: $$4.75 } } }
   - { command: node.get, params: { id: $r3Node.children.0.id }, as: r3C0 }
-  - { command: node.set, params: { ids: [$r3C0.children.1.id], props: { fill: "#dcc09b" } } }
+  - { command: node.set, params: { ids: [$r3C0.children.1.id], props: { fill: { rgb: "#dcc09b" } } } }
   - { command: instance.add, params: { component: $row.id, parent: $list.id, x: 0, y: 0 }, as: r4 }
   - { command: node.set, params: { ids: [$r4.id], props: { sizingH: fill, name: Cold brew } } }
   - { command: node.get, params: { id: $r4.id }, as: r4Node }
@@ -150,30 +150,30 @@ steps:
   - { command: node.set, params: { ids: [$r4C1.children.1.id], props: { characters: Steeped for 18 hours } } }
   - { command: node.set, params: { ids: [$r4Node.children.2.id], props: { characters: $$4.50 } } }
   - { command: node.get, params: { id: $r4Node.children.0.id }, as: r4C0 }
-  - { command: node.set, params: { ids: [$r4C0.children.1.id], props: { fill: "#3e2618" } } }
+  - { command: node.set, params: { ids: [$r4C0.children.1.id], props: { fill: { rgb: "#3e2618" } } } }
   - { command: instance.add, params: { component: $tabbar.id, parent: $initial.selection.0, x: 0, y: 760 }, as: tb1 }
 
   # Screen 2: Item detail
-  - { command: frame.add, params: { x: 470, y: 0, width: 390, height: 844, name: Item detail, props: { fill: "#f4ecdf", clip: true } }, as: s2, at: { part: { pageId: $pages.0.id } } }
+  - { command: frame.add, params: { x: 470, y: 0, width: 390, height: 844, name: Item detail, props: { fill: { rgb: "#f4ecdf" }, clip: true } }, as: s2, at: { part: { pageId: $pages.0.id } } }
   - { command: instance.add, params: { component: $status.id, parent: $s2.id, x: 0, y: 0 }, as: sb2 }
-  - { command: node.add, params: { type: frame, parent: $s2.id, name: Hero, x: 20, y: 52, width: 350, height: 300, props: { cornerRadius: 28, fill: "#1f4d3a", clip: true } }, as: hero }
-  - { command: node.add, params: { type: ellipse, parent: $hero.id, name: Glow, x: 55, y: 30, width: 240, height: 240, props: { fill: "#e0a43a", opacity: 0.16 } }, as: n33 }
-  - { command: node.add, params: { type: ellipse, parent: $hero.id, name: Saucer, x: 80, y: 55, width: 190, height: 190, props: { fill: "#f4ecdf" } }, as: n34 }
-  - { command: node.add, params: { type: ellipse, parent: $hero.id, name: Saucer well, x: 102, y: 77, width: 146, height: 146, props: { fill: "#e6dccd" } } }
-  - { command: node.add, params: { type: rectangle, parent: $hero.id, name: Handle, x: 222, y: 138, width: 46, height: 24, props: { cornerRadius: 12, fill: "#ffffff" } } }
-  - { command: node.add, params: { type: ellipse, parent: $hero.id, name: Cup, x: 110, y: 85, width: 130, height: 130, props: { fill: "#ffffff" } } }
-  - { command: node.add, params: { type: ellipse, parent: $hero.id, name: Flat white, x: 122, y: 97, width: 106, height: 106, props: { fill: "#c89a6e" } } }
-  - { command: node.add, params: { type: ellipse, parent: $hero.id, name: Latte art, x: 148, y: 123, width: 54, height: 54, props: { fill: "#f6eadb" } } }
-  - { command: node.add, params: { type: ellipse, parent: $hero.id, name: Latte art centre, x: 163, y: 138, width: 24, height: 24, props: { fill: "#c89a6e" } } }
-  - { command: node.add, params: { type: frame, parent: $hero.id, name: Back, x: 16, y: 16, width: 40, height: 40, props: { layout: horizontal, mainAlign: center, crossAlign: center, cornerRadius: 999, fill: "#ffffff", sizingH: fixed, sizingV: fixed } }, as: back }
-  - { command: node.add, params: { type: vector, parent: $back.id, name: Chevron, x: 0, y: 0, path: M7 0 L0 7 L7 14, props: { stroke: "#26221f", strokeWeight: 2.5, strokeCap: round, fill: "none" } }, as: chev }
-  - { command: node.add, params: { type: frame, parent: $s2.id, name: Details, x: 20, y: 376, width: 350, props: { layout: vertical, gap: 14, fill: "none", sizingV: hug } }, as: d }
-  - { command: node.add, params: { type: frame, parent: $d.id, name: Title, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: dRow }
-  - { command: text.add, params: { text: Flat white, x: 0, y: 0, parent: $dRow.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 28, fills: ["#26221f"], letterSpacing: "-2%" } }, as: n35 }
-  - { command: text.add, params: { text: $$4.50, x: 0, y: 0, parent: $dRow.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 22, fills: ["#1f4d3a"] } }, as: n36 }
-  - { command: text.add, params: { text: A double ristretto under a thin layer of silky steamed milk. Smaller and stronger than a latte., x: 0, y: 0, parent: $d.id, width: 350, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 15, fills: ["#6b6259"], textAutoResize: height, sizingH: fill, lineHeight: "150%" } }, as: n37 }
-  - { command: text.add, params: { text: MILK, x: 0, y: 0, parent: $d.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, fills: ["#6b6259"], letterSpacing: "8%" } }, as: n38 }
-  - { command: node.add, params: { type: frame, parent: $d.id, name: Milk, props: { layout: horizontal, gap: 8, fill: "none", sizingH: hug, sizingV: hug } }, as: milk }
+  - { command: node.add, params: { kind: frame, parent: $s2.id, name: Hero, x: 20, y: 52, width: 350, height: 300, props: { cornerRadius: 28, fill: { rgb: "#1f4d3a" }, clip: true } }, as: hero }
+  - { command: node.add, params: { kind: ellipse, parent: $hero.id, name: Glow, x: 55, y: 30, width: 240, height: 240, props: { fill: { rgb: "#e0a43a" }, opacity: 0.16 } }, as: n33 }
+  - { command: node.add, params: { kind: ellipse, parent: $hero.id, name: Saucer, x: 80, y: 55, width: 190, height: 190, props: { fill: { rgb: "#f4ecdf" } } }, as: n34 }
+  - { command: node.add, params: { kind: ellipse, parent: $hero.id, name: Saucer well, x: 102, y: 77, width: 146, height: 146, props: { fill: { rgb: "#e6dccd" } } } }
+  - { command: node.add, params: { kind: rectangle, parent: $hero.id, name: Handle, x: 222, y: 138, width: 46, height: 24, props: { cornerRadius: 12, fill: { rgb: "#ffffff" } } } }
+  - { command: node.add, params: { kind: ellipse, parent: $hero.id, name: Cup, x: 110, y: 85, width: 130, height: 130, props: { fill: { rgb: "#ffffff" } } } }
+  - { command: node.add, params: { kind: ellipse, parent: $hero.id, name: Flat white, x: 122, y: 97, width: 106, height: 106, props: { fill: { rgb: "#c89a6e" } } } }
+  - { command: node.add, params: { kind: ellipse, parent: $hero.id, name: Latte art, x: 148, y: 123, width: 54, height: 54, props: { fill: { rgb: "#f6eadb" } } } }
+  - { command: node.add, params: { kind: ellipse, parent: $hero.id, name: Latte art centre, x: 163, y: 138, width: 24, height: 24, props: { fill: { rgb: "#c89a6e" } } } }
+  - { command: node.add, params: { kind: frame, parent: $hero.id, name: Back, x: 16, y: 16, width: 40, height: 40, props: { layout: horizontal, mainAlign: center, crossAlign: center, cornerRadius: 999, fill: { rgb: "#ffffff" }, sizingH: fixed, sizingV: fixed } }, as: back }
+  - { command: node.add, params: { kind: vector, parent: $back.id, name: Chevron, x: 0, y: 0, path: M7 0 L0 7 L7 14, props: { stroke: { rgb: "#26221f" }, strokeWeight: 2.5, strokeCap: round, fill: "none" } }, as: chev }
+  - { command: node.add, params: { kind: frame, parent: $s2.id, name: Details, x: 20, y: 376, width: 350, props: { layout: vertical, gap: 14, fill: "none", sizingV: hug } }, as: d }
+  - { command: node.add, params: { kind: frame, parent: $d.id, name: Title, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: dRow }
+  - { command: text.add, params: { text: Flat white, x: 0, y: 0, parent: $dRow.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 28, fills: [{ rgb: "#26221f" }], letterSpacing: "-2%" } }, as: n35 }
+  - { command: text.add, params: { text: $$4.50, x: 0, y: 0, parent: $dRow.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 22, fills: [{ rgb: "#1f4d3a" }] } }, as: n36 }
+  - { command: text.add, params: { text: A double ristretto under a thin layer of silky steamed milk. Smaller and stronger than a latte., x: 0, y: 0, parent: $d.id, width: 350, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 15, fills: [{ rgb: "#6b6259" }], textAutoResize: height, sizingH: fill, lineHeight: "150%" } }, as: n37 }
+  - { command: text.add, params: { text: MILK, x: 0, y: 0, parent: $d.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, fills: [{ rgb: "#6b6259" }], letterSpacing: "8%" } }, as: n38 }
+  - { command: node.add, params: { kind: frame, parent: $d.id, name: Milk, props: { layout: horizontal, gap: 8, fill: "none", sizingH: hug, sizingV: hug } }, as: milk }
   - { command: instance.add, params: { component: $chip.id, parent: $milk.id, x: 0, y: 0 }, as: mk1 }
   - { command: node.get, params: { id: $mk1.id }, as: mk1Node }
   - { command: node.set, params: { ids: [$mk1Node.children.0.id], props: { characters: Whole } } }
@@ -185,8 +185,8 @@ steps:
   - { command: instance.setProperties, params: { ids: [$mk3.id], properties: { State: Default } } }
   - { command: node.get, params: { id: $mk3.id }, as: mk3Node }
   - { command: node.set, params: { ids: [$mk3Node.children.0.id], props: { characters: Skimmed } } }
-  - { command: text.add, params: { text: SIZE, x: 0, y: 0, parent: $d.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, fills: ["#6b6259"], letterSpacing: "8%" } }, as: n39 }
-  - { command: node.add, params: { type: frame, parent: $d.id, name: Size, props: { layout: horizontal, gap: 8, fill: "none", sizingH: hug, sizingV: hug } }, as: size }
+  - { command: text.add, params: { text: SIZE, x: 0, y: 0, parent: $d.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, fills: [{ rgb: "#6b6259" }], letterSpacing: "8%" } }, as: n39 }
+  - { command: node.add, params: { kind: frame, parent: $d.id, name: Size, props: { layout: horizontal, gap: 8, fill: "none", sizingH: hug, sizingV: hug } }, as: size }
   - { command: instance.add, params: { component: $chip.id, parent: $size.id, x: 0, y: 0 }, as: sz1 }
   - { command: node.get, params: { id: $sz1.id }, as: sz1Node }
   - { command: node.set, params: { ids: [$sz1Node.children.0.id], props: { characters: Regular } } }
@@ -194,10 +194,10 @@ steps:
   - { command: instance.setProperties, params: { ids: [$sz2.id], properties: { State: Default } } }
   - { command: node.get, params: { id: $sz2.id }, as: sz2Node }
   - { command: node.set, params: { ids: [$sz2Node.children.0.id], props: { characters: Large } } }
-  - { command: node.add, params: { type: frame, parent: $d.id, name: Offer note, props: { layout: horizontal, gap: 10, crossAlign: center, padding: [12, 14, 12, 14], cornerRadius: 14, fill: "#f6e0d6", sizingH: fill, sizingV: hug } }, as: note }
-  - { command: node.add, params: { type: ellipse, parent: $note.id, name: Dot, width: 8, height: 8, props: { fill: "#c8553d" } }, as: n40 }
-  - { command: text.add, params: { text: "Opening weekend: free cardamom bun included", x: 0, y: 0, parent: $note.id, width: 290, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 13, fills: ["#26221f"], textAutoResize: height, sizingH: fill } }, as: n41 }
-  - { command: node.add, params: { type: frame, parent: $s2.id, name: Order bar, x: 0, y: 740, width: 390, height: 104, props: { layout: horizontal, gap: 12, crossAlign: min, padding: [16, 20, 0, 20], cornerRadius: [24, 24, 0, 0], fill: "#ffffff", sizingH: fixed, sizingV: fixed, effects: [{ type: dropShadow, color: "#26221f14", offset: [0, -4], radius: 16 }] } }, as: bar }
+  - { command: node.add, params: { kind: frame, parent: $d.id, name: Offer note, props: { layout: horizontal, gap: 10, crossAlign: center, padding: [12, 14, 12, 14], cornerRadius: 14, fill: { rgb: "#f6e0d6" }, sizingH: fill, sizingV: hug } }, as: note }
+  - { command: node.add, params: { kind: ellipse, parent: $note.id, name: Dot, width: 8, height: 8, props: { fill: { rgb: "#c8553d" } } }, as: n40 }
+  - { command: text.add, params: { text: "Opening weekend: free cardamom bun included", x: 0, y: 0, parent: $note.id, width: 290, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 13, fills: [{ rgb: "#26221f" }], textAutoResize: height, sizingH: fill } }, as: n41 }
+  - { command: node.add, params: { kind: frame, parent: $s2.id, name: Order bar, x: 0, y: 740, width: 390, height: 104, props: { layout: horizontal, gap: 12, crossAlign: min, padding: [16, 20, 0, 20], cornerRadius: [24, 24, 0, 0], fill: { rgb: "#ffffff" }, sizingH: fixed, sizingV: fixed, effects: [{ kind: dropShadow, color: { rgb: "#26221f", alpha: 0.08 }, offset: [0, -4], radius: 16 }] } }, as: bar }
   - { command: instance.add, params: { component: $stepper.id, parent: $bar.id, x: 0, y: 0 }, as: qty }
   - { command: instance.add, params: { component: $button.id, parent: $bar.id, x: 0, y: 0 }, as: addBtn }
   - { command: node.set, params: { ids: [$addBtn.id], props: { sizingH: fill, name: Add to order } } }
@@ -205,43 +205,43 @@ steps:
   - { command: node.set, params: { ids: [$addBtnNode.children.0.id], props: { characters: "Add to order · $4.50" } } }
 
   # Screen 3: Order confirmed
-  - { command: frame.add, params: { x: 940, y: 0, width: 390, height: 844, name: Order confirmed, props: { fill: "#f4ecdf", clip: true } }, as: s3, at: { part: { pageId: $pages.0.id } } }
+  - { command: frame.add, params: { x: 940, y: 0, width: 390, height: 844, name: Order confirmed, props: { fill: { rgb: "#f4ecdf" }, clip: true } }, as: s3, at: { part: { pageId: $pages.0.id } } }
   - { command: instance.add, params: { component: $status.id, parent: $s3.id, x: 0, y: 0 }, as: sb3 }
-  - { command: node.add, params: { type: frame, parent: $s3.id, name: Content, x: 20, y: 84, width: 350, props: { layout: vertical, gap: 12, crossAlign: center, fill: "none", sizingV: hug } }, as: c }
-  - { command: node.add, params: { type: frame, parent: $c.id, name: Badge, width: 112, height: 112, props: { fill: "none" } }, as: badge }
-  - { command: node.add, params: { type: ellipse, parent: $badge.id, name: Halo, x: 0, y: 0, width: 112, height: 112, props: { fill: "#e0a43a", opacity: 0.3 } }, as: n42 }
-  - { command: node.add, params: { type: ellipse, parent: $badge.id, name: Disc, x: 14, y: 14, width: 84, height: 84, props: { fill: "#1f4d3a" } }, as: n43 }
-  - { command: node.add, params: { type: vector, parent: $badge.id, name: Check, x: 38, y: 44, path: M0 12 L12 24 L36 0, props: { stroke: "#f4ecdf", strokeWeight: 5, strokeCap: round, strokeJoin: round, fill: "none" } }, as: check }
-  - { command: text.add, params: { text: ORDER CONFIRMED, x: 0, y: 0, parent: $c.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, fills: ["#1f4d3a"], letterSpacing: "8%" } }, as: n44 }
-  - { command: text.add, params: { text: "Ready at 8:15", x: 0, y: 0, parent: $c.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 36, fills: ["#26221f"], letterSpacing: "-2%" } }, as: n45 }
-  - { command: text.add, params: { text: "Tom is making your flat white. Pick it up at the counter, 14 Marlow Street.", x: 0, y: 0, parent: $c.id, width: 350, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 15, fills: ["#6b6259"], textAutoResize: height, sizingH: fill, lineHeight: "150%", textAlign: center } }, as: n46 }
-  - { command: node.add, params: { type: frame, parent: $c.id, name: Progress, props: { layout: vertical, gap: 8, padding: [6, 0, 6, 0], fill: "none", sizingH: fill, sizingV: hug } }, as: prog }
-  - { command: node.add, params: { type: frame, parent: $prog.id, name: Track, props: { layout: horizontal, gap: 6, fill: "none", sizingH: fill, sizingV: hug } }, as: track }
-  - { command: node.add, params: { type: rectangle, parent: $track.id, name: Step 1, width: 100, height: 6, props: { cornerRadius: 3, fill: "#1f4d3a", sizingH: fill } }, as: n47 }
-  - { command: node.add, params: { type: rectangle, parent: $track.id, name: Step 2, width: 100, height: 6, props: { cornerRadius: 3, fill: "#1f4d3a", sizingH: fill } }, as: n48 }
-  - { command: node.add, params: { type: rectangle, parent: $track.id, name: Step 3, width: 100, height: 6, props: { cornerRadius: 3, fill: "#ddd1bf", sizingH: fill } } }
-  - { command: node.add, params: { type: frame, parent: $prog.id, name: Steps, props: { layout: horizontal, mainAlign: spaceBetween, fill: "none", sizingH: fill, sizingV: hug } }, as: steps }
-  - { command: text.add, params: { text: Received, x: 0, y: 0, parent: $steps.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 12, fills: ["#6b6259"] } } }
-  - { command: text.add, params: { text: Preparing, x: 0, y: 0, parent: $steps.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, fills: ["#1f4d3a"] } }, as: n49 }
-  - { command: text.add, params: { text: Ready, x: 0, y: 0, parent: $steps.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 12, fills: ["#6b6259"] } } }
-  - { command: node.add, params: { type: frame, parent: $c.id, name: Receipt, props: { layout: vertical, gap: 12, padding: 20, cornerRadius: 20, fill: "#ffffff", sizingH: fill, sizingV: hug } }, as: card }
-  - { command: node.add, params: { type: frame, parent: $card.id, name: Order, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: rc1 }
-  - { command: text.add, params: { text: Order, x: 0, y: 0, parent: $rc1.id, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 14, fills: ["#6b6259"] } } }
-  - { command: text.add, params: { text: No. 042, x: 0, y: 0, parent: $rc1.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: ["#26221f"] } }, as: n50 }
-  - { command: node.add, params: { type: frame, parent: $card.id, name: Pick-up, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: rc2 }
-  - { command: text.add, params: { text: Pick-up, x: 0, y: 0, parent: $rc2.id, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 14, fills: ["#6b6259"] } } }
-  - { command: text.add, params: { text: "Sat 13 March, 8:15", x: 0, y: 0, parent: $rc2.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: ["#26221f"] } }, as: n51 }
-  - { command: node.add, params: { type: rectangle, parent: $card.id, name: Divider, width: 310, height: 1, props: { fill: "#eee5d7", sizingH: fill } } }
-  - { command: node.add, params: { type: frame, parent: $card.id, name: "1 × Flat white", props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: rc3 }
-  - { command: text.add, params: { text: "1 × Flat white", x: 0, y: 0, parent: $rc3.id, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 14, fills: ["#6b6259"] } } }
-  - { command: text.add, params: { text: $$4.50, x: 0, y: 0, parent: $rc3.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: ["#26221f"] } }, as: n52 }
-  - { command: node.add, params: { type: frame, parent: $card.id, name: "1 × Cardamom bun", props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: rc4 }
-  - { command: text.add, params: { text: "1 × Cardamom bun", x: 0, y: 0, parent: $rc4.id, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 14, fills: ["#6b6259"] } } }
-  - { command: text.add, params: { text: Free, x: 0, y: 0, parent: $rc4.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: ["#1f4d3a"] } }, as: n53 }
-  - { command: node.add, params: { type: rectangle, parent: $card.id, name: Divider, width: 310, height: 1, props: { fill: "#eee5d7", sizingH: fill } } }
-  - { command: node.add, params: { type: frame, parent: $card.id, name: Total, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: rc5 }
-  - { command: text.add, params: { text: Total, x: 0, y: 0, parent: $rc5.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 16, fills: ["#26221f"] } }, as: n54 }
-  - { command: text.add, params: { text: $$4.50, x: 0, y: 0, parent: $rc5.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 16, fills: ["#26221f"] } }, as: n55 }
+  - { command: node.add, params: { kind: frame, parent: $s3.id, name: Content, x: 20, y: 84, width: 350, props: { layout: vertical, gap: 12, crossAlign: center, fill: "none", sizingV: hug } }, as: c }
+  - { command: node.add, params: { kind: frame, parent: $c.id, name: Badge, width: 112, height: 112, props: { fill: "none" } }, as: badge }
+  - { command: node.add, params: { kind: ellipse, parent: $badge.id, name: Halo, x: 0, y: 0, width: 112, height: 112, props: { fill: { rgb: "#e0a43a" }, opacity: 0.3 } }, as: n42 }
+  - { command: node.add, params: { kind: ellipse, parent: $badge.id, name: Disc, x: 14, y: 14, width: 84, height: 84, props: { fill: { rgb: "#1f4d3a" } } }, as: n43 }
+  - { command: node.add, params: { kind: vector, parent: $badge.id, name: Check, x: 38, y: 44, path: M0 12 L12 24 L36 0, props: { stroke: { rgb: "#f4ecdf" }, strokeWeight: 5, strokeCap: round, strokeJoin: round, fill: "none" } }, as: check }
+  - { command: text.add, params: { text: ORDER CONFIRMED, x: 0, y: 0, parent: $c.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, fills: [{ rgb: "#1f4d3a" }], letterSpacing: "8%" } }, as: n44 }
+  - { command: text.add, params: { text: "Ready at 8:15", x: 0, y: 0, parent: $c.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 36, fills: [{ rgb: "#26221f" }], letterSpacing: "-2%" } }, as: n45 }
+  - { command: text.add, params: { text: "Tom is making your flat white. Pick it up at the counter, 14 Marlow Street.", x: 0, y: 0, parent: $c.id, width: 350, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 15, fills: [{ rgb: "#6b6259" }], textAutoResize: height, sizingH: fill, lineHeight: "150%", textAlign: center } }, as: n46 }
+  - { command: node.add, params: { kind: frame, parent: $c.id, name: Progress, props: { layout: vertical, gap: 8, padding: [6, 0, 6, 0], fill: "none", sizingH: fill, sizingV: hug } }, as: prog }
+  - { command: node.add, params: { kind: frame, parent: $prog.id, name: Track, props: { layout: horizontal, gap: 6, fill: "none", sizingH: fill, sizingV: hug } }, as: track }
+  - { command: node.add, params: { kind: rectangle, parent: $track.id, name: Step 1, width: 100, height: 6, props: { cornerRadius: 3, fill: { rgb: "#1f4d3a" }, sizingH: fill } }, as: n47 }
+  - { command: node.add, params: { kind: rectangle, parent: $track.id, name: Step 2, width: 100, height: 6, props: { cornerRadius: 3, fill: { rgb: "#1f4d3a" }, sizingH: fill } }, as: n48 }
+  - { command: node.add, params: { kind: rectangle, parent: $track.id, name: Step 3, width: 100, height: 6, props: { cornerRadius: 3, fill: { rgb: "#ddd1bf" }, sizingH: fill } } }
+  - { command: node.add, params: { kind: frame, parent: $prog.id, name: Steps, props: { layout: horizontal, mainAlign: spaceBetween, fill: "none", sizingH: fill, sizingV: hug } }, as: steps }
+  - { command: text.add, params: { text: Received, x: 0, y: 0, parent: $steps.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 12, fills: [{ rgb: "#6b6259" }] } } }
+  - { command: text.add, params: { text: Preparing, x: 0, y: 0, parent: $steps.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 12, fills: [{ rgb: "#1f4d3a" }] } }, as: n49 }
+  - { command: text.add, params: { text: Ready, x: 0, y: 0, parent: $steps.id, props: { fontFamily: Inter, fontStyle: Medium, fontSize: 12, fills: [{ rgb: "#6b6259" }] } } }
+  - { command: node.add, params: { kind: frame, parent: $c.id, name: Receipt, props: { layout: vertical, gap: 12, padding: 20, cornerRadius: 20, fill: { rgb: "#ffffff" }, sizingH: fill, sizingV: hug } }, as: card }
+  - { command: node.add, params: { kind: frame, parent: $card.id, name: Order, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: rc1 }
+  - { command: text.add, params: { text: Order, x: 0, y: 0, parent: $rc1.id, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 14, fills: [{ rgb: "#6b6259" }] } } }
+  - { command: text.add, params: { text: No. 042, x: 0, y: 0, parent: $rc1.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: [{ rgb: "#26221f" }] } }, as: n50 }
+  - { command: node.add, params: { kind: frame, parent: $card.id, name: Pick-up, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: rc2 }
+  - { command: text.add, params: { text: Pick-up, x: 0, y: 0, parent: $rc2.id, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 14, fills: [{ rgb: "#6b6259" }] } } }
+  - { command: text.add, params: { text: "Sat 13 March, 8:15", x: 0, y: 0, parent: $rc2.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: [{ rgb: "#26221f" }] } }, as: n51 }
+  - { command: node.add, params: { kind: rectangle, parent: $card.id, name: Divider, width: 310, height: 1, props: { fill: { rgb: "#eee5d7" }, sizingH: fill } } }
+  - { command: node.add, params: { kind: frame, parent: $card.id, name: "1 × Flat white", props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: rc3 }
+  - { command: text.add, params: { text: "1 × Flat white", x: 0, y: 0, parent: $rc3.id, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 14, fills: [{ rgb: "#6b6259" }] } } }
+  - { command: text.add, params: { text: $$4.50, x: 0, y: 0, parent: $rc3.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: [{ rgb: "#26221f" }] } }, as: n52 }
+  - { command: node.add, params: { kind: frame, parent: $card.id, name: "1 × Cardamom bun", props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: rc4 }
+  - { command: text.add, params: { text: "1 × Cardamom bun", x: 0, y: 0, parent: $rc4.id, props: { fontFamily: Inter, fontStyle: Regular, fontSize: 14, fills: [{ rgb: "#6b6259" }] } } }
+  - { command: text.add, params: { text: Free, x: 0, y: 0, parent: $rc4.id, props: { fontFamily: Inter, fontStyle: Semi Bold, fontSize: 14, fills: [{ rgb: "#1f4d3a" }] } }, as: n53 }
+  - { command: node.add, params: { kind: rectangle, parent: $card.id, name: Divider, width: 310, height: 1, props: { fill: { rgb: "#eee5d7" }, sizingH: fill } } }
+  - { command: node.add, params: { kind: frame, parent: $card.id, name: Total, props: { layout: horizontal, mainAlign: spaceBetween, crossAlign: center, fill: "none", sizingH: fill, sizingV: hug } }, as: rc5 }
+  - { command: text.add, params: { text: Total, x: 0, y: 0, parent: $rc5.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 16, fills: [{ rgb: "#26221f" }] } }, as: n54 }
+  - { command: text.add, params: { text: $$4.50, x: 0, y: 0, parent: $rc5.id, props: { fontFamily: Inter, fontStyle: Bold, fontSize: 16, fills: [{ rgb: "#26221f" }] } }, as: n55 }
   - { command: instance.add, params: { component: $button.id, parent: $s3.id, x: 20, y: 672 }, as: backBtn }
   - { command: node.set, params: { ids: [$backBtn.id], props: { width: 350, sizingH: fixed, name: Back to menu } } }
   - { command: node.get, params: { id: $backBtn.id }, as: backBtnNode }
@@ -265,10 +265,10 @@ steps:
   - { command: style.apply, params: { ids: [$n29.id, $n38.id, $n39.id, $n44.id], style: Overline } }
 
   # Prototype: Menu -> Item detail -> Order confirmed, and back
-  - { command: proto.interaction.add, params: { id: $r2.id, trigger: { type: onClick }, action: { type: navigate, dest: $s2.id }, transition: { type: push, direction: left }, durationMs: 300, easing: easeOut } }
-  - { command: proto.interaction.add, params: { id: $back.id, trigger: { type: onClick }, action: { type: navigate, dest: $initial.selection.0 }, transition: { type: push, direction: right }, durationMs: 300, easing: easeOut } }
-  - { command: proto.interaction.add, params: { id: $addBtn.id, trigger: { type: onClick }, action: { type: navigate, dest: $s3.id }, transition: { type: push, direction: left }, durationMs: 300, easing: easeOut } }
-  - { command: proto.interaction.add, params: { id: $backBtn.id, trigger: { type: onClick }, action: { type: navigate, dest: $initial.selection.0 }, transition: { type: dissolve }, durationMs: 250 } }
+  - { command: proto.interaction.add, params: { id: $r2.id, trigger: { kind: onClick }, action: { kind: navigate, dest: $s2.id }, transition: { kind: push, direction: left }, duration: 300, easing: easeOut } }
+  - { command: proto.interaction.add, params: { id: $back.id, trigger: { kind: onClick }, action: { kind: navigate, dest: $initial.selection.0 }, transition: { kind: push, direction: right }, duration: 300, easing: easeOut } }
+  - { command: proto.interaction.add, params: { id: $addBtn.id, trigger: { kind: onClick }, action: { kind: navigate, dest: $s3.id }, transition: { kind: push, direction: left }, duration: 300, easing: easeOut } }
+  - { command: proto.interaction.add, params: { id: $backBtn.id, trigger: { kind: onClick }, action: { kind: navigate, dest: $initial.selection.0 }, transition: { kind: dissolve }, duration: 250 } }
   - { command: proto.flow.add, params: { start: $initial.selection.0, name: Order ahead } }
   - { command: proto.settings, params: { device: iPhone 14 } }
 preview: { target: { pageId: 1 } }

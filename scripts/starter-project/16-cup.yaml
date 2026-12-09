@@ -9,36 +9,36 @@ steps:
   - { command: render.set, params: { width: 1920, height: 1080, view: agx } }
 
   # The set: a warm oak table top against a cream wall.
-  - { command: object.addBackdrop, params: { name: Studio Wall, width: 40, depth: 10, height: 10, radius: 0.3, segments: 12, location: [0, -2, -0.5] } }
+  - { command: object.addBackdrop, params: { name: Studio Wall, width: 40, depth: 10, height: 10, radius: 0.3, segments: 12, location: [0, -6, -1.5], scale: [3, 3, 3] } }
   - { command: material.new, params: { name: Wall, baseColor: "#f4ecdf", roughness: 0.9, assign: false } }
   - { command: material.assign, params: { material: Wall, objects: [Studio Wall] } }
-  - { command: object.addGrid, params: { name: Table Top, size: 14, xSubdivisions: 28, ySubdivisions: 28, location: [0, -1.5, 0] } }
+  - { command: object.addGrid, params: { name: Table Top, size: 14, xSubdivisions: 28, ySubdivisions: 28, location: [0, -4.5, 0], scale: [3, 3, 3] } }
   - { command: material.new, params: { name: Table, baseColor: "#cdb79c", roughness: 0.5, assign: false } }
   - { command: material.assign, params: { material: Table, objects: [Table Top] } }
 
   # The saucer: a lathed profile with a well for the cup, given thickness.
-  - { command: object.addCurveBezier, params: { name: Saucer, location: [0, 0, 0.005] } }
+  - { command: object.addCurveBezier, params: { name: Saucer, location: [0, 0, 0.015], scale: [3, 3, 3] } }
   - { command: curve.setSplines, params: { object: Saucer, splines: [{ type: poly, points: [{ co: [0, 0, 0] }, { co: [0.34, 0, 0] }, { co: [0.4, 0, 0.012] }, { co: [0.72, 0, 0.05] }, { co: [0.98, 0, 0.1] }, { co: [1.06, 0, 0.125] }] }] } }
   - { command: object.convertToMesh, params: { objects: [Saucer] } }
   - { command: modifier.add, params: { object: Saucer, kind: screw, angle: 360, steps: 96, axis: z } }
   - { command: modifier.add, params: { object: Saucer, kind: solidify, thickness: 0.04, offset: 1 } }
 
   # The cup: a lathed profile hollowed inwards by Solidify.
-  - { command: object.addCurveBezier, params: { name: Cup, location: [0, 0, 0.045] } }
+  - { command: object.addCurveBezier, params: { name: Cup, location: [0, 0, 0.135], scale: [3, 3, 3] } }
   - { command: curve.setSplines, params: { object: Cup, splines: [{ type: poly, points: [{ co: [0, 0, 0.02] }, { co: [0.3, 0, 0.0] }, { co: [0.36, 0, 0.03] }, { co: [0.4, 0, 0.12] }, { co: [0.44, 0, 0.35] }, { co: [0.47, 0, 0.58] }, { co: [0.48, 0, 0.66] }] }] } }
   - { command: object.convertToMesh, params: { objects: [Cup] } }
   - { command: modifier.add, params: { object: Cup, kind: screw, angle: 360, steps: 96, axis: z } }
   - { command: modifier.add, params: { object: Cup, kind: solidify, thickness: 0.04, offset: 1 } }
 
   # The Lantern-green band: a short lathed ring just outside the cup's wall.
-  - { command: object.addCurveBezier, params: { name: Band, location: [0, 0, 0.045] } }
+  - { command: object.addCurveBezier, params: { name: Band, location: [0, 0, 0.135], scale: [3, 3, 3] } }
   - { command: curve.setSplines, params: { object: Band, splines: [{ type: poly, points: [{ co: [0.4471, 0, 0.39] }, { co: [0.4576, 0, 0.47] }] }] } }
   - { command: object.convertToMesh, params: { objects: [Band] } }
   - { command: modifier.add, params: { object: Band, kind: screw, angle: 360, steps: 96, axis: z } }
   - { command: modifier.add, params: { object: Band, kind: solidify, thickness: 0.01, offset: -1 } }
 
   # The handle: a torus loop, its inner half buried in the cup's wall.
-  - { command: object.addTorus, params: { name: Handle, majorRadius: 0.15, minorRadius: 0.032, majorSegments: 48, minorSegments: 16, location: [0.56, 0, 0.36], rotation: [90, 0, 0], scale: [1, 1.3, 1] } }
+  - { command: object.addTorus, params: { name: Handle, majorRadius: 0.15, minorRadius: 0.032, majorSegments: 48, minorSegments: 16, location: [1.68, 0, 1.08], rotation: [90, 0, 0], scale: [3, 3.9, 3] } }
   - { command: object.shadeSmooth, params: { objects: [Saucer, Cup, Band, Handle] } }
   - { command: material.new, params: { name: Porcelain, baseColor: "#f4ecdf", roughness: 0.12, assign: false } }
   - { command: material.assign, params: { material: Porcelain, objects: [Saucer, Cup, Handle] } }
@@ -46,19 +46,19 @@ steps:
   - { command: material.assign, params: { material: Lantern Green, objects: [Band] } }
 
   # The espresso: dark coffee meeting the inner wall, a lighter crema disc on top.
-  - { command: object.addCylinder, params: { name: Espresso, radius: 0.43, depth: 0.02, vertices: 96, location: [0, 0, 0.555] } }
+  - { command: object.addCylinder, params: { name: Espresso, radius: 0.43, depth: 0.02, vertices: 96, location: [0, 0, 1.665], scale: [3, 3, 3] } }
   - { command: material.new, params: { name: Coffee, baseColor: "#1c0e06", roughness: 0.15, assign: false } }
   - { command: material.assign, params: { material: Coffee, objects: [Espresso] } }
-  - { command: object.addCylinder, params: { name: Crema Top, radius: 0.37, depth: 0.012, vertices: 96, location: [0, 0, 0.566] } }
+  - { command: object.addCylinder, params: { name: Crema Top, radius: 0.37, depth: 0.012, vertices: 96, location: [0, 0, 1.698], scale: [3, 3, 3] } }
   - { command: modifier.add, params: { object: Crema Top, kind: bevel, width: 0.005, segments: 2 } }
   - { command: material.new, params: { name: Crema, baseColor: "#6a4a32", roughness: 0.35, assign: false } }
   - { command: material.assign, params: { material: Crema, objects: [Crema Top] } }
 
   # Two coffee beans on the table beside the saucer, each with its crease cut by a hidden box.
-  - { command: object.addUvSphere, params: { name: Bean 1, radius: 0.1, segments: 32, rings: 16, location: [-0.82, -0.98, 0.04], rotation: [0, 0, 20], scale: [1, 0.68, 0.45] } }
-  - { command: object.addUvSphere, params: { name: Bean 2, radius: 0.1, segments: 32, rings: 16, location: [-0.5, -1.22, 0.04], rotation: [0, 0, -45], scale: [1, 0.68, 0.45] } }
-  - { command: object.addCube, params: { name: Groove 1, size: 1, location: [-0.82, -0.98, 0.088], rotation: [0, 0, 20], scale: [0.26, 0.022, 0.05] } }
-  - { command: object.addCube, params: { name: Groove 2, size: 1, location: [-0.5, -1.22, 0.088], rotation: [0, 0, -45], scale: [0.26, 0.022, 0.05] } }
+  - { command: object.addUvSphere, params: { name: Bean 1, radius: 0.1, segments: 32, rings: 16, location: [-2.46, -2.94, 0.12], rotation: [0, 0, 20], scale: [3, 2.04, 1.35] } }
+  - { command: object.addUvSphere, params: { name: Bean 2, radius: 0.1, segments: 32, rings: 16, location: [-1.5, -3.66, 0.12], rotation: [0, 0, -45], scale: [3, 2.04, 1.35] } }
+  - { command: object.addCube, params: { name: Groove 1, size: 1, location: [-2.46, -2.94, 0.264], rotation: [0, 0, 20], scale: [0.78, 0.066, 0.15] } }
+  - { command: object.addCube, params: { name: Groove 2, size: 1, location: [-1.5, -3.66, 0.264], rotation: [0, 0, -45], scale: [0.78, 0.066, 0.15] } }
   - { command: modifier.add, params: { object: Bean 1, kind: boolean, operation: difference, operand: Groove 1 } }
   - { command: modifier.add, params: { object: Bean 2, kind: boolean, operation: difference, operand: Groove 2 } }
   - { command: object.hide, params: { objects: [Groove 1, Groove 2] } }
@@ -67,15 +67,15 @@ steps:
   - { command: material.assign, params: { material: Roasted Bean, objects: [Bean 1, Bean 2] } }
 
   # Camera: a three-quarter product angle focused on the cup (depth of field in path-traced renders).
-  - { command: object.transform, params: { objects: [Camera], location: [3.6, -5.6, 3.0] } }
-  - { command: object.lookAt, params: { object: Camera, target: [0.12, -0.3, 0.3] } }
+  - { command: object.transform, params: { objects: [Camera], location: [10.8, -16.8, 9] } }
+  - { command: object.lookAt, params: { object: Camera, target: [0.36, -0.9, 0.9] } }
   - { command: camera.set, params: { object: Camera, lens: 68, dof: { enabled: true, focusObject: Cup, fStop: 4 } } }
 
   # Three-point light: a warm key, a cool fill, a rim from behind.
   - { command: light.studio, params: { target: Cup, preset: product } }
   - { command: light.set, params: { object: Key Light, color: "#ffe0bc", power: 380 } }
-  - { command: object.transform, params: { objects: [Fill Light], location: [3.4, -2.6, 2.6] } }
-  - { command: object.lookAt, params: { object: Fill Light, target: [0, 0, 0.35] } }
+  - { command: object.transform, params: { objects: [Fill Light], location: [10.2, -7.8, 7.8] } }
+  - { command: object.lookAt, params: { object: Fill Light, target: [0, 0, 1.05] } }
   - { command: light.set, params: { object: Fill Light, color: "#c9dcff" } }
   - { command: world.set, params: { color: "#efe4d4", strength: 0.5 } }
   - { command: render.set, params: { ao: false, exposure: 0.15 } }

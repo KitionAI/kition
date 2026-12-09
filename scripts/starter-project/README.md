@@ -13,6 +13,19 @@ node scripts/build-starter-project.mjs                      # every file
 node scripts/build-starter-project.mjs 05-budget --previews /tmp/previews
 ```
 
+`Espresso cup.kscene` is the exception: a `.kscene` names its meshes by asset references and holds
+no mesh bytes, and the file `kition mcp` saves leaves them with the process that made them, so the
+editor would open a scene with no meshes. The sample is a **package** instead (the meshes beside
+the content, `assets/<sha256>`, which the editor reads when it opens the file): the steps of
+`16-cup.yaml` run in order on `kition_scene_kit::SceneDocument::create("Espresso cup.kscene",
+1920, 1080)` and the result is written with `save_package()`, as the kit's conformance example
+writes its fixtures. Check that the file has `assets/` entries (`unzip -l`) before shipping it.
+
+The editors open a file at their own first view, not at the preview's: Design and Board fit the
+content, and Scene looks at the origin from 11 m away. Every object of the cup's set is placed
+and scaled three times larger (the saucer is about 6.4 units across) so that first view shows the
+cup on its saucer.
+
 ## The story (every file agrees with this)
 
 | | |
