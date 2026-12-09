@@ -392,6 +392,8 @@ mod tests {
         std::fs::write(dir.join("media/a.bin"), b"A").unwrap();
         std::fs::write(dir.join(".hidden/x"), b"X").unwrap();
         std::fs::write(outside.join("x"), b"X").unwrap();
+        // A link out of the lent files is added on unix only, where the test can make one.
+        #[cfg_attr(not(unix), allow(unused_mut))]
         let mut pairs = vec![("../x", "../nothing"), (".hidden/x", ".hidden/nothing"), ("media/.hidden-x", "media/.nothing")];
         std::fs::write(dir.join("media/.hidden-x"), b"X").unwrap();
         #[cfg(unix)]

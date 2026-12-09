@@ -21,8 +21,9 @@ import { execFileSync } from 'node:child_process'
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // kition-sdk with the 0.2.0 kits' manifests (crates/kition-kits/tests/fixtures/kits/): its Rust
-// sources and protocol schemas are those of bef6e5c, which @kitionstage/sdk@0.2.0-stage.23 was built from.
-const revision = '90d57380425d02e644fdd1a87544c65aa00d8eaf'
+// sources and protocol schemas are those of bef6e5c, which @kitionstage/sdk@0.2.0-stage.23 was built
+// from, but for one test of kition-kit that now builds on Windows.
+const revision = '8f430056b1e5d378ca5fa214493907824d5500a8'
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
