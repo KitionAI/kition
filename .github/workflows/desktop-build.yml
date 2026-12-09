@@ -216,7 +216,20 @@ jobs:
           KITION_UPDATER_PUBKEY: ${{ inputs.updater && vars.KITION_UPDATER_PUBKEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ inputs.updater && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ inputs.updater && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-        run: pnpm run dist:desktop -- --target ${{ matrix.triple }}
+        # codesign asks Apple's timestamp service for every file it signs. When the service does not
+        # answer, the bundle fails after the compile; another try reuses the compiled app.
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if pnpm run dist:desktop -- --target ${{ matrix.triple }}; then
+              exit 0
+            fi
+            if [[ "$RUNNER_OS" != "macOS" || "$attempt" == 3 ]]; then
+              exit 1
+            fi
+            echo "::warning::the installer build failed (attempt $attempt); trying again in 60 seconds"
+            sleep 60
+          done
 
       - name: Verify installers
         shell: bash
