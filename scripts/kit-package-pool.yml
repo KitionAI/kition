@@ -9,7 +9,7 @@ name: package
 # finds the run by its name.
 #
 # `publish` is false unless asked for: a dry run builds and checks every package and publishes
-# nothing (no npm token needed). A real run publishes with the secret NPM_TOKEN and without npm
+# nothing (it is given no npm token). A real run publishes with the secret NPM_TOKEN and without npm
 # provenance: npm accepts provenance only from the repository package.json names
 # (KitionAI/kition-<kit>), and this run is in another repository. Never cancelled by a newer
 # dispatch: a publish is never cut short.
@@ -58,4 +58,5 @@ jobs:
       publish: ${{ inputs.publish }}
       provenance: false
     secrets:
-      NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # A dry run gets no token at all: even a publish step that ran could not publish.
+      NPM_TOKEN: ${{ inputs.publish && secrets.NPM_TOKEN || '' }}
