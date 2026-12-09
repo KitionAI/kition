@@ -502,7 +502,12 @@ jobs:
           fi
           node kition-sdk/tools/kit-handshake.mjs --record "$out"
           node kition/scripts/kit-package-build.mjs check --kit "$KIT" --platform "$PLATFORM" --dir "$out"
-          folder=$(node kition-sdk/tools/kit-npm-package.mjs headless --dir "$out" --platform "$PLATFORM" --out headless/npm --commit "$KIT_COMMIT" --repository "$KIT_REPOSITORY")
+          # A kit at level agent-ready or agent-ready-complete: its agent/checks.json and
+          # agent/guide.md from the kit repository (KHP K17; --agent). A basic kit's package keeps
+          # only kit.json and the executable.
+          agent=""
+          case "$(node -p "require('./kition-$KIT/kit.json').level ?? 'basic'")" in agent-ready*) agent="kition-$KIT" ;; esac
+          folder=$(node kition-sdk/tools/kit-npm-package.mjs headless --dir "$out" --platform "$PLATFORM" --out headless/npm --commit "$KIT_COMMIT" --repository "$KIT_REPOSITORY" ${agent:+--agent "$agent"})
           # The folder's name by Node, which reads a Windows path too.
           name=$(node -e 'console.log(require("path").basename(process.argv[1]))' "$folder")
           tar -cf "headless/kit-$KIT-$PLATFORM.tar" -C headless/npm "$name"

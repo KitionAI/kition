@@ -15,7 +15,9 @@
 // problem): its package.json names the package, the version, the kit's repository and the commit
 // (`kition.build.commit`); a headless folder holds exactly README.md, kit.json (the kit's kit.json
 // at the commit, byte for byte), package.json and the executable, which is an executable of the
-// platform (Mach-O, ELF or PE of its CPU, read from the file's header).
+// platform (Mach-O, ELF or PE of its CPU, read from the file's header); for a kit at level
+// agent-ready or agent-ready-complete also agent/checks.json and agent/guide.md (when the kit has
+// it), byte for byte the kit's files beside its kit.json (KHP K17).
 //
 // `find` looks at the pools of --pools (default scripts/kit-ci-pools.json) for successful dry runs of
 // exactly that kit and commit, newest first, and takes the first whose artifacts hold every
@@ -148,12 +150,25 @@ export function checkUi({ manifest, kit, version, commit, repository, scope }) {
 
 export function checkHeadless({ dir, kit, platform, version, commit, repository, scope, kitJson }) {
   const exe = `kition-${kit}${platform.startsWith('win32-') ? '.exe' : ''}`
+  // A kit at level agent-ready or agent-ready-complete also has the folder agent/ with the kit's
+  // agent/checks.json and agent/guide.md (KHP K17), as the workflow writes it (--agent).
+  const kitRepo = path.dirname(kitJson)
+  const level = JSON.parse(fs.readFileSync(kitJson, 'utf8')).level ?? 'basic'
+  const agentFiles = level.startsWith('agent-ready') ? ['checks.json', 'guide.md'].filter((name) => fs.statSync(path.join(kitRepo, 'agent', name), { throwIfNoEntry: false })?.isFile()) : []
+  if (level.startsWith('agent-ready') && !agentFiles.includes('checks.json')) return [`${kitRepo} is at level ${level} but has no agent/checks.json (KHP K17)`]
   const files = fs.readdirSync(dir).sort()
-  const expected = ['README.md', 'kit.json', exe, 'package.json'].sort()
+  const expected = ['README.md', 'kit.json', exe, 'package.json', ...(agentFiles.length ? ['agent'] : [])].sort()
   if (JSON.stringify(files) !== JSON.stringify(expected)) return [`${dir} holds ${files.join(', ')}, not ${expected.join(', ')}`]
+  if (agentFiles.length) {
+    const held = fs.readdirSync(path.join(dir, 'agent')).sort()
+    if (JSON.stringify(held) !== JSON.stringify(agentFiles)) return [`${dir}/agent holds ${held.join(', ')}, not ${agentFiles.join(', ')}`]
+  }
   const manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'))
   const problems = checkPackageJson(manifest, { name: `${scope}/${kit}-${platform}`, version, commit, repository, role: 'headless', platform })
   if (!fs.readFileSync(path.join(dir, 'kit.json')).equals(fs.readFileSync(kitJson))) problems.push(`its kit.json is not ${kitJson}`)
+  for (const name of agentFiles) {
+    if (!fs.readFileSync(path.join(dir, 'agent', name)).equals(fs.readFileSync(path.join(kitRepo, 'agent', name)))) problems.push(`its agent/${name} is not ${path.join(kitRepo, 'agent', name)}`)
+  }
   const format = executableFormat(fs.readFileSync(path.join(dir, exe)))
   if (format !== PLATFORM_FORMATS[platform]) problems.push(`${exe} is ${format}, not ${PLATFORM_FORMATS[platform]}`)
   if (!platform.startsWith('win32-') && process.platform !== 'win32' && !(fs.statSync(path.join(dir, exe)).mode & 0o111)) problems.push(`${exe} is not executable`)
