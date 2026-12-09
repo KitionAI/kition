@@ -14,12 +14,15 @@ vi.mock('@/services/desktop', () => ({
 }))
 
 import { queryKeys } from './queryKeys'
+import { installKitsWithAnOutline } from '@/test/kitWithOutline'
 import {
   installWorkspaceInvalidation,
   invalidateForWorkspaceChange,
   setInvalidationWorkspaceRoot,
   WORKSPACE_RELOAD_EVENT,
 } from './invalidation'
+
+installKitsWithAnOutline()
 
 const ROOT = '/workspace/demo'
 

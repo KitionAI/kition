@@ -42,7 +42,7 @@ describe('PDFs made by the kits of this build', () => {
     const pdf = await convertToPdf('talks/Deck.pptx', new ArrayBuffer(4), 'kit.pdf')
     expect(new TextDecoder().decode(pdf)).toBe('%PDF-1.7 deck')
     expect(engine.opened).toEqual([{ kit: 'kit.slide', name: 'Deck.pptx' }])
-    expect(engine.executed).toEqual([{ command: 'file.exportBytes', params: { slide: 0, format: 'pdf' } }])
+    expect(engine.executed).toEqual([{ command: 'file.export', params: { format: 'pdf' } }])
     engine.answer = JSON.stringify({ data: btoa('not a pdf') })
     await expect(convertToPdf('a.docx', new ArrayBuffer(4))).rejects.toThrow(/no PDF/)
     await expect(convertToPdf('a.unknownext', new ArrayBuffer(4))).rejects.toThrow(/no kit/)

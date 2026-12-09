@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { KitsOutlineItem } from '@/api/kits'
 import { kitExtensions, kitEditingExtension } from '@/lib/kitCatalog'
 import type { WorkspaceTreeNode } from '@/features/workspace/lib/workspace'
+import { installKitsWithAnOutline } from '@/test/kitWithOutline'
 import { expandedOutlineFiles, kitPartPath, parseKitPartPath, withOutlineChildren } from './kitOutlineChildren'
+
+installKitsWithAnOutline()
 
 function file(path: string, children: WorkspaceTreeNode[] = [], folderPath?: string): WorkspaceTreeNode {
   const name = path.split('/').pop()!
@@ -10,7 +13,7 @@ function file(path: string, children: WorkspaceTreeNode[] = [], folderPath?: str
 }
 
 // An extension of a kit whose manifest names an outline command, and one of a kit without one
-// (the manifests the test setup installs): the test names no kit.
+// (the manifests installKitsWithAnOutline installs): the test names no kit.
 const outlined = kitExtensions().find((extension) => kitEditingExtension(extension)?.outline)
 const plain = kitExtensions().find((extension) => kitEditingExtension(extension) && !kitEditingExtension(extension)?.outline)
 
@@ -21,7 +24,7 @@ const parts: KitsOutlineItem[] = [
 
 describe('a file’s outline in the tree', () => {
   it('has a kit with an outline and a kit without one to test with', () => {
-    expect(outlined, 'a shipped kit declares an outline').toBeTruthy()
+    expect(outlined, 'a kit declares an outline').toBeTruthy()
     expect(plain, 'a shipped kit declares none').toBeTruthy()
   })
 
