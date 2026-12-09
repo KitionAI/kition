@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/integer_paths.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 use kition_kdm::{
     ActorId, DocId, Origin, Replica, Schema, Tx,
     batch::{self, BatchError, BatchTarget, ReplicaTarget, ValueLimits},

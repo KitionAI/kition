@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/reproducible_ids.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! A document created by the same steps in a reproducible build (the `reproducible-ids` feature,
 //! which this crate's tests enable, and `KITION_REPRODUCIBLE_IDS` set, as a showcase sample or a
 //! gating test is built) saves the same bytes: new document ids, actors and object ids are counted

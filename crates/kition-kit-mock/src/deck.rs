@@ -865,9 +865,13 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
                 .map_err(kdm)?;
             Ok(None)
         }
-        "shape.text" | "shape.color" => {
+        "shape.text" | "shape.color" | "shape.shade" => {
             let (shape, _, _) = shape(replica, &text("id")?)?;
-            let (field, value) = if command == "shape.text" { ("text", text("text")?) } else { ("color", text("color")?) };
+            let (field, value) = match command {
+                "shape.text" => ("text", text("text")?),
+                "shape.color" => ("color", text("color")?),
+                _ => ("color", text("shade")?),
+            };
             separators(field, &value)?;
             replica.transact(origin, |tx| tx.set(&shape, field, json!(value))).map_err(kdm)?;
             Ok(None)
@@ -978,6 +982,11 @@ pub fn commands() -> Vec<(&'static str, &'static str, Value)> {
     let mut commands = vec![
         ("shape.text", "Sets the text of a shape by its `id` (`shape:<number>`).", on_shape(json!({ "text": { "type": "string" } }))),
         ("shape.color", "Sets the colour of a shape by its `id`.", on_shape(json!({ "color": { "type": "string" } }))),
+        (
+            "shape.shade",
+            "Sets the colour of a shape by its `id` to one of the deck's shades, `light` or `dark`.",
+            on_shape(json!({ "shade": { "enum": ["light", "dark"] } })),
+        ),
         ("shape.delete", "Deletes a shape by its `id`.", on_shape(json!({}))),
         ("shape.move", "Moves a shape to the end of the slide `slideId`.", on_shape(json!({ "slideId": { "type": "integer" } }))),
         (

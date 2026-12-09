@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.board",
   "name": "Board",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -37,13 +37,22 @@
     { "extension": "pdf", "mime": "application/pdf", "command": "file.export" }
   ],
   "capabilities": ["kdm"],
+  "common": "1.0",
   "ui": {
     "mode": "embedded",
     "entry": "ui/index.html",
-    "menus": ["Edit", "Insert", "Arrange", "View"],
+    "menus": ["File", "Edit", "Insert", "Arrange", "Page", "View"],
     "layout": "canvas",
     "brand": { "light": "#966e00", "dark": "#ffd04d" },
-    "display": "menus"
+    "display": "menus",
+    "keys": [
+      "V", "H", "R", "N", "M", "T", "A", "P", "L", "E", "F", "Q", "?",
+      "Escape", "Space", "Delete", "Backspace", "Tab", "Enter", "Shift+Enter", "Cmd+Enter",
+      "ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown",
+      "Shift+ArrowLeft", "Shift+ArrowUp", "Shift+ArrowRight", "Shift+ArrowDown",
+      "Cmd+C", "Cmd+X", "Cmd+V", "Cmd+A", "Cmd+D", "Cmd+G", "Cmd+Shift+G",
+      "Cmd+B", "Cmd+I", "Cmd+K", "Shift+0", "Shift+1", "Shift+2"
+    ]
   },
   "agent": {
     "prefix": "board",
@@ -89,10 +98,15 @@
       "returns": "string",
       "description": "The engine's line layout: { texts: [{ text, size?, weight?, family?, maxWidth? }] } -> { results: [{ lines, width, height }], fontEpoch }"
     },
-    "blob": {
-      "params": ["hash: string"],
-      "returns": "Uint8Array",
-      "description": "A picture's bytes by blob hash; empty while the board does not hold them"
+    "wantedPictures": {
+      "params": [],
+      "returns": "string",
+      "description": "The asset references (kition-asset:<sha256>) of the shown pictures whose bytes the engine was not given, as a JSON list"
+    },
+    "addPicture": {
+      "params": ["reference: string", "bytes: Uint8Array"],
+      "returns": "boolean",
+      "description": "Gives the engine a picture's bytes read from the host's asset store, for what it draws itself (minimap, thumbnails, exports); not an edit, never saved; refuses bytes that do not hash to the reference"
     }
   },
   "model": {
@@ -100,9 +114,11 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": ["structured", "rich-text"],
-    "leases": [],
-    "serverValidation": false
+    "leases": ["page", "object", "thread:{objectId}"],
+    "serverValidation": false,
+    "comments": {
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+    }
   },
   "objectModel": {
     "namespace": "Board"

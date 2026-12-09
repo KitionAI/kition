@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/tree_cascade.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! opt-in cascading deletes preserve the default child-first contract.
 use kition_kdm::batch::{self, ReplicaTarget};
 use kition_kdm::{ActorId, DocId, Replica, Schema};

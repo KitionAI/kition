@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/reread.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::expect_used)]
+#![allow(clippy::expect_used, clippy::result_large_err)]
 //! Two reads of a file compared across new object ids: objects are
 //! paired by tool id, by their place under paired holders, and by content, never by object id, so
 //! a file read again with every object id minted anew tells only what changed in it.

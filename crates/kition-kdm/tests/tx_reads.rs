@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/tx_reads.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Reads of map fields and of the objects of a type, on `Replica` and inside a transaction.
 
 use kition_kdm::{ActorId, DocId, KdmError, ObjectId, Replica};

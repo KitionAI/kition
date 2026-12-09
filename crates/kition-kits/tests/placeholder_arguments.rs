@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/placeholder_arguments.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Arguments a model fills in with placeholders (`given.rs`), from the DeepSeek Harness session
 //! of 2026-11-29, where an OpenAI Responses model sent every optional parameter of the unified
 //! tools: `basis: ""`, a `target` with every member the schema lists (`slide: 1` beside

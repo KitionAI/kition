@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/version_lock.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Version lock-step (host rule H11; Kit Process Protocol section 4): a kit executable whose
 //! `kit.initialize` reports a kit version other than the manifest of the package it serves is
 //! refused when it starts, with an error naming the executable, both versions, and what to do; the

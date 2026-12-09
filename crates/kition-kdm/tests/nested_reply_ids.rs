@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/nested_reply_ids.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 use kition_kdm::{Schema, diff::diff_states, tool_ids::ToolIds};
 use serde_json::json;
 

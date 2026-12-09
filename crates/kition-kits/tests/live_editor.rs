@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/live_editor.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! The live-editor path (C3b): a document open in its editor is edited through the Kit AI bridge,
 //! and the agent's tools answer as on the headless path.
 //!
@@ -222,6 +222,46 @@ impl Editor {
     async fn close(self) {
         self.kits.shutdown().await;
     }
+}
+
+#[tokio::test]
+async fn montage_returns_the_editable_layers_without_a_snapshot_or_an_unsolicited_picture() {
+    let writes = AtomicUsize::new(1);
+    let editor = Editor::open(
+        "motion",
+        &["changes"],
+        Box::new(move |tool, _| match tool {
+            "run" => {
+                writes.fetch_add(1, Ordering::SeqCst);
+                json!({"result":{"saved":false,"document":{"summary":"Three layers","details":"x".repeat(200_000)},
+            "completed":[{"command":"video.montage","changed":true,"result":{
+                "title":7,"captions":[{"layer":8,"text":"Go","start":1,"end":2}],"end":9}}]}})
+            }
+            "version" => json!({"result":{"version":writes.load(Ordering::SeqCst).to_string()}}),
+            "changes" => {
+                json!({"result":{"version":writes.load(Ordering::SeqCst).to_string(),"changes":{"created":[{"id":"layer:8","type":"Layer","fields":{"name":"Caption"}}],
+            "changed":[],"moved":[],"deleted":[]}}})
+            }
+            _ => json!({"result":{}}),
+        }),
+    );
+    let run = json!({"steps":[{"command":"video.montage","params":{"footage":42}}],"save":false});
+    let answer = editor.call("run", run.clone()).await.unwrap();
+    let receipt = &answer["completed"][0]["result"];
+    assert_eq!(receipt["captions"][0], json!({"layer":8,"text":"Go","start":1,"end":2}));
+    assert_eq!((&receipt["title"], &receipt["end"]), (&json!(7), &json!(9)));
+    assert!(answer["revision"].is_string());
+    assert!(answer.get("changes").is_none());
+    assert!(answer["document"].get("details").is_none());
+    assert!(answer.to_string().len() < 2048);
+    assert_eq!(editor.previews.load(Ordering::SeqCst), 0);
+    let mut detailed = run;
+    detailed["changes"] = json!("all");
+    detailed["preview"] = json!(true);
+    let answer = editor.call("run", detailed).await.unwrap();
+    assert!(answer["changes"]["created"].as_array().is_some_and(|items| items.len() == 1));
+    assert_eq!(editor.previews.load(Ordering::SeqCst), 1);
+    editor.close().await;
 }
 
 /// An answer that is the editor's error `{message, data}`.

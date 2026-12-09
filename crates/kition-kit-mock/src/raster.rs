@@ -15,7 +15,7 @@ fn root() -> ObjectId {
 }
 pub fn build(text: &str) -> Result<Replica, String> {
     let file: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    let fields = json!({"name":file["name"],"raw":file["pixels"],"tile":{"hash":file["hash"],"mime":"application/octet-stream","size":file["pixels"].as_array().unwrap().len()}});
+    let fields = json!({"name":file["name"],"raw":file["pixels"],"tile":{"asset":format!("kition-asset:{}",file["hash"].as_str().unwrap_or_default()),"mime":"application/octet-stream","size":file["pixels"].as_array().unwrap().len()}});
     Replica::create_with(
         Arc::new(Schema::parse(SCHEMA).map_err(|e| e.to_string())?),
         DocId::new(),
@@ -27,13 +27,18 @@ pub fn build(text: &str) -> Result<Replica, String> {
     .map_err(|e| e.to_string())
 }
 pub fn text_of(replica: &Replica) -> Result<String, String> {
-    Ok(json!({"name":replica.get(&root(),"name").map_err(|e|e.to_string())?,"pixels":replica.get(&root(),"raw").map_err(|e|e.to_string())?,"hash":replica.get(&root(),"tile").map_err(|e|e.to_string())?["hash"]}).to_string())
+    Ok(json!({"name":replica.get(&root(),"name").map_err(|e|e.to_string())?,"pixels":replica.get(&root(),"raw").map_err(|e|e.to_string())?,"hash":hash(replica)}).to_string())
 }
 pub fn pixels(replica: &Replica) -> Vec<u8> {
     replica.get(&root(), "raw").unwrap().as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u8).collect()
 }
+/// The hash the tile's asset reference names.
 pub fn hash(replica: &Replica) -> String {
-    replica.get(&root(), "tile").unwrap()["hash"].as_str().unwrap().to_owned()
+    hash_of(&replica.get(&root(), "tile").unwrap())
+}
+/// The hash a blob value (an asset reference) names; empty for anything else.
+pub fn hash_of(blob: &Value) -> String {
+    blob["asset"].as_str().and_then(kition_kdm::asset::asset_hash_of).unwrap_or_default().to_owned()
 }
 pub fn index(params: &Value) -> usize {
     params["pick"][1].as_u64().unwrap_or(0) as usize * 2 + params["pick"][0].as_u64().unwrap_or(0) as usize
@@ -56,7 +61,7 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
         replica
             .transact(origin, |tx| {
                 tx.set(&root(), "raw", pixels.clone())?;
-                tx.set(&root(), "tile", json!({"hash":hash,"mime":"application/octet-stream","size":pixels.as_array().map_or(0,Vec::len)}))
+                tx.set(&root(), "tile", json!({"asset":format!("kition-asset:{}",hash.as_str().unwrap_or_default()),"mime":"application/octet-stream","size":pixels.as_array().map_or(0,Vec::len)}))
             })
             .map_err(|e| e.to_string())?;
         return Ok(Edited { result: None, changed: true, selection: None });

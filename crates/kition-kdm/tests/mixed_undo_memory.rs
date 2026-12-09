@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/mixed_undo_memory.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Undo of a step older than a large write keeps memory bounded (case
 //! regressions/issue-kdm-mixed-undo-memory). A table's record created, then a whole column
 //! cleared, then both undone and the creation redone: on a page (4 GiB of WebAssembly memory)

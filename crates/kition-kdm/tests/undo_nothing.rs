@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/undo_nothing.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! An undo step whose changes come to nothing (Enter then Backspace in one typing group, a value
 //! written and written back) changes nothing when undone, so undo and redo pass over it: the same
 //! undo takes back the step before it, as Loro's undo did with its own steps before the replica

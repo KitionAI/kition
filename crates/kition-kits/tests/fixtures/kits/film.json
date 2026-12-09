@@ -2,9 +2,18 @@
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "1.0",
   "level": "basic",
+  "common": "1.0",
+  "commonOwn": [
+    { "command": "file.exportFrame", "reason": "Captures one Source or Program monitor frame at a chosen bit depth and can import the still into the project." },
+    { "command": "file.exportGraphicsTemplate", "reason": "Packages the graphic and its editable controls as a reusable motion graphics template." },
+    { "command": "file.exportSelectionProject", "reason": "Creates an editable Film project from selected Project panel items and their dependencies." }
+  ],
+  "commonExempt": [
+    { "rule": "CM-S2", "reason": "No one view zooms the document: each monitor zooms its own picture from its own zoom menu (Fit, 10% to 1600%), and the Timeline zooms time with its own zoom bar, the views CM-S2 lets keep their own controls; the frame's status-bar control would have no single target" }
+  ],
   "id": "kit.film",
   "name": "Film",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -21,7 +30,7 @@
       "extensions": [
         "kfilm"
       ],
-      "mime": "application/vnd.kition.film+json",
+      "mime": "application/vnd.kition.film+zip",
       "role": "edit"
     }
   ],
@@ -40,7 +49,82 @@
     {
       "extension": "mp4",
       "mime": "video/mp4",
-      "command": "file.exportMedia"
+      "command": "file.export"
+    },
+    {
+      "extension": "mov",
+      "mime": "video/quicktime",
+      "command": "file.export"
+    },
+    {
+      "extension": "mxf",
+      "mime": "application/mxf",
+      "command": "file.export"
+    },
+    {
+      "extension": "png",
+      "mime": "image/png",
+      "command": "file.export"
+    },
+    {
+      "extension": "tif",
+      "mime": "image/tiff",
+      "command": "file.export"
+    },
+    {
+      "extension": "bmp",
+      "mime": "image/bmp",
+      "command": "file.export"
+    },
+    {
+      "extension": "gif",
+      "mime": "image/gif",
+      "command": "file.export"
+    },
+    {
+      "extension": "wav",
+      "mime": "audio/wav",
+      "command": "file.export"
+    },
+    {
+      "extension": "aif",
+      "mime": "audio/aiff",
+      "command": "file.export"
+    },
+    {
+      "extension": "edl",
+      "mime": "text/plain",
+      "command": "file.export"
+    },
+    {
+      "extension": "xml",
+      "mime": "application/xml",
+      "command": "file.export"
+    },
+    {
+      "extension": "fcpxml",
+      "mime": "application/xml",
+      "command": "file.export"
+    },
+    {
+      "extension": "otio",
+      "mime": "application/json",
+      "command": "file.export"
+    },
+    {
+      "extension": "aaf",
+      "mime": "application/octet-stream",
+      "command": "file.export"
+    },
+    {
+      "extension": "omf",
+      "mime": "application/octet-stream",
+      "command": "file.export"
+    },
+    {
+      "extension": "ale",
+      "mime": "text/plain",
+      "command": "file.export"
     }
   ],
   "imports": [
@@ -107,7 +191,7 @@
         "drafts: string"
       ],
       "returns": "string",
-      "description": "An audio effect's curves as upstream's effect editors draw them, from the effect's own DSP at 48 kHz at the playhead. target is JSON {clip, index} (a clip effect) or {strip, slot} (a mixer insert; strip is A1, S1, Mix, or a track id); drafts is a JSON object of uncommitted values by parameter id (or empty). Answers JSON {effect, frequencies, responseDb, transferInputDb, transferDb}: the response at points (2-2048) frequencies log-spaced from 20 Hz to 20 kHz (responseDb null for an effect without one), and per band the output level at inputs from -60 to 0 dB in 0.5 dB steps (transferDb empty without dynamics; the dynamics rack has one band, the multiband compressor four). An unknown target, an effect without DSP, or a draft for a parameter the effect lacks is an error. It changes nothing."
+      "description": "An audio effect's curves as its editor draws them, from the effect's own DSP at 48 kHz at the playhead. target is JSON {clip, index} (a clip effect) or {strip, slot} (a mixer insert; strip is A1, S1, Mix, or a track id); drafts is a JSON object of uncommitted values by parameter id (or empty). Answers JSON {effect, frequencies, response, transferInput, transfer} (levels in dB): the response at points (2-2048) frequencies log-spaced from 20 Hz to 20 kHz (response null for an effect without one), and per band the output level at inputs from -60 to 0 dB in 0.5 dB steps (transfer empty without dynamics; the dynamics rack has one band, the multiband compressor four). An unknown target, an effect without DSP, or a draft for a parameter the effect lacks is an error. It changes nothing."
     },
     "itemFrame": {
       "params": [
@@ -180,7 +264,7 @@
         "command: string"
       ],
       "returns": "string",
-      "description": "What upstream's clip dialog for a command opens with, as JSON {params, info}, read from session state inspect() does not show. edit.pasteAttributes and edit.removeAttributes: the intrinsic attributes (motion, opacity, timeRemapping, volume, channelVolume, panner) checked by the kinds of clip copied or selected, every standard effect of those clips in effects (Paste also scaleTimes), and info {video, audio, effects: [[id, name]]}. clip.frameHoldOptions: enabled, holdOn, timecode (the first selected clip's held frame or source In at its media's rate), and holdFilters. clip.fieldOptions: reverseFieldDominance and processing. clip.nest: the next free nested sequence name. clip.makeSubclip: name, startFrame, endFrame of what would be subclipped and restrictTrims, info {fps}. clip.editSubclip: the Project selection's first subclip {item, startFrame, endFrame, restrictTrims, convertToMaster}, info {name, fps}. clip.audioChannels: the first selected item with audio {format, clips}, info {channels, items: true}, else {channels: [0, 1]}, info {channels: 2, items: false}. clip.setTimecode: timecode and tapeName. item.newOfflineFile: fileName, name, tapeName, description, video, audio, width, height, fps (the active sequence's), timecode, seconds. clip.editOffline: item, mediaName, tapeName, description, scene, shot, logNote. clip.synchronize and clip.mergeClips: items (the Project selection), name (Merge: \"<first> - Merged\"), method, ignoreHours, marker, offset, track, removeVideoAudio, info {names}. sequence.settings and sequence.new: the draft {tab, name, newSequence, video, audio, fpsNum, fpsDen, width, height, scaleMotion, dropFrame, mix, sampleRate, maxRenderQuality, workingSpace, wideGamut, autoToneMap} of the active sequence (New Sequence: the default settings, named as sequence.new names one), info {current (what the dialog compares with, and the name), par, previewCodec, maxBitDepth, audioDisplaySamples, timebases: [{num, den, label, dropFrame}], workingSpaces: [[id, label]]}. sequence.colorSettings: the active sequence's workingSpace, wideGamut, and autoToneMap, info {workingSpaces}. sequence.addTracks: one video and one audio (standard) track after the last ones and no submix (stereo), {video, videoAfter, audio, audioAfter, audioType, submix, submixAfter, submixType}, info {tracks: {video, audio, submix} (the active sequence's track names), current: {videoAfter, audioAfter, submixAfter}}. sequence.simplify: name \"<sequence> (Simplified)\" and the remove options (removeDisabled, removeEmptyTracks, closeGaps, moveClipsDown, removeVideoEffects, removeAudioEffects, removeText) and keep, info {current: {name}}. item.newColorMatte: color #000000, name, width and height (the active sequence's), seconds 5. project.matteColor: the one Color Matte selected in the Project panel {item, color}, info {current: {color}}; anything else selected is the error \"select one Color Matte\". edit.find: scope project, rows (the last project Find's rows, else blank Name/contains rows; at least two), matchAll true, caseSensitive false, in all; info {}. clip.automateToSequence: ordering sort, placement sequentially, method insert, overlapFrames 30, stillFrames 150, videoTransition and audioTransition true, ignoreAudio and ignoreVideo false; info {sequence} (the active sequence's name). file.projectSettings.general and project.ingestSettings: {tab (general or ingest, by the command), renderer, videoDisplay, audioDisplay, captureFormat, titleSafe, actionSafe, ingest {enabled, action, destination, preset}}; info {project (the project's name), ingest, renderers, videoDisplays, current (the same keys without the tab)}. Any other command is an error. Changes nothing."
+      "description": "What upstream's clip dialog for a command opens with, as JSON {params, info}, read from session state inspect() does not show. edit.pasteAttributes and edit.removeAttributes: the intrinsic attributes (motion, opacity, timeRemapping, volume, channelVolume, panner) checked by the kinds of clip copied or selected, every standard effect of those clips in effects (Paste also scaleTimes), and info {video, audio, effects: [[id, name]]}. clip.frameHoldOptions: enabled, holdOn, timecode (the first selected clip's held frame or source In at its media's rate), and holdFilters. clip.fieldOptions: reverseFieldDominance and processing. clip.nest: the next free nested sequence name. clip.makeSubclip: name, startFrame, endFrame of what would be subclipped and restrictTrims, info {fps}. clip.editSubclip: the Project selection's first subclip {item, startFrame, endFrame, restrictTrims, convertToMaster}, info {name, fps}. clip.audioChannels: the first selected item with audio {format, clips}, info {channels, items: true}, else {channels: [0, 1]}, info {channels: 2, items: false}. clip.setTimecode: timecode and tapeName. item.newOfflineFile: fileName, name, tapeName, description, video, audio, width, height, fps (the active sequence's), timecode, seconds. clip.editOffline: item, mediaName, tapeName, description, scene, shot, logNote. clip.synchronize and clip.mergeClips: items (the Project selection), name (Merge: \"<first> - Merged\"), method, ignoreHours, marker, offset, track, removeVideoAudio, info {names}. sequence.settings and sequence.new: the draft {tab, name, newSequence, video, audio, fpsNum, fpsDen, width, height, scaleMotion, dropFrame, mix, sampleRate, maxRenderQuality, workingSpace, wideGamut, autoToneMap} of the active sequence (New Sequence: the default settings, named as sequence.new names one), info {current (what the dialog compares with, and the name), par, previewCodec, maxBitDepth, audioDisplaySamples, timebases: [{num, den, label, dropFrame}], workingSpaces: [[id, label]]}. sequence.colorSettings: the active sequence's workingSpace, wideGamut, and autoToneMap, info {workingSpaces}. sequence.addTracks: one video and one audio (standard) track after the last ones and no submix (stereo), {video, videoAfter, audio, audioAfter, audioType, submix, submixAfter, submixType}, info {tracks: {video, audio, submix} (the active sequence's track names), current: {videoAfter, audioAfter, submixAfter}}. sequence.simplify: name \"<sequence> (Simplified)\" and the remove options (removeDisabled, removeEmptyTracks, closeGaps, moveClipsDown, removeVideoEffects, removeAudioEffects, removeText) and keep, info {current: {name}}. item.newColorMatte: color #000000, name, width and height (the active sequence's), seconds 5. project.matteColor: the one Color Matte selected in the Project panel {item, color}, info {current: {color}}; anything else selected is the error \"select one Color Matte\". project.find: scope project, rows (the last project Find's rows, else blank Name/contains rows; at least two), matchAll true, caseSensitive false, in all; info {}. clip.automateToSequence: ordering sort, placement sequentially, method insert, overlapFrames 30, stillFrames 150, videoTransition and audioTransition true, ignoreAudio and ignoreVideo false; info {sequence} (the active sequence's name). file.projectSettings.general and project.ingestSettings: {tab (general or ingest, by the command), renderer, videoDisplay, audioDisplay, captureFormat, titleSafe, actionSafe, ingest {enabled, action, destination, preset}}; info {project (the project's name), ingest, renderers, videoDisplays, current (the same keys without the tab)}. Any other command is an error. Changes nothing."
     },
     "itemInfo": {
       "params": [
@@ -292,7 +376,7 @@
         "budgetMs: u32"
       ],
       "returns": "string",
-      "description": "Advances a background export and reports it as JSON. A job id that is not a whole number is an error."
+      "description": "Advances a background export (file.export of a media format without path answers its job) for up to budgetMs and reports it as JSON {finished, progress, phrase, etaSeconds}; once finished, result (the encoder's report and the files as outputs, taken with takeOutput) or error. A job id that is not a whole number, or one the document does not have, is an error."
     },
     "jobsStep": {
       "params": [
@@ -301,19 +385,19 @@
       "returns": "string",
       "description": "Advances the document's background jobs for up to budgetMs (1 to 1000) and applies what finished, as upstream's frame loop does: in WebAssembly, where the host has no threads, Scene Edit Detection runs a step at a time and its result lands here as one history step, recorded in the replica. Answers JSON {pending, revision, job}: whether work is left, the engine's revision, and the newest unfinished job as job.list shows it (id, label, progress, etaSeconds, done, total, status), or null. The editor calls it each animation frame while work is left."
     },
-    "cancelJob": {
+    "exportCancel": {
       "params": [
         "job: f64"
       ],
       "returns": "void",
-      "description": "Asks a background job (an export, Scene Edit Detection) to stop. A job id that is not a whole number is an error."
+      "description": "Stops a background job (an export, a render of preview files): its next exportStep reports it finished with an error. A job id that is not a whole number is an error."
     },
     "takeFile": {
       "params": [
         "path: string"
       ],
       "returns": "Uint8Array | undefined",
-      "description": "A file the engine wrote (an export), taken out of memory."
+      "description": "A file a command other than file.export and file.saveCopy wrote (a caption file, a still), taken out of memory; those two answer their files as outputs."
     },
     "prefsVersion": {
       "params": [],
@@ -336,7 +420,7 @@
     "viewState": {
       "params": [],
       "returns": "string",
-      "description": "The person's view of the project as JSON {v: 1, view: {open_sequences, active_sequence, sequences_as_clips, sequences}}: the Timeline's sequence tabs in order, the active one, the nest toggle and each sequence's zoom, scroll and track heights. It is the person's view state (Kit UI protocol 7n), which the host keeps apart from the file; the .kfilm never holds it. It reads no document."
+      "description": "The person's view of the project as JSON {v: 1, view: {openSequences, activeSequence, sequencesAsClips, sequences}}: the Timeline's sequence tabs in order, the active one, the nest toggle and each sequence's zoom (pixelsPerSecond), scroll (the time at the left edge, kdm.Tick), videoScroll, audioScroll, videoTrackHeight and audioTrackHeight. It is the person's view state (Kit UI protocol 7n), which the host keeps apart from the file; the .kfilm never holds it. It reads no document."
     },
     "restoreView": {
       "params": [
@@ -349,6 +433,7 @@
   "ui": {
     "mode": "embedded",
     "display": "menus",
+    "keys": ["F2", "Enter", "Escape"],
     "entry": "ui/index.html",
     "menus": [
       "File",
@@ -409,7 +494,11 @@
       "model.export",
       "model.save",
       "model.describe",
-      "model.batch"
+      "model.batch",
+      "model.liveStart",
+      "model.liveExport",
+      "model.liveReceive",
+      "model.liveAccept"
     ]
   },
   "model": {
@@ -417,11 +506,11 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "timeline"
-    ],
-    "leases": [],
-    "serverValidation": false
+    "leases": ["page", "object", "thread:{objectId}"],
+    "serverValidation": false,
+    "comments": {
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+    }
   },
   "objectModel": {
     "namespace": "Film"

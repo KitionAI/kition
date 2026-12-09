@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/merge_rules.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! A draft merged into a document that changed since the draft was made (data model 6.6, rules
 //! D1 to D9): per field kind, the case that merges and the case that collides; seeded property
 //! tests of disjoint edits on maps, lists and trees; and the two shapes kits hit (one shared map

@@ -136,12 +136,22 @@ async fn bridge_message(
 
 /// `POST /mcp/kits`: the kit tools as an MCP server over Streamable HTTP (`mcp.rs`). A request
 /// is answered with JSON; a notification is accepted with 202. (MCP 2025-06-18 has no batches.)
+/// Each message is a session of its own (`Session::single_message`), so two clients that use the
+/// same request id at once never collide.
 async fn mcp(
     State(state): State<KitsState>,
     _user: CurrentUser,
     JsonBody(message): JsonBody<Value>,
 ) -> Response {
-    match kition_kits::mcp::handle(&state.kits, &message).await {
+    let session = kition_kits::mcp::Session::single_message();
+    match kition_kits::mcp::handle_in(
+        &state.kits,
+        &session,
+        &message,
+        kition_kits::tools::CallOptions::default(),
+    )
+    .await
+    {
         Some(answer) => (
             [(header::CONTENT_TYPE, "application/json")],
             answer.to_string(),

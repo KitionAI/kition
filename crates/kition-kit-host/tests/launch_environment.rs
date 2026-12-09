@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kit-host/tests/launch_environment.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! regressions/issue-kit-launch-environment: a kit process does not get the host's current
 //! folder, home, temporary folder or environment (Kit Process Protocol section 3; KHP A29, §10.6). Before,
 //! `KitProcess::launch` passed them all through, so an engine's by-path write landed in the

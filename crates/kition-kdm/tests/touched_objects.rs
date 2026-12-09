@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/touched_objects.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 mod common;
 
 use common::{fields, page_with_shape, person, schema};

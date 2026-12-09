@@ -378,28 +378,13 @@ impl ToolIds {
             }
         }
         // A map's key made of object ids (`<row id>:<column id>`, a holder's place `<key>` or
-        // `<key>.<member>`) names, in a path, each object by what the tools use: its tool id, else
-        // its position in the list holding it (`0:1`), when the whole key or every segment names
-        // such an object; any other key stays as it is.
-        let name = |id: &str| -> Option<String> {
-            let id = ObjectId::from_string(id);
-            if let Some(tool) = own.get(&id) {
-                return Some(tool.clone());
-            }
-            match owners.get(&id).map(Vec::as_slice) {
-                Some([holder]) if holder.at.as_deref().is_some_and(|index| index.parse::<usize>().is_ok()) => holder.at.clone(),
-                _ => None,
-            }
-        };
+        // `<key>.<member>`) names, in a path, each object by what the tools use ([`key_name`]).
         let shown = |at: &str| -> Option<String> {
             let (key, member) = match at.split_once('.') {
                 Some((key, member)) => (key, Some(member)),
                 None => (at, None),
             };
-            let key = match name(key) {
-                Some(whole) => whole,
-                None => key.split(':').map(name).collect::<Option<Vec<_>>>()?.join(":"),
-            };
+            let key = key_name(&own, &owners, key)?;
             Some(member.map_or_else(|| key.clone(), |member| format!("{key}.{member}")))
         };
         let renamed: Vec<(ObjectId, usize, String)> = owners
@@ -413,6 +398,17 @@ impl ToolIds {
             }
         }
         Self { active: true, own, named, owners }
+    }
+
+    /// A key of a map field as a path names it: each object a key made of object ids names
+    /// (`<row id>:<column id>`) by its tool id, else its position in the list holding it (`0:1`),
+    /// when the whole key or every `:`-separated part names such an object; any other key as it
+    /// is. The cells of a table are told at `table.cells.0:1` so ([`ToolIds::attributed`]).
+    pub fn map_key(&self, key: &str) -> String {
+        if !self.active {
+            return key.to_owned();
+        }
+        key_name(&self.own, &self.owners, key).unwrap_or_else(|| key.to_owned())
     }
 
     /// For an object without a tool id of its own, the nearest object holding it that has one (its
@@ -708,6 +704,23 @@ impl ToolIds {
             "no object has the id `{text}`: give an id that query or load answers, `root`, or the `$name` of an object created earlier in the batch"
         )
     }
+}
+
+/// A map's key made of object ids as a path names it ([`ToolIds::map_key`]): each object by its
+/// tool id (`own`), else its position in the one list holding it (`owners`); `None` when the key,
+/// whole or in its `:`-separated parts, names no such object.
+fn key_name(own: &HashMap<ObjectId, String>, owners: &HashMap<ObjectId, Vec<Holder>>, key: &str) -> Option<String> {
+    let name = |id: &str| -> Option<String> {
+        let id = ObjectId::from_string(id);
+        if let Some(tool) = own.get(&id) {
+            return Some(tool.clone());
+        }
+        match owners.get(&id).map(Vec::as_slice) {
+            Some([holder]) if holder.at.as_deref().is_some_and(|index| index.parse::<usize>().is_ok()) => holder.at.clone(),
+            _ => None,
+        }
+    };
+    name(key).or_else(|| key.split(':').map(name).collect::<Option<Vec<_>>>().map(|parts| parts.join(":")))
 }
 
 /// The rendered tool id of `id` (memoized in `full`): its own part, after its one holder's when

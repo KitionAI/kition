@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/merge_no_change.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! A draft's merge (or a restore) that, with the kit's repair, leaves the document as it was
 //! records nothing: no change, no undo step, the version stays (data model 6.6, D9). Kition
 //! Scene's case reduced: an agent's draft only parents a cube to a light the person deleted

@@ -277,7 +277,9 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
         let id = replica.transact(origin, |tx| {
             let fixture = &params["fixture"];
             let data = fixture["data"].as_array().expect("fixture bytes");
-            let id = tx.create("Item",json!({"name":params["name"],"kind":params["kind"],"bytes":data,"media":{"hash":format!("fixture-{}",json!(data)),"mime":fixture["mime"],"size":data.len()}}).as_object().unwrap().clone())?;
+            let bytes: Vec<u8> = data.iter().filter_map(serde_json::Value::as_u64).map(|byte| byte as u8).collect();
+            let media = format!("kition-asset:{}", kition_kdm::asset::sha256_hex(&bytes));
+            let id = tx.create("Item",json!({"name":params["name"],"kind":params["kind"],"bytes":data,"media":{"asset":media,"mime":fixture["mime"],"size":data.len()}}).as_object().unwrap().clone())?;
             tx.list_insert(&owner(),"items",params["at"].as_u64().unwrap_or(0) as usize,&id)?;
             Ok(id)
         }).map_err(|error|error.to_string())?;

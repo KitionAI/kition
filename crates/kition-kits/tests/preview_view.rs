@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/preview_view.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! A preview is a function of the document and the view the call asks for, never of the editor's
 //! current state (KHP A24, A39, A55): `<prefix>_inspect {preview: true, target}` passes the whole
 //! `target` to the kit's render command (`agent.render`), with `scale` and `maxSize`, and answers

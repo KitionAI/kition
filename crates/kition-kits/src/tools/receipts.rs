@@ -221,7 +221,8 @@ pub(crate) fn projected_changes(
     let (Some(before), Some(after)) = (before, after) else { return Err("projected objects could not be compared before and after this write") };
     let schema = crate::drafts::schema_of(described).map_err(|_| "projected schema unavailable")?;
     let projected = |item: &Value| item["type"].as_str().is_some_and(|ty| schema.types.get(ty).is_some_and(|def| def.projected));
-    let diff = kition_kdm::diff::diff_states(&json!({"objects":before}), &json!({"objects":after})).to_recorded_json(&schema);
+    let diff =
+        kition_kdm::diff::diff_states(&json!({"objects":before}), &json!({"objects":after})).without_bookkeeping(&schema).to_recorded_json(&schema);
     for list in LISTS {
         let items = changes[list].as_array_mut().ok_or("projected change lists unavailable")?;
         items.retain(|item| !projected(item));

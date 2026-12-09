@@ -54,6 +54,13 @@ pub struct KitDefinition {
     pub version: &'static str,
     /// The manifest as it was found, served as `khp://kits/<id>/kit.json` (KHP K20).
     pub manifest: &'static str,
+    /// The kit's guide for models, `agent/guide.md` beside its `kit.json` (KHP K17), served as
+    /// `khp://kits/<id>/agent/guide.md` (K20); its start section goes into an MCP server's
+    /// instructions. `None` when the kit was found without one (or from a manifest's text alone).
+    pub guide: Option<&'static str>,
+    /// The kit's check catalogue, `agent/checks.json` beside its `kit.json` (KHP K17), served as
+    /// `khp://kits/<id>/agent/checks.json`. `None` when the kit was found without one.
+    pub checks: Option<&'static str>,
     /// The engine command that answers the document's outline (`kit.json` `outline.command`,
     /// platform K24; `outline.rs`): the parts of a file a host lists under it. `None` when the kit
     /// has none.
@@ -149,21 +156,53 @@ fn extension_list(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The model-facing files of a kit (KHP K17), at their paths beside its `kit.json`.
+pub const GUIDE_FILE: &str = "agent/guide.md";
+/// See [`GUIDE_FILE`].
+pub const CHECKS_FILE: &str = "agent/checks.json";
+
+/// The lines that open and close the start section of a kit's guide ([`KitDefinition::guide_start`]):
+/// what an agent needs before it plans work on the kit's files.
+pub const START_MARKERS: (&str, &str) = ("<!-- agent-start -->", "<!-- /agent-start -->");
+
+/// The largest agent file read (a guide is a few tens of kilobytes); a larger one is left out.
+const AGENT_FILE_LIMIT: u64 = 1 << 20;
+
+/// The text of the agent file `name` in the kit folder `folder`, when it is there, is UTF-8, and is
+/// not larger than [`AGENT_FILE_LIMIT`].
+fn agent_file(folder: &Path, name: &str) -> Option<String> {
+    let path = folder.join(name);
+    let size = std::fs::metadata(&path).ok().filter(std::fs::Metadata::is_file)?.len();
+    if size > AGENT_FILE_LIMIT {
+        tracing::warn!(path = %path.display(), size, "a kit agent file larger than 1 MiB, left out");
+        return None;
+    }
+    std::fs::read_to_string(&path).map_err(|error| tracing::warn!(path = %path.display(), %error, "a kit agent file that cannot be read")).ok()
+}
+
 impl KitDefinition {
     /// The kit a KHP manifest's text declares; the text is served as it is (K20).
     pub fn from_manifest_text(text: &str) -> Result<&'static Self, String> {
         let manifest: Value = serde_json::from_str(text).map_err(|error| format!("kit.json is not JSON: {error}"))?;
-        Self::declared(&manifest, text.to_owned())
+        Self::declared(&manifest, text.to_owned(), None)
+    }
+
+    /// The kit whose `kit.json` text `text` was read from the folder `folder` (an installed kit's
+    /// version folder, a kit repository): the manifest, with the guide and check catalogue beside
+    /// it (`agent/guide.md`, `agent/checks.json`, KHP K17) when the folder has them.
+    pub fn from_manifest_in(text: &str, folder: &Path) -> Result<&'static Self, String> {
+        let manifest: Value = serde_json::from_str(text).map_err(|error| format!("kit.json is not JSON: {error}"))?;
+        Self::declared(&manifest, text.to_owned(), Some(folder))
     }
 
     /// The kit a KHP manifest declares. It needs an `id`, a `name`, `agent.prefix`, and at least
     /// one format with the `edit` role.
     pub fn from_manifest(manifest: &Value) -> Result<&'static Self, String> {
         let text = serde_json::to_string_pretty(manifest).map_err(|error| error.to_string())?;
-        Self::declared(manifest, text)
+        Self::declared(manifest, text, None)
     }
 
-    fn declared(manifest: &Value, source: String) -> Result<&'static Self, String> {
+    fn declared(manifest: &Value, source: String, folder: Option<&Path>) -> Result<&'static Self, String> {
         let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_owned);
         let id = text(manifest, "id").ok_or("kit.json has no `id`")?;
         let name = text(manifest, "name").ok_or_else(|| format!("{id}: kit.json has no `name`"))?;
@@ -271,6 +310,8 @@ impl KitDefinition {
             protocol: manifest.pointer("/headless/protocol").and_then(Value::as_str).map(|protocol| leak(protocol.to_owned())),
             version: leak(text_or(manifest, "version", "0.0.0")),
             manifest: leak(source),
+            guide: folder.and_then(|folder| agent_file(folder, GUIDE_FILE)).map(leak),
+            checks: folder.and_then(|folder| agent_file(folder, CHECKS_FILE)).map(leak),
             outline: manifest
                 .pointer("/outline/command")
                 .and_then(Value::as_str)
@@ -302,6 +343,29 @@ impl KitDefinition {
     pub fn guidance(&self) -> Option<String> {
         let (extension, _) = self.creates.first()?;
         Some(format!("Use a `.{extension}` file through the {} kit for {}.", self.name, self.agent.use_for?))
+    }
+
+    /// The start section of the kit's guide: the text between the lines `<!-- agent-start -->` and
+    /// `<!-- /agent-start -->` of `agent/guide.md` ([`START_MARKERS`]), trimmed. `None` when the kit
+    /// has no guide, the guide has no such section, or the section is empty.
+    pub fn guide_start(&self) -> Option<&'static str> {
+        let guide = self.guide?;
+        let (begin, end) = START_MARKERS;
+        let mut offset = 0;
+        let mut start = None;
+        for line in guide.split_inclusive('\n') {
+            let trimmed = line.trim();
+            match start {
+                None if trimmed == begin => start = Some(offset + line.len()),
+                Some(from) if trimmed == end => {
+                    let section = guide[from..offset].trim();
+                    return (!section.is_empty()).then_some(section);
+                }
+                _ => {}
+            }
+            offset += line.len();
+        }
+        None
     }
 
     /// The kit's short name, `photo` for `kit.photo`.
@@ -369,7 +433,7 @@ pub fn manifest_beside(executable: &Path) -> Option<String> {
 }
 
 /// [`manifest_beside`], with the path of the `kit.json`.
-fn manifest_file_beside(executable: &Path) -> Option<(PathBuf, String)> {
+pub fn manifest_file_beside(executable: &Path) -> Option<(PathBuf, String)> {
     let name = executable.file_stem()?.to_str()?;
     let names_it = |path: PathBuf| {
         let text = std::fs::read_to_string(&path).ok()?;
@@ -411,11 +475,12 @@ pub fn bundle_platform() -> String {
 /// A kit found, with its headless executable when there is one.
 pub type Found = (&'static KitDefinition, Option<PathBuf>);
 
-/// Each id's manifest: its text, as parsed, and its executable.
-type Manifests = BTreeMap<String, (String, Value, Option<PathBuf>)>;
+/// Each id's manifest: its text, as parsed, its executable, and the folder it was read from.
+type Manifests = BTreeMap<String, (String, Value, Option<PathBuf>, Option<PathBuf>)>;
 
-/// Keeps the manifest `text` for its id; an executable already found for the id stays with it.
-fn insert(manifests: &mut Manifests, text: String, executable: Option<PathBuf>, from: &str) {
+/// Keeps the manifest `text` (read from the folder `folder`, when it was read from a file) for its
+/// id; an executable already found for the id stays with it.
+fn insert(manifests: &mut Manifests, text: String, folder: Option<PathBuf>, executable: Option<PathBuf>, from: &str) {
     let manifest: Value = match serde_json::from_str(&text) {
         Ok(manifest) => manifest,
         Err(error) => {
@@ -425,8 +490,8 @@ fn insert(manifests: &mut Manifests, text: String, executable: Option<PathBuf>, 
     };
     match manifest.get("id").and_then(Value::as_str).map(str::to_owned) {
         Some(id) => {
-            let keep = executable.or_else(|| manifests.get(&id).and_then(|(_, _, executable)| executable.clone()));
-            manifests.insert(id, (text, manifest, keep));
+            let keep = executable.or_else(|| manifests.get(&id).and_then(|(_, _, executable, _)| executable.clone()));
+            manifests.insert(id, (text, manifest, keep, folder));
         }
         None => tracing::warn!(%from, "a kit manifest without an id"),
     }
@@ -437,7 +502,7 @@ fn insert(manifests: &mut Manifests, text: String, executable: Option<PathBuf>, 
 pub fn discover(sources: &KitSources) -> Vec<Found> {
     let mut manifests: Manifests = BTreeMap::new();
     for text in &sources.manifests {
-        insert(&mut manifests, text.clone(), None, "the host");
+        insert(&mut manifests, text.clone(), None, None, "the host");
     }
     if let Some(dir) = &sources.kits_dir {
         let mut paths: Vec<PathBuf> =
@@ -445,7 +510,7 @@ pub fn discover(sources: &KitSources) -> Vec<Found> {
         paths.sort();
         for path in paths {
             match std::fs::read_to_string(&path) {
-                Ok(text) => insert(&mut manifests, text, None, &path.display().to_string()),
+                Ok(text) => insert(&mut manifests, text, path.parent().map(Path::to_path_buf), None, &path.display().to_string()),
                 Err(error) => {
                     tracing::warn!(path = %path.display(), %error, "a kit manifest that cannot be read")
                 }
@@ -453,16 +518,19 @@ pub fn discover(sources: &KitSources) -> Vec<Found> {
         }
     }
     for executable in &sources.executables {
-        match manifest_beside(executable) {
-            Some(text) => insert(&mut manifests, text, Some(executable.clone()), &executable.display().to_string()),
+        match manifest_file_beside(executable) {
+            Some((path, text)) => {
+                insert(&mut manifests, text, path.parent().map(Path::to_path_buf), Some(executable.clone()), &executable.display().to_string())
+            }
             None => {
                 // An executable without its repository's manifest: the package's kit, matched by
                 // the executable's name.
                 let name = executable.file_stem().and_then(|name| name.to_str()).unwrap_or_default();
-                let owner =
-                    manifests.iter_mut().find(|(_, (_, manifest, _))| manifest.pointer("/headless/executable").and_then(Value::as_str) == Some(name));
+                let owner = manifests
+                    .iter_mut()
+                    .find(|(_, (_, manifest, _, _))| manifest.pointer("/headless/executable").and_then(Value::as_str) == Some(name));
                 match owner {
-                    Some((_, (_, _, slot))) => *slot = Some(executable.clone()),
+                    Some((_, (_, _, slot, _))) => *slot = Some(executable.clone()),
                     None => {
                         tracing::warn!(executable = %executable.display(), "no kit manifest names this executable")
                     }
@@ -472,7 +540,7 @@ pub fn discover(sources: &KitSources) -> Vec<Found> {
     }
     manifests
         .into_iter()
-        .filter_map(|(id, (text, manifest, executable))| match KitDefinition::declared(&manifest, text) {
+        .filter_map(|(id, (text, manifest, executable, folder))| match KitDefinition::declared(&manifest, text, folder.as_deref()) {
             Ok(definition) => Some((definition, executable)),
             Err(error) => {
                 tracing::warn!(%id, %error, "a kit manifest that declares no usable kit");
@@ -608,12 +676,12 @@ fn place(given: &Given, found: &mut Vec<Found>, sandbox: bool, limits: crate::co
     let above = given.path.ancestors().skip(1).take(5).find_map(|folder| {
         let text = std::fs::read_to_string(folder.join("kit.json")).ok()?;
         let manifest: Value = serde_json::from_str(&text).ok()?;
-        (manifest.get("id").and_then(Value::as_str) == Some(id.as_str())).then_some((manifest, text))
+        (manifest.get("id").and_then(Value::as_str) == Some(id.as_str())).then_some((manifest, text, folder))
     });
     match above {
-        Some((manifest, text)) => {
-            let kit =
-                KitDefinition::declared(&manifest, text).map_err(|error| format!("{source}: its kit.json ({id}) declares no usable kit: {error}"))?;
+        Some((manifest, text, folder)) => {
+            let kit = KitDefinition::declared(&manifest, text, Some(folder))
+                .map_err(|error| format!("{source}: its kit.json ({id}) declares no usable kit: {error}"))?;
             found.push((kit, Some(given.path.clone())));
             Ok(())
         }
@@ -835,6 +903,51 @@ mod tests {
         let summary: Vec<(&str, &str, bool)> = found.iter().map(|(kit, executable)| (kit.id, kit.name, executable.is_some())).collect();
         assert_eq!(summary, [("kit.other", "Sample", false), ("kit.sample", "Sample", true)]);
         assert_eq!(found[1].1.as_deref(), Some(executable.as_path()));
+    }
+
+    /// A kit's guide and check catalogue (KHP K17) are read from beside its `kit.json`: in a kits
+    /// folder, and in the kit repository of an executable; a manifest's text alone has none.
+    #[test]
+    fn the_agent_files_beside_a_manifest_come_with_its_kit() {
+        let root = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let write = |path: &Path, text: &str| {
+            std::fs::create_dir_all(path.parent().unwrap_or(path)).unwrap_or_else(|error| panic!("{error}"));
+            std::fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
+        };
+        let guide = "# Sample\n\n<!-- agent-start -->\nStart with `sample_create`.\n<!-- /agent-start -->\n\nThe rest.\n";
+        write(&root.path().join("kits/sample/kit.json"), &manifest().to_string());
+        write(&root.path().join("kits/sample/agent/guide.md"), guide);
+        write(&root.path().join("kits/sample/agent/checks.json"), "{\"checks\":[]}");
+        let mut other = manifest();
+        other["id"] = json!("kit.other");
+        other["agent"]["prefix"] = json!("other");
+        other["headless"]["executable"] = json!("kit-other");
+        write(&root.path().join("repo/kit.json"), &other.to_string());
+        write(&root.path().join("repo/agent/guide.md"), "# Other\n");
+        let executable = root.path().join("repo/target/release/kit-other");
+        write(&executable, "");
+        let found = discover(&KitSources { manifests: Vec::new(), kits_dir: Some(root.path().join("kits")), executables: vec![executable] });
+        let files: Vec<(&str, Option<&str>, Option<&str>)> = found.iter().map(|(kit, _)| (kit.id, kit.guide, kit.checks)).collect();
+        assert_eq!(files, [("kit.other", Some("# Other\n"), None), ("kit.sample", Some(guide), Some("{\"checks\":[]}"))]);
+        assert_eq!(found[1].0.guide_start(), Some("Start with `sample_create`."));
+        assert_eq!(found[0].0.guide_start(), None, "a guide without a start section");
+        let text = KitDefinition::from_manifest_text(&manifest().to_string()).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!((text.guide, text.checks), (None, None));
+    }
+
+    #[test]
+    fn the_start_section_is_the_text_between_its_marker_lines() {
+        let with = |guide: &str| {
+            let root = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+            std::fs::create_dir_all(root.path().join("agent")).unwrap_or_else(|error| panic!("{error}"));
+            std::fs::write(root.path().join("agent/guide.md"), guide).unwrap_or_else(|error| panic!("{error}"));
+            KitDefinition::from_manifest_in(&manifest().to_string(), root.path()).unwrap_or_else(|error| panic!("{error}")).guide_start()
+        };
+        assert_eq!(with("a\r\n  <!-- agent-start -->  \r\n\r\nOne\r\nTwo\r\n<!-- /agent-start -->\r\nb"), Some("One\r\nTwo"));
+        assert_eq!(with("Inline <!-- agent-start --> is no marker line\n<!-- /agent-start -->\n"), None);
+        assert_eq!(with("<!-- agent-start -->\nnever closed\n"), None);
+        assert_eq!(with("<!-- agent-start -->\n\n<!-- /agent-start -->\n"), None, "an empty section");
+        assert_eq!(with("<!-- /agent-start -->\n<!-- agent-start -->\nlate\n<!-- /agent-start -->"), Some("late"));
     }
 
     /// a sandboxed kit reads its package, the folder of the `kit.json` beside its executable,

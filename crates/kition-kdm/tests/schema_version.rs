@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/schema_version.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! The document's minimum schema version (rule M20): raises, merges, and the refusals of readers
 //! with an older schema. The TypeScript twin is `packages/kdm/test/schema-version.test.ts`.
 

@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kit-host/src/bin/kit-probe.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! `kit-probe`: what a headless kit tells a host, as one JSON object on stdout, for the kit matrix
 //! (`tools/kit-matrix.mjs --dynamic`).
 //!

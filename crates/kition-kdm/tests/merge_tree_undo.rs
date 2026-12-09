@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/merge_tree_undo.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Undo around a draft's merge in a tree both sides changed (data model 6.6, D7 and D9): the
 //! draft moves nodes (to the roots, under another node), makes and deletes its own, while the
 //! person makes, moves and deletes other nodes, each deletion taking the object's node out. The

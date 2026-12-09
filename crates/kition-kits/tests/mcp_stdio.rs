@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/mcp_stdio.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! `kition-kits-mcp` over stdio, as a harness launches it: tools (the object-model ones
 //! included), structured error codes, and `kit://` resources, against the mock kit standing in
 //! for Kition Example (`KITION_KIT_MOCK_AS`).

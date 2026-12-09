@@ -2,9 +2,10 @@
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "1.0",
   "level": "basic",
+  "common": "1.0",
   "id": "kit.doc",
   "name": "Doc",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -13,9 +14,17 @@
     "class": "DocDocument",
     "contract": 2,
     "crate": "kition-doc-kit",
-    "editorState": ["/page", "/caret", "/preedit", "/inputAt", "/selected", "/selectedWords", "/story", "/equation", "/shape", "/shapes", "/picture", "/chart", "/escape", "/all", "/painter", "/cells", "/selectsTable", "/pasted"]
+    "editorState": ["/page", "/caret", "/preedit", "/inputAt", "/selected", "/selectedWords", "/findSeed", "/story", "/equation", "/shape", "/shapes", "/picture", "/chart", "/escape", "/all", "/painter", "/cells", "/selectsTable", "/pasted"]
   },
   "formats": [
+    {
+      "id": "kdoc",
+      "extensions": [
+        "kdoc"
+      ],
+      "mime": "application/vnd.kition.doc+zip",
+      "role": "edit"
+    },
     {
       "id": "docx",
       "extensions": [
@@ -35,6 +44,15 @@
     {
       "id": "doc",
       "extension": "docx",
+      "baseName": "Untitled doc",
+      "size": {
+        "width": 612,
+        "height": 792
+      }
+    },
+    {
+      "id": "doc",
+      "extension": "kdoc",
       "baseName": "Untitled doc",
       "size": {
         "width": 612,
@@ -60,8 +78,22 @@
   ],
   "ui": {
     "mode": "embedded",
-    "display": "line",
+    "display": "classic",
     "entry": "ui/index.html",
+    "keys": [
+      "Cmd+=", "Cmd+Shift+=", "Cmd+0", "Cmd+-",
+      "F5", "Cmd+Alt+G", "Cmd+8", "Cmd+Shift+8",
+      "Cmd+D", "Cmd+Alt+M", "Cmd+K", "Cmd+Alt+A",
+      "Cmd+Y", "Cmd+Shift+Z", "Cmd+Shift+.", "Cmd+Shift+,",
+      "PageDown", "Alt+PageDown", "Shift+PageDown", "Alt+Shift+PageDown",
+      "PageUp", "Alt+PageUp", "Shift+PageUp", "Alt+Shift+PageUp",
+      "Cmd+PageDown", "Cmd+Shift+PageDown", "Cmd+PageUp", "Cmd+Shift+PageUp",
+      "Cmd+A", "Cmd+C", "Cmd+X", "Cmd+V", "Cmd+Alt+Shift+V", "Ctrl+Cmd+V", "Cmd+Alt+V",
+      "Shift+F10", "ContextMenu",
+      { "key": "Ctrl+H", "platform": "mac" },
+      { "key": "Ctrl+G", "platform": "mac" },
+      { "key": "Ctrl+A", "platform": "mac" }
+    ],
     "menus": [
       "File",
       "Home",
@@ -125,6 +157,10 @@
     ]
   },
   "extras": {
+    "setCommentIdentity": {
+      "params": ["principal: string", "name: string"],
+      "returns": "void"
+    },
     "setBackdrop": {
       "params": [
         "color: string"
@@ -137,18 +173,16 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "rich-text",
-      "binary"
-    ],
-    "leases": [],
+    "leases": ["table:{objectId}", "frame:{objectId}", "part:{objectId}", "thread:{objectId}", "paragraph:{objectId}", "item:{objectId}", "document:{objectId}"],
     "serverValidation": false,
     "comments": {
       "commands": [
         "comment.add",
         "comment.reply",
+        "comment.edit",
         "comment.resolve",
-        "comment.delete"
+        "comment.delete",
+        "comment.move"
       ]
     }
   },

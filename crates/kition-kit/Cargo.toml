@@ -1,0 +1,42 @@
+# Copied from kition-sdk crates/kition-kit/Cargo.toml by scripts/sync-kit-host.mjs; change it there, not here.
+[package]
+name = "kition-kit"
+description = "Kition SDK: make an engine editable inside Kition. Implement KitDocument, export it to WebAssembly with the exact JavaScript interface Kition's in-page editors use, and prove it with check_contract."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+kition-kdm = { path = "../kition-kdm", optional = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { version = "0.10", optional = true }
+thiserror = { workspace = true, optional = true }
+
+[features]
+# Engine contract 2 (`session`): the document as a KDM replica. Off by default, so contract 1 kits
+# do not build the replication engine.
+session = ["dep:kition-kdm", "dep:sha2", "dep:thiserror", "dep:js-sys"]
+# Counted ids for a kit's tests and sample builds (kition-kdm `reproducible-ids`): enable it in a
+# kit's `[dev-dependencies]` only, never in a shipped build.
+reproducible-ids = ["session", "kition-kdm/reproducible-ids"]
+
+[dev-dependencies]
+# The crate's own tests run with the session.
+kition-kit = { path = ".", features = ["session"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+js-sys = { version = "0.3", optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"

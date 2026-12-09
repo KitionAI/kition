@@ -656,22 +656,29 @@ fn position(index: usize, value: Option<&Value>, len: usize) -> Result<usize, Ba
     }
 }
 
+/// Where a path from a target leads ([`held_path`]): an object, its field, the key of the entry
+/// when the field is a map and the path names a value in one of its entries
+/// (the entry's key as the map holds it), and the path inside the field's value or the entry.
+struct Held {
+    object: ObjectId,
+    field: String,
+    entry: Option<String>,
+    inner: Vec<String>,
+}
+
 /// A `set` or text operation's field given as a path from its target: through owning fields
 /// (a ref or map declared `owns`, a list by index) to a field of a held object without a tool id
 /// of its own (`props.children.2.children.7.value.v`), or the same in the kit's words where the
 /// types on the way declare `pathName` (`transform/opacity.value.v`); past a `json` field, the rest
-/// is a path inside its value (`value.v`). Answers the held object, its field and that inner path.
-/// A plain field (`text`) answers the target itself. Refused (`invalid-op`): a path through a ref
-/// that does not own, into an object with a tool id of its own (name it by its id), past a list's
-/// end, through a tree, or to no field.
-fn held_path(
-    tx: &Tx<'_>,
-    schema: &Schema,
-    names: &ToolIds,
-    index: usize,
-    target: &ObjectId,
-    path: &str,
-) -> Result<(ObjectId, String, Vec<String>), BatchError> {
+/// is a path inside its value (`value.v`). A map goes on by key (as the map holds it, or as a
+/// receipt names it: `cells.0:1`, [`ToolIds::map_key`]); one that owns, into the object its entry
+/// is, or that a member of its entry is (`cells.0:1.text.paragraphs`). Any other path into an
+/// entry names a value in it (`cells.0:1.fill`, `attrs.stretch`, or `cells.0:1` the whole entry;
+/// a map that holds no objects also takes a new entry given whole). A plain field (`text`)
+/// answers the target itself. Refused (`invalid-op`): a path through a ref that does not own, into
+/// an object with a tool id of its own (name it by its id), past a list's end, into a map entry
+/// that is not there, through a tree, or to no field.
+fn held_path(tx: &Tx<'_>, schema: &Schema, names: &ToolIds, index: usize, target: &ObjectId, path: &str) -> Result<Held, BatchError> {
     let refuse = |why: String| BatchError::op(index, format!("`field` `{path}`: {why}"));
     // In the kit's words: the held object whose named path the field starts with, the longest.
     let (mut at, rest): (ObjectId, String) = if path.split('.').next().is_some_and(|first| first.contains(['/', '#'])) {
@@ -714,7 +721,7 @@ fn held_path(
             if !inner.is_empty() && def.kind != FieldKind::Json {
                 return Err(refuse(format!("`{ty}.{name}` is no json value to go into")));
             }
-            return Ok((at, name.to_owned(), inner));
+            return Ok(Held { object: at, field: name.to_owned(), entry: None, inner });
         }
         let next = match def.kind {
             FieldKind::Ref if def.owns => tx.get(&at, name).ok().and_then(|value| value.as_str().map(ObjectId::from_string)),
@@ -727,12 +734,45 @@ fn held_path(
                 let items = tx.list_items(&at, name).map_err(|error| refuse(error.to_string()))?;
                 Some(items.get(item).cloned().ok_or_else(|| refuse(format!("`{name}` has {} items, not {}", items.len(), item + 1)))?)
             }
-            FieldKind::Map if def.owns => {
+            FieldKind::Map => {
                 position += 1;
-                let key = segments.get(position).ok_or_else(|| refuse(format!("`{name}` is a map: give a key after it")))?;
-                tx.map_get(&at, name, key).ok().and_then(|value| value.as_str().map(ObjectId::from_string))
+                let given = segments.get(position).ok_or_else(|| refuse(format!("`{name}` is a map: give a key after it")))?;
+                let whole = position + 1 == segments.len();
+                // A map that holds no objects takes a new entry given whole.
+                let found = entry_key(tx, names, &at, name, given).or_else(|| (!def.owns && whole).then(|| (*given).to_owned()));
+                let Some(key) = found else {
+                    let mut keys: Vec<String> =
+                        tx.map_entries(&at, name).unwrap_or_default().into_iter().map(|(key, _)| names.map_key(&key)).collect();
+                    keys.sort();
+                    let more = keys.len().saturating_sub(8);
+                    keys.truncate(8);
+                    let some = if more > 0 { format!("{}, and {more} more", listed(&keys)) } else { listed(&keys) };
+                    let has = if keys.is_empty() { "no entries".to_owned() } else { format!("the entries {some}") };
+                    let add = if def.owns { "the kit's commands add one" } else { "give the whole entry to add one" };
+                    return Err(refuse(format!("`{ty}.{name}` has no entry `{given}` (it has {has}): `set` changes an entry that is there; {add}")));
+                };
+                let entry = tx.map_get(&at, name, &key).unwrap_or(Value::Null);
+                let rest: Vec<String> = segments.iter().skip(position + 1).map(|segment| (*segment).to_owned()).collect();
+                fn object<'v>(tx: &Tx<'_>, value: Option<&'v Value>) -> Option<&'v str> {
+                    value.and_then(Value::as_str).filter(|id| !id.is_empty() && tx.exists(&ObjectId::from_string(*id)))
+                }
+                // Into the object the entry is, or a member of it is; a path that ends there is a
+                // write of the entry, which keeps the objects it holds ([`write_entry`]).
+                let held = match rest.first() {
+                    _ if !def.owns => None,
+                    Some(_) if object(tx, Some(&entry)).is_some() => object(tx, Some(&entry)),
+                    Some(member) if rest.len() > 1 && object(tx, entry.get(member)).is_some() => {
+                        position += 1;
+                        object(tx, entry.get(member))
+                    }
+                    _ => None,
+                };
+                match held {
+                    Some(id) => Some(ObjectId::from_string(id)),
+                    None => return Ok(Held { object: at, field: name.to_owned(), entry: Some(key), inner: rest }),
+                }
             }
-            FieldKind::Ref | FieldKind::Map => {
+            FieldKind::Ref => {
                 return Err(refuse(format!("`{ty}.{name}` does not own what it names: a path goes through owning fields only")));
             }
             _ => return Err(refuse(format!("`{ty}.{name}` is a tree: a path does not go through trees"))),
@@ -747,6 +787,120 @@ fn held_path(
     Err(refuse("it names no field".to_owned()))
 }
 
+/// `value` with each string or key that is an object's tool id given as that object's id: the
+/// inverse of [`ToolIds::show_json`], which a change set names the objects inside a value with.
+fn by_object_id(names: &ToolIds, value: &Value, exists: &dyn Fn(&ObjectId) -> bool) -> Value {
+    let id = |text: &str| -> Option<String> {
+        names.type_of(text)?;
+        names.resolve(text, exists).ok().map(|id| id.to_string())
+    };
+    match value {
+        Value::String(text) => id(text).map_or_else(|| value.clone(), Value::String),
+        Value::Array(items) => Value::Array(items.iter().map(|item| by_object_id(names, item, exists)).collect()),
+        Value::Object(members) => {
+            Value::Object(members.iter().map(|(key, member)| (id(key).unwrap_or_else(|| key.clone()), by_object_id(names, member, exists))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+/// The key of `owner`'s map `field` that `given` names: the key itself, or the key a receipt
+/// names so ([`ToolIds::map_key`]: `0:1` for `<row id>:<column id>`). `None` when no entry is.
+fn entry_key(tx: &Tx<'_>, names: &ToolIds, owner: &ObjectId, field: &str, given: &str) -> Option<String> {
+    if tx.map_get(owner, field, given).is_ok_and(|value| !value.is_null()) {
+        return Some(given.to_owned());
+    }
+    let entries = tx.map_entries(owner, field).ok()?;
+    let mut named = entries.into_iter().map(|(key, _)| key).filter(|key| names.map_key(key) == given);
+    match (named.next(), named.next()) {
+        (Some(key), None) => Some(key),
+        _ => None,
+    }
+}
+
+/// `a`, `b`, and `c`, each in backticks.
+fn listed(items: &[String]) -> String {
+    let quoted: Vec<String> = items.iter().map(|item| format!("`{item}`")).collect();
+    match quoted.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// Writes `value` at `inner` in entry `key` of `owner`'s map `field`, `path` being the
+/// operation's `field` as given: the whole entry when `inner` is empty (`null` takes it out),
+/// else that member; `null` takes the member out (an entry holds no `null` member, as a map holds
+/// no `null` entry). In a map that holds no objects, a string that is an object's tool id stands
+/// for that object's id, as a change set names it there ([`ToolIds::show_json`]). In a map that
+/// owns its objects, the objects an entry holds ([`crate::FieldDef::map_held`]) stay: a
+/// value at their place is the object's id or its path as a receipt reads it
+/// (`shape:3.table.cells.0:1.text`, [`ToolIds::attributed`]), and an entry names no other object
+/// of the document. Refused (`invalid-op`) otherwise, naming the path to the held object's fields.
+#[allow(clippy::too_many_arguments)]
+fn write_entry(
+    tx: &mut Tx<'_>,
+    schema: &Schema,
+    names: &ToolIds,
+    index: usize,
+    owner: &ObjectId,
+    field: &str,
+    key: &str,
+    inner: &[String],
+    value: Value,
+    path: &str,
+) -> Result<(), BatchError> {
+    let refuse = |why: String| BatchError::op(index, format!("`field` `{path}`: {why}"));
+    let was = tx.map_get(owner, field, key).map_err(|error| refuse(error.to_string()))?;
+    let owns = tx.object_type(owner).ok().and_then(|ty| schema.field(&ty, field).ok().map(|def| def.owns)).unwrap_or(false);
+    let value = if owns { value } else { by_object_id(names, &value, &|id| tx.exists(id)) };
+    let mut entry = was.clone();
+    write_inside(&mut entry, inner, value).map_err(&refuse)?;
+    if !owns {
+        return tx.map_set(owner, field, key, entry).map_err(|error| BatchError::kdm(Some(index), error));
+    }
+    let exists = |id: &str| tx.exists(&ObjectId::from_string(id));
+    let one = |value: &Value| Value::Object(Map::from_iter([(key.to_owned(), value.clone())]));
+    let held = crate::FieldDef::map_held(&one(&was), exists);
+    // The entry's own path as the operation gives it (`table.cells.0:1`).
+    let entry_path = if inner.is_empty() { path } else { path.strip_suffix(&format!(".{}", inner.join("."))).unwrap_or(path) };
+    let ours: BTreeSet<&String> = held.iter().map(|(id, _)| id).collect();
+    for (id, place) in &held {
+        let member = place.split_once('.').map(|(_, member)| member);
+        let slot = match member {
+            None => Some(&mut entry),
+            Some(member) => entry.get_mut(member),
+        };
+        let object = ObjectId::from_string(id.as_str());
+        let read = names.attributed(&object).map(|(holder, at)| format!("{holder}.{at}"));
+        let kept = match slot {
+            Some(Value::String(given)) if given == id => true,
+            Some(Value::String(given)) if read.as_deref() == Some(given.as_str()) => {
+                *given = id.clone();
+                true
+            }
+            _ => false,
+        };
+        if !kept {
+            let ty = tx.object_type(&object).unwrap_or_default();
+            let at = member.map_or_else(|| entry_path.to_owned(), |member| format!("{entry_path}.{member}"));
+            let fields =
+                schema.type_def(&ty).map(|def| def.fields.keys().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+            let keep = read.map_or_else(|| format!("`{id}`"), |read| format!("`{read}`"));
+            return Err(refuse(format!(
+                "`{at}` holds the `{ty}` the entry owns, not a value to overwrite: leave it as it is ({keep}) and set the `{ty}`'s fields at `{at}.<field>` ({fields}), or replace it with the kit's command"
+            )));
+        }
+    }
+    if let Some((other, _)) = crate::FieldDef::map_held(&one(&entry), exists).into_iter().find(|(id, _)| !ours.contains(id)) {
+        return Err(refuse(format!(
+            "the entry would hold `{}`, an object of the document: an entry holds only the objects the kit's commands give it",
+            names.show(&ObjectId::from_string(other))
+        )));
+    }
+    tx.map_set(owner, field, key, entry).map_err(|error| BatchError::kdm(Some(index), error))
+}
+
 fn container_field(
     tx: &Tx<'_>,
     schema: &Schema,
@@ -755,11 +909,14 @@ fn container_field(
     target: &ObjectId,
     path: &str,
 ) -> Result<(ObjectId, String), BatchError> {
-    let (id, field, inner) = held_path(tx, schema, names, index, target, path)?;
+    let Held { object, field, entry, inner } = held_path(tx, schema, names, index, target, path)?;
+    if let Some(key) = entry {
+        return Err(BatchError::op(index, format!("`{path}` names entry `{}` of the map `{field}`, not a container field", names.map_key(&key))));
+    }
     if !inner.is_empty() {
         return Err(BatchError::op(index, "a container operation requires a container field, not a JSON member"));
     }
-    Ok((id, field))
+    Ok((object, field))
 }
 
 fn text_field(
@@ -774,12 +931,44 @@ fn text_field(
     if !path.contains(['.', '/']) {
         return Ok((target.clone(), path.to_owned()));
     }
-    let (id, field, inner) = held_path(tx, schema, names, index, target, path)?;
-    if !inner.is_empty() {
+    let Held { object: id, field, entry, inner } = held_path(tx, schema, names, index, target, path)?;
+    if entry.is_some() || !inner.is_empty() {
         let verb = if op == "text.set" { "replaces" } else { "edits" };
         return Err(BatchError::op(index, format!("`field` `{path}`: `{op}` {verb} a text field, not a path inside a value")));
     }
     Ok((id, field))
+}
+
+/// `value` with `inner` (a path of object members and array indexes) set to `new`; `null` takes
+/// the member out (an array's item becomes `null`), as a change set tells a member that is not
+/// there. An empty `inner` is the whole value.
+fn write_inside(value: &mut Value, inner: &[String], new: Value) -> Result<(), String> {
+    let Some((last, way)) = inner.split_last() else {
+        *value = new;
+        return Ok(());
+    };
+    if !new.is_null() {
+        return set_inside(value, inner, new);
+    }
+    let mut at = Some(value);
+    for step in way {
+        at = at.and_then(|at| match step.parse::<usize>() {
+            Ok(item) if at.is_array() => at.get_mut(item),
+            _ => at.get_mut(step.as_str()),
+        });
+    }
+    match at {
+        Some(Value::Object(members)) => {
+            members.remove(last.as_str());
+        }
+        Some(Value::Array(items)) => {
+            if let Some(slot) = last.parse::<usize>().ok().and_then(|item| items.get_mut(item)) {
+                *slot = Value::Null;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// `value` with `inner` (a path of object members and array indexes) set to `new`.
@@ -981,20 +1170,40 @@ fn apply(
             let id = target("target", refs, tx)?;
             let field = str_field(index, op, "field")?;
             let value = op.get("value").map_or(Value::Null, |value| resolve_values(value, refs));
-            // A path to a field of a held object.
+            // A value given for a `json` field names objects as a change set shows them there:
+            // by tool id ([`by_object_id`]).
+            let json_value = |object: &ObjectId, name: &str, value: Value| match tx
+                .object_type(object)
+                .ok()
+                .and_then(|ty| schema.field(&ty, name).ok().map(|def| def.kind))
+            {
+                Some(FieldKind::Json) => by_object_id(names, &value, &|id| tx.exists(id)),
+                _ => value,
+            };
+            // A path to a field of a held object, or to a value in an entry of a map that owns.
             let (id, field, value) = match field.contains(['.', '/']) {
                 true => {
-                    let (held, name, inner) = held_path(tx, schema, names, index, &id, field)?;
+                    let Held { object: held, field: name, entry, inner } = held_path(tx, schema, names, index, &id, field)?;
+                    if let Some(key) = entry {
+                        guard(tx, schema, names, index, &held, Some(&name))?;
+                        write_entry(tx, schema, names, index, &held, &name, &key, &inner, value, field)?;
+                        validate_limits(tx, schema, names, index, &held, limits)?;
+                        return Ok(Value::Null);
+                    }
+                    let value = json_value(&held, &name, value);
                     let value = if inner.is_empty() {
                         value
                     } else {
                         let mut whole = tx.get(&held, &name).unwrap_or(Value::Null);
-                        set_inside(&mut whole, &inner, value).map_err(|why| BatchError::op(index, format!("`field` `{field}`: {why}")))?;
+                        write_inside(&mut whole, &inner, value).map_err(|why| BatchError::op(index, format!("`field` `{field}`: {why}")))?;
                         whole
                     };
                     (held, name, value)
                 }
-                false => (id, field.to_owned(), value),
+                false => {
+                    let value = json_value(&id, field, value);
+                    (id, field.to_owned(), value)
+                }
             };
             let field = field.as_str();
             let value = match tx.object_type(&id) {
@@ -1365,6 +1574,12 @@ pub fn describe(replica: &Replica) -> Value {
                     if !field.members.is_empty() {
                         out.insert("members".into(), json!(field.members));
                     }
+                    if let Some(value_type) = &field.value_type {
+                        out.insert("type".into(), json!(value_type));
+                    }
+                    if !field.entries.is_empty() {
+                        out.insert("entries".into(), json!(field.entries));
+                    }
                     if !field.values.is_empty() {
                         out.insert("values".into(), json!(field.values));
                     }
@@ -1391,6 +1606,9 @@ pub fn describe(replica: &Replica) -> Value {
                     }
                     if let Some(sample) = field.sample {
                         out.insert("sample".into(), Value::Bool(sample));
+                    }
+                    if field.bookkeeping {
+                        out.insert("bookkeeping".into(), Value::Bool(true));
                     }
                     (name.clone(), Value::Object(out))
                 })

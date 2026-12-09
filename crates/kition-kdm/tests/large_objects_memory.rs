@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/large_objects_memory.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! A large sheet loads, is held and saves in about its own memory (case
 //! regressions/issue-kdm-large-documents). Kition Sheet holds a million cells as a million `Cell`
 //! objects, each named in one `map` keyed `<row id>:<column id>`. An object is held once: its id

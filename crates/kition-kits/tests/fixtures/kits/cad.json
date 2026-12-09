@@ -2,9 +2,16 @@
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "1.0",
   "level": "basic",
+  "common": "1.0",
+  "commonOwn": [
+    {
+      "command": "block.write",
+      "reason": "Writes a reusable drawing from a named block or selected objects, with its origin at the chosen insertion base."
+    }
+  ],
   "id": "kit.cad",
   "name": "CAD",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -16,6 +23,14 @@
     "editorState": ["/space", "/viewport", "/view", "/selection", "/selectedObjects", "/viewRequest", "/prompt", "/running", "/drafting", "/units"]
   },
   "formats": [
+    {
+      "id": "kcad",
+      "extensions": [
+        "kcad"
+      ],
+      "mime": "application/vnd.kition.cad+zip",
+      "role": "edit"
+    },
     {
       "id": "cad",
       "extensions": [
@@ -34,23 +49,29 @@
         "width": 420,
         "height": 297
       }
+    },
+    {
+      "id": "cad",
+      "extension": "kcad",
+      "baseName": "Untitled CAD",
+      "size": {
+        "width": 420,
+        "height": 297
+      }
     }
   ],
   "exports": [
     {
       "extension": "pdf",
-      "mime": "application/pdf",
-      "command": "file.export"
+      "mime": "application/pdf"
     },
     {
       "extension": "svg",
-      "mime": "image/svg+xml",
-      "command": "file.export"
+      "mime": "image/svg+xml"
     },
     {
       "extension": "png",
-      "mime": "image/png",
-      "command": "file.export"
+      "mime": "image/png"
     }
   ],
   "capabilities": [
@@ -68,8 +89,9 @@
   },
   "ui": {
     "mode": "embedded",
-    "display": "classic",
+    "display": "menus",
     "entry": "ui/index.html",
+    "keys": ["F2", "Enter", "Space", "Tab", "ArrowDown", "ArrowUp", "Escape"],
     "menus": [
       "File",
       "Edit",
@@ -103,7 +125,7 @@
     },
     "describe": {
       "noun": "CAD drawing",
-      "fileTypes": ".dxf",
+      "fileTypes": ".kcad, .dxf",
       "reports": "its spaces (Model and each layout) and layers with their ids and object counts, its blocks and named views, and the current layer",
       "covers": "drawing, modifying, dimensions, layers, blocks, and the classic CAD commands; `command.runLine` runs any command-line entry",
       "queries": "`circle`, `layer`, or `dimension`",
@@ -122,7 +144,11 @@
       "model.export",
       "model.save",
       "model.describe",
-      "model.batch"
+      "model.batch",
+      "model.liveStart",
+      "model.liveExport",
+      "model.liveReceive",
+      "model.liveAccept"
     ],
     "capabilities": [
       "document-text"
@@ -133,14 +159,23 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "structured",
-      "overlay"
-    ],
     "leases": [
-      "constraints"
+      "object",
+      "page",
+      "constraints",
+      "thread:{objectId}"
     ],
-    "serverValidation": false
+    "serverValidation": false,
+    "comments": {
+      "commands": [
+        "comment.add",
+        "comment.reply",
+        "comment.edit",
+        "comment.resolve",
+        "comment.move",
+        "comment.delete"
+      ]
+    }
   },
   "objectModel": {
     "namespace": "Cad"

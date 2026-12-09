@@ -4,9 +4,10 @@
   "level": "basic",
   "id": "kit.sheet",
   "name": "Sheet",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
+  "common": "1.0",
   "engine": {
     "runtime": "rust-wasm",
     "module": "kition_sheet_kit",
@@ -16,6 +17,14 @@
     "editorState": ["/sheet", "/used", "/active", "/selection", "/stats", "/lines", "/content", "/editing", "/editText", "/editCaret", "/editAnchor", "/pointing", "/gridlines", "/gridColor", "/headings", "/freeze", "/freezeShift", "/freezePreview", "/activeRect", "/zoom", "/zoomAsked", "/editCell", "/formulaHint", "/formulaText", "/formulaReferences", "/table", "/shape", "/shapes", "/chart", "/shapeEditing", "/escape", "/formatPainter", "/drawTool", "/copied", "/preedit", "/caretRect", "/caretColor", "/formulaError", "/style", "/tableInfo", "/dialog", "/validation", "/defaultSize", "/notice", "/checkbox"]
   },
   "formats": [
+    {
+      "id": "ksheet",
+      "extensions": [
+        "ksheet"
+      ],
+      "mime": "application/vnd.kition.sheet+zip",
+      "role": "edit"
+    },
     {
       "id": "xlsx",
       "extensions": [
@@ -86,6 +95,15 @@
         "width": 1710,
         "height": 2021
       }
+    },
+    {
+      "id": "sheet",
+      "extension": "ksheet",
+      "baseName": "Untitled sheet",
+      "size": {
+        "width": 1710,
+        "height": 2021
+      }
     }
   ],
   "exports": [
@@ -121,7 +139,7 @@
   ],
   "ui": {
     "mode": "embedded",
-    "display": "line",
+    "display": "classic",
     "entry": "ui/index.html",
     "menus": [
       "File",
@@ -134,7 +152,6 @@
       "Data",
       "Review",
       "View",
-      "Automate",
       "Format",
       "Table",
       "Table Design",
@@ -144,6 +161,9 @@
       "Window"
     ],
     "layout": "canvas",
+    "keys": [
+      { "key": "Cmd+G", "platform": "other", "reason": "Ctrl+G opens Go To, as F5 does (on a Mac, Cmd+G stays Find Next)" }
+    ],
     "brand": {
       "light": "#1a8641",
       "dark": "#4fd17b"
@@ -192,11 +212,17 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "grid"
-    ],
-    "leases": [],
-    "serverValidation": false
+    "leases": ["range", "item", "sheet"],
+    "comments": {
+      "commands": [
+        "comment.add",
+        "comment.reply",
+        "comment.edit",
+        "comment.resolve",
+        "comment.delete",
+        "comment.move"
+      ]
+    }
   },
   "objectModel": {
     "namespace": "Sheet"

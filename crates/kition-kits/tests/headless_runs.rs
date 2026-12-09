@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/headless_runs.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! `<prefix>_run` on a file the headless kit edits (no draft, no open editor), against the mock
 //! kit: what other projects rely on when an agent edits files through `kition-kits-mcp`.
 //!

@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/space_guard.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! The premise guard in space, against the mock kit's scenes of nodes
 //! (`KITION_KIT_MOCK_PARTS=space`: nodes with integer keys, a json `location` and an integer
 //! `parent` the schema marks as their position, a mesh whose faces and vertices commands address

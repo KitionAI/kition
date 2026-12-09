@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/kit_identity.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Which kit an executable given at startup is (`--kit`, `KITION_KIT_<KIT>_BINARY`): a kit's
 //! executable whose file name no kit.json names is asked (`kit.initialize` reports its kit id),
 //! and one that cannot be matched to a kit's manifest stops `kition-kits-mcp` and `kition-kits

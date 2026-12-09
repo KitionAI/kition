@@ -6,14 +6,16 @@
 //! objects, its page, and optionally a field, a range and a point), whether it is resolved, and its comments in
 //! order. Each comment is an object of the reserved type `Comment`: who wrote it (`author`, a
 //! principal id; a file's own author name for comments imported from a file), their display name
-//! when it was written, the text, and when (`created`, ISO 8601 UTC).
+//! when it was written, the text, and when (`created`, ISO 8601 UTC; left out when the time is
+//! not known, as for a comment a file gives without a date, never `""`).
 //!
 //! Comments live beside the content, never inside it: a thread points at its objects, and nothing
 //! in the content points back. So a principal that may only comment (the `commenter` role of the
 //! sync protocol, 1.6) changes only `CommentThread` and `Comment` objects, which a server checks
 //! by the objects a change touches, without knowing the kit.
 //!
-//! A kit that keeps comments declares both types in its schema as [`COMMENT_THREAD_TYPE_JSON`] and
+//! A kit that keeps comments declares both types in its schema as [`COMMENT_THREAD_TYPE_JSON`] (or
+//! [`COMMENT_THREAD_TYPE_DESCRIBED_JSON`], whose `anchor` is typed `kdm.CommentAnchor`) and
 //! [`COMMENT_TYPE_JSON`] (it MAY add optional register fields of its own, such as an author's
 //! initials a file format keeps).
 //!
@@ -34,8 +36,16 @@ pub const COMMENT_TYPE: &str = "Comment";
 /// The `CommentThread` type's definition, as a kit adds it to its `model/schema.json` `types`.
 pub const COMMENT_THREAD_TYPE_JSON: &str = r#"{ "fields": { "anchor": { "kind": "json" }, "resolved": { "kind": "boolean", "optional": true }, "comments": { "kind": "list", "of": "Comment" } }, "batchOps": { "*": { "direct": true } } }"#;
 
+/// [`COMMENT_THREAD_TYPE_JSON`] with its `anchor` described as the shared type
+/// `kdm.CommentAnchor` (M31), so a kit's schema leaves no comment value undescribed. The anchor is
+/// stored as before; the conformance check then holds a thread's anchor to the type's members
+/// ([`CommentAnchor`]). A kit whose anchors carry members of its own adds them as the field's
+/// `members` beside the `type` (`"anchor": { "kind": "json", "type": "kdm.CommentAnchor", "members":
+/// { "node": { "kind": "integer", "optional": true } } }`).
+pub const COMMENT_THREAD_TYPE_DESCRIBED_JSON: &str = r#"{ "fields": { "anchor": { "kind": "json", "type": "kdm.CommentAnchor" }, "resolved": { "kind": "boolean", "optional": true }, "comments": { "kind": "list", "of": "Comment" } }, "batchOps": { "*": { "direct": true } } }"#;
+
 /// The `Comment` type's definition, as a kit adds it to its `model/schema.json` `types`.
-pub const COMMENT_TYPE_JSON: &str = r#"{ "fields": { "author": { "kind": "string" }, "name": { "kind": "string", "optional": true }, "body": { "kind": "text" }, "created": { "kind": "string" } }, "batchOps": { "*": { "direct": true } } }"#;
+pub const COMMENT_TYPE_JSON: &str = r#"{ "fields": { "author": { "kind": "string" }, "name": { "kind": "string", "optional": true }, "body": { "kind": "text" }, "created": { "kind": "string", "optional": true } }, "batchOps": { "*": { "direct": true } } }"#;
 
 /// Whether `ty` is one of the comment types: the only types a commenter's change may touch.
 pub fn is_comment_type(ty: &str) -> bool {
@@ -69,6 +79,32 @@ pub struct CommentAnchor {
 }
 
 impl CommentAnchor {
+    /// The definition of `kdm.CommentAnchor` (`KitCommon` CM-C3, `KitModel` M23, M31), in the
+    /// description language a schema's members use ([`crate::conformance`]).
+    pub fn definition() -> Value {
+        let text = |description: &str| serde_json::json!({ "kind": "string", "optional": true, "description": description });
+        serde_json::json!({
+            "description": "Where a comment thread is anchored (KitCommon CM-C3): objects, a page, or both.",
+            "members": {
+                "ids": { "items": { "kind": "string" }, "optional": true, "description": "The commented objects, by id." },
+                "field": text("The field of the first object, when the anchor is inside one."),
+                "range": {
+                    "optional": true,
+                    "description": "A range `[start, end)` of characters in a text field when the thread was made, or of cells.",
+                    "members": { "start": { "kind": "integer", "minimum": 0 }, "end": { "kind": "integer", "minimum": 0 } }
+                },
+                "point": {
+                    "optional": true,
+                    "description": "A point in document units, relative to the object or the page.",
+                    "members": { "x": { "kind": "number" }, "y": { "kind": "number" } }
+                },
+                "page": text("The page, slide, sheet or artboard, by id."),
+                "quote": text("The text the range held when the thread was made."),
+                "label": text("A short name of the place (`B4`, `Slide 3`).")
+            }
+        })
+    }
+
     /// An anchor on a whole object.
     pub fn object(id: &ObjectId) -> Self {
         Self { ids: vec![id.as_str().to_owned()], ..Self::default() }
@@ -94,13 +130,14 @@ pub struct AnchorPoint {
     pub y: f64,
 }
 
-/// A comment to write: who, their display name, the text, and when (ISO 8601 UTC).
+/// A comment to write: who, their display name, the text, and when (ISO 8601 UTC; `None` when
+/// the time is not known, which leaves the field out).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewComment {
     pub author: String,
     pub name: Option<String>,
     pub body: String,
-    pub created: String,
+    pub created: Option<String>,
 }
 
 /// One comment as read back.
@@ -110,7 +147,8 @@ pub struct Comment {
     pub author: String,
     pub name: Option<String>,
     pub body: String,
-    pub created: String,
+    /// When it was written (ISO 8601 UTC), `None` when the time is not known.
+    pub created: Option<String>,
 }
 
 /// One thread as read back: its comments in order (the first one opened it).
@@ -137,7 +175,9 @@ fn comment_object(tx: &mut Tx<'_>, comment: &NewComment) -> Result<ObjectId> {
     if let Some(name) = &comment.name {
         fields.insert("name".into(), Value::String(name.clone()));
     }
-    fields.insert("created".into(), Value::String(comment.created.clone()));
+    if let Some(created) = &comment.created {
+        fields.insert("created".into(), Value::String(created.clone()));
+    }
     let id = tx.create(COMMENT_TYPE, fields)?;
     if !comment.body.is_empty() {
         tx.text_insert(&id, "body", 0, &comment.body)?;
@@ -224,12 +264,12 @@ fn read_comment(replica: &Replica, id: &ObjectId) -> Result<Comment> {
         author: text("author")?.unwrap_or_default(),
         name: text("name").ok().flatten(),
         body: replica.text(id, "body")?,
-        created: text("created")?.unwrap_or_default(),
+        created: text("created")?,
     })
 }
 
-/// The document's comment threads, oldest first (by their first comment's `created`, then id),
-/// with their live comments in order. Empty for a schema without the comment types.
+/// The document's comment threads, oldest first (by their first comment's `created`, a thread
+/// whose first comment has no time first, then id), with their live comments in order. Empty for a schema without the comment types.
 pub fn threads(replica: &Replica) -> Result<Vec<CommentThread>> {
     let types = &replica.schema().types;
     if !types.contains_key(COMMENT_THREAD_TYPE) || !types.contains_key(COMMENT_TYPE) {
@@ -248,7 +288,7 @@ pub fn threads(replica: &Replica) -> Result<Vec<CommentThread>> {
         let resolved = replica.get(&id, "resolved").ok().and_then(|value| value.as_bool()).unwrap_or(false);
         out.push(CommentThread { id: id.clone(), anchor: replica.get(&id, "anchor")?, resolved, comments });
     }
-    let opened = |thread: &CommentThread| thread.comments.first().map(|comment| comment.created.clone()).unwrap_or_default();
+    let opened = |thread: &CommentThread| thread.comments.first().and_then(|comment| comment.created.clone());
     out.sort_by(|a, b| opened(a).cmp(&opened(b)).then_with(|| a.id.as_str().cmp(b.id.as_str())));
     Ok(out)
 }
@@ -269,7 +309,7 @@ mod tests {
     }
 
     fn said(author: &str, body: &str, created: &str) -> NewComment {
-        NewComment { author: author.into(), name: Some(author.to_uppercase()), body: body.into(), created: created.into() }
+        NewComment { author: author.into(), name: Some(author.to_uppercase()), body: body.into(), created: Some(created.into()) }
     }
 
     #[test]
@@ -353,5 +393,23 @@ mod tests {
         // An anchor that names neither objects nor a page reads as none.
         let stored = CommentThread { id: thread, anchor: serde_json::json!({ "object": "root" }), resolved: false, comments: Vec::new() };
         assert_eq!(stored.anchor(), None);
+    }
+
+    /// A comment whose time is not known (one a file gives without a date) has no `created`: the
+    /// field is left out, not written `""`, and reads back as `None`; its thread sorts first.
+    #[test]
+    fn a_comment_without_a_time_has_no_created() {
+        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let object = ObjectId::from_string("root");
+        let (dated, _) = doc
+            .transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "dated", "2026-10-19T09:00:00Z")))
+            .unwrap();
+        let undated = NewComment { created: None, ..said("b", "from the file", "") };
+        let (thread, comment) = doc.transact(&Origin::person("b"), |tx| add_thread(tx, &CommentAnchor::object(&object), &undated)).unwrap();
+        assert_eq!(doc.get(&comment, "created").unwrap(), Value::Null);
+        assert!(!doc.state_json().unwrap().to_string().contains(r#""created":"""#), "no empty time is stored");
+        let found = threads(&doc).unwrap();
+        assert_eq!(found.iter().map(|thread| thread.id.clone()).collect::<Vec<_>>(), vec![thread, dated]);
+        assert_eq!((found[0].comments[0].created.as_deref(), found[1].comments[0].created.as_deref()), (None, Some("2026-10-19T09:00:00Z")));
     }
 }

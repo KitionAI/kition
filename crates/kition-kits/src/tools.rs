@@ -25,6 +25,7 @@ mod guard;
 pub(crate) mod history;
 mod inputs;
 pub mod journal;
+pub mod media;
 pub mod model;
 mod outside;
 pub mod receipts;
@@ -236,9 +237,13 @@ fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
                 && let Some(example) = creating.first()
             {
                 unified.description = format!(
-                    "Create a new, empty file at `path` and save it, in the kit for its extension: {}. A kit's first extension is its usual format: use it unless the person names another. The file is always new: when `path` exists the next free name is used. Lists the file it wrote; edit it with the other tools.",
+                    "Create a new file at `path` and save it, in the kit for its extension: {}. A kit's first extension is its usual format: use it unless the person names another. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
                     creating.iter().map(|kit| format!("{} {}", kit.name, kit.creates.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(" or "))).collect::<Vec<_>>().join("; ")
                 );
+                if creating.iter().any(|kit| kit.id == "kit.photo") {
+                    unified.input_schema["properties"]["source"] = photo_source_property();
+                    unified.description.push_str(" For Photo, pass source to cover the canvas with a workspace image.");
+                }
                 unified.input_schema["properties"]["path"]["description"] = json!(format!(
                     "Workspace-relative path of the new file, for example `{}.{}`.",
                     example.base_name,
@@ -315,6 +320,25 @@ fn run_target_schema(kit: &KitDefinition) -> Value {
     schema
 }
 
+fn create_schema(kit: &KitDefinition) -> Value {
+    let mut schema = json!({
+        "type": "object",
+        "properties": {
+            "path": { "type": "string", "description": format!("Workspace-relative path of the new file, for example `{}`.", kit.creates.first().map_or_else(|| "name.<extension>".to_owned(), |(extension, _)| format!("{}.{extension}", kit.base_name))) },
+            "size": { "type": "object", "description": "The document size in pixels, for example {\"width\": 1920, \"height\": 1080}.", "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } } }
+        },
+        "required": ["path"]
+    });
+    if matches!(kit.id, "kit.photo" | "kit.<kit>") {
+        schema["properties"]["source"] = photo_source_property();
+    }
+    schema
+}
+
+fn photo_source_property() -> Value {
+    json!({"type": "string", "description": "Photo only. Workspace-relative PNG or JPEG path. Photo embeds the image as a layer and scales it to cover the canvas."})
+}
+
 fn specs_of(kit: &'static KitDefinition) -> [KitToolSpec; 10] {
     specs_described(kit, None)
 }
@@ -327,26 +351,28 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
     let commands = tool_name(kit, Action::Commands);
     let run = tool_name(kit, Action::Run);
     let inspect = tool_name(kit, Action::Inspect);
+    let mut run_changes = receipts::input_properties()[0].1.clone();
+    run_changes["description"] = json!(
+        "List the objects created, changed, moved and deleted. True lists up to 50, \"all\" lists every object, and false omits the lists. Montage, storyboard and Motion text edits return compact receipts by default."
+    );
     let part_schema = part_schema(kit);
     let ready = tool_name(kit, Action::DraftReady);
     [
         KitToolSpec {
             name: tool_name(kit, Action::Inspect),
-            description: format!(
-                "Open a {noun} ({}) in {name} and report {}. With `preview: true` it also attaches a rendered preview to the next turn, for when you need to see it (layout, overlaps, colours); without it, it answers JSON only. With `target` (for example {{\"slide\": 3}}) it looks at only that part and lists its objects (ids, kinds, names, boxes, text, fills), which is the usual way to find what to edit; with `preview`, `target` is also the view drawn (for a timeline {{\"time\": 3}}), and `preview` in the answer says what the picture shows (its size and scale, a timeline's frames and their times). Use it before and after editing. It answers `revision`: pass it as `basis` to your next call on the file.",
-                agent.formats, agent.reports
-            ),
+            description: format!("Inspect a {noun} in {name}. Returns its structure and revision. Request a preview only to see a specific view."),
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "path": path_property(kit),
                     "preview": { "type": "boolean", "description": "Attach a rendered preview image of what you look at. Defaults to false: pass true when you need to see it (layout, overlaps, colours)." },
-                    "target": { "type": "object", "description": "Look at one part: {\"slide\": 3} or {\"page\": 2} (counted from 1), or {\"slideId\": 260} or {\"pageId\": 7} (the part's `id` as inspect lists it, which stays the same when parts are added, deleted or moved), lists its objects (and previews it with `preview: true`); a diagnostic's `target` from the check tool (for example {\"path\": \"layer:12\"}) previews what it is about; {\"range\": \"A1:J20\", \"sheet\": \"name\"} lists those cells of a spreadsheet; {\"paragraphs\": [0, 30]} lists those paragraphs of a document (counted from 0). With `preview`, it is the view the picture shows, passed whole to a kit's own render command (`agent.render`): for a timeline {\"time\": 3} (seconds) for one frame or {\"range\": [0, 4], \"frames\": 6} for a contact sheet, with the kit's part, for example {\"sequence\": 2} or {\"comp\": 3}. A kit's render command takes the members its parameter schema lists (the commands tool shows it); any other is `invalid-params`, naming those it takes. A preview of a target the kit cannot draw fails with `unsupported` or `invalid-params`, never the whole document instead: inspect without `target` to see the whole document.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": "string" }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } },
+                    "target": { "type": "object", "additionalProperties": false, "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": ["string", "integer"], "description": "An object's id as the kit gives it: an integer where its objects are numbered." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "minItems": 2, "maxItems": 2, "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } },
                     "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 2, "description": "Preview pixels per document unit, up to 2 (default 1). A kit that cannot draw that scale fails the preview with `unsupported`, saying the scale it draws at most." },
                     "maxSize": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "The most preview pixels on the longer side (default 1024 for kits without their own render command)." },
                     "basis": basis_property(),
                     "draft": draft_property()
                 },
+                "additionalProperties": false,
                 "required": ["path"]
             }),
             writes: false,
@@ -400,7 +426,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                     "target": run_target_schema(kit),
                     "preview": { "type": "boolean", "description": "Attach a rendered preview of the document after the steps: the whole document, or `view`. Defaults to false." },
                     "view": { "type": "object", "description": "What the preview shows, for a kit with its own render command (`agent.render`): a view as the inspect tool's `target` names it, for example {\"time\": 3} or {\"slide\": 2}. It is checked before any step runs; `preview` in the answer says what the picture shows. Not for drafts." },
-                    "changes": receipts::input_properties()[0].1.clone(),
+                    "changes": run_changes,
                     "check": receipts::input_properties()[1].1.clone(),
                     "basis": basis_property(),
                     "draft": draft_property()
@@ -473,17 +499,10 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: tool_name(kit, Action::Create),
             description: format!(
-                "Create a new, empty {noun} in {name} at `path` ({}) and save it. The file is always new: when `path` exists the next free name is used. Lists the file it wrote; edit it with the other tools.",
+                "Create a new {noun} in {name} at `path` ({}) and save it. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
                 kit.creates.iter().map(|(extension, _)| format!(".{extension}")).collect::<Vec<_>>().join(", ")
             ),
-            input_schema: json!({
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string", "description": format!("Workspace-relative path of the new file, for example `{}`.", kit.creates.first().map_or_else(|| "name.<extension>".to_owned(), |(extension, _)| format!("{}.{extension}", kit.base_name))) },
-                    "size": { "type": "object", "description": "The document size in pixels, for example {\"width\": 1920, \"height\": 1080}.", "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } } }
-                },
-                "required": ["path"]
-            }),
+            input_schema: create_schema(kit),
             writes: true,
         },
     ]
@@ -491,7 +510,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
 
 /// Every known kit's tools.
 pub fn specs() -> Vec<KitToolSpec> {
-    known().into_iter().flat_map(specs_of).collect()
+    known().into_iter().flat_map(|kit| specs_of(kit).into_iter().chain((kit.id == "kit.motion").then(media::spec))).collect()
 }
 
 /// The tools of the kits installed in this runtime. A kit whose object model Kition has seen
@@ -501,12 +520,21 @@ pub fn installed(kits: &KitManager) -> Vec<KitToolSpec> {
     if unified() {
         let on: Vec<&'static KitDefinition> = kits.definitions().filter(|kit| installed.contains(&kit.id)).collect();
         if !on.is_empty() {
-            return unified_offered(&on);
+            let mut specs = unified_offered(&on);
+            if installed.contains(&"kit.motion") {
+                specs.push(media::spec());
+            }
+            return specs;
         }
     }
     kits.definitions()
         .filter(|kit| installed.contains(&kit.id))
-        .flat_map(|kit| specs_described(kit, kits.described(kit.id).as_ref()).into_iter().filter(|spec| offers(kit, &spec.name)))
+        .flat_map(|kit| {
+            specs_described(kit, kits.described(kit.id).as_ref())
+                .into_iter()
+                .filter(|spec| offers(kit, &spec.name))
+                .chain((kit.id == "kit.motion").then(media::spec))
+        })
         .collect()
 }
 
@@ -567,6 +595,7 @@ pub fn offered(kits: &KitManager) -> Vec<KitToolSpec> {
         spec.description.push_str(&note);
     }
     if unified() {
+        extra.extend(specs.into_iter().filter(|spec| spec.name == media::TOOL));
         return extra;
     }
     specs.extend(extra);
@@ -589,7 +618,12 @@ fn offers(kit: &KitDefinition, name: &str) -> bool {
 /// The tools `kit` offers the agent once installed, by name (`<prefix>_inspect`, ...), as its
 /// manifest declares them (KHP A3, A35, A41).
 pub fn tool_names(kit: &KitDefinition) -> Vec<String> {
-    Action::ALL.into_iter().map(|action| tool_name(kit, action)).filter(|name| offers(kit, name)).collect()
+    Action::ALL
+        .into_iter()
+        .map(|action| tool_name(kit, action))
+        .filter(|name| offers(kit, name))
+        .chain((kit.id == "kit.motion").then(|| media::TOOL.to_owned()))
+        .collect()
 }
 
 /// The action of a unified tool name (`kit_export`).
@@ -600,6 +634,9 @@ fn parse_unified(name: &str) -> Option<Action> {
 
 /// The activity label of a kit tool, for example `Edit layered image in Photo`.
 pub fn label(name: &str) -> Option<String> {
+    if name == media::TOOL {
+        return Some("Process media in Motion".into());
+    }
     let Some((kit, action)) = parse(name) else {
         // A unified tool (`kit_<action>`): one for every kit.
         let suffix = name.strip_prefix("kit_")?;
@@ -650,11 +687,15 @@ pub fn linked_file_prompt(path: &str) -> Option<String> {
     Some(
         [
             format!("Current linked {}: `{}`, open in {}.", kit.agent.noun, path.trim(), kit.name),
-            format!("Call {inspect} on this path to see {} (and, with `preview: true`, a rendered preview) before describing or changing it.", kit.agent.reports),
-            format!(
+            if kit.id == "kit.motion" {
+                format!("Use the motion-editing skill. If you need a revision or layer ID, call {inspect} without preview.")
+            } else { format!("Call {inspect} on this path to see {} (and, with `preview: true`, a rendered preview) before describing or changing it.", kit.agent.reports) },
+            if kit.id == "kit.motion" {
+                format!("Use {commands} for unfamiliar commands and {run} for edits. Use video.montage to cut supplied footage and keep the returned revision for the next edit.")
+            } else { format!(
                 "To edit it, find command ids with {commands} (search by keywords such as {}), then call {run} with the steps. {run} saves the file and returns a new preview; check it, call {check} to list what the kit finds wrong, and fix or undo (`edit.undo`) when the result is wrong.",
                 kit.agent.queries
-            ),
+            ) },
             if TEXT_EXTRACTED.contains(&extension.as_str()) {
                 "document_read extracts its text for reading; edit it only through the kit tools, never with document_write, fs_read, or apply_patch.".to_owned()
             } else if PLAIN_TEXT.contains(&extension.as_str()) {
@@ -1049,7 +1090,12 @@ fn view_refused(kit: &KitDefinition, command: &str, view: &RenderView, refused: 
 /// `{"time":3} of `a.kfilm``.
 fn rendered_caption(kit: &KitDefinition, params: &Map<String, Value>, file: &str) -> String {
     let what = if let Some(target) = params.get("target") {
-        match target.get("path").or_else(|| target.get("objectId")).and_then(Value::as_str) {
+        let named = target.get("path").or_else(|| target.get("objectId")).and_then(|id| match id {
+            Value::String(text) => Some(text.clone()),
+            Value::Number(number) => Some(number.to_string()),
+            _ => None,
+        });
+        match named {
             Some(named) => format!("Preview of {named} in `{file}`"),
             None => format!("Preview of {target} in `{file}`"),
         }
@@ -1358,7 +1404,7 @@ fn document_content(blocks: &[Value], span: Option<(usize, Option<usize>)>) -> V
         .iter()
         .skip(from)
         .take(to.saturating_sub(from))
-        .map(|b| json!({ "index": b["index"], "type": b["type"], "style": b["style"], "text": cut(b["text"].as_str().unwrap_or_default(), 200) }))
+        .map(|b| json!({ "index": b["index"], "kind": b["kind"], "style": b["style"], "text": cut(b["text"].as_str().unwrap_or_default(), 200) }))
         .collect();
     let mut content = json!({ "paragraphs": paragraphs, "total": blocks.len() });
     if to < blocks.len() {
@@ -1569,6 +1615,9 @@ pub(crate) fn suffix() -> String {
 /// Runs the kit tool `name` with `input` and the harness's `options` as the agent `agent` (its
 /// connection's principal, the author of its writes in the document's journal).
 pub async fn call_as(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str) -> Option<KitToolResult> {
+    if name == media::TOOL {
+        return Some(media::workspace(kits, input).await);
+    }
     kits.in_document(kits.document_key(input), call_as_inner(kits, name, input, options, agent)).await
 }
 
@@ -1902,6 +1951,13 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             if let Some(found) = notice {
                 out.summary = format!("{}\n{}", found.summary, out.summary);
                 out.output["changedOutside"] = found.detail;
+            }
+            if action == Action::Run
+                && compact_design_run(kit, input)
+                && !matches!(&input["changes"], Value::Bool(true) | Value::String(_))
+                && let Some(document) = out.output.get_mut("document").and_then(Value::as_object_mut)
+            {
+                document.remove("details");
             }
             Ok(out)
         }
@@ -2459,9 +2515,9 @@ async fn guarded(
     } else {
         let basis = input["basis"].as_str().and_then(|basis| kits.inner.derived.history(kits, key, basis, agent));
         if action == Action::Batch {
-            guard::batch_conflicts(kits, reader, (ops, &acts), entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
+            guard::batch_conflicts(kits, reader, (ops, &acts), entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await?
         } else {
-            guard::conflicts(kits, reader, &premises, entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await
+            guard::conflicts(kits, reader, &premises, entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await?
         }
     };
     if conflicts.is_empty() {
@@ -2684,6 +2740,31 @@ fn in_agent_scope(steps: &[Value]) -> Vec<Value> {
         .collect()
 }
 
+fn compact_design_run(kit: &KitDefinition, input: &Value) -> bool {
+    input["steps"].as_array().is_some_and(|steps| {
+        steps.iter().any(|step| {
+            matches!(
+                (kit.id, step["command"].as_str()),
+                ("kit.motion", Some("video.montage" | "video.storyboard" | "layer.setText" | "text.edit" | "text.insert" | "text.delete"))
+                    | ("kit.photo", Some("file.placeEmbedded" | "image.reframe" | "image.applyLook" | "text.posterLayout"))
+            )
+        })
+    })
+}
+
+fn run_receipt(kit: &KitDefinition, input: &Value) -> Result<receipts::Wanted, KitToolError> {
+    let mut wanted = receipts::wanted(input)?;
+    if input["changes"].is_null() && compact_design_run(kit, input) {
+        wanted.changes = None;
+    }
+    Ok(wanted)
+}
+
+// Any Motion composition, including one edited with an ordinary text command, can show source footage.
+fn editor_run_preview(kit: &KitDefinition, input: &Value) -> bool {
+    input["preview"].as_bool().unwrap_or(kit.id != "kit.motion" && !compact_design_run(kit, input))
+}
+
 async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -> KitToolResult {
     let path = kit_path(input, kit)?;
     let steps = input
@@ -2694,7 +2775,7 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
     refuse_export_command(kit, steps)?;
     let steps = &in_agent_scope(steps);
     let target = context::run_part(input, kit.agent.parts)?;
-    let wanted = receipts::wanted(input)?;
+    let wanted = run_receipt(kit, input)?;
     if input.get("view").is_some_and(|view| !view.is_null()) {
         return Err(KitToolError::new(
             ErrorCode::Unsupported,
@@ -2706,19 +2787,22 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
     }
     let document = match draft_at(kits, kit, &path, true).await? {
         DraftAt::Editor(document) => document,
-        DraftAt::Headless(id) => return run_on_headless_draft(kits, kit, &path, &id, steps, target.as_ref(), wanted).await,
+        DraftAt::Headless(id) => {
+            let mut out = run_on_headless_draft(kits, kit, &path, &id, steps, target.as_ref(), wanted).await?;
+            if editor_run_preview(kit, input) && out.output["closed"] != true {
+                out.previews = headless_draft_preview(kits, kit, &path, &id, &PreviewRequest::within(PREVIEW_SIZE)).await?;
+            }
+            return Ok(out);
+        }
     };
     context::refuse_in_editor(input, steps, &path, short(kit))?;
-    let mut answer = kits
-        .bridge()
-        .call(&document, "run", json!({ "steps": steps, "save": false, "draft": true }))
-        .await
-        .map_err(|error| KitToolError::from(error).context(&format!("on the draft in the open {} editor: ", short(kit))))?;
+    let mut answer = run_in_editor(kits, kit, &document, steps, false, true).await?;
     if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
     {
         return Ok(closed_editor_run(&path, answer, true));
     }
-    let previews = draft_preview(kits, kit, &document, &PreviewRequest::within(PREVIEW_SIZE)).await?;
+    let previews =
+        if editor_run_preview(kit, input) { draft_preview(kits, kit, &document, &PreviewRequest::within(PREVIEW_SIZE)).await? } else { Vec::new() };
     lean_completed(&mut answer);
     let ran = answer["completed"].as_array().map_or(0, Vec::len);
     answer["live"] = Value::Bool(true);
@@ -2809,21 +2893,17 @@ async fn run_on_headless_draft(
     if !done.is_empty() {
         drafts::persist(kits, kit, path, id).await?;
     }
-    let previews = headless_draft_preview(kits, kit, path, id, &PreviewRequest::within(PREVIEW_SIZE)).await?;
     let mut answer = json!({ "completed": done, "draft": true, "saved": false, "document": draft_json(&view, path) });
     receipts::add(kits, kit.name, receipts::Source::Kit { kit_id: kit.id, document_id: id }, receipt, wanted, &mut answer).await;
-    Ok(KitToolOutput {
-        previews,
-        ..KitToolOutput::new(
-            format!(
-                "Ran {} commands on your draft of `{path}`; the file is unchanged until the person merges the draft. Call {} when it is done.{unrestored}{}",
-                done.len(),
-                tool_name(kit, Action::DraftReady),
-                receipts::summary(&answer)
-            ),
-            answer,
-        )
-    })
+    Ok(KitToolOutput::new(
+        format!(
+            "Ran {} commands on your draft of `{path}`; the file is unchanged until the person merges the draft. Call {} when it is done.{unrestored}{}",
+            done.len(),
+            tool_name(kit, Action::DraftReady),
+            receipts::summary(&answer)
+        ),
+        answer,
+    ))
 }
 
 async fn draft_state(kits: &KitManager, kit: &'static KitDefinition, input: &Value, action: Action) -> KitToolResult {
@@ -3182,12 +3262,22 @@ async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToo
     if let Some(size) = input.get("size").and_then(Value::as_object) {
         options.extend(size.iter().filter(|(key, _)| *key == "width" || *key == "height").map(|(key, value)| (key.clone(), value.clone())));
     }
+    if let Some(source) = input.get("source") {
+        if kit.id != "kit.photo" {
+            return Err(KitToolError::invalid("Only Photo can create from a source image"));
+        }
+        options.insert("source".into(), source.clone());
+    }
     let view = kits.create_at(Caller::Agent, &path, options).await?;
     let written = view.path.clone().unwrap_or(path);
-    Ok(KitToolOutput::new(
-        format!("Created `{written}`: {}", view.summary),
-        json!({ "files": [{ "path": written, "created": true }], "document": document_summary_json(&view) }),
-    ))
+    let mut output = json!({ "files": [{ "path": written, "created": true }], "document": document_summary_json(&view) });
+    // The first edit can use the newly created file as its basis. Track the actual name chosen
+    // by create_at, including a collision suffix, so the editor can take over this journal.
+    let file = kits.resolve(&written)?;
+    outside::remember(&file, Some(&view.summary));
+    outside::served(&file, served(kits, &written).await);
+    output["revision"] = json!(kits.inner.journals.revision(&file.display().to_string()));
+    Ok(KitToolOutput::new(format!("Created `{written}`: {}", view.summary), output))
 }
 
 /// A command as the search answers it: its id, title, and parameter schema (KHP A5: a
@@ -3428,6 +3518,111 @@ fn listed_commands_with(query: &str, found: Vec<Value>, detail: bool) -> KitTool
     KitToolOutput::new(summary, json!({ "commands": listed, "total": total, "allWords": every }))
 }
 
+/// Precompute expensive measurements for explicit movie paths. The editor still executes the
+/// original step in order and checks the source digest against its own footage interpretation.
+fn native_analysis_path(step: &Value) -> Option<&str> {
+    let params = &step["params"];
+    if !matches!(step["command"].as_str(), Some("video.montage" | "footage.analyze")) || params.get("analysis").is_some() {
+        return None;
+    }
+    params.get("footage").or_else(|| params.get("file"))?.as_str()
+}
+
+async fn with_native_analyses(kits: &KitManager, kit: &KitDefinition, path: &str, steps: &[Value]) -> Vec<Value> {
+    let mut out = steps.to_vec();
+    if kit.id != "kit.motion" {
+        return out;
+    }
+    for step in &mut out {
+        let Some(footage) = native_analysis_path(step) else { continue };
+        let Ok(view) = kits.open(Caller::Agent, path).await else { continue };
+        let mut request = Map::from_iter([("footage".to_owned(), json!(footage)), ("full".to_owned(), Value::Bool(true))]);
+        if step["command"] == "video.montage" && step["params"].get("ranges").is_none() && step["params"].get("avoid").is_none() {
+            request.insert("montageDuration".to_owned(), step["params"].get("duration").cloned().unwrap_or(json!(15)));
+            if let Some(comp) = step["params"].get("comp") {
+                request.insert("comp".to_owned(), comp.clone());
+            }
+        }
+        let executed = match kits.execute(Caller::Agent, view.kit_id, &view.document_id, "footage.analyze", request).await {
+            Ok(executed) => executed,
+            Err(error) => {
+                // The editor then measures the footage itself, which can outlast the bridge timeout.
+                tracing::warn!(%footage, ?error, "native footage analysis failed; the editor will analyze the footage");
+                continue;
+            }
+        };
+        if let Some(analysis) = executed.result.as_ref().and_then(|answer| answer.get("analysis")).cloned()
+            && let Some(params) = step.get_mut("params").and_then(Value::as_object_mut)
+        {
+            params.insert("analysis".to_owned(), analysis);
+        }
+    }
+    out
+}
+
+/// File-only media operations are independent of the live composition. Evaluate them in the
+/// native kit before sending the project edits together, preserving the editor's rollback boundary.
+async fn run_in_editor(
+    kits: &KitManager,
+    kit: &KitDefinition,
+    document: &LiveDocument,
+    steps: &[Value],
+    save: bool,
+    draft: bool,
+) -> Result<Value, KitToolError> {
+    let steps = with_native_analyses(kits, kit, &document.path, steps).await;
+    let mut editor = Vec::new();
+    let mut positions = Vec::new();
+    let mut native = Vec::new();
+    let mut view = None;
+    for (index, step) in steps.iter().enumerate() {
+        let command = step["command"].as_str().unwrap_or_default();
+        if kit.id == "kit.motion" && media::native(command) {
+            if view.is_none() {
+                view = Some(kits.open(Caller::Agent, &document.path).await?);
+            }
+            if let Some(view) = &view {
+                let params = match step.get("params") {
+                    None => Map::new(),
+                    Some(value) => value.as_object().cloned().ok_or_else(|| KitToolError::invalid("params must be an object").at(Some(index)))?,
+                };
+                let executed = kits
+                    .execute(Caller::Agent, view.kit_id, &view.document_id, command, params)
+                    .await
+                    .map_err(|e| KitToolError::from(e).at(Some(index)).context(&format!("step {index} (`{command}`): ")))?;
+                native.push((index, json!({"command":command,"changed":false,"result":executed.result})));
+            }
+        } else {
+            positions.push(index);
+            editor.push(step);
+        }
+    }
+    let mut args = json!({"steps":editor,"save":save});
+    if draft {
+        args["draft"] = Value::Bool(true);
+    }
+    let mut answer = kits.bridge().call(document, "run", args).await.map_err(|failure| {
+        let mut err = live_run_failure(kit, editor.len(), failure);
+        err.index = err.index.and_then(|index| positions.get(index).copied());
+        err
+    })?;
+    if !native.is_empty()
+        && let Some(done) = answer["completed"].as_array_mut()
+    {
+        let last = done.last().filter(|step| step["result"]["closed"] == true).and_then(|_| positions.get(done.len() - 1)).copied();
+        for (index, entry) in native {
+            if last.is_some_and(|last| index > last) {
+                break;
+            }
+            done.insert(index.min(done.len()), entry);
+        }
+        if let Some(last) = last {
+            answer["notRun"] = json!(steps.len() - last - 1);
+        }
+    }
+    Ok(answer)
+}
+
 async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToolResult {
     let path = kit_path(input, kit)?;
     let input = &settled(kits, kit, &path, input).await;
@@ -3441,7 +3636,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     let save = input.get("save").and_then(Value::as_bool) != Some(false);
     let target = context::run_part(input, kit.agent.parts)?;
     let shown = run_view(kit, input)?;
-    let wanted = receipts::wanted(input)?;
+    let wanted = run_receipt(kit, input)?;
     if let Some(document) = live(kits, kit, &path).await {
         // An editor that runs each step in an editor state of the agent's own takes the run's
         // call context, planned as headless (C3b); another refuses it, never ignores it.
@@ -3457,27 +3652,27 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         // An editor that keeps a replica says what the run changed, as headless (C3b).
         let receipt =
             if document.can("changes") { Some(receipts::before(kits, kit.name, receipts::Source::Editor(&document), wanted).await) } else { None };
-        let mut answer = kits
-            .bridge()
-            .call(&document, "run", json!({ "steps": steps, "save": save }))
-            .await
-            .map_err(|failure| live_run_failure(kit, steps.len(), failure))?;
+        let mut answer = run_in_editor(kits, kit, &document, steps, save, false).await?;
         if answer["closed"] == true
             || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
         {
             return Ok(closed_editor_run(&path, answer, false));
         }
-        let request = shown.unwrap_or_else(|| json!({}));
-        let previews = match live_rendered_preview(kits, kit, &document, &request, target_part(kit, &request)).await {
-            Ok(Some((previews, shows))) => {
-                answer["preview"] = shows;
-                previews
+        let previews = if editor_run_preview(kit, input) {
+            let request = shown.unwrap_or_else(|| json!({}));
+            match live_rendered_preview(kits, kit, &document, &request, target_part(kit, &request)).await {
+                Ok(Some((previews, shows))) => {
+                    answer["preview"] = shows;
+                    previews
+                }
+                Ok(None) => live_preview(kits, kit, &document, &PreviewRequest::within(PREVIEW_SIZE)).await?,
+                Err(failure) => {
+                    answer["previewError"] = failure.to_json();
+                    Vec::new()
+                }
             }
-            Ok(None) => live_preview(kits, kit, &document, &PreviewRequest::within(PREVIEW_SIZE)).await?,
-            Err(failure) => {
-                answer["previewError"] = failure.to_json();
-                Vec::new()
-            }
+        } else {
+            Vec::new()
         };
         lean_completed(&mut answer);
         let ran = answer["completed"].as_array().map_or(0, Vec::len);
@@ -3907,6 +4102,64 @@ mod tests {
     }
 
     #[test]
+    fn native_measurements_are_for_explicit_paths_only() {
+        for command in ["video.montage", "footage.analyze"] {
+            for key in ["file", "footage"] {
+                let step = json!({"command":command,"params":{(key):"sample.mp4"}});
+                assert_eq!(native_analysis_path(&step), Some("sample.mp4"));
+            }
+            for params in [json!({}), json!({"footage":5}), json!({"file":"a.mp4","analysis":{}})] {
+                assert!(native_analysis_path(&json!({"command":command,"params":params})).is_none());
+            }
+        }
+        assert!(native_analysis_path(&json!({"command":"layer.setText","params":{"file":"a.mp4"}})).is_none());
+    }
+
+    #[test]
+    fn filled_motion_views_use_the_requested_frame_count() {
+        let motion = kit("kit.motion");
+        for (frames, time, sheet) in [(1, 0., false), (6, 0., true), (6, 0.8, true)] {
+            let input = json!({"target":{"comp":1,"frames":frames,"time":time,"range":[0.8,14.5],"slide":1,"page":1,"objectId":"","paragraphs":[]}});
+            let args = given::given(motion, &input);
+            assert_eq!(args["target"].get("time").is_some(), !sheet);
+            assert_eq!(args["target"].get("range").is_some(), sheet);
+            assert_eq!(args["target"].get("frames").is_some(), sheet);
+        }
+    }
+
+    #[test]
+    fn poster_receipts_keep_checks_and_honor_preview_requests() {
+        let photo = kit("kit.photo");
+        let mut input = json!({"steps":[{"command":"text.posterLayout"}]});
+        let receipt = run_receipt(photo, &input).unwrap();
+        assert!(receipt.check && receipt.changes.is_none());
+        assert!(!editor_run_preview(photo, &input));
+        input["preview"] = json!(true);
+        input["changes"] = json!("all");
+        assert!(editor_run_preview(photo, &input));
+        assert!(run_receipt(photo, &input).unwrap().changes.is_some());
+    }
+
+    #[test]
+    fn montage_receipts_keep_checks_and_allow_explicit_changes_and_previews() {
+        let motion = kit("kit.motion");
+        let mut input = json!({"steps":[{"command":"video.montage"}]});
+        let compact = run_receipt(motion, &input).unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(compact.changes, None);
+        assert!(compact.check);
+        assert!(!editor_run_preview(motion, &input));
+        input["preview"] = json!(true);
+        input["changes"] = json!("all");
+        assert!(editor_run_preview(motion, &input));
+        assert_eq!(run_receipt(motion, &input).ok().and_then(|wanted| wanted.changes), Some(None));
+        let edit = json!({"steps":[{"command":"layer.setText"}]});
+        assert!(run_receipt(motion, &edit).is_ok_and(|wanted| wanted.changes.is_none()));
+        let storyboard = json!({"steps":[{"command":"comp.settings"},{"command":"video.storyboard"}]});
+        assert!(run_receipt(motion, &storyboard).is_ok_and(|wanted| wanted.changes.is_none()));
+        assert!(!editor_run_preview(motion, &edit));
+    }
+
+    #[test]
     fn the_agents_undo_and_redo_steps_run_in_its_undo_scope() {
         crate::definitions::fixture_kits();
         let steps = vec![
@@ -3982,7 +4235,7 @@ mod tests {
     fn run_refuses_the_export_command() {
         crate::definitions::fixture_kits();
         let motion = kit("kit.motion");
-        let steps = [json!({ "command": "file.exportMovie", "params": {} })];
+        let steps = [json!({ "command": "file.export", "params": {} })];
         let Err(error) = refuse_export_command(motion, &steps) else {
             panic!("_run refuses the export command");
         };

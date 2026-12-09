@@ -75,7 +75,7 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
             "comment.reply" => comment::reply(
                 tx,
                 &target,
-                &comment::NewComment { author: "agent".into(), name: None, body: "Reply".into(), created: "2026-11-14T00:00:00Z".into() },
+                &comment::NewComment { author: "agent".into(), name: None, body: "Reply".into(), created: Some("2026-11-14T00:00:00Z".into()) },
             )
             .map(|_| ()),
             "comment.resolve" => comment::set_resolved(tx, &target, true),

@@ -72,6 +72,13 @@ pub(super) fn params(export: &KitExport, format: &str, options: Option<&Value>) 
     Ok(params)
 }
 
+/// The export parameters aimed at `comp`. (Indexing a `Map` by a key it lacks panics, which
+/// dropped the gateway's connection mid-call: insert instead.)
+fn on_comp(mut params: Map<String, Value>, comp: Value) -> Map<String, Value> {
+    params.insert("comp".into(), comp);
+    params
+}
+
 /// The exported file from the command's answer: base64 in `export.data`.
 pub(super) fn decode(export: &KitExport, answer: Option<&Value>) -> Result<Vec<u8>, KitToolError> {
     let data = answer
@@ -125,12 +132,35 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
             .map_err(|error| KitToolError::from(error).context(&format!("on the draft in the open {} editor: ", short(kit))))?;
         (decode(export, first_result(&answer))?, true, true)
     } else if let Some(document) = live(kits, kit, &path).await {
-        let answer = kits
-            .bridge()
-            .call(&document, "run", json!({ "steps": step, "save": false }))
-            .await
-            .map_err(|error| KitToolError::from(error).context(&format!("in the open {} editor: ", short(kit))))?;
-        (decode(export, first_result(&answer))?, true, false)
+        // A saved movie can be encoded by the native kit. Preserve the composition selected in the
+        // editor, including when the file contains several. Drafts and unsaved edits stay live.
+        let native = if kit.id == "kit.motion" && matches!(format.as_str(), "mp4" | "webm") && !document.dirty {
+            let view = kits.open(Caller::Agent, &path).await?;
+            if view.dirty || view.conflict {
+                None
+            } else {
+                let comp = if let Some(comp) = params.get("comp") {
+                    Some(comp.clone())
+                } else {
+                    let inspect_comp = json!({"steps":[{"command":"comp.info","params":{}}],"save":false});
+                    kits.bridge().call(&document, "run", inspect_comp).await.ok().and_then(|answer| first_result(&answer)?.get("id").cloned())
+                };
+                comp.map(|comp| (view, comp))
+            }
+        } else {
+            None
+        };
+        if let Some((view, comp)) = native {
+            let executed = kits.execute(Caller::Agent, view.kit_id, &view.document_id, export.command, on_comp(params, comp)).await?;
+            (decode(export, executed.result.as_ref())?, false, false)
+        } else {
+            let answer = kits
+                .bridge()
+                .call(&document, "run", json!({ "steps": step, "save": false }))
+                .await
+                .map_err(|error| KitToolError::from(error).context(&format!("in the open {} editor: ", short(kit))))?;
+            (decode(export, first_result(&answer))?, true, false)
+        }
     } else {
         let view = kits.open(Caller::Agent, &path).await?;
         let executed = kits.execute(Caller::Agent, view.kit_id, &view.document_id, export.command, params).await?;
@@ -242,5 +272,19 @@ mod tests {
         let free = |to: &str| free_name(to, |candidate| taken.contains(&candidate));
         assert_eq!(free("out/Other.png"), "out/Other.png");
         assert_eq!(free("out/Screen.png"), "out/Screen 3.png");
+    }
+}
+
+#[cfg(test)]
+mod comp_tests {
+    use super::*;
+
+    #[test]
+    fn a_native_movie_export_names_the_editors_composition() {
+        // A DeepSeek Harness real-model run (2026-12-02) lost the connection here on every export.
+        let params = Map::from_iter([("format".to_owned(), json!("mp4"))]);
+        let aimed = on_comp(params, json!(3));
+        assert_eq!(aimed.get("comp"), Some(&json!(3)));
+        assert_eq!(aimed.get("format"), Some(&json!("mp4")));
     }
 }

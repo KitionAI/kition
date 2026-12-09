@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/batch.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Object-model batches (`kition_kdm::batch`): the shared fixtures `fixtures/batch.json`, which
 //! `@kition/kdm` runs too, and the rules they do not cover.
 

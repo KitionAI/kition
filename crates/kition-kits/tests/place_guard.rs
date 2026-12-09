@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/place_guard.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! The premise guard on a timeline, against the mock kit's tracks of clips
 //! (`KITION_KIT_MOCK_PARTS=tracks`: clips with integer ids, a `start` and `duration` the schema
 //! marks as their position, commands that address clips by id, by the selection, or by a place: a

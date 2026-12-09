@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/undo_sequences.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Undo and redo over sequences of steps (plan 2026-11-24, plain model, section 1.5): an undo of
 //! an older step is carried over neither a later step nor the undo that took that step back, so
 //! N steps of one scope followed by N undos give back the state before them exactly, and N redos

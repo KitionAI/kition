@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/ids.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 use std::collections::BTreeSet;
 
 use kition_kdm::{ActorId, DocId, ObjectId, Origin, OriginKind};

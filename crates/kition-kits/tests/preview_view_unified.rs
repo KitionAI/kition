@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/preview_view_unified.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! sdk.agent.preview-view/unified: the unified tools (`kit_*`, `kition-kits-mcp --unified`) pass a
 //! preview's view to the kit's render command as `<prefix>_*` does, and document the view members.
 //! Its own test binary: the unified tool set is a switch for the whole process.

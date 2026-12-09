@@ -27,7 +27,8 @@ pub enum FieldKind {
     Enum,
     /// Any JSON value, replaced as a whole: use it for coupled values (a transform).
     Json,
-    /// `{ "hash": "<sha256 hex>", "mime": "...", "size": n }`.
+    /// An asset reference (M30): `{ "asset": "kition-asset:<sha256>", "mime": "...", "name"?, "size"? }`
+    /// ([`crate::asset::AssetRef`]).
     Blob,
     /// The id of another object of type `of`.
     Ref,
@@ -59,11 +60,69 @@ pub struct FieldDef {
     pub maximum: Option<serde_json::Number>,
     #[serde(default, rename = "multipleOf")]
     pub multiple_of: Option<serde_json::Number>,
-    /// Numeric limits at JSON paths (`a.b`, `a[]`, `a[].b`). Scalar leaves require numbers.
+    /// Numeric limits and descriptions at JSON paths (`a.b`, `a[]`, `a[].b`) of a `json` or `map`
+    /// value (M31). A member with limits, or with neither `type` nor `values`, requires a number.
     #[serde(default)]
     pub members: BTreeMap<String, NumberLimits>,
+    /// The shared type a `json` value, or every value of a `map`, has (M31): one of
+    /// [`SHARED_TYPES`]. Changes no stored representation and no value's validity.
+    #[serde(default, rename = "type")]
+    pub value_type: Option<String>,
+    /// The keys a `map` holds, each described as a member is (M31).
+    #[serde(default)]
+    pub entries: BTreeMap<String, NumberLimits>,
+    /// The keys of a `map`, or the members of a `json` object, that start with a prefix, each
+    /// prefix's description describing every key it starts (`"stroke:"` for `stroke:<digest>:<n>`,
+    /// M31). A key named in `entries` takes that description instead; of several prefixes a key
+    /// starts with, the longest describes it.
+    #[serde(default)]
+    pub prefixes: BTreeMap<String, NumberLimits>,
+    /// The shared type, or the schema's definition, whose members a `map`'s entries are (M31): the
+    /// map read as one object is a value of that type (`"entriesType": "office.Chart"`).
+    #[serde(default, rename = "entriesType")]
+    pub entries_type: Option<String>,
+    /// The kind of a `json` field's whole value, as a member's `kind` (M31; the field's own `kind`
+    /// is `json`).
+    #[serde(default, rename = "valueKind")]
+    pub value_kind: Option<ValueKind>,
+    /// The one value a `json` field holds, as a member's `const`.
+    #[serde(default, rename = "const")]
+    pub constant: Option<Value>,
+    /// The form of a `json` field's string value, as a member's `format`.
+    #[serde(default)]
+    pub format: Option<ValueFormat>,
+    /// The fewest characters of a `json` field's string value, as a member's `minLength`.
+    #[serde(default, rename = "minLength")]
+    pub min_length: Option<u64>,
+    /// The most characters of a `json` field's string value, as a member's `maxLength`.
+    #[serde(default, rename = "maxLength")]
+    pub max_length: Option<u64>,
+    /// The unit of a `number` or `integer` field's value, or of a `json` field's value as a
+    /// member's `unit` (M29, M31): one of [`UNITS`] or a unit of the schema's own
+    /// ([`Schema::units`]). Documentation: no value's validity changes.
+    #[serde(default)]
+    pub unit: Option<String>,
+    /// Every item of a `json` field's array value, as a member's `items`.
+    #[serde(default)]
+    pub items: Option<Box<NumberLimits>>,
+    /// A `json` field's array value of exactly these items, as a member's `tuple`.
+    #[serde(default)]
+    pub tuple: Vec<NumberLimits>,
+    /// Alternatives of a `json` field's value, as a member's `oneOf`.
+    #[serde(default, rename = "oneOf")]
+    pub one_of: Vec<NumberLimits>,
+    /// The member whose word names a `json` field's variant, as a member's `tag`.
+    #[serde(default)]
+    pub tag: Option<String>,
+    /// The shapes a `json` field's value takes, as a member's `variants`.
+    #[serde(default)]
+    pub variants: BTreeMap<String, NumberLimits>,
+    /// What the field holds, for a person (the format page).
+    #[serde(default)]
+    pub description: Option<String>,
     #[serde(default)]
     pub of: Option<String>,
+    /// The words of an `enum` field; on a `json` field, the words its string value takes (M31).
     #[serde(default)]
     pub values: Vec<String>,
     #[serde(default)]
@@ -104,9 +163,18 @@ pub struct FieldDef {
     /// the item). Every field may be when left out.
     #[serde(default)]
     pub sample: Option<bool>,
+    /// A field the kit keeps for its own records rather than as what a write did: a time the
+    /// kit stamps on every write (`updatedAt`), a counter of its own (M4d). It is stored,
+    /// synced, undone and saved like any other field, but change sets leave it out
+    /// ([`crate::diff::StateDiff::without_bookkeeping`]). Only fields that hold a value take it:
+    /// not `list` or `tree` fields, nor a `ref` or `map` declared `owns`.
+    #[serde(default)]
+    pub bookkeeping: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize, serde::Serialize)]
+/// One member of a `json` value or one entry of a `map` (M31): numeric limits (1.1), and what the
+/// member is. Only the limits are checked against values.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct NumberLimits {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -117,6 +185,250 @@ pub struct NumberLimits {
     pub maximum: Option<serde_json::Number>,
     #[serde(default, rename = "multipleOf", skip_serializing_if = "Option::is_none")]
     pub multiple_of: Option<serde_json::Number>,
+    /// The shared type of the member's value, one of [`SHARED_TYPES`].
+    #[serde(default, rename = "type", skip_serializing_if = "Option::is_none")]
+    pub value_type: Option<String>,
+    /// The member's unit (M29), one of [`UNITS`] or a unit the schema declares ([`Schema::units`]).
+    /// Beside a `type` (a point `[x, y]`), the unit is that of the numbers the value holds, and the
+    /// member is not taken for a number.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// The words a member that is one of a fixed set takes (M28(b)); a word may be empty (a
+    /// member that is `""` when not one of the others), except a mark's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<String>,
+    /// The member may be left out.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub optional: bool,
+    /// The value a member left out has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// The kind of JSON value the member holds. Left out, it follows from the description
+    /// ([`NumberLimits::implied_kind`]): a number when nothing else says (1.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ValueKind>,
+    /// The one value the member holds (`{"none": true}`'s `true`).
+    #[serde(default, rename = "const", skip_serializing_if = "Option::is_none")]
+    pub constant: Option<Value>,
+    /// The form of a string ([`ValueFormat`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<ValueFormat>,
+    /// The fewest characters (Unicode scalar values) a string holds.
+    #[serde(default, rename = "minLength", skip_serializing_if = "Option::is_none")]
+    pub min_length: Option<u64>,
+    /// The most characters (Unicode scalar values) a string holds (`16` for 16 hexadecimal digits
+    /// with `minLength` 16).
+    #[serde(default, rename = "maxLength", skip_serializing_if = "Option::is_none")]
+    pub max_length: Option<u64>,
+    /// An object's members by name, each described as this member is; `*` describes every member
+    /// and admits names not listed. A description that lists members is closed: a member it does
+    /// not name is not allowed unless `*` is listed. (A field's own `members` are keyed by path.)
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub members: BTreeMap<String, NumberLimits>,
+    /// An object's members whose names start with a prefix, by prefix, each described as this
+    /// member is: a member `members` does not name takes the description of the longest prefix
+    /// its name starts with. A description with prefixes is closed as one with `members` is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub prefixes: BTreeMap<String, NumberLimits>,
+    /// Every item of an array.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<Box<NumberLimits>>,
+    /// An array of exactly these items, in order (`[left, top, right, bottom]`, `["lumMod", 0.75]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tuple: Vec<NumberLimits>,
+    /// Alternatives of different kinds of value (a string or an object, numbers or a reference):
+    /// the value's kind picks the one it is checked against.
+    #[serde(default, rename = "oneOf", skip_serializing_if = "Vec::is_empty")]
+    pub one_of: Vec<NumberLimits>,
+    /// The member whose word names an object's variant (`kind`), with [`NumberLimits::variants`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
+    /// The shapes a value takes, by name, each described as this member is and checked together
+    /// with it. With `tag`, the tag member's word names the variant; without it, an object holds
+    /// exactly one member named by a variant (`{"color": …}`, `{"gradient": …}`), and an array's
+    /// first item is the variant's name (`["lumMod", 0.75]`). The variant `*` is the value that
+    /// names none (no tag member, none of the members).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub variants: BTreeMap<String, NumberLimits>,
+}
+
+/// The kinds of JSON value a description names (M31 `kind`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ValueKind {
+    String,
+    Number,
+    /// A whole number within ±2^53.
+    Integer,
+    Boolean,
+    Object,
+    Array,
+    /// Any value.
+    Any,
+}
+
+impl ValueKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::String => "string",
+            Self::Number => "number",
+            Self::Integer => "integer",
+            Self::Boolean => "boolean",
+            Self::Object => "object",
+            Self::Array => "array",
+            Self::Any => "any",
+        }
+    }
+
+    /// The kind of `value`: `integer` for a whole number, `any` for `null`.
+    pub fn of(value: &Value) -> ValueKind {
+        match value {
+            Value::String(_) => Self::String,
+            Value::Number(number) if number.is_i64() || number.is_u64() || number.as_f64().is_some_and(|n| n.fract() == 0.0) => Self::Integer,
+            Value::Number(_) => Self::Number,
+            Value::Bool(_) => Self::Boolean,
+            Value::Object(_) => Self::Object,
+            Value::Array(_) => Self::Array,
+            Value::Null => Self::Any,
+        }
+    }
+
+    /// Whether a value of kind `self` (from [`ValueKind::of`]) is one this kind admits.
+    pub fn admits(self, kind: ValueKind) -> bool {
+        self == kind || self == Self::Any || (self == Self::Number && kind == Self::Integer)
+    }
+}
+
+/// The forms of string a description names (M31 `format`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ValueFormat {
+    /// `#RRGGBB`: `#` and six hexadecimal digits.
+    Rgb,
+    /// `kition-asset:` and 64 lower-case hexadecimal characters (M30).
+    AssetUrl,
+    /// One character.
+    Char,
+    /// A string of at least one character.
+    NonEmpty,
+    /// Hexadecimal digits (`0`-`9`, `a`-`f`, `A`-`F`), at least one: a digest, a fingerprint, bytes
+    /// written as text. `minLength` and `maxLength` give how many.
+    Hex,
+    /// A date as M29 writes one, in ISO 8601 UTC: `2026-12-06`, or a date and time ending in `Z`
+    /// (`2026-12-06T10:00:00Z`, `2026-12-06T10:00:00.250Z`).
+    Date,
+}
+
+impl ValueFormat {
+    /// Whether `text` has this form.
+    pub fn admits(self, text: &str) -> bool {
+        match self {
+            Self::Rgb => text.len() == 7 && text.starts_with('#') && text.bytes().skip(1).all(|byte| byte.is_ascii_hexdigit()),
+            Self::AssetUrl => crate::asset::asset_hash_of(text).is_some(),
+            Self::Char => text.chars().count() == 1,
+            Self::NonEmpty => !text.is_empty(),
+            Self::Hex => !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            Self::Date => is_utc_date(text),
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Rgb => "rgb",
+            Self::AssetUrl => "assetUrl",
+            Self::Char => "char",
+            Self::NonEmpty => "nonEmpty",
+            Self::Hex => "hex",
+            Self::Date => "date",
+        }
+    }
+}
+
+/// Whether `text` is an ISO 8601 UTC date as M29 writes one: `YYYY-MM-DD`, or that, `T`, `hh:mm:ss`,
+/// an optional fraction of a second and `Z`, each part in its range (a leap second's `60` too).
+fn is_utc_date(text: &str) -> bool {
+    let number = |from: usize, to: usize| {
+        text.get(from..to).filter(|part| part.bytes().all(|byte| byte.is_ascii_digit())).and_then(|part| part.parse::<u32>().ok())
+    };
+    let at = |index: usize| text.as_bytes().get(index).copied();
+    let (Some(year), Some(month), Some(day)) = (number(0, 4), number(5, 7), number(8, 10)) else { return false };
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    if at(4) != Some(b'-') || at(7) != Some(b'-') || !(1..=12).contains(&month) || !(1..=days).contains(&day) {
+        return false;
+    }
+    if text.len() == 10 {
+        return true;
+    }
+    let (Some(hour), Some(minute), Some(second)) = (number(11, 13), number(14, 16), number(17, 19)) else { return false };
+    if at(10) != Some(b'T') || at(13) != Some(b':') || at(16) != Some(b':') || hour > 23 || minute > 59 || second > 60 {
+        return false;
+    }
+    let rest = text.get(19..).unwrap_or_default();
+    let rest = match rest.strip_prefix('.') {
+        Some(fraction) => {
+            let after = fraction.trim_start_matches(|c: char| c.is_ascii_digit());
+            if after.len() == fraction.len() {
+                return false;
+            }
+            after
+        }
+        None => rest,
+    };
+    rest == "Z"
+}
+
+/// The shared type names a `type` annotation may give (M31): the KDM's own and those of the sets
+/// that define stored types (`KitDrawing` section 10, `KitCommon` CM-P1, `KitLinks` LR-S1).
+pub const SHARED_TYPES: &[&str] = &[
+    "kdm.AssetRef",
+    "kdm.Color",
+    "kdm.CommentAnchor",
+    "kdm.Link",
+    "kdm.Tick",
+    "office.Chart",
+    "office.ColorMap",
+    "office.Crop",
+    "office.DocProps",
+    "office.Effects",
+    "office.Fill",
+    "office.Geom",
+    "office.Glow",
+    "office.Gradient",
+    "office.Hyperlink",
+    "office.InkStroke",
+    "office.Line",
+    "office.Math",
+    "office.Paragraph",
+    "office.Picture",
+    "office.PictureAdjust",
+    "office.Reflection",
+    "office.RunProps",
+    "office.Shadow",
+    "office.ShapeStyle",
+    "office.TextBody",
+    "office.Theme",
+    "office.Xfrm",
+];
+
+/// The units a `unit` annotation may give in every schema (M29, M31). A schema may declare more,
+/// its domain's own, in its `units` ([`Schema::units`]).
+pub const UNITS: &[&str] = &["pt", "deg", "ratio", "ms", "tick", "px", "m"];
+
+/// One unit a schema declares for its domain (M29, M31): `"du": { "description": "a drawing unit" }`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct UnitDef {
+    /// What the unit is, for a person (the format page's units table).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
 }
 
 /// How a person reads a field's value ([`FieldDef::display`]).
@@ -168,6 +480,51 @@ impl FieldDef {
     pub fn has_marks(&self) -> bool {
         self.kind == FieldKind::Text && !self.marks.is_empty()
     }
+
+    /// The description a `json` field gives of its whole value with a member's keys (M31):
+    /// `valueKind` as `kind`, `const`, `format`, `minLength`, `maxLength`, `unit`, `values`,
+    /// `items`, `tuple`, `oneOf`, `tag`, `variants`, `prefixes` and `description`. Its `type` and
+    /// its path-keyed `members` are apart ([`FieldDef::value_type`], [`FieldDef::members`]). Empty
+    /// for a field of another kind.
+    pub fn value_description(&self) -> NumberLimits {
+        if self.kind != FieldKind::Json {
+            return NumberLimits::default();
+        }
+        NumberLimits {
+            kind: self.value_kind,
+            constant: self.constant.clone(),
+            format: self.format,
+            min_length: self.min_length,
+            max_length: self.max_length,
+            unit: self.unit.clone(),
+            values: self.values.clone(),
+            items: self.items.clone(),
+            tuple: self.tuple.clone(),
+            one_of: self.one_of.clone(),
+            tag: self.tag.clone(),
+            variants: self.variants.clone(),
+            prefixes: self.prefixes.clone(),
+            description: self.description.clone(),
+            ..NumberLimits::default()
+        }
+    }
+
+    /// Whether the field says what its value is (M31): a `json` field's `type`, `members` or a
+    /// description of its whole value ([`FieldDef::value_description`]); a `map` field's `type`,
+    /// `entries`, `prefixes`, `entriesType` or `members`. Every other field kind says it by its kind.
+    pub fn is_described(&self) -> bool {
+        match self.kind {
+            FieldKind::Json => self.value_type.is_some() || !self.members.is_empty() || self.value_description().says_what(),
+            FieldKind::Map => {
+                self.value_type.is_some()
+                    || !self.members.is_empty()
+                    || !self.entries.is_empty()
+                    || !self.prefixes.is_empty()
+                    || self.entries_type.is_some()
+            }
+            _ => true,
+        }
+    }
 }
 
 /// How a mark grows when text is inserted at one of its ends.
@@ -195,11 +552,46 @@ impl Expand {
     }
 }
 
-/// One mark a `text` field declares: `{ "expand": "after" | "before" | "both" | "none" }`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// One mark a `text` field declares: `{ "expand": "after" | "before" | "both" | "none", "type"?, ... }`,
+/// the other keys describing its value as a member's do (M4c, M31): `unit`, `values`, numeric
+/// limits, `default`, `description`.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MarkDef {
     pub expand: Expand,
+    /// The shared type of the mark's value (M31), one of [`SHARED_TYPES`].
+    pub value_type: Option<String>,
+    /// The rest of the description of the mark's value (M31), as a member's; its `value_type` is
+    /// always `None` (the mark's `type` is [`MarkDef::value_type`]). Empty when the mark says only
+    /// how it grows.
+    pub value: NumberLimits,
+}
+
+impl<'de> Deserialize<'de> for MarkDef {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> std::result::Result<Self, D::Error> {
+        use serde::de::Error as _;
+        let mut raw = serde_json::Map::<String, Value>::deserialize(deserializer)?;
+        let expand = raw.remove("expand").ok_or_else(|| D::Error::missing_field("expand"))?;
+        let expand = Expand::deserialize(expand).map_err(D::Error::custom)?;
+        let value_type = match raw.remove("type") {
+            None | Some(Value::Null) => None,
+            Some(name) => Some(String::deserialize(name).map_err(D::Error::custom)?),
+        };
+        let value = NumberLimits::deserialize(Value::Object(raw)).map_err(D::Error::custom)?;
+        Ok(MarkDef { expand, value_type, value })
+    }
+}
+
+impl MarkDef {
+    /// The whole description of the mark's value: [`MarkDef::value`] with its `type`.
+    pub fn value_description(&self) -> NumberLimits {
+        NumberLimits { value_type: self.value_type.clone(), ..self.value.clone() }
+    }
+
+    /// Whether the definition says what the mark's value is (M31): a `type`, or a description of
+    /// its own (a unit, words, numeric limits).
+    pub fn is_described(&self) -> bool {
+        self.value_type.is_some() || self.value.says_what()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -390,6 +782,15 @@ pub struct Schema {
     pub schema_version: u32,
     pub root: String,
     pub types: BTreeMap<String, TypeDef>,
+    /// The kit's own value shapes (M31), by name, each a description in a member's language that a
+    /// `type` anywhere in the schema (a field's, a member's, an entry's, a mark's, another
+    /// definition's, itself for a recursive value) may name. A name has no `.`, or starts with the
+    /// kit's name and a `.`; it is never a shared type's (`office.`, `kdm.`) nor an object type's.
+    pub definitions: BTreeMap<String, NumberLimits>,
+    /// The units of the kit's domain (M29, M31), by name, that a `unit` anywhere in the schema may
+    /// name beside [`UNITS`] (`"du"`, `"beat"`). A name is a word of ASCII letters, digits and `_`
+    /// starting with a letter, and never one of [`UNITS`].
+    pub units: BTreeMap<String, UnitDef>,
 }
 
 /// The schema file as written, before [`Schema::check`].
@@ -401,13 +802,25 @@ struct RawSchema {
     schema_version: u32,
     root: String,
     types: BTreeMap<String, TypeDef>,
+    #[serde(default)]
+    definitions: BTreeMap<String, NumberLimits>,
+    #[serde(default)]
+    units: BTreeMap<String, UnitDef>,
 }
 
 impl TryFrom<RawSchema> for Schema {
     type Error = KdmError;
 
     fn try_from(raw: RawSchema) -> Result<Self> {
-        let schema = Schema { kdm: raw.kdm, kit: raw.kit, schema_version: raw.schema_version, root: raw.root, types: raw.types };
+        let schema = Schema {
+            kdm: raw.kdm,
+            kit: raw.kit,
+            schema_version: raw.schema_version,
+            root: raw.root,
+            types: raw.types,
+            definitions: raw.definitions,
+            units: raw.units,
+        };
         schema.check()?;
         Ok(schema)
     }
@@ -428,6 +841,29 @@ impl Schema {
         }
         if self.types.get(&self.root).is_some_and(|def| def.projected) {
             return Err(KdmError::Schema("the root type cannot be projected".into()));
+        }
+        let known = |name: &str| self.knows_type(name);
+        let units = |unit: &str| self.knows_unit(unit);
+        for name in self.units.keys() {
+            if UNITS.contains(&name.as_str()) {
+                return Err(KdmError::Schema(format!("unit `{name}`: an M29 unit is every schema's; `units` declares the kit's own")));
+            }
+            if !name.starts_with(|c: char| c.is_ascii_alphabetic()) || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err(KdmError::Schema(format!(
+                    "unit `{name}`: a unit's name is a word of ASCII letters, digits and `_` starting with a letter"
+                )));
+            }
+        }
+        for (name, def) in &self.definitions {
+            if let Some(reason) = bad_definition_name(name, &self.kit) {
+                return Err(KdmError::Schema(format!("definition `{name}`: {reason}")));
+            }
+            if self.types.contains_key(name) {
+                return Err(KdmError::Schema(format!("definition `{name}`: an object type has that name; a value shape takes another")));
+            }
+            if let Some(reason) = bad_member(def, &known, &units) {
+                return Err(KdmError::Schema(format!("definition `{name}`: {reason}")));
+            }
         }
         let mut expands: BTreeMap<&str, Expand> = BTreeMap::new();
         for (ty, def) in &self.types {
@@ -578,6 +1014,9 @@ impl Schema {
                         return Err(KdmError::Schema(format!("`{ty}.{name}`: members require minimum <= maximum and positive multipleOf")));
                     }
                 }
+                if let Some(reason) = bad_description(field, &known, &units) {
+                    return Err(KdmError::Schema(format!("`{ty}.{name}`: {reason}")));
+                }
                 if name.starts_with('$') || name.starts_with('~') {
                     return Err(KdmError::Schema(format!("`{ty}.{name}`: names starting with `$` or `~` are reserved")));
                 }
@@ -597,9 +1036,14 @@ impl Schema {
                 if field.cascade && field.kind != FieldKind::Tree {
                     return Err(KdmError::Schema(format!("`{ty}.{name}`: cascade requires a tree")));
                 }
+                if field.bookkeeping && field.owning() {
+                    return Err(KdmError::Schema(format!(
+                        "`{ty}.{name}`: only fields that hold a value take `bookkeeping` (not list or tree fields, nor a ref or map declared `owns`)"
+                    )));
+                }
 
-                if !field.values.is_empty() && field.kind != FieldKind::Enum {
-                    return Err(KdmError::Schema(format!("`{ty}.{name}`: only enum fields take `values`")));
+                if !field.values.is_empty() && !matches!(field.kind, FieldKind::Enum | FieldKind::Json) {
+                    return Err(KdmError::Schema(format!("`{ty}.{name}`: only enum fields take `values` (and json fields, for a word value)")));
                 }
                 match field.kind {
                     FieldKind::Enum if field.values.is_empty() => {
@@ -697,6 +1141,52 @@ impl Schema {
         self.types.values().any(|def| def.tool_id.is_some())
     }
 
+    /// Whether any field of the schema is declared `bookkeeping` (M4d).
+    pub fn has_bookkeeping(&self) -> bool {
+        self.types.values().any(|def| def.fields.values().any(|field| field.bookkeeping))
+    }
+
+    /// Whether the field of `ty` that `path` names, or whose value `path` is inside
+    /// (`attrs.stretch`), is declared `bookkeeping` (M4d). An undeclared type or field is not.
+    pub fn is_bookkeeping(&self, ty: &str, path: &str) -> bool {
+        let Some(fields) = self.types.get(ty).map(|def| &def.fields) else { return false };
+        fields.get(path).or_else(|| path.split_once('.').and_then(|(field, _)| fields.get(field))).is_some_and(|field| field.bookkeeping)
+    }
+
+    /// Whether `name` may be a `type` in this schema (M31): a shared type's name or a part of one
+    /// ([`is_shared_type_name`]), or one of the schema's [`Schema::definitions`].
+    pub fn knows_type(&self, name: &str) -> bool {
+        is_shared_type_name(name) || self.definitions.contains_key(name)
+    }
+
+    /// Whether `unit` may be a `unit` in this schema (M29, M31): one of [`UNITS`], or one of the
+    /// schema's own [`Schema::units`].
+    pub fn knows_unit(&self, unit: &str) -> bool {
+        UNITS.contains(&unit) || self.units.contains_key(unit)
+    }
+
+    /// The values whose shape the schema does not describe (M31), as `Type.field` (a `json` or
+    /// `map` field that says nothing of its value, [`FieldDef::is_described`]) and
+    /// `Type.field mark key` (a mark that says neither its `type` nor what its value is,
+    /// [`MarkDef::is_described`]), in order. A report, not an error: a kit's schema is complete
+    /// when it is empty.
+    pub fn undescribed(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (ty, def) in &self.types {
+            for (name, field) in &def.fields {
+                if !field.is_described() {
+                    out.push(format!("{ty}.{name}"));
+                }
+                for (key, mark) in &field.marks {
+                    if !mark.is_described() {
+                        out.push(format!("{ty}.{name} mark {key}"));
+                    }
+                }
+            }
+        }
+        out
+    }
+
     /// Every mark key the schema declares with its expand: each key has one expand in a schema.
     pub fn mark_expands(&self) -> BTreeMap<&str, Expand> {
         let mut out = BTreeMap::new();
@@ -732,7 +1222,37 @@ impl Schema {
         KdmError::UnknownField { ty: ty.to_owned(), field: field.to_owned(), hint }
     }
 
-    /// Checks a value for a register field. Container fields take no value; use their operations.
+    /// Checks a value `set` writes to a field ([`crate::Tx::set`]): a text field takes its whole
+    /// text as a string (`null`: no text), which replaces the characters it holds; any other field
+    /// takes what [`Schema::check_value`] accepts. A receipt reports a text field's value before
+    /// and after as such a string, so `set` writes it back.
+    pub fn check_set_value(&self, ty: &str, field: &str, value: &Value) -> Result<()> {
+        let def = self.field(ty, field)?;
+        if def.kind != FieldKind::Text {
+            return self.check_value(ty, field, value);
+        }
+        if value.is_string() || value.is_null() {
+            return Ok(());
+        }
+        let excerpt = value.as_object().is_some_and(|object| object.contains_key("excerpt") && object.contains_key("length"));
+        let reason = if excerpt {
+            "is a text: `{ excerpt, length }` is an excerpt of a long text, not the text; give `set` the whole text as a string".to_owned()
+        } else {
+            let got = match value {
+                Value::Bool(_) => "a boolean",
+                Value::Number(_) => "a number",
+                Value::Array(_) => "an array",
+                _ => "an object",
+            };
+            format!(
+                "is a text: `set` takes its whole text as a string (got {got}); change part of it or its marks with text.insert, text.delete, text.mark, text.unmark"
+            )
+        };
+        Err(KdmError::InvalidValue { ty: ty.to_owned(), field: field.to_owned(), reason })
+    }
+
+    /// Checks a value for a register field. Container fields take no value; use their operations
+    /// (a text field also takes a string from `set`, [`Schema::check_set_value`]).
     pub fn check_value(&self, ty: &str, field: &str, value: &Value) -> Result<()> {
         let def = self.field(ty, field)?;
         let invalid = |reason: String| KdmError::InvalidValue { ty: ty.to_owned(), field: field.to_owned(), reason };
@@ -759,11 +1279,7 @@ impl Schema {
             FieldKind::Boolean => value.is_boolean(),
             FieldKind::Enum => value.as_str().is_some_and(|text| def.values.iter().any(|allowed| allowed == text)),
             FieldKind::Json => true,
-            FieldKind::Blob => {
-                value.get("hash").is_some_and(Value::is_string)
-                    && value.get("mime").is_some_and(Value::is_string)
-                    && value.get("size").is_some_and(Value::is_u64)
-            }
+            FieldKind::Blob => crate::asset::is_asset_ref_value(value),
             FieldKind::Text | FieldKind::List | FieldKind::Tree | FieldKind::Map => false,
         };
         let has_limits = def.minimum.is_some() || def.maximum.is_some() || def.multiple_of.is_some();
@@ -775,6 +1291,8 @@ impl Schema {
             Ok(())
         } else if def.kind == FieldKind::Enum {
             Err(invalid(enum_refusal(&def.values, value)))
+        } else if def.kind == FieldKind::Blob {
+            Err(invalid("expects an asset reference: { \"asset\": \"kition-asset:<sha256>\", \"mime\", \"name\"?, \"size\"? }".into()))
         } else {
             let kind = format!("{:?}", def.kind).to_lowercase();
             let article = if kind.starts_with(['a', 'e', 'i', 'o', 'u']) { "an" } else { "a" };
@@ -784,7 +1302,78 @@ impl Schema {
 }
 
 impl NumberLimits {
+    /// Whether the description says what the value is (M31): a `type`, a `unit`, words, or
+    /// numeric limits. A `description`, `optional` or `default` alone does not.
+    pub fn says_what(&self) -> bool {
+        self.value_type.is_some()
+            || self.unit.is_some()
+            || !self.values.is_empty()
+            || self.minimum.is_some()
+            || self.maximum.is_some()
+            || self.multiple_of.is_some()
+            || self.shapes()
+    }
+
+    /// Whether the description gives a shape beyond numeric limits: a non-numeric `kind`, a
+    /// `const`, a `format`, members, items, a tuple, alternatives or variants.
+    fn shapes(&self) -> bool {
+        self.kind.is_some_and(|kind| !matches!(kind, ValueKind::Number | ValueKind::Integer))
+            || self.constant.is_some()
+            || self.format.is_some()
+            || self.min_length.is_some()
+            || self.max_length.is_some()
+            || !self.members.is_empty()
+            || !self.prefixes.is_empty()
+            || self.items.is_some()
+            || !self.tuple.is_empty()
+            || !self.one_of.is_empty()
+            || !self.variants.is_empty()
+    }
+
+    /// The kind of value the description names without resolving a `type`: its `kind`; else a
+    /// `const`'s kind, a string for `values`, `format`, `minLength` or `maxLength`, an object for
+    /// `members`, `prefixes` or `tag`, an array for `items` or `tuple`, an object for untagged
+    /// `variants`; a number for numeric limits or `nullable` (1.1), and for a `unit` without a
+    /// `type` (beside a `type` the unit is that of the numbers the type holds); `None` when only a
+    /// `type` or `oneOf` says, or nothing does (`{}`, a variant without members of its own).
+    pub fn implied_kind(&self) -> Option<ValueKind> {
+        if let Some(kind) = self.kind {
+            return Some(kind);
+        }
+        if let Some(constant) = &self.constant {
+            return Some(ValueKind::of(constant));
+        }
+        if !self.values.is_empty() || self.format.is_some() || self.min_length.is_some() || self.max_length.is_some() {
+            return Some(ValueKind::String);
+        }
+        if !self.members.is_empty() || !self.prefixes.is_empty() || self.tag.is_some() {
+            return Some(ValueKind::Object);
+        }
+        if self.items.is_some() || !self.tuple.is_empty() {
+            return Some(ValueKind::Array);
+        }
+        if !self.variants.is_empty() {
+            return Some(ValueKind::Object);
+        }
+        if (self.unit.is_some() && self.value_type.is_none())
+            || self.minimum.is_some()
+            || self.maximum.is_some()
+            || self.multiple_of.is_some()
+            || self.nullable
+        {
+            return Some(ValueKind::Number);
+        }
+        None
+    }
+
+    /// Whether `value` meets the member's numeric limits. A member described by `type` or
+    /// `values` and without limits is not a number: any value meets it (M31 changes no value's
+    /// validity).
     pub fn accepts_value(&self, value: &Value) -> bool {
+        let limited = self.nullable || self.minimum.is_some() || self.maximum.is_some() || self.multiple_of.is_some();
+        if !limited && (self.value_type.is_some() || !self.values.is_empty() || self.shapes()) {
+            return true;
+        }
         match value {
             Value::Array(_) | Value::Object(_) => true,
             Value::Null => self.nullable,
@@ -876,6 +1465,214 @@ fn enum_refusal(values: &[String], value: &Value) -> String {
         Value::Null => "null".to_owned(),
     };
     format!("takes one of {}{rest}, not {given}", shown.join(", "))
+}
+
+/// What is wrong with a field's M31 descriptions: a `type` or `entriesType` that `known` refuses (a
+/// shared type, or a definition of the schema), a `unit` that `units` refuses (one of [`UNITS`],
+/// or a unit of the schema), an empty word in a mark's `values`, `type` on a field that is not
+/// `json` or `map`, `unit` on one that is not `number`, `integer` or `json`, `entries` or
+/// `entriesType` on one that is not a `map`, `prefixes` on one that is neither, a whole-value key
+/// (`valueKind`, `const`, `format`, `minLength`, `maxLength`, `items`, `tuple`, `oneOf`, `tag`,
+/// `variants`) on one that is not `json`, a whole value that is not an object beside path-keyed
+/// `members`, a description that contradicts itself.
+fn bad_description(field: &FieldDef, known: &dyn Fn(&str) -> bool, units: &dyn Fn(&str) -> bool) -> Option<String> {
+    let resolves = |name: &Option<String>| name.as_deref().is_none_or(known);
+    let unknown = || format!("names no shared type (one of {}) nor a definition of the schema", SHARED_TYPES.join(", "));
+    if field.value_type.is_some() && !matches!(field.kind, FieldKind::Json | FieldKind::Map) {
+        return Some("only json and map fields take `type`".into());
+    }
+    if field.unit.is_some() && !matches!(field.kind, FieldKind::Number | FieldKind::Integer | FieldKind::Json) {
+        return Some("only number, integer and json fields take `unit`".into());
+    }
+    if let Some(unit) = field.unit.as_deref().filter(|unit| !units(unit)) {
+        return Some(unknown_unit(unit));
+    }
+    if !field.entries.is_empty() && field.kind != FieldKind::Map {
+        return Some("only map fields take `entries`".into());
+    }
+    if field.entries_type.is_some() && field.kind != FieldKind::Map {
+        return Some("only map fields take `entriesType`".into());
+    }
+    if !field.prefixes.is_empty() && !matches!(field.kind, FieldKind::Json | FieldKind::Map) {
+        return Some("only json and map fields take `prefixes`".into());
+    }
+    let whole = field.value_kind.is_some()
+        || field.constant.is_some()
+        || field.format.is_some()
+        || field.min_length.is_some()
+        || field.max_length.is_some()
+        || field.items.is_some()
+        || !field.tuple.is_empty()
+        || !field.one_of.is_empty()
+        || field.tag.is_some()
+        || !field.variants.is_empty();
+    if whole && field.kind != FieldKind::Json {
+        return Some(
+            "only json fields describe their whole value (`valueKind`, `const`, `format`, `minLength`, `maxLength`, `items`, `tuple`, `oneOf`, `tag`, `variants`)"
+                .into(),
+        );
+    }
+    if !resolves(&field.value_type) {
+        return Some(format!("`type` {}", unknown()));
+    }
+    if !resolves(&field.entries_type) {
+        return Some(format!("`entriesType` {}", unknown()));
+    }
+    if field.prefixes.keys().any(String::is_empty) {
+        return Some("a prefix in `prefixes` is not empty".into());
+    }
+    if field.kind == FieldKind::Json {
+        // With its `type`: a `unit` beside a `type` is that of the numbers the type holds.
+        let value = NumberLimits { value_type: field.value_type.clone(), ..field.value_description() };
+        if let Some(reason) = bad_member(&value, known, units) {
+            return Some(reason);
+        }
+        if !field.members.is_empty() && value.implied_kind().is_some_and(|kind| !matches!(kind, ValueKind::Object | ValueKind::Any)) {
+            return Some("`members` describe an object; the value's own keys describe another kind".into());
+        }
+    }
+    for (key, member) in field.members.iter().chain(field.entries.iter()) {
+        if let Some(reason) = bad_member(member, known, units) {
+            return Some(format!("member `{key}`: {reason}"));
+        }
+    }
+    for (prefix, entry) in field.prefixes.iter().filter(|_| field.kind == FieldKind::Map) {
+        if let Some(reason) = bad_member(entry, known, units) {
+            return Some(format!("prefix `{prefix}`: {reason}"));
+        }
+    }
+    for (key, entry) in field.entries.iter().chain(field.prefixes.iter().filter(|_| field.kind == FieldKind::Map)) {
+        if entry.nullable || entry.minimum.is_some() || entry.maximum.is_some() || entry.multiple_of.is_some() {
+            return Some(format!("entry `{key}`: `entries` describe keys; numeric limits go in `members`"));
+        }
+    }
+    for (key, mark) in &field.marks {
+        if !resolves(&mark.value_type) {
+            return Some(format!("mark `{key}`: `type` {}", unknown()));
+        }
+        if let Some(reason) = bad_member(&mark.value, known, units) {
+            return Some(format!("mark `{key}`: {reason}"));
+        }
+        if mark.value.values.iter().any(String::is_empty) {
+            return Some(format!("mark `{key}`: a mark's `values` are words, not empty (a character without the mark has no mark)"));
+        }
+        if mark.value.optional || mark.value.nullable {
+            return Some(format!("mark `{key}`: a mark is never `optional` or `nullable` (a character without it has no mark)"));
+        }
+    }
+    None
+}
+
+/// Whether `name` may be a `type` in a kit's schema (M31): one of [`SHARED_TYPES`], or a part of
+/// one, its name followed by one or more upper camel case segments (`office.Chart.Series`), which
+/// the shared types' definitions define (`kition_kdm::describe::SharedTypes`).
+pub fn is_shared_type_name(name: &str) -> bool {
+    SHARED_TYPES.contains(&name)
+        || SHARED_TYPES.iter().any(|shared| {
+            name.strip_prefix(shared).and_then(|rest| rest.strip_prefix('.')).is_some_and(|part| {
+                part.split('.')
+                    .all(|segment| segment.starts_with(|c: char| c.is_ascii_uppercase()) && segment.chars().all(|c| c.is_ascii_alphanumeric()))
+            })
+        })
+}
+
+/// Why `name` cannot name one of a schema's definitions (M31), or `None` when it can: segments of
+/// ASCII letters, digits and `_`, each starting with a letter, without a `.`, or after the kit's
+/// name and a `.` (`kit.slide.Background`); never a shared type's namespace (`office.`, `kdm.`).
+fn bad_definition_name(name: &str, kit: &str) -> Option<&'static str> {
+    if SHARED_TYPES.iter().any(|shared| shared.split('.').next().is_some_and(|space| name.starts_with(&format!("{space}.")))) {
+        return Some("a definition is not named in a shared type's namespace (`office.`, `kdm.`)");
+    }
+    let own = name.strip_prefix(kit).and_then(|rest| rest.strip_prefix('.')).unwrap_or(name);
+    let word =
+        |segment: &str| segment.starts_with(|c: char| c.is_ascii_alphabetic()) && segment.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if own.contains('.') || !word(own) {
+        return Some(
+            "a definition's name is a word of ASCII letters, digits and `_` starting with a letter, alone or after the kit's name and a `.`",
+        );
+    }
+    None
+}
+
+/// Why a `unit` is refused: it is none of [`UNITS`] nor a unit the schema declares.
+fn unknown_unit(unit: &str) -> String {
+    format!("`unit` `{unit}` is none of {} nor a unit the schema declares in `units`", UNITS.join(", "))
+}
+
+/// What is wrong with one member, entry or mark description (M31), at any depth, or `None`: a
+/// `type` that `known` refuses, a `unit` that `units` refuses (one of [`UNITS`], or a unit of the
+/// schema), numeric limits with minimum above maximum or a step that is not positive, `minLength`
+/// above `maxLength`, a `kind` its other keys contradict, `tag` without `variants`, `items` with
+/// `tuple`, alternatives of one kind, an integer `const` beyond ±2^53. A word of `values` may be
+/// empty (a mark's may not, [`bad_description`]).
+pub(crate) fn bad_member(member: &NumberLimits, known: &dyn Fn(&str) -> bool, units: &dyn Fn(&str) -> bool) -> Option<String> {
+    if let Some(name) = member.value_type.as_deref().filter(|name| !known(name)) {
+        return Some(format!("`type` `{name}` names no shared type (one of {})", SHARED_TYPES.join(", ")));
+    }
+    if let Some(unit) = member.unit.as_deref().filter(|unit| !units(unit)) {
+        return Some(unknown_unit(unit));
+    }
+    if member.minimum.as_ref().zip(member.maximum.as_ref()).is_some_and(|(min, max)| min.as_f64() > max.as_f64())
+        || member.multiple_of.as_ref().is_some_and(|step| step.as_f64().is_none_or(|step| !step.is_finite() || step <= 0.0))
+    {
+        return Some("numeric limits need minimum <= maximum and a positive multipleOf".into());
+    }
+    if member.min_length.zip(member.max_length).is_some_and(|(min, max)| min > max) {
+        return Some("`minLength` is at most `maxLength`".into());
+    }
+    if [&member.constant, &member.default].into_iter().flatten().any(|value| unportable(value).is_some()) {
+        return Some("`const` and `default` are plain JSON (KitModel M4b)".into());
+    }
+    if member.tag.is_some() && member.variants.is_empty() {
+        return Some("`tag` names the member that picks one of `variants`".into());
+    }
+    if member.items.is_some() && !member.tuple.is_empty() {
+        return Some("an array is described by `items` or by `tuple`, not both".into());
+    }
+    if member.one_of.len() == 1 {
+        return Some("`oneOf` lists two or more alternatives".into());
+    }
+    if member.prefixes.keys().any(String::is_empty) {
+        return Some("a prefix in `prefixes` is not empty".into());
+    }
+    let objecty = !member.members.is_empty() || !member.prefixes.is_empty() || member.tag.is_some();
+    let arrayish = member.items.is_some() || !member.tuple.is_empty();
+    let stringy = !member.values.is_empty() || member.format.is_some() || member.min_length.is_some() || member.max_length.is_some();
+    let clash = match member.kind {
+        Some(ValueKind::Any) | None => (objecty as u8) + (arrayish as u8) + (stringy as u8) > 1,
+        Some(ValueKind::Object) => arrayish || stringy,
+        Some(ValueKind::Array) => objecty || stringy,
+        Some(ValueKind::String) => objecty || arrayish,
+        Some(_) => objecty || arrayish || stringy,
+    };
+    if clash {
+        return Some("`kind`, `members`, `items`, `tuple`, `values` and `format` describe one kind of value".into());
+    }
+    let mut kinds = Vec::new();
+    for alternative in &member.one_of {
+        // An alternative given by `type` alone is told apart when the value is read.
+        if let Some(kind) = alternative.implied_kind() {
+            let kind = if kind == ValueKind::Integer { ValueKind::Number } else { kind };
+            if kinds.contains(&kind) || kind == ValueKind::Any {
+                return Some("`oneOf` alternatives are of different kinds of value".into());
+            }
+            kinds.push(kind);
+        }
+    }
+    let nested = member
+        .members
+        .iter()
+        .chain(member.prefixes.iter())
+        .chain(member.variants.iter())
+        .map(|(key, def)| (key.as_str(), def))
+        .chain(member.items.iter().map(|def| ("[]", &**def)))
+        .chain(member.tuple.iter().chain(member.one_of.iter()).map(|def| ("[]", def)));
+    for (key, def) in nested {
+        if let Some(reason) = bad_member(def, known, units) {
+            return Some(format!("`{key}`: {reason}"));
+        }
+    }
+    None
 }
 
 /// Why `key` cannot name a mark, or `None` when it can. The engine reserves `:` in style keys, and

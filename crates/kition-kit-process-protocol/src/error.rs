@@ -119,6 +119,11 @@ pub struct ErrorData {
     /// expected? }` ([`InvalidParam`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub errors: Option<Vec<Value>>,
+    /// A premise plan (`context.plan`): the step whose own error this is, by its index in the
+    /// request (its `ops`, then its `steps`); the rest of the error is what running that step
+    /// answers. An error of a plan without it is the plan's own failure (a limit, a token).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<usize>,
 }
 
 /// One entry of an `invalid_params` error's `data.errors` (section 10).
@@ -175,17 +180,35 @@ impl RpcError {
 
     /// A kit error with its paired code and `data.reason`.
     pub fn kit(reason: ErrorReason) -> Self {
-        Self::kit_data(ErrorData { reason, detail: None, errors: None })
+        Self::kit_data(ErrorData { reason, detail: None, errors: None, step: None })
     }
 
     /// A kit error with a sanitized `data.detail`.
     pub fn kit_detail(reason: ErrorReason, detail: impl Into<String>) -> Self {
-        Self::kit_data(ErrorData { reason, detail: Some(detail.into()), errors: None })
+        Self::kit_data(ErrorData { reason, detail: Some(detail.into()), errors: None, step: None })
     }
 
     pub fn kit_data(data: ErrorData) -> Self {
         let reason = data.reason;
         Self { code: reason.code(), message: reason.message().to_owned(), data: serde_json::to_value(data).ok() }
+    }
+
+    /// The same error as the own error of step `step` of a premise plan's request
+    /// ([`ErrorData::step`], `data.step`).
+    #[must_use]
+    pub fn at_step(mut self, step: usize) -> Self {
+        match self.data.as_mut() {
+            Some(Value::Object(data)) => {
+                data.insert("step".into(), Value::from(step));
+            }
+            _ => self.data = Some(serde_json::json!({ "step": step })),
+        }
+        self
+    }
+
+    /// The step of a premise plan's request whose own error this is (`data.step`), when it is one.
+    pub fn step(&self) -> Option<usize> {
+        self.data.as_ref()?.get("step")?.as_u64().and_then(|step| usize::try_from(step).ok())
     }
 
     /// The kit reason, when `data.reason` is present and recognized.
@@ -220,6 +243,20 @@ mod tests {
                 .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(later.reason(), None);
         assert_eq!(ErrorReason::from_code(later.code), None);
+    }
+
+    /// A premise plan marks a step's own error with `data.step`, keeping the rest of the error as
+    /// running the step answers it; an error without it names no step.
+    #[test]
+    fn a_step_of_a_plan_is_named_in_data() {
+        let own = RpcError::kit_detail(ErrorReason::InvalidParams, "`mode` is one of `normal`, `caps`").at_step(1);
+        let value = serde_json::to_value(&own).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(value["data"], serde_json::json!({ "reason": "invalid_params", "detail": "`mode` is one of `normal`, `caps`", "step": 1 }));
+        assert_eq!((own.step(), own.reason(), own.code), (Some(1), Some(ErrorReason::InvalidParams), -32022));
+        let data: ErrorData = serde_json::from_value(value["data"].clone()).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(data.step, Some(1));
+        assert_eq!(RpcError::invalid_params("premise planning limit exceeded").step(), None);
+        assert_eq!(RpcError::invalid_params("at is past the text").at_step(0).step(), Some(0));
     }
 
     #[test]

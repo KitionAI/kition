@@ -4,7 +4,7 @@
   "level": "agent-ready",
   "id": "kit.design",
   "name": "Design",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -13,7 +13,7 @@
     "class": "DesignDocument",
     "contract": 2,
     "crate": "kition-design-kit",
-    "editorState": ["/page", "/tree", "/background", "/area", "/initialArea", "/contentBounds", "/selection", "/selectionBounds", "/tool", "/editing", "/textEdit", "/vectorEdit", "/interaction", "/hover"]
+    "editorState": ["/page", "/tree", "/background", "/area", "/initialArea", "/contentArea", "/selection", "/selectionArea", "/tool", "/editing", "/textEdit", "/vectorEdit", "/interaction", "/hover", "/contentRevision"]
   },
   "formats": [
     {
@@ -40,15 +40,31 @@
   "exports": [
     { "extension": "png", "mime": "image/png", "command": "file.export" },
     { "extension": "jpg", "mime": "image/jpeg", "command": "file.export" },
+    { "extension": "webp", "mime": "image/webp", "command": "file.export" },
     { "extension": "svg", "mime": "image/svg+xml", "command": "file.export" },
-    { "extension": "pdf", "mime": "application/pdf", "command": "file.export" }
+    { "extension": "pdf", "mime": "application/pdf", "command": "file.export" },
+    { "extension": "xml", "mime": "application/xml", "command": "file.export" },
+    { "extension": "fig", "mime": "application/octet-stream", "command": "file.export" }
   ],
   "capabilities": ["engine-tools", "kdm", "lent-files"],
+  "common": "1.0",
   "ui": {
     "mode": "embedded",
     "display": "menus",
     "entry": "ui/index.html",
     "menus": ["File", "Edit", "View", "Object", "Text", "Arrange", "Vector", "Preferences", "Libraries"],
+    "keys": [
+      "Cmd+K", "Cmd+/", "Ctrl+Shift+?", "Cmd+\\", "Cmd+Shift+\\",
+      "Alt+1", "Alt+2", "Alt+3", "Alt+8", "Alt+9", "Shift+E", "Shift+I",
+      "F6", "Shift+F6", { "key": "Ctrl+F6", "platform": "other" }, "Shift+F10",
+      "Shift+0", "Shift+1", "Shift+2", "N", "Shift+N",
+      "=", "Shift+=", "Cmd+Shift+=", "-", "Shift+-", "Cmd+Shift+-",
+      "Cmd+Shift+C", "Cmd+Alt+Enter",
+      { "key": "Cmd+Alt+M", "platform": "other", "reason": "Use as mask" },
+      { "key": "Cmd+0", "reason": "Zoom to 100%" },
+      { "key": "Cmd+=", "reason": "Zoom in" },
+      { "key": "Cmd+-", "reason": "Zoom out" }
+    ],
     "layout": "canvas",
     "brand": {
       "light": "#00875F",
@@ -98,9 +114,11 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": ["structured", "rich-text", "binary"],
-    "leases": [],
-    "serverValidation": false
+    "leases": ["page", "object"],
+    "serverValidation": false,
+    "comments": {
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.react", "comment.resolve", "comment.move", "comment.delete"]
+    }
   },
   "objectModel": {
     "namespace": "Design"
@@ -156,6 +174,11 @@
       "returns": "void",
       "description": "Tells the engine the keyboard's platform (true: macOS, false: Windows or Linux) as the page reports it: the text keys move by word with Alt on a Mac and with Ctrl elsewhere; never an edit (bindings/wasm/src/lib.rs)"
     },
+    "enterViewer": {
+      "params": [],
+      "returns": "void",
+      "description": "Restricts this open document to viewer commands."
+    },
     "viewTarget": {
       "params": ["command: string", "params: string"],
       "returns": "string",
@@ -194,7 +217,7 @@
     "player": {
       "params": ["command: string", "params: string"],
       "returns": "string",
-      "description": "The prototype player (start, stop, state, tick, event, restart, back, closeOverlay, scrollTo, resize, inspect) as JSON { handled, changed, missed, cursor, links, transition, state }, inspect as { id, name, bounds, clip, sections }; never changes the document (bindings/wasm/src/player.rs)"
+      "description": "The prototype player (start, stop, state, tick, event, restart, back, closeOverlay, scrollTo, resize, inspect) as JSON { handled, changed, missed, cursor, links, transition, state }, inspect as { id, name, area, clip, sections }; never changes the document (bindings/wasm/src/player.rs)"
     },
     "playerRender": {
       "params": ["params: string"],
@@ -210,6 +233,11 @@
       "params": ["params: string"],
       "returns": "Uint8Array",
       "description": "A component playground's instance with the chosen property values ({ id?, properties?, scale?, maxSide? }) as a PNG; never changes the document (bindings/wasm/src/lists/dev.rs)"
+    },
+    "nativeFile": {
+      "params": [],
+      "returns": "Uint8Array",
+      "description": "The design as a .kdesign file, for Save as Kition design of an imported .fig or .sketch: its native bytes; never an edit, the saved state stays (bindings/wasm/src/lib.rs)"
     },
     "lendLibrary": {
       "params": ["path: string", "bytes: Uint8Array | null"],

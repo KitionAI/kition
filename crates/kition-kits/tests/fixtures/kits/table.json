@@ -4,12 +4,13 @@
   "level": "basic",
   "id": "kit.table",
   "name": "Table",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "default",
   "capabilities": [
     "kdm"
   ],
+  "common": "1.0",
   "engine": {
     "runtime": "rust-wasm",
     "module": "kition_table_kit",
@@ -24,7 +25,7 @@
       "extensions": [
         "ktable"
       ],
-      "mime": "application/vnd.kition.table+sqlite3",
+      "mime": "application/vnd.kition.table+zip",
       "role": "edit"
     }
   ],
@@ -51,9 +52,6 @@
       "command": "file.export"
     }
   ],
-  "outline": {
-    "command": "file.outline"
-  },
   "extras": {
     "call": {
       "params": [
@@ -105,7 +103,7 @@
         "paramsJson"
       ],
       "returns": "string",
-      "description": "The records of some ids for the grid to edit ({tableId, ids, fields?}): [{id, row_key, values}] in the order asked, values only of the fields named when some are, ids that name no record left out."
+      "description": "The records of some ids for the grid to edit ({tableId, ids, fields?}): [{id, rowKey, values}] in the order asked, values only of the fields named when some are, ids that name no record left out."
     },
     "gridClear": {
       "params": [
@@ -178,13 +176,64 @@
       ],
       "returns": "string",
       "description": "The numbers of some fields over the editor's arrangement ({fields}): [{field, count, sum}] as JSON, for the footer's sums and averages."
+    },
+    "collaborationIds": {
+      "params": [
+        "paramsJson"
+      ],
+      "returns": "string",
+      "description": "Resolve local table, record, field and view addresses to durable identities, or durable identities to the objects shown by the grid."
     }
   },
   "ui": {
     "mode": "embedded",
     "entry": "ui/index.html",
+    "keys": [
+      "Cmd+Z",
+      "Cmd+Shift+Z",
+      "Ctrl+Y",
+      "Cmd+A",
+      "Cmd+C",
+      "Cmd+X",
+      "Cmd+V",
+      "ArrowLeft",
+      "ArrowRight",
+      "ArrowUp",
+      "ArrowDown",
+      "Shift+ArrowLeft",
+      "Shift+ArrowRight",
+      "Shift+ArrowUp",
+      "Shift+ArrowDown",
+      "Cmd+ArrowLeft",
+      "Cmd+ArrowRight",
+      "Cmd+ArrowUp",
+      "Cmd+ArrowDown",
+      "Cmd+Shift+ArrowLeft",
+      "Cmd+Shift+ArrowRight",
+      "Cmd+Shift+ArrowUp",
+      "Cmd+Shift+ArrowDown",
+      "PageUp",
+      "PageDown",
+      "Tab",
+      "Shift+Tab",
+      "Enter",
+      "Shift+Enter",
+      "F2",
+      "Space",
+      "Backspace",
+      "Delete",
+      "Escape",
+      "Cmd+F",
+      "Cmd+G",
+      "Cmd+Shift+G",
+      "F3",
+      "Shift+F3"
+    ],
     "menus": [
-      "Edit"
+      "File",
+      "Edit",
+      "Insert",
+      "View"
     ],
     "layout": "canvas",
     "brand": {
@@ -237,11 +286,15 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "database",
-      "binary"
+    "leases": [
+      "cell",
+      "record",
+      "field",
+      "view",
+      "order",
+      "table",
+      "dashboard"
     ],
-    "leases": [],
     "serverValidation": false
   },
   "objectModel": {

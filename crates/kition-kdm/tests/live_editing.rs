@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/live_editing.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Live editors share a save point and submit opaque batches to one ordered log.
 mod common;
 

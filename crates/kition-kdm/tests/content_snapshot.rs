@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/content_snapshot.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! What a kit writes into a person's file (data model 7.4): the document's content, which depends
 //! on its state alone. No deleted text, overwritten value, origin, actor, version or time is in
 //! it; it loads as the same document (its id and object ids) on a new line of changes; a document

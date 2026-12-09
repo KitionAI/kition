@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/projected_objects.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 #![cfg(unix)]
 use kition_kits::{KitDefinition, KitManager, tools};
 use serde_json::{Value, json};

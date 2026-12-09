@@ -93,3 +93,15 @@ fn holder(replica: &Replica, parent: &str, ty: &str, id: &crate::ObjectId) -> Op
         })
     })
 }
+
+/// What a kit's conformance test asserts of a document that uses every feature of the kit
+/// (`KitModel` M31): its schema describes every value, every `type` it names is defined, and its
+/// content (what its file holds) has the described shapes.
+///
+/// ```text
+/// let report = kition_kdm::testing::conformance(&replica)?;
+/// assert!(report.is_clean(), "{report}");
+/// ```
+pub fn conformance(replica: &Replica) -> Result<crate::conformance::Conformance> {
+    crate::conformance::Conformance::of(replica)
+}

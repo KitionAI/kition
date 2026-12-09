@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/bulk_touches.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! A transaction that writes many objects (a table's whole column cleared, pasted or filled)
 //! notes its undo footprint in time proportional to its writes (case
 //! regressions/issue-kition-table-bulk-write). Before, each write was merged into the footprint

@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/previews.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Previews of `<prefix>_inspect` with `preview: true` (KHP A39): a kit that declares a render
 //! command (`agent.render` in its kit.json) previews through it, and a kit that declares none
 //! previews with its screenshot. A declared render command that fails, is not offered, or answers

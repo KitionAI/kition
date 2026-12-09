@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/scale.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Costs that grow with the document or the change, not with their square (plan 2026-11-24, plain
 //! model, review fix G5). Each bound is generous for a debug build, and far below what the
 //! quadratic code took: deleting 20,000 objects of 200,000 read every object once per deletion

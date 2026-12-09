@@ -14,7 +14,9 @@
 //
 // Tests are not checked (`*.spec.*`, `*.test.*`, `tests.rs`, `*_tests.rs`, folders named `test`,
 // `tests`, `__tests__` and `fixtures`, and a Rust file from its `#[cfg(test)]` line on), nor are
-// comment lines, the locale files and generated code.
+// comment lines, the locale files and generated code, nor kition-sdk's code that
+// scripts/sync-kit-host.mjs copies here byte for byte (its first line says so; `pnpm check:kit-host`
+// keeps it equal to kition-sdk, so a kit it names is changed there).
 //
 // A match fails the check: read the kit's manifest instead (docs/kits.md).
 //
@@ -44,6 +46,11 @@ export function kitPattern(names) {
 /** Whether the file at the repository-relative `file` is checked. */
 export function isChecked(file) {
   return SOURCE.test(file) && !TEST_FILE.test(file) && !TEST_FOLDER.test(file) && !SKIPPED.some((skipped) => skipped.test(file))
+}
+
+/** Whether a file's text is a copy of kition-sdk's that scripts/sync-kit-host.mjs wrote. */
+export function copiedFromSdk(text) {
+  return text.startsWith('// Copied from kition-sdk ')
 }
 
 /** The matches in one file's text: `{ line, text }` per match. */
@@ -85,7 +92,9 @@ function main() {
   const pattern = kitPattern(kitNames(JSON.parse(fs.readFileSync(path.join(root, 'kits/kits.lock.json'), 'utf8'))))
   let found = 0
   for (const file of sourceFiles(root)) {
-    for (const match of matchesIn(file, fs.readFileSync(path.join(root, file), 'utf8'), pattern)) {
+    const text = fs.readFileSync(path.join(root, file), 'utf8')
+    if (copiedFromSdk(text)) continue
+    for (const match of matchesIn(file, text, pattern)) {
       found += 1
       console.error(`${file}:${match.line}: ${match.text} names a kit. Read the kit's manifest instead; see docs/kits.md.`)
     }

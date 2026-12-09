@@ -2,9 +2,20 @@
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "1.0",
   "level": "basic",
+  "common": "1.0",
+  "commonOwn": [
+    {
+      "command": "file.exportForScreens",
+      "reason": "Builds a set of assets or artboards in several formats and densities, with per-size names, subfolders and optional ZIP packaging."
+    },
+    {
+      "command": "file.exportForWeb",
+      "reason": "Optimizes individual slices with web presets and palette edits, and can write an HTML page that places the resulting images."
+    }
+  ],
   "id": "kit.vector",
   "name": "Vector",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -13,7 +24,7 @@
     "class": "VectorDocument",
     "contract": 2,
     "crate": "kition-vector-kit",
-    "editorState": ["/currentLayer", "/layerRows", "/isolation", "/selection", "/selectionBounds", "/selectionRotation", "/target", "/tool", "/toolKeys", "/paint", "/typing", "/view"]
+    "editorState": ["/currentLayer", "/layerRows", "/isolation", "/selection", "/selectionFrame", "/targetObject", "/tool", "/toolKeys", "/paint", "/typing", "/view"]
   },
   "formats": [
     {
@@ -21,21 +32,36 @@
       "extensions": [
         "kvector"
       ],
-      "mime": "application/vnd.kition.vector+json",
+      "mime": "application/vnd.kition.vector+zip",
+      "role": "edit"
+    },
+    {
+      "id": "svg",
+      "extensions": [
+        "svg"
+      ],
+      "mime": "image/svg+xml",
       "role": "edit"
     },
     {
       "id": "vector-import",
       "extensions": [
-        "svg",
         "ai",
         "eps"
       ],
-      "mime": "image/svg+xml",
       "role": "view"
     }
   ],
   "creates": [
+    {
+      "id": "vector",
+      "extension": "svg",
+      "baseName": "Untitled vector",
+      "size": {
+        "width": 1920,
+        "height": 1080
+      }
+    },
     {
       "id": "vector",
       "extension": "kvector",
@@ -49,18 +75,71 @@
   "exports": [
     {
       "extension": "svg",
-      "mime": "image/svg+xml",
-      "command": "file.exportBytes"
+      "mime": "image/svg+xml"
+    },
+    {
+      "extension": "svgz",
+      "mime": "image/svg+xml"
     },
     {
       "extension": "pdf",
-      "mime": "application/pdf",
-      "command": "file.exportBytes"
+      "mime": "application/pdf"
+    },
+    {
+      "extension": "ai",
+      "mime": "application/pdf"
     },
     {
       "extension": "png",
-      "mime": "image/png",
-      "command": "file.exportBytes"
+      "mime": "image/png"
+    },
+    {
+      "extension": "jpg",
+      "mime": "image/jpeg"
+    },
+    {
+      "extension": "webp",
+      "mime": "image/webp"
+    },
+    {
+      "extension": "gif",
+      "mime": "image/gif"
+    },
+    {
+      "extension": "tiff",
+      "mime": "image/tiff"
+    },
+    {
+      "extension": "bmp",
+      "mime": "image/bmp"
+    },
+    {
+      "extension": "tga",
+      "mime": "image/x-tga"
+    },
+    {
+      "extension": "psd",
+      "mime": "image/x-psd"
+    },
+    {
+      "extension": "txt",
+      "mime": "text/plain"
+    },
+    {
+      "extension": "dxf",
+      "mime": "image/vnd.dxf"
+    },
+    {
+      "extension": "eps",
+      "mime": "application/postscript"
+    },
+    {
+      "extension": "emf",
+      "mime": "image/emf"
+    },
+    {
+      "extension": "wmf",
+      "mime": "image/wmf"
     }
   ],
   "capabilities": [
@@ -71,6 +150,20 @@
     "mode": "embedded",
     "display": "menus",
     "entry": "ui/index.html",
+    "keys": [
+      "Cmd+Y", "Cmd+Alt+Y", "Cmd+U", { "key": "Cmd+H", "label": "Show Edges" }, "Cmd+Shift+B", "Cmd+R",
+      "Cmd+;", "Cmd+'", "Cmd+Shift+'", "Cmd+Alt+'",
+      { "key": "Cmd+0", "label": "Fit Artboard in Window" }, "Cmd+Alt+0", "Cmd+1",
+      "Cmd+S", "Cmd+Alt+S", "Cmd+Shift+N", "Cmd+Shift+P", "Cmd+Alt+P",
+      "Cmd+Shift+E", "Cmd+Alt+Shift+E", "Cmd+C", "Cmd+X", "Cmd+V",
+      "Escape", "Enter", "+", "Cmd+Enter",
+      "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
+      "Shift+ArrowLeft", "Shift+ArrowRight", "Shift+ArrowUp", "Shift+ArrowDown",
+      "Alt+ArrowLeft", "Alt+ArrowRight", "Alt+ArrowUp", "Alt+ArrowDown",
+      "Alt+Shift+ArrowLeft", "Alt+Shift+ArrowRight", "Alt+Shift+ArrowUp", "Alt+Shift+ArrowDown",
+      "Cmd+ArrowLeft", "Cmd+ArrowRight", "Cmd+ArrowUp", "Cmd+ArrowDown",
+      "Cmd+Home", "Cmd+End", "Cmd+Backspace", "Cmd+Delete"
+    ],
     "menus": [
       "File",
       "Edit",
@@ -95,12 +188,12 @@
     "objectModel": true,
     "layout": false,
     "export": {
-      "command": "file.exportBytes",
-      "data": "data"
+      "command": "file.export",
+      "data": "dataBase64"
     },
     "describe": {
       "noun": "vector drawing",
-      "fileTypes": ".kvector",
+      "fileTypes": "SVG or .kvector",
       "reports": "its artboards, layers, objects, and selection",
       "covers": "shapes, paths, paint, type, alignment, effects, artboards, and more",
       "queries": "`rectangle`, `align`, or `stroke`",
@@ -130,12 +223,7 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "structured",
-      "rich-text",
-      "binary"
-    ],
-    "leases": [],
+    "leases": ["page", "object"],
     "serverValidation": false
   },
   "objectModel": {

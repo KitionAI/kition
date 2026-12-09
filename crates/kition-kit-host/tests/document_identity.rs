@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kit-host/tests/document_identity.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! `file.identity` and `file.fork` (Kit Process Protocol section 5.6) through a real kit
 //! process: the mock kit with `KITION_KIT_MOCK_FILE_REPLICA=1` keeps its document's replica inside
 //! its file, as the board, table, layout, design and scene kits do, so a byte copy of the file is

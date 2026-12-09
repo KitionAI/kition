@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/tool_ids.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Tool ids (KitObjectModel OM9; KHP A44, A46, A47, A48): the shared fixtures
 //! `fixtures/tool-ids.json`, which `@kition/kdm` runs too, messages included. Before, the object
 //! model answered and took only KDM object ids, so an agent met a kit's numbers (`item:10`) in

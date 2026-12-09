@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/register_undo.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Undo and redo of transactions that only write registers (register fields, keys of map fields):
 //! the replica writes back the values they replaced, which it noted when they committed, instead
 //! of asking the engine to look them up in the document's history (case

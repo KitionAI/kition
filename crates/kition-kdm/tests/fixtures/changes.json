@@ -690,7 +690,7 @@
             "target": "doc",
             "field": "cover",
             "value": {
-              "hash": "abababababababababababababababababababababababababababababababab",
+              "asset": "kition-asset:abababababababababababababababababababababababababababababababab",
               "mime": "image/png",
               "size": 2048
             }

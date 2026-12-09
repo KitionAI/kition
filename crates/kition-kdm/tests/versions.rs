@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/versions.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Versions (plan 2026-11-24, section 1.3): a line of changes (`lineage`) and how many changes of
 //! it a state holds (`seq`). Imports take changes in order only (section 1.4): a change already
 //! held is skipped, the first new one must follow, anything else is stale and changes nothing.

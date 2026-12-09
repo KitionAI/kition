@@ -120,6 +120,10 @@ pub struct KitToolError {
     pub message: String,
     /// The step or operation that failed, when one did.
     pub index: Option<usize>,
+    /// The step of a kit request whose own error this is, when the kit named one (`data.step`:
+    /// a step of a premise plan, of an editor's `ai/run`): that step failed, not the request
+    /// around it. Not part of the tool's answer.
+    pub step: Option<usize>,
     pub retryable: bool,
     /// What the tool had done before it stopped (completed steps, the document).
     pub output: Option<Value>,
@@ -127,7 +131,7 @@ pub struct KitToolError {
 
 impl KitToolError {
     pub fn new(code: ErrorCode, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), index: None, retryable: code.retryable(), output: None }
+        Self { code, message: message.into(), index: None, step: None, retryable: code.retryable(), output: None }
     }
 
     pub fn invalid(message: impl Into<String>) -> Self {
@@ -177,13 +181,14 @@ impl KitToolError {
     }
 
     /// An editor's refusal over the Kit AI bridge, with the code its error data names (an
-    /// object-model refusal's `code` and `index`, a refusal's `reason`).
+    /// object-model refusal's `code` and `index`, a refusal's `reason`) and the step it names
+    /// (`step`).
     pub fn from_bridge(failure: BridgeFailure) -> Self {
         let data = failure.data.unwrap_or(Value::Null);
         let named = ["code", "reason"].into_iter().find_map(|key| data.get(key).and_then(Value::as_str)).and_then(ErrorCode::parse);
-        let index = data.get("index").and_then(Value::as_u64).and_then(|index| usize::try_from(index).ok());
+        let number = |key: &str| data.get(key).and_then(Value::as_u64).and_then(|value| usize::try_from(value).ok());
         let code = named.unwrap_or_else(|| guess(&failure.message));
-        Self::new(code, failure.message).at(index)
+        Self { step: number("step"), ..Self::new(code, failure.message).at(number("index")) }
     }
 }
 
@@ -237,7 +242,11 @@ impl From<KitError> for KitToolError {
                 None,
             ),
         };
-        let mut failure = Self::new(code, message).at(index);
+        let step = match &error {
+            KitError::Kit { step, .. } | KitError::Model { step, .. } => *step,
+            _ => None,
+        };
+        let mut failure = Self { step, ..Self::new(code, message).at(index) };
         // A stopped kit restarts on the next call.
         failure.retryable |= matches!(error, KitError::Stopped { .. });
         failure
@@ -295,11 +304,40 @@ mod tests {
         let busy = KitToolError::from(KitError::Stopped { name: "Vector" });
         assert_eq!(busy.code, ErrorCode::Unavailable);
         assert_eq!(busy.to_json()["retryable"], true);
-        let unknown =
-            KitToolError::from(KitError::Kit { reason: Some(ErrorReason::CommandNotFound), message: "no command `x`".into(), errors: Vec::new() });
+        let unknown = KitToolError::from(KitError::Kit {
+            reason: Some(ErrorReason::CommandNotFound),
+            message: "no command `x`".into(),
+            errors: Vec::new(),
+            step: None,
+        });
         assert_eq!(unknown.to_json()["code"], "unknown-command");
-        let model = KitToolError::from(KitError::Model { code: "read-only".into(), index: None, message: "the document is read-only".into() });
+        let model =
+            KitToolError::from(KitError::Model { code: "read-only".into(), index: None, message: "the document is read-only".into(), step: None });
         assert_eq!(model.code, ErrorCode::READ_ONLY);
+    }
+
+    /// A kit names the step of its request whose own error it answers (`data.step`), over the
+    /// Kit Process Protocol and over the editor's bridge alike; an error that names none has none.
+    #[test]
+    fn a_step_the_kit_names_is_kept() {
+        let headless = KitToolError::from(KitError::Kit {
+            reason: Some(ErrorReason::InvalidParams),
+            message: "invalid command parameters: `shade` is one of `light`, `dark`".into(),
+            errors: Vec::new(),
+            step: Some(0),
+        });
+        assert_eq!((headless.code, headless.step, headless.index), (ErrorCode::InvalidParams, Some(0), None));
+        assert!(!headless.to_json().as_object().is_some_and(|error| error.contains_key("step")), "the tool's answer gives `index`, not `step`");
+        let model = KitToolError::from(KitError::Model { code: "not-found".into(), index: Some(0), message: "no `x`".into(), step: Some(2) });
+        assert_eq!((model.code, model.index, model.step), (ErrorCode::NOT_FOUND, Some(0), Some(2)));
+        let editor = KitToolError::from_bridge(BridgeFailure {
+            message: "step 0 (`shape.shade`) failed: `shade` is one of `light`, `dark`".into(),
+            data: Some(json!({ "reason": "invalid-params", "command": "shape.shade", "step": 0 })),
+        });
+        assert_eq!((editor.code, editor.step), (ErrorCode::InvalidParams, Some(0)));
+        let planning = KitToolError::from(KitError::Kit { reason: None, message: "premise plan unavailable".into(), errors: Vec::new(), step: None });
+        assert_eq!(planning.step, None);
+        assert_eq!(KitToolError::from_bridge("premise plan limit".into()).step, None);
     }
 
     #[test]

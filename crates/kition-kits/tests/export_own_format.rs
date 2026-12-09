@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/export_own_format.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! `<prefix>_export` of a file in the format it already is (plan 2026-11-29 "DSH plugin fits DSH",
 //! P5): asked for "a pptx" of a `.pptx`, the agent got "cannot export `pptx`: the formats are pdf,
 //! png, or jpg" and gave the file as it was. Now the file is its own export: without `to`, or with

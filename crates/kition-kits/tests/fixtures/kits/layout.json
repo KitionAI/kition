@@ -2,9 +2,21 @@
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "1.0",
   "level": "basic",
+  "common": "1.0",
+  "commonExempt": [
+    { "rule": "CM-S9", "reason": "At compact window sizes the tested single column combines navigation and properties to leave room for the spread. Wide windows place navigation on the left and properties on the right." }
+  ],
+  "commonOwn": [
+    { "command": "file.package", "reason": "Collects the editable document, linked files, licensed fonts and a report in a package folder." },
+    { "command": "file.printBooklet", "reason": "Imposes printer spreads with booklet binding and spacing settings." },
+    { "command": "file.exportText", "reason": "Writes the selected story as plain, rich or tagged text." },
+    { "command": "file.exportXml", "reason": "Serializes the tagged content tree in reading order." },
+    { "command": "snippet.export", "reason": "Packages selected objects with their stories, styles and images for placement in another layout." },
+    { "command": "book.exportPdf", "reason": "Assembles chapters from a book into one publication." }
+  ],
   "id": "kit.layout",
   "name": "Layout",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -47,33 +59,27 @@
   "exports": [
     {
       "extension": "pdf",
-      "mime": "application/pdf",
-      "command": "file.exportBytes"
+      "mime": "application/pdf"
     },
     {
       "extension": "png",
-      "mime": "image/png",
-      "command": "file.exportBytes"
+      "mime": "image/png"
     },
     {
       "extension": "jpg",
-      "mime": "image/jpeg",
-      "command": "file.exportBytes"
+      "mime": "image/jpeg"
     },
     {
       "extension": "html",
-      "mime": "text/html",
-      "command": "file.exportBytes"
+      "mime": "text/html"
     },
     {
       "extension": "idml",
-      "mime": "application/vnd.adobe.indesign-idml-package",
-      "command": "file.exportBytes"
+      "mime": "application/vnd.adobe.indesign-idml-package"
     },
     {
       "extension": "epub",
-      "mime": "application/epub+zip",
-      "command": "file.exportBytes"
+      "mime": "application/epub+zip"
     }
   ],
   "capabilities": [
@@ -83,7 +89,8 @@
   ],
   "ui": {
     "mode": "embedded",
-    "display": "line",
+    "display": "menus",
+    "keys": ["W", "X", "Shift+X", "D", "Alt+PageUp", "Alt+PageDown"],
     "entry": "ui/index.html",
     "menus": [
       "File",
@@ -114,7 +121,7 @@
       "file.printers"
     ],
     "export": {
-      "command": "file.exportBytes",
+      "command": "file.export",
       "data": "data",
       "params": {}
     },
@@ -139,7 +146,11 @@
       "model.export",
       "model.save",
       "model.describe",
-      "model.batch"
+      "model.batch",
+      "model.liveStart",
+      "model.liveExport",
+      "model.liveReceive",
+      "model.liveAccept"
     ]
   },
   "extras": {
@@ -155,13 +166,11 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "structured",
-      "rich-text",
-      "binary"
-    ],
-    "leases": [],
-    "serverValidation": false
+    "leases": ["page", "object"],
+    "serverValidation": false,
+    "comments": {
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+    }
   },
   "objectModel": {
     "namespace": "Layout"

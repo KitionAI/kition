@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/serve.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! `kition-kits serve` as a host in any language uses it: one process, newline-delimited JSON-RPC
 //! on its standard input and output, files named by workspace paths. The kit behind it is the mock
 //! kit standing in for Kition Example, installed in a kits folder as an SDK bundle installs kits.

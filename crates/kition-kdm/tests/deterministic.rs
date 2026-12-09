@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/deterministic.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! The same changes encode the same bytes: a JSON object value is written in one key order, not
 //! in a hash map's per-process order, so a document built twice by the same commands (a showcase
 //! sample, a gating test) saves the same file, and the same changes on one line of changes export

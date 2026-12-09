@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/bundle_launch.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! `kition-kits-mcp` started as the SDK guide and `--help` say, from an unpacked SDK
 //! bundle (`kits/<kit>/kit.json`, `bin/<platform>/`), offers the kits' tools; a kit whose
 //! executable cannot be found is named on stderr, not served as no tools at all. The mock kit stands

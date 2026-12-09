@@ -29,6 +29,14 @@ pub const SERVICE_VERSION: u32 = 1;
 /// `kit_unavailable`); the call may succeed once the kit is installed or on a retry.
 pub const KIT_UNAVAILABLE: i64 = -32050;
 
+/// `error` as the own error of a premise plan's step `step` (`data.step`), when it is one.
+fn at_step(error: RpcError, step: Option<usize>) -> RpcError {
+    match step {
+        Some(step) => error.at_step(step),
+        None => error,
+    }
+}
+
 /// A failure of the kits as the service answers it: the Kit Process Protocol's code and reason when
 /// the kit gave one (`file_conflict`, `command_not_found`, …), else the service's own.
 pub fn service_error(error: &KitError) -> RpcError {
@@ -36,22 +44,22 @@ pub fn service_error(error: &KitError) -> RpcError {
     let with =
         |code: i64, reason: &str| RpcError { code, message: reason.replace('_', " "), data: Some(json!({ "reason": reason, "detail": detail })) };
     match error {
-        KitError::Kit { reason: Some(reason), errors, .. } => {
+        KitError::Kit { reason: Some(reason), errors, step, .. } => {
             let mut rpc = RpcError::kit_detail(*reason, detail);
             if let Some(Value::Object(data)) = rpc.data.as_mut()
                 && !errors.is_empty()
             {
                 data.insert("errors".into(), Value::Array(errors.clone()));
             }
-            rpc
+            at_step(rpc, *step)
         }
-        KitError::Kit { reason: None, .. } => with(RpcError::INTERNAL_ERROR, "kit_error"),
-        KitError::Model { code, index, message } => {
+        KitError::Kit { reason: None, step, .. } => at_step(with(RpcError::INTERNAL_ERROR, "kit_error"), *step),
+        KitError::Model { code, index, message, step } => {
             let mut rpc = RpcError::kit_detail(ErrorReason::InvalidParams, message.clone());
             if let Some(Value::Object(data)) = rpc.data.as_mut() {
                 data.insert("model".into(), json!({ "code": code, "index": index, "message": message }));
             }
-            rpc
+            at_step(rpc, *step)
         }
         KitError::NotAllowed(_) => RpcError::kit_detail(ErrorReason::FileNotAllowed, detail),
         KitError::UnknownKit(_) => with(RpcError::INVALID_PARAMS, "unknown_kit"),

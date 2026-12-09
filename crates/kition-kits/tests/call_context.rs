@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/call_context.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Explicit call context: every `<prefix>_run` step says what it acts on (`on`) and where
 //! (`at`, the run's `target`), and the server sets the kit's editor state for the call and puts
 //! it back, so no call leaves hidden state behind, against the mock kit's slides mode

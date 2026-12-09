@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/large_map_memory.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! A large table loads, is held and saves in about its own memory (case
 //! regressions/issue-kdm-large-documents). Kition Table's performance fixture (100,000 records of 50
 //! cells, each record's cells one `map` keyed by field id) is 462.6 MB of content; the page's engine

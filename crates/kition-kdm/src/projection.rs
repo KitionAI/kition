@@ -115,7 +115,7 @@ pub fn route(schema: &Schema, view: &View, root: &str, operation: &Value) -> Res
     }
     if name == "set" {
         let field = field.ok_or_else(|| invalid("a projected set needs a field"))?;
-        schema.check_value(&ty, field, member(&op, "value")).map_err(|error| invalid(error.to_string()))?;
+        schema.check_set_value(&ty, field, member(&op, "value")).map_err(|error| invalid(error.to_string()))?;
     }
     let keyed = field.map(|field| format!("{name}.{field}"));
     let mapping = keyed

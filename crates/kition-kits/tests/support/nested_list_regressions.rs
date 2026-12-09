@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/support/nested_list_regressions.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 use super::*;
 
 const BODY: &str = "00000000-0000-0000-0000-000000000020";

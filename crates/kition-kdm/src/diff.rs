@@ -273,8 +273,62 @@ impl StateDiff {
                 place(after, at);
             }
         }
+        // A path into a map that owns its objects (`cells.<key>…`, [`StateDiff::with_leaf_edits`]).
+        let owning_map = |ty: &str, field: &str| {
+            field.split_once('.').is_some_and(|(name, _)| schema.field(ty, name).ok().is_some_and(|def| def.kind == FieldKind::Map && def.owns))
+        };
+        // A value inside such a map: an object it holds reads as its path from the holder with a
+        // tool id (`shape:3.table.cells.0:1.text`), as a ref to a held object does; the rest as
+        // [`ToolIds::show_json`] names it.
+        fn show_owned(names: &ToolIds, value: &Value) -> Value {
+            match value {
+                Value::String(id) if !id.is_empty() => match names.attributed(&ObjectId::from_string(id.as_str())) {
+                    Some((holder, path)) => Value::String(format!("{holder}.{path}")),
+                    None => names.show_json(value),
+                },
+                Value::Object(members) => Value::Object(members.iter().map(|(name, member)| (name.clone(), show_owned(names, member))).collect()),
+                other => names.show_json(other),
+            }
+        }
         for change in &mut self.changed {
+            let mut same: BTreeSet<String> = BTreeSet::new();
             for edit in change.edits.iter_mut().flatten() {
+                if owning_map(&change.ty, &edit.field) {
+                    let (name, rest) = edit.field.split_once('.').unwrap_or((edit.field.as_str(), ""));
+                    let (key, below) = match rest.split_once('.') {
+                        Some((key, below)) => (key, Some(below)),
+                        None => (rest, None),
+                    };
+                    let shown = match after.map_key(key) {
+                        shown if shown != key => shown,
+                        _ => before.map_key(key),
+                    };
+                    let field = match below {
+                        Some(below) => format!("{name}.{shown}.{below}"),
+                        None => format!("{name}.{shown}"),
+                    };
+                    let renamed = field != edit.field;
+                    let holds =
+                        |names: &ToolIds, value: &Value| value.as_str().is_some_and(|id| names.attributed(&ObjectId::from_string(id)).is_some());
+                    let held = holds(before, &edit.before) && holds(after, &edit.after);
+                    edit.before = show_owned(before, &edit.before);
+                    edit.after = show_owned(after, &edit.after);
+                    // An object replaced by another at the same place reads the same: the held
+                    // objects' own changes tell it.
+                    if held && edit.before == edit.after {
+                        same.insert(edit.field.clone());
+                    }
+                    if renamed {
+                        for named in change.fields.iter_mut().filter(|named| **named == edit.field) {
+                            named.clone_from(&field);
+                        }
+                        if same.remove(&edit.field) {
+                            same.insert(field.clone());
+                        }
+                        edit.field = field;
+                    }
+                    continue;
+                }
                 if is_ref(&change.ty, &edit.field) {
                     let of = ref_of(&change.ty, &edit.field);
                     show_value(before, &mut edit.before, of.as_deref());
@@ -286,13 +340,14 @@ impl StateDiff {
             }
             // A ref to a held object reads as its path (`shape:3.body`): one replaced by another at
             // the same path reads the same, and is told by the held objects' own changes.
-            let same: BTreeSet<String> = change
-                .edits
-                .iter()
-                .flatten()
-                .filter(|edit| is_ref(&change.ty, &edit.field) && edit.before.is_string() && edit.before == edit.after)
-                .map(|edit| edit.field.clone())
-                .collect();
+            same.extend(
+                change
+                    .edits
+                    .iter()
+                    .flatten()
+                    .filter(|edit| is_ref(&change.ty, &edit.field) && edit.before.is_string() && edit.before == edit.after)
+                    .map(|edit| edit.field.clone()),
+            );
             if !same.is_empty() {
                 change.edits.get_or_insert_with(Vec::new).retain(|edit| !same.contains(&edit.field));
                 change.fields.retain(|field| !same.contains(field));
@@ -471,13 +526,14 @@ impl StateDiff {
     }
 
     /// The difference with a changed `map` or `json` field told where it changed: a
-    /// `map` field (one that does not own its objects) by key, one edit per changed key
-    /// (`{ field: "attrs.stretch", before: 100, after: 200 }`, `null` for a key added or taken
-    /// out); a `json` value, and each changed key's value of a map, down to its changed leaves
-    /// (object members, the items of two arrays of one length: `look.kind.start`) when that is
-    /// at most [`LEAF_EDITS`] edits and fewer bytes than the value whole, else whole. Each edit's
-    /// path replaces the field in `fields`. Apply it before [`StateDiff::with_tool_ids`], which
-    /// puts a held object's paths under its holder.
+    /// `map` field by key, one edit per changed key (`{ field: "attrs.stretch", before: 100,
+    /// after: 200 }`, `null` for a key added or taken out); a `json` value, and each changed key's
+    /// value of a map, down to its changed leaves (object members, the items of two arrays of one
+    /// length: `look.kind.start`, `cells.r1:c2.fill`) when that is at most [`LEAF_EDITS`] edits
+    /// and fewer bytes than the value whole, else whole. A map that owns its objects is told so
+    /// too: a batch's `set` writes each of these paths. Each edit's path replaces the field in
+    /// `fields`. Apply it before [`StateDiff::with_tool_ids`], which names a key made of object
+    /// ids as the tools do and puts a held object's paths under its holder.
     pub fn with_leaf_edits(mut self, schema: &Schema) -> Self {
         for change in &mut self.changed {
             let Some(edits) = change.edits.as_mut() else { continue };
@@ -485,7 +541,7 @@ impl StateDiff {
             for edit in edits.iter() {
                 let Ok(def) = schema.field(&change.ty, &edit.field) else { continue };
                 let finer = match def.kind {
-                    FieldKind::Map if !def.owns => by_key(&edit.field, &edit.before, &edit.after),
+                    FieldKind::Map => by_key(&edit.field, &edit.before, &edit.after),
                     FieldKind::Json => finer(&edit.field, &edit.before, &edit.after),
                     _ => continue,
                 };
@@ -511,6 +567,55 @@ impl StateDiff {
             *edits = out;
             change.fields.sort();
             change.fields.dedup();
+        }
+        self
+    }
+
+    /// The difference without the fields `schema` declares `bookkeeping` (`KitModel` M4d): taken
+    /// out of a created object's `fields` and `values`, a changed object's `fields` and `edits`,
+    /// `texts`, and the values kept of deleted objects; a changed object left with no field is no
+    /// longer changed. The rest is as it was, so a write that also stamps such a field answers
+    /// the change set of the write without the stamp. Apply it to the difference as
+    /// [`diff_states`] or [`crate::Replica::changes_since`]'s reads answer it, before
+    /// [`StateDiff::with_tool_ids`] puts a held object's fields under its holder; it reads a
+    /// path inside a field (a leaf edit, `attrs.stretch`) as that field.
+    pub fn without_bookkeeping(mut self, schema: &Schema) -> Self {
+        if !schema.has_bookkeeping() {
+            return self;
+        }
+        let kept = |ty: &str, field: &str| !schema.is_bookkeeping(ty, field);
+        let mut types: BTreeMap<String, String> = BTreeMap::new();
+        for change in &mut self.created {
+            types.insert(change.id.clone(), change.ty.clone());
+            let ty = change.ty.as_str();
+            change.fields.retain(|field| kept(ty, field));
+            if let Some(values) = change.values.as_mut() {
+                values.retain(|field, _| kept(ty, field));
+            }
+        }
+        for change in &mut self.changed {
+            types.insert(change.id.clone(), change.ty.clone());
+            let ty = change.ty.as_str();
+            change.fields.retain(|field| kept(ty, field));
+            if let Some(edits) = change.edits.as_mut() {
+                edits.retain(|edit| kept(ty, &edit.field));
+            }
+        }
+        self.changed.retain(|change| !change.fields.is_empty());
+        for change in &self.deleted {
+            types.insert(change.id.clone(), change.ty.clone());
+            if let Some(values) = self.gone.get_mut(&change.id) {
+                values.retain(|field, _| kept(&change.ty, field));
+            }
+        }
+        let ty_of = |id: &str| types.get(id).map(String::as_str).unwrap_or_default();
+        self.texts.retain(|text| kept(ty_of(&text.id), &text.field));
+        for by_field in [&mut self.text_basis, &mut self.spans] {
+            for (id, fields) in by_field.iter_mut() {
+                let ty = ty_of(id);
+                fields.retain(|field, _| kept(ty, field));
+            }
+            by_field.retain(|_, fields| !fields.is_empty());
         }
         self
     }
@@ -804,11 +909,9 @@ fn shape_of(was: &Value, now: &Value, known: &dyn Fn(&str) -> bool) -> Shape {
     }
 }
 
-/// A blob's value (`{ hash, mime, size }`), as its size only.
-fn blob_size(value: &Value) -> Option<u64> {
-    let object = value.as_object()?;
-    (object.get("hash").is_some_and(Value::is_string) && object.get("mime").is_some_and(Value::is_string)).then_some(())?;
-    object.get("size").and_then(Value::as_u64)
+/// Whether a value is a blob's, an asset reference (M30).
+fn is_blob(value: &Value) -> bool {
+    crate::asset::is_asset_ref_value(value)
 }
 
 /// A text as a change shows it: whole up to [`EXCERPT_CHARS`] characters, else
@@ -836,11 +939,14 @@ fn shown_text(text: &str, start: usize) -> Value {
     json!({ "excerpt": excerpt, "length": chars.len() })
 }
 
-/// A field's value as a change shows it: a text as [`shown_text`] does, a blob as `{ size }`,
-/// anything else as it is.
+/// A field's value as a change shows it: a text as [`shown_text`] does, a blob as `{ size }`
+/// (as it is when it does not give its size), anything else as it is.
 pub fn shown_value(value: &Value, start: usize) -> Value {
-    if let Some(size) = blob_size(value) {
-        return json!({ "size": size });
+    if is_blob(value) {
+        return match value.get("size").and_then(Value::as_u64) {
+            Some(size) => json!({ "size": size }),
+            None => value.clone(),
+        };
     }
     match text_of(value) {
         Some(text) => shown_text(&text, start),
@@ -850,13 +956,13 @@ pub fn shown_value(value: &Value, start: usize) -> Value {
 
 /// A basis blob is an addressable reference, even when its bytes are no longer available.
 fn basis_value(value: &Value, start: usize) -> Value {
-    if blob_size(value).is_some() { value.clone() } else { shown_value(value, start) }
+    if is_blob(value) { value.clone() } else { shown_value(value, start) }
 }
 
 /// Whether a value is what [`shown_value`] made of a long text or a blob (`{ excerpt, length }`,
 /// `{ size }`): a leaf, never looked into.
 fn is_shown(value: &Value) -> bool {
-    if blob_size(value).is_some() {
+    if is_blob(value) {
         return true;
     }
     value.as_object().is_some_and(|object| {

@@ -7,6 +7,7 @@
 
 use serde_json::{Value, json};
 
+use crate::definitions::{CHECKS_FILE, GUIDE_FILE};
 use crate::manager::KitManager;
 use crate::tools::{self, Action, ErrorCode, KitToolError};
 
@@ -77,18 +78,37 @@ pub fn manifest_uri(kit_id: &str) -> String {
     format!("khp://kits/{kit_id}/kit.json")
 }
 
-/// The manifest of each installed kit (K20), then the documents open now (in kit editors and in
+/// The files a kit serves beside its manifest (KHP K20): its guide and its check catalogue
+/// (`agent/guide.md`, `agent/checks.json`, K17), each with its type, as `(path, text, mime)`.
+fn agent_files(kit: &crate::KitDefinition) -> impl Iterator<Item = (&'static str, &'static str, &'static str)> {
+    [(GUIDE_FILE, kit.guide, "text/markdown"), (CHECKS_FILE, kit.checks, MIME)].into_iter().filter_map(|(path, text, mime)| Some((path, text?, mime)))
+}
+
+/// The manifest of each installed kit (K20), with its guide and check catalogue when it has them,
+/// then the documents open now (in kit editors and in
 /// the headless kits): each one's object model and root object.
 pub async fn list(kits: &KitManager) -> Value {
     let installed: Vec<&str> = kits.statuses().into_iter().filter(|status| status.installed).map(|status| status.id).collect();
-    let manifests = kits.definitions().filter(|kit| installed.contains(&kit.id)).map(|kit| {
-        json!({ "uri": manifest_uri(kit.id), "name": format!("{} kit manifest", kit.name), "description": format!("The KHP manifest of {} (`kit.json`): its formats, what it creates and exports, and its agent tools.", kit.name), "mimeType": MIME })
+    let manifests = kits.definitions().filter(|kit| installed.contains(&kit.id)).flat_map(|kit| {
+        let manifest = json!({ "uri": manifest_uri(kit.id), "name": format!("{} kit manifest", kit.name), "description": format!("The KHP manifest of {} (`kit.json`): its formats, what it creates and exports, and its agent tools.", kit.name), "mimeType": MIME });
+        let files = agent_files(kit).map(move |(path, _, mime)| {
+            let (name, description) = if path == GUIDE_FILE {
+                (format!("{} kit guide", kit.name), format!("The guide for models of {} (`{path}`): how to start, its commands, and worked examples.", kit.name))
+            } else {
+                (format!("{} kit checks", kit.name), format!("The check catalogue of {} (`{path}`): the codes `{}_check` reports.", kit.name, kit.agent.prefix))
+            };
+            json!({ "uri": format!("khp://kits/{}/{path}", kit.id), "name": name, "description": description, "mimeType": mime })
+        });
+        std::iter::once(manifest).chain(files)
     });
+    // Collected before the awaits below: the iterator's closures need not be `Send`.
+    let manifests: Vec<Value> = manifests.collect();
     let mut open: Vec<String> = kits.bridge().documents().await.into_iter().map(|document| document.path).collect();
     open.extend(kits.open_files().await.into_iter().map(|(_, path)| path));
     open.sort_unstable();
     open.dedup();
     let resources: Vec<Value> = manifests
+        .into_iter()
         .chain(open
         .into_iter()
         .filter(|path| kits.kit_for_path(path).is_some())
@@ -125,14 +145,18 @@ pub fn templates() -> Value {
 }
 
 /// The contents of one resource: a kit's manifest (`khp://kits/<id>/kit.json`, the text the kit
-/// ships) or a `kit://` document resource.
+/// ships), its guide or check catalogue (`khp://kits/<id>/agent/guide.md`,
+/// `khp://kits/<id>/agent/checks.json`), or a `kit://` document resource.
 pub async fn read(kits: &KitManager, uri: &str) -> Result<Vec<Value>, KitToolError> {
     if let Some(rest) = uri.strip_prefix("khp://kits/") {
-        let kit = rest
-            .strip_suffix("/kit.json")
-            .and_then(|id| kits.definitions().find(|kit| kit.id == id))
-            .ok_or_else(|| KitToolError::new(ErrorCode::NOT_FOUND, format!("`{uri}` names no kit this server serves")))?;
-        return Ok(vec![json!({ "uri": uri, "mimeType": MIME, "text": kit.manifest })]);
+        let missing = || KitToolError::new(ErrorCode::NOT_FOUND, format!("`{uri}` names no kit file this server serves"));
+        let (id, file) = rest.split_once('/').ok_or_else(missing)?;
+        let kit = kits.definitions().find(|kit| kit.id == id).ok_or_else(missing)?;
+        if file == "kit.json" {
+            return Ok(vec![json!({ "uri": uri, "mimeType": MIME, "text": kit.manifest })]);
+        }
+        let (_, text, mime) = agent_files(kit).find(|(path, _, _)| *path == file).ok_or_else(missing)?;
+        return Ok(vec![json!({ "uri": uri, "mimeType": mime, "text": text })]);
     }
     let resource = KitResource::parse(uri)
         .ok_or_else(|| KitToolError::invalid(format!("`{uri}` is not a kit resource: kit://<document>/describe or kit://<document>/objects/<id>")))?;

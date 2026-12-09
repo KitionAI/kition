@@ -97,6 +97,11 @@ impl KitFiles {
         self.documents.lock().unwrap_or_else(PoisonError::into_inner).remove(document_id);
     }
 
+    /// A read-only handle for a file referred to by the document's handle.
+    pub fn resolve(&self, document: &str, link: &str) -> Result<FileStat, FileError> {
+        self.store.resolve(&self.session, &self.principal, document, link)
+    }
+
     /// The handle of the open document `document_id`.
     pub fn handle_of(&self, document_id: &str) -> Option<String> {
         self.documents.lock().unwrap_or_else(PoisonError::into_inner).get(document_id).cloned()
@@ -164,7 +169,7 @@ impl HostService for KitFiles {
             "storage.resolve" => {
                 let resolve: FilesResolveParams = params(request)?;
                 let document = self.document_handle(resolve.document_id.as_deref(), resolve.file.as_deref())?;
-                store.resolve(session, principal, &document, &resolve.link).map(|stat| stat_json(&stat)).map_err(|error| file_error(&error))
+                self.resolve(&document, &resolve.link).map(|stat| stat_json(&stat)).map_err(|error| file_error(&error))
             }
             "storage.release" => {
                 let release: FilesReleaseParams = params(request)?;

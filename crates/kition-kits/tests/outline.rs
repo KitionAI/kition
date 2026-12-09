@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/outline.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! A document's outline (`kit.json` `outline.command`, platform K24; `src/outline.rs`): the parts
 //! of a file a host lists under it and opens the file at.
 //!

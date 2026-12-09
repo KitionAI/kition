@@ -84,6 +84,29 @@
         }
       }
     },
+    "commonOwn": {
+      "type": "array",
+      "uniqueItems": true,
+      "description": "Commands of the kit that are products of their own, not copies of a common command (KitCommon CM-F1: a render queue, a frame exported into the project, a package with links and fonts), each with its reason: tools/check-common.mjs does not count them as replaced ids.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "command",
+          "reason"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "minLength": 1
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
     "engine": {
       "type": "object",
       "additionalProperties": false,
@@ -463,6 +486,40 @@
           "type": "string",
           "pattern": "^[^/][^:]*\\.html$",
           "description": "The embedded UI's HTML entry, relative to the package root."
+        },
+        "keys": {
+          "type": "array",
+          "description": "Keys the kit's editor code handles itself, not through an engine command (KitCommon CM-T4): the editor frame cedes a shared key among them (EditorFrame's ownKeys), and tools/check-common.mjs reports them. A key as kits write keys (Cmd+L), or { key, platform: mac | other, reason }.",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "key"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "platform": {
+                    "enum": [
+                      "mac",
+                      "other"
+                    ]
+                  },
+                  "reason": {
+                    "type": "string"
+                  }
+                }
+              }
+            ]
+          }
         },
         "brand": {
           "type": "object",

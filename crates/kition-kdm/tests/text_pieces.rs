@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/text_pieces.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Long text inserts go to the engine in pieces (the engine scans a text element on every edit
 //! inside it), and the result reads as one insert: the text, its marks, undo, and other replicas
 //! see the content as inserted. The release-only test holds the cost of an edit independent of

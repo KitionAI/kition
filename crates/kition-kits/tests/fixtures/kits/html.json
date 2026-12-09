@@ -3,12 +3,13 @@
   "level": "basic",
   "id": "kit.html",
   "name": "HTML",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "capabilities": [
     "kdm"
   ],
+  "common": "1.0",
   "engine": {
     "runtime": "rust-wasm",
     "module": "kition_html_kit",
@@ -22,11 +23,11 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "rich-text"
-    ],
-    "leases": [],
-    "serverValidation": false
+    "leases": ["page", "thread:{objectId}"],
+    "serverValidation": false,
+    "comments": {
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+    }
   },
   "objectModel": {
     "namespace": "Html"
@@ -62,6 +63,19 @@
       "returns": "void",
       "description": "Supply host-read bytes under /assets/."
     },
+    "missingAssets": {
+      "params": [],
+      "returns": "string[]",
+      "description": "The asset references (kition-asset:<sha256>) the preview asked for and does not hold."
+    },
+    "setAsset": {
+      "params": [
+        "reference: string",
+        "bytes: Uint8Array"
+      ],
+      "returns": "boolean",
+      "description": "Gives the preview an asset's bytes read from the host's asset store; not an edit, never saved; refuses bytes that do not hash to the reference."
+    },
     "setViewport": {
       "params": [
         "width: u32",
@@ -78,7 +92,9 @@
     }
   },
   "ui": {
+    "keys": ["Cmd+S"],
     "menus": [
+      "File",
       "Edit"
     ],
     "layout": "canvas",

@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/member_types.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! bounded scalar members require numbers, with explicit nullability.
 use std::sync::Arc;
 

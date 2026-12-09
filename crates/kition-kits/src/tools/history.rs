@@ -196,9 +196,9 @@ impl HostService for Services {
 fn references(value: &Value, refs: &mut BTreeMap<String, usize>) {
     match value {
         Value::Object(map) => {
-            if let (Some(hash), Some(size)) = (map.get("hash").and_then(Value::as_str), map.get("size").and_then(Value::as_u64))
-                && hash.len() == 64
-                && hash.bytes().all(|b| b.is_ascii_hexdigit())
+            // A blob's value, an asset reference (KitModel M30) that gives its size.
+            if let (Some(hash), Some(size)) =
+                (map.get("asset").and_then(Value::as_str).and_then(kition_kdm::asset::asset_hash_of), map.get("size").and_then(Value::as_u64))
                 && let Ok(size) = usize::try_from(size)
             {
                 refs.insert(hash.to_owned(), size);

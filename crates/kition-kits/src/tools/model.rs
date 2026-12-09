@@ -98,8 +98,8 @@ fn id_form(ty: &Value) -> Option<String> {
 const LISTED_VALUES: usize = 8;
 
 /// The types as one line each (`describe: true`, and a tool description when `limit` is given):
-/// `Slide { shapes: list of Shape, notes: text (text.* ops, not set), layout: ref to Layout, … }`.
-/// Fields a batch cannot `set` say so: read-only ones (OM8), and text written with text ops. Where
+/// `Slide { shapes: list of Shape, notes: text (set a string, or text.* ops), layout: ref to Layout, … }`.
+/// Fields a batch cannot `set` say so (read-only ones, OM8), and a text says how it is written. Where
 /// the kit names objects by tool ids (OM9), each type says how its ids read: `(ids frame:<number>)`,
 /// or `(object ids)`.
 fn type_listing(described: &Value, limit: Option<usize>) -> String {
@@ -141,7 +141,7 @@ fn field_line(def: &Value) -> String {
     let kind = def["kind"].as_str().unwrap_or("json");
     let mut line = match (kind, def["of"].as_str()) {
         ("ref", Some(of)) => format!("ref to {of}"),
-        ("text", _) => "text (text.* ops, not set)".to_owned(),
+        ("text", _) => "text (set a string, or text.* ops)".to_owned(),
         ("enum", _) => {
             let values: Vec<&str> = def["values"].as_array().map(|values| values.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
             if values.len() > LISTED_VALUES {
@@ -167,7 +167,7 @@ fn read_only_when(ty: &Value) -> Option<(&str, Vec<&str>)> {
 }
 
 /// The batch operations that change a container field (`x-kdm-ops`); a register has none and is
-/// written with `set`.
+/// written with `set`, which also replaces a text with a string.
 fn container_ops(def: &Value) -> Option<Vec<&'static str>> {
     match def["kind"].as_str()? {
         "text" if def.get("marks").is_some() => Some(vec!["text.insert", "text.delete", "text.set", "text.mark", "text.unmark"]),
@@ -182,7 +182,7 @@ fn container_ops(def: &Value) -> Option<Vec<&'static str>> {
 /// A field of the kit's schema as JSON Schema, in its standard vocabulary (`type`, `enum`,
 /// `readOnly`) and two annotations of the object model (`docs/platform/sets/object-model.md`
 /// OM1a): `x-kdm-ref`, the type of the object whose id a string holds, and `x-kdm-ops`, the batch
-/// operations that change a container field, which `set` does not take.
+/// operations that change a container field, which `set` does not take but for a text's string.
 fn field_schema(def: &Value) -> Value {
     let of = def["of"].as_str().unwrap_or("object");
     let mut schema = match def["kind"].as_str().unwrap_or("json") {
@@ -193,7 +193,14 @@ fn field_schema(def: &Value) -> Value {
         "enum" => json!({ "type": "string", "enum": def["values"].clone() }),
         "blob" => json!({
             "type": "object",
-            "properties": { "hash": { "type": "string" }, "mime": { "type": "string" }, "size": { "type": "integer" } },
+            "description": "An asset reference (KitModel M30): bytes the host keeps, named by their SHA-256.",
+            "properties": {
+                "asset": { "type": "string", "pattern": "^kition-asset:[0-9a-f]{64}$" },
+                "mime": { "type": "string" },
+                "name": { "type": "string" },
+                "size": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["asset", "mime"],
         }),
         "ref" => json!({
             "type": "string",
@@ -201,11 +208,11 @@ fn field_schema(def: &Value) -> Value {
             "description": format!("The id of a `{of}`: another object of the document, which must exist."),
         }),
         "text" if def.get("marks").is_some() => json!({
-            "description": "Text, read as runs `{ insert, attributes? }`: change it with text.insert, text.delete, text.set, text.mark or text.unmark, not with `set`.",
+            "description": "Text, read as runs `{ insert, attributes? }`: `set` replaces it with a string (the characters it keeps keep their marks); text.insert, text.delete, text.set, text.mark or text.unmark change part of it or its marks.",
         }),
         "text" => json!({
             "type": "string",
-            "description": "Text: change it with text.insert, text.delete or text.set, not with `set`.",
+            "description": "Text: `set` replaces it with a string; text.insert, text.delete or text.set change part of it.",
         }),
         "list" => json!({
             "type": "array",
@@ -1164,8 +1171,9 @@ mod tests {
     /// The JSON Schema of `describe: "*"` says how each field is written (KHP A16a): read-only
     /// fields and types carry `readOnly`, enums their values, a reference whose objects it names
     /// (`x-kdm-ref`), and a container the operations that change it (`x-kdm-ops`), so a writer
-    /// never picks `set` for a text or a field the kit keeps. Before, a read-only field, a ref and
-    /// a text all read `{ "type": "string" }` (cad `handle`, note `body`).
+    /// never picks `set` for a field the kit keeps, and gives a text's `set` a string. Before, a
+    /// read-only field, a ref and a text all read `{ "type": "string" }` (cad `handle`, note
+    /// `body`).
     #[test]
     fn the_described_schema_says_how_each_field_is_written() {
         crate::definitions::fixture_kits();
@@ -1179,7 +1187,7 @@ mod tests {
         assert_eq!(deck["layout"]["x-kdm-ref"], "Layout", "{}", deck["layout"]);
         assert!(deck["layout"]["description"].as_str().unwrap_or_default().contains("id of a `Layout`"), "{}", deck["layout"]);
         assert_eq!(deck["notes"]["x-kdm-ops"], json!(["text.insert", "text.delete", "text.set"]), "{}", deck["notes"]);
-        assert!(deck["notes"]["description"].as_str().unwrap_or_default().contains("not with `set`"), "{}", deck["notes"]);
+        assert!(deck["notes"]["description"].as_str().unwrap_or_default().contains("`set` replaces it with a string"), "{}", deck["notes"]);
         assert_eq!(deck["body"]["x-kdm-ops"], json!(["text.insert", "text.delete", "text.set", "text.mark", "text.unmark"]));
         assert_eq!(deck["slides"]["items"]["x-kdm-ref"], "Layout");
         assert_eq!(deck["slides"]["x-kdm-ops"], json!(["list.insert", "list.move", "list.remove"]));
@@ -1205,7 +1213,7 @@ mod tests {
             "handle: string, read-only",
             "depth: enum U8|U16|F32",
             "layout: ref to Layout",
-            "notes: text (text.* ops, not set)",
+            "notes: text (set a string, or text.* ops)",
             "slides: list of Layout",
             "Kept (read-only) { xml: string }",
             "Layout (read-only when name is kept) { name: string }",

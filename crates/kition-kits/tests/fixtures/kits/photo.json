@@ -4,18 +4,39 @@
   "level": "basic",
   "id": "kit.photo",
   "name": "Photo",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
+  "common": "1.0",
+  "commonOwn": [
+    {"command": "file.export.saveForWebLegacy", "reason": "Optimizes slices with palette, dithering and metadata settings and can build an HTML page with linked images."},
+    {"command": "file.export.artboardsToFiles", "reason": "Writes a named set of files for the selected artboards with a configurable prefix."},
+    {"command": "file.export.artboardsToPdf", "reason": "Assembles the selected artboards into a PDF with one page per artboard."},
+    {"command": "file.export.colorLookupTables", "reason": "Samples adjustment layers into a color lookup table at the requested grid resolution."},
+    {"command": "file.export.dataSetsAsFiles", "reason": "Applies each variable data set and names the resulting files from a pattern."},
+    {"command": "file.export.layerCompsToFiles", "reason": "Applies each requested layer composition and writes its appearance as a separate file."},
+    {"command": "file.export.layersToFiles", "reason": "Writes a named batch of layer files with visibility filtering and layered-format options."},
+    {"command": "file.export.renderVideo", "reason": "Composites the timeline frame by frame into an image sequence or an animated GIF."},
+    {"command": "file.generate.imageAssets", "reason": "Generates and refreshes assets on save from the filenames and sizes in layer names."},
+    {"command": "file.package", "reason": "Collects the document and its linked files into a folder and rewrites the links to the collected copies."}
+  ],
   "engine": {
     "runtime": "rust-wasm",
     "module": "kition_photo_kit",
     "class": "PhotoDocument",
     "contract": 2,
     "crate": "kition-photo-kit",
-    "editorState": ["/activeLayer", "/selectedLayers", "/isolatedLayers", "/effectsCollapsed", "/hasSelection", "/selectionBounds", "/layerMaskView", "/symmetry", "/quickMask", "/channels/target", "/historyIndex", "/historyRedo", "selected"]
+    "editorState": ["/activeLayer", "/selectedLayers", "/isolatedLayers", "/effectsCollapsed", "/hasSelection", "/selectionArea", "/layerMaskView", "/symmetry", "/quickMask", "/channels/target", "/historyIndex", "/historyRedo", "selected"]
   },
   "formats": [
+    {
+      "id": "photo",
+      "extensions": [
+        "kphoto"
+      ],
+      "mime": "application/vnd.kition.photo+zip",
+      "role": "edit"
+    },
     {
       "id": "psd",
       "extensions": [
@@ -23,14 +44,6 @@
         "psb"
       ],
       "mime": "image/vnd.adobe.photoshop",
-      "role": "edit"
-    },
-    {
-      "id": "photo",
-      "extensions": [
-        "kphoto"
-      ],
-      "mime": "application/vnd.kition.photo+zip",
       "role": "edit"
     }
   ],
@@ -43,32 +56,42 @@
         "width": 1920,
         "height": 1080
       }
+    },
+    {
+      "id": "photo",
+      "extension": "kphoto",
+      "baseName": "Untitled photo",
+      "size": {
+        "width": 1920,
+        "height": 1080
+      }
     }
   ],
   "exports": [
     {
       "extension": "png",
       "mime": "image/png",
-      "command": "file.exportImage"
+      "command": "file.export"
     },
     {
       "extension": "jpg",
       "mime": "image/jpeg",
-      "command": "file.exportImage"
+      "command": "file.export"
     },
     {
       "extension": "tiff",
       "mime": "image/tiff",
-      "command": "file.exportImage"
+      "command": "file.export"
     },
     {
       "extension": "webp",
       "mime": "image/webp",
-      "command": "file.exportImage"
+      "command": "file.export"
     }
   ],
   "capabilities": [
     "selection-outline",
+    "lent-files",
     "kdm"
   ],
   "extras": {
@@ -125,6 +148,11 @@
       "returns": "Uint8Array",
       "description": "The Navigator panel's image of the whole composite, its longer side max (1-1024) but never more than the image's own, rendered reduced from a downsampled copy where that is faithful: [width u32 LE][height u32 LE] then width x height straight RGBA."
     },
+    "collaborationScene": {
+      "params": [],
+      "returns": "string",
+      "description": "The image, layer tree, owned surfaces and text fields, ordered resource IDs and current tool targets used for collaboration geometry and leases."
+    },
     "layerObjectIds": {
       "params": [],
       "returns": "string",
@@ -134,6 +162,18 @@
   "ui": {
     "mode": "embedded",
     "display": "menus",
+    "keys": [
+      "Cmd+H", "Cmd+Shift+H", "Cmd+R", "Cmd+'", "Cmd+;", "Cmd+Shift+;", "Cmd+Alt+;", "Cmd+Alt+Shift+F",
+      "Cmd+Alt+Shift+W", "Cmd+O", "Cmd+C", "Cmd+Shift+C", "Cmd+V",
+      "ContextMenu", "Shift+F10", "F5", "D", "X", "[", "]", "Shift+[", "Shift+]",
+      "A", "B", "C", "E", "G", "H", "I", "J", "L", "M", "O", "P", "S", "T", "U", "V", "W", "Y", "Z",
+      "Shift+A", "Shift+B", "Shift+C", "Shift+E", "Shift+G", "Shift+H", "Shift+I", "Shift+J", "Shift+L", "Shift+M", "Shift+O", "Shift+P", "Shift+S", "Shift+T", "Shift+U", "Shift+V", "Shift+W", "Shift+Y", "Shift+Z",
+      "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+      "Shift+0", "Shift+1", "Shift+2", "Shift+3", "Shift+4", "Shift+5", "Shift+6", "Shift+7", "Shift+8", "Shift+9",
+      "Enter", "Escape", "Cmd+Enter", "NumpadEnter", "Delete", "Backspace", "Cmd+Z",
+      "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
+      "Shift+ArrowLeft", "Shift+ArrowRight", "Shift+ArrowUp", "Shift+ArrowDown"
+    ],
     "entry": "ui/index.html",
     "menus": [
       "File",
@@ -169,7 +209,7 @@
       "example": "layer.new.layer"
     },
     "export": {
-      "command": "file.exportImage",
+      "command": "file.export",
       "data": "data"
     }
   },
@@ -192,13 +232,26 @@
     ]
   },
   "collaboration": {
-    "merge": [
-      "raster"
-    ],
     "leases": [
-      "layer:{objectId}"
+      "layer:{objectId}",
+      "surface:{objectId}",
+      "object:{objectId}",
+      "order:{objectId}:layers",
+      "order:{objectId}:frames",
+      "state:{objectId}:global_light",
+      "state:{objectId}:work_path",
+      "state:{objectId}:clipping_path",
+      "state:{objectId}:measurement",
+      "state:{objectId}:text_styles",
+      "state:{objectId}:slices",
+      "state:{objectId}:guides",
+      "thread:{objectId}",
+      "*"
     ],
-    "serverValidation": false
+    "serverValidation": false,
+    "comments": {
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+    }
   },
   "model": {
     "schema": "crates/kdm/kdm-model/model/schema.json",

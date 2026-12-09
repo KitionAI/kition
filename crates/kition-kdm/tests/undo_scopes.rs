@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/undo_scopes.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Undo scopes (rule M12a): on one replica, the person's undo and an agent's undo each take back
 //! only their own steps and keep the other's, as undo keeps other replicas' changes.
 //! `packages/kdm/test/undo-scopes.test.ts` is the TypeScript twin.

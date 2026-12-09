@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/process_control.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! This test executable also serves as its own deliberately slow kit. No installed kit or
 //! interpreter is needed. Every child uses the same wire document id, exercising host routing.
 

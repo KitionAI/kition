@@ -27,6 +27,8 @@ tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "proc
 tracing = "0.1"
 url = "2"
 
+tempfile = "3"
+
 [features]
 # The manifests of Kition's kits as fixtures (`definitions::fixture_kits`), for tests.
 test-kits = []
@@ -41,7 +43,6 @@ path = "src/bin/kition-kits.rs"
 
 [dev-dependencies]
 jsonschema = { version = "0.58", default-features = false }
-tempfile = "3"
 
 [[test]]
 name = "process_control"

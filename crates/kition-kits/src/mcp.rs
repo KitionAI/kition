@@ -21,6 +21,7 @@ use kition_kit_process_protocol::types::ProgressParams;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 
+use crate::definitions::KitDefinition;
 use crate::manager::KitManager;
 use crate::resources;
 use crate::tools;
@@ -88,9 +89,74 @@ fn instructions_with(kits: &KitManager, draft_mode: bool) -> String {
             later = format!(" Kits that are not installed cannot be installed now: {reason}");
         }
     }
+    let starts = kit_starts(&served, tools::unified());
+    let guides = if starts.is_empty() {
+        ""
+    } else {
+        " How to start with a kit that ships a guide is below, under the kit's name; read it before you plan, and its full guide is the resource `khp://kits/<id>/agent/guide.md`."
+    };
     format!(
-        "Kition kits edit workspace files that are not text: {edits}.{later} For a file, call its kit's `<kit>_inspect` first, find commands with `<kit>_commands`, then edit with `<kit>_run`; check the preview it returns. Kits with an object model also offer `<kit>_query` (read objects by id or by following fields from the root) and `<kit>_batch` (edit them in one model/batch), and their objects as `kit://` resources. After editing, call `<kit>_check` to list what the kit finds wrong with the file (each diagnostic has a stable `code`, a `severity`, a `target`, and maybe a `fix` command) and fix the errors. Failed calls answer `error.code` (for example `not-found`, `read-only`, `unknown-command`) and `error.index`. Answers on a file carry `revision`: pass the latest one as `basis` on your next call on it, and the answer lists what others changed since (`others`); a write refused with `conflict` ran nothing because others deleted, moved or changed what it acts on: look at `others` and `conflicts`, then decide again.{drafts} A file open in Kition is edited live in its editor."
+        "Kition kits edit workspace files that are not text: {edits}.{later} Inspect existing files with `<kit>_inspect`. For a new file, call `<kit>_create` and pass the `revision` it answers as `basis` to `<kit>_run`.{guides} Look up unfamiliar commands with `<kit>_commands`. Kits with an object model also offer `<kit>_query` (read objects by id or by following fields from the root) and `<kit>_batch` (edit them in one model/batch), and their objects as `kit://` resources. After editing, call `<kit>_check` to list what the kit finds wrong with the file (each diagnostic has a stable `code`, a `severity`, a `target`, and maybe a `fix` command) and fix the errors. Failed calls answer `error.code` (for example `not-found`, `read-only`, `unknown-command`) and `error.index`. Answers on a file carry `revision`: pass the latest one as `basis` on your next call on it, and the answer lists what others changed since (`others`); a write refused with `conflict` ran nothing because others deleted, moved or changed what it acts on: look at `others` and `conflicts`, then decide again.{drafts} A file open in Kition is edited live in its editor.{starts}"
     )
+}
+
+/// The most characters of one kit's start section the instructions carry, so that many kits
+/// cannot flood the model's prompt; a longer one is left out with a warning on standard error,
+/// and the instructions point at the guide instead.
+pub const START_LIMIT: usize = 8000;
+
+/// The guide resource of a kit (KHP K20): `khp://kits/<id>/agent/guide.md`.
+fn guide_uri(kit: &KitDefinition) -> String {
+    format!("khp://kits/{}/{}", kit.id, crate::definitions::GUIDE_FILE)
+}
+
+/// Says once per kit and process, on standard error, that its start section is left out.
+fn warn_once(kit: &KitDefinition, length: usize) {
+    static WARNED: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
+    let mut warned = WARNED.lock().unwrap_or_else(PoisonError::into_inner);
+    if !warned.contains(&kit.id) {
+        warned.push(kit.id);
+        eprintln!(
+            "kition mcp: the start section of {}'s {} is {length} characters, above {START_LIMIT}: it is left out of the instructions, which point at {} instead",
+            kit.name,
+            crate::definitions::GUIDE_FILE,
+            guide_uri(kit)
+        );
+    }
+}
+
+/// The start section of each served kit that has a guide (`agent/guide.md`, KHP K17), under a
+/// heading naming the kit and its tools, for the instructions, which the agent reads before it
+/// plans. A kit whose guide has no start section, or one above [`START_LIMIT`] characters, gets a
+/// line pointing at its guide resource. With the unified tools, the heading says what the kit's
+/// `<prefix>_<action>` names are here, as the agent plugins' skills do
+/// (`tools/agent-plugin-skills.mjs`). Empty when no served kit has a guide.
+fn kit_starts(served: &[&'static KitDefinition], unified: bool) -> String {
+    let mut out = String::new();
+    for kit in served.iter().filter(|kit| kit.guide.is_some()) {
+        let prefix = kit.agent.prefix;
+        let uri = guide_uri(kit);
+        if unified {
+            out.push_str(&format!(
+                "\n\n## {} kit ({} files)\n\nThe `{prefix}_<action>` tools named here are `kit_<action>` on this server, routed by the file's extension (`{prefix}_run` is `kit_run`, `{prefix}_check` is `kit_check`).",
+                kit.name, kit.agent.formats
+            ));
+        } else {
+            out.push_str(&format!("\n\n## {} kit (`{prefix}_*` tools)", kit.name));
+        }
+        let start = kit.guide_start().filter(|start| {
+            let length = start.chars().count();
+            if length > START_LIMIT {
+                warn_once(kit, length);
+            }
+            length <= START_LIMIT
+        });
+        match start {
+            Some(start) => out.push_str(&format!("\n\n{start}\n\nThe kit's full guide is the resource `{uri}`.")),
+            None => out.push_str(&format!("\n\nRead the kit's guide, the resource `{uri}`, before you plan work on its files.")),
+        }
+    }
+    if out.is_empty() { out } else { format!("\n\n# How to start with each kit{out}") }
 }
 
 fn response(id: &Value, result: Value) -> Value {
@@ -706,6 +772,60 @@ mod tests {
         assert!(some.contains("Kits with drafts (`sheet_*`): with `draft: true`"), "{some}");
         let design_too = serving(&[design, sheet]);
         assert!(design_too.contains("With `draft: true`") && design_too.contains("`<kit>_draft_ready`"), "{design_too}");
+    }
+
+    /// A kit whose guide has no start section, or one above [`START_LIMIT`] characters, is named
+    /// with a pointer to its guide resource; a kit without a guide adds nothing; and the start
+    /// sections of several kits each come under their kit's heading.
+    #[test]
+    fn instructions_carry_each_kits_start_section_within_the_limit() {
+        let folder = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let kit = |id: &str, guide: Option<&str>| {
+            let short = id.trim_start_matches("kit.");
+            let dir = folder.path().join(short);
+            std::fs::create_dir_all(dir.join("agent")).unwrap_or_else(|err| panic!("{err}"));
+            if let Some(guide) = guide {
+                std::fs::write(dir.join("agent/guide.md"), guide).unwrap_or_else(|err| panic!("{err}"));
+            }
+            let manifest = json!({
+                "id": id, "name": format!("K{short}"), "version": "1.0.0",
+                "formats": [{ "id": short, "extensions": [short], "role": "edit" }],
+                "agent": { "prefix": short },
+            });
+            KitDefinition::from_manifest_in(&manifest.to_string(), &dir).unwrap_or_else(|err| panic!("{err}"))
+        };
+        let started = kit("kit.alpha", Some("# Alpha\n\n<!-- agent-start -->\nUse `alpha_run`.\n<!-- /agent-start -->\n\nMore.\n"));
+        let unmarked = kit("kit.beta", Some("# Beta\n\nNo start section.\n"));
+        let long = format!("<!-- agent-start -->\n{}\n<!-- /agent-start -->\n", "x".repeat(START_LIMIT + 1));
+        let flooding = kit("kit.gamma", Some(&long));
+        let unguided = kit("kit.delta", None);
+        let at_limit = kit("kit.eps", Some(&format!("<!-- agent-start -->\n{}\n<!-- /agent-start -->\n", "é".repeat(START_LIMIT))));
+        assert_eq!(kit_starts(&[unguided], false), "", "no guide, nothing added");
+        let pointer = |name: &str, id: &str| {
+            format!("## {name}\n\nRead the kit's guide, the resource `khp://kits/{id}/agent/guide.md`, before you plan work on its files.")
+        };
+        assert_eq!(
+            kit_starts(&[started, unmarked, flooding, unguided], false),
+            format!(
+                "\n\n# How to start with each kit\n\n## Kalpha kit (`alpha_*` tools)\n\nUse `alpha_run`.\n\nThe kit's full guide is the resource `khp://kits/kit.alpha/agent/guide.md`.\n\n{}\n\n{}",
+                pointer("Kbeta kit (`beta_*` tools)", "kit.beta"),
+                pointer("Kgamma kit (`gamma_*` tools)", "kit.gamma"),
+            )
+        );
+        // The limit counts characters, not bytes.
+        assert!(kit_starts(&[at_limit], false).contains(&"é".repeat(START_LIMIT)));
+        assert!(kit_starts(&[unmarked], true).starts_with(
+            "\n\n# How to start with each kit\n\n## Kbeta kit (.beta files)\n\nThe `beta_<action>` tools named here are `kit_<action>` on this server"
+        ));
+        // The generic text points at the start sections only when a served kit has a guide.
+        let binary = tempfile::NamedTempFile::new().unwrap_or_else(|err| panic!("{err}"));
+        let serving = |served: &[&'static KitDefinition]| {
+            instructions(&KitManager::new(None, served.iter().map(|kit| (*kit, Some(binary.path().to_path_buf()))).collect()))
+        };
+        let plain = serving(&[unguided]);
+        assert!(!plain.contains("guide") && !plain.contains("kit recipe"), "{plain}");
+        let guided = serving(&[unguided, started]);
+        assert!(guided.contains("read it before you plan") && guided.ends_with("`khp://kits/kit.alpha/agent/guide.md`."), "{guided}");
     }
 
     #[test]

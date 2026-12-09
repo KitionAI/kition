@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/bulk_undo_memory.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Undo and redo of a large write keep memory bounded (case regressions/issue-kdm-bulk-undo-memory).
 //! A table's whole column cleared writes one key in every record's cells; its undo and redo used
 //! the engine's undo, which looked up each key's previous value in the document's history and

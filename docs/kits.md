@@ -427,8 +427,7 @@ build menu tabs).
   - `files/reveal` selects a completed export in the system file manager. The kit
     can give the path its own `host/write` returned or a live handle it wrote.
     For a destination outside the workspace, the shell keeps a reveal-only
-    receipt until the editor closes. The Desktop package patch supplies the
-    host dispatch missing from SDK stage.13.
+    receipt until the editor closes.
   - `files/print` prints the kit's PDF with the system's print dialog
     (`print_pdf`), for a kit whose manifest says `files.print`.
   - `files/openDocument` (capability `files-open`, FA19) opens a kit's bytes
@@ -462,9 +461,6 @@ build menu tabs).
   document's version history (`done: false` when the document has none to
   show). Each answers `done: false` when the person cancels. Kition Desktop
   has no quick open or sharing, so it serves no `file.open` or `share.open`.
-  The pinned `@kition/sdk` (0.1.1-stage.13) does not list `file.new`,
-  `file.move`, `file.reveal`, `file.history` and `file.delete` yet and drops them;
-  they reach the kit once the pin moves to a release that lists them.
 - Attachments (assets). In the workspace a document is unpacked: it refers to an
   attachment as `kition-asset:<sha256>` (lowercase hex of the bytes) and never holds
   its bytes; what is shared is packed. The bytes are in the workspace's asset store,
@@ -532,8 +528,9 @@ build menu tabs).
   `pnpm check:kit-host` fails when those copies drift: kition-sdk's `kit.json`
   schema into `contracts/kit/kit.schema.json`, which the conformance suite
   checks manifests against, the other schemas of `contracts/kit/`, the
-  Rust crates (`crates/kition-kdm`, the Kit Process Protocol's host side and
-  `kition-kits`), and the example extension the end-to-end tests install
+  Rust crates (`crates/kition-kdm`, the Kit Process Protocol's host side,
+  `kition-kits`, and `kition-kit`, which the mock kit is built on), and the
+  example extension the end-to-end tests install
   (`e2e/fixtures/extensions/title-case/`).
 - Extensions and scripts (`KitExtensions 1.0`) work on open kit documents
   through the object model (`KitObjectModel 1.0`): `@kition/sdk/script` (the

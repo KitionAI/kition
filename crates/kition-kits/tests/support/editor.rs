@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/support/editor.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! The matrix kit behind a real Kit AI bridge connection. Select with KITION_TEST_READER=editor.
 use std::collections::HashMap;
 use std::path::Path;
@@ -212,6 +212,8 @@ async fn answer(
             if !context.is_empty() {
                 backend.context(Caller::Agent, kit.id, doc, "context.set", context).await.map_err(|e| e.to_string())?;
             }
+            // A plan's refusal of one of its steps names the step, as the editor answers it
+            // (`data.step`, with the step's code); any other failure is its message alone.
             let result = backend
                 .context(Caller::Agent, kit.id, doc, &format!("context.{method}"), params)
                 .await
@@ -222,7 +224,13 @@ async fn answer(
                         _ => Value::Null,
                     })
                 })
-                .map_err(|e| e.to_string());
+                .map_err(|e| {
+                    let failure = tools::KitToolError::from(e);
+                    match failure.step {
+                        Some(step) => json!({"error":{"code":failure.code.as_str(),"message":failure.message,"index":step}}).to_string(),
+                        None => failure.message,
+                    }
+                });
             if let Some(saved) = saved {
                 backend
                     .context(Caller::Agent, kit.id, doc, "context.restore", saved.as_object().cloned().unwrap_or_default())

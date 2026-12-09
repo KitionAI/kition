@@ -14,7 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
-use kition_kit_host::files::{FilesManifest, GrantStore};
+use kition_kit_host::files::{FileStat, FilesManifest, GrantStore, Right};
 use kition_kit_host::{ClientError, HOST_PRINCIPAL, HostService, KitClient, KitFiles, KitProcess, LaunchOptions, file_error};
 use kition_kit_process_protocol::methods::{self, NotificationMethod, RequestMethod};
 use kition_kit_process_protocol::types::*;
@@ -73,14 +73,16 @@ pub enum KitError {
     #[error("{0}")]
     Unavailable(String),
     /// The kit's refusal: its reason, its message, and for `invalid_params` the wrong
-    /// parameters (`data.errors`, `{ path, message, expected? }` each).
+    /// parameters (`data.errors`, `{ path, message, expected? }` each). `step` is the step of a
+    /// premise plan's request whose own error this is (`data.step`).
     #[error("{message}")]
-    Kit { reason: Option<ErrorReason>, message: String, errors: Vec<Value> },
+    Kit { reason: Option<ErrorReason>, message: String, errors: Vec<Value>, step: Option<usize> },
     /// An object-model failure (`model.batch`, `model.describe`): the kit's `data.model`, whose
     /// `code` is a `BatchErrorCode` (`invalid-op`, `not-found`, `invalid-value`, `read-only`,
-    /// `command-failed`) and `index` the operation that failed.
+    /// `command-failed`) and `index` the operation that failed. `step` is the step of a premise
+    /// plan's request whose own error this is (`data.step`).
     #[error("{message}")]
-    Model { code: String, index: Option<usize>, message: String },
+    Model { code: String, index: Option<usize>, message: String, step: Option<usize> },
 }
 
 impl KitError {
@@ -92,6 +94,7 @@ impl KitError {
                     code: model["code"].as_str().unwrap_or("invalid-op").to_owned(),
                     index: model["index"].as_u64().and_then(|index| usize::try_from(index).ok()),
                     message: model["message"].as_str().map_or_else(|| error.message.clone(), str::to_owned),
+                    step: error.step(),
                 }
             }
             ClientError::Rpc(error) => {
@@ -101,13 +104,13 @@ impl KitError {
                     _ => error.message.clone(),
                 };
                 let errors = error.data.as_ref().and_then(|data| data.get("errors")).and_then(Value::as_array).cloned().unwrap_or_default();
-                Self::Kit { reason: error.reason(), message, errors }
+                Self::Kit { reason: error.reason(), message, errors, step: error.step() }
             }
             ClientError::Closed | ClientError::Io(_) => Self::Stopped { name: kit.name },
             ClientError::Timeout(method) => Self::Timeout { name: kit.name, method },
             ClientError::MemoryLimit => Self::MemoryLimit { name: kit.name },
             ClientError::Cancelled => Self::Cancelled,
-            other => Self::Kit { reason: None, message: other.to_string(), errors: Vec::new() },
+            other => Self::Kit { reason: None, message: other.to_string(), errors: Vec::new(), step: None },
         }
     }
 }
@@ -557,6 +560,13 @@ impl KitManager {
         self.inner.kits.read().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
+    /// A private workspace using this manager's installed kits and process limits.
+    pub(crate) fn in_workspace(&self, workspace: PathBuf) -> Self {
+        let manager = Self::new(Some(workspace), self.kits());
+        *manager.inner.limits.lock().unwrap_or_else(PoisonError::into_inner) = *self.inner.limits.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.sandboxed() { manager.with_sandbox() } else { manager }
+    }
+
     /// Applies to subsequently launched processes. Set before serving requests.
     pub fn with_limits(self, limits: crate::control::Limits) -> Result<Self, String> {
         *self.inner.limits.lock().unwrap_or_else(PoisonError::into_inner) = limits.validate()?;
@@ -739,7 +749,7 @@ impl KitManager {
         let known = running.document_ids.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id);
         if !known {
             let path = route.path.ok_or(KitError::Stopped { name: kit.name })?;
-            let handle = self.handle(&running, &path, path.starts_with(".kition/"), true)?;
+            let handle = self.document_grant(&running, &path, path.starts_with(".kition/"), true)?.handle;
             let (_, state) = self.open_handle(kit, Caller::User, Arc::clone(&running), handle, None).await?;
             let wire = running.wire_id(&state.document_id);
             running.document_ids.lock().unwrap_or_else(PoisonError::into_inner).insert(id, wire);
@@ -878,18 +888,19 @@ impl KitManager {
 
     /// A handle on the workspace file `path` for the kit (`read` and `write`, or `read`, `create`
     /// and `write` on a new file), as the workspace path the kit's grant session reaches.
-    fn handle(&self, running: &RunningKit, path: &str, own: bool, existing: bool) -> Result<String, KitError> {
+    fn document_grant(&self, running: &RunningKit, path: &str, own: bool, existing: bool) -> Result<FileStat, KitError> {
         let absolute = self.resolve_in(path, own)?;
         if existing && !absolute.is_file() {
             return Err(KitError::InvalidPath(format!("`{path}` does not exist")));
         }
         let relative = self.relative(&absolute).ok_or_else(|| KitError::NotAllowed(format!("`{path}` is outside the workspace")))?;
-        running.files.document(&relative, false, own).map(|stat| stat.handle).map_err(|error| {
+        running.files.document(&relative, false, own).map_err(|error| {
             let error = file_error(&error);
             KitError::Kit {
                 reason: error.reason(),
                 message: error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or(&error.message).to_owned(),
                 errors: Vec::new(),
+                step: None,
             }
         })
     }
@@ -929,7 +940,7 @@ impl KitManager {
         let path = path.as_str();
         let kit = self.kit_for_path(path).ok_or_else(|| KitError::InvalidPath(format!("no kit opens `{path}`")))?;
         let running = self.running_at(kit, Some(path)).await?;
-        let handle = self.handle(&running, path, own, true)?;
+        let handle = self.document_grant(&running, path, own, true)?.handle;
         let (running, state) = self.open_handle(kit, caller, running, handle, None).await?;
         self.view(kit, &running, caller, state).await
     }
@@ -978,15 +989,61 @@ impl KitManager {
         kit: &'static KitDefinition,
         format: &str,
         target_path: &Path,
-        options: Map<String, Value>,
+        mut options: Map<String, Value>,
     ) -> Result<DocumentView, KitError> {
         let path = self.relative(target_path).ok_or_else(|| KitError::InvalidPath("the folder is not in the workspace".into()))?;
+        let source = if kit.id == "kit.photo"
+            && let Some(source) = options.remove("source")
+        {
+            let source = source.as_str().ok_or_else(|| KitError::InvalidPath("source must be a workspace-relative image path".into()))?.trim();
+            if Path::new(source).is_absolute() {
+                return Err(KitError::NotAllowed("source must be a workspace-relative image path".into()));
+            }
+            let absolute = self.resolve(source)?;
+            if !absolute.is_file() {
+                return Err(KitError::InvalidPath(format!("source image `{source}` does not exist or is not a file")));
+            }
+            let extension = absolute.extension().and_then(|ext| ext.to_str()).unwrap_or_default();
+            if !["png", "jpg", "jpeg"].iter().any(|valid| extension.eq_ignore_ascii_case(valid)) {
+                return Err(KitError::InvalidPath("source must name a PNG or JPEG image".into()));
+            }
+            Some(source.to_owned())
+        } else {
+            None
+        };
         let running = self.running_at(kit, Some(&path)).await?;
-        let handle = self.handle(&running, &path, false, false)?;
+        let grant = self.document_grant(&running, &path, false, false)?;
+        if grant.version.is_some() || !grant.rights.contains(&Right::Create) {
+            return Err(KitError::InvalidPath(format!("`{path}` already exists")));
+        }
+        // The lender resolves a leading slash from the workspace root, including for a nested PSD.
+        let source = source
+            .map(|source| running.files.resolve(&grant.handle, &format!("/{source}")))
+            .transpose()
+            .map_err(|error| KitError::InvalidPath(error.to_string()))?;
+        let handle = grant.handle;
         let (_, state) =
             self.open_handle(kit, caller, running, handle, Some(CreateDocument { format: format.to_owned(), options: Some(options) })).await?;
         let saved = DocumentRef { document_id: state.document_id.clone() };
-        let (running, _) = self.call::<methods::DocumentSave>(kit, caller, &saved).await?;
+        let save = async {
+            if let Some(source) = source {
+                let params = Map::from_iter([
+                    ("path".into(), Value::String(source.handle)),
+                    ("name".into(), Value::String(source.name)),
+                    ("cover".into(), Value::Bool(true)),
+                ]);
+                self.execute(caller, kit.id, &saved.document_id, "file.placeEmbedded", params).await?;
+            }
+            self.call::<methods::DocumentSave>(kit, caller, &saved).await
+        }
+        .await;
+        let (running, _) = match save {
+            Ok(saved) => saved,
+            Err(error) => {
+                let _ = self.close_inner(kit.id, &saved.document_id, true).await;
+                return Err(error);
+            }
+        };
         let (_, state) = self.state(kit, caller, &saved.document_id).await?;
         self.view(kit, &running, caller, state).await
     }
@@ -1067,6 +1124,7 @@ impl KitManager {
             reason: Some(ErrorReason::DocumentNotFound),
             message: "the document is not open".into(),
             errors: Vec::new(),
+            step: None,
         })?;
         Ok((running, state))
     }
@@ -1127,6 +1185,7 @@ impl KitManager {
             reason: None,
             message: format!("the kit sent an unreadable image: {error}"),
             errors: Vec::new(),
+            step: None,
         })
     }
 
@@ -1474,7 +1533,7 @@ impl KitManager {
     ) -> Result<DocumentView, KitError> {
         let kit = self.definition(kit_id)?;
         let running = self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await?;
-        let handle = self.handle(&running, path, false, false)?;
+        let handle = self.document_grant(&running, path, false, false)?.handle;
         let params = DocumentSaveAsParams { document_id: document_id.to_owned(), file: handle.clone(), format: format.map(str::to_owned) };
         let (running, _) = self.call::<methods::DocumentSaveAs>(kit, caller, &params).await?;
         running.files.opened(&running.wire_id(document_id), &handle);
@@ -1601,6 +1660,7 @@ impl KitManager {
                 reason: Some(ErrorReason::IoError),
                 message: format!("could not save `{path}`: {}", error.kind()),
                 errors: Vec::new(),
+                step: None,
             });
         }
         Ok(())
@@ -1627,6 +1687,7 @@ impl KitManager {
             reason: Some(ErrorReason::IoError),
             message: format!("could not make the folder of `{path}`: {}", error.kind()),
             errors: Vec::new(),
+            step: None,
         })
     }
 

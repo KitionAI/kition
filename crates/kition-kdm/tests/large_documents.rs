@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/large_documents.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Large documents at full size (plan 2026-11-24, plain model, section 10): Kition Table's
 //! performance fixture (100,000 records of 50 cells, 5,000,000 cells, the fixture's mix of values)
 //! and a sheet of a million cell objects. Each prints what building, loading, holding, saving and

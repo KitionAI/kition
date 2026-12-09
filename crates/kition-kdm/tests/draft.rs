@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/draft.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Drafts (standard 2.0 A12 to A15): a fork edited apart from the live replica, compared, and
 //! merged back as one undo step, or discarded.
 

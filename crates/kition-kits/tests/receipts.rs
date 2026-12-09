@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/receipts.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Receipts: every accepted write of `<prefix>_run` and `<prefix>_batch` on a file the headless
 //! kit edits, or on its headless draft, answers what it changed (`changes`, by the ids the tools
 //! use), the document's `revision`, and the diagnostics it introduced and resolved, computed by

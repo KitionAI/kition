@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/undo_and_imports.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Undo across a trimmed log, undo of tree edits, and operations from other replicas checked
 //! against the schema (plan 2026-11-24, plain model, review fixes G1 to G4).
 

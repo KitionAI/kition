@@ -38,7 +38,7 @@
 //! - A text field is a string when no run carries a mark, else its runs,
 //!   `[{"attributes":{…},"insert":"…"}]` (`attributes` left out of a run without marks). A list is
 //!   an array of ids, a map an object, a tree its nodes in pre-order as `[depth,"<id>"]` pairs
-//!   (roots at depth 0), and a blob the value `{"hash","mime","size"}`. None of it depends on the
+//!   (roots at depth 0), and a blob its asset reference `{"asset","mime","name"?,"size"?}` (M30; its bytes are the host's). None of it depends on the
 //!   schema that writes it.
 //! - In a file's content, a list item or tree node naming no object of the document is left out
 //!   (a node with its subtree); a snapshot holds the state exactly.

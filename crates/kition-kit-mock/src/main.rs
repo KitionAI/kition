@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kit-mock/src/main.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! A minimal kit for plain-text `.mocktext` documents. It implements the
 //! headless parts of Kit Process Protocol version 1, reading and writing its
 //! documents through the host's `storage.*`, so a host and the conformance suite
@@ -22,7 +22,8 @@
 //! their replica do, and serves `file.identity` and `file.fork` (feature
 //! `file.identity`), `model.export` and `model.import`; without it the mock declares neither
 //! request and answers both "method not found". `KITION_KIT_MOCK_SCHEMA=none` leaves documents without
-//! an object model (every `model.*` request is not found). Documents with one answer `model.version` and
+//! an object model (every `model.*` request is not found). `KITION_KIT_MOCK_SCHEMA=grid` serves ordered
+//! batches with moves for the root’s rows and columns and follows held and edited cells in its context. Documents with one answer `model.version` and
 //! `model.changes` (a change set since a version, KDM `Replica::changes_since`); a reload starts the
 //! object model again from the text. `file.check` warns (`mock.todo`) while the text holds `TODO`. It reports its manifest's version (`kit.json`), or what
 //! `KITION_KIT_MOCK_VERSION` names when it stands in for another kit
@@ -52,6 +53,7 @@
 
 mod comments;
 mod deck;
+mod grid_moves;
 mod kit;
 mod matrix;
 mod order;

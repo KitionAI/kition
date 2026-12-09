@@ -1,0 +1,239 @@
+// Copied from kition-sdk crates/kition-kits/src/tools/media.rs by scripts/sync-kit-host.mjs; change it there, not here.
+//! Standalone file operations provided by Motion's native kit.
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde::Deserialize;
+use serde_json::{Map, Value, json};
+
+use super::{ErrorCode, KitToolError, KitToolOutput, KitToolResult, KitToolSpec};
+use crate::{Caller, DocumentView, KitManager};
+
+pub(super) const TOOL: &str = "motion_media";
+
+const COMMANDS: &[(&str, &str)] = &[
+    ("analyze", "footage.analyze"),
+    ("probe", "media.probe"),
+    ("frame", "media.contactSheet"),
+    ("contact-sheet", "media.contactSheet"),
+    ("audio-report", "media.audioReport"),
+    ("decode-audio", "media.decodeAudio"),
+    ("cuts-on-beat", "media.cutsOnBeat"),
+    ("transcode", "media.transcode"),
+    ("remux", "media.remux"),
+    ("trim", "media.trim"),
+    ("concat", "media.concat"),
+];
+
+pub(super) fn native(command: &str) -> bool {
+    // Project footage analysis follows the active composition and its interpretation.
+    command.starts_with("media.") && COMMANDS.iter().any(|(_, id)| *id == command)
+}
+
+pub(super) fn spec() -> KitToolSpec {
+    KitToolSpec {
+        name: TOOL.into(),
+        description: "Use native Motion to inspect or transform workspace media without a project. Analyze reports timed visual cues and palette for writing captions. For frame use params.time in seconds and omit width for source resolution. For concat give subsequent files in params.files in playback order. Specify output to write PNG, WAV, movie or JSON to a new workspace file.".into(),
+        input_schema: json!({"type":"object","additionalProperties":false,"required":["command","file"],"properties":{
+            "command":{"type":"string","enum":COMMANDS.iter().map(|c| c.0).collect::<Vec<_>>()},
+            "file":{"type":"string","description":"Workspace-relative source file or first concat input."},
+            "output":{"type":"string","description":"Destination path. Its extension selects the output format for transforms."},
+            "params":{"type":"object","description":"Motion parameters such as time, times, width, from, to, format or files."}
+        }}),
+        writes: true,
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    command: String,
+    file: String,
+    output: Option<String>,
+    #[serde(default)]
+    params: Map<String, Value>,
+}
+
+fn failed(error: impl std::fmt::Display) -> KitToolError {
+    KitToolError::new(ErrorCode::Failed, error.to_string())
+}
+
+/// The CLI accepts local filesystem paths explicitly supplied by its caller.
+pub async fn local(kits: &KitManager, input: &Value) -> KitToolResult {
+    run(kits, input, |path| Ok(PathBuf::from(path))).await
+}
+
+/// Every file argument from the MCP client goes through the workspace's path checks.
+pub(super) async fn workspace(kits: &KitManager, input: &Value) -> KitToolResult {
+    run(kits, input, |path| Ok(kits.resolve(path)?)).await
+}
+
+async fn execute(kits: &KitManager, project: &DocumentView, id: &str, params: Map<String, Value>) -> Result<Value, KitToolError> {
+    let run = kits.execute(Caller::Agent, project.kit_id, &project.document_id, id, params).await?;
+    run.result.filter(Value::is_object).ok_or_else(|| failed(format!("{id} returned no result")))
+}
+
+/// Motion limits the size of a contact-sheet tile. A source larger than a tile can still
+/// be exported as a PNG from a composition at its original dimensions and frame rate.
+async fn source_frame(kits: &KitManager, project: &DocumentView, mut params: Map<String, Value>) -> Result<Value, KitToolError> {
+    let file = params["file"].clone();
+    let probe = execute(kits, project, "media.probe", Map::from_iter([("file".into(), file.clone())])).await?;
+    let video = &probe["video"];
+    let width = video["width"].as_u64().ok_or_else(|| failed("The source has no video width."))?;
+    let height = video["height"].as_u64().ok_or_else(|| failed("The source has no video height."))?;
+    let time = params["times"][0].clone();
+    let fits_tile = (16..=1920).contains(&width) && width.saturating_mul(height) <= 4_194_304;
+    params.insert("width".into(), if fits_tile { json!(width) } else { json!(16) });
+    let mut answer = execute(kits, project, "media.contactSheet", params).await?;
+    if answer["width"] == width && answer["height"] == height {
+        return Ok(answer);
+    }
+
+    // Contact sheets use display aspect. Export the original raster for non-square pixels
+    // and for sources that exceed the contact sheet's tile limits.
+    let settings = Map::from_iter([
+        ("width".into(), json!(width)),
+        ("height".into(), json!(height)),
+        ("frameRate".into(), video["frameRate"].clone()),
+        ("duration".into(), probe["duration"].clone()),
+    ]);
+    execute(kits, project, "comp.settings", settings).await?;
+    let imported = execute(kits, project, "file.import", Map::from_iter([("path".into(), json!([file])), ("addToComp".into(), json!(true))])).await?;
+    if let Some(error) = imported["errors"].get(0) {
+        return Err(failed(format!("Could not import the frame source: {error}")));
+    }
+    let mut frame = execute(kits, project, "file.export", Map::from_iter([("format".into(), json!("png")), ("time".into(), time)])).await?;
+    if frame["width"] != width || frame["height"] != height || !frame["data"].is_string() {
+        return Err(failed("Motion did not export a PNG at the source dimensions."));
+    }
+    answer["png"] = frame["data"].take();
+    answer["width"] = frame["width"].take();
+    answer["height"] = frame["height"].take();
+    Ok(answer)
+}
+
+async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<PathBuf, KitToolError>) -> KitToolResult {
+    let Request { command, file, output, mut params } = serde_json::from_value(input.clone()).map_err(|e| KitToolError::invalid(e.to_string()))?;
+    let id = COMMANDS
+        .iter()
+        .find(|(name, _)| *name == command)
+        .map(|c| c.1)
+        .ok_or_else(|| KitToolError::invalid(format!("unknown media command {command}")))?;
+    if !kits.statuses().iter().any(|kit| kit.id == "kit.motion" && kit.installed) {
+        return Err(KitToolError::new(ErrorCode::Unavailable, "Install the Motion kit with 'kition kit install motion'."));
+    }
+    if params.contains_key("file") || command != "concat" && params.contains_key("files") {
+        return Err(KitToolError::invalid("Name the source in file. Only concat accepts additional params.files."));
+    }
+    let mut sources = vec![file.clone()];
+    if command == "concat" {
+        let extra: Vec<String> = serde_json::from_value(params.remove("files").unwrap_or(Value::Null))
+            .map_err(|_| KitToolError::invalid("concat needs additional paths in params.files"))?;
+        if extra.is_empty() {
+            return Err(KitToolError::invalid("concat needs at least two inputs"));
+        }
+        sources.extend(extra);
+    }
+    if command == "analyze" {
+        params.entry("compact").or_insert(json!(true));
+    }
+    if command == "frame" {
+        let time = params.remove("time").unwrap_or(json!(0));
+        if time.as_f64().is_none_or(|time| time < 0.) {
+            return Err(KitToolError::invalid("time must be a nonnegative number of seconds"));
+        }
+        params.insert("times".into(), json!([time]));
+        params.insert("columns".into(), json!(1));
+    }
+    let binary_field = match id {
+        "media.contactSheet" => Some("png"),
+        "footage.analyze" | "media.audioReport" | "media.probe" | "media.cutsOnBeat" => None,
+        _ => Some("data"),
+    };
+    let destination = output.as_deref().map(&resolve).transpose()?;
+    if let Some(path) = &destination {
+        if path.exists() {
+            return Err(KitToolError::invalid(format!("{} already exists; give a new output path", path.display())));
+        }
+        let extension = path.extension().and_then(|s| s.to_str()).unwrap_or_default().to_ascii_lowercase();
+        let expected = match (id, binary_field) {
+            (_, None) => "json",
+            (_, Some("png")) => "png",
+            ("media.decodeAudio", _) => "wav",
+            _ => {
+                if !matches!(extension.as_str(), "mp4" | "mov" | "webm" | "wav") {
+                    return Err(KitToolError::invalid("use a .mp4, .mov, .webm or .wav output"));
+                }
+                params.entry("format").or_insert_with(|| json!(extension)).as_str().unwrap_or_default()
+            }
+        };
+        if expected != extension {
+            return Err(KitToolError::invalid(format!("use .{expected} for this output")));
+        }
+    }
+    let dir = tempfile::tempdir().map_err(failed)?;
+    let mut staged = Vec::with_capacity(sources.len());
+    for (i, name) in sources.iter().enumerate() {
+        let src = resolve(name)?;
+        if !src.is_file() {
+            return Err(KitToolError::invalid(format!("{name} is not a regular file")));
+        }
+        let mut name_in_kit = PathBuf::from(format!("input-{i}"));
+        if let Some(extension) = src.extension() {
+            name_in_kit.set_extension(extension);
+        }
+        let relative = name_in_kit.into_os_string().into_string().map_err(|_| KitToolError::invalid("invalid source file extension"))?;
+        fs::copy(&src, dir.path().join(&relative)).map_err(|error| failed(format!("could not stage {name}: {error}")))?;
+        staged.push(relative);
+    }
+    if command == "concat" {
+        params.insert("files".into(), json!(staged));
+    } else {
+        params.insert("file".into(), json!(staged[0]));
+    }
+
+    let scratch = kits.in_workspace(dir.path().to_path_buf());
+    let result = async {
+        let project = scratch.create_at(Caller::Agent, "Media.kmotion", Map::new()).await?;
+        if command == "frame" && !params.contains_key("width") {
+            return source_frame(&scratch, &project, params).await;
+        }
+        execute(&scratch, &project, id, params).await
+    }
+    .await;
+    scratch.shutdown().await;
+    let mut answer = result?;
+    if command == "analyze" {
+        answer["footage"] = json!(file);
+    }
+    if answer.get("file").is_some() {
+        answer["file"] = json!(file);
+    }
+    if answer.get("files").is_some() {
+        answer["files"] = json!(sources);
+    }
+    if let Some(output) = output {
+        // A workspace link may have changed while the native codec was running.
+        let path = resolve(&output)?;
+        if destination.as_ref() != Some(&path) {
+            return Err(KitToolError::invalid("output path changed during processing"));
+        }
+        let bytes = match binary_field {
+            Some(field) => {
+                let encoded = answer.as_object_mut().and_then(|o| o.remove(field)).ok_or_else(|| failed(format!("{id} returned no {field}")))?;
+                STANDARD.decode(encoded.as_str().ok_or_else(|| failed(format!("{field} is not base64")))?).map_err(failed)?
+            }
+            None => serde_json::to_vec_pretty(&answer).map_err(failed)?,
+        };
+        let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+        fs::create_dir_all(parent).map_err(failed)?;
+        let mut temp = tempfile::NamedTempFile::new_in(parent).map_err(failed)?;
+        temp.write_all(&bytes).map_err(failed)?;
+        temp.persist_noclobber(path).map_err(failed)?;
+        answer["output"] = json!(output);
+        answer["bytes"] = json!(bytes.len());
+    }
+    Ok(KitToolOutput::new(format!("Ran {command} on {file}."), answer))
+}

@@ -1,10 +1,21 @@
 {
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "1.0",
+  "common": "1.0",
+  "commonOwn": [
+    { "command": "renderQueue.add", "reason": "Adds a persistent job with its own render settings, output modules and destination to the project queue." },
+    { "command": "renderQueue.render", "reason": "Renders the checked queue jobs in order from a snapshot of the project." },
+    { "command": "render.preRender", "reason": "Queues a lossless composition render, then imports the result and replaces its uses in the project." },
+    { "command": "render.addOutputModule", "reason": "Adds a separately configured output to an existing queue job." },
+    { "command": "comp.saveFrameAsPsd", "reason": "Writes a layered still with editable composition layers, blend modes and a merged preview." },
+    { "command": "comp.saveFrameAsExr", "reason": "Writes a layered still with linear RGBA channels for every visible layer and the composite." },
+    { "command": "file.exportTimeline", "reason": "Writes an editable interchange timeline with nesting and prerender choices." },
+    { "command": "templateProps.exportTemplate", "reason": "Packages a reusable composition template with its controls and dependent footage." }
+  ],
   "level": "basic",
   "id": "kit.motion",
   "name": "Motion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -21,7 +32,7 @@
       "extensions": [
         "kmotion"
       ],
-      "mime": "application/vnd.kition.motion+json",
+      "mime": "application/vnd.kition.motion+zip",
       "role": "edit"
     }
   ],
@@ -40,7 +51,42 @@
     {
       "extension": "mp4",
       "mime": "video/mp4",
-      "command": "file.exportMovie"
+      "command": "file.export"
+    },
+    {
+      "extension": "webm",
+      "mime": "video/webm",
+      "command": "file.export"
+    },
+    {
+      "extension": "gif",
+      "mime": "image/gif",
+      "command": "file.export"
+    },
+    {
+      "extension": "png",
+      "mime": "image/png",
+      "command": "file.export"
+    },
+    {
+      "extension": "jpg",
+      "mime": "image/jpeg",
+      "command": "file.export"
+    },
+    {
+      "extension": "wav",
+      "mime": "audio/wav",
+      "command": "file.export"
+    },
+    {
+      "extension": "json",
+      "mime": "application/json",
+      "command": "file.export"
+    },
+    {
+      "extension": "lottie",
+      "mime": "application/zip",
+      "command": "file.export"
     }
   ],
   "capabilities": [
@@ -59,28 +105,25 @@
     },
     "exportStart": {
       "params": [
-        "path: string",
         "settings: string"
       ],
       "returns": "string",
-      "description": "Starts rendering the active composition as a movie named path (settings: a format name or the Export dialog's JSON) from a copy of the project; answers {done, total, finished} as JSON. Nothing renders until exportStep."
+      "description": "Starts an export job: settings is file.export's parameters as JSON (without path), or {queueItem, path} for a Render Queue job, which renders from the queue's copy of the project; answers {job} as JSON. Nothing renders until exportStep."
     },
     "exportStep": {
       "params": [
+        "job: number",
         "milliseconds: number"
       ],
       "returns": "string",
-      "description": "Renders the started export for about that long (at least one batch of frames); answers {done, total, finished} as JSON."
-    },
-    "exportFinish": {
-      "params": [],
-      "returns": "Uint8Array",
-      "description": "The finished export's file; the document is left unchanged."
+      "description": "Works on the export job for about that long (at least one batch of frames); answers {finished, progress, phrase, done, total} as JSON, and once finished result ({files, mime, ...facts}: the files left in memory for takeFile) or error."
     },
     "exportCancel": {
-      "params": [],
+      "params": [
+        "job: number"
+      ],
       "returns": "boolean",
-      "description": "Stops the export and keeps no file; whether one was running."
+      "description": "Stops the export job and keeps none of its files; whether it was running."
     }
   },
   "ui": {
@@ -94,11 +137,20 @@
       "Layer",
       "Effect",
       "Animation",
-      "View",
-      "Window",
-      "Help"
+      "View"
     ],
     "layout": "timeline",
+    "keys": [
+      "Escape", "Delete", "Backspace", "Cmd+C", "Cmd+V", "Cmd+D",
+      "J", "K", "Shift+F3", "F", "=", "-", "L", "U", "A", "P", "S", "R", "T",
+      "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown",
+      "Shift+ArrowLeft", "Shift+ArrowRight", "Shift+ArrowUp", "Shift+ArrowDown",
+      "*", "Space", ".", ",", "Home", "End", "PageDown", "PageUp",
+      "Shift+PageDown", "Shift+PageUp", "Cmd+ArrowRight", "Cmd+ArrowLeft",
+      "Cmd+Shift+ArrowRight", "Cmd+Shift+ArrowLeft",
+      "Alt+Shift+1", "Alt+Shift+2", "Alt+Shift+3", "F10", "F12",
+      "Cmd+Alt+N", "Cmd+Alt+Shift+N", "Cmd+Alt+Shift+H", "Cmd+Alt+Shift+R"
+    ],
     "brand": {
       "light": "#b03fd6",
       "dark": "#d27cf0"
@@ -118,12 +170,12 @@
       "noun": "motion graphics project",
       "fileTypes": ".kmotion",
       "reports": "its active composition, layers, and their keyframe times",
-      "covers": "compositions, layers, keyframes, effects, masks, text, and more",
+      "covers": "make short videos from a prompt, cut a movie the person gave (a trailer, a clip) into a beat-synced vertical edit with captions, animate titles, add a beat and export MP4",
       "queries": "`outer glow`, `gradient ramp`, or `text preset`",
       "example": "layer.newSolid"
     },
     "export": {
-      "command": "file.exportMovie",
+      "command": "file.export",
       "data": "data"
     }
   },
@@ -142,7 +194,11 @@
       "model.export",
       "model.save",
       "model.describe",
-      "model.batch"
+      "model.batch",
+      "model.liveStart",
+      "model.liveExport",
+      "model.liveReceive",
+      "model.liveAccept"
     ]
   },
   "model": {
@@ -150,12 +206,18 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "timeline",
-      "binary"
-    ],
-    "leases": [],
-    "serverValidation": false
+    "leases": ["composition", "layer", "property", "item", "thread:{objectId}"],
+    "serverValidation": false,
+    "comments": {
+      "commands": [
+        "comment.add",
+        "comment.reply",
+        "comment.edit",
+        "comment.resolve",
+        "comment.move",
+        "comment.delete"
+      ]
+    }
   },
   "objectModel": {
     "namespace": "Motion"

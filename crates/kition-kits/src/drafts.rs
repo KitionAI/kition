@@ -369,7 +369,7 @@ fn state_of(schema: &kition_kdm::Schema, bytes: &[u8]) -> Result<Value, String> 
 fn diff_of(schema: &kition_kdm::Schema, base: &[u8], draft: &[u8]) -> Result<Value, String> {
     let (before, after) = (state_of(schema, base)?, state_of(schema, draft)?);
     let (was, now) = (ToolIds::of_state(schema, &before), ToolIds::of_state(schema, &after));
-    Ok(kition_kdm::diff::diff_states(&before, &after).with_leaf_edits(schema).with_tool_ids(schema, &was, &now).to_json())
+    Ok(kition_kdm::diff::diff_states(&before, &after).without_bookkeeping(schema).with_leaf_edits(schema).with_tool_ids(schema, &was, &now).to_json())
 }
 
 /// Reads an opened file's canonical state through the same replica export as draft creation.
@@ -480,9 +480,10 @@ fn bounded_diff(diff: Value) -> Value {
 }
 
 /// The schema's types from the described ones: each field keeps what the schema declares, and
-/// its marks (named in the description) expand after, which only editing reads.
+/// its marks (named in the description) expand after, which only editing reads. `bookkeeping`
+/// (M4d) is kept so that every change set read with this schema leaves such fields out.
 fn schema_types(described: &Value) -> Value {
-    const FIELD_KEYS: [&str; 7] = ["kind", "of", "values", "optional", "readOnly", "owns", "position"];
+    const FIELD_KEYS: [&str; 8] = ["kind", "of", "values", "optional", "readOnly", "owns", "position", "bookkeeping"];
     let mut types = serde_json::Map::new();
     for (name, ty) in described.as_object().into_iter().flatten() {
         let mut fields = serde_json::Map::new();

@@ -39,7 +39,11 @@
               "type": "string"
             },
             "objectId": {
-              "type": "string"
+              "description": "The object's id as the kit gives it: an integer where its objects are numbered.",
+              "type": [
+                "string",
+                "integer"
+              ]
             },
             "page": {
               "minimum": 1,
@@ -299,7 +303,7 @@
       "output": {
         "properties": {
           "changes": {
-            "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`); blob before values keep `{ hash, mime, size, name? }`. A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: false`.",
+            "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`, or the reference itself when it gives no size); blob before values keep the whole asset reference (`{ asset, mime, name?, size? }`). A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: false`.",
             "properties": {
               "changed": {
                 "items": {
@@ -1261,7 +1265,7 @@
       "writes": false
     },
     "<prefix>_create": {
-      "description": "Create a new, empty document in <Kit> at `path` () and save it. The file is always new: when `path` exists the next free name is used. Lists the file it wrote; edit it with the other tools.",
+      "description": "Create a new document in <Kit> at `path` () and save it. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
       "input": {
         "properties": {
           "path": {
@@ -1281,6 +1285,10 @@
               }
             },
             "type": "object"
+          },
+          "source": {
+            "description": "Photo only. Workspace-relative PNG or JPEG path. Photo embeds the image as a layer and scales it to cover the canvas.",
+            "type": "string"
           }
         },
         "required": [
@@ -1323,6 +1331,10 @@
           "live": {
             "description": "Edited or read in the file's open editor.",
             "type": "boolean"
+          },
+          "revision": {
+            "description": "The saved file revision to pass as basis on the first edit.",
+            "type": "string"
           }
         },
         "required": [
@@ -1503,8 +1515,9 @@
       "writes": true
     },
     "<prefix>_inspect": {
-      "description": "Open a document (<formats>) in <Kit> and report the document. With `preview: true` it also attaches a rendered preview to the next turn, for when you need to see it (layout, overlaps, colours); without it, it answers JSON only. With `target` (for example {\"slide\": 3}) it looks at only that part and lists its objects (ids, kinds, names, boxes, text, fills), which is the usual way to find what to edit; with `preview`, `target` is also the view drawn (for a timeline {\"time\": 3}), and `preview` in the answer says what the picture shows (its size and scale, a timeline's frames and their times). Use it before and after editing. It answers `revision`: pass it as `basis` to your next call on the file.",
+      "description": "Inspect a document in <Kit>. Returns its structure and revision. Request a preview only to see a specific view.",
       "input": {
+        "additionalProperties": false,
         "properties": {
           "basis": {
             "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing.",
@@ -1535,7 +1548,8 @@
             "type": "number"
           },
           "target": {
-            "description": "Look at one part: {\"slide\": 3} or {\"page\": 2} (counted from 1), or {\"slideId\": 260} or {\"pageId\": 7} (the part's `id` as inspect lists it, which stays the same when parts are added, deleted or moved), lists its objects (and previews it with `preview: true`); a diagnostic's `target` from the check tool (for example {\"path\": \"layer:12\"}) previews what it is about; {\"range\": \"A1:J20\", \"sheet\": \"name\"} lists those cells of a spreadsheet; {\"paragraphs\": [0, 30]} lists those paragraphs of a document (counted from 0). With `preview`, it is the view the picture shows, passed whole to a kit's own render command (`agent.render`): for a timeline {\"time\": 3} (seconds) for one frame or {\"range\": [0, 4], \"frames\": 6} for a contact sheet, with the kit's part, for example {\"sequence\": 2} or {\"comp\": 3}. A kit's render command takes the members its parameter schema lists (the commands tool shows it); any other is `invalid-params`, naming those it takes. A preview of a target the kit cannot draw fails with `unsupported` or `invalid-params`, never the whole document instead: inspect without `target` to see the whole document.",
+            "additionalProperties": false,
+            "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.",
             "properties": {
               "comp": {
                 "description": "A motion-graphics composition, as the kit names it.",
@@ -1550,7 +1564,11 @@
                 "type": "integer"
               },
               "objectId": {
-                "type": "string"
+                "description": "An object's id as the kit gives it: an integer where its objects are numbered.",
+                "type": [
+                  "string",
+                  "integer"
+                ]
               },
               "page": {
                 "minimum": 1,
@@ -1574,6 +1592,8 @@
                 "items": {
                   "type": "number"
                 },
+                "maxItems": 2,
+                "minItems": 2,
                 "type": [
                   "string",
                   "array"
@@ -2644,7 +2664,7 @@
             "type": "string"
           },
           "changes": {
-            "description": "What the answer's `changes` lists: true (the default) the objects the call created, changed, moved and deleted, at most 50 with `truncated` counting the rest; \"all\" every one; false leaves `changes` out.",
+            "description": "List the objects created, changed, moved and deleted. True lists up to 50, \"all\" lists every object, and false omits the lists. Montage, storyboard and Motion text edits return compact receipts by default.",
             "enum": [
               true,
               false,
@@ -2782,7 +2802,7 @@
       "output": {
         "properties": {
           "changes": {
-            "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`); blob before values keep `{ hash, mime, size, name? }`. A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: false`.",
+            "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`, or the reference itself when it gives no size); blob before values keep the whole asset reference (`{ asset, mime, name?, size? }`). A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: false`.",
             "properties": {
               "changed": {
                 "items": {

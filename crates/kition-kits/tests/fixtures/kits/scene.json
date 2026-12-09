@@ -2,9 +2,26 @@
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "1.0",
   "level": "basic",
+  "common": "1.0",
+  "commonOwn": [
+    {
+      "command": "render.trace.start",
+      "reason": "Starts a progressive camera render with its own samples, light bounces and denoising. The render dialog shows the picture as it converges."
+    },
+    {
+      "command": "render.animation",
+      "reason": "Renders a sequence of camera pictures over a frame range with a frame step and samples per pixel."
+    }
+  ],
+  "commonExempt": [
+    {
+      "rule": "CM-S2",
+      "reason": "A 3D viewport has no percentage zoom: the view moves its camera closer or farther (view.zoom's `zoom` ratio, the scroll wheel, Ctrl/Cmd+= and −), and there is no document size to fit or show at 100 %"
+    }
+  ],
   "id": "kit.scene",
   "name": "Scene",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -39,48 +56,39 @@
   "exports": [
     {
       "extension": "glb",
-      "mime": "model/gltf-binary",
-      "command": "file.export"
+      "mime": "model/gltf-binary"
     },
     {
       "extension": "gltf",
-      "mime": "model/gltf+json",
-      "command": "file.export"
+      "mime": "model/gltf+json"
     },
     {
       "extension": "obj",
-      "mime": "model/obj",
-      "command": "file.export"
+      "mime": "model/obj"
     },
     {
       "extension": "stl",
-      "mime": "model/stl",
-      "command": "file.export"
+      "mime": "model/stl"
     },
     {
       "extension": "fbx",
-      "mime": "application/octet-stream",
-      "command": "file.export"
+      "mime": "application/octet-stream"
     },
     {
       "extension": "usda",
-      "mime": "model/vnd.usda",
-      "command": "file.export"
+      "mime": "model/vnd.usda"
     },
     {
       "extension": "usdc",
-      "mime": "application/octet-stream",
-      "command": "file.export"
+      "mime": "application/octet-stream"
     },
     {
       "extension": "usdz",
-      "mime": "model/vnd.usdz+zip",
-      "command": "file.export"
+      "mime": "model/vnd.usdz+zip"
     },
     {
       "extension": "png",
-      "mime": "image/png",
-      "command": "file.export"
+      "mime": "image/png"
     }
   ],
   "imports": [
@@ -137,10 +145,10 @@
   "extras": {
     "traceStep": {
       "params": [
-        "budgetMs: f64"
+        "budget: f64"
       ],
       "returns": "string",
-      "description": "Advances the path-traced render started with render.trace.start by about budgetMs milliseconds: { samples, target, fraction, done, width, height }."
+      "description": "Advances the path-traced render started with render.trace.start by about `budget` milliseconds: { samples, target, fraction, done, width, height }."
     },
     "traceShard": {
       "params": [
@@ -211,6 +219,17 @@
   "ui": {
     "mode": "embedded",
     "display": "menus",
+    "keys": [
+      "F3", "F9", "Shift+A", "K", "T", "N", "Z", "`", ".", ",", "Ctrl+Tab",
+      { "key": "Ctrl+P", "platform": "mac", "reason": "Opens Set Parent To in Object mode." },
+      "Space", "G", "R", "S", "Alt+G", "Alt+R", "Alt+S", "Cmd+R", "Shift+Tab", "Shift+S", "Shift+C",
+      "B", "C", "L", "Shift+L", "Cmd+L", "Cmd+I", "Alt+Z", "Shift+H",
+      "Cmd+=", "Cmd+-", "Cmd+Alt+1", "Cmd+Alt+3", "Cmd+Alt+7",
+      "Numpad0", "Numpad1", "Numpad2", "Numpad3", "Numpad4", "Numpad5", "Numpad6", "Numpad7", "Numpad8", "Numpad9",
+      "NumpadDecimal", "NumpadAdd", "NumpadSubtract", "Cmd+Alt+Numpad0",
+      "Cmd+Numpad1", "Cmd+Numpad2", "Cmd+Numpad3", "Cmd+Numpad4", "Cmd+Numpad6", "Cmd+Numpad7", "Cmd+Numpad8",
+      "Cmd+NumpadAdd", "Cmd+NumpadSubtract"
+    ],
     "entry": "ui/index.html",
     "menus": [
       "File",
@@ -241,6 +260,10 @@
     "objectModel": true,
     "layout": false,
     "render": "file.render",
+    "export": {
+      "command": "file.export",
+      "data": "base64"
+    },
     "describe": {
       "noun": "3D scene",
       "fileTypes": ".kscene",
@@ -262,6 +285,10 @@
       "model.save",
       "model.describe",
       "model.batch",
+      "model.liveStart",
+      "model.liveExport",
+      "model.liveReceive",
+      "model.liveAccept",
       "file.identity"
     ]
   },
@@ -270,11 +297,11 @@
     "schemaVersion": 1
   },
   "collaboration": {
-    "merge": [
-      "structured"
-    ],
-    "leases": [],
-    "serverValidation": false
+    "leases": ["page", "object"],
+    "serverValidation": false,
+    "comments": {
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+    }
   },
   "objectModel": {
     "namespace": "Scene"

@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/schema.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 use kition_kdm::{KdmError, Schema};
 use serde_json::json;
 
@@ -65,8 +65,40 @@ fn checks_register_values() {
     assert!(schema.check_value("Shape", "kind", &json!("star")).is_err());
     assert!(schema.check_value("Shape", "fill", &json!(null)).is_ok());
     assert!(schema.check_value("Shape", "x", &json!(null)).is_err());
-    assert!(schema.check_value("Shape", "image", &json!({ "hash": "ab", "mime": "image/png", "size": 3 })).is_ok());
-    assert!(schema.check_value("Shape", "image", &json!({ "hash": "ab" })).is_err());
+    assert!(
+        schema
+            .check_value(
+                "Shape",
+                "image",
+                &json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 3 })
+            )
+            .is_ok()
+    );
+    assert!(
+        schema
+            .check_value("Shape", "image", &json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08" }))
+            .is_err()
+    );
+    // M30: the `blob` kind holds an asset reference; the hash is 64 lower-case hexadecimal characters.
+    assert!(
+        schema
+            .check_value(
+                "Shape",
+                "image",
+                &json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png" })
+            )
+            .is_ok()
+    );
+    assert!(
+        schema
+            .check_value(
+                "Shape",
+                "image",
+                &json!({ "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 3 })
+            )
+            .is_err()
+    );
+    assert!(schema.check_value("Shape", "image", &json!({ "asset": "kition-asset:ab", "mime": "image/png" })).is_err());
     assert!(schema.check_value("Shape", "label", &json!("text")).is_err());
     assert!(matches!(schema.check_value("Shape", "nope", &json!(1)), Err(KdmError::UnknownField { .. })));
     // What to write instead: the type's fields, and that a field is one name, not a path.
@@ -133,13 +165,30 @@ fn integers_beyond_the_exact_range_never_enter_a_document() {
     for bad in [json!(SAFE + 1), json!([0, [u64::MAX]]), json!({ "a": { "b": -SAFE - 1 } })] {
         assert!(invalid("j", bad.clone()), "{bad}");
     }
-    assert!(schema.check_value("A", "b", &json!({ "hash": "ab", "mime": "x/y", "size": SAFE })).is_ok());
-    assert!(invalid("b", json!({ "hash": "ab", "mime": "x/y", "size": SAFE + 1 })));
-    assert!(invalid("b", json!({ "hash": "ab", "mime": "x/y", "size": 1, "extra": [u64::MAX] })));
+    assert!(
+        schema
+            .check_value(
+                "A",
+                "b",
+                &json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "x/y", "size": SAFE })
+            )
+            .is_ok()
+    );
+    assert!(invalid(
+        "b",
+        json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "x/y", "size": SAFE + 1 })
+    ));
+    assert!(invalid(
+        "b",
+        json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "x/y", "size": 1, "extra": [u64::MAX] })
+    ));
     // Nor do they hold a `__proto__` key, at any depth.
     assert!(invalid("j", json!({ "__proto__": 1 })));
     assert!(invalid("j", json!([{ "a": { "__proto__": [] } }])));
-    assert!(invalid("b", json!({ "hash": "ab", "mime": "x/y", "size": 1, "extra": { "__proto__": 1 } })));
+    assert!(invalid(
+        "b",
+        json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "x/y", "size": 1, "extra": { "__proto__": 1 } })
+    ));
 }
 
 /// An enum refusal names the values the field takes (KHP A48: "the values themselves when there
@@ -172,4 +221,131 @@ fn a_kind_refusal_reads_as_english() {
             .unwrap();
     assert_eq!(schema.check_value("A", "i", &json!("x")).unwrap_err().to_string(), "field `i` of `A` expects an integer value");
     assert_eq!(schema.check_value("A", "n", &json!("x")).unwrap_err().to_string(), "field `n` of `A` expects a number value");
+}
+
+/// KitModel M31: `type`, `entries`, member descriptions and typed marks are read, refused when they
+/// name no shared type or unit, change no value's validity beyond numeric limits, and
+/// `undescribed` lists what has no described shape.
+#[test]
+fn json_map_and_mark_values_are_described() {
+    let schema = |fields: serde_json::Value| {
+        json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": fields } } }).to_string()
+    };
+    let described = Schema::parse(&schema(json!({
+        "xfrm": { "kind": "json", "type": "office.Xfrm" },
+        "look": { "kind": "map", "entries": { "fill": { "type": "office.Fill" }, "dash": { "values": ["solid", "dash"], "optional": true, "default": "solid" } } },
+        "margin": { "kind": "json", "members": { "left": { "unit": "pt", "minimum": 0, "description": "The left margin." }, "kind": { "values": ["a", "b"] } } },
+        "body": { "kind": "text", "marks": { "link": { "expand": "none", "type": "kdm.Link" } } },
+        "raw": { "kind": "json" },
+        "cells": { "kind": "map" },
+        "plain": { "kind": "text", "marks": { "bold": { "expand": "after" } } }
+    })))
+    .unwrap();
+    assert_eq!(described.undescribed(), ["A.cells", "A.plain mark bold", "A.raw"]);
+    assert!(described.check_value("A", "margin", &json!({ "left": 2, "kind": "a" })).is_ok());
+    assert!(described.check_value("A", "margin", &json!({ "left": -1 })).is_err());
+    assert!(described.check_value("A", "xfrm", &json!({ "anything": true })).is_ok());
+    for bad in [
+        json!({ "x": { "kind": "json", "type": "office.Nope" } }),
+        json!({ "x": { "kind": "string", "type": "kdm.Color" } }),
+        json!({ "x": { "kind": "json", "entries": { "a": { "type": "office.Fill" } } } }),
+        json!({ "x": { "kind": "map", "entries": { "a": { "minimum": 0 } } } }),
+        json!({ "x": { "kind": "json", "members": { "a": { "unit": "emu" } } } }),
+        json!({ "x": { "kind": "text", "marks": { "m": { "expand": "none", "type": "Color" } } } }),
+    ] {
+        assert!(matches!(Schema::parse(&schema(bad.clone())), Err(KdmError::Schema(_))), "{bad}");
+    }
+}
+
+/// KitModel M4c, M31: a mark definition describes its value as a member does (`unit`, `values`,
+/// numeric limits, `default`, `description`) beside `expand` and `type`; such a mark is described,
+/// a definition with only `expand` still loads and is listed, and a wrong unit, an empty word, an
+/// `optional` mark or a mark without `expand` is refused.
+#[test]
+fn marks_are_described_like_members() {
+    let schema = |marks: serde_json::Value| {
+        json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": { "body": { "kind": "text", "marks": marks } } } } })
+            .to_string()
+    };
+    let described = Schema::parse(&schema(json!({
+        "size": { "expand": "after", "unit": "pt", "minimum": 1, "description": "The size." },
+        "strike": { "expand": "after", "values": ["none", "single", "double"], "default": "none" },
+        "color": { "expand": "after", "type": "kdm.Color" },
+        "bold": { "expand": "after" }
+    })))
+    .unwrap();
+    assert_eq!(described.undescribed(), ["A.body mark bold"]);
+    let marks = &described.types["A"].fields["body"].marks;
+    assert_eq!(marks["size"].value.unit.as_deref(), Some("pt"));
+    assert_eq!(marks["size"].value.description.as_deref(), Some("The size."));
+    assert_eq!(marks["strike"].value.values, ["none", "single", "double"]);
+    assert_eq!(marks["strike"].value.default, Some(json!("none")));
+    assert_eq!(marks["color"].value_description().value_type.as_deref(), Some("kdm.Color"));
+    assert!(marks["bold"].value == kition_kdm::NumberLimits::default() && !marks["bold"].is_described());
+    for bad in [
+        json!({ "size": { "expand": "after", "unit": "emu" } }),
+        json!({ "strike": { "expand": "after", "values": ["none", ""] } }),
+        json!({ "size": { "expand": "after", "unit": "pt", "optional": true } }),
+        json!({ "size": { "unit": "pt" } }),
+        json!({ "size": { "expand": "after", "colour": "red" } }),
+        json!({ "size": { "expand": "after", "minimum": 2, "maximum": 1 } }),
+    ] {
+        assert!(matches!(Schema::parse(&schema(bad.clone())), Err(KdmError::Schema(_))), "{bad}");
+    }
+}
+
+/// KitModel M31: a `json` field describes its whole value with a member's keys (`valueKind`,
+/// `items`, `tuple`, `oneOf`, `tag` and `variants`, `const`, `format`, `values`, `prefixes`,
+/// `description`), a `map` field its keys by `prefixes` and its entries as a type's members by
+/// `entriesType`, and a schema names its own value shapes once in `definitions`; such fields are
+/// described, a definition is named apart from the shared types and the object types, and a name
+/// neither shared nor defined is refused as before. Write checks are unchanged.
+#[test]
+fn whole_values_prefixes_entry_types_and_definitions_are_read() {
+    let schema = |fields: serde_json::Value, definitions: serde_json::Value| {
+        json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": fields } }, "definitions": definitions })
+            .to_string()
+    };
+    let described = Schema::parse(&schema(
+        json!({
+            "fonts": { "kind": "json", "items": { "members": { "name": { "kind": "string" }, "font": { "type": "kdm.AssetRef" } } }, "description": "The embedded fonts." },
+            "parts": { "kind": "json", "items": { "type": "KeptPart" } },
+            "background": { "kind": "json", "tag": "kind", "variants": { "fill": { "members": { "fill": { "type": "office.Fill" } } }, "ref": { "members": { "idx": { "kind": "integer" } } } } },
+            "word": { "kind": "json", "values": ["a", "b"] },
+            "tree": { "kind": "json", "type": "Group" },
+            "ink": { "kind": "map", "prefixes": { "stroke:": { "members": { "n": { "kind": "integer" }, "stroke": { "type": "office.InkStroke" } } } } },
+            "chart": { "kind": "map", "entriesType": "office.Chart" },
+            "raw": { "kind": "json", "description": "Anything." }
+        }),
+        json!({
+            "KeptPart": { "members": { "path": { "kind": "string" }, "bytes": { "type": "kdm.AssetRef" } } },
+            "Group": { "members": { "name": { "kind": "string" }, "children": { "items": { "type": "Group" }, "optional": true } } },
+            "kit.t.Mark": { "kind": "boolean" }
+        }),
+    ))
+    .unwrap();
+    assert_eq!(described.undescribed(), ["A.raw"]);
+    assert_eq!(described.definitions.len(), 3);
+    assert_eq!(described.types["A"].fields["fonts"].description.as_deref(), Some("The embedded fonts."));
+    assert!(described.check_value("A", "background", &json!("anything")).is_ok(), "write checks do not change");
+    assert!(described.check_value("A", "word", &json!("c")).is_ok(), "write checks do not change");
+    for (fields, definitions) in [
+        (json!({ "x": { "kind": "json", "type": "Nope" } }), json!({})),
+        (json!({ "x": { "kind": "string", "items": {} } }), json!({})),
+        (json!({ "x": { "kind": "map", "tag": "kind", "variants": { "a": {} } } }), json!({})),
+        (json!({ "x": { "kind": "json", "entriesType": "office.Chart" } }), json!({})),
+        (json!({ "x": { "kind": "map", "entriesType": "office.Nope" } }), json!({})),
+        (json!({ "x": { "kind": "text", "prefixes": { "a": {} } } }), json!({})),
+        (json!({ "x": { "kind": "map", "prefixes": { "": {} } } }), json!({})),
+        (json!({ "x": { "kind": "map", "prefixes": { "a:": { "minimum": 0 } } } }), json!({})),
+        (json!({ "x": { "kind": "json", "items": {}, "tuple": [{}] } }), json!({})),
+        (json!({ "x": { "kind": "json", "valueKind": "array", "members": { "a": {} } } }), json!({})),
+        (json!({ "x": { "kind": "string", "values": ["a"] } }), json!({})),
+        (json!({ "x": { "kind": "json" } }), json!({ "office.Mine": {} })),
+        (json!({ "x": { "kind": "json" } }), json!({ "Other.Mine": {} })),
+        (json!({ "x": { "kind": "json" } }), json!({ "A": {} })),
+        (json!({ "x": { "kind": "json" } }), json!({ "B": { "type": "Nope" } })),
+    ] {
+        assert!(matches!(Schema::parse(&schema(fields.clone(), definitions.clone())), Err(KdmError::Schema(_))), "{fields} {definitions}");
+    }
 }

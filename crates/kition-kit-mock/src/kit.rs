@@ -10,9 +10,9 @@ use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, Tx, Version}
 
 use kition_kit_process_protocol::framing::{self, write_frame_async};
 
-use crate::deck;
 use crate::space::{self, SPACE};
 use crate::tracks::{self, TRACKS};
+use crate::{deck, grid_moves};
 use kition_kit_process_protocol::launch::{REQUEST_TIMEOUT, Surface};
 use kition_kit_process_protocol::methods::{self, HostServiceMethod, NotificationMethod, RequestMethod};
 use kition_kit_process_protocol::transport::BoxWriter;
@@ -110,6 +110,13 @@ const SCHEMA_TOOL_IDS: &str = r#"{
   }
 }"#;
 
+/// The mock grid edits ordered lines with ordinary model.batch list operations.
+const GRID_SCHEMA: &str = r#"{
+  "kdm":1, "kit":"kit.mock", "schemaVersion":1, "root":"Note",
+  "types":{"Note":{"fields":{"text":{"kind":"text"},"rows":{"kind":"list","of":"Line"},"columns":{"kind":"list","of":"Line"}}},
+           "Line":{"fields":{}}}
+}"#;
+
 /// Whether documents have an object model: not when `KITION_KIT_MOCK_SCHEMA=none`, which stands
 /// in for a kit without one (every `model.*` request is not found).
 static MODEL: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_SCHEMA").map_or(true, |value| value.trim() != "none"));
@@ -169,6 +176,7 @@ fn schema_text() -> &'static str {
         return tracks::schema();
     }
     match std::env::var("KITION_KIT_MOCK_SCHEMA").as_deref().map(str::trim) {
+        Ok("grid") => GRID_SCHEMA,
         Ok("every-kind") => SCHEMA_EVERY_KIND,
         Ok("tool-ids") => SCHEMA_TOOL_IDS,
         _ => SCHEMA,
@@ -362,6 +370,8 @@ struct Document {
     /// `shape.write` writes upper case. Editor state no call context sets: `mode.set` sets it, and
     /// `context.get` and `context.restore` keep it.
     mode: String,
+    /// Transient held cell and open edit in the grid fixture.
+    grid_view: Value,
 }
 
 /// A document's replica as a batch runs on it: no commands, and no writes when read-only.
@@ -555,6 +565,50 @@ impl Document {
                 .map_err(internal)?;
         }
         Ok(replica)
+    }
+
+    fn live_grid(&mut self, method: &str, params: &Value) -> Handled {
+        let invalid = |e: kition_kdm::KdmError| RpcError::invalid_params(e.to_string());
+        if method == "model.liveExport" {
+            let replica = self.model()?;
+            let bytes = kition_kdm::live_port::LiveRequest::Export
+                .through(|key| replica.export_changes(&Version::decode(key)?), |s| kition_kdm::KdmError::Encoding(s.into()))
+                .map_err(invalid)?;
+            let mut batch = json!({"changes":base64::encode(&bytes)});
+            if !bytes.is_empty() {
+                let moves = grid_moves::live_axis_moves(&bytes).map_err(RpcError::internal)?;
+                if !moves.is_empty() {
+                    batch["axisMoves"] = json!(moves);
+                }
+            }
+            return Ok(batch);
+        }
+        let seq = params["seq"].as_u64().ok_or_else(|| RpcError::invalid_params("missing sequence"))?;
+        if method == "model.liveStart" {
+            self.model()?.start_live(seq).map_err(invalid)?;
+        } else {
+            let changes = params["changes"].as_str().and_then(base64::decode).ok_or_else(|| RpcError::invalid_params("missing changes"))?;
+            if method == "model.liveReceive" {
+                let moves = params
+                    .get("axisMoves")
+                    .map(|value| serde_json::from_value::<Vec<kition_kit::axis::AxisMove>>(value.clone()))
+                    .transpose()
+                    .map_err(|e| RpcError::invalid_params(e.to_string()))?
+                    .unwrap_or_default();
+                for movement in &moves {
+                    movement.validate().map_err(RpcError::invalid_params)?;
+                }
+                let next_view = grid_moves::moved_editor_state(&self.grid_view, &moves).map_err(RpcError::invalid_params)?;
+                let replica = self.model()?;
+                replica.receive_live(seq, &changes).map_err(invalid)?;
+                let root = replica.root_id().ok_or_else(|| RpcError::internal("missing grid"))?;
+                self.text = replica.text(&root, "text").map_err(invalid)?;
+                self.grid_view = next_view;
+            } else {
+                self.model()?.accept_live(seq, &changes).map_err(invalid)?;
+            }
+        }
+        Ok(json!({}))
     }
 
     /// Runs a batch; answers whether the text changed, and the batch's answer.
@@ -1014,6 +1068,10 @@ impl Kit {
             }
             "file.fork" if *FILE_REPLICA => self.fork(parse(params)?),
             method if method.starts_with("model.") && !*MODEL => Err(RpcError::method_not_found(method)),
+            "model.liveStart" | "model.liveExport" | "model.liveReceive" | "model.liveAccept" if schema_text() == GRID_SCHEMA => {
+                let id = document_param(&params)?;
+                self.with_document(&id, |document| document.live_grid(method, &params))
+            }
             "model.import" if *FILE_REPLICA => {
                 let id = document_param(&params)?;
                 let changes = params["changes"].as_str().and_then(base64::decode).ok_or_else(|| RpcError::invalid_params("changes is base64 KDM"))?;
@@ -1071,6 +1129,7 @@ impl Kit {
                     selection: Vec::new(),
                     playhead: 0.0,
                     mode: "normal".to_owned(),
+                    grid_view: Value::Null,
                 };
                 let answer = json!({ "documentId": document.id });
                 state.documents.push(document);
@@ -1171,7 +1230,7 @@ impl Kit {
             }
             "context.content" if *crate::raster::RASTER => {
                 let id = document_param(&params)?;
-                let old = self.history_blob(&params, params["before"]["hash"].as_str().unwrap_or_default(), 0, 4)?;
+                let old = self.history_blob(&params, &crate::raster::hash_of(&params["before"]), 0, 4)?;
                 let changed = if old["available"] == true {
                     let old = old["data"].as_str().and_then(base64::decode);
                     self.with_document(&id, |document| {
@@ -1197,8 +1256,8 @@ impl Kit {
                 let mut covered = Vec::new();
                 let mut under = Some(Vec::new());
                 for object in &objects {
-                    let hash = object["before"]["tile"]["hash"].as_str().unwrap_or_default();
-                    let result = self.history_blob(&params, hash, index, 2)?;
+                    let hash = crate::raster::hash_of(&object["before"]["tile"]);
+                    let result = self.history_blob(&params, &hash, index, 2)?;
                     let hit = if result["available"] == true {
                         result["data"].as_str().and_then(base64::decode).and_then(|bytes| bytes.first().map(|v| *v != 0))
                     } else {
@@ -1364,6 +1423,7 @@ impl Kit {
             selection: Vec::new(),
             playhead: 0.0,
             mode: "normal".to_owned(),
+            grid_view: Value::Null,
         };
         let document_state = document.state();
         state.documents.push(document);
@@ -1833,6 +1893,10 @@ impl Kit {
         let given = &params.params;
         let invalid =
             |path: &str, message: String| invalid_command_params(vec![json!({ "path": path, "message": message, "expected": "see slide.inspect" })]);
+        let unlisted = unlisted_values(&params.command, given);
+        if !unlisted.is_empty() {
+            return Err(invalid_command_params(unlisted));
+        }
         let origin = match params.origin {
             kition_kit_process_protocol::types::Origin::User => Origin::person("person:local"),
             kition_kit_process_protocol::types::Origin::Agent => Origin::agent("person:local"),
@@ -2012,6 +2076,11 @@ impl Kit {
         }
         let id = document_param(params)?;
         self.with_document(&id, |document| match method {
+            "context.get" if schema_text() == GRID_SCHEMA => Ok(json!({"state": document.grid_view})),
+            "context.restore" if schema_text() == GRID_SCHEMA => {
+                document.grid_view = grid_moves::moved_editor_state(&params["state"], &[]).map_err(RpcError::invalid_params)?;
+                Ok(json!({}))
+            }
             "context.get" if *TIMELINE => Ok(json!({ "state": { "sequence": document.current, "playhead": document.playhead } })),
             "context.restore" if *TIMELINE => {
                 let state = &params["state"];
@@ -2177,6 +2246,7 @@ impl Kit {
                                 selection: source.selection.clone(),
                                 playhead: source.playhead,
                                 mode: source.mode.clone(),
+                                grid_view: source.grid_view.clone(),
                             },
                             before,
                         ))
@@ -2203,26 +2273,37 @@ impl Kit {
                         let bound =
                             refs.iter().filter_map(|(key, value)| value.as_str().map(|value| (key.clone(), ObjectId::from_string(value)))).collect();
                         let ops = batch::resolve_values(ops, &bound);
-                        let answer = self.dispatch(
-                            Role::Agent,
-                            "model.batch",
-                            json!({"documentId":token,"ops":ops,"origin":{"kind":"agent","principal":"premise-plan"}}),
-                            &mut Step::default(),
-                        )?;
+                        // An operation's own error names the operation (`data.step`).
+                        let answer = self
+                            .dispatch(
+                                Role::Agent,
+                                "model.batch",
+                                json!({"documentId":token,"ops":ops,"origin":{"kind":"agent","principal":"premise-plan"}}),
+                                &mut Step::default(),
+                            )
+                            .map_err(|error| {
+                                let index = error.data.as_ref().and_then(|data| data["model"]["index"].as_u64()).unwrap_or(0);
+                                error.at_step(usize::try_from(index).unwrap_or(0))
+                            })?;
                         refs.extend(answer["refs"].as_object().into_iter().flatten().map(|(key, value)| (key.clone(), value.clone())));
                     }
-                    for step in steps {
+                    let first_step = params["ops"].as_array().map_or(0, Vec::len);
+                    for (at, step) in steps.iter().enumerate() {
                         if let Some(context) = step.get("context") {
                             let mut context = context.as_object().cloned().unwrap_or_default();
                             context.insert("documentId".into(), json!(token));
                             self.context("context.set", &json!(context))?;
                         }
-                        let answer = self.dispatch(
-                            Role::Agent,
-                            "command.execute",
-                            json!({"documentId":token,"command":step["command"],"params":step.get("params").cloned().unwrap_or(json!({})),"origin":"agent"}),
-                            &mut Step::default(),
-                        )?;
+                        // The step runs as `command.execute` and fails as it would: its own error,
+                        // which names the step (`data.step`).
+                        let answer = self
+                            .dispatch(
+                                Role::Agent,
+                                "command.execute",
+                                json!({"documentId":token,"command":step["command"],"params":step.get("params").cloned().unwrap_or(json!({})),"origin":"agent"}),
+                                &mut Step::default(),
+                            )
+                            .map_err(|error| error.at_step(first_step + at))?;
                         if answer["result"]["closed"] == true {
                             return Ok(json!({"closed":true}));
                         }
@@ -2469,6 +2550,23 @@ fn tracks_commands() -> Vec<CommandInfo> {
         shortcut: None,
     });
     commands
+}
+
+/// The parameters of a deck command ([`deck::commands`]) whose values its schema lists (`enum`)
+/// and that `given` sets to another value, each as a kit refuses a wrong parameter: its path, what
+/// is wrong, and the values it takes.
+fn unlisted_values(command: &str, given: &Map<String, Value>) -> Vec<Value> {
+    let Some((_, _, schema)) = deck::commands().into_iter().find(|(id, _, _)| *id == command) else { return Vec::new() };
+    let properties = schema["properties"].as_object().cloned().unwrap_or_default();
+    properties
+        .iter()
+        .filter_map(|(key, node)| {
+            let values = node["enum"].as_array()?;
+            let value = given.get(key).filter(|value| !values.contains(value))?;
+            let listed = values.iter().map(|value| format!("`{}`", value.as_str().unwrap_or_default())).collect::<Vec<_>>().join(", ");
+            Some(json!({ "path": format!("/{key}"), "message": format!("`{key}` is one of {listed}, not {value}"), "expected": format!("one of {listed}") }))
+        })
+        .collect()
 }
 
 /// The commands a deck offers ([`DECK`]).
@@ -2960,5 +3058,5 @@ fn to_value<T: Serialize>(value: T) -> Handled {
 
 fn invalid_command_params(errors: Vec<Value>) -> RpcError {
     let detail = errors.first().and_then(|error| error["message"].as_str()).map(str::to_owned);
-    RpcError::kit_data(ErrorData { reason: ErrorReason::InvalidParams, detail, errors: Some(errors) })
+    RpcError::kit_data(ErrorData { reason: ErrorReason::InvalidParams, detail, errors: Some(errors), step: None })
 }

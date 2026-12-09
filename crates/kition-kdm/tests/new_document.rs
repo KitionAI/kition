@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/new_document.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! A copy as a new document (`Replica::copy_as_new_document`): the same content under a new
 //! permanent `docId` on a new line of changes, with no history, for a template instantiated twice,
 //! a copied file, or the same bytes uploaded twice. Each copy is its own document, never taking the
@@ -35,7 +35,7 @@ fn contains(haystack: &[u8], needle: &str) -> bool {
 fn source() -> (Replica, ObjectId, ObjectId) {
     let mut source = Replica::create(schema(), DocId::new(), actor(1)).unwrap();
     let (page, shape) = page_with_shape(&mut source);
-    let image = json!({ "hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 4 });
+    let image = json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 4 });
     source
         .transact(&person(), |tx| {
             tx.set(&shape, "image", image.clone())?;

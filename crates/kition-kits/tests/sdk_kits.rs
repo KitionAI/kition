@@ -1,5 +1,6 @@
 // Kition's own test, not a copy: scripts/sync-kit-host.mjs leaves it (kition-sdk's sdk_kits.rs tests the Note kit alone).
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+// kition_kits' error type is larger in this workspace than in kition-sdk (scripts/sync-kit-host.mjs).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! The kits built on the Kition SDK, through the runtime's kit manager as the agent uses them:
 //! open a real file, find commands, run one, save, and render a preview, each over the Kit
 //! Protocol to the kit's own headless executable (`kition-<kit>`, from `kition-headless`).

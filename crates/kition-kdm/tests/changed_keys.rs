@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/changed_keys.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! What a replica reports changed, with the map keys written and their values (case
 //! regressions/issue-kition-table-bulk-write): a projection of a large write reads nothing back.
 //! A transaction, an import of it, its undo and its redo report the same keys with the values

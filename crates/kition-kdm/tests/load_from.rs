@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/load_from.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! `Replica::load_from` reads content from a reader in chunks (data model 7.4): the same replica
 //! as `Replica::load` of the same bytes, every fixture byte for byte, the same refusals, and a
 //! large document streamed a few kilobytes at a time.

@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/reply_costs.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! An agent's reply named in tool ids costs about the reply, not the document (`ToolIds::show_reply`,
 //! `Replica::tool_ids`): every `ai/inspect`, `document/check` and `ai/run` reply of an engine passes
 //! through `modelReply`, and building the tool ids reads every object (Kition Sheet measured 1.5 to

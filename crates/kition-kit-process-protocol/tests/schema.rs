@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kit-process-protocol/tests/schema.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Every type serializes to JSON that the contract schemas accept, and the
 //! schemas' own example shapes deserialize back into the types.
 
@@ -279,8 +279,9 @@ fn notification_shapes_match_the_schema() {
 #[test]
 fn error_data_matches_the_schema() {
     for reason in ErrorReason::ALL {
-        round_trip("errorData", &ErrorData { reason, detail: Some("detail".into()), errors: None });
+        round_trip("errorData", &ErrorData { reason, detail: Some("detail".into()), errors: None, step: None });
     }
+    round_trip("errorData", &ErrorData { reason: ErrorReason::InvalidParams, detail: Some("detail".into()), errors: None, step: Some(2) });
 }
 
 #[test]

@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kit-process-protocol/src/lib.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Kit Process Protocol, version 1.
 //!
 //! The wire contract between the Kition host and kits, the native executables

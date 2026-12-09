@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/write_costs.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! The write path's costs (plan 2026-11-24, plain model, section 10): a transaction that writes one
 //! key of a large map copies neither the map nor its object, also while a fork of the document
 //! (a draft) shares the objects, after its first write; and many small transactions cost about the

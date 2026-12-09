@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/large/mod.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Synthetic large documents, written as content bytes without the KDM, and what loading, holding
 //! and saving them costs (plan 2026-11-24, plain model, section 10).
 //!

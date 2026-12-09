@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error: a plain Node script without type declarations.
-import { isChecked, kitNames, kitPattern, matchesIn } from './check-kit-neutral.mjs'
+import { copiedFromSdk, isChecked, kitNames, kitPattern, matchesIn } from './check-kit-neutral.mjs'
 
 const pattern = () => kitPattern(kitNames({ $comment: 'The kits.', table: {}, film: {}, pdf: {} }))
 const found = (file: string, text: string) => matchesIn(file, text, pattern()).map((match: { line: number; text: string }) => `${match.line}:${match.text}`)
@@ -34,5 +34,10 @@ describe('check-kit-neutral', () => {
     for (const file of ['src/a.spec.ts', 'src/test/contracts.ts', 'src-tauri/src/workspace/docstore/tests.rs', 'crates/a/src/gate_tests.rs', 'src/i18n/locales/en-US/workspace.ts', 'src/api/generated/kits.ts', 'src/app/styles.css']) {
       expect(isChecked(file), file).toBe(false)
     }
+  })
+
+  it('knows kition-sdk\'s copies by the header scripts/sync-kit-host.mjs writes', () => {
+    expect(copiedFromSdk('// Copied from kition-sdk crates/kition-kits/src/tools.rs by scripts/sync-kit-host.mjs; change it there, not here.\nconst A: &str = "kit.table";\n')).toBe(true)
+    expect(copiedFromSdk('const A: &str = "kit.table"; // Copied from kition-sdk\n')).toBe(false)
   })
 })

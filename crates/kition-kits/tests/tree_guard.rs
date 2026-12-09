@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kits/tests/tree_guard.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! The premise guard on trees, against the mock kit's images with a stack of layers
 //! (`KITION_KIT_MOCK_PARTS=stack`: the root `Image`, no tool id, holds its layers in a KDM tree;
 //! layers have integer ids and may hold layers).

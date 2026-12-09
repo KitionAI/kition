@@ -564,6 +564,11 @@
               "expected": { "type": "string", "description": "What the command takes there, in words." }
             }
           }
+        },
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "context.plan: the step whose own error this is, by its index in the request (its ops, then its steps)."
         }
       }
     }

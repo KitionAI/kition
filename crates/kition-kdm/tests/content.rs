@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/tests/content.rs by scripts/sync-kit-host.mjs; change it there, not here.
-#![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! The content encoding (data model 7.4): every rule is a test here, through [`Replica::load`],
 //! [`Replica::content_snapshot`] and [`Replica::snapshot`], the one reader and writer. The
 //! fixtures under `fixtures/content/` are the bytes it writes; they are written by hand from the

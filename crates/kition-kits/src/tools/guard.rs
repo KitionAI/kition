@@ -2555,7 +2555,7 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
         if name == "set"
             && let (Some(schema), Some(field)) = (&schema, mapped_op["field"].as_str())
             && schema.field(&ty, field).is_ok_and(|field| field.kind != kition_kdm::FieldKind::Ref)
-            && let Err(error @ kition_kdm::KdmError::InvalidValue { .. }) = schema.check_value(&ty, field, &op["value"])
+            && let Err(error @ kition_kdm::KdmError::InvalidValue { .. }) = schema.check_set_value(&ty, field, &op["value"])
         {
             return Err(ContractError::Invalid(
                 super::KitToolError::new(super::ErrorCode::Batch(kition_kdm::batch::BatchErrorCode::InvalidValue), error.to_string()).at(Some(index)),
@@ -2657,8 +2657,45 @@ pub(crate) async fn batch_contract(kits: &KitManager, view: Reader<'_>, ops: &[V
     Ok(guarded)
 }
 
+/// Why a later step's premises could not be checked after an earlier step.
+enum StepFailure {
+    /// The kit could not establish the document after the earlier step: a premise conflict.
+    Conflict(Box<Conflict>),
+    /// The earlier step itself failed (its parameters, its command, its operation's value): the
+    /// earlier step's own error, which the call answers instead of a premise conflict.
+    Failed(super::KitToolError),
+}
+
+/// Whether an error is about the step itself, whatever document it runs on: its parameters, its
+/// operation or value, its command. A step that fails for what it finds in the document (an
+/// object gone, a command disabled there) is not: the document may have changed under it.
+fn about_the_step_itself(code: super::ErrorCode) -> bool {
+    use kition_kdm::batch::BatchErrorCode;
+    matches!(
+        code,
+        super::ErrorCode::InvalidParams
+            | super::ErrorCode::UnknownCommand
+            | super::ErrorCode::Batch(BatchErrorCode::InvalidValue | BatchErrorCode::InvalidOp)
+    )
+}
+
+/// A kit's refusal to plan past the earlier step `index`, `what` (`step` or `operation`) `prior`:
+/// that step's own error when the kit names the step (`data.step`, [`super::KitToolError::step`])
+/// and the error is about the step itself ([`about_the_step_itself`]), answered at the step's
+/// index; the error back (`Err`), a premise conflict, when the plan itself failed (a limit, an
+/// expired token) or the step failed on what it found in the document.
+fn earlier_step_failed(error: super::KitToolError, what: &str, index: usize, prior: &str) -> Result<super::KitToolError, super::KitToolError> {
+    match error.step {
+        Some(_) if about_the_step_itself(error.code) => {
+            Ok(error.context(&format!("{what} {index} (`{prior}`) failed, so nothing was run: ")).at(Some(index)))
+        }
+        _ => Err(error),
+    }
+}
+
 /// Read the document after the preceding step, preserving both the replay error and
-/// the command whose premises would have been checked on that document.
+/// the command whose premises would have been checked on that document. When the preceding
+/// step itself fails, its own error (with its index), not a premise conflict.
 async fn after_step(
     kits: &KitManager,
     view: Reader<'_>,
@@ -2666,7 +2703,7 @@ async fn after_step(
     index: usize,
     previous: &Value,
     command: &str,
-) -> Result<Value, Box<Conflict>> {
+) -> Result<Value, StepFailure> {
     let mut params = Map::from_iter([
         ("action".into(), json!(if active.is_some() { "advance" } else { "begin" })),
         ("token".into(), json!(active)),
@@ -2676,19 +2713,22 @@ async fn after_step(
     let batch = previous.get("op").is_some();
     params.insert(if batch { "ops" } else { "steps" }.into(), json!([previous]));
     let answer = view.context(kits, "plan", params).await;
+    let prior = step_name(previous);
     let why = match answer {
         Ok(Some(plan)) if plan["token"].is_string() || (!batch && plan["closed"] == true) => return Ok(plan),
         Ok(_) => "the kit returned no plan token".into(),
-        Err(error) => error.message,
+        Err(error) => match earlier_step_failed(error, if batch { "operation" } else { "step" }, index - 1, prior) {
+            Ok(own) => return Err(StepFailure::Failed(own)),
+            Err(planning) => planning.message,
+        },
     };
-    let prior = step_name(previous);
     let detail = format!(
         "checking step {index} `{command}` after step {} `{prior}`: {why}. To retry, split the plan into smaller guarded calls and use the ids returned by earlier calls",
         index - 1
     );
     let mut conflict = Conflict::unknown().because(Unavailable::Plan);
     conflict.place = Some(json!({"step":index,"command":command,"unknown":detail}));
-    Err(Box::new(conflict))
+    Err(StepFailure::Conflict(Box::new(conflict)))
 }
 
 fn step_name(step: &Value) -> &str {
@@ -2710,13 +2750,13 @@ pub(crate) async fn batch_conflicts(
     agent: &str,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
-) -> Vec<Conflict> {
+) -> Result<Vec<Conflict>, super::KitToolError> {
     let (ops, acts) = batch;
     if entries.is_empty()
         && let Ok(contract) = batch_contract(kits, view, ops).await
         && contract.iter().all(|op| op["op"] != "command")
     {
-        return conflicts_at(kits, view, &Premises::of_batch(&contract, acts), entries, agent, inputs, basis_model).await;
+        return Ok(conflicts_at(kits, view, &Premises::of_batch(&contract, acts), entries, agent, inputs, basis_model).await);
     }
     let mut found = BTreeMap::new();
     let mut active: Option<String> = None;
@@ -2726,9 +2766,13 @@ pub(crate) async fn batch_conflicts(
         } else {
             match after_step(kits, view, active.as_deref(), index, &ops[index - 1], step_name(&ops[index])).await {
                 Ok(plan) => Some(plan),
-                Err(conflict) => {
+                Err(StepFailure::Conflict(conflict)) => {
                     add_to(&mut found, *conflict);
                     break;
+                }
+                Err(StepFailure::Failed(error)) => {
+                    end_plan(kits, view, active).await;
+                    return Err(error);
                 }
             }
         };
@@ -2772,10 +2816,15 @@ pub(crate) async fn batch_conflicts(
             break;
         }
     }
+    end_plan(kits, view, active).await;
+    Ok(found.into_values().collect())
+}
+
+/// Ends the premise plan `active`, when one was begun.
+async fn end_plan(kits: &KitManager, view: Reader<'_>, active: Option<String>) {
     if let Some(token) = active {
         let _ = view.context(kits, "plan", Map::from_iter([("action".into(), json!("end")), ("token".into(), json!(token))])).await;
     }
-    found.into_values().collect()
 }
 
 pub(crate) async fn conflicts(
@@ -2786,9 +2835,9 @@ pub(crate) async fn conflicts(
     agent: &str,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
-) -> Vec<Conflict> {
+) -> Result<Vec<Conflict>, super::KitToolError> {
     if premises.steps.len() < 2 || premises.raw_values.is_some() {
-        return conflicts_at(kits, view, premises, entries, agent, inputs, basis_model).await;
+        return Ok(conflicts_at(kits, view, premises, entries, agent, inputs, basis_model).await);
     }
     let mut found = BTreeMap::new();
     let mut previous = None;
@@ -2805,9 +2854,13 @@ pub(crate) async fn conflicts(
             match after_step(kits, view, active.as_deref(), index, previous, &step.ask.command).await {
                 Ok(plan) if plan["closed"] == true => break,
                 Ok(plan) => Some(plan),
-                Err(conflict) => {
+                Err(StepFailure::Conflict(conflict)) => {
                     add_to(&mut found, *conflict);
                     break;
+                }
+                Err(StepFailure::Failed(error)) => {
+                    end_plan(kits, view, active).await;
+                    return Err(error);
                 }
             }
         } else {
@@ -2846,10 +2899,8 @@ pub(crate) async fn conflicts(
             break;
         }
     }
-    if let Some(token) = active {
-        let _ = view.context(kits, "plan", Map::from_iter([("action".into(), json!("end")), ("token".into(), json!(token))])).await;
-    }
-    found.into_values().collect()
+    end_plan(kits, view, active).await;
+    Ok(found.into_values().collect())
 }
 
 async fn conflicts_at(
@@ -3974,7 +4025,9 @@ async fn conflicts_at(
             if let Some(list) = &list {
                 let root = root_field(list);
                 if let Some(object) = view.object(kits, id).await
-                    && described.field(object["type"].as_str().unwrap_or_default(), root).is_some_and(|def| def["kind"] == "json")
+                    && described
+                        .field(object["type"].as_str().unwrap_or_default(), root)
+                        .is_some_and(|def| matches!(def["kind"].as_str(), Some("json" | "map")))
                     && let Some(value) = list.split('.').try_fold(&object["fields"], |at, key| match key.parse::<usize>() {
                         Ok(i) => at.get(i),
                         Err(_) => at.get(key),
@@ -4809,9 +4862,15 @@ pub(crate) async fn compared(kits: &KitManager, view: &DocumentView, before: Map
 }
 
 pub(crate) async fn compared_from(kits: &KitManager, reader: Reader<'_>, before: Map<String, Value>, after: Map<String, Value>) -> Value {
-    let (before, after) = (json!({ "objects": before }), json!({ "objects": after }));
     let described = reader.described(kits).await;
-    let schema = described.as_ref().and_then(|described| crate::drafts::schema_of(described).ok());
+    compared_described(described.as_ref(), before, after)
+}
+
+/// [`compared_from`] with what the kit's `model.describe` answered (`described`), the schema read
+/// from it ([`crate::drafts::schema_of`], which keeps each field's flags, `bookkeeping` among them).
+fn compared_described(described: Option<&Value>, before: Map<String, Value>, after: Map<String, Value>) -> Value {
+    let (before, after) = (json!({ "objects": before }), json!({ "objects": after }));
+    let schema = described.and_then(|described| crate::drafts::schema_of(described).ok());
     let mut changes = match &schema {
         Some(schema) => {
             let pairing = kition_kdm::reread::pair(schema, &before, &after);
@@ -4840,6 +4899,7 @@ pub(crate) async fn compared_from(kits: &KitManager, reader: Reader<'_>, before:
             // Keep raw ids for history across list edits, with the same member precision
             // as the public diff. Whole-register edits would also hold untouched members.
             let raw = kition_kdm::diff::diff_states(&pairing.renamed(schema, &before), &after)
+                .without_bookkeeping(schema)
                 .with_leaf_edits(schema)
                 .without_texts()
                 .to_recorded_json(schema);
@@ -4857,7 +4917,7 @@ pub(crate) async fn compared_from(kits: &KitManager, reader: Reader<'_>, before:
         }
         None => kition_kdm::diff::diff_states(&before, &after).without_texts().to_json(),
     };
-    super::derived::privatize(&mut changes, described.as_ref());
+    super::derived::privatize(&mut changes, described);
     changes
 }
 
@@ -4956,6 +5016,37 @@ mod tests {
     unknown_message!(unknown_cause_messages_are_specific_renumbered, Renumbered, "Objects renumbered:");
     unknown_message!(unknown_cause_messages_are_specific_type, Type, "Object type changed:");
     unknown_message!(unknown_cause_messages_are_specific_selector, Selector, "Selector identity unprovable:");
+
+    /// A kit that cannot plan past a step because the step itself fails names the step
+    /// (`data.step`): the call answers that step's error (step index, field, allowed values). An
+    /// error that names no step is the plan's own failure, a premise conflict, whatever its code
+    /// or words.
+    #[test]
+    fn an_invalid_earlier_step_is_its_own_error_not_a_premise_conflict() {
+        use super::super::{ErrorCode, KitToolError};
+        use kition_kdm::batch::BatchErrorCode;
+        let named = |error: KitToolError| KitToolError { step: Some(0), ..error };
+        let own = named(KitToolError::invalid("invalid command parameters: `kind` is one of `shape`, `textBox`, not `circle`"));
+        let reported = earlier_step_failed(own, "step", 0, "drawing.insert").unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(reported.to_json()["code"], "invalid-params");
+        assert_eq!(reported.to_json()["index"], 0);
+        assert!(reported.message.starts_with("step 0 (`drawing.insert`) failed, so nothing was run: "), "{}", reported.message);
+        assert!(reported.message.contains("`kind` is one of `shape`, `textBox`"), "{}", reported.message);
+        let value = named(KitToolError::new(ErrorCode::Batch(BatchErrorCode::InvalidValue), "`fill`: not a colour"));
+        let reported = earlier_step_failed(value, "operation", 3, "set").unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!((reported.code, reported.index), (ErrorCode::Batch(BatchErrorCode::InvalidValue), Some(3)));
+        assert!(earlier_step_failed(named(KitToolError::new(ErrorCode::UnknownCommand, "no command `x`")), "step", 1, "x").is_ok());
+        // A step that fails on what it finds in the document stays a premise conflict, even when
+        // the kit names the step: the document may have changed under it.
+        assert!(earlier_step_failed(named(KitToolError::new(ErrorCode::NOT_FOUND, "no object `a`")), "step", 1, "x").is_err());
+        assert!(earlier_step_failed(named(KitToolError::new(ErrorCode::Failed, "the command failed")), "step", 1, "x").is_err());
+        for planning in ["premise planning limit exceeded", "premise plan unavailable", "plan limit", "token required", "steps required"] {
+            assert!(earlier_step_failed(KitToolError::invalid(planning), "step", 0, "x").is_err(), "{planning}");
+        }
+        // Words that read like a step's error do not make one: only `data.step` does.
+        assert!(earlier_step_failed(KitToolError::invalid("`kind` is one of `shape`, `textBox`, not `circle`"), "step", 0, "x").is_err());
+        assert!(earlier_step_failed(KitToolError::new(ErrorCode::Failed, "the kit stopped"), "step", 0, "x").is_err());
+    }
 
     #[test]
     fn merged_located_spans_keep_each_transition_and_bound_the_answer() {
@@ -5285,6 +5376,38 @@ mod tests {
             }
             assert!(!touches_any(&json!({ "fields": [format!("{wanted}Origin")] }), &fields, &|_| false, &|_| false));
         }
+    }
+
+    /// The comparison of two reads (the guard's `others`, `diff_read_again`) reads the schema
+    /// from `model.describe` with each field's `bookkeeping` flag (KitModel M4d): a stamp alone
+    /// is no change, and beside a real edit only the edit is reported.
+    #[test]
+    fn a_comparison_of_two_reads_leaves_bookkeeping_fields_out() {
+        let described = json!({ "kit": "kit.k", "schemaVersion": 1, "root": "Doc", "types": {
+            "Doc": { "fields": { "items": { "kind": "list", "of": "Item" } } },
+            "Item": { "fields": {
+                "name": { "kind": "string" },
+                "updatedAt": { "kind": "string", "optional": true, "readOnly": true, "bookkeeping": true }
+            } }
+        } });
+        let schema = crate::drafts::schema_of(&described).unwrap_or_else(|error| panic!("{error}"));
+        assert!(schema.is_bookkeeping("Item", "updatedAt"), "the schema read from model.describe keeps the flag");
+        let read = |name: &str, at: &str| -> Map<String, Value> {
+            serde_json::from_value(json!({
+                "d": { "$type": "Doc", "items": ["i"] },
+                "i": { "$type": "Item", "name": name, "updatedAt": at }
+            }))
+            .unwrap_or_else(|error| panic!("{error}"))
+        };
+        let stamped = compared_described(Some(&described), read("a", "1"), read("a", "2"));
+        for list in LISTS {
+            assert!(stamped[list].as_array().is_none_or(Vec::is_empty), "a stamp alone is no change: {stamped}");
+        }
+        let edited = compared_described(Some(&described), read("a", "1"), read("b", "2"));
+        let changed = edited["changed"].as_array().cloned().unwrap_or_default();
+        assert_eq!(changed.len(), 1, "{edited}");
+        assert_eq!(changed[0]["fields"], json!(["name"]), "{edited}");
+        assert!(changed[0]["edits"].as_array().into_iter().flatten().all(|edit| edit["field"] == "name"), "{edited}");
     }
 
     #[test]

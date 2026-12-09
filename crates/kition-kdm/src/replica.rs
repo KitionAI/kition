@@ -1761,7 +1761,7 @@ impl Replica {
             let id = ObjectId::from_string(id);
             read::object_type(&self.store, &id).or_else(|_| read::object_type(&before, &id)).ok()
         };
-        let diff = crate::diff::diff_objects(&ids, &old, &new, &type_of_id, false).with_leaf_edits(schema);
+        let diff = crate::diff::diff_objects(&ids, &old, &new, &type_of_id, false).without_bookkeeping(schema).with_leaf_edits(schema);
         if !schema.has_tool_ids() {
             return Ok(diff);
         }
@@ -1819,7 +1819,7 @@ fn diff_of_objects(
         let id = ObjectId::from_string(id);
         read::object_type(after, &id).or_else(|_| read::object_type(before, &id)).ok()
     };
-    Ok(crate::diff::diff_objects(&ids, &old, &new, &type_of_id, true))
+    Ok(crate::diff::diff_objects(&ids, &old, &new, &type_of_id, true).without_bookkeeping(schema))
 }
 
 /// The objects and fields applied operations wrote, one touch per object sorted by id (see
