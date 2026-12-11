@@ -217,6 +217,22 @@ More in the [`kition` guide](https://github.com/KitionAI/kition-sdk/blob/main/do
 - **No tracking, no ads.** Kition Desktop collects and sends no usage analytics, and there is no
   setting that turns them on. There are no ads in the app, the kits or the SDK.
 
+## How Kition is built
+
+Kition has three layers, like a car: the rules of the road, the cockpit and the engine bay. The
+agent drives; a person rides along and can take over.
+
+- **KHP, the Kit Harness Protocol**, is how an agent talks to an editor: observe, act, verify,
+  recover. Every call names its target.
+- **KCA, the Kit Control API**, is what the agent reads and changes: objects, properties and
+  commands, with one name per concept across the sixteen kits.
+- **KDM, the Kit Data Model**, is how a document is stored. It can change underneath while the
+  API above it stays the same.
+
+<p align="center">
+  <img src="docs/readme/architecture.svg" alt="Kition in three layers. At the top, the agent (the driver) and a person (who can take over) both reach the kits through KHP, the Kit Harness Protocol: observe, act, execute, verify, recover. In the middle, KCA, the Kit Control API: properties, commands, gauges, and locks and authorship, with one path per value. At the bottom, KDM, the Kit Data Model: objects, changes, file format, under the sixteen kits." width="100%" />
+</p>
+
 ## Get Kition
 
 Download Kition Desktop for macOS, Windows or Linux from

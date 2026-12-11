@@ -1,0 +1,94 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="930" viewBox="0 0 1200 930" font-family="Inter, Helvetica Neue, Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6472"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="930" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="60" y="52" font-size="26" font-weight="700" fill="#1d2430">Kition in three layers: KHP · KCA · KDM</text>
+  <text x="60" y="80" font-size="15" fill="#5b6472">Like a car: the rules of the road, the cockpit, the engine bay. The agent drives; a person rides along and can take over.</text>
+
+  <!-- Actors -->
+  <rect x="300" y="106" width="240" height="52" rx="26" fill="#1d2430"/>
+  <text x="420" y="138" font-size="17" font-weight="600" fill="#ffffff" text-anchor="middle">Agent (driver)</text>
+  <rect x="660" y="106" width="240" height="52" rx="26" fill="#ffffff" stroke="#1d2430" stroke-width="2"/>
+  <text x="780" y="138" font-size="17" font-weight="600" fill="#1d2430" text-anchor="middle">Person (can take over)</text>
+  <line x1="420" y1="160" x2="420" y2="192" stroke="#5b6472" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="780" y1="160" x2="780" y2="192" stroke="#5b6472" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- KHP -->
+  <rect x="60" y="198" width="1080" height="150" rx="14" fill="#eef3fb" stroke="#4a76c2" stroke-width="2"/>
+  <text x="86" y="236" font-size="22" font-weight="700" fill="#1f4a94">KHP · Kit Harness Protocol</text>
+  <text x="86" y="262" font-size="14" fill="#3b4656">How agents talk to editors: any agent, any editor that speaks KHP. Every call names its target, never "the current selection".</text>
+  <rect x="970" y="214" width="150" height="32" rx="16" fill="#4a76c2"/>
+  <text x="1045" y="236" font-size="14" fill="#ffffff" text-anchor="middle">Rules of the road</text>
+  <g font-size="14" fill="#1f4a94" text-anchor="middle">
+    <rect x="86" y="282" width="190" height="44" rx="8" fill="#ffffff" stroke="#9db5e0"/>
+    <text x="181" y="309">Observe · inspect, query</text>
+    <rect x="290" y="282" width="190" height="44" rx="8" fill="#ffffff" stroke="#9db5e0"/>
+    <text x="385" y="309">Act · run, batch</text>
+    <rect x="494" y="282" width="190" height="44" rx="8" fill="#ffffff" stroke="#9db5e0"/>
+    <text x="589" y="309">Execute · the kit's engine</text>
+    <rect x="698" y="282" width="190" height="44" rx="8" fill="#ffffff" stroke="#9db5e0"/>
+    <text x="793" y="309">Verify · check</text>
+    <rect x="902" y="282" width="218" height="44" rx="8" fill="#ffffff" stroke="#9db5e0"/>
+    <text x="1011" y="309">Recover · drafts a person merges</text>
+  </g>
+
+  <line x1="600" y1="350" x2="600" y2="378" stroke="#5b6472" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+
+  <!-- KCA -->
+  <rect x="60" y="384" width="1080" height="276" rx="14" fill="#fff6e8" stroke="#d98b1f" stroke-width="3"/>
+  <text x="86" y="422" font-size="22" font-weight="700" fill="#8a4f00">KCA · Kit Control API</text>
+  <text x="86" y="448" font-size="14" fill="#3b4656">What agents read and change: objects, properties, commands. One name per concept across 16 kits, one path: &lt;object id&gt;.&lt;property&gt;</text>
+  <rect x="1000" y="400" width="120" height="32" rx="16" fill="#d98b1f"/>
+  <text x="1060" y="422" font-size="14" fill="#ffffff" text-anchor="middle">Cockpit</text>
+
+  <g>
+    <rect x="86" y="468" width="250" height="116" rx="10" fill="#ffffff" stroke="#e6b46a"/>
+    <text x="104" y="498" font-size="17" font-weight="700" fill="#8a4f00">Properties</text>
+    <text x="104" y="524" font-size="13.5" fill="#3b4656">Each has a value type;</text>
+    <text x="104" y="545" font-size="13.5" fill="#3b4656">the kit reads and writes it</text>
+    <text x="104" y="570" font-size="12.5" fill="#7a8494">Shape.frame · Shape.fill</text>
+
+    <rect x="350" y="468" width="250" height="116" rx="10" fill="#ffffff" stroke="#e6b46a"/>
+    <text x="368" y="498" font-size="17" font-weight="700" fill="#8a4f00">Commands</text>
+    <text x="368" y="524" font-size="13.5" fill="#3b4656">Declare what they change;</text>
+    <text x="368" y="545" font-size="13.5" fill="#3b4656">new objects return their id</text>
+    <text x="368" y="570" font-size="12.5" fill="#7a8494">writes · creates · deletes</text>
+
+    <rect x="614" y="468" width="250" height="116" rx="10" fill="#ffffff" stroke="#e6b46a"/>
+    <text x="632" y="498" font-size="17" font-weight="700" fill="#8a4f00">Gauges</text>
+    <text x="632" y="524" font-size="13.5" fill="#3b4656">Results after layout and</text>
+    <text x="632" y="545" font-size="13.5" fill="#3b4656">render; read-only, same paths</text>
+    <text x="632" y="570" font-size="12.5" fill="#7a8494">bounds · text overflow · contrast</text>
+
+    <rect x="878" y="468" width="242" height="116" rx="10" fill="#ffffff" stroke="#e6b46a"/>
+    <text x="896" y="498" font-size="17" font-weight="700" fill="#8a4f00">Locks and authorship</text>
+    <text x="896" y="524" font-size="13.5" fill="#3b4656">Who set each value; what a</text>
+    <text x="896" y="545" font-size="13.5" fill="#3b4656">person locks, agents can't change</text>
+    <text x="896" y="570" font-size="12.5" fill="#7a8494">per property path</text>
+  </g>
+
+  <rect x="86" y="598" width="1034" height="44" rx="8" fill="#d98b1f"/>
+  <text x="603" y="626" font-size="15" font-weight="600" fill="#ffffff" text-anchor="middle">Stable and versioned, held by generated tests: what you read writes back unchanged · what you write reads back · one name per concept</text>
+
+  <!-- Value types band -->
+  <rect x="60" y="678" width="1080" height="44" rx="10" fill="#f1f2f4" stroke="#b9bfc8"/>
+  <text x="600" y="706" font-size="14.5" fill="#3b4656" text-anchor="middle">Shared value types in Kition SDK, used by all 16 kits: Frame · Color · Fill · Stroke · TextBody · length · angle · time · plain-word enums</text>
+
+  <line x1="600" y1="724" x2="600" y2="750" stroke="#5b6472" stroke-width="2" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+
+  <!-- KDM -->
+  <rect x="60" y="756" width="1080" height="112" rx="14" fill="#eef6f0" stroke="#3f8a5a" stroke-width="2"/>
+  <text x="86" y="794" font-size="22" font-weight="700" fill="#24603a">KDM · Kit Data Model</text>
+  <text x="86" y="820" font-size="14" fill="#3b4656">How documents are stored: objects · changes (undo, replay) · file format · locks when people co-edit</text>
+  <text x="86" y="846" font-size="14" fill="#3b4656">Free to change underneath; the Kit Control API above it stays stable</text>
+  <rect x="1000" y="772" width="120" height="32" rx="16" fill="#3f8a5a"/>
+  <text x="1060" y="794" font-size="14" fill="#ffffff" text-anchor="middle">Engine bay</text>
+
+  <!-- Kits -->
+  <text x="600" y="904" font-size="14.5" fill="#5b6472" text-anchor="middle">16 kits: note · table · board · doc · sheet · slide · pdf · photo · vector · design · layout · html · film · motion · scene · cad</text>
+</svg>
