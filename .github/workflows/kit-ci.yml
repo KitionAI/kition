@@ -347,6 +347,15 @@ jobs:
           ref: ${{ inputs.ref }}
           pnpm-cache: 'false'
 
+      # A whole kit's debug test build no longer fits beside the runner image's preinstalled
+      # toolchains ("No space left on device", 2026-12-12): drop the ones no kit uses.
+      - name: Free disk space
+        run: |
+          df -h / | tail -n 1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift || true
+          df -h / | tail -n 1
+
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
