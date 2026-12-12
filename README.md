@@ -39,13 +39,11 @@
   <img src="docs/readme/hero.webp" alt="Kition Desktop with a slide show called Introducing Kition open in the Slide editor: seven slides in the list and the cover, with Kition's mark and the line The open pro suite for AI, on the canvas. In the panel on the right the agent was asked to use the cover line from the speaker notes; it inspected the slides, ran one command, checked the result, and the cover shows the new line." width="100%" />
 </p>
 
-Kition is a desktop app where every file opens in a real editor: a Word document, a spreadsheet,
-a set of slides, a PDF, a layered image, a video timeline, a CAD drawing, a 3D scene. Each stays an
-ordinary file in a folder on your computer.
+Kition Desktop brings documents, spreadsheets, slides, PDFs, layered images, video timelines,
+CAD drawings and 3D scenes into one app. Your files stay in a folder on your computer.
 
-An AI agent works in the same editors. It does not hand you a new file to replace yours: it opens
-the file you have, changes the one slide, cell, clause or layer you asked about, and leaves the
-rest as it was. You watch it work, and you decide what to keep.
+An AI agent works in the same editors. Ask it to update a chart, rewrite a clause or move a
+layer in the file you have open. You can watch the changes as you work.
 
 Everything is open source: the app, the sixteen editors and the protocol the agent speaks.
 
@@ -81,7 +79,7 @@ engineering, and each has its own repository.
     <td width="25%" valign="top">
       <a href="https://github.com/KitionAI/kition-sheet"><img src="docs/readme/kits/sheet.webp" alt="A sign-up forecast spreadsheet with a chart in Kition Sheet." width="100%" /></a><br />
       <a href="https://github.com/KitionAI/kition-sheet"><strong>Sheet</strong></a><br />
-      <sub>Spreadsheets with formulas and charts<br /><code>.xlsx</code> <code>.xls</code> <code>.csv</code> <code>.ods</code></sub>
+      <sub>Spreadsheets with formulas and charts<br /><code>.xlsx</code> <code>.xlsm</code> <code>.ksheet</code><br />View <code>.xls</code> <code>.csv</code> <code>.ods</code></sub>
     </td>
     <td width="25%" valign="top">
       <a href="https://github.com/KitionAI/kition-slide"><img src="docs/readme/kits/slide.webp" alt="A trading dashboard slide with sparklines in Kition Slide." width="100%" /></a><br />
@@ -108,17 +106,17 @@ engineering, and each has its own repository.
     <td width="25%" valign="top">
       <a href="https://github.com/KitionAI/kition-vector"><img src="docs/readme/kits/vector.webp" alt="A mountain lake illustration in Kition Vector." width="100%" /></a><br />
       <a href="https://github.com/KitionAI/kition-vector"><strong>Vector</strong></a><br />
-      <sub>Vector graphics<br /><code>.svg</code> <code>.ai</code> <code>.eps</code></sub>
+      <sub>Vector graphics<br /><code>.svg</code> <code>.kvector</code><br />View <code>.ai</code> <code>.eps</code></sub>
     </td>
     <td width="25%" valign="top">
       <a href="https://github.com/KitionAI/kition-layout"><img src="docs/readme/kits/layout.webp" alt="A community garden trifold in Kition Layout." width="100%" /></a><br />
       <a href="https://github.com/KitionAI/kition-layout"><strong>Layout</strong></a><br />
-      <sub>Page layouts: flyers, posters, books<br /><code>.idml</code></sub>
+      <sub>Flyers, posters and books<br /><code>.klayout</code><br />View <code>.idml</code></sub>
     </td>
     <td width="25%" valign="top">
       <a href="https://github.com/KitionAI/kition-design"><img src="docs/readme/kits/design.webp" alt="A sales analytics dashboard design in Kition Design." width="100%" /></a><br />
       <a href="https://github.com/KitionAI/kition-design"><strong>Design</strong></a><br />
-      <sub>Interface and screen designs<br /><code>.fig</code> <code>.sketch</code></sub>
+      <sub>Interface and screen designs<br /><code>.kdesign</code><br />View <code>.fig</code> <code>.sketch</code></sub>
     </td>
   </tr>
   <tr>
@@ -145,17 +143,15 @@ engineering, and each has its own repository.
   </tr>
 </table>
 
-Every picture above is a file made with the kit's own commands and drawn by the kit.
-[Kition Showcase](https://kition.ai/showcase) has more than 350 of them, and each can be replayed
-step by step.
+Explore sample files from every kit in [Kition Showcase](https://kition.ai/showcase).
+Selected samples include a step-by-step replay of the commands that built them.
 
 ## Why Kition
 
-### Edited, not generated
+### Edit the file you already have
 
-Most AI tools answer with a new picture or a new document. Kition's agent opens your real file
-and edits it. A `.psd` keeps its layers, a `.xlsx` keeps its formulas, a `.docx` keeps its styles,
-and the file is saved in the same format, so it still opens everywhere else.
+The agent can work with layers in a `.psd`, formulas in an `.xlsx` workbook and styles in a
+`.docx` document. You can keep editing the result and save it in the original format.
 
 <p align="center">
   <img src="docs/readme/kit-photo.webp" alt="A concert poster, a .psd file with eighteen layers, open in Kition Photo: the tools on the left, the poster in the middle, and the colour, properties and layers panels on the right." width="100%" />
@@ -163,26 +159,24 @@ and the file is saved in the same format, so it still opens everywhere else.
 
 ### You and the agent use the same commands
 
-Each kit has a list of commands, about 6,000 across the sixteen. The buttons and menus you click
-run them, and the agent runs the very same ones on the same engine. Anything you can do by hand,
-the agent can do, and what it did reads like what you would have done: "set this text", "fill
-this cell", not a file that changed without a word.
+Each kit tells the agent which commands it can run. When you ask it to fill a cell or change
+a slide title, it runs the same commands as the editor on the same document. You can see the
+steps in the agent panel.
 
 <p align="center">
   <img src="docs/readme/kit-sheet.webp" alt="A quarterly sales workbook open in Kition Sheet, with two formatted tables, a stacked column chart and four sheet tabs." width="100%" />
 </p>
 
-### See every step, keep what you approve
+### Choose how the agent edits
 
-The agent lists each step as it takes it. For bigger jobs it can work in a draft: a copy of the
-open file that you review, then merge or discard. If you changed the file while it was working,
-it does not write over your change.
+In **Live** mode, the default, the agent edits the open document directly. You can undo its
+edits. Choose **Draft** to review changes first, then merge or discard them.
 
 <p align="center">
   <a href="https://kition.ai/showcase"><img src="https://raw.githubusercontent.com/KitionAI/kition-showcase/main/media/readme/replay.gif" alt="Six kits building real files at the same time, command by command: a concert poster as a .psd, a set of pitch slides as a .pptx, a quarterly workbook as a .xlsx, a resume as a .docx, a mountain lake illustration and an apartment plan as a .dxf." width="100%" /></a>
 </p>
 
-<p align="center"><sub>Six Showcase files being built, one command at a time. Every sample on <a href="https://kition.ai/showcase">Kition Showcase</a> replays like this.</sub></p>
+<p align="center"><sub>Six files from <a href="https://kition.ai/showcase">Kition Showcase</a> being built one command at a time.</sub></p>
 
 ### Real documents, laid out properly
 
@@ -212,8 +206,8 @@ More in the [`kition` guide](https://github.com/KitionAI/kition-sdk/blob/main/do
 - **An open protocol.** Agents reach the kits through the
   [Kit Harness Protocol](https://github.com/kitharness/kitharness) (KHP), a neutral protocol that
   anyone can implement, for another agent or for a new kind of file.
-- **Your files.** They are ordinary files in a folder you choose. Kition does not move them to a
-  server.
+- **Your files.** You can edit locally without an account. If you use a remote AI model, its
+  provider receives your prompts and may receive document content and attachments.
 - **No tracking, no ads.** Kition Desktop collects and sends no usage analytics, and there is no
   setting that turns them on. There are no ads in the app, the kits or the SDK.
 
