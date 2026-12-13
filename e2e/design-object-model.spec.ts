@@ -129,10 +129,16 @@ test("the agent reads and edits an open design through its object model, and eac
     // The person draws a rectangle; then the agent adds a text layer beside the frame.
     await drawRectangle(page, kit, 0.45, 0.45)
     await expect.poll(() => liveLayers(page, file)).toBe(3)
-    agent.send([call(4, file, 'run', { steps: [{ command: 'text.add', params: { text: 'Agent note', x: 1600, y: 100 } }], save: false })])
+    const parent = await page.evaluate(async (wanted) => {
+      const live = await window.__KITION_KIT_TEST__!.inspect(wanted)
+      return (live.details as { pages: Array<{ name: string; id: string }> }).pages.find((entry) => entry.name === 'Cover')?.id
+    }, file)
+    expect(parent).toMatch(/^page:/)
+    const params = { kind: 'text', parent, frame: { x: 1600, y: 100 }, props: { name: 'Agent note', text: 'Agent note' } }
+    agent.send([call(4, file, 'run', { steps: [{ command: 'node.add', params }], save: false })])
     const added = await agent.answer(4)
     expect(added.error).toBeUndefined()
-    expect(added.result).toMatchObject({ completed: [{ command: 'text.add', changed: true }] })
+    expect(added.result).toMatchObject({ completed: [{ command: 'node.add', changed: true }] })
     await expect.poll(() => liveLayers(page, file)).toBe(4)
     await expect(layers).toContainText('Agent note', { timeout: 15_000 })
 

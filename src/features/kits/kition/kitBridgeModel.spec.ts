@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { designKit } from '@kition/sdk/script/kits/design'
 import { layoutKit } from '@kition/sdk/script/kits/layout'
 import type { KitConnection } from '@kition/sdk/host'
-import { bridgeModel } from './kitBridgeModel'
+import { bridgeModel, kitSchema, registerPackageSchema } from './kitBridgeModel'
 
 /** A kit connection whose object model records what Kition asked it. */
 function connection(capabilities: string[]) {
@@ -14,6 +14,26 @@ function connection(capabilities: string[]) {
 
 // Case: regressions/issue-bridge-model-schema.
 describe('bridgeModel', () => {
+  it('registers the mounted package schema once and retries a mismatched package', async () => {
+    const id = 'kit.fixture'
+    const schema = { kit: id, root: 'Fixture', schemaVersion: 2 }
+    const request = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ ...schema, kit: 'kit.other' }))
+      .mockResolvedValueOnce(Response.json(schema))
+    try {
+      await expect(registerPackageSchema(id, 'fixture-ui')).rejects.toThrow('wrong kit')
+      expect(await kitSchema(id)).toBeUndefined()
+      await Promise.all([registerPackageSchema(id, 'fixture-ui'), registerPackageSchema(id, 'fixture-ui')])
+      expect(request).toHaveBeenCalledTimes(2)
+      expect(request).toHaveBeenLastCalledWith('/kits/fixture-ui/model/schema.json', { credentials: 'omit', cache: 'no-store' })
+      const kit = connection(['model'])
+      await bridgeModel(kit.connection, id)!.describe()
+      expect(kit.describe).toHaveBeenCalledWith(schema)
+    } finally {
+      request.mockRestore()
+    }
+  })
+
   // Case: regressions/issue-agent-layout-schema.
   it('supplies the Layout schema to agent queries and batches', async () => {
     const kit = connection(['model'])

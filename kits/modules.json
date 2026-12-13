@@ -217,11 +217,9 @@
         "elements": [
           {
             "kind": "shape",
-            "position": {
+            "frame": {
               "x": 40,
-              "y": 40
-            },
-            "size": {
+              "y": 40,
               "width": 160,
               "height": 100
             }

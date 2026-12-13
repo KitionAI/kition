@@ -16,7 +16,7 @@ import { KITION_KIT_HOST, readKitFile, readKitReplica, stampKitFile } from './ki
 import { kitHistoryHandlers } from './kitCheckpoints'
 import { agentInspect, kitEditorState } from './editorState'
 import { registerBridgeEditor, reportBridgeChange } from './kitBridge'
-import { bridgeModel } from './kitBridgeModel'
+import { bridgeModel, registerPackageSchema } from './kitBridgeModel'
 import { setKitDraft } from './kitDrafts'
 import { kitionActions } from './kitActions'
 import { kitionHostActions, type KitHostActionContext } from './kitHostActions'
@@ -501,6 +501,10 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
         if (closed) {
           mounted.close()
           return
+        }
+        if (!detached && mounted.capabilities.includes('model')) {
+          await registerPackageSchema(kit.kitId, kit.dir)
+          if (closed) return
         }
         if (preview && !fileStamp) console.warn('[kit] could not show the version: the file has no stamp')
         // Each later switch of Kition's theme reaches the open kit (UI-H6) until this run is cleaned up.

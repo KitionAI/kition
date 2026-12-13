@@ -9,8 +9,6 @@ import { activeKitDocument, followKitConnections, subscribeActiveKitDocument, KI
 import { ExtensionHost, iframeSandbox, openPanelFrame, type ContributedCommand, type ContributedPanel, type ExtensionNotice, type PanelFrame, type SandboxFactory } from '@kition/sdk/extensions'
 import { notify } from '@/lib/notify'
 import { portFromConnection, type ConnectionLike } from '@kition/sdk/script'
-// Registers the kits whose documents extensions can work on (their object-model schemas).
-import '@kition/sdk/script/kits'
 import { deleteInstalledExtension, listInstalledExtensions, putInstalledExtension, type InstalledExtension } from './extensionStore'
 import { cleanWorkspacePath, readExtensionFromWorkspace } from './extensionPackage'
 import { announceExtensionService } from './serviceAnnouncement'

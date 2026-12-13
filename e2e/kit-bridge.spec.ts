@@ -33,7 +33,7 @@ function bridgeEvents(file: string) {
     { jsonrpc: '2.0', method: 'bridge.ready', params: { session: 7 } },
     { jsonrpc: '2.0', id: 1, method: 'kit/documents', params: {} },
     { jsonrpc: '2.0', id: 2, method: 'kit/call', params: { path: file, kit: 'kit.vector', tool: 'commands', arguments: { query: 'ellipse' } } },
-    { jsonrpc: '2.0', id: 3, method: 'kit/call', params: { path: file, kit: 'kit.vector', tool: 'run', arguments: { steps: [{ command: 'shape.ellipse', params: { x: 200, y: 100, width: 120, height: 120 } }], save: false } } },
+    { jsonrpc: '2.0', id: 3, method: 'kit/call', params: { path: file, kit: 'kit.vector', tool: 'run', arguments: { steps: [{ command: 'shape.ellipse', params: { frame: { x: 200, y: 100, width: 120, height: 120 } } }], save: false } } },
     { jsonrpc: '2.0', id: 4, method: 'kit/preview', params: { path: file, maxSize: 200 } },
     { jsonrpc: '2.0', id: 5, method: 'kit/call', params: { path: file, kit: 'kit.vector', tool: 'run', arguments: { steps: [{ command: 'no.such.command' }], save: false } } },
     { jsonrpc: '2.0', id: 6, method: 'kit/call', params: { path: 'other.kvector', kit: 'kit.vector', tool: 'inspect', arguments: {} } },

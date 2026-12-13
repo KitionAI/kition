@@ -1,8 +1,35 @@
 import type { KitConnection, ModelBatchParams } from '@kition/sdk/host'
 import type { BridgeEditor } from './kitBridge'
 
+const registrations = new Map<string, Promise<void>>()
+
+/** Scripts, agent calls and draft review share the schema shipped with the mounted engine. */
+export function registerPackageSchema(kitId: string, dir: string): Promise<void> {
+  const url = `/kits/${dir}/model/schema.json`
+  const key = `${kitId}:${url}`
+  const existing = registrations.get(key)
+  if (existing) return existing
+  const loading = (async () => {
+    // Register the package last, after the SDK's generated descriptors have loaded.
+    const [response, { registerKit }] = await Promise.all([
+      fetch(url, { credentials: 'omit', cache: 'no-store' }),
+      import('@kition/sdk/script'),
+      import('@kition/sdk/script/kits'),
+    ])
+    if (!response.ok) throw new Error(`${kitId}: cannot load ${url} (HTTP ${response.status})`)
+    const schema = await response.json()
+    if (schema?.kit !== kitId) throw new Error(`${kitId}: wrong kit in ${url}`)
+    registerKit({ id: kitId, schema })
+  })().catch((error) => {
+    registrations.delete(key)
+    throw error
+  })
+  registrations.set(key, loading)
+  return loading
+}
+
 /**
- * The kit's KDM schema as `@kition/sdk/script` registers it (`@kition/sdk/script/kits`), which a kit whose
+ * The kit's KDM schema registered with `@kition/sdk/script`, which a kit whose
  * engine does not describe its own schema needs to answer the object model and to compare and
  * merge a draft; `undefined` for a kit Kition has none registered for.
  */

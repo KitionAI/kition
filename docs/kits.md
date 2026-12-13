@@ -554,10 +554,10 @@ build menu tabs).
   the kit's editor (`ExtensionPanelSlot` in `KitFilePane`), in a visible
   frame of the same kind with the extension's network origins, Kition's
   theme tokens, and a channel to the extension's worker; Kition's
-  `frame-src` keeps it on its page. `@kition/sdk/script/kits` registers the schema
-  of every kit with an object model (Doc, Slide, Sheet, Photo, Vector,
-  Motion, CAD, PDF, Table, Film, Board, Note, Scene, Design), generated in kition-sdk from each kit's
-  `model/schema.json` at its pinned commit. `e2e/extensions.spec.ts`
+  `frame-src` keeps it on its page. Before offering an editor with an object
+  model to scripts and agents, Kition registers the editor package's
+  `model/schema.json` with `@kition/sdk/script`. This keeps the schema on the
+  same commit as the engine across SDK releases. `e2e/extensions.spec.ts`
   installs the example extension, runs its command and its panel, and runs
   scripts on Slide, Doc, Sheet, and Design documents. Kition sends the
   registered schema with the agent's object-model calls to an open editor
