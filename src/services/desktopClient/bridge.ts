@@ -4,6 +4,8 @@
 import type { KitCheckpoint } from '@kition/sdk/protocol'
 import type { AgentLocalSource } from '@/types/agentLocalSource'
 
+export type DesktopFileOpen = { path: string; imported: boolean } | { name: string; error: string }
+
 type KitionDesktopBridge = {
   shell?: string
   backendOrigin?: string
@@ -79,6 +81,9 @@ type KitionDesktopBridge = {
   MoveWorkspaceFolder?: (request: WorkspaceFolderMoveRequest) => Promise<WorkspaceFolderMoveResponse>
   DeleteWorkspaceDocument?: (request: WorkspaceDocumentPathRequest) => Promise<WorkspaceDocumentListResponse>
   DeleteWorkspaceFolder?: (request: WorkspaceFolderRequest) => Promise<WorkspaceDocumentListResponse>
+  /** OS Open With requests stay in the shell until the active workspace can open tabs. */
+  ListenForFileOpens?: (wake: () => void) => Promise<() => void>
+  TakeOpenFiles?: (expectedRoot: string) => Promise<DesktopFileOpen[]>
   OpenWorkspaceFile?: (request: WorkspaceDocumentPathRequest) => Promise<string>
   ImportWorkspaceFile?: (request: WorkspaceFileImportRequest) => Promise<WorkspaceFileImportResponse>
   ChooseFilesToImport?: () => Promise<WorkspaceFileChooseResponse>

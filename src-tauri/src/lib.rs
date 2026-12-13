@@ -12,6 +12,7 @@ mod images;
 mod kit_files;
 mod mail;
 mod menu;
+mod open_files;
 mod pdf;
 mod policy;
 mod printing;
@@ -56,7 +57,7 @@ fn on_second_instance(app: &AppHandle, argv: Vec<String>) {
         });
         return;
     }
-    window::show_main(app);
+    open_files::receive(app, open_files::arguments(&argv));
 }
 
 fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
@@ -176,8 +177,11 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             eprintln!("failed to register the kition:// link handler: {error}");
         }
         let links = handle.clone();
-        app.deep_link()
-            .on_open_url(move |_event| window::show_main(&links));
+        app.deep_link().on_open_url(move |event| {
+            if event.urls().iter().any(|url| url.scheme() == "kition") {
+                window::show_main(&links);
+            }
+        });
     }
 
     tauri::async_runtime::spawn(async move {
@@ -188,6 +192,7 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         if let Err(error) = window::create_main(&handle) {
             eprintln!("failed to create the main window: {error}");
         }
+        handle.state::<open_files::OpenFiles>().window_ready();
         desktop.start_watcher(&handle);
         if !is_workspace_window {
             UpdateManager::start(handle.clone());
@@ -294,6 +299,10 @@ pub fn run() {
     apply_proxy_environment(&desktop);
     init_logging(&desktop.env().log_file);
 
+    let pending = open_files::OpenFiles::default();
+    if !is_workspace_window {
+        pending.enqueue(open_files::arguments(&args));
+    }
     let mut builder = tauri::Builder::default();
     if !is_workspace_window {
         builder = builder
@@ -309,6 +318,7 @@ pub fn run() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(desktop)
+        .manage(pending)
         .manage(UpdateManager::default())
         .manage(pdf::PrintJobs::default())
         .register_asynchronous_uri_scheme_protocol(
@@ -372,6 +382,7 @@ pub fn run() {
             commands::delete_workspace_document,
             commands::delete_workspace_folder,
             commands::open_workspace_file,
+            open_files::take_open_files,
             commands::import_workspace_file,
             commands::choose_files_to_import,
             kit_files::choose_kit_files,
@@ -414,6 +425,10 @@ pub fn run() {
     };
     app.run(|app, event| match event {
         RunEvent::ExitRequested { code, api, .. } => on_exit_requested(app, code, &api),
+        #[cfg(target_os = "macos")]
+        RunEvent::Opened { urls } if urls.iter().any(|url| url.scheme() == "file") => {
+            open_files::receive(app, open_files::file_urls(urls));
+        }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen { .. } => window::show_main(app),
         _ => {}

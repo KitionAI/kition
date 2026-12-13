@@ -28,6 +28,7 @@ import { WorkspaceLayout } from '@/features/workspace/components/WorkspaceLayout
 import { WorkspaceScreenTopbar } from '@/features/workspace/components/WorkspaceScreenTopbar'
 import { useWorkspaceChrome } from '@/features/workspace/hooks/useWorkspaceChrome'
 import { useWorkspaceEditorPanels } from '@/features/workspace/hooks/useWorkspaceEditorPanels'
+import { useDesktopFileOpens } from '@/features/workspace/hooks/useDesktopFileOpens'
 import { useWorkspaceFileOpener } from '@/features/workspace/hooks/useWorkspaceFileOpener'
 import { useWorkspaceTreeActions } from '@/features/workspace/hooks/useWorkspaceTreeActions'
 import { useWorkspaceTreeState } from '@/features/workspace/hooks/useWorkspaceTreeState'
@@ -288,6 +289,7 @@ export function WorkspaceScreen({
   } = treeActions
 
   refreshWorkspaceDocumentsRef.current = refreshWorkspaceDocuments
+  useDesktopFileOpens(preparing || workspaceTree.loading ? '' : rootPath, openDocument, refreshWorkspaceDocuments)
 
   const templateDialogs = useWorkspaceTemplateDialogs({ createDocument })
   const { openDocumentTemplateDialog } = templateDialogs

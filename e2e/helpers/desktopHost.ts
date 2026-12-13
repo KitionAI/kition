@@ -602,6 +602,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       await fs.rm(source.absolute, { recursive: true })
       return list()
     },
+    take_open_files: () => [],
     open_workspace_file: () => '',
     reveal_workspace_folder: () => '',
     // A kit asks before it opens a file whether it is a Kition package (a copy someone sent) to unpack in place. The

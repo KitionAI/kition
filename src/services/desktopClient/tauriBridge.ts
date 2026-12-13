@@ -5,6 +5,7 @@
  */
 import { createKitStrings } from '@kition/sdk/editor'
 import { getI18nInstance } from '@/i18n'
+import type { DesktopFileOpen } from './bridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -123,6 +124,8 @@ export function createTauriBridge(
     MoveWorkspaceFolder: request('move_workspace_folder'),
     DeleteWorkspaceDocument: request('delete_workspace_document'),
     DeleteWorkspaceFolder: request('delete_workspace_folder'),
+    ListenForFileOpens: (wake: () => void) => subscribe('desktop:open-files', wake),
+    TakeOpenFiles: (expectedRoot: string) => command<DesktopFileOpen[]>('take_open_files', { expectedRoot }),
     OpenWorkspaceFile: request('open_workspace_file'),
     ImportWorkspaceFile: request('import_workspace_file'),
     ChooseFilesToImport: () => command('choose_files_to_import'),

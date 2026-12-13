@@ -1,8 +1,27 @@
 format: 1
 kit: kition
-updated: "2026-12-05"
+updated: "2026-12-13"
 gate_budget_s: 600
 features:
+  - id: kition.platform.open-with
+    title: Finder and Explorer open supported files in Kition Desktop on launch and while it is running
+    dimension: [platform, function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - src-tauri/scripts/build.mjs
+      - src-tauri/scripts/file-associations.mjs
+      - e2e/desktop-open-with.spec.ts
+      - src-tauri/src/open_files.rs
+      - src-tauri/src/lib.rs
+      - src-tauri/src/workspace/files.rs
+      - src/services/hostFormats.ts
+      - src/services/desktopClient/tauriBridge.ts
+      - src/features/workspace/hooks/useDesktopFileOpens.ts
+      - src/features/workspace/components/WorkspaceScreen.tsx
+    cases:
+      - regressions/issue-desktop-open-with
+    since: "2026-12-13"
   - id: kition.kits.doc-scroll
     title: Word documents scroll within their page bounds without moving onto empty canvas
     dimension: [function, data-safety]

@@ -576,6 +576,19 @@ build menu tabs).
   `kition-fonts` checkout next to the kit (`web/scripts/build-engine.sh`).
   Never Noto CJK or Source Han: the kits' asset rules forbid them.
 
+### Open With in Finder and Explorer
+
+The desktop build reads the bundled editors’ `formats` and the workspace viewer’s extensions
+(`src-tauri/scripts/file-associations.mjs`). Finder lists Kition as an alternate handler.
+The Windows installer adds Kition to each extension’s Open With list and removes its entries
+on uninstall. Neither changes an existing default. Only a kit that declares an Office extension
+can open it. A shared label in the file tree does not imply support for an older file format.
+
+The shell queues file URLs from Finder and paths from Explorer until the workspace is ready.
+A file in the active workspace opens in place. For an external file the normal import rules
+apply, including the 50 MiB limit and an unused name in the workspace root. Kition opens the
+copy and tells the person that edits stay there. The editor receives only a workspace path.
+
 ### Kition Desktop host actions
 
 What a web editor cannot do itself and Kition Desktop can: printing to a chosen

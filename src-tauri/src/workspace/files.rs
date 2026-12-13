@@ -590,6 +590,12 @@ fn sanitize_imported_filename(filename: &str) -> String {
 }
 
 pub fn import_file(root: &Path, request: &Request) -> io::Result<Value> {
+    let imported = import_file_path(root, request)?;
+    list_with(root, "imported_path", &imported)
+}
+
+/// Import without walking the tree after each file of a multi-file Open With request.
+pub fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
     ensure_initialized(root)?;
     check_expected_root(root, request)?;
     let folder = request.trimmed("folder");
@@ -639,7 +645,7 @@ pub fn import_file(root: &Path, request: &Request) -> io::Result<Value> {
     let imported = join_relative_path(&folder, &filename);
     // The files a packed document links, beside it where its links name them (existing ones kept).
     super::package::write_linked(root, &imported, &linked)?;
-    list_with(root, "imported_path", &imported)
+    Ok(imported)
 }
 
 #[cfg(test)]

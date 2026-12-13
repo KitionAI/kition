@@ -179,6 +179,7 @@
     "browserDevModeSwitchDirectory": "Vous exécutez le mode développement dans le navigateur et ne pouvez pas changer de répertoire natif."
   },
   "feedback": {
+    "openedCopy": "Une copie de « {{name}} » est ouverte dans l’espace de travail. Les modifications restent dans cette copie.",
     "refreshed": "Espace de travail actualisé",
     "documentCreated": "Document créé",
     "folderCreated": "Dossier créé",

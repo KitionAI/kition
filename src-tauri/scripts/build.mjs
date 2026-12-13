@@ -11,6 +11,7 @@ import process from 'node:process'
 import { execFileSync, spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { portalBaseURLForBuildIdentity, resolveBuildIdentity } from './build-identity.mjs'
+import { desktopFileAssociations } from './file-associations.mjs'
 import { collectArtifacts, describeTarget } from './release-artifacts.mjs'
 import { macAppIconProblems } from './validate-desktop-assets.mjs'
 import { validateDesktopRenderer } from './validate-desktop-renderer.mjs'
@@ -72,7 +73,7 @@ function requireOfficialSecrets() {
 
 const options = parseArgs(process.argv.slice(2))
 const triple = options.target || hostTriple()
-describeTarget(triple)
+const { os } = describeTarget(triple)
 requireOfficialSecrets()
 
 await run(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', ['exec', 'vite', 'build', '--config', 'tooling/vite.config.ts'], { cwd: appDir })
@@ -92,7 +93,8 @@ const signed = Boolean(process.env.TAURI_SIGNING_PRIVATE_KEY)
 fs.mkdirSync(configDir, { recursive: true })
 const configOverride = path.join(configDir, 'build.conf.json')
 const updaterPubkey = (process.env.KITION_UPDATER_PUBKEY || '').trim()
-const override = { bundle: { createUpdaterArtifacts: signed } }
+const associations = desktopFileAssociations({ os, kitsDir: path.join(appDir, 'dist', 'kits'), configDir })
+const override = { bundle: { createUpdaterArtifacts: signed, ...associations } }
 // The bundler verifies the update signatures it writes against this key.
 if (updaterPubkey) override.plugins = { updater: { pubkey: updaterPubkey } }
 fs.writeFileSync(configOverride, JSON.stringify(override))
