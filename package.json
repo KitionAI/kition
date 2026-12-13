@@ -1,6 +1,6 @@
 {
   "name": "kition",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "license": "Apache-2.0",
   "description": "Kition — documents, structured tables, and AI agents",
@@ -82,7 +82,7 @@
     "check:tessera": "node scripts/pin-tessera.mjs --check"
   },
   "dependencies": {
-    "@kition/sdk": "npm:@kitionstage/sdk@0.2.0-stage.23",
+    "@kition/sdk": "0.2.2",
     "@kition/tessera": "0.2.0"
   },
   "devDependencies": {

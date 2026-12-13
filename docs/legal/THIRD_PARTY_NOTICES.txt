@@ -234,15 +234,15 @@ License: MIT
 Homepage: https://github.com/jridgewell/sourcemaps/tree/main/packages/trace-mapping
 License text: 25
 
+@kition/sdk 0.2.2
+License: Apache-2.0
+Homepage: https://github.com/KitionAI/kition-sdk/tree/main/packages/sdk#readme
+License text: 27
+
 @kition/tessera 0.2.0
 License: Apache-2.0
 Homepage: https://tessera.kition.ai
-License text: 13, 27
-
-@kitionstage/sdk 0.2.0-stage.23
-License: Apache-2.0
-Homepage: https://github.com/KitionAI/kition-sdk/tree/main/packages/sdk#readme
-License text: 28
+License text: 13, 28
 
 @mermaid-js/parser 1.2.1
 License: MIT
@@ -597,12 +597,12 @@ License text: 37
 @tauri-apps/api 2.12.4
 License: Apache-2.0 OR MIT
 Homepage: https://github.com/tauri-apps/tauri#readme
-License text: 28, 38, 39
+License text: 27, 38, 39
 
 @tauri-apps/cli 2.12.6
 License: Apache-2.0 OR MIT
 Homepage: https://github.com/tauri-apps/tauri#readme
-License text: 28, 38
+License text: 27, 38
 
 @types/chai 5.2.3
 License: MIT
@@ -3108,7 +3108,7 @@ License text: 197
 xml-name-validator 5.0.0
 License: Apache-2.0
 Homepage: https://github.com/jsdom/xml-name-validator#readme
-License text: 28
+License text: 27
 
 xmlchars 2.2.0
 License: MIT
@@ -4099,26 +4099,7 @@ SOFTWARE.
 ================================================================================
 
 License text 27
-Packages: @kition/tessera 0.2.0
-
-Kition Tessera
-Copyright 2026 the Kition authors. Licensed under the Apache License, Version 2.0 (see LICENSE).
-
-The icons (dist/icons) include icons drawn from Lucide (https://lucide.dev), under the ISC License,
-some of them derived from Feather under the MIT License. See dist/icons/NOTICE and
-dist/icons/LICENSE-lucide.
-
-The components import React, React DOM, Radix UI and cmdk as dependencies; this package contains
-none of their code. No font files are distributed.
-
-"Kition", "Tessera", and the kit app icons in dist/icons/kit/ are trademarks of Kition AI. The
-license above does not grant permission to use them, except to describe the origin of this
-software.
-
-================================================================================
-
-License text 28
-Packages: @kitionstage/sdk 0.2.0-stage.23; @tauri-apps/api 2.12.4; @tauri-apps/cli 2.12.6; xml-name-validator 5.0.0
+Packages: @kition/sdk 0.2.2; @tauri-apps/api 2.12.4; @tauri-apps/cli 2.12.6; xml-name-validator 5.0.0
 
 Apache License
                            Version 2.0, January 2004
@@ -4296,6 +4277,25 @@ Apache License
       of your accepting any such warranty or additional liability.
 
    END OF TERMS AND CONDITIONS
+
+================================================================================
+
+License text 28
+Packages: @kition/tessera 0.2.0
+
+Kition Tessera
+Copyright 2026 the Kition authors. Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The icons (dist/icons) include icons drawn from Lucide (https://lucide.dev), under the ISC License,
+some of them derived from Feather under the MIT License. See dist/icons/NOTICE and
+dist/icons/LICENSE-lucide.
+
+The components import React, React DOM, Radix UI and cmdk as dependencies; this package contains
+none of their code. No font files are distributed.
+
+"Kition", "Tessera", and the kit app icons in dist/icons/kit/ are trademarks of Kition AI. The
+license above does not grant permission to use them, except to describe the origin of this
+software.
 
 ================================================================================
 
