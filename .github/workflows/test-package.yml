@@ -1,7 +1,7 @@
 name: Test Package
 
-# Builds Kition Desktop's installers from a chosen ref for testing, without a release: the workflow artifacts kition-test-<target>, and, only when the input `prerelease`
-# asks for it, a public GitHub pre-release tagged test-<yyyymmdd>-<sha7> with notes saying it is a
+# Builds Kition Desktop's installers from a chosen ref as workflow artifacts kition-test-<target>.
+# On request, also attach them to a draft or public pre-release named test-<yyyymmdd>-<sha7> with notes saying it is a
 # test build. The build is the shared desktop build (desktop-build.yml) with the updater off.
 #
 # A test build is never offered to anyone as an update, and changes nothing a release reads:
@@ -50,7 +50,12 @@ on:
         default: kits/kits.lock.json
         type: string
       prerelease:
-        description: Also publish a public GitHub pre-release tagged test-<yyyymmdd>-<sha7>; off, the installers are workflow artifacts only
+        description: Also publish a public GitHub pre-release tagged test-<yyyymmdd>-<sha7>
+        required: true
+        default: false
+        type: boolean
+      draft:
+        description: Attach installers to an unpublished draft instead of a public pre-release
         required: true
         default: false
         type: boolean
@@ -65,6 +70,12 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       tag: ${{ steps.plan.outputs.tag }}
     steps:
+      - name: Reject conflicting visibility choices
+        if: inputs.draft && inputs.prerelease
+        run: |
+          echo "Choose either a draft or a public pre-release." >&2
+          exit 1
+
       - name: Checkout this workflow's scripts
         uses: actions/checkout@v7
 
@@ -96,7 +107,7 @@ jobs:
     secrets: inherit
 
   prerelease:
-    if: inputs.prerelease
+    if: inputs.prerelease || inputs.draft
     needs:
       - plan
       - build
@@ -128,20 +139,28 @@ jobs:
           node src-tauri/scripts/test-package.mjs notes --tag "$TAG" --sha "$SHA" --ref "$REF" \
             --kits-lock "$KITS_LOCK" --signed-macos "$SIGNED_MACOS" --run "$RUN_URL" > "$RUNNER_TEMP/notes.md"
 
-      - name: Publish the test pre-release
+      - name: Create the test draft or public pre-release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ inputs.draft }}
+          PUBLIC: ${{ inputs.prerelease }}
           TAG: ${{ needs.plan.outputs.tag }}
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
           set -euo pipefail
+          case "$DRAFT/$PUBLIC" in
+            true/false) visibility=(--draft) ;;
+            false/true) visibility=() ;;
+            *) exit 1 ;;
+          esac
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Release $TAG exists already: a test build of this commit was published today" >&2
+            echo "A test release for $TAG already exists" >&2
             exit 1
           fi
           mapfile -d '' files < <(find test-assets -type f -print0)
           gh release create "$TAG" "${files[@]}" \
+            "${visibility[@]}" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$SHA" \
             --prerelease \
@@ -149,6 +168,10 @@ jobs:
             --title "Kition Desktop test build $TAG" \
             --notes-file "$RUNNER_TEMP/notes.md"
           release_json="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isPrerelease,isDraft,assets)"
+          if [[ "$(jq -r '.isDraft' <<<"$release_json")" != "$DRAFT" ]]; then
+            echo "Unexpected visibility for $TAG" >&2
+            exit 1
+          fi
           if [[ "$(jq -r '.isPrerelease' <<<"$release_json")" != "true" ]]; then
             echo "Release $TAG is not a pre-release" >&2
             exit 1

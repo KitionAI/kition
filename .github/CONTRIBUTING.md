@@ -227,7 +227,8 @@ Tags with a prerelease component, such as `v0.1.2-beta.1` or `v0.1.2-rc.1`,
 produce `rc` builds and GitHub prereleases. Plain tags such as `v0.1.2` produce
 `stable` builds. There is no manual test/production selector.
 
-`Test Package` builds the installers from a chosen ref for testing, with the updater off; a test
-build is never offered as an update.
+`Test Package` builds installers from a chosen ref with the updater off. By default they stay in
+the workflow artifacts. Select `draft` to attach them to an unpublished GitHub draft or
+`prerelease` to publish a public test build. Selecting both stops the workflow before it builds.
 
 Security reports must follow [SECURITY.md](SECURITY.md).
