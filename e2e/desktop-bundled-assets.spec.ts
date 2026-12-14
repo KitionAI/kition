@@ -9,28 +9,29 @@ const ONBOARDING_DIR = path.join(process.cwd(), 'public', 'onboarding')
 
 // The sample project, one file per editor; the first run copies each file byte for byte.
 const SAMPLE_PROJECT_FILES = [
-  'Opening brief.md',
-  'Launch tasks.ktable',
-  'Opening plan.kboard',
-  'Loan proposal.docx',
-  'First-year budget.xlsx',
-  'Opening pitch.pptx',
-  'Catering order form.pdf',
-  'Landing page.html',
-  'Opening poster.psd',
-  'Logo.kvector',
-  'Menu.klayout',
-  'Ordering app.kdesign',
-  'Opening teaser.kfilm',
-  'Logo reveal.kmotion',
-  'Floor plan.dxf',
-  'Espresso cup.kscene',
+  'Release plan.md',
+  'Sales pipeline.ktable',
+  'Product roadmap.kboard',
+  'Quarterly report.docx',
+  'Revenue and margin.xlsx',
+  'Seed pitch.pptx',
+  'Review notes.pdf',
+  'Home energy.html',
+  'Neon type.psd',
+  'Corner bookshop.kvector',
+  'Tideline magazine.klayout',
+  'Sales dashboard.kdesign',
+  'Six places.kfilm',
+  'Ringed planet.kmotion',
+  'Apartment plan.dxf',
+  'FLUX recorder.kscene',
 ]
 
 const EXPECTED_FIRST_RUN_FILES = [
   'Getting Started/Welcome to Kition.md',
   'Getting Started/logo.png',
-  ...SAMPLE_PROJECT_FILES.map((filename) => `Getting Started/Lantern Coffee/${filename}`),
+  'Getting Started/flux.jpg',
+  ...SAMPLE_PROJECT_FILES.map((filename) => `Getting Started/Examples/${filename}`),
 ]
 
 test('the desktop renderer loads onboarding and brand assets from its own origin', async ({ page, baseURL }) => {
@@ -80,7 +81,11 @@ test('the desktop renderer loads onboarding and brand assets from its own origin
         image.onerror = () => resolve(false)
         image.src = source
       })))
+      const cover = new Image()
+      cover.src = '/onboarding/flux.jpg'
+      await cover.decode()
       return {
+        coverWidth: cover.naturalWidth,
         loadedImages,
         onboardingAssetResults,
         guideManifestOK: guideManifestResponse.ok,
@@ -90,6 +95,7 @@ test('the desktop renderer loads onboarding and brand assets from its own origin
       }
     })
 
+    expect(result.coverWidth).toBeGreaterThan(0)
     expect(result.loadedImages).toEqual([true, true, true, true])
     expect(result.onboardingAssetResults).toEqual(
       result.onboardingAssetResults.map((asset) => ({ ...asset, ok: true, status: 200 })),
@@ -120,21 +126,22 @@ test('first-run seeding writes the Getting Started files into the desktop worksp
     for (const filename of SAMPLE_PROJECT_FILES) {
       const built = await fs.readFile(path.join(ONBOARDING_DIR, 'project', filename))
       await expect.poll(async () => {
-        const seeded = await fs.readFile(path.join(host.root, 'Getting Started', 'Lantern Coffee', filename))
+        const seeded = await fs.readFile(path.join(host.root, 'Getting Started', 'Examples', filename))
         return seeded.equals(built)
       }, { message: filename }).toBe(true)
     }
     // The file tree shows the sample project open: a folder is closed until something opens it,
-    // and a closed Lantern Coffee hides every sample file.
+    // and a closed Examples folder hides every sample file.
     const tree = page.getByTestId('document-tree')
-    await expect(tree.getByText(/^Opening pitch/)).toBeVisible()
-    await expect(tree.getByText(/^Espresso cup/)).toBeVisible()
+    await expect(tree.getByText(/^Seed pitch/)).toBeVisible()
+    await expect(tree.getByText(/^FLUX recorder/)).toBeVisible()
     // The first run adds the sample project only: the table templates and the guides are added
     // from Settings on request.
     const gettingStarted = await fs.readdir(path.join(host.root, 'Getting Started'))
     expect(gettingStarted.filter((name) => !name.startsWith('.')).sort()).toEqual([
-      'Lantern Coffee',
+      'Examples',
       'Welcome to Kition.md',
+      'flux.jpg',
       'logo.png',
     ])
   } finally {

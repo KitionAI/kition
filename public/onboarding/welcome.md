@@ -2,64 +2,48 @@
 
 # Welcome to Kition
 
-Kition is sixteen professional editors in one app. Every file opens in a real editor, stays an ordinary file in this folder, and can be changed by you or by an AI agent working in the same editor.
+Open your own file or pick an example below. You can edit every file by hand, with or without AI.
 
-The folder **Lantern Coffee** next to this note is a sample project: a café preparing to open, in sixteen files, one for each editor. Nothing in it is a screenshot. Open any file and edit it.
+**Try a 3D product animation** · [[Getting Started/Examples/FLUX recorder.kscene]]
 
-> [!tip] Three minutes
-> 1. Open [[Getting Started/Lantern Coffee/First-year budget.xlsx]] and look at the Forecast sheet.
-> 2. Open **AI Chat** in the top bar and type: `Change the rent to 4,500 and tell me the new break-even month`
-> 3. Watch one cell change and the forecast follow. The rest of the workbook is as it was, and Undo takes the change back.
+![FLUX reel-to-reel recorder, rendered from the 3D scene](flux.jpg)
 
-## The sample project
+Choose **Material** (the globe icon) in the viewport. Enter **183** in the Frame box to see the reels lift apart. Jump to **370** to put the recorder back together.
 
-Each line is a file, what it is, and one request you can type to the agent while that file is open. Every request changes one named thing and leaves the rest alone.
+> [!tip] Try AI Chat with the scene open
+> Change only the Faceplate to deep blue. Keep the reels, buttons, lighting and animation as they are.
 
-### Office
+## Work with numbers
 
-- [[Getting Started/Lantern Coffee/Opening brief.md]]: the project's front page, a Markdown note. `Mark "Staff hired" as done and add a task for ordering the pastry case`
-- [[Getting Started/Lantern Coffee/Launch tasks.ktable]]: the task tracker, with grid, board and calendar views. `Mark 'Install espresso machine' as done`
-- [[Getting Started/Lantern Coffee/Opening plan.kboard]]: a whiteboard with a mind map and a timeline. `Add a branch "Parking" under Space`
-- [[Getting Started/Lantern Coffee/Loan proposal.docx]]: a three-page Word document. `Change the contingency line in the budget table to 12,000 and update the total`
-- [[Getting Started/Lantern Coffee/First-year budget.xlsx]]: an Excel workbook with formulas and charts. `Change the rent to 4,500 and tell me the new break-even month`
-- [[Getting Started/Lantern Coffee/Opening pitch.pptx]]: seven PowerPoint slides with real charts. `Change the opening date on every slide to 20 March`
-- [[Getting Started/Lantern Coffee/Catering order form.pdf]]: a fillable PDF form that adds up its own totals. `Fill in the form for Priya Nair, 12 croissants, delivery on 20 March 2027`
+- [[Getting Started/Examples/Revenue and margin.xlsx]] — Change January gross profit in C5 to 91. Check that the margin reaches 50%.
+- [[Getting Started/Examples/Sales pipeline.ktable]] — Move a deal to a new stage and inspect the company totals.
+- [[Getting Started/Examples/Home energy.html]] — Explore a week of electricity use in a dashboard built with HTML and CSS.
 
-### Design
+## Plan a release
 
-- [[Getting Started/Lantern Coffee/Landing page.html]]: the one-page website. `Change the hero button to say "See the menu" and make it amber`
-- [[Getting Started/Lantern Coffee/Opening poster.psd]]: a layered image, saved as PSD. `Change the date line to "Opening Saturday 20 March"`
-- [[Getting Started/Lantern Coffee/Logo.kvector]]: the logo sheet, in vectors. `Make the lantern's glow a warmer orange in every version`
-- [[Getting Started/Lantern Coffee/Menu.klayout]]: the printed menu, a page layout with styles. `Raise the flat white to 4.75`
-- [[Getting Started/Lantern Coffee/Ordering app.kdesign]]: three app screens built from components. `Make the primary button amber with charcoal text on all screens`
+- [[Getting Started/Examples/Release plan.md]] — Check off a task or add a risk to the launch checklist.
+- [[Getting Started/Examples/Product roadmap.kboard]] — Move a milestone to a different quarter.
 
-### Media
+## Write, review and present
 
-- [[Getting Started/Lantern Coffee/Opening teaser.kfilm]]: an 18-second video edit on a timeline. `Make the first dissolve one second long`
-- [[Getting Started/Lantern Coffee/Logo reveal.kmotion]]: a five-second logo animation. `Make the glow bloom half a second later`
+- [[Getting Started/Examples/Quarterly report.docx]] — Inspect the revenue chart and regional results.
+- [[Getting Started/Examples/Review notes.pdf]] — Follow a review thread and add a reply.
+- [[Getting Started/Examples/Seed pitch.pptx]] — Explore a seven-slide investor pitch. Edit the traction chart on slide 5.
 
-### Engineering
+## Design for print and screen
 
-- [[Getting Started/Lantern Coffee/Floor plan.dxf]]: the café's floor plan, drawn to size in millimetres. `Turn the table in the corner nook 45 degrees`
-- [[Getting Started/Lantern Coffee/Espresso cup.kscene]]: a lit 3D scene for product shots. `Make the saucer Lantern green`
+- [[Getting Started/Examples/Neon type.psd]] — Change the words SUNSET DRIVE and keep the layered shadow effect.
+- [[Getting Started/Examples/Corner bookshop.kvector]] — Select the storefront and explore its grouped paths.
+- [[Getting Started/Examples/Tideline magazine.klayout]] — Follow the feature from one text frame to the next.
+- [[Getting Started/Examples/Sales dashboard.kdesign]] — Change a KPI label and inspect the layout of its card.
 
-## What to notice
+## Edit video and motion
 
-| | |
-| --- | --- |
-| Real formats | The document is a `.docx`, the workbook an `.xlsx`, the slides a `.pptx`, the image a `.psd`, the drawing a `.dxf`. Open them in other software and they are still that file. |
-| Your files | Everything is an ordinary file in a folder on your computer. |
-| The agent edits in place | It does not hand you a new file. It opens the one you have, changes the slide, cell, clause or layer you asked about, and tells you what changed. |
-| You stay in charge | You see each change in the editor as it happens, and Undo works on the agent's edits as it does on yours. |
-| Open | The app, the sixteen editors and the protocol the agent speaks are open source. |
+- [[Getting Started/Examples/Six places.kfilm]] — Play the travel montage and compare the cuts with the beat markers.
+- [[Getting Started/Examples/Ringed planet.kmotion]] — Scrub the timeline and inspect the planet’s rotation keys.
 
-## Without an agent
+## Read a drawing
 
-Every file here is also just a file in an editor. Drag a table in the floor plan, retime a clip in the teaser, change a formula in the budget, restyle a heading in the proposal. To use the agent, open **AI Chat** and sign in or add your own model in **Settings**.
+- [[Getting Started/Examples/Apartment plan.dxf]] — Zoom in on a door swing and check the room dimensions.
 
-## Make it yours
-
-- [ ] Open three files from different groups above.
-- [ ] Ask the agent for one change, then undo it.
-- [ ] Create a new file of your own in the editor you liked most.
-- [ ] Delete **Getting Started** when you no longer need it. **Settings > General > Sample data** brings the sample project back.
+Your edits stay in this workspace. To bring back missing examples, add **Examples** under **Settings → General → Sample data**. Existing files are kept.

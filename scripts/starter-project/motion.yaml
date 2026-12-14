@@ -1,0 +1,188 @@
+kit: motion
+file: Ringed planet.kmotion
+size:
+  width: 1280
+  height: 720
+steps:
+  - command: comp.settings
+    params:
+      name: Outer Worlds
+      duration:
+        seconds: 6
+      frameRate: 30
+  - command: layer.newSolid
+    params:
+      name: Space
+      color:
+        rgb: "#03040a"
+    as: space
+  - command: effect.apply
+    params:
+      layers:
+        - $space.layer
+      effect: Gradient Ramp
+      params:
+        shape: radialRamp
+        start:
+          - 960
+          - 360
+        end:
+          - 200
+          - 900
+        startColor:
+          rgb: "#1b2350"
+        endColor:
+          rgb: "#020308"
+        blend: 0
+  - command: effect.apply
+    params:
+      layers:
+        - $space.layer
+      effect: Fractal Noise
+      params:
+        contrast: 1.4
+        brightness: -0.45
+        complexity: 4
+        opacity: 0.35
+        blendingMode: screen
+        transform/scale: 4.2
+  - command: layer.new3dPrimitive
+    params:
+      kind: sphere
+      name: Planet
+      radius: 170
+      segments: 64
+      rings: 48
+      position:
+        - 960
+        - 360
+        - 0
+      baseColor:
+        rgb: "#d98a4e"
+      roughness: 0.9
+      metallic: 0
+    as: planet
+  - command: layer.new3dPrimitive
+    params:
+      kind: torus
+      name: Ring
+      radius: 260
+      tubeRadius: 22
+      segments: 96
+      rings: 16
+      position:
+        - 960
+        - 360
+        - 0
+      baseColor:
+        rgb: "#e9d3a8"
+      roughness: 0.45
+      metallic: 0.2
+    as: ring
+  - command: prop.set
+    params:
+      layer: $ring.layer
+      path: transform/scale
+      value:
+        - 1
+        - 0.3
+        - 1
+  - command: prop.set
+    params:
+      layer: $ring.layer
+      path: transform/rotationX
+      value: 16
+  - command: prop.set
+    params:
+      layer: $ring.layer
+      path: transform/rotation
+      value: -18
+  - command: prop.addKey
+    params:
+      layer: $planet.layer
+      path: transform/rotationY
+      time:
+        seconds: 0
+      value: 0
+  - command: prop.addKey
+    params:
+      layer: $planet.layer
+      path: transform/rotationY
+      time:
+        seconds: 6
+      value: 40
+  - command: layer.newLight
+    params:
+      kind: parallel
+      name: Sun Key
+      color:
+        rgb: "#fff1dc"
+      intensity: 1.3
+      position:
+        - 60
+        - 80
+        - -420
+      pointOfInterest:
+        - 960
+        - 360
+        - 0
+    as: key
+  - command: layer.newLight
+    params:
+      kind: ambient
+      name: Fill
+      color:
+        rgb: "#5a6cff"
+      intensity: 0.22
+    as: fill
+  - command: layer.newText
+    params:
+      text: OUTER WORLDS
+      position:
+        - 96
+        - 350
+      style: Bold
+      fill:
+        rgb: "#ffffff"
+      justify: left
+      tracking: 60
+      fontFamily: Inter
+      fontSize: 74
+    as: title
+  - command: layer.applyTextPreset
+    params:
+      layer: $title.layer
+      preset: blurSlide
+      start:
+        seconds: 0.5
+  - command: layer.newText
+    params:
+      text: EPISODE ONE  ·  THE GAS GIANTS
+      position:
+        - 104
+        - 408
+      style: SemiBold
+      fill:
+        rgb: "#f2b37a"
+      justify: left
+      tracking: 260
+      fontFamily: Inter
+      fontSize: 24
+    as: sub
+  - command: layer.applyTextPreset
+    params:
+      layer: $sub.layer
+      preset: blurSlide
+      variant: subtitle
+      start:
+        seconds: 1.1
+  - command: layer.style.add
+    params:
+      layers:
+        - $title.layer
+      style: outerGlow
+      params:
+        color:
+          rgb: "#7d8cff"
+        opacity: 0.35
+        size: 30

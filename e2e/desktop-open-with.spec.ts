@@ -12,13 +12,13 @@ test('Open With selects the requested tab at launch and reuses it after a second
   })
   try {
     const sample = path.join(process.cwd(), 'public', 'onboarding', 'project')
-    await fs.copyFile(path.join(sample, 'Loan proposal.docx'), path.join(host.root, 'Loan proposal.docx'))
+    await fs.copyFile(path.join(sample, 'Quarterly report.docx'), path.join(host.root, 'Loan proposal.docx'))
     await mockLocalWorkspaceApi(page)
     await page.goto(baseURL!, { waitUntil: 'domcontentloaded' })
     const active = page.locator('.document-tab.is-active')
     await expect(active).toHaveAttribute('data-tab-title', 'Loan proposal', { timeout: 20_000 })
 
-    await fs.copyFile(path.join(sample, 'Opening pitch.pptx'), path.join(host.root, 'Opening pitch.pptx'))
+    await fs.copyFile(path.join(sample, 'Seed pitch.pptx'), path.join(host.root, 'Opening pitch.pptx'))
     pending.push({ path: 'Opening pitch.pptx', imported: true })
     await host.emit('desktop:open-files', null)
     await expect(active).toHaveAttribute('data-tab-title', 'Opening pitch')

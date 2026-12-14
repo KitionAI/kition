@@ -1,0 +1,480 @@
+kit: table
+file: Sales pipeline.ktable
+size:
+  width: 640
+  height: 420
+steps:
+  - command: table.delete
+    params:
+      tableId: 1
+  - command: table.add
+    params:
+      title: Deals
+      name: deals
+      fields:
+        - name: deal
+          title: Deal
+          kind: text
+          primary: true
+        - name: stage
+          title: Stage
+          kind: singleSelect
+          options:
+            choices:
+              - Lead
+              - Qualified
+              - Proposal
+              - Negotiation
+              - Won
+              - Lost
+        - name: value
+          title: Value
+          kind: number
+        - name: probability
+          title: Probability
+          kind: number
+        - name: weighted
+          title: Weighted value
+          kind: formula
+          formula: "{value} * {probability} / 100"
+        - name: owner
+          title: Owner
+          kind: singleSelect
+          options:
+            choices:
+              - Ines
+              - Marcus
+              - Yuki
+        - name: close_date
+          title: Close date
+          kind: date
+          options:
+            dateFormat: yearMonthDayDash
+        - name: next_step
+          title: Next step
+          kind: text
+      description: Every open and closed deal, with its stage and weighted value.
+    as: t_deals
+  - command: edit.transact
+    params:
+      ops:
+        - op: records.create
+          tableId: $t_deals.result.id
+          records:
+            - deal: Fleet tracking rollout
+              stage: Negotiation
+              value: 48000
+              probability: 75
+              owner: Ines
+              close_date: 2026-11-28
+              next_step: Send revised terms
+            - deal: Clinic scheduling pilot
+              stage: Proposal
+              value: 18500
+              probability: 50
+              owner: Marcus
+              close_date: 2026-12-05
+              next_step: Demo for clinical leads
+            - deal: Store analytics, 40 sites
+              stage: Qualified
+              value: 62000
+              probability: 25
+              owner: Yuki
+              close_date: 2027-01-15
+              next_step: Map data sources
+            - deal: Crew rostering
+              stage: Lead
+              value: 35000
+              probability: 10
+              owner: Ines
+              close_date: 2027-02-01
+              next_step: Intro call booked
+            - deal: Parent portal
+              stage: Won
+              value: 12400
+              probability: 100
+              owner: Marcus
+              close_date: 2026-10-30
+              next_step: Kick-off on Monday
+            - deal: Guest feedback suite
+              stage: Proposal
+              value: 21000
+              probability: 50
+              owner: Yuki
+              close_date: 2026-12-12
+              next_step: Price for 6 hotels
+            - deal: Branch queue display
+              stage: Negotiation
+              value: 54000
+              probability: 75
+              owner: Ines
+              close_date: 2026-11-21
+              next_step: Legal review
+            - deal: Field crew app
+              stage: Qualified
+              value: 29500
+              probability: 25
+              owner: Marcus
+              close_date: 2027-01-08
+              next_step: Site visit
+            - deal: Warehouse dashboards
+              stage: Won
+              value: 16000
+              probability: 100
+              owner: Yuki
+              close_date: 2026-10-12
+              next_step: Invoice sent
+            - deal: Patient reminders
+              stage: Lost
+              value: 9000
+              probability: 0
+              owner: Ines
+              close_date: 2026-10-05
+              next_step: Chose in-house tool
+            - deal: Loyalty programme
+              stage: Proposal
+              value: 27500
+              probability: 50
+              owner: Marcus
+              close_date: 2026-12-19
+              next_step: Workshop with marketing
+            - deal: Baggage alerts
+              stage: Qualified
+              value: 41000
+              probability: 25
+              owner: Yuki
+              close_date: 2027-01-22
+              next_step: Security questionnaire
+            - deal: Timetable planner
+              stage: Lead
+              value: 8800
+              probability: 10
+              owner: Ines
+              close_date: 2027-02-14
+              next_step: Share case study
+            - deal: Spa booking add-on
+              stage: Negotiation
+              value: 14200
+              probability: 75
+              owner: Marcus
+              close_date: 2026-11-30
+              next_step: Final discount
+            - deal: Fraud review queue
+              stage: Lead
+              value: 72000
+              probability: 10
+              owner: Yuki
+              close_date: 2027-03-01
+              next_step: Find a sponsor
+            - deal: Turbine inspection log
+              stage: Proposal
+              value: 38000
+              probability: 50
+              owner: Ines
+              close_date: 2026-12-22
+              next_step: Pilot scope
+            - deal: Route optimiser
+              stage: Lead
+              value: 22000
+              probability: 10
+              owner: Marcus
+              close_date: 2027-02-20
+              next_step: Discovery call
+            - deal: Staff training videos
+              stage: Won
+              value: 6400
+              probability: 100
+              owner: Yuki
+              close_date: 2026-10-20
+              next_step: Done
+    as: tx_deals_0
+  - command: table.add
+    params:
+      title: Companies
+      name: companies
+      fields:
+        - name: company
+          title: Company
+          kind: text
+          primary: true
+        - name: industry
+          title: Industry
+          kind: singleSelect
+          options:
+            choices:
+              - Education
+              - Energy
+              - Finance
+              - Healthcare
+              - Hospitality
+              - Logistics
+              - Retail
+              - Travel
+        - name: city
+          title: City
+          kind: text
+    as: t_companies
+  - command: edit.transact
+    params:
+      ops:
+        - op: records.create
+          tableId: $t_companies.result.id
+          records:
+            - company: Harbour Logistics
+              industry: Logistics
+              city: Rotterdam
+            - company: Brightwell Clinics
+              industry: Healthcare
+              city: Leeds
+            - company: Fernhill Foods
+              industry: Retail
+              city: Lyon
+            - company: Kestrel Air
+              industry: Travel
+              city: Dublin
+            - company: Oakmont Schools
+              industry: Education
+              city: Austin
+            - company: Quayside Hotels
+              industry: Hospitality
+              city: Lisbon
+            - company: Northgate Bank
+              industry: Finance
+              city: Oslo
+            - company: Tidewater Energy
+              industry: Energy
+              city: Aberdeen
+    as: tx_companies_0
+  - command: field.add
+    params:
+      tableId: $t_companies.result.id
+      name: deals
+      title: Deals
+      kind: linkToRecord
+      options:
+        targetTable: $t_deals.result.id
+        allowMultiple: true
+    as: f_companies_deals
+  - command: edit.transact
+    params:
+      ops:
+        - op: cells.set
+          tableId: $t_companies.result.id
+          records:
+            - rowKey: $tx_companies_0.result.created.0
+              values:
+                deals:
+                  - $tx_deals_0.result.created.0
+                  - $tx_deals_0.result.created.8
+                  - $tx_deals_0.result.created.16
+            - rowKey: $tx_companies_0.result.created.1
+              values:
+                deals:
+                  - $tx_deals_0.result.created.1
+                  - $tx_deals_0.result.created.9
+            - rowKey: $tx_companies_0.result.created.2
+              values:
+                deals:
+                  - $tx_deals_0.result.created.2
+                  - $tx_deals_0.result.created.10
+            - rowKey: $tx_companies_0.result.created.3
+              values:
+                deals:
+                  - $tx_deals_0.result.created.3
+                  - $tx_deals_0.result.created.11
+            - rowKey: $tx_companies_0.result.created.4
+              values:
+                deals:
+                  - $tx_deals_0.result.created.4
+                  - $tx_deals_0.result.created.12
+            - rowKey: $tx_companies_0.result.created.5
+              values:
+                deals:
+                  - $tx_deals_0.result.created.5
+                  - $tx_deals_0.result.created.13
+                  - $tx_deals_0.result.created.17
+            - rowKey: $tx_companies_0.result.created.6
+              values:
+                deals:
+                  - $tx_deals_0.result.created.6
+                  - $tx_deals_0.result.created.14
+            - rowKey: $tx_companies_0.result.created.7
+              values:
+                deals:
+                  - $tx_deals_0.result.created.7
+                  - $tx_deals_0.result.created.15
+  - command: field.add
+    params:
+      tableId: $t_companies.result.id
+      name: pipeline
+      title: Pipeline value
+      kind: rollup
+      options:
+        linkField: $f_companies_deals.result.id
+        targetField: $t_deals.result.fields.2.id
+        aggregation: sum
+    as: f_companies_pipeline
+  - command: field.add
+    params:
+      tableId: $t_companies.result.id
+      name: deal_count
+      title: Deals
+      kind: rollup
+      options:
+        linkField: $f_companies_deals.result.id
+        targetField: $t_deals.result.fields.0.id
+        aggregation: count
+    as: f_companies_deal_count
+  - command: tableView.add
+    params:
+      tableId: $t_deals.result.id
+      title: Pipeline board
+      kind: kanban
+    as: board
+  - command: tableView.setGroups
+    params:
+      tableId: $t_deals.result.id
+      viewId: $board.result.id
+      items:
+        - fieldId: $t_deals.result.fields.1.id
+          direction: ascending
+  - command: tableView.add
+    params:
+      tableId: $t_deals.result.id
+      title: Open deals by value
+      kind: grid
+    as: open
+  - command: tableView.setFilterTree
+    params:
+      tableId: $t_deals.result.id
+      viewId: $open.result.id
+      tree:
+        conjunction: and
+        children:
+          - condition:
+              fieldId: $t_deals.result.fields.1.id
+              operator: isNot
+              value: Won
+          - condition:
+              fieldId: $t_deals.result.fields.1.id
+              operator: isNot
+              value: Lost
+  - command: tableView.setSorts
+    params:
+      tableId: $t_deals.result.id
+      viewId: $open.result.id
+      items:
+        - fieldId: $t_deals.result.fields.2.id
+          direction: descending
+  - command: tableView.setField
+    params:
+      tableId: $t_deals.result.id
+      viewId: $open.result.id
+      fieldId: $t_deals.result.fields.0.id
+      width: 220
+  - command: tableView.setField
+    params:
+      tableId: $t_deals.result.id
+      viewId: $open.result.id
+      fieldId: $t_deals.result.fields.7.id
+      width: 200
+  - command: tableView.add
+    params:
+      tableId: $t_deals.result.id
+      title: By owner
+      kind: grid
+    as: byowner
+  - command: tableView.setGroups
+    params:
+      tableId: $t_deals.result.id
+      viewId: $byowner.result.id
+      items:
+        - fieldId: $t_deals.result.fields.5.id
+          direction: ascending
+  - command: dashboard.set
+    params:
+      dashboardId: sales-overview
+      title: Sales overview
+      order: 0
+      sourceTable: $t_deals.result.id
+      layout:
+        - widgetId: open
+          x: 0
+          y: 0
+          w: 4
+          h: 2
+        - widgetId: won
+          x: 4
+          y: 0
+          w: 4
+          h: 2
+        - widgetId: by-stage
+          x: 0
+          y: 2
+          w: 8
+          h: 4
+        - widgetId: by-owner
+          x: 8
+          y: 0
+          w: 4
+          h: 6
+      widgets:
+        - id: open
+          title: Open deals
+          kind: metric
+          query:
+            aggregation: count
+            filters:
+              - fieldName: stage
+                operator: isNot
+                value: Won
+              - fieldName: stage
+                operator: isNot
+                value: Lost
+          config:
+            valueLabel: deals
+            color:
+              preset: purple
+        - id: won
+          title: Won this quarter
+          kind: metric
+          query:
+            aggregation: count
+            filters:
+              - fieldName: stage
+                operator: is
+                value: Won
+          config:
+            valueLabel: deals
+            color:
+              preset: green
+        - id: by-stage
+          title: Deals by stage
+          kind: bar
+          query:
+            aggregation: count
+            groupByFieldName: stage
+          config:
+            categoryOrder:
+              - Lead
+              - Qualified
+              - Proposal
+              - Negotiation
+              - Won
+              - Lost
+        - id: by-owner
+          title: Deals by owner
+          kind: pie
+          query:
+            aggregation: count
+            groupByFieldName: owner
+  - command: record.list
+    params:
+      tableId: $t_deals.result.id
+      limit: 100
+    as: dealrecs
+  - command: record.list
+    params:
+      tableId: $t_companies.result.id
+      limit: 100
+    as: corecs

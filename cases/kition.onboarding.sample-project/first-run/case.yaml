@@ -2,8 +2,8 @@ format: 1
 id: kition.onboarding.sample-project/first-run
 feature: kition.onboarding.sample-project
 intent: >-
-  The first run of an empty workspace adds the welcome note, the logo and the Lantern Coffee sample
-  project, sixteen files under Getting Started/Lantern Coffee, each copied byte for byte as built,
+  The first run of an empty workspace adds the welcome note, the logo, the FLUX image and the sample
+  project, sixteen files under Getting Started/Examples, each copied byte for byte as built,
   and nothing else; the bundled files exist, have their format's leading bytes and stay small.
 layer: gate
 source:

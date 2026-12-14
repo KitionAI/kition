@@ -1,0 +1,847 @@
+kit: layout
+fonts: [Lora-Variable.ttf, SourceSerif4-Regular.ttf, Inter-Variable.ttf]
+file: Tideline magazine.klayout
+size:
+  width: 612
+  height: 792
+steps:
+  - command: layout.documentSetup
+    params:
+      pages: 3
+      facingPages: true
+      bleed: 9
+  - command: layout.marginsAndColumns
+    params:
+      margins:
+        top: 54
+        bottom: 60
+        inside: 48
+        outside: 42
+      columns: 3
+      gutter: 14
+  - command: swatch.add
+    params:
+      name: Deep Sea
+      color:
+        c: 92
+        m: 62
+        y: 45
+        k: 38
+  - command: swatch.add
+    params:
+      name: Kelp
+      color:
+        c: 62
+        m: 18
+        y: 52
+        k: 4
+  - command: swatch.add
+    params:
+      name: Coral
+      color:
+        c: 0
+        m: 66
+        y: 62
+        k: 0
+  - command: swatch.add
+    params:
+      name: Sand
+      color:
+        c: 3
+        m: 6
+        y: 16
+        k: 0
+  - command: style.paragraph.add
+    params:
+      name: Kicker
+      para:
+        spaceAfter: 6
+        hyphenate: false
+      chars:
+        fontFamily: Inter
+        fontStyle: SemiBold
+        fontSize: 9
+        tracking: 200
+        fill: Coral
+        capitalization: allCaps
+  - command: style.paragraph.add
+    params:
+      name: Headline
+      chars:
+        fontFamily: Lora
+        fontStyle: Bold
+        fontSize: 86
+        leading:
+          kind: points
+          value: 80
+        tracking: -20
+        fill: Deep Sea
+  - command: style.paragraph.add
+    params:
+      name: Deck
+      chars:
+        fontFamily: Source Serif 4
+        fontStyle: Italic
+        fontSize: 17
+        leading:
+          kind: points
+          value: 22
+        fill: Deep Sea
+  - command: style.paragraph.add
+    params:
+      name: Body
+      para:
+        align: leftJustified
+        firstLineIndent: 12
+        hyphenate: true
+      chars:
+        fontFamily: Source Serif 4
+        fontStyle: Regular
+        fontSize: 10.5
+        leading:
+          kind: points
+          value: 14.5
+  - command: style.paragraph.add
+    params:
+      name: Body Opener
+      basedOn: Body
+      para:
+        firstLineIndent: 0
+  - command: style.paragraph.add
+    params:
+      name: Crosshead
+      para:
+        spaceBefore: 10
+        spaceAfter: 4
+      chars:
+        fontFamily: Inter
+        fontStyle: SemiBold
+        fontSize: 9
+        tracking: 120
+        fill: Coral
+        capitalization: allCaps
+  - command: style.character.add
+    params:
+      name: Lead In
+      chars:
+        fontFamily: Inter
+        fontStyle: SemiBold
+        fontSize: 9
+        tracking: 80
+        fill: Deep Sea
+        capitalization: allCaps
+  - command: style.paragraph.add
+    params:
+      name: Pull Quote
+      para:
+        align: left
+        ruleAbove:
+          on: true
+          weight: 2
+          color: Coral
+          offset: 10
+        ruleBelow:
+          on: true
+          weight: 0.75
+          color: Coral
+          offset: 10
+      chars:
+        fontFamily: Lora
+        fontStyle: Regular
+        fontSize: 19
+        leading:
+          kind: points
+          value: 24
+        fill: Kelp
+  - command: style.paragraph.add
+    params:
+      name: Fact Figure
+      para:
+        spaceBefore: 10
+      chars:
+        fontFamily: Lora
+        fontStyle: Bold
+        fontSize: 30
+        leading:
+          kind: points
+          value: 32
+        fill: Kelp
+  - command: style.paragraph.add
+    params:
+      name: Fact Label
+      chars:
+        fontFamily: Inter
+        fontStyle: Regular
+        fontSize: 9
+        leading:
+          kind: points
+          value: 12
+        fill: Deep Sea
+  - command: style.paragraph.add
+    params:
+      name: Caption
+      chars:
+        fontFamily: Inter
+        fontStyle: Regular
+        fontSize: 8
+        leading:
+          kind: points
+          value: 11
+        fill: "[Paper]"
+  - command: style.paragraph.add
+    params:
+      name: Masthead
+      chars:
+        fontFamily: Lora
+        fontStyle: Bold
+        fontSize: 64
+        tracking: 40
+        fill: "[Paper]"
+  - command: style.paragraph.add
+    params:
+      name: Cover Line
+      para:
+        spaceAfter: 8
+      chars:
+        fontFamily: Lora
+        fontStyle: Bold
+        fontSize: 44
+        leading:
+          kind: points
+          value: 46
+        fill: "[Paper]"
+  - command: style.paragraph.add
+    params:
+      name: Cover Deck
+      chars:
+        fontFamily: Source Serif 4
+        fontStyle: Italic
+        fontSize: 18
+        leading:
+          kind: points
+          value: 23
+        fill: Sand
+  - command: style.paragraph.add
+    params:
+      name: Folio
+      chars:
+        fontFamily: Inter
+        fontStyle: Medium
+        fontSize: 7.5
+        tracking: 120
+        fill: Deep Sea
+  - command: layout.parents.new
+    params:
+      prefix: B
+      name: Feature
+    as: parentB
+  - command: frame.add
+    params:
+      spread: B
+      frame:
+        x: 42
+        y: 748
+        width: 278
+        height: 12
+      text:    THE TIDELINE  ·  SPRING 2026
+    as: folioL
+  - command: text.select
+    params:
+      story: $folioL.story
+      anchor: 0
+      focus: 1
+  - command: style.paragraph.apply
+    params:
+      name: Folio
+  - command: frame.add
+    params:
+      spread: B
+      frame:
+        x: 904
+        y: 748
+        width: 278
+        height: 12
+      text: FEATURE  ·  COAST   
+    as: folioR
+  - command: text.select
+    params:
+      story: $folioR.story
+      anchor: 0
+      focus: 1
+  - command: style.paragraph.apply
+    params:
+      name: Folio
+  - command: format.alignRight
+    params: {}
+  - command: text.exitToFrame
+    params: {}
+  - command: layout.pages.applyParent
+    params:
+      pages:
+        - 1
+      parent: null
+  - command: layout.pages.applyParent
+    params:
+      pages:
+        - 2
+        - 3
+      parent: B
+  - command: frame.add
+    params:
+      spread: 0
+      frame:
+        x: -9
+        y: -9
+        width: 630
+        height: 810
+      content: graphic
+    as: coverArt
+  - command: object.gradient
+    params:
+      ids:
+        - $coverArt.id
+      kind: linear
+      angle: 90
+      stops:
+        - location: 0
+          color:
+            c: 95
+            m: 65
+            y: 45
+            k: 45
+        - location: 45
+          color:
+            c: 70
+            m: 20
+            y: 35
+            k: 0
+        - location: 100
+          color:
+            c: 18
+            m: 4
+            y: 8
+            k: 0
+  - command: frame.add
+    params:
+      spread: 0
+      shape: ellipse
+      frame:
+        x: 380
+        y: 150
+        width: 160
+        height: 160
+      content: graphic
+    as: sun
+  - command: object.fill
+    params:
+      ids:
+        - $sun.id
+      swatch: Coral
+  - command: frame.add
+    params:
+      spread: 0
+      frame:
+        x: 42
+        y: 48
+        width: 528
+        height: 82
+      text: THE TIDELINE
+    as: mast
+  - command: text.select
+    params:
+      story: $mast.story
+      anchor: 0
+      focus: 1
+  - command: style.paragraph.apply
+    params:
+      name: Masthead
+  - command: frame.add
+    params:
+      spread: 0
+      frame:
+        x: 42
+        y: 560
+        width: 428
+        height: 180
+      text: |-
+        The Slow Harvest
+        Inside the kelp farms remaking a fishing town, one longline at a time
+    as: coverLines
+  - command: text.select
+    params:
+      story: $coverLines.story
+      anchor: 0
+      focus: 1
+  - command: style.paragraph.apply
+    params:
+      name: Cover Line
+  - command: text.select
+    params:
+      story: $coverLines.story
+      anchor: 20
+      focus: 21
+  - command: style.paragraph.apply
+    params:
+      name: Cover Deck
+  - command: text.exitToFrame
+    params: {}
+  - command: frame.add
+    params:
+      spread: 1
+      frame:
+        x: -9
+        y: 350
+        width: 621
+        height: 210
+      content: graphic
+    as: sky
+  - command: object.gradient
+    params:
+      ids:
+        - $sky.id
+      kind: linear
+      angle: 90
+      stops:
+        - location: 0
+          color:
+            c: 2
+            m: 18
+            y: 24
+            k: 0
+        - location: 100
+          color:
+            c: 30
+            m: 8
+            y: 12
+            k: 0
+  - command: frame.add
+    params:
+      spread: 1
+      frame:
+        x: -9
+        y: 560
+        width: 621
+        height: 241
+      content: graphic
+    as: photo
+  - command: object.gradient
+    params:
+      ids:
+        - $photo.id
+      kind: linear
+      angle: 90
+      stops:
+        - location: 0
+          color:
+            c: 95
+            m: 65
+            y: 45
+            k: 45
+        - location: 100
+          color:
+            c: 62
+            m: 18
+            y: 45
+            k: 4
+  - command: frame.add
+    params:
+      spread: 1
+      shape: ellipse
+      frame:
+        x: 430
+        y: 500
+        width: 70
+        height: 70
+      content: graphic
+    as: lowSun
+  - command: object.fill
+    params:
+      ids:
+        - $lowSun.id
+      swatch: Coral
+  - command: object.arrange
+    params:
+      to: backward
+      ids:
+        - $lowSun.id
+  - command: frame.add
+    params:
+      spread: 1
+      shape: ellipse
+      frame:
+        x: 40
+        y: 586
+        width: 7
+        height: 7
+      content: graphic
+    as: buoy1
+  - command: object.fill
+    params:
+      ids:
+        - $buoy1.id
+      swatch: Coral
+  - command: edit.stepAndRepeat
+    params:
+      ids:
+        - $buoy1.id
+      count: 11
+      dx: 50
+  - command: frame.add
+    params:
+      spread: 1
+      shape: ellipse
+      frame:
+        x: 20
+        y: 626
+        width: 11
+        height: 11
+      content: graphic
+    as: buoy2
+  - command: object.fill
+    params:
+      ids:
+        - $buoy2.id
+      swatch: Coral
+  - command: edit.stepAndRepeat
+    params:
+      ids:
+        - $buoy2.id
+      count: 8
+      dx: 72
+  - command: frame.add
+    params:
+      spread: 1
+      shape: ellipse
+      frame:
+        x: 0
+        y: 676
+        width: 16
+        height: 16
+      content: graphic
+    as: buoy3
+  - command: object.fill
+    params:
+      ids:
+        - $buoy3.id
+      swatch: Coral
+  - command: edit.stepAndRepeat
+    params:
+      ids:
+        - $buoy3.id
+      count: 5
+      dx: 104
+  - command: frame.add
+    params:
+      spread: 1
+      frame:
+        x: 42
+        y: 710
+        width: 288
+        height: 30
+      text: Longlines at first light off Gull Point, where the farm's 40 rows are seeded each November.
+    as: caption
+  - command: text.select
+    params:
+      story: $caption.story
+      anchor: 0
+      focus: 1
+  - command: style.paragraph.apply
+    params:
+      name: Caption
+  - command: frame.add
+    params:
+      spread: 1
+      frame:
+        x: 42
+        y: 54
+        width: 478
+        height: 336
+      text: >-
+        Feature  ·  Coast
+
+        The Slow Harvest
+
+        On a cold shelf of the northern coast, a handful of former trawler crews are growing sugar kelp on ropes — and finding that the
+        hardest part is learning to wait.
+    as: opener
+  - command: text.select
+    params:
+      story: $opener.story
+      anchor: 0
+      focus: 1
+  - command: style.paragraph.apply
+    params:
+      name: Kicker
+  - command: text.select
+    params:
+      story: $opener.story
+      anchor: 20
+      focus: 21
+  - command: style.paragraph.apply
+    params:
+      name: Headline
+  - command: text.select
+    params:
+      story: $opener.story
+      anchor: 40
+      focus: 41
+  - command: style.paragraph.apply
+    params:
+      name: Deck
+  - command: text.exitToFrame
+    params: {}
+  - command: frame.add
+    params:
+      spread: 1
+      frame:
+        x: 660
+        y: 54
+        width: 164.67
+        height: 678
+      text: >-
+        Mara Ellison keeps a tide table taped inside the wheelhouse of the Wren, though she no longer fishes from it. At five in the morning
+        the boat noses out past the breakwater with a crew of three, a crate of seed spools and a thermos that does not last the trip.
+        Twenty minutes later the engine drops to idle beside a line of orange buoys, and the work begins: hauling, checking, tying off,
+        lowering again.
+
+        The farm is forty longlines, each two hundred metres of rope hung two metres under the surface. In November the ropes are wrapped
+        with twine seeded with microscopic kelp. By April the same ropes carry blades as long as a person, brown and glossy and heavy enough
+        that two people lean back against the winch to lift them.
+
+        “The first winter you think nothing is happening,” Ellison says. “You go out and look at bare rope for six weeks. Then one morning
+        it is furred, and you understand that it was happening the whole time — just not for you.”
+
+        She came to kelp the way most of the crew did, by running out of other options. The cod quota on this stretch of coast was cut twice
+        in four years, and the cannery that bought what was left closed the winter after. Of the eleven boats that worked out of the harbour
+        a decade ago, four still go to sea. Two of them now carry rope instead of nets.
+
+        Learning to wait
+
+        The numbers are modest. A good season brings in around sixty tonnes of wet kelp, most of it dried and milled for a feed company
+        inland, the rest sold fresh to two restaurants and a soap maker in the next town. Nobody on the farm is getting rich. But the work
+        runs through the months when the harbour used to stand still, and it asks for exactly the skills the crews already had: reading
+        weather, handling line, keeping a boat steady in a swell.
+
+        There is also the water itself. Kelp draws down nutrients and shelters young fish; the crew have started logging what they see
+        around the lines, and the list grows every spring. A local school sends a class out twice a year to count crabs on the anchor
+        chains, and the counts go up.
+
+        What the farm cannot do is hurry. A storm in February can strip a season off the ropes in a night, and there is no replanting until
+        the water cools again. Ellison has made peace with that, mostly. “Fishing taught us to take,” she says, coiling a line on the deck.
+        “This is teaching us to tend. It is slower. I think it might last longer.”
+
+        A different harbour
+
+        The farm has a waiting list now. Two families from the next bay came out last summer to watch a harvest, and one of them has since
+        bought a share in a line. The harbour master, who spent years writing letters about the cannery, has started writing different ones
+        — to the council, about a drying shed on the old fish-market slab, and to the regional college, about a course in seaweed handling.
+
+        The shed, if it is built, would let the crew dry their own harvest instead of trucking it wet to the mill, and that alone would
+        roughly double what a tonne is worth. The college course has eleven names on its list and no teacher yet. Ellison has been asked,
+        twice. She has not said no.
+
+        Not everyone is convinced. Some of the older skippers call it gardening, and mean it as a joke. Ellison does not argue. On the way
+        back in she points the Wren at the gap in the breakwater, throttles down, and lets the tide carry the last few metres. “You learn to
+        let the water do some of the work,” she says. “That was always true. We just never had time to notice.”
+    as: body
+  - command: frame.thread
+    params:
+      from: $body.id
+      spread: 1
+      frame:
+        x: 838.67
+        y: 54
+        width: 343.33
+        height: 678
+    as: threaded
+  - command: story.get
+    params:
+      id: $body.id
+    as: bodyStory
+  - command: text.select
+    params:
+      story: $body.story
+      anchor: 0
+      focus: $bodyStory.length
+  - command: style.paragraph.apply
+    params:
+      name: Body
+  - command: text.select
+    params:
+      story: $body.story
+      anchor: 0
+      focus: 1
+  - command: style.paragraph.apply
+    params:
+      name: Body Opener
+  - command: text.select
+    params:
+      story: $body.story
+      anchor: 0
+      focus: 18
+  - command: style.character.apply
+    params:
+      name: Lead In
+  - command: edit.find
+    params:
+      text: Learning to wait
+      scope: story
+      story: $body.story
+    as: cross1
+  - command: text.select
+    params:
+      story: $body.story
+      anchor: $cross1.matches.0.start
+      focus: $cross1.matches.0.end
+  - command: style.paragraph.apply
+    params:
+      name: Crosshead
+  - command: edit.find
+    params:
+      text: A different harbour
+      scope: story
+      story: $body.story
+    as: cross2
+  - command: text.select
+    params:
+      story: $body.story
+      anchor: $cross2.matches.0.start
+      focus: $cross2.matches.0.end
+  - command: style.paragraph.apply
+    params:
+      name: Crosshead
+  - command: text.exitToFrame
+    params: {}
+  - command: object.textFrameOptions
+    params:
+      ids:
+        - $threaded.id
+      columns: 2
+      gutter: 14
+  - command: frame.add
+    params:
+      spread: 1
+      frame:
+        x: 838.67
+        y: 300
+        width: 343.33
+        height: 62
+      text: “Fishing taught us to take. This is teaching us to tend.”
+    as: pull
+  - command: text.select
+    params:
+      story: $pull.story
+      anchor: 0
+      focus: 1
+  - command: style.paragraph.apply
+    params:
+      name: Pull Quote
+  - command: text.exitToFrame
+    params: {}
+  - command: object.textWrap
+    params:
+      ids:
+        - $pull.id
+      mode: boundingBox
+      offset:
+        - 12
+        - 0
+        - 12
+        - 0
+  - command: frame.add
+    params:
+      spread: 1
+      frame:
+        x: 1017.33
+        y: 392
+        width: 164.67
+        height: 300
+      text: |-
+        Farm facts
+        40
+        longlines, 200 m each
+        60 t
+        of wet kelp a season
+        5 months
+        from seeding to harvest
+        3
+        crew on the Wren
+    as: facts
+  - command: object.fill
+    params:
+      ids:
+        - $facts.id
+      swatch: Sand
+  - command: object.textFrameOptions
+    params:
+      ids:
+        - $facts.id
+      inset: 14
+  - command: story.get
+    params:
+      id: $facts.id
+    as: factStory
+  - command: text.select
+    params:
+      story: $facts.story
+      anchor: 0
+      focus: $factStory.length
+  - command: style.paragraph.apply
+    params:
+      name: Fact Label
+  - command: text.select
+    params:
+      story: $facts.story
+      anchor: 0
+      focus: 1
+  - command: style.paragraph.apply
+    params:
+      name: Kicker
+  - command: edit.find
+    params:
+      text: ^[0-9][0-9 a-z]*$
+      grep: true
+      scope: story
+      story: $facts.story
+    as: figures
+  - command: text.select
+    params:
+      story: $facts.story
+      anchor: $figures.matches.0.start
+      focus: $figures.matches.0.end
+  - command: style.paragraph.apply
+    params:
+      name: Fact Figure
+  - command: text.select
+    params:
+      story: $facts.story
+      anchor: $figures.matches.1.start
+      focus: $figures.matches.1.end
+  - command: style.paragraph.apply
+    params:
+      name: Fact Figure
+  - command: text.select
+    params:
+      story: $facts.story
+      anchor: $figures.matches.2.start
+      focus: $figures.matches.2.end
+  - command: style.paragraph.apply
+    params:
+      name: Fact Figure
+  - command: text.select
+    params:
+      story: $facts.story
+      anchor: $figures.matches.3.start
+      focus: $figures.matches.3.end
+  - command: style.paragraph.apply
+    params:
+      name: Fact Figure
+  - command: text.exitToFrame
+    params: {}
+  - command: story.get
+    params:
+      id: $body.id
+    as: bodyAfter
+  - command: font.list
+    params: {}
+    as: fonts

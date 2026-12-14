@@ -286,7 +286,7 @@
     "sampleDataSection": "Datos de ejemplo",
     "sampleDataDescription": "Import the sample project, ready-made tables and guides into Getting Started.",
     "onboardingGuides": "Sample projects and guides",
-    "onboardingGuidesDescription": "Adds the Lantern Coffee sample project, the table templates or a guide under Getting Started, without replacing your files."
+    "onboardingGuidesDescription": "Añade ejemplos editables, plantillas de tablas o una guía a Getting Started sin reemplazar tus archivos."
   },
   "developer": {
     "paneTitle": "Desarrollador",

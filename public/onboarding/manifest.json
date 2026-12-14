@@ -7,32 +7,33 @@
     "folder": "Getting Started"
   },
   "images": [
-    { "asset": "logo.png", "filename": "logo.png" }
+    { "asset": "logo.png", "filename": "logo.png" },
+    { "asset": "flux.jpg", "filename": "flux.jpg" }
   ],
   "packs": [
     {
-      "id": "lantern-coffee",
-      "name": "Lantern Coffee",
-      "summary": "A sample project: one café opening, sixteen files, one for each editor.",
-      "folder": "Lantern Coffee",
+      "id": "examples",
+      "name": "Examples",
+      "summary": "Sixteen editable examples, from a revenue chart to a 3D product animation.",
+      "folder": "Examples",
       "firstRun": true,
       "files": [
-        { "asset": "project/Opening brief.md", "filename": "Opening brief.md" },
-        { "asset": "project/Launch tasks.ktable", "filename": "Launch tasks.ktable" },
-        { "asset": "project/Opening plan.kboard", "filename": "Opening plan.kboard" },
-        { "asset": "project/Loan proposal.docx", "filename": "Loan proposal.docx" },
-        { "asset": "project/First-year budget.xlsx", "filename": "First-year budget.xlsx" },
-        { "asset": "project/Opening pitch.pptx", "filename": "Opening pitch.pptx" },
-        { "asset": "project/Catering order form.pdf", "filename": "Catering order form.pdf" },
-        { "asset": "project/Landing page.html", "filename": "Landing page.html" },
-        { "asset": "project/Opening poster.psd", "filename": "Opening poster.psd" },
-        { "asset": "project/Logo.kvector", "filename": "Logo.kvector" },
-        { "asset": "project/Menu.klayout", "filename": "Menu.klayout" },
-        { "asset": "project/Ordering app.kdesign", "filename": "Ordering app.kdesign" },
-        { "asset": "project/Opening teaser.kfilm", "filename": "Opening teaser.kfilm" },
-        { "asset": "project/Logo reveal.kmotion", "filename": "Logo reveal.kmotion" },
-        { "asset": "project/Floor plan.dxf", "filename": "Floor plan.dxf" },
-        { "asset": "project/Espresso cup.kscene", "filename": "Espresso cup.kscene" }
+        { "asset": "project/Release plan.md", "filename": "Release plan.md" },
+        { "asset": "project/Sales pipeline.ktable", "filename": "Sales pipeline.ktable" },
+        { "asset": "project/Product roadmap.kboard", "filename": "Product roadmap.kboard" },
+        { "asset": "project/Quarterly report.docx", "filename": "Quarterly report.docx" },
+        { "asset": "project/Revenue and margin.xlsx", "filename": "Revenue and margin.xlsx" },
+        { "asset": "project/Seed pitch.pptx", "filename": "Seed pitch.pptx" },
+        { "asset": "project/Review notes.pdf", "filename": "Review notes.pdf" },
+        { "asset": "project/Home energy.html", "filename": "Home energy.html" },
+        { "asset": "project/Neon type.psd", "filename": "Neon type.psd" },
+        { "asset": "project/Corner bookshop.kvector", "filename": "Corner bookshop.kvector" },
+        { "asset": "project/Tideline magazine.klayout", "filename": "Tideline magazine.klayout" },
+        { "asset": "project/Sales dashboard.kdesign", "filename": "Sales dashboard.kdesign" },
+        { "asset": "project/Six places.kfilm", "filename": "Six places.kfilm" },
+        { "asset": "project/Ringed planet.kmotion", "filename": "Ringed planet.kmotion" },
+        { "asset": "project/Apartment plan.dxf", "filename": "Apartment plan.dxf" },
+        { "asset": "project/FLUX recorder.kscene", "filename": "FLUX recorder.kscene" }
       ]
     },
     {

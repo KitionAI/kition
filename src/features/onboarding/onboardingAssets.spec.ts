@@ -9,22 +9,22 @@ type PackFile = { asset: string; filename: string }
 type Pack = { id: string; name: string; summary: string; folder: string; firstRun?: boolean; files: PackFile[] }
 
 const SAMPLE_PROJECT_FILES = [
-  'Opening brief.md',
-  'Launch tasks.ktable',
-  'Opening plan.kboard',
-  'Loan proposal.docx',
-  'First-year budget.xlsx',
-  'Opening pitch.pptx',
-  'Catering order form.pdf',
-  'Landing page.html',
-  'Opening poster.psd',
-  'Logo.kvector',
-  'Menu.klayout',
-  'Ordering app.kdesign',
-  'Opening teaser.kfilm',
-  'Logo reveal.kmotion',
-  'Floor plan.dxf',
-  'Espresso cup.kscene',
+  'Release plan.md',
+  'Sales pipeline.ktable',
+  'Product roadmap.kboard',
+  'Quarterly report.docx',
+  'Revenue and margin.xlsx',
+  'Seed pitch.pptx',
+  'Review notes.pdf',
+  'Home energy.html',
+  'Neon type.psd',
+  'Corner bookshop.kvector',
+  'Tideline magazine.klayout',
+  'Sales dashboard.kdesign',
+  'Six places.kfilm',
+  'Ringed planet.kmotion',
+  'Apartment plan.dxf',
+  'FLUX recorder.kscene',
 ]
 
 const TABLE_TEMPLATES: PackFile[] = [
@@ -98,14 +98,15 @@ describe('onboarding static assets', () => {
     expect(Object.keys(manifest).sort()).toEqual(['folder', 'images', 'packs', 'version', 'welcome'])
     expect(manifest.images).toEqual([
       { asset: 'logo.png', filename: 'logo.png' },
+      { asset: 'flux.jpg', filename: 'flux.jpg' },
     ])
     expect(existsSync(resolve(dir, manifest.images[0].asset))).toBe(true)
     expect(manifest.guides).toBeUndefined()
     expect(existsSync(resolve(dir, 'demos'))).toBe(false)
 
-    expect(manifest.packs.map((pack) => pack.id)).toEqual(['lantern-coffee', 'table-templates'])
-    expect(manifest.packs.map((pack) => pack.name)).toEqual(['Lantern Coffee', 'Table templates'])
-    expect(manifest.packs.map((pack) => pack.folder)).toEqual(['Lantern Coffee', 'Table templates'])
+    expect(manifest.packs.map((pack) => pack.id)).toEqual(['examples', 'table-templates'])
+    expect(manifest.packs.map((pack) => pack.name)).toEqual(['Examples', 'Table templates'])
+    expect(manifest.packs.map((pack) => pack.folder)).toEqual(['Examples', 'Table templates'])
     expect(manifest.packs.map((pack) => pack.firstRun === true)).toEqual([true, false])
     for (const pack of manifest.packs) {
       expect(Object.keys(pack).every((key) => ['id', 'name', 'summary', 'folder', 'firstRun', 'files'].includes(key))).toBe(true)
@@ -130,7 +131,7 @@ describe('onboarding static assets', () => {
         }
       }
     }
-    const html = readFileSync(resolve(dir, 'project/Landing page.html'), 'utf8')
+    const html = readFileSync(resolve(dir, 'project/Home energy.html'), 'utf8')
     expect(html.slice(0, 15).toLowerCase()).toBe('<!doctype html>')
 
     // A table template is a Table document file (a ZIP container whose content.json is the
@@ -148,6 +149,33 @@ describe('onboarding static assets', () => {
         expect(content.includes(Buffer.from('image/png'))).toBe(false)
       }
     }
+  })
+
+  it('opens the sales dashboard with a full-size frame', () => {
+    const bytes = readFileSync(resolve(dir, 'project/Sales dashboard.kdesign'))
+    const content = JSON.parse(containerEntry(bytes, 'content.json').toString('utf8'))
+    expect(Object.values(content.objects)).toContainEqual(expect.objectContaining({
+      name: 'Dashboard',
+      frame: expect.objectContaining({ width: 1440, height: 900 }),
+    }))
+  })
+
+  it('ships native projects with editable objects and a self-contained animated scene', () => {
+    for (const filename of SAMPLE_PROJECT_FILES.filter((file) => file.includes('.k'))) {
+      const bytes = readFileSync(resolve(dir, 'project', filename))
+      const content = JSON.parse(containerEntry(bytes, 'content.json').toString('utf8'))
+      expect(Object.keys(content.objects).length, filename).toBeGreaterThan(0)
+    }
+    const scene = readFileSync(resolve(dir, 'project/FLUX recorder.kscene'))
+    const content = JSON.parse(containerEntry(scene, 'content.json').toString('utf8'))
+    expect(Object.values(content.objects)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ $type: 'Channel', keys: expect.arrayContaining([expect.objectContaining({ frame: 1 })]) }),
+      expect.objectContaining({ name: 'Faceplate', kind: 'mesh' }),
+      expect.objectContaining({ kind: 'camera' }),
+    ]))
+    const references = new Set(Array.from(JSON.stringify(content).matchAll(/kition-asset:([a-f0-9]{64})/g), ([, hash]) => hash))
+    expect(references.size).toBeGreaterThan(0)
+    for (const hash of references) expect(containerEntry(scene, 'assets/' + hash).length).toBeGreaterThan(0)
   })
 
   it('keeps the first-run sample project small', () => {
@@ -172,7 +200,7 @@ describe('onboarding static assets', () => {
       folder: 'Getting Started',
     })
     const firstRun = manifest.packs.filter((pack) => pack.firstRun)
-    expect(firstRun.map((pack) => pack.folder)).toEqual(['Lantern Coffee'])
+    expect(firstRun.map((pack) => pack.folder)).toEqual(['Examples'])
     // A pack folder and a file name are one plain name each, so every file lands in
     // Getting Started/<pack folder>/<file name> and nowhere else.
     const plainName = /^[^/\\]+$/
@@ -224,16 +252,17 @@ describe('onboarding static assets', () => {
   it('ships one English welcome note that links every file of the sample project', () => {
     const english = readFileSync(resolve(dir, 'welcome.md'), 'utf8')
     expect(english.startsWith('![Kition](logo.png)')).toBe(true)
+    expect(english).toContain('](flux.jpg)')
     expect(english).toMatch(/^# Welcome to Kition/m)
     for (const filename of SAMPLE_PROJECT_FILES) {
-      expect(english).toContain(`[[Getting Started/Lantern Coffee/${filename}]]`)
+      expect(english).toContain(`[[Getting Started/Examples/${filename}]]`)
     }
     expect(english).not.toContain('Template Center')
     for (const folder of ['Projects & Planning', 'AI & Creative', 'Sales & Customer', 'Operations & Analytics']) {
       expect(english).not.toContain(`[[Getting Started/${folder}/`)
     }
     // The only table it links is the sample project's.
-    expect(english).not.toMatch(/\[\[(?!Getting Started\/Lantern Coffee\/)[^\]]*\.ktable\]\]/)
+    expect(english).not.toMatch(/\[\[(?!Getting Started\/Examples\/)[^\]]*\.ktable\]\]/)
     expect(english.toLowerCase()).not.toContain('workflow')
 
     expect(readdirSync(dir).filter((name) => /^welcome\..+\.md$/.test(name))).toEqual([])

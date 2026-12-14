@@ -1,21 +1,21 @@
 #!/usr/bin/env node
-// Builds the files of the first-run sample project (public/onboarding/project/) from
+// Builds the scripted examples in public/onboarding/project/ from
 // scripts/starter-project/<name>.yaml, with the released kits that Kition Desktop pins
-// (kits/kits.lock.json). Each file is made the way an agent makes it: `kition mcp` creates the
-// file, runs the kit's own commands on it and saves it.
+// (kits/kits.lock.json). Use --local to run the commands with the bundled editor engines.
 //
-//   node scripts/build-starter-project.mjs                 build every file
-//   node scripts/build-starter-project.mjs budget pitch    build the sources whose name starts with these
+//   node scripts/build-starter-project.mjs                 build the scripted examples
+//   node scripts/build-starter-project.mjs board table     build the sources whose name starts with these
 //   ... --out <dir>                                        write the files into <dir> instead of public/onboarding/project
 //   ... --previews <dir>                                   also write each file's rendered preview as <name>.png
+//   ... --local                                            run the recipes offline in the installed editor engines
 //   ... --keep                                             keep the temporary workspace and print its path
 //
 // A source file:
 //
 //   kit: board                          # the kit's tool prefix (`board_create`, `board_run`, ...)
-//   file: Opening plan.kboard           # the file's name in the sample project
+//   file: Product roadmap.kboard         # the file's name in the sample project
 //   size: { width: 1920, height: 1080 } # optional, for `<kit>_create`
-//   try: Add a branch "Parking" ...     # the request the welcome note suggests for this file
+//   fonts: [Inter-Variable.ttf]         # optional font files under the editor package’s fonts/ directory
 //   content: |                          # either the file's text, written as it is (Markdown, HTML) ...
 //   steps:                              # ... or the kit's commands, in order
 //     - { command: element.add, params: { ... }, as: root, on: [...], at: { ... } }
@@ -31,7 +31,7 @@ import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import YAML from 'yaml'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -202,6 +202,41 @@ function installKits(sources, env) {
   if (wanted.length) execFileSync(command, [...args, 'kit', 'install', ...wanted.map((kit) => `${kit}@${lock[kit].version}`)], { env, stdio: 'inherit' })
 }
 
+// The local recipes use the same editor commands and result references as the YAML sources.
+// Reopen the bytes before writing them so a broken package cannot replace a working example.
+async function buildLocal(source, out) {
+  const modules = JSON.parse(fs.readFileSync(path.join(repoRoot, 'kits/modules.json'), 'utf8'))
+  const spec = modules[source.kit]
+  const dir = path.join(repoRoot, 'public/kits', source.kit + '-ui')
+  const module = path.join(dir, 'engine', spec.module)
+  const sdk = await import(pathToFileURL(module + '.js').href)
+  await sdk.default({ module_or_path: fs.readFileSync(module + '_bg.wasm') })
+  for (const font of source.fonts ?? []) sdk.addFont(fs.readFileSync(path.join(dir, 'fonts', font)))
+  const Document = sdk[spec.class]
+  const doc = Document.create(source.file, source.size.width, source.size.height)
+  const results = {}
+  try {
+    for (const step of source.steps) {
+      if (step.on || step.at) throw new Error('Use MCP for steps with targets or scopes')
+      const response = doc.execute(step.command, JSON.stringify(resolve(step.params ?? {}, results)))
+      if (step.as) results[step.as] = JSON.parse(response)
+    }
+    const bytes = doc.save(source.file)
+    const reopened = Document.open(source.file, bytes)
+    try {
+      const errors = JSON.parse(reopened.check()).diagnostics.filter((item) => item.severity === 'error')
+      if (errors.length) throw new Error(JSON.stringify(errors))
+    } finally {
+      reopened.free()
+    }
+    fs.mkdirSync(out, { recursive: true })
+    fs.writeFileSync(path.join(out, source.file), bytes)
+    console.log(source.file, bytes.length)
+  } finally {
+    doc.free()
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2)
   const option = (flag) => {
@@ -213,6 +248,12 @@ async function main() {
   const filters = args.filter((arg, index) => !arg.startsWith('--') && !['--out', '--previews'].includes(args[index - 1]))
   const sources = loadSources(filters)
   if (!sources.length) throw new Error(`no source in scripts/starter-project matches ${filters.join(', ')}`)
+
+  if (args.includes('--local')) {
+    if (previews || args.includes('--keep')) throw new Error('--previews and --keep require MCP')
+    for (const source of sources) await buildLocal(source, out)
+    return
+  }
 
   const env = { ...process.env, KITION_HOME: process.env.KITION_HOME ?? path.join(os.tmpdir(), 'kition-starter-project-home') }
   installKits(sources, env)

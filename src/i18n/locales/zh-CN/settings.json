@@ -286,7 +286,7 @@
     "sampleDataSection": "示例数据",
     "sampleDataDescription": "将示例项目、现成的表格和指南导入到 Getting Started。",
     "onboardingGuides": "示例项目与指南",
-    "onboardingGuidesDescription": "在 Getting Started 下添加 Lantern Coffee 示例项目、表格模板或指南，不会替换你的文件。"
+    "onboardingGuidesDescription": "将可编辑示例、表格模板或指南添加到 Getting Started，已有文件会保留。"
   },
   "developer": {
     "paneTitle": "开发者",

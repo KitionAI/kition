@@ -1,0 +1,190 @@
+kit: film
+file: Six places.kfilm
+size:
+  width: 1280
+  height: 720
+steps:
+  - command: file.openDemoProject
+  - command: project.delete
+    params:
+      items:
+        - 21
+        - 27
+  - command: sequence.new
+    params:
+      name: Summer Recap
+      width: 1280
+      height: 720
+      fps: 24
+      video: 2
+      audio: 1
+    as: sequence
+  - command: timeline.place
+    params:
+      item: 11
+      track: A1
+      duration: 5080320000000
+      time:
+        seconds: 0
+    as: score
+  - command: marker.add
+    params:
+      target: program
+      name: Bar 1
+      color: mango
+      time:
+        seconds: 0
+  - command: marker.add
+    params:
+      target: program
+      name: Bar 2
+      color: mango
+      time:
+        seconds: 2
+  - command: marker.add
+    params:
+      target: program
+      name: Bar 3
+      color: mango
+      time:
+        seconds: 4
+  - command: marker.add
+    params:
+      target: program
+      name: Bar 4
+      color: mango
+      time:
+        seconds: 6
+  - command: marker.add
+    params:
+      target: program
+      name: Bar 5
+      color: mango
+      time:
+        seconds: 8
+  - command: marker.add
+    params:
+      target: program
+      name: Bar 6
+      color: mango
+      time:
+        seconds: 10
+  - command: marker.add
+    params:
+      target: program
+      name: End
+      color: rose
+      time:
+        seconds: 12
+  - command: timeline.place
+    params:
+      item: 5
+      track: V1
+      sourceIn: 762048000000
+      duration: 508032000000
+      audio: false
+      time:
+        seconds: 0
+    as: ocean
+  - command: timeline.place
+    params:
+      item: 8
+      track: V1
+      sourceIn: 254016000000
+      duration: 508032000000
+      audio: false
+      snap: markers
+      time:
+        seconds: 2.08
+    as: desert
+  - command: timeline.place
+    params:
+      item: 9
+      track: V1
+      sourceIn: 508032000000
+      duration: 508032000000
+      audio: false
+      snap: markers
+      time:
+        seconds: 3.92
+    as: forest
+  - command: timeline.place
+    params:
+      item: 7
+      track: V1
+      sourceIn: 1016064000000
+      duration: 508032000000
+      audio: false
+      snap: markers
+      time:
+        seconds: 6.1
+    as: city
+  - command: timeline.place
+    params:
+      item: 10
+      track: V1
+      duration: 508032000000
+      audio: false
+      snap: markers
+      time:
+        seconds: 7.95
+    as: neon
+  - command: timeline.place
+    params:
+      item: 6
+      track: V1
+      sourceIn: 1016064000000
+      duration: 508032000000
+      audio: false
+      snap: markers
+      time:
+        seconds: 10.05
+    as: aurora
+  - command: timeline.razor
+    params:
+      time: 3048192000000
+      track: A1
+    as: cut
+  - command: edit.delete
+    params:
+      clips: $cut.clips
+  - command: graphics.newText
+    params:
+      text: ONE SUMMER
+      position:
+        - 640
+        - 328
+      track: 1
+      time: 2540160000000
+      fontSize: 36
+      duration:
+        seconds: 2
+    as: card
+  - command: graphics.set
+    params:
+      clip: $card.clip
+      props:
+        fontStyle: Bold
+        align: center
+        tracking: 500
+        fillColor:
+          rgb: "#9ff3d9"
+  - command: graphics.newText
+    params:
+      clip: $card.clip
+      text: Six Places
+      position:
+        - 640
+        - 425
+      fontSize: 104
+    as: headline
+  - command: graphics.set
+    params:
+      clip: $card.clip
+      layer: $headline.layer
+      props:
+        fontStyle: Bold
+        align: center
+        fillColor:
+          rgb: "#ffffff"
+        shadow: true
