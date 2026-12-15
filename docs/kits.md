@@ -1123,16 +1123,22 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   root, skipping `test:ci`, `test:ci:full` and scripts that only chain other scripts), `build`
   (the engine and `pnpm build`, shared as the artifact `engine`), `rust` (fmt, clippy
   `--keep-going` and `cargo test --workspace --no-fail-fast`, each run to the end so one run
-  reports every failure, then the kit's `cargo xtask ci` when they pass), and the test jobs. The
+  reports every failure, then the kit's `cargo xtask ci` when they pass), `vocabulary`
+  (kition-sdk's `tools/vocabulary.mjs --kits <kit> --check` against the known findings of
+  kition-sdk's `main`, `tools/vocabulary-known.json`: a stored field, command parameter or read
+  output that breaks the kits' one vocabulary and is not known fails it; Node only, normally
+  over before the test jobs start; rules that compare kits run in kition-sdk's nightly
+  vocabulary workflow), and the test jobs. The
   checkout (`.github/actions/kit-checkout`) puts kition-sdk, kition-tessera and kition-fonts
   next to the kit, as the kits' scripts expect (Cargo reads kition-sdk through git; the editor's
   `@kition/*` packages come from npm through the kit's lockfile). The test jobs set
   `PLAYWRIGHT_NO_UA_PLATFORM=1`: otherwise Playwright's WebKit reports a Mac `navigator.platform`
   on Linux and editors expect Cmd shortcuts where the tests press Ctrl.
 - **Text-only path**: a push to `ci/**` or a pull request whose every changed file (against the
-  merge base with `main`) is on the text-only list skips `build`, `rust` and the tests; a
-  `Text only` job checks instead that the files are UTF-8 text and that `git diff --check` is
-  clean (no conflict markers, no trailing whitespace), and the run ends green in about a minute.
+  merge base with `main`) is on the text-only list skips `build`, `rust`, `vocabulary` and the
+  tests; a `Text only` job checks instead that the files are UTF-8 text and that
+  `git diff --check` is clean (no conflict markers, no trailing whitespace), and the run ends
+  green in about a minute.
   The list lives in one place, `scripts/kit-ci-plan.mjs` (`isTextOnlyPath`, with its tests):
   Markdown at the root, directly in `.github/` and under `docs/`, except `docs/attribution.md`,
   `docs/parity/`, `docs/features/`, `generated/` and test-like folders (`cases`, `conformance`,

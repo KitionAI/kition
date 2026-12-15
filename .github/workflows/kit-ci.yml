@@ -11,6 +11,12 @@ name: Kit CI
 #   artifact `engine`.
 # - rust: fmt, clippy and `cargo test --workspace`, each run to the end so one run reports every
 #   failure; then, when they pass, the kit's `cargo xtask ci` (its layer, wasm and asset checks).
+# - vocabulary: kition-sdk's tools/vocabulary.mjs on this kit alone (`--kits <kit> --check`), with
+#   the known findings of kition-sdk's main (tools/vocabulary-known.json): it fails on a stored
+#   field, command parameter or read output that breaks the kits' one vocabulary and is not known
+#   yet. Node only and short: it runs beside build and rust and is normally over before the test
+#   jobs (which wait for build) start, so the run's peak stays 8 jobs. Rules that compare kits
+#   (S1, C1) need the other kits: kition-sdk's nightly vocabulary run checks those.
 # - test: one job per test script, at most `max_parallel` at once (6 unless the kit's
 #   .github/kit-ci.json says otherwise), so a kit's run holds at most 8 of the organization's
 #   concurrent jobs. A failed job uploads its test-results, playwright-report and runner
@@ -20,7 +26,8 @@ name: Kit CI
 # Text-only path: a push to ci/** or a pull request whose files, against the merge base with main,
 # are all on the text-only list in scripts/kit-ci-plan.mjs (Markdown at the root, directly in
 # .github/ and under docs/ outside attribution.md, parity/ and features/; .claude/; LICENSE* and
-# NOTICE* at the root; .github/CODEOWNERS and .github/ISSUE_TEMPLATE/) skips build, rust and test.
+# NOTICE* at the root; .github/CODEOWNERS and .github/ISSUE_TEMPLATE/) skips build, rust, test and
+# vocabulary.
 # The `Text only` job checks the files instead (UTF-8 text, `git diff --check`) and the run ends
 # green in about a minute. An empty change, any other file (a case's .yaml, a comment in a .rs),
 # the nightly run and a run started by hand (`scripts/kit-ci.sh push <kit> --full`) take the full run.
@@ -231,6 +238,65 @@ jobs:
           set -euo pipefail
           git -C "kition-$KIT" fetch --quiet --no-tags --depth=1 origin "$BASE" "$HEAD_SHA"
           node kition/scripts/kit-ci-plan.mjs "kition-$KIT" --check-text --base "$BASE" --head "$HEAD_SHA" --summary "$GITHUB_STEP_SUMMARY"
+
+  # A text-only change cannot touch what the tool reads (JSON and model files), so it skips this.
+  vocabulary:
+    name: Vocabulary
+    needs: plan
+    if: needs.plan.outputs.text_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      # Only the files the tool reads: the stored model and the command catalogues the kit keeps
+      # beside its engine (the same list as kition-sdk's vocabulary workflow).
+      - name: Check out the kit
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ inputs.repository || github.repository }}
+          ref: ${{ inputs.ref }}
+          path: kition-${{ inputs.kit }}
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            **/model/schema.json
+            /bindings/wasm/agent-commands.json
+            /bindings/wasm/src/commands.json
+            /bindings/wasm/src/param_types.json
+            /bindings/wasm/src/outputs.json
+            /agent/commands.json
+
+      # The tool, its vocabulary and known findings, the shared types and the generated command
+      # catalogues (packages/script/kits), at main; the root's files (published-kits.json) come
+      # with every sparse checkout.
+      - name: Check out kition-sdk
+        uses: actions/checkout@v7
+        with:
+          repository: KitionAI/kition-sdk
+          ref: main
+          path: kition-sdk
+          sparse-checkout: |
+            tools
+            schemas
+            packages/script/kits
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.1'
+
+      # Exits 1 on a finding not in kition-sdk's tools/vocabulary-known.json; the log's last lines
+      # name each one with the name or unit to use. Until kition-sdk has that list, it only warns.
+      # The tool reads the date of the kit commit a generated catalogue names; a commit outside
+      # the sparse, shallow checkout is left undated instead of fetched.
+      - name: No new vocabulary finding
+        env:
+          GIT_NO_LAZY_FETCH: '1'
+        run: |
+          set -euo pipefail
+          if [ ! -f kition-sdk/tools/vocabulary-known.json ]; then
+            echo "::warning::kition-sdk main has no tools/vocabulary-known.json yet: vocabulary check skipped"
+            exit 0
+          fi
+          node kition-sdk/tools/vocabulary.mjs --root "$GITHUB_WORKSPACE" --kits "$KIT" --check
 
   build:
     name: Build
