@@ -7,8 +7,7 @@ steps:
   - command: comp.settings
     params:
       name: Outer Worlds
-      duration:
-        seconds: 6
+      duration: 1524096000000
       frameRate: 30
   - command: layer.newSolid
     params:
@@ -101,15 +100,13 @@ steps:
     params:
       layer: $planet.layer
       path: transform/rotationY
-      time:
-        seconds: 0
+      time: 0
       value: 0
   - command: prop.addKey
     params:
       layer: $planet.layer
       path: transform/rotationY
-      time:
-        seconds: 6
+      time: 1524096000000
       value: 40
   - command: layer.newLight
     params:
@@ -153,8 +150,7 @@ steps:
     params:
       layer: $title.layer
       preset: blurSlide
-      start:
-        seconds: 0.5
+      start: 127008000000
   - command: layer.newText
     params:
       text: EPISODE ONE  ·  THE GAS GIANTS
@@ -174,8 +170,7 @@ steps:
       layer: $sub.layer
       preset: blurSlide
       variant: subtitle
-      start:
-        seconds: 1.1
+      start: 279417600000
   - command: layer.style.add
     params:
       layers:
