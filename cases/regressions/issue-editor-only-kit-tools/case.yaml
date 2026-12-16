@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-editor-only-kit-tools
+feature: kition.agent.kit-adaptation
+intent: >-
+  Kition Desktop ships every kit's editor and no headless executable, so it offered the agent no
+  kit tool while its prompt still named them: slide_inspect on an open .pptx answered that the
+  tool is not available in this turn. The runtime now says it shows kits in editors
+  (KitManager::with_editors): a kit without its executable offers the tools its open editor runs
+  through the Kit AI bridge (not create), a call on a file no editor has open answers not-open
+  naming the file and the kit's editor, and the prompt names only the kit tools the turn offers.
+layer: gate
+source:
+  kind: issue
+  from: Kition Desktop 0.2.3 on Windows with local models (tool `slide_inspect` is not available in this turn)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-agent, filter: offers_a_kits_editor_tools_when_the_runtime_shows_kits_in_editors }
+  - cargo-test: { package: kition-agent, filter: names_no_kit_tool_the_turn_does_not_offer }
+  - cargo-test: { package: kition-kits, test: editor_only }
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-16"

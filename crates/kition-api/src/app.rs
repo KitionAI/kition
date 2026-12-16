@@ -94,7 +94,10 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
                 .map(|(_, path)| path)
                 .collect(),
         },
-    );
+    )
+    // Kition Desktop shows every kit in its editor (the kit packages it ships) and ships no
+    // headless executable: the agent's kit tools reach a file through its open editor.
+    .with_editors();
     write_token_file(&config, &upload_dir, workspace_dir.as_deref())?;
     Ok(Deps {
         kits,

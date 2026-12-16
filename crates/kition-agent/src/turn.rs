@@ -262,7 +262,8 @@ async fn assemble_turn(
         extra: Value::Null,
     };
     let providers = providers::providers(run, &Arc::new(facts), factory).await;
-    let assembly = assemble(&prompts::system_prompt(&run.language), &providers, &scene).await?;
+    let system = prompts::system_prompt(&run.language, &crate::tools::kits::offered(run));
+    let assembly = assemble(&system, &providers, &scene).await?;
     let names: Vec<String> = assembly
         .tools
         .specs()

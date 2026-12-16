@@ -49,7 +49,13 @@ message per event: `kit/documents`, `kit/call`, `kit/preview`) and answers
 with `POST /v1/kits/bridge?session=` (and sends `kit.changed`). `KitFrame`
 forwards it to the kit's editor as `ai/*` (`kition/kitBridge.ts`; runtime
 side `crates/kition-kits/src/bridge.rs`). With
-no window open on the file, the agent uses the headless kit as before.
+no window open on the file, the agent uses the headless kit as before. Kition
+Desktop ships every kit's editor and no headless executable, so its runtime says
+it shows kits in editors (`KitManager::with_editors`, `crates/kition-api/src/app.rs`):
+a kit without its executable offers the tools its open editor runs (all but
+`<prefix>_create` and Motion's media tool), a call on a file no editor has open
+answers `not-open` and asks the person to open the file, and the agent's prompt
+names only the kit tools the turn offers.
 
 The same kit tools serve other harnesses as an MCP server: kition-sdk `crates/kition-kits`
 (`tools.rs`, `mcp.rs`, copied here by `scripts/sync-kit-host.mjs`) with `POST /v1/mcp/kits` on
@@ -525,7 +531,9 @@ build menu tabs).
   (`@kition/sdk/sync`), the object model (`@kition/sdk/script`) and the
   extension host (`@kition/sdk/extensions`). `node scripts/sync-kit-host.mjs`
   copies from a kition-sdk checkout what no npm package ships, and
-  `pnpm check:kit-host` fails when those copies drift: kition-sdk's `kit.json`
+  `pnpm check:kit-host` fails when those copies drift (it copies a fixed
+  kition-sdk revision, plus the later kition-sdk commits it lists as patches
+  in `scripts/kit-host-backports/`): kition-sdk's `kit.json`
   schema into `contracts/kit/kit.schema.json`, which the conformance suite
   checks manifests against, the other schemas of `contracts/kit/`, the
   Rust crates (`crates/kition-kdm`, the Kit Process Protocol's host side,

@@ -429,6 +429,10 @@ pub(crate) struct Inner {
     /// Whether an agent's draft of a file no editor has open lives headless (`drafts.rs`):
     /// `kition-kits-mcp` turns it on; Kition keeps drafts in the person's open editor.
     headless_drafts: AtomicBool,
+    /// Whether the host shows kits in editors whose documents the agent reaches through the Kit AI
+    /// bridge (Kition Desktop): a kit without its headless executable still offers the agent the
+    /// tools that run on an open editor ([`KitManager::with_editors`]).
+    editors: AtomicBool,
     /// Whether kits run under the platform's sandbox (`kition_kit_host::sandbox`, host H14):
     /// `kition-kits-mcp --sandbox` and `kition-kits serve --sandbox` turn it on.
     sandbox: AtomicBool,
@@ -486,6 +490,7 @@ impl KitManager {
                 bridge: Arc::default(),
                 described: Mutex::default(),
                 headless_drafts: AtomicBool::new(false),
+                editors: AtomicBool::new(false),
                 sandbox: AtomicBool::new(false),
                 limits: Mutex::new(crate::control::Limits::default()),
                 draft_documents: tokio::sync::Mutex::default(),
@@ -503,6 +508,27 @@ impl KitManager {
     pub fn with_headless_drafts(self) -> Self {
         self.inner.headless_drafts.store(true, Ordering::Relaxed);
         self
+    }
+
+    /// Says the host shows every kit it knows in an editor (Kition Desktop ships each kit's editor
+    /// package): the agent's tools of a kit whose headless executable is not here are offered too,
+    /// those that run on a file open in its editor through the Kit AI bridge (`tools::installed`);
+    /// such a call on a file no editor has open answers that the file must be open in its editor.
+    /// A host without a renderer (`kition mcp`, `kition-kits serve`) does not set it.
+    #[must_use]
+    pub fn with_editors(self) -> Self {
+        self.inner.editors.store(true, Ordering::Relaxed);
+        self
+    }
+
+    /// Whether the host shows kits in editors ([`KitManager::with_editors`]).
+    pub fn editors(&self) -> bool {
+        self.inner.editors.load(Ordering::Relaxed)
+    }
+
+    /// Whether the headless executable of the kit `kit_id` is here (its [`KitStatus::installed`]).
+    pub fn has_executable(&self, kit_id: &str) -> bool {
+        self.kits().iter().any(|(kit, binary)| kit.id == kit_id && binary.as_deref().is_some_and(Path::is_file))
     }
 
     /// Keeps at most `entries` journal entries and `objects` objects of their change sets per

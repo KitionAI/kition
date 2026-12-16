@@ -34,10 +34,11 @@ pub fn tool_defs() -> Vec<ToolDef> {
         .collect()
 }
 
-/// The kit tools to leave out this turn: those of kits not installed in this runtime.
-pub fn unavailable(run: &Run) -> Vec<String> {
-    let installed: Vec<String> = run
-        .agent
+/// The kit tools offered this turn: those of the kits installed in this runtime, and, when the
+/// runtime shows kits in editors (`KitManager::with_editors`, Kition Desktop), those of every kit
+/// that run on a file open in its editor.
+pub fn offered(run: &Run) -> Vec<String> {
+    run.agent
         .kits()
         .map(|kits| {
             kit_tools::installed(kits)
@@ -45,11 +46,16 @@ pub fn unavailable(run: &Run) -> Vec<String> {
                 .map(|spec| spec.name)
                 .collect()
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// The kit tools to leave out this turn: those [`offered`] does not name.
+pub fn unavailable(run: &Run) -> Vec<String> {
+    let offered = offered(run);
     tool_defs()
         .into_iter()
         .map(|tool| tool.name)
-        .filter(|name| !installed.iter().any(|installed| installed == name))
+        .filter(|name| !offered.iter().any(|offered| offered == name))
         .collect()
 }
 

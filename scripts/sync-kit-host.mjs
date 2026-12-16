@@ -24,12 +24,21 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // sources and protocol schemas are those of bef6e5c, which @kitionstage/sdk@0.2.0-stage.23 was built
 // from, but for one test of kition-kit that now builds on Windows.
 const revision = '8f430056b1e5d378ca5fa214493907824d5500a8'
+// Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision
+// (whose kition-kits needs crates this script does not copy yet, such as kition-office-core). Each
+// patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
+// `revision`'s sources; they are applied in this order before anything is copied.
+const backports = [
+  // KitManager::with_editors: a kit without its headless executable offers its editor's tools.
+  '95448eaa-editor-only-kit-tools.patch',
+]
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
   process.on('exit', () => fs.rmSync(sdk, { recursive: true, force: true }))
   const archive = execFileSync('git', ['archive', revision, 'crates', 'schemas', 'examples/extensions/title-case', 'cases/regressions/issue-live-plan-state/steps.json', '.clippy.toml', '.rustfmt.toml'], { cwd: checkout, maxBuffer: 64 << 20 })
   execFileSync('tar', ['-x', '-C', sdk], { input: archive })
+  for (const name of backports) execFileSync('git', ['apply', path.join(repo, 'scripts', 'kit-host-backports', name)], { cwd: sdk })
 }
 const header = (source) => `// Copied from kition-sdk ${source} by scripts/sync-kit-host.mjs; change it there, not here.\n`
 // Kition denies unwrap and expect in its own code; kition-sdk does not, and its copied crates

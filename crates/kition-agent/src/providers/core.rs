@@ -68,7 +68,10 @@ impl CoreProvider {
             run: run.clone(),
             facts: facts.clone(),
             factory: factory.clone(),
-            recent_images: prompts::recent_images(&facts.recent_images),
+            recent_images: prompts::recent_images(
+                &facts.recent_images,
+                &crate::tools::kits::offered(run),
+            ),
         }
     }
 }
@@ -80,9 +83,11 @@ impl Provider for CoreProvider {
 
     fn prompt(&self, scene: &TurnScene) -> Vec<String> {
         let run = &self.run;
+        // The kit tools this turn offers: the prompt names no other.
+        let offered = crate::tools::kits::offered(run);
         let mut sections = Vec::new();
         if !scene.active_path.is_empty() {
-            sections.push(prompts::linked_document(&scene.active_path));
+            sections.push(prompts::linked_document(&scene.active_path, &offered));
         }
         sections.push(attachments::prompt_block(&run.attachments));
         sections.push(self.recent_images.clone());
@@ -93,7 +98,7 @@ impl Provider for CoreProvider {
         if let Some(mode) = prompts::kit_edit_mode(&run.kit_edit_mode) {
             sections.push(mode.to_owned());
         }
-        sections.push(prompts::general_lines().join("\n"));
+        sections.push(prompts::general_lines(&offered).join("\n"));
         sections.push(self.facts.prompt_context.trim().to_owned());
         sections
     }
@@ -209,7 +214,10 @@ mod tests {
         });
         let provider = CoreProvider::load(&run, &facts, &factory()).await;
         let prompt = provider.prompt(&scene(&run));
-        assert_eq!(prompt[0], prompts::linked_document("Notes/a.md"));
+        assert_eq!(
+            prompt[0],
+            prompts::linked_document("Notes/a.md", &crate::tools::kits::offered(&run))
+        );
         assert_eq!(prompt.last().map(String::as_str), Some("From the client."));
         assert!(!prompt.join("\n").contains("Available tools:"));
     }

@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-12-13"
+updated: "2026-12-16"
 gate_budget_s: 600
 features:
   - id: kition.platform.open-with
@@ -78,12 +78,19 @@ features:
       - scripts/check-kit-module.mjs
       - scripts/lib/kitParameterSchema.mjs
       - scripts/lib/kitParameterSchema.spec.ts
+      - crates/kition-api/src/app.rs
+      - crates/kition-agent/src/tools/kits.rs
+      - crates/kition-agent/src/providers/kits.rs
+      - crates/kition-agent/src/prompts.rs
+      - crates/kition-kits/tests/editor_only.rs
+      - scripts/kit-host-backports/**
     cases:
       - kition.agent.kit-adaptation/layout
       - kition.agent.kit-adaptation/note
       - kition.agent.kit-adaptation/all-kits
       - regressions/issue-agent-file-schema
       - regressions/issue-inspect-editor-state
+      - regressions/issue-editor-only-kit-tools
     since: "2026-10-31"
   - id: kition.kits.html-preview
     title: HTML previews run canvas interactions after the edited source is ready

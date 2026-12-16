@@ -133,8 +133,9 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
         (decode(export, first_result(&answer))?, true, true)
     } else if let Some(document) = live(kits, kit, &path).await {
         // A saved movie can be encoded by the native kit. Preserve the composition selected in the
-        // editor, including when the file contains several. Drafts and unsaved edits stay live.
-        let native = if kit.id == "kit.motion" && matches!(format.as_str(), "mp4" | "webm") && !document.dirty {
+        // editor, including when the file contains several. Drafts and unsaved edits stay live, and
+        // so does every export of a kit whose headless executable is not here.
+        let native = if kit.id == "kit.motion" && matches!(format.as_str(), "mp4" | "webm") && !document.dirty && kits.has_executable(kit.id) {
             let view = kits.open(Caller::Agent, &path).await?;
             if view.dirty || view.conflict {
                 None

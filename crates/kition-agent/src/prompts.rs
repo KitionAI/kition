@@ -12,7 +12,17 @@ pub(crate) fn kit_guidance() -> String {
         .collect()
 }
 
-pub fn system_prompt(language: &str) -> String {
+/// Whether the Note kit's tools to edit a note (`note_run`, `note_commands`) are among this turn's
+/// `offered` kit tools: the prompt names them only then.
+fn note_tools(offered: &[String]) -> bool {
+    ["note_run", "note_commands"]
+        .iter()
+        .all(|tool| offered.iter().any(|name| name == tool))
+}
+
+/// The system prompt; it names a kit tool only when `offered` (this turn's kit tools) has it.
+pub fn system_prompt(language: &str, offered: &[String]) -> String {
+    let notes = note_tools(offered);
     let language = match language.trim() {
         "" => "English",
         language => language,
@@ -21,10 +31,18 @@ pub fn system_prompt(language: &str) -> String {
         "You are the built-in agent inside the Kition document system.",
         "Respond directly and structurally, and prefer output that can be saved as Markdown.",
         &format!("When the user asks for an article, plan, summary, report, Word document, Excel workbook, or Markdown document, produce complete Markdown first. Generic Agent tools do not create DOCX or XLSX files.{}", kit_guidance()),
-        "If the user wants to continue editing an existing note (a `.md` file), insert paragraphs, improve it, or rewrite it, read it first and change it with note_run (find its commands with note_commands); the person reviews the change as a draft. Other text files (`.txt`) are overwritten with document_write.",
+        if notes {
+            "If the user wants to continue editing an existing note (a `.md` file), insert paragraphs, improve it, or rewrite it, read it first and change it with note_run (find its commands with note_commands); the person reviews the change as a draft. Other text files (`.txt`) are overwritten with document_write."
+        } else {
+            "If the user wants to continue editing an existing text file (`.md` or `.txt`), read it first and then overwrite the same path with document_write."
+        },
         "If the user asks to place \"these images / previous images / existing images\" into a document, reuse the recent image artifacts already saved by the system (Markdown image links).",
         "When inserting images into Markdown, use Kition workspace-relative paths such as `![Title](<Ideas/assets/image.png>)`; do not use demo-only paths like `../images/...`.",
-        "If the current model supports tool calling, prefer note_run for iterative updates to an existing note. Use artifact_write only for Markdown, plain text, or standalone HTML create/save-as flows. Do not create DOCX or XLSX files. PPTX files are made and edited through the Slide kit.",
+        if notes {
+            "If the current model supports tool calling, prefer note_run for iterative updates to an existing note. Use artifact_write only for Markdown, plain text, or standalone HTML create/save-as flows. Do not create DOCX or XLSX files. PPTX files are made and edited through the Slide kit."
+        } else {
+            "Use artifact_write only for Markdown, plain text, or standalone HTML create/save-as flows. Do not create DOCX or XLSX files. PPTX files are made and edited through the Slide kit."
+        },
         "If the user asks for Excel output, prefer a Markdown table. If there is no explicit table, organize the content into headings, key points, and action items that can be converted into a table.",
         "If tool results contain web or document sources, include a `Sources` section at the end of the reply.",
         "When the user explicitly asks to run a command, you may use exec_command for controlled commands inside the document workspace and explain the output to the user.",
@@ -34,8 +52,9 @@ pub fn system_prompt(language: &str) -> String {
     .join("\n")
 }
 
-pub fn linked_document(path: &str) -> String {
-    if let Some(prompt) = crate::tools::kits::linked_file_prompt(path) {
+/// The linked file's block; it names only the kit tools in `offered` (this turn's kit tools).
+pub fn linked_document(path: &str, offered: &[String]) -> String {
+    if let Some(prompt) = crate::tools::kits::linked_file_prompt(path, offered) {
         return prompt;
     }
     [
@@ -85,8 +104,13 @@ pub fn pane(pane: &str) -> &'static [&'static str] {
 }
 
 /// How to use the native tools, whichever are offered and whatever the
-/// pane.
-pub(crate) fn general_lines() -> Vec<String> {
+/// pane; a kit tool is named only when `offered` (this turn's kit tools) has it.
+pub(crate) fn general_lines(offered: &[String]) -> Vec<String> {
+    let edit = if note_tools(offered) {
+        "When the user wants to continue editing, extend, or improve the current/linked note, read it first with document_read and then change it with note_run (find its commands with note_commands). A plain text file (`.txt`) is overwritten with document_write; use apply_patch only for small localized edits to text files that are not notes, whose exact old text appears in a complete recent read."
+    } else {
+        "When the user wants to continue editing, extend, or improve the current/linked text file (`.md` or `.txt`), read it first with document_read and then overwrite it with document_write; use apply_patch only for small localized edits whose exact old text appears in a complete recent read."
+    };
     vec![
         "You can use Kition native tools to complete the task. Tool calls are executed by the backend and shown in the execution trace.".to_owned(),
         "Prefer document_read/document_search for document context and web_search/web_fetch for web sources. In Responses/Codex models, web_search is hosted model-side search and does not need a third-party search key.".to_owned(),
@@ -94,7 +118,7 @@ pub(crate) fn general_lines() -> Vec<String> {
         "Before finishing a complex local-source task, verify that you found the relevant entry points, read the key definitions and consumers, checked adjacent tests/configuration/documentation when applicable, and can support important conclusions with source:// paths and line numbers. Use source_git_* only when status, chronology, ownership, or version history is material to the task.".to_owned(),
         "Never pass source:// paths or their host paths to document tools, filesystem tools, shell tools, or write tools. Local analysis folders are read-only evidence; generated files must still be written to the current Kition workspace.".to_owned(),
         "If the user already provided concrete URLs, call web_fetch on those URLs directly before re-searching with web_search.".to_owned(),
-        "When the user wants to continue editing, extend, or improve the current/linked note, read it first with document_read and then change it with note_run (find its commands with note_commands). A plain text file (`.txt`) is overwritten with document_write; use apply_patch only for small localized edits to text files that are not notes, whose exact old text appears in a complete recent read. Never build a whole-document exact-match patch from truncated or incomplete content. If a write tool fails, inspect the latest state and retry before finishing.".to_owned(),
+        format!("{edit} Never build a whole-document exact-match patch from truncated or incomplete content. If a write tool fails, inspect the latest state and retry before finishing."),
         "When inserting images into Markdown, use the workspace-relative path returned by artifacts, or a path relative to the current document directory. Do not use demo-only paths like `../images`.".to_owned(),
         format!("When the user asks for a deliverable file, use `.md` for long-form readable text and `.html` for standalone reports or dashboards.{}", kit_guidance()),
         "Do not create or register `.docx`, `.xlsx`, or `.pptx` files with artifact_write, exec_command, or register_artifact. Slides are made and edited through the Slide kit's tools.".to_owned(),
@@ -107,16 +131,18 @@ pub(crate) fn general_lines() -> Vec<String> {
 }
 
 /// The prompt block naming the session's recent images (`paths`, oldest
-/// first).
-pub fn recent_images(paths: &[String]) -> String {
+/// first); it names `note_run` only when `offered` (this turn's kit tools) has it.
+pub fn recent_images(paths: &[String], offered: &[String]) -> String {
     if paths.is_empty() {
         return String::new();
     }
     let mut lines = vec![
         "These are the most recently saved images. When the user says \"these images / previous images / existing images\", they are referring to these files.".to_owned(),
-        "If the user asks to place these images into the current note, insert the Markdown image links below with note_run (`text.insert`).".to_owned(),
-        "Do not rewrite image paths into `../images/...`; prefer the workspace-relative paths provided below inside Kition documents.".to_owned(),
     ];
+    if note_tools(offered) {
+        lines.push("If the user asks to place these images into the current note, insert the Markdown image links below with note_run (`text.insert`).".to_owned());
+    }
+    lines.push("Do not rewrite image paths into `../images/...`; prefer the workspace-relative paths provided below inside Kition documents.".to_owned());
     for (index, path) in paths.iter().enumerate() {
         let title = std::path::Path::new(path)
             .file_stem()
@@ -152,16 +178,25 @@ pub fn title_from(content: &str, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
 
+    /// Every kit tool, as a turn that offers them all.
+    fn every_kit_tool() -> Vec<String> {
+        crate::tools::kits::tool_defs()
+            .into_iter()
+            .map(|tool| tool.name)
+            .collect()
+    }
+
     #[test]
     fn layered_images_get_the_photo_tools() {
         kition_kits::definitions::fixture_kits();
-        let photo = linked_document("art/Cover.PSD");
+        let every = every_kit_tool();
+        let photo = linked_document("art/Cover.PSD", &every);
         assert!(
             photo.contains("photo_inspect") && photo.contains("photo_run"),
             "{photo}"
         );
         assert!(!photo.contains("overwrite the same path with document_write"));
-        let note = linked_document("notes/plan.md");
+        let note = linked_document("notes/plan.md", &every);
         assert!(
             note.contains("note_run") && note.contains("text.insert"),
             "{note}"
@@ -171,16 +206,52 @@ mod tests {
             "{note}"
         );
         assert!(
-            linked_document("notes/plan.txt")
+            linked_document("notes/plan.txt", &every)
                 .contains("overwrite the same path with document_write")
         );
     }
 
     use super::*;
 
+    /// The prompt names a kit tool only when the turn offers it (regressions/
+    /// issue-editor-only-kit-tools).
+    #[test]
+    fn names_no_kit_tool_the_turn_does_not_offer() {
+        kition_kits::definitions::fixture_kits();
+        let every = every_kit_tool();
+        let images = ["Ideas/assets/a.png".to_owned()];
+        let paths = [
+            "notes/plan.md",
+            "talks/Launch.pptx",
+            "art/Cover.psd",
+            "letters/Hello.docx",
+        ];
+        let prompt = |offered: &[String]| {
+            let mut text = vec![
+                system_prompt("English", offered),
+                general_lines(offered).join("\n"),
+                recent_images(&images, offered),
+            ];
+            text.extend(paths.iter().map(|path| linked_document(path, offered)));
+            text.join("\n")
+        };
+        let none = prompt(&[]);
+        for tool in &every {
+            assert!(
+                !none.contains(tool.as_str()),
+                "{tool} is named but not offered"
+            );
+        }
+        let all = prompt(&every);
+        assert!(
+            all.contains("note_run") && all.contains("slide_run"),
+            "{all}"
+        );
+    }
+
     #[test]
     fn builds_prompt_blocks() {
-        assert!(system_prompt("").ends_with(
+        assert!(system_prompt("", &[]).ends_with(
             "Respond to the user in English unless they explicitly write in another language."
         ));
         assert!(execution_mode("preview").starts_with("Current execution mode: preview."));
@@ -208,12 +279,12 @@ mod tests {
         kition_kits::definitions::register([&kit]);
         let sentence = "Use a `.kink` file through the Ink kit for hand-drawn sketches.";
         assert!(kit_guidance().contains(sentence));
-        assert!(system_prompt("English").contains(&format!(
+        assert!(system_prompt("English", &[]).contains(&format!(
             "do not create DOCX or XLSX files.{}",
             kit_guidance()
         )));
         assert!(
-            general_lines()
+            general_lines(&[])
                 .iter()
                 .any(|line| line.contains("standalone reports or dashboards.")
                     && line.contains(sentence))
