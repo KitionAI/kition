@@ -34,6 +34,7 @@ import { openConfirmedUrl, useOpenUrlConfirmation } from './KitOpenUrlDialog'
 import { openFailureKind, openFailureLimit, saveFailureText } from './kitFailures'
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
 import { kitSaveAs, SAVE_AS_EVENT } from './kitSaveAs'
+import { useCopiedImagePaste } from './kitCopiedFiles'
 import { kitAssetServices, kitFileServices, type KitFileActions } from './kitFileServices'
 import { kitSendCopy, unpackBeforeOpening } from './kitPackages'
 import { forgetKitLinks, kitLinkPaths, setKitLinks } from './kitLinks'
@@ -583,6 +584,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
   }, [active, connection, kit.kitId, path, picker.pick, preview, untitledId])
 
   useEffect(() => connection?.setLocale(i18n.language), [connection, i18n.language])
+  useCopiedImagePaste(frame, reopened)
+
   // Kition asked the open editor to show somewhere else (`document/reveal`).
   useKitReveal(path, detached ? null : connection)
 

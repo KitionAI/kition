@@ -79,6 +79,7 @@ export function createTauriBridge(
     BootstrapStatus: () => command('bootstrap_status'),
     SavePdfFile: request('save_pdf_file'),
     CopyImage: request('copy_image'),
+    CopiedImageFiles: () => command('copied_image_files'),
     // The PDF as the raw body; its title in a header.
     PrintPdf: (bytes: Uint8Array, title: string) =>
       call('print_pdf', bytes, { headers: { 'kition-print-title': encodeURIComponent(title) } }).then((printed) => printed === true, (error: unknown) => { throw asError(error) }),

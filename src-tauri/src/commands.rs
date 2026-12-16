@@ -288,6 +288,12 @@ pub async fn copy_image(
     Ok(true)
 }
 
+/// The image files the person copied in the file manager (`crate::copied_files`).
+#[tauri::command]
+pub async fn copied_image_files() -> CommandResult {
+    blocking(|| Ok(crate::copied_files::read())).await
+}
+
 // --- Workspace documents ------------------------------------------------
 
 macro_rules! workspace_command {

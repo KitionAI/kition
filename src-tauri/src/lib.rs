@@ -4,6 +4,7 @@
 mod app_focus;
 mod bootstrap;
 mod commands;
+mod copied_files;
 mod desktop;
 mod env;
 mod external;
@@ -353,6 +354,7 @@ pub fn run() {
             scanning::list_scanners,
             scanning::scan_images,
             commands::copy_image,
+            commands::copied_image_files,
             commands::list_workspace_documents,
             commands::read_workspace_document,
             commands::write_workspace_document,

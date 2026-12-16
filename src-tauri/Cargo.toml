@@ -30,6 +30,7 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tauri = { version = "2.12", features = ["devtools", "image-png", "macos-proxy"] }
 tauri-plugin-clipboard-manager = "2"
+arboard = { version = "3.6", features = ["wayland-data-control"] }
 tauri-plugin-deep-link = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"

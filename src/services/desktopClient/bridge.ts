@@ -23,6 +23,8 @@ type KitionDesktopBridge = {
   BootstrapStatus?: () => Promise<BootstrapStatus>
   SavePdfFile?: (request: SavePdfFileRequest) => Promise<string>
   CopyImage?: (request: { url: string }) => Promise<boolean>
+  /** The image files the person copied in the file manager, read from the system clipboard. */
+  CopiedImageFiles?: () => Promise<{ files: CopiedImageFile[] }>
   /** Prints a PDF with the system's print panel; answers whether the person printed. */
   PrintPdf?: (bytes: Uint8Array, title: string) => Promise<boolean>
   /** This computer's printers, for a kit's own print dialog (host action `print.printers`). */
@@ -147,6 +149,9 @@ export type DesktopSignature = { signature: string; scheme: 'rsa-pkcs1v15' | 'ec
 export type DesktopScanner = { id: string; name: string; sources: string[] }
 
 export type DesktopScanRequest = { scanner?: string; source?: 'flatbed' | 'feeder'; color?: 'color' | 'gray' | 'bw'; resolution?: number }
+
+/** An image file copied in the file manager (`CopiedImageFiles`). */
+export type CopiedImageFile = { name: string; mime: string; bytes_base64: string }
 
 export type DesktopInfo = {
   is_desktop: boolean
