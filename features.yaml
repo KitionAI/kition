@@ -874,4 +874,5 @@ features:
       - docs/kits.md
     cases:
       - kition.kits.blank-new/module-function
+      - regressions/issue-closed-tab-returns
     since: "2026-12-01"

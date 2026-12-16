@@ -389,7 +389,8 @@ export function WorkspaceScreen({
 
   // A kit wrote a new file (an export, a project from a clip): show it, and open it when asked.
   useEffect(() => onShowWorkspaceFile(({ path, open }) => {
-    void Promise.resolve(refreshWorkspaceDocuments(path, { silent: true })).then(() => {
+    // The tree only: a full refresh would also open the last document open, closed or not.
+    void Promise.resolve(refreshWorkspaceDocuments(path, { silent: true, treeOnly: true })).then(() => {
       if (open) openSidebarPath(path)
     })
   }), [openSidebarPath, refreshWorkspaceDocuments])

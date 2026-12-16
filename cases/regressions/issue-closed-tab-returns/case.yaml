@@ -1,0 +1,20 @@
+format: 1
+id: regressions/issue-closed-tab-returns
+feature: kition.kits.blank-new
+intent: >-
+  A new file made from the create menu opens alone: with every tab closed, a new table opens one
+  tab, the table, and does not bring back the note that was open before.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/workspace/hooks/useKitCreations.spec.tsx
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/hooks/useKitCreations.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-16"

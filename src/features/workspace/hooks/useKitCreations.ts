@@ -18,7 +18,7 @@ export type KitCreationSource = {
 }
 
 type UseKitCreationsOptions = {
-  refreshWorkspaceDocuments: (path?: string, options?: { silent?: boolean }) => Promise<unknown> | unknown
+  refreshWorkspaceDocuments: (path?: string, options?: { silent?: boolean; treeOnly?: boolean }) => Promise<unknown> | unknown
   openPath: (path: string) => void
   onError: (message: string) => void
 }
@@ -34,7 +34,10 @@ export function useKitCreations({ refreshWorkspaceDocuments, openPath, onError }
       const path = await unusedWorkspacePath(folder || '', entry.create.baseName, entry.create.extension)
       // A person's New: the kit's blank document (Table: empty records to type into).
       await createKitFile(KITION_KIT_HOST, entry.engine, path, entry.create.size, undefined, 'blank')
-      await refreshWorkspaceDocuments(path, { silent: true })
+      // The tree only: this opens the new file itself. A full refresh would also open the
+      // loader's own choice, which is never a kit's file (only Markdown is its pick) and falls back
+      // to the last document open, a note whose tab may have been closed since.
+      await refreshWorkspaceDocuments(path, { silent: true, treeOnly: true })
       openPath(path)
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error))
