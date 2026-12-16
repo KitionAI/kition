@@ -83,6 +83,8 @@ vi.mock('@kition/sdk/host', async (importOriginal) => ({
 
 /** The workspace files that exist (`stamp` answers null for any other path). */
 const existing = new Set(['Shared/Poster.test', 'Shared/Poster.mp4'])
+/** Workspace files the kit file service finds missing (`stampKitFile` answers null). */
+const missingKitFiles = new Set(['Shared/Gone.ktest'])
 /** The paths read through each of Kition's two file services: its own, and the one kits read through (rule LR2). */
 const reads: { host: string[]; kit: string[] } = { host: [], kit: [] }
 vi.mock('./kitionHost', () => ({
@@ -103,7 +105,7 @@ vi.mock('./kitionHost', () => ({
   },
   stampKitFile: async (path: string) => {
     reads.kit.push(path)
-    return 'lent-1'
+    return missingKitFiles.has(path) ? null : 'lent-1'
   },
   readKitReplica: async () => store.replica,
   writeKitReplica: async (_path: string, _kitId: string, replica: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }) => {
@@ -143,7 +145,7 @@ vi.mock('@/services/workspaceFormats', async (importOriginal) => {
   return {
     ...original,
     inferWorkspaceItemFormat: (path: string) => (path.endsWith('.ktest') ? 'ktest' : original.inferWorkspaceItemFormat(path)),
-    kitForWorkspaceFormat: (format: string, options?: { views?: boolean }) => (format === 'ktest' ? { id: 'kit.test' } : original.kitForWorkspaceFormat(format, options)),
+    kitForWorkspaceFormat: (format: string, options?: { views?: boolean }) => (format === 'ktest' ? { id: 'kit.test', name: 'test', title: 'Test' } : original.kitForWorkspaceFormat(format, options)),
   }
 })
 
@@ -492,6 +494,26 @@ describe('KitFrame', () => {
     // The document itself, through Kition's own service, wherever it is.
     await expect(kit.read({ path: PATH })).resolves.toMatchObject({ version: 'v1' })
     expect(reads).toEqual({ host: [PATH], kit: ['Shared/cover.png', 'Clips/intro.mp4'] })
+  })
+
+  it('describes a workspace file to the kit: whether it exists and which kit opens it, never Kition\'s store or hidden paths (describe-file)', async () => {
+    await mount()
+    const describeFile = (path: string) => lastHandlers().describe!({ path })
+    reads.host.length = 0
+    reads.kit.length = 0
+    for (const hidden of ['.kition/docs/index.json', 'Shared/.hidden/cover.ktest', '.git/config']) {
+      await expect(describeFile(hidden)).rejects.toThrow(/not readable by a kit/)
+    }
+    await expect(describeFile('../outside.ktest')).rejects.toThrow(/outside the workspace/)
+    expect(reads).toEqual({ host: [], kit: [] })
+    // A file elsewhere in the workspace, through the kit file service: there, or gone, with the kit that opens it.
+    await expect(describeFile('Clips/Intro.ktest')).resolves.toEqual({ exists: true, kit: { name: 'test', title: 'Test' } })
+    await expect(describeFile('Shared/Gone.ktest')).resolves.toEqual({ exists: false, kit: { name: 'test', title: 'Test' } })
+    // A file no kit of this build opens has no kit.
+    await expect(describeFile('Shared/data.unknownext')).resolves.toEqual({ exists: true })
+    // The document itself, through Kition's own service.
+    await expect(describeFile(PATH)).resolves.toMatchObject({ exists: true })
+    expect(reads).toEqual({ host: [PATH], kit: ['Clips/Intro.ktest', 'Shared/Gone.ktest', 'Shared/data.unknownext'] })
   })
 })
 

@@ -82,7 +82,7 @@
     "check:tessera": "node scripts/pin-tessera.mjs --check"
   },
   "dependencies": {
-    "@kition/sdk": "0.2.4",
+    "@kition/sdk": "0.2.5",
     "@kition/tessera": "0.2.2"
   },
   "devDependencies": {

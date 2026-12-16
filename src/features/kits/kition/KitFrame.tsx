@@ -33,6 +33,7 @@ import { registerUntitledSave, untitledDocument, untitledDocumentSaved, type Unt
 import { openConfirmedUrl, useOpenUrlConfirmation } from './KitOpenUrlDialog'
 import { openFailureKind, openFailureLimit, saveFailureText } from './kitFailures'
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
+import { inferWorkspaceItemFormat, kitForWorkspaceFormat } from '@/services/workspaceFormats'
 import { kitSaveAs, SAVE_AS_EVENT } from './kitSaveAs'
 import { useCopiedImagePaste } from './kitCopiedFiles'
 import { kitAssetServices, kitFileServices, type KitFileActions } from './kitFileServices'
@@ -249,19 +250,32 @@ async function stampForKit(document: string, { path: wanted }: { path: string },
   return { version: file.own ? await KITION_KIT_HOST.stamp(file.path) : await stampKitFile(file.path) }
 }
 
+/**
+ * `host/describe`: whether a workspace file the kit may read (`readableFile`) exists, from its
+ * stamp as `host/stamp` gives it, and which kit of this build opens it, so the kit can show a file
+ * its document links as a card without reading it (capability `describe-file`).
+ */
+async function describeForKit(document: string, { path: wanted }: { path: string }, untitled: boolean) {
+  const file = readableFile(wanted, document)
+  const { version } = await stampForKit(document, { path: file.path }, untitled)
+  const entry = kitForWorkspaceFormat(inferWorkspaceItemFormat(file.path))
+  return { exists: version != null, ...(entry ? { kit: { name: entry.name, title: entry.title } } : {}) }
+}
+
 /** How the frame reads its own document: the file, or the bytes of a document a kit made. */
 function ownReader(made: UntitledKitDocument | null): (path: string) => Promise<{ bytes: ArrayBuffer; stamp: string | null }> {
   return made ? async () => ({ bytes: made.bytes.slice(0), stamp: null }) : KITION_KIT_HOST.read
 }
 
 /**
- * `host/read`, `host/stamp`, and `host/write` for the frame of `path`: a document a kit made
+ * `host/read`, `host/stamp`, `host/describe`, and `host/write` for the frame of `path`: a document a kit made
  * (`made`) reads from memory, has no stamp, and asks where at its first save.
  */
-function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved }: { saveAs: ReturnType<typeof kitSaveAs>; exports: Pick<KitExports, 'add'>; path: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write'> {
+function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved }: { saveAs: ReturnType<typeof kitSaveAs>; exports: Pick<KitExports, 'add'>; path: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'describe'> {
   return {
     read: (params) => readForKit(path, params, ownReader(made)),
     stamp: (params) => stampForKit(path, params, Boolean(made)),
+    describe: (params) => describeForKit(path, params, Boolean(made)),
     write: async (params) => {
       const destination = params.mode === 'save' ? saveAs.destination() : null
       if (destination && !readOnly) {
