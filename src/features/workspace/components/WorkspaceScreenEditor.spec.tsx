@@ -8,7 +8,8 @@ import { buildWorkspaceEditorContentProps, type WorkspaceScreenEditorInput } fro
 function buildInput(overrides: Partial<WorkspaceScreenEditorInput> = {}) {
   const agentPanel = { open: false, setOpen: vi.fn(), setHistoryOpen: vi.fn() }
   const templateDialogs = { openDocumentTemplateDialog: vi.fn() }
-  const onCreateTable = vi.fn()
+  const createTable = vi.fn(async () => {})
+  const kitCreations = [{ id: 'table', label: 'createMenu.format.table', kit: 'table', group: 'office', extension: 'ktable', create: createTable }]
   const input: WorkspaceScreenEditorInput = {
     workspaceTabs: [],
     activeWorkspaceTab: undefined,
@@ -16,10 +17,10 @@ function buildInput(overrides: Partial<WorkspaceScreenEditorInput> = {}) {
     galleryPanelProps: null,
     agentPanel,
     templateDialogs,
-    onCreateTable,
+    kitCreations,
     ...overrides,
   }
-  return { input, agentPanel, templateDialogs, onCreateTable }
+  return { input, agentPanel, templateDialogs, createTable }
 }
 
 describe('buildWorkspaceEditorContentProps', () => {
@@ -42,11 +43,15 @@ describe('buildWorkspaceEditorContentProps', () => {
   })
 
   it('opens the note templates at the workspace root, and a new table file, from the empty state', () => {
-    const { input, templateDialogs, onCreateTable } = buildInput()
+    const { input, templateDialogs, createTable } = buildInput()
     const props = buildWorkspaceEditorContentProps(input)
     props.onCreateDocument()
-    props.onCreateTable()
+    expect(props.kitCreations).toEqual([
+      expect.objectContaining({ id: 'table', label: 'createMenu.format.table', kit: 'table', group: 'office', extension: 'ktable' }),
+    ])
+    props.kitCreations.find((kit) => kit.id === 'table')?.onCreate()
     expect(templateDialogs.openDocumentTemplateDialog).toHaveBeenCalledWith('')
-    expect(onCreateTable).toHaveBeenCalledOnce()
+    expect(createTable).toHaveBeenCalledOnce()
+    expect(createTable).toHaveBeenCalledWith('')
   })
 })

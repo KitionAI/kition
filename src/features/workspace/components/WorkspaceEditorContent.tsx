@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import { PaneErrorTrigger } from '@/features/workspace/testing/paneErrorTrigger'
 import { WorkspaceEmptyState } from '@/features/workspace/components/WorkspaceEmptyState'
+import type { KitCreationItem } from '@/features/workspace/hooks/useKitCreations'
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
 import type { KitFileActions } from '@/features/kits/public'
 import { cn } from '@/lib/cn'
@@ -62,8 +63,10 @@ type WorkspaceEditorContentProps = {
   activeWorkspaceTab: WorkspaceTab | undefined
   activeWorkspaceTabId: string
   galleryPanelProps: ComponentProps<typeof WorkspaceMediaPanel> | null
+  /** The empty home's kit tiles: a new file of each kit at the workspace root. */
+  kitCreations: readonly KitCreationItem[]
+  /** The empty home's "Note from a template". */
   onCreateDocument: () => void
-  onCreateTable: () => void
   onOpenAgent: () => void
   /** The workspace's flows for a document a kit edits (its File menu's New, Rename, Move, …). */
   kitFileActions?: (path: string) => KitFileActions
@@ -76,8 +79,8 @@ export function WorkspaceEditorContent({
   activeWorkspaceTab,
   activeWorkspaceTabId,
   galleryPanelProps,
+  kitCreations,
   onCreateDocument,
-  onCreateTable,
   onOpenAgent,
   kitFileActions,
   preparing = false,
@@ -88,8 +91,8 @@ export function WorkspaceEditorContent({
       {!activeWorkspaceTab && preparing ? <EditorPaneFallback /> : null}
       {!activeWorkspaceTab && !preparing ? (
         <WorkspaceEmptyState
+          kitCreations={kitCreations}
           onCreateDocument={onCreateDocument}
-          onCreateTable={onCreateTable}
           onOpenAgent={onOpenAgent}
         />
       ) : null}

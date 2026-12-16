@@ -1,57 +1,45 @@
-import { ArrowRightIcon as ArrowRight, FileSpreadsheetIcon as FileSpreadsheet, FileTextIcon as FileText, SparklesIcon as Sparkles } from '@kition/tessera/icons/react'
+import { ArrowRightIcon as ArrowRight, LayoutTemplateIcon as LayoutTemplate, SparklesIcon as Sparkles } from '@kition/tessera/icons/react'
 import { useTranslation } from 'react-i18next'
 
+import { KitIcon } from '@/components/KitIcon'
 import { KitionLogoMark } from '@/components/KitionLogoMark'
+import { kitCreateGroups } from '@/features/workspace/components/kits/kitEditors'
+import type { KitCreationItem } from '@/features/workspace/hooks/useKitCreations'
 
 type WorkspaceEmptyStateProps = {
+  /** One item per kit that makes new files, as the sidebar's create menu lists them. */
+  kitCreations: readonly KitCreationItem[]
+  /** A note from a template (the template dialog). */
   onCreateDocument: () => void
-  onCreateTable: () => void
   onOpenAgent: () => void
 }
 
+/**
+ * The workspace's home while no tab is open: what Kition is, the agent, and a tile for every kit
+ * that makes new files, in the create menu's groups and order (`kits/menu.json`, the order
+ * `kitCreations` comes in).
+ */
 export function WorkspaceEmptyState({
+  kitCreations,
   onCreateDocument,
-  onCreateTable,
   onOpenAgent,
 }: WorkspaceEmptyStateProps) {
   const { t } = useTranslation('workspace')
 
-  const quickActions = [
-    {
-      key: 'document',
-      icon: FileText,
-      title: t('emptyState.actions.document.title'),
-      description: t('emptyState.actions.document.description'),
-      onClick: onCreateDocument,
-    },
-    {
-      key: 'table',
-      icon: FileSpreadsheet,
-      title: t('emptyState.actions.table.title'),
-      description: t('emptyState.actions.table.description'),
-      onClick: onCreateTable,
-    },
-  ]
+  const groups = kitCreateGroups()
+    .map((group) => ({ group, items: kitCreations.filter((kit) => kit.group === group) }))
+    .filter(({ items }) => items.length > 0)
 
   return (
     <section className="workspace-empty-state" data-testid="workspace-empty-state">
       <div className="workspace-empty-state__content">
-        <div className="workspace-empty-state__brand" aria-hidden="true">
-          <span className="workspace-empty-state__brand-glow" />
-          <KitionLogoMark alt="" className="workspace-empty-state__logo" />
-          <Sparkles className="workspace-empty-state__sparkle" />
-        </div>
+        <header className="workspace-empty-state__header">
+          <KitionLogoMark alt="" aria-hidden="true" className="workspace-empty-state__logo" />
+          <h1>{t('emptyState.title')}</h1>
+          <p className="workspace-empty-state__description">{t('emptyState.description')}</p>
+        </header>
 
-        <h1>{t('emptyState.title')}</h1>
-        <p className="workspace-empty-state__description">
-          {t('emptyState.description')}
-        </p>
-
-        <button
-          type="button"
-          className="workspace-empty-state__prompt"
-          onClick={onOpenAgent}
-        >
+        <button type="button" className="workspace-empty-state__prompt" onClick={onOpenAgent}>
           <span className="workspace-empty-state__prompt-icon" aria-hidden="true">
             <Sparkles />
           </span>
@@ -65,32 +53,50 @@ export function WorkspaceEmptyState({
           </span>
         </button>
 
-        <div className="workspace-empty-state__divider">
-          <span>{t('emptyState.quickStart')}</span>
-        </div>
-
-        <div className="workspace-empty-state__actions">
-          {quickActions.map((action) => {
-            const Icon = action.icon
-            return (
-              <button
-                key={action.key}
-                type="button"
-                className="workspace-empty-state__action-card"
-                onClick={action.onClick}
-              >
-                <span className="workspace-empty-state__action-icon" aria-hidden="true">
-                  <Icon />
-                </span>
-                <span className="workspace-empty-state__action-copy">
-                  <strong>{action.title}</strong>
-                  <span>{action.description}</span>
-                </span>
-                <ArrowRight className="workspace-empty-state__action-arrow" aria-hidden="true" />
+        {groups.length ? (
+          <div className="workspace-empty-state__create">
+            <div className="workspace-empty-state__create-head">
+              <h2>{t('emptyState.create.title')}</h2>
+              <button type="button" className="workspace-empty-state__template" onClick={onCreateDocument}>
+                <LayoutTemplate aria-hidden="true" />
+                {t('emptyState.create.template')}
               </button>
-            )
-          })}
-        </div>
+            </div>
+            <div className="workspace-empty-state__groups">
+              {groups.map(({ group, items }) => (
+                <div
+                  key={group}
+                  className="workspace-empty-state__group"
+                  data-span={items.length >= 3 ? 'full' : 'half'}
+                  role="group"
+                  aria-labelledby={`workspace-empty-state-group-${group}`}
+                >
+                  <div id={`workspace-empty-state-group-${group}`} className="workspace-empty-state__group-label">
+                    {t(`createMenu.group.${group}`)}
+                  </div>
+                  {items.map((kit) => (
+                    <button
+                      key={kit.id}
+                      type="button"
+                      className="workspace-empty-state__kit"
+                      data-testid={`workspace-empty-state-create-${kit.id}`}
+                      onClick={kit.onCreate}
+                    >
+                      <KitIcon kit={kit.kit} className="workspace-empty-state__kit-icon" />
+                      <span className="workspace-empty-state__kit-copy">
+                        <span className="workspace-empty-state__kit-name">
+                          <strong>{t(kit.label)}</strong>
+                          <span className="workspace-empty-state__kit-format" aria-hidden="true">.{kit.extension}</span>
+                        </span>
+                        <span className="workspace-empty-state__kit-summary">{t(`emptyState.kits.${kit.id}`)}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
     </section>
   )

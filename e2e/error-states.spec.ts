@@ -30,14 +30,14 @@ test('an empty workspace invites a first document, and a failed Getting Started 
     },
   })
   try {
-    await expect(page.getByText('Turn ideas into organized work')).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByRole('button', { name: /New document/ })).toBeEnabled()
+    await expect(page.getByText('What will you make?')).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('button', { name: /Note from a template/ })).toBeEnabled()
     const notice = page.getByRole('alert').filter({ hasText: 'Getting Started' })
     await expect(notice).toContainText("Couldn't set up your Getting Started files")
     await expect(notice.getByRole('button', { name: 'Retry' })).toBeVisible()
     await expectPlain(page.locator('body'))
-    await page.getByRole('button', { name: /New document/ }).click()
-    // The window stays usable: New document offers a blank document or a template.
+    await page.getByRole('button', { name: /Note from a template/ }).click()
+    // The window stays usable: Note from a template offers a blank document or a template.
     await expect(page.getByText('Choose a template or a blank document to create a new Markdown document.')).toBeVisible({ timeout: 15_000 })
   } finally {
     await host.dispose()

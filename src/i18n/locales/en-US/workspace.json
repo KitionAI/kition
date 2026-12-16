@@ -27,23 +27,34 @@
     }
   },
   "emptyState": {
-    "title": "Turn ideas into organized work",
-    "description": "Open something from the sidebar, start from a blank canvas, or let Kition AI help shape your next document or table.",
+    "title": "What will you make?",
+    "description": "Editors for documents, sheets, slides, design, video and 3D, with an AI agent that works in all of them.",
     "prompt": {
-      "title": "Describe what you want to build",
-      "description": "Plan, research, write, and organize with Kition AI.",
-      "action": "Open AI Chat"
+      "title": "Ask the agent",
+      "description": "Describe what you need. The agent creates and edits files in any editor.",
+      "action": "Start a chat"
     },
-    "quickStart": "Quick start",
-    "actions": {
-      "document": {
-        "title": "New document",
-        "description": "Capture notes, plans, and knowledge."
-      },
-      "table": {
-        "title": "New table",
-        "description": "Structure projects, records, and research."
-      }
+    "create": {
+      "title": "Create a file",
+      "template": "Note from a template"
+    },
+    "kits": {
+      "note": "Notes and pages",
+      "table": "Records and views",
+      "board": "Whiteboards",
+      "doc": "Documents and reports",
+      "sheet": "Spreadsheets",
+      "slide": "Presentations",
+      "pdf": "Fill, sign, mark up",
+      "html": "Web pages",
+      "photo": "Layered photo editing",
+      "vector": "Illustrations and icons",
+      "layout": "Print and page layout",
+      "design": "Screens and interfaces",
+      "film": "Video on a timeline",
+      "motion": "Animated graphics",
+      "cad": "2D drawings and plans",
+      "scene": "3D scenes and models"
     }
   },
   "sidebar": {

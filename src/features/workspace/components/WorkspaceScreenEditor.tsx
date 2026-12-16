@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react'
 import type { WorkspaceAgentPanelState } from '@/features/workspace/components/WorkspaceAgentChrome'
 import { WorkspaceEditorContent } from '@/features/workspace/components/WorkspaceEditorContent'
 import { WorkspaceEditorPane } from '@/features/workspace/components/WorkspaceEditorPane'
+import type { KitCreationSource } from '@/features/workspace/hooks/useKitCreations'
 import type { useWorkspaceTemplateDialogs } from '@/features/workspace/hooks/useWorkspaceTemplateDialogs'
 
 export type WorkspaceEditorContentProps = ComponentProps<typeof WorkspaceEditorContent>
@@ -15,8 +16,8 @@ export type WorkspaceScreenEditorInput = {
   galleryPanelProps: WorkspaceEditorContentProps['galleryPanelProps']
   agentPanel: Pick<WorkspaceAgentPanelState, 'open' | 'setOpen' | 'setHistoryOpen'>
   templateDialogs: Pick<ReturnType<typeof useWorkspaceTemplateDialogs>, 'openDocumentTemplateDialog'>
-  /** A new table file, from the Table kit. */
-  onCreateTable: () => void
+  /** The kits that make new files (useKitCreations): the empty home makes one at the workspace root. */
+  kitCreations: readonly KitCreationSource[]
   /** The workspace's flows for a document a kit edits (useKitFileActions). */
   kitFileActions?: WorkspaceEditorContentProps['kitFileActions']
   /** The workspace's first-run setup is still running (Shell). */
@@ -33,8 +34,8 @@ export function buildWorkspaceEditorContentProps(input: WorkspaceScreenEditorInp
     activeWorkspaceTab: input.activeWorkspaceTab,
     activeWorkspaceTabId: input.activeWorkspaceTabId,
     galleryPanelProps: input.galleryPanelProps,
+    kitCreations: input.kitCreations.map(({ create, ...kit }) => ({ ...kit, onCreate: () => void create('') })),
     onCreateDocument: () => templateDialogs.openDocumentTemplateDialog(''),
-    onCreateTable: input.onCreateTable,
     onOpenAgent: () => {
       openAgentPanel()
       window.dispatchEvent(new CustomEvent('kition:agent:focus-composer'))

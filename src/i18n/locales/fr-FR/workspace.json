@@ -27,23 +27,34 @@
     }
   },
   "emptyState": {
-    "title": "Turn ideas into organized work",
-    "description": "Open something from the sidebar, start from a blank canvas, or let Kition AI help shape your next document or table.",
+    "title": "Que voulez-vous créer ?",
+    "description": "Des éditeurs pour les documents, les feuilles de calcul, les présentations, le design, la vidéo et la 3D, avec un agent IA qui travaille dans chacun d’eux.",
     "prompt": {
-      "title": "Describe what you want to build",
-      "description": "Plan, research, write, and organize with Kition AI.",
-      "action": "Open AI Chat"
+      "title": "Demander à l’agent",
+      "description": "Décrivez ce dont vous avez besoin. L’agent crée et modifie les fichiers dans n’importe quel éditeur.",
+      "action": "Démarrer une discussion"
     },
-    "quickStart": "Quick start",
-    "actions": {
-      "document": {
-        "title": "New document",
-        "description": "Capture notes, plans, and knowledge."
-      },
-      "table": {
-        "title": "New table",
-        "description": "Structure projects, records, and research."
-      }
+    "create": {
+      "title": "Créer un fichier",
+      "template": "Note à partir d’un modèle"
+    },
+    "kits": {
+      "note": "Notes et pages",
+      "table": "Enregistrements et vues",
+      "board": "Tableaux blancs et diagrammes",
+      "doc": "Documents et rapports",
+      "sheet": "Feuilles de calcul et formules",
+      "slide": "Présentations",
+      "pdf": "Pages à remplir, signer et annoter",
+      "html": "Pages web",
+      "photo": "Retouche photo en calques",
+      "vector": "Illustrations et icônes",
+      "layout": "Mise en page et impression",
+      "design": "Écrans et interfaces",
+      "film": "Vidéo sur une timeline",
+      "motion": "Graphismes animés",
+      "cad": "Dessins et plans 2D",
+      "scene": "Scènes et modèles 3D"
     }
   },
   "sidebar": {

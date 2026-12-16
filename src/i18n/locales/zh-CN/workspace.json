@@ -27,23 +27,34 @@
     }
   },
   "emptyState": {
-    "title": "将创意转化为有组织的工作",
-    "description": "从侧边栏打开内容，从空白画布开始，或让 Kition AI 帮你构建下一个文档或表格。",
+    "title": "今天想做点什么？",
+    "description": "文档、表格、幻灯片、设计、视频和 3D 的编辑器，还有一个在每个编辑器里都能工作的 AI agent。",
     "prompt": {
-      "title": "描述您想要构建的内容",
-      "description": "使用 Kition AI 进行规划、研究、写作和整理。",
-      "action": "打开 AI 对话"
+      "title": "问问 agent",
+      "description": "说出你需要什么，agent 会在任意编辑器里创建和修改文件。",
+      "action": "开始对话"
     },
-    "quickStart": "快速入门",
-    "actions": {
-      "document": {
-        "title": "新文档",
-        "description": "记录笔记、计划和知识。"
-      },
-      "table": {
-        "title": "新建表格",
-        "description": "构建项目、记录和研究。"
-      }
+    "create": {
+      "title": "新建文件",
+      "template": "从模板新建笔记"
+    },
+    "kits": {
+      "note": "笔记和页面",
+      "table": "记录和视图",
+      "board": "白板和图示",
+      "doc": "文档和报告",
+      "sheet": "电子表格和公式",
+      "slide": "演示文稿",
+      "pdf": "填写、签名和批注",
+      "html": "网页",
+      "photo": "分层修图",
+      "vector": "插画和图标",
+      "layout": "排版和印刷",
+      "design": "界面设计",
+      "film": "时间线剪辑视频",
+      "motion": "动态图形",
+      "cad": "2D 图纸和平面图",
+      "scene": "3D 场景和模型"
     }
   },
   "sidebar": {

@@ -429,11 +429,6 @@ export function WorkspaceScreen({
     history: showDocumentHistory,
   })
 
-  // The empty state's "New table": a table file from the Table kit, at the workspace root.
-  const createTableFile = useCallback(() => {
-    void kitCreations.find((kit) => kit.id === 'table')?.create('')
-  }, [kitCreations])
-
   return (
     <>
       <WorkspaceScreenTopbar
@@ -498,7 +493,7 @@ export function WorkspaceScreen({
               galleryPanelProps,
               agentPanel,
               templateDialogs,
-              onCreateTable: createTableFile,
+              kitCreations,
               kitFileActions: kitFileActions.actionsFor,
               preparing,
             }}

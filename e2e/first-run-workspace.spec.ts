@@ -32,7 +32,7 @@ test('a new workspace offers its create menu only once its first-run setup has s
     await setupWaiting
     await expect(page.getByText('Loading local directory')).toBeVisible()
     await expect(create).toHaveCount(0)
-    await expect(page.getByText('Turn ideas into organized work')).toHaveCount(0)
+    await expect(page.getByText('What will you make?')).toHaveCount(0)
 
     releaseManifest()
     // The setup ends with the activation dialog open; the tree and its create menu come with it.
