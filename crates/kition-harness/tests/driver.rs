@@ -483,7 +483,86 @@ async fn the_step_limit_ends_a_looping_turn() {
         .await
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(reason, TurnEndReason::StepLimit);
-    assert_eq!(setup.llm.requests().len(), 2);
+    // Two steps, then the wrap-up call, whose tool call is recorded as not run.
+    assert_eq!(setup.llm.requests().len(), 3);
+    let events = setup
+        .log
+        .read("s")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let results: Vec<(bool, String)> = events
+        .iter()
+        .filter_map(|event| match &event.body {
+            EventBody::ToolResult {
+                is_error, content, ..
+            } => Some((
+                *is_error,
+                match content.first() {
+                    Some(ContentBlock::Text { text }) => text.clone(),
+                    _ => String::new(),
+                },
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert!(!results[0].0 && !results[1].0, "{results:?}");
+    assert!(
+        results[2].0 && results[2].1.starts_with("not run"),
+        "{results:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_turn_at_the_step_limit_ends_with_the_models_answer_made_without_tools() {
+    let setup = setup(vec![
+        LlmReply::calls(vec![call("c0", "echo", json!({ "text": "x" }))]),
+        LlmReply::calls(vec![call("c1", "echo", json!({ "text": "y" }))]),
+        LlmReply::text("I echoed x and y; z is not done yet."),
+    ]);
+    let mut driver = setup.driver(Pipeline::default());
+    driver.max_steps = 2;
+    let reason = driver
+        .run_turn(setup.input("echo x, y and z", Cancel::default()))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(reason, TurnEndReason::StepLimit);
+    assert_eq!(setup.llm.requests().len(), 3);
+    let events = setup
+        .log
+        .read("s")
+        .unwrap_or_else(|error| panic!("{error}"));
+    // The model is told the steps are used before the wrap-up call, in a message of the runtime.
+    let note = events
+        .iter()
+        .find_map(|event| match &event.body {
+            EventBody::UserMessage {
+                content, source, ..
+            } if source.kind == "step-limit" => Some(content.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no step-limit note"));
+    assert!(
+        matches!(&note[..], [ContentBlock::Text { text }] if text.contains("2 of its steps")),
+        "{note:?}"
+    );
+    assert!(!MessageSource::new("step-limit").is_client_input());
+    let steps: Vec<u32> = events
+        .iter()
+        .filter_map(|event| match event.body {
+            EventBody::StepStart { step, .. } => Some(step),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(steps, [1, 2, 3]);
+    let last = events.iter().rev().find_map(|event| match &event.body {
+        EventBody::AssistantMessage { content, .. } => Some(content.clone()),
+        _ => None,
+    });
+    assert_eq!(
+        last.as_deref(),
+        Some("I echoed x and y; z is not done yet.")
+    );
+    assert_eq!(setup.kinds().last(), Some(&"turn/end"));
 }
 
 #[tokio::test]

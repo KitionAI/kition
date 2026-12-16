@@ -205,12 +205,22 @@ function lastReply(turn: AgentTurnView): string | undefined {
   return index < 0 ? undefined : turn.steps[index].message!.content.trim()
 }
 
+/**
+ * The answer a turn that hit its step limit gave in its wrap-up step (the runtime's last model
+ * call, made without running tools): the last step's text when it asked for no tool.
+ */
+function stepLimitReply(turn: AgentTurnView): string | undefined {
+  const message = turn.steps.at(-1)?.message
+  const content = message && !message.toolCallCount ? message.content.trim() : ''
+  return content || undefined
+}
+
 function endTurn(turn: AgentTurnView, event: Extract<AgentSessionEventsSessionEvent, { type: 'turn/end' }>): AgentTurnView {
   const completed = event.reason === 'completed'
-  const reply = completed ? lastReply(turn) : undefined
+  const reply = completed ? lastReply(turn) : event.reason === 'step-limit' ? stepLimitReply(turn) : undefined
   const base = { ...turn }
   // A completed turn's reply is in the log; streamed text from an earlier attempt is stale.
-  if (completed) delete base.partialReply
+  if (completed || reply !== undefined) delete base.partialReply
   return {
     ...base,
     toolRuns: turn.toolRuns.map((run) => (run.status === 'running' ? { ...run, status: 'failed', endedAt: event.at } : run)),

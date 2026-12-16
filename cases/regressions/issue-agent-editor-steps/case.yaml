@@ -1,0 +1,31 @@
+format: 1
+id: regressions/issue-agent-editor-steps
+feature: kition.agent.kit-adaptation
+intent: >-
+  Asked to rewrite the text of a 7-slide deck open in the Slide editor, the agent read it, lost a
+  step to slide_batch with `basis` (refused as conflict `unknown` although every read had answered
+  guardUnavailable, the write not checked), lost another to slide_run with `target` (refused in
+  the editor although the step's ids name their slide), and the turn ended at its 16th step with
+  no answer. A turn now has 40 steps and, when they are used, one more model call in which the
+  model is told so and answers the person what it did and did not do (a tool it still asks for is
+  recorded as not run); the panel shows that answer. A write with `basis` on an editor without
+  change history runs unchecked and says so, and a run in the editor writes a step's `on` into
+  the command's ids and leaves out a `target` the ids' part already names (kition-sdk fa572296,
+  scripts/kit-host-backports/).
+layer: gate
+source:
+  kind: issue
+  from: Kition Desktop dev agent session 2026-12-16 (turn/end step-limit after slide_batch basis conflict and slide_run target refusal)
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-harness, test: driver, filter: step_limit }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: step_limit }
+  - cargo-test: { package: kition-kits, filter: a_run_in_an_open_editor_takes_the_context_its_steps_name_themselves }
+  - cargo-test: { package: kition-kits, test: call_context, filter: live_a_run_in_an_open_editor }
+  - cargo-test: { package: kition-kits, test: live_editor, filter: guard_an_editor_that_cannot_say_what_changed_keeps_saying_the_guard_is_unavailable }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentSessionView.spec.ts, -t, "step limit"]
+expected:
+  - { actual: exit, compare: exit, value: 0 }
+since: "2026-12-16"

@@ -31,6 +31,9 @@ const revision = '8f430056b1e5d378ca5fa214493907824d5500a8'
 const backports = [
   // KitManager::with_editors: a kit without its headless executable offers its editor's tools.
   '95448eaa-editor-only-kit-tools.patch',
+  // An open editor without change history runs a write's `basis` unchecked (guardUnavailable),
+  // and a run there takes the context its ids give (`on`, a `target` the ids' part names).
+  'fa572296-editor-basis-and-run-context.patch',
 ]
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {

@@ -1758,12 +1758,10 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         Some(path) if !in_editor && (!draft || kits.headless_drafts()) => kits.resolve(path).ok().map(|file| (path.clone(), file)),
         _ => None,
     };
+    // An open editor that does not say what changed (no `changes`, or the agent's draft in it)
+    // cannot check a write's `basis`: the write runs unchecked and its answer says so
+    // (`guardUnavailable`), as every read of that editor does.
     let followed = editor.as_ref().filter(|document| !draft && document.can("changes"));
-    if writes && basis.is_some() && editor.is_some() && followed.is_none() && options.guard != Guard::Off {
-        let mut error = KitToolError::new(ErrorCode::Conflict, "the open editor cannot report changes since this basis; nothing was run");
-        error.output = Some(json!({"conflicts":[{"reason":"unknown"}]}));
-        return Some(Err(error));
-    }
     let key = match (followed, &path) {
         (Some(_), Some(path)) => kits.resolve(path).ok().map(|file| format!("{}{}", file.display(), journal::EDITOR)),
         _ => journaled.as_ref().map(|(_, file)| format!("{}{}", file.display(), if draft { journal::DRAFT } else { "" })),
@@ -2018,10 +2016,14 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                     out.output["revision"] = json!(revision);
                 }
             } else if basis.is_some() && in_editor {
-                out.output["guardUnavailable"] = json!(format!(
+                let unchecked = format!(
                     "the file is open in its {} editor, whose edits this server does not journal yet: what others changed is not known and the write was not checked against it",
                     short(kit)
-                ));
+                );
+                if writes {
+                    out.summary = format!("`basis` was not checked ({unchecked}).\n{}", out.summary);
+                }
+                out.output["guardUnavailable"] = json!(unchecked);
             }
             if let Some(told) = told {
                 out.summary.push_str(&others_summary(&told));
@@ -2877,7 +2879,7 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
             return Ok(out);
         }
     };
-    context::refuse_in_editor(input, steps, &path, short(kit))?;
+    let steps = &editor_steps(kits, kit, &document, input, steps, &path).await?;
     let mut answer = run_in_editor(kits, kit, &document, steps, false, true).await?;
     if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
     {
@@ -3725,8 +3727,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         let steps = if document.can("context") {
             &live_steps(kits, kit, &document, steps, target.as_ref()).await?
         } else {
-            context::refuse_in_editor(input, steps, &path, short(kit))?;
-            steps
+            &editor_steps(kits, kit, &document, input, steps, &path).await?
         };
         if let (Some(command), Some(request)) = (kit.agent.render, &shown) {
             checked_render_params(kit, command, request, target_part(kit, request), live_render_view(kits, &document, command)).await?;
@@ -3909,6 +3910,25 @@ async fn live_steps(
 
 /// What each command of the open editor acts on ([`context::Acts`]), from its command list: the
 /// Kit UI protocol's `ai/commands` gives each command's parameter schema as `schema`.
+/// The steps of a run on `document`, open in an editor that takes no call context: the context
+/// they name that needs none taken in (`context::in_editor`), any other refused. The editor's
+/// commands are read only for a run that names a context; an editor that does not list them
+/// gets the refusal.
+async fn editor_steps(
+    kits: &KitManager,
+    kit: &KitDefinition,
+    document: &LiveDocument,
+    input: &Value,
+    steps: &[Value],
+    path: &str,
+) -> Result<Vec<Value>, KitToolError> {
+    let Err(refused) = context::refuse_in_editor(input, steps, path, short(kit)) else { return Ok(steps.to_vec()) };
+    match live_acts(kits, document).await {
+        Ok(acts) if !acts.is_empty() => context::in_editor(input, steps, &acts, path, short(kit)),
+        _ => Err(refused),
+    }
+}
+
 async fn live_acts(kits: &KitManager, document: &LiveDocument) -> Result<std::collections::HashMap<String, context::Acts>, KitToolError> {
     let answer = kits.bridge().call(document, "commands", json!({ "query": "" })).await?;
     Ok(answer["commands"]

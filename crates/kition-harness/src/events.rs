@@ -48,8 +48,9 @@ pub struct LoggedCall {
 /// person; `approval` resumes a turn after an approval decision;
 /// `context-action` is a hidden follow-up the client sent; `recovery` is
 /// context the driver adds after tool failures; `tool-follow-up` is content
-/// a model reply hands to the next step (such as hosted images). Open, as
-/// in dsh.
+/// a model reply hands to the next step (such as hosted images);
+/// `step-limit` tells the model a turn has used its steps, before the
+/// wrap-up call that answers the person. Open, as in dsh.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MessageSource {
     pub kind: String,
@@ -66,7 +67,7 @@ impl MessageSource {
 
     /// Whether the client sent this message (the person's own message, an
     /// approval resume, or a hidden follow-up), as opposed to context the
-    /// runtime added (`recovery`, `tool-follow-up`).
+    /// runtime added (`recovery`, `tool-follow-up`, `step-limit`).
     pub fn is_client_input(&self) -> bool {
         matches!(self.kind.as_str(), "user" | "approval" | "context-action")
     }

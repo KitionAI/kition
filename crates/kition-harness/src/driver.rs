@@ -26,6 +26,20 @@ use crate::tool::{Emits, Pause, Settled, ToolContext, ToolRegistry};
 
 pub const MAX_STEPS: u32 = 16;
 
+/// What the model is told when a turn has used its steps: one more model call follows, whose
+/// answer is the turn's last word to the person, and no tool it asks for runs.
+fn step_limit_note(steps: u32) -> String {
+    format!(
+        "[step limit] This turn has used all {steps} of its steps, so no tool will run any more: a tool you call now is not run. \
+         Answer the person now, in their language and without calling tools: what you did, what is not done yet, \
+         and what they can ask you to do next to finish it."
+    )
+}
+
+/// The result of a call the model asked for in the step after the limit, which is not run.
+const NOT_RUN_AT_STEP_LIMIT: &str =
+    "not run: the turn had used all its steps; nothing was changed by this call";
+
 /// Live updates for the panel: never needed for replay (DeepSeek Harness
 /// `agent/*`). Every durable event is also sent live as `Event`.
 #[derive(Debug, Clone, PartialEq)]
@@ -421,7 +435,11 @@ impl Driver {
     ) -> Result<TurnEndReason, String> {
         let mut user = Some(input.user.clone());
         let revision = &input.stream_revision;
-        for step in 1..=self.max_steps {
+        // The step after the last one is the wrap-up: the model is told the steps are used and
+        // answers the person; any tool it still asks for is recorded as not run.
+        let wrap_up_step = self.max_steps + 1;
+        for step in 1..=wrap_up_step {
+            let wrap_up = step == wrap_up_step;
             if input.cancel.is_cancelled() {
                 return Ok(TurnEndReason::Cancelled);
             }
@@ -438,6 +456,17 @@ impl Driver {
                         id: input.message_id.clone(),
                         content,
                         source: input.source.clone(),
+                    },
+                )?;
+            }
+            if wrap_up {
+                self.append(
+                    input,
+                    events,
+                    EventBody::UserMessage {
+                        id: format!("{}#{turn}.{step}.step-limit", input.session),
+                        content: vec![ContentBlock::text(step_limit_note(self.max_steps))],
+                        source: MessageSource::new("step-limit"),
                     },
                 )?;
             }
@@ -525,6 +554,13 @@ impl Driver {
             for hosted in reply.hosted {
                 self.record_hosted(input, events, (turn, step), hosted)?;
             }
+            if wrap_up {
+                for call in &reply.tool_calls {
+                    self.not_run(input, events, (turn, step), call)?;
+                }
+                self.append(input, events, EventBody::StepEnd { turn, step })?;
+                return Ok(TurnEndReason::StepLimit);
+            }
             if reply.tool_calls.is_empty() && reply.follow_up.is_empty() {
                 self.append(input, events, EventBody::StepEnd { turn, step })?;
                 // A stop check (an unresolved failed write, say) is the more
@@ -580,6 +616,36 @@ impl Driver {
             }
         }
         Ok(TurnEndReason::StepLimit)
+    }
+
+    /// Records a call the model asked for in the wrap-up step as asked for and not run, so the
+    /// log pairs every call with a result.
+    fn not_run(
+        &self,
+        input: &TurnInput,
+        events: &mut Vec<SessionEvent>,
+        (turn, step): (u32, u32),
+        call: &LoggedCall,
+    ) -> Result<(), String> {
+        self.append(
+            input,
+            events,
+            EventBody::ToolCall {
+                turn,
+                step,
+                call_id: call.call_id.clone(),
+                name: call.name.clone(),
+                arguments: logged_arguments(&input.tools, call),
+                hosted: false,
+            },
+        )?;
+        self.record(
+            input,
+            events,
+            (turn, step),
+            call,
+            Settled::error(NOT_RUN_AT_STEP_LIMIT, None),
+        )
     }
 
     /// This turn's events so far (from its most recent `turn/start`), run

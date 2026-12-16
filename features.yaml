@@ -84,6 +84,9 @@ features:
       - crates/kition-agent/src/prompts.rs
       - crates/kition-kits/tests/editor_only.rs
       - scripts/kit-host-backports/**
+      - crates/kition-harness/src/driver.rs
+      - crates/kition-agent/src/turn.rs
+      - src/features/agent/lib/agentSessionView.ts
     cases:
       - kition.agent.kit-adaptation/layout
       - kition.agent.kit-adaptation/note
@@ -91,6 +94,7 @@ features:
       - regressions/issue-agent-file-schema
       - regressions/issue-inspect-editor-state
       - regressions/issue-editor-only-kit-tools
+      - regressions/issue-agent-editor-steps
     since: "2026-10-31"
   - id: kition.kits.html-preview
     title: HTML previews run canvas interactions after the edited source is ready

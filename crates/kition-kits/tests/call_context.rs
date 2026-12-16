@@ -513,6 +513,11 @@ type Seen = Arc<Mutex<Vec<Value>>>;
 
 /// A renderer window with `path` open in the editor of `kit`, recording each `run` it gets.
 fn editor(kits: &KitManager, kit: &'static KitDefinition, path: &str) -> Seen {
+    editor_listing(kits, kit, path, None)
+}
+
+/// [`editor`], answering its `commands` with `listed` when given.
+fn editor_listing(kits: &KitManager, kit: &'static KitDefinition, path: &str, listed: Option<Value>) -> Seen {
     let bridge = kits.bridge().clone();
     let (session, mut rx) = bridge.connect();
     let runs: Seen = Arc::default();
@@ -528,6 +533,7 @@ fn editor(kits: &KitManager, kit: &'static KitDefinition, path: &str) -> Seen {
                     seen.lock().unwrap_or_else(|err| panic!("{err}")).push(params["arguments"].clone());
                     json!({ "result": { "completed": [{ "command": "shape.text" }], "saved": true, "document": { "summary": "2 slides" } } })
                 }
+                (Some("kit/call"), Some("commands")) if listed.is_some() => json!({ "result": listed }),
                 (Some("kit/preview"), _) => json!({ "error": { "code": -32000, "message": "no preview" } }),
                 _ => json!({ "error": { "code": -32000, "message": "unexpected call" } }),
             };
@@ -573,6 +579,37 @@ async fn live_a_run_in_an_open_editor_refuses_the_context_it_cannot_honour_and_n
     let ran = call(json!({ "path": "a.liveed", "steps": [set_text("s1", "X")] })).await;
     assert!(ran.is_ok(), "{:?}", ran.err().map(|error| error.message));
     assert_eq!(runs.lock().unwrap_or_else(|err| panic!("{err}")).len(), 1);
+    kits.shutdown().await;
+}
+
+/// A run in an editor that takes no call context, naming context its steps need none of: `on`
+/// goes into the command's target parameter and the run's `target` is left out where the ids
+/// name their part (Slide's `shape:<guid>`), so the run is not refused for it
+/// (regressions/issue-editor-run-context).
+#[tokio::test]
+async fn live_a_run_in_an_open_editor_takes_the_context_its_ids_already_give() {
+    let live = kit("livectx", false);
+    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(live, None)]);
+    let listed = json!({ "commands": [
+        { "id": "drawing.describe", "schema": { "type": "object", "x-khp-reads": ["part"], "properties": {
+            "ids": { "type": "array", "items": { "type": "string" }, "x-khp-role": "targets", "x-khp-part": "ids" } } } },
+        { "id": "text.append", "schema": { "type": "object", "x-khp-reads": ["part"], "properties": { "text": { "type": "string" } } } },
+    ] });
+    let runs = editor_listing(&kits, live, "a.livectx", Some(listed));
+    let input =
+        json!({ "path": "a.livectx", "target": { "slide": 1 }, "steps": [{ "command": "drawing.describe", "on": ["shape:ab12"], "params": {} }] });
+    let ran = tools::call(&kits, "livectx_run", &input).await.unwrap_or_else(|| panic!("a kit tool"));
+    assert!(ran.is_ok(), "{:?}", ran.err().map(|error| error.message));
+    let seen = runs.lock().unwrap_or_else(|err| panic!("{err}")).clone();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert_eq!(seen[0]["steps"], json!([{ "command": "drawing.describe", "params": { "ids": ["shape:ab12"] } }]), "{seen:?}");
+    // A part the command would read from the editor is still refused, and nothing runs.
+    let input = json!({ "path": "a.livectx", "target": { "slide": 1 }, "steps": [{ "command": "text.append", "params": { "text": "!" } }] });
+    let Some(Err(refused)) = tools::call(&kits, "livectx_run", &input).await else { panic!("{input} was expected to fail") };
+    assert_eq!(refused.code.as_str(), "unsupported", "{}", refused.message);
+    assert!(refused.message.starts_with("`target`"), "{}", refused.message);
+    assert_eq!(runs.lock().unwrap_or_else(|err| panic!("{err}")).len(), 1, "nothing more reached the editor");
     kits.shutdown().await;
 }
 

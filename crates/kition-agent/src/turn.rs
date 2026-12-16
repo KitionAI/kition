@@ -27,7 +27,7 @@ use crate::store::AgentSession;
 use crate::{prompts, session, tools};
 
 /// The most model calls one turn makes.
-const MAX_STEPS: u32 = 16;
+const MAX_STEPS: u32 = 40;
 
 /// Each call's follow-up content (`Executed::follow_up`), by call id, until
 /// the `FollowUp` policy appends it to that call's result.

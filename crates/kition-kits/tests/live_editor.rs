@@ -884,7 +884,8 @@ async fn guard_the_person_moving_the_write_s_target_refuses_it_and_says_where_it
 
 #[tokio::test]
 async fn guard_an_editor_that_cannot_say_what_changed_keeps_saying_the_guard_is_unavailable() {
-    // Without a change history, the stale basis cannot authorize a write.
+    // Without a change history the basis cannot be checked: the write runs unchecked and says so,
+    // as the editor's reads do.
     let editor = Editor::open(
         "lvgdnone",
         &[],
@@ -895,10 +896,13 @@ async fn guard_an_editor_that_cannot_say_what_changed_keeps_saying_the_guard_is_
             _ => json!({ "error": { "code": -32000, "message": "unexpected call" } }),
         }),
     );
-    let answer = editor.refused("run", json!({ "basis": "x1", "steps": [set_text("shape:1", "A")], "save": false })).await;
-    assert_eq!(answer["error"]["code"], "conflict", "{answer}");
-    assert_eq!(answer["conflicts"][0]["reason"], "unknown", "{answer}");
-    assert!(editor.got("run").is_empty());
+    let answer = editor
+        .call("run", json!({ "basis": "x1", "steps": [set_text("shape:1", "A")], "save": false }))
+        .await
+        .unwrap_or_else(|error| panic!("an unchecked write runs: {error}"));
+    assert!(answer["guardUnavailable"].as_str().is_some_and(|why| why.contains("not checked")), "{answer}");
+    assert!(answer.get("conflicts").is_none(), "{answer}");
+    assert_eq!(editor.got("run").len(), 1, "the write ran");
     editor.close().await;
 }
 

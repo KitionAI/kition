@@ -776,13 +776,86 @@ pub(crate) fn refuse_in_editor(input: &Value, steps: &[Value], path: &str, edito
     };
     match member {
         None => Ok(()),
-        Some(member) => Err(KitToolError::new(
-            ErrorCode::Unsupported,
-            format!(
-                "{member} cannot be honoured while `{path}` is open in its {editor} editor: the editor runs steps on its own current part and selection, and takes no call context. Nothing was run. Give the ids in the commands' own parameters, or ask the person to close the document so the kit edits the file."
-            ),
-        )),
+        Some(member) => Err(not_in_editor(member, path, editor)),
     }
+}
+
+fn not_in_editor(member: &str, path: &str, editor: &str) -> KitToolError {
+    KitToolError::new(
+        ErrorCode::Unsupported,
+        format!(
+            "{member} cannot be honoured while `{path}` is open in its {editor} editor: the editor runs steps on its own current part and selection, and takes no call context. Nothing was run. Give the ids in the commands' own parameters, or ask the person to close the document so the kit edits the file."
+        ),
+    )
+}
+
+/// A run's steps for a document open in an editor that takes no call context, with the context
+/// they name that needs none: a step's `on` written into its command's target parameter (as a
+/// headless run plans it), and the run's `target` or a step's `at.part` left out of a step whose
+/// command names its part itself (a part parameter, or target ids that name their part, such as
+/// Slide's `shape:<guid>`), where it changes nothing. Any other context (`on` for a command that
+/// acts on the selection, `at.time`, a part a command would read from the editor) is refused as
+/// [`refuse_in_editor`] refuses it; `acts` are the editor's commands' declarations.
+pub(crate) fn in_editor(input: &Value, steps: &[Value], acts: &HashMap<String, Acts>, path: &str, editor: &str) -> Result<Vec<Value>, KitToolError> {
+    let target = input.get("target").filter(|target| !target.is_null());
+    let mut out = Vec::with_capacity(steps.len());
+    for (index, step) in steps.iter().enumerate() {
+        let at = step.get("at").filter(|at| !at.is_null());
+        let at_part = at.and_then(|at| at.get("part")).filter(|part| !part.is_null());
+        let on = step.get("on");
+        let part = at_part.or(target);
+        if on.is_none() && at.is_none() && part.is_none() {
+            out.push(step.clone());
+            continue;
+        }
+        let refused = |member: &str| not_in_editor(member, path, editor).at(Some(index));
+        let (on_member, at_member, target_member) = ("a step's `on`", "a step's `at`", "`target`");
+        let command = step.get("command").and_then(Value::as_str).unwrap_or_default();
+        let Some(declared) = acts.get(command) else {
+            return Err(refused(if on.is_some() {
+                on_member
+            } else if at.is_some() {
+                at_member
+            } else {
+                target_member
+            }));
+        };
+        if at.is_some_and(|at| at.as_object().is_none_or(|at| at.iter().any(|(key, value)| key != "part" && !value.is_null()))) {
+            return Err(refused(at_member));
+        }
+        if on.is_some() && declared.targets.is_none() {
+            return Err(refused(on_member));
+        }
+        let mut bare = step.clone();
+        if let Some(fields) = bare.as_object_mut() {
+            fields.remove("at");
+        }
+        let planned = plan_step(&bare, None, acts, false, None).map_err(|error| error.at(Some(index)).context(&format!("step {index}: ")))?;
+        if planned.set.is_some() || planned.go.is_some() {
+            return Err(refused(on_member));
+        }
+        if part.is_some() {
+            let names_part = declared.parts.iter().any(|name| planned.params.get(name).is_some_and(|value| !value.is_null()))
+                || (declared.targets_name_part
+                    && declared.targets.as_ref().and_then(|(name, _)| planned.params.get(name)).is_some_and(|given| {
+                        let ids: Vec<&Value> = match given {
+                            Value::Array(items) => items.iter().collect(),
+                            other => vec![other],
+                        };
+                        !ids.is_empty() && ids.iter().all(|id| id.as_str().is_some_and(|text| !text.is_empty() && text.parse::<i64>().is_err()))
+                    }));
+            if !names_part {
+                return Err(refused(if at_part.is_some() { at_member } else { target_member }));
+            }
+        }
+        let mut ready = bare;
+        if let Some(fields) = ready.as_object_mut() {
+            fields.remove("on");
+            fields.insert("params".into(), Value::Object(planned.params));
+        }
+        out.push(ready);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -997,6 +1070,42 @@ mod tests {
         let without_hooks = plan(&[json!({ "command": "text.append" })], Some(&target), &acts(), false, parts).err().map(|error| error.code);
         assert_eq!(without_hooks, Some(ErrorCode::Unsupported), "only context.set reaches a declared part");
         assert!(check_part(&json!({ "sequence": 1 }), "target", None).is_err(), "a kit that declares none keeps slides and pages");
+    }
+
+    #[test]
+    fn a_run_in_an_open_editor_takes_the_context_its_steps_name_themselves() {
+        let mut acts = acts();
+        acts.insert(
+            "drawing.describe".to_owned(),
+            Acts::of(&json!({ "properties": { "ids": { "type": "array", "x-khp-role": "targets", "x-khp-part": "ids" } }, "x-khp-reads": ["part"] })),
+        );
+        // `on` goes into the command's target parameter, and a part the ids name is not needed.
+        let steps = [json!({ "command": "drawing.describe", "on": ["shape:ab12"], "params": {} })];
+        let ready = in_editor(&json!({ "target": { "slide": 1 } }), &steps, &acts, "a.x", "X").unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(ready, [json!({ "command": "drawing.describe", "params": { "ids": ["shape:ab12"] } })]);
+        let one = in_editor(&json!({}), &[json!({ "command": "shape.text", "on": ["s1"] })], &acts, "a.x", "X")
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(one, [json!({ "command": "shape.text", "params": { "id": "s1" } })]);
+        // Steps that name no context pass as they are.
+        let plain = [json!({ "command": "text.append", "params": { "text": "!" } })];
+        assert_eq!(in_editor(&json!({}), &plain, &acts, "a.x", "X").ok(), Some(plain.to_vec()));
+        // Context the editor would have to set is refused, naming what cannot be honoured.
+        let refusal = |input: Value, step: Value| in_editor(&input, &[step], &acts, "a.x", "X").err().map(|error| (error.code, error.message));
+        let refused = |input: Value, step: Value, member: &str| {
+            let (code, message) = refusal(input, step).unwrap_or_else(|| panic!("refused"));
+            assert_eq!(code, ErrorCode::Unsupported, "{message}");
+            assert!(message.starts_with(member) && message.contains("open in its X editor"), "{message}");
+        };
+        refused(json!({ "target": { "slide": 1 } }), json!({ "command": "text.append" }), "`target`");
+        refused(json!({ "target": { "slide": 1 } }), json!({ "command": "shape.text", "on": [7] }), "`target`");
+        refused(json!({}), json!({ "command": "format.mark", "on": ["s1"] }), "a step's `on`");
+        refused(json!({}), json!({ "command": "unknown.command", "on": ["s1"] }), "a step's `on`");
+        refused(json!({}), json!({ "command": "drawing.describe", "on": ["shape:ab12"], "at": { "time": 1 } }), "a step's `at`");
+        refused(json!({}), json!({ "command": "text.append", "at": { "part": { "slide": 2 } } }), "a step's `at`");
+        // A mistake in the step itself is said as a headless run says it.
+        let (_, both) =
+            refusal(json!({}), json!({ "command": "shape.text", "on": ["s1"], "params": { "id": "s2" } })).unwrap_or_else(|| panic!("refused"));
+        assert!(both.contains("give the ids once"), "{both}");
     }
 
     #[test]

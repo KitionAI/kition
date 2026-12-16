@@ -481,18 +481,65 @@ async fn a_second_turn_is_refused_while_the_first_runs() {
 async fn a_turn_stops_at_the_step_limit() {
     let Fixture { app, .. } = app();
     let session_id = new_session(&app).await;
-    let script = (0..20)
+    let script = (0..50)
         .map(|_| tool_call("document_list", json!({})))
         .collect();
     let base_url = fake_provider(script).await;
     let lines = stream(&app, session_id, &base_url, json!({})).await;
     assert_closed_idle(&lines);
     assert_eq!(turn_end(&lines)["reason"], "step-limit", "{lines:?}");
-    let steps = events(&lines)
+    let events = events(&lines);
+    let steps = events
         .iter()
         .filter(|event| event["type"] == "step/start")
         .count();
-    assert_eq!(steps, 16);
+    // 40 steps, then the wrap-up model call, whose tool call is not run.
+    assert_eq!(steps, 41);
+    let results: Vec<&Value> = events
+        .iter()
+        .filter(|event| event["type"] == "tool/result")
+        .collect();
+    assert_eq!(results.len(), 41, "{results:?}");
+    let last = results[40];
+    assert_eq!(last["isError"], true, "{last}");
+    assert!(
+        last["content"][0]["text"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("not run")),
+        "{last}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_at_the_step_limit_answers_what_it_did_and_did_not_do() {
+    let Fixture { app, .. } = app();
+    let session_id = new_session(&app).await;
+    let mut script: Vec<String> = (0..40)
+        .map(|_| tool_call("document_list", json!({})))
+        .collect();
+    script.push(answer(&["Listed the files; the rewrite is not done yet."]));
+    let (base_url, bodies) = recording_provider(script).await;
+    let lines = stream(&app, session_id, &base_url, json!({})).await;
+    assert_closed_idle(&lines);
+    assert_eq!(turn_end(&lines)["reason"], "step-limit", "{lines:?}");
+    let events = events(&lines);
+    let reply = events
+        .iter()
+        .rev()
+        .find(|event| event["type"] == "assistant/message")
+        .unwrap_or_else(|| panic!("no answer: {lines:?}"));
+    assert_eq!(
+        reply["content"], "Listed the files; the rewrite is not done yet.",
+        "{reply}"
+    );
+    // The wrap-up request tells the model its steps are used.
+    let bodies = bodies.lock().unwrap_or_else(PoisonError::into_inner);
+    assert_eq!(bodies.len(), 41);
+    assert!(
+        bodies[40].to_string().contains("[step limit]"),
+        "{}",
+        bodies[40]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

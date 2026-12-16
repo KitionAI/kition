@@ -218,6 +218,40 @@ describe('applySessionEvent', () => {
     ])
     expect(view.turns[0].reply).toBe('Ready.')
   })
+
+  it('shows the answer a turn gave after it hit the step limit, and no earlier step\'s text', () => {
+    const opened: AgentSessionEventsSessionEvent[] = [
+      { seq: 0, at: 1, type: 'turn/start', turn: 1 },
+      { seq: 1, at: 2, type: 'step/start', turn: 1, step: 1 },
+      {
+        seq: 2, at: 3, type: 'assistant/message', turn: 1, step: 1, stopReason: 'tool_calls', provider: 'p', model: 'm',
+        content: 'Reading the deck.', toolCalls: [{ callId: 'c1', name: 'slide_inspect', arguments: {} }],
+      },
+      { seq: 3, at: 4, type: 'step/end', turn: 1, step: 1 },
+      { seq: 4, at: 5, type: 'step/start', turn: 1, step: 2 },
+    ]
+    const answered = reduce([
+      ...opened,
+      {
+        seq: 5, at: 6, type: 'assistant/message', turn: 1, step: 2, stopReason: 'completed', provider: 'p', model: 'm',
+        content: ' Rewrote slides 1-3; slides 4-7 are not done yet. ',
+      },
+      { seq: 6, at: 7, type: 'step/end', turn: 1, step: 2 },
+      { seq: 7, at: 8, type: 'turn/end', turn: 1, reason: 'step-limit' },
+    ])
+    expect(answered.turns[0].reply).toBe('Rewrote slides 1-3; slides 4-7 are not done yet.')
+    // A wrap-up that still asked for a tool has no answer to show.
+    const unanswered = reduce([
+      ...opened,
+      {
+        seq: 5, at: 6, type: 'assistant/message', turn: 1, step: 2, stopReason: 'tool_calls', provider: 'p', model: 'm',
+        content: 'One more look.', toolCalls: [{ callId: 'c2', name: 'slide_inspect', arguments: {} }],
+      },
+      { seq: 6, at: 7, type: 'step/end', turn: 1, step: 2 },
+      { seq: 7, at: 8, type: 'turn/end', turn: 1, reason: 'step-limit' },
+    ])
+    expect(unanswered.turns[0].reply).toBeUndefined()
+  })
 })
 
 describe('applyAssistantStream', () => {

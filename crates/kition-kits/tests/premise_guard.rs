@@ -4378,13 +4378,13 @@ async fn principals_a_server_without_sessions_still_names_its_agent_and_the_edit
         }
     });
     let input = json!({ "path": "a.gdlive", "basis": "x1", "steps": [{ "command": "text.append", "params": { "text": "!" } }] });
+    // The editor keeps no history to check the basis against: the write runs unchecked and says so.
     let answer = tools::call(&kits, "gdlive_run", &input)
         .await
         .unwrap_or_else(|| panic!("a kit tool"))
-        .expect_err("a basis needs editor history")
-        .structured();
-    assert_eq!(answer["error"]["code"], "conflict", "{answer}");
-    assert_eq!(answer["conflicts"][0]["reason"], "unknown", "{answer}");
+        .unwrap_or_else(|error| panic!("an unchecked write runs: {}", error.structured()));
+    assert!(answer.output["guardUnavailable"].as_str().is_some_and(|why| why.contains("not checked")), "{}", answer.output);
+    assert!(answer.summary.contains("`basis` was not checked"), "{}", answer.summary);
     kits.shutdown().await;
 }
 
