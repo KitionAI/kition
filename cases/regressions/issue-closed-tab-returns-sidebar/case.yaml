@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-closed-tab-returns-sidebar
+feature: kition.workspace.organize-files
+intent: >-
+  A sidebar action opens at most the file it acted on: with every tab closed, moving, dragging or
+  renaming an image or a kit file opens nothing, and duplicating or moving a note opens that note
+  only; none of them brings back the note whose tab was closed.
+layer: gate
+source:
+  kind: synthetic
+  from: src/features/workspace/hooks/useWorkspaceTreeNodeActions.closedTabs.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/hooks/useWorkspaceTreeNodeActions.closedTabs.spec.ts, src/features/workspace/lib/initialDocument.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-16"

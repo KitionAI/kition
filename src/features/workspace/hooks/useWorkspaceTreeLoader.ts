@@ -53,6 +53,9 @@ export function useWorkspaceTreeLoader({
   useLayoutEffect(() => {
     activeDocumentPathRef.current = activeDocumentPath
   }, [activeDocumentPath])
+  // The workspace root the last document-opening list was applied for; a different root (or the
+  // first list) is the workspace opening, which may restore a document into the empty place.
+  const openedRootRef = useRef<string | null>(null)
   const {
     rootPath,
     setLoading,
@@ -79,14 +82,23 @@ export function useWorkspaceTreeLoader({
       return
     }
 
-    const nextPath = resolveInitialDocumentPath(flattenWorkspaceDocumentItems(response.items || []), {
+    const listedRoot = response.root_path || ''
+    const restore = options?.onlyWhenEmpty === true || openedRootRef.current !== listedRoot
+    openedRootRef.current = listedRoot
+    const listed = flattenWorkspaceDocumentItems(response.items || [])
+    const nextPath = resolveInitialDocumentPath(listed, {
       preferredPath,
       activeDocumentPath,
       lastActivePath: readLastActiveDocumentPath(),
+      restore,
     })
 
     if (!nextPath) {
-      clearActiveDocumentSession()
+      // A refresh inside the open workspace leaves the open tabs as they are; it only lets go of a
+      // selected file that is no longer there.
+      if (restore || (activeDocumentPath && !listed.some((item) => item.path === activeDocumentPath))) {
+        clearActiveDocumentSession()
+      }
       return
     }
 

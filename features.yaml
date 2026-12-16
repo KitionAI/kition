@@ -55,12 +55,15 @@ features:
       - src/features/workspace/components/WorkspaceTree.spec.tsx
       - src/features/workspace/hooks/useWorkspaceTreeNodeActions.ts
       - src/features/workspace/hooks/useWorkspaceTreeNodeActions.kitFiles.spec.ts
+      - src/features/workspace/hooks/useWorkspaceTreeNodeActions.closedTabs.spec.ts
+      - src/features/workspace/lib/initialDocument.ts
       - src/features/workspace/lib/workspace.ts
       - src/features/workspace/lib/workspaceOrganize.spec.ts
       - src-tauri/src/workspace/files.rs
     gap: Duplicate stays for notes only (a copy of a kit file would keep its document id), and no e2e case renames a kit file open in its tab.
     cases:
       - regressions/issue-rename-kit-files
+      - regressions/issue-closed-tab-returns-sidebar
     since: "2026-11-10"
   - id: kition.agent.kit-adaptation
     title: Every installed kit accepts agent edits while preserving saved files, drafts and read-only access

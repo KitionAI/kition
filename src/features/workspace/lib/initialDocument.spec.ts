@@ -19,7 +19,20 @@ describe('resolveInitialDocumentPath', () => {
 
   it('skips candidates that are no longer listed or not editable and falls back to the first editable file', () => {
     expect(resolveInitialDocumentPath(items, { preferredPath: 'gone.md', lastActivePath: 'assets/logo.png' })).toBe('Home.md')
-    expect(resolveInitialDocumentPath([{ path: 'assets/logo.png' }, { path: 'z.md' }], { preferredPath: 'assets/logo.png' })).toBe('z.md')
+    expect(resolveInitialDocumentPath([{ path: 'assets/logo.png' }, { path: 'z.md' }], {})).toBe('z.md')
     expect(resolveInitialDocumentPath([{ path: 'assets/logo.png' }], {})).toBe('')
+  })
+
+  it('opens nothing in place of an explicit file that is not a document', () => {
+    expect(resolveInitialDocumentPath([{ path: 'assets/logo.png' }, { path: 'z.md' }], { preferredPath: 'assets/logo.png' })).toBe('')
+    expect(resolveInitialDocumentPath(items, { preferredPath: 'data/leads.ktable', lastActivePath: 'notes/a.md' })).toBe('')
+  })
+
+  it('on a refresh inside the open workspace opens only the explicit document, never a closed one', () => {
+    const refresh = { lastActivePath: 'notes/a.md', restore: false }
+    expect(resolveInitialDocumentPath(items, { ...refresh, preferredPath: 'notes/a.md' })).toBe('notes/a.md')
+    expect(resolveInitialDocumentPath(items, { ...refresh, preferredPath: 'assets/logo.png' })).toBe('')
+    expect(resolveInitialDocumentPath(items, { ...refresh, preferredPath: 'gone.md', activeDocumentPath: 'notes/a.md' })).toBe('')
+    expect(resolveInitialDocumentPath(items, refresh)).toBe('')
   })
 })
