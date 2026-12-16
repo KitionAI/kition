@@ -37,7 +37,7 @@
         "command": "item.newColorMatte",
         "params": {
           "color": { "rgb": "#ff0000" },
-          "duration": { "seconds": 2 }
+          "duration": 508032000000
         }
       },
       {
@@ -45,7 +45,7 @@
         "params": {
           "item": "$0.item",
           "track": "V1",
-          "time": { "seconds": 0 }
+          "time": 0
         }
       }
     ]
