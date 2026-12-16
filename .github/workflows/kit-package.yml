@@ -491,8 +491,8 @@ jobs:
       # darwin-x64 is cross-compiled on the Apple Silicon runner (the Intel runners are slow and
       # scarce); its handshake below runs the Intel executable under Rosetta.
       - name: Rosetta for the Intel executable
-        if: matrix.platform == 'darwin-x64'
-        run: /usr/sbin/softwareupdate --install-rosetta --agree-to-license || arch -x86_64 /usr/bin/true
+        if: runner.os == 'macOS' && matrix.platform == 'darwin-x64'
+        run: /usr/sbin/softwareupdate --install-rosetta --agree-to-license || /usr/bin/arch -x86_64 /usr/bin/true
 
       - name: Check the executable and write its package
         if: needs.plan.outputs.prebuilt_run == ''
