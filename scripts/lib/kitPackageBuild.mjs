@@ -17,8 +17,8 @@ import { checkKitName, COMMIT, downloadTarball, headlessPackageName, registryVer
  * cargo-zigbuild. The names are kition-sdk's platforms (packages/kition/src/platforms.json).
  */
 export const HEADLESS_PLATFORMS = [
-  { platform: 'darwin-arm64', target: 'aarch64-apple-darwin', runner: 'macos-15' },
-  { platform: 'darwin-x64', target: 'x86_64-apple-darwin', runner: 'macos-15' },
+  { platform: 'darwin-arm64', target: 'aarch64-apple-darwin', runner: 'macos-26' },
+  { platform: 'darwin-x64', target: 'x86_64-apple-darwin', runner: 'macos-26' },
   { platform: 'linux-arm64', target: 'aarch64-unknown-linux-gnu', runner: 'ubuntu-24.04-arm', glibc: '2.17' },
   { platform: 'linux-x64', target: 'x86_64-unknown-linux-gnu', runner: 'ubuntu-24.04', glibc: '2.17' },
   { platform: 'win32-x64', target: 'x86_64-pc-windows-msvc', runner: 'windows-2025' },
