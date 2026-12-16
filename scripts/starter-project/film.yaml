@@ -24,58 +24,50 @@ steps:
       item: 11
       track: A1
       duration: 5080320000000
-      time:
-        seconds: 0
+      time: 0
     as: score
   - command: marker.add
     params:
       target: program
       name: Bar 1
       color: mango
-      time:
-        seconds: 0
+      time: 0
   - command: marker.add
     params:
       target: program
       name: Bar 2
       color: mango
-      time:
-        seconds: 2
+      time: 508032000000
   - command: marker.add
     params:
       target: program
       name: Bar 3
       color: mango
-      time:
-        seconds: 4
+      time: 1016064000000
   - command: marker.add
     params:
       target: program
       name: Bar 4
       color: mango
-      time:
-        seconds: 6
+      time: 1524096000000
   - command: marker.add
     params:
       target: program
       name: Bar 5
       color: mango
-      time:
-        seconds: 8
+      time: 2032128000000
   - command: marker.add
     params:
       target: program
       name: Bar 6
       color: mango
-      time:
-        seconds: 10
+      time: 2540160000000
   - command: marker.add
     params:
       target: program
       name: End
       color: rose
-      time:
-        seconds: 12
+      time: 3048192000000
   - command: timeline.place
     params:
       item: 5
@@ -83,8 +75,7 @@ steps:
       sourceIn: 762048000000
       duration: 508032000000
       audio: false
-      time:
-        seconds: 0
+      time: 0
     as: ocean
   - command: timeline.place
     params:
@@ -94,8 +85,7 @@ steps:
       duration: 508032000000
       audio: false
       snap: markers
-      time:
-        seconds: 2.08
+      time: 528353280000
     as: desert
   - command: timeline.place
     params:
@@ -105,8 +95,7 @@ steps:
       duration: 508032000000
       audio: false
       snap: markers
-      time:
-        seconds: 3.92
+      time: 995742720000
     as: forest
   - command: timeline.place
     params:
@@ -116,8 +105,7 @@ steps:
       duration: 508032000000
       audio: false
       snap: markers
-      time:
-        seconds: 6.1
+      time: 1549497600000
     as: city
   - command: timeline.place
     params:
@@ -126,8 +114,7 @@ steps:
       duration: 508032000000
       audio: false
       snap: markers
-      time:
-        seconds: 7.95
+      time: 2019427200000
     as: neon
   - command: timeline.place
     params:
@@ -137,8 +124,7 @@ steps:
       duration: 508032000000
       audio: false
       snap: markers
-      time:
-        seconds: 10.05
+      time: 2552860800000
     as: aurora
   - command: timeline.razor
     params:
@@ -157,8 +143,7 @@ steps:
       track: 1
       time: 2540160000000
       fontSize: 36
-      duration:
-        seconds: 2
+      duration: 508032000000
     as: card
   - command: graphics.set
     params:

@@ -18,7 +18,7 @@ test('Open With selects the requested tab at launch and reuses it after a second
     const active = page.locator('.document-tab.is-active')
     await expect(active).toHaveAttribute('data-tab-title', 'Loan proposal', { timeout: 20_000 })
 
-    await fs.copyFile(path.join(sample, 'Seed pitch.pptx'), path.join(host.root, 'Opening pitch.pptx'))
+    await fs.copyFile(path.join(sample, 'Introducing Kition.pptx'), path.join(host.root, 'Opening pitch.pptx'))
     pending.push({ path: 'Opening pitch.pptx', imported: true })
     await host.emit('desktop:open-files', null)
     await expect(active).toHaveAttribute('data-tab-title', 'Opening pitch')

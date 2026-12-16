@@ -14,7 +14,7 @@ const SAMPLE_PROJECT_FILES = [
   'Product roadmap.kboard',
   'Quarterly report.docx',
   'Revenue and margin.xlsx',
-  'Seed pitch.pptx',
+  'Introducing Kition.pptx',
   'Review notes.pdf',
   'Home energy.html',
   'Neon type.psd',
@@ -99,6 +99,7 @@ describe('onboarding static assets', () => {
     expect(manifest.images).toEqual([
       { asset: 'logo.png', filename: 'logo.png' },
       { asset: 'flux.jpg', filename: 'flux.jpg' },
+      { asset: 'kition-intro.jpg', filename: 'kition-intro.jpg' },
     ])
     expect(existsSync(resolve(dir, manifest.images[0].asset))).toBe(true)
     expect(manifest.guides).toBeUndefined()
@@ -253,6 +254,7 @@ describe('onboarding static assets', () => {
     const english = readFileSync(resolve(dir, 'welcome.md'), 'utf8')
     expect(english.startsWith('![Kition](logo.png)')).toBe(true)
     expect(english).toContain('](flux.jpg)')
+    expect(english).toContain('](kition-intro.jpg)')
     expect(english).toMatch(/^# Welcome to Kition/m)
     for (const filename of SAMPLE_PROJECT_FILES) {
       expect(english).toContain(`[[Getting Started/Examples/${filename}]]`)

@@ -4,14 +4,14 @@
 
 Open your own file or pick an example below. You can edit every file by hand, with or without AI.
 
-**Try a 3D product animation** · [[Getting Started/Examples/FLUX recorder.kscene]]
+**Start with Kition's own deck** · [[Getting Started/Examples/Introducing Kition.pptx]]
 
-![FLUX reel-to-reel recorder, rendered from the 3D scene](flux.jpg)
+![Introducing Kition, the first of seven slides](kition-intro.jpg)
 
-Choose **Material** (the globe icon) in the viewport. Enter **183** in the Frame box to see the reels lift apart. Jump to **370** to put the recorder back together.
+Open the deck and look at the notes under the first slide: they hold the cover line the slide should use.
 
-> [!tip] Try AI Chat with the scene open
-> Change only the Faceplate to deep blue. Keep the reels, buttons, lighting and animation as they are.
+> [!tip] Try AI Chat with the deck open
+> Use the cover line from my speaker notes on the first slide.
 
 ## Work with numbers
 
@@ -28,7 +28,6 @@ Choose **Material** (the globe icon) in the viewport. Enter **183** in the Frame
 
 - [[Getting Started/Examples/Quarterly report.docx]] — Inspect the revenue chart and regional results.
 - [[Getting Started/Examples/Review notes.pdf]] — Follow a review thread and add a reply.
-- [[Getting Started/Examples/Seed pitch.pptx]] — Explore a seven-slide investor pitch. Edit the traction chart on slide 5.
 
 ## Design for print and screen
 
@@ -37,7 +36,11 @@ Choose **Material** (the globe icon) in the viewport. Enter **183** in the Frame
 - [[Getting Started/Examples/Tideline magazine.klayout]] — Follow the feature from one text frame to the next.
 - [[Getting Started/Examples/Sales dashboard.kdesign]] — Change a KPI label and inspect the layout of its card.
 
-## Edit video and motion
+## 3D, video and motion
+
+- [[Getting Started/Examples/FLUX recorder.kscene]] — A 3D product animation. Choose **Material** (the globe icon) in the viewport, then enter **183** in the Frame box to see the reels lift apart.
+
+![FLUX reel-to-reel recorder, rendered from the 3D scene](flux.jpg)
 
 - [[Getting Started/Examples/Six places.kfilm]] — Play the travel montage and compare the cuts with the beat markers.
 - [[Getting Started/Examples/Ringed planet.kmotion]] — Scrub the timeline and inspect the planet’s rotation keys.

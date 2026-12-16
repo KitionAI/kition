@@ -14,7 +14,7 @@ const SAMPLE_PROJECT_FILES = [
   'Product roadmap.kboard',
   'Quarterly report.docx',
   'Revenue and margin.xlsx',
-  'Seed pitch.pptx',
+  'Introducing Kition.pptx',
   'Review notes.pdf',
   'Home energy.html',
   'Neon type.psd',
@@ -31,6 +31,7 @@ const EXPECTED_FIRST_RUN_FILES = [
   'Getting Started/Welcome to Kition.md',
   'Getting Started/logo.png',
   'Getting Started/flux.jpg',
+  'Getting Started/kition-intro.jpg',
   ...SAMPLE_PROJECT_FILES.map((filename) => `Getting Started/Examples/${filename}`),
 ]
 
@@ -133,7 +134,7 @@ test('first-run seeding writes the Getting Started files into the desktop worksp
     // The file tree shows the sample project open: a folder is closed until something opens it,
     // and a closed Examples folder hides every sample file.
     const tree = page.getByTestId('document-tree')
-    await expect(tree.getByText(/^Seed pitch/)).toBeVisible()
+    await expect(tree.getByText(/^Introducing Kition/)).toBeVisible()
     await expect(tree.getByText(/^FLUX recorder/)).toBeVisible()
     // The first run adds the sample project only: the table templates and the guides are added
     // from Settings on request.
@@ -142,6 +143,7 @@ test('first-run seeding writes the Getting Started files into the desktop worksp
       'Examples',
       'Welcome to Kition.md',
       'flux.jpg',
+      'kition-intro.jpg',
       'logo.png',
     ])
   } finally {

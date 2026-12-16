@@ -8,7 +8,8 @@
   },
   "images": [
     { "asset": "logo.png", "filename": "logo.png" },
-    { "asset": "flux.jpg", "filename": "flux.jpg" }
+    { "asset": "flux.jpg", "filename": "flux.jpg" },
+    { "asset": "kition-intro.jpg", "filename": "kition-intro.jpg" }
   ],
   "packs": [
     {
@@ -23,7 +24,7 @@
         { "asset": "project/Product roadmap.kboard", "filename": "Product roadmap.kboard" },
         { "asset": "project/Quarterly report.docx", "filename": "Quarterly report.docx" },
         { "asset": "project/Revenue and margin.xlsx", "filename": "Revenue and margin.xlsx" },
-        { "asset": "project/Seed pitch.pptx", "filename": "Seed pitch.pptx" },
+        { "asset": "project/Introducing Kition.pptx", "filename": "Introducing Kition.pptx" },
         { "asset": "project/Review notes.pdf", "filename": "Review notes.pdf" },
         { "asset": "project/Home energy.html", "filename": "Home energy.html" },
         { "asset": "project/Neon type.psd", "filename": "Neon type.psd" },
