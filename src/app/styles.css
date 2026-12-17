@@ -2620,17 +2620,42 @@
     @apply ml-auto min-w-0 max-w-36 shrink;
   }
 
-  /* Who answers: pushes itself and the model picker to the end of the footer. */
+  /* Who answers, API or Agent: pushes itself and the model or agent menu to the end of the footer. */
+  /* Never squeezed: the model picker after it shrinks instead, so nothing covers the switch. */
+  .agent-mode {
+    @apply ml-auto flex shrink-0 items-center gap-1;
+  }
+
+  .agent-mode .agent-ai-agent-picker {
+    @apply max-w-32;
+  }
+
+  .agent-ai-agent-picker.is-locked {
+    @apply cursor-default hover:bg-transparent hover:text-muted-foreground;
+  }
+
+  .agent-mode + .agent-ai-model-picker {
+    @apply ml-0;
+  }
+
+  .agent-mode__switch {
+    @apply flex h-7 shrink-0 items-center rounded-lg bg-muted p-0.5;
+  }
+
+  .agent-mode__option {
+    @apply h-6 rounded-md px-2 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:pointer-events-none disabled:opacity-55;
+  }
+
+  .agent-mode__option.is-selected {
+    @apply bg-background text-foreground shadow-sm;
+  }
+
   .agent-ai-agent-picker {
-    @apply ml-auto flex h-8 min-w-0 max-w-36 shrink items-center gap-1.5 rounded-lg px-1.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:pointer-events-none disabled:opacity-55;
+    @apply flex h-8 min-w-0 max-w-36 shrink items-center gap-1.5 rounded-lg px-1.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:pointer-events-none disabled:opacity-55;
   }
 
   .agent-ai-agent-picker.is-open {
     @apply bg-muted text-foreground;
-  }
-
-  .agent-ai-agent-picker + .agent-ai-model-picker {
-    @apply ml-0;
   }
 
   /* A neutral monogram per agent; selection is the brand outline, never a fill. */
@@ -2700,7 +2725,7 @@
     @apply flex-1;
   }
 
-  .agent-terminal__bar .agent-ai-agent-picker {
+  .agent-terminal__bar .agent-mode {
     @apply ml-0;
   }
 

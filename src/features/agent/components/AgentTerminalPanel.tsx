@@ -9,6 +9,7 @@ import {
   resizeAgentTerminal,
   restartAgentTerminal,
   sendAgentTerminalInput,
+  setAgentTerminalDocument,
   streamAgentTerminal,
   terminalBytes,
 } from '@/api/agentTerminal'
@@ -43,6 +44,8 @@ type AgentTerminalPanelProps = {
   /** The open document, pasted on request. */
   currentDocumentPath?: string
   onError?: (message: string) => void
+  /** The person typed into the terminal: the conversation is in use. */
+  onUsed?: () => void
 }
 
 /**
@@ -58,6 +61,7 @@ export function AgentTerminalPanel({
   agentPicker,
   currentDocumentPath = '',
   onError,
+  onUsed,
 }: AgentTerminalPanelProps) {
   const { t } = useTranslation('agent')
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -69,6 +73,8 @@ export function AgentTerminalPanel({
   const [generation, setGeneration] = useState(0)
   const [now, setNow] = useState(() => Date.now())
   const status: AgentTerminalStatus = agentTerminalStatus({ lastOutputAt: lastOutputRef.current, exited, now })
+  const onUsedRef = useRef(onUsed)
+  onUsedRef.current = onUsed
 
   // The terminal itself: one per session.
   useEffect(() => {
@@ -90,6 +96,8 @@ export function AgentTerminalPanel({
     // Keys go out in order, one request at a time.
     let sending = Promise.resolve()
     const typed = term.onData((data) => {
+      // xterm's own replies (focus, device queries) start with ESC; typing does not.
+      if (!data.startsWith('\u001b')) onUsedRef.current?.()
       sending = sending
         .then(() => sendAgentTerminalInput(sessionId, data).then(() => undefined))
         .catch(() => undefined)
@@ -116,6 +124,11 @@ export function AgentTerminalPanel({
       fitRef.current = null
     }
   }, [sessionId])
+
+  // The agent cannot see the window: keep the runtime told which document is open beside it.
+  useEffect(() => {
+    void setAgentTerminalDocument(sessionId, currentDocumentPath || '').catch(() => undefined)
+  }, [currentDocumentPath, sessionId])
 
   // The output stream; it reconnects from the last seen output until the program exits.
   useEffect(() => {

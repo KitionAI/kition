@@ -89,8 +89,14 @@ fn start(
     let mcp = agent.mcp_access(session.id);
     let claude_config = match (spec.id, &mcp, agent.external().dir()) {
         ("claude", Some(mcp), Some(dir)) => Some(
-            terminal::claude_mcp_config(dir, session.id, &mcp.url, &mcp.token)
-                .map_err(AppError::internal)?,
+            terminal::claude_mcp_config(
+                dir,
+                session.id,
+                &mcp.url,
+                Some(&mcp.context_url),
+                &mcp.token,
+            )
+            .map_err(AppError::internal)?,
         ),
         _ => None,
     };
@@ -100,6 +106,7 @@ fn start(
     let args = terminal::args(
         spec.id,
         mcp.as_ref().map(|mcp| mcp.url.as_str()),
+        mcp.as_ref().map(|mcp| mcp.context_url.as_str()),
         claude_config.as_deref(),
     );
     let cwd = agent.workspace().root().to_path_buf();

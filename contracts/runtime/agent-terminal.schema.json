@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kition.ai/contracts/runtime/agent-terminal.schema.json",
   "title": "Kition Agent Terminal",
-  "description": "The terminal of a session whose agent runs in one (kind `terminal` in agent-agents.schema.json). GET /agent/sessions/{id}/terminal?after=<seq>&cols=&rows= starts the agent on first use and streams NDJSON: one `output` line per piece of output after `after`, oldest first (the runtime keeps the last 512 KiB), then one `exit` line when the program ends. POST .../terminal/input writes `input`; POST .../terminal/resize and .../terminal/restart take a `size`. Kition never types into the terminal on its own.",
+  "description": "The terminal of a session whose agent runs in one (kind `terminal` in agent-agents.schema.json). GET /agent/sessions/{id}/terminal?after=<seq>&cols=&rows= starts the agent on first use and streams NDJSON: one `output` line per piece of output after `after`, oldest first (the runtime keeps the last 512 KiB), then one `exit` line when the program ends. POST .../terminal/input writes `input`; POST .../terminal/resize and .../terminal/restart take a `size`. Kition never types into the terminal on its own. The window also tells the runtime which document is open beside the terminal (POST .../terminal/document, a `document`), and the agent reads it through the session's own MCP server at POST /agent/sessions/{id}/mcp (server `kition-context`, one read-only tool `open_document`, reached with the session's scoped token from transport.schema.json), since nothing typed in the terminal carries it.",
   "$ref": "#/$defs/line",
   "$defs": {
     "line": {
@@ -76,6 +76,41 @@
         "rows": {
           "type": "integer",
           "minimum": 1
+        }
+      }
+    },
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "The open document's path in the workspace folder; empty when none is open."
+        }
+      }
+    },
+    "openDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "open"
+      ],
+      "description": "The structured result of `open_document`.",
+      "properties": {
+        "open": {
+          "type": "boolean",
+          "description": "Whether a document is open in Kition."
+        },
+        "path": {
+          "type": "string",
+          "description": "Its path in the workspace folder."
+        },
+        "absolutePath": {
+          "type": "string",
+          "description": "Its path on disk."
         }
       }
     }

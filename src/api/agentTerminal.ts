@@ -1,7 +1,7 @@
 import request from './request'
 import { resolveApiURL } from '@/services/desktop'
 import { runtimeFetch } from '@/services/runtimeAuth'
-import type { AgentTerminalInput, AgentTerminalLine, AgentTerminalSize } from './generated/agent-terminal'
+import type { AgentTerminalDocument, AgentTerminalInput, AgentTerminalLine, AgentTerminalSize } from './generated/agent-terminal'
 
 export type { AgentTerminalLine, AgentTerminalSize } from './generated/agent-terminal'
 
@@ -78,4 +78,10 @@ export async function resizeAgentTerminal(sessionId: number, size: AgentTerminal
 
 export async function restartAgentTerminal(sessionId: number, size: AgentTerminalSize) {
   return request.post<{ restarted: boolean }>(`/v1/agent/sessions/${sessionId}/terminal/restart`, size)
+}
+
+/** Tells the runtime which document is open beside the terminal; the agent reads it with `open_document`. */
+export async function setAgentTerminalDocument(sessionId: number, path: string) {
+  const document: AgentTerminalDocument = { path }
+  return request.post<{ path: string }>(`/v1/agent/sessions/${sessionId}/terminal/document`, document)
 }

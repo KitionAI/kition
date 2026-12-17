@@ -48,22 +48,34 @@ pub enum Access {
     Signed,
     /// A route on the open list.
     Open,
-    /// A scoped token, on the one route it is for.
+    /// A scoped token, on a route it is for.
     Scoped,
 }
 
-/// Tokens valid for one method and path each. Cheap to clone; clones share the tokens.
+/// Tokens each valid for a few exact methods and paths. Cheap to clone; clones share the tokens.
 #[derive(Clone, Default)]
-pub struct ScopedTokens(Arc<RwLock<HashMap<String, (Method, String)>>>);
+pub struct ScopedTokens(Arc<RwLock<HashMap<String, Scopes>>>);
+
+/// The methods and exact paths one scoped token opens.
+type Scopes = Vec<(Method, String)>;
 
 impl ScopedTokens {
     /// A new token for `method` on exactly `path`.
     pub fn issue(&self, method: Method, path: &str) -> String {
+        self.issue_all(&[(method, path)])
+    }
+
+    /// A new token for each of `scopes`, a method on exactly a path.
+    pub fn issue_all(&self, scopes: &[(Method, &str)]) -> String {
         let token = new_token();
+        let scopes = scopes
+            .iter()
+            .map(|(method, path)| (method.clone(), (*path).to_owned()))
+            .collect();
         self.0
             .write()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(token.clone(), (method, path.to_owned()));
+            .insert(token.clone(), scopes);
         token
     }
 
@@ -81,8 +93,11 @@ impl ScopedTokens {
             .read()
             .unwrap_or_else(PoisonError::into_inner)
             .iter()
-            .any(|(token, (allowed, scope))| {
-                constant_time_eq(presented, token.as_bytes()) && allowed == method && scope == path
+            .any(|(token, scopes)| {
+                constant_time_eq(presented, token.as_bytes())
+                    && scopes
+                        .iter()
+                        .any(|(allowed, scope)| allowed == method && scope == path)
             })
     }
 }

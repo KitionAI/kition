@@ -1185,6 +1185,22 @@ describe('useWorkspaceAgent with external agents', () => {
     await unmount()
   })
 
+  it('keeps a terminal the person typed into with its agent, on this computer', async () => {
+    window.localStorage.removeItem('kition.agent.usedTerminals')
+    const { state, unmount } = await mount(createOpenAISettings(), [{ id: 80, user_id: 1, title: 'New chat', agent: 'claude', created_at: 1, updated_at: 1 }])
+    expect(state.latest.isAgentLocked(80)).toBe(false)
+    await act(async () => state.latest.markTerminalUsed(80))
+    expect(state.latest.isAgentLocked(80)).toBe(true)
+    expect(JSON.parse(window.localStorage.getItem('kition.agent.usedTerminals') || '[]')).toEqual([80])
+    await act(async () => {
+      await state.latest.switchAgent(80, 'kition')
+    })
+    expect(mocks.createAgentSession).not.toHaveBeenCalled()
+    expect(mocks.deleteAgentSession).not.toHaveBeenCalled()
+    await unmount()
+    window.localStorage.removeItem('kition.agent.usedTerminals')
+  })
+
   it('names no agent when a new conversation starts with Kition Agent', async () => {
     mocks.createAgentSession.mockResolvedValue({ id: 70, user_id: 1, title: 'New chat', agent: 'kition', created_at: 1, updated_at: 1 })
     const { state, unmount } = await mount(createOpenAISettings(), [])

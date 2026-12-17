@@ -37,7 +37,32 @@ export type AgentTerminalSize = {
   rows: number
 }
 
+export type AgentTerminalDocument = {
+  /**
+   * The open document's path in the workspace folder; empty when none is open.
+   */
+  path: string
+}
+
 /**
- * The terminal of a session whose agent runs in one (kind `terminal` in agent-agents.schema.json). GET /agent/sessions/{id}/terminal?after=<seq>&cols=&rows= starts the agent on first use and streams NDJSON: one `output` line per piece of output after `after`, oldest first (the runtime keeps the last 512 KiB), then one `exit` line when the program ends. POST .../terminal/input writes `input`; POST .../terminal/resize and .../terminal/restart take a `size`. Kition never types into the terminal on its own.
+ * The structured result of `open_document`.
+ */
+export type AgentTerminalOpenDocument = {
+  /**
+   * Whether a document is open in Kition.
+   */
+  open: boolean
+  /**
+   * Its path in the workspace folder.
+   */
+  path?: string
+  /**
+   * Its path on disk.
+   */
+  absolutePath?: string
+}
+
+/**
+ * The terminal of a session whose agent runs in one (kind `terminal` in agent-agents.schema.json). GET /agent/sessions/{id}/terminal?after=<seq>&cols=&rows= starts the agent on first use and streams NDJSON: one `output` line per piece of output after `after`, oldest first (the runtime keeps the last 512 KiB), then one `exit` line when the program ends. POST .../terminal/input writes `input`; POST .../terminal/resize and .../terminal/restart take a `size`. Kition never types into the terminal on its own. The window also tells the runtime which document is open beside the terminal (POST .../terminal/document, a `document`), and the agent reads it through the session's own MCP server at POST /agent/sessions/{id}/mcp (server `kition-context`, one read-only tool `open_document`, reached with the session's scoped token from transport.schema.json), since nothing typed in the terminal carries it.
  */
 export type AgentTerminalContract = AgentTerminalLine

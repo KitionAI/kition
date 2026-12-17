@@ -218,7 +218,13 @@
     "onThisComputer": "Neste computador",
     "notInstalled": "Instalar",
     "newConversation": "Outro agente começa uma nova conversa.",
-    "terminal": "Terminal"
+    "terminal": "Terminal",
+    "api": "API",
+    "agent": "Agente",
+    "apiHint": "Kition Agent com seus provedores e modelos de API",
+    "agentHint": "Um agente instalado neste computador",
+    "chooseAgent": "Escolher um agente",
+    "lockedHint": "Esta conversa fica com o agente dela. Abra um novo chat para usar outro."
   },
   "permission": {
     "eyebrow": "{{agent}} pede permissão"

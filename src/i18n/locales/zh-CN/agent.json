@@ -218,7 +218,13 @@
     "onThisComputer": "本机助手",
     "notInstalled": "安装",
     "newConversation": "换一个助手会开始新的对话。",
-    "terminal": "终端"
+    "terminal": "终端",
+    "api": "API",
+    "agent": "Agent",
+    "apiHint": "Kition Agent，使用你配置的 API 服务商和模型",
+    "agentHint": "本机安装的助手",
+    "chooseAgent": "选择助手",
+    "lockedHint": "这个对话固定使用这个助手。要换助手，请新建对话。"
   },
   "permission": {
     "eyebrow": "{{agent}} 请求授权"

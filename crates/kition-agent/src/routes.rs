@@ -65,6 +65,11 @@ pub fn router(state: AgentState) -> Router {
             post(crate::terminals::restart),
         )
         .route(
+            "/agent/sessions/{id}/terminal/document",
+            post(crate::context::set_document),
+        )
+        .route("/agent/sessions/{id}/mcp", post(crate::context::mcp))
+        .route(
             "/agent/exec-policy/rules",
             get(list_rules).post(upsert_rule).delete(delete_rule),
         )

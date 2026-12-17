@@ -65,6 +65,7 @@ export function WorkspaceAgentPane({
     <AgentPicker
       agents={agent.agents}
       value={agentId}
+      locked={agent.isAgentLocked(session.id)}
       disabled={agent.agentBusySessions.has(session.id)}
       onInstall={(item) => { if (item.install_url) void openExternalURL(item.install_url) }}
       onChange={(id) => void agent.switchAgent(session.id, id)}
@@ -75,9 +76,11 @@ export function WorkspaceAgentPane({
       sessionId: session.id,
       agentId,
       agentName: external?.name ?? agentId,
-      agentPicker: picker,
+      // Its bar names the agent already; a terminal in use keeps it.
+      agentPicker: agent.isAgentLocked(session.id) ? undefined : picker,
       currentDocumentPath: activeWorkspaceDocumentPath,
       onError: agent.reportError,
+      onUsed: () => agent.markTerminalUsed(session.id),
     }
     : null
   const panelProps: PanelProps | null = session && !terminalProps

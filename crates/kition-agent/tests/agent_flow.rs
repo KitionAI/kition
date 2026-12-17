@@ -1965,3 +1965,91 @@ async fn a_terminal_agent_takes_no_chat_turns_and_a_chat_session_has_no_terminal
     .await;
     assert_eq!(status, 409, "no terminal runs before it is opened");
 }
+
+#[tokio::test]
+async fn a_terminal_agent_asks_its_context_server_for_the_open_document() {
+    let Fixture { app, .. } = app();
+    let (_, bytes) = call(
+        &app,
+        "POST",
+        "/agent/sessions",
+        json!({ "agent": "codex-terminal" }),
+    )
+    .await;
+    let session = data(&bytes)["id"].as_i64().unwrap_or_default();
+    let mcp = format!("/agent/sessions/{session}/mcp");
+    let rpc = |id: i64, method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+
+    let (status, bytes) = call(
+        &app,
+        "POST",
+        &mcp,
+        rpc(1, "initialize", json!({ "protocolVersion": "2025-06-18" })),
+    )
+    .await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    assert_eq!(answer["result"]["protocolVersion"], "2025-06-18");
+    assert!(
+        answer["result"]["instructions"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("open_document")
+    );
+    let (status, _) = call(
+        &app,
+        "POST",
+        &mcp,
+        json!({ "jsonrpc": "2.0", "method": "notifications/initialized" }),
+    )
+    .await;
+    assert_eq!(status, 202);
+    let (_, bytes) = call(&app, "POST", &mcp, rpc(2, "tools/list", json!({}))).await;
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    assert_eq!(answer["result"]["tools"][0]["name"], "open_document");
+
+    let open = |id: i64| {
+        rpc(
+            id,
+            "tools/call",
+            json!({ "name": "open_document", "arguments": {} }),
+        )
+    };
+    let (_, bytes) = call(&app, "POST", &mcp, open(3)).await;
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    assert_eq!(answer["result"]["structuredContent"]["open"], false);
+
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/agent/sessions/{session}/terminal/document"),
+        json!({ "path": "Getting Started/Examples/Introducing Kition.pptx" }),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (_, bytes) = call(&app, "POST", &mcp, open(4)).await;
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let content = &answer["result"]["structuredContent"];
+    assert_eq!(
+        content["path"],
+        "Getting Started/Examples/Introducing Kition.pptx"
+    );
+    assert!(
+        content["absolutePath"]
+            .as_str()
+            .unwrap_or_default()
+            .ends_with("Getting Started/Examples/Introducing Kition.pptx")
+    );
+
+    let (_, bytes) = call(
+        &app,
+        "POST",
+        &mcp,
+        rpc(5, "tools/call", json!({ "name": "nope" })),
+    )
+    .await;
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    assert_eq!(answer["error"]["code"], -32602);
+    let (status, _) = call(&app, "POST", "/agent/sessions/999/mcp", open(6)).await;
+    assert_eq!(status, 404);
+}

@@ -2,12 +2,17 @@ format: 1
 id: kition.agent.local-agents/sidebar
 feature: kition.agent.local-agents
 intent: >-
-  The composer's agent picker lists Kition Agent, then the agents on this computer, switches to an
-  installed one and sends a missing one to its install page; switching starts a new conversation with
+  The composer switches between API (Kition Agent, followed by the model picker) and Agent (the last
+  agent used on this computer, else the first installed one, or the install list when none is); the
+  Agent menu lists only the agents on this computer, switches to an installed one and sends a missing
+  one to its install page; a conversation in use (a turn, a running turn, or a terminal the person
+  typed into, remembered on this computer) keeps its agent, shown by name only, and refuses to switch;
+  switching starts a new conversation with
   that agent, moves the draft and drops the empty conversation; an external agent's turn is sent
   without a model; its permission request shows the agent's own answers with allow once as the
   primary button and sends the chosen one; Stop asks the runtime to stop the turn. A terminal agent's
-  panel shows the output, passes keys through, pastes the open document's path on request, reads
+  panel shows the output, passes keys through, tells the runtime which document is open beside it,
+  pastes the open document's path on request, reads
   starting, working, waiting and exited from the output, and restarts the agent after it exits.
   Settings > AI Providers > Agents chooses the default agent among the installed ones, checks an
   agent and shows the model or version it found or why it failed, and sends a missing agent to its

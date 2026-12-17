@@ -49,10 +49,33 @@ pub struct KitionMcp {
     pub tokens: kition_http::gate::ScopedTokens,
 }
 
-/// Kition's MCP endpoint and a token valid there, for one session alone.
+/// Kition's MCP endpoints and a token valid there, for one session alone:
+/// the kit tools at `url`, and the session's context server at
+/// `context_url` (`crate::context`).
 pub(crate) struct McpAccess {
     pub url: String,
+    pub context_url: String,
     pub token: String,
+}
+
+impl KitionMcp {
+    /// The API prefix the kit tools' path starts with (`/api/v1`).
+    fn prefix(&self) -> &str {
+        self.path
+            .strip_suffix("/mcp/kits")
+            .unwrap_or_else(|| self.path.trim_end_matches('/'))
+    }
+
+    /// The path of session `session_id`'s context server.
+    fn context_path(&self, session_id: i64) -> String {
+        format!("{}/agent/sessions/{session_id}/mcp", self.prefix())
+    }
+
+    /// The URL of session `session_id`'s context server.
+    fn context_url(&self, session_id: i64) -> String {
+        let origin = self.url.strip_suffix(&self.path).unwrap_or(&self.url);
+        format!("{origin}{}", self.context_path(session_id))
+    }
 }
 
 struct Inner {
@@ -172,9 +195,9 @@ impl Agent {
         &self.inner.external
     }
 
-    /// Kition's MCP endpoint with the session's own token, issued on first
-    /// use and revoked when the session is deleted. The token opens that
-    /// endpoint only (`kition_http::gate::ScopedTokens`).
+    /// Kition's MCP endpoints with the session's own token, issued on first
+    /// use and revoked when the session is deleted. The token opens those
+    /// two endpoints only (`kition_http::gate::ScopedTokens`).
     pub(crate) fn mcp_access(&self, session_id: i64) -> Option<McpAccess> {
         let mcp = self.inner.kition_mcp.as_ref()?;
         let token = self
@@ -183,10 +206,17 @@ impl Agent {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .entry(session_id)
-            .or_insert_with(|| mcp.tokens.issue(http::Method::POST, &mcp.path))
+            .or_insert_with(|| {
+                let context = mcp.context_path(session_id);
+                mcp.tokens.issue_all(&[
+                    (http::Method::POST, &mcp.path),
+                    (http::Method::POST, &context),
+                ])
+            })
             .clone();
         Some(McpAccess {
             url: mcp.url.clone(),
+            context_url: mcp.context_url(session_id),
             token,
         })
     }
@@ -527,6 +557,15 @@ mod tests {
         let post = http::Method::POST;
         assert!(tokens.allows(first.as_bytes(), &post, "/api/v1/mcp/kits"));
         assert!(!tokens.allows(first.as_bytes(), &post, "/api/v1/agent/sessions"));
+        assert!(tokens.allows(first.as_bytes(), &post, "/api/v1/agent/sessions/1/mcp"));
+        assert!(!tokens.allows(first.as_bytes(), &post, "/api/v1/agent/sessions/2/mcp"));
+        assert_eq!(
+            agent
+                .mcp_access(1)
+                .map(|access| access.context_url)
+                .as_deref(),
+            Some("http://127.0.0.1:5/api/v1/agent/sessions/1/mcp")
+        );
         agent.forget_session(1);
         assert!(!tokens.allows(first.as_bytes(), &post, "/api/v1/mcp/kits"));
         assert!(tokens.allows(other.as_bytes(), &post, "/api/v1/mcp/kits"));

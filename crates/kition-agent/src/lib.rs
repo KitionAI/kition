@@ -4,6 +4,7 @@
 
 mod attachments;
 pub mod catalog;
+mod context;
 pub mod execpolicy;
 pub mod external;
 mod fuzzy;

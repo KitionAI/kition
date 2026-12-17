@@ -216,20 +216,27 @@ impl Drop for Terminal {
     }
 }
 
-/// Kition's MCP server for Claude Code in session `session_id`, as an
-/// `--mcp-config` file only the user can read. The file holds the
-/// session's token, which opens Kition's MCP endpoint and nothing else.
+/// Kition's MCP servers for Claude Code in session `session_id`, as an
+/// `--mcp-config` file only the user can read: the kit tools at `url` and
+/// the session's context server at `context_url` (the open document). The
+/// file holds the session's token, which opens those two endpoints and
+/// nothing else.
 pub fn claude_mcp_config(
     dir: &Path,
     session_id: i64,
     url: &str,
+    context_url: Option<&str>,
     token: &str,
 ) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
     let path = claude_config_path(dir, session_id);
-    let config = serde_json::json!({
-        "mcpServers": { "kition": { "type": "http", "url": url, "headers": { "Kition-Token": token } } }
-    });
+    let server = |url: &str| serde_json::json!({ "type": "http", "url": url, "headers": { "Kition-Token": token } });
+    let mut servers = serde_json::Map::new();
+    servers.insert("kition".into(), server(url));
+    if let Some(context_url) = context_url {
+        servers.insert("kition-context".into(), server(context_url));
+    }
+    let config = serde_json::json!({ "mcpServers": servers });
     write_private(&path, config.to_string().as_bytes())?;
     Ok(path)
 }
@@ -251,10 +258,16 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     file.write_all(bytes).map_err(|error| error.to_string())
 }
 
-/// The arguments that start `agent` with Kition's MCP server: Claude
-/// Code reads it from `claude_config`, Codex from `mcp_url` with the token
-/// in `KITION_MCP_TOKEN`.
-pub fn args(agent: &str, mcp_url: Option<&str>, claude_config: Option<&Path>) -> Vec<String> {
+/// The arguments that start `agent` with Kition's MCP servers: Claude
+/// Code reads them from `claude_config`, Codex from `mcp_url` (kit tools)
+/// and `context_url` (the open document) with the token in
+/// `KITION_MCP_TOKEN`.
+pub fn args(
+    agent: &str,
+    mcp_url: Option<&str>,
+    context_url: Option<&str>,
+    claude_config: Option<&Path>,
+) -> Vec<String> {
     match agent {
         "claude" => claude_config
             .map(|config| {
@@ -272,6 +285,15 @@ pub fn args(agent: &str, mcp_url: Option<&str>, claude_config: Option<&Path>) ->
                     format!("mcp_servers.kition.url={}", toml_string(url)),
                     "-c".to_owned(),
                     "mcp_servers.kition.env_http_headers={ \"Kition-Token\" = \"KITION_MCP_TOKEN\" }"
+                        .to_owned(),
+                ]);
+            }
+            if let Some(url) = context_url {
+                args.extend([
+                    "-c".to_owned(),
+                    format!("mcp_servers.kition-context.url={}", toml_string(url)),
+                    "-c".to_owned(),
+                    "mcp_servers.kition-context.env_http_headers={ \"Kition-Token\" = \"KITION_MCP_TOKEN\" }"
                         .to_owned(),
                 ]);
             }
@@ -305,6 +327,7 @@ mod tests {
         let codex = args(
             "codex-terminal",
             Some("http://127.0.0.1:5/api/v1/mcp/kits"),
+            Some("http://127.0.0.1:5/api/v1/agent/sessions/3/mcp"),
             None,
         );
         assert_eq!(codex[0], "--no-alt-screen");
@@ -313,8 +336,12 @@ mod tests {
                 &"mcp_servers.kition.url=\"http://127.0.0.1:5/api/v1/mcp/kits\"".to_owned()
             )
         );
+        assert!(codex.contains(
+            &"mcp_servers.kition-context.url=\"http://127.0.0.1:5/api/v1/agent/sessions/3/mcp\""
+                .to_owned()
+        ));
         assert!(codex.iter().all(|arg| !arg.contains("tok")));
-        assert_eq!(args("claude", None, None), Vec::<String>::new());
+        assert_eq!(args("claude", None, None, None), Vec::<String>::new());
     }
 
     #[cfg(unix)]
@@ -322,13 +349,23 @@ mod tests {
     fn the_claude_config_is_private() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-        let path = claude_mcp_config(dir.path(), 3, "http://127.0.0.1:5/mcp", "tok")
-            .unwrap_or_else(|error| panic!("{error}"));
+        let path = claude_mcp_config(
+            dir.path(),
+            3,
+            "http://127.0.0.1:5/mcp",
+            Some("http://127.0.0.1:5/agent/sessions/3/mcp"),
+            "tok",
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
         let mode = std::fs::metadata(&path).map(|meta| meta.permissions().mode() & 0o777);
         assert_eq!(mode.ok(), Some(0o600));
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         assert!(text.contains("\"Kition-Token\":\"tok\""), "{text}");
-        assert_eq!(args("claude", Some("u"), Some(&path))[0], "--mcp-config");
+        assert!(text.contains("\"kition-context\""), "{text}");
+        assert_eq!(
+            args("claude", Some("u"), None, Some(&path))[0],
+            "--mcp-config"
+        );
     }
 
     #[cfg(unix)]

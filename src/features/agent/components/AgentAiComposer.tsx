@@ -400,7 +400,8 @@ export function AgentAiComposer({
         />
         <AgentKitEditModeToggle disabled={busy} />
         {agentPicker}
-        {showModelPicker ? (
+        {/* With no model set up, Configure stands in for the picker: it would only read "No model". */}
+        {showModelPicker && !needsModelConfig ? (
           <AgentModelPicker
             className="agent-ai-model-picker"
             variant="compact"

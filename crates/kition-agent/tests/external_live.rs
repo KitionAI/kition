@@ -78,7 +78,7 @@ async fn every_installed_terminal_agent_draws_its_first_screen() {
         };
         let terminal = Terminal::start(Launch {
             program: &program,
-            args: kition_agent::external::terminal::args(spec.id, None, None),
+            args: kition_agent::external::terminal::args(spec.id, None, None, None),
             cwd: cwd.path(),
             env: locate::agent_env(),
             cols: 100,

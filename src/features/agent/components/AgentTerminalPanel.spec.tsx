@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   sendAgentTerminalInput: vi.fn(),
   resizeAgentTerminal: vi.fn(),
   restartAgentTerminal: vi.fn(),
+  setAgentTerminalDocument: vi.fn(),
 }))
 
 vi.mock('@xterm/xterm', () => ({
@@ -39,6 +40,7 @@ vi.mock('@/api/agentTerminal', async (original) => ({
   sendAgentTerminalInput: mocks.sendAgentTerminalInput,
   resizeAgentTerminal: mocks.resizeAgentTerminal,
   restartAgentTerminal: mocks.restartAgentTerminal,
+  setAgentTerminalDocument: mocks.setAgentTerminalDocument,
 }))
 
 class NoResize {
@@ -54,7 +56,8 @@ describe('AgentTerminalPanel', () => {
     (globalThis as any).ResizeObserver = NoResize
     mocks.written.length = 0
     mocks.pasted.length = 0
-    for (const mock of [mocks.streamAgentTerminal, mocks.sendAgentTerminalInput, mocks.resizeAgentTerminal, mocks.restartAgentTerminal]) mock.mockReset()
+    for (const mock of [mocks.streamAgentTerminal, mocks.sendAgentTerminalInput, mocks.resizeAgentTerminal, mocks.restartAgentTerminal, mocks.setAgentTerminalDocument]) mock.mockReset()
+    mocks.setAgentTerminalDocument.mockResolvedValue({ path: '' })
     mocks.sendAgentTerminalInput.mockResolvedValue({ written: 1 })
     mocks.restartAgentTerminal.mockResolvedValue({ restarted: true })
     container = document.createElement('div')
@@ -100,5 +103,22 @@ describe('AgentTerminalPanel', () => {
     expect(container.querySelector('[data-testid="agent-terminal-restart"]')).toBeNull()
     await act(async () => pasteButton.click())
     expect(mocks.pasted).toEqual(['Decks/Launch.kslide'])
+  })
+
+  it('tells the runtime which document is open beside the terminal', async () => {
+    mocks.streamAgentTerminal.mockImplementation(() => new Promise(() => {}))
+    await render()
+    expect(mocks.setAgentTerminalDocument).toHaveBeenCalledWith(7, 'Decks/Launch.kslide')
+  })
+
+  it('counts typing, not the terminal\'s own replies, as use', async () => {
+    mocks.streamAgentTerminal.mockImplementation(() => new Promise(() => {}))
+    const onUsed = vi.fn()
+    const { AgentTerminalPanel } = await import('./AgentTerminalPanel')
+    await act(async () => root.render(createElement(AgentTerminalPanel, { sessionId: 7, agentId: 'claude', agentName: 'Claude Code', onUsed })))
+    await act(async () => mocks.onData?.('\u001b[I'))
+    expect(onUsed).not.toHaveBeenCalled()
+    await act(async () => mocks.onData?.('y'))
+    expect(onUsed).toHaveBeenCalledTimes(1)
   })
 })

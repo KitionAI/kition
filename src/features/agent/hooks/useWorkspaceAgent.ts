@@ -75,7 +75,7 @@ import type { DesktopSettingsState } from '@/types/desktopSettings'
 import { isWebPreviewMode } from '@/lib/runtimeMode'
 import { buildAgentShellApprovalFollowup } from '@/features/agent/lib/agentShellApproval'
 import { retryWhileSessionBusy } from '@/features/agent/lib/agentSendRetry'
-import { readDefaultAgent, writeDefaultAgent } from '@/features/agent/lib/agentDefault'
+import { readDefaultAgent, readUsedTerminals, writeDefaultAgent, writeUsedTerminals } from '@/features/agent/lib/agentDefault'
 
 type WorkspaceAgentTurnContext = {
   activeDocumentPath?: string
@@ -183,6 +183,7 @@ export function useWorkspaceAgent({
   // stop affordance scoped to the session that actually has a stream
   // in flight.
   const [agentBusySessions, setAgentBusySessions] = useState<Set<number>>(() => new Set())
+  const [usedTerminals, setUsedTerminals] = useState<Set<number>>(readUsedTerminals)
   const markSessionBusy = useCallback((sessionId: number, busy: boolean) => {
     setAgentBusySessions((current) => {
       if (busy ? current.has(sessionId) : !current.has(sessionId)) return current
@@ -881,7 +882,29 @@ export function useWorkspaceAgent({
    * new ones. An external agent keeps its context in its own process, so a
    * conversation never changes agent; an empty one is replaced.
    */
+  /** Marks a terminal session as in use once the person types into it. */
+  const markTerminalUsed = useCallback((sessionId: number) => {
+    setUsedTerminals((current) => {
+      if (current.has(sessionId)) return current
+      const next = new Set(current).add(sessionId)
+      writeUsedTerminals(next)
+      return next
+    })
+  }, [])
+
+  /**
+   * Whether a session's agent is fixed: it has a turn, is running one, or is
+   * a terminal the person typed into. Another agent then needs a new chat,
+   * since the conversation lives with the agent it started with.
+   */
+  const isAgentLocked = useCallback((sessionId: number) =>
+    Boolean(agentSessionViews[sessionId]?.turns.length)
+      || agentBusySessions.has(sessionId)
+      || usedTerminals.has(sessionId),
+  [agentBusySessions, agentSessionViews, usedTerminals])
+
   const switchAgent = useCallback(async (sessionId: number | null, agent: AgentId) => {
+    if (sessionId !== null && isAgentLocked(sessionId)) return
     setDefaultAgentId(agent)
     writeDefaultAgent(agent)
     const created = await createNewAgentChat({ focusTab: true, agent })
@@ -889,15 +912,17 @@ export function useWorkspaceAgent({
     // What the user was typing moves to the new conversation.
     const draft = agentDrafts[sessionId] || ''
     if (draft.trim()) setAgentDrafts((current) => ({ ...current, [created.id]: draft, [sessionId]: '' }))
-    const view = agentSessionViewsRef.current[sessionId]
-    if (!view?.turns.length && !agentBusySessions.has(sessionId)) await deleteAgentChat(sessionId)
-  }, [agentBusySessions, agentDrafts, createNewAgentChat, deleteAgentChat])
+    // An unused conversation would only clutter the history.
+    if (!isAgentLocked(sessionId)) await deleteAgentChat(sessionId)
+  }, [agentDrafts, createNewAgentChat, deleteAgentChat, isAgentLocked])
 
   return {
     agents,
     answerAgentPermission,
     reportError: onError,
     switchAgent,
+    isAgentLocked,
+    markTerminalUsed,
     agentBusySessions,
     agentDrafts,
     agentDocumentContexts,

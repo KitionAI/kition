@@ -324,6 +324,9 @@ pub struct External {
     sessions: tokio::sync::Mutex<HashMap<i64, Arc<LiveAgent>>>,
     terminals: Mutex<HashMap<i64, Arc<terminal::Terminal>>>,
     approvals: Mutex<HashMap<(i64, String), oneshot::Sender<String>>>,
+    /// The document open in Kition beside each terminal session, as the
+    /// window reports it (`crate::context`).
+    documents: Mutex<HashMap<i64, String>>,
     dir: Option<PathBuf>,
 }
 
@@ -400,9 +403,31 @@ impl External {
         }
     }
 
+    /// Records the document open beside the session; empty when none is.
+    pub fn set_document(&self, session_id: i64, path: &str) {
+        self.documents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(session_id, path.trim().to_owned());
+    }
+
+    /// The document open beside the session, if the window reported one.
+    pub fn document(&self, session_id: i64) -> Option<String> {
+        self.documents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&session_id)
+            .filter(|path| !path.is_empty())
+            .cloned()
+    }
+
     /// Stops a session's agent process.
     pub async fn forget(&self, session_id: i64) {
         self.drop_waits(session_id);
+        self.documents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&session_id);
         let terminal = self
             .terminals
             .lock()
