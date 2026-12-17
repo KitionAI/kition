@@ -420,6 +420,12 @@ jobs:
           df -h / | tail -n 1
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
             /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift || true
+          # Slide's debug build plus its wasm32 build in `cargo xtask ci` still ran out
+          # (2026-12-17): drop the other unused toolchains and the preloaded Docker images too.
+          sudo rm -rf /usr/share/miniconda /usr/local/julia* /opt/az /opt/microsoft /opt/google \
+            /usr/local/share/chromium /usr/local/share/boost /opt/hostedtoolcache/go \
+            /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby /usr/local/aws-cli || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
           df -h / | tail -n 1
 
       - name: Setup Rust
