@@ -11,4 +11,3 @@ export { isTerminalAgent, sessionAgentId, useWorkspaceAgent } from './hooks/useW
 export { AgentPicker } from './components/AgentPicker'
 export { emptyAgentSessionView } from './lib/agentSessionView'
 export { readDefaultAgent, writeDefaultAgent } from './lib/agentDefault'
-export { AgentMonogram } from './components/AgentPicker'

@@ -65,13 +65,30 @@ pub fn search_dirs(home: Option<&Path>, path: &str, login: &str) -> Vec<PathBuf>
     dirs
 }
 
+/// The file names `program` may have: on Windows with `.exe`, or `.cmd`
+/// for an npm shim.
+fn names(program: &str) -> Vec<String> {
+    if cfg!(windows) {
+        vec![
+            format!("{program}.exe"),
+            format!("{program}.cmd"),
+            program.to_owned(),
+        ]
+    } else {
+        vec![program.to_owned()]
+    }
+}
+
 /// The absolute path of `program`, if it is installed.
 pub fn find(program: &str) -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
     let path = std::env::var("PATH").unwrap_or_default();
+    let names = names(program);
     search_dirs(home.as_deref(), &path, login_path())
         .into_iter()
-        .map(|dir| dir.join(program))
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .find(|candidate| is_executable(candidate))
 }
 
@@ -109,10 +126,16 @@ mod tests {
     #[test]
     fn searches_path_then_login_then_install_folders_once_each() {
         let home = Path::new("/home/u");
+        // The platform's separator: `:` on Unix, `;` on Windows.
+        let join = |dirs: &[&str]| {
+            std::env::join_paths(dirs)
+                .map(|joined| joined.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
         let dirs = search_dirs(
             Some(home),
-            "/usr/bin:/home/u/.local/bin",
-            "/opt/homebrew/bin:/x",
+            &join(&["/usr/bin", "/home/u/.local/bin"]),
+            &join(&["/opt/homebrew/bin", "/x"]),
         );
         assert_eq!(dirs[0], PathBuf::from("/usr/bin"));
         assert_eq!(dirs[1], PathBuf::from("/home/u/.local/bin"));
@@ -124,5 +147,15 @@ mod tests {
             .count();
         assert_eq!(local, 1);
         assert!(dirs.contains(&PathBuf::from("/usr/local/bin")));
+    }
+
+    #[test]
+    fn windows_programs_are_found_by_their_exe_or_npm_shim() {
+        let names = names("codex");
+        if cfg!(windows) {
+            assert_eq!(names, vec!["codex.exe", "codex.cmd", "codex"]);
+        } else {
+            assert_eq!(names, vec!["codex"]);
+        }
     }
 }
