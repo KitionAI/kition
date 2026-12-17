@@ -47,6 +47,22 @@ layer in the file you have open. You can watch the changes as you work.
 
 Everything is open source: the app, the sixteen editors and the protocol the agent speaks.
 
+## Watch and read
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="https://youtu.be/Jw-Fm0PlMKg"><img src="https://img.youtube.com/vi/Jw-Fm0PlMKg/maxresdefault.jpg" alt="Kition video on YouTube" width="100%" /></a><br />
+      <a href="https://youtu.be/Jw-Fm0PlMKg"><strong>Video: Kition in action</strong></a><br />
+      <sub>Watch on YouTube</sub>
+    </td>
+    <td width="50%" valign="top">
+      <a href="https://medium.com/@Kition/we-rebuilt-16-professional-editors-from-the-ground-up-for-ai-c73d0a90bc59"><strong>We rebuilt 16 professional editors from the ground up for AI</strong></a><br />
+      <sub>Why Kition exists and how its editors were built for people and AI agents to work on the same files. Read on Medium.</sub>
+    </td>
+  </tr>
+</table>
+
 ## Sixteen editors, one app
 
 An editor in Kition is called a **kit**. There are sixteen, for office work, design, media and
