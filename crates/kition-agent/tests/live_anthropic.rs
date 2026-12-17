@@ -94,6 +94,8 @@ fn app(mock: &Path) -> Live {
         hooks: None,
         mcp_path: None,
         kits: Some(kits),
+        kition_mcp: None,
+        agent_logs: None,
     });
     let app = router(AgentState {
         auth: AuthConfig { db },

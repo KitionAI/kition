@@ -6,6 +6,7 @@
  */
 
 export * from './account-session'
+export * from './agent-agents'
 export * from './agent-local-sources'
 export * from './agent-session-events'
 export * from './agent-shell-approval'

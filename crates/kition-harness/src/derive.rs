@@ -589,6 +589,7 @@ mod tests {
                     tool_name: "photo_run".into(),
                     call_id: "c1".into(),
                     reason: "writes outside the workspace".into(),
+                    options: Vec::new(),
                 },
             ),
             at(
@@ -859,6 +860,7 @@ mod tests {
                     tool_name: "photo_run".into(),
                     call_id: "c1".into(),
                     reason: "writes outside the workspace".into(),
+                    options: Vec::new(),
                 },
             ),
             // A later turn reuses the same call id and leaves it dangling.

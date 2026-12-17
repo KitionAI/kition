@@ -199,6 +199,28 @@ features:
     cases:
       - kition.platform.test-packages/no-update-offer
     since: "2026-11-29"
+  - id: kition.agent.local-agents
+    title: The agent sidebar switches between Kition Agent on the configured models and agents installed on this computer (Gemini through agy, Grok) driven over ACP
+    dimension: [ai, function, security]
+    priority: P1
+    status: has
+    gap: Codex (App Server) and Claude Code (terminal) are planned; the Agents settings section and sign-in from Kition are not built yet; Kition's MCP tools reach external agents with the launch token, not a per-session one.
+    paths:
+      - crates/kition-agent/src/external/mod.rs
+      - crates/kition-agent/src/external/acp.rs
+      - crates/kition-agent/src/external/rpc.rs
+      - crates/kition-agent/src/external/locate.rs
+      - crates/kition-agent/src/session.rs
+      - crates/kition-agent/src/routes.rs
+      - contracts/runtime/agent-agents.schema.json
+      - src/features/agent/components/AgentPicker.tsx
+      - src/features/agent/components/AgentPermissionCard.tsx
+      - src/features/agent/hooks/useWorkspaceAgent.ts
+    cases:
+      - kition.agent.local-agents/acp-turn
+      - kition.agent.local-agents/stop-and-answer
+      - kition.agent.local-agents/sidebar
+    since: "2026-12-16"
   - id: kition.agent.kit-export
     title: The agent exports a kit document to a new file (KHP A41)
     dimension: [ai, function]

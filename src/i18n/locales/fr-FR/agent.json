@@ -212,5 +212,14 @@
     "draft": "Brouillon",
     "liveHint": "L'agent modifie directement les documents de kit ouverts ; vous pouvez annuler ses modifications.",
     "draftHint": "L'agent modifie un brouillon des documents de kit ouverts ; vous le relisez puis le fusionnez ou l'abandonnez."
+  },
+  "agentPicker": {
+    "choose": "Choisir qui répond",
+    "onThisComputer": "Sur cet ordinateur",
+    "notInstalled": "Installer",
+    "newConversation": "Un autre agent démarre une nouvelle conversation."
+  },
+  "permission": {
+    "eyebrow": "{{agent}} demande une autorisation"
   }
 }

@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use kition_ai::engine::{Engine, MessagePart, RuntimeModel};
 use kition_core::AppResult;
+use kition_harness::cancel::Cancel;
 use kition_harness::driver::LiveSink;
 use kition_harness::events::{PresentedFile, TodoItem};
 use kition_store::Db;
@@ -32,6 +33,17 @@ pub struct AgentConfig {
     pub mcp_path: Option<PathBuf>,
     /// Kits the agent can drive, such as the photo editor.
     pub kits: Option<kition_kits::KitManager>,
+    /// Kition's tools as an MCP server, offered to external agents.
+    pub kition_mcp: Option<KitionMcp>,
+    /// Where external agents' stderr is appended.
+    pub agent_logs: Option<PathBuf>,
+}
+
+/// Kition's MCP endpoint on this launch and the token it takes.
+#[derive(Debug, Clone)]
+pub struct KitionMcp {
+    pub url: String,
+    pub token: String,
 }
 
 struct Inner {
@@ -50,6 +62,10 @@ struct Inner {
     /// dense across the turns of a session for as long as this process
     /// runs.
     stream_revisions: Mutex<HashMap<i64, Arc<AtomicU64>>>,
+    /// The running turn of each session, so `POST .../cancel` can stop it.
+    cancels: Mutex<HashMap<i64, Cancel>>,
+    external: crate::external::External,
+    kition_mcp: Option<KitionMcp>,
     web: reqwest::Client,
 }
 
@@ -74,6 +90,9 @@ impl Agent {
                 kits: config.kits,
                 turns: SessionLocks::default(),
                 stream_revisions: Mutex::default(),
+                cancels: Mutex::default(),
+                external: crate::external::External::new(config.agent_logs),
+                kition_mcp: config.kition_mcp,
                 web: reqwest::Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
                     .connect_timeout(std::time::Duration::from_secs(10))
@@ -137,6 +156,40 @@ impl Agent {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(crate) fn external(&self) -> &crate::external::External {
+        &self.inner.external
+    }
+
+    pub(crate) fn kition_mcp(&self) -> Option<&KitionMcp> {
+        self.inner.kition_mcp.as_ref()
+    }
+
+    /// Registers the running turn's cancel flag; the returned guard
+    /// unregisters it.
+    pub(crate) fn track_cancel(&self, session_id: i64, cancel: &Cancel) -> CancelGuard {
+        self.inner
+            .cancels
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(session_id, cancel.clone());
+        CancelGuard {
+            agent: self.clone(),
+            session_id,
+        }
+    }
+
+    /// Stops the session's running turn; false when none runs.
+    pub fn cancel_turn(&self, session_id: i64) -> bool {
+        let cancel = self
+            .inner
+            .cancels
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&session_id)
+            .cloned();
+        cancel.map(|cancel| cancel.cancel()).is_some()
+    }
+
     /// The assistant-stream revision counter of a session.
     pub fn stream_revision(&self, session_id: i64) -> Arc<AtomicU64> {
         self.inner
@@ -176,6 +229,23 @@ impl Agent {
         F: FnOnce(&Connection) -> AppResult<T> + Send + 'static,
     {
         self.inner.db.run(move |conn| work(conn)).await
+    }
+}
+
+/// Unregisters a turn's cancel flag when the turn ends.
+pub(crate) struct CancelGuard {
+    agent: Agent,
+    session_id: i64,
+}
+
+impl Drop for CancelGuard {
+    fn drop(&mut self) {
+        self.agent
+            .inner
+            .cancels
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.session_id);
     }
 }
 
@@ -430,6 +500,8 @@ mod tests {
             hooks: None,
             mcp_path: None,
             kits: None,
+            kition_mcp: None,
+            agent_logs: None,
         })
     }
 

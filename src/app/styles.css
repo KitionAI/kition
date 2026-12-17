@@ -2620,6 +2620,56 @@
     @apply ml-auto min-w-0 max-w-36 shrink;
   }
 
+  /* Who answers: pushes itself and the model picker to the end of the footer. */
+  .agent-ai-agent-picker {
+    @apply ml-auto flex h-8 min-w-0 max-w-36 shrink items-center gap-1.5 rounded-lg px-1.5 text-left text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 disabled:pointer-events-none disabled:opacity-55;
+  }
+
+  .agent-ai-agent-picker.is-open {
+    @apply bg-muted text-foreground;
+  }
+
+  .agent-ai-agent-picker + .agent-ai-model-picker {
+    @apply ml-0;
+  }
+
+  /* A neutral monogram per agent; selection is the brand outline, never a fill. */
+  .agent-monogram {
+    @apply inline-grid h-5 min-w-5 shrink-0 place-items-center rounded-md border border-border bg-muted px-1 text-[10px] font-semibold leading-none text-foreground;
+  }
+
+  .agent-monogram.is-selected {
+    border-color: hsl(var(--brand));
+  }
+
+  .agent-picker__option {
+    @apply flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-muted/70;
+  }
+
+  .agent-picker__option.is-selected {
+    @apply bg-accent/75 text-foreground;
+  }
+
+  .agent-picker__option.is-missing {
+    @apply text-muted-foreground;
+  }
+
+  .agent-picker__name {
+    @apply min-w-0 flex-1 truncate font-medium;
+  }
+
+  .agent-picker__note {
+    @apply shrink-0 text-xs text-muted-foreground underline underline-offset-2;
+  }
+
+  .agent-picker__group {
+    @apply mt-1 px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground;
+  }
+
+  .agent-picker__hint {
+    @apply mt-1 border-t border-border/70 px-2.5 pb-0.5 pt-2 text-xs text-muted-foreground;
+  }
+
   .agent-ai-configure {
     @apply h-8 shrink-0 rounded-lg border bg-background px-2 text-xs font-medium text-foreground transition-colors hover:border-ring/40;
     border-color: var(--document-border, hsl(var(--border)));

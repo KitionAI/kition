@@ -6,9 +6,11 @@ import { Fragment, useEffect, useState } from 'react'
 import type { AgentShellApprovalDecision, AgentShellApprovalRequest } from '@/api/agent'
 import { InteractiveAgentMarkdown } from './InteractiveAgentMarkdown'
 import { PlanCard } from './PlanCard'
+import { AgentPermissionCard } from './AgentPermissionCard'
 import { AgentShellApprovalCard } from './AgentShellApprovalCard'
 import { agentModifiedDocumentPaths } from '../lib/agentEventEffects'
 import {
+  pendingAgentQuestionOf,
   pendingApprovalOf,
   type AgentLiveAttempt,
   type AgentSessionView,
@@ -89,8 +91,14 @@ export function AgentConversation({
   onOpenPath,
   onOpenArtifact,
   onShellApprovalDecision,
+  agentName = '',
+  onAgentPermission,
 }: {
   view: AgentSessionView
+  /** The external agent answering the session, named on its permission requests. */
+  agentName?: string
+  /** Answers an external agent's permission request. */
+  onAgentPermission?: (callId: string, optionId: string) => Promise<void> | void
   /** The visible message just sent, until its turn is logged. */
   pendingUserText?: string
   busy: boolean
@@ -103,6 +111,7 @@ export function AgentConversation({
 }) {
   const { i18n } = useTranslation('agent')
   const shellApprovalRequest = approvalRequestOf(view)
+  const agentQuestion = pendingAgentQuestionOf(view)
   const lastTurn = view.turns.at(-1)
   // A send whose turn has not started yet still shows that the agent is working.
   const waiting = busy && (!lastTurn || Boolean(lastTurn.end) || Boolean(pendingUserText))
@@ -134,6 +143,9 @@ export function AgentConversation({
           </Fragment>
         )
       })}
+      {agentQuestion ? (
+        <AgentPermissionCard approval={agentQuestion} agentName={agentName} onAnswer={onAgentPermission} />
+      ) : null}
       {pendingUserText ? <AgentMessageBubble role="user" content={pendingUserText} onOpenPath={onOpenPath} /> : null}
       {waiting ? <AgentThinking locale={resolveAgentTimelineLocale(i18n.resolvedLanguage)} /> : null}
     </>

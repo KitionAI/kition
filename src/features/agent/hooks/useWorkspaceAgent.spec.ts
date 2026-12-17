@@ -5,6 +5,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const mocks = vi.hoisted(() => ({
+  answerAgentApproval: vi.fn(),
+  cancelAgentTurn: vi.fn(),
+  listAgents: vi.fn(),
   createAgentSession: vi.fn(),
   deleteAgentSession: vi.fn(),
   listAgentSessionEvents: vi.fn(),
@@ -17,6 +20,9 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/api/agent', () => ({
+  answerAgentApproval: mocks.answerAgentApproval,
+  cancelAgentTurn: mocks.cancelAgentTurn,
+  listAgents: mocks.listAgents,
   createAgentSession: mocks.createAgentSession,
   deleteAgentSession: mocks.deleteAgentSession,
   listAgentSessionEvents: mocks.listAgentSessionEvents,
@@ -100,6 +106,8 @@ describe('useWorkspaceAgent hosted console restore', () => {
     }
     mocks.listWorkspaceDocuments.mockResolvedValue({ items: [] })
     mocks.listAgentSessions.mockResolvedValue({ items: [] })
+    mocks.listAgents.mockResolvedValue({ items: [] })
+    mocks.cancelAgentTurn.mockResolvedValue({ cancelled: true })
     mocks.listAgentSessionEvents.mockResolvedValue({ items: [] })
     mocks.streamAgentMessage.mockResolvedValue(undefined)
     mocks.isDesktopRuntime.mockReturnValue(true)
@@ -1095,6 +1103,96 @@ describe('useWorkspaceAgent session events', () => {
     })
     expect(latest.current.agentSessionViews[31].turns[0].userText).toBe('Hi')
     expect(mocks.listAgentSessionEvents).toHaveBeenCalledWith(31, -1)
+    await unmount()
+  })
+})
+
+describe('useWorkspaceAgent with external agents', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    for (const mock of Object.values(mocks)) {
+      mock.mockReset()
+    }
+    window.localStorage.clear()
+    mocks.listWorkspaceDocuments.mockResolvedValue({ items: [] })
+    mocks.listAgentSessionEvents.mockResolvedValue({ items: [] })
+    mocks.streamAgentMessage.mockResolvedValue(undefined)
+    mocks.isDesktopRuntime.mockReturnValue(true)
+    mocks.cancelAgentTurn.mockResolvedValue({ cancelled: true })
+    mocks.deleteAgentSession.mockResolvedValue({ deleted: true })
+    mocks.listAgents.mockResolvedValue({
+      items: [
+        { id: 'kition', name: 'Kition Agent', kind: 'builtin', installed: true },
+        { id: 'grok', name: 'Grok', kind: 'acp', installed: true },
+      ],
+    })
+  })
+
+  async function mount(settings: any, sessions: any[]) {
+    mocks.listAgentSessions.mockResolvedValue({ items: sessions })
+    const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
+    const state = { latest: null as any, onError: vi.fn<(message: string) => void>() }
+    function Harness() {
+      state.latest = useWorkspaceAgent({
+        settings,
+        rootPath: '/test/workspace',
+        onError: state.onError,
+        onFeedback: vi.fn(),
+      })
+      return null
+    }
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    let root: Root | null = null
+    await act(async () => {
+      root = createRoot(container)
+      root.render(createElement(Harness))
+      await flushAsyncWork()
+    })
+    const unmount = async () => {
+      await act(async () => root?.unmount())
+      container.remove()
+    }
+    return { state, unmount }
+  }
+
+  it('lists the installed agents and sends to an external one without a model', async () => {
+    const settings = { providers: {}, models: { activeProvider: 'openai', selectedModelByProvider: {}, preferredChatModel: '', preferredWritingModel: '' } } as any
+    const { state, unmount } = await mount(settings, [{ id: 40, user_id: 1, title: 'New chat', agent: 'grok', created_at: 1, updated_at: 1 }])
+    expect(state.latest.agents.map((agent: any) => agent.id)).toEqual(['kition', 'grok'])
+    await act(async () => state.latest.setAgentDraft(40, 'tidy the notes'))
+    await act(async () => {
+      state.latest.sendAiComposerMessage(40)
+      await flushAsyncWork()
+    })
+    expect(state.onError).not.toHaveBeenCalledWith(expect.stringContaining('configure a text model'))
+    expect(mocks.streamAgentMessage).toHaveBeenCalledTimes(1)
+    expect(mocks.streamAgentMessage.mock.calls[0][0]).toMatchObject({ sessionId: 40, content: 'tidy the notes', runtimeModel: undefined })
+    await unmount()
+  })
+
+  it('starts a new conversation with the chosen agent, carries the draft and drops the empty one', async () => {
+    mocks.createAgentSession.mockResolvedValue({ id: 51, user_id: 1, title: 'New chat', agent: 'grok', created_at: 2, updated_at: 2 })
+    const { state, unmount } = await mount(createOpenAISettings(), [{ id: 50, user_id: 1, title: 'New chat', agent: 'kition', created_at: 1, updated_at: 1 }])
+    await act(async () => state.latest.setAgentDraft(50, 'half a thought'))
+    await act(async () => {
+      await state.latest.switchAgent(50, 'grok')
+    })
+    expect(mocks.createAgentSession).toHaveBeenCalledWith({ agent: 'grok' })
+    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(50)
+    expect(state.latest.agentDrafts[51]).toBe('half a thought')
+    expect(window.localStorage.getItem('kition.agent.default')).toBe('grok')
+    await unmount()
+  })
+
+  it('stops a turn through the runtime and answers a permission request', async () => {
+    mocks.answerAgentApproval.mockResolvedValue({ answered: true })
+    const { state, unmount } = await mount(createOpenAISettings(), [])
+    await act(async () => state.latest.stopAgentMessage(60))
+    await act(async () => flushAsyncWork())
+    expect(mocks.cancelAgentTurn).toHaveBeenCalledWith(60)
+    await act(async () => state.latest.answerAgentPermission(60, 't1', 'yes'))
+    expect(mocks.answerAgentApproval).toHaveBeenCalledWith(60, { call_id: 't1', option_id: 'yes' })
     await unmount()
   })
 })

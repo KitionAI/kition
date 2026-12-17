@@ -1,0 +1,24 @@
+format: 1
+id: kition.agent.local-agents/acp-turn
+feature: kition.agent.local-agents
+intent: >-
+  An agent driven over ACP (Grok, Gemini through agy) writes the same session log as Kition Agent:
+  its text streams and settles as assistant/message, a new step starts when it writes text after a
+  tool call, its tool calls settle as tool/call and tool/result (named agent_<kind>, meta
+  agent.tool), and a permission request is logged as approval/asked with the agent's own options,
+  waits for the user's answer, sends exactly the chosen option back and logs approval/decided. Every
+  logged event follows agent-session-events.schema.json, and the agent list follows
+  agent-agents.schema.json.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+steps:
+  - cargo-test: { package: kition-agent, filter: "external::" }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-16"

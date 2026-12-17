@@ -7,5 +7,6 @@ export {
   type AgentTurnContext,
 } from './lib/agentTurnContext'
 export { appendAgentLocalSource, extractAgentLocalPathReference } from './lib/agentLocalSources'
-export { useWorkspaceAgent } from './hooks/useWorkspaceAgent'
+export { sessionAgentId, useWorkspaceAgent } from './hooks/useWorkspaceAgent'
+export { AgentPicker } from './components/AgentPicker'
 export { emptyAgentSessionView } from './lib/agentSessionView'

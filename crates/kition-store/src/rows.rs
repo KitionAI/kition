@@ -226,7 +226,8 @@ crate::row_type!(
     /// session event log (`agent_session_events`).
     AgentSession, "agent_sessions", {
         user_id: int, title: text, workspace_root: text, active_document_path: text,
-        model_id: text, extra_data: json, created_at: time, updated_at: time,
+        model_id: text, agent: text, agent_session_id: text, extra_data: json, created_at: time,
+        updated_at: time,
     }
 );
 

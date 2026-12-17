@@ -286,6 +286,7 @@ mod tests {
                 tool_name: "exec_command".into(),
                 call_id: "c1".into(),
                 reason: String::new(),
+                options: Vec::new(),
             },
             end(TurnEndReason::AwaitingApproval),
             end(TurnEndReason::Completed),

@@ -212,5 +212,14 @@
     "draft": "Rascunho",
     "liveHint": "O agente edita diretamente os documentos de kit abertos; você pode desfazer as edições.",
     "draftHint": "O agente edita um rascunho dos documentos de kit abertos; você revisa e mescla ou descarta."
+  },
+  "agentPicker": {
+    "choose": "Escolha quem responde",
+    "onThisComputer": "Neste computador",
+    "notInstalled": "Instalar",
+    "newConversation": "Outro agente começa uma nova conversa."
+  },
+  "permission": {
+    "eyebrow": "{{agent}} pede permissão"
   }
 }

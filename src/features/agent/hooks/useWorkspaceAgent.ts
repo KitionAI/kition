@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { getAgentKitEditMode } from '@/features/agent/lib/agentKitEditMode'
 import i18next from 'i18next'
 import type {
+  AgentId,
+  AgentStatus,
   AgentExecutionMode,
   AgentLocalSource,
   AgentSession,
@@ -12,8 +14,11 @@ import type {
   AgentTaskMode,
 } from '@/api/agent'
 import {
+  answerAgentApproval,
+  cancelAgentTurn,
   createAgentSession,
   deleteAgentSession,
+  listAgents,
   listAgentSessionEvents,
   listAgentSessions,
   streamAgentMessage,
@@ -108,6 +113,34 @@ type UseWorkspaceAgentOptions = {
  */
 const SESSION_EVENTS_PAGE = 500
 
+/** Kition Agent, listed before the runtime reports the installed agents. */
+const KITION_AGENT: AgentStatus = { id: 'kition', name: 'Kition Agent', kind: 'builtin', installed: true }
+
+/** Where the agent new conversations start with is remembered. */
+const DEFAULT_AGENT_KEY = 'kition.agent.default'
+
+function readDefaultAgent(): AgentId {
+  try {
+    const stored = window.localStorage.getItem(DEFAULT_AGENT_KEY)
+    return stored === 'gemini' || stored === 'grok' ? stored : 'kition'
+  } catch {
+    return 'kition'
+  }
+}
+
+function writeDefaultAgent(id: AgentId) {
+  try {
+    window.localStorage.setItem(DEFAULT_AGENT_KEY, id)
+  } catch {
+    // Private mode: the choice lasts for this window only.
+  }
+}
+
+/** The agent answering a session; sessions from before agents answer with Kition Agent. */
+export function sessionAgentId(session: Pick<AgentSession, 'agent'> | null | undefined): AgentId {
+  return session?.agent || 'kition'
+}
+
 /** The desktop notification a live session event raises. */
 function notificationOf(notification: AgentStreamNotification) {
   if (notification.method !== 'session.event') return null
@@ -171,6 +204,8 @@ export function useWorkspaceAgent({
   }, [])
   const [pendingFocusedSessionId, setPendingFocusedSessionId] = useState<number | null>(null)
   const [selectedAgentModelKey, setSelectedAgentModelKey] = useState('')
+  const [agents, setAgents] = useState<AgentStatus[]>([KITION_AGENT])
+  const [defaultAgentId, setDefaultAgentId] = useState<AgentId>(readDefaultAgent)
   const [fallbackMentionableDocuments, setFallbackMentionableDocuments] = useState<AgentMentionableDocument[]>([])
   const liveMentionableDocuments = useMemo(
     () => workspaceTreeItems === undefined
@@ -429,6 +464,11 @@ export function useWorkspaceAgent({
       return
     }
     void refreshAgentSessions(undefined, { silent: silentInitialSessionLoad })
+    // Without the list, Kition Agent is the only choice.
+    void Promise.resolve()
+      .then(listAgents)
+      .then((response) => setAgents(response?.items?.length ? response.items : [KITION_AGENT]))
+      .catch(() => undefined)
     if (workspaceTreeItems === undefined) {
       void refreshMentionableDocuments()
     }
@@ -446,12 +486,13 @@ export function useWorkspaceAgent({
   const createNewAgentChat = useCallback(async (options?: {
     focusTab?: boolean
     documentPaths?: string[]
+    agent?: AgentId
   }) => {
     onError('')
     onFeedback('')
 
     try {
-      const session = await createAgentSession()
+      const session = await createAgentSession({ agent: options?.agent ?? defaultAgentId })
       agentSessionsRevisionRef.current += 1
       setAgentSessions((current) => [session, ...current.filter((item) => item.id !== session.id)])
       commitSessionView(session.id, emptyAgentSessionView())
@@ -473,7 +514,7 @@ export function useWorkspaceAgent({
       onError(requestError?.message || 'Failed to create agent session')
       return null
     }
-  }, [commitSessionView, onError, onFeedback, rootPath])
+  }, [commitSessionView, defaultAgentId, onError, onFeedback, rootPath])
 
   const deleteAgentChat = useCallback(async (sessionId: number) => {
     agentAbortControllers.current[sessionId]?.abort()
@@ -544,8 +585,10 @@ export function useWorkspaceAgent({
       return
     }
 
-    const runtimeModel = selectedAgentModel?.runtimeModel
-    if (!runtimeModel || !selectedAgentModel) {
+    // An external agent brings its own model and sign-in.
+    const external = sessionAgentId(agentSessions.find((item) => item.id === sessionId)) !== 'kition'
+    const runtimeModel = external ? undefined : selectedAgentModel?.runtimeModel
+    if (!external && (!runtimeModel || !selectedAgentModel)) {
       onError('Select and configure a text model in Settings before using the agent.')
       return
     }
@@ -580,7 +623,7 @@ export function useWorkspaceAgent({
       }
     }
 
-    if (selectedAgentModel.providerKind === 'kition_console') {
+    if (!external && selectedAgentModel?.providerKind === 'kition_console') {
       try {
         if (ensureHostedAccountReady) {
           const ready = await ensureHostedAccountReady()
@@ -724,7 +767,7 @@ export function useWorkspaceAgent({
         kitEditMode: getAgentKitEditMode(),
         shellApproval: followup?.shellApproval,
         hideUserMessage: followup?.hideUserMessage === true,
-        modelId: selectedAgentModel.key,
+        modelId: external ? '' : selectedAgentModel?.key,
         runtimeModel,
         saveMarkdown,
         language: getLanguageNameForLocale(getCurrentLocale()),
@@ -767,6 +810,7 @@ export function useWorkspaceAgent({
   }, [
     agentBusySessions,
     agentDrafts,
+    agentSessions,
     clearResyncTimers,
     commitSessionView,
     ensureHostedAccountReady,
@@ -823,13 +867,44 @@ export function useWorkspaceAgent({
   }, [sendAgentMessage])
 
   const stopAgentMessage = useCallback((sessionId: number) => {
+    // The runtime stops the turn (an external agent too); the stream then ends.
+    void Promise.resolve().then(() => cancelAgentTurn(sessionId)).catch(() => undefined)
     agentAbortControllers.current[sessionId]?.abort()
     delete agentAbortControllers.current[sessionId]
     markSessionBusy(sessionId, false)
     onFeedback('Agent task stopped')
   }, [markSessionBusy, onFeedback])
 
+  const answerAgentPermission = useCallback(async (sessionId: number, callId: string, optionId: string) => {
+    try {
+      await answerAgentApproval(sessionId, { call_id: callId, option_id: optionId })
+    } catch (requestError: any) {
+      onError(requestError?.message || 'The agent is no longer waiting for this answer.')
+      void syncSessionEvents(sessionId).catch(() => undefined)
+    }
+  }, [onError, syncSessionEvents])
+
+  /**
+   * Starts a conversation with another agent and makes it the default for
+   * new ones. An external agent keeps its context in its own process, so a
+   * conversation never changes agent; an empty one is replaced.
+   */
+  const switchAgent = useCallback(async (sessionId: number | null, agent: AgentId) => {
+    setDefaultAgentId(agent)
+    writeDefaultAgent(agent)
+    const created = await createNewAgentChat({ focusTab: true, agent })
+    if (!created || sessionId === null) return
+    // What the user was typing moves to the new conversation.
+    const draft = agentDrafts[sessionId] || ''
+    if (draft.trim()) setAgentDrafts((current) => ({ ...current, [created.id]: draft, [sessionId]: '' }))
+    const view = agentSessionViewsRef.current[sessionId]
+    if (!view?.turns.length && !agentBusySessions.has(sessionId)) await deleteAgentChat(sessionId)
+  }, [agentBusySessions, agentDrafts, createNewAgentChat, deleteAgentChat])
+
   return {
+    agents,
+    answerAgentPermission,
+    switchAgent,
     agentBusySessions,
     agentDrafts,
     agentDocumentContexts,

@@ -392,6 +392,7 @@ mod tests {
                     tool_name: tool.into(),
                     call_id: "c1".into(),
                     reason: String::new(),
+                    options: Vec::new(),
                 },
             ),
             at(

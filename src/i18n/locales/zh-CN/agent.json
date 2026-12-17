@@ -212,5 +212,14 @@
     "draft": "草稿",
     "liveHint": "智能体直接编辑打开的套件文档，你可以撤销其编辑。",
     "draftHint": "智能体编辑打开的套件文档的草稿，由你审阅后合并或丢弃。"
+  },
+  "agentPicker": {
+    "choose": "选择回答的助手",
+    "onThisComputer": "本机助手",
+    "notInstalled": "安装",
+    "newConversation": "换一个助手会开始新的对话。"
+  },
+  "permission": {
+    "eyebrow": "{{agent}} 请求授权"
   }
 }

@@ -335,6 +335,7 @@ mod tests {
                 tool_name: "web_fetch".into(),
                 call_id: "c1".into(),
                 reason: String::new(),
+                options: Vec::new(),
             }),
         ];
         assert!(matches!(
@@ -381,6 +382,7 @@ mod tests {
                 tool_name: "web_article_save".into(),
                 call_id: "c1".into(),
                 reason: String::new(),
+                options: Vec::new(),
             }),
             event(EventBody::ApprovalDecided {
                 id: "approval:c1".into(),

@@ -1,3 +1,4 @@
+import type { AgentAgentsAgentId as AgentId } from './generated/agent-agents'
 import type { ApiTimestamp } from '@/types'
 import type { AgentShellApprovalRequest as AgentShellApprovalMeta } from './generated/agent-shell-approval'
 
@@ -31,6 +32,8 @@ export type AgentSession = {
   workspace_root?: string
   active_document_path?: string
   model_id?: string
+  /** Who answers the session for its whole life: `kition` or an external agent. */
+  agent?: AgentId
   created_at: ApiTimestamp
   updated_at: ApiTimestamp
 }
@@ -93,3 +96,5 @@ export type AgentCapabilities = {
     local_source_access?: boolean
   }
 }
+
+export type { AgentAgentsAgentId as AgentId, AgentAgentsStatus as AgentStatus } from './generated/agent-agents'

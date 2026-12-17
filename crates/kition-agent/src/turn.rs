@@ -328,6 +328,7 @@ pub async fn drive(
     driver.pipeline = pipeline(&notes);
     driver.stop_checks.push(Arc::new(UnresolvedWrites));
     let cancel = Cancel::default();
+    let _tracked = run.agent.track_cancel(run.session_id, &cancel);
     let watcher = {
         let (emitter, cancel) = (run.emitter.clone(), cancel.clone());
         // Holds an emitter clone, so it must be aborted when the turn ends

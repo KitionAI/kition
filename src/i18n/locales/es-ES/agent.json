@@ -212,5 +212,14 @@
     "draft": "Borrador",
     "liveHint": "El agente edita directamente los documentos de kit abiertos; puedes deshacer sus cambios.",
     "draftHint": "El agente edita un borrador de los documentos de kit abiertos; tú lo revisas y lo fusionas o descartas."
+  },
+  "agentPicker": {
+    "choose": "Elige quién responde",
+    "onThisComputer": "En este ordenador",
+    "notInstalled": "Instalar",
+    "newConversation": "Otro agente empieza una conversación nueva."
+  },
+  "permission": {
+    "eyebrow": "{{agent}} pide permiso"
   }
 }

@@ -54,6 +54,12 @@ type AgentChatPanelProps = {
     decision: AgentShellApprovalDecision,
   ) => void
   onImportFiles?: (files: File[]) => Promise<string[]>
+  /** Who answers the session (`AgentPicker`), shown in the composer. */
+  agentPicker?: ReactNode
+  /** The external agent answering the session; empty for Kition Agent, which uses the models. */
+  externalAgentName?: string
+  /** Answers an external agent's permission request. */
+  onAgentPermission?: (callId: string, optionId: string) => Promise<void> | void
   /** Active workbench pane the agent sits next to. Drives the
    *  empty-state copy so the suggestion prompts match what the user is
    *  actually looking at — "Summarize this document" makes no sense
@@ -95,6 +101,9 @@ export function AgentChatPanel({
   onReviewModifiedArtifact,
   onShellApprovalDecision,
   onImportFiles,
+  agentPicker,
+  externalAgentName = '',
+  onAgentPermission,
   paneContext = 'document',
   emptyStateOverride,
   progressCard,
@@ -105,7 +114,10 @@ export function AgentChatPanel({
   const hostedAccountCreditsEmpty = hostedAccountStatus === 'credits_empty'
   const canSend = !busy && !hostedAccountBusy && !hostedAccountCreditsEmpty
   const composerCanSend = canSend && draft.trim().length > 0
-  const sendComposer = () => { if (composerCanSend && !needsModelConfig) onSend() }
+  // An external agent brings its own model and sign-in.
+  const usesModels = !externalAgentName
+  const modelConfigMissing = usesModels && needsModelConfig
+  const sendComposer = () => { if (composerCanSend && !modelConfigMissing) onSend() }
 
   const messagesContainerRef = useRef<HTMLDivElement | null>(null)
   const followLatestRef = useRef(true)
@@ -192,7 +204,7 @@ export function AgentChatPanel({
             icon={<KitionLogoMark className="size-10" />}
             title="Kition"
             description={emptyState.description}
-            actions={needsModelConfig ? (
+            actions={modelConfigMissing ? (
               <div className="agent-chat-empty-cta">
                 <Button size="md" variant="primary"
                   onClick={onConfigureModel}
@@ -239,6 +251,8 @@ export function AgentChatPanel({
             onOpenPath={onOpenArtifact}
             onOpenArtifact={onOpenArtifact}
             onShellApprovalDecision={onShellApprovalDecision}
+            agentName={externalAgentName}
+            onAgentPermission={onAgentPermission}
           />
         )}
       </div>
@@ -258,8 +272,10 @@ export function AgentChatPanel({
           localSources={localSources}
           mentionableDocuments={mentionableDocuments}
           modelOptions={modelOptions}
-          needsModelConfig={needsModelConfig}
-          hostedAccountStatus={hostedAccountStatus}
+          needsModelConfig={modelConfigMissing}
+          hostedAccountStatus={usesModels ? hostedAccountStatus : undefined}
+          agentPicker={agentPicker}
+          showModelPicker={usesModels}
           selectedModelKey={selectedModelKey}
           onConfigureModel={onConfigureModel}
           onHostedAccountConnect={onHostedAccountConnect}

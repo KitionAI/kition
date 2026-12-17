@@ -1,0 +1,22 @@
+format: 1
+id: kition.agent.local-agents/stop-and-answer
+feature: kition.agent.local-agents
+intent: >-
+  POST /agent/sessions/{id}/cancel stops a running turn, which ends cancelled, and says so (a second
+  call finds nothing running); a session keeps the agent it was created for (kition by default, an
+  unknown agent is refused); an answer to a permission request nothing waits for is refused with 409.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+steps:
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: the_cancel_route_stops_a_running_turn }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: a_session_keeps_the_agent_it_was_created_for }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: an_answer_nothing_waits_for_is_refused }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-16"

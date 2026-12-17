@@ -90,6 +90,15 @@ pub enum InboxTarget {
     NextStep,
 }
 
+/// One answer to an `approval/asked`: `kind` is `allow_once`,
+/// `allow_always`, `reject_once` or `reject_always`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalOption {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+}
+
 /// How an `approval/asked` was settled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -241,6 +250,11 @@ pub enum EventBody {
         call_id: String,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         reason: String,
+        /// The answers an external agent offers (ACP `PermissionOption`);
+        /// empty for Kition's own approvals, which offer allow once,
+        /// allow always and deny.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        options: Vec<ApprovalOption>,
     },
     #[serde(rename = "approval/decided")]
     ApprovalDecided {
@@ -448,6 +462,7 @@ mod tests {
                 tool_name: "exec_command".into(),
                 call_id: "c1".into(),
                 reason: "writes outside the workspace".into(),
+                options: Vec::new(),
             },
             EventBody::ApprovalDecided {
                 id: "approval:c1".into(),
@@ -554,6 +569,7 @@ mod tests {
                 tool_name: "exec_command".into(),
                 call_id: "c1".into(),
                 reason: "outside the policy".into(),
+                options: Vec::new(),
             }),
             json!({ "type": "approval/asked", "id": "approval:c1", "toolName": "exec_command", "callId": "c1", "reason": "outside the policy" })
         );

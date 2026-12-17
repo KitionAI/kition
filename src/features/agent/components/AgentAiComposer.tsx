@@ -49,6 +49,10 @@ type AgentAiComposerProps = {
   onModelChange: (value: string) => void
   onSend: () => void
   onStop: () => void
+  /** Who answers the session, before the model picker. */
+  agentPicker?: ReactNode
+  /** False while an external agent answers: it brings its own model. */
+  showModelPicker?: boolean
 }
 
 export function AgentAiComposer({
@@ -77,6 +81,8 @@ export function AgentAiComposer({
   onRemoveLocalSource,
   onKeyDown,
   onModelChange,
+  agentPicker,
+  showModelPicker = true,
   onSend,
   onStop,
 }: AgentAiComposerProps) {
@@ -393,15 +399,18 @@ export function AgentAiComposer({
           onRequestDocumentReference={requestDocumentReference}
         />
         <AgentKitEditModeToggle disabled={busy} />
-        <AgentModelPicker
-          className="agent-ai-model-picker"
-          variant="compact"
-          menuPlacement="top"
-          value={selectedModelKey}
-          options={modelOptions}
-          onChange={onModelChange}
-          disabled={busy || !modelOptions.length}
-        />
+        {agentPicker}
+        {showModelPicker ? (
+          <AgentModelPicker
+            className="agent-ai-model-picker"
+            variant="compact"
+            menuPlacement="top"
+            value={selectedModelKey}
+            options={modelOptions}
+            onChange={onModelChange}
+            disabled={busy || !modelOptions.length}
+          />
+        ) : null}
         {needsModelConfig ? (
           <button type="button" className="agent-ai-configure" onClick={onConfigureModel}>
             Configure

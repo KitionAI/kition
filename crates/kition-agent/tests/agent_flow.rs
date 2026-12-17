@@ -258,6 +258,8 @@ fn app_with(kits: impl FnOnce(&std::path::Path) -> Option<kition_kits::KitManage
         hooks: None,
         mcp_path: None,
         kits: kits(workspace.path()),
+        kition_mcp: None,
+        agent_logs: None,
     });
     let db_handle = db.clone();
     let app = router(AgentState {
@@ -1846,4 +1848,81 @@ async fn url_tools_carrying_data_ask_even_for_a_named_host() {
         let (result, _) = paused_call(&app, session_id).await;
         assert_eq!(result["meta"]["action"], tool);
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cancel_route_stops_a_running_turn() {
+    let Fixture { app, .. } = app();
+    let session_id = new_session(&app).await;
+    let (entered, release) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    let base_url = blocking_provider(entered.clone(), release.clone()).await;
+    let running = {
+        let (app, base_url) = (app.clone(), base_url.clone());
+        tokio::spawn(async move { stream(&app, session_id, &base_url, json!({})).await })
+    };
+    entered.notified().await;
+    let uri = format!("/agent/sessions/{session_id}/cancel");
+    let (status, bytes) = call(&app, "POST", &uri, json!({})).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
+    assert_eq!(data(&bytes)["cancelled"], true);
+    let lines = running.await.unwrap_or_else(|err| panic!("{err}"));
+    release.notify_one();
+    assert_eq!(turn_end(&lines)["reason"], "cancelled");
+    let (_, bytes) = call(&app, "POST", &uri, json!({})).await;
+    assert_eq!(data(&bytes)["cancelled"], false, "nothing runs any more");
+}
+
+#[tokio::test]
+async fn a_session_keeps_the_agent_it_was_created_for() {
+    let Fixture { app, .. } = app();
+    let (status, bytes) = call(&app, "POST", "/agent/sessions", json!({ "agent": "grok" })).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
+    let session = data(&bytes);
+    assert_eq!(session["agent"], "grok");
+    let (status, bytes) = call(&app, "POST", "/agent/sessions", json!({})).await;
+    assert_eq!(status, 200);
+    assert_eq!(data(&bytes)["agent"], "kition");
+    let (status, _) = call(
+        &app,
+        "POST",
+        "/agent/sessions",
+        json!({ "agent": "nobody" }),
+    )
+    .await;
+    assert_eq!(status, 400);
+    let (status, bytes) = call(&app, "GET", "/agent/sessions", Value::Null).await;
+    assert_eq!(status, 200);
+    let mut agents: Vec<String> = data(&bytes)["items"]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| item["agent"].as_str().unwrap_or_default().to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    agents.sort();
+    assert_eq!(agents, vec!["grok", "kition"]);
+}
+
+#[tokio::test]
+async fn an_answer_nothing_waits_for_is_refused() {
+    let Fixture { app, .. } = app();
+    let (_, bytes) = call(
+        &app,
+        "POST",
+        "/agent/sessions",
+        json!({ "agent": "gemini" }),
+    )
+    .await;
+    let session_id = data(&bytes)["id"].as_i64().unwrap_or_default();
+    let uri = format!("/agent/sessions/{session_id}/approvals");
+    let (status, _) = call(
+        &app,
+        "POST",
+        &uri,
+        json!({ "call_id": "c1", "option_id": "allow" }),
+    )
+    .await;
+    assert_eq!(status, 409);
 }

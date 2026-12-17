@@ -3,6 +3,7 @@ import { resolveApiURL } from '@/services/desktop'
 import { readAgentMessageStream, type AgentStreamNotification } from './agentStream'
 import type { RuntimeWritingModel } from '@/types'
 import type { AgentSessionEventsPage } from './generated/agent-session-events'
+import type { AgentAgentsApprovalAnswer, AgentAgentsPage, AgentAgentsAgentId as AgentId } from './generated/agent-agents'
 import type {
   AgentCapabilities,
   AgentExecutionMode,
@@ -23,8 +24,23 @@ export async function listAgentSessions() {
   return request.get<{ items: AgentSession[] }>('/v1/agent/sessions')
 }
 
-export async function createAgentSession(input: { title?: string; active_document_path?: string } = {}) {
+export async function createAgentSession(input: { title?: string; active_document_path?: string; agent?: AgentId } = {}) {
   return request.post<AgentSession>('/v1/agent/sessions', input)
+}
+
+/** Kition Agent and the agents installed on this computer (`agent-agents.schema.json`). */
+export async function listAgents() {
+  return request.get<AgentAgentsPage>('/v1/agent/agents')
+}
+
+/** Stops the session's running turn, whichever agent runs it. */
+export async function cancelAgentTurn(sessionId: number) {
+  return request.post<{ cancelled: boolean }>(`/v1/agent/sessions/${sessionId}/cancel`, {})
+}
+
+/** Answers an external agent's permission request with one of its options. */
+export async function answerAgentApproval(sessionId: number, answer: AgentAgentsApprovalAnswer) {
+  return request.post<{ answered: boolean }>(`/v1/agent/sessions/${sessionId}/approvals`, answer)
 }
 
 /**

@@ -189,6 +189,28 @@
       "anyOf": [
         {
           "type": "object",
+          "description": "A tool an external agent ran (its name is agent_<ACP tool kind>): the agent's id and the title it gave the call.",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "agent",
+            "title"
+          ],
+          "properties": {
+            "kind": {
+              "const": "agent.tool"
+            },
+            "agent": {
+              "type": "string",
+              "minLength": 1
+            },
+            "title": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
           "description": "A canvas patch the design tool proposed.",
           "required": [
             "kind",
@@ -774,6 +796,36 @@
         },
         "reason": {
           "type": "string"
+        },
+        "options": {
+          "type": "array",
+          "description": "The answers an external agent offers (ACP PermissionOption). Absent for Kition Agent's own approvals, which offer allow once, allow always and deny.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "kind"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "name": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "allow_once",
+                  "allow_always",
+                  "reject_once",
+                  "reject_always"
+                ]
+              }
+            }
+          }
         }
       }
     },

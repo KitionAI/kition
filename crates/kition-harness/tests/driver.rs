@@ -376,6 +376,7 @@ async fn ask_pauses_the_turn_for_approval() {
             tool_name: "echo".into(),
             call_id: "c1".into(),
             reason: "Run echo?".into(),
+            options: Vec::new(),
         })
     );
 }

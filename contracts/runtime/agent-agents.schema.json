@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kition.ai/contracts/runtime/agent-agents.schema.json",
+  "title": "Kition Agents",
+  "description": "Who can answer an agent session: Kition Agent on the configured models, or an agent the user installed on this computer and drives over the Agent Client Protocol (ACP). A session names its agent when it is created (POST /agent/sessions with `agent`) and keeps it. GET /agent/agents lists them; POST /agent/sessions/{id}/approvals answers an external agent's permission request; POST /agent/sessions/{id}/cancel stops the running turn of any session.",
+  "$ref": "#/$defs/page",
+  "$defs": {
+    "agentId": {
+      "enum": ["kition", "gemini", "grok"],
+      "description": "`kition` is Kition Agent; `gemini` is Gemini through Antigravity (`agy acp`); `grok` is Grok (`grok agent stdio`)."
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/status" }
+        }
+      }
+    },
+    "status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "installed"],
+      "properties": {
+        "id": { "$ref": "#/$defs/agentId" },
+        "name": { "type": "string", "minLength": 1 },
+        "kind": {
+          "enum": ["builtin", "acp"]
+        },
+        "installed": { "type": "boolean" },
+        "path": {
+          "type": "string",
+          "description": "The program's absolute path, when installed."
+        },
+        "sign_in": {
+          "type": "string",
+          "description": "The command that signs the user in to an external agent, run in a terminal."
+        },
+        "install_url": {
+          "type": "string",
+          "description": "Where to install an external agent."
+        }
+      }
+    },
+    "approvalAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["call_id", "option_id"],
+      "description": "The user's answer to an approval/asked that carries options: the call it asked about and the id of the chosen option.",
+      "properties": {
+        "call_id": { "type": "string", "minLength": 1 },
+        "option_id": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

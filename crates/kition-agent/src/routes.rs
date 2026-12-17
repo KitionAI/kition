@@ -33,7 +33,7 @@ impl FromRef<AgentState> for AuthConfig {
 pub fn router(state: AgentState) -> Router {
     Router::new()
         .route("/agent/capabilities", get(capabilities))
-        .route("/agent/adapters", get(adapters))
+        .route("/agent/agents", get(agents))
         .route("/agent/skills", get(skills))
         .route("/agent/sessions", get(list_sessions).post(create_session))
         .route(
@@ -45,6 +45,8 @@ pub fn router(state: AgentState) -> Router {
             get(list_session_events),
         )
         .route("/agent/sessions/{id}/messages/stream", post(stream))
+        .route("/agent/sessions/{id}/cancel", post(cancel))
+        .route("/agent/sessions/{id}/approvals", post(answer_approval))
         .route(
             "/agent/exec-policy/rules",
             get(list_rules).post(upsert_rule).delete(delete_rule),
@@ -67,8 +69,13 @@ async fn capabilities(State(state): State<AgentState>, _user: CurrentUser) -> Re
     ok(catalog::capabilities(state.agent.workspace().root()))
 }
 
-async fn adapters(_user: CurrentUser) -> Response {
-    ok(json!({ "items": [] }))
+/// Kition Agent and the external agents, with whether each is installed
+/// (`contracts/runtime/agent-agents.schema.json`).
+async fn agents(_user: CurrentUser) -> AppResult<Response> {
+    let items = tokio::task::spawn_blocking(crate::external::statuses)
+        .await
+        .map_err(|_| AppError::internal("Failed to list agents"))?;
+    Ok(ok(json!({ "items": items })))
 }
 
 async fn skills(State(state): State<AgentState>, _user: CurrentUser) -> Response {
@@ -91,6 +98,8 @@ async fn list_sessions(State(state): State<AgentState>, user: CurrentUser) -> Ap
 struct CreateSession {
     title: String,
     active_document_path: String,
+    /// `kition` (the default) or an external agent's id.
+    agent: String,
 }
 
 async fn create_session(
@@ -102,11 +111,20 @@ async fn create_session(
         "" => "New chat",
         title => title,
     };
+    let agent = match request.agent.trim() {
+        "" | "kition" => "kition",
+        id => {
+            crate::external::spec(id)
+                .ok_or_else(|| AppError::bad_request(format!("Unknown agent {id:?}")))?
+                .id
+        }
+    };
     let mut session = store::new_session(
         user.id,
         title,
         &state.agent.workspace().root_text(),
         request.active_document_path.trim(),
+        agent,
     );
     let row = session.clone();
     session.id = state
@@ -129,6 +147,7 @@ async fn delete_session(
         .await
         .map_err(|_| AppError::internal("Failed to delete agent session"))?;
     state.agent.forget_session(session.id);
+    state.agent.external().forget(session.id).await;
     Ok(ok(json!({ "deleted": true })))
 }
 
@@ -165,9 +184,52 @@ async fn stream(
     Path(id): Path<String>,
     JsonBody(request): JsonBody<StreamRequest>,
 ) -> AppResult<Response> {
-    require_ai(&state.ai_gate)?;
     let prepared = session::prepare(&state.agent, user.id, parse_id(&id)?, request).await?;
+    // External agents bring their own sign-in; Kition Agent runs on Kition's.
+    if prepared.is_builtin() {
+        require_ai(&state.ai_gate)?;
+    }
     Ok(session::start(state.agent.clone(), user.id, prepared).await)
+}
+
+/// Stops the session's running turn.
+async fn cancel(
+    State(state): State<AgentState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+) -> AppResult<Response> {
+    let session = session::owned_session(&state.agent, parse_id(&id)?, user.id).await?;
+    let cancelled = state.agent.cancel_turn(session.id);
+    Ok(ok(json!({ "cancelled": cancelled })))
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct ApprovalAnswer {
+    call_id: String,
+    option_id: String,
+}
+
+/// The user's answer to an external agent's permission request
+/// (`contracts/runtime/agent-approval.schema.json`).
+async fn answer_approval(
+    State(state): State<AgentState>,
+    user: CurrentUser,
+    Path(id): Path<String>,
+    JsonBody(answer): JsonBody<ApprovalAnswer>,
+) -> AppResult<Response> {
+    let session = session::owned_session(&state.agent, parse_id(&id)?, user.id).await?;
+    let delivered =
+        state
+            .agent
+            .external()
+            .answer(session.id, answer.call_id.trim(), answer.option_id.trim());
+    if !delivered {
+        return Err(AppError::conflict(
+            "This request is no longer waiting for an answer.",
+        ));
+    }
+    Ok(ok(json!({ "answered": true })))
 }
 
 fn rule_view(rule: &Rule) -> Value {

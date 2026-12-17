@@ -328,6 +328,7 @@ fn approval_asked(call: &LoggedCall, reason: String) -> EventBody {
         tool_name: call.name.clone(),
         call_id: call.call_id.clone(),
         reason,
+        options: Vec::new(),
     }
 }
 

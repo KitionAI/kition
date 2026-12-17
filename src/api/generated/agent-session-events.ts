@@ -77,6 +77,10 @@ export type AgentSessionEventsLlmFailure = {
  * Display-only data derived from the arguments and the value. The known shapes are listed; any other object may appear.
  */
 export type AgentSessionEventsToolResultMeta = {
+  kind: "agent.tool"
+  agent: string
+  title: string
+} | {
   kind: "design.patch"
   patch: Record<string, unknown>
 } | {
@@ -280,6 +284,14 @@ export type AgentSessionEventsApprovalAskedEvent = {
   toolName: string
   callId: string
   reason?: string
+  /**
+   * The answers an external agent offers (ACP PermissionOption). Absent for Kition Agent's own approvals, which offer allow once, allow always and deny.
+   */
+  options?: Array<{
+    id: string
+    name: string
+    kind: "allow_once" | "allow_always" | "reject_once" | "reject_always"
+  }>
 }
 
 /**

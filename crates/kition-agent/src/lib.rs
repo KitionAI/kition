@@ -5,6 +5,7 @@
 mod attachments;
 pub mod catalog;
 pub mod execpolicy;
+pub mod external;
 mod fuzzy;
 mod log;
 pub mod mcp;
@@ -22,5 +23,5 @@ mod turn;
 mod workspace;
 
 pub use routes::{AgentState, router};
-pub use run::{Agent, AgentConfig, HookDispatch};
+pub use run::{Agent, AgentConfig, HookDispatch, KitionMcp};
 pub use tools::web::{ImageAsset, ImageFetchError, MAX_IMAGE_BYTES, fetch_image};

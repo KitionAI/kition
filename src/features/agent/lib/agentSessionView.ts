@@ -5,6 +5,7 @@
  * and leaves its input untouched.
  */
 import type {
+  AgentSessionEventsApprovalAskedEvent,
   AgentSessionEventsApprovalDecidedEvent,
   AgentSessionEventsApprovalOutcome,
   AgentSessionEventsContentBlock,
@@ -62,6 +63,8 @@ export type AgentApproval = {
   toolName: string
   reason?: string
   request?: AgentShellApprovalRequest
+  /** An external agent's own answers; the turn keeps running while it waits. */
+  options?: NonNullable<AgentSessionEventsApprovalAskedEvent['options']>
   decided?: AgentSessionEventsApprovalOutcome
 }
 
@@ -286,6 +289,7 @@ function reduceTurn(turn: AgentTurnView, event: AgentSessionEventsSessionEvent):
           id: event.id, callId: event.callId, toolName: event.toolName,
           ...(event.reason === undefined ? {} : { reason: event.reason }),
           ...(isShellApproval(meta) ? { request: meta } : {}),
+          ...(event.options?.length ? { options: event.options } : {}),
         },
       }
     }
@@ -411,6 +415,12 @@ export function markInterrupted(view: AgentSessionView): AgentSessionView {
     ...(text ? { partialReply: text } : {}),
   }))
   return { ...marked, running: false, live: null }
+}
+
+/** The question an external agent's running turn waits on: an approval with options and no decision yet. */
+export function pendingAgentQuestionOf(view: AgentSessionView): AgentApproval | null {
+  const turn = view.turns.at(-1)
+  return turn && !turn.end && turn.approval?.options?.length && !turn.approval.decided ? turn.approval : null
 }
 
 /** The approval the latest turn waits for, when it has no decision yet. */

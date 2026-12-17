@@ -1,5 +1,7 @@
 //! The `agent_sessions` table: the session index. Conversations live in
-//! the session event log (`agent_session_events`).
+//! the session event log (`agent_session_events`). `agent` names who answers
+//! (`kition`, or an external agent such as `grok`) for the session's whole
+//! life; `agent_session_id` is that agent's own session id, to resume it.
 
 use kition_core::{AppError, AppResult, now_millis};
 use kition_store::row_type;
@@ -13,6 +15,8 @@ row_type!(AgentSession, "agent_sessions", {
     workspace_root: text,
     active_document_path: text,
     model_id: text,
+    agent: text,
+    agent_session_id: text,
     extra_data: json,
     created_at: time,
     updated_at: time,
@@ -55,10 +59,17 @@ pub fn list_sessions(conn: &Connection, user_id: i64, root: &str) -> AppResult<V
     rows::select(conn, condition, &params, "updated_at DESC LIMIT 100").map_err(db_error)
 }
 
-pub fn new_session(user_id: i64, title: &str, root: &str, document: &str) -> AgentSession {
+pub fn new_session(
+    user_id: i64,
+    title: &str,
+    root: &str,
+    document: &str,
+    agent: &str,
+) -> AgentSession {
     let now = now_millis();
     AgentSession {
         user_id,
+        agent: agent.to_owned(),
         title: title.to_owned(),
         workspace_root: root.to_owned(),
         active_document_path: document.to_owned(),
@@ -82,11 +93,12 @@ pub fn save_session(conn: &Connection, session: &mut AgentSession) -> AppResult<
     session.updated_at = now_millis();
     conn.execute(
         "UPDATE agent_sessions SET title = ?1, active_document_path = ?2, model_id = ?3, \
-         extra_data = ?4, updated_at = ?5 WHERE id = ?6",
+         agent_session_id = ?4, extra_data = ?5, updated_at = ?6 WHERE id = ?7",
         rusqlite::params![
             session.title,
             session.active_document_path,
             session.model_id,
+            session.agent_session_id,
             if session.extra_data.is_null() {
                 None
             } else {
@@ -110,12 +122,16 @@ mod tests {
     fn sessions_round_trip_and_soft_delete() {
         let db = Db::open_in_memory().unwrap_or_else(|err| panic!("{err}"));
         let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
-        let mut session = new_session(1, "New chat", "/ws", "");
+        let mut session = new_session(1, "New chat", "/ws", "", "grok");
         session.id = create(&conn, &session).unwrap_or_else(|err| panic!("{err}"));
         session.title = "Renamed".into();
+        session.agent_session_id = "acp-1".into();
         save_session(&conn, &mut session).unwrap_or_else(|err| panic!("{err}"));
         let found = find_session(&conn, session.id, 1).unwrap_or_default();
-        assert_eq!(found.map(|s| s.title), Some("Renamed".to_owned()));
+        assert_eq!(
+            found.map(|s| (s.title, s.agent, s.agent_session_id)),
+            Some(("Renamed".to_owned(), "grok".to_owned(), "acp-1".to_owned()))
+        );
         assert!(
             find_session(&conn, session.id, 2)
                 .unwrap_or_default()

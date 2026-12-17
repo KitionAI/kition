@@ -26,10 +26,25 @@ runtime crates.
 | `kition-core` | Configuration, errors, events, time, and runtime info. |
 | `kition-http` | Auth, CORS and loopback `Host` checks, extractors. |
 | `kition-store` | The SQLite database, schema, and migrations. |
-| `kition-ai` | Model providers (OpenAI Responses and Anthropic Messages), streaming, retries, and image generation. |
-| `kition-agent` | Agent sessions, the streamed agent turn, its tools, the execution policy, and MCP servers. |
+| `kition-ai` | Model providers (OpenAI Responses, OpenAI Chat Completions and Anthropic Messages), streaming, retries, and image generation. |
+| `kition-agent` | Agent sessions, the streamed agent turn, its tools, the execution policy, MCP servers, and agents installed on the user's computer (`src/external/`). |
 | `kition-time` | Millisecond timestamps, without runtime dependencies (re-exported by `kition-core`). |
 | Other crates | Desktop features and workspace storage. |
+
+## Agents on the user's computer
+
+A session is answered by Kition Agent (the harness loop on the configured models) or by an agent
+the user installed and signed in to, named when the session is created (`agent`) and kept for its
+life. `crates/kition-agent/src/external/` drives Gemini (`agy acp`) and Grok (`grok agent stdio`)
+over the Agent Client Protocol, version 1: one process per session, started by absolute path (never
+through the user's shell, so an alias cannot change its flags) with the login shell's `PATH`, its
+stderr appended to `logs/agents/<agent>.log` next to the database. Its updates are written to the
+same session log as Kition Agent's turns, so the renderer reads both the same way; its permission
+requests wait for `POST /agent/sessions/{id}/approvals`, and `POST /agent/sessions/{id}/cancel`
+stops a turn of either kind. Kition never reads or stores an external agent's credentials; it hands
+the agent Kition's kit tools as an MCP server over loopback HTTP. The contract is
+`contracts/runtime/agent-agents.schema.json`; `tests/external_live.rs` (ignored by default) opens a
+real session with each installed agent without sending a prompt.
 
 ## Checks
 

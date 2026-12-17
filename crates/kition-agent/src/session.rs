@@ -5,8 +5,11 @@ use std::sync::{Arc, Mutex};
 use axum::response::Response;
 use kition_ai::engine::RuntimeModel;
 use kition_core::{AppError, AppResult, now_millis};
-use kition_harness::driver::{append_live, next_turn};
-use kition_harness::events::{ApprovalOutcome, EventBody};
+use kition_harness::cancel::Cancel;
+use kition_harness::driver::{append_live, fail_turn, next_turn};
+use kition_harness::events::{
+    ApprovalOutcome, ContentBlock, EventBody, MessageSource, QueuedMessage, TurnEndReason,
+};
 use kition_harness::log::SqliteLog;
 use serde::Deserialize;
 
@@ -131,7 +134,13 @@ pub async fn prepare(
     if content.is_empty() {
         return Err(AppError::bad_request("Message content cannot be empty"));
     }
-    check_model(request.runtime_model.as_ref()).map_err(AppError::bad_request)?;
+    if crate::external::is_builtin(&session.agent) {
+        check_model(request.runtime_model.as_ref()).map_err(AppError::bad_request)?;
+    } else if request.shell_approval.is_some() {
+        return Err(AppError::bad_request(
+            "Answer an external agent through its approvals route.",
+        ));
+    }
     let local_sources =
         sources::normalize(&request.local_sources).map_err(AppError::bad_request)?;
     // Last: an `allow_always` decision saves a policy rule, which only an
@@ -160,13 +169,201 @@ pub async fn prepare(
     })
 }
 
-impl Prepared {}
+impl Prepared {
+    /// Whether Kition Agent answers this session.
+    pub fn is_builtin(&self) -> bool {
+        crate::external::is_builtin(&self.session.agent)
+    }
+}
 
 /// Starts the turn and returns the streaming response.
 pub async fn start(agent: Agent, user_id: i64, prepared: Prepared) -> Response {
     let (emitter, response) = Emitter::channel();
-    tokio::spawn(async move { drive(agent, user_id, prepared, emitter).await });
+    if prepared.is_builtin() {
+        tokio::spawn(async move { drive(agent, user_id, prepared, emitter).await });
+    } else {
+        tokio::spawn(async move { drive_external(agent, user_id, prepared, emitter).await });
+    }
     response
+}
+
+/// The prompt an external agent gets: the person's message, after what
+/// Kition knows about the turn (the open document, the pane's context).
+fn external_prompt(content: &str, active_document: &str, prompt_context: &str) -> String {
+    let mut context = Vec::new();
+    if !active_document.is_empty() {
+        context.push(format!("Open document: {active_document}"));
+    }
+    if !prompt_context.trim().is_empty() {
+        context.push(prompt_context.trim().to_owned());
+    }
+    if context.is_empty() {
+        return content.to_owned();
+    }
+    format!(
+        "<kition-context>\n{}\n</kition-context>\n\n{content}",
+        context.join("\n")
+    )
+}
+
+/// ACP `McpServer` entries for Kition's own tools.
+fn kition_mcp_servers(agent: &Agent) -> serde_json::Value {
+    match agent.kition_mcp() {
+        Some(mcp) => serde_json::json!([{
+            "type": "http",
+            "name": "kition",
+            "url": mcp.url,
+            "headers": [{ "name": "Kition-Token", "value": mcp.token }],
+        }]),
+        None => serde_json::json!([]),
+    }
+}
+
+/// The session's live agent, started (and its ACP session opened or
+/// loaded) on first use.
+async fn external_session(
+    agent: &Agent,
+    session: &mut AgentSession,
+) -> Result<Arc<crate::external::acp::AcpSession>, String> {
+    let mut sessions = agent.external().sessions().lock().await;
+    if let Some(live) = sessions.get(&session.id) {
+        return Ok(live.clone());
+    }
+    let spec = crate::external::spec(&session.agent)
+        .ok_or_else(|| format!("Unknown agent {:?}", session.agent))?;
+    let program = crate::external::locate::find(spec.program).ok_or_else(|| {
+        format!(
+            "{} is not installed on this computer. Install it from {}, then try again.",
+            spec.name, spec.install_url
+        )
+    })?;
+    let cwd = agent.workspace().root().to_path_buf();
+    let log = agent.external().log_dir().map(|dir| {
+        let _ = std::fs::create_dir_all(dir);
+        dir.join(format!("{}.log", spec.id))
+    });
+    let args: Vec<String> = spec.args.iter().map(|arg| (*arg).to_owned()).collect();
+    let (conn, incoming) = crate::external::rpc::Connection::spawn(
+        &program,
+        &args,
+        &cwd,
+        &crate::external::locate::agent_env(),
+        log.as_deref(),
+    )?;
+    let resume = session.agent_session_id.trim().to_owned();
+    let live = crate::external::acp::AcpSession::open(
+        conn,
+        incoming,
+        crate::external::acp::OpenOptions {
+            name: spec.name,
+            sign_in: spec.sign_in,
+            cwd: &cwd,
+            mcp_servers: kition_mcp_servers(agent),
+            resume: (!resume.is_empty()).then_some(resume.as_str()),
+        },
+    )
+    .await?;
+    let live = Arc::new(live);
+    session.agent_session_id = live.id.clone();
+    sessions.insert(session.id, live.clone());
+    Ok(live)
+}
+
+/// One turn of an external agent.
+async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter: Emitter) {
+    let Prepared {
+        request,
+        mut session,
+        content,
+        message_id,
+        turn: _turn,
+        ..
+    } = prepared;
+    let stream = TurnStream::new(emitter.clone(), session.id);
+    stream.status(true);
+    let live = stream.live_sink(agent.hooks(), user_id);
+    let mut active_document = request.active_document_path.trim().to_owned();
+    if active_document.is_empty() {
+        active_document = session.active_document_path.trim().to_owned();
+    }
+    let attachments = attachments::resolve(agent.workspace(), &request.attachment_paths).await;
+    let mut blocks = vec![ContentBlock::text(external_prompt(
+        &content,
+        &active_document,
+        &request.prompt_context,
+    ))];
+    blocks.extend(
+        attachments
+            .iter()
+            .filter(|attachment| !attachment.image_url.is_empty())
+            .map(|attachment| ContentBlock::Image {
+                url: attachment.image_url.clone(),
+            }),
+    );
+    let message = QueuedMessage {
+        id: message_id,
+        content: blocks,
+        source: MessageSource::new(message_source(false, request.hide_user_message)),
+    };
+    let log: Arc<dyn kition_harness::log::SessionLog> =
+        Arc::new(SqliteLog::new(agent.db().clone()));
+    let key = log::log_key(session.id);
+    let acp = match external_session(&agent, &mut session).await {
+        Ok(acp) => acp,
+        Err(error) => {
+            if let Err(log_error) = fail_turn(log.as_ref(), &key, &live, Some(&message), &error) {
+                tracing::warn!(error = %log_error, "could not log the failed turn");
+            }
+            stream.close();
+            return;
+        }
+    };
+    let cancel = Cancel::default();
+    let _tracked = agent.track_cancel(session.id, &cancel);
+    let session_id = session.id;
+    let asker = agent.clone();
+    let io = crate::external::acp::TurnIo {
+        log,
+        key,
+        live,
+        revision: agent.stream_revision(session.id),
+        provider: session.agent.clone(),
+        cancel,
+        ask: Arc::new(move |call_id: &str| asker.external().ask(session_id, call_id)),
+    };
+    let (reason, reply) = crate::external::acp::run_turn(&acp, &io, message).await;
+    agent.external().drop_waits(session.id);
+    if reason == TurnEndReason::Failed && acp_is_gone(&agent, session.id, &acp).await {
+        tracing::info!(
+            session = session.id,
+            "external agent stopped; it restarts on the next turn"
+        );
+    }
+    session.active_document_path = active_document;
+    if (session.title == "New chat" || session.title.trim().is_empty())
+        && reason == TurnEndReason::Completed
+        && !reply.trim().is_empty()
+    {
+        session.title = prompts::title_from(&reply, &content);
+    }
+    let _ = agent
+        .with_db(move |conn| store::save_session(conn, &mut session))
+        .await;
+    stream.close();
+}
+
+/// Drops a session's agent after a failed turn when its process has
+/// exited, so the next turn starts a new one. True when it was dropped.
+async fn acp_is_gone(
+    agent: &Agent,
+    session_id: i64,
+    acp: &Arc<crate::external::acp::AcpSession>,
+) -> bool {
+    if acp.is_alive() {
+        return false;
+    }
+    agent.external().sessions().lock().await.remove(&session_id);
+    true
 }
 
 /// The `approval/decided` outcome of a decision: a rule the user saved is a
@@ -328,6 +525,15 @@ mod tests {
             ApprovalOutcome::AllowedOnce
         );
         assert_eq!(approval_outcome(exec::DENY), ApprovalOutcome::Rejected);
+    }
+
+    #[test]
+    fn external_prompts_carry_the_open_document() {
+        assert_eq!(external_prompt("hi", "", " "), "hi");
+        assert_eq!(
+            external_prompt("hi", "Deck.kslide", ""),
+            "<kition-context>\nOpen document: Deck.kslide\n</kition-context>\n\nhi"
+        );
     }
 
     #[test]
