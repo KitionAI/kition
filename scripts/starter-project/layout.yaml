@@ -743,11 +743,6 @@ steps:
       ids:
         - $pull.id
       mode: boundingBox
-      offset:
-        - 12
-        - 0
-        - 12
-        - 0
   - command: frame.add
     params:
       spread: 1

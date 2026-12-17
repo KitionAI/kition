@@ -28,10 +28,10 @@ steps:
       props:
         layout: vertical
         padding:
-          - 28
-          - 20
-          - 28
-          - 20
+          top: 28
+          right: 20
+          bottom: 28
+          left: 20
         gap: 6
         fill:
           rgb: "#0F172A"
@@ -49,10 +49,10 @@ steps:
         crossAlign: center
         fill: none
         padding:
-          - 0
-          - 8
-          - 24
-          - 8
+          top: 0
+          right: 8
+          bottom: 24
+          left: 8
         sizingH: fill
         sizingV: hug
     as: logoRow
@@ -92,10 +92,10 @@ steps:
         gap: 12
         crossAlign: center
         padding:
-          - 11
-          - 12
-          - 11
-          - 12
+          top: 11
+          right: 12
+          bottom: 11
+          left: 12
         cornerRadius: 10
         fill:
           rgb: "#1E293B"
@@ -135,10 +135,10 @@ steps:
         gap: 12
         crossAlign: center
         padding:
-          - 11
-          - 12
-          - 11
-          - 12
+          top: 11
+          right: 12
+          bottom: 11
+          left: 12
         cornerRadius: 10
         fill: none
         sizingH: fill
@@ -177,10 +177,10 @@ steps:
         gap: 12
         crossAlign: center
         padding:
-          - 11
-          - 12
-          - 11
-          - 12
+          top: 11
+          right: 12
+          bottom: 11
+          left: 12
         cornerRadius: 10
         fill: none
         sizingH: fill
@@ -219,10 +219,10 @@ steps:
         gap: 12
         crossAlign: center
         padding:
-          - 11
-          - 12
-          - 11
-          - 12
+          top: 11
+          right: 12
+          bottom: 11
+          left: 12
         cornerRadius: 10
         fill: none
         sizingH: fill
@@ -261,10 +261,10 @@ steps:
         gap: 12
         crossAlign: center
         padding:
-          - 11
-          - 12
-          - 11
-          - 12
+          top: 11
+          right: 12
+          bottom: 11
+          left: 12
         cornerRadius: 10
         fill: none
         sizingH: fill
@@ -303,10 +303,10 @@ steps:
         gap: 12
         crossAlign: center
         padding:
-          - 11
-          - 12
-          - 11
-          - 12
+          top: 11
+          right: 12
+          bottom: 11
+          left: 12
         cornerRadius: 10
         fill: none
         sizingH: fill
@@ -343,10 +343,10 @@ steps:
       props:
         layout: vertical
         padding:
-          - 28
-          - 32
-          - 28
-          - 32
+          top: 28
+          right: 32
+          bottom: 28
+          left: 32
         gap: 24
         fill: none
         sizingH: fill
@@ -410,10 +410,10 @@ steps:
         layout: horizontal
         gap: 8
         padding:
-          - 9
-          - 14
-          - 9
-          - 14
+          top: 9
+          right: 14
+          bottom: 9
+          left: 14
         cornerRadius: 10
         fill:
           rgb: "#FFFFFF"
@@ -497,10 +497,10 @@ steps:
       props:
         layout: horizontal
         padding:
-          - 3
-          - 8
-          - 3
-          - 8
+          top: 3
+          right: 8
+          bottom: 3
+          left: 8
         cornerRadius: 999
         fill:
           rgb: "#DCFCE7"
@@ -569,10 +569,10 @@ steps:
       props:
         layout: horizontal
         padding:
-          - 3
-          - 8
-          - 3
-          - 8
+          top: 3
+          right: 8
+          bottom: 3
+          left: 8
         cornerRadius: 999
         fill:
           rgb: "#DCFCE7"
@@ -641,10 +641,10 @@ steps:
       props:
         layout: horizontal
         padding:
-          - 3
-          - 8
-          - 3
-          - 8
+          top: 3
+          right: 8
+          bottom: 3
+          left: 8
         cornerRadius: 999
         fill:
           rgb: "#DCFCE7"
@@ -713,10 +713,10 @@ steps:
       props:
         layout: horizontal
         padding:
-          - 3
-          - 8
-          - 3
-          - 8
+          top: 3
+          right: 8
+          bottom: 3
+          left: 8
         cornerRadius: 999
         fill:
           rgb: "#E0F2FE"
@@ -812,18 +812,18 @@ steps:
         gap: 14
         crossAlign: max
         padding:
-          - 0
-          - 4
-          - 0
-          - 4
+          top: 0
+          right: 4
+          bottom: 0
+          left: 4
         fill: none
         stroke:
           rgb: "#E2E8F0"
         strokeSides:
-          - 0
-          - 0
-          - 1
-          - 0
+          top: 0
+          right: 0
+          bottom: 1
+          left: 0
         strokeWeight: 1
         sizingH: fill
         sizingV: fixed
@@ -837,10 +837,10 @@ steps:
       height: 76
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#C7D2FE"
         sizingH: fill
@@ -853,10 +853,10 @@ steps:
       height: 88
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#C7D2FE"
         sizingH: fill
@@ -869,10 +869,10 @@ steps:
       height: 102
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#C7D2FE"
         sizingH: fill
@@ -885,10 +885,10 @@ steps:
       height: 98
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#C7D2FE"
         sizingH: fill
@@ -901,10 +901,10 @@ steps:
       height: 120
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#C7D2FE"
         sizingH: fill
@@ -917,10 +917,10 @@ steps:
       height: 144
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#C7D2FE"
         sizingH: fill
@@ -933,10 +933,10 @@ steps:
       height: 138
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#C7D2FE"
         sizingH: fill
@@ -949,10 +949,10 @@ steps:
       height: 156
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#C7D2FE"
         sizingH: fill
@@ -965,10 +965,10 @@ steps:
       height: 166
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#C7D2FE"
         sizingH: fill
@@ -981,10 +981,10 @@ steps:
       height: 182
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#C7D2FE"
         sizingH: fill
@@ -997,10 +997,10 @@ steps:
       height: 192
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#C7D2FE"
         sizingH: fill
@@ -1013,10 +1013,10 @@ steps:
       height: 208
       props:
         cornerRadius:
-          - 6
-          - 6
-          - 0
-          - 0
+          topLeft: 6
+          topRight: 6
+          bottomRight: 0
+          bottomLeft: 0
         fill:
           rgb: "#6366F1"
         sizingH: fill
@@ -1029,10 +1029,10 @@ steps:
         layout: horizontal
         mainAlign: spaceBetween
         padding:
-          - 0
-          - 6
-          - 0
-          - 6
+          top: 0
+          right: 6
+          bottom: 0
+          left: 6
         fill: none
         sizingH: fill
         sizingV: hug
@@ -1441,10 +1441,10 @@ steps:
         layout: vertical
         gap: 0
         padding:
-          - 16
-          - 20
-          - 8
-          - 20
+          top: 16
+          right: 20
+          bottom: 8
+          left: 20
         cornerRadius: 14
         fill:
           rgb: "#FFFFFF"
@@ -1462,10 +1462,10 @@ steps:
       props:
         layout: horizontal
         padding:
-          - 0
-          - 0
-          - 8
-          - 0
+          top: 0
+          right: 0
+          bottom: 8
+          left: 0
         fill: none
         sizingH: fill
         sizingV: hug
@@ -1492,18 +1492,18 @@ steps:
         mainAlign: spaceBetween
         crossAlign: center
         padding:
-          - 10
-          - 0
-          - 10
-          - 0
+          top: 10
+          right: 0
+          bottom: 10
+          left: 0
         fill: none
         stroke:
           rgb: "#F1F5F9"
         strokeSides:
-          - 1
-          - 0
-          - 0
-          - 0
+          top: 1
+          right: 0
+          bottom: 0
+          left: 0
         strokeWeight: 1
         sizingH: fill
         sizingV: hug
@@ -1557,10 +1557,10 @@ steps:
       props:
         layout: horizontal
         padding:
-          - 3
-          - 10
-          - 3
-          - 10
+          top: 3
+          right: 10
+          bottom: 3
+          left: 10
         cornerRadius: 999
         fill:
           rgb: "#DCFCE7"
@@ -1589,18 +1589,18 @@ steps:
         mainAlign: spaceBetween
         crossAlign: center
         padding:
-          - 10
-          - 0
-          - 10
-          - 0
+          top: 10
+          right: 0
+          bottom: 10
+          left: 0
         fill: none
         stroke:
           rgb: "#F1F5F9"
         strokeSides:
-          - 1
-          - 0
-          - 0
-          - 0
+          top: 1
+          right: 0
+          bottom: 0
+          left: 0
         strokeWeight: 1
         sizingH: fill
         sizingV: hug
@@ -1654,10 +1654,10 @@ steps:
       props:
         layout: horizontal
         padding:
-          - 3
-          - 10
-          - 3
-          - 10
+          top: 3
+          right: 10
+          bottom: 3
+          left: 10
         cornerRadius: 999
         fill:
           rgb: "#E0F2FE"
@@ -1686,18 +1686,18 @@ steps:
         mainAlign: spaceBetween
         crossAlign: center
         padding:
-          - 10
-          - 0
-          - 10
-          - 0
+          top: 10
+          right: 0
+          bottom: 10
+          left: 0
         fill: none
         stroke:
           rgb: "#F1F5F9"
         strokeSides:
-          - 1
-          - 0
-          - 0
-          - 0
+          top: 1
+          right: 0
+          bottom: 0
+          left: 0
         strokeWeight: 1
         sizingH: fill
         sizingV: hug
@@ -1751,10 +1751,10 @@ steps:
       props:
         layout: horizontal
         padding:
-          - 3
-          - 10
-          - 3
-          - 10
+          top: 3
+          right: 10
+          bottom: 3
+          left: 10
         cornerRadius: 999
         fill:
           rgb: "#FEF3C7"
@@ -1783,18 +1783,18 @@ steps:
         mainAlign: spaceBetween
         crossAlign: center
         padding:
-          - 10
-          - 0
-          - 10
-          - 0
+          top: 10
+          right: 0
+          bottom: 10
+          left: 0
         fill: none
         stroke:
           rgb: "#F1F5F9"
         strokeSides:
-          - 1
-          - 0
-          - 0
-          - 0
+          top: 1
+          right: 0
+          bottom: 0
+          left: 0
         strokeWeight: 1
         sizingH: fill
         sizingV: hug
@@ -1848,10 +1848,10 @@ steps:
       props:
         layout: horizontal
         padding:
-          - 3
-          - 10
-          - 3
-          - 10
+          top: 3
+          right: 10
+          bottom: 3
+          left: 10
         cornerRadius: 999
         fill:
           rgb: "#DCFCE7"
@@ -1880,18 +1880,18 @@ steps:
         mainAlign: spaceBetween
         crossAlign: center
         padding:
-          - 10
-          - 0
-          - 10
-          - 0
+          top: 10
+          right: 0
+          bottom: 10
+          left: 0
         fill: none
         stroke:
           rgb: "#F1F5F9"
         strokeSides:
-          - 1
-          - 0
-          - 0
-          - 0
+          top: 1
+          right: 0
+          bottom: 0
+          left: 0
         strokeWeight: 1
         sizingH: fill
         sizingV: hug
@@ -1945,10 +1945,10 @@ steps:
       props:
         layout: horizontal
         padding:
-          - 3
-          - 10
-          - 3
-          - 10
+          top: 3
+          right: 10
+          bottom: 3
+          left: 10
         cornerRadius: 999
         fill:
           rgb: "#F1F5F9"
