@@ -51,6 +51,8 @@ opens `POST <api prefix>/mcp/kits` and nothing else (`ScopedTokens` in
 `crates/kition-http/src/gate.rs`), revoked when the session is deleted. The contract is
 `contracts/runtime/agent-agents.schema.json`; `tests/external_live.rs` (ignored by default) opens a
 real session (or Codex thread) with each installed agent without sending a prompt.
+`POST /agent/agents/{id}/check` does the same for Settings (a Codex thread it opens is ephemeral, so
+it stays out of the person's Codex history; a terminal agent runs `--version`).
 
 ## Checks
 

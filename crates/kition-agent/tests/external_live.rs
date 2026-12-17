@@ -47,6 +47,7 @@ async fn every_installed_agent_opens_a_session() {
                         cwd: cwd.path(),
                         mcp: None,
                         resume: None,
+                        ephemeral: true,
                     },
                 )
                 .await
@@ -100,5 +101,20 @@ async fn every_installed_terminal_agent_draws_its_first_screen() {
         assert!(bytes >= 200, "{} drew nothing", spec.name);
         assert_eq!(terminal.exited(), None, "{} exited", spec.name);
         terminal.kill();
+    }
+}
+
+/// The Settings check of every installed agent passes; no prompt is sent.
+#[tokio::test]
+#[ignore = "needs the external agents installed and signed in"]
+async fn every_installed_agent_passes_its_check() {
+    let cwd = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    for spec in AGENTS {
+        if locate::find(spec.program).is_none() {
+            continue;
+        }
+        let check = kition_agent::external::check(spec, cwd.path()).await;
+        eprintln!("{}: {check:?}", spec.name);
+        assert!(check.ok, "{}: {}", spec.name, check.message);
     }
 }

@@ -2983,6 +2983,23 @@
     @apply border-ring/20 bg-accent shadow-sm;
   }
 
+  /* Settings > AI Providers > Agents: each agent's check and sign-in command. */
+  .settings-agent-actions {
+    @apply flex flex-wrap items-center justify-end gap-2;
+  }
+
+  .settings-agent-actions code {
+    @apply font-mono text-xs;
+  }
+
+  .settings-agent-result {
+    @apply basis-full text-right text-xs text-muted-foreground;
+  }
+
+  .settings-agent-result.is-failed {
+    @apply text-destructive;
+  }
+
   .settings-provider-layout {
     @apply grid gap-5 xl:grid-cols-[320px_minmax(0,720px)];
     align-items: start;

@@ -34,6 +34,7 @@ pub fn router(state: AgentState) -> Router {
     Router::new()
         .route("/agent/capabilities", get(capabilities))
         .route("/agent/agents", get(agents))
+        .route("/agent/agents/{id}/check", post(check_agent))
         .route("/agent/skills", get(skills))
         .route("/agent/sessions", get(list_sessions).post(create_session))
         .route(
@@ -92,6 +93,20 @@ async fn agents(_user: CurrentUser) -> AppResult<Response> {
         .await
         .map_err(|_| AppError::internal("Failed to list agents"))?;
     Ok(ok(json!({ "items": items })))
+}
+
+/// Starts an installed agent and opens a session without a prompt, to
+/// show in Settings whether it is ready (signed in, speaking a protocol
+/// version Kition knows).
+async fn check_agent(
+    State(state): State<AgentState>,
+    _user: CurrentUser,
+    Path(id): Path<String>,
+) -> AppResult<Response> {
+    let spec = crate::external::spec(id.trim())
+        .ok_or_else(|| AppError::not_found(format!("Unknown agent {id:?}")))?;
+    let cwd = state.agent.workspace().root().to_path_buf();
+    Ok(ok(crate::external::check(spec, &cwd).await))
 }
 
 async fn skills(State(state): State<AgentState>, _user: CurrentUser) -> Response {

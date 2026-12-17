@@ -3,7 +3,7 @@ import { resolveApiURL } from '@/services/desktop'
 import { readAgentMessageStream, type AgentStreamNotification } from './agentStream'
 import type { RuntimeWritingModel } from '@/types'
 import type { AgentSessionEventsPage } from './generated/agent-session-events'
-import type { AgentAgentsApprovalAnswer, AgentAgentsPage, AgentAgentsAgentId as AgentId } from './generated/agent-agents'
+import type { AgentAgentsApprovalAnswer, AgentAgentsCheck, AgentAgentsPage, AgentAgentsAgentId as AgentId } from './generated/agent-agents'
 import type {
   AgentCapabilities,
   AgentExecutionMode,
@@ -31,6 +31,14 @@ export async function createAgentSession(input: { title?: string; active_documen
 /** Kition Agent and the agents installed on this computer (`agent-agents.schema.json`). */
 export async function listAgents() {
   return request.get<AgentAgentsPage>('/v1/agent/agents')
+}
+
+/**
+ * Starts an installed agent and opens a session without a prompt (no model
+ * request), to show whether it is ready (`agent-agents.schema.json#/$defs/check`).
+ */
+export async function checkAgent(id: AgentId) {
+  return request.post<AgentAgentsCheck>(`/v1/agent/agents/${id}/check`, {})
 }
 
 /** Stops the session's running turn, whichever agent runs it. */

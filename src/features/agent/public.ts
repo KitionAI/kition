@@ -10,3 +10,5 @@ export { appendAgentLocalSource, extractAgentLocalPathReference } from './lib/ag
 export { isTerminalAgent, sessionAgentId, useWorkspaceAgent } from './hooks/useWorkspaceAgent'
 export { AgentPicker } from './components/AgentPicker'
 export { emptyAgentSessionView } from './lib/agentSessionView'
+export { readDefaultAgent, writeDefaultAgent } from './lib/agentDefault'
+export { AgentMonogram } from './components/AgentPicker'

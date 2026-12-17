@@ -14,7 +14,9 @@ intent: >-
   Codex's message; a signed-out Codex says to run `codex login`. A terminal agent runs in a
   pseudo-terminal that echoes input and reports its exit, keeps the newest 512 KiB of output in
   order, gets Kition's MCP server from a config file only the user can read (Claude Code) or by an
-  environment header (Codex, with --no-alt-screen), never with the token on its command line.
+  environment header (Codex, with --no-alt-screen), never with the token on its command line. A
+  connection check of an agent that is not installed fails with where to install it, in the shape of
+  agent-agents.schema.json#/$defs/check.
 layer: gate
 dimension: ai
 source:

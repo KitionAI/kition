@@ -75,6 +75,7 @@ import type { DesktopSettingsState } from '@/types/desktopSettings'
 import { isWebPreviewMode } from '@/lib/runtimeMode'
 import { buildAgentShellApprovalFollowup } from '@/features/agent/lib/agentShellApproval'
 import { retryWhileSessionBusy } from '@/features/agent/lib/agentSendRetry'
+import { readDefaultAgent, writeDefaultAgent } from '@/features/agent/lib/agentDefault'
 
 type WorkspaceAgentTurnContext = {
   activeDocumentPath?: string
@@ -115,27 +116,6 @@ const SESSION_EVENTS_PAGE = 500
 
 /** Kition Agent, listed before the runtime reports the installed agents. */
 const KITION_AGENT: AgentStatus = { id: 'kition', name: 'Kition Agent', kind: 'builtin', installed: true }
-
-/** Where the agent new conversations start with is remembered. */
-const DEFAULT_AGENT_KEY = 'kition.agent.default'
-
-function readDefaultAgent(): AgentId {
-  try {
-    const stored = window.localStorage.getItem(DEFAULT_AGENT_KEY)
-    const known: AgentId[] = ['codex', 'codex-terminal', 'claude', 'gemini', 'grok']
-    return known.find((id) => id === stored) ?? 'kition'
-  } catch {
-    return 'kition'
-  }
-}
-
-function writeDefaultAgent(id: AgentId) {
-  try {
-    window.localStorage.setItem(DEFAULT_AGENT_KEY, id)
-  } catch {
-    // Private mode: the choice lasts for this window only.
-  }
-}
 
 /** Agents that run in their own terminal, known before the runtime lists them. */
 const TERMINAL_AGENTS: AgentId[] = ['claude', 'codex-terminal']

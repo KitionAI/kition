@@ -155,6 +155,121 @@ pub fn statuses() -> Vec<AgentStatus> {
     items
 }
 
+/// What a connection check found (`agent-agents.schema.json#/$defs/check`).
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Check {
+    pub ok: bool,
+    /// The model the agent reported, for chat agents.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub model: String,
+    /// What `--version` printed, for terminal agents.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub version: String,
+    /// Why the check failed, in words the person can act on.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub message: String,
+    pub elapsed_ms: u64,
+}
+
+/// How long a connection check may take.
+const CHECK_WAIT: std::time::Duration = std::time::Duration::from_secs(45);
+
+/// Starts `spec`'s agent, opens a session (or an ephemeral Codex thread)
+/// without sending a prompt, and stops it: no model request is made. A
+/// terminal agent is checked with `--version`.
+pub async fn check(spec: &AgentSpec, cwd: &std::path::Path) -> Check {
+    let started = std::time::Instant::now();
+    let outcome = tokio::time::timeout(CHECK_WAIT, check_once(spec, cwd)).await;
+    let mut check = match outcome {
+        Ok(Ok(check)) => check,
+        Ok(Err(message)) => Check {
+            message,
+            ..Check::default()
+        },
+        Err(_) => Check {
+            message: format!(
+                "{} did not answer within {} seconds.",
+                spec.name,
+                CHECK_WAIT.as_secs()
+            ),
+            ..Check::default()
+        },
+    };
+    check.elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    check
+}
+
+async fn check_once(spec: &AgentSpec, cwd: &std::path::Path) -> Result<Check, String> {
+    let program = locate::find(spec.program).ok_or_else(|| {
+        format!(
+            "{} is not installed on this computer. Install it from {}.",
+            spec.name, spec.install_url
+        )
+    })?;
+    if spec.protocol == Protocol::Terminal {
+        let output = tokio::process::Command::new(&program)
+            .arg("--version")
+            .envs(locate::agent_env())
+            .kill_on_drop(true)
+            .output()
+            .await
+            .map_err(|error| format!("could not start {}: {error}", program.display()))?;
+        let version = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        return Ok(Check {
+            ok: output.status.success(),
+            version,
+            message: if output.status.success() {
+                String::new()
+            } else {
+                String::from_utf8_lossy(&output.stderr).trim().to_owned()
+            },
+            ..Check::default()
+        });
+    }
+    let args: Vec<String> = spec.args.iter().map(|arg| (*arg).to_owned()).collect();
+    let (conn, incoming) =
+        rpc::Connection::spawn(&program, &args, cwd, &locate::agent_env(), None)?;
+    let model = match spec.protocol {
+        Protocol::Acp => {
+            let session = acp::AcpSession::open(
+                conn,
+                incoming,
+                acp::OpenOptions {
+                    name: spec.name,
+                    sign_in: spec.sign_in,
+                    cwd,
+                    mcp_servers: serde_json::json!([]),
+                    resume: None,
+                },
+            )
+            .await?;
+            session.close();
+            session.model.clone()
+        }
+        Protocol::AppServer => {
+            let session = codex::CodexSession::open(
+                conn,
+                incoming,
+                codex::OpenOptions {
+                    cwd,
+                    mcp: None,
+                    resume: None,
+                    ephemeral: true,
+                },
+            )
+            .await?;
+            session.close();
+            session.model.clone()
+        }
+        Protocol::Terminal => String::new(),
+    };
+    Ok(Check {
+        ok: true,
+        model,
+        ..Check::default()
+    })
+}
+
 /// Whether `agent` names Kition Agent (the empty value of older sessions
 /// included).
 pub fn is_builtin(agent: &str) -> bool {
@@ -349,6 +464,35 @@ mod tests {
             .unwrap_or_default();
         let listed: Vec<&str> = statuses().iter().map(|status| status.id).collect();
         assert_eq!(ids, listed);
+    }
+
+    #[tokio::test]
+    async fn a_missing_agent_fails_its_check_with_where_to_install_it() {
+        let missing = AgentSpec {
+            id: "nobody",
+            name: "Nobody",
+            program: "kition-test-no-such-agent",
+            protocol: Protocol::Acp,
+            args: &[],
+            sign_in: "",
+            install_url: "https://example.invalid/install",
+        };
+        let check = check(&missing, std::path::Path::new("/")).await;
+        assert!(!check.ok);
+        assert!(
+            check.message.contains("https://example.invalid/install"),
+            "{}",
+            check.message
+        );
+        let schema: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../contracts/runtime/agent-agents.schema.json"
+        ))
+        .unwrap_or_else(|error| panic!("{error}"));
+        let mut schema = schema;
+        schema["$ref"] = serde_json::json!("#/$defs/check");
+        let validator =
+            jsonschema::validator_for(&schema).unwrap_or_else(|error| panic!("{error}"));
+        assert!(validator.is_valid(&serde_json::to_value(&check).unwrap_or_default()));
     }
 
     #[tokio::test]

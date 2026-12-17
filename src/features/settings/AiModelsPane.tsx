@@ -20,6 +20,7 @@ import { syncProviderModelCatalog } from '@/services/providerModelCatalog'
 import type { DesktopProviderKind, DesktopSettingsState } from '@/types/desktopSettings'
 import { getCurrentLocale, useTranslation } from '@/i18n'
 import { openExternalURL } from '@/services/desktop'
+import { LocalAgentsSection } from '@/features/settings/LocalAgentsSection'
 import {
   SettingsPaneHeader, SettingsSection, SettingsRow, SettingsActionBar,
 } from './primitives'
@@ -476,6 +477,8 @@ export function AiModelsPane() {
   return (
     <div className="settings-pane">
       <SettingsPaneHeader title={t('models.paneTitle')} description={t('models.paneDescription')} />
+
+      <LocalAgentsSection />
 
       <SettingsSection title={t('models.providersSection')}>
         <div className="settings-provider-layout">

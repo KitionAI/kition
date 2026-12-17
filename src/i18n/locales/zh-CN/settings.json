@@ -230,7 +230,24 @@
       "xhigh": "超高",
       "max": "最高"
     },
-    "searchProviders": "搜索 AI 提供方"
+    "searchProviders": "搜索 AI 提供方",
+    "agents": {
+      "section": "助手",
+      "sectionDescription": "Kition Agent 使用下面的模型服务。本机安装的助手用它们自己的模型和账号。",
+      "default": "默认助手",
+      "defaultDescription": "新对话用它开始。在输入框里可以按对话切换。",
+      "kind": {
+        "builtin": "使用下面的模型服务",
+        "acp": "聊天",
+        "app-server": "聊天",
+        "terminal": "终端"
+      },
+      "notInstalled": "未安装",
+      "install": "安装",
+      "check": "测试连接",
+      "signInTitle": "复制登录命令（{{command}}），在终端里运行",
+      "ready": "可用 · {{detail}} · {{seconds}} 秒"
+    }
   },
   "disconnectDialog": {
     "title": "断开 {{provider}}？",

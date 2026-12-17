@@ -230,7 +230,24 @@
       "xhigh": "Très élevé",
       "max": "Maximum"
     },
-    "searchProviders": "Rechercher des fournisseurs d’IA"
+    "searchProviders": "Rechercher des fournisseurs d’IA",
+    "agents": {
+      "section": "Agents",
+      "sectionDescription": "Kition Agent utilise les fournisseurs ci-dessous. Les agents installés sur cet ordinateur ont leur propre modèle et leur propre connexion.",
+      "default": "Agent par défaut",
+      "defaultDescription": "Les nouvelles conversations commencent avec lui. Changez-le par conversation dans le compositeur.",
+      "kind": {
+        "builtin": "Utilise les fournisseurs ci-dessous",
+        "acp": "Chat",
+        "app-server": "Chat",
+        "terminal": "Terminal"
+      },
+      "notInstalled": "Non installé",
+      "install": "Installer",
+      "check": "Tester la connexion",
+      "signInTitle": "Copier la commande de connexion ({{command}}) à lancer dans un terminal",
+      "ready": "Prêt · {{detail}} · {{seconds}} s"
+    }
   },
   "disconnectDialog": {
     "title": "Déconnecter {{provider}} ?",

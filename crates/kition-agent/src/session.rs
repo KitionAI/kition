@@ -288,6 +288,7 @@ async fn external_session(
                         .as_ref()
                         .map(|mcp| (mcp.url.as_str(), mcp.token.as_str())),
                     resume,
+                    ephemeral: false,
                 },
             )
             .await?

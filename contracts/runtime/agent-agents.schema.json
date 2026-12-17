@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://kition.ai/contracts/runtime/agent-agents.schema.json",
   "title": "Kition Agents",
-  "description": "Who can answer an agent session: Kition Agent on the configured models, or an agent the user installed on this computer, driven over the Agent Client Protocol (ACP) or, for Codex, its App Server. A session names its agent when it is created (POST /agent/sessions with `agent`) and keeps it. GET /agent/agents lists them; POST /agent/sessions/{id}/approvals answers an external agent's permission request; POST /agent/sessions/{id}/cancel stops the running turn of any session.",
+  "description": "Who can answer an agent session: Kition Agent on the configured models, or an agent the user installed on this computer, driven over the Agent Client Protocol (ACP) or, for Codex, its App Server. A session names its agent when it is created (POST /agent/sessions with `agent`) and keeps it. GET /agent/agents lists them; POST /agent/sessions/{id}/approvals answers an external agent's permission request; POST /agent/sessions/{id}/cancel stops the running turn of any session; POST /agent/agents/{id}/check answers a `check`.",
   "$ref": "#/$defs/page",
   "$defs": {
     "agentId": {
@@ -90,6 +90,36 @@
         "option_id": {
           "type": "string",
           "minLength": 1
+        }
+      }
+    },
+    "check": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "ok",
+        "elapsed_ms"
+      ],
+      "description": "POST /agent/agents/{id}/check: Kition starts the agent and opens a session (for Codex, an ephemeral thread) without a prompt, so no model request is made; a terminal agent runs `--version`.",
+      "properties": {
+        "ok": {
+          "type": "boolean"
+        },
+        "model": {
+          "type": "string",
+          "description": "The model the agent reported, for chat agents."
+        },
+        "version": {
+          "type": "string",
+          "description": "What `--version` printed, for terminal agents."
+        },
+        "message": {
+          "type": "string",
+          "description": "Why the check failed, in words the person can act on (sign in, install, update)."
+        },
+        "elapsed_ms": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     }

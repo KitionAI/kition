@@ -45,6 +45,26 @@ export type AgentAgentsApprovalAnswer = {
 }
 
 /**
- * Who can answer an agent session: Kition Agent on the configured models, or an agent the user installed on this computer, driven over the Agent Client Protocol (ACP) or, for Codex, its App Server. A session names its agent when it is created (POST /agent/sessions with `agent`) and keeps it. GET /agent/agents lists them; POST /agent/sessions/{id}/approvals answers an external agent's permission request; POST /agent/sessions/{id}/cancel stops the running turn of any session.
+ * POST /agent/agents/{id}/check: Kition starts the agent and opens a session (for Codex, an ephemeral thread) without a prompt, so no model request is made; a terminal agent runs `--version`.
+ */
+export type AgentAgentsCheck = {
+  ok: boolean
+  /**
+   * The model the agent reported, for chat agents.
+   */
+  model?: string
+  /**
+   * What `--version` printed, for terminal agents.
+   */
+  version?: string
+  /**
+   * Why the check failed, in words the person can act on (sign in, install, update).
+   */
+  message?: string
+  elapsed_ms: number
+}
+
+/**
+ * Who can answer an agent session: Kition Agent on the configured models, or an agent the user installed on this computer, driven over the Agent Client Protocol (ACP) or, for Codex, its App Server. A session names its agent when it is created (POST /agent/sessions with `agent`) and keeps it. GET /agent/agents lists them; POST /agent/sessions/{id}/approvals answers an external agent's permission request; POST /agent/sessions/{id}/cancel stops the running turn of any session; POST /agent/agents/{id}/check answers a `check`.
  */
 export type AgentAgentsContract = AgentAgentsPage

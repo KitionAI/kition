@@ -36,6 +36,8 @@ pub struct OpenOptions<'a> {
     pub mcp: Option<(&'a str, &'a str)>,
     /// A thread id from an earlier process, resumed when Codex still has it.
     pub resume: Option<&'a str>,
+    /// A thread Codex keeps out of the user's history (connection checks).
+    pub ephemeral: bool,
 }
 
 const SIGN_IN: &str =
@@ -73,6 +75,7 @@ impl CodexSession {
             "config": config,
             "approvalPolicy": "on-request",
             "sandbox": "workspace-write",
+            "ephemeral": options.ephemeral,
         });
         let mut incoming = incoming;
         let resumed = match options.resume {
@@ -552,6 +555,7 @@ mod tests {
                 cwd: Path::new("/tmp"),
                 mcp: Some(("http://127.0.0.1:1/mcp", "tok")),
                 resume: None,
+                ephemeral: false,
             },
         )
         .await
@@ -731,6 +735,7 @@ mod tests {
                 cwd: Path::new("/tmp"),
                 mcp: None,
                 resume: None,
+                ephemeral: false,
             },
         )
         .await;

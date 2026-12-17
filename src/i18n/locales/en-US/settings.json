@@ -230,7 +230,24 @@
       "xhigh": "Extra high",
       "max": "Max"
     },
-    "searchProviders": "Search AI providers"
+    "searchProviders": "Search AI providers",
+    "agents": {
+      "section": "Agents",
+      "sectionDescription": "Kition Agent uses the providers below. Agents installed on this computer bring their own model and sign-in.",
+      "default": "Default agent",
+      "defaultDescription": "New conversations start with it. Switch per conversation in the composer.",
+      "kind": {
+        "builtin": "Uses the providers below",
+        "acp": "Chat",
+        "app-server": "Chat",
+        "terminal": "Terminal"
+      },
+      "notInstalled": "Not installed",
+      "install": "Install",
+      "check": "Test connection",
+      "signInTitle": "Copy the sign-in command ({{command}}) to run in a terminal",
+      "ready": "Ready · {{detail}} · {{seconds}} s"
+    }
   },
   "disconnectDialog": {
     "title": "Disconnect {{provider}}?",
