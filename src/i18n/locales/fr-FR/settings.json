@@ -288,7 +288,7 @@
     "paneDescription": "Notions de base de l'espace de travail, comportement au démarrage et données d'exemple.",
     "loading": "Chargement des préférences du bureau…",
     "privacySection": "Confidentialité",
-    "privacySectionDescription": "Kition Desktop ne collecte ni n’envoie aucune donnée d’analyse d’utilisation.",
+    "privacySectionDescription": "Kition Desktop n'enregistre pas ce que vous y faites. Les vérifications de mise à jour et la connexion peuvent inclure un identifiant d'installation anonyme, que vous pouvez désactiver ici.",
     "privacyPolicy": "Politique de confidentialité",
     "privacyPolicyDescription": "Comment Kition traite vos données.",
     "openPrivacyPolicy": "Ouvrir la confidentialité",

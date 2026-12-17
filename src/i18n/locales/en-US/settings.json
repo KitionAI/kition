@@ -288,7 +288,7 @@
     "paneDescription": "Workspace basics, launch behavior, and sample data.",
     "loading": "Loading desktop preferences…",
     "privacySection": "Privacy",
-    "privacySectionDescription": "Kition Desktop collects and sends no usage analytics.",
+    "privacySectionDescription": "Kition Desktop does not record what you do in it. Update checks and sign-in can include an anonymous install ID, which you can turn off here.",
     "privacyPolicy": "Privacy Policy",
     "privacyPolicyDescription": "How Kition handles your data.",
     "openPrivacyPolicy": "Open Privacy Policy",

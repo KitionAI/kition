@@ -294,7 +294,7 @@
     "paneDescription": "Основы рабочего пространства, поведение при запуске и примеры данных.",
     "loading": "Загрузка настроек приложения…",
     "privacySection": "Конфиденциальность",
-    "privacySectionDescription": "Kition Desktop не собирает и не отправляет аналитику использования.",
+    "privacySectionDescription": "Kition Desktop не записывает, что вы в нём делаете. Проверка обновлений и вход могут передавать анонимный ID установки — его можно отключить здесь.",
     "privacyPolicy": "Политика конфиденциальности",
     "privacyPolicyDescription": "Как Kition обращается с вашими данными.",
     "openPrivacyPolicy": "Открыть политику",

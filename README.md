@@ -224,8 +224,9 @@ More in the [`kition` guide](https://github.com/KitionAI/kition-sdk/blob/main/do
   anyone can implement, for another agent or for a new kind of file.
 - **Your files.** You can edit locally without an account. If you use a remote AI model, its
   provider receives your prompts and may receive document content and attachments.
-- **No tracking, no ads.** Kition Desktop collects and sends no usage analytics, and there is no
-  setting that turns them on. There are no ads in the app, the kits or the SDK.
+- **No activity tracking, no ads.** Kition Desktop does not record what you do in it. Update
+  checks and sign-in carry an anonymous install ID, which you can turn off in Settings › General ›
+  Privacy. There are no ads in the app, the kits or the SDK.
 
 ## How Kition is built
 

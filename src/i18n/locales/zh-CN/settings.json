@@ -288,7 +288,7 @@
     "paneDescription": "工作区基础设置、启动行为与示例数据。",
     "loading": "正在加载桌面端偏好设置…",
     "privacySection": "隐私",
-    "privacySectionDescription": "Kition Desktop 不收集也不发送使用分析数据。",
+    "privacySectionDescription": "Kition Desktop 不会记录你在其中的操作。检查更新和登录时可附带一个匿名安装 ID，可在此关闭。",
     "privacyPolicy": "隐私政策",
     "privacyPolicyDescription": "Kition 如何处理您的数据。",
     "openPrivacyPolicy": "打开隐私政策",

@@ -21,6 +21,9 @@ const generalToggleFields: ReadonlyArray<{ field: GeneralToggleField; titleKey: 
   { field: 'restoreWorkspaceOnLaunch', titleKey: 'general.restoreWorkspaceOnLaunch' },
   { field: 'confirmBeforeQuit', titleKey: 'general.confirmBeforeQuit' },
   { field: 'autoCheckUpdates', titleKey: 'general.autoCheckUpdates' },
+]
+
+const privacyToggleFields: ReadonlyArray<{ field: GeneralToggleField; titleKey: string; descriptionKey?: string }> = [
   { field: 'shareUsageStats', titleKey: 'general.shareUsageStats', descriptionKey: 'general.shareUsageStatsDescription' },
 ]
 
@@ -67,6 +70,27 @@ export function GeneralSettings() {
   function updateLanguage(value: Locale) {
     updateGeneral({ language: value })
     setCurrentLocale(value)
+  }
+
+  function toggleRow(item: (typeof generalToggleFields)[number]) {
+    return (
+      <SettingsRow
+        key={item.field}
+        title={t(item.titleKey)}
+        description={item.descriptionKey ? t(item.descriptionKey) : undefined}
+      >
+        <span className={cn('el-switch', Boolean(settings.general[item.field]) && 'is-checked')}>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(settings.general[item.field])}
+            className="settings-switch-button"
+            aria-label={t(item.titleKey)}
+            onClick={() => updateGeneral({ [item.field]: !settings.general[item.field] })}
+          />
+        </span>
+      </SettingsRow>
+    )
   }
 
   async function handleSave() {
@@ -140,6 +164,7 @@ export function GeneralSettings() {
         title={t('general.privacySection')}
         description={t('general.privacySectionDescription')}
       >
+        {privacyToggleFields.map(toggleRow)}
         <SettingsRow
           title={t('general.privacyPolicy')}
           description={t('general.privacyPolicyDescription')}
@@ -151,24 +176,7 @@ export function GeneralSettings() {
         </SettingsRow>
       </SettingsSection>
       <SettingsSection title={t('general.launchSection')}>
-        {generalToggleFields.map((item) => (
-          <SettingsRow
-            key={item.field}
-            title={t(item.titleKey)}
-            description={item.descriptionKey ? t(item.descriptionKey) : undefined}
-          >
-            <span className={cn('el-switch', Boolean(settings.general[item.field]) && 'is-checked')}>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={Boolean(settings.general[item.field])}
-                className="settings-switch-button"
-                aria-label={t(item.titleKey)}
-                onClick={() => updateGeneral({ [item.field]: !settings.general[item.field] })}
-              />
-            </span>
-          </SettingsRow>
-        ))}
+        {generalToggleFields.map(toggleRow)}
       </SettingsSection>
       <SettingsSection title={t('general.gettingStartedSection')}>
         <SettingsRow
