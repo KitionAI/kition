@@ -36,98 +36,103 @@ const CASES: &[Case] = &[
         kit: "kit.vector",
         fixture: "Drawing.kvector",
         command: "shape.ellipse",
-        params: || json!({ "x": 100, "y": 20, "width": 60, "height": 60 }),
+        params: || json!({ "frame": { "x": 100, "y": 20, "width": 60, "height": 60 } }),
         file_command: ("file.save", || json!({ "path": "elsewhere.kvector" })),
     },
     Case {
         kit: "kit.motion",
         fixture: "Motion.kmotion",
-        command: "layer.newSolid",
-        params: || json!({ "name": "Blue", "color": "#0000ff", "width": 32, "height": 36 }),
+        command: "layer.add",
+        params: || json!({ "comp": "comp:1", "kind": "solid", "name": "Blue", "color": { "rgb": "#0000ff" }, "width": 32, "height": 36 }),
         file_command: ("file.saveAs", || json!({ "path": "elsewhere.kmotion" })),
     },
     Case {
         kit: "kit.layout",
         fixture: "Flyer.klayout",
         command: "frame.add",
-        params: || json!({ "rect": [300, 300, 400, 400], "content": "unassigned" }),
+        params: || json!({ "spread": "spread:5", "frame": { "x": 300, "y": 300, "width": 100, "height": 100 }, "content": "unassigned" }),
         file_command: ("file.saveACopy", || json!({ "path": "elsewhere.klayout" })),
     },
     Case {
         kit: "kit.film",
         fixture: "Edit.kfilm",
         command: "item.newColorMatte",
-        params: || json!({ "color": "#0000ff", "seconds": 1 }),
+        // One second in the kit's ticks (254016000000 a second): this test calls the kit itself.
+        params: || json!({ "color": { "rgb": "#0000ff" }, "duration": 254016000000_u64 }),
         file_command: ("file.saveAs", || json!({ "path": "elsewhere.kfilm" })),
     },
     Case {
         kit: "kit.cad",
         fixture: "Plan.dxf",
         command: "circle.add",
-        params: || json!({ "center": [200, 150], "radius": 40 }),
+        params: || json!({ "center": { "x": 200, "y": 150 }, "radius": 40 }),
         file_command: ("file.saveAs", || json!({ "path": "elsewhere.dxf" })),
     },
     Case {
         kit: "kit.slide",
         fixture: "Slide.kslide",
-        command: "shape.insert",
-        params: || json!({ "preset": "ellipse", "rect": [100, 100, 200, 120] }),
+        command: "drawing.insert",
+        params: || json!({ "kind": "shape", "geometry": { "preset": "ellipse" }, "frame": { "x": 100, "y": 100, "width": 200, "height": 120 } }),
         file_command: ("file.saveAs", || json!({ "path": "elsewhere.kslide" })),
     },
     Case {
         kit: "kit.doc",
         fixture: "Letter.docx",
-        command: "text.insert",
-        params: || json!({ "text": "Hello" }),
+        command: "paragraph.insert",
+        // para:18901ED8 is the fixture's one paragraph.
+        params: || json!({ "after": "para:18901ED8", "text": "Hello" }),
         file_command: ("file.saveAs", || json!({ "path": "elsewhere.docx" })),
     },
     Case {
         kit: "kit.sheet",
         fixture: "Budget.xlsx",
-        command: "cell.set",
-        params: || json!({ "cell": "C2", "input": "99" }),
+        command: "range.setValues",
+        params: || json!({ "range": "C2", "values": [[99]] }),
         file_command: ("file.saveAs", || json!({ "path": "elsewhere.xlsx" })),
     },
     Case {
         kit: "kit.pdf",
         fixture: "Report.pdf",
         command: "page.rotate",
-        params: || json!({ "degrees": 90, "pages": [1] }),
+        // page:p4 is the fixture's first page.
+        params: || json!({ "degrees": 90, "pages": ["page:p4"] }),
         file_command: ("doc_save", || json!({ "path": "elsewhere.pdf" })),
     },
     Case {
         kit: "kit.table",
         fixture: "Tasks.ktable",
         command: "record.add",
-        params: || json!({ "tableId": 1, "values": { "title": "Review the plan" } }),
+        // The fixture's table and its Title field.
+        params: || json!({ "table": "table:01a2817c-e6aa-70d4-bd97-c558b998ff75", "records": [{ "values": { "field:01a2817c-e6aa-70d4-bd97-c5597404dcfc": "Review the plan" } }] }),
         file_command: ("file.save", || json!({ "path": "elsewhere.ktable" })),
     },
     Case {
         kit: "kit.board",
         fixture: "Plan.kboard",
         command: "element.add",
-        params: || json!({ "elements": [{ "kind": "shape", "position": { "x": 300, "y": 200 }, "size": { "w": 240, "h": 120 } }] }),
+        // The fixture's page.
+        params: || json!({ "page": "page:01a2817c-e424-763c-bc70-b497964fb589", "elements": [{ "kind": "shape", "frame": { "x": 300, "y": 200, "width": 240, "height": 120 } }] }),
         file_command: ("file.save", || json!({ "path": "elsewhere.kboard" })),
     },
     Case {
         kit: "kit.note",
         fixture: "Notes.md",
-        command: "text.insert",
-        params: || json!({ "at": 0, "text": "# Agenda\n\n" }),
+        command: "text.replace",
+        params: || json!({ "start": 0, "end": 0, "text": "# Agenda\n\n" }),
         file_command: ("file.save", || json!({ "path": "elsewhere.md" })),
     },
     Case {
         kit: "kit.scene",
         fixture: "Room.kscene",
-        command: "object.addUvSphere",
-        params: || json!({ "location": [2, 0, 1], "radius": 0.5 }),
+        command: "mesh.add",
+        params: || json!({ "shape": "uvSphere", "location": [2, 0, 1], "radius": 0.5 }),
         file_command: ("file.save", || json!({ "path": "elsewhere.kscene" })),
     },
     Case {
         kit: "kit.design",
         fixture: "Screen.kdesign",
-        command: "shape.rectangle",
-        params: || json!({ "x": 0, "y": 0, "width": 40, "height": 40 }),
+        command: "node.add",
+        params: || json!({ "kind": "rectangle", "parent": "page:1", "frame": { "x": 0, "y": 0, "width": 40, "height": 40 } }),
         file_command: ("file.save", || json!({ "path": "elsewhere.kdesign" })),
     },
 ];
@@ -315,7 +320,7 @@ async fn the_agent_checks_previews_and_exports_a_design() {
     // A layer off whole pixels: the check reports it with the layer as its target.
     call(
         "design_run",
-        json!({ "path": "work/Screen.kdesign", "steps": [{ "command": "shape.rectangle", "params": { "x": 10.5, "y": 10.5, "width": 40, "height": 40 } }] }),
+        json!({ "path": "work/Screen.kdesign", "steps": [{ "command": "node.add", "params": { "kind": "rectangle", "parent": "page:1", "frame": { "x": 10.5, "y": 10.5, "width": 40, "height": 40 } } }] }),
     )
     .await;
     let edited = std::fs::read(&file).unwrap_or_else(|err| panic!("{err}"));
@@ -332,19 +337,19 @@ async fn the_agent_checks_previews_and_exports_a_design() {
         .find(|diagnostic| diagnostic["code"] == "design.off-pixel")
         .map(|diagnostic| diagnostic["target"].clone())
         .unwrap_or_default();
-    assert!(target["path"].as_str().is_some_and(|path| path.starts_with("layer:")), "{target}");
+    assert!(target["path"].as_str().is_some_and(|path| path.starts_with("shape:")), "{target}");
 
     // The diagnostic's layer, drawn by the kit on whole pixels, then twice the size.
     let layer = call("design_inspect", json!({ "path": "work/Screen.kdesign", "target": target, "preview": true })).await;
     let [preview] = layer.previews.as_slice() else { panic!("one preview: {}", layer.previews.len()) };
     assert_eq!(png_size(&preview.png), (41, 41), "{}", preview.caption);
-    assert!(preview.caption.contains("layer:"), "{}", preview.caption);
+    assert!(preview.caption.contains("shape:"), "{}", preview.caption);
     let doubled = call("design_inspect", json!({ "path": "work/Screen.kdesign", "target": target, "scale": 2, "preview": true })).await;
     assert_eq!(png_size(&doubled.previews[0].png), (82, 82));
-    let page = call("design_inspect", json!({ "path": "work/Screen.kdesign", "target": { "page": 1 }, "maxSize": 64, "preview": true })).await;
+    let page = call("design_inspect", json!({ "path": "work/Screen.kdesign", "target": { "id": "page:1" }, "maxSize": 64, "preview": true })).await;
     let (width, height) = png_size(&page.previews[0].png);
     assert!(width.max(height) <= 64, "{width} x {height}");
-    assert!(page.previews[0].caption.contains("part 1"));
+    assert!(page.previews[0].caption.contains("page:1"), "{}", page.previews[0].caption);
 
     // Every format the kit exports, as a new file; the design is neither changed nor saved.
     let magic: [(&str, &[u8]); 4] = [("png", b"\x89PNG"), ("jpg", b"\xff\xd8\xff"), ("svg", b"<svg"), ("pdf", b"%PDF")];
@@ -368,7 +373,7 @@ async fn the_agent_checks_previews_and_exports_a_design() {
         .and_then(Result::err)
         .map(|err| err.message)
         .unwrap_or_default();
-    assert!(refused.contains("png, jpg, svg, or pdf"), "{refused}");
+    assert!(refused.contains("png, jpg, webp, svg, pdf, xml, fig, or mp4"), "{refused}");
     let after = call("design_inspect", json!({ "path": "work/Screen.kdesign", "preview": false })).await;
     assert_eq!(after.output["dirty"], false, "renders and exports are not edits");
     assert_eq!(std::fs::read(&file).unwrap_or_default(), edited, "and the design on disk is as it was saved");
@@ -442,7 +447,7 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
         "design_batch",
         json!({ "path": path, "ops": [
             { "op": "set", "target": rectangle, "field": "name", "value": "Hero card" },
-            { "op": "command", "id": "shape.rectangle", "params": { "x": 600, "y": 120, "width": 200, "height": 120 } }
+            { "op": "command", "id": "node.add", "params": { "kind": "rectangle", "parent": "page:1", "frame": { "x": 600, "y": 120, "width": 200, "height": 120 } } }
         ], "load": [{ "target": rectangle, "fields": ["name"] }] }),
     )
     .await
@@ -452,7 +457,10 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
     assert_eq!(edited.len(), 4, "{edited:?}");
     assert!(edited.contains(&(rectangle.clone(), "Hero card".to_owned())));
     let saved = std::fs::read(&file).unwrap_or_else(|err| panic!("{err}"));
-    assert!(saved.windows(13).any(|window| window == b"kdm/meta.json"), "the saved design carries its replica");
+    // The file is the replica itself: its KDM metadata and content entries (meta.json, content.json).
+    for entry in [&b"meta.json"[..], &b"content.json"[..]] {
+        assert!(saved.windows(entry.len()).any(|window| window == entry), "the saved design carries its replica");
+    }
 
     // A failing op changes nothing and names itself.
     let refused = call(
@@ -535,10 +543,15 @@ async fn the_agent_reads_the_libraries_a_design_links() {
     assert_eq!(libraries[0]["fields"]["name"], "Design System");
     assert_eq!(libraries[0]["fields"]["path"], "Design System.kdesign");
 
-    let listed = call("design_run", json!({ "path": path, "steps": [{ "command": "library.list" }], "save": false }))
+    // library.list is the editor's command (the kit's `agent.editorOnly`): the person runs it.
+    let opened = kits.open(Caller::User, path).await.unwrap_or_else(|err| panic!("open: {err}"));
+    let listed = kits
+        .execute(Caller::User, "kit.design", &opened.document_id, "library.list", Map::new())
         .await
-        .unwrap_or_else(|err| panic!("design_run library.list: {}", err.message));
-    let listed = &listed.output["completed"][0]["result"]["libraries"][0];
+        .unwrap_or_else(|err| panic!("library.list: {err}"))
+        .result
+        .unwrap_or_default();
+    let listed = &listed["libraries"][0];
     assert_eq!(listed["path"], "Design System.kdesign", "{listed}");
     assert_eq!(listed["version"], 1, "{listed}");
     assert!(listed.get("error").is_none(), "the linked file is read: {listed}");
@@ -556,11 +569,14 @@ async fn the_agent_reads_the_libraries_a_design_links() {
         panic!("the executable is still there")
     };
     let again = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
-    let missing = kition_kits::tools::call(&again, "design_run", &json!({ "path": path, "steps": [{ "command": "library.list" }], "save": false }))
+    let opened = again.open(Caller::User, path).await.unwrap_or_else(|err| panic!("open: {err}"));
+    let missing = again
+        .execute(Caller::User, "kit.design", &opened.document_id, "library.list", Map::new())
         .await
-        .unwrap_or_else(|| panic!("design_run is a kit tool"))
-        .unwrap_or_else(|err| panic!("design_run library.list: {}", err.message));
-    let missing = &missing.output["completed"][0]["result"]["libraries"][0];
+        .unwrap_or_else(|err| panic!("library.list: {err}"))
+        .result
+        .unwrap_or_default();
+    let missing = &missing["libraries"][0];
     assert!(missing["error"].as_str().is_some_and(|error| error.starts_with("Design System.kdesign")), "{missing}");
     again.shutdown().await;
 }
