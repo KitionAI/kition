@@ -217,9 +217,26 @@
     "choose": "Choose who answers",
     "onThisComputer": "On this computer",
     "notInstalled": "Install",
-    "newConversation": "Another agent starts a new conversation."
+    "newConversation": "Another agent starts a new conversation.",
+    "terminal": "Terminal"
   },
   "permission": {
     "eyebrow": "{{agent}} asks for permission"
+  },
+  "terminal": {
+    "status": {
+      "starting": "Starting",
+      "working": "Working",
+      "waiting": "Waiting",
+      "exited": "Exited"
+    },
+    "pasteDocument": "Document path",
+    "pasteDocumentTitle": "Paste {{path}} into the terminal",
+    "copy": "Copy",
+    "stop": "Stop",
+    "stopTitle": "Send Ctrl-C",
+    "restart": "Restart",
+    "restartFailed": "The terminal could not restart.",
+    "ended": "The session ended. Restart it, or pick another agent."
   }
 }

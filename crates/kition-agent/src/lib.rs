@@ -18,6 +18,7 @@ mod session;
 mod sources;
 pub mod store;
 mod stream;
+mod terminals;
 mod tools;
 mod turn;
 mod workspace;

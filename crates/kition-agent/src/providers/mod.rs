@@ -166,7 +166,7 @@ pub(crate) mod testing {
             mcp_path: None,
             kits,
             kition_mcp: None,
-            agent_logs: None,
+            agent_dir: None,
         });
         let run = Run {
             agent,

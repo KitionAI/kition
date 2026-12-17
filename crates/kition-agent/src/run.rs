@@ -35,8 +35,9 @@ pub struct AgentConfig {
     pub kits: Option<kition_kits::KitManager>,
     /// Kition's tools as an MCP server, offered to external agents.
     pub kition_mcp: Option<KitionMcp>,
-    /// Where external agents' stderr is appended.
-    pub agent_logs: Option<PathBuf>,
+    /// External agents' folder: their stderr under `logs/`, and the MCP
+    /// config Claude Code reads.
+    pub agent_dir: Option<PathBuf>,
 }
 
 /// Kition's MCP endpoint on this launch and the token it takes.
@@ -91,7 +92,7 @@ impl Agent {
                 turns: SessionLocks::default(),
                 stream_revisions: Mutex::default(),
                 cancels: Mutex::default(),
-                external: crate::external::External::new(config.agent_logs),
+                external: crate::external::External::new(config.agent_dir),
                 kition_mcp: config.kition_mcp,
                 web: reqwest::Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
@@ -501,7 +502,7 @@ mod tests {
             mcp_path: None,
             kits: None,
             kition_mcp: None,
-            agent_logs: None,
+            agent_dir: None,
         })
     }
 

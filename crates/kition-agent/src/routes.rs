@@ -48,6 +48,22 @@ pub fn router(state: AgentState) -> Router {
         .route("/agent/sessions/{id}/cancel", post(cancel))
         .route("/agent/sessions/{id}/approvals", post(answer_approval))
         .route(
+            "/agent/sessions/{id}/terminal",
+            get(crate::terminals::stream),
+        )
+        .route(
+            "/agent/sessions/{id}/terminal/input",
+            post(crate::terminals::input),
+        )
+        .route(
+            "/agent/sessions/{id}/terminal/resize",
+            post(crate::terminals::resize),
+        )
+        .route(
+            "/agent/sessions/{id}/terminal/restart",
+            post(crate::terminals::restart),
+        )
+        .route(
             "/agent/exec-policy/rules",
             get(list_rules).post(upsert_rule).delete(delete_rule),
         )

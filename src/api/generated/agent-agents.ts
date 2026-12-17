@@ -6,9 +6,9 @@
  */
 
 /**
- * `kition` is Kition Agent; `codex` is Codex through its App Server (`codex app-server`); `gemini` is Gemini through Antigravity (`agy acp`); `grok` is Grok (`grok agent stdio`).
+ * `kition` is Kition Agent; `codex` is Codex through its App Server (`codex app-server`); `codex-terminal` is Codex's own command line in a terminal; `claude` is Claude Code in a terminal; `gemini` is Gemini through Antigravity (`agy acp`); `grok` is Grok (`grok agent stdio`).
  */
-export type AgentAgentsAgentId = "kition" | "codex" | "gemini" | "grok"
+export type AgentAgentsAgentId = "kition" | "codex" | "codex-terminal" | "claude" | "gemini" | "grok"
 
 export type AgentAgentsPage = {
   items: AgentAgentsStatus[]
@@ -18,9 +18,9 @@ export type AgentAgentsStatus = {
   id: AgentAgentsAgentId
   name: string
   /**
-   * How Kition talks to it: `builtin` is Kition Agent's own loop, `acp` the Agent Client Protocol, `app-server` Codex's App Server.
+   * How Kition talks to it: `builtin` is Kition Agent's own loop, `acp` the Agent Client Protocol, `app-server` Codex's App Server, `terminal` the agent's own command line in a terminal (agent-terminal.schema.json).
    */
-  kind: "builtin" | "acp" | "app-server"
+  kind: "builtin" | "acp" | "app-server" | "terminal"
   installed: boolean
   /**
    * The program's absolute path, when installed.

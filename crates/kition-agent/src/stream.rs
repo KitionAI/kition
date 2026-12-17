@@ -56,6 +56,15 @@ impl Emitter {
         self.tx.send(Bytes::from(line)).is_ok()
     }
 
+    /// Writes one JSON value as a line; false once the client has gone away.
+    pub fn line(&self, value: &Value) -> bool {
+        let Ok(mut line) = serde_json::to_vec(value) else {
+            return !self.tx.is_closed();
+        };
+        line.push(b'\n');
+        self.tx.send(Bytes::from(line)).is_ok()
+    }
+
     /// Ends the response body; later lines are dropped.
     pub fn finish(&self) {
         let _ = self.tx.send(Bytes::new());

@@ -217,9 +217,26 @@
     "choose": "Choisir qui répond",
     "onThisComputer": "Sur cet ordinateur",
     "notInstalled": "Installer",
-    "newConversation": "Un autre agent démarre une nouvelle conversation."
+    "newConversation": "Un autre agent démarre une nouvelle conversation.",
+    "terminal": "Terminal"
   },
   "permission": {
     "eyebrow": "{{agent}} demande une autorisation"
+  },
+  "terminal": {
+    "status": {
+      "starting": "Démarrage",
+      "working": "En cours",
+      "waiting": "En attente",
+      "exited": "Terminé"
+    },
+    "pasteDocument": "Chemin du document",
+    "pasteDocumentTitle": "Coller {{path}} dans le terminal",
+    "copy": "Copier",
+    "stop": "Arrêter",
+    "stopTitle": "Envoyer Ctrl-C",
+    "restart": "Redémarrer",
+    "restartFailed": "Le terminal n’a pas pu redémarrer.",
+    "ended": "La session est terminée. Redémarrez-la ou choisissez un autre agent."
   }
 }

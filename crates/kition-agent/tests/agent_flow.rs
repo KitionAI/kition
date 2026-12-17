@@ -259,7 +259,7 @@ fn app_with(kits: impl FnOnce(&std::path::Path) -> Option<kition_kits::KitManage
         mcp_path: None,
         kits: kits(workspace.path()),
         kition_mcp: None,
-        agent_logs: None,
+        agent_dir: None,
     });
     let db_handle = db.clone();
     let app = router(AgentState {
@@ -1925,4 +1925,43 @@ async fn an_answer_nothing_waits_for_is_refused() {
     )
     .await;
     assert_eq!(status, 409);
+}
+
+#[tokio::test]
+async fn a_terminal_agent_takes_no_chat_turns_and_a_chat_session_has_no_terminal() {
+    let Fixture { app, .. } = app();
+    let (_, bytes) = call(
+        &app,
+        "POST",
+        "/agent/sessions",
+        json!({ "agent": "claude" }),
+    )
+    .await;
+    let claude = data(&bytes)["id"].as_i64().unwrap_or_default();
+    let (status, bytes) = call(
+        &app,
+        "POST",
+        &format!("/agent/sessions/{claude}/messages/stream"),
+        json!({ "content": "hi" }),
+    )
+    .await;
+    assert_eq!(status, 400, "{}", String::from_utf8_lossy(&bytes));
+    assert!(String::from_utf8_lossy(&bytes).contains("terminal"));
+    let chat = new_session(&app).await;
+    let (status, _) = call(
+        &app,
+        "GET",
+        &format!("/agent/sessions/{chat}/terminal"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, 400);
+    let (status, _) = call(
+        &app,
+        "POST",
+        &format!("/agent/sessions/{claude}/terminal/input"),
+        json!({ "data": "x" }),
+    )
+    .await;
+    assert_eq!(status, 409, "no terminal runs before it is opened");
 }

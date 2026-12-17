@@ -20,6 +20,8 @@ async fn every_installed_agent_opens_a_session() {
             rpc::Connection::spawn(&program, &args, cwd.path(), &locate::agent_env(), None)
                 .unwrap_or_else(|error| panic!("{error}"));
         let (id, model) = match spec.protocol {
+            // A terminal agent needs a person at its terminal.
+            Protocol::Terminal => continue,
             Protocol::Acp => {
                 let session = acp::AcpSession::open(
                     conn,
@@ -55,5 +57,48 @@ async fn every_installed_agent_opens_a_session() {
         };
         assert!(!id.is_empty(), "{}", spec.name);
         eprintln!("{}: session {id} on {model}", spec.name);
+    }
+}
+
+/// Starts each installed terminal agent in a pseudo-terminal and waits for
+/// its first screen; types nothing, so no model request is made.
+#[tokio::test]
+#[ignore = "needs the terminal agents installed"]
+async fn every_installed_terminal_agent_draws_its_first_screen() {
+    use kition_agent::external::terminal::{Launch, Terminal};
+    let cwd = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+    for spec in AGENTS
+        .iter()
+        .filter(|spec| spec.protocol == Protocol::Terminal)
+    {
+        let Some(program) = locate::find(spec.program) else {
+            eprintln!("{}: not installed", spec.name);
+            continue;
+        };
+        let terminal = Terminal::start(Launch {
+            program: &program,
+            args: kition_agent::external::terminal::args(spec.id, None, None),
+            cwd: cwd.path(),
+            env: locate::agent_env(),
+            cols: 100,
+            rows: 30,
+        })
+        .unwrap_or_else(|error| panic!("{}: {error}", spec.name));
+        let mut watch = terminal.watch();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(20);
+        let mut bytes = 0;
+        while tokio::time::Instant::now() < deadline && bytes < 200 {
+            let _ =
+                tokio::time::timeout(std::time::Duration::from_millis(500), watch.changed()).await;
+            bytes = terminal.after(0).iter().map(|chunk| chunk.data.len()).sum();
+        }
+        eprintln!(
+            "{}: {bytes} bytes of screen, exited {:?}",
+            spec.name,
+            terminal.exited()
+        );
+        assert!(bytes >= 200, "{} drew nothing", spec.name);
+        assert_eq!(terminal.exited(), None, "{} exited", spec.name);
+        terminal.kill();
     }
 }

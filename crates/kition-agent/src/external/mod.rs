@@ -9,6 +9,7 @@ pub mod acp;
 pub mod codex;
 pub mod locate;
 pub mod rpc;
+pub mod terminal;
 pub mod turn;
 
 use std::collections::HashMap;
@@ -25,6 +26,8 @@ pub enum Protocol {
     Acp,
     /// Codex's App Server.
     AppServer,
+    /// The agent's own command line in a terminal.
+    Terminal,
 }
 
 impl Protocol {
@@ -33,6 +36,7 @@ impl Protocol {
         match self {
             Self::Acp => "acp",
             Self::AppServer => "app-server",
+            Self::Terminal => "terminal",
         }
     }
 }
@@ -62,6 +66,24 @@ pub const AGENTS: &[AgentSpec] = &[
         args: &["app-server"],
         sign_in: "codex login",
         install_url: "https://developers.openai.com/codex/cli",
+    },
+    AgentSpec {
+        id: "codex-terminal",
+        name: "Codex (terminal)",
+        program: "codex",
+        protocol: Protocol::Terminal,
+        args: &[],
+        sign_in: "codex login",
+        install_url: "https://developers.openai.com/codex/cli",
+    },
+    AgentSpec {
+        id: "claude",
+        name: "Claude Code",
+        program: "claude",
+        protocol: Protocol::Terminal,
+        args: &[],
+        sign_in: "claude",
+        install_url: "https://code.claude.com/docs/en/setup",
     },
     AgentSpec {
         id: "gemini",
@@ -185,21 +207,27 @@ impl LiveAgent {
 #[derive(Default)]
 pub struct External {
     sessions: tokio::sync::Mutex<HashMap<i64, Arc<LiveAgent>>>,
+    terminals: Mutex<HashMap<i64, Arc<terminal::Terminal>>>,
     approvals: Mutex<HashMap<(i64, String), oneshot::Sender<String>>>,
-    logs: Option<PathBuf>,
+    dir: Option<PathBuf>,
 }
 
 impl External {
-    pub fn new(logs: Option<PathBuf>) -> Self {
+    pub fn new(dir: Option<PathBuf>) -> Self {
         Self {
-            logs,
+            dir,
             ..Self::default()
         }
     }
 
     /// The folder agents' stderr is appended to.
-    pub fn log_dir(&self) -> Option<&std::path::Path> {
-        self.logs.as_deref()
+    pub fn log_dir(&self) -> Option<PathBuf> {
+        self.dir.as_ref().map(|dir| dir.join("logs"))
+    }
+
+    /// External agents' own folder, where Claude Code's MCP config is.
+    pub fn dir(&self) -> Option<&std::path::Path> {
+        self.dir.as_deref()
     }
 
     pub(crate) fn sessions(&self) -> &tokio::sync::Mutex<HashMap<i64, Arc<LiveAgent>>> {
@@ -236,9 +264,38 @@ impl External {
             .retain(|(id, _), _| *id != session_id);
     }
 
+    /// The session's terminal, if one was started.
+    pub fn terminal(&self, session_id: i64) -> Option<Arc<terminal::Terminal>> {
+        self.terminals
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&session_id)
+            .cloned()
+    }
+
+    /// Keeps a started terminal, stopping the one it replaces.
+    pub fn set_terminal(&self, session_id: i64, terminal: Arc<terminal::Terminal>) {
+        let old = self
+            .terminals
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(session_id, terminal);
+        if let Some(old) = old {
+            old.kill();
+        }
+    }
+
     /// Stops a session's agent process.
     pub async fn forget(&self, session_id: i64) {
         self.drop_waits(session_id);
+        let terminal = self
+            .terminals
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&session_id);
+        if let Some(terminal) = terminal {
+            terminal.kill();
+        }
         if let Some(session) = self.sessions.lock().await.remove(&session_id) {
             session.close();
         }
@@ -260,7 +317,11 @@ mod tests {
             spec("codex").map(|agent| agent.protocol),
             Some(Protocol::AppServer)
         );
-        assert!(spec("claude").is_none());
+        assert_eq!(
+            spec("claude").map(|agent| agent.protocol),
+            Some(Protocol::Terminal)
+        );
+        assert!(spec("cursor").is_none());
         assert!(is_builtin("") && is_builtin("kition") && !is_builtin("grok"));
     }
 

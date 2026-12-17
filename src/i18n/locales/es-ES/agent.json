@@ -217,9 +217,26 @@
     "choose": "Elige quién responde",
     "onThisComputer": "En este ordenador",
     "notInstalled": "Instalar",
-    "newConversation": "Otro agente empieza una conversación nueva."
+    "newConversation": "Otro agente empieza una conversación nueva.",
+    "terminal": "Terminal"
   },
   "permission": {
     "eyebrow": "{{agent}} pide permiso"
+  },
+  "terminal": {
+    "status": {
+      "starting": "Iniciando",
+      "working": "Trabajando",
+      "waiting": "Esperando",
+      "exited": "Terminado"
+    },
+    "pasteDocument": "Ruta del documento",
+    "pasteDocumentTitle": "Pegar {{path}} en la terminal",
+    "copy": "Copiar",
+    "stop": "Detener",
+    "stopTitle": "Enviar Ctrl-C",
+    "restart": "Reiniciar",
+    "restartFailed": "No se pudo reiniciar la terminal.",
+    "ended": "La sesión terminó. Reiníciala o elige otro agente."
   }
 }

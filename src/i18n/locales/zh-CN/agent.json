@@ -217,9 +217,26 @@
     "choose": "选择回答的助手",
     "onThisComputer": "本机助手",
     "notInstalled": "安装",
-    "newConversation": "换一个助手会开始新的对话。"
+    "newConversation": "换一个助手会开始新的对话。",
+    "terminal": "终端"
   },
   "permission": {
     "eyebrow": "{{agent}} 请求授权"
+  },
+  "terminal": {
+    "status": {
+      "starting": "启动中",
+      "working": "运行中",
+      "waiting": "等待中",
+      "exited": "已退出"
+    },
+    "pasteDocument": "文档路径",
+    "pasteDocumentTitle": "把 {{path}} 粘贴到终端",
+    "copy": "复制",
+    "stop": "停止",
+    "stopTitle": "发送 Ctrl-C",
+    "restart": "重新启动",
+    "restartFailed": "终端没能重新启动。",
+    "ended": "会话已结束。可以重新启动，或换一个助手。"
   }
 }

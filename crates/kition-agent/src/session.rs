@@ -134,6 +134,13 @@ pub async fn prepare(
     if content.is_empty() {
         return Err(AppError::bad_request("Message content cannot be empty"));
     }
+    if crate::external::spec(&session.agent)
+        .is_some_and(|spec| spec.protocol == crate::external::Protocol::Terminal)
+    {
+        return Err(AppError::bad_request(
+            "This agent runs in its terminal; type there instead.",
+        ));
+    }
     if crate::external::is_builtin(&session.agent) {
         check_model(request.runtime_model.as_ref()).map_err(AppError::bad_request)?;
     } else if request.shell_approval.is_some() {
@@ -239,7 +246,7 @@ async fn external_session(
     })?;
     let cwd = agent.workspace().root().to_path_buf();
     let log = agent.external().log_dir().map(|dir| {
-        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::create_dir_all(&dir);
         dir.join(format!("{}.log", spec.id))
     });
     let args: Vec<String> = spec.args.iter().map(|arg| (*arg).to_owned()).collect();
@@ -253,6 +260,9 @@ async fn external_session(
     let resume = session.agent_session_id.trim().to_owned();
     let resume = (!resume.is_empty()).then_some(resume.as_str());
     let live = match spec.protocol {
+        crate::external::Protocol::Terminal => {
+            return Err(format!("{} runs in its terminal.", spec.name));
+        }
         crate::external::Protocol::Acp => crate::external::LiveAgent::Acp(
             crate::external::acp::AcpSession::open(
                 conn,

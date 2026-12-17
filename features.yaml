@@ -200,16 +200,20 @@ features:
       - kition.platform.test-packages/no-update-offer
     since: "2026-11-29"
   - id: kition.agent.local-agents
-    title: The agent sidebar switches between Kition Agent on the configured models and agents installed on this computer (Codex through its App Server; Gemini through agy and Grok over ACP)
+    title: The agent sidebar switches between Kition Agent on the configured models and agents installed on this computer (Codex through its App Server; Gemini through agy and Grok over ACP; Claude Code and Codex's command line in a terminal)
     dimension: [ai, function, security]
     priority: P1
     status: has
-    gap: Claude Code (terminal) is planned; the Agents settings section and sign-in from Kition are not built yet; Kition's MCP tools reach external agents with the launch token, not a per-session one.
+    gap: The Agents settings section and sign-in from Kition are not built yet; Kition's MCP tools reach external agents with the launch token, not a per-session one.
     paths:
       - crates/kition-agent/src/external/mod.rs
       - crates/kition-agent/src/external/acp.rs
       - crates/kition-agent/src/external/codex.rs
       - crates/kition-agent/src/external/turn.rs
+      - crates/kition-agent/src/external/terminal.rs
+      - crates/kition-agent/src/terminals.rs
+      - contracts/runtime/agent-terminal.schema.json
+      - src/features/agent/components/AgentTerminalPanel.tsx
       - crates/kition-agent/src/external/rpc.rs
       - crates/kition-agent/src/external/locate.rs
       - crates/kition-agent/src/session.rs

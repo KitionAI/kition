@@ -37,7 +37,10 @@ A session is answered by Kition Agent (the harness loop on the configured models
 the user installed and signed in to, named when the session is created (`agent`) and kept for its
 life. `crates/kition-agent/src/external/` drives Codex through its App Server (`codex app-server`,
 one thread per session) and Gemini (`agy acp`) and Grok (`grok agent stdio`) over the Agent Client
-Protocol, version 1; `turn.rs` writes every protocol's turn the same way. One process per session, started by absolute path (never
+Protocol, version 1; `turn.rs` writes every protocol's turn the same way. Claude Code, and Codex's
+own command line, run in a pseudo-terminal instead (`terminal.rs`, routes in `src/terminals.rs`,
+contract `agent-terminal.schema.json`): the user types there, their approvals stay there, and Kition
+only streams the output and passes keys through. One process per session, started by absolute path (never
 through the user's shell, so an alias cannot change its flags) with the login shell's `PATH`, its
 stderr appended to `logs/agents/<agent>.log` next to the database. Its updates are written to the
 same session log as Kition Agent's turns, so the renderer reads both the same way; its permission

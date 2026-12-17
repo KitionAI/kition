@@ -9,6 +9,8 @@ import { cn } from '@/lib/cn'
 const MONOGRAMS: Record<AgentId, string> = {
   kition: 'K',
   codex: 'Cx',
+  'codex-terminal': 'Cx',
+  claude: 'C',
   gemini: 'G',
   grok: 'Gk',
 }
@@ -71,6 +73,9 @@ export function AgentPicker({ agents, value, disabled = false, onInstall, onChan
       >
         <AgentMonogram id={agent.id} selected={isSelected} />
         <span className="agent-picker__name">{agent.name}</span>
+        {agent.installed && agent.kind === 'terminal' ? (
+          <span className="agent-picker__note is-plain">{t('agentPicker.terminal')}</span>
+        ) : null}
         {agent.installed ? (
           <Check className={cn('size-4 shrink-0', !isSelected && 'opacity-0')} />
         ) : (

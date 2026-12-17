@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kition.ai/contracts/runtime/agent-terminal.schema.json",
+  "title": "Kition Agent Terminal",
+  "description": "The terminal of a session whose agent runs in one (kind `terminal` in agent-agents.schema.json). GET /agent/sessions/{id}/terminal?after=<seq>&cols=&rows= starts the agent on first use and streams NDJSON: one `output` line per piece of output after `after`, oldest first (the runtime keeps the last 512 KiB), then one `exit` line when the program ends. POST .../terminal/input writes `input`; POST .../terminal/resize and .../terminal/restart take a `size`. Kition never types into the terminal on its own.",
+  "$ref": "#/$defs/line",
+  "$defs": {
+    "line": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/output"
+        },
+        {
+          "$ref": "#/$defs/exit"
+        }
+      ]
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seq",
+        "data"
+      ],
+      "properties": {
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Counts the terminal's output from 1."
+        },
+        "data": {
+          "type": "string",
+          "contentEncoding": "base64",
+          "description": "The bytes the program wrote."
+        }
+      }
+    },
+    "exit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "exited"
+      ],
+      "properties": {
+        "exited": {
+          "type": "integer",
+          "description": "The program's exit code; -1 when unknown."
+        }
+      }
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "data"
+      ],
+      "properties": {
+        "data": {
+          "type": "string",
+          "description": "What the user typed or pasted."
+        }
+      }
+    },
+    "size": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cols",
+        "rows"
+      ],
+      "properties": {
+        "cols": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  }
+}

@@ -41,9 +41,9 @@ pub fn build(deps: &Deps) -> Agent {
         mcp_path: kition_agent::mcp::default_path(),
         kits: Some(deps.kits.clone()),
         kition_mcp: kition_mcp(deps),
-        agent_logs: std::path::Path::new(&deps.config.sqlite_path)
+        agent_dir: std::path::Path::new(&deps.config.sqlite_path)
             .parent()
-            .map(|dir| dir.join("logs").join("agents")),
+            .map(|dir| dir.join("agents")),
     });
     let background = agent.clone();
     tokio::spawn(async move {

@@ -11,7 +11,10 @@ intent: >-
   logged event follows agent-session-events.schema.json, and the agent list follows
   agent-agents.schema.json. Codex's thread starts with Kition's MCP server in its config and asks on
   request; its command and file approvals send the chosen decision; a failed Codex turn carries
-  Codex's message; a signed-out Codex says to run `codex login`.
+  Codex's message; a signed-out Codex says to run `codex login`. A terminal agent runs in a
+  pseudo-terminal that echoes input and reports its exit, keeps the newest 512 KiB of output in
+  order, gets Kition's MCP server from a config file only the user can read (Claude Code) or by an
+  environment header (Codex, with --no-alt-screen), never with the token on its command line.
 layer: gate
 dimension: ai
 source:

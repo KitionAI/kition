@@ -1,0 +1,232 @@
+import { CopyIcon as Copy, FileTextIcon as FileText, RotateCcwIcon as RotateCcw, SquareIcon as Square } from '@kition/tessera/icons/react'
+import { FitAddon } from '@xterm/addon-fit'
+import { Terminal } from '@xterm/xterm'
+import '@xterm/xterm/css/xterm.css'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { AgentId } from '@/api/agent'
+import {
+  resizeAgentTerminal,
+  restartAgentTerminal,
+  sendAgentTerminalInput,
+  streamAgentTerminal,
+  terminalBytes,
+} from '@/api/agentTerminal'
+import { agentTerminalStatus, TERMINAL_QUIET_MS, type AgentTerminalStatus } from '../lib/agentTerminalStatus'
+import { AgentMonogram } from './AgentPicker'
+
+/** A CSS color variable as `rgb(...)`, which xterm's theme understands. */
+function cssColor(variable: string, fallback: string) {
+  const probe = document.createElement('span')
+  probe.style.color = `hsl(var(${variable}))`
+  document.body.appendChild(probe)
+  const color = getComputedStyle(probe).color
+  probe.remove()
+  return color || fallback
+}
+
+function terminalTheme() {
+  return {
+    background: cssColor('--background', '#ffffff'),
+    foreground: cssColor('--foreground', '#1a1a1a'),
+    cursor: cssColor('--foreground', '#1a1a1a'),
+    selectionBackground: cssColor('--accent', '#f1effb'),
+  }
+}
+
+type AgentTerminalPanelProps = {
+  sessionId: number
+  agentId: AgentId
+  agentName: string
+  /** Who answers the session, to switch to another agent. */
+  agentPicker?: ReactNode
+  /** The open document, pasted on request. */
+  currentDocumentPath?: string
+  onError?: (message: string) => void
+}
+
+/**
+ * An agent's own command line (Claude Code, Codex) in the sidebar. The
+ * person types in it directly; Kition only shows the output, passes the
+ * keys through, and offers to paste the open document's path. Approvals
+ * stay in the terminal: Kition never answers them.
+ */
+export function AgentTerminalPanel({
+  sessionId,
+  agentId,
+  agentName,
+  agentPicker,
+  currentDocumentPath = '',
+  onError,
+}: AgentTerminalPanelProps) {
+  const { t } = useTranslation('agent')
+  const hostRef = useRef<HTMLDivElement | null>(null)
+  const termRef = useRef<Terminal | null>(null)
+  const fitRef = useRef<FitAddon | null>(null)
+  const lastSeqRef = useRef(0)
+  const lastOutputRef = useRef<number | null>(null)
+  const [exited, setExited] = useState(false)
+  const [generation, setGeneration] = useState(0)
+  const [now, setNow] = useState(() => Date.now())
+  const status: AgentTerminalStatus = agentTerminalStatus({ lastOutputAt: lastOutputRef.current, exited, now })
+
+  // The terminal itself: one per session.
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return undefined
+    const term = new Terminal({
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+      fontSize: 12,
+      cursorBlink: true,
+      scrollback: 5000,
+      theme: terminalTheme(),
+    })
+    const fit = new FitAddon()
+    term.loadAddon(fit)
+    term.open(host)
+    fit.fit()
+    termRef.current = term
+    fitRef.current = fit
+    // Keys go out in order, one request at a time.
+    let sending = Promise.resolve()
+    const typed = term.onData((data) => {
+      sending = sending
+        .then(() => sendAgentTerminalInput(sessionId, data).then(() => undefined))
+        .catch(() => undefined)
+    })
+    let resizeTimer = 0
+    const observer = new ResizeObserver(() => {
+      window.requestAnimationFrame(() => {
+        const before = `${term.cols}x${term.rows}`
+        fit.fit()
+        if (`${term.cols}x${term.rows}` === before) return
+        window.clearTimeout(resizeTimer)
+        resizeTimer = window.setTimeout(() => {
+          void resizeAgentTerminal(sessionId, { cols: term.cols, rows: term.rows }).catch(() => undefined)
+        }, 120)
+      })
+    })
+    observer.observe(host)
+    return () => {
+      observer.disconnect()
+      window.clearTimeout(resizeTimer)
+      typed.dispose()
+      term.dispose()
+      termRef.current = null
+      fitRef.current = null
+    }
+  }, [sessionId])
+
+  // The output stream; it reconnects from the last seen output until the program exits.
+  useEffect(() => {
+    const term = termRef.current
+    if (!term) return undefined
+    const controller = new AbortController()
+    let ended = false
+    const follow = async () => {
+      while (!controller.signal.aborted && !ended) {
+        try {
+          await streamAgentTerminal({
+            sessionId,
+            after: lastSeqRef.current,
+            size: { cols: term.cols, rows: term.rows },
+            signal: controller.signal,
+            onLine: (line) => {
+              if ('exited' in line) {
+                ended = true
+                setExited(true)
+                return
+              }
+              lastSeqRef.current = line.seq
+              lastOutputRef.current = Date.now()
+              term.write(terminalBytes(line.data))
+            },
+          })
+        } catch (error: any) {
+          if (controller.signal.aborted) return
+          if (error?.status && error.status < 500) {
+            onError?.(error.message)
+            return
+          }
+        }
+        if (!ended) await new Promise((resolve) => window.setTimeout(resolve, 1000))
+      }
+    }
+    void follow()
+    return () => controller.abort()
+  }, [generation, onError, sessionId])
+
+  // Re-reads "working" and "waiting" as time passes.
+  useEffect(() => {
+    if (exited) return undefined
+    const timer = window.setInterval(() => setNow(Date.now()), TERMINAL_QUIET_MS / 2)
+    return () => window.clearInterval(timer)
+  }, [exited])
+
+  const restart = async () => {
+    const term = termRef.current
+    if (!term) return
+    try {
+      await restartAgentTerminal(sessionId, { cols: term.cols, rows: term.rows })
+    } catch (error: any) {
+      onError?.(error?.message || t('terminal.restartFailed'))
+      return
+    }
+    term.reset()
+    lastSeqRef.current = 0
+    lastOutputRef.current = null
+    setExited(false)
+    setGeneration((value) => value + 1)
+  }
+
+  const copy = () => {
+    const selection = termRef.current?.getSelection()
+    if (selection) void navigator.clipboard?.writeText(selection)
+  }
+
+  return (
+    <div className="agent-terminal" data-testid="agent-terminal" data-agent={agentId}>
+      <div className="agent-terminal__bar">
+        <AgentMonogram id={agentId} />
+        <span className="agent-terminal__name">{agentName}</span>
+        <span className={`agent-terminal__status is-${status}`} data-testid="agent-terminal-status">
+          {t(`terminal.status.${status}`)}
+        </span>
+        <span className="agent-terminal__spacer" />
+        {agentPicker}
+      </div>
+      <div className="agent-terminal__tools">
+        <button
+          type="button"
+          disabled={!currentDocumentPath || exited}
+          title={currentDocumentPath ? t('terminal.pasteDocumentTitle', { path: currentDocumentPath }) : undefined}
+          onClick={() => termRef.current?.paste(currentDocumentPath)}
+        >
+          <FileText className="size-3.5" />
+          {t('terminal.pasteDocument')}
+        </button>
+        <button type="button" onClick={copy}>
+          <Copy className="size-3.5" />
+          {t('terminal.copy')}
+        </button>
+        {exited ? (
+          <button type="button" onClick={() => void restart()} data-testid="agent-terminal-restart">
+            <RotateCcw className="size-3.5" />
+            {t('terminal.restart')}
+          </button>
+        ) : (
+          <button
+            type="button"
+            title={t('terminal.stopTitle')}
+            onClick={() => void sendAgentTerminalInput(sessionId, '\u0003').catch(() => undefined)}
+          >
+            <Square className="size-3.5" />
+            {t('terminal.stop')}
+          </button>
+        )}
+      </div>
+      <div ref={hostRef} className="agent-terminal__screen" />
+      {exited ? <p className="agent-terminal__ended">{t('terminal.ended')}</p> : null}
+    </div>
+  )
+}

@@ -1,7 +1,7 @@
 import { lazy, Suspense, type ComponentProps } from 'react'
 
 import type { getKitionAccountLinks, useKitionAccount } from '@/features/account/public'
-import { AgentPicker, emptyAgentSessionView, sessionAgentId, type useWorkspaceAgent } from '@/features/agent/public'
+import { AgentPicker, emptyAgentSessionView, isTerminalAgent, sessionAgentId, type useWorkspaceAgent } from '@/features/agent/public'
 import type { WorkspaceAgentSidebar as WorkspaceAgentSidebarComponent } from '@/features/workspace/components/WorkspaceAgentSidebar'
 import { deriveAgentPaneContext } from '@/features/workspace/lib/agentPaneContext'
 import { formatWorkspaceTime, type WorkspaceTab } from '@/features/workspace/lib/workspace'
@@ -13,6 +13,7 @@ const WorkspaceAgentSidebar = lazy(() =>
 
 type WorkspaceAgent = ReturnType<typeof useWorkspaceAgent>
 type PanelProps = NonNullable<ComponentProps<typeof WorkspaceAgentSidebarComponent>['panelProps']>
+type TerminalProps = NonNullable<ComponentProps<typeof WorkspaceAgentSidebarComponent>['terminalProps']>
 
 export type WorkspaceAgentPaneProps = {
   rootPath: string
@@ -60,7 +61,26 @@ export function WorkspaceAgentPane({
 }: WorkspaceAgentPaneProps) {
   const agentId = sessionAgentId(session)
   const external = agentId === 'kition' ? null : agent.agents.find((item) => item.id === agentId)
-  const panelProps: PanelProps | null = session
+  const picker = session && agent.agents.length > 1 ? (
+    <AgentPicker
+      agents={agent.agents}
+      value={agentId}
+      disabled={agent.agentBusySessions.has(session.id)}
+      onInstall={(item) => { if (item.install_url) void openExternalURL(item.install_url) }}
+      onChange={(id) => void agent.switchAgent(session.id, id)}
+    />
+  ) : undefined
+  const terminalProps: TerminalProps | null = session && isTerminalAgent(agentId, agent.agents)
+    ? {
+      sessionId: session.id,
+      agentId,
+      agentName: external?.name ?? agentId,
+      agentPicker: picker,
+      currentDocumentPath: activeWorkspaceDocumentPath,
+      onError: agent.reportError,
+    }
+    : null
+  const panelProps: PanelProps | null = session && !terminalProps
     ? {
       session,
       view: agent.agentSessionViews[session.id] ?? EMPTY_VIEW,
@@ -96,15 +116,7 @@ export function WorkspaceAgentPane({
       onImportFiles: isDesktopRuntime() ? (files) => onImportFiles(files, 'attachments') : undefined,
       externalAgentName: external ? external.name : agentId === 'kition' ? '' : agentId,
       onAgentPermission: (callId: string, optionId: string) => agent.answerAgentPermission(session.id, callId, optionId),
-      agentPicker: agent.agents.length > 1 ? (
-        <AgentPicker
-          agents={agent.agents}
-          value={agentId}
-          disabled={agent.agentBusySessions.has(session.id)}
-          onInstall={(item) => { if (item.install_url) void openExternalURL(item.install_url) }}
-          onChange={(id) => void agent.switchAgent(session.id, id)}
-        />
-      ) : undefined,
+      agentPicker: picker,
       // Same mapping as the Agent's system prompt so the empty-state copy
       // matches the pane the user is looking at before the first message.
       paneContext: deriveAgentPaneContext(activeWorkspaceTab),
@@ -116,6 +128,7 @@ export function WorkspaceAgentPane({
       <WorkspaceAgentSidebar
         rootPath={rootPath}
         panelProps={panelProps}
+        terminalProps={terminalProps}
       />
     </Suspense>
   )

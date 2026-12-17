@@ -9,10 +9,12 @@
       "enum": [
         "kition",
         "codex",
+        "codex-terminal",
+        "claude",
         "gemini",
         "grok"
       ],
-      "description": "`kition` is Kition Agent; `codex` is Codex through its App Server (`codex app-server`); `gemini` is Gemini through Antigravity (`agy acp`); `grok` is Grok (`grok agent stdio`)."
+      "description": "`kition` is Kition Agent; `codex` is Codex through its App Server (`codex app-server`); `codex-terminal` is Codex's own command line in a terminal; `claude` is Claude Code in a terminal; `gemini` is Gemini through Antigravity (`agy acp`); `grok` is Grok (`grok agent stdio`)."
     },
     "page": {
       "type": "object",
@@ -50,9 +52,10 @@
           "enum": [
             "builtin",
             "acp",
-            "app-server"
+            "app-server",
+            "terminal"
           ],
-          "description": "How Kition talks to it: `builtin` is Kition Agent's own loop, `acp` the Agent Client Protocol, `app-server` Codex's App Server."
+          "description": "How Kition talks to it: `builtin` is Kition Agent's own loop, `acp` the Agent Client Protocol, `app-server` Codex's App Server, `terminal` the agent's own command line in a terminal (agent-terminal.schema.json)."
         },
         "installed": {
           "type": "boolean"

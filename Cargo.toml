@@ -42,6 +42,7 @@ quick-xml = "0.37"
 r2d2 = "0.8"
 r2d2_sqlite = "0.32"
 rand = "0.9"
+portable-pty = "0.9"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "multipart", "rustls-tls", "stream"] }
 rusqlite = { version = "0.38", features = ["bundled", "hooks", "serde_json", "serialize"] }

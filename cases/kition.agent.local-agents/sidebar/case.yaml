@@ -6,7 +6,9 @@ intent: >-
   installed one and sends a missing one to its install page; switching starts a new conversation with
   that agent, moves the draft and drops the empty conversation; an external agent's turn is sent
   without a model; its permission request shows the agent's own answers with allow once as the
-  primary button and sends the chosen one; Stop asks the runtime to stop the turn.
+  primary button and sends the chosen one; Stop asks the runtime to stop the turn. A terminal agent's
+  panel shows the output, passes keys through, pastes the open document's path on request, reads
+  starting, working, waiting and exited from the output, and restarts the agent after it exits.
 layer: gate
 dimension: ai
 source:
@@ -14,7 +16,7 @@ source:
   license: owned
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentPicker.spec.tsx, src/features/agent/components/AgentPermissionCard.spec.tsx, src/features/agent/lib/externalAgentTurn.spec.ts, src/features/agent/hooks/useWorkspaceAgent.spec.ts]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentPicker.spec.tsx, src/features/agent/components/AgentPermissionCard.spec.tsx, src/features/agent/lib/externalAgentTurn.spec.ts, src/features/agent/hooks/useWorkspaceAgent.spec.ts, src/features/agent/components/AgentTerminalPanel.spec.tsx, src/features/agent/lib/agentTerminalStatus.spec.ts, src/api/agentTerminal.spec.ts]
 expected:
   - actual: out:exec
     compare: exit

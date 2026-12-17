@@ -27,6 +27,7 @@ htmd = { workspace = true }
 http = { workspace = true }
 lol_html = { workspace = true }
 pdf-extract = { workspace = true }
+portable-pty = { workspace = true }
 quick-xml = { workspace = true }
 regex = { workspace = true }
 reqwest = { workspace = true }

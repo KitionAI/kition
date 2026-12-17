@@ -2666,6 +2666,60 @@
     @apply mt-1 px-2.5 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground;
   }
 
+  .agent-picker__note.is-plain {
+    @apply no-underline;
+  }
+
+  /* An agent's own command line in the sidebar (Claude Code, Codex). */
+  .agent-terminal {
+    @apply flex h-full min-h-0 min-w-[320px] flex-col bg-background;
+  }
+
+  .agent-terminal__bar {
+    @apply flex h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-sm;
+  }
+
+  .agent-terminal__name {
+    @apply truncate font-medium text-foreground;
+  }
+
+  .agent-terminal__status {
+    @apply inline-flex items-center gap-1 text-xs text-muted-foreground;
+  }
+
+  .agent-terminal__status::before {
+    @apply size-1.5 rounded-full bg-muted-foreground/50;
+    content: '';
+  }
+
+  .agent-terminal__status.is-working::before {
+    background: hsl(var(--brand));
+  }
+
+  .agent-terminal__spacer {
+    @apply flex-1;
+  }
+
+  .agent-terminal__bar .agent-ai-agent-picker {
+    @apply ml-0;
+  }
+
+  .agent-terminal__tools {
+    @apply flex shrink-0 items-center gap-1 border-b border-border px-2 py-1;
+  }
+
+  .agent-terminal__tools button {
+    @apply inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50;
+  }
+
+  .agent-terminal__screen {
+    @apply min-h-0 flex-1 overflow-hidden px-2 py-1;
+  }
+
+  .agent-terminal__ended {
+    @apply shrink-0 border-t border-border px-3 py-2 text-xs text-muted-foreground;
+  }
+
   .agent-picker__hint {
     @apply mt-1 border-t border-border/70 px-2.5 pb-0.5 pt-2 text-xs text-muted-foreground;
   }

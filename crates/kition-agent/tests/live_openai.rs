@@ -53,7 +53,7 @@ fn app() -> Live {
         mcp_path: None,
         kits: None,
         kition_mcp: None,
-        agent_logs: None,
+        agent_dir: None,
     });
     let app = router(AgentState {
         auth: AuthConfig { db: db.clone() },

@@ -122,7 +122,8 @@ const DEFAULT_AGENT_KEY = 'kition.agent.default'
 function readDefaultAgent(): AgentId {
   try {
     const stored = window.localStorage.getItem(DEFAULT_AGENT_KEY)
-    return stored === 'codex' || stored === 'gemini' || stored === 'grok' ? stored : 'kition'
+    const known: AgentId[] = ['codex', 'codex-terminal', 'claude', 'gemini', 'grok']
+    return known.find((id) => id === stored) ?? 'kition'
   } catch {
     return 'kition'
   }
@@ -134,6 +135,15 @@ function writeDefaultAgent(id: AgentId) {
   } catch {
     // Private mode: the choice lasts for this window only.
   }
+}
+
+/** Agents that run in their own terminal, known before the runtime lists them. */
+const TERMINAL_AGENTS: AgentId[] = ['claude', 'codex-terminal']
+
+/** Whether the agent runs in its own terminal rather than the chat. */
+export function isTerminalAgent(id: AgentId, agents: AgentStatus[] = []) {
+  const listed = agents.find((agent) => agent.id === id)
+  return listed ? listed.kind === 'terminal' : TERMINAL_AGENTS.includes(id)
 }
 
 /** The agent answering a session; sessions from before agents answer with Kition Agent. */
@@ -904,6 +914,7 @@ export function useWorkspaceAgent({
   return {
     agents,
     answerAgentPermission,
+    reportError: onError,
     switchAgent,
     agentBusySessions,
     agentDrafts,
