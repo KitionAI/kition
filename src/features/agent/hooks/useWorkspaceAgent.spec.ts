@@ -1185,6 +1185,16 @@ describe('useWorkspaceAgent with external agents', () => {
     await unmount()
   })
 
+  it('names no agent when a new conversation starts with Kition Agent', async () => {
+    mocks.createAgentSession.mockResolvedValue({ id: 70, user_id: 1, title: 'New chat', agent: 'kition', created_at: 1, updated_at: 1 })
+    const { state, unmount } = await mount(createOpenAISettings(), [])
+    await act(async () => {
+      await state.latest.createNewAgentChat()
+    })
+    expect(mocks.createAgentSession).toHaveBeenCalledWith({})
+    await unmount()
+  })
+
   it('stops a turn through the runtime and answers a permission request', async () => {
     mocks.answerAgentApproval.mockResolvedValue({ answered: true })
     const { state, unmount } = await mount(createOpenAISettings(), [])

@@ -482,7 +482,9 @@ export function useWorkspaceAgent({
     onFeedback('')
 
     try {
-      const session = await createAgentSession({ agent: options?.agent ?? defaultAgentId })
+      // Kition Agent is the runtime's default, so only another agent is named.
+      const agent = options?.agent ?? defaultAgentId
+      const session = await createAgentSession(agent === 'kition' ? {} : { agent })
       agentSessionsRevisionRef.current += 1
       setAgentSessions((current) => [session, ...current.filter((item) => item.id !== session.id)])
       commitSessionView(session.id, emptyAgentSessionView())
