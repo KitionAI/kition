@@ -122,7 +122,7 @@ const DEFAULT_AGENT_KEY = 'kition.agent.default'
 function readDefaultAgent(): AgentId {
   try {
     const stored = window.localStorage.getItem(DEFAULT_AGENT_KEY)
-    return stored === 'gemini' || stored === 'grok' ? stored : 'kition'
+    return stored === 'codex' || stored === 'gemini' || stored === 'grok' ? stored : 'kition'
   } catch {
     return 'kition'
   }

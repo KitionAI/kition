@@ -2,13 +2,16 @@ format: 1
 id: kition.agent.local-agents/acp-turn
 feature: kition.agent.local-agents
 intent: >-
-  An agent driven over ACP (Grok, Gemini through agy) writes the same session log as Kition Agent:
+  An agent driven over ACP (Grok, Gemini through agy) or Codex's App Server writes the same session
+  log as Kition Agent:
   its text streams and settles as assistant/message, a new step starts when it writes text after a
   tool call, its tool calls settle as tool/call and tool/result (named agent_<kind>, meta
   agent.tool), and a permission request is logged as approval/asked with the agent's own options,
   waits for the user's answer, sends exactly the chosen option back and logs approval/decided. Every
   logged event follows agent-session-events.schema.json, and the agent list follows
-  agent-agents.schema.json.
+  agent-agents.schema.json. Codex's thread starts with Kition's MCP server in its config and asks on
+  request; its command and file approvals send the chosen decision; a failed Codex turn carries
+  Codex's message; a signed-out Codex says to run `codex login`.
 layer: gate
 dimension: ai
 source:

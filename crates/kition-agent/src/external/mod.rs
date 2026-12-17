@@ -1,12 +1,15 @@
-//! Agents the user installed on this computer (Grok, Gemini through
-//! Antigravity), driven over the Agent Client Protocol. Each runs its own
+//! Agents the user installed on this computer: Codex through its App
+//! Server, Gemini (through Antigravity) and Grok over the Agent Client
+//! Protocol. Each runs its own
 //! loop and tools under its own sign-in; Kition starts it, shows its turn
 //! in the session log, and answers its permission requests with the
 //! user's decision.
 
 pub mod acp;
+pub mod codex;
 pub mod locate;
 pub mod rpc;
+pub mod turn;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -15,6 +18,25 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde::Serialize;
 use tokio::sync::oneshot;
 
+/// How Kition talks to an agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Protocol {
+    /// The Agent Client Protocol, version 1.
+    Acp,
+    /// Codex's App Server.
+    AppServer,
+}
+
+impl Protocol {
+    /// The `kind` of the agent list.
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Acp => "acp",
+            Self::AppServer => "app-server",
+        }
+    }
+}
+
 /// One agent Kition can drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AgentSpec {
@@ -22,19 +44,30 @@ pub struct AgentSpec {
     pub id: &'static str,
     pub name: &'static str,
     pub program: &'static str,
-    /// The arguments that start its ACP server on stdio.
+    pub protocol: Protocol,
+    /// The arguments that start its server on stdio.
     pub args: &'static [&'static str],
     /// The command that signs the user in, run in a terminal.
     pub sign_in: &'static str,
     pub install_url: &'static str,
 }
 
-/// The agents Kition drives over ACP, in menu order.
+/// The agents Kition drives, in menu order.
 pub const AGENTS: &[AgentSpec] = &[
+    AgentSpec {
+        id: "codex",
+        name: "Codex",
+        program: "codex",
+        protocol: Protocol::AppServer,
+        args: &["app-server"],
+        sign_in: "codex login",
+        install_url: "https://developers.openai.com/codex/cli",
+    },
     AgentSpec {
         id: "gemini",
         name: "Gemini",
         program: "agy",
+        protocol: Protocol::Acp,
         args: &["acp"],
         sign_in: "agy",
         install_url: "https://antigravity.google/docs/cli/",
@@ -43,6 +76,7 @@ pub const AGENTS: &[AgentSpec] = &[
         id: "grok",
         name: "Grok",
         program: "grok",
+        protocol: Protocol::Acp,
         args: &["agent", "stdio"],
         sign_in: "grok login",
         install_url: "https://docs.grok.com/build/cli/",
@@ -59,7 +93,8 @@ pub fn spec(id: &str) -> Option<&'static AgentSpec> {
 pub struct AgentStatus {
     pub id: &'static str,
     pub name: &'static str,
-    /// `builtin` (Kition Agent on the configured models) or `acp`.
+    /// `builtin` (Kition Agent on the configured models), `acp` or
+    /// `app-server` (Codex).
     pub kind: &'static str,
     pub installed: bool,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -86,7 +121,7 @@ pub fn statuses() -> Vec<AgentStatus> {
         AgentStatus {
             id: agent.id,
             name: agent.name,
-            kind: "acp",
+            kind: agent.protocol.kind(),
             installed: path.is_some(),
             path: path
                 .map(|path| path.to_string_lossy().into_owned())
@@ -104,10 +139,52 @@ pub fn is_builtin(agent: &str) -> bool {
     matches!(agent.trim(), "" | "kition")
 }
 
+/// A running agent with its session open.
+pub enum LiveAgent {
+    Acp(acp::AcpSession),
+    Codex(codex::CodexSession),
+}
+
+impl LiveAgent {
+    /// The agent's own session (ACP) or thread (Codex) id.
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Acp(session) => &session.id,
+            Self::Codex(session) => &session.id,
+        }
+    }
+
+    pub fn is_alive(&self) -> bool {
+        match self {
+            Self::Acp(session) => session.is_alive(),
+            Self::Codex(session) => session.is_alive(),
+        }
+    }
+
+    pub fn close(&self) {
+        match self {
+            Self::Acp(session) => session.close(),
+            Self::Codex(session) => session.close(),
+        }
+    }
+
+    /// Runs one turn; returns how it ended and the agent's reply text.
+    pub async fn run_turn(
+        &self,
+        io: &turn::TurnIo,
+        message: kition_harness::events::QueuedMessage,
+    ) -> (kition_harness::events::TurnEndReason, String) {
+        match self {
+            Self::Acp(session) => acp::run_turn(session, io, message).await,
+            Self::Codex(session) => codex::run_turn(session, io, message).await,
+        }
+    }
+}
+
 /// The live connections and the permission requests waiting for the user.
 #[derive(Default)]
 pub struct External {
-    sessions: tokio::sync::Mutex<HashMap<i64, Arc<acp::AcpSession>>>,
+    sessions: tokio::sync::Mutex<HashMap<i64, Arc<LiveAgent>>>,
     approvals: Mutex<HashMap<(i64, String), oneshot::Sender<String>>>,
     logs: Option<PathBuf>,
 }
@@ -125,7 +202,7 @@ impl External {
         self.logs.as_deref()
     }
 
-    pub(crate) fn sessions(&self) -> &tokio::sync::Mutex<HashMap<i64, Arc<acp::AcpSession>>> {
+    pub(crate) fn sessions(&self) -> &tokio::sync::Mutex<HashMap<i64, Arc<LiveAgent>>> {
         &self.sessions
     }
 
@@ -179,6 +256,10 @@ mod tests {
         assert!(items[0].installed);
         assert_eq!(items.len(), AGENTS.len() + 1);
         assert_eq!(spec("gemini").map(|agent| agent.program), Some("agy"));
+        assert_eq!(
+            spec("codex").map(|agent| agent.protocol),
+            Some(Protocol::AppServer)
+        );
         assert!(spec("claude").is_none());
         assert!(is_builtin("") && is_builtin("kition") && !is_builtin("grok"));
     }

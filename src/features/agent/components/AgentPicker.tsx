@@ -8,6 +8,7 @@ import { cn } from '@/lib/cn'
 /** The neutral monogram of an agent: no vendor logos in Kition's chrome. */
 const MONOGRAMS: Record<AgentId, string> = {
   kition: 'K',
+  codex: 'Cx',
   gemini: 'G',
   grok: 'Gk',
 }

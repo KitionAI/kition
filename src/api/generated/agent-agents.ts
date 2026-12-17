@@ -6,9 +6,9 @@
  */
 
 /**
- * `kition` is Kition Agent; `gemini` is Gemini through Antigravity (`agy acp`); `grok` is Grok (`grok agent stdio`).
+ * `kition` is Kition Agent; `codex` is Codex through its App Server (`codex app-server`); `gemini` is Gemini through Antigravity (`agy acp`); `grok` is Grok (`grok agent stdio`).
  */
-export type AgentAgentsAgentId = "kition" | "gemini" | "grok"
+export type AgentAgentsAgentId = "kition" | "codex" | "gemini" | "grok"
 
 export type AgentAgentsPage = {
   items: AgentAgentsStatus[]
@@ -17,7 +17,10 @@ export type AgentAgentsPage = {
 export type AgentAgentsStatus = {
   id: AgentAgentsAgentId
   name: string
-  kind: "builtin" | "acp"
+  /**
+   * How Kition talks to it: `builtin` is Kition Agent's own loop, `acp` the Agent Client Protocol, `app-server` Codex's App Server.
+   */
+  kind: "builtin" | "acp" | "app-server"
   installed: boolean
   /**
    * The program's absolute path, when installed.
@@ -42,6 +45,6 @@ export type AgentAgentsApprovalAnswer = {
 }
 
 /**
- * Who can answer an agent session: Kition Agent on the configured models, or an agent the user installed on this computer and drives over the Agent Client Protocol (ACP). A session names its agent when it is created (POST /agent/sessions with `agent`) and keeps it. GET /agent/agents lists them; POST /agent/sessions/{id}/approvals answers an external agent's permission request; POST /agent/sessions/{id}/cancel stops the running turn of any session.
+ * Who can answer an agent session: Kition Agent on the configured models, or an agent the user installed on this computer, driven over the Agent Client Protocol (ACP) or, for Codex, its App Server. A session names its agent when it is created (POST /agent/sessions with `agent`) and keeps it. GET /agent/agents lists them; POST /agent/sessions/{id}/approvals answers an external agent's permission request; POST /agent/sessions/{id}/cancel stops the running turn of any session.
  */
 export type AgentAgentsContract = AgentAgentsPage

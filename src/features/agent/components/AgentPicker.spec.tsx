@@ -9,6 +9,7 @@ import { AgentPicker } from './AgentPicker'
 
 const agents: AgentStatus[] = [
   { id: 'kition', name: 'Kition Agent', kind: 'builtin', installed: true },
+  { id: 'codex', name: 'Codex', kind: 'app-server', installed: true, path: '/opt/homebrew/bin/codex' },
   { id: 'gemini', name: 'Gemini', kind: 'acp', installed: true, path: '/usr/local/bin/agy' },
   { id: 'grok', name: 'Grok', kind: 'acp', installed: false, install_url: 'https://docs.grok.com/build/cli/' },
 ]
@@ -39,8 +40,9 @@ describe('AgentPicker', () => {
     const options = Array.from(document.querySelectorAll('[role="option"]')).map((option) => option.textContent)
     expect(options[0]).toContain('Kition Agent')
     expect(document.body.textContent).toContain('On this computer')
-    expect(options[1]).toContain('Gemini')
-    expect(options[2]).toContain('Install')
+    expect(options[1]).toContain('Codex')
+    expect(options[2]).toContain('Gemini')
+    expect(options[3]).toContain('Install')
   })
 
   it('switches to an installed agent and sends a missing one to its install page', async () => {
@@ -49,7 +51,7 @@ describe('AgentPicker', () => {
     expect(onChange).toHaveBeenCalledWith('gemini')
     await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="agent-picker"]')!.click())
     await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="agent-picker-option-grok"]')!.click())
-    expect(onInstall).toHaveBeenCalledWith(agents[2])
+    expect(onInstall).toHaveBeenCalledWith(agents[3])
     expect(onChange).toHaveBeenCalledTimes(1)
   })
 })

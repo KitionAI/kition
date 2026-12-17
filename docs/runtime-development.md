@@ -35,8 +35,9 @@ runtime crates.
 
 A session is answered by Kition Agent (the harness loop on the configured models) or by an agent
 the user installed and signed in to, named when the session is created (`agent`) and kept for its
-life. `crates/kition-agent/src/external/` drives Gemini (`agy acp`) and Grok (`grok agent stdio`)
-over the Agent Client Protocol, version 1: one process per session, started by absolute path (never
+life. `crates/kition-agent/src/external/` drives Codex through its App Server (`codex app-server`,
+one thread per session) and Gemini (`agy acp`) and Grok (`grok agent stdio`) over the Agent Client
+Protocol, version 1; `turn.rs` writes every protocol's turn the same way. One process per session, started by absolute path (never
 through the user's shell, so an alias cannot change its flags) with the login shell's `PATH`, its
 stderr appended to `logs/agents/<agent>.log` next to the database. Its updates are written to the
 same session log as Kition Agent's turns, so the renderer reads both the same way; its permission
@@ -44,7 +45,7 @@ requests wait for `POST /agent/sessions/{id}/approvals`, and `POST /agent/sessio
 stops a turn of either kind. Kition never reads or stores an external agent's credentials; it hands
 the agent Kition's kit tools as an MCP server over loopback HTTP. The contract is
 `contracts/runtime/agent-agents.schema.json`; `tests/external_live.rs` (ignored by default) opens a
-real session with each installed agent without sending a prompt.
+real session (or Codex thread) with each installed agent without sending a prompt.
 
 ## Checks
 

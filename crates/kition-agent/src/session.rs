@@ -224,7 +224,7 @@ fn kition_mcp_servers(agent: &Agent) -> serde_json::Value {
 async fn external_session(
     agent: &Agent,
     session: &mut AgentSession,
-) -> Result<Arc<crate::external::acp::AcpSession>, String> {
+) -> Result<Arc<crate::external::LiveAgent>, String> {
     let mut sessions = agent.external().sessions().lock().await;
     if let Some(live) = sessions.get(&session.id) {
         return Ok(live.clone());
@@ -251,20 +251,39 @@ async fn external_session(
         log.as_deref(),
     )?;
     let resume = session.agent_session_id.trim().to_owned();
-    let live = crate::external::acp::AcpSession::open(
-        conn,
-        incoming,
-        crate::external::acp::OpenOptions {
-            name: spec.name,
-            sign_in: spec.sign_in,
-            cwd: &cwd,
-            mcp_servers: kition_mcp_servers(agent),
-            resume: (!resume.is_empty()).then_some(resume.as_str()),
-        },
-    )
-    .await?;
+    let resume = (!resume.is_empty()).then_some(resume.as_str());
+    let live = match spec.protocol {
+        crate::external::Protocol::Acp => crate::external::LiveAgent::Acp(
+            crate::external::acp::AcpSession::open(
+                conn,
+                incoming,
+                crate::external::acp::OpenOptions {
+                    name: spec.name,
+                    sign_in: spec.sign_in,
+                    cwd: &cwd,
+                    mcp_servers: kition_mcp_servers(agent),
+                    resume,
+                },
+            )
+            .await?,
+        ),
+        crate::external::Protocol::AppServer => crate::external::LiveAgent::Codex(
+            crate::external::codex::CodexSession::open(
+                conn,
+                incoming,
+                crate::external::codex::OpenOptions {
+                    cwd: &cwd,
+                    mcp: agent
+                        .kition_mcp()
+                        .map(|mcp| (mcp.url.as_str(), mcp.token.as_str())),
+                    resume,
+                },
+            )
+            .await?,
+        ),
+    };
     let live = Arc::new(live);
-    session.agent_session_id = live.id.clone();
+    session.agent_session_id = live.id().to_owned();
     sessions.insert(session.id, live.clone());
     Ok(live)
 }
@@ -322,7 +341,7 @@ async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter:
     let _tracked = agent.track_cancel(session.id, &cancel);
     let session_id = session.id;
     let asker = agent.clone();
-    let io = crate::external::acp::TurnIo {
+    let io = crate::external::turn::TurnIo {
         log,
         key,
         live,
@@ -331,7 +350,7 @@ async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter:
         cancel,
         ask: Arc::new(move |call_id: &str| asker.external().ask(session_id, call_id)),
     };
-    let (reason, reply) = crate::external::acp::run_turn(&acp, &io, message).await;
+    let (reason, reply) = acp.run_turn(&io, message).await;
     agent.external().drop_waits(session.id);
     if reason == TurnEndReason::Failed && acp_is_gone(&agent, session.id, &acp).await {
         tracing::info!(
@@ -357,7 +376,7 @@ async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter:
 async fn acp_is_gone(
     agent: &Agent,
     session_id: i64,
-    acp: &Arc<crate::external::acp::AcpSession>,
+    acp: &Arc<crate::external::LiveAgent>,
 ) -> bool {
     if acp.is_alive() {
         return false;
