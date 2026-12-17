@@ -3,9 +3,9 @@
 
 mod body;
 pub mod bootstrap;
-pub mod device;
 pub mod discover;
 pub mod hooks;
+pub mod instance;
 pub mod notifications;
 pub mod portal;
 

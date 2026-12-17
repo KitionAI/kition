@@ -698,7 +698,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     updates_install: () => null,
     updates_set_beta_channel: () => null,
     updates_set_auto_check: () => null,
-    device_set_sharing: () => null,
+    instance_set_sharing: () => null,
     proxy_get: () => ({ enabled: false, scheme: 'http', host: '', port: 0, username: '', noProxy: 'localhost, 127.0.0.1, ::1', hasPassword: false }),
     proxy_save: ({ payload }) => ({ state: { ...(payload as object), hasPassword: false }, requiresRestart: false }),
     proxy_test: () => ({ ok: false, message: 'host or port not set' }),

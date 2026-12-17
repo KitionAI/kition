@@ -168,7 +168,10 @@ impl UpdateManager {
             STABLE_ENDPOINTS
         };
         // The anonymous install id goes to kition.ai only, never to GitHub.
-        let result = match self.fetch(app, kition, kition_desktop::device::id()).await {
+        let result = match self
+            .fetch(app, kition, kition_desktop::instance::id())
+            .await
+        {
             Ok(found) => Ok(found),
             Err(_) => self.fetch(app, github, None).await,
         };
@@ -196,7 +199,7 @@ impl UpdateManager {
         &self,
         app: &AppHandle<R>,
         endpoint: &str,
-        device: Option<String>,
+        instance: Option<String>,
     ) -> Result<Option<Update>, String> {
         let endpoint = url::Url::parse(endpoint).map_err(|error| error.to_string())?;
         let mut builder = app
@@ -204,9 +207,9 @@ impl UpdateManager {
             .pubkey(pubkey())
             .endpoints(vec![endpoint])
             .map_err(|error| error.to_string())?;
-        if let Some(device) = device {
+        if let Some(instance) = instance {
             builder = builder
-                .header(kition_desktop::device::HEADER, device)
+                .header(kition_desktop::instance::HEADER, instance)
                 .map_err(|error| error.to_string())?;
         }
         if let Some(proxy) = self

@@ -1,11 +1,11 @@
 //! An anonymous, stable name for this computer, sent to Kition Cloud
-//! (`X-Kition-Device`) with update checks and sign-in so active installs
+//! (`X-Kition-Instance`) with update checks and sign-in so active installs
 //! can be counted and a signed-in account linked to the machine.
 //!
 //! It is an HMAC-SHA256 of the operating system's machine id under a
 //! Kition-only key: the same after reinstalling Kition, not reversible to
 //! the machine id, and useless to anyone else. Nothing is sent until the
-//! window has reported the person's choice (Settings, General), and nothing
+//! window has reported the person's choice (Settings, General, Privacy), and nothing
 //! when they turned it off.
 
 use std::sync::OnceLock;
@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use sha2::{Digest, Sha256};
 
 /// The request header that carries the id.
-pub const HEADER: &str = "X-Kition-Device";
+pub const HEADER: &str = "X-Kition-Instance";
 
 const KEY: &[u8] = b"kition.ai desktop install v1";
 
