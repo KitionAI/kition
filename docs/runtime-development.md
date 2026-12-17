@@ -46,7 +46,9 @@ stderr appended to `logs/agents/<agent>.log` next to the database. Its updates a
 same session log as Kition Agent's turns, so the renderer reads both the same way; its permission
 requests wait for `POST /agent/sessions/{id}/approvals`, and `POST /agent/sessions/{id}/cancel`
 stops a turn of either kind. Kition never reads or stores an external agent's credentials; it hands
-the agent Kition's kit tools as an MCP server over loopback HTTP. The contract is
+the agent Kition's kit tools as an MCP server over loopback HTTP, with a token of that session that
+opens `POST <api prefix>/mcp/kits` and nothing else (`ScopedTokens` in
+`crates/kition-http/src/gate.rs`), revoked when the session is deleted. The contract is
 `contracts/runtime/agent-agents.schema.json`; `tests/external_live.rs` (ignored by default) opens a
 real session (or Codex thread) with each installed agent without sending a prompt.
 

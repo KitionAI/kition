@@ -214,8 +214,8 @@ fn external_prompt(content: &str, active_document: &str, prompt_context: &str) -
 }
 
 /// ACP `McpServer` entries for Kition's own tools.
-fn kition_mcp_servers(agent: &Agent) -> serde_json::Value {
-    match agent.kition_mcp() {
+fn kition_mcp_servers(agent: &Agent, session_id: i64) -> serde_json::Value {
+    match agent.mcp_access(session_id) {
         Some(mcp) => serde_json::json!([{
             "type": "http",
             "name": "kition",
@@ -271,26 +271,27 @@ async fn external_session(
                     name: spec.name,
                     sign_in: spec.sign_in,
                     cwd: &cwd,
-                    mcp_servers: kition_mcp_servers(agent),
+                    mcp_servers: kition_mcp_servers(agent, session.id),
                     resume,
                 },
             )
             .await?,
         ),
-        crate::external::Protocol::AppServer => crate::external::LiveAgent::Codex(
+        crate::external::Protocol::AppServer => crate::external::LiveAgent::Codex({
+            let mcp = agent.mcp_access(session.id);
             crate::external::codex::CodexSession::open(
                 conn,
                 incoming,
                 crate::external::codex::OpenOptions {
                     cwd: &cwd,
-                    mcp: agent
-                        .kition_mcp()
+                    mcp: mcp
+                        .as_ref()
                         .map(|mcp| (mcp.url.as_str(), mcp.token.as_str())),
                     resume,
                 },
             )
-            .await?,
-        ),
+            .await?
+        }),
     };
     let live = Arc::new(live);
     session.agent_session_id = live.id().to_owned();

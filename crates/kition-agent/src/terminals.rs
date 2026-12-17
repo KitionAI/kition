@@ -86,19 +86,20 @@ fn start(
         ))
     })?;
     let mut env = locate::agent_env();
-    let mcp = agent.kition_mcp();
-    let claude_config = match (spec.id, mcp, agent.external().dir()) {
+    let mcp = agent.mcp_access(session.id);
+    let claude_config = match (spec.id, &mcp, agent.external().dir()) {
         ("claude", Some(mcp), Some(dir)) => Some(
-            terminal::claude_mcp_config(dir, &mcp.url, &mcp.token).map_err(AppError::internal)?,
+            terminal::claude_mcp_config(dir, session.id, &mcp.url, &mcp.token)
+                .map_err(AppError::internal)?,
         ),
         _ => None,
     };
-    if let Some(mcp) = mcp {
+    if let Some(mcp) = &mcp {
         env.push(("KITION_MCP_TOKEN".into(), mcp.token.clone()));
     }
     let args = terminal::args(
         spec.id,
-        mcp.map(|mcp| mcp.url.as_str()),
+        mcp.as_ref().map(|mcp| mcp.url.as_str()),
         claude_config.as_deref(),
     );
     let cwd = agent.workspace().root().to_path_buf();

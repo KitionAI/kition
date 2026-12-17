@@ -9,6 +9,10 @@
 //! routes stays open: the health probe and the portal sign-in callback the system browser
 //! reaches.
 //!
+//! An agent the person started on this computer (Codex, Claude Code, ...) gets a scoped token
+//! instead: valid for one method and path (Kition's MCP endpoint), issued for one agent session
+//! and revoked with it, never written to disk by the gate. It passes as [`Access::Scoped`].
+//!
 //! A signed URL is `/_signed/<expires>.<length>.<signature>/<path>`: `<signature>` is the
 //! lower-case hex HMAC-SHA-256, keyed with the token, of `<expires>\n<scope>`, where `<scope>` is
 //! the first `<length>` bytes of `/<path>` as sent (percent-encoded). A URL for one file signs
@@ -16,7 +20,8 @@
 //! `HEAD` only, until `<expires>` (Unix seconds), and only under the file services, the kit
 //! bridge stream, and data-document blobs. The request is routed as `/<path>`.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use axum::Json;
@@ -43,6 +48,43 @@ pub enum Access {
     Signed,
     /// A route on the open list.
     Open,
+    /// A scoped token, on the one route it is for.
+    Scoped,
+}
+
+/// Tokens valid for one method and path each. Cheap to clone; clones share the tokens.
+#[derive(Clone, Default)]
+pub struct ScopedTokens(Arc<RwLock<HashMap<String, (Method, String)>>>);
+
+impl ScopedTokens {
+    /// A new token for `method` on exactly `path`.
+    pub fn issue(&self, method: Method, path: &str) -> String {
+        let token = new_token();
+        self.0
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(token.clone(), (method, path.to_owned()));
+        token
+    }
+
+    /// Makes `token` invalid.
+    pub fn revoke(&self, token: &str) {
+        self.0
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(token);
+    }
+
+    /// Whether `presented` is a live token for `method` on `path`.
+    pub fn allows(&self, presented: &[u8], method: &Method, path: &str) -> bool {
+        self.0
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .any(|(token, (allowed, scope))| {
+                constant_time_eq(presented, token.as_bytes()) && allowed == method && scope == path
+            })
+    }
 }
 
 /// The gate: this launch's token, the open routes, and the paths a signed URL may name.
@@ -51,6 +93,7 @@ pub struct ApiGate(Arc<Inner>);
 
 struct Inner {
     token: String,
+    scoped: ScopedTokens,
     open: Vec<(Method, String)>,
     signable: Vec<String>,
 }
@@ -68,10 +111,20 @@ impl ApiGate {
     ///
     /// An empty token would let everyone in, so it is refused outright.
     pub fn new(token: &str, api_prefix: &str) -> Self {
+        Self::with_scoped(token, api_prefix, ScopedTokens::default())
+    }
+
+    /// The gate, also letting `scoped` tokens through on their routes.
+    ///
+    /// # Panics
+    ///
+    /// An empty token would let everyone in, so it is refused outright.
+    pub fn with_scoped(token: &str, api_prefix: &str, scoped: ScopedTokens) -> Self {
         assert!(!token.is_empty(), "the API gate needs a token");
         let prefix = api_prefix.trim_end_matches('/');
         Self(Arc::new(Inner {
             token: token.to_owned(),
+            scoped,
             open: vec![
                 (Method::GET, "/health".to_owned()),
                 (Method::GET, format!("{prefix}/desktop/portal/callback")),
@@ -176,12 +229,14 @@ pub async fn require(State(gate): State<ApiGate>, mut request: Request, next: Ne
         request.extensions_mut().insert(Access::Signed);
         return next.run(request).await;
     }
-    let access = if request
+    let presented = request
         .headers()
         .get(TOKEN_HEADER)
-        .is_some_and(|value| gate.token_matches(value.as_bytes()))
-    {
+        .map(|value| value.as_bytes());
+    let access = if presented.is_some_and(|value| gate.token_matches(value)) {
         Access::Token
+    } else if presented.is_some_and(|value| gate.0.scoped.allows(value, request.method(), &path)) {
+        Access::Scoped
     } else if gate.is_open(request.method(), &path) {
         Access::Open
     } else {
@@ -283,6 +338,48 @@ mod tests {
             .map(|body| body.to_bytes())
             .unwrap_or_default();
         (status, String::from_utf8_lossy(&bytes).into_owned())
+    }
+
+    #[tokio::test]
+    async fn a_scoped_token_opens_its_one_route_until_revoked() {
+        let scoped = ScopedTokens::default();
+        let gate = ApiGate::with_scoped(TOKEN, "/api/v1", scoped.clone());
+        let inner = Router::new()
+            .route(
+                "/api/v1/mcp/kits",
+                post(|request: Request| async move {
+                    format!("{:?}", request.extensions().get::<Access>())
+                }),
+            )
+            .route("/api/v1/desktop/hooks", post(|| async { "made" }));
+        let app = crate::guard(inner, gate, crate::cors::CorsPolicy::default());
+        let token = scoped.issue(Method::POST, "/api/v1/mcp/kits");
+        let call = |method: Method, path: &str, token: &str| {
+            Request::builder()
+                .method(method)
+                .uri(path)
+                .header("host", "127.0.0.1")
+                .header(TOKEN_HEADER, token)
+        };
+        assert_eq!(
+            send(&app, call(Method::POST, "/api/v1/mcp/kits", &token)).await,
+            (StatusCode::OK, "Some(Scoped)".to_owned())
+        );
+        let (status, _) = send(&app, call(Method::POST, "/api/v1/desktop/hooks", &token)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "other routes stay closed");
+        let (status, _) = send(&app, call(Method::GET, "/api/v1/mcp/kits", &token)).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "other methods stay closed"
+        );
+        scoped.revoke(&token);
+        let (status, _) = send(&app, call(Method::POST, "/api/v1/mcp/kits", &token)).await;
+        assert_eq!(
+            status,
+            StatusCode::UNAUTHORIZED,
+            "a revoked token is refused"
+        );
     }
 
     #[test]

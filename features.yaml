@@ -204,7 +204,7 @@ features:
     dimension: [ai, function, security]
     priority: P1
     status: has
-    gap: The Agents settings section and sign-in from Kition are not built yet; Kition's MCP tools reach external agents with the launch token, not a per-session one.
+    gap: The Agents settings section and sign-in from Kition are not built yet; Kition's MCP endpoint offers kit tools only (document and workspace tools need kition-sdk's MCP server to take extra tool groups), and does not narrow them by the session's execution mode.
     paths:
       - crates/kition-agent/src/external/mod.rs
       - crates/kition-agent/src/external/acp.rs
@@ -212,6 +212,7 @@ features:
       - crates/kition-agent/src/external/turn.rs
       - crates/kition-agent/src/external/terminal.rs
       - crates/kition-agent/src/terminals.rs
+      - crates/kition-http/src/gate.rs
       - contracts/runtime/agent-terminal.schema.json
       - src/features/agent/components/AgentTerminalPanel.tsx
       - crates/kition-agent/src/external/rpc.rs

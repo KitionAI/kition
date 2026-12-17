@@ -216,17 +216,27 @@ impl Drop for Terminal {
     }
 }
 
-/// Kition's MCP server for Claude Code, as an `--mcp-config` file only
-/// the user can read. The file holds the launch token; it lives next to
-/// the `api-token` file, which holds the same.
-pub fn claude_mcp_config(dir: &Path, url: &str, token: &str) -> Result<PathBuf, String> {
+/// Kition's MCP server for Claude Code in session `session_id`, as an
+/// `--mcp-config` file only the user can read. The file holds the
+/// session's token, which opens Kition's MCP endpoint and nothing else.
+pub fn claude_mcp_config(
+    dir: &Path,
+    session_id: i64,
+    url: &str,
+    token: &str,
+) -> Result<PathBuf, String> {
     std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
-    let path = dir.join("claude-mcp.json");
+    let path = claude_config_path(dir, session_id);
     let config = serde_json::json!({
         "mcpServers": { "kition": { "type": "http", "url": url, "headers": { "Kition-Token": token } } }
     });
     write_private(&path, config.to_string().as_bytes())?;
     Ok(path)
+}
+
+/// Where session `session_id`'s Claude Code MCP config is.
+pub fn claude_config_path(dir: &Path, session_id: i64) -> PathBuf {
+    dir.join(format!("claude-mcp-{session_id}.json"))
 }
 
 fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -312,7 +322,7 @@ mod tests {
     fn the_claude_config_is_private() {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
-        let path = claude_mcp_config(dir.path(), "http://127.0.0.1:5/mcp", "tok")
+        let path = claude_mcp_config(dir.path(), 3, "http://127.0.0.1:5/mcp", "tok")
             .unwrap_or_else(|error| panic!("{error}"));
         let mode = std::fs::metadata(&path).map(|meta| meta.permissions().mode() & 0o777);
         assert_eq!(mode.ok(), Some(0o600));

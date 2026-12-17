@@ -8,14 +8,14 @@ use kition_agent::{Agent, AgentConfig, HookDispatch, KitionMcp};
 use crate::app::Deps;
 
 /// Kition's kit tools over MCP on this launch's loopback port, for external
-/// agents; none when the port is picked at bind time.
+/// agents, each with a token of its session that opens this route only;
+/// none when the port is picked at bind time.
 fn kition_mcp(deps: &Deps) -> Option<KitionMcp> {
+    let path = format!("{}/mcp/kits", deps.config.api_prefix.trim_end_matches('/'));
     (deps.config.http_port > 0).then(|| KitionMcp {
-        url: format!(
-            "http://127.0.0.1:{}{}/mcp/kits",
-            deps.config.http_port, deps.config.api_prefix
-        ),
-        token: deps.config.api_token.clone(),
+        url: format!("http://127.0.0.1:{}{path}", deps.config.http_port),
+        path,
+        tokens: deps.mcp_tokens.clone(),
     })
 }
 

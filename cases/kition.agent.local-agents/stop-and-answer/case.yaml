@@ -6,7 +6,9 @@ intent: >-
   call finds nothing running); a session keeps the agent it was created for (kition by default, an
   unknown agent is refused); an answer to a permission request nothing waits for is refused with 409;
   a terminal agent's session takes no chat turns, a chat session has no terminal, and input to a
-  terminal that was never opened is refused.
+  terminal that was never opened is refused. Each session's agent gets its own MCP token, which
+  opens POST <api prefix>/mcp/kits and no other route or method, and is refused once the session is
+  deleted.
 layer: gate
 dimension: ai
 source:
@@ -17,6 +19,8 @@ steps:
   - cargo-test: { package: kition-agent, test: agent_flow, filter: a_session_keeps_the_agent_it_was_created_for }
   - cargo-test: { package: kition-agent, test: agent_flow, filter: an_answer_nothing_waits_for_is_refused }
   - cargo-test: { package: kition-agent, test: agent_flow, filter: a_terminal_agent_takes_no_chat_turns_and_a_chat_session_has_no_terminal }
+  - cargo-test: { package: kition-agent, filter: each_session_gets_its_own_mcp_token_until_it_is_deleted }
+  - cargo-test: { package: kition-http, filter: a_scoped_token_opens_its_one_route_until_revoked }
 expected:
   - actual: out:cargo-test
     compare: exit

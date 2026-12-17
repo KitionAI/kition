@@ -40,9 +40,17 @@ pub struct AgentConfig {
     pub agent_dir: Option<PathBuf>,
 }
 
-/// Kition's MCP endpoint on this launch and the token it takes.
-#[derive(Debug, Clone)]
+/// Kition's MCP endpoint on this launch: its URL, the route path the
+/// gate checks, and where the per-session tokens for it are issued.
+#[derive(Clone)]
 pub struct KitionMcp {
+    pub url: String,
+    pub path: String,
+    pub tokens: kition_http::gate::ScopedTokens,
+}
+
+/// Kition's MCP endpoint and a token valid there, for one session alone.
+pub(crate) struct McpAccess {
     pub url: String,
     pub token: String,
 }
@@ -67,6 +75,8 @@ struct Inner {
     cancels: Mutex<HashMap<i64, Cancel>>,
     external: crate::external::External,
     kition_mcp: Option<KitionMcp>,
+    /// The MCP token of each session with an external agent.
+    mcp_tokens: Mutex<HashMap<i64, String>>,
     web: reqwest::Client,
 }
 
@@ -94,6 +104,7 @@ impl Agent {
                 cancels: Mutex::default(),
                 external: crate::external::External::new(config.agent_dir),
                 kition_mcp: config.kition_mcp,
+                mcp_tokens: Mutex::default(),
                 web: reqwest::Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
                     .connect_timeout(std::time::Duration::from_secs(10))
@@ -161,8 +172,23 @@ impl Agent {
         &self.inner.external
     }
 
-    pub(crate) fn kition_mcp(&self) -> Option<&KitionMcp> {
-        self.inner.kition_mcp.as_ref()
+    /// Kition's MCP endpoint with the session's own token, issued on first
+    /// use and revoked when the session is deleted. The token opens that
+    /// endpoint only (`kition_http::gate::ScopedTokens`).
+    pub(crate) fn mcp_access(&self, session_id: i64) -> Option<McpAccess> {
+        let mcp = self.inner.kition_mcp.as_ref()?;
+        let token = self
+            .inner
+            .mcp_tokens
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(session_id)
+            .or_insert_with(|| mcp.tokens.issue(http::Method::POST, &mcp.path))
+            .clone();
+        Some(McpAccess {
+            url: mcp.url.clone(),
+            token,
+        })
     }
 
     /// Registers the running turn's cancel flag; the returned guard
@@ -205,6 +231,15 @@ impl Agent {
     /// Drops what this process keeps for a deleted session: its stream
     /// revision counter and its turn lock, unless a turn still holds it.
     pub(crate) fn forget_session(&self, session_id: i64) {
+        let token = self
+            .inner
+            .mcp_tokens
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&session_id);
+        if let (Some(token), Some(mcp)) = (token, self.inner.kition_mcp.as_ref()) {
+            mcp.tokens.revoke(&token);
+        }
         self.inner
             .stream_revisions
             .lock()
@@ -452,6 +487,50 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn each_session_gets_its_own_mcp_token_until_it_is_deleted() {
+        let dirs: Vec<tempfile::TempDir> = (0..2)
+            .map(|_| tempfile::tempdir().unwrap_or_else(|error| panic!("{error}")))
+            .collect();
+        let tokens = kition_http::gate::ScopedTokens::default();
+        let agent = Agent::new(AgentConfig {
+            db: Db::open_in_memory().unwrap_or_else(|error| panic!("{error}")),
+            engine: Engine::new(dirs[0].path().to_path_buf(), None),
+            workspace_dir: dirs[1].path().to_path_buf(),
+            upload_dir: dirs[0].path().to_path_buf(),
+            policy_path: None,
+            hooks: None,
+            mcp_path: None,
+            kits: None,
+            kition_mcp: Some(KitionMcp {
+                url: "http://127.0.0.1:5/api/v1/mcp/kits".into(),
+                path: "/api/v1/mcp/kits".into(),
+                tokens: tokens.clone(),
+            }),
+            agent_dir: None,
+        });
+        let first = agent
+            .mcp_access(1)
+            .map(|access| access.token)
+            .unwrap_or_default();
+        let again = agent
+            .mcp_access(1)
+            .map(|access| access.token)
+            .unwrap_or_default();
+        let other = agent
+            .mcp_access(2)
+            .map(|access| access.token)
+            .unwrap_or_default();
+        assert_eq!(first, again);
+        assert_ne!(first, other);
+        let post = http::Method::POST;
+        assert!(tokens.allows(first.as_bytes(), &post, "/api/v1/mcp/kits"));
+        assert!(!tokens.allows(first.as_bytes(), &post, "/api/v1/agent/sessions"));
+        agent.forget_session(1);
+        assert!(!tokens.allows(first.as_bytes(), &post, "/api/v1/mcp/kits"));
+        assert!(tokens.allows(other.as_bytes(), &post, "/api/v1/mcp/kits"));
+    }
 
     #[test]
     fn reads_fields_leniently() {

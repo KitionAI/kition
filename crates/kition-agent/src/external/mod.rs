@@ -296,6 +296,10 @@ impl External {
         if let Some(terminal) = terminal {
             terminal.kill();
         }
+        // Its MCP config held the session's token, now revoked.
+        if let Some(dir) = self.dir() {
+            let _ = std::fs::remove_file(terminal::claude_config_path(dir, session_id));
+        }
         if let Some(session) = self.sessions.lock().await.remove(&session_id) {
             session.close();
         }

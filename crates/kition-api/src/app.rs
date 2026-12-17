@@ -28,6 +28,9 @@ pub struct Deps {
     pub ai: kition_ai::engine::Engine,
     /// Kits for this workspace; they stop when the runtime restarts.
     pub kits: kition_kits::KitManager,
+    /// Tokens that open one route each, for agents the person started
+    /// (`kition_http::gate::ScopedTokens`); they die with the launch.
+    pub mcp_tokens: kition_http::gate::ScopedTokens,
 }
 
 impl Deps {
@@ -108,6 +111,7 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
         workspace_id,
         upload_dir,
         workspace_dir,
+        mcp_tokens: kition_http::gate::ScopedTokens::default(),
     })
 }
 
@@ -190,7 +194,11 @@ pub fn router(deps: &Deps) -> Router {
         ));
     kition_http::guard(
         routes,
-        kition_http::gate::ApiGate::new(&deps.config.api_token, &deps.config.api_prefix),
+        kition_http::gate::ApiGate::with_scoped(
+            &deps.config.api_token,
+            &deps.config.api_prefix,
+            deps.mcp_tokens.clone(),
+        ),
         kition_http::cors::CorsPolicy::new(deps.config.allowed_origins.iter().cloned()),
     )
 }
