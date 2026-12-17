@@ -2,7 +2,7 @@ import { BotIcon as Bot } from '@kition/tessera/icons/react'
 import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentChatPanel } from '@/features/agent/components/AgentChatPanel'
-import { AgentTerminalPanel } from '@/features/agent/components/AgentTerminalPanel'
+import { AgentTerminalPanel } from '@/features/agent/public'
 
 export function WorkspaceAgentSidebar({
   panelProps, terminalProps = null, rootPath = '',

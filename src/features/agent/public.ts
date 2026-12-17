@@ -1,3 +1,5 @@
+import { lazy } from 'react'
+
 /**
  * Public entry of the agent feature for other features. Import from here,
  * never from internal modules (enforced by tooling/dependency-cruiser.cjs).
@@ -11,3 +13,8 @@ export { isTerminalAgent, sessionAgentId, useWorkspaceAgent } from './hooks/useW
 export { AgentPicker } from './components/AgentPicker'
 export { emptyAgentSessionView } from './lib/agentSessionView'
 export { readDefaultAgent, writeDefaultAgent } from './lib/agentDefault'
+
+/** An agent's own command line (Claude Code, Codex), loaded with xterm.js only when a session shows it. */
+export const AgentTerminalPanel = lazy(() =>
+  import('./components/AgentTerminalPanel').then((module) => ({ default: module.AgentTerminalPanel })),
+)
