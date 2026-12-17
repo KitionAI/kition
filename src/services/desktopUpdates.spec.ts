@@ -57,6 +57,13 @@ describe('desktopUpdates service', () => {
     expect((bridgeStub as any).UpdatesSetAutoCheck).toHaveBeenCalledWith(false)
   })
 
+  it('forwards setShareUsageStats to the bridge', async () => {
+    (bridgeStub as any).DeviceSetSharing = vi.fn(async () => {})
+    const mod = await import('./desktopUpdates')
+    await mod.setShareUsageStats(false)
+    expect((bridgeStub as any).DeviceSetSharing).toHaveBeenCalledWith(false)
+  })
+
   it('subscribeToUpdates wires the bridge event and returns a disposer', async () => {
     const off = vi.fn()
     bridgeStub.EventsOn.mockReturnValue(off)

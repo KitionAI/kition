@@ -157,6 +157,7 @@ export function createTauriBridge(
     UpdatesInstall: () => command<void>('updates_install'),
     UpdatesSetBetaChannel: (enabled: boolean) => command<void>('updates_set_beta_channel', { enabled: Boolean(enabled) }),
     UpdatesSetAutoCheck: (enabled: boolean) => command<void>('updates_set_auto_check', { enabled: Boolean(enabled) }),
+    DeviceSetSharing: (enabled: boolean) => command<void>('device_set_sharing', { enabled: Boolean(enabled) }),
     ProxyGet: () => command('proxy_get'),
     ProxySave: (payload: unknown) => command('proxy_save', { payload: payload ?? null }),
     ProxyTest: (payload?: unknown) => command('proxy_test', { payload: payload ?? null }),

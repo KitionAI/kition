@@ -6,7 +6,7 @@ import {
   dispatchSessionStarted,
   ensureNotificationPolicyLoaded,
 } from '@/services/desktopNotifications'
-import { setAutoCheckUpdates, setBetaChannel } from '@/services/desktopUpdates'
+import { setAutoCheckUpdates, setBetaChannel, setShareUsageStats } from '@/services/desktopUpdates'
 import { isDesktopRuntime } from '@/services/desktop'
 import type { DesktopSettingsState } from '@/types/desktopSettings'
 import { setCurrentLocale } from '@/i18n'
@@ -28,6 +28,7 @@ export function App() {
         setCurrentLocale(settings.general.language)
         void setBetaChannel(settings.general.updateBetaChannel === true)
         void setAutoCheckUpdates(settings.general.autoCheckUpdates !== false)
+        void setShareUsageStats(settings.general.shareUsageStats !== false)
       }
     })
 
@@ -52,6 +53,7 @@ export function App() {
       }
 
       setCurrentLocale(settings.general.language)
+      void setShareUsageStats(settings.general.shareUsageStats !== false)
     })
 
     return () => {

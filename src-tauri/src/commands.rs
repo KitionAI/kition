@@ -864,6 +864,12 @@ pub fn updates_set_auto_check(updates: State<'_, UpdateManager>, enabled: bool) 
     updates.set_auto_check(enabled);
 }
 
+/// Whether update checks and sign-in may carry the anonymous install id.
+#[tauri::command]
+pub fn device_set_sharing(enabled: bool) {
+    kition_desktop::device::set_sharing(enabled);
+}
+
 // --- Proxy --------------------------------------------------------------
 
 #[tauri::command]

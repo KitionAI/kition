@@ -458,6 +458,9 @@ impl PortalAuth {
         if !access_token.trim().is_empty() {
             request = request.header("Authorization", format!("Bearer {}", access_token.trim()));
         }
+        if let Some(device) = crate::device::id() {
+            request = request.header(crate::device::HEADER, device);
+        }
         let response = request.send().await.map_err(|_| {
             "Failed to reach Portal; please check your network and try again.".to_owned()
         })?;

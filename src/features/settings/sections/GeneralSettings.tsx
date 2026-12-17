@@ -21,6 +21,7 @@ const generalToggleFields: ReadonlyArray<{ field: GeneralToggleField; titleKey: 
   { field: 'restoreWorkspaceOnLaunch', titleKey: 'general.restoreWorkspaceOnLaunch' },
   { field: 'confirmBeforeQuit', titleKey: 'general.confirmBeforeQuit' },
   { field: 'autoCheckUpdates', titleKey: 'general.autoCheckUpdates' },
+  { field: 'shareUsageStats', titleKey: 'general.shareUsageStats', descriptionKey: 'general.shareUsageStatsDescription' },
 ]
 
 export function GeneralSettings() {

@@ -131,6 +131,7 @@ describe('createTauriBridge', () => {
     await bridge.ReadSecureValue('token')
     await bridge.DeleteSecureValue('token')
     await bridge.UpdatesSetAutoCheck(false)
+    await bridge.DeviceSetSharing(false)
     await bridge.ProxyTest()
     expect(call.mock.calls).toEqual([
       ['open_external_url', { url: 'https://kition.ai' }],
@@ -141,6 +142,7 @@ describe('createTauriBridge', () => {
       ['read_secure_value', { key: 'token' }],
       ['delete_secure_value', { key: 'token' }],
       ['updates_set_auto_check', { enabled: false }],
+      ['device_set_sharing', { enabled: false }],
       ['proxy_test', { payload: null }],
     ])
   })

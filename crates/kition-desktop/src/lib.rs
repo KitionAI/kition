@@ -3,6 +3,7 @@
 
 mod body;
 pub mod bootstrap;
+pub mod device;
 pub mod discover;
 pub mod hooks;
 pub mod notifications;

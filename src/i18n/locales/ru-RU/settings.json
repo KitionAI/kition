@@ -306,6 +306,8 @@
     "restoreWorkspaceOnLaunch": "Восстанавливать рабочее пространство при запуске",
     "confirmBeforeQuit": "Подтверждать перед выходом",
     "autoCheckUpdates": "Автопроверка обновлений",
+    "shareUsageStats": "Отправлять анонимную статистику использования",
+    "shareUsageStatsDescription": "Проверка обновлений и вход передают анонимный ID этого компьютера, чтобы считать активные установки. По нему нельзя определить ваше оборудование.",
     "sampleDataSection": "Пример данных",
     "sampleDataDescription": "Import the sample project, ready-made tables and guides into Getting Started.",
     "onboardingGuides": "Sample projects and guides",

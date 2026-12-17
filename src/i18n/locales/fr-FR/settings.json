@@ -300,6 +300,8 @@
     "restoreWorkspaceOnLaunch": "Restaurer l'espace de travail au démarrage",
     "confirmBeforeQuit": "Confirmer avant de quitter",
     "autoCheckUpdates": "Vérifier automatiquement les mises à jour",
+    "shareUsageStats": "Partager des statistiques d'utilisation anonymes",
+    "shareUsageStatsDescription": "Les vérifications de mise à jour et la connexion incluent un identifiant anonyme de cet ordinateur, pour compter les installations actives. Il ne permet pas de remonter à votre matériel.",
     "sampleDataSection": "Données d'exemple",
     "sampleDataDescription": "Import the sample project, ready-made tables and guides into Getting Started.",
     "onboardingGuides": "Sample projects and guides",

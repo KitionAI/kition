@@ -411,6 +411,7 @@ pub fn run() {
             commands::updates_install,
             commands::updates_set_beta_channel,
             commands::updates_set_auto_check,
+            commands::device_set_sharing,
             commands::proxy_get,
             commands::proxy_save,
             commands::proxy_test,

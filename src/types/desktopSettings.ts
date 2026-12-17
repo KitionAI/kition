@@ -37,6 +37,8 @@ interface DesktopGeneralSettings {
   confirmBeforeQuit: boolean
   autoCheckUpdates: boolean
   updateBetaChannel: boolean
+  /** Update checks and sign-in carry an anonymous install id. */
+  shareUsageStats: boolean
   debug: boolean
 }
 

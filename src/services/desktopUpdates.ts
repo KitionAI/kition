@@ -21,6 +21,7 @@ type Bridge = {
   UpdatesInstall?: () => Promise<void>
   UpdatesSetBetaChannel?: (enabled: boolean) => Promise<void>
   UpdatesSetAutoCheck?: (enabled: boolean) => Promise<void>
+  DeviceSetSharing?: (enabled: boolean) => Promise<void>
   EventsOn?: (name: string, cb: (s: UpdateState) => void) => () => void
   updatesEvent?: string
 }
@@ -53,6 +54,11 @@ export async function setBetaChannel(enabled: boolean): Promise<void> {
 
 export async function setAutoCheckUpdates(enabled: boolean): Promise<void> {
   await bridge()?.UpdatesSetAutoCheck?.(enabled)
+}
+
+/** Whether update checks and sign-in may carry the anonymous install id. */
+export async function setShareUsageStats(enabled: boolean): Promise<void> {
+  await bridge()?.DeviceSetSharing?.(enabled)
 }
 
 export function subscribeToUpdates(cb: (state: UpdateState) => void): () => void {

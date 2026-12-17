@@ -1,4 +1,6 @@
-//! Signed in-app updates from GitHub Releases. The renderer sees the same
+//! Signed in-app updates. The manifest comes from kition.ai, which serves
+//! the one published on GitHub Releases; when kition.ai cannot be reached,
+//! from GitHub itself. The renderer sees the same
 //! state machine as before: idle, checking, available, downloading,
 //! downloaded, up-to-date, unsupported, or error.
 
@@ -12,10 +14,14 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 pub const UPDATES_EVENT: &str = "desktop:updates:state";
-const STABLE_ENDPOINT: &str =
-    "https://github.com/KitionAI/kition/releases/latest/download/latest.json";
-const BETA_ENDPOINT: &str =
-    "https://github.com/KitionAI/kition/releases/download/updater-beta/latest.json";
+const STABLE_ENDPOINTS: [&str; 2] = [
+    "https://kition.ai/api/desktop/update/stable/latest.json?target={{target}}&arch={{arch}}&version={{current_version}}",
+    "https://github.com/KitionAI/kition/releases/latest/download/latest.json",
+];
+const BETA_ENDPOINTS: [&str; 2] = [
+    "https://kition.ai/api/desktop/update/beta/latest.json?target={{target}}&arch={{arch}}&version={{current_version}}",
+    "https://github.com/KitionAI/kition/releases/download/updater-beta/latest.json",
+];
 const PROGRESS_THROTTLE: Duration = Duration::from_millis(250);
 const FIRST_CHECK_DELAY: Duration = Duration::from_secs(30);
 const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
@@ -156,34 +162,16 @@ impl UpdateManager {
             return self.state();
         }
         self.set(app, json!({ "phase": "checking" }));
-        let endpoint = if self.beta.load(Ordering::Relaxed) {
-            BETA_ENDPOINT
+        let [kition, github] = if self.beta.load(Ordering::Relaxed) {
+            BETA_ENDPOINTS
         } else {
-            STABLE_ENDPOINT
+            STABLE_ENDPOINTS
         };
-        let result = async {
-            let endpoint = url::Url::parse(endpoint).map_err(|error| error.to_string())?;
-            let mut builder = app
-                .updater_builder()
-                .pubkey(pubkey())
-                .endpoints(vec![endpoint])
-                .map_err(|error| error.to_string())?;
-            if let Some(proxy) = self
-                .proxy
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone()
-            {
-                builder = builder.proxy(proxy);
-            }
-            builder
-                .build()
-                .map_err(|error| error.to_string())?
-                .check()
-                .await
-                .map_err(|error| error.to_string())
-        }
-        .await;
+        // The anonymous install id goes to kition.ai only, never to GitHub.
+        let result = match self.fetch(app, kition, kition_desktop::device::id()).await {
+            Ok(found) => Ok(found),
+            Err(_) => self.fetch(app, github, None).await,
+        };
         match result {
             Ok(Some(update)) => {
                 let next = json!({
@@ -202,6 +190,39 @@ impl UpdateManager {
             Err(message) => self.set_error(app, message),
         }
         self.state()
+    }
+
+    async fn fetch<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        endpoint: &str,
+        device: Option<String>,
+    ) -> Result<Option<Update>, String> {
+        let endpoint = url::Url::parse(endpoint).map_err(|error| error.to_string())?;
+        let mut builder = app
+            .updater_builder()
+            .pubkey(pubkey())
+            .endpoints(vec![endpoint])
+            .map_err(|error| error.to_string())?;
+        if let Some(device) = device {
+            builder = builder
+                .header(kition_desktop::device::HEADER, device)
+                .map_err(|error| error.to_string())?;
+        }
+        if let Some(proxy) = self
+            .proxy
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+        {
+            builder = builder.proxy(proxy);
+        }
+        builder
+            .build()
+            .map_err(|error| error.to_string())?
+            .check()
+            .await
+            .map_err(|error| error.to_string())
     }
 
     pub async fn download<R: Runtime>(&self, app: &AppHandle<R>) -> Result<(), String> {

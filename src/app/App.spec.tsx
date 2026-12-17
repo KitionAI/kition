@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   isDesktopRuntime: vi.fn().mockReturnValue(false),
   setAutoCheckUpdates: vi.fn().mockResolvedValue(undefined),
   setBetaChannel: vi.fn().mockResolvedValue(undefined),
+  setShareUsageStats: vi.fn().mockResolvedValue(undefined),
   setCurrentLocale: vi.fn(),
   subscribeDesktopSettingsUpdated: vi.fn().mockReturnValue(() => {}),
 }))
@@ -34,6 +35,7 @@ vi.mock('@/services/desktopNotifications', () => ({
 vi.mock('@/services/desktopUpdates', () => ({
   setAutoCheckUpdates: mocks.setAutoCheckUpdates,
   setBetaChannel: mocks.setBetaChannel,
+  setShareUsageStats: mocks.setShareUsageStats,
 }))
 vi.mock('@/services/desktop', () => ({
   isDesktopRuntime: mocks.isDesktopRuntime,
@@ -56,6 +58,7 @@ beforeEach(() => {
   mocks.isDesktopRuntime.mockReturnValue(false)
   mocks.setAutoCheckUpdates.mockResolvedValue(undefined)
   mocks.setBetaChannel.mockResolvedValue(undefined)
+  mocks.setShareUsageStats.mockResolvedValue(undefined)
   mocks.subscribeDesktopSettingsUpdated.mockReturnValue(() => {})
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -99,5 +102,14 @@ describe('App desktop-only lifecycle', () => {
 
     window.dispatchEvent(new Event('beforeunload'))
     expect(mocks.dispatchOnQuit).toHaveBeenCalledTimes(1)
+  })
+
+  it('tells the desktop whether usage statistics may be shared, at launch and after each save', async () => {
+    await renderApp()
+    expect(mocks.setShareUsageStats).toHaveBeenCalledWith(true)
+
+    const onSaved = mocks.subscribeDesktopSettingsUpdated.mock.calls[0][0]
+    act(() => onSaved({ general: { theme: 'dark', language: 'en-US', shareUsageStats: false } }))
+    expect(mocks.setShareUsageStats).toHaveBeenLastCalledWith(false)
   })
 })

@@ -300,6 +300,8 @@
     "restoreWorkspaceOnLaunch": "启动时恢复工作区",
     "confirmBeforeQuit": "退出前二次确认",
     "autoCheckUpdates": "自动检查更新",
+    "shareUsageStats": "共享匿名使用统计",
+    "shareUsageStatsDescription": "检查更新和登录时附带这台电脑的匿名 ID，用于统计活跃安装数；无法据此反查你的硬件。",
     "sampleDataSection": "示例数据",
     "sampleDataDescription": "将示例项目、现成的表格和指南导入到 Getting Started。",
     "onboardingGuides": "示例项目与指南",

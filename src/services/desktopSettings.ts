@@ -237,6 +237,7 @@ export function createDefaultDesktopSettings(): DesktopSettingsState {
       confirmBeforeQuit: true,
       autoCheckUpdates: true,
       updateBetaChannel: false,
+      shareUsageStats: true,
       debug: false,
     },
     display: createDefaultDesktopDisplaySettings(),

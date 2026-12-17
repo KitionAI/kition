@@ -300,6 +300,8 @@
     "restoreWorkspaceOnLaunch": "Restaurar el espacio de trabajo al iniciar",
     "confirmBeforeQuit": "Confirmar antes de salir",
     "autoCheckUpdates": "Buscar actualizaciones automáticamente",
+    "shareUsageStats": "Compartir estadísticas de uso anónimas",
+    "shareUsageStatsDescription": "Las comprobaciones de actualizaciones y el inicio de sesión incluyen un ID anónimo de este equipo para contar las instalaciones activas. No permite identificar tu hardware.",
     "sampleDataSection": "Datos de ejemplo",
     "sampleDataDescription": "Import the sample project, ready-made tables and guides into Getting Started.",
     "onboardingGuides": "Sample projects and guides",
