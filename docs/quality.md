@@ -55,6 +55,14 @@ The full checks and tests run on GitHub, in the repository's CI run
 (`.github/workflows/ci.yml`) on every push to `main` and every pull request. Watch the run of
 your push: a task whose commit fails it is not done until a fix is pushed and passes.
 
+CI also tests the kits Kition pins: its job "Pinned kits through their headless executables
+(linux-x64)" fetches the executables `kits/kits.lock.json` pins and runs the tests that open real
+kit files (`sdk_kits` in `kition-kits`, `mcp_routes` in `kition-kits-http`) with
+`KITION_REQUIRE_KITS=1`, so a kit they do not find fails instead of being skipped. On your machine
+they skip such a kit unless you set the variable (`docs/kits.md`, section 4b). A test that fails
+because of a defect in a released kit runs in that job as its own step, named after the defect,
+which passes only while the test fails with that defect's message; the step says when to delete it.
+
 No case runner runs the cases: a gating test is the test its case's steps name, and the full
 checks run it. To run one alone, run its step: `cargo test -p <package> --test <test> <filter>`
 for a `cargo-test` step, or the `cmd` of an `exec` step. To check

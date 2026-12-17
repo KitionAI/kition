@@ -154,3 +154,82 @@ jobs:
 
       - name: Test the runtime and desktop shell
         run: cargo test --workspace --no-fail-fast
+
+  # The tests that open real kit files skip a kit whose executable they do not find, and no other
+  # job has one. This job fetches the headless executables kits/kits.lock.json pins (checked against
+  # their integrity and size) and the editor packages (whose check catalogues the Design test
+  # compares), and KITION_REQUIRE_KITS=1 turns every skip into a failure.
+  kit-tests:
+    name: Pinned kits through their headless executables (linux-x64)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    env:
+      KITION_REQUIRE_KITS: '1'
+      KIT_PLATFORM: linux-x64
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+
+      - name: Cache the pinned kit packages
+        id: kit-packages
+        uses: actions/cache@v6
+        with:
+          path: |
+            public/kits
+            ${{ runner.temp }}/kits-headless
+          key: kit-packages-${{ env.KIT_PLATFORM }}-${{ hashFiles('kits/kits.lock.json') }}
+
+      - name: Fetch the pinned kit packages
+        if: steps.kit-packages.outputs.cache-hit != 'true'
+        run: node scripts/fetch-kits.mjs --headless "$RUNNER_TEMP/kits-headless" --platform "$KIT_PLATFORM"
+
+      - name: The cached editor packages are the pinned ones
+        if: steps.kit-packages.outputs.cache-hit == 'true'
+        run: node scripts/fetch-kits.mjs --check
+
+      - name: Name every kit's executable
+        run: |
+          set -euo pipefail
+          for dir in "$RUNNER_TEMP"/kits-headless/*-"$KIT_PLATFORM"; do
+            kit="$(basename "$dir" "-$KIT_PLATFORM")"
+            test -x "$dir/kition-$kit"
+            echo "KITION_KIT_${kit^^}_BINARY=$dir/kition-$kit" | tee -a "$GITHUB_ENV"
+          done
+
+      - name: Build the kit tests
+        run: cargo test -p kition-kits -p kition-kits-http --test sdk_kits --test mcp_routes --no-run
+
+      - name: Test the pinned kits
+        run: >-
+          cargo test -p kition-kits -p kition-kits-http --test sdk_kits --test mcp_routes --no-fail-fast --
+          --nocapture --skip the_agent_checks_previews_and_exports_a_design
+
+      # A known defect of the pinned Design, which kition-design fixes: its check names a target that
+      # its own inspect cannot preview (`target.part` is refused). The test runs unchanged and must
+      # fail with exactly that refusal. When it passes, the lock pins a Design with the fix: this step
+      # fails and says so; then delete it and the --skip of the step above.
+      - name: 'Known failure until Design is re-pinned: Design cannot preview its own check''s target'
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/design-preview.log"
+          if cargo test -p kition-kits --test sdk_kits -- --exact the_agent_checks_previews_and_exports_a_design --nocapture 2>&1 | tee "$log"; then
+            echo "::error title=Remove the Design exception::the_agent_checks_previews_and_exports_a_design passes with the pinned Design; delete this step and the --skip in 'Test the pinned kits'"
+            exit 1
+          fi
+          if grep -q "is not a view Design's render command" "$log"; then
+            echo "::warning title=Known Design defect::the_agent_checks_previews_and_exports_a_design fails as expected: the pinned Design cannot preview its own check's target (target.part); fixed in kition-design, removed with the next Design pin"
+          else
+            echo "::error title=Design test failed for another reason::the_agent_checks_previews_and_exports_a_design failed, but not with the known target.part refusal"
+            exit 1
+          fi

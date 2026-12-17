@@ -7,6 +7,7 @@
 //   ... --lock <file>                             read another lock file
 //   ... --kits-dir <dir>                          put the editor packages into <dir> instead of public/kits
 //   ... --headless <dir>                          also fetch each pin's platform packages into <dir>/<kit>-<platform>
+//   ... --platform <platform>                     with --headless, only that platform's packages (linux-x64, ...)
 //
 // A pin's editor package (`<scope>/<kit>`: the pin's `scope`, scripts/lib/kitNpm.mjs) is downloaded
 // from the first registry that serves it with the pinned integrity and size
@@ -14,7 +15,8 @@
 // <scope>:registry; npm_config_registry or ~/.npmrc's registry; npmjs.org; npmmirror.com); its
 // <kit>-ui folder replaces public/kits/<kit>-ui. `--headless` downloads the headless package of
 // each platform the pin names, checked the same way, and unpacks it (kit.json and the executable);
-// the app ships none of them today.
+// the app ships none of them today. `--platform` limits `--headless` to one platform, which every
+// pin must name; CI fetches the runner's own (.github/workflows/ci.yml, "Kit tests").
 //
 // A fetched package gets a stamp (.kition-package.json) with what it was fetched by. A package
 // without it, or with another one (a local build by scripts/build-kit-ui.sh, or another package), is
@@ -27,18 +29,25 @@ import { fetchHeadlessPackages, fetchKitPackage, kitPackageProblem, pinnedPackag
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const args = process.argv.slice(2)
-/** The value after `flag`, resolved from the working directory, or `fallback`. */
-function option(flag, fallback) {
+/** The value after `flag`, or `fallback`. */
+function value(flag, fallback, what) {
   const at = args.indexOf(flag)
   if (at < 0) return fallback
-  if (!args[at + 1] || args[at + 1].startsWith('--')) throw new Error(`${flag} needs a path`)
-  return path.resolve(args[at + 1])
+  if (!args[at + 1] || args[at + 1].startsWith('--')) throw new Error(`${flag} needs ${what}`)
+  return args[at + 1]
+}
+/** The path after `flag`, resolved from the working directory, or `fallback`. */
+function option(flag, fallback) {
+  const given = value(flag, null, 'a path')
+  return given === null ? fallback : path.resolve(given)
 }
 
 async function main() {
   const lock = readKitLockFile(option('--lock', path.join(repoRoot, 'kits', 'kits.lock.json')))
   const kitsDir = option('--kits-dir', path.join(repoRoot, 'public', 'kits'))
   const headlessDir = option('--headless', null)
+  const platform = value('--platform', null, 'a platform')
+  if (platform && !headlessDir) throw new Error('--platform needs --headless')
   const list = configuredRegistries()
   const checkOnly = args.includes('--check')
   const keepLocal = process.env.KITION_KEEP_LOCAL_KITS === '1'
@@ -57,8 +66,14 @@ async function main() {
       console.log(`fetched ${kit} ${pinned.version} (${pinnedPackage(kit, pinned)}) from ${from}`)
     }
     if (headlessDir && !checkOnly) {
-      for (const [platform, from] of Object.entries(await fetchHeadlessPackages(kit, pinned, headlessDir, list))) {
-        console.log(`fetched ${kit} ${pinned.version} for ${platform} into ${path.join(headlessDir, `${kit}-${platform}`)} from ${from}`)
+      let platforms = pinned.platforms
+      if (platform) {
+        if (!pinned.platforms[platform]) throw new Error(`${kit} ${pinned.version}: the lock pins no ${platform} package`)
+        platforms = { [platform]: pinned.platforms[platform] }
+      }
+      const fetched = await fetchHeadlessPackages(kit, { ...pinned, platforms }, headlessDir, list)
+      for (const [name, from] of Object.entries(fetched)) {
+        console.log(`fetched ${kit} ${pinned.version} for ${name} into ${path.join(headlessDir, `${kit}-${name}`)} from ${from}`)
       }
     }
   }

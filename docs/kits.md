@@ -1108,8 +1108,18 @@ is npm's `dist.integrity` (SHA-512 of the tarball).
   another lock, `--kits-dir <dir>` puts the editors elsewhere, and
   `--headless <dir>` also downloads every platform package a pin names,
   checked by integrity, size, name, platform and commit, into
-  `<dir>/<kit>-<platform>/` (the app ships no headless executable yet). A lock
-  entry that is not such a pin is refused, naming what to pin.
+  `<dir>/<kit>-<platform>/` (the app ships no headless executable yet);
+  `--platform <platform>` limits it to one platform, which every pin must name.
+  A lock entry that is not such a pin is refused, naming what to pin.
+- **Testing the pins**: CI's job "Pinned kits through their headless
+  executables (linux-x64)" fetches the pinned packages with
+  `--headless <dir> --platform linux-x64` (cached by the lock file's hash),
+  sets `KITION_KIT_<KIT>_BINARY` for each kit, and runs
+  `cargo test -p kition-kits -p kition-kits-http --test sdk_kits --test mcp_routes`
+  with `KITION_REQUIRE_KITS=1`, under which a kit whose executable is not found
+  fails the test instead of skipping it. A new pin whose kit cannot read a
+  fixture or refuses a command the tests send turns CI red. Without the
+  variable, a developer's run skips the kits it does not find, as before.
 - **Releasing**: Kition's release workflow (a public repository, so its CI is
   free) fetches the packages, checks every engine against the contract
   (`pnpm check:kit-modules`), runs the kit e2e specs in its sweep, and fetches

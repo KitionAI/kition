@@ -124,6 +124,11 @@ async fn calls_a_real_kit_and_returns_its_preview() {
         let manifest = kition_kits::definitions::manifest_beside(&binary)?;
         Some((binary, KitDefinition::from_manifest_text(&manifest).ok()?))
     }) else {
+        // CI fetches the pinned kits and sets KITION_REQUIRE_KITS=1 (.github/workflows/ci.yml).
+        assert!(
+            std::env::var_os("KITION_REQUIRE_KITS").is_none_or(|value| value != "1"),
+            "kit.vector: no executable with a kit.json beside it (KITION_REQUIRE_KITS=1)"
+        );
         eprintln!("skipped: build kition-vector (cargo build -p kition-vector in its repository)");
         return;
     };

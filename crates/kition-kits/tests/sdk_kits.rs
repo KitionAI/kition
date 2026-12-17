@@ -9,6 +9,8 @@
 //! in the sibling kit checkout (`../kition-<kit>/target/debug/kition-<kit>`). Otherwise it is skipped,
 //! and so is a sibling build older than its fixture: the fixture changed with the kit Kition pins,
 //! and a build from before may not read it.
+//! With `KITION_REQUIRE_KITS=1` a kit that is not found, or only as such an older build, fails the
+//! test instead: CI sets it after fetching the pinned kits' executables (`.github/workflows/ci.yml`).
 
 use std::path::{Path, PathBuf};
 
@@ -145,6 +147,12 @@ enum Executable {
     Stale(PathBuf),
 }
 
+/// Skips what the test cannot run without a kit's executable, or fails when `KITION_REQUIRE_KITS=1`.
+fn skip(message: String) {
+    assert!(std::env::var_os("KITION_REQUIRE_KITS").is_none_or(|value| value != "1"), "{message} (KITION_REQUIRE_KITS=1)");
+    eprintln!("skipped {message}");
+}
+
 /// `KITION_KIT_<NAME>_BINARY` for `kit.<name>`.
 fn variable(id: &str) -> String {
     let (prefix, suffix) = kition_kits::definitions::EXECUTABLE_VARIABLE;
@@ -200,22 +208,22 @@ async fn the_agent_edits_files_of_every_sdk_kit_through_its_headless_executable(
         let executable = match binary(case.kit, &fixture) {
             Executable::Found(executable) => executable,
             Executable::Missing => {
-                eprintln!(
-                    "skipped {}: build it (cargo build -p kition-{} in its repository) or set {}",
+                skip(format!(
+                    "{}: build it (cargo build -p kition-{} in its repository) or set {}",
                     case.kit,
                     case.kit.trim_start_matches("kit."),
                     variable(case.kit)
-                );
+                ));
                 continue;
             }
             Executable::Stale(executable) => {
-                eprintln!(
-                    "skipped {}: {} is older than its fixture; rebuild it (cargo build -p kition-{}) or set {}",
+                skip(format!(
+                    "{}: {} is older than its fixture; rebuild it (cargo build -p kition-{}) or set {}",
                     case.kit,
                     executable.display(),
                     case.kit.trim_start_matches("kit."),
                     variable(case.kit)
-                );
+                ));
                 continue;
             }
         };
@@ -294,7 +302,7 @@ async fn the_agent_checks_previews_and_exports_a_design() {
     let executable = match binary("kit.design", &fixture) {
         Executable::Found(executable) => executable,
         Executable::Missing | Executable::Stale(_) => {
-            eprintln!("skipped kit.design: build kition-design (cargo build -p kition-design in kition-design) or set {}", variable("kit.design"));
+            skip(format!("kit.design: build kition-design (cargo build -p kition-design in kition-design) or set {}", variable("kit.design")));
             return;
         }
     };
@@ -409,7 +417,7 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
     let executable = match binary("kit.design", &fixture) {
         Executable::Found(executable) => executable,
         Executable::Missing | Executable::Stale(_) => {
-            eprintln!("skipped kit.design: build kition-design (cargo build -p kition-design in kition-design) or set {}", variable("kit.design"));
+            skip(format!("kit.design: build kition-design (cargo build -p kition-design in kition-design) or set {}", variable("kit.design")));
             return;
         }
     };
@@ -513,7 +521,7 @@ async fn the_agent_reads_the_libraries_a_design_links() {
     let executable = match binary("kit.design", &fixtures.join("App.kdesign")) {
         Executable::Found(executable) => executable,
         Executable::Missing | Executable::Stale(_) => {
-            eprintln!("skipped kit.design: build kition-design (cargo build -p kition-design in kition-design) or set {}", variable("kit.design"));
+            skip(format!("kit.design: build kition-design (cargo build -p kition-design in kition-design) or set {}", variable("kit.design")));
             return;
         }
     };
