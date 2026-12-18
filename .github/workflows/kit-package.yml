@@ -492,7 +492,11 @@ jobs:
       # scarce); its handshake below runs the Intel executable under Rosetta.
       - name: Rosetta for the Intel executable
         if: runner.os == 'macOS' && matrix.platform == 'darwin-x64'
-        run: /usr/sbin/softwareupdate --install-rosetta --agree-to-license || /usr/bin/arch -x86_64 /usr/bin/true
+        # Rosetta translates the whole executable on its first launch (17-20 s and more on a fresh
+        # VM, 2026-12-18), so the handshake waits up to 2 minutes here; everywhere else it stays 20 s.
+        run: |
+          /usr/sbin/softwareupdate --install-rosetta --agree-to-license || /usr/bin/arch -x86_64 /usr/bin/true
+          echo "KIT_HANDSHAKE_TIMEOUT_MS=120000" >> "$GITHUB_ENV"
 
       - name: Check the executable and write its package
         if: needs.plan.outputs.prebuilt_run == ''
