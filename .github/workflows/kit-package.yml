@@ -448,7 +448,7 @@ jobs:
       - name: Restore the kit's fonts
         id: fonts-cache
         if: needs.plan.outputs.prebuilt_run == '' && hashFiles(format('kition-{0}/tools/scripts/fetch-fonts.sh', inputs.kit)) != ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: fonts-${{ inputs.kit }}
           key: kit-fonts-v1-${{ inputs.kit }}-${{ hashFiles(format('kition-{0}/tools/scripts/fetch-fonts.sh', inputs.kit)) }}
@@ -467,7 +467,7 @@ jobs:
       # Saved right away, so a later failure of the run still keeps them.
       - name: Save the kit's fonts
         if: steps.fonts-cache.outcome == 'success' && steps.fonts-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: fonts-${{ inputs.kit }}
           key: kit-fonts-v1-${{ inputs.kit }}-${{ hashFiles(format('kition-{0}/tools/scripts/fetch-fonts.sh', inputs.kit)) }}
