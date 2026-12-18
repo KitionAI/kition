@@ -213,23 +213,4 @@ jobs:
       - name: Test the pinned kits
         run: >-
           cargo test -p kition-kits -p kition-kits-http --test sdk_kits --test mcp_routes --no-fail-fast --
-          --nocapture --skip the_agent_checks_previews_and_exports_a_design
-
-      # A known defect of the pinned Design, which kition-design fixes: its check names a target that
-      # its own inspect cannot preview (`target.part` is refused). The test runs unchanged and must
-      # fail with exactly that refusal. When it passes, the lock pins a Design with the fix: this step
-      # fails and says so; then delete it and the --skip of the step above.
-      - name: 'Known failure until Design is re-pinned: Design cannot preview its own check''s target'
-        run: |
-          set -uo pipefail
-          log="$RUNNER_TEMP/design-preview.log"
-          if cargo test -p kition-kits --test sdk_kits -- --exact the_agent_checks_previews_and_exports_a_design --nocapture 2>&1 | tee "$log"; then
-            echo "::error title=Remove the Design exception::the_agent_checks_previews_and_exports_a_design passes with the pinned Design; delete this step and the --skip in 'Test the pinned kits'"
-            exit 1
-          fi
-          if grep -q "is not a view Design's render command" "$log"; then
-            echo "::warning title=Known Design defect::the_agent_checks_previews_and_exports_a_design fails as expected: the pinned Design cannot preview its own check's target (target.part); fixed in kition-design, removed with the next Design pin"
-          else
-            echo "::error title=Design test failed for another reason::the_agent_checks_previews_and_exports_a_design failed, but not with the known target.part refusal"
-            exit 1
-          fi
+          --nocapture
