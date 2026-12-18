@@ -346,103 +346,103 @@
   },
   "templateLibrary": {
     "categories": {
-      "all": "All",
-      "work": "Work",
-      "planning": "Planning",
-      "personal": "Personal",
-      "workspace": "Workspace"
+      "all": "Todos",
+      "work": "Trabalho",
+      "planning": "Planejamento",
+      "personal": "Pessoal",
+      "workspace": "Espaço de trabalho"
     },
     "blank": {
-      "title": "Blank document",
-      "description": "Start with an empty page and build your own structure."
+      "title": "Documento em branco",
+      "description": "Comece com uma página vazia e crie sua própria estrutura."
     },
-    "workspaceTemplateDescription": "Personal template from {{path}}",
-    "loadingWorkspaceTemplates": "Loading workspace templates...",
-    "templateCount": "{{count}} templates available",
-    "noMatches": "No templates found",
-    "noMatchesHint": "Try another search or category.",
-    "loadFailed": "This workspace template could not be loaded.",
-    "createFailed": "The document could not be created.",
+    "workspaceTemplateDescription": "Modelo pessoal de {{path}}",
+    "loadingWorkspaceTemplates": "Carregando modelos do espaço de trabalho...",
+    "templateCount": "{{count}} modelos disponíveis",
+    "noMatches": "Nenhum modelo encontrado",
+    "noMatchesHint": "Tente outra pesquisa ou categoria.",
+    "loadFailed": "Não foi possível carregar este modelo do espaço de trabalho.",
+    "createFailed": "Não foi possível criar o documento.",
     "templates": {
       "projectBrief": {
-        "title": "Project brief",
-        "description": "Define goals, scope, owners, and milestones before work begins."
+        "title": "Briefing de projeto",
+        "description": "Defina objetivos, escopo, responsáveis e marcos antes de o trabalho começar."
       },
       "meetingNotes": {
-        "title": "Meeting notes",
-        "description": "Capture the agenda, decisions, discussion notes, and action items."
+        "title": "Notas de reunião",
+        "description": "Registre a pauta, as decisões, as notas da discussão e os itens de ação."
       },
       "taskTracker": {
-        "title": "Task tracker",
-        "description": "Keep tasks, owners, priorities, due dates, and status in one view."
+        "title": "Controle de tarefas",
+        "description": "Mantenha tarefas, responsáveis, prioridades, prazos e status em uma única visualização."
       },
       "weeklyPlan": {
-        "title": "Weekly plan",
-        "description": "Set weekly outcomes, schedule focused work, and surface blockers."
+        "title": "Plano semanal",
+        "description": "Defina os resultados da semana, agende o trabalho focado e destaque os bloqueios."
       },
       "productLaunch": {
-        "title": "Product launch plan",
-        "description": "Coordinate launch readiness, workstreams, deadlines, and success measures."
+        "title": "Plano de lançamento de produto",
+        "description": "Coordene a preparação do lançamento, as frentes de trabalho, os prazos e as métricas de sucesso."
       },
       "clientBrief": {
-        "title": "Client brief",
-        "description": "Organize account goals, stakeholders, opportunities, risks, and next actions."
+        "title": "Briefing do cliente",
+        "description": "Organize os objetivos da conta, as partes interessadas, as oportunidades, os riscos e as próximas ações."
       },
       "researchNotes": {
-        "title": "Research notes",
-        "description": "Collect sources, evidence, findings, open questions, and a final synthesis."
+        "title": "Notas de pesquisa",
+        "description": "Reúna fontes, evidências, descobertas, perguntas em aberto e uma síntese final."
       },
       "weeklyReview": {
-        "title": "Weekly review",
-        "description": "Reflect on wins, lessons, goal progress, and priorities for the next week."
+        "title": "Revisão semanal",
+        "description": "Reflita sobre conquistas, aprendizados, progresso das metas e prioridades da próxima semana."
       },
       "teamDailyReport": {
-        "title": "Team daily report",
-        "description": "Share completed work, active priorities, blockers, and tomorrow's plan."
+        "title": "Relatório diário da equipe",
+        "description": "Compartilhe o trabalho concluído, as prioridades em andamento, os bloqueios e o plano de amanhã."
       },
       "personalDailyReport": {
-        "title": "Personal daily report",
-        "description": "Record one main outcome, completed tasks, notes, and the next day's priorities."
+        "title": "Relatório diário pessoal",
+        "description": "Registre um resultado principal, as tarefas concluídas, notas e as prioridades do dia seguinte."
       },
       "brainstormingSession": {
-        "title": "Brainstorming session",
-        "description": "Collect ideas, compare value and effort, and turn promising directions into experiments."
+        "title": "Sessão de brainstorming",
+        "description": "Reúna ideias, compare valor e esforço e transforme as direções promissoras em experimentos."
       },
       "quarterlyBusinessReview": {
-        "title": "Quarterly business review",
-        "description": "Review performance metrics, lessons, risks, and priorities for the next quarter."
+        "title": "Revisão trimestral de negócios",
+        "description": "Analise as métricas de desempenho, os aprendizados, os riscos e as prioridades do próximo trimestre."
       },
       "meetingActionTracker": {
-        "title": "Meeting action tracker",
-        "description": "Turn decisions into owned actions with deadlines, priorities, and follow-up."
+        "title": "Controle de ações de reunião",
+        "description": "Transforme decisões em ações com responsáveis, prazos, prioridades e acompanhamento."
       },
       "okrPlan": {
-        "title": "OKR plan",
-        "description": "Define objectives, measurable key results, confidence, and supporting initiatives."
+        "title": "Plano de OKR",
+        "description": "Defina objetivos, resultados-chave mensuráveis, nível de confiança e iniciativas de apoio."
       },
       "productRequirements": {
-        "title": "Product requirements",
-        "description": "Describe the problem, user needs, requirements, user flow, metrics, and risks."
+        "title": "Requisitos do produto",
+        "description": "Descreva o problema, as necessidades dos usuários, os requisitos, o fluxo do usuário, as métricas e os riscos."
       },
       "flowchart": {
-        "title": "Flowchart",
-        "description": "Map a process with editable Mermaid steps, decisions, loops, and exception paths."
+        "title": "Fluxograma",
+        "description": "Mapeie um processo com etapas Mermaid editáveis, decisões, ciclos e caminhos de exceção."
       },
       "projectTimeline": {
-        "title": "Project timeline",
-        "description": "Visualize delivery phases and track milestones, owners, dependencies, and status."
+        "title": "Cronograma do projeto",
+        "description": "Visualize as fases de entrega e acompanhe marcos, responsáveis, dependências e status."
       },
       "organizationChart": {
-        "title": "Organization chart",
-        "description": "Document reporting lines, team structure, leaders, missions, and contacts."
+        "title": "Organograma",
+        "description": "Documente as linhas hierárquicas, a estrutura da equipe, os líderes, as missões e os contatos."
       },
       "systemArchitecture": {
-        "title": "System architecture",
-        "description": "Explain components, integrations, data stores, ownership, and reliability concerns."
+        "title": "Arquitetura de sistema",
+        "description": "Explique componentes, integrações, armazenamentos de dados, responsabilidades e questões de confiabilidade."
       },
       "productDevelopmentSwimlane": {
-        "title": "Product development swimlane",
-        "description": "Clarify product, design, engineering, and launch ownership across handoffs."
+        "title": "Raias do desenvolvimento de produto",
+        "description": "Esclareça quem é responsável por produto, design, engenharia e lançamento em cada transição."
       }
     }
   },

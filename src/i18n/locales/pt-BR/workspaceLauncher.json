@@ -57,14 +57,14 @@
       "byo": "Usar sua própria chave de API",
       "byoDescription": "Conecte OpenAI, Anthropic, DeepSeek ou outro provedor compatível.",
       "local": "Somente local",
-      "localDescription": "Open the welcome guide and explore local documents and tables without an account or API key."
+      "localDescription": "Abra o guia de boas-vindas e explore documentos e tabelas locais sem conta ou chave de API."
     },
     "skip": "Pular por enquanto",
     "startCloud": "Entrar e abrir o Agent",
     "agentPrompt": "Resuma esta página de boas-vindas e escreva abaixo uma lista curta de primeiros passos.",
     "cancelSignIn": "Cancelar entrada",
     "configureModels": "Abrir Modelos de IA",
-    "startLocal": "Open welcome guide",
+    "startLocal": "Abrir guia de boas-vindas",
     "cloudCreditsEmpty": "Seus créditos do Kition Cloud acabaram. Recarregue em Kition Account.",
     "cloudUnavailable": "Kition Account está temporariamente indisponível."
   }
