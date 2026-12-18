@@ -55,6 +55,31 @@ describe('runtimeBridge', () => {
     ])
   })
 
+  it('answers an immediate method at once, while an earlier request of its channel still runs', async () => {
+    const { connection, posted, send } = fakeConnection()
+    const bridge = createRuntimeBridge(connection)
+    let finish = () => {}
+    const running = new Promise<void>((resolve) => (finish = resolve))
+    bridge.open({
+      handles: (method) => method.startsWith('kit/'),
+      immediate: (method) => method === 'kit/documents',
+      handle: async (method) => {
+        if (method === 'kit/call') await running
+        return { method }
+      },
+    })
+    send({ method: 'bridge.ready', params: { session: 3 } })
+    send({ id: 1, method: 'kit/call', params: {} })
+    send({ id: 2, method: 'kit/documents', params: {} })
+    send({ id: 3, method: 'kit/preview', params: {} })
+    await settle()
+    expect(posted.map((entry) => entry.message.id)).toEqual([2])
+    finish()
+    await settle()
+    await settle()
+    expect(posted.map((entry) => entry.message.id)).toEqual([2, 1, 3])
+  })
+
   it('says on the console when a notification fails, since nothing answers it', async () => {
     const { connection, posted, send } = fakeConnection()
     const bridge = createRuntimeBridge(connection)

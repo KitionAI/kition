@@ -138,7 +138,9 @@ async function handle(method: string, params: Record<string, unknown>) {
   }
 }
 
-const channel: BridgeChannel = { handles: (method) => method.startsWith('kit/'), handle }
+// Which documents are open is answered at once, not after a long edit still running: the runtime
+// asks it before every tool call and would take an open document for a closed one.
+const channel: BridgeChannel = { handles: (method) => method.startsWith('kit/'), immediate: (method) => method === 'kit/documents', handle }
 
 /** Makes an open kit editor reachable by the agent; returns the function that withdraws it. */
 export function registerBridgeEditor(editor: BridgeEditor) {

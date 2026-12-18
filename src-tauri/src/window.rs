@@ -77,6 +77,10 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindo
                 LIGHT_BACKGROUND
             })
             .initialization_script(bootstrap_script(&desktop))
+            // Agents work in Kition while the person is in another app: the kit editors in this
+            // window answer their tool calls, so the webview must keep running when the window is
+            // hidden or covered (WebKit suspends a hidden page's tasks otherwise).
+            .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
             // Files dropped from the OS reach the page as HTML5 drops, so the
             // workspace tree and the agent composer can import them.
             .disable_drag_drop_handler()

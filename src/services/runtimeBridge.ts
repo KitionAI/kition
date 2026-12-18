@@ -15,6 +15,11 @@ export type BridgeChannel = {
   handles: (method: string) => boolean
   /** The answer to a request; a thrown error is sent as a JSON-RPC error. */
   handle: (method: string, params: Record<string, unknown>) => unknown
+  /**
+   * Whether `method` is answered at once instead of after the channel's earlier requests: a read
+   * that changes nothing, such as which documents are open, which must not wait for a long edit.
+   */
+  immediate?: (method: string) => boolean
   /** A new stream is ready: announce this window's state to the runtime again. */
   ready?: () => void
 }
@@ -64,7 +69,8 @@ export function createRuntimeBridge(connection: BridgeConnection): BridgeTranspo
     const channel = [...channels].find((candidate) => candidate.handles(method)) ?? null
     // An answer goes to the session its request came on, even if the stream has reconnected since.
     let replyTo: number | null = null
-    const queued = (queues.get(channel) ?? Promise.resolve())
+    const immediate = channel?.immediate?.(method) ?? false
+    const answered = (immediate ? Promise.resolve() : (queues.get(channel) ?? Promise.resolve()))
       .then(() => {
         replyTo = session
         if (!channel) throw new Error(`unknown bridge method ${method}`)
@@ -86,7 +92,7 @@ export function createRuntimeBridge(connection: BridgeConnection): BridgeTranspo
           send(replyTo, { id: message.id, error: failure })
         },
       )
-    queues.set(channel, queued)
+    if (!immediate) queues.set(channel, answered)
   }
 
   return {
