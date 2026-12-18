@@ -30,6 +30,7 @@ import { useWorkspaceChrome } from '@/features/workspace/hooks/useWorkspaceChrom
 import { useWorkspaceEditorPanels } from '@/features/workspace/hooks/useWorkspaceEditorPanels'
 import { useDesktopFileOpens } from '@/features/workspace/hooks/useDesktopFileOpens'
 import { useWorkspaceFileOpener } from '@/features/workspace/hooks/useWorkspaceFileOpener'
+import { useRuntimeOpenRequests } from '@/features/workspace/hooks/useRuntimeOpenRequests'
 import { useWorkspaceTreeActions } from '@/features/workspace/hooks/useWorkspaceTreeActions'
 import { useWorkspaceTreeState } from '@/features/workspace/hooks/useWorkspaceTreeState'
 import { useWorkspaceTabs } from '@/features/workspace/hooks/useWorkspaceTabs'
@@ -160,6 +161,10 @@ export function WorkspaceScreen({
     onFeedback: setFeedback,
     onOpenFileViewerTab: (path, format) => openFileViewerTabRef.current(path, format),
     setTreeItems: workspaceTree.setTreeItems,
+  })
+  useRuntimeOpenRequests({
+    openDocument,
+    refreshTree: (path) => refreshWorkspaceDocumentsRef.current(path, { silent: true, treeOnly: true }),
   })
 
   const workspaceAgent = useWorkspaceAgent({

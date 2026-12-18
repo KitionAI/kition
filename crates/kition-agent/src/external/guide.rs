@@ -87,18 +87,23 @@ pub fn instructions(kits: &[KitFiles], channel: Channel) -> String {
         lines.push("Kition offers no document tools in this session.".to_owned());
     } else {
         lines.push(
-            "Kition's MCP server `kition` has a set of tools for each kind of document. Which tool for which job:".to_owned(),
+            "Kition's MCP server `kition` has a set of tools for each kind of document, and the server `kition-context` opens and makes documents. Which tool for which job:".to_owned(),
         );
         lines.push(
             "- Read or describe a document: `<kit>_inspect` on its path (its structure and text; `preview: true` adds a picture).".to_owned(),
         );
         lines.push(
-            "- Change a document: find command ids with `<kit>_commands`, run them with `<kit>_run`, then call `<kit>_check` and fix what it reports. A document open in Kition changes live in its editor, where the person sees and can undo it.".to_owned(),
+            "- Change a document: find command ids with `<kit>_commands`, run them with `<kit>_run`, then call `<kit>_check` and fix what it reports. Edit the document itself: do not pass `draft: true`. A document open in Kition changes live in its editor, where the person sees and can undo it.".to_owned(),
+        );
+        lines.push(
+            "- Make a new document: `new_document` (server `kition-context`) with its extension and a name; Kition makes it empty and opens it, then fill it with `<kit>_run`. Never make or copy a document's file yourself.".to_owned(),
+        );
+        lines.push(
+            "- Work on a document that is not open: `show_document` (server `kition-context`) first; the `<kit>_*` tools work only on documents open in Kition.".to_owned(),
         );
         if has("create") {
-            lines.push(
-                "- Make a new document: `<kit>_create`, then edit it with `<kit>_run`.".to_owned(),
-            );
+            lines
+                .push("- `<kit>_create` also makes a new document, without opening it.".to_owned());
         }
         lines.push("The kits and their files:".to_owned());
         for kit in kits {
@@ -112,7 +117,7 @@ pub fn instructions(kits: &[KitFiles], channel: Channel) -> String {
             ));
         }
         lines.push(
-            "Never unzip, parse, patch or overwrite these files with shell commands, scripts or file edits, even to read them: their contents are only right through the kit's tools. Kition rejects edits to them that do not go through those tools, and the open editor would overwrite such an edit or lose its own changes.".to_owned(),
+            "Use these tools for these documents, not your own document, presentation, spreadsheet or PDF skills, scripts or apps. Never unzip, parse, patch or overwrite these files with shell commands, scripts or file edits, even to read them: their contents are only right through the kit's tools. Kition rejects edits to them that do not go through those tools, and the open editor would overwrite such an edit or lose its own changes.".to_owned(),
         );
     }
     lines.push(match channel {
@@ -186,6 +191,8 @@ mod tests {
         assert!(text.contains("- Doc: .kdoc, .docx -> `doc_*`"), "{text}");
         assert!(text.contains("Never unzip"), "{text}");
         assert!(text.contains("`<kit>_create`"), "{text}");
+        assert!(text.contains("`new_document`"), "{text}");
+        assert!(text.contains("do not pass `draft: true`"), "{text}");
         assert!(text.contains("<kition-context>"), "{text}");
         let terminal = instructions(&sample_kits(), Channel::Terminal);
         assert!(terminal.contains("open_document"), "{terminal}");

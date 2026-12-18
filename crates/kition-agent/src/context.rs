@@ -1,8 +1,14 @@
-//! What a terminal agent cannot see: the document open in Kition beside
-//! it. The window reports it (`POST .../terminal/document`) and the agent
-//! asks for it through the session's own MCP server
-//! (`POST .../mcp`, tool `open_document`), with the session's scoped token
-//! (`contracts/runtime/agent-terminal.schema.json`).
+//! What an agent on this computer cannot see or do by itself in Kition, as
+//! the session's own MCP server (`POST .../mcp`, with the session's scoped
+//! token, `contracts/runtime/agent-terminal.schema.json`):
+//! - `open_document`: the document open in Kition beside a terminal; the
+//!   window reports it (`POST .../terminal/document`).
+//! - `show_document` and `new_document`: open a workspace file in Kition, or
+//!   make a new empty one and open it. A kit's tools work only on a file open
+//!   in its editor when the app has no headless kit, so an agent that makes a
+//!   document needs Kition to open it. The window hears it on the runtime
+//!   bridge (`workspace/openDocument`), and the tool answers once the file's
+//!   editor is live.
 
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
@@ -11,17 +17,24 @@ use kition_core::{AppError, AppResult};
 use kition_http::{CurrentUser, JsonBody, ok};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::time::Duration;
 
 use crate::routes::AgentState;
 use crate::run::Agent;
 use crate::session::owned_session;
 
 const TOOL: &str = "open_document";
+const SHOW: &str = "show_document";
+const NEW: &str = "new_document";
+/// How long a tool waits for the window to open a file in its kit editor.
+const OPEN_WAIT: Duration = Duration::from_secs(20);
 
-const INSTRUCTIONS: &str = "Kition is the desktop app this terminal runs in. The person reads \
-     and edits documents there; call open_document to learn which one is open now whenever they \
-     say \"this document\", \"the current file\", \"this slide\", \"this ppt\" or similar, \
-     instead of searching the folder.";
+const INSTRUCTIONS: &str = "Kition is the desktop app you work in. The person reads and edits \
+     documents there; call open_document to learn which one is open now whenever they say \
+     \"this document\", \"the current file\", \"this slide\", \"this ppt\" or similar, \
+     instead of searching the folder. To make a new document, call new_document; to work on a \
+     workspace file that is not open, call show_document: Kition opens it, and the kition \
+     server's tools then work on it.";
 
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
@@ -59,7 +72,7 @@ pub async fn mcp(
     JsonBody(message): JsonBody<Value>,
 ) -> AppResult<Response> {
     let session = owned_session(&state.agent, parse_id(&id)?, user.id).await?;
-    Ok(match answer(&state.agent, session.id, &message) {
+    Ok(match answer(&state.agent, session.id, &message).await {
         Some(answer) => (
             [(header::CONTENT_TYPE, "application/json")],
             answer.to_string(),
@@ -70,7 +83,7 @@ pub async fn mcp(
 }
 
 /// The answer to one message; `None` for a notification.
-fn answer(agent: &Agent, session_id: i64, message: &Value) -> Option<Value> {
+async fn answer(agent: &Agent, session_id: i64, message: &Value) -> Option<Value> {
     let id = message.get("id").filter(|id| !id.is_null())?.clone();
     let method = message.get("method").and_then(Value::as_str).unwrap_or("");
     let result = match method {
@@ -87,16 +100,22 @@ fn answer(agent: &Agent, session_id: i64, message: &Value) -> Option<Value> {
             })
         }
         "ping" => json!({}),
-        "tools/list" => json!({ "tools": [tool()] }),
+        "tools/list" => json!({ "tools": tools(agent) }),
         "tools/call" => {
             let name = message
                 .pointer("/params/name")
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            if name != TOOL {
-                return Some(error(id, -32602, &format!("Unknown tool: {name}")));
+            let arguments = message
+                .pointer("/params/arguments")
+                .cloned()
+                .unwrap_or_else(|| json!({}));
+            match name {
+                TOOL => open_document(agent, session_id),
+                SHOW => show_document(agent, &arguments).await,
+                NEW => new_document(agent, &arguments).await,
+                _ => return Some(error(id, -32602, &format!("Unknown tool: {name}"))),
             }
-            open_document(agent, session_id)
         }
         _ => return Some(error(id, -32601, &format!("Unknown method: {method}"))),
     };
@@ -114,6 +133,161 @@ fn tool() -> Value {
         "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
         "annotations": { "readOnlyHint": true },
     })
+}
+
+/// The extensions `new_document` makes, from the kits' `creates`.
+fn new_extensions(agent: &Agent) -> Vec<String> {
+    let mut extensions: Vec<String> = agent
+        .kits()
+        .map(|kits| {
+            kits.definitions()
+                .flat_map(|kit| {
+                    kit.creates
+                        .iter()
+                        .map(|(extension, _)| (*extension).to_owned())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    extensions.sort();
+    extensions.dedup();
+    extensions
+}
+
+/// The tools: `open_document` always; `show_document` and `new_document`
+/// when the runtime has kit editors to open files in.
+fn tools(agent: &Agent) -> Vec<Value> {
+    let mut tools = vec![tool()];
+    if agent.kits().is_some_and(|kits| kits.editors()) {
+        tools.push(json!({
+            "name": SHOW,
+            "title": "Show document",
+            "description": "Opens a workspace file in Kition, in its kit's editor, and answers \
+                once it is open. The kition server's tools work only on a file open in Kition, \
+                so call this before them on a file that is not open (one you exported or \
+                copied, or one the person names).",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "path": { "type": "string", "description": "The file's path in the workspace folder." } },
+                "required": ["path"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+        }));
+        tools.push(json!({
+            "name": NEW,
+            "title": "New document",
+            "description": "Makes a new, empty document in the workspace and opens it in Kition, \
+                in its kit's editor; answers its path once it is open. Then fill it with the \
+                kition server's tools (`<kit>_commands`, `<kit>_run`). Never make a document's \
+                file yourself.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "extension": { "type": "string", "enum": new_extensions(agent), "description": "The kind of document, by its extension." },
+                    "name": { "type": "string", "description": "Its name, without the extension." },
+                    "folder": { "type": "string", "description": "The workspace folder to put it in; empty for the top." },
+                },
+                "required": ["extension", "name"],
+                "additionalProperties": false,
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
+        }));
+    }
+    tools
+}
+
+fn text_result(text: String, structured: Value, is_error: bool) -> Value {
+    json!({ "content": [{ "type": "text", "text": text }], "structuredContent": structured, "isError": is_error })
+}
+
+fn argument<'a>(arguments: &'a Value, key: &str) -> &'a str {
+    arguments
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("")
+}
+
+/// Asks the window to open `path` and waits until its kit editor has it.
+async fn open_in_window(agent: &Agent, path: &str) -> Value {
+    let Some(kits) = agent.kits() else {
+        return text_result(
+            format!("Kition cannot open `{path}` here."),
+            json!({ "open": false, "path": path }),
+            true,
+        );
+    };
+    let bridge = kits.bridge();
+    if bridge.find(path).await.is_none() {
+        bridge.broadcast("workspace/openDocument", json!({ "path": path }));
+        let deadline = tokio::time::Instant::now() + OPEN_WAIT;
+        while bridge.find(path).await.is_none() {
+            if tokio::time::Instant::now() >= deadline {
+                return text_result(
+                    format!(
+                        "Asked Kition to open `{path}`, but its editor did not open it in time. Ask the person to open `{path}` in Kition, then go on."
+                    ),
+                    json!({ "open": false, "path": path }),
+                    true,
+                );
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    }
+    text_result(
+        format!("`{path}` is open in Kition; the kition server's tools work on it now."),
+        json!({ "open": true, "path": path }),
+        false,
+    )
+}
+
+async fn show_document(agent: &Agent, arguments: &Value) -> Value {
+    let path = argument(arguments, "path");
+    match agent.workspace().locate_existing(path) {
+        Ok((relative, _)) => open_in_window(agent, &relative).await,
+        Err(message) => text_result(
+            format!("`{path}`: {message}"),
+            json!({ "open": false }),
+            true,
+        ),
+    }
+}
+
+async fn new_document(agent: &Agent, arguments: &Value) -> Value {
+    let extension = argument(arguments, "extension")
+        .trim_start_matches('.')
+        .to_ascii_lowercase();
+    let known = new_extensions(agent);
+    if !known.contains(&extension) {
+        return text_result(
+            format!(
+                "Kition makes no new `.{extension}` document; it makes {}.",
+                known
+                    .iter()
+                    .map(|ext| format!(".{ext}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            json!({ "open": false }),
+            true,
+        );
+    }
+    let name = argument(arguments, "name");
+    let name = if name.is_empty() { "Untitled" } else { name };
+    // An empty file: the kit's editor opens it as a new document, as Kition's New menu does.
+    match agent.workspace().write_new(
+        argument(arguments, "folder"),
+        &format!("{name}.{extension}"),
+        b"",
+    ) {
+        Ok(path) => open_in_window(agent, &path).await,
+        Err(message) => text_result(
+            format!("Could not make the document: {message}"),
+            json!({ "open": false }),
+            true,
+        ),
+    }
 }
 
 fn open_document(agent: &Agent, session_id: i64) -> Value {

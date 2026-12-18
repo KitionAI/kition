@@ -226,6 +226,7 @@ features:
       - src/features/agent/components/AgentPermissionCard.tsx
       - src/features/agent/hooks/useWorkspaceAgent.ts
       - crates/kition-agent/src/external/guide.rs
+      - src/features/workspace/hooks/useRuntimeOpenRequests.ts
       - src/features/agent/lib/documentMentions.ts
       - src/features/agent/lib/agentDefault.ts
     cases:
@@ -233,6 +234,7 @@ features:
       - kition.agent.local-agents/stop-and-answer
       - kition.agent.local-agents/sidebar
       - kition.agent.local-agents/kit-files-through-kition
+      - kition.agent.local-agents/open-and-make-documents
     since: "2026-12-16"
   - id: kition.agent.kit-export
     title: The agent exports a kit document to a new file (KHP A41)

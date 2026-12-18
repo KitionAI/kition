@@ -2053,3 +2053,175 @@ async fn a_terminal_agent_asks_its_context_server_for_the_open_document() {
     let (status, _) = call(&app, "POST", "/agent/sessions/999/mcp", open(6)).await;
     assert_eq!(status, 404);
 }
+
+/// An agent makes a new slide deck through the session's context server: Kition writes an
+/// empty file, asks the window to open it (`workspace/openDocument` on the runtime bridge), and
+/// answers once the window's Slide editor has it, so the kit tools work on it.
+#[tokio::test]
+async fn an_agent_makes_a_new_document_that_kition_opens_in_its_editor() {
+    let slide = kition_kits::definitions::fixture_kit("kit.slide");
+    let bridge = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let kept = bridge.clone();
+    let Fixture { app, workspace, .. } = app_with(move |root| {
+        let kits = kition_kits::KitManager::new(Some(root.to_path_buf()), vec![(slide, None)])
+            .with_editors();
+        *kept
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(kits.bridge().clone());
+        Some(kits)
+    });
+    let bridge = bridge
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .unwrap_or_else(|| panic!("no bridge"));
+    // A window: opens what it is asked to and lists it as open in the Slide editor.
+    let (window, mut messages) = bridge.connect();
+    let renderer = bridge.clone();
+    let opened = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen = opened.clone();
+    tokio::spawn(async move {
+        while let Some(message) = messages.recv().await {
+            match message["method"].as_str() {
+                Some("workspace/openDocument") => seen
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .push(
+                        message["params"]["path"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_owned(),
+                    ),
+                Some("kit/documents") => {
+                    let documents: Vec<Value> = seen
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .iter()
+                        .map(|path| json!({ "path": path, "kit": "kit.slide", "dirty": false, "revision": 1 }))
+                        .collect();
+                    let _ = renderer.receive(
+                        window,
+                        &json!({ "jsonrpc": "2.0", "id": message["id"], "result": { "documents": documents } }),
+                    );
+                }
+                _ => {}
+            }
+        }
+    });
+
+    let (_, bytes) = call(&app, "POST", "/agent/sessions", json!({ "agent": "codex" })).await;
+    let session = data(&bytes)["id"].as_i64().unwrap_or_default();
+    let mcp = format!("/agent/sessions/{session}/mcp");
+    let rpc = |id: i64, method: &str, params: Value| json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+
+    let (_, bytes) = call(&app, "POST", &mcp, rpc(1, "tools/list", json!({}))).await;
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let names: Vec<&str> = answer["result"]["tools"]
+        .as_array()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter_map(|tool| tool["name"].as_str())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(names, ["open_document", "show_document", "new_document"]);
+    let extensions =
+        &answer["result"]["tools"][2]["inputSchema"]["properties"]["extension"]["enum"];
+    assert!(
+        extensions
+            .as_array()
+            .is_some_and(|all| all.contains(&json!("pptx"))),
+        "{extensions}"
+    );
+
+    let (_, bytes) = call(
+        &app,
+        "POST",
+        &mcp,
+        rpc(2, "tools/call", json!({ "name": "new_document", "arguments": { "extension": "pptx", "name": "Astra 6.3", "folder": "Talks" } })),
+    )
+    .await;
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    let result = &answer["result"];
+    assert_eq!(result["isError"], false, "{result}");
+    assert_eq!(
+        result["structuredContent"],
+        json!({ "open": true, "path": "Talks/Astra 6.3.pptx" })
+    );
+    let made = workspace.path().join("Talks/Astra 6.3.pptx");
+    assert_eq!(
+        std::fs::metadata(&made).map(|meta| meta.len()).ok(),
+        Some(0)
+    );
+    assert_eq!(
+        *opened
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        ["Talks/Astra 6.3.pptx"]
+    );
+
+    // A second one of the same name does not replace the first.
+    let (_, bytes) = call(
+        &app,
+        "POST",
+        &mcp,
+        rpc(3, "tools/call", json!({ "name": "new_document", "arguments": { "extension": "pptx", "name": "Astra 6.3", "folder": "Talks" } })),
+    )
+    .await;
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    assert_eq!(
+        answer["result"]["structuredContent"]["path"],
+        "Talks/Astra 6.3 2.pptx"
+    );
+
+    // An open file is shown without asking the window again; a missing one is refused.
+    let (_, bytes) = call(
+        &app,
+        "POST",
+        &mcp,
+        rpc(
+            4,
+            "tools/call",
+            json!({ "name": "show_document", "arguments": { "path": "Talks/Astra 6.3.pptx" } }),
+        ),
+    )
+    .await;
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    assert_eq!(answer["result"]["structuredContent"]["open"], true);
+    assert_eq!(
+        opened
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len(),
+        2
+    );
+    let (_, bytes) = call(
+        &app,
+        "POST",
+        &mcp,
+        rpc(
+            5,
+            "tools/call",
+            json!({ "name": "show_document", "arguments": { "path": "Talks/Missing.pptx" } }),
+        ),
+    )
+    .await;
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    assert_eq!(answer["result"]["isError"], true);
+
+    // Kition makes no document a kit does not create.
+    let (_, bytes) = call(
+        &app,
+        "POST",
+        &mcp,
+        rpc(
+            6,
+            "tools/call",
+            json!({ "name": "new_document", "arguments": { "extension": "exe", "name": "x" } }),
+        ),
+    )
+    .await;
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    assert_eq!(answer["result"]["isError"], true);
+}

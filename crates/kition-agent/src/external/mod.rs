@@ -256,6 +256,7 @@ async fn check_once(spec: &AgentSpec, cwd: &std::path::Path) -> Result<Check, St
                 codex::OpenOptions {
                     cwd,
                     mcp: None,
+                    context_url: None,
                     resume: None,
                     ephemeral: true,
                     kits: Vec::new(),

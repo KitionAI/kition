@@ -198,7 +198,8 @@ pub async fn start(agent: Agent, user_id: i64, prepared: Prepared) -> Response {
 /// Kition knows about the turn (the open document, the pane's context).
 fn external_prompt(content: &str, active_document: &str, prompt_context: &str) -> String {
     let mut context = Vec::new();
-    if !active_document.is_empty() {
+    // The window's context names the open document itself (`Current document: ...`).
+    if !active_document.is_empty() && !prompt_context.contains(active_document) {
         context.push(format!("Open document: {active_document}"));
     }
     if !prompt_context.trim().is_empty() {
@@ -213,15 +214,24 @@ fn external_prompt(content: &str, active_document: &str, prompt_context: &str) -
     )
 }
 
-/// ACP `McpServer` entries for Kition's own tools.
+/// ACP `McpServer` entries for Kition's own tools: the kit tools, and the
+/// session's own server that opens and makes documents (`context.rs`).
 fn kition_mcp_servers(agent: &Agent, session_id: i64) -> serde_json::Value {
     match agent.mcp_access(session_id) {
-        Some(mcp) => serde_json::json!([{
-            "type": "http",
-            "name": "kition",
-            "url": mcp.url,
-            "headers": [{ "name": "Kition-Token", "value": mcp.token }],
-        }]),
+        Some(mcp) => {
+            let server = |name: &str, url: &str| {
+                serde_json::json!({
+                    "type": "http",
+                    "name": name,
+                    "url": url,
+                    "headers": [{ "name": "Kition-Token", "value": mcp.token }],
+                })
+            };
+            serde_json::json!([
+                server("kition", &mcp.url),
+                server("kition-context", &mcp.context_url)
+            ])
+        }
         None => serde_json::json!([]),
     }
 }
@@ -292,6 +302,7 @@ async fn external_session(
                     mcp: mcp
                         .as_ref()
                         .map(|mcp| (mcp.url.as_str(), mcp.token.as_str())),
+                    context_url: mcp.as_ref().map(|mcp| mcp.context_url.as_str()),
                     resume,
                     ephemeral: false,
                     kits: crate::external::guide::kit_files(agent.kits()),

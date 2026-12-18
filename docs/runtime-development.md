@@ -74,6 +74,13 @@ ACP or terminal agent decides itself what it writes, so for those the instructio
 has. Third, the open editor reloads a file that changed on disk, or asks when it has changes of
 its own.
 
+Where the app has no headless kit, a kit's tools work only on a file open in its editor, so every
+agent on this computer also gets the session's own server (`kition-context`, `src/context.rs`):
+`new_document` writes an empty file of an extension a kit creates and `show_document` takes an
+existing one; both send `workspace/openDocument` to the windows on the runtime bridge (the window
+opens it in its tab, `useRuntimeOpenRequests`) and answer once the kit editor has the file. Codex's
+own document plugins are switched off in its Kition thread.
+
 ## Checks
 
 ```bash

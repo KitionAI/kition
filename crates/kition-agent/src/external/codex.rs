@@ -39,6 +39,8 @@ pub struct OpenOptions<'a> {
     pub cwd: &'a Path,
     /// Kition's MCP endpoint and token, added to the thread's config.
     pub mcp: Option<(&'a str, &'a str)>,
+    /// The session's own MCP server (`context.rs`: open and make documents), with the same token.
+    pub context_url: Option<&'a str>,
     /// A thread id from an earlier process, resumed when Codex still has it.
     pub resume: Option<&'a str>,
     /// A thread Codex keeps out of the user's history (connection checks).
@@ -46,6 +48,17 @@ pub struct OpenOptions<'a> {
     /// The kits whose tools Kition's MCP server offers (`guide::kit_files`).
     pub kits: Vec<KitFiles>,
 }
+
+/// Codex's own plugins that make and edit documents, switched off in a Kition
+/// thread: Kition's kits are where its documents are made and changed. A
+/// plugin Codex does not have is ignored.
+const OWN_DOCUMENT_PLUGINS: &[&str] = &[
+    "documents@openai-primary-runtime",
+    "presentations@openai-primary-runtime",
+    "spreadsheets@openai-primary-runtime",
+    "pdf@openai-primary-runtime",
+    "template-creator@openai-primary-runtime",
+];
 
 const SIGN_IN: &str =
     "Sign in to Codex first: run `codex login` in a terminal, then send your message again.";
@@ -77,15 +90,28 @@ impl CodexSession {
         }
         let cwd = options.cwd.to_string_lossy().into_owned();
         // The workspace holds documents, not code: the folder's AGENTS.md is not for Codex.
-        let mut config = json!({ "project_doc_max_bytes": 0 });
+        let mut config = json!({
+            "project_doc_max_bytes": 0,
+            // Codex's own document plugins would make the files themselves.
+            "plugins": OWN_DOCUMENT_PLUGINS
+                .iter()
+                .map(|plugin| ((*plugin).to_owned(), json!({ "enabled": false })))
+                .collect::<serde_json::Map<_, _>>(),
+        });
         if let Some((url, token)) = options.mcp {
-            config["mcp_servers"] = json!({ "kition": {
-                "url": url,
-                "http_headers": { "Kition-Token": token },
-                // Codex otherwise defers MCP tools behind its tool search, and the model
-                // never sees `doc_inspect` before it reaches for the shell.
-                "omit_tools_from": ["code_mode", "deferred"],
-            } });
+            // Codex otherwise defers MCP tools behind its tool search, and the model
+            // never sees `doc_inspect` before it reaches for the shell.
+            let server = |url: &str| {
+                json!({
+                    "url": url,
+                    "http_headers": { "Kition-Token": token },
+                    "omit_tools_from": ["code_mode", "deferred"],
+                })
+            };
+            config["mcp_servers"] = json!({ "kition": server(url) });
+            if let Some(context_url) = options.context_url {
+                config["mcp_servers"]["kition-context"] = server(context_url);
+            }
         }
         let instructions = guide::instructions(&options.kits, guide::Channel::Chat);
         // Read-only: Codex writes no file itself. Kit documents change through Kition's
@@ -628,6 +654,7 @@ mod tests {
             OpenOptions {
                 cwd: Path::new("/tmp"),
                 mcp: Some(("http://127.0.0.1:1/mcp", "tok")),
+                context_url: Some("http://127.0.0.1:1/agent/sessions/1/mcp"),
                 resume: None,
                 ephemeral: false,
                 kits: guide::sample_kits(),
@@ -809,6 +836,7 @@ mod tests {
             OpenOptions {
                 cwd: Path::new("/tmp"),
                 mcp: None,
+                context_url: None,
                 resume: None,
                 ephemeral: false,
                 kits: Vec::new(),
@@ -845,6 +873,14 @@ mod tests {
         assert_eq!(
             start["config"]["mcp_servers"]["kition"]["omit_tools_from"],
             json!(["code_mode", "deferred"])
+        );
+        assert_eq!(
+            start["config"]["mcp_servers"]["kition-context"]["url"],
+            "http://127.0.0.1:1/agent/sessions/1/mcp"
+        );
+        assert_eq!(
+            start["config"]["plugins"]["presentations@openai-primary-runtime"]["enabled"],
+            false
         );
         let instructions = start["developerInstructions"].as_str().unwrap_or_default();
         assert!(

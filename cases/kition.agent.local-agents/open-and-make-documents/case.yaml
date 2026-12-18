@@ -1,0 +1,35 @@
+format: 1
+id: kition.agent.local-agents/open-and-make-documents
+feature: kition.agent.local-agents
+intent: >-
+  An agent on this computer makes and opens documents through the session's own MCP server
+  (kition-context), which every agent now gets, chat agents (Codex, Grok, Antigravity) as well as
+  terminal ones. With kit editors, the server lists open_document first, then show_document and
+  new_document, whose extensions are the ones the kits create. new_document writes an empty file
+  of that extension under the given folder (adding " 2" rather than replacing a file of the same
+  name), asks the window to open it (workspace/openDocument on the runtime bridge) and answers its
+  path once the window's kit editor has it open; show_document does the same for an existing
+  workspace file, does not ask again for one already open, and refuses a missing one; an extension
+  no kit creates is refused. The window refreshes its tree, then opens the file the runtime asks
+  for in its tab. Codex's thread switches off Codex's own document plugins and lists the
+  kition-context tools directly, and the instructions tell every agent to make documents with
+  new_document and not to pass draft: true.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+steps:
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: "an_agent_makes_a_new_document_that_kition_opens_in_its_editor" }
+  - cargo-test: { package: kition-agent, filter: "external::" }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/hooks/useRuntimeOpenRequests.spec.tsx]
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-17"

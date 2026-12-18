@@ -49,6 +49,7 @@ async fn every_installed_agent_opens_a_session() {
                     codex::OpenOptions {
                         cwd: cwd.path(),
                         mcp: None,
+                        context_url: None,
                         resume: None,
                         ephemeral: true,
                         kits: Vec::new(),
