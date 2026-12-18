@@ -258,27 +258,43 @@ fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
     file.write_all(bytes).map_err(|error| error.to_string())
 }
 
-/// The arguments that start `agent` with Kition's MCP servers: Claude
-/// Code reads them from `claude_config`, Codex from `mcp_url` (kit tools)
+/// The arguments that start `agent` with Kition's MCP servers and
+/// `instructions` (`guide::instructions`, empty for none): Claude Code reads
+/// the servers from `claude_config` and the instructions from
+/// `--append-system-prompt`; Codex the servers from `mcp_url` (kit tools)
 /// and `context_url` (the open document) with the token in
-/// `KITION_MCP_TOKEN`.
+/// `KITION_MCP_TOKEN`, and the instructions as `developer_instructions`.
+/// Neither is held to Kition's tools: a terminal is the person's own
+/// session, with its own approvals.
 pub fn args(
     agent: &str,
     mcp_url: Option<&str>,
     context_url: Option<&str>,
     claude_config: Option<&Path>,
+    instructions: &str,
 ) -> Vec<String> {
     match agent {
-        "claude" => claude_config
-            .map(|config| {
-                vec![
+        "claude" => {
+            let mut args = Vec::new();
+            if let Some(config) = claude_config {
+                args.extend([
                     "--mcp-config".to_owned(),
                     config.to_string_lossy().into_owned(),
-                ]
-            })
-            .unwrap_or_default(),
+                ]);
+            }
+            if !instructions.is_empty() {
+                args.extend(["--append-system-prompt".to_owned(), instructions.to_owned()]);
+            }
+            args
+        }
         "codex-terminal" => {
             let mut args = vec!["--no-alt-screen".to_owned()];
+            if !instructions.is_empty() {
+                args.extend([
+                    "-c".to_owned(),
+                    format!("developer_instructions={}", toml_string(instructions)),
+                ]);
+            }
             if let Some(url) = mcp_url {
                 args.extend([
                     "-c".to_owned(),
@@ -286,6 +302,9 @@ pub fn args(
                     "-c".to_owned(),
                     "mcp_servers.kition.env_http_headers={ \"Kition-Token\" = \"KITION_MCP_TOKEN\" }"
                         .to_owned(),
+                    // Codex otherwise defers MCP tools behind its tool search.
+                    "-c".to_owned(),
+                    "mcp_servers.kition.omit_tools_from=[\"code_mode\", \"deferred\"]".to_owned(),
                 ]);
             }
             if let Some(url) = context_url {
@@ -303,8 +322,23 @@ pub fn args(
     }
 }
 
+/// `text` as a TOML basic string: one line, quotes and control characters escaped.
 fn toml_string(text: &str) -> String {
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+    let mut quoted = String::with_capacity(text.len() + 2);
+    quoted.push('"');
+    for ch in text.chars() {
+        match ch {
+            '\\' => quoted.push_str("\\\\"),
+            '"' => quoted.push_str("\\\""),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            ch if ch.is_control() => quoted.push_str(&format!("\\u{:04X}", ch as u32)),
+            ch => quoted.push(ch),
+        }
+    }
+    quoted.push('"');
+    quoted
 }
 
 #[cfg(test)]
@@ -329,6 +363,7 @@ mod tests {
             Some("http://127.0.0.1:5/api/v1/mcp/kits"),
             Some("http://127.0.0.1:5/api/v1/agent/sessions/3/mcp"),
             None,
+            "",
         );
         assert_eq!(codex[0], "--no-alt-screen");
         assert!(
@@ -341,7 +376,30 @@ mod tests {
                 .to_owned()
         ));
         assert!(codex.iter().all(|arg| !arg.contains("tok")));
-        assert_eq!(args("claude", None, None, None), Vec::<String>::new());
+        assert_eq!(args("claude", None, None, None, ""), Vec::<String>::new());
+    }
+
+    #[test]
+    fn terminal_agents_get_kition_s_instructions() {
+        let claude = args("claude", None, None, None, "Use doc_run.\nNever unzip.");
+        assert_eq!(
+            claude,
+            ["--append-system-prompt", "Use doc_run.\nNever unzip."]
+        );
+        let codex = args(
+            "codex-terminal",
+            Some("http://127.0.0.1:5/mcp"),
+            None,
+            None,
+            "Say \"hi\".\nThen stop.",
+        );
+        assert!(
+            codex.contains(&"developer_instructions=\"Say \\\"hi\\\".\\nThen stop.\"".to_owned()),
+            "{codex:?}"
+        );
+        assert!(codex.contains(
+            &"mcp_servers.kition.omit_tools_from=[\"code_mode\", \"deferred\"]".to_owned()
+        ));
     }
 
     #[cfg(unix)]
@@ -363,7 +421,7 @@ mod tests {
         assert!(text.contains("\"Kition-Token\":\"tok\""), "{text}");
         assert!(text.contains("\"kition-context\""), "{text}");
         assert_eq!(
-            args("claude", Some("u"), None, Some(&path))[0],
+            args("claude", Some("u"), None, Some(&path), "")[0],
             "--mcp-config"
         );
     }

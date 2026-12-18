@@ -35,6 +35,7 @@ import { stepAgentSession, type AgentEffect } from '@/features/agent/lib/agentEv
 import { getCurrentLocale, getLanguageNameForLocale } from '@/i18n'
 import {
   buildAgentDocumentMentionPromptContext,
+  buildExternalAgentPromptContext,
   extractAgentDocumentMentionTokens,
   flattenMentionableWorkspaceDocuments,
   isBinaryAttachmentMention,
@@ -42,6 +43,7 @@ import {
   type AgentMentionableDocument,
 } from '@/features/agent/lib/documentMentions'
 import { resolveAgentDocumentTarget } from '@/features/agent/lib/agentDocumentTargeting'
+import { inferWorkspaceItemFormat } from '@/services/workspaceFormats'
 import {
   normalizeAgentDocumentContextPaths,
   readAgentDocumentContextsForWorkspace,
@@ -75,7 +77,7 @@ import type { DesktopSettingsState } from '@/types/desktopSettings'
 import { isWebPreviewMode } from '@/lib/runtimeMode'
 import { buildAgentShellApprovalFollowup } from '@/features/agent/lib/agentShellApproval'
 import { retryWhileSessionBusy } from '@/features/agent/lib/agentSendRetry'
-import { readDefaultAgent, readUsedTerminals, writeDefaultAgent, writeUsedTerminals } from '@/features/agent/lib/agentDefault'
+import { newChatAgent, readDefaultAgent, readUsedTerminals, writeDefaultAgent, writeUsedTerminals } from '@/features/agent/lib/agentDefault'
 
 type WorkspaceAgentTurnContext = {
   activeDocumentPath?: string
@@ -196,7 +198,6 @@ export function useWorkspaceAgent({
   const [pendingFocusedSessionId, setPendingFocusedSessionId] = useState<number | null>(null)
   const [selectedAgentModelKey, setSelectedAgentModelKey] = useState('')
   const [agents, setAgents] = useState<AgentStatus[]>([KITION_AGENT])
-  const [defaultAgentId, setDefaultAgentId] = useState<AgentId>(readDefaultAgent)
   const [fallbackMentionableDocuments, setFallbackMentionableDocuments] = useState<AgentMentionableDocument[]>([])
   const liveMentionableDocuments = useMemo(
     () => workspaceTreeItems === undefined
@@ -484,7 +485,7 @@ export function useWorkspaceAgent({
 
     try {
       // Kition Agent is the runtime's default, so only another agent is named.
-      const agent = options?.agent ?? defaultAgentId
+      const agent = options?.agent ?? newChatAgent(readDefaultAgent(), agents)
       const session = await createAgentSession(agent === 'kition' ? {} : { agent })
       agentSessionsRevisionRef.current += 1
       setAgentSessions((current) => [session, ...current.filter((item) => item.id !== session.id)])
@@ -507,7 +508,7 @@ export function useWorkspaceAgent({
       onError(requestError?.message || 'Failed to create agent session')
       return null
     }
-  }, [commitSessionView, defaultAgentId, onError, onFeedback, rootPath])
+  }, [agents, commitSessionView, onError, onFeedback, rootPath])
 
   const deleteAgentChat = useCallback(async (sessionId: number) => {
     agentAbortControllers.current[sessionId]?.abort()
@@ -716,7 +717,14 @@ export function useWorkspaceAgent({
         ].join('\n'),
         documents: availableMentionableDocuments,
       })
-      const promptContext = [
+      // An agent on this computer gets Kition's rules with its session; each turn says which
+      // documents and which of Kition's tools.
+      const promptContext = external ? buildExternalAgentPromptContext({
+        activeDocumentPath,
+        activeDocumentFormat,
+        referencedDocuments: mentionResolution.resolved,
+        unresolvedTokens: mentionResolution.unresolved,
+      }) : [
         buildAgentDocumentMentionPromptContext({
           activeDocumentPath,
           activeDocumentFormat,
@@ -738,7 +746,8 @@ export function useWorkspaceAgent({
               && isBinaryAttachmentMention(document.format, document.path),
           )
           .map((document) => document.path),
-      ]))
+      // An agent on this computer reads documents through Kition's tools; only images go with it.
+      ].filter((path) => !external || inferWorkspaceItemFormat(path) === 'image')))
       const { requestActiveDocumentPath, saveMarkdown } =
         resolveAgentDocumentTarget({
           currentDocumentPath: activeDocumentPath,
@@ -905,7 +914,6 @@ export function useWorkspaceAgent({
 
   const switchAgent = useCallback(async (sessionId: number | null, agent: AgentId) => {
     if (sessionId !== null && isAgentLocked(sessionId)) return
-    setDefaultAgentId(agent)
     writeDefaultAgent(agent)
     const created = await createNewAgentChat({ focusTab: true, agent })
     if (!created || sessionId === null) return

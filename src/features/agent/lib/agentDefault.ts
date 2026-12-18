@@ -1,4 +1,4 @@
-import type { AgentId } from '@/api/agent'
+import type { AgentId, AgentStatus } from '@/api/agent'
 
 /** Where the agent new conversations start with is remembered. */
 const DEFAULT_AGENT_KEY = 'kition.agent.default'
@@ -13,6 +13,17 @@ export function readDefaultAgent(): AgentId {
   } catch {
     return 'kition'
   }
+}
+
+/**
+ * The agent a new chat starts with: the default (the agent, or API, the person chose last, here
+ * or in Settings), unless that agent is no longer installed; then API. Until the list of agents
+ * has loaded (only Kition Agent in it) the default stands.
+ */
+export function newChatAgent(defaultAgent: AgentId, agents: Pick<AgentStatus, 'id' | 'installed'>[]): AgentId {
+  if (defaultAgent === 'kition') return 'kition'
+  if (agents.length <= 1) return defaultAgent
+  return agents.some((agent) => agent.id === defaultAgent && agent.installed) ? defaultAgent : 'kition'
 }
 
 export function writeDefaultAgent(id: AgentId) {

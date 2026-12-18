@@ -3,7 +3,7 @@
 //! agents installed and signed in. Run with
 //! `cargo test -p kition-agent --test external_live -- --ignored`.
 
-use kition_agent::external::{AGENTS, Protocol, acp, codex, locate, rpc};
+use kition_agent::external::{AGENTS, Protocol, acp, codex, guide, locate, rpc};
 use serde_json::json;
 
 #[tokio::test]
@@ -27,11 +27,14 @@ async fn every_installed_agent_opens_a_session() {
                     conn,
                     incoming,
                     acp::OpenOptions {
+                        id: spec.id,
                         name: spec.name,
                         sign_in: spec.sign_in,
                         cwd: cwd.path(),
                         mcp_servers: json!([]),
                         resume: None,
+                        // The agent must take Kition's instructions with its session.
+                        instructions: &guide::instructions(&[], guide::Channel::Chat),
                     },
                 )
                 .await
@@ -48,6 +51,7 @@ async fn every_installed_agent_opens_a_session() {
                         mcp: None,
                         resume: None,
                         ephemeral: true,
+                        kits: Vec::new(),
                     },
                 )
                 .await
@@ -78,7 +82,13 @@ async fn every_installed_terminal_agent_draws_its_first_screen() {
         };
         let terminal = Terminal::start(Launch {
             program: &program,
-            args: kition_agent::external::terminal::args(spec.id, None, None, None),
+            args: kition_agent::external::terminal::args(
+                spec.id,
+                None,
+                None,
+                None,
+                &guide::instructions(&[], guide::Channel::Terminal),
+            ),
             cwd: cwd.path(),
             env: locate::agent_env(),
             cols: 100,

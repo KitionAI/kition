@@ -7,6 +7,7 @@
 
 pub mod acp;
 pub mod codex;
+pub mod guide;
 pub mod locate;
 pub mod rpc;
 pub mod terminal;
@@ -235,11 +236,13 @@ async fn check_once(spec: &AgentSpec, cwd: &std::path::Path) -> Result<Check, St
                 conn,
                 incoming,
                 acp::OpenOptions {
+                    id: spec.id,
                     name: spec.name,
                     sign_in: spec.sign_in,
                     cwd,
                     mcp_servers: serde_json::json!([]),
                     resume: None,
+                    instructions: "",
                 },
             )
             .await?;
@@ -255,6 +258,7 @@ async fn check_once(spec: &AgentSpec, cwd: &std::path::Path) -> Result<Check, St
                     mcp: None,
                     resume: None,
                     ephemeral: true,
+                    kits: Vec::new(),
                 },
             )
             .await?;

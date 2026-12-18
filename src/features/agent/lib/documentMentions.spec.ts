@@ -4,6 +4,7 @@ import {
   applyAgentMentionSelection,
   buildAgentDraftWithDocumentMentions,
   buildAgentDocumentMentionPromptContext,
+  buildExternalAgentPromptContext,
   extractAgentDocumentMentionTokens,
   findAgentMentionQuery,
   flattenMentionableWorkspaceDocuments,
@@ -316,5 +317,39 @@ describe('documentMentions', () => {
     expect(context).toContain('Referenced workspace folders in this turn:')
     expect(context).toContain('- Docs')
     expect(context).toContain('document_list')
+  })
+
+  describe('for an agent on this computer', () => {
+    it('sends it to the Doc tools for an open Word document and never says it is attached', () => {
+      const context = buildExternalAgentPromptContext({
+        activeDocumentPath: 'Getting Started/Examples/Quarterly report.docx',
+        activeDocumentFormat: 'docx',
+        referencedDocuments: [],
+      })
+      expect(context).toContain('Current document: Getting Started/Examples/Quarterly report.docx')
+      expect(context).toContain('doc_inspect')
+      expect(context).toContain('doc_run')
+      expect(context).toContain('Never unzip')
+      expect(context).not.toContain('attached')
+      expect(context).toContain('do not ask which document')
+    })
+
+    it('names each mentioned file with its own kit\'s tools, and attaches only images', () => {
+      const context = buildExternalAgentPromptContext({
+        activeDocumentPath: '',
+        referencedDocuments: [
+          { kind: 'file', path: 'money/Budget.xlsx', name: 'Budget.xlsx', title: 'Budget', format: 'xlsx' },
+          { kind: 'file', path: 'art/Cover.png', name: 'Cover.png', title: 'Cover', format: 'image' },
+          { kind: 'file', path: 'data/rows.csv', name: 'rows.csv', title: 'rows', format: 'csv' },
+          { kind: 'folder', path: 'Docs', name: 'Docs', title: 'Docs' },
+        ],
+      })
+      expect(context).toContain('- money/Budget.xlsx: ')
+      expect(context).toContain('sheet_run')
+      expect(context).toContain('- art/Cover.png: an image, attached to this message as a picture.')
+      expect(context).toContain('- data/rows.csv: a file you read with your own tools.')
+      expect(context).toContain('Folders the user mentions:\n- Docs')
+      expect(context).not.toContain('document_read')
+    })
   })
 })

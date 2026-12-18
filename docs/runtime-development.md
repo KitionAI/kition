@@ -57,6 +57,23 @@ real session (or Codex thread) with each installed agent without sending a promp
 `POST /agent/agents/{id}/check` does the same for Settings (a Codex thread it opens is ephemeral, so
 it stays out of the person's Codex history; a terminal agent runs `--version`).
 
+The workspace holds documents, not code, so an agent on this computer reads and changes a kit's
+file only through that kit's tools on the MCP server, never as bytes. Three layers keep it there.
+First, every agent gets the same instructions from `external/guide.rs` (the kits, their
+extensions and tool prefixes, which tool for which job, never unzip or write such a file), where
+it reads instructions: Codex as `developerInstructions` and, every turn, as `additionalContext`
+of kind `application` (a model's collaboration-mode text can replace the first, not the second);
+Grok as `_meta.rules` on `session/new`; Antigravity as `_meta.antigravity.systemPrompt.append`;
+another ACP agent before its first prompt; Claude Code with `--append-system-prompt`; Codex's
+command line as `developer_instructions`. Each chat message then names the open and mentioned
+documents with their kit's tools (`buildExternalAgentPromptContext`), and only images go with it.
+Second, Codex's thread is read-only, skips the folder's `AGENTS.md`, and lists Kition's MCP tools
+directly (`omit_tools_from: ["code_mode", "deferred"]`; Codex otherwise hides them behind its tool
+search); its edit of a kit file is declined without asking, any other edit asks the person. An
+ACP or terminal agent decides itself what it writes, so for those the instructions are all Kition
+has. Third, the open editor reloads a file that changed on disk, or asks when it has changes of
+its own.
+
 ## Checks
 
 ```bash

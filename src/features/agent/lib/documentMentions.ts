@@ -115,6 +115,72 @@ function kitToolsHint(kind: KitFileKind) {
   return `Inspect it with ${kind.prefix}_inspect and edit it with ${kind.prefix}_commands and ${kind.prefix}_run; never use document_read or document_write on it, because it is binary ${kind.kit.noun} data.`
 }
 
+/**
+ * The kit that edits a file, for an agent on this computer: any file a kit edits, office files
+ * included. Such an agent reads and changes it only through the kit's tools on Kition's MCP
+ * server; nothing but images is attached to its turn.
+ */
+function externalKitKind(format: WorkspaceDocumentFormat | undefined, path: string): KitFileKind | null {
+  if ([format, inferWorkspaceItemFormat(path)].some((each) => each && plainTextFormats.has(each))) return null
+  return kitFileKindOf(kitForWorkspaceFormat(format) ?? kitEditingExtension(extensionOf(path)))
+}
+
+function isImage(format: WorkspaceDocumentFormat | undefined, path: string) {
+  return format === 'image' || inferWorkspaceItemFormat(path) === 'image'
+}
+
+/** One file for an agent on this computer: what it is and which of Kition's tools read and change it. */
+function externalFileHint(format: WorkspaceDocumentFormat | undefined, path: string) {
+  if (isImage(format, path)) return 'an image, attached to this message as a picture.'
+  const kind = externalKitKind(format, path)
+  if (!kind) return 'a file you read with your own tools.'
+  const tool = (action: string) => `${kind.prefix}_${action}`
+  return `${kind.one} open in ${kind.kit.title}: read it with ${tool('inspect')}; change it with ${tool('commands')}, ${tool('run')} and ${tool('check')} (Kition's MCP tools). Never unzip, read or write the file itself.`
+}
+
+/**
+ * The `<kition-context>` lines for an agent on this computer (Codex, Grok, Antigravity): the open
+ * document and the ones the person mentions, each with the Kition tools for it. The rules that
+ * hold for every kit file come with the agent's session from the runtime
+ * (`crates/kition-agent/src/external/guide.rs`).
+ */
+export function buildExternalAgentPromptContext(input: {
+  activeDocumentPath?: string
+  activeDocumentFormat?: WorkspaceDocumentFormat
+  referencedDocuments: AgentMentionableDocument[]
+  unresolvedTokens?: string[]
+}) {
+  const lines: string[] = []
+  const activeDocumentPath = String(input.activeDocumentPath || '').trim()
+  if (activeDocumentPath) {
+    lines.push(`Current document: ${activeDocumentPath}`)
+    lines.push(`It is ${externalFileHint(input.activeDocumentFormat, activeDocumentPath)}`)
+    lines.push('"This document" means this one; do not ask which document the user means.')
+  }
+  const files = input.referencedDocuments.filter(
+    (document) => document.kind !== 'folder' && document.path !== activeDocumentPath,
+  )
+  if (files.length) {
+    lines.push('Documents the user mentions:')
+    for (const document of files) {
+      lines.push(`- ${document.path}: ${externalFileHint(document.format, document.path)}`)
+    }
+  }
+  const folders = input.referencedDocuments.filter((document) => document.kind === 'folder')
+  if (folders.length) {
+    lines.push('Folders the user mentions:')
+    for (const folder of folders) {
+      lines.push(`- ${folder.path}`)
+    }
+  }
+  if (input.unresolvedTokens?.length) {
+    lines.push(
+      `Unresolved @mentions: ${input.unresolvedTokens.join(', ')}. If needed, ask for a clearer file selection instead of guessing.`,
+    )
+  }
+  return lines.join('\n')
+}
+
 export function flattenMentionableWorkspaceDocuments(
   items: WorkspaceDocumentTreeItem[],
 ): AgentMentionableDocument[] {

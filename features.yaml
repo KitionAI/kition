@@ -204,7 +204,7 @@ features:
     dimension: [ai, function, security]
     priority: P1
     status: has
-    gap: Kition does not sign agents in itself (Settings shows each sign-in command to run in a terminal); Kition's MCP endpoint offers kit tools only (document and workspace tools need kition-sdk's MCP server to take extra tool groups), and does not narrow them by the session's execution mode.
+    gap: Kition does not sign agents in itself (Settings shows each sign-in command to run in a terminal); Kition's MCP endpoint offers kit tools only (document and workspace tools need kition-sdk's MCP server to take extra tool groups), and does not narrow them by the session's execution mode. An ACP agent (Grok, Antigravity) or an agent in a terminal can still write a kit file itself (Kition tells it not to but cannot stop it), and a save from the open editor does not check whether the file changed on disk since it was loaded.
     paths:
       - crates/kition-agent/src/external/mod.rs
       - crates/kition-agent/src/external/acp.rs
@@ -225,10 +225,14 @@ features:
       - src/features/agent/components/AgentPicker.tsx
       - src/features/agent/components/AgentPermissionCard.tsx
       - src/features/agent/hooks/useWorkspaceAgent.ts
+      - crates/kition-agent/src/external/guide.rs
+      - src/features/agent/lib/documentMentions.ts
+      - src/features/agent/lib/agentDefault.ts
     cases:
       - kition.agent.local-agents/acp-turn
       - kition.agent.local-agents/stop-and-answer
       - kition.agent.local-agents/sidebar
+      - kition.agent.local-agents/kit-files-through-kition
     since: "2026-12-16"
   - id: kition.agent.kit-export
     title: The agent exports a kit document to a new file (KHP A41)

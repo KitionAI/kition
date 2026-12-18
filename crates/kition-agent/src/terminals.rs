@@ -108,6 +108,10 @@ fn start(
         mcp.as_ref().map(|mcp| mcp.url.as_str()),
         mcp.as_ref().map(|mcp| mcp.context_url.as_str()),
         claude_config.as_deref(),
+        &crate::external::guide::instructions(
+            &crate::external::guide::kit_files(agent.kits()),
+            crate::external::guide::Channel::Terminal,
+        ),
     );
     let cwd = agent.workspace().root().to_path_buf();
     let terminal = Terminal::start(Launch {

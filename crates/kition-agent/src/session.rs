@@ -268,11 +268,16 @@ async fn external_session(
                 conn,
                 incoming,
                 crate::external::acp::OpenOptions {
+                    id: spec.id,
                     name: spec.name,
                     sign_in: spec.sign_in,
                     cwd: &cwd,
                     mcp_servers: kition_mcp_servers(agent, session.id),
                     resume,
+                    instructions: &crate::external::guide::instructions(
+                        &crate::external::guide::kit_files(agent.kits()),
+                        crate::external::guide::Channel::Chat,
+                    ),
                 },
             )
             .await?,
@@ -289,6 +294,7 @@ async fn external_session(
                         .map(|mcp| (mcp.url.as_str(), mcp.token.as_str())),
                     resume,
                     ephemeral: false,
+                    kits: crate::external::guide::kit_files(agent.kits()),
                 },
             )
             .await?

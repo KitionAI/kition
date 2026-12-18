@@ -11,6 +11,7 @@ use kition_harness::events::{ContentBlock, QueuedMessage, TodoItem, TodoStatus, 
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 
+use super::guide::{self, KitFiles};
 use super::rpc::{Connection, Incoming, RpcError};
 use super::turn::{ToolState, TurnIo, TurnWriter, standard_options};
 
@@ -27,6 +28,10 @@ pub struct CodexSession {
     /// The thread id, saved on the Kition session to resume it.
     pub id: String,
     pub model: String,
+    /// What Kition tells Codex each turn (`guide::instructions`).
+    instructions: String,
+    /// The kits whose files Codex may change only through Kition's tools.
+    kits: Vec<KitFiles>,
 }
 
 /// Where and how a thread opens.
@@ -38,6 +43,8 @@ pub struct OpenOptions<'a> {
     pub resume: Option<&'a str>,
     /// A thread Codex keeps out of the user's history (connection checks).
     pub ephemeral: bool,
+    /// The kits whose tools Kition's MCP server offers (`guide::kit_files`).
+    pub kits: Vec<KitFiles>,
 }
 
 const SIGN_IN: &str =
@@ -52,7 +59,11 @@ impl CodexSession {
         let codex = |error: RpcError| format!("Codex: {}", error.message);
         conn.request(
             "initialize",
-            json!({ "clientInfo": { "name": "kition", "title": "Kition", "version": env!("CARGO_PKG_VERSION") } }),
+            // `turn/start.additionalContext`, which carries Kition's instructions, is experimental.
+            json!({
+                "clientInfo": { "name": "kition", "title": "Kition", "version": env!("CARGO_PKG_VERSION") },
+                "capabilities": { "experimentalApi": true },
+            }),
         )
         .await
         .map_err(codex)?;
@@ -65,16 +76,26 @@ impl CodexSession {
             return Err(SIGN_IN.to_owned());
         }
         let cwd = options.cwd.to_string_lossy().into_owned();
-        let mut config = json!({});
+        // The workspace holds documents, not code: the folder's AGENTS.md is not for Codex.
+        let mut config = json!({ "project_doc_max_bytes": 0 });
         if let Some((url, token)) = options.mcp {
-            config["mcp_servers"] =
-                json!({ "kition": { "url": url, "http_headers": { "Kition-Token": token } } });
+            config["mcp_servers"] = json!({ "kition": {
+                "url": url,
+                "http_headers": { "Kition-Token": token },
+                // Codex otherwise defers MCP tools behind its tool search, and the model
+                // never sees `doc_inspect` before it reaches for the shell.
+                "omit_tools_from": ["code_mode", "deferred"],
+            } });
         }
+        let instructions = guide::instructions(&options.kits, guide::Channel::Chat);
+        // Read-only: Codex writes no file itself. Kit documents change through Kition's
+        // tools; any other write asks the person (`item/fileChange/requestApproval`).
         let settings = json!({
             "cwd": cwd,
             "config": config,
+            "developerInstructions": instructions,
             "approvalPolicy": "on-request",
-            "sandbox": "workspace-write",
+            "sandbox": "read-only",
             "ephemeral": options.ephemeral,
         });
         let mut incoming = incoming;
@@ -107,6 +128,8 @@ impl CodexSession {
             incoming: tokio::sync::Mutex::new(incoming),
             id,
             model: result["model"].as_str().unwrap_or_default().to_owned(),
+            instructions,
+            kits: options.kits,
         })
     }
 
@@ -116,6 +139,31 @@ impl CodexSession {
 
     pub fn close(&self) {
         self.conn.kill();
+    }
+
+    /// Kition's instructions as `turn/start.additionalContext`: application
+    /// context, in pieces Codex does not cut.
+    fn additional_context(&self) -> Value {
+        guide::pieces(&self.instructions)
+            .into_iter()
+            .enumerate()
+            .map(|(index, value)| {
+                (
+                    format!("kition_{:02}", index + 1),
+                    json!({ "kind": "application", "value": value }),
+                )
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    }
+
+    /// The kit files among `paths`, which Codex may change only through Kition's tools.
+    fn kit_files_in(&self, paths: &[String]) -> Vec<String> {
+        paths
+            .iter()
+            .filter(|path| guide::is_kit_file(&self.kits, path))
+            .cloned()
+            .collect()
     }
 
     /// The turn's input: its text, and its images as data URLs.
@@ -271,6 +319,26 @@ async fn approval(
     params: &Value,
 ) {
     let call_id = params["itemId"].as_str().unwrap_or_default().to_owned();
+    if method == "item/fileChange/requestApproval" {
+        // The paths came with the item (`item/started`), not with the request.
+        let paths: Vec<String> = writer
+            .tool(&call_id)
+            .and_then(|tool| tool.input["paths"].as_array().cloned())
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|path| path.as_str().map(str::to_owned))
+            .collect();
+        if !session.kit_files_in(&paths).is_empty() {
+            // A kit document changes only through its kit's tools, so the
+            // person is not asked: the edit would break the file or the open
+            // editor would overwrite it. The instructions say so to Codex.
+            session
+                .conn
+                .respond(id, Ok(json!({ "decision": "decline" })))
+                .await;
+            return;
+        }
+    }
     if writer.tool(&call_id).is_none() {
         let title = params["command"]
             .as_str()
@@ -427,7 +495,13 @@ async fn drive(
         .conn
         .request(
             "turn/start",
-            json!({ "threadId": session.id, "input": input }),
+            json!({
+                "threadId": session.id,
+                "input": input,
+                // Every turn, as T3 Code does: a model's collaboration-mode text can
+                // replace the thread's developer instructions, this context it cannot.
+                "additionalContext": session.additional_context(),
+            }),
         )
         .await
         .map_err(|error| format!("Codex: {}", error.message))?;
@@ -556,6 +630,7 @@ mod tests {
                 mcp: Some(("http://127.0.0.1:1/mcp", "tok")),
                 resume: None,
                 ephemeral: false,
+                kits: guide::sample_kits(),
             },
         )
         .await
@@ -736,9 +811,98 @@ mod tests {
                 mcp: None,
                 resume: None,
                 ephemeral: false,
+                kits: Vec::new(),
             },
         )
         .await;
         assert_eq!(opened.err().as_deref(), Some(SIGN_IN));
+    }
+
+    fn sent(seen: &mut mpsc::UnboundedReceiver<Value>) -> Vec<Value> {
+        let mut all = Vec::new();
+        while let Ok(message) = seen.try_recv() {
+            all.push(message);
+        }
+        all
+    }
+
+    #[tokio::test]
+    async fn codex_reads_the_workspace_and_is_told_to_change_documents_through_kition() {
+        let (session, mut seen) = open(vec![completed("completed")]).await;
+        let log = Arc::new(MemoryLog::default());
+        run_turn(&session, &io(log.clone(), never()), message("what is this")).await;
+        let sent = sent(&mut seen);
+        let find = |method: &str| {
+            sent.iter()
+                .find(|message| message["method"] == method)
+                .map(|message| message["params"].clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(find("initialize")["capabilities"]["experimentalApi"], true);
+        let start = find("thread/start");
+        assert_eq!(start["sandbox"], "read-only");
+        assert_eq!(start["config"]["project_doc_max_bytes"], 0);
+        assert_eq!(
+            start["config"]["mcp_servers"]["kition"]["omit_tools_from"],
+            json!(["code_mode", "deferred"])
+        );
+        let instructions = start["developerInstructions"].as_str().unwrap_or_default();
+        assert!(
+            instructions.contains("- Doc: .kdoc, .docx -> `doc_*`"),
+            "{instructions}"
+        );
+        let context = &find("turn/start")["additionalContext"]["kition_01"];
+        assert_eq!(context["kind"], "application");
+        assert_eq!(context["value"], instructions);
+    }
+
+    #[tokio::test]
+    async fn an_edit_to_a_kit_document_is_declined_without_asking() {
+        let (session, mut seen) = open(vec![
+            note("item/started", json!({ "item": { "type": "fileChange", "id": "f1", "status": "inProgress",
+                "changes": [{ "path": "/tmp/Getting Started/Quarterly report.docx", "kind": { "type": "update" }, "diff": "" }] } })),
+            json!({ "id": 91, "method": "item/fileChange/requestApproval", "params": {
+                "threadId": "th1", "turnId": "tu1", "itemId": "f1", "startedAtMs": 1,
+            }}),
+            json!("wait"),
+            completed("completed"),
+        ])
+        .await;
+        let log = Arc::new(MemoryLog::default());
+        // Asking would wait forever: the test ends only if no one is asked.
+        let (reason, _) = run_turn(&session, &io(log.clone(), never()), message("edit it")).await;
+        assert_eq!(reason, TurnEndReason::Completed);
+        let answer = sent(&mut seen)
+            .into_iter()
+            .find(|message| message["id"] == 91)
+            .map(|message| message["result"].clone());
+        assert_eq!(answer, Some(json!({ "decision": "decline" })));
+    }
+
+    #[tokio::test]
+    async fn an_edit_to_a_text_file_still_asks_the_person() {
+        let (session, mut seen) = open(vec![
+            note("item/started", json!({ "item": { "type": "fileChange", "id": "f2", "status": "inProgress",
+                "changes": [{ "path": "/tmp/notes/todo.txt", "kind": { "type": "update" }, "diff": "" }] } })),
+            json!({ "id": 92, "method": "item/fileChange/requestApproval", "params": {
+                "threadId": "th1", "turnId": "tu1", "itemId": "f2", "startedAtMs": 1,
+            }}),
+            json!("wait"),
+            completed("completed"),
+        ])
+        .await;
+        let log = Arc::new(MemoryLog::default());
+        let ask: Ask = Arc::new(|call_id: &str| {
+            assert_eq!(call_id, "f2");
+            let (tx, rx) = oneshot::channel();
+            let _ = tx.send("accept".to_owned());
+            rx
+        });
+        run_turn(&session, &io(log.clone(), ask), message("edit todo")).await;
+        let answer = sent(&mut seen)
+            .into_iter()
+            .find(|message| message["id"] == 92)
+            .map(|message| message["result"].clone());
+        assert_eq!(answer, Some(json!({ "decision": "accept" })));
     }
 }

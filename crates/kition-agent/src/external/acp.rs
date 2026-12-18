@@ -30,10 +30,15 @@ pub struct AcpSession {
     /// The model the agent reported, logged on each reply.
     pub model: String,
     image_prompts: bool,
+    /// Kition's instructions, put before the first prompt when the agent
+    /// takes no instructions with its session.
+    preamble: std::sync::Mutex<Option<String>>,
 }
 
 /// Where and how a session opens.
 pub struct OpenOptions<'a> {
+    /// The agent's id in Kition (`grok`, `gemini`).
+    pub id: &'a str,
     pub name: &'a str,
     pub sign_in: &'a str,
     pub cwd: &'a Path,
@@ -41,6 +46,54 @@ pub struct OpenOptions<'a> {
     pub mcp_servers: Value,
     /// A session id from an earlier process, loaded when the agent can.
     pub resume: Option<&'a str>,
+    /// What Kition tells the agent (`guide::instructions`); empty for none.
+    pub instructions: &'a str,
+}
+
+/// Where an agent takes Kition's instructions with its session, as its
+/// `initialize` answer says (the same routes Orca uses).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InstructionsRoute {
+    /// Grok: `_meta.rules` on `session/new`; Grok keeps them with the
+    /// session, so a loaded session has them already.
+    GrokRules,
+    /// Antigravity: `_meta.antigravity.systemPrompt.append` on every
+    /// `session/new` and `session/load`.
+    AntigravityAppend,
+    /// Neither: the text goes before the first prompt of a new session.
+    FirstPrompt,
+}
+
+fn instructions_route(id: &str, capabilities: &Value) -> InstructionsRoute {
+    if capabilities["_meta"]["antigravity"]["systemPrompt"]["append"] == true {
+        InstructionsRoute::AntigravityAppend
+    } else if id == "grok" {
+        InstructionsRoute::GrokRules
+    } else {
+        InstructionsRoute::FirstPrompt
+    }
+}
+
+/// The `_meta` of `session/new` (or `session/load`, when `loading`).
+fn session_meta(route: InstructionsRoute, instructions: &str, loading: bool) -> Option<Value> {
+    if instructions.is_empty() {
+        return None;
+    }
+    match route {
+        InstructionsRoute::GrokRules if !loading => Some(json!({ "rules": instructions })),
+        InstructionsRoute::AntigravityAppend => {
+            Some(json!({ "antigravity": { "systemPrompt": { "append": instructions } } }))
+        }
+        _ => None,
+    }
+}
+
+/// The session request's params, with `_meta` when the agent takes instructions there.
+fn session_params(mut params: Value, meta: Option<Value>) -> Value {
+    if let Some(meta) = meta {
+        params["_meta"] = meta;
+    }
+    params
 }
 
 fn friendly(error: RpcError, options: &OpenOptions<'_>) -> String {
@@ -87,13 +140,23 @@ impl AcpSession {
             .as_bool()
             .unwrap_or(false);
         let cwd = options.cwd.to_string_lossy().into_owned();
+        let route = instructions_route(options.id, capabilities);
+        // Kition's MCP server speaks HTTP; an agent that cannot reach one gets none.
+        let mcp_servers = if capabilities["mcpCapabilities"]["http"] == true {
+            options.mcp_servers.clone()
+        } else {
+            json!([])
+        };
         let mut incoming = incoming;
         let loaded = match options.resume {
             Some(id) if capabilities["loadSession"].as_bool().unwrap_or(false) => {
                 let loaded = conn
                     .request(
                         "session/load",
-                        json!({ "sessionId": id, "cwd": cwd, "mcpServers": options.mcp_servers }),
+                        session_params(
+                            json!({ "sessionId": id, "cwd": cwd, "mcpServers": mcp_servers }),
+                            session_meta(route, options.instructions, true),
+                        ),
                     )
                     .await;
                 // The agent replays the conversation as updates; the log
@@ -103,13 +166,20 @@ impl AcpSession {
             }
             _ => None,
         };
+        let mut preamble = None;
         let (id, result) = match loaded {
             Some(loaded) => loaded,
             None => {
+                if route == InstructionsRoute::FirstPrompt && !options.instructions.is_empty() {
+                    preamble = Some(options.instructions.to_owned());
+                }
                 let result = conn
                     .request(
                         "session/new",
-                        json!({ "cwd": cwd, "mcpServers": options.mcp_servers }),
+                        session_params(
+                            json!({ "cwd": cwd, "mcpServers": mcp_servers }),
+                            session_meta(route, options.instructions, false),
+                        ),
                     )
                     .await
                     .map_err(|error| friendly(error, &options))?;
@@ -130,6 +200,7 @@ impl AcpSession {
                 .unwrap_or_default()
                 .to_owned(),
             image_prompts,
+            preamble: std::sync::Mutex::new(preamble),
         })
     }
 
@@ -331,7 +402,16 @@ async fn drive(
     writer: &mut TurnWriter<'_>,
     message: QueuedMessage,
 ) -> Result<String, String> {
-    let prompt = session.prompt_blocks(&message.content);
+    let mut prompt = session.prompt_blocks(&message.content);
+    let preamble = session
+        .preamble
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    if let Some(preamble) = preamble {
+        // Sent to the agent, not logged: the log keeps what the person wrote.
+        prompt.insert(0, json!({ "type": "text", "text": preamble }));
+    }
     writer.open(message)?;
     let mut queue = session.incoming.lock().await;
     let request = session.conn.request(
@@ -395,6 +475,21 @@ mod tests {
         mpsc::UnboundedReceiver<Incoming>,
         mpsc::UnboundedReceiver<Value>,
     ) {
+        fake_agent_with(
+            script,
+            json!({ "loadSession": false, "promptCapabilities": { "image": true } }),
+        )
+    }
+
+    /// [`fake_agent`] whose `initialize` answers `capabilities`.
+    fn fake_agent_with(
+        script: Vec<Value>,
+        capabilities: Value,
+    ) -> (
+        Arc<Connection>,
+        mpsc::UnboundedReceiver<Incoming>,
+        mpsc::UnboundedReceiver<Value>,
+    ) {
         let (client_write, agent_read) = tokio::io::duplex(1 << 16);
         let (agent_write, client_read) = tokio::io::duplex(1 << 16);
         let (conn, incoming) = Connection::over(Box::new(client_write), client_read, None);
@@ -415,7 +510,7 @@ mod tests {
                     Some("initialize") => {
                         send(json!({ "jsonrpc": "2.0", "id": id, "result": {
                             "protocolVersion": 1,
-                            "agentCapabilities": { "loadSession": false, "promptCapabilities": { "image": true } },
+                            "agentCapabilities": capabilities,
                         }}))
                         .await;
                     }
@@ -463,16 +558,94 @@ mod tests {
             conn,
             incoming,
             OpenOptions {
+                id: "fake",
                 name: "Fake",
                 sign_in: "fake login",
                 cwd: Path::new("/tmp"),
                 mcp_servers: json!([]),
                 resume: None,
+                instructions: "",
             },
         )
         .await
         .unwrap_or_else(|error| panic!("{error}"));
         (session, seen)
+    }
+
+    /// Opens a session with agent `id`, whose `initialize` answers `capabilities`, and
+    /// Kition's instructions and MCP server; returns what the agent was sent.
+    async fn open_as(
+        id: &str,
+        capabilities: Value,
+    ) -> (AcpSession, mpsc::UnboundedReceiver<Value>) {
+        let (conn, incoming, seen) = fake_agent_with(vec![], capabilities);
+        let session = AcpSession::open(
+            conn,
+            incoming,
+            OpenOptions {
+                id,
+                name: "Fake",
+                sign_in: "fake login",
+                cwd: Path::new("/tmp"),
+                mcp_servers: json!([{ "type": "http", "name": "kition", "url": "http://127.0.0.1:1/mcp", "headers": [] }]),
+                resume: None,
+                instructions: "Use doc_run.",
+            },
+        )
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+        (session, seen)
+    }
+
+    fn sent(seen: &mut mpsc::UnboundedReceiver<Value>, method: &str) -> Vec<Value> {
+        let mut found = Vec::new();
+        while let Ok(message) = seen.try_recv() {
+            if message["method"] == method {
+                found.push(message["params"].clone());
+            }
+        }
+        found
+    }
+
+    #[tokio::test]
+    async fn antigravity_gets_the_instructions_appended_to_its_system_prompt() {
+        let (_session, mut seen) = open_as(
+            "gemini",
+            json!({ "mcpCapabilities": { "http": true },
+                "_meta": { "antigravity": { "systemPrompt": { "append": true } } } }),
+        )
+        .await;
+        let new = sent(&mut seen, "session/new");
+        assert_eq!(
+            new[0]["_meta"]["antigravity"]["systemPrompt"]["append"],
+            "Use doc_run."
+        );
+        assert_eq!(new[0]["mcpServers"][0]["name"], "kition");
+    }
+
+    #[tokio::test]
+    async fn grok_gets_the_instructions_as_session_rules() {
+        let (_session, mut seen) =
+            open_as("grok", json!({ "mcpCapabilities": { "http": true } })).await;
+        let new = sent(&mut seen, "session/new");
+        assert_eq!(new[0]["_meta"]["rules"], "Use doc_run.");
+    }
+
+    #[tokio::test]
+    async fn another_agent_gets_the_instructions_before_its_first_prompt_only() {
+        let (session, mut seen) = open_as("other", json!({})).await;
+        let new = sent(&mut seen, "session/new");
+        assert!(new[0].get("_meta").is_none(), "{}", new[0]);
+        // No HTTP MCP without `mcpCapabilities.http`.
+        assert_eq!(new[0]["mcpServers"], json!([]));
+        let log = Arc::new(MemoryLog::default());
+        run_turn(&session, &io(log.clone(), never()), message("hi")).await;
+        run_turn(&session, &io(log.clone(), never()), message("again")).await;
+        let prompts = sent(&mut seen, "session/prompt");
+        assert_eq!(prompts[0]["prompt"][0]["text"], "Use doc_run.");
+        assert_eq!(prompts[0]["prompt"][1]["text"], "hi");
+        assert_eq!(prompts[1]["prompt"][0]["text"], "again");
+        assert_eq!(prompts[1]["prompt"].as_array().map(Vec::len), Some(1));
     }
 
     fn io(log: Arc<MemoryLog>, ask: Ask) -> TurnIo {
