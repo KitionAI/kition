@@ -4,9 +4,9 @@ import { runtimeBridge, type BridgeChannel } from '@/services/runtimeBridge'
 /**
  * Opens the workspace files the runtime asks for on this window's runtime bridge: an agent wants
  * to work on a document that is not open (`workspace/openDocument`), or made a new one
- * (`workspace/newDocument`: the runtime took the name with an empty file, and the window writes
- * the kit's new document over it with the kit's engine first, since an editor opens no empty
- * file). A kit's tools work only on a file open in its editor
+ * (`workspace/newDocument`: the runtime picked a free name and wrote nothing, and the window
+ * makes the kit's new document there with the kit's engine first; the write makes a new file
+ * only, and an editor opens no empty file). A kit's tools work only on a file open in its editor
  * (`crates/kition-agent/src/context.rs`). The tree learns of a new file from the workspace
  * watcher, so it is refreshed before the file opens.
  *

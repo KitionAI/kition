@@ -2076,9 +2076,12 @@ async fn an_agent_makes_a_new_document_that_kition_opens_in_its_editor() {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .clone()
         .unwrap_or_else(|| panic!("no bridge"));
-    // A window: opens what it is asked to and lists it as open in the Slide editor.
+    // A window: makes a new document as the real one does (a new file only, never over an
+    // existing one, as `PUT /v1/kits/files` refuses to replace one), opens what it is asked to
+    // and lists it as open in the Slide editor.
     let (window, mut messages) = bridge.connect();
     let renderer = bridge.clone();
+    let root = workspace.path().to_path_buf();
     let opened = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let seen = opened.clone();
@@ -2095,6 +2098,18 @@ async fn an_agent_makes_a_new_document_that_kition_opens_in_its_editor() {
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .push(format!("{method} {path}"));
+                    if method == "workspace/newDocument" {
+                        let made = std::fs::OpenOptions::new()
+                            .write(true)
+                            .create_new(true)
+                            .open(root.join(&path))
+                            .and_then(|mut file| {
+                                std::io::Write::write_all(&mut file, b"made by the slide engine")
+                            });
+                        if made.is_err() {
+                            continue;
+                        }
+                    }
                     seen.lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .push(path);
@@ -2156,10 +2171,11 @@ async fn an_agent_makes_a_new_document_that_kition_opens_in_its_editor() {
         result["structuredContent"],
         json!({ "open": true, "path": "Talks/Astra 6.3.pptx" })
     );
+    // The window made the file: nothing was written there before it asked.
     let made = workspace.path().join("Talks/Astra 6.3.pptx");
     assert_eq!(
-        std::fs::metadata(&made).map(|meta| meta.len()).ok(),
-        Some(0)
+        std::fs::read(&made).ok().as_deref(),
+        Some(&b"made by the slide engine"[..])
     );
     assert_eq!(
         *opened

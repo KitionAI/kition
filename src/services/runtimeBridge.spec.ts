@@ -55,6 +55,27 @@ describe('runtimeBridge', () => {
     ])
   })
 
+  it('says on the console when a notification fails, since nothing answers it', async () => {
+    const { connection, posted, send } = fakeConnection()
+    const bridge = createRuntimeBridge(connection)
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      bridge.open({
+        handles: (method) => method.startsWith('workspace/'),
+        handle: () => {
+          throw new Error('the file exists')
+        },
+      })
+      send({ method: 'bridge.ready', params: { session: 2 } })
+      send({ method: 'workspace/newDocument', params: { path: 'a.pptx' } })
+      await settle()
+      expect(posted).toEqual([])
+      expect(logged).toHaveBeenCalledWith('bridge workspace/newDocument failed', new Error('the file exists'))
+    } finally {
+      logged.mockRestore()
+    }
+  })
+
   it('answers a request on the session it came on, even after a reconnect', async () => {
     const { connection, posted, send } = fakeConnection()
     const bridge = createRuntimeBridge(connection)

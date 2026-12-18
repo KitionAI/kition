@@ -336,6 +336,30 @@ impl Workspace {
         }
     }
 
+    /// The relative path of a file of `filename` that does not exist yet in `folder` (created
+    /// if missing), named as `write_new` names it, for another writer to make there.
+    pub fn free_name(&self, folder: &str, filename: &str) -> Result<String> {
+        let (folder, dir) = self.locate(folder, true)?;
+        std::fs::create_dir_all(&dir)
+            .map_err(|_| "failed to create document directory".to_owned())?;
+        let filename = sanitize_filename(filename, "Agent output");
+        let (stem, ext) = match filename.rfind('.') {
+            Some(dot) if dot > 0 => (&filename[..dot], &filename[dot..]),
+            _ => (filename.as_str(), ""),
+        };
+        let mut name = filename.clone();
+        let mut counter = 2;
+        while std::fs::symlink_metadata(dir.join(&name)).is_ok() {
+            name = format!("{stem} {counter}{ext}");
+            counter += 1;
+        }
+        Ok(if folder.is_empty() {
+            name
+        } else {
+            format!("{folder}/{name}")
+        })
+    }
+
     /// Writes a file at an exact relative path, creating folders.
     pub fn write_at(&self, raw: &str, data: &[u8]) -> Result<String> {
         let (relative, path) = self.locate(raw, false)?;

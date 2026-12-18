@@ -285,15 +285,27 @@ async fn new_document(agent: &Agent, arguments: &Value) -> Value {
     }
     let name = argument(arguments, "name");
     let name = if name.is_empty() { "Untitled" } else { name };
-    // The name is taken here (an empty file, so no other call takes it); the window then writes
-    // the kit's own new document over it, made by the kit's engine as Kition's New menu makes
-    // one, and opens it. A kit's editor does not open an empty file.
-    match agent.workspace().write_new(
+    // The name is picked here and the window makes the file: the kit's own new document, made
+    // by the kit's engine as Kition's New menu makes one, then opens it. Nothing is written here
+    // first: the window's write makes a new file only and refuses to replace one (an empty
+    // placeholder too), and a kit's editor opens no empty file.
+    match agent.workspace().free_name(
         argument(arguments, "folder"),
         &format!("{name}.{extension}"),
-        b"",
     ) {
-        Ok(path) => ask_window(agent, &path, "workspace/newDocument").await,
+        Ok(path) => {
+            let answer = ask_window(agent, &path, "workspace/newDocument").await;
+            if answer["isError"] == true && !agent.workspace().root().join(&path).exists() {
+                return text_result(
+                    format!(
+                        "Kition could not make `{path}`: its window did not make the document. Ask the person to make it with Kition's New menu, then call show_document."
+                    ),
+                    json!({ "open": false, "path": path }),
+                    true,
+                );
+            }
+            answer
+        }
         Err(message) => text_result(
             format!("Could not make the document: {message}"),
             json!({ "open": false }),

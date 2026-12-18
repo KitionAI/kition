@@ -5,14 +5,14 @@ intent: >-
   An agent on this computer makes and opens documents through the session's own MCP server
   (kition-context), which every agent now gets, chat agents (Codex, Grok, Antigravity) as well as
   terminal ones. With kit editors, the server lists open_document first, then show_document and
-  new_document, whose extensions are the ones the kits create. new_document takes a name of that
-  extension under the given folder with an empty file (adding " 2" rather than replacing a file of
-  the same name), asks the window to make the document there (workspace/newDocument on the runtime
+  new_document, whose extensions are the ones the kits create. new_document picks a free name of that
+  extension under the given folder (adding " 2" rather than replacing a file of the same name) and
+  writes nothing there itself, asks the window to make the document there (workspace/newDocument on the runtime
   bridge) and answers its path once the window's kit editor has it open; show_document asks the
   window to open an existing workspace file (workspace/openDocument), does not ask again for one
   already open, and refuses a missing one; an extension no kit creates is refused. For
-  workspace/newDocument the window writes the kit's new document over the empty file with the
-  kit's engine (an editor opens no empty file), and fails the request when no kit makes it; then,
+  workspace/newDocument the window makes the file, a new one only, with the kit's engine (an
+  editor opens no empty file), and fails the request when no kit makes it; then,
   as for workspace/openDocument, it refreshes its tree and opens the file in its tab. Codex's thread switches off Codex's own document plugins and lists the
   kition-context tools directly, and the instructions tell every agent to make documents with
   new_document and not to pass draft: true.
