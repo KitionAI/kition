@@ -213,6 +213,13 @@ fn argument<'a>(arguments: &'a Value, key: &str) -> &'a str {
 
 /// Asks the window to open `path` and waits until its kit editor has it.
 async fn open_in_window(agent: &Agent, path: &str) -> Value {
+    ask_window(agent, path, "workspace/openDocument").await
+}
+
+/// Asks the window to `method` the file `path` (`workspace/openDocument`, or
+/// `workspace/newDocument`: make it with its kit's engine, then open it) and waits until its kit
+/// editor has it.
+async fn ask_window(agent: &Agent, path: &str, method: &str) -> Value {
     let Some(kits) = agent.kits() else {
         return text_result(
             format!("Kition cannot open `{path}` here."),
@@ -222,7 +229,7 @@ async fn open_in_window(agent: &Agent, path: &str) -> Value {
     };
     let bridge = kits.bridge();
     if bridge.find(path).await.is_none() {
-        bridge.broadcast("workspace/openDocument", json!({ "path": path }));
+        bridge.broadcast(method, json!({ "path": path }));
         let deadline = tokio::time::Instant::now() + OPEN_WAIT;
         while bridge.find(path).await.is_none() {
             if tokio::time::Instant::now() >= deadline {
@@ -278,13 +285,15 @@ async fn new_document(agent: &Agent, arguments: &Value) -> Value {
     }
     let name = argument(arguments, "name");
     let name = if name.is_empty() { "Untitled" } else { name };
-    // An empty file: the kit's editor opens it as a new document, as Kition's New menu does.
+    // The name is taken here (an empty file, so no other call takes it); the window then writes
+    // the kit's own new document over it, made by the kit's engine as Kition's New menu makes
+    // one, and opens it. A kit's editor does not open an empty file.
     match agent.workspace().write_new(
         argument(arguments, "folder"),
         &format!("{name}.{extension}"),
         b"",
     ) {
-        Ok(path) => open_in_window(agent, &path).await,
+        Ok(path) => ask_window(agent, &path, "workspace/newDocument").await,
         Err(message) => text_result(
             format!("Could not make the document: {message}"),
             json!({ "open": false }),

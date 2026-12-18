@@ -2054,9 +2054,10 @@ async fn a_terminal_agent_asks_its_context_server_for_the_open_document() {
     assert_eq!(status, 404);
 }
 
-/// An agent makes a new slide deck through the session's context server: Kition writes an
-/// empty file, asks the window to open it (`workspace/openDocument` on the runtime bridge), and
-/// answers once the window's Slide editor has it, so the kit tools work on it.
+/// An agent makes a new slide deck through the session's context server: Kition takes the name
+/// with an empty file, asks the window to make the document with the kit's engine and open it
+/// (`workspace/newDocument` on the runtime bridge; an existing file is `workspace/openDocument`),
+/// and answers once the window's Slide editor has it, so the kit tools work on it.
 #[tokio::test]
 async fn an_agent_makes_a_new_document_that_kition_opens_in_its_editor() {
     let slide = kition_kits::definitions::fixture_kit("kit.slide");
@@ -2079,19 +2080,25 @@ async fn an_agent_makes_a_new_document_that_kition_opens_in_its_editor() {
     let (window, mut messages) = bridge.connect();
     let renderer = bridge.clone();
     let opened = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
     let seen = opened.clone();
+    let requests = asked.clone();
     tokio::spawn(async move {
         while let Some(message) = messages.recv().await {
             match message["method"].as_str() {
-                Some("workspace/openDocument") => seen
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(
-                        message["params"]["path"]
-                            .as_str()
-                            .unwrap_or_default()
-                            .to_owned(),
-                    ),
+                Some(method @ ("workspace/newDocument" | "workspace/openDocument")) => {
+                    let path = message["params"]["path"]
+                        .as_str()
+                        .unwrap_or_default()
+                        .to_owned();
+                    requests
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(format!("{method} {path}"));
+                    seen.lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .push(path);
+                }
                 Some("kit/documents") => {
                     let documents: Vec<Value> = seen
                         .lock()
@@ -2161,6 +2168,13 @@ async fn an_agent_makes_a_new_document_that_kition_opens_in_its_editor() {
         ["Talks/Astra 6.3.pptx"]
     );
 
+    assert_eq!(
+        *asked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+        ["workspace/newDocument Talks/Astra 6.3.pptx"]
+    );
+
     // A second one of the same name does not replace the first.
     let (_, bytes) = call(
         &app,
@@ -2209,6 +2223,31 @@ async fn an_agent_makes_a_new_document_that_kition_opens_in_its_editor() {
     .await;
     let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
     assert_eq!(answer["result"]["isError"], true);
+
+    // An existing file no editor has open is opened, not made again.
+    std::fs::write(workspace.path().join("Talks/Old.pptx"), b"deck")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let (_, bytes) = call(
+        &app,
+        "POST",
+        &mcp,
+        rpc(
+            7,
+            "tools/call",
+            json!({ "name": "show_document", "arguments": { "path": "Talks/Old.pptx" } }),
+        ),
+    )
+    .await;
+    let answer: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    assert_eq!(answer["result"]["structuredContent"]["open"], true);
+    assert_eq!(
+        asked
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .last()
+            .cloned(),
+        Some("workspace/openDocument Talks/Old.pptx".to_owned())
+    );
 
     // Kition makes no document a kit does not create.
     let (_, bytes) = call(

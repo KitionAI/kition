@@ -23,6 +23,7 @@ it('opens the file the runtime asks for, after the tree has it', async () => {
   function Surface() {
     useRuntimeOpenRequests({
       enabled: true,
+      makeDocument: async (path) => { calls.push(`make ${path}`); return !path.endsWith('.exe') },
       openDocument: async (path) => { calls.push(`open ${path}`) },
       refreshTree: async (path) => { calls.push(`refresh ${path}`) },
     })
@@ -37,6 +38,11 @@ it('opens the file the runtime asks for, after the tree has it', async () => {
   expect(calls).toEqual(['refresh Talks/Astra 6.3.pptx', 'open Talks/Astra 6.3.pptx'])
   await channel?.handle('workspace/openDocument', { path: ' ' })
   expect(calls).toHaveLength(2)
+  // A new document is made by its kit's engine first, then opened like any other.
+  await channel?.handle('workspace/newDocument', { path: 'Talks/New.pptx' })
+  expect(calls.slice(2)).toEqual(['make Talks/New.pptx', 'refresh Talks/New.pptx', 'open Talks/New.pptx'])
+  await expect(channel?.handle('workspace/newDocument', { path: 'x.exe' })).rejects.toThrow('no kit makes x.exe')
+  expect(calls.at(-1)).toBe('make x.exe')
   await act(async () => root.unmount())
   expect(close).toHaveBeenCalled()
 })
@@ -44,7 +50,7 @@ it('opens the file the runtime asks for, after the tree has it', async () => {
 it('leaves the bridge stream closed while no chat uses an agent on this computer', async () => {
   const before = opened.length
   function Surface() {
-    useRuntimeOpenRequests({ enabled: false, openDocument: async () => {}, refreshTree: async () => {} })
+    useRuntimeOpenRequests({ enabled: false, makeDocument: async () => true, openDocument: async () => {}, refreshTree: async () => {} })
     return null
   }
   const root = createRoot(document.createElement('div'))

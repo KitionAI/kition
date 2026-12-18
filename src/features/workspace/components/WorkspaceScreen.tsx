@@ -31,6 +31,7 @@ import { useWorkspaceEditorPanels } from '@/features/workspace/hooks/useWorkspac
 import { useDesktopFileOpens } from '@/features/workspace/hooks/useDesktopFileOpens'
 import { useWorkspaceFileOpener } from '@/features/workspace/hooks/useWorkspaceFileOpener'
 import { useRuntimeOpenRequests } from '@/features/workspace/hooks/useRuntimeOpenRequests'
+import { makeKitDocument } from '@/features/workspace/components/kits/kitLinks'
 import { useWorkspaceTreeActions } from '@/features/workspace/hooks/useWorkspaceTreeActions'
 import { useWorkspaceTreeState } from '@/features/workspace/hooks/useWorkspaceTreeState'
 import { useWorkspaceTabs } from '@/features/workspace/hooks/useWorkspaceTabs'
@@ -181,6 +182,7 @@ export function WorkspaceScreen({
   // An agent on this computer asks the window to open the documents it makes or works on.
   useRuntimeOpenRequests({
     enabled: workspaceAgent.agentSessions.some((session) => sessionAgentId(session) !== 'kition'),
+    makeDocument: makeKitDocument,
     openDocument,
     refreshTree: (path) => refreshWorkspaceDocumentsRef.current(path, { silent: true, treeOnly: true }),
   })

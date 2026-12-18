@@ -77,6 +77,19 @@ export async function openKitLink(from: string, params: KitOpenParams, opener: K
 }
 
 /**
+ * Writes a new document to `path`, made by the engine of a kit that creates its extension (`kit`,
+ * when given, picks the kit), as the create menu makes one; replaces what is there (the runtime's
+ * empty placeholder for an agent's `new_document`). False when no kit makes such files.
+ */
+export async function makeKitDocument(path: string, kit?: string): Promise<boolean> {
+  const extension = extensionOf(path)
+  const entry = creatableKits().find((candidate) => candidate.create.extension === extension && (!kit || candidate.embedded.kitId === kit))
+  if (!entry) return false
+  await createKitFile(KITION_KIT_HOST, entry.engine, path, entry.create.size)
+  return true
+}
+
+/**
  * Kition's side of opening: the workspace's files from its tree, a new file made by the engine of
  * a kit that creates its extension (as the create menu makes one), and a tab opened by path, its
  * kit editor shown at `view`.
@@ -84,10 +97,7 @@ export async function openKitLink(from: string, params: KitOpenParams, opener: K
 export const KITION_LINK_OPENER: KitLinkOpener = {
   files: async () => flattenWorkspaceDocumentItems((await listWorkspaceDocuments()).items ?? []).map((item) => item.path),
   create: async (path, kit) => {
-    const extension = extensionOf(path)
-    const entry = creatableKits().find((candidate) => candidate.create.extension === extension && (!kit || candidate.embedded.kitId === kit))
-    if (!entry) return false
-    await createKitFile(KITION_KIT_HOST, entry.engine, path, entry.create.size)
+    if (!(await makeKitDocument(path, kit))) return false
     window.dispatchEvent(new Event(WORKSPACE_RELOAD_EVENT))
     return true
   },
