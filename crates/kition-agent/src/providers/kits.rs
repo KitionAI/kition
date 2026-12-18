@@ -123,4 +123,35 @@ mod tests {
             );
         }
     }
+
+    /// Kition Agent opens a closed file itself (`show_document`), as an agent on this computer
+    /// does through `kition-context`: offered beside the kit tools of a runtime that shows kits in
+    /// editors, never without them.
+    #[tokio::test]
+    async fn offers_show_document_beside_a_kits_editor_tools() {
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let kits = slide_without_executable(dir.path()).with_editors();
+        let run = Arc::new(fixture_with_kits("document", Some(kits)).run);
+        let offered = names(&KitsProvider::new(&run, &factory()), &scene(&run)).await;
+        assert!(offered.contains(&"show_document".to_owned()), "{offered:?}");
+        let missing =
+            crate::tools::kits::show(&run, &serde_json::json!({ "path": "talks/None.pptx" }))
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("a missing file was opened"));
+        assert!(
+            missing.message.contains("talks/None.pptx"),
+            "{}",
+            missing.message
+        );
+
+        let dir = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let run =
+            Arc::new(fixture_with_kits("document", Some(slide_without_executable(dir.path()))).run);
+        let offered = names(&KitsProvider::new(&run, &factory()), &scene(&run)).await;
+        assert!(
+            !offered.contains(&"show_document".to_owned()),
+            "{offered:?}"
+        );
+    }
 }

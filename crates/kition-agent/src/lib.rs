@@ -5,6 +5,7 @@
 mod attachments;
 pub mod catalog;
 mod context;
+pub use context::SHOW as OPEN_DOCUMENT_TOOL;
 pub mod execpolicy;
 pub mod external;
 mod fuzzy;

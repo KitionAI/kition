@@ -46,8 +46,15 @@ fn rank(permission: &str) -> u8 {
 
 pub fn stage(name: &str) -> &'static str {
     match name {
-        "document_read" | "document_search" | "document_list" | "fs_read" | "fs_stat"
-        | "fs_list" | "file_search" | "view_image" => "context",
+        "document_read"
+        | "document_search"
+        | "document_list"
+        | "fs_read"
+        | "fs_stat"
+        | "fs_list"
+        | "file_search"
+        | "view_image"
+        | kits::SHOW => "context",
         _ if matches!(
             kits::parse(name),
             Some((
@@ -89,6 +96,7 @@ async fn dispatch(run: &Arc<Run>, name: &str, input: &Value) -> ToolResult {
         return kits::call(run, kit, name, input).await;
     }
     match name {
+        kits::SHOW => kits::show(run, input).await,
         "document_read" => documents::read(run, input).await,
         "document_write" => documents::write(run, input).await,
         "document_search" => documents::search(run, input).await,

@@ -180,3 +180,22 @@ async fn without_editors_a_kit_without_its_executable_answers_as_before() {
     assert!(message.contains("is not installed") && !message.contains("is not open"), "{message}");
     kits.shutdown().await;
 }
+
+/// A host that opens files itself (Kition Desktop's `show_document`) is named in the refusal, so
+/// the agent opens the file instead of asking the person to.
+#[tokio::test]
+async fn a_closed_file_names_the_host_s_own_opener() {
+    let kit = kit("edclosed");
+    let dir = workspace();
+    std::fs::create_dir_all(dir.path().join("deck")).unwrap_or_else(|error| panic!("{error}"));
+    std::fs::write(dir.path().join("deck/a.edclosed"), b"{}").unwrap_or_else(|error| panic!("{error}"));
+    let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, None)]).with_editors().with_opener("show_document");
+    let refused = call(&kits, "edclosed_run", json!({ "path": "deck/a.edclosed", "steps": [{ "command": "slide.add" }] }))
+        .await
+        .err()
+        .unwrap_or_else(|| panic!("a run on a closed file was answered"));
+    assert_eq!(refused["error"]["code"], "not-open", "{refused}");
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("Call `show_document` with `path` `deck/a.edclosed` to open it in Kition, then call edclosed_run again"), "{message}");
+    assert!(!message.contains("Ask the person"), "{message}");
+}

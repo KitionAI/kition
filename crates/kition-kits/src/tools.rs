@@ -589,12 +589,16 @@ async fn refuse_without_executable(kits: &KitManager, kit: &KitDefinition, actio
     if live(kits, kit, &path).await.is_some() {
         return Ok(());
     }
+    let name = short(kit);
+    let tool = tool_name(kit, action);
+    let open = match kits.opener() {
+        Some(opener) => format!("Call `{opener}` with `path` `{path}` to open it in Kition"),
+        None => format!("Ask the person to open `{path}` in Kition"),
+    };
     Err(KitToolError::new(
         ErrorCode::NotOpen,
         format!(
-            "`{path}` is not open in the {name} editor: the {name} tools here work only on a file open in its editor (this app has no headless {name} kit). Ask the person to open `{path}` in Kition, then call {} again. Nothing was run.",
-            tool_name(kit, action),
-            name = short(kit)
+            "`{path}` is not open in the {name} editor: the {name} tools here work only on a file open in its editor (this app has no headless {name} kit). {open}, then call {tool} again. Nothing was run."
         ),
     ))
 }

@@ -34,6 +34,8 @@ const backports = [
   // An open editor without change history runs a write's `basis` unchecked (guardUnavailable),
   // and a run there takes the context its ids give (`on`, a `target` the ids' part names).
   'fa572296-editor-basis-and-run-context.patch',
+  // KitManager::with_opener: a closed file's refusal names the host's own opener (`show_document`).
+  'd0212ac1-closed-file-names-the-opener.patch',
 ]
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {

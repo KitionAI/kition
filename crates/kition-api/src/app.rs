@@ -99,8 +99,10 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
         },
     )
     // Kition Desktop shows every kit in its editor (the kit packages it ships) and ships no
-    // headless executable: the agent's kit tools reach a file through its open editor.
-    .with_editors();
+    // headless executable: the agent's kit tools reach a file through its open editor, and a file
+    // no editor has open is opened by the agent's own `show_document` (`kition-context`).
+    .with_editors()
+    .with_opener(kition_agent::OPEN_DOCUMENT_TOOL);
     write_token_file(&config, &upload_dir, workspace_dir.as_deref())?;
     Ok(Deps {
         kits,

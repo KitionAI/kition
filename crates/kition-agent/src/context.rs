@@ -24,7 +24,9 @@ use crate::run::Agent;
 use crate::session::owned_session;
 
 const TOOL: &str = "open_document";
-const SHOW: &str = "show_document";
+/// The tool that opens an existing workspace file in its kit editor; the kit tools' refusal of a
+/// closed file names it (`KitManager::with_opener`).
+pub const SHOW: &str = "show_document";
 const NEW: &str = "new_document";
 /// How long a tool waits for the window to open a file in its kit editor.
 const OPEN_WAIT: Duration = Duration::from_secs(20);
@@ -242,7 +244,8 @@ async fn open_in_window(agent: &Agent, path: &str) -> Value {
     )
 }
 
-async fn show_document(agent: &Agent, arguments: &Value) -> Value {
+/// `show_document`, for this server and for Kition Agent's tool of that name (`tools/kits.rs`).
+pub(crate) async fn show_document(agent: &Agent, arguments: &Value) -> Value {
     let path = argument(arguments, "path");
     match agent.workspace().locate_existing(path) {
         Ok((relative, _)) => open_in_window(agent, &relative).await,

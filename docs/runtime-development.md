@@ -78,8 +78,10 @@ Where the app has no headless kit, a kit's tools work only on a file open in its
 agent on this computer also gets the session's own server (`kition-context`, `src/context.rs`):
 `new_document` writes an empty file of an extension a kit creates and `show_document` takes an
 existing one; both send `workspace/openDocument` to the windows on the runtime bridge (the window
-opens it in its tab, `useRuntimeOpenRequests`) and answer once the kit editor has the file. Codex's
-own document plugins are switched off in its Kition thread.
+opens it in its tab, `useRuntimeOpenRequests`, while the workspace has a chat with such an agent)
+and answer once the kit editor has the file. Kition Agent has `show_document` among its kit tools
+too, and a kit tool's refusal of a file no editor has open names it (`KitManager::with_opener`).
+Codex's own document plugins are switched off in its Kition thread.
 
 ## Checks
 

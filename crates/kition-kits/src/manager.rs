@@ -433,6 +433,8 @@ pub(crate) struct Inner {
     /// bridge (Kition Desktop): a kit without its headless executable still offers the agent the
     /// tools that run on an open editor ([`KitManager::with_editors`]).
     editors: AtomicBool,
+    /// The host's tool that opens a workspace file in its editor ([`KitManager::with_opener`]).
+    opener: std::sync::OnceLock<String>,
     /// Whether kits run under the platform's sandbox (`kition_kit_host::sandbox`, host H14):
     /// `kition-kits-mcp --sandbox` and `kition-kits serve --sandbox` turn it on.
     sandbox: AtomicBool,
@@ -491,6 +493,7 @@ impl KitManager {
                 described: Mutex::default(),
                 headless_drafts: AtomicBool::new(false),
                 editors: AtomicBool::new(false),
+                opener: std::sync::OnceLock::new(),
                 sandbox: AtomicBool::new(false),
                 limits: Mutex::new(crate::control::Limits::default()),
                 draft_documents: tokio::sync::Mutex::default(),
@@ -524,6 +527,21 @@ impl KitManager {
     /// Whether the host shows kits in editors ([`KitManager::with_editors`]).
     pub fn editors(&self) -> bool {
         self.inner.editors.load(Ordering::Relaxed)
+    }
+
+    /// Names the host's own tool that opens a workspace file in its kit's editor (Kition Desktop's
+    /// `show_document`, which takes `path`): a call on a file no editor has open then tells the
+    /// agent to call it, instead of asking the person to open the file. Set once; a later call
+    /// keeps the first name.
+    #[must_use]
+    pub fn with_opener(self, tool: &str) -> Self {
+        let _ = self.inner.opener.set(tool.to_owned());
+        self
+    }
+
+    /// The host's tool that opens a file in its editor ([`KitManager::with_opener`]).
+    pub fn opener(&self) -> Option<&str> {
+        self.inner.opener.get().map(String::as_str)
     }
 
     /// Whether the headless executable of the kit `kit_id` is here (its [`KitStatus::installed`]).
