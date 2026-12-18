@@ -30,13 +30,13 @@
     "tooNarrow": "Окно слишком узкое. Редактор может быть не полностью доступен при таком размере. Увеличьте окно минимум до 480px."
   },
   "errorBoundary": {
-    "title": "Something went wrong",
-    "paneTitle": "{{label}} stopped responding",
-    "paneTitleGeneric": "This view stopped responding",
-    "description": "The rest of Kition keeps working. Retry, or reload the app if it happens again.",
-    "retry": "Retry",
-    "reload": "Reload Kition",
-    "details": "Error details"
+    "title": "Что-то пошло не так",
+    "paneTitle": "{{label}} не отвечает",
+    "paneTitleGeneric": "Этот вид не отвечает",
+    "description": "Остальная часть Kition продолжает работать. Повторите попытку или перезагрузите приложение, если ошибка повторится.",
+    "retry": "Повторить",
+    "reload": "Перезагрузить Kition",
+    "details": "Подробности ошибки"
   },
   "dialogs": {
     "accountInfo": "Сведения об аккаунте",

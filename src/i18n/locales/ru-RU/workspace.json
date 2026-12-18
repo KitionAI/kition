@@ -346,103 +346,103 @@
   },
   "templateLibrary": {
     "categories": {
-      "all": "All",
-      "work": "Work",
-      "planning": "Planning",
-      "personal": "Personal",
-      "workspace": "Workspace"
+      "all": "Все",
+      "work": "Работа",
+      "planning": "Планирование",
+      "personal": "Личное",
+      "workspace": "Рабочая область"
     },
     "blank": {
-      "title": "Blank document",
-      "description": "Start with an empty page and build your own structure."
+      "title": "Пустой документ",
+      "description": "Начните с пустой страницы и создайте собственную структуру."
     },
-    "workspaceTemplateDescription": "Personal template from {{path}}",
-    "loadingWorkspaceTemplates": "Loading workspace templates...",
-    "templateCount": "{{count}} templates available",
-    "noMatches": "No templates found",
-    "noMatchesHint": "Try another search or category.",
-    "loadFailed": "This workspace template could not be loaded.",
-    "createFailed": "The document could not be created.",
+    "workspaceTemplateDescription": "Личный шаблон из {{path}}",
+    "loadingWorkspaceTemplates": "Загрузка шаблонов рабочей области...",
+    "templateCount": "Доступно шаблонов: {{count}}",
+    "noMatches": "Шаблоны не найдены",
+    "noMatchesHint": "Попробуйте другой запрос или категорию.",
+    "loadFailed": "Не удалось загрузить этот шаблон рабочей области.",
+    "createFailed": "Не удалось создать документ.",
     "templates": {
       "projectBrief": {
-        "title": "Project brief",
-        "description": "Define goals, scope, owners, and milestones before work begins."
+        "title": "Краткое описание проекта",
+        "description": "Определите цели, объём работ, ответственных и вехи до начала работы."
       },
       "meetingNotes": {
-        "title": "Meeting notes",
-        "description": "Capture the agenda, decisions, discussion notes, and action items."
+        "title": "Заметки о встрече",
+        "description": "Зафиксируйте повестку, решения, заметки обсуждения и задачи к выполнению."
       },
       "taskTracker": {
-        "title": "Task tracker",
-        "description": "Keep tasks, owners, priorities, due dates, and status in one view."
+        "title": "Трекер задач",
+        "description": "Держите задачи, ответственных, приоритеты, сроки и статус в одном представлении."
       },
       "weeklyPlan": {
-        "title": "Weekly plan",
-        "description": "Set weekly outcomes, schedule focused work, and surface blockers."
+        "title": "План на неделю",
+        "description": "Задайте результаты недели, запланируйте время для сосредоточенной работы и выявите препятствия."
       },
       "productLaunch": {
-        "title": "Product launch plan",
-        "description": "Coordinate launch readiness, workstreams, deadlines, and success measures."
+        "title": "План запуска продукта",
+        "description": "Координируйте готовность к запуску, направления работ, сроки и показатели успеха."
       },
       "clientBrief": {
-        "title": "Client brief",
-        "description": "Organize account goals, stakeholders, opportunities, risks, and next actions."
+        "title": "Описание клиента",
+        "description": "Систематизируйте цели клиента, заинтересованные стороны, возможности, риски и следующие шаги."
       },
       "researchNotes": {
-        "title": "Research notes",
-        "description": "Collect sources, evidence, findings, open questions, and a final synthesis."
+        "title": "Заметки исследования",
+        "description": "Собирайте источники, доказательства, выводы, открытые вопросы и итоговое обобщение."
       },
       "weeklyReview": {
-        "title": "Weekly review",
-        "description": "Reflect on wins, lessons, goal progress, and priorities for the next week."
+        "title": "Итоги недели",
+        "description": "Подведите итоги: успехи, уроки, прогресс по целям и приоритеты на следующую неделю."
       },
       "teamDailyReport": {
-        "title": "Team daily report",
-        "description": "Share completed work, active priorities, blockers, and tomorrow's plan."
+        "title": "Ежедневный отчёт команды",
+        "description": "Делитесь выполненной работой, текущими приоритетами, препятствиями и планом на завтра."
       },
       "personalDailyReport": {
-        "title": "Personal daily report",
-        "description": "Record one main outcome, completed tasks, notes, and the next day's priorities."
+        "title": "Личный ежедневный отчёт",
+        "description": "Запишите один главный результат, выполненные задачи, заметки и приоритеты на следующий день."
       },
       "brainstormingSession": {
-        "title": "Brainstorming session",
-        "description": "Collect ideas, compare value and effort, and turn promising directions into experiments."
+        "title": "Мозговой штурм",
+        "description": "Собирайте идеи, сравнивайте ценность и затраты и превращайте перспективные направления в эксперименты."
       },
       "quarterlyBusinessReview": {
-        "title": "Quarterly business review",
-        "description": "Review performance metrics, lessons, risks, and priorities for the next quarter."
+        "title": "Квартальный бизнес-обзор",
+        "description": "Проанализируйте показатели эффективности, уроки, риски и приоритеты на следующий квартал."
       },
       "meetingActionTracker": {
-        "title": "Meeting action tracker",
-        "description": "Turn decisions into owned actions with deadlines, priorities, and follow-up."
+        "title": "Трекер задач по итогам встреч",
+        "description": "Превращайте решения в задачи с ответственными, сроками, приоритетами и контролем выполнения."
       },
       "okrPlan": {
-        "title": "OKR plan",
-        "description": "Define objectives, measurable key results, confidence, and supporting initiatives."
+        "title": "План OKR",
+        "description": "Определите цели, измеримые ключевые результаты, уровень уверенности и поддерживающие инициативы."
       },
       "productRequirements": {
-        "title": "Product requirements",
-        "description": "Describe the problem, user needs, requirements, user flow, metrics, and risks."
+        "title": "Требования к продукту",
+        "description": "Опишите проблему, потребности пользователей, требования, пользовательский сценарий, метрики и риски."
       },
       "flowchart": {
-        "title": "Flowchart",
-        "description": "Map a process with editable Mermaid steps, decisions, loops, and exception paths."
+        "title": "Блок-схема",
+        "description": "Постройте схему процесса в Mermaid с редактируемыми шагами, решениями, циклами и путями исключений."
       },
       "projectTimeline": {
-        "title": "Project timeline",
-        "description": "Visualize delivery phases and track milestones, owners, dependencies, and status."
+        "title": "График проекта",
+        "description": "Наглядно покажите этапы реализации и отслеживайте вехи, ответственных, зависимости и статус."
       },
       "organizationChart": {
-        "title": "Organization chart",
-        "description": "Document reporting lines, team structure, leaders, missions, and contacts."
+        "title": "Организационная структура",
+        "description": "Опишите линии подчинённости, структуру команды, руководителей, миссии и контакты."
       },
       "systemArchitecture": {
-        "title": "System architecture",
-        "description": "Explain components, integrations, data stores, ownership, and reliability concerns."
+        "title": "Архитектура системы",
+        "description": "Опишите компоненты, интеграции, хранилища данных, зоны ответственности и вопросы надёжности."
       },
       "productDevelopmentSwimlane": {
-        "title": "Product development swimlane",
-        "description": "Clarify product, design, engineering, and launch ownership across handoffs."
+        "title": "Дорожки разработки продукта",
+        "description": "Распределите ответственность продукта, дизайна, разработки и запуска на этапах передачи работы."
       }
     }
   },
