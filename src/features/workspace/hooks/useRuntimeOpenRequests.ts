@@ -7,11 +7,16 @@ import { runtimeBridge, type BridgeChannel } from '@/services/runtimeBridge'
  * is not open, and a kit's tools work only on a file open in its editor
  * (`crates/kition-agent/src/context.rs`). The tree learns of a new file from the workspace
  * watcher, so it is refreshed first.
+ *
+ * Only while the workspace has a chat with such an agent (`enabled`): the channel opens the
+ * window's bridge stream, which otherwise opens with the first kit editor.
  */
 export function useRuntimeOpenRequests({
+  enabled,
   openDocument,
   refreshTree,
 }: {
+  enabled: boolean
   openDocument: (path: string) => Promise<void>
   refreshTree: (path: string) => Promise<unknown>
 }) {
@@ -19,6 +24,7 @@ export function useRuntimeOpenRequests({
   latest.current = { openDocument, refreshTree }
 
   useEffect(() => {
+    if (!enabled) return
     const channel: BridgeChannel = {
       handles: (method) => method.startsWith('workspace/'),
       async handle(method, params) {
@@ -31,5 +37,5 @@ export function useRuntimeOpenRequests({
       },
     }
     return runtimeBridge.open(channel)
-  }, [])
+  }, [enabled])
 }

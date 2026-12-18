@@ -22,6 +22,7 @@ it('opens the file the runtime asks for, after the tree has it', async () => {
   const calls: string[] = []
   function Surface() {
     useRuntimeOpenRequests({
+      enabled: true,
       openDocument: async (path) => { calls.push(`open ${path}`) },
       refreshTree: async (path) => { calls.push(`refresh ${path}`) },
     })
@@ -38,4 +39,16 @@ it('opens the file the runtime asks for, after the tree has it', async () => {
   expect(calls).toHaveLength(2)
   await act(async () => root.unmount())
   expect(close).toHaveBeenCalled()
+})
+
+it('leaves the bridge stream closed while no chat uses an agent on this computer', async () => {
+  const before = opened.length
+  function Surface() {
+    useRuntimeOpenRequests({ enabled: false, openDocument: async () => {}, refreshTree: async () => {} })
+    return null
+  }
+  const root = createRoot(document.createElement('div'))
+  await act(async () => root.render(<Surface />))
+  expect(opened).toHaveLength(before)
+  await act(async () => root.unmount())
 })

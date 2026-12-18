@@ -14,7 +14,7 @@ import {
   buildPrivateSectionTreeNodes,
 } from '@/features/workspace/lib/workspaceTree'
 import { getKitionAccountLinks, isKitionAccountSessionUsable, useKitionAccount } from '@/features/account/public'
-import { useWorkspaceAgent } from '@/features/agent/public'
+import { sessionAgentId, useWorkspaceAgent } from '@/features/agent/public'
 import { showDocumentHistory } from '@/features/history/public'
 import type { SettingsSectionKey } from '@/features/settings/DesktopSettingsPage'
 import { useDesktopSettings } from '@/features/settings/hooks/useDesktopSettings'
@@ -162,11 +162,6 @@ export function WorkspaceScreen({
     onOpenFileViewerTab: (path, format) => openFileViewerTabRef.current(path, format),
     setTreeItems: workspaceTree.setTreeItems,
   })
-  useRuntimeOpenRequests({
-    openDocument,
-    refreshTree: (path) => refreshWorkspaceDocumentsRef.current(path, { silent: true, treeOnly: true }),
-  })
-
   const workspaceAgent = useWorkspaceAgent({
     settings,
     rootPath,
@@ -182,6 +177,12 @@ export function WorkspaceScreen({
       await refreshWorkspaceDocumentsRef.current(undefined, { silent: true, treeOnly: true })
     },
     getTurnContext: getAgentTurnContext,
+  })
+  // An agent on this computer asks the window to open the documents it makes or works on.
+  useRuntimeOpenRequests({
+    enabled: workspaceAgent.agentSessions.some((session) => sessionAgentId(session) !== 'kition'),
+    openDocument,
+    refreshTree: (path) => refreshWorkspaceDocumentsRef.current(path, { silent: true, treeOnly: true }),
   })
   const {
     agentBusySessions,
