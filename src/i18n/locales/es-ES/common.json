@@ -30,13 +30,13 @@
     "tooNarrow": "La ventana es demasiado estrecha. Es posible que el editor no se pueda usar por completo en este tamaño. Amplía la ventana a al menos 480px."
   },
   "errorBoundary": {
-    "title": "Something went wrong",
-    "paneTitle": "{{label}} stopped responding",
-    "paneTitleGeneric": "This view stopped responding",
-    "description": "The rest of Kition keeps working. Retry, or reload the app if it happens again.",
-    "retry": "Retry",
-    "reload": "Reload Kition",
-    "details": "Error details"
+    "title": "Algo salió mal",
+    "paneTitle": "{{label}} dejó de responder",
+    "paneTitleGeneric": "Esta vista dejó de responder",
+    "description": "El resto de Kition sigue funcionando. Reintenta y, si vuelve a ocurrir, recarga la aplicación.",
+    "retry": "Reintentar",
+    "reload": "Recargar Kition",
+    "details": "Detalles del error"
   },
   "dialogs": {
     "accountInfo": "Información de la cuenta",
