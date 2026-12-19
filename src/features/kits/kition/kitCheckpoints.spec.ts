@@ -11,7 +11,9 @@ const store = vi.hoisted(() => ({
   writeViewState: vi.fn(),
   servesKitCheckpoints: vi.fn(() => true),
   servesViewState: vi.fn(() => true),
+  keepsDocumentData: vi.fn(() => true),
   uint8ArrayToBase64: vi.fn(),
+  DOCUMENT_DATA_NOT_KEPT: 'DOCUMENT_DATA_NOT_KEPT',
 }))
 const writeKitKdmState = vi.hoisted(() => vi.fn())
 vi.mock('./kitionHost', () => ({ writeKitKdmState }))
@@ -30,9 +32,10 @@ function reason(error: unknown) {
 }
 
 afterEach(() => {
-  for (const mock of Object.values(store)) mock.mockReset()
+  for (const mock of Object.values(store)) if (typeof mock === 'function') mock.mockReset()
   store.servesKitCheckpoints.mockImplementation(() => true)
   store.servesViewState.mockImplementation(() => true)
+  store.keepsDocumentData.mockImplementation(() => true)
   bindDocumentId.mockReset()
   writeKitKdmState.mockReset()
 })
@@ -155,6 +158,14 @@ describe("the kit editor's history handlers", () => {
     const browser = kitHistoryHandlers({ path: 'a.kdesign', kitId: 'kit.design', preview: false, lastBy: () => 'person', checkPath })
     expect(browser.checkpoints).toBeUndefined()
     expect(browser.viewState).toBeUndefined()
+  })
+
+  it('fails a KDM state write in the browser preview, which keeps it for the session only, so the kit tells the person', async () => {
+    store.keepsDocumentData.mockImplementation(() => false)
+    writeKitKdmState.mockResolvedValue({})
+    const handlers = kitHistoryHandlers({ path: 'a.kdesign', kitId: 'kit.design', preview: false, lastBy: () => 'person', checkPath })
+    await expect(handlers.kdmStateWrite?.({ path: 'a.kdesign', ...kdmState })).rejects.toThrow(/DOCUMENT_DATA_NOT_KEPT/)
+    expect(writeKitKdmState).toHaveBeenCalledTimes(1)
   })
 })
 

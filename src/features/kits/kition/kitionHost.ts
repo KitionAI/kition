@@ -1,5 +1,5 @@
 import { writeKitFile } from '@/api/kits'
-import { bindDocumentId } from '@/lib/documentIndex'
+import { bindDocumentId, recognizeDocumentId } from '@/lib/documentIndex'
 import { readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocumentStore, type DocumentCheckpointInput, type KitKdmStateMeta } from '@/services/desktop'
 import { resolveKitFilesRootURL, resolveKitFileURL, resolveWorkspaceFileURL } from '@/services/workspaceFiles'
 import { stampFromHeaders, type KitHost } from '../engine/kitHost'
@@ -67,12 +67,13 @@ function buffer(bytes: Uint8Array): ArrayBuffer {
 /**
  * The KDM state `kitId`'s editor keeps for the workspace file at `path` (Kit UI protocol capability `kdm-state`), from
  * the document store (`.kition/data/`), or `null`. The document store's index names it, so it follows the file's
- * renames and moves. It is handed over whatever the file's stamp (UI-R1): the kit opens the file with it and records a
- * file that differs as one change. The host never reads the snapshot's bytes. The comments part stored with it comes
+ * renames and moves; a file renamed or moved outside Kition is recognised by its content (`recognizeDocumentId`). It is
+ * handed over whatever the file's stamp (UI-R1): the kit opens the file with it and records a file that differs as one
+ * change. The host never reads the snapshot's bytes. The comments part stored with it comes
  * along as `comments` (UI-R8); a stored part that does not read fails the read instead of being dropped.
  */
 export async function readKitKdmState(path: string, kitId: string): Promise<KdmStateAndComments | null> {
-  const fileId = (await readDocumentIndex()).entries[path]
+  const fileId = (await readDocumentIndex()).entries[path] ?? (await recognizeDocumentId(path))
   if (!fileId) return null
   const entry = await readDocumentStore(fileId)
   const meta = entry?.meta

@@ -53,6 +53,7 @@ describe('createTauriBridge', () => {
       DeleteDocumentStore: 'delete_document_store',
       ReadDocumentIndex: 'read_document_index',
       WriteDocumentIndex: 'write_document_index',
+      RecognizeDocument: 'recognize_document',
       ReadDocumentHistory: 'read_document_history',
       ListKitCheckpoints: 'list_kit_checkpoints',
       FindKitCheckpoint: 'find_kit_checkpoint',

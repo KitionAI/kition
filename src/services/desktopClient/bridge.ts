@@ -64,6 +64,11 @@ type KitionDesktopBridge = {
   DeleteDocumentStore?: (request: DocumentStoreRequest) => Promise<void | null>
   ReadDocumentIndex?: (request: DocumentIndexRequest) => Promise<DocumentIndexPayload>
   WriteDocumentIndex?: (request: DocumentIndexWriteRequest) => Promise<{ version: string }>
+  /**
+   * The file id of the workspace file at `path`: the index's, or, for a path it does not name, the id of a document whose
+   * file went away and had this content (renamed or moved outside Kition), now bound to `path`; `null` for a new document.
+   */
+  RecognizeDocument?: (request: DocumentIndexRequest & { path: string }) => Promise<{ file_id: string | null }>
   ReadDocumentHistory?: (request: DocumentStoreRequest) => Promise<{ checkpoints: KitCheckpoint[] }>
   /** A document's checkpoints as kits see them (Kit UI protocol section 7m), newest first. */
   ListKitCheckpoints?: (request: DocumentStoreRequest & KitCheckpointQuery) => Promise<{ checkpoints: KitCheckpoint[]; more: boolean }>

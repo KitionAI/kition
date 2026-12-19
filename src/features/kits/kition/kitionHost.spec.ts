@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHmac } from 'node:crypto'
 
 import { renameDocument } from '@/lib/documentIndex'
-import { readDocumentIndex } from '@/services/desktop'
+import { forgetSessionDocumentData, readDocumentIndex } from '@/services/desktop'
 import { setRuntimeTokenForTests } from '@/services/runtimeAuth'
 import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile, writeKitKdmState } from './kitionHost'
 
 const bytes = (...values: number[]) => new Uint8Array(values).buffer
 
 afterEach(() => {
-  window.localStorage.clear()
+  forgetSessionDocumentData()
   vi.unstubAllGlobals()
 })
 
@@ -130,18 +130,69 @@ describe('the comments part kept with the KDM state (Kit UI protocol UI-R8)', ()
   })
 
   it('refuses a part that does not check, storing nothing, and never reads a damaged one as none', async () => {
-    const { readDocumentStore } = await import('@/services/desktop')
     await writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(1), comments })
     const notAPart = { ...comments, format: 'kition-comments/2' } as unknown as typeof comments
     await expect(writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(2), comments: notAPart })).rejects.toThrow(/kition-comments\/1/)
     const read = await readKitKdmState('notes/a.md', 'kit.note')
     expect([read?.fileStamp, read?.comments]).toEqual(['v1', comments])
 
-    const fileId = (await readDocumentIndex()).entries['notes/a.md']
-    const key = `kition.workspace.document-store.entry.v1:${fileId}`
-    const stored = JSON.parse(window.localStorage.getItem(key)!)
-    window.localStorage.setItem(key, JSON.stringify({ ...stored, comments_json: '{"format":"kition-comments/1"}' }))
-    await expect(readDocumentStore(fileId)).rejects.toThrow(/DOCUMENT_STORE_DAMAGED/)
+    // The desktop shell answers a stored part that does not check: the read fails.
+    window.kitionDesktop = {
+      ReadDocumentIndex: async () => ({ entries: { 'notes/a.md': 'doc-1' }, version: 'i1' }),
+      ReadDocumentStore: async () => ({
+        meta: { fileId: 'doc-1', kit: 'kit.note', path: 'notes/a.md', fileStamp: 'v1' },
+        snapshot_base64: 'AQ==',
+        version: '',
+        blobs_base64: '',
+        comments_json: '{"format":"kition-comments/1"}',
+      }),
+    } as unknown as typeof window.kitionDesktop
+    try {
+      await expect(readKitKdmState('notes/a.md', 'kit.note')).rejects.toThrow(/DOCUMENT_STORE_DAMAGED/)
+    } finally {
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
+})
+
+describe('files renamed or moved outside Kition', () => {
+  afterEach(() => {
+    delete (window as { kitionDesktop?: unknown }).kitionDesktop
+  })
+
+  it('asks the desktop shell to recognise a path the index does not name, and opens the document it answers', async () => {
+    const RecognizeDocument = vi.fn(async () => ({ file_id: 'doc-1' }))
+    const ReadDocumentStore = vi.fn(async () => ({ meta: { fileId: 'doc-1', kit: 'kit.note', path: 'old.md', fileStamp: 'v1' }, snapshot_base64: 'AQ==', version: '', blobs_base64: '' }))
+    window.kitionDesktop = {
+      ReadDocumentIndex: async () => ({ entries: {}, version: 'i1' }),
+      RecognizeDocument,
+      ReadDocumentStore,
+    } as unknown as typeof window.kitionDesktop
+    const read = await readKitKdmState('new.md', 'kit.note')
+    expect(RecognizeDocument).toHaveBeenCalledWith({ path: 'new.md' })
+    expect(ReadDocumentStore).toHaveBeenCalledWith({ file_id: 'doc-1' })
+    expect(read?.fileStamp).toBe('v1')
+  })
+
+  it('binds a new id when the desktop shell recognises nothing, and never asks for an indexed path', async () => {
+    let entries: Record<string, string> = { 'kept.md': 'doc-kept' }
+    const RecognizeDocument = vi.fn(async ({ path }: { path: string }) => ({ file_id: entries[path] ?? null }))
+    window.kitionDesktop = {
+      ReadDocumentIndex: async () => ({ entries: { ...entries }, version: 'i1' }),
+      WriteDocumentIndex: async (request: { entries: Record<string, string> }) => {
+        entries = { ...request.entries }
+        return { version: 'i2' }
+      },
+      RecognizeDocument,
+      ReadDocumentStore: async () => null,
+      WriteDocumentStore: async () => ({ version: '' }),
+    } as unknown as typeof window.kitionDesktop
+    await expect(readKitKdmState('kept.md', 'kit.note')).resolves.toBeNull()
+    expect(RecognizeDocument).not.toHaveBeenCalled()
+    await writeKitKdmState('copy.md', 'kit.note', { snapshot: bytes(1), blobs: bytes(), fileStamp: 'v1', version: bytes(1) })
+    expect(RecognizeDocument).toHaveBeenCalledWith({ path: 'copy.md' })
+    expect(entries['copy.md']).toBeTruthy()
+    expect(entries['copy.md']).not.toBe('doc-kept')
   })
 })
 
@@ -151,7 +202,7 @@ describe('kit KDM state writes (Kit UI protocol UI-R6)', () => {
     // Not KDM bytes at all: the host never reads them.
     const snapshot = new TextEncoder().encode('any bytes').buffer as ArrayBuffer
     const answer = await writeKitKdmState('art/a.psd', 'kit.photo', { snapshot, blobs: bytes(7), fileStamp: 'v1', version: bytes(0, 255, 16) }, { checkpoint: { origin: 'save' } })
-    // The browser preview keeps no checkpoints.
+    // The browser preview keeps no checkpoints (and keeps the state for the session only).
     expect(answer).toEqual({})
     const fileId = (await readDocumentIndex()).entries['art/a.psd']
     const entry = await readDocumentStore(fileId)

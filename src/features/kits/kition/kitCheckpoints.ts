@@ -10,8 +10,10 @@ import type { KitConnection, KitHostHandlers } from '@kition/sdk/host'
 import { KitRpcError, type KitCheckpoint } from '@kition/sdk/protocol'
 import { bindDocumentId } from '@/lib/documentIndex'
 import {
+  DOCUMENT_DATA_NOT_KEPT,
   deleteKitCheckpoint,
   findKitCheckpoint,
+  keepsDocumentData,
   listKitCheckpoints,
   readDocumentIndex,
   readKitCheckpoint,
@@ -156,7 +158,8 @@ export const KITION_VIEW_STATE = {
  * The KDM state write, checkpoints and view state of the kit editing `path` (`mountKit`'s `kdmStateWrite`, `checkpoints`
  * and `viewState`). Every call names this document only (`checkPath` refuses others, UI-H2). A preview keeps nothing:
  * its writes are dropped and it is offered neither checkpoints nor view state; without the desktop shell neither is
- * offered.
+ * offered, and a KDM state write, kept for the session only, fails with `DOCUMENT_DATA_NOT_KEPT`, so the kit tells the
+ * person that the document's data is not kept (document-data standard D18).
  */
 export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath, saveDestination }: { saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'kdmStateWrite' | 'checkpoints' | 'viewState'> {
   const confined = <P extends { path: string }, R>(run: (params: P) => R) => (params: P) => run({ ...params, path: checkPath(params.path, path) })
@@ -165,7 +168,9 @@ export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath, sa
       const document = checkPath(wanted, path)
       const target = saveDestination?.()
       if (preview && !target) return {}
-      return writeKitKdmState(target ?? document, kitId, kdmState, { checkpoint: kdmStateWriteCheckpoint(asked, lastBy()) })
+      const written = await writeKitKdmState(target ?? document, kitId, kdmState, { checkpoint: kdmStateWriteCheckpoint(asked, lastBy()) })
+      if (!keepsDocumentData()) throw new Error(`${DOCUMENT_DATA_NOT_KEPT}: the browser preview keeps comments and other document data only until the page closes`)
+      return written
     },
     checkpoints: preview || !servesKitCheckpoints() ? undefined : {
       find: confined(KITION_CHECKPOINTS.find),

@@ -12,7 +12,10 @@
 //!
 //! `checkpoints` serves the history to kits (Kit UI protocol section 7m);
 //! `compare` compares two of a document's states for the version history;
-//! `migrate` moves the store of an older Kition (`.kition/docs/`) here once.
+//! `migrate` moves the store of an older Kition (`.kition/docs/`) here once;
+//! `recognize` gives a file renamed or moved outside Kition its document back
+//! by the content hash each entry's `meta.json` records (document-data
+//! standard section 6).
 //! Where the person was in a document (its view state, section 7n) is not
 //! kept here but in the app's own data: see `super::viewstate`.
 //!
@@ -41,6 +44,7 @@ pub mod entry;
 pub mod history;
 pub mod lock;
 pub mod migrate;
+pub mod recognize;
 
 pub use entry::{Entry, Write, Written};
 pub use history::{Checkpoint, CheckpointInput};

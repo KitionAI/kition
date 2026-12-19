@@ -2,9 +2,10 @@
  * The document data kit editors keep for their files (`.kition/data/` in the workspace), under the file id the index
  * gives each file: each document's last written snapshot (opaque bytes), the version it holds and its blobs, its
  * checkpoints on this device, and the index from workspace paths to file ids. The desktop shell keeps it on disk,
- * written by one Kition at a time (the store lock); without a desktop bridge the browser preview keeps the snapshots
- * (not the checkpoints) in localStorage. The comments part (`comments.json`, Kit UI protocol UI-R8) is stored with the
- * snapshot, in one commit.
+ * written by one Kition at a time (the store lock). The browser preview (no desktop bridge) keeps no document data: the
+ * snapshots and the index live in the page's memory until it closes, and kits are told so (`keepsDocumentData`,
+ * document-data standard D18). The comments part (`comments.json`, Kit UI protocol UI-R8) is stored with the snapshot,
+ * in one commit.
  */
 import {
   type DocumentCheckpointInput,
@@ -32,8 +33,8 @@ export const DOCUMENT_STORE_READ_ONLY = 'DOCUMENT_STORE_READ_ONLY'
 const DOCUMENT_STORE_DAMAGED = 'DOCUMENT_STORE_DAMAGED'
 const WORKSPACE_CHANGED = 'DESIGN_WORKSPACE_CHANGED'
 const BROWSER_WORKSPACE_ROOT = 'browser-local-workspace'
-const browserIndexStorageKey = 'kition.workspace.document-store.index.v1'
-const browserEntryStoragePrefix = 'kition.workspace.document-store.entry.v1:'
+/** What a kit's KDM state write fails with in the browser preview, which keeps document data for the session only. */
+export const DOCUMENT_DATA_NOT_KEPT = 'DOCUMENT_DATA_NOT_KEPT'
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
 
 /**
@@ -139,58 +140,35 @@ function commentsPart(text: string): KitionComments {
   return comments
 }
 
-// --- Browser fallback ---------------------------------------------------
+// --- Browser preview ------------------------------------------------------
 
-function browserStorage() {
-  if (typeof window === 'undefined') throw new Error('the document store needs a desktop bridge or browser storage')
-  return window.localStorage
+/**
+ * Without a desktop bridge (the browser preview) document data is kept for the session only, in this page's memory: a
+ * document reopened before the page closes opens with its KDM state, and nothing is left after it. Kits are told
+ * (`keepsDocumentData`).
+ */
+const session: { entries: Map<string, DocumentStorePayload>; index: DocumentIndex } = { entries: new Map(), index: { entries: {}, version: null } }
+
+/** Whether the document data written here outlives the page: only the desktop shell keeps it. */
+export function keepsDocumentData(): boolean {
+  return Boolean(getDesktopBridge()?.WriteDocumentStore)
+}
+
+/** Forgets the session's document data (the browser preview's; for tests). */
+export function forgetSessionDocumentData() {
+  session.entries.clear()
+  session.index = { entries: {}, version: null }
 }
 
 function checkBrowserRoot(options?: DocumentStoreOptions) {
   if (options?.expectedRoot && options.expectedRoot !== BROWSER_WORKSPACE_ROOT) throw new Error(WORKSPACE_CHANGED)
 }
 
-function readJson(key: string): unknown {
-  const raw = browserStorage().getItem(key)
-  if (raw === null) return null
-  try {
-    return JSON.parse(raw)
-  } catch {
-    return null
-  }
-}
+let sessionIndexWrites = 0
 
-function readBrowserEntry(fileId: string): DocumentStorePayload | null {
-  const stored = readJson(`${browserEntryStoragePrefix}${fileId}`) as Partial<DocumentStorePayload> | null
-  if (!stored || typeof stored.snapshot_base64 !== 'string' || typeof stored.version !== 'string' || stored.meta?.fileId !== fileId) return null
-  return {
-    meta: stored.meta,
-    snapshot_base64: stored.snapshot_base64,
-    version: stored.version,
-    ...(typeof stored.blobs_base64 === 'string' ? { blobs_base64: stored.blobs_base64 } : {}),
-    ...(typeof stored.comments_json === 'string' ? { comments_json: stored.comments_json } : {}),
-  }
-}
-
-function readBrowserIndex(): DocumentIndex {
-  const stored = readJson(browserIndexStorageKey) as { entries?: unknown; version?: unknown } | null
-  if (!stored || typeof stored.version !== 'string') {
-    return { entries: {}, version: browserStorage().getItem(browserIndexStorageKey) === null ? null : 'damaged' }
-  }
-  const entries: Record<string, string> = {}
-  if (stored.entries && typeof stored.entries === 'object') {
-    for (const [path, fileId] of Object.entries(stored.entries as Record<string, unknown>)) {
-      if (isIndexPath(path) && typeof fileId === 'string' && isValidDocumentId(fileId)) entries[path] = fileId
-    }
-  }
-  return { entries, version: stored.version }
-}
-
-let browserIndexWrites = 0
-
-function nextBrowserIndexVersion() {
-  browserIndexWrites += 1
-  return `${Date.now().toString(36)}-${browserIndexWrites.toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+function nextSessionIndexVersion() {
+  sessionIndexWrites += 1
+  return `session-${sessionIndexWrites.toString(36)}`
 }
 
 // --- API ----------------------------------------------------------------
@@ -203,14 +181,7 @@ export async function readDocumentStore(fileId: string, options?: DocumentStoreO
     return toEntry(await bridge.ReadDocumentStore({ file_id: fileId, ...rootRequest(options) }))
   }
   checkBrowserRoot(options)
-  const stored = readBrowserEntry(fileId)
-  try {
-    return toEntry(stored)
-  } catch (error) {
-    // A snapshot that is not base64 reads as none; a comments part that does not read does not (see `commentsPart`).
-    if (errorText(error).includes(DOCUMENT_STORE_DAMAGED)) throw error
-    return null
-  }
+  return toEntry(session.entries.get(fileId))
 }
 
 /**
@@ -218,7 +189,7 @@ export async function readDocumentStore(fileId: string, options?: DocumentStoreO
  * at all (an entry without `comments` deletes the stored part; one that does not check is refused, storing nothing);
  * with `checkpoint`, records a checkpoint keeping this snapshot in the same step (the threads are in the snapshot: a
  * restored checkpoint's comments are written back with the next save's part). Answers the stored version and the
- * checkpoint as a kit sees it (the browser preview keeps no checkpoints).
+ * checkpoint as a kit sees it. The browser preview keeps it for the session only, and no checkpoints.
  */
 export async function writeDocumentStore(fileId: string, entry: DocumentStoreEntry, options?: DocumentStoreWriteOptions): Promise<DocumentStoreWritten> {
   checkDocumentId(fileId)
@@ -241,7 +212,7 @@ export async function writeDocumentStore(fileId: string, entry: DocumentStoreEnt
     ...(typeof request.blobs_base64 === 'string' ? { blobs_base64: request.blobs_base64 } : {}),
     ...(typeof request.comments_json === 'string' ? { comments_json: request.comments_json } : {}),
   }
-  browserStorage().setItem(`${browserEntryStoragePrefix}${fileId}`, JSON.stringify(stored))
+  session.entries.set(fileId, stored)
   return { version: request.version }
 }
 
@@ -359,7 +330,7 @@ export async function deleteDocumentStore(fileId: string, options?: DocumentStor
     return
   }
   checkBrowserRoot(options)
-  browserStorage().removeItem(`${browserEntryStoragePrefix}${fileId}`)
+  session.entries.delete(fileId)
 }
 
 /** The path-to-file-id index with the version a later `writeDocumentIndex` must name. */
@@ -370,7 +341,7 @@ export async function readDocumentIndex(options?: DocumentStoreOptions): Promise
     return { entries: { ...(index?.entries || {}) }, version: index?.version ?? null }
   }
   checkBrowserRoot(options)
-  return readBrowserIndex()
+  return { entries: { ...session.index.entries }, version: session.index.version }
 }
 
 /**
@@ -388,8 +359,20 @@ export async function writeDocumentIndex(
     return bridge.WriteDocumentIndex({ entries, expected_version: expectedVersion, ...rootRequest(options) })
   }
   checkBrowserRoot(options)
-  if (readBrowserIndex().version !== expectedVersion) throw new Error(DOCUMENT_INDEX_CONFLICT)
-  const version = nextBrowserIndexVersion()
-  browserStorage().setItem(browserIndexStorageKey, JSON.stringify({ entries: { ...entries }, version }))
+  if (session.index.version !== expectedVersion) throw new Error(DOCUMENT_INDEX_CONFLICT)
+  const version = nextSessionIndexVersion()
+  session.index = { entries: { ...entries }, version }
   return { version }
+}
+
+/**
+ * The file id of the workspace file at `path`: the index's, or, for a path the index does not name, the id of the
+ * document whose file went away with this same content (renamed or moved outside Kition), which the desktop shell then
+ * binds to `path` (document-data standard section 6). `null`: a new document, or no desktop shell.
+ */
+export async function recognizeDocument(path: string, options?: DocumentStoreOptions): Promise<string | null> {
+  const bridge = getDesktopBridge()
+  if (!bridge?.RecognizeDocument) return null
+  const fileId = (await bridge.RecognizeDocument({ path, ...rootRequest(options) }))?.file_id
+  return typeof fileId === 'string' && isValidDocumentId(fileId) ? fileId : null
 }

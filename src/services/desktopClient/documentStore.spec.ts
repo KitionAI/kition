@@ -9,10 +9,13 @@ import {
   type KitKdmStateMeta,
   compareDocumentStates,
   deleteDocumentStore,
+  forgetSessionDocumentData,
   isDocumentIndexConflict,
   isValidDocumentId,
+  keepsDocumentData,
   readDocumentIndex,
   readDocumentStore,
+  recognizeDocument,
   writeDocumentIndex,
   writeDocumentStore,
 } from './documentStore'
@@ -29,7 +32,7 @@ function entry(bytes: number[], path?: string): DocumentStoreEntry {
 
 afterEach(() => {
   delete window.kitionDesktop
-  window.localStorage.clear()
+  forgetSessionDocumentData()
 })
 
 describe('document ids', () => {
@@ -105,6 +108,19 @@ describe('document store over the desktop bridge', () => {
     expect(bridge.WriteDocumentIndex).not.toHaveBeenCalled()
   })
 
+  it('asks the desktop shell for the id of a file the index does not name', async () => {
+    const bridge = { RecognizeDocument: vi.fn().mockResolvedValue({ file_id: DOC }) }
+    window.kitionDesktop = bridge
+    await expect(recognizeDocument('moved/a.md', { expectedRoot: '/w' })).resolves.toBe(DOC)
+    expect(bridge.RecognizeDocument).toHaveBeenCalledWith({ path: 'moved/a.md', expected_root: '/w' })
+    bridge.RecognizeDocument.mockResolvedValueOnce({ file_id: null })
+    await expect(recognizeDocument('new.md')).resolves.toBeNull()
+    bridge.RecognizeDocument.mockResolvedValueOnce({ file_id: '../bad' })
+    await expect(recognizeDocument('new.md')).resolves.toBeNull()
+    delete window.kitionDesktop
+    await expect(recognizeDocument('new.md')).resolves.toBeNull()
+  })
+
   it('recognises the guarded index conflict from the desktop shell', async () => {
     window.kitionDesktop = { WriteDocumentIndex: vi.fn().mockRejectedValue(new Error(DOCUMENT_INDEX_CONFLICT)) }
     const failure = await writeDocumentIndex({}, null).catch((error: unknown) => error)
@@ -132,7 +148,7 @@ describe('kit KDM states in the document store', () => {
     await expect(readDocumentStore(DOC)).rejects.toThrow('blobs is not base64')
   })
 
-  it('keeps blobs in local storage, and none for an entry written without', async () => {
+  it('keeps blobs for the session in the browser preview, and none for an entry written without', async () => {
     await writeDocumentStore(DOC, { meta: kitMeta, snapshot: new Uint8Array([1]), version: 'AQ==', blobs: new Uint8Array([2, 3]) })
     expect(Array.from((await readDocumentStore(DOC))?.blobs || [])).toEqual([2, 3])
     await writeDocumentStore(DOC, entry([4]))
@@ -157,30 +173,32 @@ describe('comparing two states of a document', () => {
 })
 
 describe('document store in the browser preview', () => {
-  it('keeps entries in local storage', async () => {
+  it('keeps entries for the session only, never in local storage', async () => {
+    expect(keepsDocumentData()).toBe(false)
     await expect(readDocumentStore(DOC)).resolves.toBeNull()
     await writeDocumentStore(DOC, entry([1, 2, 3]))
     await writeDocumentStore(DOC, entry([4, 5], 'notes/b.md'))
+    await writeDocumentIndex({ 'notes/b.md': DOC }, null)
     const read = await readDocumentStore(DOC)
     expect(read?.meta.path).toBe('notes/b.md')
     expect(Array.from(read?.snapshot || [])).toEqual([4, 5])
     expect(read?.version).toBe('AQ==')
+    expect(window.localStorage.length).toBe(0)
 
     await deleteDocumentStore(DOC)
     await expect(readDocumentStore(DOC)).resolves.toBeNull()
     await deleteDocumentStore(DOC)
+
+    // A new session (here: forgotten) starts with nothing.
+    await writeDocumentStore(DOC, entry([1]))
+    forgetSessionDocumentData()
+    await expect(readDocumentStore(DOC)).resolves.toBeNull()
+    await expect(readDocumentIndex()).resolves.toEqual({ entries: {}, version: null })
   })
 
-  it('reads a damaged entry as missing', async () => {
-    window.localStorage.setItem(`kition.workspace.document-store.entry.v1:${DOC}`, '{"meta":{},"snapshot_base64":"AA=="}')
-    await expect(readDocumentStore(DOC)).resolves.toBeNull()
-    window.localStorage.setItem(`kition.workspace.document-store.entry.v1:${DOC}`, JSON.stringify({ meta: meta(), snapshot_base64: '!!', version: '' }))
-    await expect(readDocumentStore(DOC)).resolves.toBeNull()
-    // An entry of the older layout (a snapshot without the version it holds) reads as none.
-    window.localStorage.setItem(`kition.workspace.document-store.entry.v1:${DOC}`, JSON.stringify({ meta: meta(), snapshot_base64: 'AA==', changes_base64: [], seq: 1 }))
-    await expect(readDocumentStore(DOC)).resolves.toBeNull()
-    window.localStorage.setItem(`kition.workspace.document-store.entry.v1:${DOC}`, 'not json')
-    await expect(readDocumentStore(DOC)).resolves.toBeNull()
+  it('says the desktop shell keeps document data', () => {
+    window.kitionDesktop = { WriteDocumentStore: vi.fn() }
+    expect(keepsDocumentData()).toBe(true)
   })
 
   it('guards index writes by version', async () => {
@@ -194,15 +212,6 @@ describe('document store in the browser preview', () => {
     const stale = await writeDocumentIndex({}, first.version).catch((error: unknown) => error)
     expect(isDocumentIndexConflict(stale)).toBe(true)
     expect((await readDocumentIndex()).entries).toEqual({ 'a.md': DOC, 'b/c.md': 'doc-2' })
-  })
-
-  it('lets a damaged index be replaced under the version it reads with', async () => {
-    window.localStorage.setItem('kition.workspace.document-store.index.v1', 'garbage')
-    const damaged = await readDocumentIndex()
-    expect(damaged.entries).toEqual({})
-    expect(damaged.version).not.toBeNull()
-    await expect(writeDocumentIndex({}, null)).rejects.toThrow(DOCUMENT_INDEX_CONFLICT)
-    await expect(writeDocumentIndex({ 'a.md': DOC }, damaged.version)).resolves.toHaveProperty('version')
   })
 
   it('refuses calls meant for another workspace', async () => {

@@ -124,7 +124,7 @@ async function run(action: () => Promise<unknown>) {
 }
 
 beforeEach(async () => {
-  window.localStorage.clear()
+  desktop.forgetSessionDocumentData()
   vi.clearAllMocks()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   await desktop.writeDocumentIndex({ ...IDS }, null)

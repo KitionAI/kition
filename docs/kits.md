@@ -905,7 +905,18 @@ protocol's `kdmStateRead` and `kdmStateWrite`. The store
 (`src-tauri/src/workspace/docstore/`, whose module comments are the
 reference) maps workspace paths to file ids (`index.json`; a random id Kition
 gives the file, the key of its document data), so a KDM state follows its file
-through a rename in the tree. For each document it keeps the
+through a rename in the tree. A file renamed, moved or restored outside Kition,
+whose path the index does not name, is recognised by its content
+(`docstore/recognize.rs`, command `recognize_document`, asked before a new id is
+given): each write records the bound file's SHA-256 and size in the manifest
+(`meta.json`, `file`; hashed again only when the file's path or stamp changed),
+and a document no existing file holds whose recorded content equals the file's
+is bound to the new path (the newest written when several match). A document
+whose file still exists never is: a file with its content is a copy, a new
+document, so of two copies of a file renamed away the first opened gets the
+document back. The file is hashed only for an unindexed path with a candidate
+of its size; documents whose files went away are kept until the next workspace
+open prunes them. For each document it keeps the
 last written snapshot whole (`state.bin`, opaque bytes it never reads, with
 the version the write named) and a manifest that names it by its hash, so a
 crash reads as one of the written versions; a folder of another layout, or
@@ -941,7 +952,11 @@ the store opens read-only with a message saying why. The same opening deletes
 what no Kition uses any more: `.kition/replicas/`, `.kition/drafts/` and
 `.kition/dsh-reviews.json`. Attachments an older runtime kept in
 `.kition/assets/` move into `.kition/objects/sha256/` when the runtime starts
-(`kition-workspace`'s `AssetStore::merge_old_assets`). The Note kit's model of a `.md` file
+(`kition-workspace`'s `AssetStore::merge_old_assets`). The browser preview
+(no desktop shell) keeps no document data: KDM states and the index live in the
+page's memory until it closes, and every KDM state write fails with
+`DOCUMENT_DATA_NOT_KEPT` so the kit tells the person (`documentDataNotKept`,
+document-data standard D18). The Note kit's model of a `.md` file
 (schema `kit.note`, line endings, comments, identity, and merging a file
 changed on disk) is in kition-note's `docs/architecture.md`, section 2.
 

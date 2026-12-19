@@ -1,7 +1,8 @@
 //! One document's stored state (format 3):
 //!
 //! ```text
-//! <fileId>/meta.json        the manifest: the renderer's meta, the state's hash, its version, its blobs
+//! <fileId>/meta.json        the manifest: the renderer's meta, the state's hash, its version, its blobs,
+//!                           and the bound file's content hash and size (`recognize`)
 //! <fileId>/state.bin        the last written snapshot, opaque bytes, replaced whole
 //! <fileId>/comments.json    the comments part (`kition-comments/1`), written with the state
 //! <fileId>/blobs/<sha256>   a kit KDM state's blobs (see `blobs`)
@@ -45,6 +46,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::blobs::{self, BlobRecord};
+use super::recognize::{BoundFile, bound_file};
 use super::{check_meta, ensure_store, read_confined, sha256_hex};
 use crate::workspace::safety::{assert_safe, invalid, write_atomically};
 
@@ -90,6 +92,11 @@ pub(super) struct Stored {
     /// The comments part written with the state; none: the document has no comments part.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comments: Option<FileRecord>,
+    /// The workspace file the state is bound to, as of this write: its
+    /// content's hash and size, so a file renamed outside Kition is
+    /// recognised (`recognize`). None: it could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<BoundFile>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -270,6 +277,11 @@ pub(super) fn write(
         version: input.version.to_owned(),
         blobs,
         comments: input.comments.map(FileRecord::of),
+        file: bound_file(
+            root,
+            input.meta,
+            current.as_ref().map(|manifest| &manifest.current),
+        ),
     };
     if let Some(mut manifest) = current {
         // Named before the rename, so the state is never one the manifest
@@ -410,6 +422,7 @@ mod tests {
             version: "v2".into(),
             blobs: None,
             comments: None,
+            file: None,
         });
         ok(write_manifest(&root, &dir, &manifest));
         let entry = ok(read(&root, &dir, DOC)).unwrap_or_else(|| panic!("no entry"));
@@ -591,6 +604,7 @@ mod tests {
             version: "2".into(),
             blobs: None,
             comments: Some(FileRecord::of(&new)),
+            file: None,
         });
         ok(fs::write(dir.join(COMMENTS_NEXT), &new));
         ok(write_manifest(&root, &dir, &pending));

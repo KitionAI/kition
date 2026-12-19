@@ -366,6 +366,7 @@ pub fn run() {
             commands::delete_document_store,
             commands::read_document_index,
             commands::write_document_index,
+            commands::recognize_document,
             commands::read_document_history,
             commands::list_kit_checkpoints,
             commands::find_kit_checkpoint,
