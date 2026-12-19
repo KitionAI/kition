@@ -768,36 +768,68 @@ fn records_checkpoints_through_requests() {
 }
 
 #[test]
-fn replaces_an_entry_of_an_older_layout() {
+fn keeps_an_entry_of_an_older_layout_aside_and_saves_anew() {
     let (_dir, root) = workspace();
     let locks = GuardedWrites::default();
     let folder = root.join(".kition/data").join(DOC);
     ok(fs::create_dir_all(folder.join("changes")));
+    ok(fs::create_dir_all(folder.join("drafts")));
+    ok(fs::write(folder.join("drafts/d.json"), b"{}"));
     let old = json!({
         "format": 2, "meta": meta(DOC, "a.md"),
         "snapshot": { "sha256": sha256_hex(b"snap"), "size": 4, "seq": 1 },
         "changes": [{ "sha256": sha256_hex(b"c"), "size": 1, "seq": 2 }],
         "head": { "seq": 2, "version": "0a" },
     });
+    let old_history: &[u8] =
+        b"{\"format\":1,\"checkpoints\":[{\"id\":\"old\",\"time\":1,\"origin\":\"save\",\"version\":\"0a\",\"seq\":1}]}";
     ok(fs::write(folder.join(entry::META_FILE), old.to_string()));
     ok(fs::write(folder.join("snapshot.bin"), b"snap"));
     ok(fs::write(folder.join("changes/2.bin"), b"c"));
-    ok(fs::write(
-        folder.join(history::HISTORY_FILE),
-        b"{\"format\":1,\"checkpoints\":[{\"id\":\"old\",\"time\":1,\"origin\":\"save\",\"version\":\"0a\",\"seq\":1}]}",
-    ));
-    // It reads as no entry and no history, for a reader as for the writer.
+    ok(fs::write(folder.join(history::HISTORY_FILE), old_history));
+    // It reads as no entry and no history, for a reader as for the writer,
+    // and a read leaves it in place.
     assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
     assert!(ok(read_history(&root, &locks, DOC)).is_empty());
-    // The next write replaces the folder whole.
+    assert_eq!(
+        ok(fs::read(folder.join(entry::META_FILE))),
+        old.to_string().into_bytes()
+    );
+    // The next save keeps the old data whole beside the entry (drafts stay)
+    // and writes a new entry.
     ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"new", None));
+    let kept = root.join(".kition/data").join(format!("{DOC}.format-2"));
+    assert_eq!(
+        file_names(&kept),
+        vec![
+            "changes",
+            history::HISTORY_FILE,
+            entry::META_FILE,
+            "snapshot.bin"
+        ]
+    );
+    assert_eq!(
+        ok(fs::read(kept.join(entry::META_FILE))),
+        old.to_string().into_bytes()
+    );
+    assert_eq!(ok(fs::read(kept.join("changes/2.bin"))), b"c".to_vec());
+    assert_eq!(
+        ok(fs::read(kept.join(history::HISTORY_FILE))),
+        old_history.to_vec()
+    );
     assert_eq!(
         file_names(&folder),
-        vec![entry::META_FILE, entry::STATE_FILE]
+        vec!["drafts", entry::META_FILE, entry::STATE_FILE]
     );
     assert_eq!(
         plain(ok(read_entry(&root, &locks, DOC))).map(|(_, snapshot, _)| snapshot),
         Some(b"new".to_vec())
+    );
+    // A later save writes over the new entry; the kept data stays.
+    ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"newer", None));
+    assert_eq!(
+        ok(fs::read(kept.join(entry::META_FILE))),
+        old.to_string().into_bytes()
     );
 }
 

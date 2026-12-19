@@ -42,9 +42,13 @@
 //! The store never deletes what it cannot read (document-data plan A5): a
 //! folder whose manifest is not this format (an older layout, a newer
 //! Kition's) or does not read (a damaged file) reads as no entry and is left
-//! as it is, and a write to it is refused (`ENTRY_OTHER_FORMAT`,
-//! `ENTRY_DAMAGED`), so the person is told that this document's data is not
-//! kept (document-data standard D18). Deleting the entry is the way out.
+//! as it is. A save over a manifest of another format first sets that folder's
+//! data aside, whole, in `<fileId>.format-<n>/` beside it (`set_aside`: never
+//! deleted, logged), so the document keeps saving its state, comments, and
+//! history; `write` itself still refuses one (`ENTRY_OTHER_FORMAT`). A write
+//! over a manifest that does not read is refused (`ENTRY_DAMAGED`), so the
+//! person is told that this document's data is not kept (document-data
+//! standard D18); deleting the entry is the way out.
 
 use std::fs;
 use std::io;
@@ -284,6 +288,68 @@ fn current_manifest(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option
             "{ENTRY_DAMAGED}: the stored state of {file_id} does not read; it is left as it is"
         ),
     }))
+}
+
+/// What a document folder holds that is not its stored state: the drafts an
+/// agent keeps there (kition-sdk's store), which stay with the document.
+const NOT_STATE: [&str; 2] = ["drafts", "drafts.lock"];
+
+/// Before a save: when `dir`'s manifest is of another format (an older
+/// layout, a newer Kition's), moves what the folder holds but drafts to the
+/// first `<folder>.format-<n>[.<k>]` beside it that holds no manifest (one a
+/// stopped move left is finished), the manifest last, so the save writes a new
+/// entry and the old data is kept. Answers where it went. A manifest that does
+/// not read is left in place (the write refuses it). Callers serialise access
+/// to the entry.
+pub(super) fn set_aside(
+    root: &Path,
+    dir: &Path,
+    file_id: &str,
+) -> io::Result<Option<std::path::PathBuf>> {
+    let Some(bytes) = read_confined(root, &dir.join(META_FILE))? else {
+        return Ok(None);
+    };
+    let format = serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .and_then(|value| value.get("format").and_then(Value::as_u64));
+    let Some(format) = format.filter(|format| *format != FORMAT) else {
+        return Ok(None);
+    };
+    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
+        return Err(invalid("a document folder has a parent"));
+    };
+    let name = name.to_string_lossy();
+    let mut kept = parent.join(format!("{name}.format-{format}"));
+    let mut n = 1;
+    loop {
+        assert_safe(root, &kept, true)?;
+        if read_confined(root, &kept.join(META_FILE))?.is_none() {
+            break;
+        }
+        n += 1;
+        kept = parent.join(format!("{name}.format-{format}.{n}"));
+    }
+    fs::create_dir_all(&kept)?;
+    let mut items = Vec::new();
+    for item in fs::read_dir(dir)? {
+        let item = item?.file_name();
+        let text = item.to_string_lossy();
+        if text != META_FILE && !NOT_STATE.contains(&text.as_ref()) {
+            items.push(item);
+        }
+    }
+    items.push(META_FILE.into());
+    for item in items {
+        let (from, to) = (dir.join(&item), kept.join(&item));
+        assert_safe(root, &from, true)?;
+        assert_safe(root, &to, true)?;
+        fs::rename(&from, &to)?;
+    }
+    eprintln!(
+        "document data: the stored data of {file_id} is of format {format}; it is kept in {} and the document saves anew",
+        kept.display()
+    );
+    Ok(Some(kept))
 }
 
 /// Puts the comments `record` names in `comments.json` (the staged copy of a

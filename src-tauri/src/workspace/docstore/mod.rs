@@ -222,6 +222,8 @@ pub fn write_entry(
     access.check()?;
     locks.exclusive(&dir, || {
         ensure_store(root)?;
+        // Data of another format is kept aside, so the document saves anew.
+        entry::set_aside(root, &dir, file_id)?;
         // A history this Kition cannot read is never replaced (nor its states collected).
         history::check_writable(root, &dir)?;
         let written = entry::write(root, &dir, file_id, &save.write)?;
