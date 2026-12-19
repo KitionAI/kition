@@ -16,6 +16,15 @@
 //!   older one in `.kition/docs/`, adds the index paths the new index lacks,
 //!   and removes `.kition/docs/` only once nothing of a document is left in it.
 //!
+//! A swap of the two copies is three renames through `.kition/docs/.<id>.swap`
+//! (store copy aside, older store's copy in, store copy back to the older
+//! store). A run that stopped between them leaves that folder; the next run
+//! puts it right first (`recover_swaps`): of the two copies it keeps in the
+//! store the one that reads as a whole entry (its manifest names the state
+//! in place, current or pending, as `entry` writes it), the newer one when
+//! both or neither do, and the other one in `.kition/docs/`. It only renames,
+//! so both copies are kept, and says what it did.
+//!
 //! On any doubt (a lock another Kition holds, an index that does not read, a
 //! link, an error) both stay where they are and the caller opens the store
 //! read-only and tells the person (document-data standard D18); nothing of
@@ -34,7 +43,7 @@ use std::time::SystemTime;
 
 use serde_json::{Value, json};
 
-use super::entry::{FORMAT, META_FILE};
+use super::entry::{self, FORMAT, META_FILE};
 use super::lock::{self, LOCK_FILE, LockRecord};
 use super::{
     GITIGNORE_FILE, INDEX_FILE, INDEX_FORMAT, STORE_DIR, read_confined, store_dir, validate_file_id,
@@ -90,6 +99,9 @@ pub fn run(root: &Path, me: &LockRecord) -> io::Result<()> {
         ));
     }
     let moved = (|| {
+        if new_exists {
+            recover_swaps(root, &old, &new)?;
+        }
         let folders = check(root, &old)?;
         name_file_ids(root, &old, &folders)?;
         if new_exists {
@@ -313,9 +325,9 @@ fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder]) -> io::Result<
                 )));
             }
             Ok(_) => {
-                if folder.written > written_at(root, &to)? {
+                if prefer(root, &from, &to, &folder.file_id, folder.written)? {
                     // The older copy goes where the newer one was, so both are kept.
-                    let aside = old.join(format!(".{}.swap", folder.name));
+                    let aside = old.join(swap_name(&folder.name));
                     fs::rename(&to, &aside)?;
                     fs::rename(&from, &to)?;
                     fs::rename(&aside, &from)?;
@@ -349,6 +361,130 @@ fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder]) -> io::Result<
         );
     }
     Ok(())
+}
+
+/// Whether a whole entry is in `dir`: its manifest reads and names the state
+/// in place (see `entry`).
+fn is_whole(root: &Path, dir: &Path, file_id: &str) -> bool {
+    matches!(entry::read(root, dir, file_id), Ok(Some(_)))
+}
+
+/// Whether `candidate` should be the store's copy rather than `other`: the
+/// one that reads as a whole entry, else the newer by its manifest
+/// (`candidate_written`, or when its manifest was last written).
+fn prefer(
+    root: &Path,
+    candidate: &Path,
+    other: &Path,
+    file_id: &str,
+    candidate_written: Option<SystemTime>,
+) -> io::Result<bool> {
+    Ok(
+        match (
+            is_whole(root, candidate, file_id),
+            is_whole(root, other, file_id),
+        ) {
+            (true, false) => true,
+            (false, true) => false,
+            _ => candidate_written > written_at(root, other)?,
+        },
+    )
+}
+
+/// The name a document folder is set aside under during a swap.
+fn swap_name(folder: &str) -> String {
+    format!(".{folder}.swap")
+}
+
+/// Whether `path` is a folder; `false` when there is nothing; a doubt when it
+/// is something else.
+fn is_folder(root: &Path, path: &Path) -> io::Result<bool> {
+    assert_safe(root, path, true)?;
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.is_dir() => Ok(true),
+        Ok(_) => Err(doubt(format!("{} is not a folder", path.display()))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Puts right each swap a run stopped in (see the module).
+fn recover_swaps(root: &Path, old: &Path, new: &Path) -> io::Result<()> {
+    let mut swapped = Vec::new();
+    for item in fs::read_dir(old)? {
+        let item = item?;
+        let name = item.file_name().to_string_lossy().into_owned();
+        let folder = name
+            .strip_prefix('.')
+            .and_then(|rest| rest.strip_suffix(".swap"))
+            .filter(|folder| file_id_of(folder).is_some());
+        if let Some(folder) = folder
+            && item.file_type()?.is_dir()
+        {
+            swapped.push(folder.to_owned());
+        }
+    }
+    swapped.sort();
+    for folder in swapped {
+        recover_swap(root, old, new, &folder)?;
+    }
+    Ok(())
+}
+
+/// Puts right the swap of one document. The swap renames, in order, the
+/// store's copy to `aside`, the older store's copy to the store, `aside` to the
+/// older store; whatever step it stopped at, two copies are left and each is
+/// only renamed here.
+fn recover_swap(root: &Path, old: &Path, new: &Path, folder: &str) -> io::Result<()> {
+    let Some(file_id) = file_id_of(folder) else {
+        return Ok(());
+    };
+    let aside = old.join(swap_name(folder));
+    let older = old.join(folder);
+    let store = new.join(folder);
+    assert_safe(root, &aside, false)?;
+    let said = |what: &str| {
+        eprintln!(
+            "document data: a move of {folder} stopped halfway; {what} (both copies are kept)"
+        );
+    };
+    match (is_folder(root, &older)?, is_folder(root, &store)?) {
+        (true, true) => Err(doubt(format!(
+            "{OLD_STORE_DIR}/{} is left from a move that stopped, and both {OLD_STORE_DIR}/{folder} and {STORE_DIR}/{folder} are there too",
+            swap_name(folder)
+        ))),
+        (false, false) => {
+            fs::rename(&aside, &store)?;
+            said("its only copy is put back in the store");
+            Ok(())
+        }
+        // Stopped after the first rename: the older store's copy was to come in.
+        (true, false) => {
+            let written = written_at(root, &older)?;
+            if prefer(root, &older, &aside, &file_id, written)? {
+                fs::rename(&older, &store)?;
+                fs::rename(&aside, &older)?;
+                said("the swap is finished");
+            } else {
+                fs::rename(&aside, &store)?;
+                said("the swap is undone");
+            }
+            Ok(())
+        }
+        // Stopped after the second rename: the store's copy was to go to the older store.
+        (false, true) => {
+            let written = written_at(root, &store)?;
+            if prefer(root, &store, &aside, &file_id, written)? {
+                fs::rename(&aside, &older)?;
+                said("the swap is finished");
+            } else {
+                fs::rename(&store, &older)?;
+                fs::rename(&aside, &store)?;
+                said("the swap is undone");
+            }
+            Ok(())
+        }
+    }
 }
 
 /// Removes the old store once it holds no document, only its own files.
@@ -418,15 +554,38 @@ mod tests {
 
     fn put_entry(store: &Path, file_id: &str, state: &[u8]) {
         let folder = store.join(file_id.replace(':', "%3A"));
-        ok(fs::create_dir_all(&folder));
-        ok(fs::write(folder.join(STATE_FILE), state));
         let manifest = json!({
             "format": FORMAT,
             "meta": { "docId": file_id, "kit": "kit.note", "path": "a.md", "fileStamp": "v1" },
             "state": { "sha256": super::super::sha256_hex(state), "size": state.len() },
             "version": "v",
         });
+        put_folder(&folder, &manifest, state);
+    }
+
+    fn put_folder(folder: &Path, manifest: &Value, state: &[u8]) {
+        ok(fs::create_dir_all(folder));
+        ok(fs::write(folder.join(STATE_FILE), state));
         ok(fs::write(folder.join(META_FILE), manifest.to_string()));
+    }
+
+    /// A copy of `file_id` in `folder` as the store writes it; with `whole`
+    /// false, its manifest names another state than the one in place.
+    fn put_copy(folder: &Path, file_id: &str, state: &[u8], whole: bool) {
+        let named: &[u8] = if whole { state } else { b"something else" };
+        let manifest = json!({
+            "format": FORMAT,
+            "meta": { "fileId": file_id, "docId": file_id, "kit": "kit.note", "path": "a.md" },
+            "state": { "sha256": super::super::sha256_hex(named), "size": named.len() },
+            "version": "v",
+        });
+        put_folder(folder, &manifest, state);
+        // Manifest times are compared: keep the copies apart.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+
+    fn state_in(folder: &Path) -> Vec<u8> {
+        ok(fs::read(folder.join(STATE_FILE)))
     }
 
     fn put_index(store: &Path, entries: Value) {
@@ -529,5 +688,79 @@ mod tests {
         assert!(run(&root, &me()).is_err());
         assert!(old.join("d1").exists());
         assert!(!store_dir(&root).exists());
+    }
+
+    /// A workspace with both stores, as a merge that stopped in a swap of
+    /// `d1` finds it.
+    fn stopped_swap() -> (tempfile::TempDir, PathBuf, PathBuf, PathBuf) {
+        let (temp, root) = workspace();
+        let old = root.join(OLD_STORE_DIR);
+        let new = store_dir(&root);
+        put_index(&old, json!({ "a.md": "d1" }));
+        put_index(&new, json!({ "a.md": "d1" }));
+        (temp, root, old, new)
+    }
+
+    #[test]
+    fn finishes_a_swap_that_stopped_after_setting_the_store_copy_aside() {
+        let (_temp, root, old, new) = stopped_swap();
+        put_copy(&old.join(".d1.swap"), "d1", b"store copy", true);
+        put_copy(&old.join("d1"), "d1", b"newer copy", true);
+        ok(run(&root, &me()));
+        assert_eq!(state_in(&new.join("d1")), b"newer copy".to_vec());
+        assert_eq!(state_in(&old.join("d1")), b"store copy".to_vec());
+        assert!(!old.join(".d1.swap").exists());
+    }
+
+    #[test]
+    fn finishes_a_swap_that_stopped_after_moving_the_newer_copy_in() {
+        let (_temp, root, old, new) = stopped_swap();
+        put_copy(&old.join(".d1.swap"), "d1", b"store copy", true);
+        put_copy(&new.join("d1"), "d1", b"newer copy", true);
+        ok(run(&root, &me()));
+        assert_eq!(state_in(&new.join("d1")), b"newer copy".to_vec());
+        assert_eq!(state_in(&old.join("d1")), b"store copy".to_vec());
+        assert!(!old.join(".d1.swap").exists());
+    }
+
+    #[test]
+    fn undoes_a_swap_whose_incoming_copy_is_not_whole() {
+        // Stopped after the first rename.
+        let (_temp, root, old, new) = stopped_swap();
+        put_copy(&old.join(".d1.swap"), "d1", b"store copy", true);
+        put_copy(&old.join("d1"), "d1", b"newer but broken", false);
+        ok(run(&root, &me()));
+        assert_eq!(state_in(&new.join("d1")), b"store copy".to_vec());
+        assert_eq!(state_in(&old.join("d1")), b"newer but broken".to_vec());
+        assert!(!old.join(".d1.swap").exists());
+        // Stopped after the second rename.
+        let (_temp, root, old, new) = stopped_swap();
+        put_copy(&old.join(".d1.swap"), "d1", b"store copy", true);
+        put_copy(&new.join("d1"), "d1", b"newer but broken", false);
+        ok(run(&root, &me()));
+        assert_eq!(state_in(&new.join("d1")), b"store copy".to_vec());
+        assert_eq!(state_in(&old.join("d1")), b"newer but broken".to_vec());
+        assert!(!old.join(".d1.swap").exists());
+    }
+
+    #[test]
+    fn puts_back_a_swapped_copy_that_is_the_only_one() {
+        let (_temp, root, old, new) = stopped_swap();
+        put_copy(&old.join(".d1.swap"), "d1", b"only copy", true);
+        ok(run(&root, &me()));
+        assert_eq!(state_in(&new.join("d1")), b"only copy".to_vec());
+        assert!(!old.exists());
+    }
+
+    #[test]
+    fn leaves_three_copies_as_they_are() {
+        let (_temp, root, old, new) = stopped_swap();
+        put_copy(&old.join(".d1.swap"), "d1", b"one", true);
+        put_copy(&old.join("d1"), "d1", b"two", true);
+        put_copy(&new.join("d1"), "d1", b"three", true);
+        assert!(run(&root, &me()).is_err());
+        assert_eq!(state_in(&old.join(".d1.swap")), b"one".to_vec());
+        assert_eq!(state_in(&old.join("d1")), b"two".to_vec());
+        assert_eq!(state_in(&new.join("d1")), b"three".to_vec());
     }
 }
