@@ -2097,6 +2097,11 @@
     @apply flex min-w-0 items-center gap-2;
   }
 
+  /* One reading width for the turns and the composer. */
+  .agent-chat-panel {
+    --agent-reading-width: 48rem;
+  }
+
   .agent-chat-messages {
     @apply min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-5 py-5;
     scrollbar-gutter: stable;
@@ -2145,7 +2150,8 @@
   }
 
   .agent-message {
-    @apply mx-auto max-w-3xl;
+    @apply mx-auto;
+    max-width: var(--agent-reading-width, 48rem);
   }
 
   .agent-message.is-user {
@@ -2153,17 +2159,17 @@
   }
 
   .agent-message-content {
-    @apply max-w-full min-w-0 break-words text-sm leading-7 text-foreground;
+    @apply max-w-full min-w-0 break-words text-foreground;
+    font-size: 14px;
+    line-height: 1.6;
     overflow-wrap: anywhere;
   }
 
+  /* User bubble: the secondary surface with a hairline; the accent stays for actions. */
   .agent-message.is-user .agent-message-content {
-    /* User bubble: tinted accent so "this is the user speaking" reads clearly
-       against the neutral assistant messages. In dark mode this resolves to
-       the deep accent surface; in light it stays close to the muted bubble. */
-    @apply max-w-[85%] rounded-2xl border px-4 py-2.5 text-accent-foreground;
-    background: hsl(var(--accent));
-    border-color: hsl(var(--accent) / 0.6);
+    @apply max-w-[85%] rounded-xl border px-3.5 py-2 text-foreground;
+    background: hsl(var(--secondary));
+    border-color: hsl(var(--border));
   }
 
   .agent-message.is-streaming .agent-message-content {
@@ -2172,7 +2178,7 @@
 
   .agent-message.is-streaming .agent-message-content::after {
     content: '';
-    @apply ml-1 inline-block h-4 w-1 translate-y-0.5 rounded-full bg-success align-baseline;
+    @apply ml-1 inline-block h-4 w-0.5 translate-y-0.5 rounded-full bg-foreground/60 align-baseline;
     animation: agent-caret-blink 1s steps(2, start) infinite;
   }
 
@@ -2183,16 +2189,12 @@
   }
 
   .agent-inline-activity {
-    @apply mx-auto max-w-3xl space-y-1.5 text-sm;
+    @apply mx-auto space-y-1.5 text-sm;
     width: 100%;
-    max-width: 100%;
+    max-width: var(--agent-reading-width, 48rem);
     min-width: 0;
     box-sizing: border-box;
     overflow: hidden;
-  }
-
-  .agent-exec-thinking {
-    @apply flex items-center gap-1.5 px-1 text-xs text-muted-foreground;
   }
 
   .plan-card {
@@ -2240,87 +2242,223 @@
     @apply min-w-0 flex-1;
   }
 
+  /*
+   * A turn's activity: one summary line (13px) that opens to one line per step (12-13px).
+   * Three tones: the object a step acted on in --foreground, verbs and finished lines in
+   * --muted-foreground, failures in --destructive. Every icon sits in one 14px slot.
+   */
   .agent-run-log {
-    @apply space-y-0.5;
+    @apply min-w-0 space-y-0.5;
+    font-size: 13px;
+    line-height: 1.5;
+  }
+
+  .agent-turn-summary.kui-disclosure {
+    border: 0;
+  }
+
+  .agent-turn-summary-trigger.kui-disclosure-trigger,
+  .agent-turn-summary-trigger.is-static {
+    @apply flex w-full min-w-0 items-start justify-start gap-1 rounded-md px-1 py-1 text-left font-normal text-muted-foreground;
+    font-size: 13px;
+  }
+
+  .agent-turn-summary-trigger.kui-disclosure-trigger {
+    @apply transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30;
+  }
+
+  /* The chevron follows the sentence ("· 18s ›"). */
+  .agent-turn-summary-trigger > .kui-disclosure-chevron {
+    order: 2;
+    flex: none;
+    margin-top: 3px;
+  }
+
+  .agent-turn-summary-trigger > span {
+    @apply min-w-0;
+  }
+
+  .agent-turn-summary-text {
+    @apply flex min-w-0 items-start gap-1.5;
+  }
+
+  .agent-turn-summary-text > .agent-turn-icon {
+    margin-top: 3px;
+  }
+
+  /* The sentence wraps in a narrow panel rather than losing its end. */
+  .agent-turn-sentence {
+    @apply min-w-0 break-words;
+  }
+
+  .agent-turn-icon {
+    @apply grid shrink-0 place-items-center text-muted-foreground;
+    width: 14px;
+    height: 14px;
+  }
+
+  .agent-run-log.is-running .agent-turn-summary-trigger {
+    @apply text-foreground;
+  }
+
+  .agent-turn-meta {
+    @apply whitespace-nowrap tabular-nums text-muted-foreground;
+  }
+
+  .agent-turn-failed {
+    @apply whitespace-nowrap text-destructive;
+  }
+
+  .agent-run-log.is-failed .agent-turn-summary-text > .agent-turn-icon,
+  .agent-run-log-item.is-failed .agent-turn-icon,
+  .agent-turn-outcome.is-failed .agent-turn-icon {
+    @apply text-destructive;
+  }
+
+  .agent-turn-pulse {
+    @apply block size-1.5 rounded-full bg-foreground/70;
+    animation: agent-turn-pulse 1.6s ease-in-out infinite;
+  }
+
+  /* Ends at full strength, so a reduced-motion run (one iteration) leaves it plainly visible. */
+  @keyframes agent-turn-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  .agent-turn-summary .kui-disclosure-body {
+    @apply p-0;
+  }
+
+  .agent-run-steps {
+    @apply m-0 flex list-none flex-col p-0;
   }
 
   .agent-run-log-item {
-    @apply overflow-hidden rounded-md text-xs text-muted-foreground;
-  }
-
-  .agent-run-log-item.is-running {
-    @apply bg-emerald-500/5 text-emerald-700;
-  }
-
-  .agent-run-log-item.is-failed {
-    @apply bg-amber-500/5 text-amber-700;
+    @apply min-w-0 rounded-md;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 26px;
   }
 
   .agent-run-log-item.is-expanded {
-    @apply bg-muted/30;
+    @apply bg-muted/60;
+    content-visibility: visible;
   }
 
   .agent-run-log-row {
-    @apply flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-xs text-muted-foreground transition-colors hover:bg-muted/45;
+    @apply flex w-full min-w-0 items-center gap-1.5 rounded-md py-1 pr-1 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30;
+    padding-left: 22px;
+    font-size: 12.5px;
   }
 
-  .agent-run-log-icon {
-    @apply grid size-5 shrink-0 place-items-center rounded-full border bg-background text-muted-foreground;
-    border-color: var(--document-border, hsl(var(--border)));
+  .agent-run-log-verb {
+    @apply shrink-0 text-muted-foreground;
   }
 
-  .agent-run-log-item.is-running .agent-run-log-icon {
-    @apply border-emerald-500/30 text-emerald-600;
+  .agent-run-log-object {
+    @apply min-w-0 truncate text-foreground;
+    flex: 0 1 auto;
+    max-width: 60%;
   }
 
-  .agent-run-log-item.is-failed .agent-run-log-icon {
-    @apply border-amber-500/40 text-amber-700;
-  }
-
-  .agent-run-log-copy {
-    @apply flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden;
-  }
-
-  .agent-run-log-copy strong {
-    @apply shrink-0 truncate font-medium text-foreground;
-    max-width: 55%;
-  }
-
-  .agent-run-log-item.is-running .agent-run-log-copy strong {
-    @apply text-emerald-800;
-  }
-
-  .agent-run-log-item.is-failed .agent-run-log-copy strong {
-    @apply text-amber-800;
-  }
-
-  .agent-run-log-detail-inline {
+  .agent-run-log-meta {
     @apply min-w-0 flex-1 truncate text-muted-foreground;
   }
 
-  .agent-run-log-duration {
-    @apply shrink-0 text-[10px] tabular-nums leading-none text-muted-foreground/70;
+  .agent-run-log-meta::before {
+    content: '· ';
   }
 
-  .agent-run-log-item.is-running .agent-run-log-duration {
-    @apply text-emerald-600;
+  /* A failure reads in full: its line wraps instead of cutting the message. */
+  .agent-run-log-item.is-failed .agent-run-log-row {
+    @apply flex-wrap;
   }
 
-  .agent-run-log-chevron {
-    @apply grid size-5 shrink-0 place-items-center text-muted-foreground/70;
+  .agent-run-log-item.is-failed .agent-run-log-meta {
+    @apply basis-full whitespace-normal break-words text-destructive;
+    padding-left: 20px;
+  }
+
+  .agent-run-log-item.is-failed .agent-run-log-meta::before {
+    content: none;
   }
 
   .agent-run-log-detail {
-    @apply ml-8 mr-2 mb-2 rounded-md border bg-background;
+    @apply mb-1 mr-1 space-y-2 rounded-md border bg-background px-3 py-2;
+    margin-left: 42px;
     border-color: var(--document-border, hsl(var(--border)));
+    font-size: 12px;
   }
 
-  .agent-run-log-detail pre {
-    @apply max-h-64 overflow-auto whitespace-pre-wrap break-words px-3 py-2 font-mono text-[11px] leading-5 text-foreground;
+  .agent-step-section h4 {
+    @apply mb-0.5 text-xs font-medium text-muted-foreground;
   }
 
-  .agent-run-log-detail p {
-    @apply px-3 py-2 text-xs leading-5 text-muted-foreground;
+  .agent-step-args {
+    @apply m-0 grid gap-0.5;
+  }
+
+  .agent-step-args > div {
+    @apply flex min-w-0 gap-2;
+  }
+
+  .agent-step-args dt {
+    @apply shrink-0 text-muted-foreground;
+  }
+
+  .agent-step-args dd {
+    @apply m-0 min-w-0 break-words text-foreground;
+  }
+
+  .agent-step-text {
+    @apply m-0 whitespace-pre-wrap break-words text-foreground;
+    overflow-wrap: anywhere;
+  }
+
+  .agent-step-more {
+    @apply mt-0.5 h-auto px-0;
+  }
+
+  .agent-step-raw.kui-disclosure {
+    border: 0;
+  }
+
+  .agent-step-raw .kui-disclosure-trigger {
+    @apply py-0.5 text-xs font-normal text-muted-foreground;
+  }
+
+  .agent-step-raw .kui-disclosure-body {
+    @apply p-0;
+  }
+
+  .agent-step-raw pre {
+    @apply m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-2.5 py-2 font-mono text-[11px] leading-5 text-foreground;
+  }
+
+  .agent-turn-outcome {
+    @apply flex min-w-0 items-start gap-1.5 px-1 py-0.5 text-muted-foreground;
+  }
+
+  .agent-turn-outcome .agent-turn-icon {
+    margin-top: 3px;
+  }
+
+  .agent-turn-outcome strong {
+    @apply font-medium text-foreground;
+  }
+
+  .agent-turn-outcome.is-failed strong {
+    @apply text-destructive;
+  }
+
+  .agent-turn-outcome-detail {
+    @apply block break-words text-muted-foreground;
   }
 
   .agent-tool-image-strip {
@@ -2433,6 +2571,12 @@
     @apply sticky z-10 flex shrink-0 flex-col gap-2 bg-background/95 px-4 pt-2 backdrop-blur;
     bottom: 0.75rem;
     padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  }
+
+  .agent-chat-composer > *,
+  .agent-chat-composer > .agent-ai-composer.is-compact {
+    @apply mx-auto w-full;
+    max-width: var(--agent-reading-width, 48rem);
   }
 
   .agent-ai-composer {

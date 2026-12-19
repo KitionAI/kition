@@ -119,7 +119,53 @@ describe('Agent conversation', () => {
     await mount({ view: viewOf([]), busy: true, pendingUserText: 'Next question' })
     const users = [...container.querySelectorAll('[data-role="user"]')].map((node) => node.textContent)
     expect(users).toEqual(['Edit the poster', 'Next question'])
-    expect(container.querySelector('.agent-exec-thinking')).not.toBeNull()
+    expect(container.querySelector('.agent-run-log.is-running')?.textContent).toContain('Thinking…')
+  })
+
+  it('shows a ten-step turn as one line that opens to every step, with raw data folded away', async () => {
+    const steps = Array.from({ length: 10 }, (_, index): Body[] => [
+      { type: 'tool/call', callId: `r${index}`, name: 'document_read', arguments: { path: `Docs/Part ${index}.md` } },
+      { type: 'tool/result', callId: `r${index}`, name: 'document_read', isError: false, content: [],
+        value: { name: 'document_read', summary: `Read part ${index}`, output: { path: `Docs/Part ${index}.md` } } },
+    ]).flat()
+    await mount({ view: viewOf(steps) })
+    const log = container.querySelector('.agent-run-log')!
+    expect(log.classList.contains('is-done')).toBe(true)
+    expect(log.textContent).toContain('Looked at 10 files')
+    expect(container.querySelectorAll('.agent-run-log-row')).toHaveLength(0)
+    expect(container.textContent).not.toContain('Task completed')
+
+    await act(async () => container.querySelector<HTMLButtonElement>('.agent-turn-summary-trigger')!.click())
+    const rows = [...container.querySelectorAll<HTMLButtonElement>('.agent-run-log-row')]
+    expect(rows).toHaveLength(10)
+    expect(rows[9].textContent).toBe('ReadPart 9.md')
+
+    await act(async () => rows[9].click())
+    const detail = container.querySelector('.agent-run-log-detail')!
+    expect(detail.textContent).toContain('Read part 9')
+    expect(detail.querySelector('pre')).toBeNull()
+    await act(async () => detail.querySelector<HTMLButtonElement>('.agent-step-raw .kui-disclosure-trigger')!.click())
+    expect(detail.querySelector('pre')?.textContent).toContain('"path": "Docs/Part 9.md"')
+  })
+
+  it('shows one streaming signal: the line in the present tense and the caret in the reply', async () => {
+    const view = { ...viewOf([], false), running: true, live: { attemptId: 'a', turn: 1, step: 1, text: 'Drafting', toolArgs: {} } }
+    await mount({ view, busy: true })
+    const running = [...container.querySelectorAll('.agent-run-log.is-running')]
+    expect(running.map((node) => node.textContent?.trim().split(' · ')[0])).toEqual(['Writing the reply…'])
+    expect(container.textContent).not.toContain('Thinking…')
+    expect(container.querySelectorAll('.agent-message.is-streaming')).toHaveLength(1)
+  })
+
+  it('keeps failed steps in view under the line and counts them', async () => {
+    await mount({ view: viewOf([
+      { type: 'tool/call', callId: 'w1', name: 'document_write', arguments: { path: 'Docs/Guide.md' } },
+      { type: 'tool/result', callId: 'w1', name: 'document_write', isError: true, content: [{ type: 'text', text: 'The guide could not be written: permission denied.' }] },
+    ]) })
+    expect(container.querySelector('.agent-turn-failed')?.textContent).toContain('1 failed')
+    const failed = container.querySelector('.agent-run-log-item.is-failed')!
+    expect(failed.textContent).toContain('Guide.md')
+    expect(failed.textContent).toContain('The guide could not be written: permission denied.')
   })
 
   it('keeps the partial text of an interrupted turn and says the outcome is unknown', async () => {

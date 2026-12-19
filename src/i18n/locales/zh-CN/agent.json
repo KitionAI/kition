@@ -157,7 +157,7 @@
       "title": "保存产物"
     },
     "final": {
-      "streaming": "正在输出回复"
+      "streaming": "正在撰写回复…"
     },
     "toolDisplayName": {
       "web_search": "搜索网页",
@@ -197,7 +197,70 @@
       "shell_exec": "运行命令"
     },
     "mcpDisplayPrefix": "MCP",
-    "mcpActionTemplate": "MCP {{server}}：{{tool}}"
+    "mcpActionTemplate": "MCP {{server}}：{{tool}}",
+    "summary": {
+      "thoughtFor": "思考了 {{duration}}",
+      "failed_other": "{{count}} 个失败",
+      "parts": {
+        "read_other": "查看了 {{count}} 个文件",
+        "search_other": "搜索了 {{count}} 次",
+        "web_other": "打开了 {{count}} 个网页",
+        "kit_other": "运行了 {{count}} 条 {{kit}} 命令",
+        "write_other": "修改了 {{count}} 个文件",
+        "command_other": "运行了 {{count}} 条终端命令",
+        "image_other": "生成了 {{count}} 张图片",
+        "other_other": "使用了 {{count}} 个工具"
+      }
+    },
+    "steps": {
+      "done": {
+        "read": "读取",
+        "list": "列出",
+        "view": "查看",
+        "search": "搜索",
+        "searchWeb": "网页搜索",
+        "open": "打开",
+        "save": "保存",
+        "write": "写入",
+        "edit": "编辑",
+        "copy": "复制",
+        "create": "创建",
+        "remove": "删除",
+        "export": "导出",
+        "check": "检查",
+        "lookUp": "查找命令",
+        "run": "运行",
+        "generate": "生成图片",
+        "plan": "更新计划",
+        "use": "使用"
+      },
+      "running": {
+        "read": "正在读取",
+        "list": "正在列出",
+        "view": "正在查看",
+        "search": "正在搜索",
+        "searchWeb": "正在网页搜索",
+        "open": "正在打开",
+        "save": "正在保存",
+        "write": "正在写入",
+        "edit": "正在编辑",
+        "copy": "正在复制",
+        "create": "正在创建",
+        "remove": "正在删除",
+        "export": "正在导出",
+        "check": "正在检查",
+        "lookUp": "正在查找命令",
+        "run": "正在运行",
+        "generate": "正在生成图片",
+        "plan": "正在更新计划",
+        "use": "正在使用"
+      },
+      "quoted": "“{{text}}”",
+      "showAll": "显示全部",
+      "showLess": "收起",
+      "rawData": "原始数据",
+      "commands_other": "{{count}} 条命令"
+    }
   },
   "results": {
     "modifiedFiles": "已修改 {{count}} 个文件",

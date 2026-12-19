@@ -157,7 +157,7 @@
       "title": "Enregistrement de l'artefact"
     },
     "final": {
-      "streaming": "Diffusion de la réponse finale"
+      "streaming": "Rédaction de la réponse…"
     },
     "toolDisplayName": {
       "web_search": "Recherche web",
@@ -197,7 +197,90 @@
       "shell_exec": "Exécution de la commande"
     },
     "mcpDisplayPrefix": "MCP",
-    "mcpActionTemplate": "MCP {{server}} : {{tool}}"
+    "mcpActionTemplate": "MCP {{server}} : {{tool}}",
+    "summary": {
+      "thoughtFor": "A réfléchi pendant {{duration}}",
+      "failed_one": "{{count}} en échec",
+      "failed_many": "{{count}} en échec",
+      "failed_other": "{{count}} en échec",
+      "parts": {
+        "read_one": "a consulté {{count}} fichier",
+        "read_many": "a consulté {{count}} fichiers",
+        "read_other": "a consulté {{count}} fichiers",
+        "search_one": "a effectué {{count}} recherche",
+        "search_many": "a effectué {{count}} recherches",
+        "search_other": "a effectué {{count}} recherches",
+        "web_one": "a ouvert {{count}} page web",
+        "web_many": "a ouvert {{count}} pages web",
+        "web_other": "a ouvert {{count}} pages web",
+        "kit_one": "a exécuté {{count}} commande {{kit}}",
+        "kit_many": "a exécuté {{count}} commandes {{kit}}",
+        "kit_other": "a exécuté {{count}} commandes {{kit}}",
+        "write_one": "a modifié {{count}} fichier",
+        "write_many": "a modifié {{count}} fichiers",
+        "write_other": "a modifié {{count}} fichiers",
+        "command_one": "a exécuté {{count}} commande shell",
+        "command_many": "a exécuté {{count}} commandes shell",
+        "command_other": "a exécuté {{count}} commandes shell",
+        "image_one": "a créé {{count}} image",
+        "image_many": "a créé {{count}} images",
+        "image_other": "a créé {{count}} images",
+        "other_one": "a utilisé {{count}} outil",
+        "other_many": "a utilisé {{count}} outils",
+        "other_other": "a utilisé {{count}} outils"
+      }
+    },
+    "steps": {
+      "done": {
+        "read": "Lu",
+        "list": "Listé",
+        "view": "Affiché",
+        "search": "Recherché",
+        "searchWeb": "Recherché sur le web",
+        "open": "Ouvert",
+        "save": "Enregistré",
+        "write": "Écrit",
+        "edit": "Modifié",
+        "copy": "Copié",
+        "create": "Créé",
+        "remove": "Supprimé",
+        "export": "Exporté",
+        "check": "Vérifié",
+        "lookUp": "Commandes consultées dans",
+        "run": "Exécuté",
+        "generate": "Image générée",
+        "plan": "Plan mis à jour",
+        "use": "Utilisé"
+      },
+      "running": {
+        "read": "Lecture de",
+        "list": "Liste de",
+        "view": "Affichage de",
+        "search": "Recherche de",
+        "searchWeb": "Recherche sur le web de",
+        "open": "Ouverture de",
+        "save": "Enregistrement de",
+        "write": "Écriture de",
+        "edit": "Modification de",
+        "copy": "Copie de",
+        "create": "Création de",
+        "remove": "Suppression de",
+        "export": "Export de",
+        "check": "Vérification de",
+        "lookUp": "Consultation des commandes de",
+        "run": "Exécution de",
+        "generate": "Génération d’une image",
+        "plan": "Mise à jour du plan",
+        "use": "Utilisation de"
+      },
+      "quoted": "« {{text}} »",
+      "showAll": "Tout afficher",
+      "showLess": "Afficher moins",
+      "rawData": "Données brutes",
+      "commands_one": "{{count}} commande",
+      "commands_many": "{{count}} commandes",
+      "commands_other": "{{count}} commandes"
+    }
   },
   "results": {
     "modifiedFiles": "Fichiers modifiés : {{count}}",

@@ -433,6 +433,14 @@ describe('AgentChatPanel activity updates', () => {
       busy: true,
     })))
 
+    // The turn shows one summary line; its steps are folded under it until the user opens it.
+    const summary = container.querySelector<HTMLButtonElement>('.agent-turn-summary-trigger')
+    expect(summary?.getAttribute('aria-expanded')).toBe('false')
+    expect(container.querySelector('.agent-run-log-row')).toBeNull()
+    await act(async () => {
+      summary?.click()
+    })
+
     const row = container.querySelector<HTMLButtonElement>('.agent-run-log-row')
     expect(row?.getAttribute('aria-expanded')).toBe('false')
     expect(container.querySelector('.agent-run-log-detail')).toBeNull()

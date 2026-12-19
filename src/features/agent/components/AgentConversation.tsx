@@ -1,11 +1,12 @@
 import { kitIconComponent } from '@/components/KitIcon'
 import { kitOwningWorkspacePath } from '@/services/workspaceFormats'
 import { useTranslation } from 'react-i18next'
-import { CheckIcon as Check, ChevronDownIcon as ChevronDown, ChevronRightIcon as ChevronRight, Clock3Icon as Clock3, FileImageIcon as FileImage, FileSpreadsheetIcon as FileSpreadsheet, FileTextIcon as FileText, FileTypeCornerIcon as FileType2, FileVideoCameraIcon as FileVideo2, LoaderCircleIcon as LoaderCircle, PresentationIcon as Presentation, SparklesIcon as Sparkles, Volume2Icon as Volume2, XIcon as X, type IconComponent } from '@kition/tessera/icons/react'
-import { Fragment, useEffect, useState } from 'react'
+import { ChevronRightIcon as ChevronRight, FileImageIcon as FileImage, FileSpreadsheetIcon as FileSpreadsheet, FileTextIcon as FileText, FileTypeCornerIcon as FileType2, FileVideoCameraIcon as FileVideo2, PresentationIcon as Presentation, Volume2Icon as Volume2, type IconComponent } from '@kition/tessera/icons/react'
+import { Fragment } from 'react'
 import type { AgentShellApprovalDecision, AgentShellApprovalRequest } from '@/api/agent'
 import { InteractiveAgentMarkdown } from './InteractiveAgentMarkdown'
 import { PlanCard } from './PlanCard'
+import { AgentTurnLog, AgentWorkingLine } from './AgentTurnLog'
 import { AgentPermissionCard } from './AgentPermissionCard'
 import { AgentShellApprovalCard } from './AgentShellApprovalCard'
 import { agentModifiedDocumentPaths } from '../lib/agentEventEffects'
@@ -21,12 +22,10 @@ import { stripAgentDocumentMentions } from '../lib/documentMentions'
 import { cn } from '@/lib/cn'
 import { resolveAgentImageURL, resolveAgentImageWorkspacePath } from '@/services/workspaceFiles'
 import {
-  buildAgentRunLogItems, extractAgentToolImageResults,
-  formatAgentRunLogExpandedDetail, resolveAgentTimelineLocale,
-  resolveAgentToolIcon,
-  type AgentRunLogItem, type AgentTimelineLocale, type AgentToolImageResult,
+  buildAgentRunLogItems, extractAgentToolImageResults, resolveAgentTimelineLocale,
+  type AgentToolImageResult,
 } from '../lib/agentTimeline'
-import { getAgentTimelineDict } from '../lib/agentTimelineI18n'
+import { buildAgentTurnSummary } from '../lib/agentTurnSummary'
 
 const IMAGE_PATH = /\.(?:png|jpe?g|webp|gif|avif)$/i
 
@@ -147,19 +146,12 @@ export function AgentConversation({
         <AgentPermissionCard approval={agentQuestion} agentName={agentName} onAnswer={onAgentPermission} />
       ) : null}
       {pendingUserText ? <AgentMessageBubble role="user" content={pendingUserText} onOpenPath={onOpenPath} /> : null}
-      {waiting ? <AgentThinking locale={resolveAgentTimelineLocale(i18n.resolvedLanguage)} /> : null}
+      {waiting ? (
+        <div className="agent-inline-activity">
+          <AgentWorkingLine locale={resolveAgentTimelineLocale(i18n.resolvedLanguage)} />
+        </div>
+      ) : null}
     </>
-  )
-}
-
-function AgentThinking({ locale }: { locale: AgentTimelineLocale }) {
-  return (
-    <div className="agent-inline-activity">
-      <div className="agent-exec-thinking">
-        <Sparkles className="size-3.5" />
-        <span>{getAgentTimelineDict(locale).activity.thinking}</span>
-      </div>
-    </div>
   )
 }
 
@@ -184,7 +176,6 @@ function AgentInlineActivity({
   const { settings } = useDesktopSettings()
   const { t, i18n } = useTranslation('agent')
   const locale = resolveAgentTimelineLocale(i18n.resolvedLanguage || settings.general.language)
-  const localeDict = getAgentTimelineDict(locale)
   const runLogItems = buildAgentRunLogItems({
     turn,
     live,
@@ -192,6 +183,9 @@ function AgentInlineActivity({
     debug: settings.general.debug,
     locale,
   })
+  const summary = buildAgentTurnSummary({ turn, items: runLogItems, busy, locale })
+  // A turn that only answered still says how long it thought; a turn with nothing to show has no line.
+  const showsLog = busy || summary.steps.length > 0 || Boolean(summary.outcome) || Boolean(turn.reply || turn.partialReply || live?.text)
   const modifiedPaths = agentModifiedDocumentPaths(turn.toolRuns)
   const shownImages = new Set<string>()
   const imageTools = turn.toolRuns
@@ -206,18 +200,13 @@ function AgentInlineActivity({
     .filter((file) => IMAGE_PATH.test(file.path) && !shownImages.has(file.path))
     .map((file) => ({ url: file.path, title: file.description }))
 
-  if (!busy && !runLogItems.length && !turn.todos && !shellApprovalRequest && !imageTools.length && !deliverables.length) {
+  if (!showsLog && !turn.todos && !shellApprovalRequest && !imageTools.length && !deliverables.length) {
     return null
   }
 
   return (
     <div className="agent-inline-activity">
-      {busy && !runLogItems.length ? (
-        <div className="agent-exec-thinking">
-          <Sparkles className="size-3.5" />
-          <span>{localeDict.activity.thinking}</span>
-        </div>
-      ) : null}
+      {showsLog ? <AgentTurnLog summary={summary} locale={locale} /> : null}
       {turn.todos ? (
         <PlanCard snapshot={{
           explanation: turn.todos.explanation,
@@ -231,7 +220,6 @@ function AgentInlineActivity({
           onDecision={onShellApprovalDecision}
         />
       ) : null}
-      <AgentRunLog items={runLogItems} locale={locale} dict={localeDict} />
       <AgentToolImageStrip images={deliveredImages} onOpenArtifact={onOpenArtifact} />
       {imageTools.map((entry) => (
         <AgentToolImageStrip key={`images-${entry.id}`} images={entry.images} onOpenArtifact={onOpenArtifact} />
@@ -307,147 +295,6 @@ function renderAgentUserMessageContent(
 ) {
   const visibleContent = stripAgentDocumentMentions(content)
   return visibleContent ? <span>{visibleContent}</span> : null
-}
-
-function AgentRunLog({
-  items,
-  locale,
-  dict,
-}: {
-  items: AgentRunLogItem[]
-  locale: AgentTimelineLocale
-  dict: ReturnType<typeof getAgentTimelineDict>
-}) {
-  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => new Set())
-
-  if (!items.length) {
-    return null
-  }
-
-  function toggleItem(key: string) {
-    setExpandedKeys((current) => {
-      const next = new Set(current)
-      if (next.has(key)) {
-        next.delete(key)
-      } else {
-        next.add(key)
-      }
-      return next
-    })
-  }
-
-  return (
-    <div className="agent-run-log" aria-live="polite">
-      {items.map((item, index) => {
-        const expanded = expandedKeys.has(item.key)
-        const expandedDetail = formatAgentRunLogExpandedDetail(item, locale)
-        const nextCreatedAt = items[index + 1]?.createdAt
-        return (
-          <div key={item.key} className={cn('agent-run-log-item', `is-${item.status}`, expanded && 'is-expanded')}>
-            <button
-              type="button"
-              className="agent-run-log-row"
-              onClick={() => toggleItem(item.key)}
-              aria-expanded={expanded}
-            >
-              <span className="agent-run-log-icon">
-                {renderAgentRunLogIcon(item)}
-              </span>
-              <span className="agent-run-log-copy">
-                <strong>{item.title}</strong>
-                {item.detail ? <span className="agent-run-log-detail-inline">{item.detail}</span> : null}
-              </span>
-              <span className="agent-run-log-duration">
-                <AgentRunLogDuration item={item} nextCreatedAt={nextCreatedAt} />
-              </span>
-              <span className="agent-run-log-chevron">
-                {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
-              </span>
-            </button>
-            {expanded ? (
-              <div className="agent-run-log-detail">
-                {expandedDetail ? <pre>{expandedDetail}</pre> : <p>{dict.sections.noDetail}</p>}
-              </div>
-            ) : null}
-          </div>
-        )
-      })}
-    </div>
-  )
-}
-
-function AgentRunLogDuration({
-  item,
-  nextCreatedAt,
-}: {
-  item: AgentRunLogItem
-  nextCreatedAt?: string
-}) {
-  if (item.status === 'running') {
-    return <AgentRunLogLiveDuration startISO={item.createdAt} />
-  }
-  if (item.status === 'completed' || item.status === 'failed') {
-    if (!nextCreatedAt) return null
-    const start = Date.parse(item.createdAt)
-    const end = Date.parse(nextCreatedAt)
-    if (Number.isNaN(start) || Number.isNaN(end) || end < start) return null
-    return <>{formatAgentRunLogDuration(end - start)}</>
-  }
-  return null
-}
-
-function AgentRunLogLiveDuration({ startISO }: { startISO: string }) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const start = Date.parse(startISO)
-  if (Number.isNaN(start)) return null
-  const elapsedMs = Math.max(0, now - start)
-  if (elapsedMs < 60_000) {
-    return <>{`${Math.floor(elapsedMs / 1000)}s`}</>
-  }
-  return <>{formatAgentRunLogDuration(elapsedMs)}</>
-}
-
-function formatAgentRunLogDuration(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return ''
-  if (ms < 60_000) {
-    return `${(ms / 1000).toFixed(1)}s`
-  }
-  if (ms < 3_600_000) {
-    const m = Math.floor(ms / 60_000)
-    const s = Math.floor((ms % 60_000) / 1000)
-    return `${m}m ${s}s`
-  }
-  const h = Math.floor(ms / 3_600_000)
-  const m = Math.floor((ms % 3_600_000) / 60_000)
-  return `${h}h ${m}m`
-}
-
-function renderAgentRunLogIcon(item: AgentRunLogItem) {
-  if (item.status === 'running') {
-    return <LoaderCircle className="size-3.5 animate-spin" />
-  }
-  if (item.status === 'failed') {
-    return <X className="size-3.5" />
-  }
-  if (item.status === 'pending') {
-    return <Clock3 className="size-3.5" />
-  }
-  if (item.kind === 'tool' && item.toolName) {
-    const outputPath = typeof item.payload?.output?.path === 'string' ? item.payload.output.path : undefined
-    const ToolIcon = resolveAgentToolIcon(item.toolName, outputPath)
-    return <ToolIcon className="size-3.5" />
-  }
-  if (item.kind === 'artifact') {
-    return <FileText className="size-3.5" />
-  }
-  if (item.kind === 'final') {
-    return <Sparkles className="size-3.5" />
-  }
-  return <Check className="size-3.5" />
 }
 
 function AgentToolImageStrip({ images, onOpenArtifact }: {

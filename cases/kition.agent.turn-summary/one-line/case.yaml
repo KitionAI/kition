@@ -1,0 +1,25 @@
+format: 1
+id: kition.agent.turn-summary/one-line
+feature: kition.agent.turn-summary
+intent: >-
+  A turn reads as one line: counts by kind of step and by kit when done (muted, with a check, the time
+  it took and how many steps failed), the running step in the present tense while it runs, and
+  "Thought for" for a turn that only answered. The line opens to every step (no cap), one line each
+  with a verb and its object, whose details show the arguments and result readably with the raw data
+  folded away. Failed steps and an unconfirmed or failed outcome stay in view; while the reply
+  streams, the line and the caret are the only signals.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentTurnSummary.spec.ts, src/features/agent/components/AgentConversation.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-18"

@@ -157,7 +157,7 @@
       "title": "Guardar artefacto"
     },
     "final": {
-      "streaming": "Transmitiendo la respuesta final"
+      "streaming": "Escribiendo la respuesta…"
     },
     "toolDisplayName": {
       "web_search": "Búsqueda web",
@@ -197,7 +197,90 @@
       "shell_exec": "Ejecutar comando"
     },
     "mcpDisplayPrefix": "MCP",
-    "mcpActionTemplate": "MCP {{server}}: {{tool}}"
+    "mcpActionTemplate": "MCP {{server}}: {{tool}}",
+    "summary": {
+      "thoughtFor": "Pensó durante {{duration}}",
+      "failed_one": "{{count}} fallido",
+      "failed_many": "{{count}} fallidos",
+      "failed_other": "{{count}} fallidos",
+      "parts": {
+        "read_one": "revisó {{count}} archivo",
+        "read_many": "revisó {{count}} archivos",
+        "read_other": "revisó {{count}} archivos",
+        "search_one": "buscó una vez",
+        "search_many": "buscó {{count}} veces",
+        "search_other": "buscó {{count}} veces",
+        "web_one": "abrió {{count}} página web",
+        "web_many": "abrió {{count}} páginas web",
+        "web_other": "abrió {{count}} páginas web",
+        "kit_one": "ejecutó {{count}} comando de {{kit}}",
+        "kit_many": "ejecutó {{count}} comandos de {{kit}}",
+        "kit_other": "ejecutó {{count}} comandos de {{kit}}",
+        "write_one": "modificó {{count}} archivo",
+        "write_many": "modificó {{count}} archivos",
+        "write_other": "modificó {{count}} archivos",
+        "command_one": "ejecutó {{count}} comando de terminal",
+        "command_many": "ejecutó {{count}} comandos de terminal",
+        "command_other": "ejecutó {{count}} comandos de terminal",
+        "image_one": "creó {{count}} imagen",
+        "image_many": "creó {{count}} imágenes",
+        "image_other": "creó {{count}} imágenes",
+        "other_one": "usó {{count}} herramienta",
+        "other_many": "usó {{count}} herramientas",
+        "other_other": "usó {{count}} herramientas"
+      }
+    },
+    "steps": {
+      "done": {
+        "read": "Leyó",
+        "list": "Listó",
+        "view": "Vio",
+        "search": "Buscó",
+        "searchWeb": "Buscó en la web",
+        "open": "Abrió",
+        "save": "Guardó",
+        "write": "Escribió",
+        "edit": "Editó",
+        "copy": "Copió",
+        "create": "Creó",
+        "remove": "Eliminó",
+        "export": "Exportó",
+        "check": "Comprobó",
+        "lookUp": "Consultó los comandos de",
+        "run": "Ejecutó",
+        "generate": "Generó una imagen",
+        "plan": "Actualizó el plan",
+        "use": "Usó"
+      },
+      "running": {
+        "read": "Leyendo",
+        "list": "Listando",
+        "view": "Viendo",
+        "search": "Buscando",
+        "searchWeb": "Buscando en la web",
+        "open": "Abriendo",
+        "save": "Guardando",
+        "write": "Escribiendo",
+        "edit": "Editando",
+        "copy": "Copiando",
+        "create": "Creando",
+        "remove": "Eliminando",
+        "export": "Exportando",
+        "check": "Comprobando",
+        "lookUp": "Consultando los comandos de",
+        "run": "Ejecutando",
+        "generate": "Generando una imagen",
+        "plan": "Actualizando el plan",
+        "use": "Usando"
+      },
+      "quoted": "“{{text}}”",
+      "showAll": "Mostrar todo",
+      "showLess": "Mostrar menos",
+      "rawData": "Datos sin procesar",
+      "commands_one": "{{count}} comando",
+      "commands_many": "{{count}} comandos",
+      "commands_other": "{{count}} comandos"
+    }
   },
   "results": {
     "modifiedFiles": "Archivos modificados: {{count}}",

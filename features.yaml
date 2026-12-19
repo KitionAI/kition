@@ -929,3 +929,16 @@ features:
     cases:
       - kition.proactive.gate/state-and-gate
     since: "2026-12-18"
+  - id: kition.agent.turn-summary
+    title: AI Chat shows each turn as one summary line that opens to every step, with one streaming signal
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/agent/lib/agentTurnSummary.ts
+      - src/features/agent/lib/agentTimeline.ts
+      - src/features/agent/components/AgentTurnLog.tsx
+      - src/features/agent/components/AgentConversation.tsx
+    cases:
+      - kition.agent.turn-summary/one-line
+    since: "2026-12-18"

@@ -63,6 +63,7 @@ function toolItem(run: AgentToolRun, turn: AgentTurnView, busy: boolean, locale:
       input: run.arguments,
       output: run.output,
       error: run.error,
+      summary: run.summary,
     },
     createdAt: iso(run.startedAt),
   }
@@ -145,7 +146,7 @@ function stepItems(turn: AgentTurnView, busy: boolean, locale: AgentTimelineLoca
 }
 
 /** The time of the turn's last known event. */
-function lastKnownAt(turn: AgentTurnView) {
+export function lastKnownAt(turn: AgentTurnView) {
   return Math.max(
     turn.startedAt,
     ...turn.steps.flatMap((step) => [step.startedAt, step.endedAt ?? 0, step.message?.at ?? 0]),
@@ -236,9 +237,7 @@ export function buildAgentRunLogItems({
     })
   }
 
-  return items
-    .sort((a, b) => safeAgentTime(a.createdAt) - safeAgentTime(b.createdAt))
-    .slice(-12)
+  return items.sort((a, b) => safeAgentTime(a.createdAt) - safeAgentTime(b.createdAt))
 }
 
 export function formatAgentRunLogExpandedDetail(

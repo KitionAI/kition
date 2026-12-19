@@ -157,7 +157,7 @@
       "title": "Save artifact"
     },
     "final": {
-      "streaming": "Streaming final reply"
+      "streaming": "Writing the reply…"
     },
     "toolDisplayName": {
       "web_search": "Web Search",
@@ -197,7 +197,80 @@
       "shell_exec": "Run command"
     },
     "mcpDisplayPrefix": "MCP",
-    "mcpActionTemplate": "MCP {{server}}: {{tool}}"
+    "mcpActionTemplate": "MCP {{server}}: {{tool}}",
+    "summary": {
+      "thoughtFor": "Thought for {{duration}}",
+      "failed_one": "{{count}} failed",
+      "failed_other": "{{count}} failed",
+      "parts": {
+        "read_one": "looked at {{count}} file",
+        "read_other": "looked at {{count}} files",
+        "search_one": "searched once",
+        "search_other": "searched {{count}} times",
+        "web_one": "opened {{count}} web page",
+        "web_other": "opened {{count}} web pages",
+        "kit_one": "ran {{count}} {{kit}} command",
+        "kit_other": "ran {{count}} {{kit}} commands",
+        "write_one": "changed {{count}} file",
+        "write_other": "changed {{count}} files",
+        "command_one": "ran {{count}} shell command",
+        "command_other": "ran {{count}} shell commands",
+        "image_one": "made {{count}} image",
+        "image_other": "made {{count}} images",
+        "other_one": "used {{count}} tool",
+        "other_other": "used {{count}} tools"
+      }
+    },
+    "steps": {
+      "done": {
+        "read": "Read",
+        "list": "Listed",
+        "view": "Viewed",
+        "search": "Searched for",
+        "searchWeb": "Searched the web for",
+        "open": "Opened",
+        "save": "Saved",
+        "write": "Wrote",
+        "edit": "Edited",
+        "copy": "Copied",
+        "create": "Created",
+        "remove": "Removed",
+        "export": "Exported",
+        "check": "Checked",
+        "lookUp": "Looked up commands in",
+        "run": "Ran",
+        "generate": "Generated an image",
+        "plan": "Updated the plan",
+        "use": "Used"
+      },
+      "running": {
+        "read": "Reading",
+        "list": "Listing",
+        "view": "Viewing",
+        "search": "Searching for",
+        "searchWeb": "Searching the web for",
+        "open": "Opening",
+        "save": "Saving",
+        "write": "Writing",
+        "edit": "Editing",
+        "copy": "Copying",
+        "create": "Creating",
+        "remove": "Removing",
+        "export": "Exporting",
+        "check": "Checking",
+        "lookUp": "Looking up commands in",
+        "run": "Running",
+        "generate": "Generating an image",
+        "plan": "Updating the plan",
+        "use": "Using"
+      },
+      "quoted": "“{{text}}”",
+      "showAll": "Show all",
+      "showLess": "Show less",
+      "rawData": "Raw data",
+      "commands_one": "{{count}} command",
+      "commands_other": "{{count}} commands"
+    }
   },
   "results": {
     "modifiedFiles": "Files modified: {{count}}",
