@@ -462,5 +462,27 @@
       }
     },
     "configure": "配置"
+  },
+  "messageActions": {
+    "replyActions": "回复操作",
+    "messageActions": "消息操作",
+    "copy": "复制",
+    "copied": "已复制",
+    "regenerate": "重新生成",
+    "branch": "从这里分支到新对话",
+    "edit": "编辑并重新发送",
+    "editLabel": "编辑你的消息",
+    "editNote": "发送后，这条消息及其后的回复会被替换。",
+    "cancel": "取消",
+    "send": "发送",
+    "replaced_other": "已替换 · {{count}} 轮",
+    "branchedFrom": "分支自“{{title}}”",
+    "branchedFromUntitled": "分支自另一个对话",
+    "branchMessages_other": "{{count}} 条消息",
+    "branchNote": "对话无法复制，因此这段对话会作为上下文，随你在这里发送的消息一起交给智能体。"
+  },
+  "markdown": {
+    "code": "代码",
+    "copyCode": "复制代码"
   }
 }

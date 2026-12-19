@@ -488,5 +488,29 @@
       }
     },
     "configure": "Configurar"
+  },
+  "messageActions": {
+    "replyActions": "Ações da resposta",
+    "messageActions": "Ações da mensagem",
+    "copy": "Copiar",
+    "copied": "Copiado",
+    "regenerate": "Gerar novamente",
+    "branch": "Criar um novo chat a partir daqui",
+    "edit": "Editar e reenviar",
+    "editLabel": "Edite sua mensagem",
+    "editNote": "Ao enviar, esta mensagem e as respostas seguintes são substituídas.",
+    "cancel": "Cancelar",
+    "send": "Enviar",
+    "replaced_one": "Substituído · {{count}} turno",
+    "replaced_other": "Substituído · {{count}} turnos",
+    "branchedFrom": "Criado a partir de “{{title}}”",
+    "branchedFromUntitled": "Criado a partir de outro chat",
+    "branchMessages_one": "{{count}} mensagem",
+    "branchMessages_other": "{{count}} mensagens",
+    "branchNote": "Um chat não pode ser copiado, então esta conversa vai para o agente como contexto junto com suas mensagens aqui."
+  },
+  "markdown": {
+    "code": "Código",
+    "copyCode": "Copiar código"
   }
 }

@@ -510,5 +510,33 @@
       }
     },
     "configure": "Настроить"
+  },
+  "messageActions": {
+    "replyActions": "Действия с ответом",
+    "messageActions": "Действия с сообщением",
+    "copy": "Копировать",
+    "copied": "Скопировано",
+    "regenerate": "Сгенерировать заново",
+    "branch": "Продолжить в новом чате отсюда",
+    "edit": "Изменить и отправить снова",
+    "editLabel": "Измените сообщение",
+    "editNote": "При отправке это сообщение и ответы после него будут заменены.",
+    "cancel": "Отмена",
+    "send": "Отправить",
+    "replaced_one": "Заменено · {{count}} шаг",
+    "replaced_few": "Заменено · {{count}} шага",
+    "replaced_many": "Заменено · {{count}} шагов",
+    "replaced_other": "Заменено · {{count}} шага",
+    "branchedFrom": "Ответвление от «{{title}}»",
+    "branchedFromUntitled": "Ответвление от другого чата",
+    "branchMessages_one": "{{count}} сообщение",
+    "branchMessages_few": "{{count}} сообщения",
+    "branchMessages_many": "{{count}} сообщений",
+    "branchMessages_other": "{{count}} сообщения",
+    "branchNote": "Чат нельзя скопировать, поэтому этот разговор передаётся агенту как контекст вместе с вашими сообщениями здесь."
+  },
+  "markdown": {
+    "code": "Код",
+    "copyCode": "Копировать код"
   }
 }

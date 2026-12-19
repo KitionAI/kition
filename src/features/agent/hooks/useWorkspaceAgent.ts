@@ -82,6 +82,14 @@ import { buildAgentShellApprovalFollowup } from '@/features/agent/lib/agentShell
 import { retryWhileSessionBusy } from '@/features/agent/lib/agentSendRetry'
 import { newChatAgent, readUsedTerminals, writeUsedTerminals } from '@/features/agent/lib/agentDefault'
 import { readAgentDraftsForWorkspace, writeAgentDraftForSession } from '@/features/agent/lib/agentComposerStore'
+import {
+  agentChatPromptContext,
+  agentTranscriptUpTo,
+  readAgentChatHistoriesForWorkspace,
+  replaceAgentTurns,
+  writeAgentChatHistoryForSession,
+  type AgentChatHistory,
+} from '@/features/agent/lib/agentChatHistory'
 import { agentPastedText, composeAgentMessage, type AgentPastedText } from '@/features/agent/lib/agentComposerInput'
 import {
   editQueuedAgentMessage,
@@ -202,6 +210,9 @@ export function useWorkspaceAgent({
   const [agentSendFailures, setAgentSendFailures] = useState<Record<number, AgentSendFailure>>({})
   // The latest message each session sent visibly, as sent, for Retry.
   const agentLastSentRef = useRef<Record<number, string>>({})
+  // Each chat's replaced turns and the conversation it was branched from (Edit, Regenerate, Branch).
+  const [agentChatHistories, setAgentChatHistories] = useState<Record<number, AgentChatHistory>>({})
+  const agentChatHistoriesRef = useRef<Record<number, AgentChatHistory>>({})
   const [agentModifiedDocumentPaths, setAgentModifiedDocumentPaths] = useState<Set<string>>(new Set())
   // Per-session busy set. Was `agentBusySessionId: number | null` until
   // we hit the cross-session silent-skip: a stale id from session A
@@ -327,6 +338,16 @@ export function useWorkspaceAgent({
   }, [])
 
   const setAgentDraft = storeAgentDraft
+
+  /** Sets a chat's history and keeps it on this computer; `undefined` forgets it. */
+  const storeChatHistory = useCallback((sessionId: number, history: AgentChatHistory | undefined) => {
+    const next = { ...agentChatHistoriesRef.current }
+    if (history) next[sessionId] = history
+    else delete next[sessionId]
+    agentChatHistoriesRef.current = next
+    setAgentChatHistories(next)
+    writeAgentChatHistoryForSession(agentDraftsRootRef.current, sessionId, history)
+  }, [])
 
   const setQueueHeld = useCallback((sessionId: number, held: boolean) => {
     setAgentQueueHeld((current) => {
@@ -573,6 +594,8 @@ export function useWorkspaceAgent({
     agentLastSentRef.current = {}
     agentDraftsRootRef.current = nextRoot
     setAgentDrafts(readAgentDraftsForWorkspace(nextRoot))
+    agentChatHistoriesRef.current = readAgentChatHistoriesForWorkspace(nextRoot)
+    setAgentChatHistories(agentChatHistoriesRef.current)
     setAgentPastedTexts({})
     setAgentQueues({})
     setAgentQueueHeld(new Set())
@@ -674,6 +697,7 @@ export function useWorkspaceAgent({
     setAgentPastedTexts(dropSession)
     setAgentQueues(dropSession)
     setQueueHeld(sessionId, false)
+    storeChatHistory(sessionId, undefined)
     setAgentLocalSources(dropSession)
     setAgentDocumentContexts((current) => {
       const next = dropSession(current)
@@ -684,7 +708,7 @@ export function useWorkspaceAgent({
     writeAgentDocumentContextsForSession(rootPath, sessionId, undefined)
     agentSendInFlightSessions.current.delete(sessionId)
     markSessionBusy(sessionId, false)
-  }, [clearResyncTimers, dropSessionView, markSessionBusy, onError, rootPath, setQueueHeld])
+  }, [clearResyncTimers, dropSessionView, markSessionBusy, onError, rootPath, setQueueHeld, storeChatHistory])
 
   const markAgentModifiedDocuments = useCallback((paths: string[], sessionId: number) => {
     setAgentModifiedDocumentPaths((current) => {
@@ -703,6 +727,8 @@ export function useWorkspaceAgent({
       executionMode?: AgentExecutionMode
       localSources?: AgentLocalSource[]
       shellApproval?: AgentShellApprovalResponse
+      /** The message replaces earlier turns (Edit, Regenerate): the agent is told which. */
+      replacing?: boolean
     },
   ) => {
     // The composer's send carries the typed draft and the texts pasted as chips.
@@ -888,7 +914,7 @@ export function useWorkspaceAgent({
       })
       // An agent on this computer gets Kition's rules with its session; each turn says which
       // documents and which of Kition's tools.
-      const promptContext = external ? buildExternalAgentPromptContext({
+      const documentPromptContext = external ? buildExternalAgentPromptContext({
         activeDocumentPath,
         activeDocumentFormat,
         referencedDocuments: mentionResolution.resolved,
@@ -904,6 +930,16 @@ export function useWorkspaceAgent({
           activeDocumentPath,
           activeDocumentFormat,
         }),
+      ].filter(Boolean).join('\n\n')
+      // A branched chat carries the conversation it came from; a replacing message says what it replaced.
+      const promptContext = [
+        agentChatPromptContext({
+          view: agentSessionViewsRef.current[sessionId] ?? emptyAgentSessionView(),
+          history: agentChatHistoriesRef.current[sessionId],
+          external,
+          replacing: followup?.replacing === true,
+        }),
+        documentPromptContext,
       ].filter(Boolean).join('\n\n')
       const attachmentPaths = Array.from(new Set([
         ...(isBinaryAttachmentMention(activeDocumentFormat, activeDocumentPath)
@@ -1041,6 +1077,54 @@ export function useWorkspaceAgent({
     void sendAgentMessage(sessionId, { content: agentLastSentRef.current[sessionId] || text })
   }, [sendAgentMessage])
 
+  /**
+   * Sends `content` in place of turn `turn` and every turn after it: those fold into "Replaced" in the chat, and the
+   * agent is told to disregard them. The runtime keeps every turn of a session, so the message is a new turn.
+   */
+  const replaceAgentTurnsFrom = useCallback((sessionId: number, turn: number, content: string) => {
+    const view = agentSessionViewsRef.current[sessionId]
+    const last = view?.turns.at(-1)
+    if (!view || !last || !content.trim() || agentBusySessions.has(sessionId) || agentSendInFlightSessions.current.has(sessionId)) return
+    if (!view.turns.some((each) => each.turn === turn)) return
+    storeChatHistory(sessionId, replaceAgentTurns(agentChatHistoriesRef.current[sessionId], turn, last.turn))
+    void sendAgentMessage(sessionId, { content, replacing: true })
+  }, [agentBusySessions, sendAgentMessage, storeChatHistory])
+
+  /** Regenerate: sends the turn's message again, as Retry does, in place of the turn and those after it. */
+  const regenerateAgentTurn = useCallback((sessionId: number, turn: number) => {
+    const view = agentSessionViewsRef.current[sessionId]
+    const target = view?.turns.find((each) => each.turn === turn)
+    if (!target || target.source !== 'user' || !target.userText) return
+    // The latest turn goes again as it was sent (with its pasted texts), as Retry sends it.
+    const latest = view?.turns.at(-1)?.turn === turn
+    replaceAgentTurnsFrom(sessionId, turn, (latest && agentLastSentRef.current[sessionId]) || target.userText)
+  }, [replaceAgentTurnsFrom])
+
+  /** Edit and resend: the edited message in place of the turn and those after it. */
+  const editAgentMessage = useCallback((sessionId: number, turn: number, content: string) => {
+    replaceAgentTurnsFrom(sessionId, turn, content.trim())
+  }, [replaceAgentTurnsFrom])
+
+  /**
+   * Branch into a new chat from turn `turn`: a new chat with the same agent and documents, carrying the
+   * conversation up to that turn. A session cannot be copied, so the conversation goes to the agent as context with
+   * the new chat's messages.
+   */
+  const branchAgentChat = useCallback(async (sessionId: number, turn: number) => {
+    const view = agentSessionViewsRef.current[sessionId]
+    if (!view) return null
+    const source = agentSessions.find((item) => item.id === sessionId)
+    const transcript = agentTranscriptUpTo(view, agentChatHistoriesRef.current[sessionId], turn)
+    const created = await createNewAgentChat({
+      focusTab: true,
+      agent: sessionAgentId(source),
+      documentPaths: agentDocumentContextsRef.current[sessionId] || [],
+    })
+    if (!created) return null
+    storeChatHistory(created.id, { replaced: [], branch: { title: source?.title || '', transcript } })
+    return created
+  }, [agentSessions, createNewAgentChat, storeChatHistory])
+
   /** Asks the agent to go on with the task after an interrupt or a stop, in the same chat. */
   const continueAgentTurn = useCallback((sessionId: number) => {
     void sendAgentMessage(sessionId, { content: i18next.t('turnError.continueMessage', { ns: 'agent' }) })
@@ -1171,6 +1255,10 @@ export function useWorkspaceAgent({
     agentSessions,
     continueAgentTurn,
     retryAgentTurn,
+    regenerateAgentTurn,
+    editAgentMessage,
+    branchAgentChat,
+    agentChatHistories,
     agentSessionViews,
     clearPendingFocusedSessionId: () => setPendingFocusedSessionId(null),
     createNewAgentChat,

@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { ChevronRightIcon as ChevronRight, FileTextIcon as FileText } from '@kition/tessera/icons/react'
-import { Fragment } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import type { AgentShellApprovalDecision, AgentShellApprovalRequest } from '@/api/agent'
 import { InteractiveAgentMarkdown } from './InteractiveAgentMarkdown'
 import { PlanCard } from './PlanCard'
@@ -29,6 +29,8 @@ import {
 import { buildAgentTurnSummary } from '../lib/agentTurnSummary'
 import { agentSendError, agentTurnError, type AgentSendFailure } from '../lib/agentTurnError'
 import { AgentTurnErrorCard } from './AgentTurnErrorCard'
+import { AgentMessageEditor, AgentReplyActions, AgentUserMessageActions } from './AgentMessageActions'
+import { agentConversationParts, type AgentChatHistory, type AgentTranscriptMessage } from '../lib/agentChatHistory'
 
 const IMAGE_PATH = /\.(?:png|jpe?g|webp|gif|avif)$/i
 
@@ -105,8 +107,20 @@ export function AgentConversation({
   onRetry,
   onContinue,
   onTopUp,
+  history,
+  onRegenerate,
+  onEditMessage,
+  onBranch,
 }: {
   view: AgentSessionView
+  /** The chat's replaced turns and the conversation it was branched from. */
+  history?: AgentChatHistory
+  /** Regenerate: sends turn `turn`'s message again in place of that turn and those after it. */
+  onRegenerate?: (turn: number) => void
+  /** Edit and resend: `text` in place of turn `turn` and those after it. */
+  onEditMessage?: (turn: number, text: string) => void
+  /** Branch into a new chat with the conversation up to turn `turn`. */
+  onBranch?: (turn: number) => void
   /** The latest send of the session, when it failed before its turn ended in the log. */
   sendFailure?: AgentSendFailure | null
   /** Sends the latest turn's message again (`text` is the message as logged). */
@@ -140,10 +154,16 @@ export function AgentConversation({
   const waiting = busy && (!lastTurn || Boolean(lastTurn.end) || Boolean(pendingUserText))
   // A send that failed before its turn started has its own card at the end.
   const looseFailure = sendFailure && sendFailure.turn === null && !busy ? sendFailure : null
+  const [editingTurn, setEditingTurn] = useState<number | null>(null)
 
   return (
     <>
-      {view.turns.map((turn, turnIndex) => {
+      {history?.branch ? <AgentBranchOrigin title={history.branch.title} transcript={history.branch.transcript} /> : null}
+      {agentConversationParts(view.turns, history).map((part) => {
+        if (part.kind === 'replaced') {
+          return <AgentReplacedTurns key={`replaced-${part.turns[0].turn}`} turns={part.turns} />
+        }
+        const { turn, index: turnIndex } = part
         const isActiveTurn = turnIndex === view.turns.length - 1
         const turnBusy = isActiveTurn && busy && !turn.end && !pendingUserText
         const live = isActiveTurn && view.live?.turn === turn.turn ? view.live : null
@@ -154,10 +174,48 @@ export function AgentConversation({
           if (changed) locateAgentChanges(changed, onLocatePath)
           else onOpenPath(path)
         }
+        const fromUser = turn.source === 'user' && Boolean(turn.userText)
+        const replyActions = (text: string) => (
+          <AgentReplyActions
+            text={text}
+            disabled={busy}
+            onRegenerate={onRegenerate && fromUser ? () => onRegenerate(turn.turn) : undefined}
+            onBranch={onBranch ? () => onBranch(turn.turn) : undefined}
+          />
+        )
         return (
           <Fragment key={`turn-${turn.turn}`}>
-            {turn.source === 'user' && turn.userText ? (
-              <AgentMessageBubble role="user" content={turn.userText} onOpenPath={onOpenPath} />
+            {fromUser && editingTurn === turn.turn && onEditMessage ? (
+              <AgentMessageEditor
+                initial={turn.userText}
+                disabled={busy}
+                onCancel={() => {
+                  setEditingTurn(null)
+                  // Focus goes back to the message's Edit.
+                  window.requestAnimationFrame(() => {
+                    document.querySelector<HTMLButtonElement>(`[data-edit-turn="${turn.turn}"]`)?.focus()
+                  })
+                }}
+                onSend={(text) => {
+                  setEditingTurn(null)
+                  onEditMessage(turn.turn, text)
+                }}
+              />
+            ) : fromUser ? (
+              <AgentMessageBubble
+                role="user"
+                content={turn.userText}
+                onOpenPath={onOpenPath}
+                latest={isActiveTurn}
+                actions={(
+                  <AgentUserMessageActions
+                    text={stripAgentDocumentMentions(turn.userText)}
+                    disabled={busy}
+                    turn={turn.turn}
+                    onEdit={onEditMessage ? () => setEditingTurn(turn.turn) : undefined}
+                  />
+                )}
+              />
             ) : null}
             <AgentInlineActivity
               turn={turn}
@@ -174,9 +232,23 @@ export function AgentConversation({
               shellApprovalRequest={isActiveTurn ? shellApprovalRequest : null}
               onShellApprovalDecision={isActiveTurn ? onShellApprovalDecision : undefined}
             />
-            {turn.reply ? <AgentMessageBubble role="assistant" content={turn.reply} onOpenPath={openFromReply} /> : null}
+            {turn.reply ? (
+              <AgentMessageBubble
+                role="assistant"
+                content={turn.reply}
+                onOpenPath={openFromReply}
+                latest={isActiveTurn}
+                actions={turnBusy ? undefined : replyActions(turn.reply)}
+              />
+            ) : null}
             {!turn.reply && turn.partialReply && !live?.text ? (
-              <AgentMessageBubble role="assistant" content={turn.partialReply} onOpenPath={openFromReply} />
+              <AgentMessageBubble
+                role="assistant"
+                content={turn.partialReply}
+                onOpenPath={openFromReply}
+                latest={isActiveTurn}
+                actions={turnBusy ? undefined : replyActions(turn.partialReply)}
+              />
             ) : null}
             {live?.text ? <AgentStreamingMessageBubble content={live.text} /> : null}
           </Fragment>
@@ -339,15 +411,20 @@ function AgentMessageBubble({
   role,
   content,
   onOpenPath,
+  actions,
+  latest = false,
 }: {
   role: 'user' | 'assistant'
   content: string
-  onOpenPath: (path: string) => void
+  onOpenPath?: (path: string) => void
+  /** The message's actions; always shown on the latest turn, on hover or focus on older ones. */
+  actions?: ReactNode
+  latest?: boolean
 }) {
   const isUser = role === 'user'
   return (
     <div
-      className={cn('agent-message', isUser ? 'is-user' : 'is-assistant')}
+      className={cn('agent-message', isUser ? 'is-user' : 'is-assistant', latest && 'is-latest')}
       data-role={isUser ? 'user' : 'assistant'}
     >
       {isUser ? (
@@ -361,6 +438,7 @@ function AgentMessageBubble({
           onOpenPath={onOpenPath}
         />
       )}
+      {actions}
     </div>
   )
 }
@@ -371,8 +449,55 @@ function AgentStreamingMessageBubble({ content }: { content: string }) {
       <InteractiveAgentMarkdown
         className="agent-message-content"
         content={content}
+        streaming
       />
     </div>
+  )
+}
+
+/** Turns an edited or regenerated message replaced, folded where they were. */
+function AgentReplacedTurns({ turns }: { turns: AgentTurnView[] }) {
+  const { t } = useTranslation('agent')
+  return (
+    <details className="agent-replaced" data-testid="agent-replaced">
+      <summary className="agent-replaced-head">
+        <ChevronRight className="agent-replaced-chevron size-3.5 shrink-0" aria-hidden="true" />
+        <span>{t('messageActions.replaced', { count: turns.length })}</span>
+      </summary>
+      <div className="agent-replaced-body">
+        {turns.map((turn) => (
+          <Fragment key={`replaced-turn-${turn.turn}`}>
+            {turn.source === 'user' && turn.userText ? <AgentMessageBubble role="user" content={turn.userText} /> : null}
+            {turn.reply || turn.partialReply ? (
+              <AgentMessageBubble role="assistant" content={turn.reply || turn.partialReply || ''} />
+            ) : null}
+          </Fragment>
+        ))}
+      </div>
+    </details>
+  )
+}
+
+/** The head of a branched chat: where it came from, the conversation it carries, and how that reaches the agent. */
+function AgentBranchOrigin({ title, transcript }: { title: string; transcript: AgentTranscriptMessage[] }) {
+  const { t } = useTranslation('agent')
+  return (
+    <details className="agent-branch-origin" data-testid="agent-branch-origin" open>
+      <summary className="agent-replaced-head">
+        <ChevronRight className="agent-replaced-chevron size-3.5 shrink-0" aria-hidden="true" />
+        <span>
+          {title ? t('messageActions.branchedFrom', { title }) : t('messageActions.branchedFromUntitled')}
+          {' · '}
+          {t('messageActions.branchMessages', { count: transcript.length })}
+        </span>
+      </summary>
+      <p className="agent-branch-origin-note">{t('messageActions.branchNote')}</p>
+      <div className="agent-replaced-body">
+        {transcript.map((message, index) => (
+          <AgentMessageBubble key={index} role={message.role} content={message.text} />
+        ))}
+      </div>
+    </details>
   )
 }
 

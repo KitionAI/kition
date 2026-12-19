@@ -1065,3 +1065,26 @@ features:
     cases:
       - kition.agent.composer-queue/type-while-running
     since: "2026-12-18"
+  - id: kition.agent.message-actions
+    title: AI Chat replies have Copy, Regenerate and Branch, the person's messages Copy and Edit; Markdown renders as React components with code blocks that show their language, copy and highlight in view, tables that scroll and diagrams drawn in view
+    dimension: [ai, function]
+    priority: P1
+    status: partial
+    paths:
+      - src/features/agent/components/AgentMessageActions.tsx
+      - src/features/agent/components/AgentCopyButton.tsx
+      - src/features/agent/components/AgentMarkdownBlocks.tsx
+      - src/features/agent/components/InteractiveAgentMarkdown.tsx
+      - src/features/agent/components/AgentConversation.tsx
+      - src/features/agent/components/AgentChatPanel.tsx
+      - src/features/agent/lib/agentChatHistory.ts
+      - src/features/agent/lib/agentCodeHighlight.ts
+      - src/features/agent/hooks/useWorkspaceAgent.ts
+      - src/features/workspace/components/WorkspaceAgentPane.tsx
+      - src/lib/markdown/htmlToReact.ts
+      - src/lib/markdown/markdownRenderer.ts
+      - src/lib/markdown/mermaid.ts
+    gap: "No agent runtime copies or shortens a session, so Branch starts a new chat that sends the conversation up to the branch point to the agent as context, and Edit or Regenerate sends a new turn while the replaced turns stay in the session's log; Kition tells the agent to disregard them."
+    cases:
+      - kition.agent.message-actions/actions-and-code
+    since: "2026-12-18"

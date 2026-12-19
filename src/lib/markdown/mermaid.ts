@@ -68,9 +68,11 @@ function encodeMermaidSource(source: string): string {
   return btoa(encodeURIComponent(source))
 }
 
-function decodeMermaidSource(encoded: string): string {
+/** The diagram source of a placeholder `buildMermaidPlaceholderHtml` made, or '' when it is not one. */
+export function mermaidPlaceholderSource(element: Element): string {
+  if (!element.classList.contains(MERMAID_PLACEHOLDER_CLASS)) return ''
   try {
-    return decodeURIComponent(atob(encoded))
+    return decodeURIComponent(atob(element.getAttribute(MERMAID_SOURCE_ATTR) || ''))
   } catch {
     return ''
   }
@@ -85,7 +87,8 @@ export function buildMermaidPlaceholderHtml(source: string): string {
   return `<div class="${MERMAID_PLACEHOLDER_CLASS}" ${MERMAID_SOURCE_ATTR}="${encoded}"><pre><code class="language-mermaid">${escaped}</code></pre></div>`
 }
 
-async function renderMermaid(source: string, id?: string): Promise<string> {
+/** The SVG of a diagram, drawn in the app's theme; rejects a source that does not parse. */
+export async function renderMermaid(source: string, id?: string): Promise<string> {
   const trimmed = source.trim()
   if (!trimmed) {
     throw new Error('Empty mermaid source')
@@ -114,32 +117,4 @@ function cleanupMermaidArtifacts(renderId: string) {
       el.remove()
     }
   }
-}
-
-function findPlaceholders(root: ParentNode): HTMLElement[] {
-  return Array.from(
-    root.querySelectorAll<HTMLElement>(`.${MERMAID_PLACEHOLDER_CLASS}[${MERMAID_SOURCE_ATTR}]`),
-  )
-}
-
-export async function hydrateMermaidBlocks(root: HTMLElement | null): Promise<void> {
-  if (!root) return
-  const placeholders = findPlaceholders(root)
-  if (!placeholders.length) return
-
-  await Promise.all(
-    placeholders.map(async (el) => {
-      if (el.dataset.mermaidRendered === 'true') return
-      const source = decodeMermaidSource(el.getAttribute(MERMAID_SOURCE_ATTR) || '')
-      if (!source) return
-      try {
-        const svg = await renderMermaid(source)
-        el.innerHTML = svg
-        el.dataset.mermaidRendered = 'true'
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        el.dataset.mermaidError = message
-      }
-    }),
-  )
 }

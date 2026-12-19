@@ -488,5 +488,29 @@
       }
     },
     "configure": "Configurer"
+  },
+  "messageActions": {
+    "replyActions": "Actions de la réponse",
+    "messageActions": "Actions du message",
+    "copy": "Copier",
+    "copied": "Copié",
+    "regenerate": "Régénérer",
+    "branch": "Créer une nouvelle discussion à partir d’ici",
+    "edit": "Modifier et renvoyer",
+    "editLabel": "Modifier votre message",
+    "editNote": "L’envoi remplace ce message et les réponses qui le suivent.",
+    "cancel": "Annuler",
+    "send": "Envoyer",
+    "replaced_one": "Remplacé · {{count}} tour",
+    "replaced_other": "Remplacé · {{count}} tours",
+    "branchedFrom": "Issue de « {{title}} »",
+    "branchedFromUntitled": "Issue d’une autre discussion",
+    "branchMessages_one": "{{count}} message",
+    "branchMessages_other": "{{count}} messages",
+    "branchNote": "Une discussion ne peut pas être copiée : cette conversation est donc transmise à l’agent comme contexte avec vos messages ici."
+  },
+  "markdown": {
+    "code": "Code",
+    "copyCode": "Copier le code"
   }
 }

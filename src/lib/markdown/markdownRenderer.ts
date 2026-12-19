@@ -194,6 +194,18 @@ export function linkifyWorkspacePathsInHtml(html: string, chips: WorkspacePathCh
   })
 }
 
+/**
+ * The top-level blocks of `markdown` (paragraphs, lists, code, tables), each as its source, so a message that grows
+ * while it streams parses only its last block again. Text with reference-style link definitions stays one block,
+ * since a block on its own would lose the definitions.
+ */
+export function splitMarkdownBlocks(markdown: string): string[] {
+  if (!markdown) return []
+  const tokens = marked.lexer(markdown)
+  if (Object.keys(tokens.links || {}).length) return [markdown]
+  return tokens.filter((token) => token.type !== 'space').map((token) => token.raw)
+}
+
 export function markdownToInteractiveHtml(markdown: string, chips: WorkspacePathChips = {}): string {
   return linkifyWorkspacePathsInHtml(markdownToHtml(markdown), chips)
 }

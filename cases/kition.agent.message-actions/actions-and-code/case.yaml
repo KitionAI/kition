@@ -1,0 +1,28 @@
+format: 1
+id: kition.agent.message-actions/actions-and-code
+feature: kition.agent.message-actions
+intent: >-
+  Every reply in AI Chat has Copy (its icon turns into a check mark for 1.5 s, with no toast), Regenerate (the turn's
+  message is sent again in the same chat) and Branch into a new chat from here (a new chat with the same agent that
+  opens on the conversation up to that reply and sends it to the agent as context, and says so); every message of the
+  person's has Copy and Edit and resend. Regenerate and Edit fold the turn and every later one into "Replaced" and tell
+  the agent to disregard them. The actions are always visible on the latest turn and on hover or keyboard focus on
+  older ones, are named buttons that Tab reaches, and only Copy runs while the agent works. Replies render as React
+  components with no injected HTML: a code block shows its language and Copy and is highlighted once it scrolls into
+  view (not while the reply streams), a table scrolls on its own, a Mermaid diagram is drawn once it scrolls into view,
+  and document chips, links, images and math stay; a streaming reply parses only its growing last block.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentMessageActions.spec.tsx, src/features/agent/components/InteractiveAgentMarkdown.spec.tsx, src/features/agent/lib/agentChatHistory.spec.ts, src/features/agent/hooks/useWorkspaceAgent.messageActions.spec.ts, src/lib/markdown/markdownRenderer.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-18"

@@ -2633,6 +2633,179 @@
     @apply mx-auto block;
   }
 
+  /* A message's actions: always on the latest turn, on hover or keyboard focus on older ones. */
+  .agent-message-actions {
+    @apply mt-0.5 flex items-center gap-0.5 text-muted-foreground opacity-0 transition-opacity;
+  }
+
+  .agent-message.is-latest .agent-message-actions,
+  .agent-message:hover .agent-message-actions,
+  .agent-message:focus-within .agent-message-actions {
+    @apply opacity-100;
+  }
+
+  /* No hover-only control in a narrow window or on a touch screen. */
+  @media (max-width: 1023px), (hover: none) {
+    .agent-message-actions {
+      @apply opacity-100;
+    }
+  }
+
+  .agent-message-actions .kui-icon-button[data-copied='true'] {
+    color: hsl(var(--success-foreground));
+  }
+
+  .agent-message-editor {
+    @apply flex w-full max-w-[85%] flex-col gap-1.5;
+  }
+
+  .agent-message-editor-input {
+    @apply min-h-[4.5rem] w-full text-sm;
+  }
+
+  .agent-message-editor-note {
+    @apply text-xs text-muted-foreground;
+  }
+
+  .agent-message-editor-buttons {
+    @apply flex justify-end gap-1.5;
+  }
+
+  /* Turns a later message replaced, and the conversation a branched chat carries: folded where they were. */
+  .agent-replaced,
+  .agent-branch-origin {
+    @apply mx-auto rounded-xl border bg-card;
+    max-width: var(--agent-reading-width, 48rem);
+    border-color: var(--document-border, hsl(var(--border)));
+  }
+
+  .agent-replaced-head {
+    @apply flex cursor-pointer list-none items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40;
+  }
+
+  .agent-replaced-head::-webkit-details-marker {
+    display: none;
+  }
+
+  .agent-replaced-head::marker {
+    content: '';
+  }
+
+  .agent-replaced-chevron {
+    @apply transition-transform;
+  }
+
+  .agent-replaced[open] .agent-replaced-chevron,
+  .agent-branch-origin[open] .agent-replaced-chevron {
+    transform: rotate(90deg);
+  }
+
+  .agent-replaced-body {
+    @apply flex flex-col gap-3 border-t px-3 py-3 opacity-80;
+    border-top-color: var(--document-border, hsl(var(--border)));
+  }
+
+  .agent-replaced-body > .agent-message {
+    @apply w-full min-w-0;
+  }
+
+  .agent-branch-origin-note {
+    @apply px-3 pb-2 text-xs text-muted-foreground;
+  }
+
+  /* A fenced code block: its language and Copy above the code. */
+  .agent-code-block {
+    @apply my-3 max-w-full overflow-hidden rounded-lg border;
+    background: hsl(var(--code-bg));
+    border-color: hsl(var(--code-border));
+  }
+
+  .agent-code-block-head {
+    @apply flex items-center justify-between gap-2 border-b py-0.5 pl-3 pr-1 text-xs text-muted-foreground;
+    border-bottom-color: hsl(var(--code-border));
+  }
+
+  .agent-code-block-language {
+    @apply min-w-0 truncate font-mono;
+  }
+
+  .agent-message-content .agent-code-block pre {
+    @apply my-0 rounded-none bg-transparent;
+    color: hsl(var(--code-text));
+  }
+
+  .agent-code-block .hljs-keyword,
+  .agent-code-block .hljs-selector-tag,
+  .agent-code-block .hljs-doctag,
+  .agent-code-block .hljs-type,
+  .agent-code-block .hljs-name {
+    color: hsl(var(--code-keyword));
+  }
+
+  .agent-code-block .hljs-string,
+  .agent-code-block .hljs-regexp,
+  .agent-code-block .hljs-addition,
+  .agent-code-block .hljs-template-tag {
+    color: hsl(var(--code-string));
+  }
+
+  .agent-code-block .hljs-comment,
+  .agent-code-block .hljs-quote,
+  .agent-code-block .hljs-meta {
+    color: hsl(var(--code-comment));
+  }
+
+  .agent-code-block .hljs-comment {
+    font-style: italic;
+  }
+
+  .agent-code-block .hljs-number,
+  .agent-code-block .hljs-literal,
+  .agent-code-block .hljs-symbol,
+  .agent-code-block .hljs-bullet {
+    color: hsl(var(--code-number));
+  }
+
+  .agent-code-block .hljs-title,
+  .agent-code-block .hljs-section,
+  .agent-code-block .hljs-built_in {
+    color: hsl(var(--code-function));
+  }
+
+  .agent-code-block .hljs-attr,
+  .agent-code-block .hljs-attribute,
+  .agent-code-block .hljs-property,
+  .agent-code-block .hljs-variable,
+  .agent-code-block .hljs-selector-class,
+  .agent-code-block .hljs-selector-id {
+    color: hsl(var(--code-attr));
+  }
+
+  .agent-code-block .hljs-deletion {
+    color: hsl(var(--destructive));
+  }
+
+  /* A wide table scrolls on its own; a long cell still wraps. */
+  .agent-table-scroll {
+    @apply my-3 max-w-full overflow-x-auto;
+  }
+
+  .agent-message-content .agent-table-scroll table {
+    @apply my-0 table;
+    min-width: 100%;
+    max-width: none;
+    width: max-content;
+  }
+
+  .agent-message-content .agent-table-scroll :is(th, td) {
+    max-width: 24rem;
+    overflow-wrap: normal;
+  }
+
+  .kition-mermaid-svg svg {
+    @apply mx-auto h-auto max-w-full;
+  }
+
   .agent-artifacts {
     @apply mx-auto max-w-3xl space-y-2;
   }

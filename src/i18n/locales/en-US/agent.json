@@ -478,5 +478,29 @@
       }
     },
     "configure": "Configure"
+  },
+  "messageActions": {
+    "replyActions": "Reply actions",
+    "messageActions": "Message actions",
+    "copy": "Copy",
+    "copied": "Copied",
+    "regenerate": "Regenerate",
+    "branch": "Branch into a new chat from here",
+    "edit": "Edit and resend",
+    "editLabel": "Edit your message",
+    "editNote": "Sending replaces this message and the replies after it.",
+    "cancel": "Cancel",
+    "send": "Send",
+    "replaced_one": "Replaced · {{count}} turn",
+    "replaced_other": "Replaced · {{count}} turns",
+    "branchedFrom": "Branched from “{{title}}”",
+    "branchedFromUntitled": "Branched from another chat",
+    "branchMessages_one": "{{count}} message",
+    "branchMessages_other": "{{count}} messages",
+    "branchNote": "A chat cannot be copied, so this conversation goes to the agent as context with your messages here."
+  },
+  "markdown": {
+    "code": "Code",
+    "copyCode": "Copy code"
   }
 }

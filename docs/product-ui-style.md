@@ -66,6 +66,7 @@ variables.
 | Warning soft | `#ffe8d4` | `--warning-background` (border `--warning-border`, text `--warning-foreground`) | `bg-warning-background` |
 | Info soft | `#dcecfa` | `--tint-sky` | `bg-tint-sky` |
 | Info accent | – | `--info` | SVG/editor information accents |
+| Code block and its syntax colors | – | `--code-bg`, `--code-border`, `--code-text`, `--code-keyword`, `--code-string`, `--code-comment`, `--code-number`, `--code-function`, `--code-attr` | AI Chat code blocks (`.agent-code-block`) |
 | Destructive soft | – | `--destructive-background` (border `--destructive-border`) | `bg-destructive-background` |
 | Card / dialog elevation | – | `--shadow-soft`, `--shadow-floating`, `--shadow-toolbar`, `--shadow-elevated` | `shadow-[var(--shadow-soft)]` etc. |
 

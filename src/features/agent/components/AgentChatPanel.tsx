@@ -19,6 +19,7 @@ import type { AgentQueuedMessage } from '../lib/agentMessageQueue'
 import type { AgentPastedText } from '../lib/agentComposerInput'
 import type { AgentCredits } from '../lib/agentCredits'
 import type { AgentSendFailure } from '../lib/agentTurnError'
+import type { AgentChatHistory } from '../lib/agentChatHistory'
 import type { KitionAccountStatus } from '@/features/account/hooks/useKitionAccount'
 import { hostedAccountAction } from '@/features/agent/lib/hostedAccountAction'
 import type { AgentMentionableDocument } from '@/features/agent/lib/documentMentions'
@@ -48,6 +49,14 @@ type AgentChatPanelProps = {
   onRetry?: (text: string) => void
   /** Asks the agent to go on after an interrupt or a stop. */
   onContinue?: () => void
+  /** The chat's replaced turns and the conversation it was branched from. */
+  chatHistory?: AgentChatHistory
+  /** Regenerate a reply: its turn's message again, in place of that turn and those after it. */
+  onRegenerate?: (turn: number) => void
+  /** Edit and resend a message of the person's, in place of its turn and those after it. */
+  onEditMessage?: (turn: number, text: string) => void
+  /** Branch into a new chat with the conversation up to a turn. */
+  onBranch?: (turn: number) => void
   mentionableDocuments?: AgentMentionableDocument[]
   documentContextPaths?: string[]
   localSources?: AgentLocalSource[]
@@ -128,6 +137,10 @@ export function AgentChatPanel({
   sendFailure = null,
   onRetry,
   onContinue,
+  chatHistory,
+  onRegenerate,
+  onEditMessage,
+  onBranch,
   mentionableDocuments = [],
   documentContextPaths = [],
   localSources = [],
@@ -278,7 +291,8 @@ export function AgentChatPanel({
     }
   }
 
-  const isEmptyChat = !view.turns.length && !pendingUserText && !busy && !sendFailure
+  // A branched chat opens on the conversation it carries.
+  const isEmptyChat = !view.turns.length && !pendingUserText && !busy && !sendFailure && !chatHistory?.branch
 
   return (
     <div className={cn('agent-chat-panel', isEmptyChat && 'is-empty')}>
@@ -355,6 +369,10 @@ export function AgentChatPanel({
             onRetry={onRetry}
             onContinue={onContinue}
             onTopUp={onHostedAccountBilling}
+            history={chatHistory}
+            onRegenerate={onRegenerate}
+            onEditMessage={onEditMessage}
+            onBranch={onBranch}
           />
         )}
       </div>

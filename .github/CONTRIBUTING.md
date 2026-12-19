@@ -78,7 +78,7 @@ pinned in `kits/kits.lock.json` (see [docs/kits.md](../docs/kits.md)).
 | Runtime | Rust, SQLite |
 | Interface | React, TypeScript, Vite |
 | Kits | WebAssembly engines in Web Workers, editors in iframes |
-| Documents | Marked, Mermaid, KaTeX |
+| Documents | Marked, Mermaid, KaTeX, highlight.js |
 | Data and state | IndexedDB, TanStack Query |
 | Testing | Vitest, Playwright |
 

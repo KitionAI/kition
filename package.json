@@ -111,6 +111,7 @@
     "eslint-plugin-react-hooks": "^4.6.2",
     "eslint-plugin-sonarjs": "^1.0.4",
     "fake-indexeddb": "^6.2.6",
+    "highlight.js": "^11.13.0",
     "i18next": "^26.5.11",
     "idb": "^8.0.4",
     "jsdom": "^29.1.1",
