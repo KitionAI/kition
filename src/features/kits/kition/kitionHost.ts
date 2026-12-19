@@ -4,6 +4,7 @@ import { readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocument
 import { resolveKitFilesRootURL, resolveKitFileURL, resolveWorkspaceFileURL } from '@/services/workspaceFiles'
 import { stampFromHeaders, type KitHost } from '../engine/kitHost'
 import type { KdmStateAndComments, KitCheckpoint, KitionComments, WrittenKdmState } from '@kition/sdk/host'
+import type { StoredCommentsOnly } from '@kition/sdk/protocol'
 import { saveFailureText } from './kitFailures'
 import { runtimeFetch } from '@/services/runtimeAuth'
 
@@ -69,7 +70,7 @@ function buffer(bytes: Uint8Array): ArrayBuffer {
  * there is no KDM state the kit can take (another kit's, or none stored) but the document has comments; the editor
  * then opens from the file and reconciles them from the part.
  */
-export type KitKdmStateRead = KdmStateAndComments | { comments: KitionComments }
+export type KitKdmStateRead = KdmStateAndComments | StoredCommentsOnly
 
 /**
  * The KDM state `kitId`'s editor keeps for the workspace file at `path` (Kit UI protocol capability `kdm-state`), from

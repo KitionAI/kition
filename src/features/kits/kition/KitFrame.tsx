@@ -506,9 +506,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
               if (made) return null
               const kdmState = fromPreview
               fromPreview = null
-              // The comments part alone is an answer of the protocol (document-data-1218 #7) that the
-              // @kition/sdk this build pins does not type yet.
-              return kdmState ?? (readKitKdmState(checked, kit.kitId) as Promise<Awaited<ReturnType<NonNullable<KitHostHandlers['kdmStateRead']>>>>)
+              return kdmState ?? readKitKdmState(checked, kit.kitId)
             },
             ...kitHistoryHandlers({
               path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath,
