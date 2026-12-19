@@ -1,12 +1,12 @@
 // Copied from kition-sdk crates/kition-kdm/src/projection.rs by scripts/sync-kit-host.mjs; change it there, not here.
-//! A read view of kit-computed objects. Nothing in this module writes the replica.
+//! A read view of kit-computed objects. Nothing in this module writes the KDM state.
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::batch::{BatchError, BatchErrorCode};
-use crate::{FieldKind, ObjectId, Replica, Schema};
+use crate::{FieldKind, KdmState, ObjectId, Schema};
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -165,10 +165,10 @@ pub fn declared(schema: &Schema) -> bool {
 }
 
 impl View {
-    pub fn read(replica: &Replica, projected: Vec<ProjectedObject>) -> Result<Self, BatchError> {
-        let names = replica.tool_ids();
-        let mut state = names.show_json(&replica.state_json().map_err(|error| invalid(error.to_string()))?);
-        let schema = replica.schema();
+    pub fn read(kdm_state: &KdmState, projected: Vec<ProjectedObject>) -> Result<Self, BatchError> {
+        let names = kdm_state.tool_ids();
+        let mut state = names.show_json(&kdm_state.state_json().map_err(|error| invalid(error.to_string()))?);
+        let schema = kdm_state.schema();
         let stored = state.get_mut("objects").and_then(Value::as_object_mut).ok_or_else(|| invalid("missing model objects"))?;
         let mut objects = BTreeMap::new();
         for object in projected {

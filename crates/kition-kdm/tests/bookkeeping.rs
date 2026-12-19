@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use common::fields;
 use kition_kdm::diff::diff_states;
-use kition_kdm::{ActorId, DocId, KdmError, ObjectId, Origin, Replica, Schema, batch};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Schema, batch};
 use serde_json::{Value, json};
 
 const EARLIER: &str = "2026-12-01T00:00:00Z";
@@ -52,8 +52,8 @@ fn person() -> Origin {
 }
 
 /// A table of `count` rows, each `n = i`, created at [`EARLIER`].
-fn table(count: usize) -> (Replica, ObjectId, Vec<ObjectId>) {
-    let (replica, (table, rows)) = Replica::create_with(schema(), DocId::new(), actor(1), &Origin::system("import"), |tx| {
+fn table(count: usize) -> (KdmState, ObjectId, Vec<ObjectId>) {
+    let (kdm_state, (table, rows)) = KdmState::create_with(schema(), DocId::new(), actor(1), &Origin::system("import"), |tx| {
         let table = tx.create("Table", fields(json!({ "updatedAt": EARLIER })))?;
         let mut rows = Vec::new();
         for i in 0..count {
@@ -64,12 +64,12 @@ fn table(count: usize) -> (Replica, ObjectId, Vec<ObjectId>) {
         Ok((table, rows))
     })
     .expect("table");
-    (replica, table, rows)
+    (kdm_state, table, rows)
 }
 
 /// Adds one to every row's `n`, and stamps each row and the table when `stamp`.
-fn add_one(replica: &mut Replica, table: &ObjectId, rows: &[ObjectId], stamp: bool) {
-    replica
+fn add_one(kdm_state: &mut KdmState, table: &ObjectId, rows: &[ObjectId], stamp: bool) {
+    kdm_state
         .transact(&person(), |tx| {
             for row in rows {
                 let n = tx.get(row, "n")?.as_f64().unwrap_or_default();
@@ -89,28 +89,28 @@ fn add_one(replica: &mut Replica, table: &ObjectId, rows: &[ObjectId], stamp: bo
 
 #[test]
 fn a_stamped_write_answers_the_change_set_of_the_write_without_the_stamp() {
-    let (mut replica, table, rows) = table(200);
-    let before = replica.state_json().unwrap();
+    let (mut kdm_state, table, rows) = table(200);
+    let before = kdm_state.state_json().unwrap();
 
-    let start = replica.version();
-    add_one(&mut replica, &table, &rows, false);
-    let plain = replica.changes_since(&start).unwrap();
-    let plain_state = replica.state_json().unwrap();
-    replica.undo().expect("undo");
-    assert_eq!(replica.state_json().unwrap(), before);
+    let start = kdm_state.version();
+    add_one(&mut kdm_state, &table, &rows, false);
+    let plain = kdm_state.changes_since(&start).unwrap();
+    let plain_state = kdm_state.state_json().unwrap();
+    kdm_state.undo().expect("undo");
+    assert_eq!(kdm_state.state_json().unwrap(), before);
 
-    let start = replica.version();
-    add_one(&mut replica, &table, &rows, true);
-    let stamped = replica.changes_since(&start).unwrap();
-    let stamped_state = replica.state_json().unwrap();
+    let start = kdm_state.version();
+    add_one(&mut kdm_state, &table, &rows, true);
+    let stamped = kdm_state.changes_since(&start).unwrap();
+    let stamped_state = kdm_state.state_json().unwrap();
 
     assert_eq!(stamped.to_json(), plain.to_json());
-    assert_eq!(stamped.to_recorded_json(replica.schema()), plain.to_recorded_json(replica.schema()));
+    assert_eq!(stamped.to_recorded_json(kdm_state.schema()), plain.to_recorded_json(kdm_state.schema()));
     assert_eq!(stamped.changed.len(), 200);
     assert!(stamped.changed.iter().all(|change| change.fields == ["n"]));
 
     // The whole-state comparison, a draft's, says the same, `texts` included.
-    let schema = replica.schema();
+    let schema = kdm_state.schema();
     let plain_diff = diff_states(&before, &plain_state).without_bookkeeping(schema);
     let stamped_diff = diff_states(&before, &stamped_state).without_bookkeeping(schema);
     assert_eq!(stamped_diff.to_recorded_json(schema), plain_diff.to_recorded_json(schema));
@@ -131,9 +131,9 @@ fn a_stamped_write_answers_the_change_set_of_the_write_without_the_stamp() {
 
 #[test]
 fn created_objects_omit_bookkeeping_fields() {
-    let (mut replica, table, _) = table(1);
-    let start = replica.version();
-    let row = replica
+    let (mut kdm_state, table, _) = table(1);
+    let start = kdm_state.version();
+    let row = kdm_state
         .transact(&person(), |tx| {
             let row = tx.create("Row", fields(json!({ "n": 7, "createdAt": LATER, "updatedAt": LATER, "stamp": { "at": LATER } })))?;
             tx.list_insert(&table, "rows", 1, &row)?;
@@ -141,7 +141,7 @@ fn created_objects_omit_bookkeeping_fields() {
             Ok(row)
         })
         .unwrap();
-    let changes = replica.changes_since(&start).unwrap().to_json();
+    let changes = kdm_state.changes_since(&start).unwrap().to_json();
     let created = &changes["created"][0];
     assert_eq!(created["id"], row.to_string());
     assert_eq!(created["fields"], json!(["n"]));
@@ -151,61 +151,61 @@ fn created_objects_omit_bookkeeping_fields() {
         changes["changed"].as_array().unwrap().iter().all(|change| change["fields"].as_array().unwrap().iter().all(|field| field != "updatedAt"))
     );
     // The stored object holds them.
-    assert_eq!(replica.get(&row, "createdAt").unwrap(), json!(LATER));
+    assert_eq!(kdm_state.get(&row, "createdAt").unwrap(), json!(LATER));
 }
 
 #[test]
 fn an_object_whose_only_change_is_bookkeeping_is_not_reported() {
-    let (mut replica, table, rows) = table(3);
-    let start = replica.version();
-    replica
+    let (mut kdm_state, table, rows) = table(3);
+    let start = kdm_state.version();
+    kdm_state
         .transact(&person(), |tx| {
             tx.set(&rows[1], "updatedAt", json!(LATER))?;
             tx.set(&rows[1], "stamp", json!({ "at": LATER }))?;
             tx.set(&table, "updatedAt", json!(LATER))
         })
         .unwrap();
-    assert!(replica.changes_since(&start).unwrap().is_empty());
-    assert!(replica.diff_since(&start).unwrap().is_empty());
+    assert!(kdm_state.changes_since(&start).unwrap().is_empty());
+    assert!(kdm_state.diff_since(&start).unwrap().is_empty());
 
     // A draft that only stamps compares as no change, and its merge summary says none.
-    let base = replica.version();
-    let mut draft = replica.fork(actor(2)).unwrap();
+    let base = kdm_state.version();
+    let mut draft = kdm_state.fork(actor(2)).unwrap();
     draft.transact(&Origin::agent("agent:test"), |tx| tx.set(&rows[0], "updatedAt", json!(LATER))).unwrap();
     let changes = draft.export_changes(&base).unwrap();
-    assert!(replica.compare_changes(&changes).unwrap().is_empty());
-    replica.merge_changes(&changes, &Origin::agent("agent:test")).unwrap();
-    assert!(replica.diff_since(&base).unwrap().is_empty());
-    assert_eq!(replica.get(&rows[0], "updatedAt").unwrap(), json!(LATER));
+    assert!(kdm_state.compare_changes(&changes).unwrap().is_empty());
+    kdm_state.merge_changes(&changes, &Origin::agent("agent:test")).unwrap();
+    assert!(kdm_state.diff_since(&base).unwrap().is_empty());
+    assert_eq!(kdm_state.get(&rows[0], "updatedAt").unwrap(), json!(LATER));
 }
 
 #[test]
 fn bookkeeping_fields_are_undone_synced_and_saved() {
-    let (mut replica, table, rows) = table(2);
-    let start = replica.version();
-    let mut follower = replica.fork(actor(3)).unwrap();
-    add_one(&mut replica, &table, &rows, true);
-    assert_eq!(replica.get(&rows[0], "updatedAt").unwrap(), json!(LATER));
+    let (mut kdm_state, table, rows) = table(2);
+    let start = kdm_state.version();
+    let mut follower = kdm_state.fork(actor(3)).unwrap();
+    add_one(&mut kdm_state, &table, &rows, true);
+    assert_eq!(kdm_state.get(&rows[0], "updatedAt").unwrap(), json!(LATER));
 
     // Sync: the follower imports the stamp with the write.
-    follower.import_changes(&replica.export_changes(&start).unwrap()).unwrap();
+    follower.import_changes(&kdm_state.export_changes(&start).unwrap()).unwrap();
     assert_eq!(follower.get(&rows[0], "updatedAt").unwrap(), json!(LATER));
     assert_eq!(follower.get(&table, "updatedAt").unwrap(), json!(LATER));
-    assert_eq!(follower.state_json().unwrap(), replica.state_json().unwrap());
+    assert_eq!(follower.state_json().unwrap(), kdm_state.state_json().unwrap());
 
     // Saved: the content holds it, and loads with it.
-    let saved = Replica::load(schema(), &replica.content_snapshot().unwrap(), actor(4)).unwrap();
+    let saved = KdmState::load(schema(), &kdm_state.content_snapshot().unwrap(), actor(4)).unwrap();
     assert_eq!(saved.get(&rows[1], "updatedAt").unwrap(), json!(LATER));
     assert_eq!(saved.get(&rows[1], "stamp").unwrap(), json!({ "at": LATER, "by": "user:test" }));
 
     // Undo takes the stamp back with the write, in one step; redo gives it again.
-    replica.undo().unwrap();
-    assert_eq!(replica.get(&rows[0], "updatedAt").unwrap(), json!(EARLIER));
-    assert_eq!(replica.get(&rows[0], "n").unwrap().as_f64(), Some(0.0));
-    assert_eq!(replica.get(&table, "updatedAt").unwrap(), json!(EARLIER));
-    replica.redo().unwrap();
-    assert_eq!(replica.get(&rows[0], "updatedAt").unwrap(), json!(LATER));
-    assert_eq!(replica.get(&rows[0], "n").unwrap().as_f64(), Some(1.0));
+    kdm_state.undo().unwrap();
+    assert_eq!(kdm_state.get(&rows[0], "updatedAt").unwrap(), json!(EARLIER));
+    assert_eq!(kdm_state.get(&rows[0], "n").unwrap().as_f64(), Some(0.0));
+    assert_eq!(kdm_state.get(&table, "updatedAt").unwrap(), json!(EARLIER));
+    kdm_state.redo().unwrap();
+    assert_eq!(kdm_state.get(&rows[0], "updatedAt").unwrap(), json!(LATER));
+    assert_eq!(kdm_state.get(&rows[0], "n").unwrap().as_f64(), Some(1.0));
 }
 
 #[test]
@@ -229,12 +229,39 @@ fn only_fields_that_hold_a_value_take_bookkeeping_and_describe_tells_it() {
     ] {
         assert!(matches!(with(refused.clone()), Err(KdmError::Schema(_))), "{refused}");
     }
-    let (replica, _, _) = table(0);
-    let described = batch::describe(&replica);
+    let (kdm_state, _, _) = table(0);
+    let described = batch::describe(&kdm_state);
     assert_eq!(described["types"]["Row"]["fields"]["updatedAt"]["bookkeeping"], true);
     assert!(described["types"]["Row"]["fields"]["n"].get("bookkeeping").is_none());
-    assert!(replica.schema().is_bookkeeping("Row", "stamp.at"));
-    assert!(!replica.schema().is_bookkeeping("Row", "n"));
+    assert!(kdm_state.schema().is_bookkeeping("Row", "stamp.at"));
+    assert!(!kdm_state.schema().is_bookkeeping("Row", "n"));
+}
+
+/// A map whose every key is one writer's own entry (`perWriter`, M4e): only a map that owns
+/// nothing takes it, and `model/describe` tells it on the field.
+#[test]
+fn only_a_map_that_owns_nothing_is_per_writer_and_describe_tells_it() {
+    let with = |field: Value| {
+        Schema::parse(
+            &json!({ "kdm": 1, "kit": "k", "schemaVersion": 1, "root": "A", "types": { "A": { "fields": { "keys": field } } } }).to_string(),
+        )
+    };
+    let schema = with(json!({ "kind": "map", "perWriter": true, "entries": { "*": { "kind": "integer" } } })).unwrap();
+    assert!(schema.field("A", "keys").unwrap().per_writer);
+    for refused in [
+        json!({ "kind": "map", "owns": true, "perWriter": true }),
+        json!({ "kind": "json", "perWriter": true }),
+        json!({ "kind": "integer", "perWriter": true }),
+        json!({ "kind": "map", "perWriter": "yes" }),
+    ] {
+        assert!(matches!(with(refused.clone()), Err(KdmError::Schema(_))), "{refused}");
+    }
+    let kdm_state = KdmState::create_with(Arc::new(schema), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("test"), |tx| {
+        tx.create("A", serde_json::Map::new()).map(|_| ())
+    })
+    .unwrap()
+    .0;
+    assert_eq!(batch::describe(&kdm_state)["types"]["A"]["fields"]["keys"]["perWriter"], true);
 }
 
 /// Two reads of a document whose kit mints new object ids on every read pair their objects by

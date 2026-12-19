@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use kition_kdm::{ActorId, DocId, Expand, KdmError, ObjectId, Replica, Schema, TextRun};
+use kition_kdm::{ActorId, DocId, Expand, KdmError, KdmState, ObjectId, Schema, TextRun};
 use serde_json::{Value, json};
 
 mod common;
@@ -18,29 +18,29 @@ fn marks_schema() -> Arc<Schema> {
 
 const DOC: &str = "01920000-0000-7000-8000-0000000000bb";
 
-fn replica(actor: u64) -> Replica {
-    Replica::create(marks_schema(), DocId::parse(DOC).unwrap(), ActorId::from_u64(actor).unwrap()).unwrap()
+fn kdm_state(actor: u64) -> KdmState {
+    KdmState::create(marks_schema(), DocId::parse(DOC).unwrap(), ActorId::from_u64(actor).unwrap()).unwrap()
 }
 
 fn id(text: &str) -> ObjectId {
     ObjectId::from_string(text.to_owned())
 }
 
-/// A replica holding paragraph `p1` with `text` in its marked field.
-fn paragraph(actor: u64, text: &str) -> Replica {
-    let mut replica = replica(actor);
-    replica
+/// A KDM state holding paragraph `p1` with `text` in its marked field.
+fn paragraph(actor: u64, text: &str) -> KdmState {
+    let mut kdm_state = kdm_state(actor);
+    kdm_state
         .transact(&person(), |tx| {
             let para = tx.create_with_id("Para", &id("p1"), fields(json!({})))?;
             tx.text_insert(&para, "text", 0, text)
         })
         .unwrap();
-    replica
+    kdm_state
 }
 
-/// A second replica of `replica`'s document, loaded from its snapshot.
-fn peer(replica: &Replica, actor: u64) -> Replica {
-    Replica::load(marks_schema(), &replica.snapshot().unwrap(), ActorId::from_u64(actor).unwrap()).unwrap()
+/// A second KDM state of `kdm_state`'s document, loaded from its snapshot.
+fn peer(kdm_state: &KdmState, actor: u64) -> KdmState {
+    KdmState::load(marks_schema(), &kdm_state.snapshot().unwrap(), ActorId::from_u64(actor).unwrap()).unwrap()
 }
 
 fn run(text: &str, marks: Value) -> TextRun {
@@ -51,8 +51,8 @@ fn run(text: &str, marks: Value) -> TextRun {
     out
 }
 
-fn delta(replica: &Replica) -> Vec<TextRun> {
-    replica.text_delta(&id("p1"), "text").unwrap()
+fn delta(kdm_state: &KdmState) -> Vec<TextRun> {
+    kdm_state.text_delta(&id("p1"), "text").unwrap()
 }
 
 /// The canonical text of a paragraph whose text is "Hello world", bold over "Hello", italic over
@@ -61,8 +61,8 @@ const MARKED_PARAGRAPH: &str = r#""p1":{"$type":"Para","plain":"","text":[{"attr
 
 #[test]
 fn the_canonical_state_holds_a_marked_fields_runs_and_a_plain_fields_string() {
-    let mut replica = paragraph(1, "Hello world");
-    replica
+    let mut kdm_state = paragraph(1, "Hello world");
+    kdm_state
         .transact(&person(), |tx| {
             let para = id("p1");
             tx.text_mark(&para, "text", 0, 5, "bold", json!(true))?;
@@ -70,11 +70,11 @@ fn the_canonical_state_holds_a_marked_fields_runs_and_a_plain_fields_string() {
             tx.text_mark(&para, "text", 6, 11, "link", json!("https://x"))
         })
         .unwrap();
-    let state = replica.state_json().unwrap().to_string();
+    let state = kdm_state.state_json().unwrap().to_string();
     assert!(state.contains(MARKED_PARAGRAPH), "{state}");
-    assert_eq!(replica.text(&id("p1"), "text").unwrap(), "Hello world", "the plain read is unchanged");
+    assert_eq!(kdm_state.text(&id("p1"), "text").unwrap(), "Hello world", "the plain read is unchanged");
     assert_eq!(
-        delta(&replica),
+        delta(&kdm_state),
         vec![
             run("Hel", json!({ "bold": true })),
             run("lo", json!({ "bold": true, "italic": true })),
@@ -83,41 +83,41 @@ fn the_canonical_state_holds_a_marked_fields_runs_and_a_plain_fields_string() {
             run("rld", json!({ "link": "https://x" })),
         ]
     );
-    // A reloaded replica reads the same state.
-    assert_eq!(peer(&replica, 2).state_json().unwrap(), replica.state_json().unwrap());
+    // A reloaded KDM state reads the same state.
+    assert_eq!(peer(&kdm_state, 2).state_json().unwrap(), kdm_state.state_json().unwrap());
 }
 
 #[test]
 fn positions_count_unicode_scalar_values_and_the_state_matches_typescript() {
     // "a", a grinning face (one scalar, two UTF-16 units), two ideographs, "b".
     let text = format!("a{}{}b", from_code_points(&[0x1F600]), from_code_points(&QUARTER));
-    let mut replica = paragraph(1, &text);
+    let mut kdm_state = paragraph(1, &text);
     // The face and the first ideograph: scalars 1..3 here, UTF-16 units 1..4 in TypeScript.
-    replica.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 1, 3, "bold", json!(1.0))).unwrap();
+    kdm_state.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 1, 3, "bold", json!(1.0))).unwrap();
     let marked = format!("{}{}", from_code_points(&[0x1F600]), from_code_points(&QUARTER[..1]));
     let rest = format!("{}b", from_code_points(&QUARTER[1..]));
-    assert_eq!(delta(&replica), vec![TextRun::new("a"), run(&marked, json!({ "bold": 1 })), TextRun::new(rest.as_str())]);
+    assert_eq!(delta(&kdm_state), vec![TextRun::new("a"), run(&marked, json!({ "bold": 1 })), TextRun::new(rest.as_str())]);
     let expected = format!(r#""text":[{{"insert":"a"}},{{"attributes":{{"bold":1}},"insert":"{marked}"}},{{"insert":"{rest}"}}]"#);
-    let state = replica.state_json().unwrap().to_string();
+    let state = kdm_state.state_json().unwrap().to_string();
     assert!(state.contains(&expected), "{state}");
 }
 
 #[test]
 fn a_field_without_marks_reads_as_one_run_and_an_empty_text_as_none() {
-    let mut replica = paragraph(1, "");
-    assert!(delta(&replica).is_empty());
-    replica.transact(&person(), |tx| tx.text_insert(&id("p1"), "plain", 0, "just text")).unwrap();
-    assert_eq!(replica.text_delta(&id("p1"), "plain").unwrap(), vec![TextRun::new("just text")]);
-    let state = replica.state_json().unwrap();
+    let mut kdm_state = paragraph(1, "");
+    assert!(delta(&kdm_state).is_empty());
+    kdm_state.transact(&person(), |tx| tx.text_insert(&id("p1"), "plain", 0, "just text")).unwrap();
+    assert_eq!(kdm_state.text_delta(&id("p1"), "plain").unwrap(), vec![TextRun::new("just text")]);
+    let state = kdm_state.state_json().unwrap();
     assert_eq!(state["objects"]["p1"]["plain"], json!("just text"));
     assert_eq!(state["objects"]["p1"]["text"], json!([]));
 }
 
 #[test]
 fn typing_at_a_marks_end_follows_its_expand() {
-    let mut replica = paragraph(1, "aaa bbb ccc ddd");
+    let mut kdm_state = paragraph(1, "aaa bbb ccc ddd");
     let para = id("p1");
-    replica
+    kdm_state
         .transact(&person(), |tx| {
             tx.text_mark(&para, "text", 0, 3, "bold", json!(true))?; // after
             tx.text_mark(&para, "text", 4, 7, "link", json!("u"))?; // none
@@ -127,16 +127,16 @@ fn typing_at_a_marks_end_follows_its_expand() {
         .unwrap();
     // Each insertion goes at both ends of a range, last range first so earlier positions hold.
     for (start, end) in [(12, 15), (8, 11), (4, 7), (0, 3)] {
-        replica
+        kdm_state
             .transact(&person(), |tx| {
                 tx.text_insert(&para, "text", end, "]")?;
                 tx.text_insert(&para, "text", start, "[")
             })
             .unwrap();
     }
-    assert_eq!(replica.text(&para, "text").unwrap(), "[aaa] [bbb] [ccc] [ddd]");
+    assert_eq!(kdm_state.text(&para, "text").unwrap(), "[aaa] [bbb] [ccc] [ddd]");
     assert_eq!(
-        delta(&replica),
+        delta(&kdm_state),
         vec![
             TextRun::new("["),
             run("aaa]", json!({ "bold": true })),
@@ -155,9 +155,9 @@ fn typing_at_a_marks_end_follows_its_expand() {
 /// (two links to one address next to each other are one run) whatever its expand.
 #[test]
 fn typing_where_two_runs_meet_takes_their_marks_by_their_expand() {
-    let mut replica = paragraph(1, "abcdef");
+    let mut kdm_state = paragraph(1, "abcdef");
     let para = id("p1");
-    replica
+    kdm_state
         .transact(&person(), |tx| {
             tx.text_mark(&para, "text", 0, 2, "link", json!("u"))?;
             tx.text_mark(&para, "text", 2, 4, "link", json!("u"))?;
@@ -165,14 +165,14 @@ fn typing_where_two_runs_meet_takes_their_marks_by_their_expand() {
             tx.text_mark(&para, "text", 5, 6, "lead", json!(true))
         })
         .unwrap();
-    assert_eq!(delta(&replica), vec![run("abcd", json!({ "link": "u" })), run("e", json!({ "bold": true })), run("f", json!({ "lead": true }))]);
-    replica.transact(&person(), |tx| tx.text_insert(&para, "text", 2, "X")).unwrap();
+    assert_eq!(delta(&kdm_state), vec![run("abcd", json!({ "link": "u" })), run("e", json!({ "bold": true })), run("f", json!({ "lead": true }))]);
+    kdm_state.transact(&person(), |tx| tx.text_insert(&para, "text", 2, "X")).unwrap();
     // Between `e` (bold, after) and `f` (lead, before): both grow into it.
-    replica.transact(&person(), |tx| tx.text_insert(&para, "text", 6, "Y")).unwrap();
+    kdm_state.transact(&person(), |tx| tx.text_insert(&para, "text", 6, "Y")).unwrap();
     // Between `d` (link, none) and `e` (bold, after): neither.
-    replica.transact(&person(), |tx| tx.text_insert(&para, "text", 5, "Z")).unwrap();
+    kdm_state.transact(&person(), |tx| tx.text_insert(&para, "text", 5, "Z")).unwrap();
     assert_eq!(
-        delta(&replica),
+        delta(&kdm_state),
         vec![
             run("abXcd", json!({ "link": "u" })),
             TextRun::new("Z"),
@@ -195,30 +195,30 @@ fn typing_where_two_runs_meet_takes_their_marks_by_their_expand() {
 
 #[test]
 fn unmark_removes_a_mark_from_part_of_a_range() {
-    let mut replica = paragraph(1, "Hello world");
+    let mut kdm_state = paragraph(1, "Hello world");
     let para = id("p1");
-    replica.transact(&person(), |tx| tx.text_mark(&para, "text", 0, 11, "bold", json!(true))).unwrap();
-    replica.transact(&person(), |tx| tx.text_unmark(&para, "text", 3, 8, "bold")).unwrap();
-    assert_eq!(delta(&replica), vec![run("Hel", json!({ "bold": true })), TextRun::new("lo wo"), run("rld", json!({ "bold": true }))]);
+    kdm_state.transact(&person(), |tx| tx.text_mark(&para, "text", 0, 11, "bold", json!(true))).unwrap();
+    kdm_state.transact(&person(), |tx| tx.text_unmark(&para, "text", 3, 8, "bold")).unwrap();
+    assert_eq!(delta(&kdm_state), vec![run("Hel", json!({ "bold": true })), TextRun::new("lo wo"), run("rld", json!({ "bold": true }))]);
     // Unmarking unmarked characters changes nothing.
-    replica.transact(&person(), |tx| tx.text_unmark(&para, "text", 3, 8, "italic")).unwrap();
-    assert_eq!(delta(&replica).len(), 3);
+    kdm_state.transact(&person(), |tx| tx.text_unmark(&para, "text", 3, 8, "italic")).unwrap();
+    assert_eq!(delta(&kdm_state).len(), 3);
 }
 
 #[test]
 fn marks_are_undone_like_any_transaction() {
-    let mut replica = paragraph(1, "Hello");
-    replica.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 0, 5, "bold", json!(true))).unwrap();
-    assert!(replica.undo().unwrap().is_done());
-    assert_eq!(delta(&replica), vec![TextRun::new("Hello")]);
-    assert!(replica.redo().unwrap().is_done());
-    assert_eq!(delta(&replica), vec![run("Hello", json!({ "bold": true }))]);
+    let mut kdm_state = paragraph(1, "Hello");
+    kdm_state.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 0, 5, "bold", json!(true))).unwrap();
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(delta(&kdm_state), vec![TextRun::new("Hello")]);
+    assert!(kdm_state.redo().unwrap().is_done());
+    assert_eq!(delta(&kdm_state), vec![run("Hello", json!({ "bold": true }))]);
 }
 
 #[test]
 fn a_mark_in_the_transaction_that_typed_the_text_uses_the_pending_length() {
-    let mut replica = replica(1);
-    replica
+    let mut kdm_state = kdm_state(1);
+    kdm_state
         .transact(&person(), |tx| {
             let para = tx.create_with_id("Para", &id("p1"), fields(json!({})))?;
             tx.text_insert(&para, "text", 0, "new")?;
@@ -227,32 +227,39 @@ fn a_mark_in_the_transaction_that_typed_the_text_uses_the_pending_length() {
             Ok(())
         })
         .unwrap();
-    assert_eq!(delta(&replica), vec![run("new", json!({ "italic": true }))]);
+    assert_eq!(delta(&kdm_state), vec![run("new", json!({ "italic": true }))]);
 }
 
 #[test]
 fn undeclared_keys_bad_values_and_bad_ranges_are_refused() {
-    let mut replica = paragraph(1, "Hello");
+    let mut kdm_state = paragraph(1, "Hello");
     let para = id("p1");
-    let before = replica.version();
-    let refused =
-        |replica: &mut Replica, f: &dyn Fn(&mut kition_kdm::Tx<'_>) -> kition_kdm::Result<()>| replica.transact(&person(), |tx| f(tx)).unwrap_err();
+    let before = kdm_state.version();
+    let refused = |kdm_state: &mut KdmState, f: &dyn Fn(&mut kition_kdm::Tx<'_>) -> kition_kdm::Result<()>| {
+        kdm_state.transact(&person(), |tx| f(tx)).unwrap_err()
+    };
     assert!(
-        matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "text", 0, 2, "color", json!("red"))), KdmError::InvalidValue { reason, .. } if reason.contains("declares no mark `color`"))
+        matches!(refused(&mut kdm_state, &|tx| tx.text_mark(&para, "text", 0, 2, "color", json!("red"))), KdmError::InvalidValue { reason, .. } if reason.contains("declares no mark `color`"))
     );
-    assert!(matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "plain", 0, 0, "bold", json!(true))), KdmError::InvalidValue { .. }));
-    assert!(matches!(refused(&mut replica, &|tx| tx.text_unmark(&para, "text", 0, 2, "color")), KdmError::InvalidValue { .. }));
-    assert!(matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "text", 0, 2, "bold", Value::Null)), KdmError::InvalidValue { .. }));
+    assert!(matches!(refused(&mut kdm_state, &|tx| tx.text_mark(&para, "plain", 0, 0, "bold", json!(true))), KdmError::InvalidValue { .. }));
+    assert!(matches!(refused(&mut kdm_state, &|tx| tx.text_unmark(&para, "text", 0, 2, "color")), KdmError::InvalidValue { .. }));
+    assert!(matches!(refused(&mut kdm_state, &|tx| tx.text_mark(&para, "text", 0, 2, "bold", Value::Null)), KdmError::InvalidValue { .. }));
     assert!(matches!(
-        refused(&mut replica, &|tx| tx.text_mark(&para, "text", 0, 2, "bold", json!({ "n": 1u64 << 60 }))),
+        refused(&mut kdm_state, &|tx| tx.text_mark(&para, "text", 0, 2, "bold", json!({ "n": 1u64 << 60 }))),
         KdmError::InvalidValue { .. }
     ));
-    assert!(matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "text", 0, 6, "bold", json!(true))), KdmError::OutOfRange { index: 6, len: 5 }));
-    assert!(matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "text", 4, 2, "bold", json!(true))), KdmError::OutOfRange { index: 4, len: 2 }));
-    assert!(matches!(refused(&mut replica, &|tx| tx.text_mark(&para, "nope", 0, 2, "bold", json!(true))), KdmError::UnknownField { .. }));
+    assert!(matches!(
+        refused(&mut kdm_state, &|tx| tx.text_mark(&para, "text", 0, 6, "bold", json!(true))),
+        KdmError::OutOfRange { index: 6, len: 5 }
+    ));
+    assert!(matches!(
+        refused(&mut kdm_state, &|tx| tx.text_mark(&para, "text", 4, 2, "bold", json!(true))),
+        KdmError::OutOfRange { index: 4, len: 2 }
+    ));
+    assert!(matches!(refused(&mut kdm_state, &|tx| tx.text_mark(&para, "nope", 0, 2, "bold", json!(true))), KdmError::UnknownField { .. }));
     // An empty range is no operation: the transaction changes nothing.
-    replica.transact(&person(), |tx| tx.text_mark(&para, "text", 2, 2, "bold", json!(true))).unwrap();
-    assert_eq!(replica.version(), before);
+    kdm_state.transact(&person(), |tx| tx.text_mark(&para, "text", 2, 2, "bold", json!(true))).unwrap();
+    assert_eq!(kdm_state.version(), before);
 }
 
 #[test]
@@ -262,7 +269,7 @@ fn a_mark_key_a_newer_schema_declares_is_left_out_of_an_older_readers_state() {
     json["types"]["Para"]["fields"]["text"]["marks"]["color"] = json!({ "expand": "after" });
     let newer = Arc::new(Schema::parse(&json.to_string()).unwrap());
     let old = paragraph(1, "Hello");
-    let mut new = Replica::load(newer, &old.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
+    let mut new = KdmState::load(newer, &old.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
     new.transact(&person(), |tx| tx.text_mark(&id("p1"), "text", 0, 5, "color", json!("red"))).unwrap();
     assert_eq!(new.text_delta(&id("p1"), "text").unwrap(), vec![run("Hello", json!({ "color": "red" }))]);
     let mut old = old;
@@ -304,13 +311,13 @@ fn the_schema_declares_marks_on_text_fields_only_with_valid_keys_and_one_expand_
 }
 
 /// A transaction reads a text field and its runs with its own insertions, deletions and marks,
-/// exactly as the replica reads them once it applies (a kit's repair inside a merge reads the
+/// exactly as the KDM state reads them once it applies (a kit's repair inside a merge reads the
 /// merged text this way, data model 6.6 D9): typing at a mark's end follows its expand there too.
 #[test]
-fn a_transaction_reads_its_own_text_and_marks_as_the_replica_will() {
-    let mut replica = paragraph(1, "aaa bbb ccc ddd");
+fn a_transaction_reads_its_own_text_and_marks_as_the_kdm_state_will() {
+    let mut kdm_state = paragraph(1, "aaa bbb ccc ddd");
     let para = id("p1");
-    let (staged, plain, fresh) = replica
+    let (staged, plain, fresh) = kdm_state
         .transact(&person(), |tx| {
             assert_eq!(tx.text(&para, "text")?, "aaa bbb ccc ddd", "the committed text");
             assert_eq!(tx.text_delta(&para, "text")?, vec![TextRun::new("aaa bbb ccc ddd")]);
@@ -333,14 +340,14 @@ fn a_transaction_reads_its_own_text_and_marks_as_the_replica_will() {
             Ok((tx.text_delta(&para, "text")?, tx.text(&para, "plain")?, (made.clone(), tx.text(&made, "text")?, tx.text_delta(&made, "text")?)))
         })
         .unwrap();
-    assert_eq!(replica.text(&para, "text").unwrap(), "[aaa][bbb] [ccc] [ddd]");
-    assert_eq!(staged, delta(&replica), "the staged runs are the applied runs");
-    assert_eq!(plain, replica.text(&para, "plain").unwrap());
+    assert_eq!(kdm_state.text(&para, "text").unwrap(), "[aaa][bbb] [ccc] [ddd]");
+    assert_eq!(staged, delta(&kdm_state), "the staged runs are the applied runs");
+    assert_eq!(plain, kdm_state.text(&para, "plain").unwrap());
     let (made, text, runs) = fresh;
-    assert_eq!((text, runs), (replica.text(&made, "text").unwrap(), replica.text_delta(&made, "text").unwrap()));
-    assert_eq!(replica.text_delta(&made, "text").unwrap(), vec![run("new", json!({ "italic": true }))]);
+    assert_eq!((text, runs), (kdm_state.text(&made, "text").unwrap(), kdm_state.text_delta(&made, "text").unwrap()));
+    assert_eq!(kdm_state.text_delta(&made, "text").unwrap(), vec![run("new", json!({ "italic": true }))]);
 
-    let refused = replica.transact(&person(), |tx| {
+    let refused = kdm_state.transact(&person(), |tx| {
         tx.delete(&para)?;
         tx.text(&para, "text").map(drop)
     });

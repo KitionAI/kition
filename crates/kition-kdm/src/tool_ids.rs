@@ -21,14 +21,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde_json::Value;
-use uuid::Uuid;
 
-use crate::{FieldKind, ObjectId, Replica, Schema, ToolIdDef};
+use crate::{FieldKind, KdmState, ObjectId, Schema, ToolIdDef};
 
 /// How many candidates a refusal lists.
 const CANDIDATES: usize = 8;
 
-/// What the ids are read from: a replica, or a canonical state.
+/// What the ids are read from: a KDM state, or a canonical state.
 trait Source {
     /// Every object's id by its type, each group sorted.
     fn objects_by_type(&self) -> HashMap<String, Vec<ObjectId>>;
@@ -42,9 +41,9 @@ trait Source {
     fn exists(&self, id: &str) -> bool;
 }
 
-impl Source for Replica {
+impl Source for KdmState {
     fn objects_by_type(&self) -> HashMap<String, Vec<ObjectId>> {
-        Replica::objects_by_type(self)
+        KdmState::objects_by_type(self)
     }
 
     fn register(&self, id: &ObjectId, field: &str) -> Value {
@@ -67,11 +66,11 @@ impl Source for Replica {
     }
 
     fn exists(&self, id: &str) -> bool {
-        Replica::exists(self, &ObjectId::from_string(id))
+        KdmState::exists(self, &ObjectId::from_string(id))
     }
 }
 
-/// A canonical state ([`Replica::state_json`]): `{ objects: { <id>: { $type, <field>... } } }`.
+/// A canonical state ([`KdmState::state_json`]): `{ objects: { <id>: { $type, <field>... } } }`.
 struct State<'a> {
     objects: &'a serde_json::Map<String, Value>,
 }
@@ -158,10 +157,10 @@ pub(crate) fn named_ids(value: &Value, exists: &dyn Fn(&ObjectId) -> bool) -> BT
     out
 }
 
-/// Whether `text` is an object id in the form the KDM mints ([`crate::Tx::create`]: a UUID, in
-/// its lowercase hyphenated form), which no word of a reply spells.
+/// Whether `text` is an object id in a form the KDM mints ([`crate::Tx::create`]; see
+/// [`ObjectId::is_minted_form`]), which no word of a reply spells.
 fn minted(text: &str) -> bool {
-    text.len() == 36 && Uuid::try_parse(text).is_ok_and(|uuid| uuid.hyphenated().to_string() == text)
+    ObjectId::is_minted_form(text)
 }
 
 /// Whether a reply member named `name` holds object references ([`ToolIds::show_reply_json`]).
@@ -273,12 +272,12 @@ fn listed(items: &[String]) -> String {
 }
 
 impl ToolIds {
-    /// The tool ids of a replica's current state.
-    pub fn of_replica(replica: &Replica) -> Self {
-        Self::build(replica.schema(), replica)
+    /// The tool ids of a KDM state's current state.
+    pub fn of_kdm_state(kdm_state: &KdmState) -> Self {
+        Self::build(kdm_state.schema(), kdm_state)
     }
 
-    /// The tool ids of a canonical state ([`Replica::state_json`]) read with `schema`.
+    /// The tool ids of a canonical state ([`KdmState::state_json`]) read with `schema`.
     pub fn of_state(schema: &Schema, state: &Value) -> Self {
         let empty = serde_json::Map::new();
         let objects = state.get("objects").and_then(Value::as_object).unwrap_or(&empty);
@@ -294,11 +293,13 @@ impl ToolIds {
         let by_type = source.objects_by_type();
         let of_type = |ty: &str| by_type.get(ty).cloned().unwrap_or_default();
         // Each numbered object's own part (`<prefix><value>`), its type and value.
-        let mut parts: HashMap<ObjectId, (&String, &ToolIdDef, String)> = HashMap::new();
+        let mut parts: HashMap<ObjectId, (&String, &ToolIdDef, String, String)> = HashMap::new();
         for (ty, tool) in &declared {
             for id in of_type(ty) {
-                if let Some(value) = value_text(&source.register(&id, &tool.field)) {
-                    parts.insert(id, (*ty, *tool, value));
+                let value = if tool.own_id() { Value::String(own_part(id.as_str(), tool).to_owned()) } else { source.register(&id, &tool.field) };
+                if let Some(value) = value_text(&value) {
+                    let prefix = tool.prefix_of(|field| source.register(&id, field)).to_owned();
+                    parts.insert(id, (*ty, *tool, value, prefix));
                 }
             }
         }
@@ -329,7 +330,7 @@ impl ToolIds {
         }
         let mut named: BTreeMap<String, Vec<Named>> = BTreeMap::new();
         for (id, text) in full.iter().filter_map(|(id, text)| Some((id, text.clone()?))) {
-            if let Some((ty, _, value)) = parts.get(id) {
+            if let Some((ty, _, value, _)) = parts.get(id) {
                 named.entry(text).or_default().push(Named { id: id.clone(), ty: (*ty).clone(), value: value.clone() });
             }
         }
@@ -502,25 +503,25 @@ impl ToolIds {
 
     /// An agent's reply (an inspection, a check's diagnostics, a step's result) with the objects
     /// it names shown by their tool ids ([`ToolIds::show_reply_json`]), read only at the objects
-    /// `value` may name ([`Replica::tool_ids_of`]): an agent's reply costs its own size and the
+    /// `value` may name ([`KdmState::tool_ids_of`]): an agent's reply costs its own size and the
     /// objects it names, not the document's, also right after a change. A reply naming no object
     /// comes back as it is.
-    pub fn show_reply(replica: &Replica, value: &Value) -> Value {
-        if !replica.schema().has_tool_ids() {
+    pub fn show_reply(kdm_state: &KdmState, value: &Value) -> Value {
+        if !kdm_state.schema().has_tool_ids() {
             return value.clone();
         }
-        let named = named_ids(value, &|id| replica.exists(id));
+        let named = named_ids(value, &|id| kdm_state.exists(id));
         if named.is_empty() {
             return value.clone();
         }
-        replica.tool_ids_of(&named).show_reply_json(value)
+        kdm_state.tool_ids_of(&named).show_reply_json(value)
     }
 
     /// A reply's object references shown by their tool ids. A reply is the kit's own JSON, so what
     /// names an object is read from the text and its place (Kition platform
     /// `docs/platform/kits/call-context.md`, "Exact known references"):
     ///
-    /// - a string or a member name that is an object id the KDM minted (a UUID), or a member name
+    /// - a string or a member name that is an object id the KDM minted (a UUID v7), or a member name
     ///   whose `:`-separated parts all are (a cell keyed `<row id>:<column id>`), wherever it is:
     ///   such a text is no word of the reply;
     /// - any other object id (one the kit chose, such as `project` for a singleton) only as the
@@ -595,8 +596,10 @@ impl ToolIds {
                 if tool.parent.is_some() {
                     return None;
                 }
-                if let Some(value) = value_text(&register(id, &tool.field)) {
-                    named.entry(format!("{}{value}", tool.prefix)).or_default().push(Named { id: id.clone(), ty: ty.clone(), value });
+                let value = if tool.own_id() { Value::String(own_part(id.as_str(), tool).to_owned()) } else { register(id, &tool.field) };
+                if let Some(value) = value_text(&value) {
+                    let prefix = tool.prefix_of(|field| register(id, field));
+                    named.entry(format!("{prefix}{value}")).or_default().push(Named { id: id.clone(), ty: ty.clone(), value });
                     continue;
                 }
             }
@@ -727,7 +730,7 @@ fn key_name(own: &HashMap<ObjectId, String>, owners: &HashMap<ObjectId, Vec<Hold
 /// its type names a parent. `depth` stops a holder cycle the schema check cannot see.
 fn rendered(
     id: &ObjectId,
-    parts: &HashMap<ObjectId, (&String, &ToolIdDef, String)>,
+    parts: &HashMap<ObjectId, (&String, &ToolIdDef, String, String)>,
     holders: &HashMap<ObjectId, Vec<ObjectId>>,
     full: &mut HashMap<ObjectId, Option<String>>,
     depth: usize,
@@ -735,8 +738,8 @@ fn rendered(
     if let Some(known) = full.get(id) {
         return known.clone();
     }
-    let text = parts.get(id).and_then(|(_, tool, value)| {
-        let own = format!("{}{value}", tool.prefix);
+    let text = parts.get(id).and_then(|(_, tool, value, prefix)| {
+        let own = format!("{prefix}{value}");
         if tool.parent.is_none() {
             return Some(own);
         }
@@ -749,4 +752,10 @@ fn rendered(
     });
     full.insert(id.clone(), text.clone());
     text
+}
+
+/// An object's own part of a `$id` tool id: its object id, or, in a state keyed by tool ids
+/// already (the object model's reads), that key without the prefix, so it is never prefixed twice.
+fn own_part<'a>(id: &'a str, tool: &ToolIdDef) -> &'a str {
+    tool.prefixes().into_iter().find_map(|prefix| id.strip_prefix(prefix)).unwrap_or(id)
 }

@@ -5,7 +5,7 @@
 //!
 //! The JSON names one base by the member that holds it (`{"rgb":"#2E6FD8"}`,
 //! `{"theme":"accent1"}`, `{"cmyk":[0,0.5,1,0]}`), then `alpha` when it is below 1, then `mods`
-//! when there are any: `{"theme":"accent1","alpha":0.5,"mods":[["lumMod",0.75]]}`. One colour has
+//! when there are any: `{"theme":"accent1","alpha":0.5,"mods":[{"kind":"luminanceMultiply","amount":0.75}]}`. One colour has
 //! one encoding: an opaque colour has no `alpha` (an `alpha` of 1 reads as none and is not
 //! written), and the opacity is never a transform. Every name is a plain word; a file format's
 //! spelling (DrawingML's `dk1`, `ltGray`) is converted where that format is read and written.
@@ -13,7 +13,7 @@
 use std::fmt;
 
 use serde::de::Error as _;
-use serde::ser::SerializeTuple as _;
+use serde::ser::SerializeMap as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
@@ -269,16 +269,61 @@ impl ModAmount {
     }
 }
 
-/// The transforms a colour takes, by name, in `KitDrawing` DR7's order.
+/// The transforms a colour takes, by their DrawingML names, in `KitDrawing` DR7's order: the names
+/// a file format's reader and writer use ([`ColorMod::name`], [`ColorMod::from_units`]).
 pub const TRANSFORMS: [&str; 27] = [
     "tint", "shade", "comp", "inv", "gray", "alphaOff", "alphaMod", "hue", "hueOff", "hueMod", "sat", "satOff", "satMod", "lum", "lumOff", "lumMod",
     "red", "redOff", "redMod", "green", "greenOff", "greenMod", "blue", "blueOff", "blueMod", "gamma", "invGamma",
 ];
 
-/// One colour transform (`KitDrawing` DR7, DR-S2). Written `[name, amount]` with the amount in
-/// `KitModel` M29's units: a ratio as a fraction (`["lumMod", 0.75]` is 75%), an angle in
-/// degrees (`["hueOff", -30.0]`). The transforms without an amount are written `[name]`
-/// (`["comp"]`). An amount outside its range ([`ModAmount::of`]) is refused, so a value in a
+/// Each transform's word as stored and as commands take it (`kind`), beside its DrawingML name:
+/// full words, an offset `…Offset`, a multiplier `…Multiply`, and the opacity `opacity…` (`alpha`
+/// is the colour's own opacity member only).
+pub const TRANSFORM_WORDS: [(&str, &str); 27] = [
+    ("tint", "tint"),
+    ("shade", "shade"),
+    ("comp", "complement"),
+    ("inv", "inverse"),
+    ("gray", "grayscale"),
+    ("alphaOff", "opacityOffset"),
+    ("alphaMod", "opacityMultiply"),
+    ("hue", "hue"),
+    ("hueOff", "hueOffset"),
+    ("hueMod", "hueMultiply"),
+    ("sat", "saturation"),
+    ("satOff", "saturationOffset"),
+    ("satMod", "saturationMultiply"),
+    ("lum", "luminance"),
+    ("lumOff", "luminanceOffset"),
+    ("lumMod", "luminanceMultiply"),
+    ("red", "red"),
+    ("redOff", "redOffset"),
+    ("redMod", "redMultiply"),
+    ("green", "green"),
+    ("greenOff", "greenOffset"),
+    ("greenMod", "greenMultiply"),
+    ("blue", "blue"),
+    ("blueOff", "blueOffset"),
+    ("blueMod", "blueMultiply"),
+    ("gamma", "gamma"),
+    ("invGamma", "inverseGamma"),
+];
+
+/// The DrawingML name of the transform word `word`.
+fn drawingml_of(word: &str) -> Option<&'static str> {
+    TRANSFORM_WORDS.iter().find(|(_, w)| *w == word).map(|(name, _)| *name)
+}
+
+/// The word of the transform with the DrawingML name `name`.
+fn word_of(name: &str) -> &'static str {
+    TRANSFORM_WORDS.iter().find(|(n, _)| *n == name).map_or("", |(_, word)| *word)
+}
+
+/// One colour transform (`KitDrawing` DR7, DR-S2). Written `{kind, amount}` with the transform's
+/// word ([`TRANSFORM_WORDS`]) and the amount in `KitModel` M29's units: a ratio as a fraction
+/// (`{"kind": "luminanceMultiply", "amount": 0.75}` is 75%), an angle in degrees
+/// (`{"kind": "hueOffset", "amount": -30.0}`). The transforms without an amount are written
+/// `{kind}` (`{"kind": "complement"}`). An amount outside its range ([`ModAmount::of`]) is refused, so a value in a
 /// file format's unit (`75000`) fails instead of being misread. The opacity is not a
 /// transform: it is the colour's `alpha` member (DR-S3).
 ///
@@ -326,7 +371,12 @@ pub enum ColorMod {
 }
 
 impl ColorMod {
-    /// Its name, as stored.
+    /// Its word, as stored and as commands take it (`luminanceMultiply`).
+    pub fn word(&self) -> &'static str {
+        word_of(self.name())
+    }
+
+    /// Its DrawingML name (`lumMod`), for the readers and writers of Office files.
     pub fn name(&self) -> &'static str {
         match self {
             ColorMod::Tint(_) => "tint",
@@ -442,15 +492,29 @@ impl ColorMod {
     /// transforms without an amount. The amount is put on the grid. Refused, with the reason: a
     /// name that is not a transform, `alpha`, a missing or extra amount, an amount outside the
     /// transform's range.
-    pub fn parse(name: &str, amount: Option<f64>) -> Result<ColorMod, String> {
+    pub fn parse(word: &str, amount: Option<f64>) -> Result<ColorMod, String> {
+        if word == "alpha" || word == "opacity" {
+            return Err("a colour's opacity is its `alpha` member, not a transform".into());
+        }
+        let Some(name) = drawingml_of(word) else {
+            let words: Vec<&str> = TRANSFORM_WORDS.iter().map(|(_, word)| *word).collect();
+            return Err(format!("`{word}` is not a colour transform: `kind` is one of {}", words.join(", ")));
+        };
+        let checked = ColorMod::from_drawingml(name, amount);
+        checked.map_err(|why| why.replace(&format!("`{name}`"), &format!("`{word}`")))
+    }
+
+    /// [`ColorMod::parse`] for a transform by its DrawingML name (`lumMod`) with its amount in
+    /// M29's units, as a reader of an Office file or a test builds one.
+    pub fn from_drawingml(name: &str, amount: Option<f64>) -> Result<ColorMod, String> {
         if name == "alpha" {
             return Err("a colour's opacity is its `alpha` member, not a transform".into());
         }
         let Some(kind) = ModAmount::of(name) else { return Err(format!("`{name}` is not a colour transform")) };
         let units = match (kind, amount) {
             (ModAmount::None, None) => 0,
-            (ModAmount::None, Some(_)) => return Err(format!("`{name}` takes no amount: write `[\"{name}\"]`")),
-            (_, None) => return Err(format!("`{name}` needs an amount: `[\"{name}\", amount]`")),
+            (ModAmount::None, Some(_)) => return Err(format!("`{name}` takes no amount: write `{{\"kind\": \"{}\"}}`", word_of(name))),
+            (_, None) => return Err(format!("`{name}` needs an amount: `{{\"kind\": \"{}\", \"amount\": …}}`", word_of(name))),
             (_, Some(a)) if !a.is_finite() || !kind.admits(a) => {
                 return Err(match kind {
                     ModAmount::Ratio { min, max } => {
@@ -470,24 +534,17 @@ impl ColorMod {
 
 impl Serialize for ColorMod {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        match self.amount() {
-            Some(amount) => {
-                let mut t = s.serialize_tuple(2)?;
-                t.serialize_element(self.name())?;
-                t.serialize_element(&amount)?;
-                t.end()
-            }
-            None => {
-                let mut t = s.serialize_tuple(1)?;
-                t.serialize_element(self.name())?;
-                t.end()
-            }
+        let mut m = s.serialize_map(Some(if self.amount().is_some() { 2 } else { 1 }))?;
+        m.serialize_entry("kind", self.word())?;
+        if let Some(amount) = self.amount() {
+            m.serialize_entry("amount", &amount)?;
         }
+        m.end()
     }
 }
 
-/// A colour transform as written, before its name and amount are checked: `[name]` or
-/// `[name, amount]`. A command's colour reads one with this and folds an `alpha` transform into
+/// A colour transform as written, before its word and amount are checked: `{kind}` or
+/// `{kind, amount}`. A command's colour reads one with this and folds an opacity transform into
 /// the colour's opacity ([`fold_alpha`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct RawMod {
@@ -497,13 +554,17 @@ pub struct RawMod {
 
 impl<'de> Deserialize<'de> for RawMod {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let items = Vec::<Value>::deserialize(d)?;
-        let shape = || D::Error::custom("a colour transform is `[name]` or `[name, amount]`");
-        match items.as_slice() {
-            [Value::String(name)] => Ok(RawMod { name: name.clone(), amount: None }),
-            [Value::String(name), amount] => Ok(RawMod { name: name.clone(), amount: Some(amount.as_f64().ok_or_else(shape)?) }),
-            _ => Err(shape()),
+        let shape = || D::Error::custom("a colour transform is `{kind}` or `{kind, amount}` (`{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}`)");
+        let Value::Object(fields) = Value::deserialize(d)? else { return Err(shape()) };
+        if fields.keys().any(|key| key != "kind" && key != "amount") {
+            return Err(shape());
         }
+        let name = fields.get("kind").and_then(Value::as_str).ok_or_else(shape)?.to_owned();
+        let amount = match fields.get("amount") {
+            None => None,
+            Some(amount) => Some(amount.as_f64().ok_or_else(shape)?),
+        };
+        Ok(RawMod { name, amount })
     }
 }
 
@@ -520,12 +581,12 @@ impl<'de> Deserialize<'de> for ColorMod {
 pub fn fold_alpha(raw: Vec<RawMod>, alpha: &mut Option<f64>) -> Result<Vec<ColorMod>, String> {
     let mut mods = Vec::with_capacity(raw.len());
     for m in raw {
-        if m.name == "alpha" {
+        if m.name == "opacity" {
             let Some(a) = m.amount.filter(|a| (0.0..=1.0).contains(a)) else {
-                return Err("an `alpha` transform takes a fraction from 0 to 1".into());
+                return Err("an `opacity` transform takes a fraction from 0 to 1".into());
             };
             if alpha.is_some() {
-                return Err("a colour with two opacities (`alpha` and an `alpha` transform)".into());
+                return Err("a colour with two opacities (`alpha` and an `opacity` transform)".into());
             }
             *alpha = Some(fraction(a));
             continue;
@@ -667,21 +728,24 @@ impl Color {
             }),
         );
         let mut variants = Map::new();
-        for name in TRANSFORMS {
-            let mut items = vec![json!({ "const": name })];
-            match ModAmount::of(name) {
-                Some(ModAmount::Ratio { min, max }) => items.push(json!({ "kind": "number", "unit": "ratio", "minimum": min, "maximum": max })),
-                Some(ModAmount::Angle { min, max }) => items.push(json!({ "kind": "number", "unit": "deg", "minimum": min, "maximum": max })),
-                Some(ModAmount::Direction) => items.push(json!({ "kind": "number", "unit": "deg", "minimum": 0, "maximum": 360 })),
-                Some(ModAmount::None) | None => {}
-            }
-            variants.insert(name.into(), json!({ "tuple": items }));
+        for (name, word) in TRANSFORM_WORDS {
+            let amount = match ModAmount::of(name) {
+                Some(ModAmount::Ratio { min, max }) => Some(json!({ "kind": "number", "unit": "ratio", "minimum": min, "maximum": max })),
+                Some(ModAmount::Angle { min, max }) => Some(json!({ "kind": "number", "unit": "deg", "minimum": min, "maximum": max })),
+                Some(ModAmount::Direction) => Some(json!({ "kind": "number", "unit": "deg", "minimum": 0, "maximum": 360 })),
+                Some(ModAmount::None) | None => None,
+            };
+            let variant = match amount {
+                Some(amount) => json!({ "members": { "amount": amount } }),
+                None => json!({}),
+            };
+            variants.insert(word.into(), variant);
         }
         out.insert(
             "kdm.Color.Mod".into(),
             json!({
-                "kind": "array",
-                "description": "One colour transform, `[name, amount]` or `[name]`, told apart by its name: a ratio as a fraction (`[\"lumMod\", 0.75]`), `hue` and `hueOff` in degrees (DR-S2). `hue` takes 0 to 360 with 360 excluded.",
+                "description": "One colour transform, `{kind, amount}` (`{\"kind\": \"luminanceMultiply\", \"amount\": 0.75}`) or `{kind}` for one without an amount: a ratio as a fraction, `hue` and `hueOffset` in degrees (DR-S2). `hue` takes 0 to 360 with 360 excluded.",
+                "tag": "kind",
                 "variants": variants
             }),
         );
@@ -927,7 +991,7 @@ mod tests {
         same(&Color::gray(0.0), r#"{"gray":0.0}"#);
         same(
             &Color::spot("PANTONE 185 C", Color::cmyk(0.0, 0.91, 0.76, 0.0)).with(ColorMod::Tint(50_000)),
-            r#"{"spot":"PANTONE 185 C","fallback":{"cmyk":[0.0,0.91,0.76,0.0]},"mods":[["tint",0.5]]}"#,
+            r#"{"spot":"PANTONE 185 C","fallback":{"cmyk":[0.0,0.91,0.76,0.0]},"mods":[{"kind":"tint","amount":0.5}]}"#,
         );
         same(&Color::index(1), r#"{"index":1}"#);
         same(&Color::by_layer(), r#"{"byLayer":true}"#);
@@ -952,7 +1016,9 @@ mod tests {
             r#"{"byLayer":true,"alpha":0.5}"#,
             r#"{"rgb":[1,2,3]}"#,
             r##"{"rgb":"#000000","colour":1}"##,
-            r##"{"rgb":"#000000","mods":[["lumMod",75000]]}"##,
+            r##"{"rgb":"#000000","mods":[{"kind":"luminanceMultiply","amount":75000}]}"##,
+            r##"{"rgb":"#000000","mods":[["lumMod",0.75]]}"##,
+            r##"{"rgb":"#000000","mods":[{"kind":"lumMod","amount":0.75}]}"##,
         ] {
             assert!(serde_json::from_str::<Color>(text).is_err(), "{text}");
         }
@@ -965,7 +1031,7 @@ mod tests {
         same(&Color::rgb_float(4.5, -0.25, 0.123456789), r#"{"rgbFloat":[4.5,-0.25,0.123456789]}"#);
         same(
             &Color::rgb_float(2.0, 1.0, 0.0).with_alpha(0.5).with(ColorMod::LumMod(75_000)),
-            r#"{"rgbFloat":[2.0,1.0,0.0],"alpha":0.5,"mods":[["lumMod",0.75]]}"#,
+            r#"{"rgbFloat":[2.0,1.0,0.0],"alpha":0.5,"mods":[{"kind":"luminanceMultiply","amount":0.75}]}"#,
         );
         assert_eq!(serde_json::from_str::<Color>(r#"{"rgbFloat":[1,0,-3]}"#).unwrap(), Color::rgb_float(1.0, 0.0, -3.0));
     }
@@ -1005,12 +1071,19 @@ mod tests {
             assert_eq!(SchemeSlot::parse(slot.name()), Some(slot));
             assert_eq!(serde_json::to_value(slot).unwrap(), Value::from(slot.name()));
         }
-        for name in TRANSFORMS {
+        for (name, word) in TRANSFORM_WORDS {
             let amount = match ModAmount::of(name) {
                 Some(ModAmount::None) => None,
                 _ => Some(0.5),
             };
-            assert_eq!(ColorMod::parse(name, amount).unwrap().name(), name);
+            let by_word = ColorMod::parse(word, amount).unwrap();
+            assert_eq!((by_word.name(), by_word.word()), (name, word));
+            assert_eq!(ColorMod::from_drawingml(name, amount).unwrap(), by_word);
+            let written = serde_json::to_value(by_word).unwrap();
+            assert_eq!(written.get("kind"), Some(&Value::from(word)), "stored by its word");
+            assert_eq!(serde_json::from_value::<ColorMod>(written).unwrap(), by_word);
         }
+        assert_eq!(TRANSFORMS.len(), TRANSFORM_WORDS.len());
+        assert!(ColorMod::parse("lumMod", Some(0.5)).is_err(), "a DrawingML name is not a stored word");
     }
 }

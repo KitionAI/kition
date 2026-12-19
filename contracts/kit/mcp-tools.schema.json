@@ -49,6 +49,10 @@
               "minimum": 1,
               "type": "integer"
             },
+            "part": {
+              "description": "The part by its id (`slide:257`), for a kit that names parts by id; it then gives no `page` or `slide`.",
+              "type": "string"
+            },
             "path": {
               "type": "string"
             },
@@ -58,6 +62,10 @@
             "slide": {
               "minimum": 1,
               "type": "integer"
+            },
+            "time": {
+              "description": "When on the composition's or sequence's time, in seconds.",
+              "type": "number"
             }
           },
           "type": "object"
@@ -160,16 +168,13 @@
             "type": "string"
           },
           "changes": {
-            "description": "What the answer's `changes` lists: true (the default) the objects the call created, changed, moved and deleted, at most 50 with `truncated` counting the rest; \"all\" every one; false leaves `changes` out.",
+            "description": "What the answer's `changes` lists: \"summary\" (the default) the objects the call created, changed, moved and deleted, at most 50 with `truncated` counting the rest, a created object by its id, type, place and the values that name it (`kind`, `name`); \"all\" every object, a created one with every value; \"none\" leaves `changes` out.",
             "enum": [
-              true,
-              false,
-              "all"
+              "summary",
+              "all",
+              "none"
             ],
-            "type": [
-              "boolean",
-              "string"
-            ]
+            "type": "string"
           },
           "check": {
             "description": "Check the document before and after the call and answer `diagnostics: { new, resolved }`. Defaults to true; false skips both checks.",
@@ -303,7 +308,7 @@
       "output": {
         "properties": {
           "changes": {
-            "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`, or the reference itself when it gives no size); blob before values keep the whole asset reference (`{ asset, mime, name?, size? }`). A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: false`.",
+            "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`, or the reference itself when it gives no size); blob before values keep the whole asset reference (`{ asset, mime, name?, size? }`). A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: \"none\"`.",
             "properties": {
               "changed": {
                 "items": {
@@ -381,7 +386,7 @@
                       "type": "object"
                     },
                     "fields": {
-                      "description": "The fields holding a value.",
+                      "description": "With `changes: \"all\"`: the fields holding a value.",
                       "items": {
                         "type": "string"
                       },
@@ -398,14 +403,13 @@
                       "type": "string"
                     },
                     "values": {
-                      "description": "Each of them but list and tree fields, by name.",
+                      "description": "With `changes: \"all\"`: each of them but list and tree fields, by name. By default (`\"summary\"`) only the values that name the object (`name`, `title`, `label`, `text`, `caption`, `kind`, when strings or numbers) and say where it is (`position` fields); left out when it has none.",
                       "type": "object"
                     }
                   },
                   "required": [
                     "id",
-                    "type",
-                    "fields"
+                    "type"
                   ],
                   "type": "object"
                 },
@@ -824,7 +828,7 @@
                       "type": "object"
                     },
                     "fields": {
-                      "description": "The fields holding a value.",
+                      "description": "With `changes: \"all\"`: the fields holding a value.",
                       "items": {
                         "type": "string"
                       },
@@ -841,14 +845,13 @@
                       "type": "string"
                     },
                     "values": {
-                      "description": "Each of them but list and tree fields, by name.",
+                      "description": "With `changes: \"all\"`: each of them but list and tree fields, by name. By default (`\"summary\"`) only the values that name the object (`name`, `title`, `label`, `text`, `caption`, `kind`, when strings or numbers) and say where it is (`position` fields); left out when it has none.",
                       "type": "object"
                     }
                   },
                   "required": [
                     "id",
-                    "type",
-                    "fields"
+                    "type"
                   ],
                   "type": "object"
                 },
@@ -1181,7 +1184,7 @@
       "writes": false
     },
     "<prefix>_commands": {
-      "description": "Search <Kit>'s editing commands (the kit's commands) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id, a page at a time (`cursor`, `limit`). Pass an id to <prefix>_run.",
+      "description": "Search <Kit>'s editing commands (the kit's commands) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id in one line each, a page at a time (`next` while more follow: pass it as `cursor`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; <prefix>_query with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full. Pass an id to <prefix>_run.",
       "input": {
         "properties": {
           "cursor": {
@@ -1193,8 +1196,8 @@
             "type": "boolean"
           },
           "limit": {
-            "description": "Without a query: commands a page, at most 200 (default 50).",
-            "maximum": 200,
+            "description": "Without a query: commands a page, at most 500 (default 200); a page also stops at 24000 characters.",
+            "maximum": 500,
             "minimum": 1,
             "type": "integer"
           },
@@ -1214,9 +1217,17 @@
       },
       "output": {
         "properties": {
+          "closest": {
+            "description": "No command matches the query: the commands listed are the nearest, marked `closest` (KHP A49).",
+            "type": "boolean"
+          },
           "commands": {
             "items": {
               "properties": {
+                "closest": {
+                  "description": "It does not match the query: one of the nearest commands (KHP A49).",
+                  "type": "boolean"
+                },
                 "description": {
                   "type": [
                     "string",
@@ -1257,6 +1268,10 @@
           "total": {
             "description": "How many matched; at most 40 are listed.",
             "type": "integer"
+          },
+          "types": {
+            "description": "The shared value types the listed parameters reference (`#/types/<name>`), each once.",
+            "type": "object"
           }
         },
         "required": [],
@@ -1549,26 +1564,16 @@
           },
           "target": {
             "additionalProperties": false,
-            "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.",
+            "description": "Supply only the view you need: `{id, time}` for one frame, `{id, range: {start, duration}, frames}` for a contact sheet. Omit target for an overview.",
             "properties": {
-              "comp": {
-                "description": "A motion-graphics composition, as the kit names it.",
-                "type": [
-                  "integer",
-                  "string"
-                ]
-              },
               "frames": {
                 "description": "How many frames a timeline's contact sheet of `range` shows.",
                 "minimum": 1,
                 "type": "integer"
               },
-              "objectId": {
-                "description": "An object's id as the kit gives it: an integer where its objects are numbered.",
-                "type": [
-                  "string",
-                  "integer"
-                ]
+              "id": {
+                "description": "What to look at, by its typed id as the inspect tool lists it: a part (`slide:257`), a composition or sequence (`comp:3`, `sequence:2`), a layer or clip (`layer:12`, `clip:4`).",
+                "type": "string"
               },
               "page": {
                 "minimum": 1,
@@ -1584,26 +1589,31 @@
                 },
                 "type": "array"
               },
-              "path": {
-                "type": "string"
-              },
               "range": {
-                "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`.",
-                "items": {
-                  "type": "number"
-                },
-                "maxItems": 2,
-                "minItems": 2,
-                "type": [
-                  "string",
-                  "array"
-                ]
-              },
-              "sequence": {
-                "description": "A timeline's sequence, as the kit names it.",
-                "type": [
-                  "integer",
-                  "string"
+                "oneOf": [
+                  {
+                    "description": "A spreadsheet's cells (`A1:J20`).",
+                    "type": "string"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "description": "A timeline's span in seconds, for a contact sheet of `frames`.",
+                    "properties": {
+                      "duration": {
+                        "exclusiveMinimum": 0,
+                        "type": "number"
+                      },
+                      "start": {
+                        "minimum": 0,
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "start",
+                      "duration"
+                    ],
+                    "type": "object"
+                  }
                 ]
               },
               "sheet": {
@@ -1796,7 +1806,7 @@
                       "type": "object"
                     },
                     "fields": {
-                      "description": "The fields holding a value.",
+                      "description": "With `changes: \"all\"`: the fields holding a value.",
                       "items": {
                         "type": "string"
                       },
@@ -1813,14 +1823,13 @@
                       "type": "string"
                     },
                     "values": {
-                      "description": "Each of them but list and tree fields, by name.",
+                      "description": "With `changes: \"all\"`: each of them but list and tree fields, by name. By default (`\"summary\"`) only the values that name the object (`name`, `title`, `label`, `text`, `caption`, `kind`, when strings or numbers) and say where it is (`position` fields); left out when it has none.",
                       "type": "object"
                     }
                   },
                   "required": [
                     "id",
-                    "type",
-                    "fields"
+                    "type"
                   ],
                   "type": "object"
                 },
@@ -2141,7 +2150,7 @@
       "writes": false
     },
     "<prefix>_query": {
-      "description": "Read a document's objects in <Kit> from its object model: by id (`objects`, `root` for the document itself), or by following fields from the root (`follow`, for example `slides` or `slides.0.shapes`). Answers each object's id, type, and fields (all, or those in `fields`). Use the ids with <prefix>_batch. Low level: to find what to edit, the inspect tool with a `target` is usually enough. Call it with `describe: true` first to learn the document's object types and fields.",
+      "description": "Read a document's objects in <Kit> from its object model: by id (`objects`, `root` for the document itself), or by following fields from the root (`follow`, for example `slides` or `slides.0.shapes`). Answers each object's id, type, and fields (all, or those in `fields`). Use the ids with <prefix>_batch. Low level: to find what to edit, the inspect tool with a `target` is usually enough. Call it with `describe: \"types\"` first to learn the document's object types and fields.",
       "input": {
         "properties": {
           "basis": {
@@ -2149,11 +2158,8 @@
             "type": "string"
           },
           "describe": {
-            "description": "true: also answer the kit's object types and their fields, one line each; a type name or a comma-separated list: those types in full; \"*\": every type in full and their JSON Schema.",
-            "type": [
-              "boolean",
-              "string"
-            ]
+            "description": "\"types\": the kit's object types and their fields, one line each; a type name or a comma-separated list: those types alone (an object type, or a shared value type such as `office.Fill`, whose members name the types they hold, listed in `typesMore`); \"*\": every type in full and their JSON Schema. With `describe` alone no object is read; give `objects` or `follow` to read some too.",
+            "type": "string"
           },
           "draft": {
             "description": "Work on your draft of the file instead of the live document: the person reviews it and merges or discards it. Defaults to the run's mode.",
@@ -2346,7 +2352,7 @@
                       "type": "object"
                     },
                     "fields": {
-                      "description": "The fields holding a value.",
+                      "description": "With `changes: \"all\"`: the fields holding a value.",
                       "items": {
                         "type": "string"
                       },
@@ -2363,14 +2369,13 @@
                       "type": "string"
                     },
                     "values": {
-                      "description": "Each of them but list and tree fields, by name.",
+                      "description": "With `changes: \"all\"`: each of them but list and tree fields, by name. By default (`\"summary\"`) only the values that name the object (`name`, `title`, `label`, `text`, `caption`, `kind`, when strings or numbers) and say where it is (`position` fields); left out when it has none.",
                       "type": "object"
                     }
                   },
                   "required": [
                     "id",
-                    "type",
-                    "fields"
+                    "type"
                   ],
                   "type": "object"
                 },
@@ -2656,7 +2661,7 @@
       "writes": false
     },
     "<prefix>_run": {
-      "description": "Edit a document in <Kit> by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by <prefix>_commands; `on` names the objects a step acts on by the ids <prefix>_inspect lists, and `at` where it acts (a part, a time). The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and rolls the run back: the file and the document are as they were before the call, and nothing is saved. Answers each step's result and a short document summary. The answer says what the call changed (`changes`: created, changed with each field before and after, moved, deleted, by the ids the inspect and query tools use; `revision`), so there is no need to inspect again just to see that, and which diagnostics it introduced or resolved (`diagnostics: { new, resolved }`); `changesUnavailable` says why when it cannot. Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives. With `draft`, the steps edit your draft of the file instead (never saved); call <prefix>_draft_ready when it is done.",
+      "description": "Edit a document in <Kit> by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by <prefix>_commands; `on` names the objects a step acts on by the ids <prefix>_inspect lists, and `at` where it acts (a part, a time). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and rolls the run back: the file and the document are as they were before the call, and nothing is saved. Answers each step's result and a short document summary. The answer says what the call changed (`changes`: created, changed with each field before and after, moved, deleted, by the ids the inspect and query tools use; `revision`), so there is no need to inspect again just to see that, and which diagnostics it introduced or resolved (`diagnostics: { new, resolved }`); `changesUnavailable` says why when it cannot. Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives. With `draft`, the steps edit your draft of the file instead (never saved); call <prefix>_draft_ready when it is done.",
       "input": {
         "properties": {
           "basis": {
@@ -2664,16 +2669,13 @@
             "type": "string"
           },
           "changes": {
-            "description": "List the objects created, changed, moved and deleted. True lists up to 50, \"all\" lists every object, and false omits the lists. Montage, storyboard and Motion text edits return compact receipts by default.",
+            "description": "What the answer's `changes` lists: \"summary\" (the default) the objects created, changed, moved and deleted, up to 50, a created object by its id, type, place, kind and name; \"all\" every object with every value; \"none\" leaves the lists out. Montage, storyboard and Motion text edits leave them out unless `changes` is given.",
             "enum": [
-              true,
-              false,
-              "all"
+              "summary",
+              "all",
+              "none"
             ],
-            "type": [
-              "boolean",
-              "string"
-            ]
+            "type": "string"
           },
           "check": {
             "description": "Check the document before and after the call and answer `diagnostics: { new, resolved }`. Defaults to true; false skips both checks.",
@@ -2699,9 +2701,14 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "as": {
+                  "description": "A name for the object this step creates. A later step of this run writes `\"$<name>\"` where it gives an object id (in `on`, or as any value of `params`); the server puts in the id this step answered (its result's `id`), or the one object it created. A step that answers several ids or none and creates several objects or none cannot be used by name: the step that uses it fails and the run is rolled back. Each name once; a step uses only the names of steps before it.",
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$",
+                  "type": "string"
+                },
                 "at": {
                   "additionalProperties": false,
-                  "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`), `time` in seconds for kits with a timeline.",
+                  "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`). A time is the command's own parameter, in seconds.",
                   "properties": {
                     "part": {
                       "additionalProperties": false,
@@ -2726,10 +2733,6 @@
                         }
                       },
                       "type": "object"
-                    },
-                    "time": {
-                      "minimum": 0,
-                      "type": "number"
                     }
                   },
                   "type": "object"
@@ -2802,7 +2805,7 @@
       "output": {
         "properties": {
           "changes": {
-            "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`, or the reference itself when it gives no size); blob before values keep the whole asset reference (`{ asset, mime, name?, size? }`). A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: false`.",
+            "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`, or the reference itself when it gives no size); blob before values keep the whole asset reference (`{ asset, mime, name?, size? }`). A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: \"none\"`.",
             "properties": {
               "changed": {
                 "items": {
@@ -2880,7 +2883,7 @@
                       "type": "object"
                     },
                     "fields": {
-                      "description": "The fields holding a value.",
+                      "description": "With `changes: \"all\"`: the fields holding a value.",
                       "items": {
                         "type": "string"
                       },
@@ -2897,14 +2900,13 @@
                       "type": "string"
                     },
                     "values": {
-                      "description": "Each of them but list and tree fields, by name.",
+                      "description": "With `changes: \"all\"`: each of them but list and tree fields, by name. By default (`\"summary\"`) only the values that name the object (`name`, `title`, `label`, `text`, `caption`, `kind`, when strings or numbers) and say where it is (`position` fields); left out when it has none.",
                       "type": "object"
                     }
                   },
                   "required": [
                     "id",
-                    "type",
-                    "fields"
+                    "type"
                   ],
                   "type": "object"
                 },
@@ -3351,7 +3353,7 @@
                       "type": "object"
                     },
                     "fields": {
-                      "description": "The fields holding a value.",
+                      "description": "With `changes: \"all\"`: the fields holding a value.",
                       "items": {
                         "type": "string"
                       },
@@ -3368,14 +3370,13 @@
                       "type": "string"
                     },
                     "values": {
-                      "description": "Each of them but list and tree fields, by name.",
+                      "description": "With `changes: \"all\"`: each of them but list and tree fields, by name. By default (`\"summary\"`) only the values that name the object (`name`, `title`, `label`, `text`, `caption`, `kind`, when strings or numbers) and say where it is (`position` fields); left out when it has none.",
                       "type": "object"
                     }
                   },
                   "required": [
                     "id",
-                    "type",
-                    "fields"
+                    "type"
                   ],
                   "type": "object"
                 },

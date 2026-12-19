@@ -5,7 +5,7 @@
 //! the engine's undo, which looked up each key's previous value in the document's history and
 //! kept every part of that history it read: on a page (4 GiB of WebAssembly memory) undo and redo
 //! of a 100,000-record column ran out of memory. Undo and redo of writes to registers and map
-//! keys now write back the values the write replaced, which the replica noted when it committed.
+//! keys now write back the values the write replaced, which the KDM state noted when it committed.
 //!
 //! The memory a step keeps is the heap it leaves allocated: this test binary's global allocator
 //! counts the bytes allocated and not yet freed, so each step's growth is exact and the same on
@@ -17,7 +17,7 @@
 use std::alloc::System;
 
 use cap::Cap;
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin};
 use serde_json::json;
 
 mod common;
@@ -36,8 +36,8 @@ const KEYS: usize = 25;
 
 /// A saved document of [`SHEETS`] sheets with [`KEYS`] cells each, opened as a page opens a file:
 /// its history is loaded from bytes and read lazily.
-fn opened() -> (Replica, Vec<ObjectId>) {
-    let (made, ids) = Replica::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("import"), |tx| {
+fn opened() -> (KdmState, Vec<ObjectId>) {
+    let (made, ids) = KdmState::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("import"), |tx| {
         (0..SHEETS)
             .map(|sheet| {
                 let id = tx.create("Sheet", fields(json!({})))?;
@@ -51,12 +51,12 @@ fn opened() -> (Replica, Vec<ObjectId>) {
     .unwrap();
     let bytes = made.snapshot().unwrap();
     drop(made);
-    (Replica::load(schema(), &bytes, ActorId::from_u64(2).unwrap()).unwrap(), ids)
+    (KdmState::load(schema(), &bytes, ActorId::from_u64(2).unwrap()).unwrap(), ids)
 }
 
 /// Clears cell `k0` of every sheet in one person's transaction, as a column clear does.
-fn clear_column(replica: &mut Replica, ids: &[ObjectId]) {
-    replica
+fn clear_column(kdm_state: &mut KdmState, ids: &[ObjectId]) {
+    kdm_state
         .transact(&person(), |tx| {
             for id in ids {
                 tx.map_delete(id, "cells", "k0")?;
@@ -68,20 +68,20 @@ fn clear_column(replica: &mut Replica, ids: &[ObjectId]) {
 
 #[test]
 fn undo_and_redo_of_a_large_write_keep_little_more_than_the_write_itself() {
-    let (mut replica, ids) = opened();
+    let (mut kdm_state, ids) = opened();
     let opened = live();
-    clear_column(&mut replica, &ids);
+    clear_column(&mut kdm_state, &ids);
     let wrote = live();
-    assert!(replica.undo().unwrap().is_done());
+    assert!(kdm_state.undo().unwrap().is_done());
     let undone = live();
-    assert!(replica.redo().unwrap().is_done());
+    assert!(kdm_state.redo().unwrap().is_done());
     let redone = live();
     for (id, value) in [(&ids[0], json!(null)), (&ids[SHEETS - 1], json!(null))] {
-        assert_eq!(replica.map_get(id, "cells", "k0").unwrap(), value);
+        assert_eq!(kdm_state.map_get(id, "cells", "k0").unwrap(), value);
     }
-    assert!(replica.undo().unwrap().is_done());
-    assert_eq!(replica.map_get(&ids[7], "cells", "k0").unwrap(), json!("cell 7.0"));
-    assert_eq!(replica.map_get(&ids[7], "cells", "k1").unwrap(), json!("cell 7.1"));
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(kdm_state.map_get(&ids[7], "cells", "k0").unwrap(), json!("cell 7.0"));
+    assert_eq!(kdm_state.map_get(&ids[7], "cells", "k1").unwrap(), json!("cell 7.1"));
 
     let write = wrote - opened;
     let (undo, redo) = (undone - wrote, redone - undone);

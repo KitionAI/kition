@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/src/read.rs by scripts/sync-kit-host.mjs; change it there, not here.
-//! Reads shared by [`crate::Replica`] and [`crate::Tx`], over the store.
+//! Reads shared by [`crate::KdmState`] and [`crate::Tx`], over the store.
 
 use std::collections::{BTreeMap, HashMap};
 

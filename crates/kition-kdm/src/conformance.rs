@@ -29,7 +29,7 @@ use std::fmt;
 use serde_json::{Map, Value};
 
 use crate::schema::{FieldDef, FieldKind, NumberLimits, SHARED_TYPES, Schema, UNITS, ValueKind, bad_member, unportable};
-use crate::{KdmError, Replica, Result};
+use crate::{KdmError, KdmState, Result};
 
 /// The published definitions of every shared type (`schemas/shared-types.json`), generated from
 /// the types' own descriptions in kition-kdm and kition-office-core.
@@ -146,13 +146,21 @@ impl SharedTypes {
 }
 
 /// The definitions of the KDM's own shared types: `kdm.AssetRef`, `kdm.Color`, `kdm.CommentAnchor`,
-/// `kdm.Link`, `kdm.Tick`.
+/// `kdm.CommentMentions`, `kdm.Link`, `kdm.Tick`, the timeline's `kdm.FrameRate`, `kdm.TimeRange`, `kdm.Easing` and
+/// `kdm.Keys`, and the words of `kdm.BlendMode` and `kdm.ColorSpace`.
 pub fn kdm_type_definitions() -> Map<String, Value> {
     let mut out = Map::new();
     out.insert("kdm.AssetRef".into(), crate::asset::AssetRef::definition());
     out.extend(crate::color::Color::definitions());
     out.insert("kdm.Tick".into(), crate::tick::Tick::definition());
+    out.insert("kdm.FrameRate".into(), crate::time::FrameRate::definition());
+    out.insert("kdm.TimeRange".into(), crate::time::TimeRange::definition());
+    out.insert("kdm.Easing".into(), crate::time::Easing::definition());
+    out.insert("kdm.Keys".into(), crate::time::Key::definition());
+    out.insert(crate::words::BLEND_MODE_TYPE.into(), crate::words::blend_mode_definition());
+    out.insert(crate::words::COLOR_SPACE_TYPE.into(), crate::words::color_space_definition());
     out.insert("kdm.CommentAnchor".into(), crate::comment::CommentAnchor::definition());
+    out.insert(crate::comment::COMMENT_MENTIONS_TYPE.into(), crate::comment::CommentMention::definition());
     out.insert("kdm.Link".into(), crate::link::Link::definition());
     out
 }
@@ -229,8 +237,8 @@ impl fmt::Display for Violation {
     }
 }
 
-/// Checks a document's content (`content.json`, a snapshot, or a replica's state as
-/// [`Replica::state_json`] answers it: a JSON object whose `objects` are the object table)
+/// Checks a document's content (`content.json`, a snapshot, or the state a KDM state holds as
+/// [`KdmState::state_json`] answers it: a JSON object whose `objects` are the object table)
 /// against `schema` and `shared`. Every violation is reported, in object, field and path order.
 pub fn validate_content(schema: &Schema, shared: &SharedTypes, content: &Value) -> Vec<Violation> {
     match content.get("objects").and_then(Value::as_object) {
@@ -271,6 +279,180 @@ pub fn validate_objects(schema: &Schema, shared: &SharedTypes, objects: &Map<Str
             };
             for (path, message) in check_field(shared, &schema.definitions, field, value) {
                 report(&mut out, name, path, message);
+            }
+        }
+    }
+    out
+}
+
+/// The published shared types ([`SharedTypes::published`]), read once; `None` when the published
+/// document cannot be read (it is part of this crate, so a build where it cannot is broken).
+pub fn published_shared_types() -> Option<&'static SharedTypes> {
+    static PUBLISHED_TYPES: std::sync::OnceLock<Option<SharedTypes>> = std::sync::OnceLock::new();
+    PUBLISHED_TYPES.get_or_init(|| SharedTypes::published().ok()).as_ref()
+}
+
+/// What is wrong with `value` as the value of `ty`'s register `field`, as [`validate_content`]
+/// checks it in a document: each violation's path into the value (empty for the value itself) and
+/// what is wrong. Nothing for a field `ty` does not declare (the caller refuses that), for `null`,
+/// and for what the schema leaves open: a `json` field without a `type`, `members` or a
+/// description of its value, or a description that lists no members (any member then fits).
+pub fn field_violations(schema: &Schema, shared: &SharedTypes, ty: &str, field: &str, value: &Value) -> Vec<(String, String)> {
+    match schema.types.get(ty).and_then(|def| def.fields.get(field)) {
+        Some(def) => check_field(shared, &schema.definitions, def, value),
+        None => Vec::new(),
+    }
+}
+
+/// What is wrong with `value` as the value of mark `key` of `ty`'s text `field`: nothing for a mark
+/// the field does not declare (the caller refuses that) or one that says nothing of its value.
+pub fn mark_violations(schema: &Schema, shared: &SharedTypes, ty: &str, field: &str, key: &str, value: &Value) -> Vec<(String, String)> {
+    let Some(mark) = schema.types.get(ty).and_then(|def| def.fields.get(field)).and_then(|def| def.marks.get(key)) else { return Vec::new() };
+    if !mark.is_described() || value.is_null() {
+        return Vec::new();
+    }
+    let description = mark.value_description();
+    let mut checker = Checker { types: shared, local: &schema.definitions, out: Vec::new() };
+    checker.check(value, &[&description], "");
+    checker.out
+}
+
+/// The form `ty`'s `field` declares at `path` inside its value (`""` the value itself, `top`,
+/// `stops[0].color`), in words for an error: the shared type it names and its members, the members
+/// a description lists (`{top, bottom, inside?, outside?}`, `?` after an optional one), its words,
+/// or its kind. `None` when nothing is declared there.
+pub fn declared_form(schema: &Schema, shared: &SharedTypes, ty: &str, field: &str, path: &str) -> Option<String> {
+    let def = schema.types.get(ty)?.fields.get(field)?;
+    let mut owned: Vec<NumberLimits> = Vec::new();
+    match def.kind {
+        FieldKind::Json => {
+            if let Some(name) = &def.value_type {
+                owned.push(NumberLimits { value_type: Some(name.clone()), ..NumberLimits::default() });
+            }
+            if !def.members.is_empty() {
+                owned.push(nest(&def.members));
+            }
+            let mut whole = def.value_description();
+            if def.value_type.is_some() {
+                whole.unit = None;
+            }
+            if whole.says_what() {
+                owned.push(whole);
+            }
+        }
+        FieldKind::Map => {
+            let mut members = BTreeMap::new();
+            if let Some(name) = &def.value_type {
+                members.insert("*".to_owned(), NumberLimits { value_type: Some(name.clone()), ..NumberLimits::default() });
+            }
+            owned.push(NumberLimits { members, ..NumberLimits::default() });
+            if !def.entries.is_empty() || !def.prefixes.is_empty() {
+                owned.push(NumberLimits { members: def.entries.clone(), prefixes: def.prefixes.clone(), ..NumberLimits::default() });
+            }
+            if let Some(name) = &def.entries_type {
+                owned.push(NumberLimits { value_type: Some(name.clone()), ..NumberLimits::default() });
+            }
+            if !def.members.is_empty() {
+                owned.push(nest(&def.members));
+            }
+        }
+        FieldKind::Enum => return Some(format!("one of {}", word_list(&def.values))),
+        FieldKind::String | FieldKind::Ref => return Some("a string".into()),
+        FieldKind::Number => return Some("a number".into()),
+        FieldKind::Integer => return Some("an integer".into()),
+        FieldKind::Boolean => return Some("a boolean".into()),
+        FieldKind::Blob => return Some("an asset reference".into()),
+        FieldKind::Text | FieldKind::List | FieldKind::Tree => return None,
+    }
+    let checker = Checker { types: shared, local: &schema.definitions, out: Vec::new() };
+    let mut level: Vec<&NumberLimits> = owned.iter().collect();
+    for step in path_steps(path) {
+        let expanded = checker.resolve(&level);
+        let mut next: Vec<&NumberLimits> = Vec::new();
+        for def in expanded {
+            match &step {
+                PathStep::Member(name) => {
+                    next.extend(def.members.get(name.as_str()));
+                    next.extend(def.members.get("*"));
+                    let longest = def.prefixes.keys().filter(|prefix| name.starts_with(prefix.as_str())).map(String::len).max();
+                    next.extend(def.prefixes.iter().filter(|(prefix, _)| Some(prefix.len()) == longest).map(|(_, member)| member));
+                }
+                PathStep::Item(index) => {
+                    next.extend(def.items.as_deref());
+                    next.extend(def.tuple.get(*index));
+                }
+            }
+        }
+        level = next;
+    }
+    let level = checker.resolve(&level);
+    if level.is_empty() {
+        return None;
+    }
+    let mut parts: Vec<String> = Vec::new();
+    let named: Vec<&str> = level.iter().filter_map(|def| def.value_type.as_deref()).collect();
+    if let Some(name) = named.first() {
+        parts.push(format!("a `{name}`"));
+    }
+    let mut members: Vec<String> = Vec::new();
+    for def in &level {
+        for (name, member) in &def.members {
+            let shown = if name == "*" {
+                "<any name>".to_owned()
+            } else if member.optional || member.default.is_some() {
+                format!("{name}?")
+            } else {
+                name.clone()
+            };
+            if !members.contains(&shown) {
+                members.push(shown);
+            }
+        }
+    }
+    if !members.is_empty() {
+        parts.push(format!("an object {{{}}}", members.join(", ")));
+    }
+    if let Some(def) = level.iter().find(|def| !def.values.is_empty()) {
+        parts.push(format!("one of {}", word_list(&def.values)));
+    }
+    if parts.is_empty()
+        && let Some(kind) = level.iter().find_map(|def| checker.kind_of(def))
+    {
+        parts.push(article(kind.as_str()));
+    }
+    (!parts.is_empty()).then(|| parts.join(", "))
+}
+
+/// The part of `value` at `path` (`stops[0].color`, as a violation names it); `value` for `""`.
+pub fn value_at<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
+    let mut at = value;
+    for step in path_steps(path) {
+        at = match step {
+            PathStep::Member(name) => at.get(name.as_str())?,
+            PathStep::Item(index) => at.get(index)?,
+        };
+    }
+    Some(at)
+}
+
+/// One step of a path into a value: a member, or an array's item.
+enum PathStep {
+    Member(String),
+    Item(usize),
+}
+
+/// `stops[0].color` as its steps: a name between dots is a member (a map's key `0` too), `[n]` an
+/// item.
+fn path_steps(path: &str) -> Vec<PathStep> {
+    let mut out = Vec::new();
+    for segment in path.split('.').filter(|segment| !segment.is_empty()) {
+        let (name, rest) = segment.split_once('[').map_or((segment, ""), |(name, rest)| (name, rest));
+        if !name.is_empty() {
+            out.push(PathStep::Member(name.to_owned()));
+        }
+        for index in rest.split('[') {
+            if let Ok(index) = index.trim_end_matches(']').parse::<usize>() {
+                out.push(PathStep::Item(index));
             }
         }
     }
@@ -456,6 +638,26 @@ impl<'a> Checker<'a> {
     /// The definition `name` names: the schema's own, else a shared type's.
     fn definition(&self, name: &str) -> Option<&'a NumberLimits> {
         self.local.get(name).or_else(|| self.types.get(name))
+    }
+
+    /// `descriptions` with the definitions of every `type` they name, in turn (no value picks a
+    /// variant or an alternative here).
+    fn resolve<'d>(&self, descriptions: &[&'d NumberLimits]) -> Vec<&'d NumberLimits>
+    where
+        'a: 'd,
+    {
+        let mut list: Vec<&'d NumberLimits> = Vec::new();
+        let mut queue: Vec<&'d NumberLimits> = descriptions.to_vec();
+        while let Some(def) = queue.pop() {
+            if list.len() > MAX_TYPE_STEPS {
+                break;
+            }
+            list.push(def);
+            if let Some(shared) = def.value_type.as_deref().and_then(|name| self.definition(name)) {
+                queue.push(shared);
+            }
+        }
+        list
     }
 
     fn report(&mut self, path: &str, message: String) {
@@ -796,13 +998,13 @@ pub struct Conformance {
 }
 
 impl Conformance {
-    /// Checks a replica's content (what its file holds, [`Replica::content_snapshot`]) against its
+    /// Checks a KDM state's content (what its file holds, [`KdmState::content_snapshot`]) against its
     /// schema and the published shared types.
-    pub fn of(replica: &Replica) -> Result<Conformance> {
+    pub fn of(kdm_state: &KdmState) -> Result<Conformance> {
         let shared = SharedTypes::published()?;
-        let bytes = replica.content_snapshot()?;
+        let bytes = kdm_state.content_snapshot()?;
         let content: Value = serde_json::from_slice(&bytes).map_err(|error| KdmError::Encoding(error.to_string()))?;
-        let schema = replica.schema();
+        let schema = kdm_state.schema();
         Ok(Conformance {
             undescribed: schema.undescribed(),
             unresolved: shared.unresolved(schema),

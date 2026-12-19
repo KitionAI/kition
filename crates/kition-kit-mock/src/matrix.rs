@@ -2,7 +2,7 @@
 //! Stable records for the non-positional guard matrices.
 use std::sync::{Arc, LazyLock};
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema};
 use serde_json::{Map, Value, json};
 
 use crate::tracks::Edited;
@@ -76,8 +76,62 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
     if std::env::var_os("KITION_KIT_MOCK_DEMAND_TEXT").is_some() {
         schema["types"]["Item"]["derived"] = json!({"textSlice":{"premiseOnly":true,"onDemand":true}});
     }
+    // A time in ticks (`unit: tick`): what an agent writes and reads in seconds.
+    if std::env::var_os("KITION_KIT_MOCK_TICKS").is_some() {
+        schema["types"]["Item"]["fields"]["at"] = json!({ "kind": "integer", "unit": "tick", "optional": true });
+    }
+    // Agent names (KitObjectModel OM10): an item's `data.x`, `data.y` and `extra` read and write
+    // as one `frame`, its `name` as `label`.
+    if std::env::var_os("KITION_KIT_MOCK_AGENT_NAMES").is_some() {
+        schema["types"]["Item"]["agentNames"] = json!({ "frame": { "x": "data.x", "y": "data.y", "z": "extra" }, "label": "name" });
+    }
+    // Id issuance (kition-scene's makes): the root keeps each writer's next id in `keys`, and
+    // an item may lack its key until a write issues it; `declared` marks `keys` `perWriter`.
+    if let Ok(mode) = std::env::var("KITION_KIT_MOCK_ISSUED") {
+        schema["types"]["Root"]["fields"]["keys"] = json!({"kind":"map","perWriter":mode == "declared"});
+        schema["types"]["Item"]["fields"]["key"]["optional"] = json!(true);
+    }
     schema.to_string()
 });
+
+/// Whether the root keeps a register of issued ids ([`SCHEMA`], `KITION_KIT_MOCK_ISSUED`).
+fn issues_ids() -> bool {
+    std::env::var_os("KITION_KIT_MOCK_ISSUED").is_some()
+}
+
+/// `matrix.make {touch?}`: makes an item at the end of `items` with an id this writer issues
+/// (its entry of the root's `keys`), issues the key of every item that has none, and with `touch`
+/// also writes the first item's `data` (content another writer may have changed). Its premise
+/// states nothing: it names no object.
+fn make(kdm_state: &mut KdmState, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
+    let root = ObjectId::from_string("matrix-root");
+    kdm_state
+        .transact(origin, |tx| {
+            let next = tx.map_get(&root, "keys", "7")?.as_u64().unwrap_or(1);
+            let items = tx.list_items(&root, "items")?;
+            for item in &items {
+                if tx.get(item, "key")?.is_null() {
+                    tx.set(item, "key", json!(format!("issued:{}", item.as_str())))?;
+                }
+            }
+            if params.get("touch") == Some(&json!(true))
+                && let Some(first) = items.first()
+            {
+                tx.set(first, "data", json!({"touched":true}))?;
+            }
+            let fields = Map::from_iter([
+                ("key".into(), json!(format!("made:{next}"))),
+                ("name".into(), json!("Made")),
+                ("data".into(), json!({})),
+                ("extra".into(), json!(0)),
+            ]);
+            let made = tx.create("Item", fields)?;
+            tx.list_insert(&root, "items", items.len(), &made)?;
+            tx.map_set(&root, "keys", "7", json!(next + 1))
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(Edited { result: None, changed: true, selection: None })
+}
 
 pub fn schema() -> &'static str {
     &SCHEMA
@@ -104,10 +158,10 @@ pub fn settle(tx: &mut kition_kdm::Tx<'_>) -> kition_kdm::Result<()> {
     Ok(())
 }
 
-pub fn build(text: &str) -> Result<Replica, String> {
+pub fn build(text: &str) -> Result<KdmState, String> {
     let file: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let schema = Arc::new(Schema::parse(schema()).map_err(|e| e.to_string())?);
-    Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+    KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         let mut fields = Map::new();
         if let Ok(kind) = std::env::var("KITION_KIT_MOCK_ROOT_TEXT") {
             fields.insert("starred".into(), json!(file["starred"].as_bool().unwrap_or(false)));
@@ -132,6 +186,9 @@ pub fn build(text: &str) -> Result<Replica, String> {
             for (at, record) in file[field].as_array().into_iter().flatten().enumerate() {
                 let id = ObjectId::from_string(record["key"].as_str().unwrap());
                 let mut fields = record.as_object().unwrap().clone();
+                if issues_ids() && id.as_str().starts_with("unkeyed") {
+                    fields.remove("key");
+                }
                 let marked = ty == "Item" && std::env::var_os("KITION_KIT_MOCK_MARKS").is_some();
                 if marked {
                     fields.remove("data");
@@ -188,23 +245,23 @@ pub fn build(text: &str) -> Result<Replica, String> {
         }
         Ok(())
     })
-    .map(|(replica, ())| replica)
+    .map(|(kdm_state, ())| kdm_state)
     .map_err(|e| e.to_string())
 }
 
-pub fn text_of(replica: &Replica) -> Result<String, String> {
+pub fn text_of(kdm_state: &KdmState) -> Result<String, String> {
     let mut file = json!({});
     if let Ok(kind) = std::env::var("KITION_KIT_MOCK_ROOT_TEXT") {
         let root = ObjectId::from_string("matrix-root");
         file["body"] = if kind == "text" {
-            json!(replica.text(&root, "body").map_err(|error| error.to_string())?)
+            json!(kdm_state.text(&root, "body").map_err(|error| error.to_string())?)
         } else {
-            replica.get(&root, "body").map_err(|error| error.to_string())?
+            kdm_state.get(&root, "body").map_err(|error| error.to_string())?
         };
-        file["starred"] = replica.get(&root, "starred").map_err(|error| error.to_string())?;
+        file["starred"] = kdm_state.get(&root, "starred").map_err(|error| error.to_string())?;
     }
     for field in ["items", "other"] {
-        let ids = replica.list(&ObjectId::from_string("matrix-root"), field).map_err(|e| e.to_string())?;
+        let ids = kdm_state.list(&ObjectId::from_string("matrix-root"), field).map_err(|e| e.to_string())?;
         file[field] = json!(
             ids.iter()
                 .map(|id| {
@@ -212,26 +269,26 @@ pub fn text_of(replica: &Replica) -> Result<String, String> {
                         .into_iter()
                         .map(|field| {
                             let value = if field == "data"
-                                && replica.objects_of_type("Item").contains(id)
+                                && kdm_state.objects_of_type("Item").contains(id)
                                 && std::env::var_os("KITION_KIT_MOCK_OWNED_JSON").is_some()
                             {
-                                let payload = ObjectId::from_string(replica.get(id, "data").unwrap().as_str().unwrap());
-                                replica.get(&payload, "parts").unwrap()
+                                let payload = ObjectId::from_string(kdm_state.get(id, "data").unwrap().as_str().unwrap());
+                                kdm_state.get(&payload, "parts").unwrap()
                             } else if field == "data"
-                                && replica.objects_of_type("Item").contains(id)
+                                && kdm_state.objects_of_type("Item").contains(id)
                                 && std::env::var_os("KITION_KIT_MOCK_MEMBERS").is_some()
                             {
-                                let group = ObjectId::from_string(replica.get(id, "data").unwrap().as_str().unwrap());
-                                let members = replica
+                                let group = ObjectId::from_string(kdm_state.get(id, "data").unwrap().as_str().unwrap());
+                                let members = kdm_state
                                     .list(&group, "members")
                                     .unwrap()
                                     .iter()
                                     .map(|id| {
                                         let mut member: Map<String, Value> = ["key", "name", "value"]
                                             .into_iter()
-                                            .map(|field| (field.to_owned(), replica.get(id, field).unwrap()))
+                                            .map(|field| (field.to_owned(), kdm_state.get(id, field).unwrap()))
                                             .collect();
-                                        let children = replica
+                                        let children = kdm_state
                                             .list(id, "children")
                                             .unwrap()
                                             .iter()
@@ -239,7 +296,7 @@ pub fn text_of(replica: &Replica) -> Result<String, String> {
                                                 Value::Object(
                                                     ["key", "name", "value"]
                                                         .into_iter()
-                                                        .map(|field| (field.to_owned(), replica.get(id, field).unwrap()))
+                                                        .map(|field| (field.to_owned(), kdm_state.get(id, field).unwrap()))
                                                         .collect(),
                                                 )
                                             })
@@ -252,11 +309,11 @@ pub fn text_of(replica: &Replica) -> Result<String, String> {
                                     .collect::<Vec<_>>();
                                 json!({"members":members})
                             } else if field == "data"
-                                && replica.objects_of_type("Item").contains(id)
+                                && kdm_state.objects_of_type("Item").contains(id)
                                 && std::env::var_os("KITION_KIT_MOCK_MARKS").is_some()
                             {
-                                let mut runs = replica.text_delta(id, field).unwrap();
-                                let ids = kition_kdm::tool_ids::ToolIds::of_replica(replica);
+                                let mut runs = kdm_state.text_delta(id, field).unwrap();
+                                let ids = kition_kdm::tool_ids::ToolIds::of_kdm_state(kdm_state);
                                 for run in &mut runs {
                                     for value in run.attributes.values_mut() {
                                         *value = ids.show_json(value);
@@ -264,7 +321,7 @@ pub fn text_of(replica: &Replica) -> Result<String, String> {
                                 }
                                 json!(runs)
                             } else {
-                                replica.get(id, field).unwrap()
+                                kdm_state.get(id, field).unwrap()
                             };
                             (field.to_owned(), value)
                         })
@@ -275,52 +332,52 @@ pub fn text_of(replica: &Replica) -> Result<String, String> {
     }
     if std::env::var_os("KITION_KIT_MOCK_MARKS").is_some() {
         file["inline"] = json!(
-            replica
+            kdm_state
                 .objects_of_type("Inline")
                 .iter()
-                .map(|id| json!({"key":replica.get(id,"key").unwrap(),"rotation":replica.get(id,"rotation").unwrap()}))
+                .map(|id| json!({"key":kdm_state.get(id,"key").unwrap(),"rotation":kdm_state.get(id,"rotation").unwrap()}))
                 .collect::<Vec<_>>()
         );
     }
     if std::env::var_os("KITION_KIT_MOCK_MAPS").is_some() {
         let mut catalog = Map::new();
-        for (key, value) in replica.map_entries(&ObjectId::from_string("matrix-root"), "catalog").map_err(|e| e.to_string())? {
+        for (key, value) in kdm_state.map_entries(&ObjectId::from_string("matrix-root"), "catalog").map_err(|e| e.to_string())? {
             let raw = value.as_str().or_else(|| value["body"].as_str()).unwrap();
             let id = ObjectId::from_string(raw);
-            if replica.exists(&id) {
+            if kdm_state.exists(&id) {
                 catalog.insert(
                     key,
-                    Value::Object(["key", "name", "data", "extra"].into_iter().map(|f| (f.to_owned(), replica.get(&id, f).unwrap())).collect()),
+                    Value::Object(["key", "name", "data", "extra"].into_iter().map(|f| (f.to_owned(), kdm_state.get(&id, f).unwrap())).collect()),
                 );
             }
         }
         file["catalog"] = json!(catalog);
     }
     if std::env::var_os("KITION_KIT_MOCK_MAP_EDITS").is_some()
-        && let Some(id) = replica.get(&ObjectId::from_string("matrix-root"), "single").map_err(|e| e.to_string())?.as_str()
+        && let Some(id) = kdm_state.get(&ObjectId::from_string("matrix-root"), "single").map_err(|e| e.to_string())?.as_str()
     {
         file["single"] = Value::Object(
             ["key", "name", "data", "extra"]
                 .into_iter()
-                .map(|field| (field.to_owned(), replica.get(&ObjectId::from_string(id), field).unwrap()))
+                .map(|field| (field.to_owned(), kdm_state.get(&ObjectId::from_string(id), field).unwrap()))
                 .collect(),
         );
     }
     Ok(file.to_string())
 }
 
-pub fn carry_replica_objects(previous: &Replica, next: &mut Replica) -> Result<(), String> {
+pub fn carry_kdm_state_objects(previous: &KdmState, next: &mut KdmState) -> Result<(), String> {
     next.transact(&Origin::system("reread"), |tx| {
         for id in previous.objects_of_type("Item") {
             let action = previous.get(&id, "name")?;
-            if tx.exists(&id) || !matches!(action.as_str(), Some("Replica keep" | "Replica reanchor")) {
+            if tx.exists(&id) || !matches!(action.as_str(), Some("KDM state keep" | "KDM state reanchor")) {
                 continue;
             }
             let mut fields: Map<String, Value> = ["key", "name", "data", "extra"]
                 .into_iter()
                 .map(|field| Ok((field.into(), previous.get(&id, field)?)))
                 .collect::<kition_kdm::Result<_>>()?;
-            if action == "Replica reanchor" {
+            if action == "KDM state reanchor" {
                 fields.insert("data".into(), json!({"anchor":1}));
             }
             tx.create_with_id("Item", &id, fields)?;
@@ -331,9 +388,9 @@ pub fn carry_replica_objects(previous: &Replica, next: &mut Replica) -> Result<(
     .map_err(|error| error.to_string())
 }
 
-fn resolve(replica: &Replica, params: &Map<String, Value>) -> Option<ObjectId> {
+fn resolve(kdm_state: &KdmState, params: &Map<String, Value>) -> Option<ObjectId> {
     if let Some(index) = scoped_index(params) {
-        return replica.list(&ObjectId::from_string("matrix-root"), "items").ok()?.get(index).cloned();
+        return kdm_state.list(&ObjectId::from_string("matrix-root"), "items").ok()?.get(index).cloned();
     }
     if let Some(index) = params
         .get("item")
@@ -342,27 +399,30 @@ fn resolve(replica: &Replica, params: &Map<String, Value>) -> Option<ObjectId> {
         .and_then(|index| index.parse::<usize>().ok())
         .and_then(|index| index.checked_sub(1))
     {
-        return replica.list(&ObjectId::from_string("matrix-root"), "items").ok()?.get(index).cloned();
+        return kdm_state.list(&ObjectId::from_string("matrix-root"), "items").ok()?.get(index).cloned();
     }
     if let Some(index) = params.get("item").and_then(Value::as_u64).and_then(|index| index.checked_sub(1)) {
-        return replica.list(&ObjectId::from_string("matrix-root"), "items").ok()?.get(index as usize).cloned();
+        return kdm_state.list(&ObjectId::from_string("matrix-root"), "items").ok()?.get(index as usize).cloned();
     }
     let text = params.get("item").or_else(|| params.get("resource"))?.as_str()?;
     let types: &[&str] = if params.get("typed") == Some(&Value::Bool(true)) { &["Item"] } else { &["Item", "Other"] };
-    let ids: Vec<_> = types.iter().flat_map(|ty| replica.objects_of_type(ty)).collect();
+    let ids: Vec<_> = types.iter().flat_map(|ty| kdm_state.objects_of_type(ty)).collect();
     ids.iter()
-        .find(|id| replica.get(id, "key").ok().as_ref() == Some(&json!(text)))
+        .find(|id| kdm_state.get(id, "key").ok().as_ref() == Some(&json!(text)))
         .cloned()
-        .or_else(|| ids.into_iter().find(|id| replica.get(id, "name").ok().as_ref() == Some(&json!(text))))
+        .or_else(|| ids.into_iter().find(|id| kdm_state.get(id, "name").ok().as_ref() == Some(&json!(text))))
 }
 
 fn scoped_index(params: &Map<String, Value>) -> Option<usize> {
     params.get("item")?.as_str()?.strip_prefix("shape:items/")?.parse::<usize>().ok()?.checked_sub(1)
 }
 
-pub fn under(replica: &Replica, _command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+pub fn under(kdm_state: &KdmState, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+    if command == "matrix.make" {
+        return Ok(Some(json!({"objects":[]})));
+    }
     if std::env::var_os("KITION_KIT_MOCK_CONDITIONAL").is_some() && params.contains_key("predicate") {
-        let objects = conditional_objects(replica, &json!(params));
+        let objects = conditional_objects(kdm_state, &json!(params));
         return Ok(Some(json!({"objects":objects,"covers":{"fields":["data"]},
             "premises":objects.iter().map(|id|json!({"id":id,"fields":["data"],"positions":[]})).collect::<Vec<_>>()
         })));
@@ -377,11 +437,11 @@ pub fn under(replica: &Replica, _command: &str, params: &Map<String, Value>) -> 
             "premise" => answer["premises"].as_array_mut().unwrap().push(json!({"id":"C","fields":["data"],"positions":[]})),
             "covers" => {
                 answer["objects"] = json!(
-                    replica
+                    kdm_state
                         .objects_of_type("Other")
                         .iter()
-                        .filter(|id| replica.get(id, "extra").ok() == Some(json!(1)))
-                        .map(|id| kition_kdm::tool_ids::ToolIds::of_replica(replica).show(id))
+                        .filter(|id| kdm_state.get(id, "extra").ok() == Some(json!(1)))
+                        .map(|id| kition_kdm::tool_ids::ToolIds::of_kdm_state(kdm_state).show(id))
                         .collect::<Vec<_>>()
                 );
                 answer["covers"] = json!({"fields":["extra"]});
@@ -391,19 +451,19 @@ pub fn under(replica: &Replica, _command: &str, params: &Map<String, Value>) -> 
         return Ok(Some(answer));
     }
     if let Some(index) = scoped_index(params) {
-        let objects: Vec<_> = resolve(replica, params).into_iter().map(|id| id.as_str().to_owned()).collect();
+        let objects: Vec<_> = resolve(kdm_state, params).into_iter().map(|id| id.as_str().to_owned()).collect();
         return Ok(Some(
             json!({"objects":objects,"premises":objects.iter().map(|id|json!({"id":id,"fields":[],"positions":[]})).collect::<Vec<_>>(),
             "within":[{"parent":"matrix-root","field":"items","from":index,"to":index+1}]}),
         ));
     }
-    let Some(id) = resolve(replica, params) else { return Ok(None) };
+    let Some(id) = resolve(kdm_state, params) else { return Ok(None) };
     if let Some(region) = params.get("contentRegion") {
         return Ok(Some(json!({"objects":[],"premises":[{"id":id.as_str(),"fields":[],"positions":[]}],
             "content":[{"id":id.as_str(),"field":params.get("contentField").cloned().unwrap_or(json!("data")),"region":region}]})));
     }
     if params.get("range").is_some() {
-        if std::env::var_os("KITION_KIT_MOCK_COVERED_GONE").is_some() && replica.get(&id, "data").ok() == Some(json!("")) {
+        if std::env::var_os("KITION_KIT_MOCK_COVERED_GONE").is_some() && kdm_state.get(&id, "data").ok() == Some(json!("")) {
             return Ok(Some(json!({"objects":[],"covers":{"fields":["data"]}})));
         }
         return Ok(Some(json!({"objects":[id.as_str()],"premises":[{"id":id.as_str(),"fields":[],"positions":[]}],"covers":{"fields":["data"]}})));
@@ -446,11 +506,11 @@ pub fn under(replica: &Replica, _command: &str, params: &Map<String, Value>) -> 
         answer["within"] = json!([window]);
     }
     if std::env::var_os("KITION_KIT_MOCK_MIXED_WINDOWS").is_some() {
-        let objects: Vec<_> = replica
+        let objects: Vec<_> = kdm_state
             .list(&ObjectId::from_string("matrix-root"), "items")
             .unwrap_or_default()
             .into_iter()
-            .filter(|id| replica.get(id, "extra").ok().and_then(|value| value.as_f64()).is_some_and(|start| start <= 2.5 && start * 2.0 > 2.5))
+            .filter(|id| kdm_state.get(id, "extra").ok().and_then(|value| value.as_f64()).is_some_and(|start| start <= 2.5 && start * 2.0 > 2.5))
             .collect();
         answer["objects"] = json!(objects.iter().map(|id| id.as_str()).collect::<Vec<_>>());
         for id in objects {
@@ -464,13 +524,16 @@ pub fn under(replica: &Replica, _command: &str, params: &Map<String, Value>) -> 
     Ok(Some(answer))
 }
 
-pub fn edit(replica: &mut Replica, _command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
-    let id = resolve(replica, params).ok_or("missing matrix record")?;
+pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
+    if command == "matrix.make" {
+        return make(kdm_state, params, origin);
+    }
+    let id = resolve(kdm_state, params).ok_or("missing matrix record")?;
     let field = params.get("write").and_then(Value::as_str).unwrap_or("extra");
     let mut pieces = field.split('.');
     let root = pieces.next().unwrap();
     let path: Vec<_> = pieces.collect();
-    let mut value = replica.get(&id, root).map_err(|e| e.to_string())?;
+    let mut value = kdm_state.get(&id, root).map_err(|e| e.to_string())?;
     let mut at = &mut value;
     for member in path {
         if !at.is_object() {
@@ -485,8 +548,8 @@ pub fn edit(replica: &mut Replica, _command: &str, params: &Map<String, Value>, 
         params.get("value").cloned().unwrap_or(json!("Agent"))
     };
     let recipients =
-        if std::env::var_os("KITION_KIT_MOCK_CONDITIONAL").is_some() { conditional_objects(replica, &json!(params)) } else { Vec::new() };
-    replica
+        if std::env::var_os("KITION_KIT_MOCK_CONDITIONAL").is_some() { conditional_objects(kdm_state, &json!(params)) } else { Vec::new() };
+    kdm_state
         .transact(origin, |tx| {
             tx.set(&id, root, value)?;
             for recipient in &recipients {
@@ -541,6 +604,9 @@ pub fn commands() -> Vec<(&'static str, &'static str, bool, Value)> {
             json!({"type":"object","properties":{"item":{"type":"string","x-khp-role":"object"}},"x-khp-reads":[state]}),
         ));
     }
+    if issues_ids() {
+        commands.push(("matrix.make", "Make an item", true, json!({"type":"object","properties":{"touch":{"type":"boolean"}}})));
+    }
     commands.push((
         "matrix.targeted",
         "Write explicit target",
@@ -554,8 +620,8 @@ fn layer_items(objects: &Map<String, Value>, id: &str) -> Value {
     json!(objects.iter().filter(|(_, o)| o["$type"] == "Other" && o["data"]["layer"] == id).map(|(_, o)| o["key"].clone()).collect::<Vec<_>>())
 }
 
-pub fn derived(replica: &Replica, ids: Option<&Vec<Value>>) -> Result<Value, String> {
-    let state = replica.state_json().map_err(|e| e.to_string())?;
+pub fn derived(kdm_state: &KdmState, ids: Option<&Vec<Value>>) -> Result<Value, String> {
+    let state = kdm_state.state_json().map_err(|e| e.to_string())?;
     let objects = state["objects"].as_object().ok_or("no objects")?;
     if std::env::var_os("KITION_KIT_MOCK_DERIVED_FAILURE").is_some() && objects.values().any(|object| object["name"] == "Fail derived") {
         return Err("derived facts unavailable".into());
@@ -579,12 +645,12 @@ fn count_derived() {
     }
 }
 
-pub fn derived_content(replica: &Replica, params: &Value) -> Result<Value, String> {
+pub fn derived_content(kdm_state: &KdmState, params: &Value) -> Result<Value, String> {
     if params["field"] == "~layerItems" && params["region"].is_u64() {
         let id = params["id"].as_str().ok_or("id is required")?;
         let before = params["before"].as_array().ok_or("complete derived basis is required")?;
         let index = params["region"].as_u64().ok_or("member index is required")? as usize;
-        let state = replica.state_json().map_err(|error| error.to_string())?;
+        let state = kdm_state.state_json().map_err(|error| error.to_string())?;
         let now = layer_items(state["objects"].as_object().ok_or("no objects")?, id);
         return Ok(json!({"changed":before.get(index) != now.get(index)}));
     }
@@ -603,9 +669,10 @@ pub fn derived_content(replica: &Replica, params: &Value) -> Result<Value, Strin
         let before = rich_text(&params["before"]).ok_or("complete basis text is required")?;
         let id = ObjectId::from_string(params["id"].as_str().ok_or("id is required")?);
         let now = if std::env::var_os("KITION_KIT_MOCK_MARKS").is_some() {
-            kition_kdm::tool_ids::ToolIds::of_replica(replica).show_text(&json!(replica.text_delta(&id, "data").map_err(|error| error.to_string())?))
+            kition_kdm::tool_ids::ToolIds::of_kdm_state(kdm_state)
+                .show_text(&json!(kdm_state.text_delta(&id, "data").map_err(|error| error.to_string())?))
         } else {
-            replica.get(&id, "data").map_err(|error| error.to_string())?
+            kdm_state.get(&id, "data").map_err(|error| error.to_string())?
         };
         let now = rich_text(&now).ok_or("current text is required")?;
         let from = params["region"][0].as_u64().ok_or("range start is required")? as usize;
@@ -613,7 +680,7 @@ pub fn derived_content(replica: &Replica, params: &Value) -> Result<Value, Strin
         return Ok(json!({"changed":before.get(from..to) != now.get(from..to)}));
     }
     count_derived();
-    let state = replica.state_json().map_err(|e| e.to_string())?;
+    let state = kdm_state.state_json().map_err(|e| e.to_string())?;
     let id = params["id"].as_str().ok_or("id is required")?;
     let before = params["before"]["objects"].as_object().ok_or("basis objects are required")?;
     let now = state["objects"].as_object().ok_or("no objects")?;
@@ -627,37 +694,38 @@ pub fn derived_content(replica: &Replica, params: &Value) -> Result<Value, Strin
     Ok(json!({"changed":changed}))
 }
 
-pub fn covered(replica: &Replica, params: &Value, objects: &[Value]) -> Result<Value, String> {
+pub fn covered(kdm_state: &KdmState, params: &Value, objects: &[Value]) -> Result<Value, String> {
     if std::env::var_os("KITION_KIT_MOCK_CONDITIONAL").is_some() && params.get("predicate").is_some() {
-        let mut under: std::collections::BTreeSet<String> = conditional_objects(replica, params).into_iter().collect();
+        let mut under: std::collections::BTreeSet<String> = conditional_objects(kdm_state, params).into_iter().collect();
         let mut covered = Vec::new();
         for object in objects {
             let id = object["id"].as_str().ok_or("missing covered identity")?;
             under.remove(id);
-            let data = object["before"].get("data").cloned().or_else(|| replica.get(&ObjectId::from_string(id), "data").ok()).unwrap_or(Value::Null);
+            let data =
+                object["before"].get("data").cloned().or_else(|| kdm_state.get(&ObjectId::from_string(id), "data").ok()).unwrap_or(Value::Null);
             let known = object["unknown"].as_array().is_none_or(Vec::is_empty);
             let held = known.then(|| object["created"] != true && conditional_match(params, id, &data));
             if held == Some(true) {
                 under.insert(id.to_owned());
             }
-            let now = replica.get(&ObjectId::from_string(id), "data").ok();
+            let now = kdm_state.get(&ObjectId::from_string(id), "data").ok();
             covered.push(json!({"id":id,"covered":held,"content":if now.as_ref()==Some(&data) {"same"} else {"changed"}}));
         }
         return Ok(json!({"under":under,"covered":covered}));
     }
     if let Ok(mode) = std::env::var("KITION_KIT_MOCK_COVERED_GONE") {
         let id = params["item"].as_str().ok_or("item required")?;
-        let gone = replica.get(&ObjectId::from_string(id), "data").ok() == Some(json!(""));
+        let gone = kdm_state.get(&ObjectId::from_string(id), "data").ok() == Some(json!(""));
         return Ok(
             json!({"under":[id],"covered":objects.iter().map(|object|json!({"id":object["id"],"covered":if mode=="unknown" {Value::Null} else {json!(true)},"gone":mode=="deleted" && gone})).collect::<Vec<_>>() }),
         );
     }
     if params["emptyPlace"] == "covers" {
-        let mut under: std::collections::BTreeSet<String> = replica
+        let mut under: std::collections::BTreeSet<String> = kdm_state
             .objects_of_type("Other")
             .into_iter()
-            .filter(|id| replica.get(id, "extra").ok() == Some(json!(1)))
-            .map(|id| kition_kdm::tool_ids::ToolIds::of_replica(replica).show(&id))
+            .filter(|id| kdm_state.get(id, "extra").ok() == Some(json!(1)))
+            .map(|id| kition_kdm::tool_ids::ToolIds::of_kdm_state(kdm_state).show(&id))
             .collect();
         let covered: Vec<_> = objects
             .iter()
@@ -676,7 +744,7 @@ pub fn covered(replica: &Replica, params: &Value, objects: &[Value]) -> Result<V
     let id = params["item"].as_str().ok_or("item is required")?;
     let from = params["range"][0].as_u64().ok_or("range start is required")? as usize;
     let to = params["range"][1].as_u64().ok_or("range end is required")? as usize;
-    let now = replica.get(&ObjectId::from_string(id), "data").map_err(|e| e.to_string())?;
+    let now = kdm_state.get(&ObjectId::from_string(id), "data").map_err(|e| e.to_string())?;
     let mut under = vec![json!(id)];
     let mut covered = Vec::new();
     for object in objects {
@@ -721,11 +789,11 @@ fn conditional_match(params: &Value, id: &str, data: &Value) -> bool {
     }
 }
 
-fn conditional_objects(replica: &Replica, params: &Value) -> Vec<String> {
-    replica
+fn conditional_objects(kdm_state: &KdmState, params: &Value) -> Vec<String> {
+    kdm_state
         .objects_of_type("Other")
         .iter()
-        .filter(|id| conditional_match(params, id.as_str(), &replica.get(id, "data").unwrap_or(Value::Null)))
+        .filter(|id| conditional_match(params, id.as_str(), &kdm_state.get(id, "data").unwrap_or(Value::Null)))
         .map(ToString::to_string)
         .collect()
 }

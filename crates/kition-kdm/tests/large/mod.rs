@@ -18,7 +18,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, Tx};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, Tx};
 use serde_json::json;
 
 pub const DOC: &str = "0193a5c4-0000-7000-8000-000000000001";
@@ -241,10 +241,10 @@ pub struct Costs {
     pub load: Duration,
     /// The heap the loading held at its most, beyond the content bytes (the caller's).
     pub load_peak: usize,
-    /// The heap the loaded replica holds.
+    /// The heap the loaded KDM state holds.
     pub store: usize,
     pub snapshot: Duration,
-    /// The heap saving held at its most beyond the replica and the content bytes: at most this
+    /// The heap saving held at its most beyond the KDM state and the content bytes: at most this
     /// (an upper bound when loading held more).
     pub snapshot_peak: usize,
     pub snapshot_bytes: usize,
@@ -259,21 +259,21 @@ pub fn costs(built: &Built, live: impl Fn() -> usize, peak: impl Fn() -> usize, 
     let input = built.bytes.capacity();
     let base = live() - input;
     let started = Instant::now();
-    let mut replica = Replica::load(schema(), &built.bytes, ActorId::from_u64(1).expect("an actor")).expect("the document loads");
+    let mut kdm_state = KdmState::load(schema(), &built.bytes, ActorId::from_u64(1).expect("an actor")).expect("the document loads");
     let load = started.elapsed();
     let store = live() - base - input;
     let load_peak = peak() - base - input;
     let started = Instant::now();
-    let saved = replica.snapshot().expect("a snapshot");
+    let saved = kdm_state.snapshot().expect("a snapshot");
     let snapshot = started.elapsed();
     let snapshot_peak = peak().saturating_sub(base + input + store);
     let snapshot_bytes = saved.len();
     drop(saved);
-    let at = replica.version();
+    let at = kdm_state.version();
     let started = Instant::now();
-    replica.transact(&Origin::person("user:large"), edit).expect("the edit applies");
+    kdm_state.transact(&Origin::person("user:large"), edit).expect("the edit applies");
     let edit = started.elapsed();
-    let change = replica.export_changes(&at).expect("the change").len();
+    let change = kdm_state.export_changes(&at).expect("the change").len();
     let costs = Costs { content: built.bytes.len(), load, load_peak, store, snapshot, snapshot_peak, snapshot_bytes, edit, change };
     println!("{costs:?}");
     costs
@@ -281,17 +281,17 @@ pub fn costs(built: &Built, live: impl Fn() -> usize, peak: impl Fn() -> usize, 
 
 /// Checks that `built` saves to its own bytes.
 pub fn saves_to_itself(built: &Built) {
-    let replica = Replica::load(schema(), &built.bytes, ActorId::from_u64(1).expect("an actor")).expect("the document loads");
-    let saved = replica.content_snapshot().expect("the content");
+    let kdm_state = KdmState::load(schema(), &built.bytes, ActorId::from_u64(1).expect("an actor")).expect("the document loads");
+    let saved = kdm_state.content_snapshot().expect("the content");
     assert!(saved == built.bytes, "the document saves to other bytes ({} and {})", saved.len(), built.bytes.len());
 }
 
-/// Builds the same table through transactions ([`Replica::create_with`], one map write per
-/// cell), as a kit's import does; answers the time it took and the replica.
-pub fn build_table(records: usize, fields: usize) -> (Duration, Replica) {
+/// Builds the same table through transactions ([`KdmState::create_with`], one map write per
+/// cell), as a kit's import does; answers the time it took and the KDM state.
+pub fn build_table(records: usize, fields: usize) -> (Duration, KdmState) {
     let started = Instant::now();
     let keys: Vec<String> = (0..fields).map(|field| uuid(0xf, field)).collect();
-    let (replica, ()) = Replica::create_with(
+    let (kdm_state, ()) = KdmState::create_with(
         schema(),
         DocId::parse(DOC).expect("a doc id"),
         ActorId::from_u64(1).expect("an actor"),
@@ -313,7 +313,7 @@ pub fn build_table(records: usize, fields: usize) -> (Duration, Replica) {
         },
     )
     .expect("the table builds");
-    (started.elapsed(), replica)
+    (started.elapsed(), kdm_state)
 }
 
 pub fn mb(bytes: usize) -> String {

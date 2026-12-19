@@ -1,32 +1,33 @@
 // Copied from kition-sdk crates/kition-kdm/tests/changed_keys.rs by scripts/sync-kit-host.mjs; change it there, not here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
-//! What a replica reports changed, with the map keys written and their values (case
+//! What a KDM state reports changed, with the map keys written and their values (case
 //! regressions/issue-kition-table-bulk-write): a projection of a large write reads nothing back.
 //! A transaction, an import of it, its undo and its redo report the same keys with the values
 //! they leave; an object with any other change is reported whole.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use kition_kdm::{ActorId, Changes, DocId, ObjectId, Origin, Replica};
+use kition_kdm::{ActorId, Changes, DocId, KdmState, ObjectId, Origin};
 use serde_json::{Value, json};
 
 mod common;
 use common::{fields, person, schema};
 
 /// Two sheets with cells `a` and `b`, and a shape, made before undo history starts.
-fn document() -> (Replica, ObjectId, ObjectId, ObjectId) {
-    let (replica, (one, two, shape)) = Replica::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("import"), |tx| {
-        let one = tx.create("Sheet", fields(json!({})))?;
-        let two = tx.create("Sheet", fields(json!({})))?;
-        for sheet in [&one, &two] {
-            tx.map_set(sheet, "cells", "a", json!(1))?;
-            tx.map_set(sheet, "cells", "b", json!(2))?;
-        }
-        let shape = tx.create("Shape", fields(json!({ "kind": "rect", "x": 1, "y": 2 })))?;
-        Ok((one, two, shape))
-    })
-    .unwrap();
-    (replica, one, two, shape)
+fn document() -> (KdmState, ObjectId, ObjectId, ObjectId) {
+    let (kdm_state, (one, two, shape)) =
+        KdmState::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("import"), |tx| {
+            let one = tx.create("Sheet", fields(json!({})))?;
+            let two = tx.create("Sheet", fields(json!({})))?;
+            for sheet in [&one, &two] {
+                tx.map_set(sheet, "cells", "a", json!(1))?;
+                tx.map_set(sheet, "cells", "b", json!(2))?;
+            }
+            let shape = tx.create("Shape", fields(json!({ "kind": "rect", "x": 1, "y": 2 })))?;
+            Ok((one, two, shape))
+        })
+        .unwrap();
+    (kdm_state, one, two, shape)
 }
 
 /// Keys written, with their values, by field.
@@ -41,8 +42,8 @@ fn cells(written: &[(&str, Option<Value>)]) -> Option<Written> {
 }
 
 /// Writes `a` of the first sheet, deletes `b` of it, writes `b` of the second, moves the shape.
-fn write(replica: &mut Replica, one: &ObjectId, two: &ObjectId, shape: &ObjectId) {
-    replica
+fn write(kdm_state: &mut KdmState, one: &ObjectId, two: &ObjectId, shape: &ObjectId) {
+    kdm_state
         .transact(&person(), |tx| {
             tx.map_set(one, "cells", "a", json!(10))?;
             tx.map_delete(one, "cells", "b")?;
@@ -64,28 +65,28 @@ fn reported(changes: &Changes, one: &ObjectId, two: &ObjectId, shape: &ObjectId,
 
 #[test]
 fn a_write_its_import_undo_and_redo_report_the_map_keys_written() {
-    let (mut replica, one, two, shape) = document();
-    let mut copy = Replica::load(schema(), &replica.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
-    replica.take_changes();
-    let since = replica.version();
-    write(&mut replica, &one, &two, &shape);
-    reported(&replica.take_changes(), &one, &two, &shape, true, "the transaction");
+    let (mut kdm_state, one, two, shape) = document();
+    let mut copy = KdmState::load(schema(), &kdm_state.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
+    kdm_state.take_changes();
+    let since = kdm_state.version();
+    write(&mut kdm_state, &one, &two, &shape);
+    reported(&kdm_state.take_changes(), &one, &two, &shape, true, "the transaction");
 
     copy.take_changes();
-    copy.import_changes(&replica.export_changes(&since).unwrap()).unwrap();
+    copy.import_changes(&kdm_state.export_changes(&since).unwrap()).unwrap();
     reported(&copy.take_changes(), &one, &two, &shape, true, "the import");
 
-    assert!(replica.undo().unwrap().is_done());
-    reported(&replica.take_changes(), &one, &two, &shape, false, "the undo");
-    assert!(replica.redo().unwrap().is_done());
-    reported(&replica.take_changes(), &one, &two, &shape, true, "the redo");
+    assert!(kdm_state.undo().unwrap().is_done());
+    reported(&kdm_state.take_changes(), &one, &two, &shape, false, "the undo");
+    assert!(kdm_state.redo().unwrap().is_done());
+    reported(&kdm_state.take_changes(), &one, &two, &shape, true, "the redo");
 }
 
 #[test]
 fn a_created_or_deleted_object_is_reported_whole() {
-    let (mut replica, one, two, _) = document();
-    replica.take_changes();
-    let created = replica
+    let (mut kdm_state, one, two, _) = document();
+    kdm_state.take_changes();
+    let created = kdm_state
         .transact(&person(), |tx| {
             let created = tx.create("Sheet", fields(json!({})))?;
             tx.map_set(&created, "cells", "a", json!(1))?;
@@ -95,30 +96,30 @@ fn a_created_or_deleted_object_is_reported_whole() {
             Ok(created)
         })
         .unwrap();
-    let changes = replica.take_changes();
+    let changes = kdm_state.take_changes();
     assert_eq!(keys(&changes, &created), None);
     assert_eq!(keys(&changes, &one), None);
     assert_eq!(keys(&changes, &two), cells(&[("c", Some(json!(4)))]));
-    assert!(replica.take_changes().is_empty(), "taken once");
+    assert!(kdm_state.take_changes().is_empty(), "taken once");
 }
 
-/// An undo keeps a cell another replica wrote later; the change reports the value kept, which is
-/// what the replica holds.
+/// An undo keeps a cell another KDM state wrote later; the change reports the value kept, which is
+/// what the KDM state holds.
 #[test]
-fn an_undo_that_keeps_another_replicas_later_write_reports_the_value_kept() {
-    let (mut replica, one, _, _) = document();
-    let mut other = Replica::load(schema(), &replica.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
-    let since = replica.version();
-    replica.transact(&person(), |tx| tx.map_set(&one, "cells", "a", json!(10))).unwrap();
-    other.import_changes(&replica.export_changes(&since).unwrap()).unwrap();
+fn an_undo_that_keeps_another_kdm_states_later_write_reports_the_value_kept() {
+    let (mut kdm_state, one, _, _) = document();
+    let mut other = KdmState::load(schema(), &kdm_state.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
+    let since = kdm_state.version();
+    kdm_state.transact(&person(), |tx| tx.map_set(&one, "cells", "a", json!(10))).unwrap();
+    other.import_changes(&kdm_state.export_changes(&since).unwrap()).unwrap();
     let theirs = other.version();
     other.transact(&person(), |tx| tx.map_set(&one, "cells", "a", json!(99))).unwrap();
-    replica.import_changes(&other.export_changes(&theirs).unwrap()).unwrap();
-    replica.take_changes();
+    kdm_state.import_changes(&other.export_changes(&theirs).unwrap()).unwrap();
+    kdm_state.take_changes();
 
-    assert!(replica.undo().unwrap().is_done());
-    assert_eq!(replica.map_get(&one, "cells", "a").unwrap(), json!(99));
-    let changes = replica.take_changes();
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(kdm_state.map_get(&one, "cells", "a").unwrap(), json!(99));
+    let changes = kdm_state.take_changes();
     let written = changes.map_writes(&one).and_then(|fields| fields.get("cells")).and_then(|keys| keys.get("a")).cloned();
     assert_eq!(written, Some(Some(json!(99))));
 }

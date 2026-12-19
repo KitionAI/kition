@@ -5,7 +5,7 @@
 //! An operation as a transaction stages it leaves its `was` parts empty (and a text insert's
 //! marks, a tree insert's place unset); [`super::Store::apply`] fills them from the state it
 //! applies to and answers the operation as applied. [`inverse`] of an applied operation undoes it.
-//! A change travels between the replicas of one session as UTF-8 JSON ([`Change::to_json`]); it is
+//! A change travels between the KDM states of one session as UTF-8 JSON ([`Change::to_json`]); it is
 //! never written into a file.
 
 use std::sync::Arc;
@@ -268,7 +268,7 @@ pub(crate) fn inverse_all<'a>(ops: impl DoubleEndedIterator<Item = &'a Op>) -> V
     ops.rev().flat_map(inverse).collect()
 }
 
-/// One transaction's operations as one replica applied them, with who made it and why.
+/// One transaction's operations as one KDM state applied them, with who made it and why.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Change {
     /// Its number on the document's line: the first change after a load or a creation is the
@@ -276,7 +276,7 @@ pub(crate) struct Change {
     pub(crate) seq: u64,
     pub(crate) actor: ActorId,
     pub(crate) origin: Origin,
-    /// The schema version of the replica that made it (rule M5a).
+    /// The schema version of the KDM state that made it (rule M5a).
     pub(crate) schema_version: u32,
     pub(crate) ops: Vec<Op>,
 }

@@ -34,7 +34,7 @@
 //!   number, `1@Title:…`) and media (`media logo=PNG1`; a picture names it after its text,
 //!   `2=Caption^logo`);
 //! - object ids are not derived from the file: every read of it (an open, a reload) mints new
-//!   ones, as a kit that builds its replica from its file must (Kition platform
+//!   ones, as a kit that builds its KDM state from its file must (Kition platform
 //!   `docs/platform/data-model.md`, "Ids of a file opened again"). Only tool ids survive it, and
 //!   the root, whose id is the same on every read (`deck`), as a real slide kit's is;
 //! - object ids sit inside values that are not refs: a picture's `look` (json) names its medium
@@ -54,7 +54,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, UndoScope};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, UndoScope};
 use serde_json::{Map, Value, json};
 
 /// The deck's object model: slides and shapes, both named by tool ids (KitObjectModel OM9).
@@ -156,16 +156,16 @@ fn parse(text: &str) -> Result<Vec<SlideLine>, String> {
     Ok(slides)
 }
 
-/// A new deck replica from its text: objects keep the file's numbers. A flat deck's object ids are
+/// A new deck KDM state from its text: objects keep the file's numbers. A flat deck's object ids are
 /// made from them, so reading the same file twice gives the same objects; a nested deck's are new
 /// on every read ([`build_nested`]).
-pub fn build(text: &str) -> Result<Replica, String> {
+pub fn build(text: &str) -> Result<KdmState, String> {
     if *NESTED {
         return build_nested(text);
     }
     let slides = parse(text)?;
     let schema = Arc::new(Schema::parse(SCHEMA).map_err(|error| error.to_string())?);
-    let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+    let (kdm_state, ()) = KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         let root = tx.create_with_id("Deck", &ObjectId::from_string(ROOT), Map::new())?;
         for (at, (number, shapes)) in slides.iter().enumerate() {
             let slide = tx.create_with_id(
@@ -186,18 +186,18 @@ pub fn build(text: &str) -> Result<Replica, String> {
         Ok(())
     })
     .map_err(|error| error.to_string())?;
-    Ok(replica)
+    Ok(kdm_state)
 }
 
-/// Applies a flat deck's imported differences without replacing its live replica.
-pub fn reread(replica: &mut Replica, text: &str) -> Result<(), String> {
+/// Applies a flat deck's imported differences without replacing its live KDM state.
+pub fn reread(kdm_state: &mut KdmState, text: &str) -> Result<(), String> {
     let fresh = build(text)?;
-    let before = replica.state_json().map_err(|e| e.to_string())?;
+    let before = kdm_state.state_json().map_err(|e| e.to_string())?;
     let after = fresh.state_json().map_err(|e| e.to_string())?;
     let old = before["objects"].as_object().ok_or("no old objects")?;
     let new = after["objects"].as_object().ok_or("no fresh objects")?;
-    let schema = replica.schema().clone();
-    replica
+    let schema = kdm_state.schema().clone();
+    kdm_state
         .transact(&Origin::new(kition_kdm::OriginKind::Import, "file reread"), |tx| {
             for (id, object) in new {
                 if !old.contains_key(id) {
@@ -393,12 +393,12 @@ fn new_table(tx: &mut kition_kdm::Tx<'_>, rows: &[Vec<String>]) -> kition_kdm::R
     Ok(table)
 }
 
-/// A nested deck's replica from its text ([`SCHEMA_NESTED`]). Every object but the root gets a new
+/// A nested deck's KDM state from its text ([`SCHEMA_NESTED`]). Every object but the root gets a new
 /// object id, on every read: only tool ids come from the file.
-fn build_nested(text: &str) -> Result<Replica, String> {
+fn build_nested(text: &str) -> Result<KdmState, String> {
     let file = parse_nested(text)?;
     let schema = Arc::new(Schema::parse(SCHEMA_NESTED).map_err(|error| error.to_string())?);
-    let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+    let (kdm_state, ()) = KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         let root = tx.create_with_id("Deck", &ObjectId::from_string(ROOT), Map::new())?;
         let mut shared = std::collections::HashMap::new();
         for (ty, field, list, content) in [("Layout", "layouts", &file.layouts, "look"), ("Media", "media", &file.media, "data")] {
@@ -473,7 +473,7 @@ fn build_nested(text: &str) -> Result<Replica, String> {
         Ok(())
     })
     .map_err(|error| error.to_string())?;
-    Ok(replica)
+    Ok(kdm_state)
 }
 
 /// What starts a note in a nested deck's file (`!1=Speak slowly`).
@@ -503,12 +503,14 @@ pub fn separators(field: &str, value: &str) -> Result<(), String> {
 
 /// What `file.check` reports about the deck: each shape without text is an error, aimed at
 /// the shape by its tool id.
-pub fn diagnostics(replica: &Replica) -> Vec<Value> {
+pub fn diagnostics(kdm_state: &KdmState) -> Vec<Value> {
     let mut found = Vec::new();
-    for slide in slides(replica).unwrap_or_default() {
-        for shape in shapes(replica, &slide) {
-            if shape_text(replica, &shape).is_empty() && (!*NESTED || (table_cells(replica, &shape).is_none() && joined(replica, &shape).is_none())) {
-                let id = tool_id(replica, &shape);
+    for slide in slides(kdm_state).unwrap_or_default() {
+        for shape in shapes(kdm_state, &slide) {
+            if shape_text(kdm_state, &shape).is_empty()
+                && (!*NESTED || (table_cells(kdm_state, &shape).is_none() && joined(kdm_state, &shape).is_none()))
+            {
+                let id = tool_id(kdm_state, &shape);
                 found.push(
                     json!({ "code": "mock.empty-shape", "severity": "error", "target": { "id": id }, "message": format!("{id} has no text.") }),
                 );
@@ -518,71 +520,71 @@ pub fn diagnostics(replica: &Replica) -> Vec<Value> {
     found
 }
 
-fn root(replica: &Replica) -> Result<ObjectId, String> {
-    kition_kdm::batch::root_id(replica).ok_or_else(|| "the deck has no root".to_owned())
+fn root(kdm_state: &KdmState) -> Result<ObjectId, String> {
+    kition_kdm::batch::root_id(kdm_state).ok_or_else(|| "the deck has no root".to_owned())
 }
 
-fn number(replica: &Replica, id: &ObjectId) -> u64 {
-    replica.get(id, "number").ok().and_then(|value| value.as_u64()).unwrap_or(0)
+fn number(kdm_state: &KdmState, id: &ObjectId) -> u64 {
+    kdm_state.get(id, "number").ok().and_then(|value| value.as_u64()).unwrap_or(0)
 }
 
 /// A nested deck's shape's key (`<slideId>/<n>`).
-fn key(replica: &Replica, shape: &ObjectId) -> String {
-    replica.get(shape, "key").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+fn key(kdm_state: &KdmState, shape: &ObjectId) -> String {
+    kdm_state.get(shape, "key").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
 /// The shape's number in the file: deck-wide, or (nested) on its slide.
-fn shape_number(replica: &Replica, shape: &ObjectId) -> u64 {
+fn shape_number(kdm_state: &KdmState, shape: &ObjectId) -> u64 {
     if *NESTED {
-        return key(replica, shape).rsplit_once('/').and_then(|(_, n)| n.parse().ok()).unwrap_or(0);
+        return key(kdm_state, shape).rsplit_once('/').and_then(|(_, n)| n.parse().ok()).unwrap_or(0);
     }
-    number(replica, shape)
+    number(kdm_state, shape)
 }
 
 /// The shape's tool id: `shape:<n>`, or (nested) `shape:<slideId>/<n>`.
-fn tool_id(replica: &Replica, shape: &ObjectId) -> String {
-    if *NESTED { format!("shape:{}", key(replica, shape)) } else { format!("shape:{}", number(replica, shape)) }
+fn tool_id(kdm_state: &KdmState, shape: &ObjectId) -> String {
+    if *NESTED { format!("shape:{}", key(kdm_state, shape)) } else { format!("shape:{}", number(kdm_state, shape)) }
 }
 
 /// A nested deck's shape's paragraphs, in order.
-fn paragraphs(replica: &Replica, shape: &ObjectId) -> Vec<ObjectId> {
-    let body = replica.get(shape, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string));
-    body.map(|body| replica.list(&body, "paragraphs").unwrap_or_default()).unwrap_or_default()
+fn paragraphs(kdm_state: &KdmState, shape: &ObjectId) -> Vec<ObjectId> {
+    let body = kdm_state.get(shape, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string));
+    body.map(|body| kdm_state.list(&body, "paragraphs").unwrap_or_default()).unwrap_or_default()
 }
 
-fn string(replica: &Replica, id: &ObjectId, field: &str) -> String {
-    replica.get(id, field).ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+fn string(kdm_state: &KdmState, id: &ObjectId, field: &str) -> String {
+    kdm_state.get(id, field).ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
 /// The shape's text: its field, or (nested) its paragraphs joined by `~`, as the file holds them.
-fn shape_text(replica: &Replica, shape: &ObjectId) -> String {
+fn shape_text(kdm_state: &KdmState, shape: &ObjectId) -> String {
     if *NESTED {
-        let texts: Vec<String> = paragraphs(replica, shape).iter().map(|paragraph| string(replica, paragraph, "text")).collect();
+        let texts: Vec<String> = paragraphs(kdm_state, shape).iter().map(|paragraph| string(kdm_state, paragraph, "text")).collect();
         return texts.join(&PARAGRAPHS.to_string());
     }
-    string(replica, shape, "text")
+    string(kdm_state, shape, "text")
 }
 
 /// The numbers of the shapes a nested deck's connector joins (its `look.kind.start` and `end`, by
 /// object id); `None` for a shape that is no connector.
-fn joined(replica: &Replica, shape: &ObjectId) -> Option<(u64, u64)> {
-    let look = replica.get(shape, "look").ok()?;
-    let end = |side: &str| look["kind"][side].as_str().map(|id| shape_number(replica, &ObjectId::from_string(id)));
+fn joined(kdm_state: &KdmState, shape: &ObjectId) -> Option<(u64, u64)> {
+    let look = kdm_state.get(shape, "look").ok()?;
+    let end = |side: &str| look["kind"][side].as_str().map(|id| shape_number(kdm_state, &ObjectId::from_string(id)));
     Some((end("start")?, end("end")?))
 }
 
 /// A nested deck's table shape's cells' texts, by row and column; `None` for a shape that holds no
 /// table.
-fn table_cells(replica: &Replica, shape: &ObjectId) -> Option<Vec<Vec<String>>> {
-    let table = referenced(replica, shape, "table")?;
-    let cols = replica.list(&table, "cols").unwrap_or_default();
-    let cells: std::collections::HashMap<String, Value> = replica.map_entries(&table, "cells").unwrap_or_default().into_iter().collect();
+fn table_cells(kdm_state: &KdmState, shape: &ObjectId) -> Option<Vec<Vec<String>>> {
+    let table = referenced(kdm_state, shape, "table")?;
+    let cols = kdm_state.list(&table, "cols").unwrap_or_default();
+    let cells: std::collections::HashMap<String, Value> = kdm_state.map_entries(&table, "cells").unwrap_or_default().into_iter().collect();
     let text = |body: &ObjectId| {
         let texts: Vec<String> =
-            replica.list(body, "paragraphs").unwrap_or_default().iter().map(|paragraph| string(replica, paragraph, "text")).collect();
+            kdm_state.list(body, "paragraphs").unwrap_or_default().iter().map(|paragraph| string(kdm_state, paragraph, "text")).collect();
         texts.join(&PARAGRAPHS.to_string())
     };
-    let rows = replica.list(&table, "rows").unwrap_or_default();
+    let rows = kdm_state.list(&table, "rows").unwrap_or_default();
     Some(
         rows.iter()
             .map(|row| {
@@ -601,108 +603,108 @@ fn table_cells(replica: &Replica, shape: &ObjectId) -> Option<Vec<Vec<String>>> 
 }
 
 /// The deck's slides, in order.
-fn slides(replica: &Replica) -> Result<Vec<ObjectId>, String> {
-    replica.list(&root(replica)?, "slides").map_err(|error| error.to_string())
+fn slides(kdm_state: &KdmState) -> Result<Vec<ObjectId>, String> {
+    kdm_state.list(&root(kdm_state)?, "slides").map_err(|error| error.to_string())
 }
 
-fn shapes(replica: &Replica, slide: &ObjectId) -> Vec<ObjectId> {
-    replica.list(slide, "shapes").unwrap_or_default()
+fn shapes(kdm_state: &KdmState, slide: &ObjectId) -> Vec<ObjectId> {
+    kdm_state.list(slide, "shapes").unwrap_or_default()
 }
 
 /// The deck as the file holds it.
-pub fn text_of(replica: &Replica) -> String {
+pub fn text_of(kdm_state: &KdmState) -> String {
     if *NESTED {
-        return nested_text_of(replica);
+        return nested_text_of(kdm_state);
     }
     let mut lines = Vec::new();
-    for slide in slides(replica).unwrap_or_default() {
-        let items = shapes(replica, &slide)
+    for slide in slides(kdm_state).unwrap_or_default() {
+        let items = shapes(kdm_state, &slide)
             .iter()
             .map(|shape| {
-                let text = shape_text(replica, shape);
-                let n = shape_number(replica, shape);
-                match replica.get(shape, "color").ok().and_then(|value| value.as_str().map(str::to_owned)) {
+                let text = shape_text(kdm_state, shape);
+                let n = shape_number(kdm_state, shape);
+                match kdm_state.get(shape, "color").ok().and_then(|value| value.as_str().map(str::to_owned)) {
                     Some(color) => format!("{n}={text}#{color}"),
                     None => format!("{n}={text}"),
                 }
             })
             .collect::<Vec<_>>();
-        lines.push(format!("{}:{}", number(replica, &slide), items.join("|")));
+        lines.push(format!("{}:{}", number(kdm_state, &slide), items.join("|")));
     }
     lines.join("\n")
 }
 
 /// The id a ref field of `id` holds.
-fn referenced(replica: &Replica, id: &ObjectId, field: &str) -> Option<ObjectId> {
-    replica.get(id, field).ok().and_then(|value| value.as_str().map(ObjectId::from_string))
+fn referenced(kdm_state: &KdmState, id: &ObjectId, field: &str) -> Option<ObjectId> {
+    kdm_state.get(id, field).ok().and_then(|value| value.as_str().map(ObjectId::from_string))
 }
 
 /// A nested deck as its file holds it: its layouts, its media, then its slides.
-fn nested_text_of(replica: &Replica) -> String {
+fn nested_text_of(kdm_state: &KdmState) -> String {
     let mut lines = Vec::new();
-    let root = root(replica).ok();
+    let root = root(kdm_state).ok();
     for (start, field, content) in [(LAYOUT_LINE, "layouts", "look"), (MEDIA_LINE, "media", "data")] {
-        for object in root.as_ref().and_then(|root| replica.list(root, field).ok()).unwrap_or_default() {
-            lines.push(format!("{start}{}={}", string(replica, &object, "name"), string(replica, &object, content)));
+        for object in root.as_ref().and_then(|root| kdm_state.list(root, field).ok()).unwrap_or_default() {
+            lines.push(format!("{start}{}={}", string(kdm_state, &object, "name"), string(kdm_state, &object, content)));
         }
     }
-    for slide in slides(replica).unwrap_or_default() {
-        let mut items: Vec<String> = shapes(replica, &slide)
+    for slide in slides(kdm_state).unwrap_or_default() {
+        let mut items: Vec<String> = shapes(kdm_state, &slide)
             .iter()
             .map(|shape| {
-                if let Some((start, end)) = joined(replica, shape) {
-                    let mut item = format!("{}{JOINS}{start}{CELLS}{end}", shape_number(replica, shape));
-                    if let Some(color) = replica.get(shape, "color").ok().and_then(|value| value.as_str().map(str::to_owned)) {
+                if let Some((start, end)) = joined(kdm_state, shape) {
+                    let mut item = format!("{}{JOINS}{start}{CELLS}{end}", shape_number(kdm_state, shape));
+                    if let Some(color) = kdm_state.get(shape, "color").ok().and_then(|value| value.as_str().map(str::to_owned)) {
                         item.push_str(&format!("#{color}"));
                     }
                     return item;
                 }
-                if let Some(rows) = table_cells(replica, shape) {
+                if let Some(rows) = table_cells(kdm_state, shape) {
                     let rows: Vec<String> = rows.iter().map(|cells| cells.join(&CELLS.to_string())).collect();
-                    let mut item = format!("{}{TABLE}{}", shape_number(replica, shape), rows.join(&ROWS.to_string()));
-                    if let Some(color) = replica.get(shape, "color").ok().and_then(|value| value.as_str().map(str::to_owned)) {
+                    let mut item = format!("{}{TABLE}{}", shape_number(kdm_state, shape), rows.join(&ROWS.to_string()));
+                    if let Some(color) = kdm_state.get(shape, "color").ok().and_then(|value| value.as_str().map(str::to_owned)) {
                         item.push_str(&format!("#{color}"));
                     }
                     return item;
                 }
-                let mut item = format!("{}={}", shape_number(replica, shape), shape_text(replica, shape));
-                if let Some(media) = referenced(replica, shape, "media") {
-                    item.push_str(&format!("{MEDIA_OF}{}", string(replica, &media, "name")));
+                let mut item = format!("{}={}", shape_number(kdm_state, shape), shape_text(kdm_state, shape));
+                if let Some(media) = referenced(kdm_state, shape, "media") {
+                    item.push_str(&format!("{MEDIA_OF}{}", string(kdm_state, &media, "name")));
                 }
-                if let Some(color) = replica.get(shape, "color").ok().and_then(|value| value.as_str().map(str::to_owned)) {
+                if let Some(color) = kdm_state.get(shape, "color").ok().and_then(|value| value.as_str().map(str::to_owned)) {
                     item.push_str(&format!("#{color}"));
                 }
                 item
             })
             .collect();
-        for note in replica.list(&slide, "notes").unwrap_or_default() {
-            items.push(format!("{NOTE}{}={}", number(replica, &note), string(replica, &note, "text")));
+        for note in kdm_state.list(&slide, "notes").unwrap_or_default() {
+            items.push(format!("{NOTE}{}={}", number(kdm_state, &note), string(kdm_state, &note, "text")));
         }
         let layout =
-            referenced(replica, &slide, "layout").map(|layout| format!("{LAYOUT_OF}{}", string(replica, &layout, "name"))).unwrap_or_default();
-        lines.push(format!("{}{layout}:{}", number(replica, &slide), items.join("|")));
+            referenced(kdm_state, &slide, "layout").map(|layout| format!("{LAYOUT_OF}{}", string(kdm_state, &layout, "name"))).unwrap_or_default();
+        lines.push(format!("{}{layout}:{}", number(kdm_state, &slide), items.join("|")));
     }
     lines.join("\n")
 }
 
 /// How many slides the deck has.
-pub fn count(replica: &Replica) -> usize {
-    slides(replica).map_or(0, |slides| slides.len())
+pub fn count(kdm_state: &KdmState) -> usize {
+    slides(kdm_state).map_or(0, |slides| slides.len())
 }
 
 /// The index of the slide numbered `id`.
-pub fn slide_index(replica: &Replica, id: u64) -> Option<usize> {
-    slides(replica).ok()?.iter().position(|slide| number(replica, slide) == id)
+pub fn slide_index(kdm_state: &KdmState, id: u64) -> Option<usize> {
+    slides(kdm_state).ok()?.iter().position(|slide| number(kdm_state, slide) == id)
 }
 
 /// The shape a tool id (`shape:3`, nested `shape:1/3`) names, and the slide holding it.
-fn shape(replica: &Replica, id: &str) -> Result<(ObjectId, ObjectId, usize), String> {
+fn shape(kdm_state: &KdmState, id: &str) -> Result<(ObjectId, ObjectId, usize), String> {
     let wanted = id.strip_prefix("shape:").filter(|rest| !rest.is_empty());
     let form = if *NESTED { "`shape:<slideId>/<number>`" } else { "`shape:<number>`" };
     let wanted = wanted.filter(|rest| *NESTED || rest.parse::<u64>().is_ok()).ok_or_else(|| format!("`{id}` is no shape id ({form})"))?;
-    for slide in slides(replica)? {
-        if let Some(index) = shapes(replica, &slide).iter().position(|shape| tool_id(replica, shape).strip_prefix("shape:") == Some(wanted)) {
-            let shape = shapes(replica, &slide).swap_remove(index);
+    for slide in slides(kdm_state)? {
+        if let Some(index) = shapes(kdm_state, &slide).iter().position(|shape| tool_id(kdm_state, shape).strip_prefix("shape:") == Some(wanted)) {
+            let shape = shapes(kdm_state, &slide).swap_remove(index);
             return Ok((shape, slide, index));
         }
     }
@@ -710,30 +712,30 @@ fn shape(replica: &Replica, id: &str) -> Result<(ObjectId, ObjectId, usize), Str
 }
 
 /// Whether the deck has the shape `id` (a tool id).
-pub fn has_shape(replica: &Replica, id: &str) -> bool {
-    shape(replica, id).is_ok()
+pub fn has_shape(kdm_state: &KdmState, id: &str) -> bool {
+    shape(kdm_state, id).is_ok()
 }
 
 /// `slide.inspect` of the slide at `index`: its number (`id`), and its shapes by tool id (a nested
 /// deck's text with its paragraphs joined by line breaks).
-pub fn inspect(replica: &Replica, index: usize) -> Result<Value, String> {
-    let slides = slides(replica)?;
+pub fn inspect(kdm_state: &KdmState, index: usize) -> Result<Value, String> {
+    let slides = slides(kdm_state)?;
     let slide =
         slides.get(index).ok_or_else(|| format!("slide index {index} is past the last slide (the deck has {}, counted from 0)", slides.len()))?;
-    let listed: Vec<Value> = shapes(replica, slide)
+    let listed: Vec<Value> = shapes(kdm_state, slide)
         .iter()
         .map(|shape| {
             let text = if *NESTED {
-                Value::String(shape_text(replica, shape).replace(PARAGRAPHS, "\n"))
+                Value::String(shape_text(kdm_state, shape).replace(PARAGRAPHS, "\n"))
             } else {
-                replica.get(shape, "text").unwrap_or(Value::Null)
+                kdm_state.get(shape, "text").unwrap_or(Value::Null)
             };
-            let mut listed = json!({ "id": tool_id(replica, shape), "text": text });
-            if let Some(rows) = (*NESTED).then(|| table_cells(replica, shape)).flatten() {
+            let mut listed = json!({ "id": tool_id(kdm_state, shape), "text": text });
+            if let Some(rows) = (*NESTED).then(|| table_cells(kdm_state, shape)).flatten() {
                 listed["text"] = Value::Null;
                 listed["cells"] = json!(rows);
             }
-            if let Ok(color) = replica.get(shape, "color")
+            if let Ok(color) = kdm_state.get(shape, "color")
                 && !color.is_null()
             {
                 listed["color"] = color;
@@ -741,52 +743,52 @@ pub fn inspect(replica: &Replica, index: usize) -> Result<Value, String> {
             listed
         })
         .collect();
-    Ok(json!({ "id": number(replica, slide), "index": index, "shapes": listed }))
+    Ok(json!({ "id": number(kdm_state, slide), "index": index, "shapes": listed }))
 }
 
 /// The highest number of the objects of `ty`.
-fn highest(replica: &Replica, ty: &str) -> u64 {
-    replica.objects_of_type(ty).iter().map(|id| number(replica, id)).max().unwrap_or(0)
+fn highest(kdm_state: &KdmState, ty: &str) -> u64 {
+    kdm_state.objects_of_type(ty).iter().map(|id| number(kdm_state, id)).max().unwrap_or(0)
 }
 
 /// A nested deck's next shape number on `slide`.
-fn next_shape(replica: &Replica, slide: &ObjectId) -> u64 {
-    shapes(replica, slide).iter().map(|shape| shape_number(replica, shape)).max().unwrap_or(0) + 1
+fn next_shape(kdm_state: &KdmState, slide: &ObjectId) -> u64 {
+    shapes(kdm_state, slide).iter().map(|shape| shape_number(kdm_state, shape)).max().unwrap_or(0) + 1
 }
 
 /// Numbers what a batch created in a nested deck, as the kit does: a slide one more than the
 /// highest, a shape one more than the highest on its slide (`key` `<slideId>/<n>`), a note one
 /// more than the highest on its slide.
-pub fn number_nested(replica: &mut Replica) -> Result<(), String> {
+pub fn number_nested(kdm_state: &mut KdmState) -> Result<(), String> {
     let mut slide_numbers = Vec::new();
-    let mut next = highest(replica, "Slide");
-    for slide in slides(replica)? {
-        if replica.get(&slide, "number").ok().is_none_or(|value| value.is_null()) {
+    let mut next = highest(kdm_state, "Slide");
+    for slide in slides(kdm_state)? {
+        if kdm_state.get(&slide, "number").ok().is_none_or(|value| value.is_null()) {
             next += 1;
             slide_numbers.push((slide, next));
         }
     }
     let kdm = |error: kition_kdm::KdmError| error.to_string();
     if !slide_numbers.is_empty() {
-        replica
+        kdm_state
             .transact(&Origin::system("number"), |tx| slide_numbers.iter().try_for_each(|(slide, n)| tx.set(slide, "number", json!(n))))
             .map_err(kdm)?;
     }
     let mut keys = Vec::new();
     let mut notes = Vec::new();
-    for slide in slides(replica)? {
-        let id = number(replica, &slide);
-        let mut n = next_shape(replica, &slide);
-        for shape in shapes(replica, &slide) {
-            if key(replica, &shape).is_empty() {
+    for slide in slides(kdm_state)? {
+        let id = number(kdm_state, &slide);
+        let mut n = next_shape(kdm_state, &slide);
+        for shape in shapes(kdm_state, &slide) {
+            if key(kdm_state, &shape).is_empty() {
                 keys.push((shape, format!("{id}/{n}")));
                 n += 1;
             }
         }
-        let held = replica.list(&slide, "notes").unwrap_or_default();
-        let mut n = held.iter().map(|note| number(replica, note)).max().unwrap_or(0) + 1;
+        let held = kdm_state.list(&slide, "notes").unwrap_or_default();
+        let mut n = held.iter().map(|note| number(kdm_state, note)).max().unwrap_or(0) + 1;
         for note in held {
-            if replica.get(&note, "number").ok().is_none_or(|value| value.is_null()) {
+            if kdm_state.get(&note, "number").ok().is_none_or(|value| value.is_null()) {
                 notes.push((note, n));
                 n += 1;
             }
@@ -795,7 +797,7 @@ pub fn number_nested(replica: &mut Replica) -> Result<(), String> {
     if keys.is_empty() && notes.is_empty() {
         return Ok(());
     }
-    replica
+    kdm_state
         .transact(&Origin::system("number"), |tx| {
             for (shape, key) in &keys {
                 tx.set(shape, "key", json!(key))?;
@@ -810,21 +812,21 @@ pub fn number_nested(replica: &mut Replica) -> Result<(), String> {
 
 /// Runs one of the deck's editing commands as `origin`; answers its result. `scope` is
 /// `edit.undo`'s undo scope.
-pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Option<Value>, String> {
+pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Option<Value>, String> {
     let text = |key: &str| params.get(key).and_then(Value::as_str).map(str::to_owned).ok_or_else(|| format!("`{key}` is a string"));
     let kdm = |error: kition_kdm::KdmError| error.to_string();
     match command {
         "shape.text" if *NESTED => {
             // The shape's whole text: its first paragraph holds it, the others go.
-            let (shape, _, _) = shape(replica, &text("id")?)?;
+            let (shape, _, _) = shape(kdm_state, &text("id")?)?;
             let value = text("text")?;
             separators("text", &value)?;
-            if table_cells(replica, &shape).is_some() {
+            if table_cells(kdm_state, &shape).is_some() {
                 return Err("the shape is a table: its text is in its cells".to_owned());
             }
-            let held = paragraphs(replica, &shape);
-            let body = replica.get(&shape, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string));
-            replica
+            let held = paragraphs(kdm_state, &shape);
+            let body = kdm_state.get(&shape, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string));
+            kdm_state
                 .transact(origin, |tx| {
                     let body = match &body {
                         Some(body) => body.clone(),
@@ -851,13 +853,13 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
             Ok(None)
         }
         "shape.paragraph" if *NESTED => {
-            let (shape, _, _) = shape(replica, &text("id")?)?;
+            let (shape, _, _) = shape(kdm_state, &text("id")?)?;
             let value = text("text")?;
             separators("text", &value)?;
             let body =
-                replica.get(&shape, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string)).ok_or("the shape has no text body")?;
-            let at = paragraphs(replica, &shape).len();
-            replica
+                kdm_state.get(&shape, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string)).ok_or("the shape has no text body")?;
+            let at = paragraphs(kdm_state, &shape).len();
+            kdm_state
                 .transact(origin, |tx| {
                     let paragraph = tx.create("Paragraph", Map::from_iter([("text".to_owned(), json!(value))]))?;
                     tx.list_insert(&body, "paragraphs", at, &paragraph)
@@ -866,21 +868,21 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
             Ok(None)
         }
         "shape.text" | "shape.color" | "shape.shade" => {
-            let (shape, _, _) = shape(replica, &text("id")?)?;
+            let (shape, _, _) = shape(kdm_state, &text("id")?)?;
             let (field, value) = match command {
                 "shape.text" => ("text", text("text")?),
                 "shape.color" => ("color", text("color")?),
                 _ => ("color", text("shade")?),
             };
             separators(field, &value)?;
-            replica.transact(origin, |tx| tx.set(&shape, field, json!(value))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&shape, field, json!(value))).map_err(kdm)?;
             Ok(None)
         }
         "shape.delete" => {
-            let (shape, slide, index) = shape(replica, &text("id")?)?;
-            let body = if *NESTED { replica.get(&shape, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string)) } else { None };
-            let held = if *NESTED { paragraphs(replica, &shape) } else { Vec::new() };
-            replica
+            let (shape, slide, index) = shape(kdm_state, &text("id")?)?;
+            let body = if *NESTED { kdm_state.get(&shape, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string)) } else { None };
+            let held = if *NESTED { paragraphs(kdm_state, &shape) } else { Vec::new() };
+            kdm_state
                 .transact(origin, |tx| {
                     tx.list_remove(&slide, "shapes", index)?;
                     tx.delete(&shape)?;
@@ -902,29 +904,30 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
                 return Err("`ids` (or `id`) names the shapes to delete".to_owned());
             }
             for id in given {
-                edit(replica, "shape.delete", &Map::from_iter([("id".to_owned(), json!(id))]), origin)?;
+                edit(kdm_state, "shape.delete", &Map::from_iter([("id".to_owned(), json!(id))]), origin)?;
             }
             Ok(None)
         }
         "shape.connect" if *NESTED => {
             // A connector (`id`) joins the shapes `from` and `to`: its `look` names them by their
             // object ids, as a real slide kit's connectors do.
-            let (connector, _, _) = shape(replica, &text("id")?)?;
-            let (from, _, _) = shape(replica, &text("from")?)?;
-            let (to, _, _) = shape(replica, &text("to")?)?;
+            let (connector, _, _) = shape(kdm_state, &text("id")?)?;
+            let (from, _, _) = shape(kdm_state, &text("from")?)?;
+            let (to, _, _) = shape(kdm_state, &text("to")?)?;
             let look = json!({ "kind": { "start": from.as_str(), "end": to.as_str() } });
-            replica.transact(origin, |tx| tx.set(&connector, "look", look)).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&connector, "look", look)).map_err(kdm)?;
             Ok(None)
         }
         "shape.move" => {
-            let (shape, from, index) = shape(replica, &text("id")?)?;
+            let (shape, from, index) = shape(kdm_state, &text("id")?)?;
             let to = params.get("slideId").and_then(Value::as_u64).ok_or("`slideId` is the number of the slide to move it to")?;
             let to_number = to;
-            let to = slide_index(replica, to).and_then(|at| slides(replica).ok()?.get(at).cloned()).ok_or_else(|| format!("no slide has id {to}"))?;
-            let end = shapes(replica, &to).len() - usize::from(to == from);
+            let to =
+                slide_index(kdm_state, to).and_then(|at| slides(kdm_state).ok()?.get(at).cloned()).ok_or_else(|| format!("no slide has id {to}"))?;
+            let end = shapes(kdm_state, &to).len() - usize::from(to == from);
             // A nested deck's shape is numbered on its slide: on another, it is given a new number.
-            let key = (*NESTED && to != from).then(|| format!("{to_number}/{}", next_shape(replica, &to)));
-            replica
+            let key = (*NESTED && to != from).then(|| format!("{to_number}/{}", next_shape(kdm_state, &to)));
+            kdm_state
                 .transact(origin, |tx| {
                     tx.list_remove(&from, "shapes", index)?;
                     tx.list_insert(&to, "shapes", end, &shape)?;
@@ -938,12 +941,12 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
         }
         "slide.insert" => {
             let at = params.get("index").and_then(Value::as_u64).ok_or("`index` is where the new slide goes, counted from 0")? as usize;
-            if at > count(replica) {
-                return Err(format!("index {at} is past the end of the deck ({} slides)", count(replica)));
+            if at > count(kdm_state) {
+                return Err(format!("index {at} is past the end of the deck ({} slides)", count(kdm_state)));
             }
-            let root = root(replica)?;
-            let next = highest(replica, "Slide") + 1;
-            replica
+            let root = root(kdm_state)?;
+            let next = highest(kdm_state, "Slide") + 1;
+            kdm_state
                 .transact(origin, |tx| {
                     let slide = tx.create("Slide", Map::from_iter([("number".to_owned(), json!(next))]))?;
                     tx.list_insert(&root, "slides", at, &slide)
@@ -956,7 +959,7 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
                 Some(scope) => UndoScope::parse(scope).ok_or("`scope` is person or agent")?,
                 None => UndoScope::of(origin.kind).unwrap_or(UndoScope::Person),
             };
-            let done = if command == "edit.undo" { replica.undo_in(scope) } else { replica.redo_in(scope) }.map_err(kdm)?.is_done();
+            let done = if command == "edit.undo" { kdm_state.undo_in(scope) } else { kdm_state.redo_in(scope) }.map_err(kdm)?.is_done();
             if !done {
                 return Err(format!("nothing to {}", if command == "edit.undo" { "undo" } else { "redo" }));
             }

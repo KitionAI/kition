@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 
 use kition_kdm::batch::{self, BatchError, BatchErrorCode, BatchTarget};
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, Tx, Version};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, Tx, Version};
 
 use kition_kit_process_protocol::framing::{self, write_frame_async};
 
@@ -121,42 +121,42 @@ const GRID_SCHEMA: &str = r#"{
 /// in for a kit without one (every `model.*` request is not found).
 static MODEL: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_SCHEMA").map_or(true, |value| value.trim() != "none"));
 
-/// Opt-in replica transport for draft review tests. `export` deliberately refuses `model.open`
+/// Opt-in KDM state transport for draft review tests. `export` deliberately refuses `model.open`
 /// so the host keeps a file draft; `full` also opens snapshots. The default still exercises a
-/// kit without replica transport.
-static REPLICA: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_REPLICA").unwrap_or_default());
+/// kit without KDM state transport.
+static KDM_STATE: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_KDM_STATE").unwrap_or_default());
 
-/// `KITION_KIT_MOCK_FILE_REPLICA=1`: the file keeps the document's replica (as the board, table,
-/// layout, design and scene kits do): the text, [`REPLICA_MARK`], then the replica's content in
+/// `KITION_KIT_MOCK_FILE_KDM_STATE=1`: the file keeps the document's KDM state (as the board, table,
+/// layout, design and scene kits do): the text, [`KDM_STATE_MARK`], then the KDM state's content in
 /// base64. A document opens from it, keeping its docId and object ids, and a save writes it again.
 /// The kit then serves `file.identity` and `file.fork` (feature `file.identity`) and
 /// `model.export` and `model.import`; without it, it declares neither and answers both "method not
 /// found", as a kit that has not declared the feature does.
-static FILE_REPLICA: LazyLock<bool> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_FILE_REPLICA").is_some_and(|value| value == "1"));
+static FILE_KDM_STATE: LazyLock<bool> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_FILE_KDM_STATE").is_some_and(|value| value == "1"));
 
-/// Where a [`FILE_REPLICA`] file's replica starts.
-const REPLICA_MARK: &str = "\n%%kition-mock-replica%%\n";
+/// Where a [`FILE_KDM_STATE`] file's KDM state starts.
+const KDM_STATE_MARK: &str = "\n%%kition-mock-kdm-state%%\n";
 
-/// A file's text and the replica it embeds, when [`FILE_REPLICA`] and it has one.
-fn split_file(text: String) -> Result<(String, Option<Replica>), RpcError> {
-    if !*FILE_REPLICA {
+/// A file's text and the KDM state it embeds, when [`FILE_KDM_STATE`] and it has one.
+fn split_file(text: String) -> Result<(String, Option<KdmState>), RpcError> {
+    if !*FILE_KDM_STATE {
         return Ok((text, None));
     }
-    let Some((body, replica)) = text.split_once(REPLICA_MARK) else { return Ok((text, None)) };
-    let damaged = |detail: String| RpcError::kit_detail(ErrorReason::UnsupportedFormat, format!("the file's replica is damaged: {detail}"));
-    let bytes = base64::decode(replica.trim()).ok_or_else(|| damaged("not base64".to_owned()))?;
+    let Some((body, kdm_state)) = text.split_once(KDM_STATE_MARK) else { return Ok((text, None)) };
+    let damaged = |detail: String| RpcError::kit_detail(ErrorReason::UnsupportedFormat, format!("the file's KDM state is damaged: {detail}"));
+    let bytes = base64::decode(kdm_state.trim()).ok_or_else(|| damaged("not base64".to_owned()))?;
     let schema = Arc::new(Schema::parse(schema_text()).map_err(|error| RpcError::internal(error.to_string()))?);
-    let replica = Replica::load(schema, &bytes, ActorId::random()).map_err(|error| damaged(error.to_string()))?;
-    Ok((body.to_owned(), Some(replica)))
+    let kdm_state = KdmState::load(schema, &bytes, ActorId::random()).map_err(|error| damaged(error.to_string()))?;
+    Ok((body.to_owned(), Some(kdm_state)))
 }
 
-/// The file of `text` with `replica` embedded, or the text alone.
-fn joined_file(text: &str, replica: Option<&Replica>) -> Result<String, RpcError> {
-    match replica {
+/// The file of `text` with `kdm_state` embedded, or the text alone.
+fn joined_file(text: &str, kdm_state: Option<&KdmState>) -> Result<String, RpcError> {
+    match kdm_state {
         None => Ok(text.to_owned()),
-        Some(replica) => {
-            let content = replica.content_snapshot().map_err(|error| RpcError::internal(error.to_string()))?;
-            Ok(format!("{text}{REPLICA_MARK}{}", base64::encode(&content)))
+        Some(kdm_state) => {
+            let content = kdm_state.content_snapshot().map_err(|error| RpcError::internal(error.to_string()))?;
+            Ok(format!("{text}{KDM_STATE_MARK}{}", base64::encode(&content)))
         }
     }
 }
@@ -353,9 +353,13 @@ struct Document {
     text: String,
     history: Vec<String>,
     dirty: bool,
+    /// The text the file holds as last read or written: an undo back to it leaves the document
+    /// clean, as a kit that compares with its saved state does. `None` for a document no file
+    /// holds yet.
+    saved: Option<String>,
     read_only: bool,
     /// The document's object model, made on the first `model.*` request from its text.
-    model: Option<Replica>,
+    model: Option<KdmState>,
     /// The current slide (counted from 0) when documents have slides ([`SLIDES`]): what
     /// `shape.text` edits. Not part of the document: no undo step, and saved only by a kit that
     /// writes its editor state into its file ([`STATE_IN_FILE`]).
@@ -374,16 +378,16 @@ struct Document {
     grid_view: Value,
 }
 
-/// A document's replica as a batch runs on it: no commands, and no writes when read-only.
+/// A document's KDM state as a batch runs on it: no commands, and no writes when read-only.
 struct MockTarget<'a> {
-    replica: &'a mut Replica,
+    kdm_state: &'a mut KdmState,
     read_only: bool,
 }
 
 impl BatchTarget for MockTarget<'_> {
     fn projected_objects(&mut self) -> Result<Vec<kition_kdm::projection::ProjectedObject>, BatchError> {
         if *crate::projected::PROJECTED {
-            crate::projected::objects(self.replica).map_err(|error| BatchError::new(BatchErrorCode::InvalidValue, None, error))
+            crate::projected::objects(self.kdm_state).map_err(|error| BatchError::new(BatchErrorCode::InvalidValue, None, error))
         } else {
             Ok(Vec::new())
         }
@@ -397,7 +401,7 @@ impl BatchTarget for MockTarget<'_> {
                 .filter_map(|id| id.as_str().map(str::to_owned).or_else(|| id.as_u64().map(|id| id.to_string())))
                 .collect::<Vec<_>>();
             return tracks::edit(
-                self.replica,
+                self.kdm_state,
                 id,
                 &params.as_object().cloned().unwrap_or_default(),
                 origin,
@@ -417,15 +421,15 @@ impl BatchTarget for MockTarget<'_> {
             (path=="data.v").then(||serde_json::from_value(json!({"minimum":0,"maximum":if object["fields"]["data"]["kind"]=="percent" {1} else {10},"multipleOf":if object["fields"]["data"]["kind"]=="percent" {0.1} else {1.0}})).unwrap())
         }) as batch::ValueLimits)
     }
-    fn replica(&mut self) -> Result<&Replica, BatchError> {
-        Ok(self.replica)
+    fn kdm_state(&mut self) -> Result<&KdmState, BatchError> {
+        Ok(self.kdm_state)
     }
 
     /// As a kit with tool ids does, numbers what the transaction created (OM9). A deck refuses
     /// a shape's text or colour that its file could not hold ([`deck::separators`]).
     fn transact(&mut self, origin: &Origin, write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), BatchError>) -> Result<(), BatchError> {
-        let before_layers = self.replica.objects_of_type("Layer").len();
-        batch::transact_replica(self.replica, origin, &mut |tx| {
+        let before_layers = self.kdm_state.objects_of_type("Layer").len();
+        batch::transact_kdm_state(self.kdm_state, origin, &mut |tx| {
             write(tx)?;
             if *crate::structure::STRUCTURE {
                 crate::structure::settle(tx).map_err(|error| BatchError::new(BatchErrorCode::InvalidValue, None, error.to_string()))?;
@@ -459,9 +463,9 @@ impl BatchTarget for MockTarget<'_> {
             Ok(())
         })?;
         if *DECK && *deck::NESTED {
-            deck::number_nested(self.replica).map_err(|message| BatchError::new(BatchErrorCode::InvalidValue, None, message))?;
-        } else if self.replica.schema().has_tool_ids() {
-            kition_kdm::testing::number_tool_ids(self.replica)
+            deck::number_nested(self.kdm_state).map_err(|message| BatchError::new(BatchErrorCode::InvalidValue, None, message))?;
+        } else if self.kdm_state.schema().has_tool_ids() {
+            kition_kdm::testing::number_tool_ids(self.kdm_state)
                 .map_err(|error| BatchError::new(BatchErrorCode::InvalidValue, None, error.to_string()))?;
         }
         Ok(())
@@ -472,29 +476,29 @@ impl BatchTarget for MockTarget<'_> {
             return Err(format!("`{id}` cannot run inside a batch of this kit"));
         }
         if *crate::order::ORDER && !*crate::matrix::MATRIX {
-            return crate::order::edit(self.replica, id, &params.as_object().cloned().unwrap_or_default(), origin)
+            return crate::order::edit(self.kdm_state, id, &params.as_object().cloned().unwrap_or_default(), origin)
                 .map(|edited| edited.result.unwrap_or(Value::Null));
         }
         if *crate::matrix::MATRIX {
-            return crate::matrix::edit(self.replica, id, &params.as_object().cloned().unwrap_or_default(), origin)
+            return crate::matrix::edit(self.kdm_state, id, &params.as_object().cloned().unwrap_or_default(), origin)
                 .map(|edited| edited.result.unwrap_or(Value::Null));
         }
         if *TRACKS {
             let given = params.as_object().cloned().unwrap_or_default();
-            return tracks::edit(self.replica, id, &given, origin, 0.0, &[], 0).map(|edited| edited.result.unwrap_or(Value::Null));
+            return tracks::edit(self.kdm_state, id, &given, origin, 0.0, &[], 0).map(|edited| edited.result.unwrap_or(Value::Null));
         }
         if *DECK {
             // A deck's editing commands, as a real kit runs its commands inside a batch.
             let given = params.as_object().cloned().unwrap_or_default();
-            return deck::edit(self.replica, id, &given, origin).map(|result| result.unwrap_or(Value::Null));
+            return deck::edit(self.kdm_state, id, &given, origin).map(|result| result.unwrap_or(Value::Null));
         }
-        let root = batch::root_id(self.replica).ok_or("no root")?;
+        let root = batch::root_id(self.kdm_state).ok_or("no root")?;
         let appended = match id {
             "text.append" => params.get("text").and_then(Value::as_str).ok_or("`text.append` takes `text`, a string")?.to_owned(),
             "text.clear" => String::new(),
             other => return Err(format!("unknown command `{other}`")),
         };
-        self.replica
+        self.kdm_state
             .transact(origin, |tx| {
                 let length = tx.text_len(&root, "text")?;
                 if id == "text.clear" && length > 0 {
@@ -526,7 +530,7 @@ fn model_error(error: &BatchError) -> RpcError {
 
 impl Document {
     /// The object model, current with the text (a command may have changed it since).
-    fn model(&mut self) -> Result<&mut Replica, RpcError> {
+    fn model(&mut self) -> Result<&mut KdmState, RpcError> {
         let internal = |error: kition_kdm::KdmError| RpcError::internal(error.to_string());
         if *TRACKS {
             if self.model.is_none() {
@@ -543,18 +547,18 @@ impl Document {
         if self.model.is_none() {
             let schema = Arc::new(Schema::parse(schema_text()).map_err(internal)?);
             let text = self.text.clone();
-            let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+            let (kdm_state, ()) = KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
                 let root = tx.create("Note", Map::new())?;
                 tx.text_insert(&root, "text", 0, &text)
             })
             .map_err(internal)?;
-            self.model = Some(replica);
+            self.model = Some(kdm_state);
         }
-        let replica = self.model.as_mut().ok_or_else(|| RpcError::internal("no model"))?;
-        let root = batch::root_id(replica).ok_or_else(|| RpcError::internal("no root"))?;
-        if replica.text(&root, "text").map_err(internal)? != self.text {
+        let kdm_state = self.model.as_mut().ok_or_else(|| RpcError::internal("no model"))?;
+        let root = batch::root_id(kdm_state).ok_or_else(|| RpcError::internal("no root"))?;
+        if kdm_state.text(&root, "text").map_err(internal)? != self.text {
             let text = self.text.clone();
-            replica
+            kdm_state
                 .transact(&Origin::system("text"), |tx| {
                     let length = tx.text_len(&root, "text")?;
                     if length > 0 {
@@ -564,15 +568,15 @@ impl Document {
                 })
                 .map_err(internal)?;
         }
-        Ok(replica)
+        Ok(kdm_state)
     }
 
     fn live_grid(&mut self, method: &str, params: &Value) -> Handled {
         let invalid = |e: kition_kdm::KdmError| RpcError::invalid_params(e.to_string());
         if method == "model.liveExport" {
-            let replica = self.model()?;
+            let kdm_state = self.model()?;
             let bytes = kition_kdm::live_port::LiveRequest::Export
-                .through(|key| replica.export_changes(&Version::decode(key)?), |s| kition_kdm::KdmError::Encoding(s.into()))
+                .through(|key| kdm_state.export_changes(&Version::decode(key)?), |s| kition_kdm::KdmError::Encoding(s.into()))
                 .map_err(invalid)?;
             let mut batch = json!({"changes":base64::encode(&bytes)});
             if !bytes.is_empty() {
@@ -599,10 +603,10 @@ impl Document {
                     movement.validate().map_err(RpcError::invalid_params)?;
                 }
                 let next_view = grid_moves::moved_editor_state(&self.grid_view, &moves).map_err(RpcError::invalid_params)?;
-                let replica = self.model()?;
-                replica.receive_live(seq, &changes).map_err(invalid)?;
-                let root = replica.root_id().ok_or_else(|| RpcError::internal("missing grid"))?;
-                self.text = replica.text(&root, "text").map_err(invalid)?;
+                let kdm_state = self.model()?;
+                kdm_state.receive_live(seq, &changes).map_err(invalid)?;
+                let root = kdm_state.root_id().ok_or_else(|| RpcError::internal("missing grid"))?;
+                self.text = kdm_state.text(&root, "text").map_err(invalid)?;
                 self.grid_view = next_view;
             } else {
                 self.model()?.accept_live(seq, &changes).map_err(invalid)?;
@@ -615,20 +619,20 @@ impl Document {
     fn batch(&mut self, request: &Value) -> Result<(bool, Value), RpcError> {
         let read_only = self.read_only;
         let before = self.text.clone();
-        let replica = self.model()?;
+        let kdm_state = self.model()?;
         // A deck's text as the model writes it: a file another program wrote in another form
         // (comments, line endings) is not changed by a batch that changes nothing, a read.
         // A batch of no operations (a read) writes nothing: the deck's text is not written twice
         // for it, which on a deck of thousands of slides would cost more than the read.
         let reads_only = request["ops"].as_array().is_none_or(Vec::is_empty);
-        let text_of = |replica: &Replica| if *TRACKS { tracks::text_of(replica) } else { deck::text_of(replica) };
-        let written = if (*DECK || *TRACKS) && !reads_only { text_of(replica) } else { String::new() };
-        let answer = batch::run(&mut MockTarget { replica, read_only }, request);
+        let text_of = |kdm_state: &KdmState| if *TRACKS { tracks::text_of(kdm_state) } else { deck::text_of(kdm_state) };
+        let written = if (*DECK || *TRACKS) && !reads_only { text_of(kdm_state) } else { String::new() };
+        let answer = batch::run(&mut MockTarget { kdm_state, read_only }, request);
         if *DECK || *TRACKS {
             if reads_only {
                 return answer.map(|answer| (false, answer)).map_err(|error| model_error(&error));
             }
-            let text = text_of(replica);
+            let text = text_of(kdm_state);
             let writes = text != written;
             if writes {
                 self.history.push(before);
@@ -637,8 +641,8 @@ impl Document {
             }
             return answer.map(|answer| (writes, answer)).map_err(|error| model_error(&error));
         }
-        let root: ObjectId = batch::root_id(replica).ok_or_else(|| RpcError::internal("no root"))?;
-        let text = replica.text(&root, "text").map_err(|error| RpcError::internal(error.to_string()))?;
+        let root: ObjectId = batch::root_id(kdm_state).ok_or_else(|| RpcError::internal("no root"))?;
+        let text = kdm_state.text(&root, "text").map_err(|error| RpcError::internal(error.to_string()))?;
         // A failed batch keeps the runs and commands before the failing operation, as the
         // object model says (KitObjectModel OM4): only a successful one is sure to change.
         let writes = if answer.is_ok() { request["ops"].as_array().is_some_and(|ops| !ops.is_empty()) } else { text != before };
@@ -910,7 +914,7 @@ impl Kit {
             capabilities: Capabilities {
                 surfaces: vec![Surface::Headless],
                 formats: Formats { open: vec![FORMAT.to_owned()], save: vec![FORMAT.to_owned()], export: vec![FORMAT.to_owned()] },
-                features: match (*MODEL, *FILE_REPLICA) {
+                features: match (*MODEL, *FILE_KDM_STATE) {
                     (true, true) => {
                         vec!["view.describe".to_owned(), "model.describe".to_owned(), "model.batch".to_owned(), "file.identity".to_owned()]
                     }
@@ -1060,57 +1064,57 @@ impl Kit {
                 }
                 Ok(json!({ "diagnostics": diagnostics }))
             }
-            "file.identity" if *FILE_REPLICA => {
+            "file.identity" if *FILE_KDM_STATE => {
                 let params: DocumentIdentityParams = parse(params)?;
                 let (text, _) = self.read_file(&params.file)?;
                 let (_, embedded) = split_file(text)?;
-                to_value(DocumentIdentityResult { doc_id: embedded.map(|replica| replica.doc_id().to_string()) })
+                to_value(DocumentIdentityResult { doc_id: embedded.map(|kdm_state| kdm_state.doc_id().to_string()) })
             }
-            "file.fork" if *FILE_REPLICA => self.fork(parse(params)?),
+            "file.fork" if *FILE_KDM_STATE => self.fork(parse(params)?),
             method if method.starts_with("model.") && !*MODEL => Err(RpcError::method_not_found(method)),
             "model.liveStart" | "model.liveExport" | "model.liveReceive" | "model.liveAccept" if schema_text() == GRID_SCHEMA => {
                 let id = document_param(&params)?;
                 self.with_document(&id, |document| document.live_grid(method, &params))
             }
-            "model.import" if *FILE_REPLICA => {
+            "model.import" if *FILE_KDM_STATE => {
                 let id = document_param(&params)?;
                 let changes = params["changes"].as_str().and_then(base64::decode).ok_or_else(|| RpcError::invalid_params("changes is base64 KDM"))?;
                 self.with_document(&id, |document| {
-                    let replica = document.model()?;
-                    replica.import_changes(&changes).map_err(|error| RpcError::kit_detail(ErrorReason::InvalidParams, error.to_string()))?;
-                    let root = batch::root_id(replica).ok_or_else(|| RpcError::internal("no root"))?;
-                    document.text = replica.text(&root, "text").map_err(|error| RpcError::internal(error.to_string()))?;
+                    let kdm_state = document.model()?;
+                    kdm_state.import_changes(&changes).map_err(|error| RpcError::kit_detail(ErrorReason::InvalidParams, error.to_string()))?;
+                    let root = batch::root_id(kdm_state).ok_or_else(|| RpcError::internal("no root"))?;
+                    document.text = kdm_state.text(&root, "text").map_err(|error| RpcError::internal(error.to_string()))?;
                     Ok(json!({}))
                 })
             }
-            "model.export" if *FILE_REPLICA || matches!(REPLICA.as_str(), "full" | "export") => {
+            "model.export" if *FILE_KDM_STATE || matches!(KDM_STATE.as_str(), "full" | "export") => {
                 let id = document_param(&params)?;
-                // A file that keeps its replica answers as a kit on the change exchange does
-                // (`with_replica_port`): the replica's changes since `since`, every change without
+                // A file that keeps its KDM state answers as a kit on the change exchange does
+                // (`with_kdm_state_port`): the KDM state's changes since `since`, every change without
                 // one. The other modes answer a snapshot.
                 let since = match params["since"].as_str() {
-                    Some(since) if *FILE_REPLICA => base64::decode(since)
+                    Some(since) if *FILE_KDM_STATE => base64::decode(since)
                         .and_then(|bytes| kition_kdm::Version::decode(&bytes).ok())
                         .ok_or_else(|| RpcError::invalid_params("`since` is a base64 version, as `model.version` answers it"))?,
                     _ => kition_kdm::Version::empty(),
                 };
                 self.with_document(&id, |document| {
-                    let replica = document.model()?;
-                    let bytes = if *FILE_REPLICA { replica.export_changes(&since) } else { replica.snapshot() };
+                    let kdm_state = document.model()?;
+                    let bytes = if *FILE_KDM_STATE { kdm_state.export_changes(&since) } else { kdm_state.snapshot() };
                     Ok(json!({ "changes": base64::encode(&bytes.map_err(|error| RpcError::internal(error.to_string()))?) }))
                 })
             }
-            "model.open" if REPLICA.as_str() == "full" => {
+            "model.open" if KDM_STATE.as_str() == "full" => {
                 let bytes = params["snapshot"].as_str().and_then(base64::decode).ok_or_else(|| RpcError::invalid_params("snapshot is base64 KDM"))?;
                 let schema = Arc::new(Schema::parse(schema_text()).map_err(|error| RpcError::internal(error.to_string()))?);
-                let replica = Replica::load(schema, &bytes, ActorId::random()).map_err(|error| RpcError::internal(error.to_string()))?;
+                let kdm_state = KdmState::load(schema, &bytes, ActorId::random()).map_err(|error| RpcError::internal(error.to_string()))?;
                 let text = if *TRACKS {
-                    tracks::text_of(&replica)
+                    tracks::text_of(&kdm_state)
                 } else if *DECK {
-                    deck::text_of(&replica)
+                    deck::text_of(&kdm_state)
                 } else {
-                    let root = batch::root_id(&replica).ok_or_else(|| RpcError::internal("no root"))?;
-                    replica.text(&root, "text").map_err(|error| RpcError::internal(error.to_string()))?
+                    let root = batch::root_id(&kdm_state).ok_or_else(|| RpcError::internal("no root"))?;
+                    kdm_state.text(&root, "text").map_err(|error| RpcError::internal(error.to_string()))?
                 };
                 let mut state = self.state();
                 state.next_document += 1;
@@ -1123,8 +1127,9 @@ impl Kit {
                     text,
                     history: Vec::new(),
                     dirty: false,
+                    saved: None,
                     read_only: false,
-                    model: Some(replica),
+                    model: Some(kdm_state),
                     current: 0,
                     selection: Vec::new(),
                     playhead: 0.0,
@@ -1135,7 +1140,7 @@ impl Kit {
                 state.documents.push(document);
                 Ok(answer)
             }
-            "model.save" if REPLICA.as_str() == "full" => {
+            "model.save" if KDM_STATE.as_str() == "full" => {
                 let id = document_param(&params)?;
                 self.with_document(&id, |document| Ok(json!({ "data": base64::encode(document.text.as_bytes()) })))
             }
@@ -1151,10 +1156,10 @@ impl Kit {
                     .and_then(|bytes| kition_kdm::Version::decode(&bytes).ok())
                     .ok_or_else(|| RpcError::invalid_params("`since` is a base64 version, as `model.version` answers it"))?;
                 self.with_document(&id, |document| {
-                    let replica = document.model()?;
-                    let version = base64::encode(&replica.version().encode());
-                    Ok(match replica.changes_since(&since) {
-                        Ok(changes) => json!({ "changes": changes.to_recorded_json(replica.schema()), "version": version }),
+                    let kdm_state = document.model()?;
+                    let version = base64::encode(&kdm_state.version().encode());
+                    Ok(match kdm_state.changes_since(&since) {
+                        Ok(changes) => json!({ "changes": changes.to_recorded_json(kdm_state.schema()), "version": version }),
                         Err(error) => json!({ "changes": null, "unavailable": error.to_string(), "version": version }),
                     })
                 })
@@ -1166,9 +1171,9 @@ impl Kit {
                     if *crate::raster::RASTER {
                         described["blobBytes"] = json!(true);
                     }
-                    // Replica fixtures retain their real schema identity (`kit.mock`) even
+                    // KDM state fixtures retain their real schema identity (`kit.mock`) even
                     // when the executable stands in for a differently named manifest.
-                    if REPLICA.is_empty() {
+                    if KDM_STATE.is_empty() {
                         described["kit"] = json!(IDENTITY.0);
                     }
                     described["commands"] = json!(["text.append", "text.clear", "edit.undo"]);
@@ -1202,15 +1207,48 @@ impl Kit {
                 let id = document_param(&params)?;
                 if matches!(params["command"].as_str(), Some("edit.undo" | "edit.redo")) {
                     return self.with_document(&id, |document| {
-                        let replica = document.model()?;
+                        let kdm_state = document.model()?;
                         let scope = params["params"]["scope"].as_str().and_then(kition_kdm::UndoScope::parse).unwrap_or(kition_kdm::UndoScope::Agent);
-                        let touches = if params["command"] == "edit.undo" { replica.undo_touches_in(scope) } else { replica.redo_touches_in(scope) };
-                        let ids = kition_kdm::tool_ids::ToolIds::of_replica(replica);
+                        let touches =
+                            if params["command"] == "edit.undo" { kdm_state.undo_touches_in(scope) } else { kdm_state.redo_touches_in(scope) };
+                        let ids = kition_kdm::tool_ids::ToolIds::of_kdm_state(kdm_state);
                         Ok(json!({"objects":[],"premises":touches.into_iter().map(|touch| {
                             let mut premise = json!({"id":ids.show(&ObjectId::from_string(touch.id))});
                             if let Some(fields) = touch.fields { premise["fields"] = json!(fields); }
                             premise
                         }).collect::<Vec<_>>()}))
+                    });
+                }
+                // A kit that states its premise by the shape's bare number, where the schema gives
+                // shapes the tool-id prefix `shape:` (the silent loss of protection the guard
+                // refuses as the kit's fault).
+                // `=layer`: by `layer:<n>`, a prefix no type of the schema has.
+                if let Ok(form) = std::env::var("KITION_KIT_MOCK_BARE_PREMISE")
+                    && params["command"] == "shape.text"
+                {
+                    let mut named = Vec::new();
+                    for value in
+                        params["on"].as_array().into_iter().flatten().chain(params["params"].as_object().into_iter().flat_map(|given| given.values()))
+                    {
+                        for text in value.as_str().into_iter().chain(value.as_array().into_iter().flatten().filter_map(Value::as_str)) {
+                            if let Some(number) = text.strip_prefix("shape:") {
+                                let id = if form.trim() == "layer" { format!("layer:{number}") } else { number.to_owned() };
+                                named.push(json!({ "id": id, "fields": ["text"] }));
+                            }
+                        }
+                    }
+                    return Ok(json!({ "objects": [], "premises": named }));
+                }
+                // `KITION_KIT_MOCK_MEDIA_PREMISE=1`: a shape's colour rests on the shape and on the
+                // deck's media (`media`), as a picture command rests on the picture's file, which
+                // the root holds without a tool id.
+                if std::env::var("KITION_KIT_MOCK_MEDIA_PREMISE").is_ok_and(|value| value.trim() == "1") && params["command"] == "shape.color" {
+                    let shape = params["on"].get(0).or_else(|| params["params"].get("id")).cloned().unwrap_or(Value::Null);
+                    return self.with_document(&id, |document| {
+                        let kdm_state = document.model()?;
+                        let root = kdm_state.root_id().ok_or_else(|| RpcError::internal("no root"))?;
+                        let ids = kition_kdm::tool_ids::ToolIds::of_kdm_state(kdm_state);
+                        Ok(json!({ "objects": [], "premises": [{ "id": shape, "fields": ["color"] }, { "id": ids.show(&root), "fields": ["media"] }] }))
                     });
                 }
                 if params["command"] != "slide.insert" {
@@ -1220,6 +1258,18 @@ impl Kit {
                 self.with_document(&id, |document| {
                     let root = document.model()?.objects_of_type("Deck").into_iter().next().ok_or_else(|| RpcError::internal("no root"))?;
                     Ok(json!({ "objects": [], "within": [{ "parent": root.as_str(), "field": "slides", "from": index, "to": index }] }))
+                })
+            }
+            // The text commands write the document's text from what it holds now: they rest on
+            // the document being there and on nothing it holds (a premise on no field), as a kit
+            // states for a write that names no object.
+            "context.under" if !*TRACKS && !*DECK && matches!(params["command"].as_str(), Some("text.append" | "text.insert" | "text.clear")) => {
+                let id = document_param(&params)?;
+                self.with_document(&id, |document| {
+                    let kdm_state = document.model()?;
+                    let root = kdm_state.root_id().ok_or_else(|| RpcError::internal("no root"))?;
+                    let ids = kition_kdm::tool_ids::ToolIds::of_kdm_state(kdm_state);
+                    Ok(json!({ "objects": [], "premises": [{ "id": ids.show(&root), "fields": [] }] }))
                 })
             }
             // A scene's places in space: whether the objects others changed were under
@@ -1290,9 +1340,9 @@ impl Kit {
             "model.readBlob" if *crate::raster::RASTER => {
                 let id = document_param(&params)?;
                 self.with_document(&id,|document|{
-                    let replica=document.model()?;
-                    if params["hash"]!=crate::raster::hash(replica) {return Ok(json!({"available":false,"reason":"missing"}));}
-                    let mut bytes=crate::raster::pixels(replica);
+                    let kdm_state=document.model()?;
+                    if params["hash"]!=crate::raster::hash(kdm_state) {return Ok(json!({"available":false,"reason":"missing"}));}
+                    let mut bytes=crate::raster::pixels(kdm_state);
                     if std::env::var_os("KITION_KIT_MOCK_CORRUPT_BLOB").is_some() && let Some(first)=bytes.first_mut() { *first^=1; }
                     let offset=params["offset"].as_u64().unwrap_or(0) as usize;
                     let length=params["length"].as_u64().unwrap_or(0) as usize;
@@ -1415,6 +1465,7 @@ impl Kit {
             version,
             conflict: false,
             dirty: created,
+            saved: (!created).then(|| text.clone()),
             text,
             history: Vec::new(),
             read_only: params.read_only == Some(true),
@@ -1433,7 +1484,7 @@ impl Kit {
     }
 
     /// `file.fork`: the file of `params.file` as a new document, written to `params.target`. Its
-    /// embedded replica is replaced by a copy under a new docId (no history: KDM
+    /// embedded KDM state is replaced by a copy under a new docId (no history: KDM
     /// `copy_as_new_document`); a file without one is written unchanged and has no identity.
     fn fork(&self, params: DocumentForkParams) -> Handled {
         let (text, _) = self.read_file(&params.file)?;
@@ -1457,13 +1508,16 @@ impl Kit {
     fn save(&self, document_id: &str, target: Option<String>, step: &mut Step) -> Handled {
         // A failed save of the document's own file is a conflict (saving elsewhere is not).
         let own_file = target.is_none();
-        let (text, current, handle, name, expected, replica) = self.with_document(document_id, |document| {
+        let (text, current, handle, name, expected, kdm_state) = self.with_document(document_id, |document| {
             if document.read_only && target.is_none() {
                 return Err(RpcError::kit_detail(ErrorReason::IoError, "the document is read-only"));
             }
-            let replica =
-                if *FILE_REPLICA { Some(document.model()?.content_snapshot().map_err(|error| RpcError::internal(error.to_string()))?) } else { None };
-            Ok((document.text.clone(), document.current, document.file.clone(), document.name.clone(), document.version.clone(), replica))
+            let kdm_state = if *FILE_KDM_STATE {
+                Some(document.model()?.content_snapshot().map_err(|error| RpcError::internal(error.to_string()))?)
+            } else {
+                None
+            };
+            Ok((document.text.clone(), document.current, document.file.clone(), document.name.clone(), document.version.clone(), kdm_state))
         })?;
         let (handle, name, expected) = match target {
             Some(target) => {
@@ -1473,8 +1527,8 @@ impl Kit {
             None => (handle, name, expected),
         };
         let mut contents = file_text(&text, current);
-        if let Some(snapshot) = &replica {
-            contents = format!("{contents}{REPLICA_MARK}{}", base64::encode(snapshot));
+        if let Some(snapshot) = &kdm_state {
+            contents = format!("{contents}{KDM_STATE_MARK}{}", base64::encode(snapshot));
         }
         let version = match self.write_file(&handle, &contents, expected) {
             Ok(version) => version,
@@ -1494,6 +1548,7 @@ impl Kit {
             document.name = name.clone();
             document.version = Some(version.clone());
             document.dirty = document.text != text;
+            document.saved = Some(text.clone());
             Ok(document.state())
         })?;
         let written = DocumentWritten { name, version };
@@ -1539,9 +1594,10 @@ impl Kit {
         let (text, current) = editor_line(text);
         self.with_document(document_id, |document| {
             if *DECK && !*deck::NESTED && std::env::var_os("KITION_KIT_MOCK_RETAIN_SESSION").is_some() {
-                if let Some(replica) = document.model.as_mut() {
-                    deck::reread(replica, &text).map_err(RpcError::internal)?;
+                if let Some(kdm_state) = document.model.as_mut() {
+                    deck::reread(kdm_state, &text).map_err(RpcError::internal)?;
                 }
+                document.saved = Some(text.clone());
                 document.text = text;
                 document.version = Some(version);
                 document.dirty = false;
@@ -1551,19 +1607,20 @@ impl Kit {
             let carried = if *crate::matrix::MATRIX && std::env::var_os("KITION_KIT_MOCK_CARRY").is_some() {
                 let mut next = crate::matrix::build(&text).map_err(RpcError::internal)?;
                 if let Some(previous) = document.model.as_ref() {
-                    crate::matrix::carry_replica_objects(previous, &mut next).map_err(RpcError::internal)?;
+                    crate::matrix::carry_kdm_state_objects(previous, &mut next).map_err(RpcError::internal)?;
                 }
                 Some(next)
             } else {
                 None
             };
+            document.saved = Some(text.clone());
             document.text = text;
             if *STATE_IN_FILE {
                 document.current = current;
             }
             document.version = Some(version);
             // The document is replaced: its object model starts again from the text (or from the
-            // replica the file embeds).
+            // KDM state the file embeds).
             document.model = carried.or(embedded);
             document.history.clear();
             document.dirty = false;
@@ -1784,7 +1841,8 @@ impl Kit {
             if system {
                 document.history.clear();
             }
-            document.dirty = true;
+            // An undo back to the text the file holds leaves the document clean.
+            document.dirty = params.command != "edit.undo" || document.saved.as_deref() != Some(document.text.as_str());
             Ok(document.state())
         })?;
         self.broadcast::<methods::DocumentDidChangeState>(&state, step);
@@ -1904,13 +1962,13 @@ impl Kit {
         };
         let (changed, result, state) = self.with_document(&params.document_id, |document| {
             document.model()?;
-            let replica = document.model.as_mut().ok_or_else(|| RpcError::internal("no model"))?;
-            let count = deck::count(replica);
+            let kdm_state = document.model.as_mut().ok_or_else(|| RpcError::internal("no model"))?;
+            let count = deck::count(kdm_state);
             match params.command.as_str() {
                 "slide.go" => {
                     let index = match (given.get("index").and_then(Value::as_u64), given.get("id").and_then(Value::as_u64)) {
                         (Some(index), _) => index as usize,
-                        (None, Some(id)) => deck::slide_index(replica, id).ok_or_else(|| invalid("/id", format!("no slide has id {id}")))?,
+                        (None, Some(id)) => deck::slide_index(kdm_state, id).ok_or_else(|| invalid("/id", format!("no slide has id {id}")))?,
                         (None, None) => return Err(invalid("", "`slide.go` takes `index` or `id`".to_owned())),
                     };
                     if index >= count {
@@ -1924,16 +1982,16 @@ impl Kit {
                 }
                 "slide.inspect" => {
                     let index = given.get("index").and_then(Value::as_u64).map_or(document.current, |index| index as usize);
-                    Ok((false, Some(deck::inspect(replica, index).map_err(|message| invalid("/index", message))?), None))
+                    Ok((false, Some(deck::inspect(kdm_state, index).map_err(|message| invalid("/index", message))?), None))
                 }
                 command => {
                     if document.read_only {
                         return Err(RpcError::kit(ErrorReason::CommandDisabled));
                     }
-                    let result = deck::edit(replica, command, given, &origin).map_err(|message| invalid("", message))?;
-                    let text = deck::text_of(replica);
+                    let result = deck::edit(kdm_state, command, given, &origin).map_err(|message| invalid("", message))?;
+                    let text = deck::text_of(kdm_state);
                     document.history.push(std::mem::replace(&mut document.text, text));
-                    document.current = document.current.min(deck::count(replica).saturating_sub(1));
+                    document.current = document.current.min(deck::count(kdm_state).saturating_sub(1));
                     document.dirty = true;
                     Ok((true, result, Some(document.state())))
                 }
@@ -1959,11 +2017,11 @@ impl Kit {
         let (changed, result, state) = self.with_document(&params.document_id, |document| {
             document.model()?;
             let (playhead, selection, current) = (document.playhead, document.selection.clone(), document.current);
-            let replica = document.model.as_mut().ok_or_else(|| RpcError::internal("no model"))?;
+            let kdm_state = document.model.as_mut().ok_or_else(|| RpcError::internal("no model"))?;
             if document.read_only && !matches!(params.command.as_str(), "timeline.selectAt" | "playhead.set") {
                 return Err(RpcError::kit(ErrorReason::CommandDisabled));
             }
-            let edited = tracks::edit(replica, &params.command, &params.params, &origin, playhead, &selection, current).map_err(invalid)?;
+            let edited = tracks::edit(kdm_state, &params.command, &params.params, &origin, playhead, &selection, current).map_err(invalid)?;
             if params.command == "playhead.set" {
                 document.playhead = params
                     .params
@@ -1978,7 +2036,7 @@ impl Kit {
             if !edited.changed {
                 return Ok((false, edited.result, None));
             }
-            let text = tracks::text_of(replica);
+            let text = tracks::text_of(kdm_state);
             document.history.push(std::mem::replace(&mut document.text, text));
             document.dirty = true;
             Ok((true, edited.result, Some(document.state())))
@@ -2157,7 +2215,18 @@ impl Kit {
                         (None, Some(id)) => {
                             (0..count).find(|at| slide_id(*at) == id).ok_or_else(|| RpcError::invalid_params(format!("no slide has id {id}")))?
                         }
-                        (None, None) => return Err(RpcError::invalid_params(format!("`part` {part} names no slide: give `slide` or `slideId`"))),
+                        // A kit that names parts by id alone (`agent.partIds`): `{"id": "slide:<id>"}`.
+                        (None, None) => match part
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .and_then(|id| id.strip_prefix("slide:"))
+                            .and_then(|id| id.parse::<u64>().ok())
+                        {
+                            Some(id) => (0..count)
+                                .find(|at| slide_id(*at) == id)
+                                .ok_or_else(|| RpcError::invalid_params(format!("no slide has id slide:{id}")))?,
+                            None => return Err(RpcError::invalid_params(format!("`part` {part} names no slide: give `slide`, `slideId` or `id`"))),
+                        },
                     };
                     if document.current != index {
                         document.selection.clear();
@@ -2222,11 +2291,11 @@ impl Kit {
                     )
                 } else {
                     let (mut scratch, before) = self.with_document(&id, |source| {
-                        let replica = source.model()?;
-                        let before = replica.version();
-                        let model = Replica::load(
-                            Arc::new(replica.schema().clone()),
-                            &replica.snapshot().map_err(|error| RpcError::internal(error.to_string()))?,
+                        let kdm_state = source.model()?;
+                        let before = kdm_state.version();
+                        let model = KdmState::load(
+                            Arc::new(kdm_state.schema().clone()),
+                            &kdm_state.snapshot().map_err(|error| RpcError::internal(error.to_string()))?,
                             ActorId::random(),
                         )
                         .map_err(|error| RpcError::internal(error.to_string()))?;
@@ -2240,6 +2309,7 @@ impl Kit {
                                 text: source.text.clone(),
                                 history: Vec::new(),
                                 dirty: true,
+                                saved: None,
                                 read_only: false,
                                 model: Some(model),
                                 current: source.current,
@@ -2288,6 +2358,8 @@ impl Kit {
                         refs.extend(answer["refs"].as_object().into_iter().flatten().map(|(key, value)| (key.clone(), value.clone())));
                     }
                     let first_step = params["ops"].as_array().map_or(0, Vec::len);
+                    // The last step's answer, which a step named with `as` stands for.
+                    let mut answered = Value::Null;
                     for (at, step) in steps.iter().enumerate() {
                         if let Some(context) = step.get("context") {
                             let mut context = context.as_object().cloned().unwrap_or_default();
@@ -2307,12 +2379,15 @@ impl Kit {
                         if answer["result"]["closed"] == true {
                             return Ok(json!({"closed":true}));
                         }
+                        answered = answer["result"].clone();
                     }
                     self.with_document(&token, |scratch| {
-                        let replica = scratch.model()?;
-                        let changes =
-                            replica.changes_since(&before).map_err(|error| RpcError::internal(error.to_string()))?.to_recorded_json(replica.schema());
-                        Ok(json!({"token":token,"changes":changes,"beforeState":before_state,"step":params["step"],"refs":refs}))
+                        let kdm_state = scratch.model()?;
+                        let changes = kdm_state
+                            .changes_since(&before)
+                            .map_err(|error| RpcError::internal(error.to_string()))?
+                            .to_recorded_json(kdm_state.schema());
+                        Ok(json!({"token":token,"changes":changes,"beforeState":before_state,"step":params["step"],"refs":refs,"result":answered}))
                     })
                 })();
                 match result {
@@ -2404,8 +2479,8 @@ fn deck_context(document: &mut Document, method: &str, params: &Value) -> Handle
                 return Err(RpcError::kit_detail(ErrorReason::CommandDisabled, "setting `time` is not available in this kit"));
             }
             document.model()?;
-            let replica = document.model.as_ref().ok_or_else(|| RpcError::internal("no model"))?;
-            let count = deck::count(replica);
+            let kdm_state = document.model.as_ref().ok_or_else(|| RpcError::internal("no model"))?;
+            let count = deck::count(kdm_state);
             let mut current = document.current;
             if let Some(part) = params.get("part").filter(|part| !part.is_null()) {
                 current = match (part.get("slide").and_then(Value::as_u64), part.get("slideId").and_then(Value::as_u64)) {
@@ -2413,14 +2488,22 @@ fn deck_context(document: &mut Document, method: &str, params: &Value) -> Handle
                     (Some(slide), _) => {
                         return Err(RpcError::invalid_params(format!("slide {slide} is not a slide of this deck (it has {count}, counted from 1)")));
                     }
-                    (None, Some(id)) => deck::slide_index(replica, id).ok_or_else(|| RpcError::invalid_params(format!("no slide has id {id}")))?,
-                    (None, None) => return Err(RpcError::invalid_params(format!("`part` {part} names no slide: give `slide` or `slideId`"))),
+                    (None, Some(id)) => deck::slide_index(kdm_state, id).ok_or_else(|| RpcError::invalid_params(format!("no slide has id {id}")))?,
+                    // A kit that names parts by id alone (`agent.partIds`): `{"id": "slide:<number>"}`.
+                    (None, None) => {
+                        match part.get("id").and_then(Value::as_str).and_then(|id| id.strip_prefix("slide:")).and_then(|id| id.parse::<u64>().ok()) {
+                            Some(id) => {
+                                deck::slide_index(kdm_state, id).ok_or_else(|| RpcError::invalid_params(format!("no slide has id slide:{id}")))?
+                            }
+                            None => return Err(RpcError::invalid_params(format!("`part` {part} names no slide: give `slide`, `slideId` or `id`"))),
+                        }
+                    }
                 };
             }
             let mut selection = None;
             if let Some(on) = params.get("on").and_then(Value::as_array).filter(|on| !on.is_empty()) {
                 let ids: Vec<String> = on.iter().map(|id| id.as_str().map_or_else(|| id.to_string(), str::to_owned)).collect();
-                if let Some(missing) = ids.iter().find(|id| !deck::has_shape(replica, id)) {
+                if let Some(missing) = ids.iter().find(|id| !deck::has_shape(kdm_state, id)) {
                     return Err(RpcError::invalid_params(format!("no shape `{missing}` in the deck")));
                 }
                 selection = Some(ids);
@@ -2448,8 +2531,8 @@ fn tracks_context(document: &mut Document, method: &str, params: &Value) -> Hand
             .and_then(Value::as_str)
             .ok_or_else(|| RpcError::invalid_params(format!("{part} names no track: a part is `{{\"track\": name}}`")))?;
         document.model()?;
-        let replica = document.model.as_ref().ok_or_else(|| RpcError::internal("no model"))?;
-        tracks::track_index(replica, name).ok_or_else(|| RpcError::invalid_params(format!("no track `{name}` in the timeline")))
+        let kdm_state = document.model.as_ref().ok_or_else(|| RpcError::internal("no model"))?;
+        tracks::track_index(kdm_state, name).ok_or_else(|| RpcError::invalid_params(format!("no track `{name}` in the timeline")))
     };
     match method {
         "context.get" => Ok(json!({ "state": { "playhead": document.playhead, "selection": document.selection, "track": document.current } })),
@@ -2472,7 +2555,7 @@ fn tracks_context(document: &mut Document, method: &str, params: &Value) -> Hand
                 None => document.current,
             };
             document.model()?;
-            let replica = document.model.as_ref().ok_or_else(|| RpcError::internal("no model"))?;
+            let kdm_state = document.model.as_ref().ok_or_else(|| RpcError::internal("no model"))?;
             if command == "clip.disable" {
                 let selection = params
                     .get("on")
@@ -2484,7 +2567,7 @@ fn tracks_context(document: &mut Document, method: &str, params: &Value) -> Hand
                     json!({"objects":selection,"premises":selection.iter().map(|id|json!({"id":id,"fields":["enabled"],"positions":[]})).collect::<Vec<_>>()}),
                 );
             }
-            match tracks::under(replica, command, &given, time, current).map_err(RpcError::invalid_params)? {
+            match tracks::under(kdm_state, command, &given, time, current).map_err(RpcError::invalid_params)? {
                 Some(under) => Ok(under),
                 None => Ok(Value::Null),
             }
@@ -2495,10 +2578,10 @@ fn tracks_context(document: &mut Document, method: &str, params: &Value) -> Hand
                 None => None,
             };
             document.model()?;
-            let replica = document.model.as_ref().ok_or_else(|| RpcError::internal("no model"))?;
+            let kdm_state = document.model.as_ref().ok_or_else(|| RpcError::internal("no model"))?;
             let mut selection = None;
             if let Some(on) = params.get("on").and_then(Value::as_array).filter(|on| !on.is_empty()) {
-                if let Some(missing) = on.iter().find(|id| !tracks::has_clip(replica, id)) {
+                if let Some(missing) = on.iter().find(|id| !tracks::has_clip(kdm_state, id)) {
                     return Err(RpcError::invalid_params(format!("no clip {missing} in the timeline")));
                 }
                 selection = Some(on.iter().map(|id| id.as_str().map_or_else(|| id.to_string(), str::to_owned)).collect());
@@ -2783,7 +2866,7 @@ fn timeline_commands() -> Vec<CommandInfo> {
         command(
             RENDER,
             "Render preview",
-            "Draws a sequence at an explicit view as a PNG, never the playhead or the open sequence: `target.time` one frame, `target.range` [from, to] with `target.frames` (2 to 12, default 6) a contact sheet, neither a contact sheet of the whole sequence; `target.sequence` (counted from 1, default 1).",
+            "Draws a sequence at an explicit view as a PNG, never the playhead or the open sequence: `target.time` one frame, `target.range` {start, duration} with `target.frames` (2 to 12, default 6) a contact sheet, neither a contact sheet of the whole sequence; `target.id` the sequence `sequence:<n>` (counted from 1, default 1).",
             json!({
                 "type": "object",
                 "additionalProperties": false,
@@ -2793,9 +2876,9 @@ fn timeline_commands() -> Vec<CommandInfo> {
                         "additionalProperties": false,
                         "properties": {
                             "time": { "type": "number", "minimum": 0 },
-                            "range": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 },
+                            "range": { "type": "object", "required": ["start", "duration"], "properties": { "start": { "type": "number" }, "duration": { "type": "number" } } },
                             "frames": { "type": "integer", "minimum": 2, "maximum": 12 },
-                            "sequence": { "type": "integer", "minimum": 1 }
+                            "id": { "type": "string", "pattern": "^sequence:[0-9]+$" }
                         }
                     },
                     "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
@@ -2829,18 +2912,23 @@ fn render_view(text: &str, params: &Map<String, Value>) -> Result<Value, RpcErro
         Some(Value::Object(target)) => target,
         Some(other) => return Err(invalid("/target", format!("`target` is {other}: an object"))),
     };
-    if let Some(other) = target.keys().find(|key| !["time", "range", "frames", "sequence"].contains(&key.as_str())) {
-        return Err(invalid(
-            &format!("/target/{other}"),
-            format!("unknown view member `{other}`: the view is `time`, `range`, `frames`, `sequence`"),
-        ));
+    if let Some(other) = target.keys().find(|key| !["time", "range", "frames", "id"].contains(&key.as_str())) {
+        return Err(invalid(&format!("/target/{other}"), format!("unknown view member `{other}`: the view is `id`, `time`, `range`, `frames`")));
     }
     let sequences = slides_of(text);
-    let sequence = match target.get("sequence") {
+    let sequence = match target.get("id") {
         None => 1,
-        Some(value) => value.as_u64().filter(|sequence| (1..=sequences.len() as u64).contains(sequence)).ok_or_else(|| {
-            invalid("/target/sequence", format!("`target.sequence` is {value}: the document has {} sequences, counted from 1", sequences.len()))
-        })?,
+        Some(value) => value
+            .as_str()
+            .and_then(|id| id.strip_prefix("sequence:"))
+            .and_then(|number| number.parse::<u64>().ok())
+            .filter(|sequence| (1..=sequences.len() as u64).contains(sequence))
+            .ok_or_else(|| {
+                invalid(
+                    "/target/id",
+                    format!("`target.id` is {value}: `sequence:<n>`, the document has {} sequences, counted from 1", sequences.len()),
+                )
+            })?,
     };
     let last = SEQUENCE_SECONDS - 1.0 / FPS;
     let within = |path: &str, value: &Value| {
@@ -2861,8 +2949,14 @@ fn render_view(text: &str, params: &Map<String, Value>) -> Result<Value, RpcErro
         (None, range) => {
             let (from, to) = match range {
                 None => (0.0, last),
-                Some(Value::Array(ends)) if ends.len() == 2 => (within("/target/range/0", &ends[0])?, within("/target/range/1", &ends[1])?.min(last)),
-                Some(other) => return Err(invalid("/target/range", format!("`target.range` is {other}: [from, to] in seconds"))),
+                Some(Value::Object(span)) if span.len() == 2 && span.contains_key("start") && span.contains_key("duration") => {
+                    let from = within("/target/range/start", &span["start"])?;
+                    let duration = span["duration"].as_f64().filter(|duration| *duration > 0.0).ok_or_else(|| {
+                        invalid("/target/range/duration", format!("`target.range.duration` is {}: seconds, above 0", span["duration"]))
+                    })?;
+                    (from, within("/target/range", &json!(from + duration))?.min(last))
+                }
+                Some(other) => return Err(invalid("/target/range", format!("`target.range` is {other}: {{start, duration}} in seconds"))),
             };
             if from >= to {
                 return Err(invalid("/target/range", format!("`target.range` goes from {from} to {to}: from comes before to")));

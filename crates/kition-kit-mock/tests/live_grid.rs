@@ -11,7 +11,7 @@ async fn remote_row_changes_move_the_held_cell_and_its_open_editor() {
     let workspace = tempfile::tempdir().unwrap();
     let mut options = LaunchOptions::new(env!("CARGO_BIN_EXE_kition-kit-mock"));
     options.workspace = Some(workspace.path().to_owned());
-    options.env.extend([("KITION_KIT_MOCK_SCHEMA".into(), "grid".into()), ("KITION_KIT_MOCK_REPLICA".into(), "full".into())]);
+    options.env.extend([("KITION_KIT_MOCK_SCHEMA".into(), "grid".into()), ("KITION_KIT_MOCK_KDM_STATE".into(), "full".into())]);
     let kit = HeadlessKit::launch(options).await.unwrap();
     let limit = Duration::from_secs(10);
     let rpc = |method, params| kit.request(method, params, limit);

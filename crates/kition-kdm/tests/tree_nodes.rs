@@ -1,7 +1,7 @@
 // Copied from kition-sdk crates/kition-kdm/tests/tree_nodes.rs by scripts/sync-kit-host.mjs; change it there, not here.
 #![allow(clippy::expect_used, clippy::result_large_err)]
 //! Deleting an object that a tree holds takes its node out of the tree (plan 2026-11-24, section
-//! 1.1): no read sees it (`Replica::tree`, `Tx::tree`, the canonical state), and a change set (a
+//! 1.1): no read sees it (`KdmState::tree`, `Tx::tree`, the canonical state), and a change set (a
 //! write's, or two reads of a file compared) tells a plain deletion at the node's place. An object whose
 //! node has live children is not deleted ([`kition_kdm::KdmError::InvalidValue`]): delete or move
 //! them first, as the batch's `delete` says.
@@ -10,7 +10,7 @@
 use std::sync::Arc;
 
 use kition_kdm::reread::diff_paired;
-use kition_kdm::{ActorId, DocId, KdmError, ObjectId, Origin, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Schema};
 use serde_json::{Map, Value, json};
 
 /// An image as a photo kit models it: layers with integer tool ids in a tree, groups holding
@@ -45,9 +45,9 @@ fn layer(id: u64, name: &str) -> Map<String, Value> {
 
 /// An image whose layers are `1`, the group `2` holding `3` and `4`, and `5`; object ids made of
 /// `mint` and the layer's number, as a kit that mints them on every read does.
-fn image(mint: &str, without: &[u64]) -> (Replica, ObjectId) {
+fn image(mint: &str, without: &[u64]) -> (KdmState, ObjectId) {
     let id = |n: u64| ObjectId::from_string(format!("{mint}-{n}"));
-    let (replica, root) = Replica::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("open"), |tx| {
+    let (kdm_state, root) = KdmState::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("open"), |tx| {
         let root = tx.create_with_id("Image", &ObjectId::from_string(format!("{mint}-image")), Map::new())?;
         let mut group = None;
         for (n, parent) in [(1, false), (2, false), (3, true), (4, true), (5, false)] {
@@ -63,26 +63,26 @@ fn image(mint: &str, without: &[u64]) -> (Replica, ObjectId) {
         Ok(root)
     })
     .unwrap();
-    (replica, root)
+    (kdm_state, root)
 }
 
-fn objects_in(replica: &Replica, root: &ObjectId) -> Vec<String> {
-    replica.tree(root, "layers").unwrap().iter().map(|entry| entry.object.to_string()).collect()
+fn objects_in(kdm_state: &KdmState, root: &ObjectId) -> Vec<String> {
+    kdm_state.tree(root, "layers").unwrap().iter().map(|entry| entry.object.to_string()).collect()
 }
 
 #[test]
 fn a_deleted_layers_node_is_read_by_no_one_and_its_deletion_is_plain() {
-    let (mut replica, root) = image("a", &[]);
-    let since = replica.version();
-    replica.transact(&person(), |tx| tx.delete(&ObjectId::from_string("a-3"))).unwrap();
-    assert_eq!(objects_in(&replica, &root), ["a-1", "a-2", "a-4", "a-5"]);
-    replica
+    let (mut kdm_state, root) = image("a", &[]);
+    let since = kdm_state.version();
+    kdm_state.transact(&person(), |tx| tx.delete(&ObjectId::from_string("a-3"))).unwrap();
+    assert_eq!(objects_in(&kdm_state, &root), ["a-1", "a-2", "a-4", "a-5"]);
+    kdm_state
         .transact(&person(), |tx| {
             assert_eq!(tx.tree(&root, "layers")?.len(), 4, "a transaction's read skips it too");
             Ok(())
         })
         .unwrap();
-    let changes = replica.changes_since(&since).unwrap().to_json();
+    let changes = kdm_state.changes_since(&since).unwrap().to_json();
     assert_eq!(changes["deleted"].as_array().map(Vec::len), Some(1), "{changes}");
     assert_eq!(changes["deleted"][0]["id"], "3");
     assert_eq!(changes["deleted"][0]["at"], json!({ "parent": "2", "field": "layers", "index": 0 }));
@@ -91,19 +91,19 @@ fn a_deleted_layers_node_is_read_by_no_one_and_its_deletion_is_plain() {
 
 #[test]
 fn a_node_with_live_children_is_not_deleted_and_children_first_is() {
-    let (mut replica, root) = image("a", &[]);
-    let error = replica.transact(&person(), |tx| tx.delete(&ObjectId::from_string("a-2"))).unwrap_err();
+    let (mut kdm_state, root) = image("a", &[]);
+    let error = kdm_state.transact(&person(), |tx| tx.delete(&ObjectId::from_string("a-2"))).unwrap_err();
     assert!(matches!(error, KdmError::InvalidValue { .. }), "{error:?}");
-    assert_eq!(objects_in(&replica, &root).len(), 5, "nothing deleted");
+    assert_eq!(objects_in(&kdm_state, &root).len(), 5, "nothing deleted");
     // Children first, in one transaction: the group goes with them.
-    replica
+    kdm_state
         .transact(&person(), |tx| {
             tx.delete(&ObjectId::from_string("a-3"))?;
             tx.delete(&ObjectId::from_string("a-4"))?;
             tx.delete(&ObjectId::from_string("a-2"))
         })
         .unwrap();
-    assert_eq!(objects_in(&replica, &root), ["a-1", "a-5"]);
+    assert_eq!(objects_in(&kdm_state, &root), ["a-1", "a-5"]);
 }
 
 #[test]

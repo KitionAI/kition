@@ -111,6 +111,12 @@ host_services! {
     FilesCreate = "storage.new" (FilesCreateParams) -> FileStat;
     FilesResolve = "storage.resolve" (FilesResolveParams) -> FileStat;
     FilesRelease = "storage.release" (FilesReleaseParams) -> Empty;
+    /// Optional: a host that lists `fonts` (section 5.1a).
+    FontsList = "fonts.list" (Empty) -> FontsListResult;
+    /// Optional: a host that lists `fonts` (section 5.1a).
+    FontsMatch = "fonts.match" (FontsMatchParams) -> FontsMatchResult;
+    /// Optional: a host that lists `fonts` (section 5.1a).
+    FontsRead = "fonts.read" (FontsReadParams) -> FontsReadResult;
 }
 
 notifications! {

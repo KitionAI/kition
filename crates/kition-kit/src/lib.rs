@@ -14,7 +14,7 @@
 //! 5. If the engine renders whole frames, [`raster`] turns one into contract-exact renders.
 //! 6. If the engine owns its tools' state machines, implement [`tools::KitTools`] and export it
 //!    with [`export_kit_tools!`]; hosts then run the engine's own tools.
-//! 7. Under engine contract 2 the document is a KDM replica: implement [`session::KitModel`],
+//! 7. Under engine contract 2 the document is a KDM state: implement [`session::KitModel`],
 //!    hold a [`session::KitSession`], and export it with `export_kit_session!` (feature `session`).
 //! 8. To let agents and hosts verify a document, answer [`KitDocument::check`] with
 //!    [`diagnostics::Diagnostic`]s (standard 2.0 A21).
@@ -46,10 +46,13 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub mod axis;
+#[cfg(feature = "session")]
+pub mod comments;
 pub mod diagnostics;
 pub mod dispatch;
 pub mod failure;
 pub mod files;
+pub mod fonts;
 pub mod host;
 pub mod outputs;
 pub mod premise;
@@ -652,7 +655,7 @@ pub trait KitDocument: Sized {
     /// An ordered remote batch was applied. Update transient held ranges and open edit anchors.
     fn remote_axis_moves(&mut self, _moves: &[axis::AxisMove]) {}
     /// Complete objects computed from the current document, using their public ids.
-    /// Required only when the schema declares projected types; never mutate the replica here.
+    /// Required only when the schema declares projected types; never mutate the KDM state here.
     #[cfg(feature = "session")]
     fn projected_objects(&self) -> Result<Vec<kdm::projection::ProjectedObject>, String> {
         Err("this kit cannot read its declared projected objects".into())
@@ -721,6 +724,23 @@ pub trait KitDocument: Sized {
     fn inspect(&self) -> Result<Value, String>;
     /// Every command, including `edit.undo` and `edit.redo`.
     fn commands(&self) -> Vec<KitCommand>;
+    /// The document as an agent reads it through the person's editor (`ai/inspect` of the Kit UI
+    /// protocol; the page's engine as `agentInspect()`): the kit's agent face, the reads its
+    /// headless executable serves to Kition's agent. A kit with an agent face of its own (a switch
+    /// its headless `main` turns on for the whole process) answers that face here for this one
+    /// call, whatever the switch says, since the page serves the person and the agent at once.
+    /// [`KitDocument::inspect`] by default.
+    fn agent_inspect(&self) -> Result<Value, String> {
+        self.inspect()
+    }
+    /// The commands an agent is offered through the person's editor (`ai/commands`; the page's
+    /// engine as `agentCommands()`), in the agent's forms, as its headless executable lists them.
+    /// [`KitDocument::commands`] by default. An agent's steps reach the engine as
+    /// `executeAs(command, params, origin)` with an `agent` origin, on the document and on the
+    /// agent's draft alike: the kit runs them in its agent face there.
+    fn agent_commands(&self) -> Vec<KitCommand> {
+        self.commands()
+    }
     /// The ids of the commands that cannot run now. Hosts ask after every change to keep menus
     /// and shortcuts current, so engines whose [`KitDocument::commands`] is heavy (it carries
     /// parameter schemas) should answer this directly; the default derives it from `commands()`.
@@ -751,6 +771,15 @@ pub trait KitDocument: Sized {
     fn check(&self) -> Vec<diagnostics::Diagnostic> {
         Vec::new()
     }
+    /// What is wrong with the document as an agent reads it (`document/check` through the
+    /// person's editor; the page's engine as `agentCheck()`): [`KitDocument::check`] in the kit's
+    /// agent face, naming objects as [`KitDocument::agent_inspect`] does (by their tool ids, not
+    /// by the numbers the person's view shows), as its headless executable's check answers
+    /// Kition's agent. [`KitDocument::check`] by default. A kit with an agent face of its own
+    /// answers that face here for this one call, as `agent_inspect` does.
+    fn agent_check(&self) -> Vec<diagnostics::Diagnostic> {
+        self.check()
+    }
     /// The next chunk of a file a command produced (engine contract E16), at most `max` bytes (all that is
     /// left when `None`). A command that makes files answers their [`outputs::OutputInfo`]s and
     /// keeps the bytes until the host takes them; the call that takes the last byte forgets the
@@ -774,6 +803,25 @@ pub trait KitDocument: Sized {
     /// exists. Whom each call is for is [`dispatch::role`]. Nothing by default: the page's
     /// worker never calls it.
     fn hosted(&mut self, _hosting: &host::Hosting) {}
+    /// The font families the document uses (engine contract E9b), as it stores their names: what
+    /// its host is asked to lend once it opened and after each command ([`fonts`]). A family the
+    /// engine ships may be listed too; the host lends only what it has. Empty by default: a kit
+    /// that draws no text, or only with its own fonts.
+    fn font_families(&self) -> Vec<fonts::FontUse> {
+        Vec::new()
+    }
+    /// Adds the faces of font files the host lent, for every document of this process, all at
+    /// once: a lookup sees the whole batch or none of it, never a family with only some of its
+    /// styles (engine contract E9b). A lent face comes before a face the kit ships under the same
+    /// name, and the engine lays out with the new faces from its next call on (E9). Answers how
+    /// many faces it added; none by default.
+    fn add_fonts(_files: Vec<fonts::FontFile>) -> usize {
+        0
+    }
+    /// The families the host can lend (engine contract E9b), for every document of this process:
+    /// what the kit's font pickers offer besides its own fonts. Choosing one is a command like any
+    /// other; its files are lent after it ran. Ignored by default.
+    fn set_font_families(_families: &[fonts::FontFamilyEntry]) {}
     /// A snapshot of the editor state that is not the document (the selection, the current part,
     /// the current time, a mode), opaque to hosts, which hand it back to
     /// [`KitDocument::restore_editor_state`]. A host saves it before an agent's call and restores
@@ -838,10 +886,10 @@ pub trait KitDocument: Sized {
         Ok(Vec::new())
     }
     /// Called on the freshly read document before replacing a live session. Inspect each
-    /// replica-only object in `previous` and keep it, re-anchor it, or leave it dropped.
+    /// KDM-state-only object in `previous` and keep it, re-anchor it, or leave it dropped.
     /// Preserve kept object identities; do not copy stale file content. An error keeps the
     /// previous session intact. The default carries nothing.
-    fn carry_replica_objects(&mut self, _previous: &Self) -> Result<(), String> {
+    fn carry_kdm_state_objects(&mut self, _previous: &Self) -> Result<(), String> {
         Ok(())
     }
     /// Reconciles a clean session with freshly read file content without replacing its undo
@@ -920,6 +968,17 @@ pub trait KitDocument: Sized {
     fn carried(&self, _ids: &[Value], _changes: &[Value]) -> Result<Vec<Carried>, String> {
         Ok(Vec::new())
     }
+
+    /// Of the objects `ids` a change set names as changed (asked with [`KitDocument::carried`],
+    /// once per change set, read with the document as it is after the change), the ones the change
+    /// left in the object model but no longer shown on their own: a paragraph merged into the one
+    /// before it, whose record stays so that text typed into it concurrently stays with it. The
+    /// object's change is then marked `gone`, and the guard refuses a write that holds it by id as
+    /// `deleted`, as for an object the change deleted. Answer them by the ids given. The default
+    /// answers none.
+    fn gone(&self, _ids: &[Value], _changes: &[Value]) -> Result<Vec<Value>, String> {
+        Ok(Vec::new())
+    }
 }
 
 /// Parses command parameters from JavaScript: an empty string is `{}`.
@@ -950,6 +1009,19 @@ pub fn __restore_editor_state<D: KitDocument>(document: &mut D, state: &str) -> 
 pub fn __set_context<D: KitDocument>(document: &mut D, context: &str) -> Result<(), String> {
     let context: CallContext = serde_json::from_str(context).map_err(|error| format!("the call context is not `{{on?, part?, time?}}`: {error}"))?;
     document.set_context(&context)
+}
+
+#[doc(hidden)]
+pub fn __font_families<D: KitDocument>(document: &D) -> String {
+    serde_json::to_string(&document.font_families()).unwrap_or_else(|_| "[]".into())
+}
+
+#[doc(hidden)]
+pub fn __set_font_families<D: KitDocument>(families: &str) -> Result<(), String> {
+    let families: Vec<fonts::FontFamilyEntry> =
+        serde_json::from_str(families).map_err(|error| format!("setFontFamilies takes [{{fontFamily, localName?}}]: {error}"))?;
+    D::set_font_families(&families);
+    Ok(())
 }
 
 /// The commands as the JSON string the JavaScript interface returns.
@@ -1006,30 +1078,30 @@ pub use wasm_bindgen;
 #[doc(hidden)]
 #[macro_export]
 #[cfg(not(all(target_arch = "wasm32", feature = "session")))]
-macro_rules! __export_live_replica {
+macro_rules! __export_live_kdm_state {
     ($document:ident, $js_name:literal) => {};
 }
 
 #[doc(hidden)]
 #[macro_export]
 #[cfg(all(target_arch = "wasm32", feature = "session"))]
-macro_rules! __export_live_replica {
+macro_rules! __export_live_kdm_state {
     ($document:ident, $js_name:literal) => {
-        impl $crate::session::NoReplicaPort for WebDocument {}
+        impl $crate::session::NoKdmStatePort for WebDocument {}
 
         #[wasm_bindgen(js_class = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
         impl WebDocument {
             #[wasm_bindgen(js_name = startLive)]
             pub fn start_live(&mut self, seq: u64) -> Result<(), JsError> {
                 #[allow(unused_imports)]
-                use $crate::session::NoReplicaPort as _;
+                use $crate::session::NoKdmStatePort as _;
                 $crate::kdm::live_port::LiveRequest::Start(seq).through(|key| self.import_changes(key), JsError::new).map(drop)
             }
 
             #[wasm_bindgen(js_name = touchedObjects)]
             pub fn touched_objects(&mut self, batches: Vec<$crate::__Uint8Array>) -> Result<String, JsError> {
                 #[allow(unused_imports)]
-                use $crate::session::NoReplicaPort as _;
+                use $crate::session::NoKdmStatePort as _;
                 let batches = batches.into_iter().map(|bytes| bytes.to_vec()).collect();
                 let result = $crate::kdm::live_port::LiveRequest::TouchedObjects(batches).through(|key| self.export_changes(key), JsError::new)?;
                 String::from_utf8(result).map_err(|err| JsError::new(&err.to_string()))
@@ -1038,7 +1110,7 @@ macro_rules! __export_live_replica {
             #[wasm_bindgen(js_name = exportLive)]
             pub fn export_live(&mut self) -> Result<Vec<u8>, JsError> {
                 #[allow(unused_imports)]
-                use $crate::session::NoReplicaPort as _;
+                use $crate::session::NoKdmStatePort as _;
                 $crate::kdm::live_port::LiveRequest::Export.through(|key| self.export_changes(key), JsError::new)
             }
 
@@ -1056,14 +1128,14 @@ macro_rules! __export_live_replica {
             #[wasm_bindgen(js_name = acceptLive)]
             pub fn accept_live(&mut self, seq: u64, changes: &[u8]) -> Result<(), JsError> {
                 #[allow(unused_imports)]
-                use $crate::session::NoReplicaPort as _;
+                use $crate::session::NoKdmStatePort as _;
                 $crate::kdm::live_port::LiveRequest::Accept(seq, changes.to_vec()).through(|key| self.import_changes(key), JsError::new).map(drop)
             }
 
             #[wasm_bindgen(js_name = receiveLive)]
             pub fn receive_live(&mut self, seq: u64, changes: &[u8]) -> Result<String, JsError> {
                 #[allow(unused_imports)]
-                use $crate::session::NoReplicaPort as _;
+                use $crate::session::NoKdmStatePort as _;
                 $crate::session::__live_receive(&self.0, seq, changes).through(|key| self.import_changes(key), JsError::new)
             }
         }
@@ -1114,7 +1186,7 @@ macro_rules! __export_kit_document_paste {
             #[wasm_bindgen(js_name = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
             pub struct WebDocument(pub(crate) $document);
 
-            $crate::__export_live_replica!($document, $js_name);
+            $crate::__export_live_kdm_state!($document, $js_name);
 
             #[wasm_bindgen(js_class = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
             impl WebDocument {
@@ -1183,6 +1255,18 @@ macro_rules! __export_kit_document_paste {
                     $crate::commands_json(&$crate::KitDocument::commands(&self.0))
                 }
 
+                /// The document as an agent reads it (`KitDocument::agent_inspect`), as JSON.
+                #[wasm_bindgen(js_name = agentInspect)]
+                pub fn agent_inspect(&self) -> Result<String, JsError> {
+                    $crate::KitDocument::agent_inspect(&self.0).map(|value| value.to_string()).map_err(error)
+                }
+
+                /// The commands an agent is offered (`KitDocument::agent_commands`), as JSON.
+                #[wasm_bindgen(js_name = agentCommands)]
+                pub fn agent_commands(&self) -> String {
+                    $crate::commands_json(&$crate::KitDocument::agent_commands(&self.0))
+                }
+
                 /// The ids of the commands that cannot run now, as a JSON array.
                 #[wasm_bindgen(js_name = disabledCommands)]
                 pub fn disabled_commands(&self) -> String {
@@ -1201,6 +1285,12 @@ macro_rules! __export_kit_document_paste {
                 /// `{ "diagnostics": [...] }` as JSON (standard 2.0 A21).
                 pub fn check(&self) -> String {
                     $crate::diagnostics::report(&$crate::KitDocument::check(&self.0)).to_string()
+                }
+
+                /// `{ "diagnostics": [...] }` as an agent reads it (`KitDocument::agent_check`), as JSON.
+                #[wasm_bindgen(js_name = agentCheck)]
+                pub fn agent_check(&self) -> String {
+                    $crate::diagnostics::report(&$crate::KitDocument::agent_check(&self.0)).to_string()
                 }
 
                 /// The next chunk of output `id`, at most `max` bytes (engine contract E16).
@@ -1227,6 +1317,28 @@ macro_rules! __export_kit_document_paste {
                 #[wasm_bindgen(js_name = setContext)]
                 pub fn set_context(&mut self, context: &str) -> Result<(), JsError> {
                     $crate::__set_context(&mut self.0, context).map_err(error)
+                }
+
+                /// The font families the document uses, as JSON (`KitDocument::font_families`, E9b).
+                #[wasm_bindgen(js_name = fontFamilies)]
+                pub fn font_families(&self) -> String {
+                    $crate::__font_families(&self.0)
+                }
+
+                /// Adds lent font files all at once (`KitDocument::add_fonts`, E9b): `bytes` is the
+                /// files one after another, `lengths[i]` the length of file `i`, and `faces` each
+                /// file's face indices in turn, each list ended by `-1` (`[-1]`: every face).
+                #[wasm_bindgen(js_name = addFonts)]
+                pub fn add_fonts(bytes: Vec<u8>, lengths: Vec<u32>, faces: Vec<i32>) -> u32 {
+                    let files = $crate::fonts::split_files(&bytes, &lengths, &faces);
+                    u32::try_from(<$document as $crate::KitDocument>::add_fonts(files)).unwrap_or(u32::MAX)
+                }
+
+                /// The families the host can lend, as JSON `[{fontFamily, localName?}]`
+                /// (`KitDocument::set_font_families`, E9b).
+                #[wasm_bindgen(js_name = setFontFamilies)]
+                pub fn set_font_families(families: &str) -> Result<(), JsError> {
+                    $crate::__set_font_families::<$document>(families).map_err(error)
                 }
 
                 #[wasm_bindgen(js_name = premiseRead)]

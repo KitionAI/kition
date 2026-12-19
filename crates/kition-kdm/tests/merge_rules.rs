@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use common::{fields, person, schema};
 use kition_kdm::diff::diff_states;
-use kition_kdm::{ActorId, DocId, KdmError, MergeAt, NodeRef, ObjectId, Origin, Replica, TreeEntry};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, MergeAt, NodeRef, ObjectId, Origin, TreeEntry};
 use serde_json::{Value, json};
 
 fn actor(n: u64) -> ActorId {
@@ -23,8 +23,8 @@ fn agent() -> Origin {
     Origin::agent("user:test")
 }
 
-fn live() -> Replica {
-    Replica::create(schema(), DocId::new(), actor(1)).expect("create")
+fn live() -> KdmState {
+    KdmState::create(schema(), DocId::new(), actor(1)).expect("create")
 }
 
 fn shape(tx: &mut kition_kdm::Tx<'_>, x: i64) -> kition_kdm::Result<ObjectId> {
@@ -33,7 +33,7 @@ fn shape(tx: &mut kition_kdm::Tx<'_>, x: i64) -> kition_kdm::Result<ObjectId> {
 
 /// A page with `count` shapes in its `shapes` list and as roots of its outline, and a sheet with
 /// cells `k0` to `k<count-1>`.
-fn document(count: usize) -> (Replica, ObjectId, Vec<ObjectId>, ObjectId) {
+fn document(count: usize) -> (KdmState, ObjectId, Vec<ObjectId>, ObjectId) {
     let mut live = live();
     let (page, shapes, sheet) = live
         .transact(&person(), |tx| {
@@ -56,7 +56,7 @@ fn document(count: usize) -> (Replica, ObjectId, Vec<ObjectId>, ObjectId) {
 /// Merges `draft`'s changes since `base` into `live`, checking rule D9: the preview equals the
 /// merge, `merge_conflicts` is empty, and (when the merge changed something) one undo gives back
 /// the state before.
-fn merge(live: &mut Replica, draft: &Replica, base: &kition_kdm::Version) -> Value {
+fn merge(live: &mut KdmState, draft: &KdmState, base: &kition_kdm::Version) -> Value {
     let changes = draft.export_changes(base).expect("export");
     assert_eq!(live.merge_conflicts(&changes).expect("conflicts"), Vec::new());
     let before = live.state_json().expect("state");
@@ -83,7 +83,7 @@ fn merge(live: &mut Replica, draft: &Replica, base: &kition_kdm::Version) -> Val
 }
 
 /// The refusal of merging `draft`'s changes since `base`: it changes nothing, and names `named`.
-fn refused(live: &mut Replica, draft: &Replica, base: &kition_kdm::Version, named: &str) -> Vec<kition_kdm::MergeConflict> {
+fn refused(live: &mut KdmState, draft: &KdmState, base: &kition_kdm::Version, named: &str) -> Vec<kition_kdm::MergeConflict> {
     let changes = draft.export_changes(base).expect("export");
     let before = (live.version(), live.state_json().expect("state"), live.can_undo(), live.can_redo());
     let error = live.merge_changes(&changes, &agent()).expect_err("refused");
@@ -95,12 +95,12 @@ fn refused(live: &mut Replica, draft: &Replica, base: &kition_kdm::Version, name
     conflicts
 }
 
-fn tree(replica: &Replica, page: &ObjectId) -> Vec<TreeEntry> {
-    replica.tree(page, "outline").expect("tree")
+fn tree(kdm_state: &KdmState, page: &ObjectId) -> Vec<TreeEntry> {
+    kdm_state.tree(page, "outline").expect("tree")
 }
 
-fn node(replica: &Replica, page: &ObjectId, object: &ObjectId) -> NodeRef {
-    tree(replica, page).into_iter().find(|entry| &entry.object == object).map(|entry| entry.node).expect("a node")
+fn node(kdm_state: &KdmState, page: &ObjectId, object: &ObjectId) -> NodeRef {
+    tree(kdm_state, page).into_iter().find(|entry| &entry.object == object).map(|entry| entry.node).expect("a node")
 }
 
 /// Each node's parent.
@@ -111,10 +111,10 @@ type Children = BTreeMap<Option<ObjectId>, Vec<ObjectId>>;
 type ListEdits = (BTreeSet<ObjectId>, BTreeSet<ObjectId>, BTreeSet<ObjectId>);
 
 /// The outline as each node's parent and the children of each parent in order.
-fn shape_of(replica: &Replica, page: &ObjectId) -> (Parents, Children) {
+fn shape_of(kdm_state: &KdmState, page: &ObjectId) -> (Parents, Children) {
     let mut parents = BTreeMap::new();
     let mut children: Children = BTreeMap::new();
-    for entry in tree(replica, page) {
+    for entry in tree(kdm_state, page) {
         let parent = entry.parent.map(|parent| parent.object().clone());
         children.entry(parent.clone()).or_default().push(entry.object.clone());
         parents.insert(entry.object, parent);
@@ -537,15 +537,15 @@ impl Rng {
 
 /// One side's random edits of the `shapes` list: inserts of new items, and moves and removals of
 /// the items it owns. Answers the items it took (moved or removed), removed, and made.
-fn list_edits(replica: &mut Replica, origin: &Origin, page: &ObjectId, owned: &[ObjectId], rng: &mut Rng) -> ListEdits {
+fn list_edits(kdm_state: &mut KdmState, origin: &Origin, page: &ObjectId, owned: &[ObjectId], rng: &mut Rng) -> ListEdits {
     let (mut taken, mut removed, mut made) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
     let mut owned: Vec<ObjectId> = owned.to_vec();
     for _ in 0..1 + rng.below(5) {
-        let items = replica.list(page, "shapes").expect("list");
+        let items = kdm_state.list(page, "shapes").expect("list");
         match rng.below(3) {
             0 => {
                 let at = rng.below(items.len() + 1);
-                let new = replica
+                let new = kdm_state
                     .transact(origin, |tx| {
                         let new = shape(tx, 0)?;
                         tx.list_insert(page, "shapes", at, &new)?;
@@ -559,7 +559,7 @@ fn list_edits(replica: &mut Replica, origin: &Origin, page: &ObjectId, owned: &[
                 let Some(item) = rng.pick(&owned).cloned() else { continue };
                 let Some(from) = items.iter().position(|held| *held == item) else { continue };
                 if kind == 1 {
-                    replica
+                    kdm_state
                         .transact(origin, |tx| {
                             tx.list_remove(page, "shapes", from)?;
                             tx.delete(&item)
@@ -571,7 +571,7 @@ fn list_edits(replica: &mut Replica, origin: &Origin, page: &ObjectId, owned: &[
                     }
                 } else {
                     let to = rng.below(items.len());
-                    replica.transact(origin, |tx| tx.list_move(page, "shapes", from, to)).expect("move");
+                    kdm_state.transact(origin, |tx| tx.list_move(page, "shapes", from, to)).expect("move");
                 }
                 if !made.contains(&item) {
                     taken.insert(item);
@@ -635,7 +635,7 @@ fn without_set(merged: &[ObjectId], side: &[ObjectId], taken: &BTreeSet<ObjectId
 /// moves of its own nodes under those, and deletions of its own leaves. Answers the nodes it
 /// moved or deleted and those it made.
 fn tree_edits(
-    replica: &mut Replica,
+    kdm_state: &mut KdmState,
     origin: &Origin,
     page: &ObjectId,
     shared: &[ObjectId],
@@ -648,10 +648,10 @@ fn tree_edits(
         let mut parents: Vec<ObjectId> = shared.to_vec();
         parents.extend(owned.iter().cloned());
         let Some(parent) = rng.pick(&parents).cloned() else { continue };
-        let parent_node = node(replica, page, &parent);
+        let parent_node = node(kdm_state, page, &parent);
         match rng.below(3) {
             0 => {
-                let new = replica
+                let new = kdm_state
                     .transact(origin, |tx| {
                         let new = shape(tx, 0)?;
                         tx.tree_create(page, "outline", Some(&parent_node), &new)?;
@@ -663,17 +663,17 @@ fn tree_edits(
             }
             1 => {
                 let Some(moved) = rng.pick(&owned).cloned() else { continue };
-                let moved_node = node(replica, page, &moved);
+                let moved_node = node(kdm_state, page, &moved);
                 // A move under its own subtree is refused as a cycle and changes nothing.
-                if replica.transact(origin, |tx| tx.tree_move(page, "outline", &moved_node, Some(&parent_node))).is_ok() && !made.contains(&moved) {
+                if kdm_state.transact(origin, |tx| tx.tree_move(page, "outline", &moved_node, Some(&parent_node))).is_ok() && !made.contains(&moved) {
                     taken.insert(moved);
                 }
             }
             _ => {
-                let (_, children) = shape_of(replica, page);
+                let (_, children) = shape_of(kdm_state, page);
                 let leaves: Vec<ObjectId> = owned.iter().filter(|held| !children.contains_key(&Some((*held).clone()))).cloned().collect();
                 let Some(leaf) = rng.pick(&leaves).cloned() else { continue };
-                replica.transact(origin, |tx| tx.delete(&leaf)).expect("delete");
+                kdm_state.transact(origin, |tx| tx.delete(&leaf)).expect("delete");
                 owned.retain(|held| *held != leaf);
                 if !made.remove(&leaf) {
                     taken.insert(leaf);

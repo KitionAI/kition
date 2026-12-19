@@ -56,7 +56,7 @@ fn is_object_id(id: &str) -> bool {
 ///
 /// Nothing is written to the document while the transaction runs. Every operation validates
 /// against the committed document plus the transaction's own earlier operations, and is buffered;
-/// reads on `Tx` see those pending effects. [`crate::Replica::transact`] applies the buffer only
+/// reads on `Tx` see those pending effects. [`crate::KdmState::transact`] applies the buffer only
 /// if the whole transaction succeeds, so a failed transaction produces no change at all. An
 /// operation that fails changes nothing, so a transaction may also recover from it and continue.
 pub struct Tx<'a> {
@@ -87,14 +87,14 @@ impl<'a> Tx<'a> {
         self.names.entry(name).or_insert_with(|| Name::from(name)).clone()
     }
 
-    /// Raises the document's minimum schema version to `version` (rule M20): replicas whose
+    /// Raises the document's minimum schema version to `version` (rule M20): KDM states whose
     /// schema is older then refuse to load the document or import its changes
     /// ([`KdmError::NewerSchema`]). A migration raises the version in the transaction that rewrites
     /// the document into the new form. Answers whether the version rose: raising to a version the
     /// document already has, or a lower one, changes nothing.
     ///
     /// Only a `system` transaction raises the version, so it is never an undo step
-    /// ([`crate::Replica::transact`] refuses others with [`KdmError::InvalidValue`]). `version` is
+    /// ([`crate::KdmState::transact`] refuses others with [`KdmError::InvalidValue`]). `version` is
     /// at most the transaction's schema version: a build cannot require a schema it does not read.
     pub fn raise_schema_version(&mut self, version: u32) -> Result<bool> {
         if version > self.schema.schema_version {
@@ -118,7 +118,7 @@ impl<'a> Tx<'a> {
     }
 
     /// Creates an object of type `ty` with its register fields; container fields start empty.
-    /// Its id is a new UUID v7.
+    /// Its id is a new UUID v7, in the compact form ([`ObjectId::new`]).
     pub fn create(&mut self, ty: &str, fields: Map<String, Value>) -> Result<ObjectId> {
         self.create_as(ty, None, fields)
     }
@@ -194,7 +194,9 @@ impl<'a> Tx<'a> {
 
     /// Replaces the characters of text field `field` with `text`: deletes the run between the
     /// start and the end the two share and inserts the new run there (counted in Unicode scalar
-    /// values).
+    /// values). Characters that replace others take the marks of the first character they
+    /// replace (a whole new text, the first run's), so a word written over keeps its look; a pure
+    /// insertion takes its neighbours' marks as any insertion does.
     fn replace_text(&mut self, id: &ObjectId, field: &str, text: &str) -> Result<()> {
         let was: Vec<char> = self.text(id, field)?.chars().collect();
         let now: Vec<char> = text.chars().collect();
@@ -202,12 +204,18 @@ impl<'a> Tx<'a> {
         // `start` is at most the shorter length, and `end` at most what is left of either after it.
         let end = was.iter().skip(start).rev().zip(now.iter().skip(start).rev()).take_while(|(a, b)| a == b).count();
         let removed = was.len() - start - end;
+        let added: String = now.iter().skip(start).take(now.len() - start - end).collect();
+        let name = self.container_field(id, field, FieldKind::Text)?;
+        let replaced =
+            if removed > 0 && !added.is_empty() { self.staged_text(id, name)?.as_ref().and_then(|text| text.marks_at(start).cloned()) } else { None };
         if removed > 0 {
             self.text_delete(id, field, start, removed)?;
         }
-        let added: String = now.iter().skip(start).take(now.len() - start - end).collect();
         if !added.is_empty() {
-            self.text_insert(id, field, start, &added)?;
+            match replaced {
+                Some(marks) => self.insert_text(id, name, start, &added, Some(marks))?,
+                None => self.text_insert(id, field, start, &added)?,
+            }
         }
         Ok(())
     }
@@ -362,7 +370,7 @@ impl<'a> Tx<'a> {
         self.text_length(id, name)
     }
 
-    /// A text field's characters including this transaction's edits, as [`crate::Replica::text`]
+    /// A text field's characters including this transaction's edits, as [`crate::KdmState::text`]
     /// reads them once it applies (empty for a field never written). Reads the whole text.
     pub fn text(&self, id: &ObjectId, field: &str) -> Result<String> {
         let name = self.container_field(id, field, FieldKind::Text)?;
@@ -370,7 +378,7 @@ impl<'a> Tx<'a> {
     }
 
     /// A text field as runs with equal marks including this transaction's edits and marks, as
-    /// [`crate::Replica::text_delta`] reads it once it applies: what a repair reads to find the
+    /// [`crate::KdmState::text_delta`] reads it once it applies: what a repair reads to find the
     /// anchors a merge left without a target (rule M19). Reads the whole text.
     pub fn text_delta(&self, id: &ObjectId, field: &str) -> Result<Vec<TextRun>> {
         let (ty, name, def) = self.field(id, field)?;
@@ -521,7 +529,7 @@ impl<'a> Tx<'a> {
     }
 
     /// One key of a map field including this transaction's writes, or `null`, as
-    /// [`crate::Replica::map_get`] reads it.
+    /// [`crate::KdmState::map_get`] reads it.
     pub fn map_get(&self, id: &ObjectId, field: &str, key: &str) -> Result<Value> {
         let name = self.container_field(id, field, FieldKind::Map)?;
         if let Some(write) = self.overlay.maps.get(&(id.clone(), name)).and_then(|keys| keys.get(key)) {
@@ -551,7 +559,7 @@ impl<'a> Tx<'a> {
     }
 
     /// Ids of the live objects of type `ty`, including those this transaction created and without
-    /// those it deleted, sorted as [`crate::Replica::objects_of_type`] sorts them.
+    /// those it deleted, sorted as [`crate::KdmState::objects_of_type`] sorts them.
     pub fn objects_of_type(&self, ty: &str) -> Vec<ObjectId> {
         let deleted = &self.overlay.deleted;
         let mut ids = read::objects_of_type(self.store, ty);
@@ -689,7 +697,7 @@ impl<'a> Tx<'a> {
     /// The tree's nodes in pre-order as this transaction sees it: the document's nodes plus the
     /// nodes it created, each node it created or moved last among its new siblings, as they will
     /// be once it applies. A node naming an object that does not exist is skipped with its
-    /// subtree, as in [`crate::Replica::tree`]. Reads the whole tree.
+    /// subtree, as in [`crate::KdmState::tree`]. Reads the whole tree.
     pub fn tree(&self, id: &ObjectId, field: &str) -> Result<Vec<crate::TreeEntry>> {
         let name = self.container_field(id, field, FieldKind::Tree)?;
         let (children, _) = self.tree_view(id, name)?;

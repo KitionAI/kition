@@ -1,8 +1,8 @@
 // Copied from kition-sdk crates/kition-kdm/tests/tree_cascade.rs by scripts/sync-kit-host.mjs; change it there, not here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! opt-in cascading deletes preserve the default child-first contract.
-use kition_kdm::batch::{self, ReplicaTarget};
-use kition_kdm::{ActorId, DocId, Replica, Schema};
+use kition_kdm::batch::{self, KdmStateTarget};
+use kition_kdm::{ActorId, DocId, KdmState, Schema};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -16,9 +16,9 @@ fn cascade_is_opt_in_atomic_and_names_every_descendant() {
         let schema=Arc::new(Schema::parse(&json!({"kdm":1,"kit":"kit.test","schemaVersion":1,"root":"Root","types":{
             "Root":{"fields":{"nodes":field}},"Node":{"fields":{"name":{"kind":"string"},"key":{"kind":"string","readOnly":true}},"toolId":{"field":"key"}}
         }}).to_string()).unwrap());
-        let mut replica = Replica::create(schema.clone(), DocId::new(), ActorId::random()).unwrap();
+        let mut kdm_state = KdmState::create(schema.clone(), DocId::new(), ActorId::random()).unwrap();
         batch::run(
-            &mut ReplicaTarget(&mut replica),
+            &mut KdmStateTarget(&mut kdm_state),
             &json!({"ops":[
                 {"op":"create","type":"Root","id":"r"},
                 {"op":"create","type":"Node","id":"p","in":"root.nodes","fields":{"key":"p","name":"parent"}},
@@ -28,26 +28,26 @@ fn cascade_is_opt_in_atomic_and_names_every_descendant() {
             ]}),
         )
         .unwrap();
-        let before = replica.state_json().unwrap();
-        let since = replica.version();
-        let answer = batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"delete","target":"p"}]}));
+        let before = kdm_state.state_json().unwrap();
+        let since = kdm_state.version();
+        let answer = batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({"ops":[{"op":"delete","target":"p"}]}));
         if !cascade {
             assert!(answer.is_err());
-            assert_eq!(replica.state_json().unwrap(), before);
+            assert_eq!(kdm_state.state_json().unwrap(), before);
             continue;
         }
         answer.unwrap();
-        let changes = replica.changes_since(&since).unwrap().to_json();
+        let changes = kdm_state.changes_since(&since).unwrap().to_json();
         let deleted = changes["deleted"].as_array().unwrap();
         assert_eq!(
             deleted.iter().map(|v| v["id"].as_str().unwrap()).collect::<std::collections::BTreeSet<_>>(),
             ["p", "c", "g"].into_iter().collect()
         );
-        let after = replica.state_json().unwrap();
+        let after = kdm_state.state_json().unwrap();
         let reread = kition_kdm::reread::diff_read_again(&schema, &before, &after).to_json();
         assert_eq!(reread["deleted"], changes["deleted"]);
-        assert_eq!(replica.objects_of_type("Node").len(), 1);
-        assert!(replica.undo().unwrap().is_done());
-        assert_eq!(replica.state_json().unwrap(), before);
+        assert_eq!(kdm_state.objects_of_type("Node").len(), 1);
+        assert!(kdm_state.undo().unwrap().is_done());
+        assert_eq!(kdm_state.state_json().unwrap(), before);
     }
 }

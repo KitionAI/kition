@@ -5,11 +5,11 @@
 //! - a draft's comparison, which a person reviews before merging it ([`diff_states`], over two
 //!   canonical states, with the full `texts`);
 //! - a write's receipt, which answers an agent's `<prefix>_run` and `<prefix>_batch`
-//!   ([`crate::Replica::changes_since`], from the objects a replica changed since a version, with
+//!   ([`crate::KdmState::changes_since`], from the objects a KDM state changed since a version, with
 //!   values cut to excerpts and no `texts`).
 //!
 //! Both read the same state shapes and answer the same for the same change. `@kition/kdm`'s
-//! `diffStates` and `Replica.changesSince` answer the same for the same states.
+//! `diffStates` and `KdmState.changesSince` answer the same for the same states.
 
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -48,6 +48,11 @@ pub struct FieldEdit {
     pub after: Value,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub named: Option<String>,
+    /// For a text whose characters stayed and whose marks changed: each range whose marks changed,
+    /// `[{ start, end, mark, before, after }]` (character offsets, `null` for a mark not set), so a
+    /// colour-only or size-only edit is told. Left out for every other edit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub marks: Option<Value>,
 }
 
 /// One object in a [`StateDiff`]: its id, its type, and the fields concerned (sorted).
@@ -102,7 +107,7 @@ pub struct TextChange {
 /// - `deleted`: objects only `before` has; `fields` is empty, with `at` where a list or tree held
 ///   them before.
 /// - `texts`: the text-like fields of created and changed objects whose text differs, in full; only
-///   a draft's comparison ([`diff_states`]) has them, a receipt ([`crate::Replica::changes_since`])
+///   a draft's comparison ([`diff_states`]) has them, a receipt ([`crate::KdmState::changes_since`])
 ///   leaves the member out.
 /// - `footprint`: a shift of many objects stated once (`[{ parent, field, from, count, shift: {
 ///   field, by } }]`), which agent tools write into the change sets they answer
@@ -401,7 +406,7 @@ impl StateDiff {
             }
             entry.fields.push(path.clone());
             let named = after.named_path(&ObjectId::from_string(change.id.as_str()));
-            entry.edits.push(FieldEdit { field: path, before: Value::Null, after: Value::Object(values), named });
+            entry.edits.push(FieldEdit { field: path, before: Value::Null, after: Value::Object(values), named, marks: None });
         }
         self.created = kept;
         let mut kept = Vec::new();
@@ -418,7 +423,7 @@ impl StateDiff {
             let values = self.gone.get(&change.id).cloned().unwrap_or_default();
             entry.fields.push(path.clone());
             let named = before.named_path(&ObjectId::from_string(change.id.as_str()));
-            entry.edits.push(FieldEdit { field: path, before: Value::Object(values), after: Value::Null, named });
+            entry.edits.push(FieldEdit { field: path, before: Value::Object(values), after: Value::Null, named, marks: None });
         }
         self.deleted = kept;
         let list_of = |path: &str| -> String {
@@ -440,7 +445,13 @@ impl StateDiff {
                         let entry = told.entry(now.clone()).or_default();
                         entry.ty = after.type_of(&now).unwrap_or_default().to_owned();
                         entry.fields.push(list_of(&to));
-                        entry.edits.push(FieldEdit { field: list_of(&to), before: Value::String(from), after: Value::String(to), named: None });
+                        entry.edits.push(FieldEdit {
+                            field: list_of(&to),
+                            before: Value::String(from),
+                            after: Value::String(to),
+                            named: None,
+                            marks: None,
+                        });
                     }
                 }
                 (from, to) => {
@@ -450,7 +461,13 @@ impl StateDiff {
                         let entry = told.entry(was.clone()).or_default();
                         entry.ty = before.type_of(&was).unwrap_or_default().to_owned();
                         entry.fields.push(list_of(&from));
-                        entry.edits.push(FieldEdit { field: list_of(&from), before: Value::String(from), after: Value::Null, named: None });
+                        entry.edits.push(FieldEdit {
+                            field: list_of(&from),
+                            before: Value::String(from),
+                            after: Value::Null,
+                            named: None,
+                            marks: None,
+                        });
                     }
                     if let Some((now, to)) = to
                         && !created_ids.contains(&now)
@@ -458,7 +475,7 @@ impl StateDiff {
                         let entry = told.entry(now.clone()).or_default();
                         entry.ty = after.type_of(&now).unwrap_or_default().to_owned();
                         entry.fields.push(list_of(&to));
-                        entry.edits.push(FieldEdit { field: list_of(&to), before: Value::Null, after: Value::String(to), named: None });
+                        entry.edits.push(FieldEdit { field: list_of(&to), before: Value::Null, after: Value::String(to), named: None, marks: None });
                     }
                 }
             }
@@ -576,7 +593,7 @@ impl StateDiff {
     /// `texts`, and the values kept of deleted objects; a changed object left with no field is no
     /// longer changed. The rest is as it was, so a write that also stamps such a field answers
     /// the change set of the write without the stamp. Apply it to the difference as
-    /// [`diff_states`] or [`crate::Replica::changes_since`]'s reads answer it, before
+    /// [`diff_states`] or [`crate::KdmState::changes_since`]'s reads answer it, before
     /// [`StateDiff::with_tool_ids`] puts a held object's fields under its holder; it reads a
     /// path inside a field (a leaf edit, `attrs.stretch`) as that field.
     pub fn without_bookkeeping(mut self, schema: &Schema) -> Self {
@@ -774,7 +791,7 @@ impl Told {
                     let field = format!("{path}.{name}");
                     self.fields.push(field.clone());
                     let named = named.get(path).map(|named| format!("{named}.{name}"));
-                    self.edits.push(FieldEdit { field, before, after, named });
+                    self.edits.push(FieldEdit { field, before, after, named, marks: None });
                 }
             }
         }
@@ -859,6 +876,60 @@ fn holds_value(value: &Value) -> bool {
 }
 
 /// A field's text: a string, or a marked text's runs (`[{ insert, attributes? }]`) joined.
+/// The most mark ranges an edit lists.
+const MARK_RANGES: usize = 50;
+
+/// The ranges whose marks changed between two texts of the same characters, as rich text runs
+/// (`[{ insert, attributes? }]`): `[{ start, end, mark, before, after }]`, offsets in characters.
+/// `None` when the characters differ (the edit tells the text) or no mark changed.
+fn mark_changes(a: &Value, b: &Value) -> Option<Value> {
+    fn marks_by_char(value: &Value) -> Option<(String, Vec<Map<String, Value>>)> {
+        let runs = value.as_array()?;
+        let mut text = String::new();
+        let mut marks = Vec::new();
+        for run in runs {
+            let insert = run.get("insert")?.as_str()?;
+            let attributes = run.get("attributes").and_then(Value::as_object).cloned().unwrap_or_default();
+            for ch in insert.chars() {
+                text.push(ch);
+                marks.push(attributes.clone());
+            }
+        }
+        Some((text, marks))
+    }
+    let (before_text, before) = marks_by_char(a)?;
+    let (after_text, after) = marks_by_char(b)?;
+    if before_text != after_text || before == after {
+        return None;
+    }
+    let mut keys: Vec<&String> = before.iter().chain(&after).flat_map(|marks| marks.keys()).collect();
+    keys.sort();
+    keys.dedup();
+    let mut ranges: Vec<Value> = Vec::new();
+    for key in keys {
+        let mut open: Option<(usize, Value, Value)> = None;
+        for at in 0..=before.len() {
+            let pair = before
+                .get(at)
+                .zip(after.get(at))
+                .map(|(was, now)| (was.get(key).cloned().unwrap_or(Value::Null), now.get(key).cloned().unwrap_or(Value::Null)))
+                .filter(|(was, now)| was != now);
+            let continues = matches!((&open, &pair), (Some((_, was, now)), Some((a, b))) if was == a && now == b);
+            if !continues {
+                if let Some((start, was, now)) = open.take() {
+                    ranges.push(json!({ "start": start, "end": at, "mark": key, "before": was, "after": now }));
+                }
+                if let Some((was, now)) = pair {
+                    open = Some((at, was, now));
+                }
+            }
+        }
+    }
+    ranges.sort_by_key(|range| range["start"].as_u64());
+    ranges.truncate(MARK_RANGES);
+    (!ranges.is_empty()).then_some(Value::Array(ranges))
+}
+
 fn text_of(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
@@ -994,7 +1065,7 @@ fn leaves(path: &str, a: &Value, b: &Value, out: &mut Vec<FieldEdit>) {
                 }
             }
         }
-        _ => out.push(FieldEdit { field: path.to_owned(), before: basis_value(a, 0), after: shown_value(b, 0), named: None }),
+        _ => out.push(FieldEdit { field: path.to_owned(), before: basis_value(a, 0), after: shown_value(b, 0), named: None, marks: None }),
     }
 }
 
@@ -1006,7 +1077,7 @@ fn edits_size(edits: &[FieldEdit]) -> usize {
 /// A `json` value's change: down to its changed leaves when that is at most [`LEAF_EDITS`] edits
 /// and fewer bytes than the value whole, else whole.
 fn finer(path: &str, a: &Value, b: &Value) -> Vec<FieldEdit> {
-    let whole = vec![FieldEdit { field: path.to_owned(), before: basis_value(a, 0), after: shown_value(b, 0), named: None }];
+    let whole = vec![FieldEdit { field: path.to_owned(), before: basis_value(a, 0), after: shown_value(b, 0), named: None, marks: None }];
     let mut found = Vec::new();
     leaves(path, a, b, &mut found);
     if found.len() <= LEAF_EDITS && edits_size(&found) < edits_size(&whole) { found } else { whole }
@@ -1016,7 +1087,7 @@ fn finer(path: &str, a: &Value, b: &Value) -> Vec<FieldEdit> {
 fn by_key(path: &str, a: &Value, b: &Value) -> Vec<FieldEdit> {
     let empty = Map::new();
     let (Some(x), Some(y)) = (a.as_object().or(a.is_null().then_some(&empty)), b.as_object().or(b.is_null().then_some(&empty))) else {
-        return vec![FieldEdit { field: path.to_owned(), before: a.clone(), after: b.clone(), named: None }];
+        return vec![FieldEdit { field: path.to_owned(), before: a.clone(), after: b.clone(), named: None, marks: None }];
     };
     let mut keys: Vec<&String> = x.keys().chain(y.keys()).collect();
     keys.sort();
@@ -1196,7 +1267,13 @@ pub(crate) fn diff_objects(
                 let mut edits = Vec::new();
                 if type_of(was) != type_of(now) {
                     fields.push(TYPE_KEY.to_owned());
-                    edits.push(FieldEdit { field: TYPE_KEY.to_owned(), before: was[TYPE_KEY].clone(), after: now[TYPE_KEY].clone(), named: None });
+                    edits.push(FieldEdit {
+                        field: TYPE_KEY.to_owned(),
+                        before: was[TYPE_KEY].clone(),
+                        after: now[TYPE_KEY].clone(),
+                        named: None,
+                        marks: None,
+                    });
                 }
                 for name in names {
                     let (a, b) = (was_fields.get(name).unwrap_or(&Value::Null), now_fields.get(name).unwrap_or(&Value::Null));
@@ -1237,7 +1314,13 @@ pub(crate) fn diff_objects(
                         }
                         _ => 0,
                     };
-                    edits.push(FieldEdit { field: name.clone(), before: basis_value(a, start), after: shown_value(b, start), named: None });
+                    edits.push(FieldEdit {
+                        field: name.clone(),
+                        before: basis_value(a, start),
+                        after: shown_value(b, start),
+                        named: None,
+                        marks: mark_changes(a, b),
+                    });
                 }
                 let ty = if type_of(now).is_empty() { type_of(was) } else { type_of(now) };
                 if !fields.is_empty() {
@@ -1284,8 +1367,8 @@ pub(crate) fn diff_objects(
     diff
 }
 
-/// The difference `before → after` of two canonical states ([`crate::Replica::state_json`]): a
-/// draft's comparison, with `texts`. It is the reference [`crate::Replica::changes_since`] is
+/// The difference `before → after` of two canonical states ([`crate::KdmState::state_json`]): a
+/// draft's comparison, with `texts`. It is the reference [`crate::KdmState::changes_since`] is
 /// tested against.
 pub fn diff_states(before: &Value, after: &Value) -> StateDiff {
     let (old, new) = (objects(&without_dead_nodes(before)), objects(&without_dead_nodes(after)));
@@ -1294,4 +1377,21 @@ pub fn diff_states(before: &Value, after: &Value) -> StateDiff {
     ids.dedup();
     let type_of_id = |id: &str| new.get(id).or_else(|| old.get(id)).map(type_of);
     diff_objects(&ids, &old, &new, &type_of_id, true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mark_changes;
+    use serde_json::json;
+
+    /// A mark changed up to the text's last character closes its range at the end; a range is read
+    /// per character of both texts, and texts of other characters give none.
+    #[test]
+    fn mark_ranges_close_at_the_end_of_the_text() {
+        let before = json!([{ "insert": "abcd" }]);
+        let after = json!([{ "insert": "ab" }, { "insert": "cd", "attributes": { "bold": true } }]);
+        assert_eq!(mark_changes(&before, &after), Some(json!([{ "start": 2, "end": 4, "mark": "bold", "before": null, "after": true }])));
+        assert_eq!(mark_changes(&before, &json!([{ "insert": "abc" }])), None);
+        assert_eq!(mark_changes(&before, &before), None);
+    }
 }

@@ -1,13 +1,13 @@
 // Copied from kition-sdk crates/kition-kdm/tests/text_pieces.rs by scripts/sync-kit-host.mjs; change it there, not here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Long text inserts go to the engine in pieces (the engine scans a text element on every edit
-//! inside it), and the result reads as one insert: the text, its marks, undo, and other replicas
+//! inside it), and the result reads as one insert: the text, its marks, undo, and other KDM states
 //! see the content as inserted. The release-only test holds the cost of an edit independent of
 //! the document's size; `examples/text_edits.rs` measures it against the merge budget.
 
 use std::sync::Arc;
 
-use kition_kdm::{ActorId, DocId, ObjectId, Replica, Schema, TextRun};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Schema, TextRun};
 use serde_json::json;
 
 mod common;
@@ -28,36 +28,36 @@ fn mixed(chars: usize) -> String {
     line.repeat(chars / line.chars().count() + 1)
 }
 
-fn paragraph(actor: u64, text: &str) -> Replica {
-    let mut replica = Replica::create(marks_schema(), DocId::new(), ActorId::from_u64(actor).unwrap()).unwrap();
-    replica.transact(&person(), |tx| tx.create_with_id("Para", &id("p1"), fields(json!({}))).map(drop)).unwrap();
-    replica.transact(&person(), |tx| tx.text_insert(&id("p1"), "text", 0, text)).unwrap();
-    replica
+fn paragraph(actor: u64, text: &str) -> KdmState {
+    let mut kdm_state = KdmState::create(marks_schema(), DocId::new(), ActorId::from_u64(actor).unwrap()).unwrap();
+    kdm_state.transact(&person(), |tx| tx.create_with_id("Para", &id("p1"), fields(json!({}))).map(drop)).unwrap();
+    kdm_state.transact(&person(), |tx| tx.text_insert(&id("p1"), "text", 0, text)).unwrap();
+    kdm_state
 }
 
 #[test]
-fn a_long_insert_reads_as_inserted_in_the_replica_its_snapshot_and_its_peers() {
+fn a_long_insert_reads_as_inserted_in_the_kdm_state_its_snapshot_and_its_peers() {
     let long = mixed(5_000);
-    let mut replica = paragraph(1, "[]");
-    replica.transact(&person(), |tx| tx.text_insert(&id("p1"), "text", 1, &long)).unwrap();
+    let mut kdm_state = paragraph(1, "[]");
+    kdm_state.transact(&person(), |tx| tx.text_insert(&id("p1"), "text", 1, &long)).unwrap();
     let expected = format!("[{long}]");
-    assert_eq!(replica.text(&id("p1"), "text").unwrap(), expected);
+    assert_eq!(kdm_state.text(&id("p1"), "text").unwrap(), expected);
 
-    let loaded = Replica::load(marks_schema(), &replica.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
+    let loaded = KdmState::load(marks_schema(), &kdm_state.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
     assert_eq!(loaded.text(&id("p1"), "text").unwrap(), expected);
 
-    let mut peer = Replica::create(marks_schema(), replica.doc_id(), ActorId::from_u64(3).unwrap()).unwrap();
-    peer.import_changes(&replica.export_changes(&peer.version()).unwrap()).unwrap();
+    let mut peer = KdmState::create(marks_schema(), kdm_state.doc_id(), ActorId::from_u64(3).unwrap()).unwrap();
+    peer.import_changes(&kdm_state.export_changes(&peer.version()).unwrap()).unwrap();
     assert_eq!(peer.text(&id("p1"), "text").unwrap(), expected);
-    assert_eq!(peer.state_hash().unwrap(), replica.state_hash().unwrap());
+    assert_eq!(peer.state_hash().unwrap(), kdm_state.state_hash().unwrap());
 }
 
 #[test]
 fn a_long_insert_is_one_undo_step_and_marks_span_its_pieces() {
     let long = mixed(3_000);
     let count = long.chars().count();
-    let mut replica = paragraph(1, "");
-    replica
+    let mut kdm_state = paragraph(1, "");
+    kdm_state
         .transact(&person(), |tx| {
             tx.text_insert(&id("p1"), "text", 0, &long)?;
             tx.text_mark(&id("p1"), "text", 10, count - 10, "bold", json!(true))
@@ -67,14 +67,14 @@ fn a_long_insert_is_one_undo_step_and_marks_span_its_pieces() {
     let middle: String = long.chars().skip(10).take(count - 20).collect();
     let tail: String = long.chars().skip(count - 10).collect();
     assert_eq!(
-        replica.text_delta(&id("p1"), "text").unwrap(),
+        kdm_state.text_delta(&id("p1"), "text").unwrap(),
         vec![TextRun::new(head), TextRun::new(middle).with("bold", json!(true)), TextRun::new(tail)]
     );
 
-    assert!(replica.undo().unwrap().is_done());
-    assert_eq!(replica.text(&id("p1"), "text").unwrap(), "");
-    assert!(replica.redo().unwrap().is_done());
-    assert_eq!(replica.text(&id("p1"), "text").unwrap(), long);
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(kdm_state.text(&id("p1"), "text").unwrap(), "");
+    assert!(kdm_state.redo().unwrap().is_done());
+    assert_eq!(kdm_state.text(&id("p1"), "text").unwrap(), long);
 }
 
 /// Milliseconds for `edits` scattered one-character replacements, last first, in one `system`
@@ -88,15 +88,15 @@ fn edits_ms(text: &str, edits: usize) -> f64 {
     let step = text.chars().count() / (edits + 1);
     (0..3)
         .map(|_| {
-            let (mut replica, note) =
-                Replica::create_with(Arc::clone(&schema), DocId::new(), ActorId::random(), &kition_kdm::Origin::system("import"), |tx| {
+            let (mut kdm_state, note) =
+                KdmState::create_with(Arc::clone(&schema), DocId::new(), ActorId::random(), &kition_kdm::Origin::system("import"), |tx| {
                     let note = tx.create("Note", fields(json!({})))?;
                     tx.text_insert(&note, "body", 0, text)?;
                     Ok(note)
                 })
                 .unwrap();
             let start = std::time::Instant::now();
-            replica
+            kdm_state
                 .transact(&kition_kdm::Origin::system("import"), |tx| {
                     for k in (1..=edits).rev() {
                         tx.text_delete(&note, "body", k * step, 1)?;

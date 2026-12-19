@@ -2,7 +2,7 @@
 //! A workbook whose row edits and sheet renames settle addresses, formulas and owning-map keys.
 use std::sync::{Arc, LazyLock};
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, Tx};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, Tx};
 use serde_json::{Map, Value, json};
 
 pub static STRUCTURE: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_ORDER").as_deref() == Ok("structure"));
@@ -48,10 +48,10 @@ pub fn covered(objects: &[Value]) -> Value {
     json!({"under":["cell:1"],"covered":objects.iter().map(|object|json!({"id":object["id"],"covered":object["id"]=="cell:1"})).collect::<Vec<_>>()})
 }
 
-pub fn edit(replica: &mut Replica, params: &Map<String, Value>, origin: &Origin) -> Result<crate::tracks::Edited, String> {
-    let names = kition_kdm::tool_ids::ToolIds::of_replica(replica);
-    let cell = names.resolve(params["cell"].as_str().ok_or("cell is required")?, |id| replica.exists(id)).map_err(|error| format!("{error:?}"))?;
-    replica.transact(origin, |tx| tx.set(&cell, "value", params["value"].clone())).map_err(|error| error.to_string())?;
+pub fn edit(kdm_state: &mut KdmState, params: &Map<String, Value>, origin: &Origin) -> Result<crate::tracks::Edited, String> {
+    let names = kition_kdm::tool_ids::ToolIds::of_kdm_state(kdm_state);
+    let cell = names.resolve(params["cell"].as_str().ok_or("cell is required")?, |id| kdm_state.exists(id)).map_err(|error| format!("{error:?}"))?;
+    kdm_state.transact(origin, |tx| tx.set(&cell, "value", params["value"].clone())).map_err(|error| error.to_string())?;
     Ok(crate::tracks::Edited { result: None, changed: true, selection: None })
 }
 
@@ -59,9 +59,9 @@ fn id(text: &str) -> ObjectId {
     ObjectId::from_string(text)
 }
 
-pub fn build(text: &str) -> Result<Replica, String> {
+pub fn build(text: &str) -> Result<KdmState, String> {
     let file: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
-    Replica::create_with(
+    KdmState::create_with(
         Arc::new(Schema::parse(schema()).map_err(|error| error.to_string())?),
         DocId::new(),
         ActorId::random(),
@@ -91,7 +91,7 @@ pub fn build(text: &str) -> Result<Replica, String> {
             settle_values(tx)
         },
     )
-    .map(|(replica, ())| replica)
+    .map(|(kdm_state, ())| kdm_state)
     .map_err(|error| error.to_string())
 }
 
@@ -139,25 +139,26 @@ pub fn settle(tx: &mut Tx<'_>) -> kition_kdm::Result<()> {
     Ok(())
 }
 
-pub fn text_of(replica: &Replica) -> Result<String, String> {
+pub fn text_of(kdm_state: &KdmState) -> Result<String, String> {
     let mut sheets = Vec::new();
-    for sheet in replica.list(&id("structure-root"), "sheets").map_err(|error| error.to_string())? {
-        let mut fields = Map::from_iter([("id".into(), replica.get(&sheet, "id").unwrap()), ("name".into(), replica.get(&sheet, "name").unwrap())]);
+    for sheet in kdm_state.list(&id("structure-root"), "sheets").map_err(|error| error.to_string())? {
+        let mut fields =
+            Map::from_iter([("id".into(), kdm_state.get(&sheet, "id").unwrap()), ("name".into(), kdm_state.get(&sheet, "name").unwrap())]);
         fields.insert(
             "rows".into(),
             json!(
-                replica
+                kdm_state
                     .list(&sheet, "rows")
                     .unwrap()
                     .iter()
-                    .map(|row| json!({"id":replica.get(row,"id").unwrap(),"name":replica.get(row,"name").unwrap()}))
+                    .map(|row| json!({"id":kdm_state.get(row,"id").unwrap(),"name":kdm_state.get(row,"name").unwrap()}))
                     .collect::<Vec<_>>()
             ),
         );
         fields.insert(
             "cells".into(),
             json!(
-                replica
+                kdm_state
                     .map_entries(&sheet, "cells")
                     .unwrap()
                     .iter()
@@ -165,7 +166,7 @@ pub fn text_of(replica: &Replica) -> Result<String, String> {
                         let cell = id(value.as_str().unwrap());
                         ["id", "row", "value", "label", "formula", "address"]
                             .into_iter()
-                            .map(|field| (field.to_owned(), replica.get(&cell, field).unwrap()))
+                            .map(|field| (field.to_owned(), kdm_state.get(&cell, field).unwrap()))
                             .collect::<Map<_, _>>()
                     })
                     .collect::<Vec<_>>()

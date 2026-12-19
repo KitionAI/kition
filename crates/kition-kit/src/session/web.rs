@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::{Damage, KitModel, KitSession};
 use crate::KitDocument;
 
-/// The validation a hand-written port provides for changes authored through its replica.
+/// The validation a hand-written port provides for changes authored through its KDM state.
 #[doc(hidden)]
 pub fn __live_receive<D: KitDocument>(doc: &D, seq: u64, bytes: &[u8]) -> kition_kdm::live_port::LiveRequest {
     let repair = doc
@@ -27,18 +27,18 @@ pub fn __remote_axis_moves<D: KitDocument>(doc: &mut D, json: &str) -> Result<()
     Ok(())
 }
 
-/// Contract-one documents can use the same export macro without a replica. In a contract-two
+/// Contract-one documents can use the same export macro without a KDM state. In a contract-two
 /// class its inherent import_changes and export_changes methods take precedence.
 #[cfg(target_arch = "wasm32")]
 #[doc(hidden)]
-pub trait NoReplicaPort {
+pub trait NoKdmStatePort {
     fn import_changes(&mut self, _: &[u8]) -> Result<String, wasm_bindgen::JsError> {
-        Err(wasm_bindgen::JsError::new("the kit has no replica import"))
+        Err(wasm_bindgen::JsError::new("the kit has no KDM state import"))
     }
     // A mutable fallback on WebDocument would win method lookup before the session
     // macro's shared export. A shared fallback lets either kind of inherent export win.
     fn export_changes(&self, _: &[u8]) -> Result<Vec<u8>, wasm_bindgen::JsError> {
-        Err(wasm_bindgen::JsError::new("the kit has no replica export"))
+        Err(wasm_bindgen::JsError::new("the kit has no KDM state export"))
     }
 }
 
@@ -158,17 +158,17 @@ pub fn __can_redo<D: KitSessionDocument>(document: &D) -> bool {
     document.session().can_redo()
 }
 
-/// The schema version the replica reads (its kit's `model.schemaVersion`).
+/// The schema version the KDM state reads (its kit's `model.schemaVersion`).
 #[doc(hidden)]
 pub fn __schema_version<D: KitSessionDocument>(document: &D) -> u32 {
-    document.session().replica().schema().schema_version
+    document.session().kdm_state().schema().schema_version
 }
 
-/// The newest schema version any of the replica's changes was written under (standard 2.0 rule
+/// The newest schema version any of the KDM state's changes was written under (standard 2.0 rule
 /// M5a), or `None` when none records one.
 #[doc(hidden)]
 pub fn __author_schema_version<D: KitSessionDocument>(document: &D) -> Option<u32> {
-    document.session().replica().author_schema_version()
+    document.session().kdm_state().author_schema_version()
 }
 
 /// An agent's reply (`ai/inspect`, `document/check`, `ai/run`) as JSON text, with every object id
@@ -178,7 +178,7 @@ pub fn __author_schema_version<D: KitSessionDocument>(document: &D) -> Option<u3
 #[doc(hidden)]
 pub fn __model_reply<D: KitSessionDocument>(document: &D, value: &str) -> Result<String, String> {
     let value: Value = serde_json::from_str(value).map_err(|error| format!("the reply is not JSON: {error}"))?;
-    Ok(ToolIds::show_reply(document.session().replica(), &value).to_string())
+    Ok(ToolIds::show_reply(document.session().kdm_state(), &value).to_string())
 }
 
 /// An origin in the KDM's commit form, the JSON array `[kind, principal, label]`.
@@ -202,11 +202,11 @@ pub fn __execute_as<D: KitSessionDocument>(document: &mut D, command: &str, para
 #[doc(hidden)]
 pub fn __merge_changes<D: KitSessionDocument>(document: &mut D, changes: &[u8], origin: &str) -> Result<String, String> {
     let origin = origin_of(origin)?;
-    let since = document.session().replica().version();
+    let since = document.session().kdm_state().version();
     let (scope, damage) = KitSessionDocument::merge_changes(document, changes, &origin)?;
     // What the merge and the kit's repair after it changed, read only at the objects they wrote,
     // not two whole states (the log holds `since`: it keeps at least the merge).
-    let summary = document.session().replica().diff_since(&since).map_err(|error| error.to_string())?;
+    let summary = document.session().kdm_state().diff_since(&since).map_err(|error| error.to_string())?;
     Ok(json!({ "damage": damage, "summary": summary.to_json(), "scope": scope.map(UndoScope::as_str) }).to_string())
 }
 
@@ -227,15 +227,15 @@ pub fn __restore_state<D: KitSessionDocument>(document: &mut D, snapshot: &[u8],
     KitSessionDocument::restore_state(document, snapshot, &origin).map(|damage| super::json(&damage))
 }
 
-/// What changed since the version `since` (a receipt, `Replica::changes_since`):
-/// `{"changes": StateDiff}`, or `{"changes": null, "unavailable": "<why>"}` when the replica's log
+/// What changed since the version `since` (a receipt, `KdmState::changes_since`):
+/// `{"changes": StateDiff}`, or `{"changes": null, "unavailable": "<why>"}` when the KDM state's log
 /// does not hold `since` (never an empty change set in its place).
 #[doc(hidden)]
 pub fn __changes_since<D: KitSessionDocument>(document: &D, since: &[u8]) -> String {
-    let replica = document.session().replica();
+    let kdm_state = document.session().kdm_state();
     let since = if since.is_empty() { Ok(Version::empty()) } else { Version::decode(since) };
-    let answer = match since.and_then(|since| replica.changes_since(&since)) {
-        Ok(changes) => json!({ "changes": changes.to_recorded_json(replica.schema()) }),
+    let answer = match since.and_then(|since| kdm_state.changes_since(&since)) {
+        Ok(changes) => json!({ "changes": changes.to_recorded_json(kdm_state.schema()) }),
         Err(error) => json!({ "changes": null, "unavailable": error.to_string() }),
     };
     answer.to_string()

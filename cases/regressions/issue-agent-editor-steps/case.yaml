@@ -10,8 +10,7 @@ intent: >-
   model is told so and answers the person what it did and did not do (a tool it still asks for is
   recorded as not run); the panel shows that answer. A write with `basis` on an editor without
   change history runs unchecked and says so, and a run in the editor writes a step's `on` into
-  the command's ids and leaves out a `target` the ids' part already names (kition-sdk fa572296,
-  scripts/kit-host-backports/).
+  the command's ids and leaves out a `target` the ids' part already names (kition-sdk fa572296).
 layer: gate
 source:
   kind: issue

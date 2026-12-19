@@ -1,7 +1,7 @@
 // Copied from kition-sdk crates/kition-kit-host/tests/document_identity.rs by scripts/sync-kit-host.mjs; change it there, not here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! `file.identity` and `file.fork` (Kit Process Protocol section 5.6) through a real kit
-//! process: the mock kit with `KITION_KIT_MOCK_FILE_REPLICA=1` keeps its document's replica inside
+//! process: the mock kit with `KITION_KIT_MOCK_FILE_KDM_STATE=1` keeps its document's KDM state inside
 //! its file, as the board, table, layout, design and scene kits do, so a byte copy of the file is
 //! the same document. A host reads the identity a file carries without parsing the kit's format,
 //! and forks a file into a new document: a new docId, the same content and object ids, no
@@ -22,8 +22,8 @@ mod common;
 
 const LIMIT: Duration = Duration::from_secs(20);
 
-/// Where the mock's file keeps its replica: the text, this line, then the content in base64.
-const REPLICA_MARK: &str = "\n%%kition-mock-replica%%\n";
+/// Where the mock's file keeps its KDM state: the text, this line, then the content in base64.
+const KDM_STATE_MARK: &str = "\n%%kition-mock-kdm-state%%\n";
 
 const SECRET: &str = "SECRET-DELETED-BEFORE-THE-FORK";
 
@@ -34,8 +34,8 @@ fn workspace(name: &str) -> PathBuf {
     std::fs::canonicalize(dir).unwrap()
 }
 
-async fn launch(dir: &Path, file_replica: bool) -> Option<HeadlessKit> {
-    launch_with(dir, if file_replica { &[("KITION_KIT_MOCK_FILE_REPLICA", "1")] } else { &[] }).await
+async fn launch(dir: &Path, file_kdm_state: bool) -> Option<HeadlessKit> {
+    launch_with(dir, if file_kdm_state { &[("KITION_KIT_MOCK_FILE_KDM_STATE", "1")] } else { &[] }).await
 }
 
 async fn launch_with(dir: &Path, env: &[(&str, &str)]) -> Option<HeadlessKit> {
@@ -69,11 +69,11 @@ async fn objects(kit: &HeadlessKit, path: &str) -> Value {
     json!({ "objects": inventory["objects"], "loaded": loaded["loaded"] })
 }
 
-/// The replica a mock file embeds, decoded.
+/// The KDM state a mock file embeds, decoded.
 fn embedded(file: &Path) -> Vec<u8> {
     let text = std::fs::read_to_string(file).unwrap();
-    let (_, replica) = text.split_once(REPLICA_MARK).unwrap_or_else(|| panic!("no replica in {}", file.display()));
-    base64::decode(replica.trim()).unwrap()
+    let (_, kdm_state) = text.split_once(KDM_STATE_MARK).unwrap_or_else(|| panic!("no KDM state in {}", file.display()));
+    base64::decode(kdm_state.trim()).unwrap()
 }
 
 /// What the kit said about a refusal (`error.data.detail`).
@@ -111,7 +111,7 @@ async fn changes_of(kit: &HeadlessKit, path: &str) -> (Value, String) {
 }
 
 #[tokio::test]
-async fn a_file_that_embeds_its_replica_tells_its_identity_and_forks_into_a_new_document() {
+async fn a_file_that_embeds_its_kdm_state_tells_its_identity_and_forks_into_a_new_document() {
     let dir = workspace("embedded");
     let Some(kit) = launch(&dir, true).await else { return };
     assert!(kit.serves("file.identity"), "{}", kit.capabilities());
@@ -119,7 +119,7 @@ async fn a_file_that_embeds_its_replica_tells_its_identity_and_forks_into_a_new_
 
     // The identity the file carries, read without opening it, and the same for a byte copy.
     let source = kit.identity("a.mocktext", LIMIT).await.unwrap();
-    let source_id = source.doc_id.clone().expect("a file that embeds its replica has an identity");
+    let source_id = source.doc_id.clone().expect("a file that embeds its KDM state has an identity");
     std::fs::copy(dir.join("a.mocktext"), dir.join("copy.mocktext")).unwrap();
     assert_eq!(kit.identity("copy.mocktext", LIMIT).await.unwrap().doc_id.as_deref(), Some(source_id.as_str()), "a byte copy is the same document");
 
@@ -135,9 +135,9 @@ async fn a_file_that_embeds_its_replica_tells_its_identity_and_forks_into_a_new_
     let text = std::fs::read_to_string(dir.join("b.mocktext")).unwrap();
     assert!(text.starts_with("Kept words"), "{text}");
 
-    // No history: a replica holds the document's state alone (plan 2026-11-24), so the deleted
-    // tag's name is in neither the source's replica nor the fork's.
-    assert!(!holds(&embedded(&dir.join("a.mocktext")), SECRET), "a replica holds no deleted content");
+    // No history: a KDM state holds the document's state alone (plan 2026-11-24), so the deleted
+    // tag's name is in neither the source's KDM state nor the fork's.
+    assert!(!holds(&embedded(&dir.join("a.mocktext")), SECRET), "a KDM state holds no deleted content");
     assert!(!holds(&embedded(&dir.join("b.mocktext")), SECRET), "deleted content does not travel");
 
     // The source and the fork refuse each other's changes.
@@ -173,7 +173,7 @@ async fn a_file_that_embeds_its_replica_tells_its_identity_and_forks_into_a_new_
 #[tokio::test]
 async fn a_draft_of_a_forked_file_opens_from_its_changes_and_merges_back() {
     let dir = workspace("fork-draft");
-    let Some(kit) = launch_with(&dir, &[("KITION_KIT_MOCK_FILE_REPLICA", "1"), ("KITION_KIT_MOCK_REPLICA", "full")]).await else { return };
+    let Some(kit) = launch_with(&dir, &[("KITION_KIT_MOCK_FILE_KDM_STATE", "1"), ("KITION_KIT_MOCK_KDM_STATE", "full")]).await else { return };
     made(&kit, "a.mocktext").await;
     kit.fork("a.mocktext", "b.mocktext", LIMIT).await.unwrap();
     let state = kit.open("b.mocktext", false, LIMIT).await.unwrap();
@@ -199,7 +199,7 @@ async fn a_draft_of_a_forked_file_opens_from_its_changes_and_merges_back() {
 }
 
 #[tokio::test]
-async fn a_file_without_a_replica_has_no_identity_and_forks_into_the_same_bytes() {
+async fn a_file_without_a_kdm_state_has_no_identity_and_forks_into_the_same_bytes() {
     let dir = workspace("plain");
     let Some(kit) = launch(&dir, true).await else { return };
     std::fs::write(dir.join("plain.mocktext"), "words a person wrote elsewhere").unwrap();

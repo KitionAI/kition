@@ -189,8 +189,8 @@ async fn photo_create_source_places_before_saving_and_retries_at_the_free_name()
         assert_eq!(opened.details["height"], 16);
         let layers = opened.details["layers"].as_array().unwrap();
         let placed = layers.iter().find(|layer| layer["name"] == "still").expect("embedded source layer");
-        assert_eq!(placed["kind"], "Object");
-        assert_eq!(placed["bounds"], json!([-2, 0, 16, 16]), "the source covers the portrait canvas");
+        assert_eq!(placed["kind"], "smart");
+        assert_eq!(placed["frame"], json!({"x":-2.0,"y":0.0,"width":16.0,"height":16.0}), "the source covers the portrait canvas");
     }
     let blank = json!({"path":"art/Poster.psd","size":{"width":8,"height":10}});
     let created = kition_kits::tools::call(&kits, "photo_create", &blank).await.unwrap().unwrap().output;

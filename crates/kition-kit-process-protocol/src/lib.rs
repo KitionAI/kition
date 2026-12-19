@@ -19,6 +19,8 @@ pub mod framing;
 pub mod jsonrpc;
 pub mod launch;
 pub mod methods;
+#[cfg(feature = "seconds")]
+pub mod seconds;
 #[cfg(feature = "tokio")]
 pub mod transport;
 pub mod types;

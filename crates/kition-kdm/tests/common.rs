@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use kition_kdm::{ObjectId, Origin, Replica, Schema};
+use kition_kdm::{KdmState, ObjectId, Origin, Schema};
 use serde_json::{Map, Value, json};
 
 pub fn schema() -> Arc<Schema> {
@@ -34,8 +34,8 @@ pub fn fields(value: Value) -> Map<String, Value> {
 }
 
 /// Creates a page and one shape in it; answers `(page, shape)`.
-pub fn page_with_shape(replica: &mut Replica) -> (ObjectId, ObjectId) {
-    replica
+pub fn page_with_shape(kdm_state: &mut KdmState) -> (ObjectId, ObjectId) {
+    kdm_state
         .transact(&person(), |tx| {
             let page = tx.create("Page", fields(json!({ "title": "One" })))?;
             let shape = tx.create("Shape", fields(json!({ "kind": "rect", "x": 10, "y": 20 })))?;

@@ -34,12 +34,12 @@ impl OriginKind {
 }
 
 /// The undo history a transaction joins (rule M12a): a person's undo and an agent's undo on one
-/// replica each take back only their own steps, and keep the other's like another replica's.
+/// KDM state each take back only their own steps, and keep the other's like another KDM state's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum UndoScope {
-    /// The person at the replica, and the scripts and extensions they run.
+    /// The person at the KDM state, and the scripts and extensions they run.
     Person,
-    /// The agents working for that person on the replica.
+    /// The agents working for that person on the KDM state.
     Agent,
 }
 
@@ -106,7 +106,7 @@ impl Origin {
     }
 
     /// The commit message of every transaction (standard 2.0 rule M5a): the origin and the schema
-    /// version of the replica that made it, a JSON array `[kind, principal, label, schemaVersion]`,
+    /// version of the KDM state that made it, a JSON array `[kind, principal, label, schemaVersion]`,
     /// identical to the TypeScript encoding. [`Origin::decode`] reads it too (it reads the first
     /// three elements); a message written before rule M5a has no fourth element.
     pub fn encode_commit(&self, schema_version: u32) -> String {

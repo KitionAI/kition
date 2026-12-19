@@ -143,7 +143,7 @@ pub(crate) async fn editor_snapshot(kits: &KitManager, document: &crate::bridge:
     super::guard::objects_from(kits, reader).await
 }
 
-/// Add the eager facts compared in two editor checkpoints to the replica's stored edits.
+/// Add the eager facts compared in two editor checkpoints to the KDM state's stored edits.
 pub(crate) fn editor_changes(before: Option<&Map<String, Value>>, after: Option<&Map<String, Value>>, changes: &mut Value) {
     let (Some(before), Some(after)) = (before, after) else { return };
     let facts = |objects: &Map<String, Value>| -> Value {
@@ -155,7 +155,7 @@ pub(crate) fn editor_changes(before: Option<&Map<String, Value>>, after: Option<
     };
     let diff = kition_kdm::diff::diff_states(&facts(before), &facts(after)).to_json();
     for mut fact in diff["changed"].as_array().into_iter().flatten().cloned() {
-        // The replica already records creation/deletion when a tool id is reused for a new type.
+        // The KDM state already records creation/deletion when a tool id is reused for a new type.
         // Only derived fields belong to this supplemental comparison.
         if let Some(fields) = fact["fields"].as_array_mut() {
             fields.retain(|name| name.as_str().is_some_and(|name| name.starts_with(MARK)));

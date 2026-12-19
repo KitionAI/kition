@@ -377,10 +377,10 @@ mod tests {
         assert_eq!(edits.len(), 1);
     }
 
-    mod replica {
+    mod kdm_state {
         use std::sync::Arc;
 
-        use kition_kdm::{ActorId, DocId, Origin, Replica, Schema};
+        use kition_kdm::{ActorId, DocId, KdmState, Origin, Schema};
         use serde_json::json;
 
         use super::super::*;
@@ -397,18 +397,18 @@ mod tests {
             Origin::person("user:test")
         }
 
-        /// A replica whose paragraph holds `runs`, written by [`write_rich_text`] over an empty text.
-        fn paragraph(actor: u64, runs: &[TextRun]) -> (Replica, ObjectId) {
+        /// A KDM state whose paragraph holds `runs`, written by [`write_rich_text`] over an empty text.
+        fn paragraph(actor: u64, runs: &[TextRun]) -> (KdmState, ObjectId) {
             let schema = Arc::new(Schema::parse(SCHEMA).unwrap());
-            let mut replica = Replica::create(schema, DocId::new(), ActorId::from_u64(actor).unwrap()).unwrap();
-            let para = replica
+            let mut kdm_state = KdmState::create(schema, DocId::new(), ActorId::from_u64(actor).unwrap()).unwrap();
+            let para = kdm_state
                 .transact(&person(), |tx| {
                     let para = tx.create("Para", serde_json::Map::new())?;
                     write_rich_text(tx, &para, "text", &[], runs).map_err(kdm)?;
                     Ok(para)
                 })
                 .unwrap();
-            (replica, para)
+            (kdm_state, para)
         }
 
         fn kdm(error: KitError) -> kition_kdm::KdmError {
@@ -418,21 +418,21 @@ mod tests {
             }
         }
 
-        fn rewrite(replica: &mut Replica, para: &ObjectId, new: &[TextRun]) {
-            let old = replica.text_delta(para, "text").unwrap();
-            replica.transact(&person(), |tx| write_rich_text(tx, para, "text", &old, new).map_err(kdm)).unwrap();
-            assert_eq!(&replica.text_delta(para, "text").unwrap(), new);
+        fn rewrite(kdm_state: &mut KdmState, para: &ObjectId, new: &[TextRun]) {
+            let old = kdm_state.text_delta(para, "text").unwrap();
+            kdm_state.transact(&person(), |tx| write_rich_text(tx, para, "text", &old, new).map_err(kdm)).unwrap();
+            assert_eq!(&kdm_state.text_delta(para, "text").unwrap(), new);
         }
 
         #[test]
         fn rich_text_writes_reach_the_runs_asked_for() {
-            let (mut replica, para) = paragraph(1, &[run("Hello ", json!({ "bold": true })), run("world", json!({}))]);
-            assert_eq!(replica.text_delta(&para, "text").unwrap(), vec![run("Hello ", json!({ "bold": true })), run("world", json!({}))]);
+            let (mut kdm_state, para) = paragraph(1, &[run("Hello ", json!({ "bold": true })), run("world", json!({}))]);
+            assert_eq!(kdm_state.text_delta(&para, "text").unwrap(), vec![run("Hello ", json!({ "bold": true })), run("world", json!({}))]);
             // Typing at the bold run's end: the new characters are not bold, as asked.
-            rewrite(&mut replica, &para, &[run("Hello ", json!({ "bold": true })), run("big world", json!({}))]);
+            rewrite(&mut kdm_state, &para, &[run("Hello ", json!({ "bold": true })), run("big world", json!({}))]);
             // Italic over part of a bold run, a link, and a deletion.
             rewrite(
-                &mut replica,
+                &mut kdm_state,
                 &para,
                 &[
                     run("He", json!({ "bold": true })),
@@ -442,31 +442,31 @@ mod tests {
                 ],
             );
             // Everything unmarked.
-            rewrite(&mut replica, &para, &[run("He", json!({}))]);
-            rewrite(&mut replica, &para, &[]);
+            rewrite(&mut kdm_state, &para, &[run("He", json!({}))]);
+            rewrite(&mut kdm_state, &para, &[]);
         }
 
         #[test]
         fn rich_text_writes_handle_emoji_and_ideographs() {
             let face = points(&[0x1F600]);
             let quarter = points(&[0x5B63, 0x5EA6]);
-            let (mut replica, para) = paragraph(1, &[run(&format!("a{face}"), json!({ "bold": true })), run(&quarter, json!({}))]);
-            rewrite(&mut replica, &para, &[run("a", json!({ "bold": true })), run(&format!("{face}{quarter}"), json!({ "italic": true }))]);
+            let (mut kdm_state, para) = paragraph(1, &[run(&format!("a{face}"), json!({ "bold": true })), run(&quarter, json!({}))]);
+            rewrite(&mut kdm_state, &para, &[run("a", json!({ "bold": true })), run(&format!("{face}{quarter}"), json!({ "italic": true }))]);
         }
 
         #[test]
         fn write_marks_refuses_runs_over_different_texts() {
-            let (mut replica, para) = paragraph(1, &[run("abc", json!({}))]);
-            let error = replica
+            let (mut kdm_state, para) = paragraph(1, &[run("abc", json!({}))]);
+            let error = kdm_state
                 .transact(&person(), |tx| write_marks(tx, &para, "text", &[run("abc", json!({}))], &[run("abd", json!({}))]).map_err(kdm))
                 .unwrap_err();
             assert!(error.to_string().contains("different texts"), "{error}");
-            replica
+            kdm_state
                 .transact(&person(), |tx| {
                     write_marks(tx, &para, "text", &[run("abc", json!({}))], &[run("abc", json!({ "bold": true }))]).map_err(kdm)
                 })
                 .unwrap();
-            assert_eq!(replica.text_delta(&para, "text").unwrap(), vec![run("abc", json!({ "bold": true }))]);
+            assert_eq!(kdm_state.text_delta(&para, "text").unwrap(), vec![run("abc", json!({ "bold": true }))]);
         }
     }
 

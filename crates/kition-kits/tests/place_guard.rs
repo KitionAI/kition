@@ -5,8 +5,8 @@
 //! marks as their position, commands that address clips by id, by the selection, or by a place: a
 //! track and the playhead).
 //!
-//! - A step that names its objects by a place (a command that reads the time given `at.time`, or a
-//!   parameter marked `x-khp-role: place`) has the premise "the objects under that place are the
+//! - A step that names its objects by a place (a parameter marked `x-khp-role: place`: a track,
+//!   a time in seconds) has the premise "the objects under that place are the
 //!   ones that were there at `basis`": a colleague's ripple insert before it refuses the write as
 //!   `relocated`, naming what is under the place now and where the clips that were there went; a
 //!   change elsewhere (later on the track, on another track, a property) does not.
@@ -133,7 +133,7 @@ async fn later_steps_hold_the_selection_made_by_the_run() {
                     ME,
                     "run",
                     json!({"basis":basis,"steps":[
-                        {"command":"timeline.selectAt","params":{"track":"V1"},"at":{"time":1.5}},
+                        {"command":"timeline.selectAt","params":{"track":"V1","time":1.5}},
                         {"command":"clip.disable"}
                     ]}),
                 )
@@ -170,7 +170,7 @@ async fn later_steps_read_objects_created_and_moved_by_the_run() {
                         "run",
                         json!({"basis":basis,"steps":[
                             {"command":"timeline.insert","params":{"track":"V1","at":0,"duration":1}},
-                            {"command":"timeline.razor","params":{"track":"V1"},"at":{"time":if created { 0.5 } else { 2.5 }}}
+                            {"command":"timeline.razor","params":{"track":"V1","time":if created { 0.5 } else { 2.5 }}}
                         ]}),
                     )
                     .await;
@@ -249,7 +249,15 @@ impl Fixture {
 
     async fn call(&self, agent: &str, action: &str, mut input: Value) -> Result<Value, Value> {
         input["path"] = json!(format!("a.{}", self.name));
-        match tools::call_as(&self.kits, &format!("{}_{action}", self.name), &input, self.options, agent).await {
+        // The fixture's kit offers agents no `<prefix>_batch` (`agent.batch` off): its operations run on
+        // the environment's path, as kit-env runs them (only the route changed, owner decision P1).
+        let tool = format!("{}_{action}", self.name);
+        let answer = if action == "batch" {
+            tools::call_as_environment(&self.kits, &tool, &input, self.options, agent).await
+        } else {
+            tools::call_as(&self.kits, &tool, &input, self.options, agent).await
+        };
+        match answer {
             Some(Ok(output)) => Ok(output.output),
             Some(Err(error)) => Err(error.structured()),
             None => panic!("{action} is not a kit tool"),
@@ -299,11 +307,11 @@ fn write_at(file: &Path, text: &str, at: SystemTime) {
 
 /// The steps that disable what is under 2.5 s on V1: select it there, then disable the selection.
 fn disable_at(time: f64) -> Value {
-    json!([{ "command": "timeline.selectAt", "params": { "track": "V1" }, "at": { "time": time } }, { "command": "clip.disable" }])
+    json!([{ "command": "timeline.selectAt", "params": { "track": "V1", "time": time } }, { "command": "clip.disable" }])
 }
 
 fn razor_at(time: f64) -> Value {
-    json!([{ "command": "timeline.razor", "params": { "track": "V1" }, "at": { "time": time } }])
+    json!([{ "command": "timeline.razor", "params": { "track": "V1", "time": time } }])
 }
 
 fn opacity(clip: u64, value: f64) -> Value {
@@ -447,13 +455,8 @@ async fn places_a_write_by_time_after_a_change_elsewhere_applies() {
     {
         let basis = f.revision(ME).await;
         f.write_outside(changed);
-        let ran = f
-            .ok(
-                ME,
-                "run",
-                json!({ "basis": basis, "steps": [{ "command": "timeline.selectAt", "params": { "track": "V1" }, "at": { "time": 2.5 } }] }),
-            )
-            .await;
+        let ran =
+            f.ok(ME, "run", json!({ "basis": basis, "steps": [{ "command": "timeline.selectAt", "params": { "track": "V1", "time": 2.5 } }] })).await;
         assert!(ran["others"].is_object(), "{n}: others tells the change: {ran}");
     }
     let basis = f.revision(ME).await;
@@ -483,8 +486,7 @@ async fn places_fifty_unrelated_changes_refuse_no_write_by_place_or_by_id() {
     for round in 0..50u32 {
         f.write_outside(&with_opacity(&f.read(), pick(), round + 1));
         let started = Instant::now();
-        let steps =
-            json!([{ "command": "timeline.selectAt", "params": { "track": "V1" }, "at": { "time": 10.5 } }, opacity(11, f64::from(round % 2))]);
+        let steps = json!([{ "command": "timeline.selectAt", "params": { "track": "V1", "time": 10.5 } }, opacity(11, f64::from(round % 2))]);
         match f.call(ME, "run", json!({ "basis": basis, "steps": steps })).await {
             Ok(ran) => basis = ran["revision"].as_str().unwrap_or_default().to_owned(),
             Err(error) => {
@@ -1086,15 +1088,15 @@ async fn receipts_others_tell_a_created_object_by_its_names() {
     f.shutdown().await;
 }
 
-/// a step that names its source by id (`clip.stamp`'s `clip`) and acts at its
-/// time (`at.time`, the command reads it) has the place as a premise too. A colleague puts a clip under
+/// a step that names its source by id (`clip.stamp`'s `clip`) and acts at a
+/// time (its `time` parameter, a place) has the place as a premise too. A colleague puts a clip under
 /// 2.5 s on V1 (a ripple insert at 2.5 s): the agent's stamp at 2.5 s with `basis` is refused as
 /// `relocated` naming the new clip (before: applied over it), nothing written. After a change elsewhere (clip 8's opacity)
 /// it applies.
 #[tokio::test]
 async fn places_a_step_by_id_at_a_time_is_checked_at_the_time() {
     let Some(f) = Fixture::new("prstamp", &timeline(8)) else { return };
-    let stamp = json!([{ "command": "clip.stamp", "params": { "clip": 1 }, "at": { "time": 2.5 } }]);
+    let stamp = json!([{ "command": "clip.stamp", "params": { "clip": 1, "time": 2.5 } }]);
     let basis = f.revision(ME).await;
     f.ok(OTHER, "run", json!({ "steps": [{ "command": "timeline.insert", "params": { "track": "V1", "at": 2.5, "duration": 1 } }] })).await;
     let before = f.read();
@@ -1107,6 +1109,24 @@ async fn places_a_step_by_id_at_a_time_is_checked_at_the_time() {
     let basis = f.revision(ME).await;
     f.ok(OTHER, "run", json!({ "steps": [opacity(8, 40.0)] })).await;
     f.ok(ME, "run", json!({ "basis": basis, "steps": stamp })).await;
+    f.shutdown().await;
+}
+
+/// A step's `at.time` is not an agent's (the vocabulary): the run is refused before anything
+/// runs, `invalid-params` at the step, naming the command's own parameters that take a place (its
+/// `time` in seconds), and the file is unchanged; the same cut with `time` in its parameters runs.
+#[tokio::test]
+async fn places_a_steps_at_time_is_refused_naming_the_commands_own_time() {
+    let Some(f) = Fixture::new("platime", &timeline(5)) else { return };
+    let before = f.read();
+    let refused =
+        f.refused(ME, "run", json!({ "steps": [{ "command": "timeline.razor", "params": { "track": "V1" }, "at": { "time": 2.5 } }] })).await;
+    assert_eq!((refused["error"]["code"].clone(), refused["error"]["index"].clone()), (json!("invalid-params"), json!(0)), "{refused}");
+    let message = refused["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("`at.time` is not taken") && message.contains("`params.time`"), "{message}");
+    assert_eq!(f.read(), before, "nothing ran");
+    f.ok(ME, "run", json!({ "steps": razor_at(2.5) })).await;
+    assert!(f.read().contains("3=2+0.5"), "{}", f.read());
     f.shutdown().await;
 }
 

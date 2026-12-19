@@ -87,7 +87,18 @@ pub fn declares_tool_ids(described: &Value) -> bool {
 /// (`<Frame id>/cell:<number>`) when the type names one; `None` for a type without `toolId`.
 fn id_form(ty: &Value) -> Option<String> {
     let tool = ty.get("toolId").filter(|tool| tool.is_object())?;
-    let own = format!("{}<{}>", tool["prefix"].as_str().unwrap_or_default(), tool["field"].as_str().unwrap_or("id"));
+    let field = tool["field"].as_str().unwrap_or("id");
+    // A prefix a word of the object chooses (`prefixBy`): `shape:<id>` or, where `data.kind` is
+    // `layer`, `layer:<id>`.
+    let chosen: Vec<String> = tool["prefixBy"]["prefixes"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(word, prefix)| {
+            Some(format!(" or, where `{}` is `{word}`, {}<{field}>", tool["prefixBy"]["member"].as_str()?, prefix.as_str()?))
+        })
+        .collect();
+    let own = format!("{}<{field}>{}", tool["prefix"].as_str().unwrap_or_default(), chosen.concat());
     Some(match tool["parent"].as_str() {
         Some(parent) => format!("<{parent} id>/{own}"),
         None => own,
@@ -97,7 +108,7 @@ fn id_form(ty: &Value) -> Option<String> {
 /// How many of an enum's values a type listing shows before it counts them.
 const LISTED_VALUES: usize = 8;
 
-/// The types as one line each (`describe: true`, and a tool description when `limit` is given):
+/// The types as one line each (`describe: "types"`, and a tool description when `limit` is given):
 /// `Slide { shapes: list of Shape, notes: text (set a string, or text.* ops), layout: ref to Layout, … }`.
 /// Fields a batch cannot `set` say so (read-only ones, OM8), and a text says how it is written. Where
 /// the kit names objects by tool ids (OM9), each type says how its ids read: `(ids frame:<number>)`,
@@ -360,7 +371,7 @@ pub fn query_spec(kit: &'static KitDefinition, described: Option<&Value>) -> Kit
     let (_, fields) = described.map(names).unwrap_or_default();
     let listing = described.map(|described| type_listing(described, Some(DESCRIPTION_TYPES))).unwrap_or_default();
     let types = if listing.is_empty() {
-        "Call it with `describe: true` first to learn the document's object types and fields.".to_owned()
+        "Call it with `describe: \"types\"` first to learn the document's object types and fields.".to_owned()
     } else {
         format!("Types: {listing}")
     };
@@ -368,7 +379,7 @@ pub fn query_spec(kit: &'static KitDefinition, described: Option<&Value>) -> Kit
         name: tool_name(kit, Action::Query),
         description: format!(
             "Read a {noun}'s objects in {name} from its object model: by id (`objects`, `root` for the document itself), or by following fields from the root (`follow`, for example `slides` or `slides.0.shapes`). Answers each object's id, type, and fields (all, or those in `fields`). Use the ids with {}. Low level: to find what to edit, the inspect tool with a `target` is usually enough. {types}",
-            tool_name(kit, Action::Batch)
+            if kit.agent.batch { tool_name(kit, Action::Batch) } else { format!("{}'s commands", tool_name(kit, Action::Run)) }
         ),
         input_schema: json!({
             "type": "object",
@@ -378,7 +389,7 @@ pub fn query_spec(kit: &'static KitDefinition, described: Option<&Value>) -> Kit
                 "follow": { "type": "string", "description": "A field path from the first object (the root by default): field names, and list or tree positions, joined with dots. Reads the objects it ends at." },
                 "fields": string_list("Only these fields of each object. Defaults to all.", &fields),
                 "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LIMIT, "description": format!("At most this many objects. Defaults to {DEFAULT_LIMIT}.") },
-                "describe": { "type": ["boolean", "string"], "description": "true: also answer the kit's object types and their fields, one line each; a type name or a comma-separated list: those types in full; \"*\": every type in full and their JSON Schema." },
+                "describe": { "type": "string", "description": "\"types\": the kit's object types and their fields, one line each; a type name or a comma-separated list: those types alone (an object type, or a shared value type such as `office.Fill`, whose members name the types they hold, listed in `typesMore`); \"*\": every type in full and their JSON Schema. With `describe` alone no object is read; give `objects` or `follow` to read some too." },
                 "basis": basis_property(),
                 "draft": draft_property()
             },
@@ -676,53 +687,110 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
     let limit = input.get("limit").and_then(Value::as_u64).and_then(|limit| usize::try_from(limit).ok()).unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
     let fields = match input.get("fields") {
         None | Some(Value::Null) => Value::Null,
-        Some(Value::Array(names)) if names.iter().all(Value::is_string) => Value::Array(names.clone()),
+        Some(Value::Array(names)) if names.iter().all(Value::is_string) => {
+            // An agent name (`frame`) reads the stored fields it stands for (`position`, `size`,
+            // `rotation`), which the answer then tells as the name again.
+            let names: Vec<String> = names.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+            let agent = super::names::AgentNames::of(kits.described(kit.id).as_ref());
+            let mut stored: Vec<Value> = Vec::new();
+            for path in agent.fields_in_any(&names, false) {
+                let field = json!(path.split('.').next().unwrap_or(&path));
+                if !stored.contains(&field) {
+                    stored.push(field);
+                }
+            }
+            Value::Array(stored)
+        }
         Some(_) => return Err(KitToolError::invalid("`fields` lists field names")),
     };
     if let Some(path_of_fields) = input.get("follow").and_then(Value::as_str).filter(|text| !text.trim().is_empty()) {
         let start = objects.swap_remove(0);
         objects = follow(kits, &target, start, path_of_fields).await.map_err(|error| unsupported(kit, error))?;
     }
-    let total = objects.len();
-    let entries: Vec<Value> = objects.iter().take(limit).map(|id| json!({ "target": id, "fields": fields })).collect();
-    let tool_ids = kits.described(kit.id).is_some_and(|described| declares_tool_ids(&described));
-    let mut loaded = load(kits, &target, entries).await.map_err(|error| object_hint(kit, tool_ids, unsupported(kit, error)))?;
-    let described = match kits.described(kit.id) {
-        Some(described) => Some(described),
-        None => target.describe(kits, kit).await.ok(),
-    };
-    super::receipts::IdForm::of(described.as_ref()).loaded(&mut loaded);
-    let mut output = json!({ "objects": loaded, "total": total });
-    if total > limit {
-        output["truncated"] = Value::Bool(true);
+    // A call that only describes types (`describe`, no `objects` or `follow`) reads no object.
+    let describe_only = input.get("describe").is_some_and(|describe| !describe.is_null())
+        && input.get("objects").is_none_or(Value::is_null)
+        && input.get("follow").is_none_or(Value::is_null);
+    let mut output = json!({});
+    let mut total = 0;
+    if !describe_only {
+        total = objects.len();
+        let entries: Vec<Value> = objects.iter().take(limit).map(|id| json!({ "target": id, "fields": fields })).collect();
+        let tool_ids = kits.described(kit.id).is_some_and(|described| declares_tool_ids(&described));
+        let mut loaded = load(kits, &target, entries).await.map_err(|error| object_hint(kit, tool_ids, unsupported(kit, error)))?;
+        let described = match kits.described(kit.id) {
+            Some(described) => Some(described),
+            None => target.describe(kits, kit).await.ok(),
+        };
+        super::receipts::IdForm::of(described.as_ref()).loaded(&mut loaded);
+        output = json!({ "objects": loaded, "total": total });
+        if total > limit {
+            output["truncated"] = Value::Bool(true);
+        }
     }
-    // `describe: true`: the types and their fields, one line each; `describe: "Paragraph,Run"`:
+    // `describe: "types"`: the types and their fields, one line each; `describe: "Paragraph,Run"`:
     // those types in full; `describe: "*"`: the whole description and its JSON Schema, which the
     // `kit://<document>/describe` resource serves. (The whole description is too large for an
     // agent to read: 117K characters for Word.)
     match input.get("describe") {
-        Some(Value::Bool(true)) => {
-            let described = target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?;
+        None | Some(Value::Null) => {}
+        Some(Value::String(wanted)) if wanted.trim() == "types" => {
+            let described = agent_described(target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?);
             output["types"] = json!(type_listing(&described, None));
             output["describe_more"] = json!("pass describe: \"<Type>[,<Type>]\" for those types in full");
         }
         Some(Value::String(wanted)) if wanted.trim() == "*" => {
-            let described = target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?;
+            let described = agent_described(target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?);
             output["schema"] = describe_schema(&described);
             output["describe"] = described;
         }
         Some(Value::String(wanted)) => {
-            let described = target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?;
+            let described = agent_described(target.describe(kits, kit).await.map_err(|error| unsupported(kit, error))?);
             let names: Vec<&str> = wanted.split(',').map(str::trim).filter(|n| !n.is_empty()).collect();
             let known: Vec<&String> = ordered_types(&described).into_iter().map(|(name, _)| name).collect();
-            if let Some(unknown) = names.iter().find(|name| !known.iter().any(|known| known == *name)) {
+            // A name that is no object type but a shared value (`Run`, `Fill`, `Color`, `runs`):
+            // that value's type, as the commands' parameters reference it.
+            let mut values = Map::new();
+            let names: Vec<&str> = names
+                .into_iter()
+                .filter(|name| {
+                    if known.iter().any(|known| known == name) {
+                        return true;
+                    }
+                    match super::shared::describe(name) {
+                        Some((_, value)) => {
+                            values.insert((*name).to_owned(), value);
+                            false
+                        }
+                        None => true,
+                    }
+                })
+                .collect();
+            if !values.is_empty() {
+                output["values"] = Value::Object(values);
+            }
+            // Each unknown name is named with the nearest existing names; the call fails only when
+            // it asked for nothing that exists.
+            let unknown: Vec<&str> = names.iter().copied().filter(|name| !known.iter().any(|known| known.as_str() == *name)).collect();
+            let answered = output.get("values").is_some() || unknown.len() < names.len();
+            if !unknown.is_empty() && answered {
+                let candidates: Vec<String> = known.iter().map(|name| (*name).clone()).chain(super::shared::defined_names()).collect();
+                output["unknown"] =
+                    Value::Array(unknown.iter().map(|name| json!({ "name": name, "nearest": super::shared::nearest(name, &candidates) })).collect());
+            }
+            let names: Vec<&str> = names.into_iter().filter(|name| !unknown.contains(name)).collect();
+            if let Some(unknown) = unknown.first().filter(|_| !answered) {
                 let known: Vec<&str> = known.iter().map(|name| name.as_str()).collect();
+                let candidates: Vec<String> = known.iter().map(|name| (*name).to_owned()).chain(super::shared::defined_names()).collect();
+                let nearest = super::shared::nearest(unknown, &candidates);
+                let nearest = if nearest.is_empty() { String::new() } else { format!(" (nearest: {})", nearest.join(", ")) };
                 return Err(KitToolError::new(
                     ErrorCode::NOT_FOUND,
                     format!(
-                        "`describe`: {} has no object type `{unknown}`; its types are {} (pass `describe: true` to list them with their fields)",
+                        "`describe`: {} has no object type or value type `{unknown}`{nearest}; its types are {} (pass `describe: \"types\"` to list them with their fields), and the value types its commands' parameters hold are {} (by the whole name or its last part: `Fill`, `Run`)",
                         kit.name,
-                        known.join(", ")
+                        known.join(", "),
+                        super::shared::value_type_names().join(", ")
                     ),
                 ));
             }
@@ -730,9 +798,15 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
                 .as_object()
                 .map(|types| types.iter().filter(|(name, _)| names.contains(&name.as_str())).map(|(n, t)| (n.clone(), t.clone())).collect())
                 .unwrap_or_default();
-            output["describe"] = json!({ "root": described["root"], "types": picked });
+            if !names.is_empty() {
+                output["describe"] = json!({ "root": described["root"], "types": picked });
+            }
         }
-        _ => {}
+        Some(other) => {
+            return Err(KitToolError::invalid(format!(
+                "`describe` is {other}: \"types\" (the object types and their fields, one line each), a type name or a comma-separated list of them, or \"*\" (every type in full)"
+            )));
+        }
     }
     if let Target::Live { draft, .. } = &target {
         output["live"] = Value::Bool(true);
@@ -744,12 +818,21 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
         output["draft"] = Value::Bool(true);
     }
     let shown = loaded_count(&output);
-    let summary = if total > shown {
+    let summary = if describe_only {
+        format!("Described the types of {} `{path}`.", target.label())
+    } else if total > shown {
         format!("Read {shown} of {total} objects of {} `{path}`; raise `limit` or narrow `follow` for the rest.", target.label())
     } else {
         format!("Read {shown} objects of {} `{path}`.", target.label())
     };
     Ok(KitToolOutput::new(summary.replace("  ", " "), output))
+}
+
+/// The kit's description as an agent reads it: its types' agent names in place of the stored
+/// fields they stand for ([`super::names::AgentNames::described_out`]).
+fn agent_described(mut described: Value) -> Value {
+    super::names::AgentNames::of(Some(&described)).described_out(&mut described);
+    described
 }
 
 fn loaded_count(output: &Value) -> usize {
@@ -773,7 +856,7 @@ async fn with_refs(kits: &KitManager, view: &DocumentView, mut request: Value) -
     warm(kits, view).await;
     let mut refs = std::collections::HashMap::new();
     for command in ["slide.inspect", "page.inspect"] {
-        if let Ok(executed) = kits.execute(Caller::Agent, view.kit_id, &view.document_id, command, Map::new()).await
+        if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, command, Map::new()).await
             && let Some(result) = executed.result
         {
             collect_refs(&result["shapes"], &mut refs);
@@ -890,8 +973,31 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
     // The type of each `create` operation: its result is the new object's id, in that type's form.
     let created: Vec<Option<String>> =
         ops.iter().map(|op| op["type"].as_str().filter(|_| op.get("op").and_then(Value::as_str) == Some("create")).map(str::to_owned)).collect();
+    // The operations whose target is a whole number: when it names no object, it may be the
+    // number the inspect tool lists per slide or page (`id`), which is no id here.
+    let numbered: Vec<Option<String>> = ops
+        .iter()
+        .map(|op| match &op["target"] {
+            Value::Number(number) if number.is_u64() => Some(number.to_string()),
+            Value::String(text) if !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit()) => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
     let (mut ops, mut loads) = (ops, loads);
     ops.iter_mut().for_each(|op| as_text(op, &["target", "item", "node", "parent"]));
+    // A `set` of an agent name (`frame`, KitObjectModel OM10) writes the stored members it stands for.
+    let (ops, spans) = super::names::AgentNames::of(kits.described(kit.id).as_ref()).ops_in(&ops).map_err(KitToolError::invalid)?;
+    // The operation an index of the stored operations stands for.
+    let original = |index: usize| {
+        spans
+            .iter()
+            .scan(0, |end, span| {
+                *end += span;
+                Some(*end)
+            })
+            .position(|end| index < end)
+            .unwrap_or(index)
+    };
     loads.iter_mut().for_each(|load| as_text(load, &["target"]));
     let mut request = json!({ "origin": agent_origin(), "ops": ops, "load": loads });
     if let Target::Live { draft: false, .. } = &target {
@@ -902,14 +1008,17 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         Target::Headless(view) | Target::HeadlessDraft(view) if writes => {
             Some(super::receipts::before(kits, kit.name, Source::Kit { kit_id: view.kit_id, document_id: &view.document_id }, wanted).await)
         }
-        // An editor that keeps a replica says what the batch changed, as headless (C3b).
+        // An editor that keeps a KDM state says what the batch changed, as headless (C3b).
         Target::Live { document, draft: false } if writes && document.can("changes") => {
             Some(super::receipts::before(kits, kit.name, Source::Editor(document), wanted).await)
         }
         _ => None,
     };
     let answer = target.batch(kits, request).await.map_err(|error| read_only_hint(kit, unsupported(kit, error))).map_err(|error| match error.index {
-        Some(index) => error.context(&format!("op {index}: ")),
+        Some(index) => {
+            let index = original(index);
+            numbered_target_hint(kit, numbered.get(index).cloned().flatten(), error).context(&format!("op {index}: "))
+        }
         None => error,
     });
     let mut answer = match answer {
@@ -919,6 +1028,18 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
     };
     if let Some(fields) = answer.as_object_mut() {
         fields.remove("version");
+    }
+    // One result for each operation as the agent wrote it.
+    if spans.iter().any(|span| *span != 1)
+        && let Some(results) = answer.get_mut("results").and_then(Value::as_array_mut)
+    {
+        let mut at = 0;
+        let mut shown = Vec::new();
+        for span in &spans {
+            shown.push(results.get(at).cloned().unwrap_or(Value::Null));
+            at += span;
+        }
+        *results = shown;
     }
     if let Some(results) = answer.get_mut("results").and_then(Value::as_array_mut).filter(|_| created.iter().any(Option::is_some)) {
         let described = kits.described(kit.id);
@@ -943,6 +1064,9 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
                     .map_err(|error| KitToolError::from(error).context("the batch was applied but saving failed: "))?;
             }
             answer["saved"] = Value::Bool(save && writes && !view.dirty);
+            if !save && view.dirty {
+                answer["note"] = json!(super::UNSAVED_NOTE);
+            }
             answer["document"] = json!({ "path": view.path, "summary": view.summary, "dirty": view.dirty, "canUndo": view.can_undo });
             if let Some(receipt) = receipt {
                 super::receipts::add(
@@ -1005,6 +1129,21 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         Target::Headless(_) => format!("Ran {ran} operations on `{path}` ({}).", if answer["saved"] == true { "saved" } else { "not saved" }),
     } + &super::receipts::summary(&answer);
     Ok(KitToolOutput::new(summary, answer))
+}
+
+/// A `not-found` for an operation whose target is a whole number (`number`) that names no object:
+/// it may be the number the inspect tool lists as an object's `id` on a slide or page, which
+/// repeats across them and is no id at the tool interface of the object model (KHP A47). The
+/// message says that the `toolId` the inspect tool lists beside it is the id to pass.
+fn numbered_target_hint(kit: &KitDefinition, number: Option<String>, mut error: KitToolError) -> KitToolError {
+    let Some(number) = number.filter(|_| error.code == ErrorCode::NOT_FOUND) else { return error };
+    let inspect = tool_name(kit, Action::Inspect);
+    error.message = format!(
+        "{} If `{number}` is the `id` {inspect} lists for an object on a slide or page: that number repeats across slides and pages, so it names no object here; pass the object's `toolId`, which {inspect} lists beside it (for example `shape:…`), as `target`, or edit it with {} by that number and the run's `target` part.",
+        error.message.trim_end(),
+        tool_name(kit, Action::Run)
+    );
+    error
 }
 
 /// A batch with a command among other operations that cannot be taken back if it fails part way:
@@ -1078,7 +1217,7 @@ mod tests {
         crate::definitions::fixture_kits();
         let generic = query_spec(slide(), None);
         assert_eq!(generic.name, "slide_query");
-        assert!(generic.description.contains("describe: true"), "{}", generic.description);
+        assert!(generic.description.contains("describe: \"types\""), "{}", generic.description);
         assert!(generic.input_schema["properties"]["fields"]["items"].get("enum").is_none());
         let known = query_spec(slide(), Some(&described()));
         assert_eq!(known.input_schema["properties"]["fields"]["items"]["enum"], json!(["layout", "name", "notes", "slides", "title"]));
@@ -1203,7 +1342,7 @@ mod tests {
         assert!(layout.contains("Read-only when `name` is `kept`"), "{layout}");
     }
 
-    /// `describe: true` marks the same, tersely, and lists every type however many there are.
+    /// `describe: "types"` marks the same, tersely, and lists every type however many there are.
     #[test]
     fn the_type_listing_marks_how_fields_are_written() {
         crate::definitions::fixture_kits();

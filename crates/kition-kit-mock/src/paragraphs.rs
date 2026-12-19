@@ -4,7 +4,7 @@
 //! receipt names the body's paragraphs under the number `1` at `body.paragraphs`.
 use std::sync::{Arc, LazyLock};
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema};
 use serde_json::{Map, Value, json};
 
 pub static PARAGRAPHS: LazyLock<bool> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_ORDER").as_deref() == Ok("paragraphs"));
@@ -33,10 +33,10 @@ pub fn schema() -> &'static str {
     if *NUMBERED { NUMBERED_SCHEMA } else { SCHEMA }
 }
 
-pub fn build(text: &str) -> Result<Replica, String> {
+pub fn build(text: &str) -> Result<KdmState, String> {
     let file: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let schema = Arc::new(Schema::parse(schema()).map_err(|error| error.to_string())?);
-    let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+    let (kdm_state, ()) = KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         let body = tx.create_with_id("TextBody", &ObjectId::from_string(BODY), Map::new())?;
         let shape = tx.create_with_id(
             "Shape",
@@ -57,15 +57,15 @@ pub fn build(text: &str) -> Result<Replica, String> {
         Ok(())
     })
     .map_err(|error| error.to_string())?;
-    Ok(replica)
+    Ok(kdm_state)
 }
 
-pub fn text_of(replica: &Replica) -> Result<String, String> {
-    let paragraphs = replica
+pub fn text_of(kdm_state: &KdmState) -> Result<String, String> {
+    let paragraphs = kdm_state
         .list(&ObjectId::from_string(BODY), "paragraphs")
         .map_err(|error| error.to_string())?
         .iter()
-        .map(|id| json!({"id":id.as_str(),"text":replica.text(id,"text").unwrap()}))
+        .map(|id| json!({"id":id.as_str(),"text":kdm_state.text(id,"text").unwrap()}))
         .collect::<Vec<_>>();
     Ok(json!({"paragraphs":paragraphs}).to_string())
 }

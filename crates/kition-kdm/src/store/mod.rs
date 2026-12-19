@@ -317,7 +317,7 @@ type Holders = Vec<(ObjectId, Name)>;
 /// One document's state.
 ///
 /// Objects are held in id order (the order the content encoding writes them, data model 7.4 C3),
-/// each behind an `Arc`: a copy of the store ([`crate::Replica::fork`], drafts, plans) shares every
+/// each behind an `Arc`: a copy of the store ([`crate::KdmState::fork`], drafts, plans) shares every
 /// object with the original and copies one only when either writes it.
 #[derive(Clone, Debug)]
 pub(crate) struct Store {
@@ -836,7 +836,7 @@ impl Store {
         self.apply_each(ops, schema, |store, op| store.apply(op, schema))
     }
 
-    /// [`Store::apply_all`] for operations from another replica: each checked against the schema
+    /// [`Store::apply_all`] for operations from another KDM state: each checked against the schema
     /// on the state it applies to ([`check::checked`]) before it applies.
     pub(crate) fn apply_all_checked(&mut self, ops: Vec<Op>, schema: &Schema) -> Result<Vec<Op>> {
         self.apply_each(ops, schema, |store, op| store.apply_checked(op, schema))

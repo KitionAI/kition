@@ -13,11 +13,20 @@ workspace = true
 
 [dependencies]
 kition-kdm = { path = "../kition-kdm" }
+# The workspace's document data (`.kition/data/`), where the headless drafts are kept.
+kition-document-store = { path = "../kition-document-store" }
+# The words of an unknown member's refusal and the commands Kition closes to agents
+# (`kition_kit::schema`), which the kits' own gate shares.
+kition-kit = { path = "../kition-kit" }
 kition-kit-host = { path = "../kition-kit-host" }
-kition-kit-process-protocol = { path = "../kition-kit-process-protocol", features = ["tokio"] }
+kition-kit-process-protocol = { path = "../kition-kit-process-protocol", features = ["tokio", "seconds"] }
+# The shared value types (`stored::shared_type_definitions`), which command parameters are typed as.
+kition-office-core = { path = "../kition-office-core" }
 
 base64 = "0.22"
 hex = "0.4"
+# A run step's parameters checked against the command's schema before the premise guard.
+jsonschema = { version = "0.58", default-features = false }
 rand = "0.9"
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -42,7 +51,6 @@ name = "kition-kits"
 path = "src/bin/kition-kits.rs"
 
 [dev-dependencies]
-jsonschema = { version = "0.58", default-features = false }
 
 [[test]]
 name = "process_control"

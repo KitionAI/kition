@@ -137,9 +137,8 @@ pub fn take_refusal() -> Option<Refusal> {
     REFUSED.with(|slot| slot.borrow_mut().take())
 }
 
-/// Whether the command id `text` matches `pattern`, where `*` stands for any run of characters:
-/// the manifest's `agent.include` and `agent.exclude` patterns (`file.save*`), as
-/// `tools/check-manifest.mjs` reads them.
+/// Whether `text` (a command id, a file name) matches `pattern`, where `*` stands for any run of
+/// characters (`file.save*`).
 #[must_use]
 pub fn pattern_matches(pattern: &str, text: &str) -> bool {
     let mut parts = pattern.split('*');

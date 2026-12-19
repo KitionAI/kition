@@ -67,10 +67,10 @@ fn sheet_at_full_size() {
 #[test]
 #[ignore = "full size: minutes and gigabytes; run by hand in release"]
 fn table_built_through_transactions_at_full_size() {
-    let (took, replica) = large::build_table(100_000, 50);
+    let (took, kdm_state) = large::build_table(100_000, 50);
     let (live, peak) = (HEAP.allocated(), HEAP.max_allocated());
     let started = Instant::now();
-    let bytes = replica.snapshot().expect("a snapshot");
+    let bytes = kdm_state.snapshot().expect("a snapshot");
     println!(
         "table 100,000 x 50 built through one transaction in {took:?}: held {} after, {} at most; snapshot {} in {:?}, {} at most",
         large::mb(live),

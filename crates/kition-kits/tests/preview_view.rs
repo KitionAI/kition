@@ -154,12 +154,12 @@ async fn the_view_reaches_the_render_command_intact() {
     assert_eq!(shown(&at), "sequence=1;frames=3;text=alpha", "the frame at 3 s of the main sequence");
     assert_eq!(at.output["preview"]["frames"], json!([{ "time": 3.0, "frame": 30, "label": "3.0s" }]), "{}", at.output);
 
-    let sheet = f.ok("inspect", json!({ "preview": true, "target": { "range": [0, 4], "frames": 3 } })).await;
+    let sheet = f.ok("inspect", json!({ "preview": true, "target": { "range": { "start": 0, "duration": 4 }, "frames": 3 } })).await;
     assert_eq!(shown(&sheet), "sequence=1;frames=0,2,4;text=alpha", "three frames from 0 to 4 s");
 
-    let other = f.ok("inspect", json!({ "preview": true, "target": { "sequence": 2, "time": 1.5 } })).await;
+    let other = f.ok("inspect", json!({ "preview": true, "target": { "id": "sequence:2", "time": 1.5 } })).await;
     assert_eq!(shown(&other), "sequence=2;frames=1.5;text=beta");
-    assert!(other.previews[0].caption.contains(r#"{"sequence":2,"time":1.5}"#), "{}", other.previews[0].caption);
+    assert!(other.previews[0].caption.contains(r#"{"id":"sequence:2","time":1.5}"#), "{}", other.previews[0].caption);
 
     let small = f.ok("inspect", json!({ "preview": true, "target": { "time": 3 }, "scale": 2, "maxSize": 20 })).await;
     assert_eq!(
@@ -176,7 +176,7 @@ async fn the_view_reaches_the_render_command_intact() {
 #[tokio::test]
 async fn the_inspect_answer_says_what_the_preview_shows() {
     let Some(f) = Fixture::new("metadata", Some("file.render")) else { return };
-    let sheet = f.ok("inspect", json!({ "preview": true, "target": { "range": [1, 6], "frames": 6 } })).await;
+    let sheet = f.ok("inspect", json!({ "preview": true, "target": { "range": { "start": 1, "duration": 5 }, "frames": 6 } })).await;
     let preview = &sheet.output["preview"];
     assert_eq!(preview["sequence"], 1);
     assert_eq!((preview["columns"].clone(), preview["rows"].clone()), (json!(4), json!(2)));
@@ -197,7 +197,7 @@ async fn a_view_member_the_render_command_does_not_declare_is_invalid_params() {
     let Some(f) = Fixture::new("undeclared", Some("file.render")) else { return };
     let zoom = f.refused("inspect", json!({ "preview": true, "target": { "time": 3, "zoom": 2 } })).await;
     assert_eq!(zoom.to_json()["code"], "invalid-params", "{}", zoom.message);
-    says(&zoom, &["`target.zoom`", "`file.render`", "`time`", "`range`", "`frames`", "`sequence`"]);
+    says(&zoom, &["`target.zoom`", "`file.render`", "`time`", "`range`", "`frames`", "`id`"]);
     let part = f.refused("inspect", json!({ "preview": true, "target": { "slide": 2 } })).await;
     assert_eq!(part.to_json()["code"], "invalid-params", "{}", part.message);
     says(&part, &["`target.slide`"]);
@@ -214,7 +214,7 @@ async fn inspect_with_a_view_leaves_the_playhead_and_the_open_sequence() {
     f.person("playhead.set", json!({ "time": 7 })).await;
     let before = f.editor().await;
     assert_eq!(before, json!({ "sequence": 2, "playhead": 7.0 }));
-    let at = f.ok("inspect", json!({ "preview": true, "target": { "sequence": 1, "time": 3 } })).await;
+    let at = f.ok("inspect", json!({ "preview": true, "target": { "id": "sequence:1", "time": 3 } })).await;
     assert_eq!(shown(&at), "sequence=1;frames=3;text=alpha");
     let whole = f.ok("inspect", json!({ "preview": true })).await;
     assert!(shown(&whole).starts_with("sequence=1;frames=0,"), "without a view, the kit's default view, not the playhead: {}", shown(&whole));
@@ -228,7 +228,7 @@ async fn inspect_with_a_view_leaves_the_playhead_and_the_open_sequence() {
 async fn a_runs_preview_is_the_after_picture_of_its_view() {
     let Some(f) = Fixture::new("after", Some("file.render")) else { return };
     let steps = json!([{ "command": "text.append", "params": { "text": "X" } }]);
-    let ran = f.ok("run", json!({ "steps": steps, "preview": true, "view": { "sequence": 2, "time": 1 } })).await;
+    let ran = f.ok("run", json!({ "steps": steps, "preview": true, "view": { "id": "sequence:2", "time": 1 } })).await;
     assert_eq!(shown(&ran), "sequence=2;frames=1;text=betaX", "the picture after the steps, at the view");
     assert_eq!(ran.output["preview"]["frames"][0]["time"], 1.0, "{}", ran.output);
     let whole = f.ok("run", json!({ "steps": steps, "preview": true })).await;

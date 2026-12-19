@@ -2,14 +2,14 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Change sets: the shared fixtures `fixtures/changes.json`, which `@kition/kdm`
 //! runs too. Each case's expected change set is both the comparison of the whole states
-//! (`diff_states`, the reference) and the receipt `Replica::changes_since` reads from the objects
+//! (`diff_states`, the reference) and the receipt `KdmState::changes_since` reads from the objects
 //! the edit touched (the cheap path), so the two never drift apart.
 
 use std::sync::Arc;
 
-use kition_kdm::batch::{self, ReplicaTarget};
+use kition_kdm::batch::{self, KdmStateTarget};
 use kition_kdm::diff::diff_states;
-use kition_kdm::{ActorId, DocId, KdmError, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, Schema};
 use serde_json::{Value, json};
 
 #[test]
@@ -88,17 +88,17 @@ fn map_member_footprints_preserve_keys_and_do_not_compact_mixed_values() {
 
 #[test]
 fn batch_inventory_includes_detached_objects_without_writing() {
-    let mut replica = set_up(&fixture());
+    let mut kdm_state = set_up(&fixture());
     let created = batch::run(
-        &mut ReplicaTarget(&mut replica),
+        &mut KdmStateTarget(&mut kdm_state),
         &json!({"ops":[{"op":"create","type":"Shape","ref":"$detached","fields":{"label":"detached","x":0}}]}),
     )
     .unwrap();
     let id = created["refs"]["$detached"].clone();
-    let version = replica.version();
-    let inventory = batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[],"objects":true})).unwrap();
+    let version = kdm_state.version();
+    let inventory = batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({"ops":[],"objects":true})).unwrap();
     assert!(inventory["objects"].as_array().expect("complete inventory").iter().any(|object| object["id"] == id && object["type"] == "Shape"));
-    assert_eq!(replica.version(), version);
+    assert_eq!(kdm_state.version(), version);
 }
 
 #[test]
@@ -147,28 +147,28 @@ fn fixture() -> Value {
 #[test]
 fn blob_basis_values_keep_the_reference_in_receipts_rereads_and_deletions() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/blob-basis.json")).unwrap();
-    let mut replica = set_up(&fixture);
-    kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-    let before = replica.state_json().unwrap();
-    let version = replica.version();
-    batch::run(&mut ReplicaTarget(&mut replica), &fixture["edit"]).unwrap();
-    let receipt = replica.changes_since(&version).unwrap().to_json();
+    let mut kdm_state = set_up(&fixture);
+    kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+    let before = kdm_state.state_json().unwrap();
+    let version = kdm_state.version();
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &fixture["edit"]).unwrap();
+    let receipt = kdm_state.changes_since(&version).unwrap().to_json();
     assert_eq!(receipt["changed"][0]["edits"][0]["before"], fixture["before"]);
-    let reread = kition_kdm::reread::diff_read_again(replica.schema(), &before, &replica.state_json().unwrap());
+    let reread = kition_kdm::reread::diff_read_again(kdm_state.schema(), &before, &kdm_state.state_json().unwrap());
     assert_eq!(reread.to_json()["changed"][0]["edits"][0]["before"], fixture["before"]);
-    let version = replica.version();
-    batch::run(&mut ReplicaTarget(&mut replica), &json!({ "ops": [{ "op": "delete", "target": "image" }] })).unwrap();
-    assert_eq!(replica.changes_since(&version).unwrap().to_json()["changed"][0]["edits"][0]["before"]["mask"], fixture["after"]);
+    let version = kdm_state.version();
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({ "ops": [{ "op": "delete", "target": "image" }] })).unwrap();
+    assert_eq!(kdm_state.changes_since(&version).unwrap().to_json()["changed"][0]["edits"][0]["before"]["mask"], fixture["after"]);
     let before = json!({ "objects": { "image": { "$type": "Image", "mask": fixture["before"] } } });
-    let deleted = diff_states(&before, &json!({ "objects": {} })).to_recorded_json(replica.schema());
+    let deleted = diff_states(&before, &json!({ "objects": {} })).to_recorded_json(kdm_state.schema());
     assert_eq!(deleted["deleted"][0]["$was"]["mask"], fixture["before"]);
 }
 
-fn set_up(fixture: &Value) -> Replica {
+fn set_up(fixture: &Value) -> KdmState {
     let schema = Arc::new(Schema::parse(&fixture["schema"].to_string()).unwrap());
-    let mut replica = Replica::create(schema, DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
-    batch::run(&mut ReplicaTarget(&mut replica), &fixture["setup"]).unwrap();
-    replica
+    let mut kdm_state = KdmState::create(schema, DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &fixture["setup"]).unwrap();
+    kdm_state
 }
 
 #[test]
@@ -176,18 +176,18 @@ fn every_kind_of_change_is_described_by_both_paths_alike() {
     let fixture = fixture();
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let mut replica = set_up(&fixture);
-        let (version, before) = (replica.version(), replica.state_json().unwrap());
-        batch::run(&mut ReplicaTarget(&mut replica), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let mut reference = diff_states(&before, &replica.state_json().unwrap()).to_json();
+        let mut kdm_state = set_up(&fixture);
+        let (version, before) = (kdm_state.version(), kdm_state.state_json().unwrap());
+        batch::run(&mut KdmStateTarget(&mut kdm_state), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let mut reference = diff_states(&before, &kdm_state.state_json().unwrap()).to_json();
         assert!(reference.as_object_mut().unwrap().remove("texts").is_some(), "{name}: a comparison has its texts");
         assert_eq!(reference, case["expected"], "{name}: the comparison of the whole states");
-        let receipt = replica.changes_since(&version).unwrap();
+        let receipt = kdm_state.changes_since(&version).unwrap();
         assert_eq!(receipt.to_json(), case["expected"], "{name}: the receipt");
         assert_eq!(receipt.is_empty(), name == "no-effect", "{name}");
         assert_eq!(
             serde_json::to_string(&receipt.to_json()).unwrap(),
-            serde_json::to_string(&replica.changes_since(&version).unwrap().to_json()).unwrap()
+            serde_json::to_string(&kdm_state.changes_since(&version).unwrap().to_json()).unwrap()
         );
     }
 }
@@ -199,10 +199,10 @@ fn a_map_or_json_change_is_told_where_it_changed() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/leaf-edits.json")).unwrap();
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let mut replica = set_up(&fixture);
-        let version = replica.version();
-        batch::run(&mut ReplicaTarget(&mut replica), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
-        assert_eq!(replica.changes_since(&version).unwrap().to_json(), case["expected"], "{name}: the receipt");
+        let mut kdm_state = set_up(&fixture);
+        let version = kdm_state.version();
+        batch::run(&mut KdmStateTarget(&mut kdm_state), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(kdm_state.changes_since(&version).unwrap().to_json(), case["expected"], "{name}: the receipt");
     }
 }
 
@@ -214,25 +214,25 @@ fn an_edit_inside_named_objects_says_where_in_the_kits_words() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/path-names.json")).unwrap();
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let mut replica = set_up(&fixture);
-        kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-        let version = replica.version();
-        batch::run(&mut ReplicaTarget(&mut replica), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
-        assert_eq!(replica.changes_since(&version).unwrap().to_json(), case["expected"], "{name}: the receipt");
+        let mut kdm_state = set_up(&fixture);
+        kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+        let version = kdm_state.version();
+        batch::run(&mut KdmStateTarget(&mut kdm_state), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
+        assert_eq!(kdm_state.changes_since(&version).unwrap().to_json(), case["expected"], "{name}: the receipt");
     }
 }
 
 #[test]
-fn a_receipt_needs_a_version_the_replica_holds() {
+fn a_receipt_needs_a_version_the_kdm_state_holds() {
     let fixture = fixture();
-    let replica = set_up(&fixture);
-    // A replica loaded from this one's snapshot holds the same changes: the same version.
-    let other = Replica::load(Arc::new(replica.schema().clone()), &replica.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
+    let kdm_state = set_up(&fixture);
+    // A KDM state loaded from this one's snapshot holds the same changes: the same version.
+    let other = KdmState::load(Arc::new(kdm_state.schema().clone()), &kdm_state.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
     let mut edited = set_up(&fixture);
-    batch::run(&mut ReplicaTarget(&mut edited), &fixture["cases"][1]["edit"]).unwrap();
-    assert!(matches!(replica.changes_since(&edited.version()), Err(KdmError::HistoryMissing(_))), "a version past this replica's");
-    assert!(replica.changes_since(&other.version()).unwrap().is_empty(), "the same changes are the same version");
-    assert!(replica.changes_since(&replica.version()).unwrap().is_empty());
+    batch::run(&mut KdmStateTarget(&mut edited), &fixture["cases"][1]["edit"]).unwrap();
+    assert!(matches!(kdm_state.changes_since(&edited.version()), Err(KdmError::HistoryMissing(_))), "a version past this KDM state's");
+    assert!(kdm_state.changes_since(&other.version()).unwrap().is_empty(), "the same changes are the same version");
+    assert!(kdm_state.changes_since(&kdm_state.version()).unwrap().is_empty());
 }
 
 /// A receipt names objects as the tool interface does (OM9): by their tool ids where the schema
@@ -241,21 +241,21 @@ fn a_receipt_needs_a_version_the_replica_holds() {
 fn a_receipt_names_objects_by_their_tool_ids() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/tool-ids.json")).unwrap();
     let schema = Arc::new(Schema::parse(&fixture["schema"].to_string()).unwrap());
-    let mut replica = Replica::create(schema, DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
+    let mut kdm_state = KdmState::create(schema, DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
     let request = serde_json::json!({ "ops": [
         { "op": "create", "type": "Doc", "id": "doc" },
         { "op": "create", "type": "Frame", "id": "f1", "in": "doc.frames", "fields": { "name": "One" } },
         { "op": "create", "type": "Frame", "id": "f2", "in": "doc.frames", "fields": { "name": "Two" } }
     ] });
-    batch::run(&mut ReplicaTarget(&mut replica), &request).unwrap();
-    kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-    let version = replica.version();
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &request).unwrap();
+    kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+    let version = kdm_state.version();
     let edit = serde_json::json!({ "ops": [
         { "op": "set", "target": "frame:2", "field": "name", "value": "Second" },
         { "op": "list.move", "target": "doc", "field": "frames", "from": 1, "to": 0 }
     ] });
-    batch::run(&mut ReplicaTarget(&mut replica), &edit).unwrap();
-    let receipt = replica.changes_since(&version).unwrap().to_json();
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &edit).unwrap();
+    let receipt = kdm_state.changes_since(&version).unwrap().to_json();
     assert_eq!(receipt["changed"][1]["id"], "frame:2", "{receipt}");
     assert_eq!(receipt["changed"][1]["edits"], serde_json::json!([{ "field": "name", "before": "Two", "after": "Second" }]));
     assert_eq!(receipt["moved"][0]["id"], "frame:2", "{receipt}");
@@ -273,15 +273,15 @@ fn a_change_inside_an_object_is_told_as_a_change_of_its_holder() {
     let schema = Arc::new(Schema::parse(&fixture["schema"].to_string()).unwrap());
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let mut replica =
-            Replica::create(Arc::clone(&schema), DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
-        batch::run(&mut ReplicaTarget(&mut replica), &fixture["setup"]).unwrap();
-        kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-        let (version, before) = (replica.version(), replica.state_json().unwrap());
-        batch::run(&mut ReplicaTarget(&mut replica), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
-        kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-        let after = replica.state_json().unwrap();
-        let receipt = replica.changes_since(&version).unwrap().to_json();
+        let mut kdm_state =
+            KdmState::create(Arc::clone(&schema), DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
+        batch::run(&mut KdmStateTarget(&mut kdm_state), &fixture["setup"]).unwrap();
+        kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+        let (version, before) = (kdm_state.version(), kdm_state.state_json().unwrap());
+        batch::run(&mut KdmStateTarget(&mut kdm_state), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
+        kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+        let after = kdm_state.state_json().unwrap();
+        let receipt = kdm_state.changes_since(&version).unwrap().to_json();
         assert_eq!(receipt, case["expected"], "{name}: the receipt\n{}", serde_json::to_string(&receipt).unwrap());
         let (was, now) = (ToolIds::of_state(&schema, &before), ToolIds::of_state(&schema, &after));
         let mut reference = diff_states(&before, &after).with_tool_ids(&schema, &was, &now).to_json();
@@ -320,15 +320,15 @@ fn a_receipt_names_cells_by_position_and_unnamed_refs_by_type() {
     let schema = Arc::new(Schema::parse(&fixture["schema"].to_string()).unwrap());
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let mut replica =
-            Replica::create(Arc::clone(&schema), DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
-        batch::run(&mut ReplicaTarget(&mut replica), &fixture["setup"]).unwrap();
-        kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-        let (version, before) = (replica.version(), replica.state_json().unwrap());
-        batch::run(&mut ReplicaTarget(&mut replica), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
-        kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-        let after = replica.state_json().unwrap();
-        let receipt = replica.changes_since(&version).unwrap().to_json();
+        let mut kdm_state =
+            KdmState::create(Arc::clone(&schema), DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
+        batch::run(&mut KdmStateTarget(&mut kdm_state), &fixture["setup"]).unwrap();
+        kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+        let (version, before) = (kdm_state.version(), kdm_state.state_json().unwrap());
+        batch::run(&mut KdmStateTarget(&mut kdm_state), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
+        kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+        let after = kdm_state.state_json().unwrap();
+        let receipt = kdm_state.changes_since(&version).unwrap().to_json();
         assert_eq!(receipt, case["expected"], "{name}: the receipt\n{}", serde_json::to_string(&receipt).unwrap());
         let (was, now) = (ToolIds::of_state(&schema, &before), ToolIds::of_state(&schema, &after));
         let mut reference = diff_states(&before, &after).with_tool_ids(&schema, &was, &now).to_json();
@@ -348,29 +348,32 @@ fn a_map_that_owns_holds_the_objects_its_values_name() {
     let schema = Arc::new(Schema::parse(&fixture["schema"].to_string()).unwrap());
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let mut replica =
-            Replica::create(Arc::clone(&schema), DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
-        batch::run(&mut ReplicaTarget(&mut replica), &fixture["setup"]).unwrap();
-        kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-        let (version, before) = (replica.version(), replica.state_json().unwrap());
-        batch::run(&mut ReplicaTarget(&mut replica), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
-        kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-        let after = replica.state_json().unwrap();
-        let receipt = replica.changes_since(&version).unwrap().to_json();
+        let mut kdm_state =
+            KdmState::create(Arc::clone(&schema), DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
+        batch::run(&mut KdmStateTarget(&mut kdm_state), &fixture["setup"]).unwrap();
+        kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+        let (version, before) = (kdm_state.version(), kdm_state.state_json().unwrap());
+        batch::run(&mut KdmStateTarget(&mut kdm_state), &case["edit"]).unwrap_or_else(|error| panic!("{name}: {error}"));
+        kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+        let after = kdm_state.state_json().unwrap();
+        let receipt = kdm_state.changes_since(&version).unwrap().to_json();
         assert_eq!(receipt, case["expected"], "{name}: the receipt\n{}", serde_json::to_string(&receipt).unwrap());
         let (was, now) = (ToolIds::of_state(&schema, &before), ToolIds::of_state(&schema, &after));
         let mut reference = diff_states(&before, &after).with_tool_ids(&schema, &was, &now).to_json();
         reference.as_object_mut().unwrap().remove("texts");
         assert_eq!(reference, case["expected"], "{name}: the comparison of the whole states");
     }
-    let mut replica =
-        Replica::create(Arc::clone(&schema), DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
-    batch::run(&mut ReplicaTarget(&mut replica), &fixture["setup"]).unwrap();
-    kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-    let version = replica.version();
-    batch::run(&mut ReplicaTarget(&mut replica), &json!({ "ops": [{ "op": "text.set", "target": "p3", "field": "text", "text": "Still loose" }] }))
-        .unwrap();
-    let receipt = replica.changes_since(&version).unwrap().to_json();
+    let mut kdm_state =
+        KdmState::create(Arc::clone(&schema), DocId::parse(fixture["docId"].as_str().unwrap()).unwrap(), ActorId::from_u64(1).unwrap()).unwrap();
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &fixture["setup"]).unwrap();
+    kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+    let version = kdm_state.version();
+    batch::run(
+        &mut KdmStateTarget(&mut kdm_state),
+        &json!({ "ops": [{ "op": "text.set", "target": "p3", "field": "text", "text": "Still loose" }] }),
+    )
+    .unwrap();
+    let receipt = kdm_state.changes_since(&version).unwrap().to_json();
     assert_eq!(receipt["changed"][0]["id"], "p3", "a map without `owns` holds nothing: {receipt}");
     for error in fixture["schemaErrors"].as_array().unwrap() {
         let mut schema = fixture["schema"].clone();
@@ -405,11 +408,11 @@ fn a_set_takes_a_path_to_a_held_objects_field() {
     let bless = std::env::var("C8F9_BLESS").is_ok();
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let mut replica = set_up(&fixture);
-        kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-        let version = replica.version();
-        let answer = match batch::run(&mut ReplicaTarget(&mut replica), &case["edit"]) {
-            Ok(_) => json!({ "expected": replica.changes_since(&version).unwrap().to_json() }),
+        let mut kdm_state = set_up(&fixture);
+        kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+        let version = kdm_state.version();
+        let answer = match batch::run(&mut KdmStateTarget(&mut kdm_state), &case["edit"]) {
+            Ok(_) => json!({ "expected": kdm_state.changes_since(&version).unwrap().to_json() }),
             Err(error) => json!({ "error": { "code": error.code.as_str(), "message": error.message } }),
         };
         if bless {
@@ -419,4 +422,20 @@ fn a_set_takes_a_path_to_a_held_objects_field() {
         let wanted = if case.get("error").is_some() { json!({ "error": case["error"] }) } else { json!({ "expected": case["expected"] }) };
         assert_eq!(answer, wanted, "{name}");
     }
+}
+
+/// A text whose characters stay and whose marks change (a colour-only or size-only edit) is told
+/// by the ranges whose marks changed; an edit of the characters, or of a value that is no text,
+/// gives no `marks`, so those receipts read as before.
+#[test]
+fn a_marks_only_text_edit_lists_the_ranges_whose_marks_changed() {
+    let runs = |attributes: Value| json!([{ "insert": "Hel" }, { "insert": "lo", "attributes": attributes }]);
+    let a = json!({"objects":{"root":{"$type":"Doc","body": runs(json!({ "bold": true }))}}});
+    let b = json!({"objects":{"root":{"$type":"Doc","body": runs(json!({ "bold": true, "fontSize": 18 }))}}});
+    let edit = diff_states(&a, &b).without_texts().to_json()["changed"][0]["edits"][0].clone();
+    assert_eq!(edit["field"], "body", "{edit}");
+    assert_eq!(edit["marks"], json!([{ "start": 3, "end": 5, "mark": "fontSize", "before": null, "after": 18 }]), "{edit}");
+    let typed = json!({"objects":{"root":{"$type":"Doc","body": [{ "insert": "Hello!" }]}}});
+    let edit = diff_states(&a, &typed).without_texts().to_json()["changed"][0]["edits"][0].clone();
+    assert!(edit.get("marks").is_none(), "the characters changed: the text tells it: {edit}");
 }

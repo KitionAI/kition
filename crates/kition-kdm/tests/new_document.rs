@@ -1,11 +1,11 @@
 // Copied from kition-sdk crates/kition-kdm/tests/new_document.rs by scripts/sync-kit-host.mjs; change it there, not here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
-//! A copy as a new document (`Replica::copy_as_new_document`): the same content under a new
+//! A copy as a new document (`KdmState::copy_as_new_document`): the same content under a new
 //! permanent `docId` on a new line of changes, with no history, for a template instantiated twice,
 //! a copied file, or the same bytes uploaded twice. Each copy is its own document, never taking the
 //! source's or another copy's changes.
 
-use kition_kdm::{ActorId, DocId, KdmError, ObjectId, Origin, Replica};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin};
 use serde_json::json;
 
 mod common;
@@ -22,8 +22,8 @@ const DELETED_TEXT: &str = "zq7Wv-DELETED-k3Rx9-MARKER-p2Jm";
 const DELETED_OBJECT: &str = "hT4uB-GONE-OBJECT-n8Ls1-yC6e";
 
 /// The document's objects: its canonical state without `meta`, which names the document.
-fn content(replica: &Replica) -> serde_json::Value {
-    replica.state_json().unwrap()["objects"].clone()
+fn content(kdm_state: &KdmState) -> serde_json::Value {
+    kdm_state.state_json().unwrap()["objects"].clone()
 }
 
 fn contains(haystack: &[u8], needle: &str) -> bool {
@@ -31,9 +31,9 @@ fn contains(haystack: &[u8], needle: &str) -> bool {
 }
 
 /// A document with history: a page, a shape with a blob and a label, a tree, deleted text and a
-/// deleted object. Answers the replica, its page and its shape.
-fn source() -> (Replica, ObjectId, ObjectId) {
-    let mut source = Replica::create(schema(), DocId::new(), actor(1)).unwrap();
+/// deleted object. Answers the KDM state, its page and its shape.
+fn source() -> (KdmState, ObjectId, ObjectId) {
+    let mut source = KdmState::create(schema(), DocId::new(), actor(1)).unwrap();
     let (page, shape) = page_with_shape(&mut source);
     let image = json!({ "asset": "kition-asset:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", "mime": "image/png", "size": 4 });
     source
@@ -80,7 +80,7 @@ fn a_copy_is_a_new_document_with_the_same_objects_and_content() {
     // Tree nodes keep their ids, so node references a kit stored still name the same nodes.
     assert_eq!(copy.tree(&page, "outline").unwrap(), source.tree(&page, "outline").unwrap());
     // Its bytes load cleanly, as the new document, by another actor.
-    let loaded = Replica::load(schema(), &copy.snapshot().unwrap(), actor(5)).unwrap();
+    let loaded = KdmState::load(schema(), &copy.snapshot().unwrap(), actor(5)).unwrap();
     assert_eq!(loaded.doc_id(), id);
     assert_eq!(loaded.state_hash().unwrap(), copy.state_hash().unwrap());
 }
@@ -142,9 +142,9 @@ fn two_copies_of_one_source_are_two_documents_that_each_co_edit() {
     let first = source.copy_as_new_document(DocId::new(), actor(1)).unwrap();
     let second = source.copy_as_new_document(DocId::new(), actor(1)).unwrap();
     assert_ne!(first.doc_id(), second.doc_id());
-    let mut a = Replica::load(schema(), &first.snapshot().unwrap(), actor(10)).unwrap();
-    let mut b = Replica::load(schema(), &first.snapshot().unwrap(), actor(11)).unwrap();
-    let mut other = Replica::load(schema(), &second.snapshot().unwrap(), actor(12)).unwrap();
+    let mut a = KdmState::load(schema(), &first.snapshot().unwrap(), actor(10)).unwrap();
+    let mut b = KdmState::load(schema(), &first.snapshot().unwrap(), actor(11)).unwrap();
+    let mut other = KdmState::load(schema(), &second.snapshot().unwrap(), actor(12)).unwrap();
     a.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, "A:")).unwrap();
     let to_b = a.export_changes(&b.version()).unwrap();
     b.import_changes(&to_b).unwrap();
@@ -160,9 +160,9 @@ fn two_copies_of_one_source_are_two_documents_that_each_co_edit() {
 }
 
 #[test]
-fn a_copy_of_a_loaded_replica_or_a_copy_is_a_new_document_too() {
+fn a_copy_of_a_loaded_kdm_state_or_a_copy_is_a_new_document_too() {
     let (source, _, _) = source();
-    let loaded = Replica::load(schema(), &source.content_snapshot().unwrap(), actor(4)).unwrap();
+    let loaded = KdmState::load(schema(), &source.content_snapshot().unwrap(), actor(4)).unwrap();
     let copy = loaded.copy_as_new_document(DocId::new(), actor(4)).unwrap();
     let again = copy.copy_as_new_document(DocId::new(), actor(6)).unwrap();
     // The file leaves out the deleted shape's list entry (data model C13): the copies hold what
@@ -170,7 +170,7 @@ fn a_copy_of_a_loaded_replica_or_a_copy_is_a_new_document_too() {
     assert_eq!(content(&again), content(&loaded));
     assert_eq!(content(&loaded).as_object().map(serde_json::Map::len), content(&source).as_object().map(serde_json::Map::len));
     assert_ne!(again.doc_id(), copy.doc_id());
-    assert!(Replica::load(schema(), &again.snapshot().unwrap(), actor(7)).is_ok());
+    assert!(KdmState::load(schema(), &again.snapshot().unwrap(), actor(7)).is_ok());
 }
 
 #[test]

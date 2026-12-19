@@ -120,7 +120,7 @@ async fn a_declared_render_command_draws_the_preview_at_the_asked_scale_and_size
     let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(drawn, None)]);
     let runs = editor(&kits, drawn, "a.drawn", Ok(json!({ "png": RENDERED })));
-    let input = json!({ "path": "a.drawn", "preview": true, "scale": 2, "maxSize": 300, "target": { "path": "layer:4" } });
+    let input = json!({ "path": "a.drawn", "preview": true, "scale": 2, "maxSize": 300, "target": { "id": "layer:4" } });
     let answer = inspect(&kits, "drawn_inspect", input).await.unwrap_or_else(|err| panic!("{}", err.message));
     let pngs: Vec<&[u8]> = answer.previews.iter().map(|preview| preview.png.as_slice()).collect();
     assert_eq!(pngs, [b"RENDER".as_slice()]);
@@ -129,7 +129,7 @@ async fn a_declared_render_command_draws_the_preview_at_the_asked_scale_and_size
     assert_eq!(step["command"], "file.render");
     assert_eq!(
         step["params"],
-        json!({ "target": { "path": "layer:4" }, "scale": 2, "maxSize": 300 }),
+        json!({ "target": { "id": "layer:4" }, "scale": 2, "maxSize": 300 }),
         "the render command gets target, scale, and maxSize"
     );
     assert_eq!(sent[0]["save"], false, "a preview is never saved");
@@ -281,14 +281,14 @@ async fn the_screenshot_preview_takes_the_call_s_scale_and_max_size_and_refuses_
         assert!(enlarged.message.contains(words), "names {words}: {}", enlarged.message);
     }
 
-    let target = json!({ "path": "a.blunt", "preview": true, "target": { "path": "layer:4" } });
+    let target = json!({ "path": "a.blunt", "preview": true, "target": { "id": "layer:4" } });
     let untargeted = refused(&kits, "blunt_inspect", target).await;
     assert_eq!(untargeted.to_json()["code"], "unsupported", "{}", untargeted.message);
-    for words in ["`target`", r#"{"path":"layer:4"}"#, "without `target`", "`agent.render`"] {
+    for words in ["`target`", r#"{"id":"layer:4"}"#, "without `target`", "`agent.render`"] {
         assert!(untargeted.message.contains(words), "names {words}: {}", untargeted.message);
     }
     assert!(
-        inspect(&kits, "blunt_inspect", json!({ "path": "a.blunt", "target": { "path": "layer:4" } })).await.is_ok(),
+        inspect(&kits, "blunt_inspect", json!({ "path": "a.blunt", "target": { "id": "layer:4" } })).await.is_ok(),
         "without a preview it answers"
     );
     kits.shutdown().await;
@@ -312,7 +312,7 @@ async fn an_open_editor_s_preview_takes_max_size_and_refuses_what_it_cannot_draw
     let enlarged = refused(&kits, "opened_inspect", json!({ "path": "a.opened", "preview": true, "scale": 2 })).await;
     assert_eq!(enlarged.to_json()["code"], "unsupported", "{}", enlarged.message);
     assert!(enlarged.message.contains("without `scale`"), "{}", enlarged.message);
-    let untargeted = refused(&kits, "opened_inspect", json!({ "path": "a.opened", "preview": true, "target": { "objectId": "o1" } })).await;
+    let untargeted = refused(&kits, "opened_inspect", json!({ "path": "a.opened", "preview": true, "target": { "id": "o1" } })).await;
     assert_eq!(untargeted.to_json()["code"], "unsupported", "{}", untargeted.message);
     assert!(untargeted.message.contains("without `target`"), "{}", untargeted.message);
     assert_eq!(sizes().len(), 2, "nothing else was drawn");

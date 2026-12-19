@@ -232,6 +232,8 @@ pub(crate) struct RunningKit {
     activity: Arc<Mutex<crate::control::Activity>>,
     memory_reported: AtomicBool,
     saves: tokio::sync::broadcast::Sender<SavedFile>,
+    /// The kit takes the agent's own name with its commands (`command.agentLabel`).
+    agent_labels: bool,
 }
 
 struct InFlight<'a> {
@@ -389,7 +391,7 @@ impl RunningKit {
     async fn save_dirty(&self, persisted: &[String]) -> Result<(), ClientError> {
         let list: DocumentListResult = serde_json::from_value(self.exchange(Caller::User, "file.list", serde_json::json!({})).await?)?;
         for document in list.documents.iter().filter(|document| document.dirty) {
-            // Replica drafts are persisted by drafts::persist before this routine is called.
+            // KDM state drafts are persisted by drafts::persist before this routine is called.
             if self.files.handle_of(&self.wire_id(&document.document_id)).is_none() {
                 if !persisted.contains(&document.document_id) {
                     return Err(ClientError::Rpc(kition_kit_process_protocol::RpcError::kit_detail(
@@ -438,9 +440,14 @@ pub(crate) struct Inner {
     /// Whether kits run under the platform's sandbox (`kition_kit_host::sandbox`, host H14):
     /// `kition-kits-mcp --sandbox` and `kition-kits serve --sandbox` turn it on.
     sandbox: AtomicBool,
+    /// The fonts the headless kits are lent (`fonts`, Kit Process Protocol section 5.1a); none
+    /// unless the program lends the machine's ([`KitManager::with_fonts`]).
+    fonts: Mutex<Option<Arc<dyn kition_kit_host::FontSource>>>,
     limits: Mutex<crate::control::Limits>,
     /// The headless kits' draft documents, by workspace path.
     pub(crate) draft_documents: tokio::sync::Mutex<HashMap<String, String>>,
+    /// The workspace's document data (`.kition/data/`), where the drafts are kept.
+    store: Option<kition_document_store::DocumentStore>,
     /// The file grants kits hold (`kition_kit_host::files`, KitFiles 1.1): the editor pages'
     /// sessions and each headless kit's.
     grants: Arc<GrantStore>,
@@ -482,6 +489,7 @@ impl KitManager {
         Self {
             inner: Arc::new(Inner {
                 grants: Arc::new(GrantStore::new(workspace.clone())),
+                store: workspace.clone().map(kition_document_store::DocumentStore::new),
                 workspace,
                 kits: RwLock::new(kits),
                 supply: OnceLock::new(),
@@ -495,6 +503,7 @@ impl KitManager {
                 editors: AtomicBool::new(false),
                 opener: std::sync::OnceLock::new(),
                 sandbox: AtomicBool::new(false),
+                fonts: Mutex::new(None),
                 limits: Mutex::new(crate::control::Limits::default()),
                 draft_documents: tokio::sync::Mutex::default(),
                 saves: tokio::sync::broadcast::channel(256).0,
@@ -506,7 +515,7 @@ impl KitManager {
     }
 
     /// Keeps an agent's drafts of files no editor has open in the headless kits, stored in the
-    /// workspace's `.kition/drafts/` (`drafts.rs`), instead of refusing them.
+    /// file's document data, `.kition/data/<fileId>/drafts/` (`drafts.rs`), instead of refusing them.
     #[must_use]
     pub fn with_headless_drafts(self) -> Self {
         self.inner.headless_drafts.store(true, Ordering::Relaxed);
@@ -577,6 +586,20 @@ impl KitManager {
         self
     }
 
+    /// Lends the fonts of `source` to every headless kit it starts from now on (engine contract
+    /// E9b): a program on a person's machine lends the fonts installed there
+    /// ([`kition_kit_host::SystemFonts`]), so a document is laid out with the fonts it names.
+    /// The editor pages it serves must be lent the same fonts (KHP A26).
+    pub fn with_fonts(self, source: Arc<dyn kition_kit_host::FontSource>) -> Self {
+        *self.inner.fonts.lock().unwrap_or_else(PoisonError::into_inner) = Some(source);
+        self
+    }
+
+    /// The fonts the kits are lent, if any ([`KitManager::with_fonts`]).
+    pub fn fonts(&self) -> Option<Arc<dyn kition_kit_host::FontSource>> {
+        self.inner.fonts.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
     /// Installs kits that are not installed yet from `supply` when the agent names a file they
     /// open (`kition mcp`, `mcp.rs`).
     #[must_use]
@@ -630,6 +653,11 @@ impl KitManager {
     /// The workspace folder, if there is one.
     pub fn workspace_dir(&self) -> Option<&Path> {
         self.inner.workspace.as_deref()
+    }
+
+    /// The workspace's document data (`.kition/data/`), if there is a workspace.
+    pub fn document_store(&self) -> Option<&kition_document_store::DocumentStore> {
+        self.inner.store.as_ref()
     }
 
     /// The file grants kits hold in this workspace (KitFiles 1.1).
@@ -823,12 +851,15 @@ impl KitManager {
         let files = Arc::new(
             KitFiles::open(Arc::clone(&self.inner.grants), kit.id, HOST_PRINCIPAL, manifest).map_err(|error| launch_error(error.to_string()))?,
         );
-        let services: Arc<dyn HostService> = Arc::new(crate::tools::history::Services {
+        let mut services: Arc<dyn HostService> = Arc::new(crate::tools::history::Services {
             files: Arc::clone(&files),
             journals: Arc::clone(&self.inner.journals),
             cache: Arc::clone(&self.inner.history),
             kit: kit.id,
         });
+        if let Some(source) = self.fonts() {
+            services = Arc::new(kition_kit_host::WithFonts::new(services, source));
+        }
         let mut options = LaunchOptions::new(binary);
         // Named so the kit's private folder is refused inside it (KHP A58); the kit gets its files
         // as handles from `files`, never this path.
@@ -849,6 +880,7 @@ impl KitManager {
             locale: (role == Role::Host).then(|| "en-US".to_owned()),
             appearance: (role == Role::Host).then_some(Appearance::Light),
             host_services: if role == Role::Host { services.services() } else { Vec::new() },
+            features: Vec::new(),
         };
         let request_ids = Arc::new(std::sync::atomic::AtomicI64::new(1));
         let connect = |role: Role| {
@@ -864,6 +896,7 @@ impl KitManager {
                     .await
                     .map_err(|_| KitError::Timeout { name: kit.name, method: "kit.initialize".into() })?
                     .map_err(|error| launch_error(format!("kit.initialize failed: {error}")))?;
+                let labels = result.capabilities.features.iter().any(|feature| feature == AGENT_LABEL_FEATURE);
                 if result.kit.id != kit.id {
                     return Err(launch_error(format!("the executable is `{}`, not `{}`", result.kit.id, kit.id)));
                 }
@@ -877,11 +910,11 @@ impl KitManager {
                         manifest: kit.version,
                     });
                 }
-                Ok::<_, KitError>(Arc::new(client))
+                Ok::<_, KitError>((Arc::new(client), labels))
             }
         };
-        let host = connect(Role::Host).await?;
-        let agent = connect(Role::Agent).await?;
+        let (host, agent_labels) = connect(Role::Host).await?;
+        let (agent, _) = connect(Role::Agent).await?;
         let versions: Versions = Arc::default();
         tokio::spawn(watch_notifications(Arc::clone(&host), Arc::clone(&versions)));
         // The agent connection receives the same notifications; drain them.
@@ -904,6 +937,7 @@ impl KitManager {
             activity: Arc::default(),
             memory_reported: AtomicBool::new(false),
             saves: self.inner.saves.clone(),
+            agent_labels,
         })
     }
 
@@ -933,9 +967,14 @@ impl KitManager {
     /// A handle on the workspace file `path` for the kit (`read` and `write`, or `read`, `create`
     /// and `write` on a new file), as the workspace path the kit's grant session reaches.
     fn document_grant(&self, running: &RunningKit, path: &str, own: bool, existing: bool) -> Result<FileStat, KitError> {
-        let absolute = self.resolve_in(path, own)?;
+        let mut absolute = self.resolve_in(path, own)?;
         if existing && !absolute.is_file() {
             return Err(KitError::InvalidPath(format!("`{path}` does not exist")));
+        }
+        if !existing && let Some(parent) = absolute.parent().filter(|parent| !parent.exists()) {
+            // A new file (Save As) may start its folder.
+            self.make_folders(path, parent)?;
+            absolute = self.resolve_in(path, own)?;
         }
         let relative = self.relative(&absolute).ok_or_else(|| KitError::NotAllowed(format!("`{path}` is outside the workspace")))?;
         running.files.document(&relative, false, own).map_err(|error| {
@@ -1076,7 +1115,9 @@ impl KitManager {
                     ("name".into(), Value::String(source.name)),
                     ("cover".into(), Value::Bool(true)),
                 ]);
-                self.execute(caller, kit.id, &saved.document_id, "file.placeEmbedded", params).await?;
+                // The host initializes the new image from its checked file grant. Direct calls to
+                // file.placeEmbedded stay closed to agents, and undo cannot remove the source.
+                self.execute_as(Caller::User, Origin::System, Some("photo-create"), kit.id, &saved.document_id, "file.placeEmbedded", params).await?;
             }
             self.call::<methods::DocumentSave>(kit, caller, &saved).await
         }
@@ -1102,9 +1143,15 @@ impl KitManager {
             .definitions()
             .find_map(|kit| kit.creates.iter().find(|(known, _)| *known == extension).map(|(_, format)| (kit, *format)))
             .ok_or_else(|| KitError::InvalidPath(format!("no kit creates .{extension} files")))?;
-        let wanted = self.resolve(path)?;
+        let mut wanted = self.resolve(path)?;
+        let mut made = None;
+        if let Some(parent) = wanted.parent().filter(|parent| !parent.exists()) {
+            // A new document may start its folder (`mail/x.ktable` with no `mail/` yet).
+            made = Some(self.make_missing_folders(path, parent)?);
+            wanted = self.resolve(path)?;
+        }
         if !wanted.parent().is_some_and(Path::is_dir) {
-            return Err(KitError::InvalidPath(format!("`{path}` is not in a workspace folder")));
+            return Err(KitError::InvalidPath(format!("the folder of `{path}` is a file, not a folder")));
         }
         let target = if wanted.exists() {
             let file = wanted.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_owned();
@@ -1116,7 +1163,13 @@ impl KitManager {
         } else {
             wanted
         };
-        self.create_file(caller, kit, format, &target, options).await
+        let created = self.create_file(caller, kit, format, &target, options).await;
+        if created.is_err()
+            && let Some(made) = made
+        {
+            remove_made_folders(&made);
+        }
+        created
     }
 
     /// The document the running kit holds open for the workspace file `path`, as the kit holds it:
@@ -1402,13 +1455,15 @@ impl KitManager {
     ) -> Result<ExecuteView, KitError> {
         let kit = self.definition(kit_id)?;
         let inner = document_id;
-        let request = CommandsExecuteParams {
-            document_id: inner.to_owned(),
-            command: command.to_owned(),
-            params,
-            origin,
-            origin_label: label.map(str::to_owned),
+        // An agent's command carries the agent's own name to a kit that takes it.
+        let label = match (origin, label) {
+            (Origin::Agent, None) => match crate::tools::current_agent().filter(|agent| is_origin_label(agent)) {
+                Some(agent) if self.running_for(kit, &serde_json::json!({ "documentId": inner })).await?.agent_labels => Some(agent),
+                _ => None,
+            },
+            (_, label) => label.map(str::to_owned),
         };
+        let request = CommandsExecuteParams { document_id: inner.to_owned(), command: command.to_owned(), params, origin, origin_label: label };
         let (running, executed) = self.call::<methods::CommandsExecute>(kit, caller, &request).await?;
         let document = if executed.result.as_ref().is_some_and(|result| result["closed"] == true) {
             running.files.closed(&running.wire_id(inner));
@@ -1506,25 +1561,38 @@ impl KitManager {
     }
 
     /// Closes the running headless kits' documents of the workspace file `path`, dropping their
-    /// unsaved changes: the file changed under them.
+    /// unsaved changes: the file changed under them. The kit process started for that file alone
+    /// ends too once it holds no document, rather than wait for its idle timeout: a caller that
+    /// opens many files (kit-env's work copies) would otherwise hold a process for each.
     pub async fn close_file(&self, path: &str) {
         let key = self.document_key(&serde_json::json!({ "path": path }));
-        self.in_document(key, self.close_file_inner(path)).await;
+        self.in_document(key.clone(), self.close_file_inner(path, key.as_deref())).await;
     }
 
-    async fn close_file_inner(&self, path: &str) {
+    async fn close_file_inner(&self, path: &str, key: Option<&str>) {
         let running: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
         for kit in running {
             let Ok(list) = kit.call::<methods::DocumentList>(Caller::User, &Empty {}).await else {
                 continue;
             };
+            let mut open = 0;
             for document in list.documents {
                 if kit.path_of(&document.document_id).as_deref() == Some(path) {
                     let params = DocumentCloseParams { document_id: document.document_id.clone(), discard_changes: Some(true) };
                     if kit.call::<methods::DocumentClose>(Caller::User, &params).await.is_ok() {
                         kit.files.closed(&kit.wire_id(&document.document_id));
+                        continue;
                     }
                 }
+                open += 1;
+            }
+            if open == 0 && key.is_some() && kit.path.as_deref() == key {
+                let mut running = self.inner.running.lock().await;
+                if running.get(&kit.slot).is_some_and(|held| Arc::ptr_eq(held, &kit)) {
+                    running.remove(&kit.slot);
+                }
+                drop(running);
+                kit.stop().await;
             }
         }
     }
@@ -1735,6 +1803,14 @@ impl KitManager {
         })
     }
 
+    /// [`KitManager::make_folders`], answering the folders it made, outermost first, so a
+    /// failed create can take them away again.
+    fn make_missing_folders(&self, path: &str, folder: &Path) -> Result<Vec<PathBuf>, KitError> {
+        let missing: Vec<PathBuf> = folder.ancestors().take_while(|folder| !folder.exists()).map(Path::to_path_buf).collect();
+        self.make_folders(path, folder)?;
+        Ok(missing.into_iter().rev().collect())
+    }
+
     /// Asks every running kit to exit.
     pub async fn shutdown(&self) {
         let stopping: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
@@ -1877,6 +1953,16 @@ impl KitManager {
             })
             .collect();
         Some(parts?.join("/"))
+    }
+}
+
+/// Takes away the folders a failed create made (outermost first in `made`), innermost first,
+/// each only while it is still empty.
+fn remove_made_folders(made: &[PathBuf]) {
+    for folder in made.iter().rev() {
+        if std::fs::remove_dir(folder).is_err() {
+            return;
+        }
     }
 }
 

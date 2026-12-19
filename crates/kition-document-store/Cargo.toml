@@ -1,0 +1,22 @@
+# Copied from kition-sdk crates/kition-document-store/Cargo.toml by scripts/sync-kit-host.mjs; change it there, not here.
+[package]
+name = "kition-document-store"
+description = "The workspace's document data (.kition/data/): the path-to-fileId index, each document's KDM state, blobs, checkpoints and agent drafts, with one writer per store."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hex = "0.4"
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"

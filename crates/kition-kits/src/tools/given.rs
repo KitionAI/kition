@@ -134,12 +134,12 @@ pub(crate) fn given(kit: &KitDefinition, input: &Value) -> Value {
         let value = match key.as_str() {
             "target" | "view" => {
                 let mut view = part_object(kit, value);
-                // Some clients fill every optional timeline member. A valid interval and a
-                // multi-frame count specify a sheet. A single-frame count specifies the time.
-                if kit.id == "kit.motion"
-                    && let Some(target) = view.as_mut().and_then(Value::as_object_mut)
+                // Some clients fill every optional timeline member. A valid span
+                // (`range: {start, duration}`) and a multi-frame count specify a sheet. A
+                // single-frame count specifies the time.
+                if let Some(target) = view.as_mut().and_then(Value::as_object_mut)
                     && target.get("time").is_some_and(Value::is_number)
-                    && target.get("range").and_then(Value::as_array).is_some_and(|bounds| bounds.len() == 2 && bounds.iter().all(Value::is_number))
+                    && target.get("range").is_some_and(|range| range["start"].is_number() && range["duration"].is_number())
                     && let Some(frames) = target.get("frames").and_then(Value::as_u64)
                     && frames > 0
                 {

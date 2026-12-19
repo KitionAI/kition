@@ -12,7 +12,7 @@
 
 use std::process::Command;
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin};
 use serde_json::json;
 
 mod common;
@@ -29,8 +29,8 @@ const KEYS: usize = 25;
 
 /// A saved document of [`SHEETS`] sheets with [`KEYS`] cells each, opened as a page opens a file:
 /// its history is loaded from bytes and read lazily.
-fn opened() -> (Replica, Vec<ObjectId>) {
-    let (made, ids) = Replica::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("import"), |tx| {
+fn opened() -> (KdmState, Vec<ObjectId>) {
+    let (made, ids) = KdmState::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("import"), |tx| {
         (0..SHEETS)
             .map(|sheet| {
                 let id = tx.create("Sheet", fields(json!({})))?;
@@ -44,12 +44,12 @@ fn opened() -> (Replica, Vec<ObjectId>) {
     .unwrap();
     let bytes = made.snapshot().unwrap();
     drop(made);
-    (Replica::load(schema(), &bytes, ActorId::from_u64(2).unwrap()).unwrap(), ids)
+    (KdmState::load(schema(), &bytes, ActorId::from_u64(2).unwrap()).unwrap(), ids)
 }
 
 /// Clears cell `key` of every sheet in one person's transaction, as a column clear does.
-fn clear(replica: &mut Replica, ids: &[ObjectId], key: &str) {
-    replica
+fn clear(kdm_state: &mut KdmState, ids: &[ObjectId], key: &str) {
+    kdm_state
         .transact(&person(), |tx| {
             for id in ids {
                 tx.map_delete(id, "cells", key)?;
@@ -61,25 +61,25 @@ fn clear(replica: &mut Replica, ids: &[ObjectId], key: &str) {
 
 #[test]
 fn undo_of_a_creation_older_than_a_large_write_keeps_nothing_of_the_history_it_read() {
-    let (mut replica, ids) = opened();
-    let made = replica.transact(&person(), |tx| tx.create("Sheet", fields(json!({})))).unwrap();
+    let (mut kdm_state, ids) = opened();
+    let made = kdm_state.transact(&person(), |tx| tx.create("Sheet", fields(json!({})))).unwrap();
     let start = resident();
-    clear(&mut replica, &ids, "k0");
+    clear(&mut kdm_state, &ids, "k0");
     let wrote = resident();
-    assert!(replica.undo().unwrap().is_done(), "the clear is undone");
-    assert_eq!(replica.map_get(&ids[7], "cells", "k0").unwrap(), json!("cell 7.0"));
+    assert!(kdm_state.undo().unwrap().is_done(), "the clear is undone");
+    assert_eq!(kdm_state.map_get(&ids[7], "cells", "k0").unwrap(), json!("cell 7.0"));
     let undone = resident();
-    assert!(replica.undo().unwrap().is_done(), "the creation is undone");
-    assert!(!replica.exists(&made));
+    assert!(kdm_state.undo().unwrap().is_done(), "the creation is undone");
+    assert!(!kdm_state.exists(&made));
     let engine_undone = resident();
-    assert!(replica.redo().unwrap().is_done(), "the creation is redone");
-    assert!(replica.exists(&made));
+    assert!(kdm_state.redo().unwrap().is_done(), "the creation is redone");
+    assert!(kdm_state.exists(&made));
     // A second write as large as the first, after the history was released.
-    clear(&mut replica, &ids, "k1");
+    clear(&mut kdm_state, &ids, "k1");
     let wrote_again = resident();
-    assert_eq!(replica.map_get(&ids[7], "cells", "k0").unwrap(), json!("cell 7.0"));
-    assert_eq!(replica.map_get(&ids[7], "cells", "k1").unwrap(), json!(null));
-    assert_eq!(replica.map_get(&ids[7], "cells", "k2").unwrap(), json!("cell 7.2"));
+    assert_eq!(kdm_state.map_get(&ids[7], "cells", "k0").unwrap(), json!("cell 7.0"));
+    assert_eq!(kdm_state.map_get(&ids[7], "cells", "k1").unwrap(), json!(null));
+    assert_eq!(kdm_state.map_get(&ids[7], "cells", "k2").unwrap(), json!("cell 7.2"));
     eprintln!(
         "resident growth: write {} B, its undo {} B, the creation's undo {} B, a second write {} B ({SHEETS} cells)",
         wrote - start,

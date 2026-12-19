@@ -46,6 +46,11 @@ fn kit(name: &str) -> &'static KitDefinition {
         "agent": { "prefix": name, "tools": "document" },
         "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
     });
+    let mut manifest = manifest;
+    // A kit named `pid…` names its slides by id alone (`agent.partIds`).
+    if name.starts_with("pid") {
+        manifest["agent"]["partIds"] = json!("slide");
+    }
     KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -642,7 +647,7 @@ async fn covered_removed_text_is_deleted_and_shifted_text_is_relocated() {
 }
 
 #[tokio::test]
-async fn reread_reports_deleted_replica_only_objects_before_a_stale_write_runs() {
+async fn reread_reports_deleted_kdm_state_only_objects_before_a_stale_write_runs() {
     for ty in ["Item", "Thread"] {
         for route in ["outside", "notification", "reload"] {
             let f = Fixture::new("mdroppedobjects", "KITION_KIT_MOCK_ORDER=matrix", &records().to_string()).expect("build mock");
@@ -681,7 +686,7 @@ async fn reread_reports_deleted_replica_only_objects_before_a_stale_write_runs()
 /// The kit reads the changed file again on its own (`file.didChangeOnDisk`, handled on the
 /// host's connection) while the server reads the document on the agent's: here between the
 /// server's `model.version` and its read of the objects (`KITION_KIT_MOCK_REREAD=late`). The
-/// replica-only object is still reported deleted, and the stale write on it is refused.
+/// KDM-state-only object is still reported deleted, and the stale write on it is refused.
 #[tokio::test]
 async fn kit_reread_between_the_servers_reads_still_reports_the_deleted_object() {
     let mut failures = Vec::new();
@@ -726,13 +731,13 @@ async fn kit_reread_between_the_servers_reads_still_reports_the_deleted_object()
 }
 
 #[tokio::test]
-async fn reread_carry_hook_keeps_reanchors_or_drops_replica_only_objects() {
+async fn reread_carry_hook_keeps_reanchors_or_drops_kdm_state_only_objects() {
     for action in ["keep", "reanchor", "drop"] {
         let f = Fixture::new("mcarryobjects", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_CARRY=1", &records().to_string()).expect("build mock");
         f.ok(
             ME,
             "batch",
-            json!({"ops":[{"op":"create","type":"Item","fields":{"key":"thread","name":format!("Replica {action}"),"data":{"anchor":0},"extra":0}}]}),
+            json!({"ops":[{"op":"create","type":"Item","fields":{"key":"thread","name":format!("KDM state {action}"),"data":{"anchor":0},"extra":0}}]}),
         )
         .await;
         let basis = f.revision(ME).await;
@@ -3102,7 +3107,15 @@ impl Fixture {
     /// tool answers it (`{ error, …output }`).
     async fn call(&self, agent: &str, action: &str, mut input: Value) -> Result<Value, Value> {
         input["path"] = json!(self.path());
-        match tools::call_as(&self.kits, &format!("{}_{action}", self.name), &input, self.options, agent).await {
+        // The fixture's kit offers agents no `<prefix>_batch` (`agent.batch` off): its operations run on
+        // the environment's path, as kit-env runs them (only the route changed, owner decision P1).
+        let tool = format!("{}_{action}", self.name);
+        let answer = if action == "batch" {
+            tools::call_as_environment(&self.kits, &tool, &input, self.options, agent).await
+        } else {
+            tools::call_as(&self.kits, &tool, &input, self.options, agent).await
+        };
+        match answer {
             Some(Ok(output)) => Ok(output.output),
             Some(Err(error)) => Err(error.structured()),
             None => panic!("{action} is not a kit tool"),
@@ -3248,6 +3261,232 @@ async fn conflict_another_agent_deleted_my_target_and_a_retry_on_the_new_basis_w
     let ran = f.ok(ME, "run", json!({ "basis": next, "steps": [text_of("shape:1", "Mine")] })).await;
     assert!(ran.get("others").is_none(), "nothing new by others since the refusal: {ran}");
     assert!(f.read().starts_with("1:1=Mine|3=Footer"), "{}", f.read());
+    f.shutdown().await;
+}
+
+/// The silent loss of protection (2026-12-11): a kit that states its premise by a shape's bare
+/// number (`1`), or under a prefix no type has (`layer:1`), where the schema gives shapes the
+/// tool-id prefix `shape:` (the guard reads `shape:1` in others' changes) would hold nothing. Its guarded write is refused as an internal
+/// error, a fault of the kit naming both forms, whether or not others changed anything, and
+/// nothing runs. The same write by a kit that names its objects as the guard reads them holds the
+/// member: another writer's change of that text refuses it as a conflict naming `shape:1`, and a
+/// change of another shape applies with both changes kept.
+#[tokio::test]
+async fn a_premise_by_a_bare_id_of_a_prefixed_type_is_the_kits_fault_and_a_typed_one_holds() {
+    for (name, form, named) in [("gdbare", "1", "1"), ("gdlayer", "layer", "layer:1")] {
+        let Some(f) = Fixture::new(name, &format!("KITION_KIT_MOCK_PARTS=deck KITION_KIT_MOCK_BARE_PREMISE={form}"), DECK) else { return };
+        let before = f.read();
+        for others in [false, true] {
+            let basis = f.revision(ME).await;
+            if others {
+                f.ok(OTHER, "run", json!({ "steps": [text_of("shape:1", "Their title")] })).await;
+            }
+            let before = f.read();
+            let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:1", "Mine")] })).await;
+            assert_eq!(refused["error"]["code"], "failed", "{refused}");
+            let message = refused["error"]["message"].as_str().unwrap_or_default();
+            assert!(message.starts_with("Internal error, a fault of the kit, not of the call:"), "{message}");
+            assert!(
+                message.contains(&format!("states its premise in `context.under` `premises` as `{named}`")) && message.contains("as `shape:1`"),
+                "{message}"
+            );
+            assert_eq!(f.read(), before, "nothing ran");
+        }
+        assert_ne!(f.read(), before, "only the other writer's change is in the file");
+        f.shutdown().await;
+    }
+
+    let Some(f) = Fixture::deck("gdtyped") else { return };
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:1", "Their title")] })).await;
+    let before = f.read();
+    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:1", "Mine")] })).await;
+    assert_conflict(&refused);
+    assert_eq!(conflict(&refused, "shape:1")["reason"], "changed", "{refused}");
+    assert_eq!(f.read(), before, "nothing ran");
+    let basis = refused["revision"].as_str().unwrap_or_default().to_owned();
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:3", "Their footer")] })).await;
+    f.ok(ME, "run", json!({ "basis": basis, "steps": [text_of("shape:1", "Mine")] })).await;
+    assert_eq!(f.read(), "1:1=Mine|2=Body|3=Their footer\n2:4=Second|5=More", "both changes are kept");
+    f.shutdown().await;
+}
+
+/// A make that names no object and states no premise (kition-scene's `mesh.add`) issues ids:
+/// it writes its own writer's entry of the root's register of issued ids and fills in the key of
+/// an item that had none. Where the schema declares the register `perWriter`, neither is a change
+/// of content, so the write runs with `basis`, alone and as the first of two steps; undeclared,
+/// the register's entry is content and the write is refused as the kit's fault, naming the root
+/// and never the item whose key was issued. A make that also writes an existing item's content is
+/// still refused, naming that item.
+#[tokio::test]
+async fn a_make_that_issues_ids_in_a_declared_per_writer_register_states_no_premise_and_runs() {
+    let file = json!({"items":[
+        {"key":"A","name":"First","data":{},"extra":0},
+        {"key":"unkeyed1","name":"Loose","data":{},"extra":0}
+    ],"other":[]})
+    .to_string();
+    let make = |touch: bool| json!({"command":"matrix.make","params":{"touch":touch}});
+    for (name, mode) in [("gissueddeclared", "declared"), ("gissuedundeclared", "undeclared")] {
+        let env = format!("KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_ISSUED={mode}");
+        let Some(f) = Fixture::new(name, &env, &file) else { return };
+        let basis = f.revision(ME).await;
+        let before = f.read();
+        let answer = f.call(ME, "run", json!({ "basis": basis, "steps": [make(false)] })).await;
+        if mode == "declared" {
+            let ran = answer.unwrap_or_else(|refused| panic!("a declared register holds no content: {refused}"));
+            assert_ne!(f.read(), before, "the make ran");
+            assert!(f.read().contains("issued:unkeyed1"), "the loose item's key was issued");
+            let basis = ran["revision"].as_str().unwrap_or_default().to_owned();
+            let two = json!({ "basis": basis, "steps": [make(false), {"command":"matrix.write","params":{"item":"A","value":"Mine"}}] });
+            f.call(ME, "run", two).await.unwrap_or_else(|refused| panic!("the first of two steps: {refused}"));
+            let basis = f.revision(ME).await;
+            let before = f.read();
+            let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [make(true)] })).await;
+            assert_eq!(refused["error"]["code"], "failed", "{refused}");
+            let message = refused["error"]["message"].as_str().unwrap_or_default();
+            assert!(message.contains("the kit states no premise for step 0 (`matrix.make`)") && message.contains("`A`"), "{message}");
+            assert!(!message.contains("matrix-root"), "the register is no content: {message}");
+            assert_eq!(f.read(), before, "nothing ran");
+        } else {
+            let refused = answer.expect_err("an undeclared register is content");
+            assert_eq!(refused["error"]["code"], "failed", "{refused}");
+            let message = refused["error"]["message"].as_str().unwrap_or_default();
+            assert!(message.starts_with("Internal error, a fault of the kit, not of the call:"), "{message}");
+            assert!(message.contains("(`matrix-root`)"), "{message}");
+            assert!(!message.contains("unkeyed1"), "an issued key is the item's identity, no content: {message}");
+            assert_eq!(f.read(), before, "nothing ran");
+        }
+        f.shutdown().await;
+    }
+}
+
+/// A type's agent names (KitObjectModel OM10; kition-board's `frame` for `position`, `size` and
+/// `rotation`, kition-cad's renamed members): an item's `data.x`, `data.y` and `extra` are one
+/// `frame` and its `name` is `label` to an agent. A query and `describe` read the agent names, a
+/// batch's `set` of `frame` writes the stored members, and its receipt tells the change as
+/// `frame`. The guard keeps the stored paths: another writer's change of `data` refuses a `set`
+/// of the same item's `frame`, and a kit's premise on `frame`, and leaves a premise on `label` and
+/// another item's write alone.
+#[tokio::test]
+async fn agent_names_read_write_and_hold_the_stored_members() {
+    let file = json!({"items":[
+        {"key":"A","name":"First","data":{"x":1,"y":2},"extra":3},
+        {"key":"B","name":"Second","data":{"x":5,"y":6},"extra":7}
+    ],"other":[]})
+    .to_string();
+    let Some(f) = Fixture::new("gagentnames", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_AGENT_NAMES=1", &file) else { return };
+    let read = f.ok(ME, "query", json!({ "objects": ["A"] })).await;
+    let fields = &read["objects"][0]["fields"];
+    assert_eq!((fields["frame"].clone(), fields["label"].clone()), (json!({"x":1,"y":2,"z":3}), json!("First")), "{read}");
+    assert!(fields.get("data").is_none() && fields.get("extra").is_none() && fields.get("name").is_none(), "{read}");
+    let asked = f.ok(ME, "query", json!({ "objects": ["A"], "fields": ["frame"] })).await;
+    assert_eq!(asked["objects"][0]["fields"], json!({"frame":{"x":1,"y":2,"z":3}}), "{asked}");
+    let described = f.ok(ME, "query", json!({ "describe": "Item" })).await;
+    let listed = &described["describe"]["types"]["Item"]["fields"];
+    assert!(
+        listed.get("frame").is_some() && listed.get("label").is_some() && listed.get("name").is_none() && listed.get("extra").is_none(),
+        "{described}"
+    );
+
+    let basis = f.revision(ME).await;
+    let set = f.ok(ME, "batch", json!({ "basis": basis, "ops": [{"op":"set","target":"A","field":"frame","value":{"x":10}}] })).await;
+    let changed = &set["changes"]["changed"][0];
+    assert_eq!((changed["id"].clone(), changed["fields"].clone()), (json!("A"), json!(["frame.x"])), "{set}");
+    assert_eq!(changed["edits"], json!([{"field":"frame.x","before":1,"after":10}]), "{set}");
+    let read = f.ok(ME, "query", json!({ "objects": ["A"] })).await;
+    assert_eq!(read["objects"][0]["fields"]["frame"], json!({"x":10,"y":2,"z":3}), "the members not given stay: {read}");
+    let wrong = f.refused(ME, "batch", json!({ "ops": [{"op":"set","target":"A","field":"frame","value":{"w":1}}] })).await;
+    assert!(wrong["error"]["message"].as_str().unwrap_or_default().contains("`frame` has no `w`"), "{wrong}");
+
+    // Another writer changes B's stored `data.x`: a `set` of B's `frame.y` with the earlier basis
+    // applies beside it (the guard compares the stored members), and others' change is told as
+    // `frame.x`; once the other writer changed `data.y`, the same `set` is refused.
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "batch", json!({ "ops": [{"op":"set","target":"B","field":"data","value":{"x":50,"y":6}}] })).await;
+    let both = f.ok(ME, "batch", json!({ "basis": basis, "ops": [{"op":"set","target":"B","field":"frame","value":{"y":60}}] })).await;
+    assert_eq!(both["others"]["changed"][0]["fields"], json!(["frame.x"]), "others' change in the agent's names: {both}");
+    let read = f.ok(ME, "query", json!({ "objects": ["B"] })).await;
+    assert_eq!(read["objects"][0]["fields"]["frame"], json!({"x":50,"y":60,"z":7}), "both changes are kept: {read}");
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "batch", json!({ "ops": [{"op":"set","target":"B","field":"data","value":{"x":50,"y":66}}] })).await;
+    let before = f.read();
+    let refused = f.refused(ME, "batch", json!({ "basis": basis, "ops": [{"op":"set","target":"B","field":"frame","value":{"y":61}}] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert!(refused["conflicts"].as_array().unwrap().iter().any(|c| c["id"] == "B" && c["reason"] == "changed"), "{refused}");
+    assert_eq!(f.read(), before, "nothing ran");
+
+    // A kit's premise on `frame` holds `data`; one on `label` does not.
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "batch", json!({ "ops": [{"op":"set","target":"A","field":"data","value":{"x":11,"y":20}}] })).await;
+    let held = f
+        .refused(ME, "run", json!({ "basis": basis, "steps": [{"command":"matrix.write","params":{"item":"A","hold":["frame"],"value":"Mine"}}] }))
+        .await;
+    assert_eq!(held["error"]["code"], "conflict", "{held}");
+    f.ok(ME, "run", json!({ "basis": basis, "steps": [{"command":"matrix.write","params":{"item":"A","hold":["label"],"value":"Mine"}}] })).await;
+    f.shutdown().await;
+}
+
+/// regressions (kition-film, second pass): in a process where nothing had read the kit's
+/// description yet, `<prefix>_batch` passed the seconds an agent wrote through as they were,
+/// because the conversion read the description only from the cache a read fills. The first
+/// call of a fresh process now converts: `set at 2.5` stores 2.5 s in ticks, its receipt's edit
+/// and a query read 2.5 again, and a created object's values are read in seconds too.
+#[tokio::test]
+async fn a_cold_process_converts_an_agents_seconds_on_its_first_batch() {
+    let file = json!({"items":[{"key":"A","name":"First","data":{},"extra":0}],"other":[]}).to_string();
+    let Some(f) = Fixture::new("gcoldticks", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_TICKS=1", &file) else { return };
+    let set = f.ok(ME, "batch", json!({ "save": false, "ops": [{"op":"set","target":"A","field":"at","value":2.5}] })).await;
+    assert_eq!(set["changes"]["changed"][0]["edits"][0]["after"], json!(2.5), "the receipt's edit reads seconds: {set}");
+    let read = f.ok(ME, "query", json!({ "objects": ["A"], "fields": ["at"] })).await;
+    assert_eq!(read["objects"][0]["fields"]["at"], json!(2.5), "{read}");
+    let stored = f.ok(ME, "batch", json!({ "save": false, "ops": [], "load": [{"target":"A","fields":["at"]}] })).await;
+    assert_eq!(stored["loaded"][0]["fields"]["at"], json!(2.5), "{stored}");
+    let made = f
+        .ok(ME, "batch", json!({ "save": false, "changes": "all", "ops": [{"op":"create","type":"Item","in":"root.items","at":1,"fields":{"key":"B","name":"Made","data":{},"extra":0,"at":1.25}}] }))
+        .await;
+    assert_eq!(made["changes"]["created"][0]["values"]["at"], json!(1.25), "{made}");
+    f.shutdown().await;
+}
+
+/// regressions (kition-film, third pass): what others changed was told in ticks in a refusal
+/// (`others` of a conflict), where an answer that ran told it in seconds. Both read seconds now.
+#[tokio::test]
+async fn others_times_read_seconds_in_a_refusal_as_in_an_answer() {
+    let file =
+        json!({"items":[{"key":"A","name":"First","data":{},"extra":0},{"key":"B","name":"Second","data":{},"extra":0}],"other":[]}).to_string();
+    let Some(f) = Fixture::new("gotherticks", "KITION_KIT_MOCK_ORDER=matrix KITION_KIT_MOCK_TICKS=1", &file) else { return };
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "batch", json!({ "ops": [{"op":"set","target":"A","field":"at","value":2.5}] })).await;
+    let before = f.read();
+    let refused = f.refused(ME, "batch", json!({ "basis": basis, "ops": [{"op":"set","target":"A","field":"at","value":1}] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(refused["others"]["changed"][0]["edits"][0]["after"], json!(2.5), "a refusal's others read seconds: {refused}");
+    assert_eq!(f.read(), before, "nothing ran");
+    let ran = f.ok(ME, "batch", json!({ "basis": basis, "ops": [{"op":"set","target":"B","field":"at","value":1}] })).await;
+    assert_eq!(ran["others"]["changed"][0]["edits"][0]["after"], json!(2.5), "an answer's others read seconds: {ran}");
+    assert_eq!(ran["changes"]["changed"][0]["edits"][0]["after"], json!(1), "{ran}");
+    f.shutdown().await;
+}
+
+/// regressions (kition-board): an agent wrote back a value as it read it, with a member null
+/// (`frame.rotation: null` on an unturned box). The null broke the member's declared type, so the
+/// guard stood aside as for a malformed parameter, and the write went over another writer's
+/// change of what it holds. A null member is a member not given: the premise holds, and the write
+/// is refused as a conflict; without the other writer's change it runs.
+#[tokio::test]
+async fn a_null_member_in_a_written_value_still_holds_the_premise() {
+    let file = json!({"items":[{"key":"A","name":"First","data":{"x":1},"extra":0}],"other":[]}).to_string();
+    let Some(f) = Fixture::new("gnullmember", "KITION_KIT_MOCK_ORDER=matrix", &file) else { return };
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "batch", json!({ "ops": [{"op":"set","target":"A","field":"data","value":{"x":2}}] })).await;
+    let before = f.read();
+    let write = |basis: &str| json!({ "basis": basis, "steps": [{"command":"matrix.write","params":{"item":"A","hold":["data"],"value":"Mine","nested":{"literal":null}}}] });
+    let refused = f.refused(ME, "run", write(&basis)).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert!(refused["conflicts"].as_array().unwrap().iter().any(|conflict| conflict["id"] == "A"), "{refused}");
+    assert_eq!(f.read(), before, "nothing written");
+    let basis = refused["revision"].as_str().unwrap_or_default().to_owned();
+    f.ok(ME, "run", write(&basis)).await;
     f.shutdown().await;
 }
 
@@ -3614,7 +3853,7 @@ async fn nested_a_batch_command_operation_conflicts_on_its_declared_targets() {
 /// `logo` (`shape:20/4`), slide 13 with a two-by-two table (`shape:13/5`, cells `a`, `b`, `c`,
 /// `d`), slides 16 and 18 (and 26, 36 in larger decks) with a connector joining their title and body (`shape:<id>/6`, naming
 /// them by object id in its `look`). The mock mints new object ids for every object but the root on every read of the file,
-/// as a kit that builds its replica from the file does; only tool ids and the root's id survive.
+/// as a kit that builds its KDM state from the file does; only tool ids and the root's id survive.
 /// Object ids also sit inside json values (a picture's `look` names its medium, a slide's `props`
 /// has its layout's id as a key) and in map keys (the table's cells, `<row id>:<column id>`).
 fn talk() -> String {
@@ -3818,6 +4057,28 @@ async fn reread_a_shared_object_changed_in_the_file_is_counted_and_refuses_no_wr
     assert_eq!(ran["others"]["unnamed"], json!({ "Layout": { "changed": 1 } }), "{ran}");
     assert!(ran["others"].to_string().len() < SMALL);
     assert!(f.read().contains("media logo=PNG9") && f.read().contains("layout Title=huge") && f.read().contains("4=Our logo^logo"), "{}", f.read());
+    f.shutdown().await;
+}
+
+/// g2. A write that rests on the deck's media (a picture command resting on the picture's file,
+/// `{ id: deck, fields: ["media"] }`) is refused after another program replaced a medium: the
+/// medium has no tool id and its change is told by its own id (`Media.data`), not at the deck's
+/// `media`, so the guard reads it as held by the deck at `media.<i>`. Before, a held object
+/// without a tool id was left out there, and the write applied over a picture the agent never saw
+/// (lost update; kition-doc `a_picture_command_rests_on_the_picture_by_its_number`).
+#[tokio::test]
+async fn reread_a_medium_replaced_in_the_file_refuses_a_write_resting_on_the_decks_media() {
+    let Some(f) = Fixture::new("rrg2", &format!("{NESTED_ENV} KITION_KIT_MOCK_MEDIA_PREMISE=1"), &talk()) else { return };
+    let color = |color: &str| json!({ "command": "shape.color", "on": ["shape:20/4"], "params": { "color": color } });
+    let basis = f.revision(ME).await;
+    f.ok(ME, "run", json!({ "basis": basis, "steps": [color("blue")] })).await;
+    let basis = f.revision(ME).await;
+    f.colleague(|text| replaced(text, "media logo=PNG1", "media logo=PNG9"));
+    let before = f.read();
+    let refused = f.refused(ME, "run", json!({ "basis": basis, "steps": [color("red")] })).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(refused["conflicts"][0]["reason"], "changed", "{refused}");
+    assert_eq!(f.read(), before, "nothing was written over the new medium");
     f.shutdown().await;
 }
 
@@ -4419,4 +4680,46 @@ async fn overhead_of_the_journal_and_the_guard_on_the_mock() {
     }
     eprintln!("journal and guard on the mock (median of 20 runs): {}", report.join("; "));
     f.shutdown().await;
+}
+
+/// A kit that names its slides by id alone (`agent.partIds`): a step on a slide named by its id,
+/// by the run's `target` or the step's `at.part`, is refused `deleted` when others deleted that
+/// slide and `changed` when they changed its own fields (its layout), and nothing runs.
+#[tokio::test]
+async fn a_part_named_by_id_is_refused_when_others_deleted_or_changed_it() {
+    for (change, reason) in [("delete", "deleted"), ("layout", "changed")] {
+        for by in ["target", "at"] {
+            let name = format!("pid{}{by}", &change[..3]);
+            let Some(f) = Fixture::new(&name, NESTED_ENV, &deck_of(3)) else { return };
+            let basis = f.revision(ME).await;
+            let edited: Vec<String> = f
+                .read()
+                .lines()
+                .filter(|line| change != "delete" || !line.starts_with("12@"))
+                .map(
+                    |line| {
+                        if change == "layout" && line.starts_with("12@Plain") { line.replacen("12@Plain", "12@Title", 1) } else { line.to_owned() }
+                    },
+                )
+                .collect();
+            f.write_outside(&(edited.join("\n") + "\n"));
+            let saved = f.read();
+            let step = json!({ "command": "shape.text", "params": { "text": "x" } });
+            let input = if by == "target" {
+                json!({ "basis": basis, "target": { "id": "slide:12" }, "steps": [step] })
+            } else {
+                let mut step = step;
+                step["at"] = json!({ "part": { "id": "slide:12" } });
+                json!({ "basis": basis, "steps": [step] })
+            };
+            let refused = f.refused(ME, "run", input).await;
+            assert_eq!(refused["error"]["code"], "conflict", "{change}/{by}: {refused}");
+            assert!(
+                refused["conflicts"].as_array().is_some_and(|conflicts| conflicts.iter().any(|c| c["id"] == "slide:12" && c["reason"] == reason)),
+                "{change}/{by}: {reason} on slide:12: {refused}"
+            );
+            assert_eq!(f.read(), saved, "{change}/{by}: nothing ran");
+            f.shutdown().await;
+        }
+    }
 }

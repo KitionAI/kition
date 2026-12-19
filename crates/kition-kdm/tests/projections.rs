@@ -2,52 +2,53 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 use kition_kdm::Schema;
 use kition_kdm::batch::{self, BatchError, BatchTarget};
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Tx};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Tx};
 use serde_json::Value;
 use serde_json::json;
 
-struct Lines(Replica);
+struct Lines(KdmState);
 
 #[test]
-fn nested_projected_trees_and_owning_refs_are_read_without_replica_storage() {
+fn nested_projected_trees_and_owning_refs_are_read_without_kdm_state_storage() {
     let schema=Schema::parse(&json!({"kdm":1,"kit":"kit.nested","schemaVersion":1,"root":"Document","types":{
         "Document":{"fields":{"sections":{"kind":"tree","of":"Section"}}},
         "Section":{"projected":true,"fields":{"name":{"kind":"string"},"body":{"kind":"ref","of":"Body","owns":true}},"projectedOps":{"create":{"command":"section.create"}}},
         "Body":{"projected":true,"fields":{"text":{"kind":"string"}},"projectedOps":{"create":{"command":"body.create"},"ref.set":{"command":"body.attach","params":{"id":"target","in":"in"}}}}
     }}).to_string()).expect("tree and owning-ref projection schema");
-    let mut replica = Replica::create(std::sync::Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
-    replica.transact(&Origin::agent("test"), |tx| tx.create_with_id("Document", &ObjectId::from_string("doc"), Default::default())).unwrap();
+    let mut kdm_state = KdmState::create(std::sync::Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
+    kdm_state.transact(&Origin::agent("test"), |tx| tx.create_with_id("Document", &ObjectId::from_string("doc"), Default::default())).unwrap();
     let projected: Vec<kition_kdm::projection::ProjectedObject> = serde_json::from_value(json!([
         {"id":"section","type":"Section","fields":{"name":"Parent"},"at":{"parent":"doc","field":"sections","index":0}},
         {"id":"nested","type":"Section","fields":{"name":"Child"},"at":{"parent":"doc","field":"sections","node":"section","index":0}},
         {"id":"body","type":"Body","fields":{"text":"Contents"},"at":{"parent":"nested","field":"body"}}
     ]))
     .unwrap();
-    let view = kition_kdm::projection::View::read(&replica, projected.clone()).unwrap();
+    let view = kition_kdm::projection::View::read(&kdm_state, projected.clone()).unwrap();
     assert_eq!(view.state["objects"]["doc"]["sections"], json!([{"object":"section","children":[{"object":"nested","children":[]}]}]));
     assert_eq!(view.state["objects"]["nested"]["body"], "body");
     assert_eq!(view.state["objects"]["section"]["body"], Value::Null);
-    assert!(replica.objects_of_type("Section").is_empty());
+    assert!(kdm_state.objects_of_type("Section").is_empty());
     for (ty, destination) in [("Section", "root.sections"), ("Body", "nested.body")] {
         assert!(
-            kition_kdm::projection::route(replica.schema(), &view, "doc", &json!({"op":"create","type":ty,"in":destination,"fields":{}}))
+            kition_kdm::projection::route(kdm_state.schema(), &view, "doc", &json!({"op":"create","type":ty,"in":destination,"fields":{}}))
                 .unwrap()
                 .is_some()
         );
     }
-    let attach = kition_kdm::projection::route(replica.schema(), &view, "doc", &json!({"op":"set","target":"section","field":"body","value":"body"}))
-        .unwrap()
-        .unwrap();
+    let attach =
+        kition_kdm::projection::route(kdm_state.schema(), &view, "doc", &json!({"op":"set","target":"section","field":"body","value":"body"}))
+            .unwrap()
+            .unwrap();
     assert_eq!(attach.command, "body.attach");
     assert_eq!(attach.params, json!({"id":"body","in":"section.body"}));
     let mut cycle = projected.clone();
     cycle[0].at.as_mut().unwrap().node = Some("nested".into());
-    assert!(kition_kdm::projection::View::read(&replica, cycle).is_err());
+    assert!(kition_kdm::projection::View::read(&kdm_state, cycle).is_err());
     let mut duplicate = projected.clone();
     let mut second = projected[2].clone();
     second.id = "second".into();
     duplicate.push(second);
-    assert!(kition_kdm::projection::View::read(&replica, duplicate).is_err());
+    assert!(kition_kdm::projection::View::read(&kdm_state, duplicate).is_err());
 }
 
 #[test]
@@ -80,14 +81,14 @@ fn projected_types_cannot_enter_through_snapshots_or_remote_changes() {
     let mut stored = target.0.schema().clone();
     stored.types.get_mut("Line").unwrap().projected = false;
     stored.types.get_mut("Line").unwrap().projected_ops.clear();
-    let mut writer = Replica::load(std::sync::Arc::new(stored), &target.0.snapshot().unwrap(), ActorId::random()).unwrap();
+    let mut writer = KdmState::load(std::sync::Arc::new(stored), &target.0.snapshot().unwrap(), ActorId::random()).unwrap();
     writer
         .transact(&Origin::agent("writer"), |tx| {
             tx.create_with_id("Line", &ObjectId::from_string("forged"), json!({"text":"stored"}).as_object().unwrap().clone())?;
             Ok(())
         })
         .unwrap();
-    assert!(Replica::load(projected, &writer.snapshot().unwrap(), ActorId::random()).is_err());
+    assert!(KdmState::load(projected, &writer.snapshot().unwrap(), ActorId::random()).is_err());
     let before = target.0.state_json().unwrap();
     assert!(target.0.import_changes(&writer.export_changes(&target.0.version()).unwrap()).is_err());
     assert_eq!(target.0.state_json().unwrap(), before);
@@ -108,14 +109,14 @@ impl Lines {
             .to_string(),
         )
         .unwrap();
-        let mut replica = Replica::create(std::sync::Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
-        replica
+        let mut kdm_state = KdmState::create(std::sync::Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
+        kdm_state
             .transact(&Origin::agent("test"), |tx| {
                 tx.create_with_id("Document", &ObjectId::from_string("doc"), json!({"text":"a=Alpha\nb=Beta"}).as_object().unwrap().clone())?;
                 Ok(())
             })
             .unwrap();
-        Self(replica)
+        Self(kdm_state)
     }
 
     fn projections(&self) -> Vec<kition_kdm::projection::ProjectedObject> {
@@ -139,11 +140,11 @@ impl BatchTarget for Lines {
     fn projected_objects(&mut self) -> Result<Vec<kition_kdm::projection::ProjectedObject>, BatchError> {
         Ok(self.projections())
     }
-    fn replica(&mut self) -> Result<&Replica, BatchError> {
+    fn kdm_state(&mut self) -> Result<&KdmState, BatchError> {
         Ok(&self.0)
     }
     fn transact(&mut self, origin: &Origin, write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), BatchError>) -> Result<(), BatchError> {
-        batch::transact_replica(&mut self.0, origin, write)
+        batch::transact_kdm_state(&mut self.0, origin, write)
     }
     fn command(&mut self, id: &str, params: Value, origin: &Origin) -> Result<Value, String> {
         let mut lines = self.projections();
@@ -252,12 +253,12 @@ fn projected_types_are_declared_without_storing_their_objects() {
     let parsed = Schema::parse(&schema.to_string());
     assert!(parsed.is_ok(), "a kit can declare computed types: {parsed:?}");
     let schema = parsed.unwrap();
-    let mut replica = kition_kdm::Replica::create(std::sync::Arc::new(schema), kition_kdm::DocId::new(), kition_kdm::ActorId::random()).unwrap();
-    let before = replica.state_json().unwrap();
-    let error = replica
+    let mut kdm_state = kition_kdm::KdmState::create(std::sync::Arc::new(schema), kition_kdm::DocId::new(), kition_kdm::ActorId::random()).unwrap();
+    let before = kdm_state.state_json().unwrap();
+    let error = kdm_state
         .transact(&Origin::agent("test"), |tx| tx.create("Line", json!({"text":"Never stored"}).as_object().unwrap().clone()).map(|_| ()))
         .unwrap_err();
     assert!(error.to_string().contains("never stored"), "{error}");
-    assert_eq!(before, replica.state_json().unwrap());
-    assert_eq!(kition_kdm::batch::describe(&replica)["types"]["Line"]["projected"], true);
+    assert_eq!(before, kdm_state.state_json().unwrap());
+    assert_eq!(kition_kdm::batch::describe(&kdm_state)["types"]["Line"]["projected"], true);
 }

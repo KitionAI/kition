@@ -54,7 +54,13 @@
         "appearance": { "enum": ["light", "dark"] },
         "hostServices": {
           "type": "array",
-          "items": { "enum": ["storage", "storage.print", "links", "links.preview", "replica", "history.readBlob"] },
+          "items": { "enum": ["storage", "storage.print", "links", "links.preview", "kdm-state", "history.readBlob", "fonts"] },
+          "uniqueItems": true
+        },
+        "features": {
+          "description": "Protocol features the client asks for on this connection; the kit lists those it grants in capabilities.features. `time.seconds`: every time on this connection is a JSON number of seconds.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
           "uniqueItems": true
         }
       }
@@ -225,7 +231,7 @@
       "additionalProperties": false,
       "required": ["docId"],
       "properties": {
-        "docId": { "oneOf": [{ "$ref": "#/$defs/docId" }, { "type": "null" }], "description": "The document id the file carries; null when it carries none (the kit's files embed no replica, or this one has none)." }
+        "docId": { "oneOf": [{ "$ref": "#/$defs/docId" }, { "type": "null" }], "description": "The document id the file carries; null when it carries none (the kit's files embed no KDM state, or this one has none)." }
       }
     },
     "documentForkParams": {
@@ -327,7 +333,7 @@
         "command": { "type": "string", "minLength": 1 },
         "params": { "type": "object" },
         "origin": { "enum": ["user", "agent", "system"] },
-        "originLabel": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "description": "With origin system: the host feature that writes, for the document's history." }
+        "originLabel": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$", "description": "With origin system: the host feature that writes, for the document's history. With origin agent, to a kit that lists the feature command.agentLabel: the agent's own name, which the kit records with the change and writes as the display name of the agent's comments." }
       }
     },
     "commandsExecuteResult": {
@@ -522,6 +528,80 @@
       "required": ["handles"],
       "properties": {
         "handles": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "fontUse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fontFamily"],
+      "properties": {
+        "fontFamily": { "type": "string", "minLength": 1 },
+        "weight": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "italic": { "type": "boolean" }
+      }
+    },
+    "fontsMatchParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fontFamilies"],
+      "properties": {
+        "fontFamilies": { "type": "array", "items": { "$ref": "#/$defs/fontUse" } }
+      }
+    },
+    "lentFace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["font", "fontFamily", "weight", "italic", "index", "byteLength"],
+      "properties": {
+        "font": { "type": "string", "minLength": 1 },
+        "fontFamily": { "type": "string", "minLength": 1 },
+        "weight": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "italic": { "type": "boolean" },
+        "index": { "type": "integer", "minimum": 0 },
+        "byteLength": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "fontsMatchResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["faces"],
+      "properties": {
+        "faces": { "type": "array", "items": { "$ref": "#/$defs/lentFace" } }
+      }
+    },
+    "fontsReadParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["font", "offset", "length"],
+      "properties": {
+        "font": { "type": "string", "minLength": 1 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "length": { "type": "integer", "minimum": 0, "maximum": 8388608 }
+      }
+    },
+    "fontsReadResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["data"],
+      "properties": {
+        "data": { "type": "string", "contentEncoding": "base64" }
+      }
+    },
+    "fontFamilyEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fontFamily"],
+      "properties": {
+        "fontFamily": { "type": "string", "minLength": 1 },
+        "localName": { "type": "string", "minLength": 1 }
+      }
+    },
+    "fontsListResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fontFamilies"],
+      "properties": {
+        "fontFamilies": { "type": "array", "items": { "$ref": "#/$defs/fontFamilyEntry" } }
       }
     },
     "errorData": {

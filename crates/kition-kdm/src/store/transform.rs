@@ -416,7 +416,7 @@ fn both_removed(a: &Op, b: &Op) -> Option<(Vec<Op>, Vec<Op>)> {
         }
         (Op::Delete { id, .. }, Op::Delete { id: other, .. }) if id == other => Some((Vec::new(), Vec::new())),
         // Both inserting one item at one position of one list: the same change (data model 6.6,
-        // D6), as two replicas padding a list with objects whose ids derive from their place do.
+        // D6), as two KDM states padding a list with objects whose ids derive from their place do.
         (Op::ListInsert { id, field, index, item }, Op::ListInsert { id: other, field: other_field, index: other_index, item: other_item })
             if id == other && field == other_field && index == other_index && item == other_item =>
         {

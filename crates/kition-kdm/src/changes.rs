@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kdm/src/changes.rs by scripts/sync-kit-host.mjs; change it there, not here.
-//! What changed in a replica's objects, as [`crate::Replica::take_changes`] hands it out.
+//! What changed in a KDM state's objects, as [`crate::KdmState::take_changes`] hands it out.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -8,7 +8,7 @@ use serde_json::Value;
 use crate::ObjectId;
 
 /// The keys of an object's map fields written, by field, each with its value after the change
-/// (`None`: deleted), read as [`crate::Replica::map_get`] reads it.
+/// (`None`: deleted), read as [`crate::KdmState::map_get`] reads it.
 pub type MapWrites = BTreeMap<String, BTreeMap<String, Option<Value>>>;
 
 /// The objects that changed, and for those whose only changes were writes to keys of their map

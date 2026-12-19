@@ -11,6 +11,7 @@
 pub mod client;
 pub mod endpoint;
 pub mod files;
+pub mod fonts;
 pub mod headless;
 pub mod kit_files;
 pub mod kit_home;
@@ -20,6 +21,7 @@ pub mod sandbox;
 
 pub use client::{ClientError, KitClient};
 pub use endpoint::Endpoint;
+pub use fonts::{FontSource, HostFonts, SystemFonts, WithFonts};
 pub use headless::{HOST_PRINCIPAL, HeadlessKit};
 pub use kit_files::{HostService, KitFiles, file_error};
 pub use kit_home::KitHome;

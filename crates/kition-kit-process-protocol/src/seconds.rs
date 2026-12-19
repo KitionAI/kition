@@ -1,0 +1,1070 @@
+// Copied from kition-sdk crates/kition-kit-process-protocol/src/seconds.rs by scripts/sync-kit-host.mjs; change it there, not here.
+//! Time at the agent boundary (decisions-batch3 F1, F2; time-and-layers S-1, S-6): an agent writes
+//! and reads every time and duration as one JSON number of seconds; a kit stores and takes ticks
+//! (`kdm.Tick`). The boundary converts here, so a kit changes nothing but its declarations. Two
+//! boundaries use it: Kition's MCP server (`kition-kits`), and `kition-kit-server` on a connection
+//! that asked for [`crate::TIME_SECONDS_FEATURE`] at `kit.initialize` (protocol section 4).
+//!
+//! - a command parameter or a member of one that the kit's command schema marks `"unit": "tick"`
+//!   or `"x-khp-type": "kdm.Tick"` (or a shared type holding times: `kdm.TimeRange`, `kdm.Keys`) is
+//!   read from the agent's seconds, exactly from the decimal it wrote, as the nearest tick; any
+//!   other form (ticks in `{seconds}`, a string) is refused naming the one form;
+//! - what a command answers (its output schema), the objects `<prefix>_query` reads and a
+//!   receipt's changes (the model's fields marked `unit: tick` or typed `kdm.Tick`), and a
+//!   diagnostic's `target.time` are written back as the shortest decimal of seconds that reads back
+//!   as the same tick.
+//!
+//! JSON numbers pass through `serde_json` as floats, which hold a time exactly up to 2^50 ticks
+//! (about 74 minutes). Past that the decimal text itself is kept: the boundary reads each number
+//! the agent wrote as text ([`literals`], [`scope`]) and writes the times of its answer as text
+//! ([`to_string`]), so a time read and written back is the same tick over the whole range.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
+
+use kition_kdm::tick::Tick;
+use serde_json::{Map, Value};
+
+/// The shared types that hold times, and their definitions in the description language.
+fn shared_definition(name: &str) -> Option<Value> {
+    static DEFINITIONS: OnceLock<Map<String, Value>> = OnceLock::new();
+    DEFINITIONS.get_or_init(kition_kdm::conformance::kdm_type_definitions).get(name).cloned()
+}
+
+/// Whether a JSON Schema node is one time: `"unit": "tick"`, `"x-khp-type": "kdm.Tick"`, or a
+/// reference to `kdm.Tick`.
+pub fn is_time(node: &Value) -> bool {
+    node.get("unit").and_then(Value::as_str) == Some("tick")
+        || node.get("x-khp-type").and_then(Value::as_str) == Some("kdm.Tick")
+        || node.get("$ref").and_then(Value::as_str).is_some_and(|reference| reference.ends_with("kdm.Tick"))
+}
+
+/// Whether a JSON Schema node holds a time anywhere.
+pub fn holds_time(node: &Value) -> bool {
+    if is_time(node) || node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).is_some_and(|def| def_holds_time(&def)) {
+        return true;
+    }
+    match node {
+        Value::Object(map) => map.iter().any(|(key, inner)| key != "description" && key != "x-khp-type" && holds_time(inner)),
+        Value::Array(items) => items.iter().any(holds_time),
+        _ => false,
+    }
+}
+
+/// Whether a definition in the description language holds a time.
+fn def_holds_time(def: &Value) -> bool {
+    holds_time_within(def, 0)
+}
+
+/// [`def_holds_time`], following shared types (`kdm.TimeRange`, `kdm.Keys`) at most a few deep: a
+/// shared type may name itself (a colour's members are colours).
+fn holds_time_within(def: &Value, depth: usize) -> bool {
+    if def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick") {
+        return true;
+    }
+    if depth < 4
+        && let Some(shared) = def.get("type").and_then(Value::as_str).filter(|name| name.starts_with("kdm.")).and_then(shared_definition)
+        && holds_time_within(&shared, depth + 1)
+    {
+        return true;
+    }
+    match def {
+        Value::Object(map) => map.iter().any(|(key, inner)| key != "description" && holds_time_within(inner, depth)),
+        Value::Array(items) => items.iter().any(|item| holds_time_within(item, depth)),
+        _ => false,
+    }
+}
+
+/// A command's JSON Schema as an agent is shown it: every time (`unit: tick`, `kdm.Tick`) a
+/// number of seconds, without the tick range.
+pub fn as_seconds(schema: &mut Value) {
+    if is_time(schema)
+        && let Value::Object(node) = schema
+    {
+        for key in ["minimum", "maximum", "$ref", "x-khp-type"] {
+            node.remove(key);
+        }
+        node.insert("type".into(), Value::from("number"));
+        node.insert("unit".into(), Value::from("s"));
+        let said = node.get("description").and_then(Value::as_str).map(str::to_owned);
+        let seconds = "In seconds, on the composition's or sequence's time (a JSON number, `1.5`).";
+        node.insert("description".into(), Value::from(said.map_or_else(|| seconds.to_owned(), |said| format!("{said} {seconds}"))));
+        return;
+    }
+    match schema {
+        Value::Object(map) => map.iter_mut().filter(|(key, _)| key.as_str() != "description").for_each(|(_, inner)| as_seconds(inner)),
+        Value::Array(items) => items.iter_mut().for_each(as_seconds),
+        _ => {}
+    }
+}
+
+/// The exact text of the number at `pointer` of the call's input, when the server kept it.
+fn literal(pointer: &str) -> Option<String> {
+    EXACT.try_with(|exact| exact.input.get(pointer).cloned()).ok().flatten()
+}
+
+/// The tick the agent's seconds at `pointer` name; `name` words the refusal.
+fn tick_of(value: &Value, pointer: &str, name: &str) -> Result<Value, String> {
+    let tick = match (value, literal(pointer)) {
+        (Value::Number(_), Some(text)) => Tick::from_seconds_text(&text),
+        _ => Tick::from_seconds_value(value),
+    }
+    .map_err(|why| format!("`{name}` is a time: {why}"))?;
+    Ok(Value::from(tick.ticks()))
+}
+
+/// The agent's seconds in `value` as ticks, at every time `node` (a JSON Schema) marks; `pointer`
+/// is where `value` is in the call's input, `name` how a refusal names it.
+pub fn ticks_in(node: &Value, value: &mut Value, pointer: &str, name: &str) -> Result<(), String> {
+    if value.is_null() {
+        return Ok(());
+    }
+    if is_time(node) {
+        *value = tick_of(value, pointer, name)?;
+        return Ok(());
+    }
+    if let Some(def) = node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
+        return def_ticks_in(&def, value, pointer, name);
+    }
+    if let Some(branches) = node.get("oneOf").or_else(|| node.get("anyOf")).and_then(Value::as_array) {
+        // The branch of the value's own kind: a number for a time, an object or a list for one holding times.
+        let fits = |branch: &&Value| match value {
+            Value::Number(_) => is_time(branch),
+            Value::Object(_) => branch.get("properties").is_some() || branch.get("x-khp-type").is_some(),
+            Value::Array(_) => branch.get("items").is_some(),
+            _ => false,
+        };
+        if let Some(branch) = branches.iter().find(fits) {
+            return ticks_in(branch, value, pointer, name);
+        }
+    }
+    match value {
+        Value::Object(members) => {
+            let properties = node.get("properties").and_then(Value::as_object);
+            // An open member (`additionalProperties`, `patternProperties`'s one schema) holds
+            // times where its schema marks them.
+            let open = open_schema(node);
+            for (key, inner) in members.iter_mut() {
+                if let Some(schema) = properties.and_then(|properties| properties.get(key)).or(open) {
+                    ticks_in(schema, inner, &format!("{pointer}/{}", token(key)), &format!("{name}.{key}"))?;
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(schema) = node.get("items") {
+                for (index, item) in items.iter_mut().enumerate() {
+                    ticks_in(schema, item, &format!("{pointer}/{index}"), &format!("{name}[{index}]"))?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// [`ticks_in`] for a definition in the description language (`members`, `items`, `tuple`,
+/// `oneOf`, `type`).
+fn def_ticks_in(def: &Value, value: &mut Value, pointer: &str, name: &str) -> Result<(), String> {
+    if value.is_null() {
+        return Ok(());
+    }
+    if def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick") {
+        *value = tick_of(value, pointer, name)?;
+        return Ok(());
+    }
+    if let Some(inner) = def.get("type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
+        return def_ticks_in(&inner, value, pointer, name);
+    }
+    match value {
+        Value::Object(members) => {
+            for (key, inner) in members.iter_mut() {
+                if let Some(member) = described_member(def, key) {
+                    def_ticks_in(&member, inner, &format!("{pointer}/{}", token(key)), &format!("{name}.{key}"))?;
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(item) = def.get("items") {
+                for (index, value) in items.iter_mut().enumerate() {
+                    def_ticks_in(item, value, &format!("{pointer}/{index}"), &format!("{name}[{index}]"))?;
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The one schema of a JSON Schema object's open members: `additionalProperties` when it is a
+/// schema, else the schema of a lone `patternProperties`.
+fn open_schema(node: &Value) -> Option<&Value> {
+    if let Some(open) = node.get("additionalProperties").filter(|open| open.is_object()) {
+        return Some(open);
+    }
+    match node.get("patternProperties").and_then(Value::as_object) {
+        Some(patterns) if patterns.len() == 1 => patterns.values().next(),
+        _ => None,
+    }
+}
+
+/// How a description in the description language (M31) describes its member or map key `key`:
+/// `members`, then `entries` (a key, else `*`), then the longest of `prefixes` that starts it.
+fn described_member(def: &Value, key: &str) -> Option<Value> {
+    if let Some(member) = def.get("members").and_then(|members| members.get(key)) {
+        return Some(member.clone());
+    }
+    if let Some(entry) = def.get("entries").and_then(|entries| entries.get(key).or_else(|| entries.get("*"))) {
+        return Some(entry.clone());
+    }
+    def.get("prefixes")
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter(|(prefix, _)| key.starts_with(prefix.as_str()))
+        .max_by_key(|(prefix, _)| prefix.len())
+        .map(|(_, described)| described.clone())
+}
+
+/// A JSON Pointer token.
+fn token(key: &str) -> String {
+    key.replace('~', "~0").replace('/', "~1")
+}
+
+/// The seconds an agent reads for the tick `value` (left as it is when it is no tick).
+fn seconds_of(value: &Value) -> Value {
+    match value.as_i64().and_then(|ticks| Tick::new(ticks).ok()) {
+        Some(tick) => {
+            let seconds = tick.seconds_value();
+            record(&seconds, tick);
+            seconds
+        }
+        None => value.clone(),
+    }
+}
+
+/// Ticks in `value` (a command's answer) as seconds, at every time `node` (its output JSON Schema)
+/// marks.
+pub fn seconds_out(node: &Value, value: &mut Value) {
+    if is_time(node) {
+        *value = seconds_of(value);
+        return;
+    }
+    if let Some(def) = node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
+        return def_seconds_out(&def, value);
+    }
+    if let Some(branches) = node.get("oneOf").or_else(|| node.get("anyOf")).and_then(Value::as_array) {
+        for branch in branches {
+            seconds_out(branch, value);
+        }
+        return;
+    }
+    match value {
+        Value::Object(members) => {
+            let properties = node.get("properties").and_then(Value::as_object);
+            let open = open_schema(node);
+            for (key, inner) in members.iter_mut() {
+                if let Some(schema) = properties.and_then(|properties| properties.get(key)).or(open) {
+                    seconds_out(schema, inner);
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(schema) = node.get("items") {
+                items.iter_mut().for_each(|item| seconds_out(schema, item));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// [`seconds_out`] for a definition in the description language.
+fn def_seconds_out(def: &Value, value: &mut Value) {
+    if def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick") {
+        *value = seconds_of(value);
+        return;
+    }
+    if let Some(inner) = def.get("type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
+        return def_seconds_out(&inner, value);
+    }
+    match value {
+        Value::Object(members) => {
+            for (key, inner) in members.iter_mut() {
+                if let Some(member) = described_member(def, key) {
+                    def_seconds_out(&member, inner);
+                }
+            }
+        }
+        Value::Array(items) => {
+            if let Some(item) = def.get("items") {
+                items.iter_mut().for_each(|value| def_seconds_out(item, value));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The fields of each type of the kit's object model (`model.describe`) that hold times: a
+/// field's description (`kind`, `unit`, `type`, its `members`, `items`), the schema's own value
+/// shapes (`definitions`) a `type` names written out in place. Beside them, the fields that lead to
+/// objects holding times (a `ref`, `list` or `map` of such a type, `{kind, of}`): a receipt names
+/// a change of an owned object by a path through them (`sequence.duration`,
+/// `effects.1.params.opacity.keyframes`).
+pub fn timed_fields(described: &Value) -> HashMap<String, Map<String, Value>> {
+    let definitions = described.get("definitions").and_then(Value::as_object);
+    let mut out: HashMap<String, Map<String, Value>> = HashMap::new();
+    for (ty, def) in described["types"].as_object().into_iter().flatten() {
+        let fields: Map<String, Value> = def["fields"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .map(|(name, field)| (name, definitions.map_or_else(|| field.clone(), |definitions| written_out(field, definitions, 0))))
+            .filter(|(_, field)| def_holds_time(field))
+            .map(|(name, field)| (name.clone(), field))
+            .collect();
+        if !fields.is_empty() {
+            out.insert(ty.clone(), fields);
+        }
+    }
+    // The fields that lead to a type holding times, until no more do.
+    loop {
+        let mut links: Vec<(String, String, Value)> = Vec::new();
+        for (ty, def) in described["types"].as_object().into_iter().flatten() {
+            for (name, field) in def["fields"].as_object().into_iter().flatten() {
+                let kind = field["kind"].as_str().filter(|kind| matches!(*kind, "ref" | "list" | "map"));
+                let of = field["of"].as_str().filter(|of| out.contains_key(*of));
+                if let (Some(kind), Some(of)) = (kind, of)
+                    && out.get(ty).is_none_or(|fields| !fields.contains_key(name))
+                {
+                    links.push((ty.clone(), name.clone(), serde_json::json!({ "kind": kind, "of": of })));
+                }
+            }
+        }
+        if links.is_empty() {
+            return out;
+        }
+        for (ty, name, link) in links {
+            out.entry(ty).or_default().insert(name, link);
+        }
+    }
+}
+
+/// `def` with every `type` that names one of the schema's own `definitions` written out in place
+/// (its description's members beside the node's own), a few deep: a definition may name itself.
+fn written_out(def: &Value, definitions: &Map<String, Value>, depth: usize) -> Value {
+    match def {
+        Value::Object(node) => {
+            let mut out = Map::new();
+            if depth < 4
+                && let Some(named) = node.get("type").and_then(Value::as_str).and_then(|name| definitions.get(name)).and_then(Value::as_object)
+            {
+                for (key, inner) in named {
+                    if key != "description" {
+                        out.insert(key.clone(), written_out(inner, definitions, depth + 1));
+                    }
+                }
+            }
+            for (key, inner) in node {
+                let local = key == "type" && inner.as_str().is_some_and(|name| definitions.contains_key(name));
+                if !local && !out.contains_key(key) {
+                    out.insert(key.clone(), if key == "description" { inner.clone() } else { written_out(inner, definitions, depth) });
+                }
+            }
+            Value::Object(out)
+        }
+        Value::Array(items) => Value::Array(items.iter().map(|item| written_out(item, definitions, depth)).collect()),
+        other => other.clone(),
+    }
+}
+
+/// A field that leads to objects (`{kind: ref | list | map, of}` in [`timed_fields`]): the type
+/// of the objects it holds.
+fn link_of(def: &Value) -> Option<(&str, &str)> {
+    Some((def["kind"].as_str()?, def["of"].as_str()?))
+}
+
+/// Where a path of a receipt (`sequence.markers.0`, `keys.*.time`) ends: at a value a description
+/// describes, or at an object of a type (an item of a list of objects, a map's object).
+#[derive(Clone, Debug, PartialEq)]
+enum At {
+    Value(Value),
+    Object(String),
+}
+
+/// Where `path` ends from an object of type `ty`, by the kit's `timed` fields: through its fields,
+/// the objects a `ref`, `list` or `map` holds, and a value's members, items (an index or `*`) and
+/// shared types. `None` where the path leaves what holds times.
+fn path_at(timed: &HashMap<String, Map<String, Value>>, ty: &str, path: &str) -> Option<At> {
+    let mut at = At::Object(ty.to_owned());
+    for part in path.split('.') {
+        at = match at {
+            At::Object(ty) => At::Value(timed.get(&ty)?.get(part)?.clone()),
+            At::Value(def) => match link_of(&def) {
+                Some(("ref", of)) => At::Value(timed.get(of)?.get(part)?.clone()),
+                Some((_, of)) => At::Object(of.to_owned()),
+                None => At::Value(member_def(&def, Some(part))?),
+            },
+        };
+    }
+    Some(at)
+}
+
+/// The ticks in `value`, at `at`, as seconds: a value by its description; an object (its fields
+/// by name) by its type's fields, and the objects a link holds written out in place likewise.
+fn at_seconds_out(timed: &HashMap<String, Map<String, Value>>, at: &At, value: &mut Value) {
+    match at {
+        At::Object(ty) => {
+            let (Some(fields), Value::Object(values)) = (timed.get(ty), value) else { return };
+            for (name, field) in fields {
+                if let Some(value) = values.get_mut(name) {
+                    at_seconds_out(timed, &At::Value(field.clone()), value);
+                }
+            }
+        }
+        At::Value(def) => match link_of(def) {
+            Some((kind, of)) => {
+                let object = At::Object(of.to_owned());
+                match value {
+                    Value::Object(_) if kind == "ref" => at_seconds_out(timed, &object, value),
+                    Value::Object(entries) => entries.values_mut().for_each(|value| at_seconds_out(timed, &object, value)),
+                    Value::Array(items) => items.iter_mut().for_each(|value| at_seconds_out(timed, &object, value)),
+                    _ => {}
+                }
+            }
+            None => def_seconds_out(def, value),
+        },
+    }
+}
+
+/// Where `path` ends from an object of any type that has it: `None` unless every type where
+/// it leads to a time agrees (a footprint names no type).
+fn path_agreed(timed: &HashMap<String, Map<String, Value>>, types: &[&str], path: &str) -> Option<At> {
+    // One time is one time, whatever else its description says (its limits, its display).
+    let same = |a: &At, b: &At| match (a, b) {
+        (At::Value(a), At::Value(b)) if def_is_time(a) || def_is_time(b) => def_is_time(a) && def_is_time(b),
+        _ => a == b,
+    };
+    let mut found = types.iter().filter_map(|ty| path_at(timed, ty, path));
+    let first = found.next()?;
+    found.all(|other| same(&other, &first)).then_some(first)
+}
+
+/// Whether a description in the description language is one time.
+fn def_is_time(def: &Value) -> bool {
+    def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick")
+}
+
+/// Ticks as seconds in a change set's footprint (`footprint[]`): a shift of the items of a
+/// list (`{parent, field, shift: {field, by}}`) by the list's item type, and the same edits of
+/// many objects (`{ids, edits: [{field, by | after}]}`) by the field where every type agrees.
+fn footprint_out(timed: &HashMap<String, Map<String, Value>>, prints: &mut [Value]) {
+    let all: Vec<&str> = timed.keys().map(String::as_str).collect();
+    for print in prints {
+        if let Some(list) = print["field"].as_str().map(str::to_owned)
+            && let Some(field) = print["shift"]["field"].as_str().map(str::to_owned)
+        {
+            // The types of the lists of that name, and the shifted field of their items.
+            let items: Vec<&str> = timed
+                .values()
+                .filter_map(|fields| fields.get(&list).and_then(link_of))
+                .filter(|(kind, _)| *kind != "ref")
+                .map(|(_, of)| of)
+                .collect();
+            if let Some(at) = path_agreed(timed, &items, &field)
+                && let Some(by) = print["shift"].get_mut("by")
+            {
+                at_seconds_out(timed, &at, by);
+            }
+        }
+        for edit in print.get_mut("edits").and_then(Value::as_array_mut).into_iter().flatten() {
+            let Some(at) = edit["field"].as_str().and_then(|field| path_agreed(timed, &all, field)) else { continue };
+            for side in ["by", "after"] {
+                if let Some(value) = edit.get_mut(side) {
+                    at_seconds_out(timed, &at, value);
+                }
+            }
+        }
+    }
+}
+
+/// Ticks as seconds in every object of `value` the object model names (`{type, fields}`: what
+/// `<prefix>_query` reads and a receipt's created and changed objects), by the kit's `timed`
+/// fields; a changed field given as `{from, to}` has both converted.
+pub fn objects_out(timed: &HashMap<String, Map<String, Value>>, value: &mut Value) {
+    if timed.is_empty() {
+        return;
+    }
+    match value {
+        Value::Object(members) => {
+            let ty = members.get("type").and_then(Value::as_str).map(str::to_owned);
+            if let Some(fields) = ty.as_deref().and_then(|ty| timed.get(ty)) {
+                // A read's `fields` and a created object's `values`: field names to values.
+                for key in ["fields", "values"] {
+                    let Some(Value::Object(values)) = members.get_mut(key) else { continue };
+                    for (name, field) in fields {
+                        let Some(value) = values.get_mut(name) else { continue };
+                        match value {
+                            Value::Object(change) if change.contains_key("from") || change.contains_key("to") => {
+                                for side in ["from", "to"] {
+                                    if let Some(side) = change.get_mut(side) {
+                                        at_seconds_out(timed, &At::Value(field.clone()), side);
+                                    }
+                                }
+                            }
+                            _ => at_seconds_out(timed, &At::Value(field.clone()), value),
+                        }
+                    }
+                }
+                // A changed object's `edits`: `{field, before, after}`, the field a path into
+                // a field (`range.start`) or through the objects it owns (`sequence.duration`,
+                // `effects.1.params.opacity.keyframes`); a run of one leaf's edits stated once
+                // (`keys.*.time`) shifted `by`.
+                let ty = ty.unwrap_or_default();
+                for edit in members.get_mut("edits").and_then(Value::as_array_mut).into_iter().flatten() {
+                    let Some(at) = edit["field"].as_str().and_then(|path| path_at(timed, &ty, path)) else { continue };
+                    for side in ["before", "after"] {
+                        if let Some(value) = edit.get_mut(side) {
+                            at_seconds_out(timed, &at, value);
+                        }
+                    }
+                    if let Some(by) = edit.get_mut("shift").and_then(|shift| shift.get_mut("by")) {
+                        at_seconds_out(timed, &at, by);
+                    }
+                }
+            }
+            if let Some(prints) = members.get_mut("footprint").and_then(Value::as_array_mut) {
+                footprint_out(timed, prints);
+            }
+            for (key, inner) in members.iter_mut() {
+                if !matches!(key.as_str(), "fields" | "values" | "edits" | "footprint") {
+                    objects_out(timed, inner);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| objects_out(timed, item)),
+        _ => {}
+    }
+}
+
+/// The description of the member at `path` (`start`, `keys.0.time`, `keys.*.time`) inside a
+/// field described by `def`, through its `members`, `items` (an index or `*`), map entries and
+/// shared types; the field's own for no path.
+fn member_def(def: &Value, path: Option<&str>) -> Option<Value> {
+    let mut at = def.clone();
+    for part in path.into_iter().flat_map(|path| path.split('.')) {
+        if let Some(shared) = at.get("type").and_then(Value::as_str).and_then(shared_definition) {
+            at = shared;
+        }
+        at = if part == "*" || part.parse::<usize>().is_ok() {
+            at.get("items")?.clone()
+        } else if let Some(member) = at.get("members").and_then(|members| members.get(part)) {
+            member.clone()
+        } else {
+            described_member(&at, part)?
+        };
+    }
+    Some(at)
+}
+
+/// Seconds as ticks in a `<prefix>_batch`'s operations (`ops`, at `pointer`): a `create`'s
+/// `fields` by its type, a `set`'s `value` by its `field` where every type with that field holds a
+/// time there alike.
+pub fn ops_in(timed: &HashMap<String, Map<String, Value>>, ops: &mut Value, pointer: &str) -> Result<(), String> {
+    if timed.is_empty() {
+        return Ok(());
+    }
+    for (index, op) in ops.as_array_mut().into_iter().flatten().enumerate() {
+        let at = format!("{pointer}/{index}");
+        match op["op"].as_str() {
+            Some("create") => {
+                let Some(fields) = op["type"].as_str().and_then(|ty| timed.get(ty)).cloned() else { continue };
+                if let Some(values) = op.get_mut("fields").and_then(Value::as_object_mut) {
+                    for (name, field) in &fields {
+                        if let Some(value) = values.get_mut(name) {
+                            def_ticks_in(field, value, &format!("{at}/fields/{}", token(name)), name)?;
+                        }
+                    }
+                }
+            }
+            Some("set") => {
+                let Some(name) = op["field"].as_str().map(str::to_owned) else { continue };
+                let mut found = timed.values().filter_map(|fields| fields.get(&name)).filter(|field| link_of(field).is_none());
+                if let Some(field) = found.next().cloned()
+                    && let Some(value) = op.get_mut("value")
+                {
+                    def_ticks_in(&field, value, &format!("{at}/value"), &name)?;
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+/// Every conflict's place (`conflicts[].place`) with the times of its windows
+/// (`within[].time.from`/`to`, ticks from the kit, a whole number or its digits) as seconds: for a
+/// kit whose object model keeps times in ticks.
+pub fn places_out(value: &mut Value) {
+    for conflict in value.get_mut("conflicts").and_then(Value::as_array_mut).into_iter().flatten() {
+        for window in conflict.pointer_mut("/place/within").and_then(Value::as_array_mut).into_iter().flatten() {
+            for side in ["from", "to"] {
+                let Some(time) = window.get_mut("time").and_then(|time| time.get_mut(side)) else { continue };
+                let ticks = time.as_i64().or_else(|| time.as_str().and_then(|text| text.parse::<i64>().ok()));
+                if let Some(ticks) = ticks {
+                    *time = seconds_of(&Value::from(ticks));
+                }
+            }
+        }
+    }
+}
+
+/// A diagnostic's `target.time` (ticks, from the kit) as seconds, in every diagnostic of `value`.
+/// A diagnostic's `fix` (`{command, params}`) has its params' times in seconds too, by the
+/// command's parameter schema in `commands` (each command's params and output schemas).
+pub fn diagnostics_out(value: &mut Value, commands: &HashMap<String, (Value, Option<Value>)>) {
+    match value {
+        Value::Object(members) => {
+            let diagnostic = members.contains_key("code") && members.contains_key("severity");
+            if diagnostic && let Some(time) = members.get_mut("target").and_then(|target| target.get_mut("time")) {
+                *time = seconds_of(time);
+            }
+            if diagnostic
+                && let Some(fix) = members.get_mut("fix")
+                && let Some((schema, _)) = fix["command"].as_str().and_then(|command| commands.get(command))
+                && let Some(params) = fix.get_mut("params")
+            {
+                seconds_out(schema, params);
+            }
+            for (key, inner) in members.iter_mut() {
+                if key != "target" && key != "fix" {
+                    diagnostics_out(inner, commands);
+                }
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|item| diagnostics_out(item, commands)),
+        _ => {}
+    }
+}
+
+/// The exact texts of one request and its answer: the agent's numbers by their pointer in the
+/// call's arguments, and the seconds the answer writes by the float that carries them.
+#[derive(Default)]
+pub struct Exact {
+    input: HashMap<String, String>,
+    output: Mutex<HashMap<u64, Option<String>>>,
+}
+
+tokio::task_local! {
+    static EXACT: Arc<Exact>;
+}
+
+/// Runs `call` with the exact numbers of its request (`literals` of its arguments); what it
+/// answers is written with [`to_string`] in the same scope.
+pub async fn scope<F: std::future::Future>(input: HashMap<String, String>, call: F) -> F::Output {
+    EXACT.scope(Arc::new(Exact { input, output: Mutex::default() }), call).await
+}
+
+/// Notes that the float `seconds` carries the time `tick`, whose exact text the answer writes.
+fn record(seconds: &Value, tick: Tick) {
+    let Some(float) = seconds.as_f64() else { return };
+    let text = tick.seconds_text();
+    if Tick::from_seconds_text(&seconds.to_string()).is_ok_and(|back| back == tick) {
+        return;
+    }
+    let _ = EXACT.try_with(|exact| {
+        if let Ok(mut output) = exact.output.lock() {
+            // Two times one float carries are two texts: neither is written exactly.
+            let slot = output.entry(float.to_bits()).or_insert_with(|| Some(text.clone()));
+            if slot.as_deref() != Some(text.as_str()) {
+                *slot = None;
+            }
+        }
+    });
+}
+
+/// `value` as JSON text, each time of the answer in the scope written as its exact seconds.
+pub fn to_string(value: &Value) -> String {
+    let texts: HashMap<u64, String> = EXACT
+        .try_with(|exact| {
+            exact.output.lock().map(|output| output.iter().filter_map(|(bits, text)| Some((*bits, text.clone()?))).collect()).unwrap_or_default()
+        })
+        .unwrap_or_default();
+    if texts.is_empty() {
+        return value.to_string();
+    }
+    let mut out = String::new();
+    write(value, &texts, &mut out);
+    out
+}
+
+fn write(value: &Value, texts: &HashMap<u64, String>, out: &mut String) {
+    match value {
+        Value::Number(number) => match number.as_f64().filter(|_| number.is_f64()).and_then(|float| texts.get(&float.to_bits())) {
+            Some(text) => out.push_str(text),
+            None => out.push_str(&number.to_string()),
+        },
+        Value::Array(items) => {
+            out.push('[');
+            for (index, item) in items.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                write(item, texts, out);
+            }
+            out.push(']');
+        }
+        Value::Object(members) => {
+            out.push('{');
+            for (index, (key, item)) in members.iter().enumerate() {
+                if index > 0 {
+                    out.push(',');
+                }
+                out.push_str(&Value::String(key.clone()).to_string());
+                out.push(':');
+                write(item, texts, out);
+            }
+            out.push('}');
+        }
+        other => out.push_str(&other.to_string()),
+    }
+}
+
+/// The text of every number with a fraction or an exponent in the JSON `text`, by its JSON
+/// Pointer, for the part of it at `under` (`/params/arguments`), relative to that part. Malformed
+/// text answers nothing.
+pub fn literals(text: &str, under: &str) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let mut scanner = Scanner { bytes: text.as_bytes(), at: 0 };
+    let mut path: Vec<String> = Vec::new();
+    let _ = scanner.value(&mut path, &mut |pointer, number| {
+        if let Some(rest) = pointer.strip_prefix(under)
+            && (rest.is_empty() || rest.starts_with('/'))
+            && number.contains(['.', 'e', 'E'])
+        {
+            out.insert(rest.to_owned(), number.to_owned());
+        }
+    });
+    out
+}
+
+struct Scanner<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl Scanner<'_> {
+    fn space(&mut self) {
+        while self.bytes.get(self.at).is_some_and(u8::is_ascii_whitespace) {
+            self.at += 1;
+        }
+    }
+
+    fn string(&mut self) -> Option<String> {
+        let start = self.at;
+        self.at += 1;
+        while let Some(byte) = self.bytes.get(self.at) {
+            match byte {
+                b'\\' => self.at += 2,
+                b'"' => {
+                    self.at += 1;
+                    let raw = std::str::from_utf8(self.bytes.get(start..self.at)?).ok()?;
+                    return serde_json::from_str::<String>(raw).ok();
+                }
+                _ => self.at += 1,
+            }
+        }
+        None
+    }
+
+    fn value(&mut self, path: &mut Vec<String>, found: &mut dyn FnMut(&str, &str)) -> Option<()> {
+        self.space();
+        match *self.bytes.get(self.at)? {
+            b'{' => {
+                self.at += 1;
+                loop {
+                    self.space();
+                    match *self.bytes.get(self.at)? {
+                        b'}' => {
+                            self.at += 1;
+                            return Some(());
+                        }
+                        b',' => self.at += 1,
+                        b'"' => {
+                            let key = self.string()?;
+                            self.space();
+                            (*self.bytes.get(self.at)? == b':').then_some(())?;
+                            self.at += 1;
+                            path.push(token(&key));
+                            self.value(path, found)?;
+                            path.pop();
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'[' => {
+                self.at += 1;
+                let mut index = 0usize;
+                loop {
+                    self.space();
+                    match *self.bytes.get(self.at)? {
+                        b']' => {
+                            self.at += 1;
+                            return Some(());
+                        }
+                        b',' => self.at += 1,
+                        _ => {
+                            path.push(index.to_string());
+                            self.value(path, found)?;
+                            path.pop();
+                            index += 1;
+                        }
+                    }
+                }
+            }
+            b'"' => self.string().map(drop),
+            _ => {
+                let start = self.at;
+                while self.bytes.get(self.at).is_some_and(|byte| !matches!(byte, b',' | b'}' | b']') && !byte.is_ascii_whitespace()) {
+                    self.at += 1;
+                }
+                let token = std::str::from_utf8(self.bytes.get(start..self.at)?).ok()?;
+                if token.starts_with(|c: char| c == '-' || c.is_ascii_digit()) {
+                    let pointer: String = path.iter().map(|segment| format!("/{segment}")).collect();
+                    found(&pointer, token);
+                }
+                Some(())
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use serde_json::json;
+
+    use super::*;
+
+    const TICKS: i64 = kition_kdm::tick::TICKS_PER_SECOND;
+
+    #[test]
+    fn a_marked_time_is_read_from_seconds_and_any_other_form_is_refused() {
+        let schema = json!({ "type": "object", "properties": {
+            "time": { "type": "number", "unit": "tick" },
+            "span": { "x-khp-type": "kdm.TimeRange" },
+            "keys": { "x-khp-type": "kdm.Keys" },
+            "times": { "type": "array", "items": { "x-khp-type": "kdm.Tick" } },
+            "name": { "type": "string" }
+        } });
+        let mut params = json!({ "time": 1.5, "span": { "start": 2, "duration": 0.5 }, "keys": [{ "time": 0, "value": 3 }, { "time": 1, "value": 4, "easing": "hold" }], "times": [0.25], "name": "1" });
+        ticks_in(&schema, &mut params, "", "params").unwrap();
+        assert_eq!(
+            params,
+            json!({ "time": 381_024_000_000_i64, "span": { "start": 2 * TICKS, "duration": TICKS / 2 }, "keys": [{ "time": 0, "value": 3 }, { "time": TICKS, "value": 4, "easing": "hold" }], "times": [TICKS / 4], "name": "1" })
+        );
+        for refused in [json!({ "time": { "seconds": 1 } }), json!({ "time": "1.5" }), json!({ "time": 40000 })] {
+            let mut given = refused.clone();
+            let why = ticks_in(&schema, &mut given, "", "params").unwrap_err();
+            assert!(why.contains("`params.time` is a time"), "{refused}: {why}");
+        }
+        assert!(holds_time(&schema) && !holds_time(&json!({ "type": "object", "properties": { "name": { "type": "string" } } })));
+        let mut shown = json!({ "type": "object", "properties": { "time": { "type": "integer", "unit": "tick", "minimum": -9_007_199_254_740_992_i64, "description": "Where." } } });
+        as_seconds(&mut shown);
+        assert_eq!(
+            shown["properties"]["time"],
+            json!({ "type": "number", "unit": "s", "description": "Where. In seconds, on the composition's or sequence's time (a JSON number, `1.5`)." })
+        );
+    }
+
+    #[test]
+    fn answers_objects_and_diagnostics_read_seconds() {
+        let output = json!({ "type": "object", "properties": { "at": { "x-khp-type": "kdm.Tick" }, "span": { "x-khp-type": "kdm.TimeRange" } } });
+        let mut answer = json!({ "at": 3 * TICKS, "span": { "start": TICKS, "duration": TICKS / 2 } });
+        seconds_out(&output, &mut answer);
+        assert_eq!(answer, json!({ "at": 3, "span": { "start": 1, "duration": 0.5 } }));
+
+        let described =
+            json!({ "types": { "Layer": { "fields": { "startTime": { "kind": "integer", "unit": "tick" }, "name": { "kind": "string" } } } } });
+        let timed = timed_fields(&described);
+        let mut read = json!({ "objects": [{ "id": "layer:1", "type": "Layer", "fields": { "startTime": TICKS * 2, "name": "A" } }], "changes": { "changed": [{ "id": "layer:1", "type": "Layer", "fields": { "startTime": { "from": 0, "to": TICKS } } }] } });
+        objects_out(&timed, &mut read);
+        assert_eq!(read["objects"][0]["fields"], json!({ "startTime": 2, "name": "A" }));
+        assert_eq!(read["changes"]["changed"][0]["fields"]["startTime"], json!({ "from": 0, "to": 1 }));
+        let mut ops = json!([{ "op": "create", "type": "Layer", "fields": { "startTime": 1.5 } }, { "op": "set", "target": "layer:1", "field": "startTime", "value": 2 }]);
+        ops_in(&timed, &mut ops, "/ops").unwrap();
+        assert_eq!((ops[0]["fields"]["startTime"].clone(), ops[1]["value"].clone()), (json!(381_024_000_000_i64), json!(2 * TICKS)));
+
+        let mut checked = json!({ "diagnostics": [{ "code": "motion.gap", "severity": "warning", "message": "A gap.", "target": { "objectId": "layer:1", "time": TICKS / 4 } }] });
+        diagnostics_out(&mut checked, &HashMap::new());
+        assert_eq!(checked["diagnostics"][0]["target"]["time"], json!(0.25));
+    }
+
+    /// regressions (kition-film, second pass): a receipt names a change's fields as a list and
+    /// tells its values in `edits` and a created object's `values`; open members, a map's entries,
+    /// a diagnostic's `fix` and a conflict's place in time were all left in ticks.
+    #[test]
+    fn receipts_open_members_fixes_and_places_read_seconds() {
+        let described = json!({ "types": { "Clip": { "fields": {
+            "start": { "kind": "integer", "unit": "tick" },
+            "range": { "kind": "json", "type": "kdm.TimeRange" },
+            "cues": { "kind": "map", "entries": { "*": { "kind": "integer", "unit": "tick" } } },
+            "name": { "kind": "string" }
+        } } } });
+        let timed = timed_fields(&described);
+        let mut receipt = json!({
+            "created": [{ "id": "clip:2", "type": "Clip", "fields": ["start", "name"], "values": { "start": TICKS, "name": "B" } }],
+            "changed": [{ "id": "clip:1", "type": "Clip", "fields": ["start", "range.duration", "cues"], "edits": [
+                { "field": "start", "before": 0, "after": 2 * TICKS },
+                { "field": "range.duration", "before": TICKS, "after": TICKS / 2 },
+                { "field": "cues", "before": { "a": TICKS }, "after": { "a": TICKS, "b": 3 * TICKS } }
+            ] }]
+        });
+        objects_out(&timed, &mut receipt);
+        assert_eq!(receipt["created"][0]["values"], json!({ "start": 1, "name": "B" }));
+        let edits = &receipt["changed"][0]["edits"];
+        assert_eq!(
+            (edits[0]["after"].clone(), edits[1]["after"].clone(), edits[2]["after"].clone()),
+            (json!(2), json!(0.5), json!({ "a": 1, "b": 3 }))
+        );
+
+        let open = json!({ "type": "object", "additionalProperties": { "type": "integer", "unit": "tick" } });
+        let mut value = json!({ "in": TICKS, "out": 2 * TICKS });
+        seconds_out(&open, &mut value);
+        assert_eq!(value, json!({ "in": 1, "out": 2 }));
+        let mut written = json!({ "in": 1.5 });
+        ticks_in(&open, &mut written, "/params", "params").unwrap();
+        assert_eq!(written, json!({ "in": 381_024_000_000_i64 }));
+
+        let commands = HashMap::from([(
+            "clip.trim".to_owned(),
+            (json!({ "type": "object", "properties": { "duration": { "type": "integer", "unit": "tick" } } }), None),
+        )]);
+        let mut checked = json!({ "diagnostics": [{ "code": "film.gap", "severity": "warning", "message": "A gap.", "fix": { "command": "clip.trim", "params": { "duration": TICKS / 2 } } }] });
+        diagnostics_out(&mut checked, &commands);
+        assert_eq!(checked["diagnostics"][0]["fix"]["params"]["duration"], json!(0.5));
+
+        let mut refused = json!({ "conflicts": [{ "reason": "relocated", "place": { "within": [{ "parent": "track:1", "time": { "from": TICKS.to_string(), "to": 2 * TICKS } }] } }] });
+        places_out(&mut refused);
+        assert_eq!(refused["conflicts"][0]["place"]["within"][0]["time"], json!({ "from": 1, "to": 2 }));
+    }
+
+    /// A description shaped as kition-film's: an item owns its sequence (`ref`), which lists
+    /// markers (objects); a clip lists effects, whose parameters (a `map` of objects) keep
+    /// keyframes described by the schema's own definition; a track lists clips.
+    fn owned_objects() -> Value {
+        json!({
+            "types": {
+                "Item": { "fields": { "name": { "kind": "string" }, "sequence": { "kind": "ref", "of": "Sequence", "owns": true, "optional": true } } },
+                "Sequence": { "fields": {
+                    "duration": { "kind": "integer", "unit": "tick", "readOnly": true, "position": true },
+                    "markers": { "kind": "list", "of": "Marker" },
+                    "tracks": { "kind": "list", "of": "Track" }
+                } },
+                "Marker": { "fields": { "start": { "kind": "integer", "unit": "tick" }, "name": { "kind": "string" } } },
+                "Track": { "fields": { "clips": { "kind": "list", "of": "Clip" }, "name": { "kind": "string" } } },
+                "Clip": { "fields": {
+                    "start": { "kind": "integer", "unit": "tick" },
+                    "duration": { "kind": "integer", "unit": "tick" },
+                    "effects": { "kind": "list", "of": "Effect" },
+                    "props": { "kind": "json", "type": "ClipProps" },
+                    "speed": { "kind": "number" }
+                } },
+                "Effect": { "fields": { "params": { "kind": "map", "of": "Param", "owns": true, "entries": { "*": { "kind": "string" } } } } },
+                "Param": { "fields": { "value": { "kind": "json" }, "keyframes": { "kind": "json", "optional": true, "items": { "type": "Keyframe" } } } },
+                "Note": { "fields": { "text": { "kind": "string" } } }
+            },
+            "definitions": {
+                "Keyframe": { "members": { "time": { "type": "kdm.Tick" }, "value": { "kind": "number" } } },
+                "ClipProps": { "members": { "name": { "kind": "string" }, "frameHold": { "type": "kdm.Tick", "optional": true } } }
+            }
+        })
+    }
+
+    /// regressions (kition-film, third pass): a receipt's edit of a field reached through an owned
+    /// `ref` (`sequence.duration`, a marker of `sequence.markers`), keyframes in an effect's
+    /// parameters (the schema's own definition, through a `list` and a `map` of objects), a
+    /// footprint's `shift.by` and a run of one leaf's edits stated once were left in ticks.
+    #[test]
+    fn edits_through_owned_objects_keyframes_and_footprints_read_seconds() {
+        let timed = timed_fields(&owned_objects());
+        assert!(!timed.contains_key("Note") && !timed["Item"].contains_key("name"), "{timed:?}");
+        let mut receipt = json!({
+            "changed": [
+                { "id": "sequence:7", "type": "Item", "fields": ["sequence.duration", "sequence.markers.0", "name"], "edits": [
+                    { "field": "sequence.duration", "before": 0, "after": 4 * TICKS },
+                    { "field": "sequence.markers.0", "before": null, "after": { "start": 2 * TICKS, "name": "Beat" } },
+                    { "field": "sequence.markers.1.start", "before": TICKS, "after": TICKS / 2 },
+                    { "field": "name", "before": "A", "after": "B" }
+                ] },
+                { "id": "clip:9", "type": "Clip", "fields": ["effects.1.params.opacity.keyframes", "props", "speed"], "edits": [
+                    { "field": "effects.1.params.opacity.keyframes", "before": null, "after": [{ "time": 0, "value": 0 }, { "time": TICKS, "value": 1 }] },
+                    { "field": "effects.1.params.opacity.keyframes.1.time", "before": TICKS, "after": 3 * TICKS },
+                    { "field": "props", "before": { "name": "A" }, "after": { "name": "A", "frameHold": TICKS / 4 } },
+                    { "field": "speed", "before": 1, "after": 2 },
+                    { "field": "effects.1.params.opacity.keyframes.*.time", "count": 8, "shift": { "by": TICKS / 2 } }
+                ] }
+            ],
+            "created": [{ "id": "clip:12", "type": "Clip", "values": { "start": TICKS, "props": { "frameHold": TICKS }, "effects": ["e1"] } }],
+            "footprint": [
+                { "parent": "track:1", "field": "clips", "from": 1, "count": 4, "shift": { "field": "start", "by": TICKS } },
+                { "ids": ["clip:1", "clip:2", "clip:3"], "edits": [{ "field": "duration", "by": -TICKS / 2 }, { "field": "start", "after": 2 * TICKS }] },
+                { "parent": "track:1", "field": "clips", "from": 1, "count": 4, "shift": { "index": 1 } }
+            ]
+        });
+        objects_out(&timed, &mut receipt);
+        let sequence = &receipt["changed"][0]["edits"];
+        assert_eq!(
+            (sequence[0]["after"].clone(), sequence[1]["after"].clone(), sequence[2]["after"].clone(), sequence[3]["after"].clone()),
+            (json!(4), json!({ "start": 2, "name": "Beat" }), json!(0.5), json!("B")),
+            "{receipt}"
+        );
+        let clip = &receipt["changed"][1]["edits"];
+        assert_eq!(clip[0]["after"], json!([{ "time": 0, "value": 0 }, { "time": 1, "value": 1 }]), "{receipt}");
+        assert_eq!((clip[1]["before"].clone(), clip[1]["after"].clone()), (json!(1), json!(3)), "{receipt}");
+        assert_eq!(clip[2]["after"], json!({ "name": "A", "frameHold": 0.25 }), "{receipt}");
+        assert_eq!(clip[3]["after"], json!(2), "a number that is no time stays: {receipt}");
+        assert_eq!(clip[4]["shift"]["by"], json!(0.5), "{receipt}");
+        assert_eq!(receipt["created"][0]["values"], json!({ "start": 1, "props": { "frameHold": 1 }, "effects": ["e1"] }), "{receipt}");
+        let prints = &receipt["footprint"];
+        assert_eq!(prints[0]["shift"], json!({ "field": "start", "by": 1 }), "{receipt}");
+        assert_eq!(prints[1]["edits"], json!([{ "field": "duration", "by": -0.5 }, { "field": "start", "after": 2 }]), "{receipt}");
+        assert_eq!(prints[2]["shift"], json!({ "index": 1 }), "an index shift is no time: {receipt}");
+
+        // A batch's `set` of a field that leads to objects is no time.
+        let mut ops = json!([{ "op": "set", "target": "clip:9", "field": "effects", "value": ["e1"] }]);
+        ops_in(&timed, &mut ops, "/ops").unwrap();
+        assert_eq!(ops[0]["value"], json!(["e1"]));
+    }
+
+    /// Past 2^50 ticks a float no longer holds every tick: the server reads the agent's decimal as
+    /// text and writes the answer's seconds as text, so a time read and written back is the tick.
+    #[tokio::test]
+    async fn a_time_past_seventy_four_minutes_reads_and_writes_exactly() {
+        let tick = Tick::new((1_i64 << 53) - 12_345).unwrap();
+        let text = tick.seconds_text();
+        let line = format!(
+            r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"motion_run","arguments":{{"steps":[{{"command":"layer.move","params":{{"time":{text}}}}}]}}}}}}"#
+        );
+        let input = literals(&line, "/params/arguments");
+        assert_eq!(input.get("/steps/0/params/time"), Some(&text));
+        let parsed: Value = serde_json::from_str(&line).unwrap();
+        let schema = json!({ "type": "object", "properties": { "time": { "unit": "tick" } } });
+        let printed = scope(input, async {
+            let mut params = parsed["params"]["arguments"]["steps"][0]["params"].clone();
+            ticks_in(&schema, &mut params, "/steps/0/params", "params").unwrap();
+            assert_eq!(params["time"], json!(tick.ticks()), "read exactly from the text");
+            let mut answer = json!({ "time": tick.ticks() });
+            seconds_out(&schema, &mut answer);
+            to_string(&answer)
+        })
+        .await;
+        assert_eq!(Tick::from_seconds_text(&literals(&printed, "")["/time"]), Ok(tick), "{printed}");
+        // Without the server's texts, the float of the shortest decimal loses ticks past 2^50.
+        let lost = (0..64).map(|step| Tick::new((1_i64 << 53) - 1 - step * 7).unwrap()).filter(|tick| {
+            let float: Value = serde_json::from_str(&tick.seconds_text()).unwrap();
+            Tick::from_seconds_text(&float.to_string()) != Ok(*tick)
+        });
+        assert!(lost.count() > 0);
+    }
+}

@@ -2,7 +2,7 @@
 //! Ordered objects with stable ids and no tool ids, as file-native page models expose them.
 use std::sync::{Arc, LazyLock};
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema};
 use serde_json::{Map, Value, json};
 
 use crate::tracks::Edited;
@@ -76,7 +76,7 @@ pub fn schema() -> &'static str {
     &SCHEMA
 }
 
-pub fn build(text: &str) -> Result<Replica, String> {
+pub fn build(text: &str) -> Result<KdmState, String> {
     if *crate::paragraphs::PARAGRAPHS {
         return crate::paragraphs::build(text);
     }
@@ -97,7 +97,7 @@ pub fn build(text: &str) -> Result<Replica, String> {
     }
     let file: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let schema = Arc::new(Schema::parse(schema()).map_err(|e| e.to_string())?);
-    let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+    let (kdm_state, ()) = KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         let fields =
             if std::env::var_os("KITION_KIT_MOCK_ORDER_ROOT_ID").is_some() { Map::from_iter([("key".into(), json!("ordered"))]) } else { Map::new() };
         let root = tx.create_with_id("Root", &ObjectId::from_string("root-order"), fields)?;
@@ -142,49 +142,49 @@ pub fn build(text: &str) -> Result<Replica, String> {
         Ok(())
     })
     .map_err(|e| e.to_string())?;
-    Ok(replica)
+    Ok(kdm_state)
 }
 
-fn items(replica: &Replica, field: &str) -> Vec<ObjectId> {
+fn items(kdm_state: &KdmState, field: &str) -> Vec<ObjectId> {
     let root = owner();
     if *TREE {
-        let entries = replica.tree(&root, "items").unwrap_or_default();
+        let entries = kdm_state.tree(&root, "items").unwrap_or_default();
         let group =
             entries.iter().find(|e| e.object.as_str() == if field == "items" { "group-order" } else { "other-group-order" }).map(|e| e.node.clone());
         entries.into_iter().filter(|e| e.parent == group).map(|e| e.object).collect()
     } else {
-        replica.list(&root, field).unwrap_or_default()
+        kdm_state.list(&root, field).unwrap_or_default()
     }
 }
 
-pub fn text_of(replica: &Replica) -> Result<String, String> {
+pub fn text_of(kdm_state: &KdmState) -> Result<String, String> {
     if *crate::paragraphs::PARAGRAPHS {
-        return crate::paragraphs::text_of(replica);
+        return crate::paragraphs::text_of(kdm_state);
     }
     if *crate::comments::COMMENTS {
-        return crate::comments::text_of(replica);
+        return crate::comments::text_of(kdm_state);
     }
     if *crate::structure::STRUCTURE {
-        return crate::structure::text_of(replica);
+        return crate::structure::text_of(kdm_state);
     }
     if *crate::replay::REPLAY {
-        return crate::replay::text_of(replica);
+        return crate::replay::text_of(kdm_state);
     }
     if *crate::raster::RASTER {
-        return crate::raster::text_of(replica);
+        return crate::raster::text_of(kdm_state);
     }
     if *crate::matrix::MATRIX {
-        return crate::matrix::text_of(replica);
+        return crate::matrix::text_of(kdm_state);
     }
     let mut file = json!({});
     for field in ["items", "other"] {
         file[field] = json!(
-            items(replica, field)
+            items(kdm_state, field)
                 .iter()
                 .map(|id| {
                     let mut fields = Map::from_iter([("id".into(), json!(id.as_str()))]);
-                    for field in replica.schema().types["Item"].fields.keys() {
-                        fields.insert(field.clone(), replica.get(id, field).unwrap());
+                    for field in kdm_state.schema().types["Item"].fields.keys() {
+                        fields.insert(field.clone(), kdm_state.get(id, field).unwrap());
                     }
                     json!(fields)
                 })
@@ -194,29 +194,29 @@ pub fn text_of(replica: &Replica) -> Result<String, String> {
     Ok(file.to_string())
 }
 
-pub fn count(replica: &Replica) -> usize {
+pub fn count(kdm_state: &KdmState) -> usize {
     if *crate::paragraphs::PARAGRAPHS {
-        return replica.objects_of_type("Paragraph").len();
+        return kdm_state.objects_of_type("Paragraph").len();
     }
     if *crate::comments::COMMENTS {
-        return replica.objects_of_type("CommentThread").len();
+        return kdm_state.objects_of_type("CommentThread").len();
     }
     if *crate::replay::REPLAY {
-        return replica.objects_of_type("Item").len();
+        return kdm_state.objects_of_type("Item").len();
     }
     if *crate::raster::RASTER {
         return 1;
     }
     if *crate::matrix::MATRIX {
-        return replica.objects_of_type("Item").len();
+        return kdm_state.objects_of_type("Item").len();
     }
-    items(replica, "items").len()
+    items(kdm_state, "items").len()
 }
-pub fn has(replica: &Replica, id: u64) -> bool {
-    replica.exists(&ObjectId::from_string(id.to_string()))
+pub fn has(kdm_state: &KdmState, id: u64) -> bool {
+    kdm_state.exists(&ObjectId::from_string(id.to_string()))
 }
 
-pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+pub fn under(kdm_state: &KdmState, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
     if *crate::comments::COMMENTS {
         return Ok(Some(crate::comments::under(command, params)));
     }
@@ -227,13 +227,13 @@ pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> R
         return Ok(None);
     }
     if *crate::raster::RASTER {
-        return crate::raster::under(replica, params);
+        return crate::raster::under(kdm_state, params);
     }
     if *crate::matrix::MATRIX {
-        return crate::matrix::under(replica, command, params);
+        return crate::matrix::under(kdm_state, command, params);
     }
     let from = index(params);
-    let items = items(replica, "items");
+    let items = items(kdm_state, "items");
     let (from, to) = match command {
         "order.index" => (from, from + 1),
         "order.reverse" => items.len().checked_sub(from + 1).map_or((items.len(), items.len()), |i| (i, i + 1)),
@@ -254,27 +254,27 @@ pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> R
     ))
 }
 
-pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
+pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
     if *crate::comments::COMMENTS {
-        return crate::comments::edit(replica, command, params, origin);
+        return crate::comments::edit(kdm_state, command, params, origin);
     }
     if *crate::structure::STRUCTURE {
         if command != "cell.write" {
             return Err(format!("unknown command `{command}`"));
         }
-        return crate::structure::edit(replica, params, origin);
+        return crate::structure::edit(kdm_state, params, origin);
     }
     if *crate::raster::RASTER {
-        return crate::raster::edit(replica, command, params, origin);
+        return crate::raster::edit(kdm_state, command, params, origin);
     }
     if *crate::matrix::MATRIX {
-        return crate::matrix::edit(replica, command, params, origin);
+        return crate::matrix::edit(kdm_state, command, params, origin);
     }
     if !command.starts_with("order.") {
         return Err(format!("unknown command `{command}`"));
     }
     if command == "order.create" {
-        let id = replica.transact(origin, |tx| {
+        let id = kdm_state.transact(origin, |tx| {
             let fixture = &params["fixture"];
             let data = fixture["data"].as_array().expect("fixture bytes");
             let bytes: Vec<u8> = data.iter().filter_map(serde_json::Value::as_u64).map(|byte| byte as u8).collect();
@@ -287,11 +287,14 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
     }
     let at = index(params);
     let root = owner();
-    let current = items(replica, "items");
-    let other = items(replica, "other");
-    let parent =
-        if *TREE { replica.tree(&root, "items").unwrap().iter().find(|e| e.object.as_str() == "group-order").map(|e| e.node.clone()) } else { None };
-    replica
+    let current = items(kdm_state, "items");
+    let other = items(kdm_state, "other");
+    let parent = if *TREE {
+        kdm_state.tree(&root, "items").unwrap().iter().find(|e| e.object.as_str() == "group-order").map(|e| e.node.clone())
+    } else {
+        None
+    };
+    kdm_state
         .transact(origin, |tx| {
             if command == "order.gap" {
                 let id = tx.create("Item", Map::from_iter([("name".into(), json!("Agent"))]))?;

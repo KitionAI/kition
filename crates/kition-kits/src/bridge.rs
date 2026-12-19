@@ -42,7 +42,7 @@ pub struct LiveDocument {
     /// What the editor does for the agent beyond the Kit AI bridge's first requests, as the kit
     /// listed it to its host (Kit UI protocol capabilities): `context`, its `ai/run` steps take
     /// a call context and run in an editor state of the agent's own; `changes`, it answers the
-    /// `kit/call` tools `version` and `changes {since}` from its replica (C3b).
+    /// `kit/call` tools `version` and `changes {since}` from its KDM state (C3b).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
 }

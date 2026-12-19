@@ -3,7 +3,7 @@
 use std::sync::{Arc, LazyLock};
 
 use kition_kdm::projection::{ProjectedObject, ProjectedPlace};
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema};
 use serde_json::{Map, Value, json};
 
 use crate::tracks::Edited;
@@ -46,15 +46,15 @@ pub fn schema() -> &'static str {
     &PLACED
 }
 
-pub fn build(text: &str) -> Result<Replica, String> {
+pub fn build(text: &str) -> Result<KdmState, String> {
     parse(text)?;
     let schema = Arc::new(Schema::parse(schema()).map_err(|error| error.to_string())?);
-    let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+    let (kdm_state, ()) = KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         tx.create_with_id("Document", &ObjectId::from_string(ROOT), json!({"text":text}).as_object().unwrap().clone())?;
         Ok(())
     })
     .map_err(|error| error.to_string())?;
-    Ok(replica)
+    Ok(kdm_state)
 }
 
 #[derive(Clone)]
@@ -84,13 +84,13 @@ fn parse(text: &str) -> Result<Vec<Section>, String> {
     Ok(sections)
 }
 
-pub fn text_of(replica: &Replica) -> String {
-    replica.get(&ObjectId::from_string(ROOT), "text").unwrap().as_str().unwrap().to_owned()
+pub fn text_of(kdm_state: &KdmState) -> String {
+    kdm_state.get(&ObjectId::from_string(ROOT), "text").unwrap().as_str().unwrap().to_owned()
 }
 
-pub fn objects(replica: &Replica) -> Result<Vec<ProjectedObject>, String> {
+pub fn objects(kdm_state: &KdmState) -> Result<Vec<ProjectedObject>, String> {
     let mut objects = Vec::new();
-    let sections = parse(&text_of(replica))?;
+    let sections = parse(&text_of(kdm_state))?;
     let tree = std::env::var("KITION_KIT_MOCK_PROJECTED_PLACE").as_deref() == Ok("tree");
     for (index, section) in sections.iter().enumerate() {
         let id = format!("section:{}", section.key);
@@ -120,11 +120,11 @@ pub fn objects(replica: &Replica) -> Result<Vec<ProjectedObject>, String> {
     Ok(objects)
 }
 
-pub fn count(replica: &Replica) -> usize {
-    parse(&text_of(replica)).unwrap().len()
+pub fn count(kdm_state: &KdmState) -> usize {
+    parse(&text_of(kdm_state)).unwrap().len()
 }
-pub fn has(replica: &Replica, id: &Value) -> bool {
-    objects(replica).unwrap().iter().any(|object| Some(object.id.as_str()) == id.as_str())
+pub fn has(kdm_state: &KdmState, id: &Value) -> bool {
+    objects(kdm_state).unwrap().iter().any(|object| Some(object.id.as_str()) == id.as_str())
 }
 
 fn resolve(sections: &[Section], address: &str) -> Option<String> {
@@ -137,9 +137,14 @@ fn resolve(sections: &[Section], address: &str) -> Option<String> {
     sections.iter().flat_map(|section| &section.lines).find(|(_, text)| text == address).map(|(key, _)| format!("line:{key}"))
 }
 
-pub fn under(replica: &Replica, _command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+pub fn under(kdm_state: &KdmState, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+    // A new section is written into the stored text as it is now: it rests on the document being
+    // there and on nothing it holds.
+    if command == "section.create" {
+        return Ok(Some(json!({"objects":[],"premises":[{"id":"document","fields":[]}]})));
+    }
     let Some(address) = params.get("id").and_then(Value::as_str) else { return Ok(None) };
-    let sections = parse(&text_of(replica))?;
+    let sections = parse(&text_of(kdm_state))?;
     let Some(id) = resolve(&sections, address) else { return Ok(Some(json!({"objects":[],"within":[]}))) };
     let mut within = Vec::new();
     if address.starts_with('#') {
@@ -154,8 +159,8 @@ pub fn under(replica: &Replica, _command: &str, params: &Map<String, Value>) -> 
     ))
 }
 
-pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
-    let before = text_of(replica);
+pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
+    let before = text_of(kdm_state);
     let mut sections = parse(&before)?;
     let address = params.get("id").and_then(Value::as_str).unwrap_or_default();
     let id = resolve(&sections, address).unwrap_or_else(|| address.into());
@@ -250,7 +255,7 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
         .collect::<Vec<_>>()
         .join("\n");
     parse(&text)?;
-    replica.transact(origin, |tx| tx.set(&ObjectId::from_string(ROOT), "text", json!(text))).map_err(|error| error.to_string())?;
+    kdm_state.transact(origin, |tx| tx.set(&ObjectId::from_string(ROOT), "text", json!(text))).map_err(|error| error.to_string())?;
     Ok(Edited { changed: text != before, result: Some(json!({"id":result_id})), selection: None })
 }
 

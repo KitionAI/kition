@@ -1,0 +1,1516 @@
+{
+ "about": "Schemas that the Rust Schema::parse (crates/kition-kdm/tests/schema_parity.rs) and the TypeScript parseSchema (packages/kdm/test/schema-parity.test.ts) both judge: each case is `base` with its `types` entries replaced and its `definitions`; `verdict` is ok or refused, and `message` the refusal both give, after `schema: `.",
+ "sharedTypes": [
+  "kdm.AssetRef",
+  "kdm.BlendMode",
+  "kdm.Color",
+  "kdm.ColorSpace",
+  "kdm.CommentAnchor",
+  "kdm.CommentMentions",
+  "kdm.Easing",
+  "kdm.FrameRate",
+  "kdm.Keys",
+  "kdm.Link",
+  "kdm.Tick",
+  "kdm.TimeRange",
+  "office.Chart",
+  "office.ColorMap",
+  "office.Crop",
+  "office.DocProps",
+  "office.Effects",
+  "office.Fill",
+  "office.Frame",
+  "office.Geometry",
+  "office.Glow",
+  "office.Gradient",
+  "office.Hyperlink",
+  "office.InkStroke",
+  "office.Math",
+  "office.Paragraph",
+  "office.Picture",
+  "office.Reflection",
+  "office.Run",
+  "office.Shadow",
+  "office.ShapeStyle",
+  "office.Sides",
+  "office.Stroke",
+  "office.Table",
+  "office.TextBody",
+  "office.Theme"
+ ],
+ "units": [
+  "pt",
+  "deg",
+  "ratio",
+  "ms",
+  "tick",
+  "px",
+  "m"
+ ],
+ "base": {
+  "kdm": 1,
+  "kit": "parity",
+  "schemaVersion": 1,
+  "root": "Doc",
+  "types": {
+   "Doc": {
+    "fields": {
+     "items": {
+      "kind": "list",
+      "of": "Item"
+     },
+     "seen": {
+      "kind": "map",
+      "perWriter": true,
+      "entries": {
+       "x": {
+        "kind": "string"
+       }
+      }
+     }
+    }
+   },
+   "Item": {
+    "fields": {
+     "num": {
+      "kind": "integer",
+      "readOnly": true
+     },
+     "kind": {
+      "kind": "enum",
+      "values": [
+       "layer",
+       "shape"
+      ]
+     },
+     "data": {
+      "kind": "json",
+      "valueKind": "object"
+     },
+     "title": {
+      "kind": "string"
+     },
+     "n": {
+      "kind": "number"
+     },
+     "label": {
+      "kind": "string",
+      "readOnly": false
+     }
+    }
+   }
+  }
+ },
+ "cases": [
+  {
+   "name": "a tool id by the object's own id",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "toolId": {
+       "field": "$id",
+       "prefix": "item:"
+      }
+     }
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "a tool id by a read-only integer field",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "toolId": {
+       "field": "num",
+       "prefix": "item:"
+      }
+     }
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "a tool id by an undeclared field",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "toolId": {
+       "field": "nope",
+       "prefix": "item:"
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: `toolId` names undeclared field `nope`"
+  },
+  {
+   "name": "a tool id by a field that is not read-only",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "toolId": {
+       "field": "title",
+       "prefix": "item:"
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: `toolId` names `title`, which is not `readOnly`: only the kit writes an object's tool id"
+  },
+  {
+   "name": "an own-id tool id with a bad prefix",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "toolId": {
+       "field": "$id",
+       "prefix": "1item:"
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: `toolId` prefix `1item:`: a prefix starts with a letter"
+  },
+  {
+   "name": "an own-id tool id with prefixBy",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "toolId": {
+       "field": "$id",
+       "prefix": "shape:",
+       "prefixBy": {
+        "member": "kind",
+        "prefixes": {
+         "layer": "layer:"
+        }
+       }
+      }
+     }
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "prefixBy by a json member",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "toolId": {
+       "field": "num",
+       "prefix": "shape:",
+       "prefixBy": {
+        "member": "data.kind",
+        "prefixes": {
+         "layer": "layer:"
+        }
+       }
+      }
+     }
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "prefixBy by a member of a string field",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "toolId": {
+       "field": "num",
+       "prefix": "shape:",
+       "prefixBy": {
+        "member": "title.x",
+        "prefixes": {
+         "layer": "layer:"
+        }
+       }
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: `toolId` `prefixBy.member` `title.x` names no enum or string field of the type, nor a member of one of its json fields"
+  },
+  {
+   "name": "prefixBy without words",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "toolId": {
+       "field": "num",
+       "prefix": "shape:",
+       "prefixBy": {
+        "member": "kind",
+        "prefixes": {}
+       }
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: `toolId` `prefixBy.prefixes` names no word"
+  },
+  {
+   "name": "prefixBy giving the type's own prefix",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "toolId": {
+       "field": "num",
+       "prefix": "shape:",
+       "prefixBy": {
+        "member": "kind",
+        "prefixes": {
+         "layer": "shape:"
+        }
+       }
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: `toolId` `prefixBy` gives `layer` the prefix `shape:`: a prefix of its own, not the type's"
+  },
+  {
+   "name": "prefixBy beside a parent",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "toolId": {
+       "field": "num",
+       "prefix": "shape:",
+       "parent": "Doc",
+       "prefixBy": {
+        "member": "kind",
+        "prefixes": {
+         "layer": "layer:"
+        }
+       }
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: `toolId` takes `prefixBy` or `parent`, not both"
+  },
+  {
+   "name": "agent names of every form",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNames": {
+       "start": "data.a",
+       "frame": {
+        "x": "data.x",
+        "width": "data.w"
+       },
+       "at": [
+        "data.p",
+        "data.q"
+       ],
+       "data.end": "data.b",
+       "heading": "title"
+      }
+     }
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "an agent name that is a field of the type",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNames": {
+       "title": "data.t"
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: agent name `title` is the type's field `title`: an agent name is a name of its own, or a member path inside the field it renames in"
+  },
+  {
+   "name": "an agent name naming a stored path twice",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNames": {
+       "frame": {
+        "x": "data.x",
+        "y": "data.x"
+       }
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: agent name `frame` names `data.x` twice"
+  },
+  {
+   "name": "an agent name inside a string field",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNames": {
+       "t": "title.x"
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: agent name `t` names `title.x`: a field of the type, or a member path inside one of its json fields"
+  },
+  {
+   "name": "an agent name of no stored member",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNames": {
+       "t": []
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: agent name `t` stands for no stored member"
+  },
+  {
+   "name": "an agent name of an undeclared field",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNames": {
+       "t": "zz.a"
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: agent name `t` names `zz.a`, and the type has no field `zz`"
+  },
+  {
+   "name": "an agent name that is no path of names",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNames": {
+       "$t": "data.a"
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: agent name `$t` is no path of names"
+  },
+  {
+   "name": "agent names by a word",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNamesBy": {
+       "member": "kind",
+       "names": {
+        "layer": {
+         "start": "data.a"
+        },
+        "shape": {
+         "at": [
+          "data.p",
+          "data.q"
+         ]
+        }
+       }
+      }
+     }
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "agent names by a json member",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNamesBy": {
+       "member": "data.kind",
+       "names": {
+        "arc": {
+         "data.start": "data.s"
+        }
+       }
+      }
+     }
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "agent names by a member of a string field",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNamesBy": {
+       "member": "title.x",
+       "names": {
+        "a": {
+         "s": "data.a"
+        }
+       }
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: `agentNamesBy.member` `title.x` names no enum or string field of the type, nor a member of one of its json fields, or it gives no names"
+  },
+  {
+   "name": "agent names by a word that gives no names",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNamesBy": {
+       "member": "kind",
+       "names": {}
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: `agentNamesBy.member` `kind` names no enum or string field of the type, nor a member of one of its json fields, or it gives no names"
+  },
+  {
+   "name": "agent names by a word with a field's name",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentNamesBy": {
+       "member": "kind",
+       "names": {
+        "layer": {
+         "n": "data.n"
+        }
+       }
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: agent name `n` is the type's field `n`: an agent name is a name of its own, or a member path inside the field it renames in"
+  },
+  {
+   "name": "agent precision of a number, a json field and a json member",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentPrecision": {
+       "n": "f32",
+       "data": "f32",
+       "data.fill.alpha": "byte"
+      }
+     }
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "agent precision of a string field",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentPrecision": {
+       "title": "f32"
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: `agentPrecision` `title` names no number or json field of the type, nor a member path inside a json field"
+  },
+  {
+   "name": "agent precision of an empty member",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentPrecision": {
+       "data.": "f32"
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "type `Item`: `agentPrecision` `data.` names no number or json field of the type, nor a member path inside a json field"
+  },
+  {
+   "name": "agent precision of an unknown kind",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "valueKind": "object"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      },
+      "agentPrecision": {
+       "n": "f64"
+      }
+     }
+    }
+   },
+   "verdict": "refused"
+  },
+  {
+   "name": "a per-writer map that owns nothing",
+   "schema": {},
+   "verdict": "ok"
+  },
+  {
+   "name": "a per-writer string",
+   "schema": {
+    "types": {
+     "Doc": {
+      "fields": {
+       "items": {
+        "kind": "list",
+        "of": "Item"
+       },
+       "seen": {
+        "kind": "string",
+        "perWriter": true
+       }
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "`Doc.seen`: only a map that owns nothing takes `perWriter`"
+  },
+  {
+   "name": "a per-writer map that owns its entries",
+   "schema": {
+    "types": {
+     "Doc": {
+      "fields": {
+       "items": {
+        "kind": "list",
+        "of": "Item"
+       },
+       "seen": {
+        "kind": "map",
+        "owns": true,
+        "of": "Item",
+        "perWriter": true
+       }
+      }
+     }
+    }
+   },
+   "verdict": "refused",
+   "message": "`Doc.seen`: only a map that owns nothing takes `perWriter`"
+  },
+  {
+   "name": "definitions naming shared types and each other",
+   "schema": {
+    "definitions": {
+     "Widget": {
+      "members": {
+       "frame": {
+        "type": "office.Frame",
+        "optional": true
+       },
+       "inner": {
+        "type": "Inner"
+       },
+       "sides": {
+        "type": "office.Sides"
+       }
+      }
+     },
+     "Inner": {
+      "members": {
+       "a": {
+        "type": "kdm.Color"
+       },
+       "next": {
+        "type": "Inner",
+        "optional": true
+       }
+      }
+     }
+    },
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "type": "Widget"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      }
+     }
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "a definition naming no shared type",
+   "schema": {
+    "definitions": {
+     "Widget": {
+      "members": {
+       "frame": {
+        "type": "office.Nope"
+       }
+      }
+     }
+    }
+   },
+   "verdict": "refused"
+  },
+  {
+   "name": "every timeline shared type",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "members": {
+         "keys": {
+          "type": "kdm.Keys"
+         },
+         "range": {
+          "type": "kdm.TimeRange"
+         },
+         "rate": {
+          "type": "kdm.FrameRate"
+         },
+         "ease": {
+          "type": "kdm.Easing"
+         },
+         "blend": {
+          "type": "kdm.BlendMode"
+         },
+         "space": {
+          "type": "kdm.ColorSpace"
+         },
+         "at": {
+          "type": "kdm.Tick"
+         }
+        }
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      }
+     }
+    }
+   },
+   "verdict": "ok"
+  },
+  {
+   "name": "a part of a shared type",
+   "schema": {
+    "types": {
+     "Item": {
+      "fields": {
+       "num": {
+        "kind": "integer",
+        "readOnly": true
+       },
+       "kind": {
+        "kind": "enum",
+        "values": [
+         "layer",
+         "shape"
+        ]
+       },
+       "data": {
+        "kind": "json",
+        "type": "office.Chart.Series"
+       },
+       "title": {
+        "kind": "string"
+       },
+       "n": {
+        "kind": "number"
+       },
+       "label": {
+        "kind": "string",
+        "readOnly": false
+       }
+      }
+     }
+    }
+   },
+   "verdict": "ok"
+  }
+ ]
+}

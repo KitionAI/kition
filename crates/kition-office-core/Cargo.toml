@@ -1,0 +1,25 @@
+# Copied from kition-sdk crates/kition-office-core/Cargo.toml by scripts/sync-kit-host.mjs; change it there, not here.
+[package]
+name = "kition-office-core"
+description = "What Kition's Office kits (doc, sheet, slide) share: drawing objects (frames, preset geometry, the KitDrawing object model and commands, hit testing, gestures, display lists), charts, ink and text warps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+# The shared colour (`kition_kdm::color`), which every kit stores, not only the Office kits.
+kition-kdm = { path = "../kition-kdm" }
+kurbo = { version = "0.13", features = ["serde"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+

@@ -45,7 +45,7 @@ async fn the_unified_inspect_passes_the_view_to_the_render_command() {
 
     let specs = tools::installed(&kits);
     let inspect = specs.iter().find(|spec| spec.name == "kit_inspect").unwrap_or_else(|| panic!("kit_inspect is offered"));
-    for member in ["time", "range", "frames", "sequence", "comp"] {
+    for member in ["id", "time", "range", "frames"] {
         assert!(inspect.input_schema["properties"]["target"]["properties"].get(member).is_some(), "the view member {member} is documented");
     }
     let run = specs.iter().find(|spec| spec.name == "kit_run").unwrap_or_else(|| panic!("kit_run is offered"));
@@ -54,7 +54,7 @@ async fn the_unified_inspect_passes_the_view_to_the_render_command() {
     let answer = match tools::call(
         &kits,
         "kit_inspect",
-        &json!({ "path": "a.unireel", "preview": true, "target": { "sequence": 2, "range": [0, 2], "frames": 2 } }),
+        &json!({ "path": "a.unireel", "preview": true, "target": { "id": "sequence:2", "range": { "start": 0, "duration": 2 }, "frames": 2 } }),
     )
     .await
     {

@@ -9,12 +9,12 @@
 
 use std::sync::Arc;
 
-use kition_kdm::batch::{self, ReplicaTarget};
+use kition_kdm::batch::{self, KdmStateTarget};
 use kition_kdm::reread::diff_paired;
-use kition_kdm::{ActorId, DocId, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmState, Schema};
 use serde_json::{Value, json};
 
-fn deck() -> Replica {
+fn deck() -> KdmState {
     let schema = json!({
         "kdm": 1, "kit": "kit.map-entries", "schemaVersion": 1, "root": "Doc",
         "types": {
@@ -30,7 +30,7 @@ fn deck() -> Replica {
         }
     });
     let schema = Arc::new(Schema::parse(&schema.to_string()).unwrap());
-    let mut replica = Replica::create(schema, DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
+    let mut kdm_state = KdmState::create(schema, DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
     let setup = json!({ "ops": [
         { "op": "create", "type": "Doc", "id": "doc" },
         { "op": "create", "type": "Frame", "id": "f1", "in": "doc.frames" },
@@ -40,21 +40,21 @@ fn deck() -> Replica {
         { "op": "map.set", "target": "doc", "field": "attrs", "key": "old", "value": { "a": 1 } },
         { "op": "map.set", "target": "doc", "field": "links", "key": "main", "value": "f1" }
     ] });
-    batch::run(&mut ReplicaTarget(&mut replica), &setup).unwrap();
-    kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-    replica
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &setup).unwrap();
+    kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+    kdm_state
 }
 
-fn run(replica: &mut Replica, request: &Value) -> Result<Value, batch::BatchError> {
-    batch::run(&mut ReplicaTarget(replica), request)
+fn run(kdm_state: &mut KdmState, request: &Value) -> Result<Value, batch::BatchError> {
+    batch::run(&mut KdmStateTarget(kdm_state), request)
 }
 
 #[test]
 fn every_path_a_change_set_names_in_a_map_of_values_is_written_by_set() {
-    let mut replica = deck();
-    let (version, before) = (replica.version(), replica.state_json().unwrap());
+    let mut kdm_state = deck();
+    let (version, before) = (kdm_state.version(), kdm_state.state_json().unwrap());
     run(
-        &mut replica,
+        &mut kdm_state,
         &json!({ "ops": [
             { "op": "map.set", "target": "doc", "field": "attrs", "key": "stretch", "value": 200 },
             { "op": "map.set", "target": "doc", "field": "attrs", "key": "style", "value": { "fill": "blue", "kind": { "start": 1, "end": 2 } } },
@@ -64,8 +64,8 @@ fn every_path_a_change_set_names_in_a_map_of_values_is_written_by_set() {
         ] }),
     )
     .unwrap();
-    let after = replica.state_json().unwrap();
-    let receipt = replica.changes_since(&version).unwrap().to_json();
+    let after = kdm_state.state_json().unwrap();
+    let receipt = kdm_state.changes_since(&version).unwrap().to_json();
     assert_eq!(
         receipt["changed"],
         json!([{
@@ -99,9 +99,9 @@ fn every_path_a_change_set_names_in_a_map_of_values_is_written_by_set() {
     };
     for (side, expected) in [("before", &before), ("after", &after)] {
         let ops = writes(side);
-        run(&mut replica, &ops).unwrap_or_else(|error| panic!("{side} written at the receipt's paths: {error:?}\n{ops}"));
-        assert_eq!(&replica.state_json().unwrap(), expected, "the {side} values at {ops}");
-        let difference = diff_paired(replica.schema(), expected, &replica.state_json().unwrap()).to_json();
+        run(&mut kdm_state, &ops).unwrap_or_else(|error| panic!("{side} written at the receipt's paths: {error:?}\n{ops}"));
+        assert_eq!(&kdm_state.state_json().unwrap(), expected, "the {side} values at {ops}");
+        let difference = diff_paired(kdm_state.schema(), expected, &kdm_state.state_json().unwrap()).to_json();
         for list in ["created", "changed", "moved", "deleted"] {
             assert_eq!(difference[list], json!([]), "the {side} values at {ops} leave {difference}");
         }
@@ -110,15 +110,15 @@ fn every_path_a_change_set_names_in_a_map_of_values_is_written_by_set() {
 
 #[test]
 fn set_refuses_a_member_of_an_entry_that_is_not_there() {
-    let mut replica = deck();
-    let state = replica.state_json().unwrap();
-    let error = run(&mut replica, &json!({ "ops": [{ "op": "set", "target": "doc", "field": "attrs.nope.x", "value": 1 }] })).unwrap_err();
+    let mut kdm_state = deck();
+    let state = kdm_state.state_json().unwrap();
+    let error = run(&mut kdm_state, &json!({ "ops": [{ "op": "set", "target": "doc", "field": "attrs.nope.x", "value": 1 }] })).unwrap_err();
     assert_eq!(error.code.as_str(), "invalid-op");
     assert_eq!(
         error.message,
         "`field` `attrs.nope.x`: `Doc.attrs` has no entry `nope` (it has the entries `old`, `stretch` and `style`): `set` changes an entry that is there; give the whole entry to add one"
     );
-    let error = run(&mut replica, &json!({ "ops": [{ "op": "set", "target": "doc", "field": "links.main.x", "value": 1 }] })).unwrap_err();
+    let error = run(&mut kdm_state, &json!({ "ops": [{ "op": "set", "target": "doc", "field": "links.main.x", "value": 1 }] })).unwrap_err();
     assert_eq!(error.message, "`field` `links.main.x`: `x` is in no object", "{error:?}");
-    assert_eq!(replica.state_json().unwrap(), state, "a refused batch changes nothing");
+    assert_eq!(kdm_state.state_json().unwrap(), state, "a refused batch changes nothing");
 }

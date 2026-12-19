@@ -1,0 +1,282 @@
+// Copied from kition-sdk crates/kition-document-store/src/tests.rs by scripts/sync-kit-host.mjs; change it there, not here.
+use super::*;
+
+const FILE: &str = "0199c2a4-7b3e-4cde-8f00-1234567890ab";
+const W: Access = Access::Writer;
+
+fn ok<T>(result: io::Result<T>) -> T {
+    result.unwrap_or_else(|err| panic!("{err}"))
+}
+
+fn error_text<T: std::fmt::Debug>(result: io::Result<T>) -> String {
+    result.err().map(|err| err.to_string()).unwrap_or_default()
+}
+
+fn workspace() -> (tempfile::TempDir, PathBuf) {
+    let dir = ok(tempfile::tempdir());
+    let root = dir.path().join("workspace");
+    ok(fs::create_dir_all(&root));
+    (dir, root)
+}
+
+fn meta(file_id: &str, path: &str) -> Value {
+    json!({ "fileId": file_id, "kit": "kit.note", "path": path, "fileStamp": "v1" })
+}
+
+fn save<'a>(meta: &'a Value, snapshot: &'a [u8], version: &'a str, checkpoint: Option<CheckpointInput>) -> Save<'a> {
+    Save { write: Write { meta, snapshot, version, blobs: None }, checkpoint }
+}
+
+fn file_names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .map(|entries| entries.flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect())
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+#[test]
+fn validates_file_ids_and_paths() {
+    for valid in [FILE, "a", "A:b_c-d", &"x".repeat(128)] {
+        assert!(validate_file_id(valid).is_ok(), "{valid}");
+    }
+    for bad in ["", "-a", ":a", "_a", "a/b", "a\\b", "..", "a.b", "a b", &"x".repeat(129), "\u{e9}"] {
+        assert!(validate_file_id(bad).is_err(), "{bad}");
+    }
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    assert!(store.read_entry("../escape").is_err());
+    let bad = meta("../x", "a.md");
+    assert!(store.write_entry(W, "../x", save(&bad, b"s", "v", None)).is_err());
+    assert!(store.delete_entry(W, "a/b").is_err());
+    assert!(store.drafts_dir("a/b").is_err());
+    assert!(store.assign_file_id("../outside.md").is_err());
+    assert!(store.assign_file_id("/etc/passwd").is_err());
+    assert!(!root.join(".kition").exists(), "nothing refused wrote anything");
+}
+
+#[test]
+fn gives_each_file_one_id() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    assert_eq!(ok(store.file_id("notes/a.md")), None);
+    assert_eq!(ok(store.read_index()), Index::default());
+    let id = ok(store.assign_file_id("notes/a.md"));
+    assert!(uuid::Uuid::parse_str(&id).is_ok(), "a random UUID: {id}");
+    assert_eq!(ok(store.assign_file_id("notes/./a.md")), id, "the same path, written another way");
+    assert_eq!(ok(store.file_id("notes/a.md")), Some(id.clone()));
+    let other = ok(store.assign_file_id("notes/b.md"));
+    assert_ne!(other, id);
+    let index = ok(store.read_index());
+    assert_eq!(index.entries.len(), 2);
+    assert!(index.version.is_some());
+    // The store keeps itself out of the workspace's Git history.
+    assert_eq!(ok(fs::read_to_string(root.join(".kition/data/.gitignore"))), "*\n!.gitignore\n");
+    assert!(!root.join(".kition/data/index.lock").exists(), "the index lock goes with its change");
+}
+
+#[test]
+fn gives_a_file_one_id_when_many_ask_at_once() {
+    let (_dir, root) = workspace();
+    let threads: Vec<_> = (0..8)
+        .map(|n| {
+            let root = root.clone();
+            // Separate stores, as separate processes would have.
+            std::thread::spawn(move || {
+                let store = DocumentStore::new(root);
+                (ok(store.assign_file_id("shared.md")), ok(store.assign_file_id(&format!("own-{n}.md"))))
+            })
+        })
+        .collect();
+    let answers: Vec<(String, String)> = threads.into_iter().map(|thread| thread.join().unwrap_or_else(|_| panic!("a thread failed"))).collect();
+    assert!(answers.iter().all(|(shared, _)| *shared == answers[0].0), "{answers:?}");
+    let index = ok(DocumentStore::new(&root).read_index());
+    assert_eq!(index.entries.len(), 9, "no assignment was lost: {:?}", index.entries);
+}
+
+#[test]
+fn a_damaged_index_is_an_error_and_is_not_written_over() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    ok(store.assign_file_id("a.md"));
+    let index = root.join(".kition/data/index.json");
+    ok(fs::write(&index, b"{ torn"));
+    assert!(store.read_index().err().is_some_and(|error| is_damaged(&error)));
+    assert!(store.file_id("a.md").is_err());
+    assert!(store.assign_file_id("b.md").is_err());
+    assert_eq!(ok(fs::read(&index)), b"{ torn");
+    ok(fs::write(&index, json!({ "format": 2, "entries": {} }).to_string()));
+    assert!(store.read_index().err().is_some_and(|error| is_damaged(&error)), "an index of another format");
+}
+
+#[test]
+fn guards_index_writes() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let entries = BTreeMap::from([("notes/a.md".to_owned(), FILE.to_owned())]);
+    let first = ok(store.write_index(&entries, None));
+    assert_eq!(error_text(store.write_index(&entries, None)), INDEX_CONFLICT);
+    let second = ok(store.write_index(&BTreeMap::new(), Some(&first)));
+    assert_eq!(ok(store.read_index()).version, Some(second));
+    let outside = BTreeMap::from([("../a.md".to_owned(), FILE.to_owned())]);
+    assert!(store.write_index(&outside, None).is_err());
+    let bad_id = BTreeMap::from([("a.md".to_owned(), "a/b".to_owned())]);
+    assert!(store.write_index(&bad_id, None).is_err());
+}
+
+#[test]
+fn writes_and_reads_a_documents_state() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    assert_eq!(ok(store.read_entry(FILE)), None);
+    let first = meta(FILE, "notes/a.md");
+    let written = ok(store.write_entry(W, FILE, save(&first, &[0, 1, 2, 255], "v1", None)));
+    assert_eq!(written.written.version, "v1");
+    let entry = ok(store.read_entry(FILE)).unwrap_or_else(|| panic!("no entry"));
+    assert_eq!((entry.meta, entry.snapshot, entry.version, entry.blobs), (first, vec![0, 1, 2, 255], "v1".to_owned(), None));
+    assert_eq!(file_names(&root.join(".kition/data").join(FILE)), vec!["meta.json", "state.bin"]);
+    // The meta names the file it is written for.
+    let wrong = meta("another", "notes/a.md");
+    assert!(store.write_entry(W, FILE, save(&wrong, b"x", "v2", None)).is_err());
+    assert!(store.write_entry(W, FILE, save(&json!([]), b"x", "v2", None)).is_err());
+
+    ok(store.delete_entry(W, FILE));
+    assert_eq!(ok(store.read_entry(FILE)), None);
+    ok(store.delete_entry(W, FILE));
+}
+
+#[test]
+fn only_the_writer_writes_the_hosts_parts() {
+    let (_dir, root) = workspace();
+    let writer = StoreLock::open(&root);
+    let other = StoreLock::open(&root);
+    assert_eq!((Access::of(&writer), Access::of(&other)), (Access::Writer, Access::ReadOnly));
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+    ok(store.write_entry(Access::of(&writer), FILE, save(&meta, b"one", "v1", None)));
+    let read_only = Access::of(&other);
+    assert_eq!(error_text(store.write_entry(read_only, FILE, save(&meta, b"two", "v2", None))), STORE_READ_ONLY);
+    assert_eq!(error_text(store.delete_entry(read_only, FILE)), STORE_READ_ONLY);
+    assert_eq!(error_text(store.delete_checkpoint(read_only, FILE, "x")), STORE_READ_ONLY);
+    // A reader still reads.
+    assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"one"));
+    // And still gives files their ids and keeps drafts, while the writer holds the lock.
+    assert!(store.assign_file_id("b.md").is_ok());
+    let lock = ok(store.lock_drafts(FILE));
+    ok(fs::create_dir_all(ok(store.drafts_dir(FILE))));
+    ok(fs::write(ok(store.drafts_dir(FILE)).join("draft.json"), b"{}"));
+    drop(lock);
+    assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"one"), "a draft leaves the state alone");
+}
+
+#[test]
+fn serves_checkpoints() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.kdesign");
+    let input =
+        |origin: &str, label: Option<&str>| CheckpointInput { origin: origin.into(), label: label.map(str::to_owned), ..CheckpointInput::default() };
+    let saved = ok(store.write_entry(W, FILE, save(&meta, b"first", "Cgs=", Some(input("save", None)))));
+    let first = saved.checkpoint.unwrap_or_else(|| panic!("no checkpoint"));
+    // A label at the newest version makes that checkpoint the kit's.
+    let named = ok(store.write_entry(W, FILE, save(&meta, b"first", "Cgs=", Some(input(KIT_ORIGIN, Some("Draft"))))));
+    let named = named.checkpoint.unwrap_or_else(|| panic!("no checkpoint"));
+    assert_eq!((named.id.as_str(), named.label.as_deref(), named.origin.as_str()), (first.id.as_str(), Some("Draft"), KIT_ORIGIN));
+    ok(store.write_entry(W, FILE, save(&meta, b"second", "DA0=", Some(input("agent", None)))));
+
+    let (listed, more) = ok(store.checkpoints(FILE, &Page { labelled: false, before: None, limit: 200 }));
+    assert_eq!((listed.len(), more), (2, false));
+    assert_eq!(listed[0].origin, "agent");
+    let (labelled, _) = ok(store.checkpoints(FILE, &Page { labelled: true, before: None, limit: 0 }));
+    assert_eq!(labelled.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), vec![named.id.as_str()]);
+    assert_eq!(
+        kit_checkpoint_json(&labelled[0]),
+        json!({
+            "id": named.id, "time": named.time, "origin": KIT_ORIGIN, "label": "Draft", "version": "Cgs=",
+        })
+    );
+
+    let state = ok(store.read_checkpoint(FILE, &named.id));
+    assert_eq!((state.snapshot.as_slice(), state.blobs.len()), (&b"first"[..], 0));
+    assert_eq!(error_text(store.read_checkpoint(FILE, "none")), CHECKPOINT_NOT_FOUND);
+    let renamed = ok(store.update_checkpoint(W, FILE, &named.id, Edit { label: Some("Final".into()), description: None }));
+    assert_eq!(renamed.label.as_deref(), Some("Final"));
+    assert_eq!(error_text(store.delete_checkpoint(W, FILE, &listed[0].id)), CHECKPOINT_READ_ONLY);
+    ok(store.delete_checkpoint(W, FILE, &named.id));
+    assert_eq!(ok(store.find_checkpoint(FILE, &named.id)), None);
+    assert_eq!(ok(store.history(FILE)).len(), 1);
+
+    // A checkpoint whose state was lost is damage, not an empty state.
+    let kept = ok(store.history(FILE)).remove(0);
+    ok(fs::remove_dir_all(root.join(".kition/data").join(FILE).join("states")));
+    assert!(store.read_checkpoint(FILE, &kept.id).err().is_some_and(|error| is_damaged(&error)));
+}
+
+#[test]
+fn a_history_that_does_not_read_stops_the_write() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+    ok(store.write_entry(W, FILE, save(&meta, b"one", "v1", None)));
+    let history = root.join(".kition/data").join(FILE).join("history.json");
+    ok(fs::write(&history, b"garbage"));
+    assert!(store.write_entry(W, FILE, save(&meta, b"two", "v2", None)).is_err());
+    assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"one"), "nothing was written");
+    assert_eq!(ok(fs::read(&history)), b"garbage");
+}
+
+#[test]
+fn keeps_drafts_beside_the_state() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    assert!(ok(store.draft_folders()).is_empty());
+    let id = ok(store.assign_file_id("a.md"));
+    let drafts = ok(store.drafts_dir(&id));
+    assert!(drafts.ends_with(format!(".kition/data/{id}/drafts")));
+    {
+        let held = ok(store.lock_drafts(&id));
+        ok(fs::create_dir_all(&drafts));
+        ok(fs::write(drafts.join("draft.json"), b"{}"));
+        // A second taker in another thread waits for it.
+        let waiting = {
+            let store = store.clone();
+            let id = id.clone();
+            std::thread::spawn(move || store.lock_drafts(&id).map(|_| ()))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!waiting.is_finished());
+        drop(held);
+        assert!(waiting.join().is_ok_and(|taken| taken.is_ok()));
+    }
+    // A Desktop id with `:` lives in a folder that spells it `%3A`.
+    let desktop = "doc:1";
+    ok(store.lock_drafts(desktop).map(drop));
+    ok(fs::create_dir_all(ok(store.drafts_dir(desktop))));
+    assert!(root.join(".kition/data/doc%3A1/drafts").is_dir());
+    let found: Vec<String> = ok(store.draft_folders()).into_iter().map(|(id, _)| id).collect();
+    let mut expected = vec![id.clone(), desktop.to_owned()];
+    expected.sort();
+    assert_eq!(found, expected);
+
+    ok(store.remove_drafts(&id));
+    assert!(!drafts.exists());
+    ok(store.remove_drafts(&id));
+    // Deleting the entry takes its drafts too.
+    ok(store.delete_entry(W, desktop));
+    assert!(ok(store.draft_folders()).is_empty());
+}
+
+#[test]
+fn removes_the_stores_it_replaced() {
+    let (_dir, root) = workspace();
+    assert!(ok(remove_replaced(&root)).is_empty());
+    ok(fs::create_dir_all(root.join(".kition/replicas/0123")));
+    ok(fs::write(root.join(".kition/replicas/0123/replica.bin"), b"x"));
+    ok(fs::create_dir_all(root.join(".kition/drafts/abcd")));
+    ok(fs::create_dir_all(root.join(".kition/data")));
+    assert_eq!(ok(remove_replaced(&root)), REPLACED.to_vec());
+    assert!(!root.join(".kition/replicas").exists());
+    assert!(!root.join(".kition/drafts").exists());
+    assert!(root.join(".kition/data").is_dir(), "the store itself stays");
+    assert!(ok(remove_replaced(&root)).is_empty());
+}

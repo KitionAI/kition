@@ -3,11 +3,13 @@
 //! changed, so an agent need not inspect again to see it. The SDK computes it from the document's
 //! data model, with no work in the kits:
 //!
-//! - `changes`: the change set of the whole call (KDM `Replica::changes_since`, through the Kit
+//! - `changes`: the change set of the whole call (KDM `KdmState::changes_since`, through the Kit
 //!   Process Protocol's `model.version` before the first step and `model.changes` after the last),
-//!   objects named by the ids the tools use (tool ids where the kit declares them); at most
-//!   [`DEFAULT_CAP`] objects across its lists unless the call asks `changes: "all"`, with
-//!   `truncated` counting what was left out; `changes: false` leaves it out.
+//!   objects named by the ids the tools use (tool ids where the kit declares them); by default
+//!   (`changes: "summary"`) at most [`DEFAULT_CAP`] objects across its lists, with `truncated`
+//!   counting what was left out, and a created object by its id, type, place and the values that
+//!   name it ([`summarized`]) alone; `changes: "all"` lists every object with every value, and
+//!   `changes: "none"` leaves it out.
 //! - `revision`: the document's revision after the call (`journal.rs`), set by the caller from
 //!   the change set this records ([`Recorded`]), whatever the call asked to be answered.
 //! - `changesUnavailable`: why there is no change set (`changes` is then `null`): a kit without an
@@ -16,7 +18,7 @@
 //!   changed".
 //!
 //! A file open in an editor that lists `changes` (C3b) gets the same receipt: the editor answers
-//! the bridge's `version`, `changes` and `check` from its replica ([`Source::Editor`]).
+//! the bridge's `version`, `changes` and `check` from its KDM state ([`Source::Editor`]).
 //! - `diagnostics: { new, resolved }`: the kit's check (`file.check`) before the first step and
 //!   after the last, matched by `code` and `target`; `check: false` skips both checks.
 
@@ -37,21 +39,27 @@ const LISTS: [&str; 4] = ["created", "changed", "moved", "deleted"];
 /// What a call asks of its receipt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wanted {
-    /// `changes`: `None` for `false`, else the most objects listed (`None` inside for `"all"`).
+    /// `changes`: `None` for `"none"`, else the most objects listed (`None` inside for `"all"`,
+    /// which also lists every value of a created object).
     pub changes: Option<Option<usize>>,
     /// `check`: run the kit's check before and after.
     pub check: bool,
 }
 
-/// `changes` (`true`, absent: capped; `false`; `"all"`) and `check` (a boolean, `true` when absent).
+/// The words `changes` takes: what the answer's change set holds.
+pub const CHANGES_WORDS: [&str; 3] = ["summary", "all", "none"];
+
+/// `changes` (`"summary"`, the default: capped and compact; `"all"`; `"none"`) and `check` (a
+/// boolean, `true` when absent).
 pub fn wanted(input: &Value) -> Result<Wanted, KitToolError> {
     let changes = match input.get("changes") {
-        None | Some(Value::Null) | Some(Value::Bool(true)) => Some(Some(DEFAULT_CAP)),
-        Some(Value::Bool(false)) => None,
-        Some(Value::String(all)) if all == "all" => Some(None),
+        None | Some(Value::Null) => Some(Some(DEFAULT_CAP)),
+        Some(Value::String(word)) if word == "summary" => Some(Some(DEFAULT_CAP)),
+        Some(Value::String(word)) if word == "all" => Some(None),
+        Some(Value::String(word)) if word == "none" => None,
         Some(other) => {
             return Err(KitToolError::invalid(format!(
-                "`changes` is {other}: true (the default: what the call changed, at most {DEFAULT_CAP} objects), \"all\" (every object), or false (leave it out)"
+                "`changes` is {other}: one of the words \"summary\" (the default: the objects the call changed, at most {DEFAULT_CAP}, each created one by its id, type, kind and name), \"all\" (every object with every value) or \"none\" (leave `changes` out)"
             )));
         }
     };
@@ -100,7 +108,7 @@ fn unavailable(kit_name: &str, error: &KitError) -> (String, bool) {
 /// Where a receipt reads the document: a kit session's document through the Kit Process Protocol, or
 /// the document in its open editor through the Kit AI bridge, when the editor lists the capability
 /// `changes` (C3b: the bridge's `version`, `changes` and `check`, answered from the editor's
-/// replica as `model.version`, `model.changes` and `file.check` are).
+/// KDM state as `model.version`, `model.changes` and `file.check` are).
 #[derive(Clone, Copy)]
 pub enum Source<'a> {
     Kit { kit_id: &'a str, document_id: &'a str },
@@ -263,13 +271,14 @@ pub async fn add(kits: &KitManager, kit_name: &str, source: Source<'_>, before: 
                 Ok(found) => match found.get("changes").filter(|changes| changes.is_object()) {
                     Some(changes) if matches!(source, Source::Editor(_)) => {
                         let mut changes = changes.clone();
+                        moved_whole(&mut changes);
                         if let Source::Editor(document) = source {
                             let after = super::derived::editor_snapshot(kits, document).await;
                             super::derived::editor_changes(before.editor_model.as_ref(), after.as_ref(), &mut changes);
                             super::derived::privatize(&mut changes, source.described(kits).await.as_ref());
                         }
                         super::carried::mark_from(kits, source, &mut changes).await;
-                        // The editor's replica is followed from after this write (C3b).
+                        // The editor's KDM state is followed from after this write (C3b).
                         if let Some(version) = found["version"].as_str() {
                             super::saw_version(version.to_owned());
                         }
@@ -281,6 +290,7 @@ pub async fn add(kits: &KitManager, kit_name: &str, source: Source<'_>, before: 
                     Some(changes) => {
                         // The derived values the write changed.
                         let mut changes = changes.clone();
+                        moved_whole(&mut changes);
                         if let Source::Kit { kit_id, document_id } = source {
                             let described = source.described(kits).await;
                             super::derived::after_write(
@@ -336,9 +346,97 @@ async fn shown(kits: &KitManager, source: Source<'_>, changes: &Value, cap: Opti
         None => changes.clone(),
     };
     let mut set = capped(set, cap);
-    IdForm::of(source.described(kits).await.as_ref()).changes(&mut set);
+    let described = source.described(kits).await;
+    if cap.is_some() {
+        summarized(&mut set, described.as_ref());
+    }
+    IdForm::of(described.as_ref()).changes(&mut set);
     unrecorded(&mut set);
     set
+}
+
+/// The fields that name an object to a person, as kit-env reads labels: a created object's values
+/// in a summary (a receipt's `changes` and `others`) keep these, when strings or numbers and not
+/// another object's id, and its `position` fields.
+pub(crate) const NAMING_FIELDS: [&str; 6] = ["name", "title", "label", "text", "caption", "kind"];
+
+/// A summary's created objects (`changes: "summary"`, the default, in a receipt's `changes` and in
+/// `others`): each by its id, type, place (`at`) and the values that name it and say where it is
+/// ([`NAMING_FIELDS`], `position` fields), not every field's value, which `changes: "all"` answers.
+pub(crate) fn summarized(set: &mut Value, described: Option<&Value>) {
+    for created in set.get_mut("created").and_then(Value::as_array_mut).into_iter().flatten() {
+        let ty = created["type"].as_str().unwrap_or_default().to_owned();
+        let Some(created) = created.as_object_mut() else { continue };
+        created.remove("fields");
+        let def = described.map(|described| &described["types"][ty.as_str()]["fields"]);
+        if let Some(values) = created.get_mut("values").and_then(Value::as_object_mut) {
+            values.retain(|field, value| {
+                let position = def.is_some_and(|fields| fields[field.as_str()]["position"] == true);
+                // A naming field that holds another object (a shape's `text` body) names nothing.
+                let holds = def.is_some_and(|fields| matches!(fields[field.as_str()]["kind"].as_str(), Some("ref" | "list" | "tree" | "map")));
+                let naming = NAMING_FIELDS.contains(&field.as_str()) && (value.is_string() || value.is_number()) && !holds;
+                position || naming
+            });
+            if values.is_empty() {
+                created.remove("values");
+            }
+        }
+    }
+}
+
+/// An object a call deleted and created again under the same id (a paragraph cut and pasted
+/// elsewhere, which the kit stores as a new object with the old id) is one object moved: its
+/// `deleted` and `created` entries become one `moved` entry from where it was to where it is, and
+/// a `changed` entry for the values that differ. So the receipt and the premise guard see the move,
+/// never a deletion of what still exists.
+pub(crate) fn moved_whole(set: &mut Value) {
+    let ids = |list: &str, set: &Value| -> Vec<String> {
+        set[list].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str().map(str::to_owned)).collect()
+    };
+    // The same object only when it keeps its type and stays in the same list (its holder and
+    // field): an id given to an object of another type, or one taken to another list, stays a
+    // deletion and a creation, as the guard and the receipts read them.
+    let entry = |list: &str, id: &str, set: &Value| -> Option<(Value, Value, Value)> {
+        let item = set[list].as_array()?.iter().find(|item| item["id"] == id)?;
+        Some((item["type"].clone(), item["at"]["parent"].clone(), item["at"]["field"].clone()))
+    };
+    let created = ids("created", set);
+    let again: Vec<String> = ids("deleted", set)
+        .into_iter()
+        .filter(|id| created.contains(id))
+        .filter(|id| {
+            let (was, now) = (entry("deleted", id, set), entry("created", id, set));
+            matches!((was, now), (Some(was), Some(now)) if was == now && !was.1.is_null())
+        })
+        .collect();
+    for id in again {
+        let take = |set: &mut Value, list: &str| -> Option<Value> {
+            let items = set.get_mut(list)?.as_array_mut()?;
+            let at = items.iter().position(|item| item["id"] == id.as_str())?;
+            Some(items.remove(at))
+        };
+        let (Some(was), Some(now)) = (take(set, "deleted"), take(set, "created")) else { continue };
+        let ty = now.get("type").cloned().unwrap_or_else(|| was["type"].clone());
+        if let Some(moved) = set.get_mut("moved").and_then(Value::as_array_mut) {
+            moved.push(json!({ "id": id, "type": ty, "from": was.get("at").cloned().unwrap_or(Value::Null), "to": now.get("at").cloned().unwrap_or(Value::Null) }));
+        }
+        let before = was.get("$was").and_then(Value::as_object).cloned().unwrap_or_default();
+        let after = now.get("values").and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut names: Vec<&String> = before.keys().chain(after.keys()).collect();
+        names.sort();
+        names.dedup();
+        let edits: Vec<Value> = names
+            .into_iter()
+            .filter(|name| before.get(*name) != after.get(*name) && !before.is_empty())
+            .map(|name| json!({ "field": name, "before": before.get(name).cloned().unwrap_or(Value::Null), "after": after.get(name).cloned().unwrap_or(Value::Null) }))
+            .collect();
+        if !edits.is_empty()
+            && let Some(changed) = set.get_mut("changed").and_then(Value::as_array_mut)
+        {
+            let fields: Vec<Value> = edits.iter().map(|edit| edit["field"].clone()).collect();
+            changed.push(json!({ "id": id, "type": ty, "fields": fields, "edits": edits }));
+        }
+    }
 }
 
 /// A change set as answers show it: without what only the journal keeps (a deleted object's
@@ -602,6 +700,9 @@ pub(crate) struct IdForm {
     integer: std::collections::BTreeSet<String>,
     /// The kit's description, read for the types of parents and fields.
     described: Option<Value>,
+    /// The agent's names for stored members (`agentNames`, KitObjectModel OM10): objects and
+    /// change sets are told in them.
+    names: super::names::AgentNames,
 }
 
 impl IdForm {
@@ -615,7 +716,7 @@ impl IdForm {
                 integer.insert(ty.clone());
             }
         }
-        Self { described: (!integer.is_empty()).then(|| described.cloned()).flatten(), integer }
+        Self { described: (!integer.is_empty()).then(|| described.cloned()).flatten(), integer, names: super::names::AgentNames::of(described) }
     }
 
     /// Whether the objects of `ty` have integer tool ids.
@@ -677,6 +778,14 @@ impl IdForm {
     /// Objects as a load answers them (`_query`'s `objects`, a batch's `loaded`): each object's
     /// id by its type, and the ids its ref, list and tree fields hold by the type they declare.
     pub(crate) fn loaded(&self, objects: &mut [Value]) {
+        if !self.names.is_empty() {
+            for object in objects.iter_mut() {
+                let ty = object["type"].as_str().unwrap_or_default().to_owned();
+                if let Some(fields) = object.get_mut("fields").and_then(Value::as_object_mut) {
+                    self.names.fields_out(&ty, fields);
+                }
+            }
+        }
         if self.integer.is_empty() {
             return;
         }
@@ -731,6 +840,9 @@ impl IdForm {
 
     /// A change set's ids (by their type), positions' parents and footprint parents.
     pub(crate) fn changes(&self, set: &mut Value) {
+        if set.is_object() {
+            self.names.changes(set);
+        }
         if self.integer.is_empty() || !set.is_object() {
             return;
         }
@@ -806,7 +918,7 @@ pub fn input_properties() -> [(&'static str, Value); 2] {
     [
         (
             "changes",
-            json!({ "type": ["boolean", "string"], "enum": [true, false, "all"], "description": format!("What the answer's `changes` lists: true (the default) the objects the call created, changed, moved and deleted, at most {DEFAULT_CAP} with `truncated` counting the rest; \"all\" every one; false leaves `changes` out.") }),
+            json!({ "type": "string", "enum": CHANGES_WORDS, "description": format!("What the answer's `changes` lists: \"summary\" (the default) the objects the call created, changed, moved and deleted, at most {DEFAULT_CAP} with `truncated` counting the rest, a created object by its id, type, place and the values that name it (`kind`, `name`); \"all\" every object, a created one with every value; \"none\" leaves `changes` out.") }),
         ),
         (
             "check",
@@ -901,7 +1013,26 @@ pub fn capped_by(mut changes: Value, cap: Option<usize>, rank: &dyn Fn(&str, &Va
 /// The diagnostics `now` has that `was` had not (`new`) and those it no longer has (`resolved`),
 /// matched by `code` and `target`, each as many times as it occurs.
 pub fn delta(was: &[Value], now: &[Value]) -> Value {
-    let key = |diagnostic: &Value| (diagnostic["code"].to_string(), diagnostic.get("target").cloned().unwrap_or(Value::Null).to_string());
+    // A diagnostic is the same one while its code and what it is about are: the object (its
+    // `objectId`, else its `path`), else the target without the members that count a part by its
+    // place (`slide`, `page`), which a slide added before it moves; never its message, which may
+    // name that place.
+    let key = |diagnostic: &Value| {
+        let target = diagnostic.get("target").cloned().unwrap_or(Value::Null);
+        let about = match target.get("objectId").or_else(|| target.get("path")).filter(|id| !id.is_null()) {
+            Some(id) => id.to_string(),
+            None => {
+                let mut stable = target.clone();
+                if let Some(members) = stable.as_object_mut() {
+                    for numbered in ["slide", "page", "index"] {
+                        members.remove(numbered);
+                    }
+                }
+                stable.to_string()
+            }
+        };
+        (diagnostic["code"].to_string(), about)
+    };
     let only = |these: &[Value], those: &[Value]| -> Vec<Value> {
         let mut unmatched: Vec<(String, String)> = those.iter().map(key).collect();
         these
@@ -973,14 +1104,78 @@ mod tests {
         let found = delta(&[todo.clone(), on("a")], &[reworded, on("b")]);
         assert_eq!(found, json!({ "new": [on("b")], "resolved": [on("a")] }));
         assert_eq!(delta(&[], &[]), json!({ "new": [], "resolved": [] }));
+        // A slide added before the object moves it to slide 2, and the message names the slide:
+        // the same diagnostic, neither new nor resolved.
+        let placed = |slide: u64| json!({ "code": "slide.text-overlap", "severity": "warning", "message": format!("runs into another on slide {slide}"), "target": { "objectId": "shape:a", "path": "shape:a", "slide": slide } });
+        assert_eq!(delta(&[placed(1)], &[placed(2)]), json!({ "new": [], "resolved": [] }));
+        let part = |slide: u64, id: u64| json!({ "code": "slide.empty", "target": { "slide": slide, "slideId": id } });
+        assert_eq!(delta(&[part(1, 7)], &[part(2, 7)]), json!({ "new": [], "resolved": [] }), "a part by its id");
+        assert_eq!(delta(&[part(1, 7)], &[part(1, 8)]), json!({ "new": [part(1, 8)], "resolved": [part(1, 7)] }));
+    }
+
+    /// A summary names a created object by its id, type, place and naming values; every value is
+    /// `changes: "all"`'s.
+    #[test]
+    fn a_summary_names_created_objects_without_their_values() {
+        let mut set = json!({ "created": [
+            { "id": "shape:a", "type": "Shape", "fields": ["frame", "kind", "name", "style"], "values": { "frame": { "x": 1 }, "kind": "shape", "name": "Box", "style": {} }, "at": { "parent": "slide:1", "field": "shapes", "index": 0 } },
+            { "id": "tag:1", "type": "Tag", "fields": ["color"], "values": { "color": "red" } }
+        ], "changed": [{ "id": "x", "type": "T", "fields": ["name"], "edits": [] }], "moved": [], "deleted": [] });
+        summarized(&mut set, None);
+        assert_eq!(
+            set["created"],
+            json!([
+                { "id": "shape:a", "type": "Shape", "values": { "kind": "shape", "name": "Box" }, "at": { "parent": "slide:1", "field": "shapes", "index": 0 } },
+                { "id": "tag:1", "type": "Tag" }
+            ])
+        );
+        assert_eq!(set["changed"][0]["fields"], json!(["name"]), "a change keeps the fields it changed");
+    }
+
+    /// A paragraph cut and pasted under its id is one moved object, with what changed in it.
+    #[test]
+    fn an_object_deleted_and_created_under_one_id_is_moved() {
+        let mut set = json!({
+            "created": [{ "id": "para:7", "type": "Paragraph", "fields": ["text"], "values": { "text": "Hello" }, "at": { "parent": "body", "field": "paragraphs", "index": 4 } }],
+            "changed": [],
+            "moved": [],
+            "deleted": [{ "id": "para:7", "type": "Paragraph", "fields": [], "at": { "parent": "body", "field": "paragraphs", "index": 1 }, "$was": { "text": "Hello" } }]
+        });
+        moved_whole(&mut set);
+        assert_eq!(
+            set["moved"],
+            json!([{ "id": "para:7", "type": "Paragraph", "from": { "parent": "body", "field": "paragraphs", "index": 1 }, "to": { "parent": "body", "field": "paragraphs", "index": 4 } }])
+        );
+        assert_eq!(
+            (set["created"].as_array().map(Vec::len), set["deleted"].as_array().map(Vec::len), set["changed"].as_array().map(Vec::len)),
+            (Some(0), Some(0), Some(0))
+        );
+        let mut other =
+            json!({ "created": [{ "id": "para:8", "type": "P" }], "changed": [], "moved": [], "deleted": [{ "id": "para:7", "type": "P" }] });
+        let kept = other.clone();
+        moved_whole(&mut other);
+        assert_eq!(other, kept, "different ids stay a deletion and a creation");
+        let at = |field: &str| json!({ "parent": "root", "field": field, "index": 0 });
+        for (was, now) in [(("Item", at("items")), ("Other", at("items"))), (("Item", at("items")), ("Item", at("other")))] {
+            let mut set = json!({ "created": [{ "id": "A", "type": now.0, "at": now.1 }], "changed": [], "moved": [], "deleted": [{ "id": "A", "type": was.0, "at": was.1 }] });
+            let kept = set.clone();
+            moved_whole(&mut set);
+            assert_eq!(set, kept, "another type, or another list: a deletion and a creation");
+        }
     }
 
     #[test]
     fn a_call_asks_for_its_receipt_with_changes_and_check() {
         assert_eq!(wanted(&json!({})).ok(), Some(Wanted { changes: Some(Some(DEFAULT_CAP)), check: true }));
         assert_eq!(wanted(&json!({ "changes": "all", "check": false })).ok(), Some(Wanted { changes: Some(None), check: false }));
-        assert_eq!(wanted(&json!({ "changes": false })).ok().map(|wanted| wanted.changes), Some(None));
+        assert_eq!(wanted(&json!({ "changes": "none" })).ok().map(|wanted| wanted.changes), Some(None));
+        assert_eq!(wanted(&json!({ "changes": "summary" })).ok().map(|wanted| wanted.changes), Some(Some(Some(DEFAULT_CAP))));
         assert!(wanted(&json!({ "changes": "some" })).is_err());
+        // One way to say it: words, not a boolean or a boolean's spelling.
+        for refused in [json!(false), json!(true), json!("false"), json!("true")] {
+            let error = wanted(&json!({ "changes": refused })).err().map(|error| error.message).unwrap_or_default();
+            assert!(error.contains("\"none\"") && error.contains("\"summary\""), "{refused}: {error}");
+        }
         assert!(wanted(&json!({ "check": "yes" })).is_err());
     }
 }

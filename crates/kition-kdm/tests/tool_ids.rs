@@ -12,25 +12,25 @@ use kition_kdm::batch::{self, BatchError, BatchTarget};
 use kition_kdm::diff::diff_states;
 use kition_kdm::testing::number_tool_ids;
 use kition_kdm::tool_ids::ToolIds;
-use kition_kdm::{ActorId, DocId, Origin, Replica, Schema, Tx};
+use kition_kdm::{ActorId, DocId, KdmState, Origin, Schema, Tx};
 use serde_json::{Value, json};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/tool-ids.json")).unwrap()
 }
 
-/// A replica standing in for a kit that numbers what it holds: after each transaction, every
+/// A KDM state standing in for a kit that numbers what it holds: after each transaction, every
 /// object of a type with a `toolId` and no number gets one more than the highest of its type under
 /// the same holder, in type then id order. Its one command, `echo`, answers its parameters.
-struct Numbering<'a>(&'a mut Replica);
+struct Numbering<'a>(&'a mut KdmState);
 
 impl BatchTarget for Numbering<'_> {
-    fn replica(&mut self) -> Result<&Replica, BatchError> {
+    fn kdm_state(&mut self) -> Result<&KdmState, BatchError> {
         Ok(self.0)
     }
 
     fn transact(&mut self, origin: &Origin, write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), BatchError>) -> Result<(), BatchError> {
-        batch::transact_replica(self.0, origin, write)?;
+        batch::transact_kdm_state(self.0, origin, write)?;
         number_tool_ids(self.0).map_err(|error| BatchError::new(batch::BatchErrorCode::InvalidValue, None, error.to_string()))
     }
 
@@ -39,34 +39,34 @@ impl BatchTarget for Numbering<'_> {
     }
 }
 
-fn replica_of(schema: &Value) -> Replica {
+fn kdm_state_of(schema: &Value) -> KdmState {
     let schema = Arc::new(Schema::parse(&schema.to_string()).unwrap());
-    Replica::create(schema, DocId::parse("01920000-0000-7000-8000-0000000000cc").unwrap(), ActorId::from_u64(1).unwrap()).unwrap()
+    KdmState::create(schema, DocId::parse("01920000-0000-7000-8000-0000000000cc").unwrap(), ActorId::from_u64(1).unwrap()).unwrap()
 }
 
 #[test]
 fn the_object_model_answers_and_takes_tool_ids() {
     let fixture = fixture();
-    let mut replica = replica_of(&fixture["schema"]);
+    let mut kdm_state = kdm_state_of(&fixture["schema"]);
     for (index, step) in fixture["steps"].as_array().unwrap().iter().enumerate() {
-        let before = replica.state_json().unwrap();
-        let answer = batch::run(&mut Numbering(&mut replica), &step["request"]);
+        let before = kdm_state.state_json().unwrap();
+        let answer = batch::run(&mut Numbering(&mut kdm_state), &step["request"]);
         match (answer, &step["error"]) {
             (Err(error), expected) if !expected.is_null() => {
                 assert_eq!(json!({ "code": error.code.as_str(), "index": error.index, "message": error.message }), *expected, "step {index}");
-                assert_eq!(replica.state_json().unwrap(), before, "step {index} failed but changed the document");
+                assert_eq!(kdm_state.state_json().unwrap(), before, "step {index} failed but changed the document");
             }
             (Ok(answer), Value::Null) => assert_eq!(answer, step["result"], "step {index}"),
             (answer, _) => panic!("step {index} answered {answer:?}"),
         }
         if !step["diff"].is_null() {
-            let after = replica.state_json().unwrap();
-            let schema = replica.schema();
+            let after = kdm_state.state_json().unwrap();
+            let schema = kdm_state.schema();
             let diff = diff_states(&before, &after).with_tool_ids(schema, &ToolIds::of_state(schema, &before), &ToolIds::of_state(schema, &after));
             assert_eq!(diff.to_json(), step["diff"], "step {index}: the comparison");
         }
     }
-    let described = batch::describe(&replica);
+    let described = batch::describe(&kdm_state);
     assert_eq!(described["rootId"], fixture["describe"]["rootId"]);
     for (ty, tool) in fixture["describe"]["toolIds"].as_object().unwrap() {
         assert_eq!(described["types"][ty]["toolId"], *tool, "{ty}");
@@ -93,18 +93,18 @@ fn a_schema_without_tool_ids_answers_object_ids() {
     for ty in ["Frame", "Cell", "Pin", "Flag"] {
         schema["types"][ty].as_object_mut().unwrap().remove("toolId");
     }
-    let mut replica = replica_of(&schema);
+    let mut kdm_state = kdm_state_of(&schema);
     let request = json!({ "ops": [
         { "op": "create", "type": "Doc", "id": "doc" },
         { "op": "create", "type": "Frame", "id": "f1", "in": "doc.frames", "ref": "$f1" }
     ], "load": [{ "target": "root" }] });
-    let answer = batch::run(&mut Numbering(&mut replica), &request).unwrap();
+    let answer = batch::run(&mut Numbering(&mut kdm_state), &request).unwrap();
     assert_eq!(answer["results"], json!(["doc", "f1"]));
     assert_eq!(answer["refs"], json!({ "$f1": "f1" }));
     assert_eq!(answer["loaded"][0]["fields"]["frames"], json!(["f1"]));
-    let gone = batch::run(&mut Numbering(&mut replica), &json!({ "ops": [{ "op": "delete", "target": "frame:9" }] })).unwrap_err();
+    let gone = batch::run(&mut Numbering(&mut kdm_state), &json!({ "ops": [{ "op": "delete", "target": "frame:9" }] })).unwrap_err();
     assert_eq!(gone.message, "object `frame:9` not found", "the KDM's own message, as before");
-    assert!(!ToolIds::of_replica(&replica).is_active());
+    assert!(!ToolIds::of_kdm_state(&kdm_state).is_active());
 }
 
 /// An agent's reply names objects by their tool ids only where it refers to them (film: the
@@ -118,8 +118,8 @@ fn a_reply_shows_references_by_tool_id_and_leaves_member_names_and_words_alone()
         "Project":{"toolId":{"field":"key","prefix":"project:"},"fields":{"key":{"kind":"string","readOnly":true,"optional":true},"clips":{"kind":"list","of":"Clip"}}},
         "Clip":{"toolId":{"field":"key","prefix":"clip:"},"fields":{"key":{"kind":"integer","readOnly":true,"optional":true}}}
     }});
-    let mut replica = Replica::create(Arc::new(Schema::parse(&schema.to_string()).unwrap()), DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
-    let clip = replica
+    let mut kdm_state = KdmState::create(Arc::new(Schema::parse(&schema.to_string()).unwrap()), DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
+    let clip = kdm_state
         .transact(&Origin::system("open"), |tx| {
             let project =
                 tx.create_with_id("Project", &kition_kdm::ObjectId::from_string("project"), json!({"key":"main"}).as_object().unwrap().clone())?;
@@ -139,7 +139,7 @@ fn a_reply_shows_references_by_tool_id_and_leaves_member_names_and_words_alone()
         "literal": format!("text {clip}"),
     });
     assert_eq!(
-        ToolIds::show_reply(&replica, &reply),
+        ToolIds::show_reply(&kdm_state, &reply),
         json!({
             "project": { "id": "project:main" },
             "note": "project",

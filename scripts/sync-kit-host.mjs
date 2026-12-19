@@ -20,23 +20,13 @@ import { execFileSync } from 'node:child_process'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk with the 0.2.0 kits' manifests (crates/kition-kits/tests/fixtures/kits/): its Rust
-// sources and protocol schemas are those of bef6e5c, which @kitionstage/sdk@0.2.0-stage.23 was built
-// from, but for one test of kition-kit that now builds on Windows.
-const revision = '8f430056b1e5d378ca5fa214493907824d5500a8'
-// Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision
-// (whose kition-kits needs crates this script does not copy yet, such as kition-office-core). Each
-// patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
+// kition-sdk at the document-data work's phases 3 and 4A (KDM state names, the document store's
+// `.kition/data/<fileId>/` with the headless drafts in it).
+const revision = '0fc03b161445b0847918eeca3b9e93385edad12a'
+// Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
+// Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.
-const backports = [
-  // KitManager::with_editors: a kit without its headless executable offers its editor's tools.
-  '95448eaa-editor-only-kit-tools.patch',
-  // An open editor without change history runs a write's `basis` unchecked (guardUnavailable),
-  // and a run there takes the context its ids give (`on`, a `target` the ids' part names).
-  'fa572296-editor-basis-and-run-context.patch',
-  // KitManager::with_opener: a closed file's refusal names the host's own opener (`show_document`).
-  'd0212ac1-closed-file-names-the-opener.patch',
-]
+const backports = []
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
@@ -172,11 +162,13 @@ ${dependencies}`
   },
 })
 // The Kit Process Protocol's host side and the kits' MCP server (crates/kition-kit-process-protocol,
-// kition-kit-host, kition-kit-mock, kition-kits, with kition-kits-mcp), and the kit side the mock
-// kit is built on (kition-kit): their sources, tests, and fixtures, unchanged but for the schemas'
+// kition-kit-host, kition-kit-mock, kition-kits, with kition-kits-mcp), the kit side the mock
+// kit is built on (kition-kit), and what kition-kits builds on: the workspace's document data
+// (kition-document-store, `.kition/data/`) and the shared value types (kition-office-core): their
+// sources, tests, and fixtures, unchanged but for the schemas'
 // place (kition-sdk `schemas/`, here `contracts/kit/`), with manifests written here. Kition serves
 // them over HTTP in crates/kition-kits-http.
-const rustKitCrates = ['crates/kition-kit', 'crates/kition-kit-process-protocol', 'crates/kition-kit-host', 'crates/kition-kit-mock', 'crates/kition-kits']
+const rustKitCrates = ['crates/kition-kit', 'crates/kition-kit-process-protocol', 'crates/kition-kit-host', 'crates/kition-kit-mock', 'crates/kition-kits', 'crates/kition-document-store', 'crates/kition-office-core']
 const schemaPlace = (text) =>
   text
     .replaceAll('../../../cases/regressions/issue-live-plan-state/steps.json', 'fixtures/live-plan-state.json')
@@ -227,8 +219,9 @@ const kitionOwned = new Set([
 // kition-kit, which the mock kit is built on, is carried for its sources alone: its tests and
 // examples, like kition-kdm's cross_language.rs, expect serde_json's sorted maps, which this
 // workspace does not have (`preserve_order`), so kition-sdk runs them and the manifest written here
-// runs no test of its library.
-const sourcesOnly = new Set(['crates/kition-kit'])
+// runs no test of its library. kition-office-core, which kition-kits needs for its shared value
+// types alone, is carried the same way: kition-sdk runs its tests and examples.
+const sourcesOnly = new Set(['crates/kition-kit', 'crates/kition-office-core'])
 const rustKitDirs = []
 for (const crate of rustKitCrates) {
   const relatives = walk(path.join(sdk, crate)).filter((relative) => !rustSkipped.has(`${crate}/${relative}`) && (!sourcesOnly.has(crate) || relative === 'Cargo.toml' || relative.startsWith('src/')))

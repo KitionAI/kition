@@ -7,7 +7,8 @@
 //! order. Each comment is an object of the reserved type `Comment`: who wrote it (`author`, a
 //! principal id; a file's own author name for comments imported from a file), their display name
 //! when it was written, the text, and when (`created`, ISO 8601 UTC; left out when the time is
-//! not known, as for a comment a file gives without a date, never `""`).
+//! not known, as for a comment a file gives without a date, never `""`), and the people its text
+//! mentions (`mentions`, a [`CommentMention`] list, optional).
 //!
 //! Comments live beside the content, never inside it: a thread points at its objects, and nothing
 //! in the content points back. So a principal that may only comment (the `commenter` role of the
@@ -17,7 +18,9 @@
 //! A kit that keeps comments declares both types in its schema as [`COMMENT_THREAD_TYPE_JSON`] (or
 //! [`COMMENT_THREAD_TYPE_DESCRIBED_JSON`], whose `anchor` is typed `kdm.CommentAnchor`) and
 //! [`COMMENT_TYPE_JSON`] (it MAY add optional register fields of its own, such as an author's
-//! initials a file format keeps).
+//! initials a file format keeps). A kit that keeps mentions adds the field `mentions` to `Comment`
+//! as [`COMMENT_MENTIONS_FIELD_JSON`], typed as the shared type `kdm.CommentMentions`, and writes
+//! them with [`set_mentions`].
 //!
 //! Both types declare direct raw batches: field replacements hold the written field, list edits
 //! hold their insertion/removal place, and deletion holds the object's identity. No kit command name
@@ -26,7 +29,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{KdmError, ObjectId, Replica, Result, Tx};
+use crate::{KdmError, KdmState, ObjectId, Result, Tx};
 
 /// The reserved type name of comment threads.
 pub const COMMENT_THREAD_TYPE: &str = "CommentThread";
@@ -44,8 +47,26 @@ pub const COMMENT_THREAD_TYPE_JSON: &str = r#"{ "fields": { "anchor": { "kind": 
 /// { "node": { "kind": "integer", "optional": true } } }`).
 pub const COMMENT_THREAD_TYPE_DESCRIBED_JSON: &str = r#"{ "fields": { "anchor": { "kind": "json", "type": "kdm.CommentAnchor" }, "resolved": { "kind": "boolean", "optional": true }, "comments": { "kind": "list", "of": "Comment" } }, "batchOps": { "*": { "direct": true } } }"#;
 
+/// The `toolId` of `CommentThread` in a kit whose comment commands are the shared ones
+/// (`kition_kit::comments`), which name a thread `thread:<its object id>`: with it the object model,
+/// receipts, premises and queries name the thread as the commands do (rule OM9). A kit adds it to
+/// the type as `"toolId"`; a kit with comment commands of its own, which name threads by their
+/// object ids, adds it when it moves to the shared ones.
+pub const COMMENT_THREAD_TOOL_ID_JSON: &str = r#"{ "field": "$id", "prefix": "thread:" }"#;
+
+/// The `toolId` of `Comment` beside [`COMMENT_THREAD_TOOL_ID_JSON`]: `comment:<its object id>`.
+pub const COMMENT_TOOL_ID_JSON: &str = r#"{ "field": "$id", "prefix": "comment:" }"#;
+
 /// The `Comment` type's definition, as a kit adds it to its `model/schema.json` `types`.
 pub const COMMENT_TYPE_JSON: &str = r#"{ "fields": { "author": { "kind": "string" }, "name": { "kind": "string", "optional": true }, "body": { "kind": "text" }, "created": { "kind": "string", "optional": true } }, "batchOps": { "*": { "direct": true } } }"#;
+
+/// The `mentions` field of `Comment`, as a kit that keeps mentions adds it to the type's `fields`
+/// beside [`COMMENT_TYPE_JSON`]'s: the people the comment's text mentions, the shared type
+/// `kdm.CommentMentions` ([`CommentMention`]). Optional: a comment without mentions leaves it out.
+pub const COMMENT_MENTIONS_FIELD_JSON: &str = r#"{ "kind": "json", "type": "kdm.CommentMentions", "optional": true }"#;
+
+/// The name of the shared type of a comment's mentions.
+pub const COMMENT_MENTIONS_TYPE: &str = "kdm.CommentMentions";
 
 /// Whether `ty` is one of the comment types: the only types a commenter's change may touch.
 pub fn is_comment_type(ty: &str) -> bool {
@@ -59,7 +80,11 @@ pub fn is_comment_type(ty: &str) -> bool {
 /// point in document units relative to the object or the page, `page` the page, slide, sheet or
 /// artboard, `quote` the text the range held then (so an editor finds it again after edits around
 /// it, and shows the thread when the anchor is gone), and `label` a short name of the place
-/// ("B4", "Slide 3"). An anchor names `ids`, a `page`, or both ([`CommentAnchor::names_a_place`]).
+/// ("B4", "Slide 3"). Three members say more of the place where a kit has it: `area` a rectangle
+/// in the units of `point` (a selection's bounds in an image), `time` a time on the composition's
+/// or sequence's time, in ticks, and `node` a node of the kit's own tree by its number, when no
+/// object of the KDM state stands for it (a design's layer). An anchor names `ids`, a `page`, or
+/// both ([`CommentAnchor::names_a_place`]).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct CommentAnchor {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -71,11 +96,17 @@ pub struct CommentAnchor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub point: Option<AnchorPoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area: Option<AnchorArea>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quote: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub time: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<u64>,
 }
 
 impl CommentAnchor {
@@ -98,9 +129,21 @@ impl CommentAnchor {
                     "description": "A point in document units, relative to the object or the page.",
                     "members": { "x": { "kind": "number" }, "y": { "kind": "number" } }
                 },
+                "area": {
+                    "optional": true,
+                    "description": "A rectangle the thread is about (a selection's bounds), in the units of `point` and relative to the same object or page: its left, its top, its width and its height.",
+                    "members": {
+                        "x": { "kind": "number" },
+                        "y": { "kind": "number" },
+                        "width": { "kind": "number", "minimum": 0 },
+                        "height": { "kind": "number", "minimum": 0 }
+                    }
+                },
                 "page": text("The page, slide, sheet or artboard, by id."),
                 "quote": text("The text the range held when the thread was made."),
-                "label": text("A short name of the place (`B4`, `Slide 3`).")
+                "label": text("A short name of the place (`B4`, `Slide 3`)."),
+                "time": { "type": "kdm.Tick", "optional": true, "description": "The time the thread is about (a frame), on the composition's or sequence's time." },
+                "node": { "kind": "integer", "minimum": 0, "optional": true, "description": "The node of the kit's own document tree the thread is on, by its number, when no object of the KDM state stands for it (a design's layer)." }
             }
         })
     }
@@ -123,11 +166,88 @@ pub struct AnchorRange {
     pub end: u64,
 }
 
+/// A rectangle in the units of [`AnchorPoint`], relative to the same object or page: its left,
+/// top, width and height.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct AnchorArea {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
 /// A point in document units, relative to the anchor's object or its page.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct AnchorPoint {
     pub x: f64,
     pub y: f64,
+}
+
+/// A person a comment's text mentions, and where (`KitCommon` CM-C11): their id as the host names
+/// people (`people.mention`), the name shown when the comment was written, and the `@Name` it
+/// covers in the comment's `body`, from `start` for `length`, both in UTF-16 code units (JavaScript
+/// string indices, as an `.xlsx` mention's `startIndex` and `length`). The body holds the text; a
+/// mention only points into it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CommentMention {
+    pub person: String,
+    pub name: String,
+    pub start: u64,
+    pub length: u64,
+}
+
+impl CommentMention {
+    /// The definition of `kdm.CommentMentions` (`KitModel` M23, M31): a list of mentions, in the
+    /// description language a schema's members use ([`crate::conformance`]).
+    pub fn definition() -> Value {
+        serde_json::json!({
+            "description": "The people a comment's text mentions (KitModel M23, KitCommon CM-C11), in the order they appear in its body: each one's id, the name shown, and the `@Name` it covers in the body, in UTF-16 code units. The body holds the text; a mention only points into it.",
+            "items": {
+                "members": {
+                    "person": { "kind": "string", "description": "The person's id, as the host names people (`people.mention`)." },
+                    "name": { "kind": "string", "description": "The person's display name when the comment was written." },
+                    "start": { "kind": "integer", "minimum": 0, "description": "Where the mention starts in the body, in UTF-16 code units." },
+                    "length": { "kind": "integer", "minimum": 1, "description": "How many UTF-16 code units of the body it covers." }
+                }
+            }
+        })
+    }
+
+    /// Why `mentions` cannot be the mentions of `body`, or `None`: each names a person, covers at
+    /// least one unit of the body and lies inside it, starts and ends between characters (not
+    /// inside a surrogate pair), and covers no other.
+    pub fn problem(body: &str, mentions: &[CommentMention]) -> Option<String> {
+        let mut bounds = vec![0_u64];
+        let mut at = 0_u64;
+        for c in body.chars() {
+            at += c.len_utf16() as u64;
+            bounds.push(at);
+        }
+        let mut sorted: Vec<&CommentMention> = mentions.iter().collect();
+        sorted.sort_by_key(|mention| mention.start);
+        let mut end = 0_u64;
+        for mention in sorted {
+            let label = format!("the mention of {:?} at {}", mention.person, mention.start);
+            if mention.person.trim().is_empty() {
+                return Some(format!("{label} names no person"));
+            }
+            if mention.length == 0 {
+                return Some(format!("{label} covers nothing: `length` is at least 1"));
+            }
+            let stop = mention.start.saturating_add(mention.length);
+            if stop > at {
+                return Some(format!("{label} ends at {stop}, past the body's {at} UTF-16 units"));
+            }
+            if bounds.binary_search(&mention.start).is_err() || bounds.binary_search(&stop).is_err() {
+                return Some(format!("{label} starts or ends inside a character"));
+            }
+            if mention.start < end {
+                return Some(format!("{label} covers another mention"));
+            }
+            end = stop;
+        }
+        None
+    }
 }
 
 /// A comment to write: who, their display name, the text, and when (ISO 8601 UTC; `None` when
@@ -149,6 +269,9 @@ pub struct Comment {
     pub body: String,
     /// When it was written (ISO 8601 UTC), `None` when the time is not known.
     pub created: Option<String>,
+    /// The people its text mentions, in the order they appear; empty when it mentions nobody or
+    /// the kit keeps no mentions.
+    pub mentions: Vec<CommentMention>,
 }
 
 /// One thread as read back: its comments in order (the first one opened it).
@@ -227,6 +350,27 @@ pub fn reply(tx: &mut Tx<'_>, thread: &ObjectId, comment: &NewComment) -> Result
     Ok(id)
 }
 
+/// Sets the people `comment`'s text mentions ([`CommentMention`]), checked against its body as it
+/// is in the transaction: write the body first. An empty list leaves the field out. Fails for a
+/// schema whose `Comment` has no `mentions` field ([`COMMENT_MENTIONS_FIELD_JSON`]), for an object
+/// that is not a comment, and for mentions that do not fit the body ([`CommentMention::problem`]).
+pub fn set_mentions(tx: &mut Tx<'_>, comment: &ObjectId, mentions: &[CommentMention]) -> Result<()> {
+    let ty = tx.object_type(comment)?;
+    if ty != COMMENT_TYPE {
+        return Err(KdmError::InvalidValue { ty, field: "mentions".into(), reason: format!("{comment} is not a {COMMENT_TYPE}") });
+    }
+    let invalid = |reason: String| KdmError::InvalidValue { ty: COMMENT_TYPE.into(), field: "mentions".into(), reason };
+    if let Some(problem) = CommentMention::problem(&tx.text(comment, "body")?, mentions) {
+        return Err(invalid(problem));
+    }
+    if mentions.is_empty() {
+        return if tx.get(comment, "mentions")?.is_null() { Ok(()) } else { tx.set(comment, "mentions", Value::Null) };
+    }
+    let mut sorted = mentions.to_vec();
+    sorted.sort_by_key(|mention| mention.start);
+    tx.set(comment, "mentions", serde_json::to_value(sorted).map_err(|error| invalid(error.to_string()))?)
+}
+
 /// Resolves `thread` (or opens it again).
 pub fn set_resolved(tx: &mut Tx<'_>, thread: &ObjectId, resolved: bool) -> Result<()> {
     thread_of(tx, thread)?;
@@ -257,36 +401,43 @@ pub fn delete_thread(tx: &mut Tx<'_>, thread: &ObjectId) -> Result<()> {
     tx.delete(thread)
 }
 
-fn read_comment(replica: &Replica, id: &ObjectId) -> Result<Comment> {
-    let text = |field: &str| replica.get(id, field).map(|value| value.as_str().map(str::to_owned));
+fn read_comment(kdm_state: &KdmState, id: &ObjectId) -> Result<Comment> {
+    let text = |field: &str| kdm_state.get(id, field).map(|value| value.as_str().map(str::to_owned));
     Ok(Comment {
         id: id.clone(),
         author: text("author")?.unwrap_or_default(),
         name: text("name").ok().flatten(),
-        body: replica.text(id, "body")?,
+        body: kdm_state.text(id, "body")?,
         created: text("created")?,
+        // Read only where the schema declares them; a malformed value reads as none.
+        mentions: kdm_state
+            .get(id, "mentions")
+            .ok()
+            .filter(|value| !value.is_null())
+            .and_then(|value| serde_json::from_value(value).ok())
+            .unwrap_or_default(),
     })
 }
 
 /// The document's comment threads, oldest first (by their first comment's `created`, a thread
 /// whose first comment has no time first, then id), with their live comments in order. Empty for a schema without the comment types.
-pub fn threads(replica: &Replica) -> Result<Vec<CommentThread>> {
-    let types = &replica.schema().types;
+pub fn threads(kdm_state: &KdmState) -> Result<Vec<CommentThread>> {
+    let types = &kdm_state.schema().types;
     if !types.contains_key(COMMENT_THREAD_TYPE) || !types.contains_key(COMMENT_TYPE) {
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
-    for id in replica.objects_of_type(COMMENT_THREAD_TYPE) {
+    for id in kdm_state.objects_of_type(COMMENT_THREAD_TYPE) {
         let mut comments = Vec::new();
-        for comment in replica.list(&id, "comments")? {
-            // A comment a concurrent delete removed while another replica replied stays listed
+        for comment in kdm_state.list(&id, "comments")? {
+            // A comment a concurrent delete removed while another KDM state replied stays listed
             // but gone: skip it.
-            if replica.exists(&comment) && replica.object_type(&comment)? == COMMENT_TYPE {
-                comments.push(read_comment(replica, &comment)?);
+            if kdm_state.exists(&comment) && kdm_state.object_type(&comment)? == COMMENT_TYPE {
+                comments.push(read_comment(kdm_state, &comment)?);
             }
         }
-        let resolved = replica.get(&id, "resolved").ok().and_then(|value| value.as_bool()).unwrap_or(false);
-        out.push(CommentThread { id: id.clone(), anchor: replica.get(&id, "anchor")?, resolved, comments });
+        let resolved = kdm_state.get(&id, "resolved").ok().and_then(|value| value.as_bool()).unwrap_or(false);
+        out.push(CommentThread { id: id.clone(), anchor: kdm_state.get(&id, "anchor")?, resolved, comments });
     }
     let opened = |thread: &CommentThread| thread.comments.first().and_then(|comment| comment.created.clone());
     out.sort_by(|a, b| opened(a).cmp(&opened(b)).then_with(|| a.id.as_str().cmp(b.id.as_str())));
@@ -308,13 +459,46 @@ mod tests {
         Arc::new(Schema::parse(&text).unwrap())
     }
 
+    /// With the shared tool ids, a thread is `thread:<id>` and a comment `comment:<id>` wherever the
+    /// object model names them for a tool: in a receipt, and as a target it resolves.
+    #[test]
+    fn the_shared_tool_ids_name_a_thread_and_a_comment_by_their_own_ids() {
+        let with_ids = |ty: &str, tool: &str| {
+            let mut def: serde_json::Value = serde_json::from_str(ty).unwrap();
+            def["toolId"] = serde_json::from_str(tool).unwrap();
+            def.to_string()
+        };
+        let text = format!(
+            r#"{{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": {{ "Doc": {{ "fields": {{ "body": {{ "kind": "text" }} }} }}, "CommentThread": {}, "Comment": {} }} }}"#,
+            with_ids(COMMENT_THREAD_TYPE_JSON, COMMENT_THREAD_TOOL_ID_JSON),
+            with_ids(COMMENT_TYPE_JSON, COMMENT_TOOL_ID_JSON)
+        );
+        let shared = Arc::new(Schema::parse(&text).unwrap());
+        let mut doc = KdmState::create(shared, DocId::new(), ActorId::random()).unwrap();
+        let before = doc.version();
+        let anchor = CommentAnchor::object(&ObjectId::from_string("root"));
+        let (thread, first) =
+            doc.transact(&Origin::person("alice"), |tx| add_thread(tx, &anchor, &said("alice", "Why?", "2026-12-11T10:00:00Z"))).unwrap();
+        let names = crate::tool_ids::ToolIds::of_kdm_state(&doc);
+        assert_eq!(names.tool_id(&thread), Some(format!("thread:{thread}").as_str()));
+        assert_eq!(names.tool_id(&first), Some(format!("comment:{first}").as_str()));
+        assert_eq!(names.resolve(&format!("comment:{first}"), |id| doc.exists(id)).ok(), Some(first.clone()));
+        let receipt = doc.changes_since(&before).unwrap().to_recorded_json(doc.schema()).to_string();
+        assert!(receipt.contains(&format!("\"thread:{thread}\"")) && receipt.contains(&format!("\"comment:{first}\"")), "{receipt}");
+        // Without them (a kit with comment commands of its own), the object ids, as before.
+        assert_eq!(
+            crate::tool_ids::ToolIds::of_kdm_state(&KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap()).tool_id(&thread),
+            None
+        );
+    }
+
     fn said(author: &str, body: &str, created: &str) -> NewComment {
         NewComment { author: author.into(), name: Some(author.to_uppercase()), body: body.into(), created: Some(created.into()) }
     }
 
     #[test]
     fn threads_open_reply_resolve_and_read_back() {
-        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
         let object = ObjectId::from_string("root");
         let anchor = CommentAnchor {
             range: Some(AnchorRange { start: 2, end: 5 }),
@@ -350,7 +534,7 @@ mod tests {
 
     #[test]
     fn threads_sort_by_when_they_opened_and_other_types_are_refused() {
-        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
         let object = ObjectId::from_string("root");
         let (late, _) = doc
             .transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "late", "2026-10-19T11:00:00Z")))
@@ -370,15 +554,15 @@ mod tests {
         let schema = Arc::new(
             Schema::parse(r#"{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": { "Doc": { "fields": {} } } }"#).unwrap(),
         );
-        let mut replica = Replica::create(schema, DocId::new(), ActorId::random()).unwrap();
-        assert!(threads(&replica).unwrap().is_empty());
+        let mut kdm_state = KdmState::create(schema, DocId::new(), ActorId::random()).unwrap();
+        assert!(threads(&kdm_state).unwrap().is_empty());
         let object = ObjectId::from_string("root");
-        assert!(replica.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "x", "t"))).is_err());
+        assert!(kdm_state.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "x", "t"))).is_err());
     }
 
     #[test]
     fn an_anchor_is_one_structure_and_names_a_place() {
-        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
         let pinned = CommentAnchor {
             page: Some("artboard-2".into()),
             point: Some(AnchorPoint { x: 12.5, y: 40.5 }),
@@ -395,11 +579,122 @@ mod tests {
         assert_eq!(stored.anchor(), None);
     }
 
+    /// `area` (photo), `time` (motion) and `node` (design) are members of the one anchor
+    /// (comments-by-hand-1216 D11): stored and read back as they are, and held to their
+    /// description by the conformance check.
+    #[test]
+    fn an_anchor_keeps_its_area_time_and_node() {
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let anchor = CommentAnchor {
+            page: Some("image".into()),
+            area: Some(AnchorArea { x: 10.0, y: 20.0, width: 30.5, height: 40.0 }),
+            time: Some(254_016_000_000),
+            node: Some(7),
+            ..CommentAnchor::default()
+        };
+        doc.transact(&Origin::person("a"), |tx| add_thread(tx, &anchor, &said("a", "here", "2026-12-16T09:00:00Z"))).unwrap();
+        let found = threads(&doc).unwrap();
+        assert_eq!(
+            found[0].anchor,
+            serde_json::json!({ "page": "image", "area": { "x": 10, "y": 20, "width": 30.5, "height": 40 }, "time": 254_016_000_000_i64, "node": 7 })
+        );
+        assert_eq!(found[0].anchor(), Some(anchor));
+        let definition = CommentAnchor::definition();
+        assert_eq!(definition["members"]["time"]["type"], "kdm.Tick");
+        assert_eq!(definition["members"]["node"]["kind"], "integer");
+        assert_eq!(definition["members"]["area"]["members"]["width"]["kind"], "number");
+        let types = serde_json::from_value(Value::Object(crate::conformance::kdm_type_definitions())).unwrap();
+        let shared = crate::conformance::SharedTypes::new(types).unwrap();
+        assert_eq!(shared.check_type("kdm.CommentAnchor", &found[0].anchor), Vec::new());
+        assert!(
+            !shared.check_type("kdm.CommentAnchor", &serde_json::json!({ "page": "p", "area": { "x": 1, "y": 2 } })).is_empty(),
+            "an area has its size"
+        );
+        assert!(!shared.check_type("kdm.CommentAnchor", &serde_json::json!({ "page": "p", "time": 1.5 })).is_empty(), "a time is in ticks");
+    }
+
+    fn with_mentions() -> Arc<Schema> {
+        let mut comment: Value = serde_json::from_str(COMMENT_TYPE_JSON).unwrap();
+        comment["fields"]["mentions"] = serde_json::from_str(COMMENT_MENTIONS_FIELD_JSON).unwrap();
+        let text = format!(
+            r#"{{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": {{ "Doc": {{ "fields": {{ "body": {{ "kind": "text" }} }} }}, "CommentThread": {COMMENT_THREAD_TYPE_DESCRIBED_JSON}, "Comment": {comment} }} }}"#
+        );
+        Arc::new(Schema::parse(&text).unwrap())
+    }
+
+    fn mention(person: &str, start: u64, length: u64) -> CommentMention {
+        CommentMention { person: person.into(), name: person.to_uppercase(), start, length }
+    }
+
+    /// KitModel M23, CM-C11: a comment keeps the people its text mentions and where, in UTF-16
+    /// units of its body, in a kit whose `Comment` declares `mentions`; they read back in order,
+    /// an empty list leaves the field out, and a schema without the field keeps none.
+    #[test]
+    fn a_comment_keeps_its_mentions_where_the_schema_declares_them() {
+        let mut doc = KdmState::create(with_mentions(), DocId::new(), ActorId::random()).unwrap();
+        let object = ObjectId::from_string("root");
+        // "😀" is two UTF-16 units: "@Bo" starts at 3, "@Ann" at 10.
+        let body = "😀 @Bo and @Ann, look";
+        let mentions = vec![mention("u:ann", 10, 4), mention("u:bo", 3, 3)];
+        let (_, first) = doc
+            .transact(&Origin::person("alice"), |tx| {
+                let (thread, first) = add_thread(tx, &CommentAnchor::object(&object), &said("alice", body, "2026-12-15T09:00:00Z"))?;
+                set_mentions(tx, &first, &mentions)?;
+                Ok((thread, first))
+            })
+            .unwrap();
+        let read = &threads(&doc).unwrap()[0].comments[0];
+        assert_eq!(read.mentions, vec![mention("u:bo", 3, 3), mention("u:ann", 10, 4)]);
+        assert_eq!(
+            doc.get(&first, "mentions").unwrap(),
+            serde_json::json!([
+                { "person": "u:bo", "name": "U:BO", "start": 3, "length": 3 },
+                { "person": "u:ann", "name": "U:ANN", "start": 10, "length": 4 }
+            ])
+        );
+        doc.transact(&Origin::person("alice"), |tx| set_mentions(tx, &first, &[])).unwrap();
+        assert!(threads(&doc).unwrap()[0].comments[0].mentions.is_empty());
+        assert_eq!(doc.get(&first, "mentions").unwrap(), Value::Null);
+
+        // Without the field: none read, and none written.
+        let mut plain = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let (_, comment) =
+            plain.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "@Bo", "t"))).unwrap();
+        assert!(threads(&plain).unwrap()[0].comments[0].mentions.is_empty());
+        assert!(plain.transact(&Origin::person("a"), |tx| set_mentions(tx, &comment, &[mention("u:bo", 0, 3)])).is_err());
+    }
+
+    /// Mentions fit their body: a person, at least one unit, inside the body, between characters,
+    /// none over another; a thread is not a comment.
+    #[test]
+    fn mentions_that_do_not_fit_the_body_are_refused() {
+        let body = "😀 @Bo";
+        assert_eq!(CommentMention::problem(body, &[mention("u:bo", 3, 3)]), None);
+        assert_eq!(CommentMention::problem(body, &[]), None);
+        for (bad, says) in [
+            (vec![mention(" ", 3, 3)], "names no person"),
+            (vec![mention("u:bo", 3, 0)], "covers nothing"),
+            (vec![mention("u:bo", 3, 4)], "past the body's 6 UTF-16 units"),
+            (vec![mention("u:bo", 1, 2)], "inside a character"),
+            (vec![mention("u:bo", 3, 3), mention("u:ann", 4, 1)], "covers another mention"),
+        ] {
+            let problem = CommentMention::problem(body, &bad).unwrap_or_default();
+            assert!(problem.contains(says), "{problem}");
+        }
+        let mut doc = KdmState::create(with_mentions(), DocId::new(), ActorId::random()).unwrap();
+        let object = ObjectId::from_string("root");
+        let (thread, comment) =
+            doc.transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", body, "t"))).unwrap();
+        assert!(doc.transact(&Origin::person("a"), |tx| set_mentions(tx, &comment, &[mention("u:bo", 3, 9)])).is_err());
+        assert!(doc.transact(&Origin::person("a"), |tx| set_mentions(tx, &thread, &[])).is_err());
+        assert!(threads(&doc).unwrap()[0].comments[0].mentions.is_empty());
+    }
+
     /// A comment whose time is not known (one a file gives without a date) has no `created`: the
     /// field is left out, not written `""`, and reads back as `None`; its thread sorts first.
     #[test]
     fn a_comment_without_a_time_has_no_created() {
-        let mut doc = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+        let mut doc = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
         let object = ObjectId::from_string("root");
         let (dated, _) = doc
             .transact(&Origin::person("a"), |tx| add_thread(tx, &CommentAnchor::object(&object), &said("a", "dated", "2026-10-19T09:00:00Z")))

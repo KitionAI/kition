@@ -34,7 +34,7 @@ pub enum MergeAt {
     Item(ObjectId),
 }
 
-/// One collision that refuses a draft's merge ([`crate::Replica::merge_conflicts`]): the rule of
+/// One collision that refuses a draft's merge ([`crate::KdmState::merge_conflicts`]): the rule of
 /// data model 6.6 it breaks, the object, the field and the key or item, and what both sides did.
 /// Its text (`Display`) is how a refused merge names it: `<object>.<field>["<key>"] (<reason>;
 /// rule <rule>)`.
@@ -263,7 +263,7 @@ pub(crate) fn plan(theirs: Vec<Op>, ours: &[Op], before: &Store, now: &Store) ->
     let doc = Side::of(ours);
     let mut conflicts = Vec::new();
     // D8: objects both created. The same creation (one id made with one type and the same
-    // fields, in no tree) is the same change, as two replicas that derive an object's id from
+    // fields, in no tree) is the same change, as two KDM states that derive an object's id from
     // its place make it: the draft's creation does nothing, and its later writes to the object
     // merge as writes to an object both sides had, from the object as made (rules D3 to D7).
     // Different creations collide.

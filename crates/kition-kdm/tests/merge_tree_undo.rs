@@ -18,7 +18,7 @@ mod common;
 use std::collections::{BTreeMap, BTreeSet};
 
 use common::{fields, person, schema};
-use kition_kdm::{ActorId, DocId, DraftMerge, NodeRef, ObjectId, Origin, Replica, Tx, UndoScope};
+use kition_kdm::{ActorId, DocId, DraftMerge, KdmState, NodeRef, ObjectId, Origin, Tx, UndoScope};
 use serde_json::json;
 
 fn actor(n: u64) -> ActorId {
@@ -32,8 +32,8 @@ fn agent() -> Origin {
 /// A page whose outline holds one shape per entry of `parents`, each under the shape at that
 /// index (`None`: a root), made without an undo step. A shape's `x` is its place among its
 /// siblings, as the repair numbers it.
-fn outline(parents: &[Option<usize>]) -> (Replica, ObjectId, Vec<ObjectId>) {
-    let (replica, (page, shapes)) = Replica::create_with(schema(), DocId::new(), actor(1), &Origin::system("import"), |tx| {
+fn outline(parents: &[Option<usize>]) -> (KdmState, ObjectId, Vec<ObjectId>) {
+    let (kdm_state, (page, shapes)) = KdmState::create_with(schema(), DocId::new(), actor(1), &Origin::system("import"), |tx| {
         let page = tx.create("Page", fields(json!({ "title": "Outline" })))?;
         let mut shapes = Vec::new();
         let mut nodes: Vec<NodeRef> = Vec::new();
@@ -49,7 +49,7 @@ fn outline(parents: &[Option<usize>]) -> (Replica, ObjectId, Vec<ObjectId>) {
         Ok((page, shapes))
     })
     .expect("outline");
-    (replica, page, shapes)
+    (kdm_state, page, shapes)
 }
 
 /// The kit's repair: each shape's `x` is its place among its siblings.
@@ -66,17 +66,17 @@ fn renumber(tx: &mut Tx<'_>, page: &ObjectId) -> kition_kdm::Result<()> {
     Ok(())
 }
 
-fn node(replica: &Replica, page: &ObjectId, object: &ObjectId) -> NodeRef {
-    replica.tree(page, "outline").expect("tree").into_iter().find(|entry| &entry.object == object).map(|entry| entry.node).expect("a node")
+fn node(kdm_state: &KdmState, page: &ObjectId, object: &ObjectId) -> NodeRef {
+    kdm_state.tree(page, "outline").expect("tree").into_iter().find(|entry| &entry.object == object).map(|entry| entry.node).expect("a node")
 }
 
-fn hash(replica: &Replica) -> String {
-    replica.state_hash().expect("state hash")
+fn hash(kdm_state: &KdmState) -> String {
+    kdm_state.state_hash().expect("state hash")
 }
 
 /// Merges `draft`'s changes since `base` into `live` as the agent's, with the renumbering repair
 /// when `repaired`.
-fn merge(live: &mut Replica, draft: &Replica, base: &kition_kdm::Version, page: &ObjectId, repaired: bool) -> DraftMerge {
+fn merge(live: &mut KdmState, draft: &KdmState, base: &kition_kdm::Version, page: &ObjectId, repaired: bool) -> DraftMerge {
     let changes = draft.export_changes(base).expect("export");
     assert_eq!(live.merge_conflicts(&changes).expect("conflicts"), Vec::new(), "no collision");
     if repaired {
@@ -90,7 +90,7 @@ fn merge(live: &mut Replica, draft: &Replica, base: &kition_kdm::Version, page: 
 /// draft's base, then after each of the person's steps since, none a step that changed nothing)
 /// and, when the merge changed something, the merge's step on top. Undo walks it down exactly,
 /// Redo back up exactly.
-fn undo_and_redo_all(live: &mut Replica, states: &[String], merged: &DraftMerge, label: &str) {
+fn undo_and_redo_all(live: &mut KdmState, states: &[String], merged: &DraftMerge, label: &str) {
     let after = hash(live);
     let before = states.last().expect("a state");
     if merged.scope.is_some() {
@@ -208,9 +208,9 @@ type Parents = BTreeMap<ObjectId, Option<ObjectId>>;
 type Children = BTreeMap<Option<ObjectId>, Vec<ObjectId>>;
 
 /// Each node's parent and each parent's children in order.
-fn shape_of(replica: &Replica, page: &ObjectId) -> (Parents, Children) {
+fn shape_of(kdm_state: &KdmState, page: &ObjectId) -> (Parents, Children) {
     let (mut parents, mut children) = (Parents::new(), Children::new());
-    for entry in replica.tree(page, "outline").expect("tree") {
+    for entry in kdm_state.tree(page, "outline").expect("tree") {
         let parent = entry.parent.map(|parent| parent.object().clone());
         children.entry(parent.clone()).or_default().push(entry.object.clone());
         parents.insert(entry.object, parent);
@@ -222,7 +222,7 @@ fn shape_of(replica: &Replica, page: &ObjectId) -> (Parents, Children) {
 /// at the roots; moves of its own nodes there; deletions of its own leaves (the object with its
 /// node). Answers the state hash after each step that changed something; a move that would change
 /// nothing (to where the node is, last) or make a cycle is not made.
-fn tree_edits(replica: &mut Replica, origin: &Origin, page: &ObjectId, shared: &[ObjectId], owned: &[ObjectId], rng: &mut Rng) -> Vec<String> {
+fn tree_edits(kdm_state: &mut KdmState, origin: &Origin, page: &ObjectId, shared: &[ObjectId], owned: &[ObjectId], rng: &mut Rng) -> Vec<String> {
     let mut owned: Vec<ObjectId> = owned.to_vec();
     let mut states = Vec::new();
     for _ in 0..1 + rng.below(6) {
@@ -230,11 +230,11 @@ fn tree_edits(replica: &mut Replica, origin: &Origin, page: &ObjectId, shared: &
         parents.extend(shared.iter().cloned().map(Some));
         parents.extend(owned.iter().cloned().map(Some));
         let parent = rng.pick(&parents).cloned().flatten();
-        let parent_node = parent.as_ref().map(|parent| node(replica, page, parent));
-        let (now_parents, children) = shape_of(replica, page);
+        let parent_node = parent.as_ref().map(|parent| node(kdm_state, page, parent));
+        let (now_parents, children) = shape_of(kdm_state, page);
         match rng.below(3) {
             0 => {
-                let new = replica
+                let new = kdm_state
                     .transact(origin, |tx| {
                         let new = tx.create("Shape", fields(json!({ "kind": "rect", "x": 0, "y": 1 })))?;
                         tx.tree_create(page, "outline", parent_node.as_ref(), &new)?;
@@ -249,20 +249,20 @@ fn tree_edits(replica: &mut Replica, origin: &Origin, page: &ObjectId, shared: &
                 if in_place {
                     continue;
                 }
-                let moved_node = node(replica, page, &moved);
+                let moved_node = node(kdm_state, page, &moved);
                 // A move under its own subtree is refused as a cycle and changes nothing.
-                if replica.transact(origin, |tx| tx.tree_move(page, "outline", &moved_node, parent_node.as_ref())).is_err() {
+                if kdm_state.transact(origin, |tx| tx.tree_move(page, "outline", &moved_node, parent_node.as_ref())).is_err() {
                     continue;
                 }
             }
             _ => {
                 let leaves: Vec<ObjectId> = owned.iter().filter(|held| !children.contains_key(&Some((*held).clone()))).cloned().collect();
                 let Some(leaf) = rng.pick(&leaves).cloned() else { continue };
-                replica.transact(origin, |tx| tx.delete(&leaf)).expect("delete");
+                kdm_state.transact(origin, |tx| tx.delete(&leaf)).expect("delete");
                 owned.retain(|held| *held != leaf);
             }
         }
-        states.push(hash(replica));
+        states.push(hash(kdm_state));
     }
     states
 }

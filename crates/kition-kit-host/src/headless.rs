@@ -68,6 +68,7 @@ impl HeadlessKit {
             locale: None,
             appearance: None,
             host_services,
+            features: Vec::new(),
         };
         // Kept as JSON, so `capabilities` holds every member the kit sent.
         let initialized = client.request(Initialize::NAME, serde_json::to_value(&params)?, Some(initialize_timeout)).await?;

@@ -586,6 +586,7 @@ impl Context<'_> {
                 Role::Host => self.files.services(),
                 Role::Agent => Vec::new(),
             },
+            features: Vec::new(),
         }
     }
 

@@ -1,14 +1,17 @@
 {
-  "khp": "1.0",
+  "khp": "202612",
   "level": "basic",
   "id": "kit.html",
   "name": "HTML",
-  "version": "0.2.0",
+  "version": "0.2.4",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "capabilities": [
-    "kdm"
+    "kdm",
+    "files"
   ],
+  "files": { "create": ["mp4"] },
+  "exports": [{ "extension": "mp4", "mime": "video/mp4" }],
   "common": "1.0",
   "engine": {
     "runtime": "rust-wasm",
@@ -26,7 +29,8 @@
     "leases": ["page", "thread:{objectId}"],
     "serverValidation": false,
     "comments": {
-      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"],
+      "shared": true
     }
   },
   "objectModel": {
@@ -106,14 +110,37 @@
   },
   "agent": {
     "prefix": "html",
+    "export": { "command": "file.export", "data": "data" },
     "tools": "document",
     "drafts": true,
     "objectModel": false,
     "layout": false,
+    "createSize": false,
+    "on": "none",
+    "editorOnly": {
+      "comment.goto": "comment.list (each thread with its id and anchor)",
+      "comment.next": "comment.list (each thread with its id and anchor)",
+      "comment.previous": "comment.list (each thread with its id and anchor)",
+      "file.inspect": "html_inspect {path}: details.source is the page's whole HTML source",
+      "file.properties": "html_inspect {path}: details.source is the page's whole HTML source (its title is the <title> in it)",
+      "file.render": "html_inspect {path, preview: true} (scale? up to 2, maxSize?): the page as a 640 x 480 picture",
+      "edit.find": "html_inspect {path}: details.source is the page's whole HTML source; find the words in it",
+      "edit.replace": "file.setSource {source}: the whole page as html_inspect read it, with the words changed",
+      "file.setSource#base": "`basis` on html_run instead, the `revision` of your last read: a write over a change you have not read is refused; read again",
+      "edit.undo#scope": "edit.undo {} without it: an agent undoes its own last step",
+      "edit.redo#scope": "edit.redo {} without it: an agent redoes its own last undone step",
+      "comment.move": "comment.resolve {id} on the thread, then comment.add {anchor: {page: \"page\", point: {x, y}}, body} at the new place",
+      "comment.delete": "comment.resolve {id}: a thread you have dealt with is resolved, not deleted",
+      "comment.add#author": "comment.add {anchor, body} without it: a comment is written as its caller",
+      "comment.add#created": "comment.add {anchor, body} without it: a comment is dated when it is written",
+      "comment.reply#author": "comment.reply {id, body} without it: a reply is written as its caller",
+      "comment.reply#created": "comment.reply {id, body} without it: a reply is dated when it is written",
+      "comment.edit#author": "comment.edit {id, body} without it: an agent changes only its own comments"
+    },
     "describe": {
       "noun": "HTML document",
       "fileTypes": "HTML (.html or .htm)",
-      "reports": "its HTML source, viewport, and undo state",
+      "reports": "its HTML source and undo state",
       "covers": "HTML source replacement and undo/redo; HTML/CSS rendering and bounded JavaScript with supplied resources",
       "queries": "`Replace HTML` or `Undo`",
       "example": "file.setSource"

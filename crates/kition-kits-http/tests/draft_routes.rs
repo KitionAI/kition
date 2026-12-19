@@ -39,6 +39,8 @@ static MOCK: KitDefinition = KitDefinition {
         prefix: "mock",
         drafts: true,
         object_model: true,
+        batch: true,
+        create_size: true,
         noun: "mock document",
         formats: ".mocktext",
         reports: "its text",
@@ -48,6 +50,9 @@ static MOCK: KitDefinition = KitDefinition {
         use_for: None,
         render: None,
         parts: None,
+        on_ranges: false,
+        values: &[],
+        editor_only: &[],
         export: None,
     },
 };
@@ -78,7 +83,7 @@ fn write(path: &Path, bytes: &[u8]) {
 /// A `file` draft of `path` in `workspace`, as `kition-kits-mcp --drafts` keeps one: the file as
 /// it was, the agent's edited copy, and `draft.json`.
 fn make_draft(workspace: &Path, path: &str, base: &[u8], draft: &[u8]) {
-    let dir = drafts::folder(workspace, path);
+    let dir = drafts::folder(workspace, path).unwrap_or_else(|err| panic!("{err}"));
     write(&dir.join("base.mocktext"), base);
     write(&dir.join("draft.mocktext"), draft);
     let meta = json!({
@@ -203,7 +208,11 @@ async fn the_person_reviews_merges_and_discards_headless_drafts() {
         std::fs::read(workspace.join(FILE)).unwrap_or_default(),
         b"hello world"
     );
-    assert!(!drafts::folder(workspace, FILE).exists());
+    assert!(
+        !drafts::folder(workspace, FILE)
+            .unwrap_or_else(|err| panic!("{err}"))
+            .exists()
+    );
 
     make_draft(workspace, FILE, b"hello world", b"bye");
     let (status, discarded) = call(

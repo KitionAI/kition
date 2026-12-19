@@ -29,11 +29,6 @@
         { "command": "text.append", "params": { "text": "!" } },
         { "command": "edit.undo", "params": { "scope": "agent" } }
       ]
-    },
-    {
-      "name": "time",
-      "input": { "steps": [{ "command": "text.append", "params": { "text": "!" }, "at": { "time": 2.5 } }] },
-      "editorSteps": [{ "command": "text.append", "params": { "text": "!" }, "context": { "time": 2.5 } }]
     }
   ],
   "refused": [
@@ -59,11 +54,18 @@
       "says": "counted from 1"
     },
     {
-      "name": "unknown-step-member",
-      "input": { "steps": [{ "command": "text.append", "as": 1 }] },
+      "name": "time",
+      "input": { "steps": [{ "command": "text.append", "params": { "text": "!" }, "at": { "time": 2.5 } }] },
       "code": "invalid-params",
       "index": 0,
-      "says": "a step has no `as`"
+      "says": "`at.time` is not taken"
+    },
+    {
+      "name": "unknown-step-member",
+      "input": { "steps": [{ "command": "text.append", "with": 1 }] },
+      "code": "invalid-params",
+      "index": 0,
+      "says": "a step has no `with`"
     }
   ]
 }

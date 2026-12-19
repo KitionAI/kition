@@ -19,7 +19,7 @@
 //!
 //! The commands address clips by id (`clip.opacity`, `clip.trim`, `edit.rippleDelete`), by the
 //! selection (`clip.disable`), or by place: a track named in `track` (`x-khp-role: place`) and the
-//! playhead (`x-khp-reads: time`), set from a step's `at.time` (`timeline.selectAt`,
+//! time: their `time` parameter (a place), else the playhead (`x-khp-reads: time`) (`timeline.selectAt`,
 //! `timeline.razor`, `timeline.insert`). The kit answers `context.under` for those: the clips the
 //! place names now, and where they are in their track's list.
 //!
@@ -30,7 +30,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, UndoScope};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, UndoScope};
 
 use crate::order::{self, ORDER};
 use crate::projected::{self, PROJECTED};
@@ -181,8 +181,8 @@ fn parse(text: &str) -> Result<(Vec<TrackLine>, Vec<crate::reels::ReelLine>), St
     Ok((tracks, reels))
 }
 
-/// A new timeline replica from its text: object ids made from the file's names and numbers.
-pub fn build(text: &str) -> Result<Replica, String> {
+/// A new timeline KDM state from its text: object ids made from the file's names and numbers.
+pub fn build(text: &str) -> Result<KdmState, String> {
     if *PROJECTED {
         return projected::build(text);
     }
@@ -197,7 +197,7 @@ pub fn build(text: &str) -> Result<Replica, String> {
     }
     let (tracks, reels) = parse(text)?;
     let schema = Arc::new(Schema::parse(SCHEMA).map_err(|error| error.to_string())?);
-    let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+    let (kdm_state, ()) = KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         let root = tx.create_with_id("Timeline", &ObjectId::from_string(ROOT), Map::new())?;
         for (at, (name, attrs, clips)) in tracks.iter().enumerate() {
             let track =
@@ -222,7 +222,7 @@ pub fn build(text: &str) -> Result<Replica, String> {
         Ok(())
     })
     .map_err(|error| error.to_string())?;
-    Ok(replica)
+    Ok(kdm_state)
 }
 
 fn clip_fields(clip: &ClipLine) -> Map<String, Value> {
@@ -235,62 +235,62 @@ fn clip_fields(clip: &ClipLine) -> Map<String, Value> {
     ])
 }
 
-fn root(replica: &Replica) -> Result<ObjectId, String> {
-    kition_kdm::batch::root_id(replica).ok_or_else(|| "the timeline has no root".to_owned())
+fn root(kdm_state: &KdmState) -> Result<ObjectId, String> {
+    kition_kdm::batch::root_id(kdm_state).ok_or_else(|| "the timeline has no root".to_owned())
 }
 
-fn tracks(replica: &Replica) -> Vec<ObjectId> {
-    root(replica).ok().and_then(|root| replica.list(&root, "tracks").ok()).unwrap_or_default()
+fn tracks(kdm_state: &KdmState) -> Vec<ObjectId> {
+    root(kdm_state).ok().and_then(|root| kdm_state.list(&root, "tracks").ok()).unwrap_or_default()
 }
 
-fn clips(replica: &Replica, track: &ObjectId) -> Vec<ObjectId> {
-    replica.list(track, "clips").unwrap_or_default()
+fn clips(kdm_state: &KdmState, track: &ObjectId) -> Vec<ObjectId> {
+    kdm_state.list(track, "clips").unwrap_or_default()
 }
 
-fn name(replica: &Replica, track: &ObjectId) -> String {
-    replica.get(track, "name").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+fn name(kdm_state: &KdmState, track: &ObjectId) -> String {
+    kdm_state.get(track, "name").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
-fn clip_line(replica: &Replica, clip: &ObjectId) -> ClipLine {
-    let number = |field: &str| replica.get(clip, field).ok().and_then(|value| value.as_f64()).unwrap_or(0.0);
+fn clip_line(kdm_state: &KdmState, clip: &ObjectId) -> ClipLine {
+    let number = |field: &str| kdm_state.get(clip, field).ok().and_then(|value| value.as_f64()).unwrap_or(0.0);
     ClipLine {
-        number: replica.get(clip, "id").ok().and_then(|value| value.as_u64()).unwrap_or(0),
+        number: kdm_state.get(clip, "id").ok().and_then(|value| value.as_u64()).unwrap_or(0),
         start: number("start"),
         duration: number("duration"),
-        opacity: replica.get(clip, "opacity").ok().and_then(|value| value.as_f64()).unwrap_or(100.0),
-        enabled: replica.get(clip, "enabled").ok().and_then(|value| value.as_bool()).unwrap_or(true),
-        effects: replica
+        opacity: kdm_state.get(clip, "opacity").ok().and_then(|value| value.as_f64()).unwrap_or(100.0),
+        enabled: kdm_state.get(clip, "enabled").ok().and_then(|value| value.as_bool()).unwrap_or(true),
+        effects: kdm_state
             .list(clip, "effects")
             .unwrap_or_default()
             .iter()
             .map(|effect| {
-                let name = replica.get(effect, "name").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default();
-                (name, replica.get(effect, "amount").ok().and_then(|value| value.as_f64()).unwrap_or(0.0))
+                let name = kdm_state.get(effect, "name").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default();
+                (name, kdm_state.get(effect, "amount").ok().and_then(|value| value.as_f64()).unwrap_or(0.0))
             })
             .collect(),
     }
 }
 
 /// The timeline as the file holds it.
-pub fn text_of(replica: &Replica) -> String {
+pub fn text_of(kdm_state: &KdmState) -> String {
     if *PROJECTED {
-        return projected::text_of(replica);
+        return projected::text_of(kdm_state);
     }
     if *ORDER {
-        return order::text_of(replica).unwrap();
+        return order::text_of(kdm_state).unwrap();
     }
     if *STACK {
-        return stack::text_of(replica);
+        return stack::text_of(kdm_state);
     }
     if *SPACE {
-        return space::text_of(replica);
+        return space::text_of(kdm_state);
     }
     let mut lines = Vec::new();
-    for track in tracks(replica) {
-        let items: Vec<String> = clips(replica, &track)
+    for track in tracks(kdm_state) {
+        let items: Vec<String> = clips(kdm_state, &track)
             .iter()
             .map(|clip| {
-                let clip = clip_line(replica, clip);
+                let clip = clip_line(kdm_state, clip);
                 let mut item = format!("{}={}+{}", clip.number, clip.start, clip.duration);
                 if clip.opacity != 100.0 {
                     item.push_str(&format!("@{}", clip.opacity));
@@ -306,36 +306,36 @@ pub fn text_of(replica: &Replica) -> String {
             })
             .collect();
         let attrs: Vec<String> =
-            replica.map_entries(&track, "attrs").unwrap_or_default().into_iter().map(|(key, value)| format!("{key}={value}")).collect();
+            kdm_state.map_entries(&track, "attrs").unwrap_or_default().into_iter().map(|(key, value)| format!("{key}={value}")).collect();
         let attrs = if attrs.is_empty() { String::new() } else { format!("[{}]", attrs.join(";")) };
-        lines.push(format!("{}{attrs}:{}", name(replica, &track), items.join("|")));
+        lines.push(format!("{}{attrs}:{}", name(kdm_state, &track), items.join("|")));
     }
-    lines.extend(crate::reels::lines(replica));
+    lines.extend(crate::reels::lines(kdm_state));
     lines.join("\n")
 }
 
 /// How many tracks the timeline has.
-pub fn count(replica: &Replica) -> usize {
+pub fn count(kdm_state: &KdmState) -> usize {
     if *PROJECTED {
-        return projected::count(replica);
+        return projected::count(kdm_state);
     }
     if *ORDER {
-        return order::count(replica);
+        return order::count(kdm_state);
     }
     if *STACK {
-        return stack::count(replica);
+        return stack::count(kdm_state);
     }
     if *SPACE {
-        return space::count(replica);
+        return space::count(kdm_state);
     }
-    tracks(replica).len()
+    tracks(kdm_state).len()
 }
 
 /// The clip numbered `number`: it, its track and its index there.
-fn clip(replica: &Replica, number: u64) -> Result<(ObjectId, ObjectId, usize), String> {
-    for track in tracks(replica) {
-        if let Some(index) = clips(replica, &track).iter().position(|clip| clip_line(replica, clip).number == number) {
-            let clip = clips(replica, &track).swap_remove(index);
+fn clip(kdm_state: &KdmState, number: u64) -> Result<(ObjectId, ObjectId, usize), String> {
+    for track in tracks(kdm_state) {
+        if let Some(index) = clips(kdm_state, &track).iter().position(|clip| clip_line(kdm_state, clip).number == number) {
+            let clip = clips(kdm_state, &track).swap_remove(index);
             return Ok((clip, track, index));
         }
     }
@@ -343,20 +343,20 @@ fn clip(replica: &Replica, number: u64) -> Result<(ObjectId, ObjectId, usize), S
 }
 
 /// Whether the timeline has the clip `id` (its number, as a number or a numeric string).
-pub fn has_clip(replica: &Replica, id: &Value) -> bool {
+pub fn has_clip(kdm_state: &KdmState, id: &Value) -> bool {
     if *PROJECTED {
-        return projected::has(replica, id);
+        return projected::has(kdm_state, id);
     }
     if *ORDER {
-        return order::has(replica, id.as_u64().unwrap_or_default());
+        return order::has(kdm_state, id.as_u64().unwrap_or_default());
     }
     if *STACK {
-        return stack::has_layer(replica, id);
+        return stack::has_layer(kdm_state, id);
     }
     if *SPACE {
-        return space::has_node(replica, id);
+        return space::has_node(kdm_state, id);
     }
-    clip_number(id).is_some_and(|number| clip(replica, number).is_ok())
+    clip_number(id).is_some_and(|number| clip(kdm_state, number).is_ok())
 }
 
 /// A clip id as a call gives it: a whole number, or one written as a string.
@@ -371,22 +371,22 @@ fn index_spelling(id: &Value) -> Option<usize> {
 }
 
 /// The track at `current` (the current part), else the first.
-fn current_track(replica: &Replica, current: usize) -> Result<ObjectId, String> {
-    let all = tracks(replica);
+fn current_track(kdm_state: &KdmState, current: usize) -> Result<ObjectId, String> {
+    let all = tracks(kdm_state);
     all.get(current).or(all.first()).cloned().ok_or_else(|| "the timeline has no tracks".to_owned())
 }
 
 /// The clip number `id` names: an id, or an index spelling on the current track; for `clip.trim`
 /// (`x-khp-index-numbers`), a number that is no clip's is the n-th clip of the current track too.
-fn clip_named(replica: &Replica, id: &Value, current: usize, numbers: bool) -> Option<u64> {
+fn clip_named(kdm_state: &KdmState, id: &Value, current: usize, numbers: bool) -> Option<u64> {
     let nth = |index: usize| {
-        let track = current_track(replica, current).ok()?;
-        clips(replica, &track).get(index).map(|clip| clip_line(replica, clip).number)
+        let track = current_track(kdm_state, current).ok()?;
+        clips(kdm_state, &track).get(index).map(|clip| clip_line(kdm_state, clip).number)
     };
     match index_spelling(id) {
         Some(index) => nth(index),
         None if numbers => {
-            clip_number(id).filter(|number| clip(replica, *number).is_ok()).or_else(|| nth(usize::try_from(id.as_u64()?.checked_sub(1)?).ok()?))
+            clip_number(id).filter(|number| clip(kdm_state, *number).is_ok()).or_else(|| nth(usize::try_from(id.as_u64()?.checked_sub(1)?).ok()?))
         }
         None => clip_number(id),
     }
@@ -394,33 +394,33 @@ fn clip_named(replica: &Replica, id: &Value, current: usize, numbers: bool) -> O
 
 /// The place a number that is no clip's names on the current track (`x-khp-index-numbers`),
 /// counted from 0.
-fn index_number(replica: &Replica, id: &Value) -> Option<usize> {
+fn index_number(kdm_state: &KdmState, id: &Value) -> Option<usize> {
     let number = id.as_u64()?;
-    if clip(replica, number).is_ok() {
+    if clip(kdm_state, number).is_ok() {
         return None;
     }
     usize::try_from(number.checked_sub(1)?).ok()
 }
 
 /// The index of the track named `name`, for a part `{ "track": name }`.
-pub fn track_index(replica: &Replica, name_of: &str) -> Option<usize> {
+pub fn track_index(kdm_state: &KdmState, name_of: &str) -> Option<usize> {
     if *STACK {
         return None;
     }
     if *SPACE {
         return None;
     }
-    tracks(replica).iter().position(|track| name(replica, track) == name_of)
+    tracks(kdm_state).iter().position(|track| name(kdm_state, track) == name_of)
 }
 
 /// The tracks a place names: the one named `track`, or every track.
-fn tracks_named(replica: &Replica, track: Option<&str>) -> Result<Vec<ObjectId>, String> {
-    let all = tracks(replica);
+fn tracks_named(kdm_state: &KdmState, track: Option<&str>) -> Result<Vec<ObjectId>, String> {
+    let all = tracks(kdm_state);
     match track {
         None => Ok(all),
         Some(wanted) => all
             .into_iter()
-            .find(|track| name(replica, track) == wanted)
+            .find(|track| name(kdm_state, track) == wanted)
             .map(|track| vec![track])
             .ok_or_else(|| format!("no track `{wanted}` in the timeline")),
     }
@@ -429,13 +429,13 @@ fn tracks_named(replica: &Replica, track: Option<&str>) -> Result<Vec<ObjectId>,
 /// The clips of `track` under `time` (a clip covers [start, start + duration)), with the window of
 /// their indexes in the track's list: `[from, to)`, or for a gap, `from == to` where a clip put
 /// there would go.
-fn under_on(replica: &Replica, track: &ObjectId, time: f64) -> (Vec<u64>, usize, usize) {
-    let listed = clips(replica, track);
+fn under_on(kdm_state: &KdmState, track: &ObjectId, time: f64) -> (Vec<u64>, usize, usize) {
+    let listed = clips(kdm_state, track);
     let mut found = Vec::new();
     let mut from = listed.len();
     let mut to = listed.len();
     for (index, id) in listed.iter().enumerate() {
-        let clip = clip_line(replica, id);
+        let clip = clip_line(kdm_state, id);
         if clip.start + clip.duration <= time {
             continue;
         }
@@ -458,21 +458,21 @@ fn under_on(replica: &Replica, track: &ObjectId, time: f64) -> (Vec<u64>, usize,
 
 /// A place in time on a track, as `context.under` gives it: the window of its clips' indexes, and
 /// the span the guard replays against each clip's `start` and `duration`.
-fn window_at(replica: &Replica, track: &ObjectId, time: f64) -> (Vec<u64>, Value) {
-    let (found, from, to) = under_on(replica, track, time);
-    let within = json!({ "parent": name(replica, track), "field": "clips", "from": from, "to": to,
+fn window_at(kdm_state: &KdmState, track: &ObjectId, time: f64) -> (Vec<u64>, Value) {
+    let (found, from, to) = under_on(kdm_state, track, time);
+    let within = json!({ "parent": name(kdm_state, track), "field": "clips", "from": from, "to": to,
         "time": { "from": time, "to": time, "start": "start", "duration": "duration" } });
     (found, within)
 }
 
 /// A clip's place on the current track by index (`"#2"`, or a number that is no clip's): the clip
 /// there now and its window.
-fn at_index(replica: &Replica, index: usize, current: usize) -> Result<(Option<u64>, Value), String> {
-    let track = current_track(replica, current)?;
-    let listed = clips(replica, &track);
-    let found = listed.get(index).map(|clip| clip_line(replica, clip).number);
+fn at_index(kdm_state: &KdmState, index: usize, current: usize) -> Result<(Option<u64>, Value), String> {
+    let track = current_track(kdm_state, current)?;
+    let listed = clips(kdm_state, &track);
+    let found = listed.get(index).map(|clip| clip_line(kdm_state, clip).number);
     let to = if found.is_some() { index + 1 } else { index };
-    Ok((found, json!({ "parent": name(replica, &track), "field": "clips", "from": index, "to": to })))
+    Ok((found, json!({ "parent": name(kdm_state, &track), "field": "clips", "from": index, "to": to })))
 }
 
 /// `context.under`: what a call (`command`, `params`) depends on at `time` on the current track:
@@ -484,26 +484,26 @@ fn at_index(replica: &Replica, index: usize, current: usize) -> Result<(Option<u
 /// effect, `clip.paste` the source's opacity and the opacity of the clip under its place. `None`
 /// for a command that names nothing by place and states no premise (`clip.trim` by id: every
 /// field, every position).
-pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>, time: Option<f64>, current: usize) -> Result<Option<Value>, String> {
+pub fn under(kdm_state: &KdmState, command: &str, params: &Map<String, Value>, time: Option<f64>, current: usize) -> Result<Option<Value>, String> {
     if *PROJECTED {
-        return projected::under(replica, command, params);
+        return projected::under(kdm_state, command, params);
     }
     if *ORDER {
-        return order::under(replica, command, params);
+        return order::under(kdm_state, command, params);
     }
     if *STACK {
-        return stack::under(replica, command, params);
+        return stack::under(kdm_state, command, params);
     }
     if *SPACE {
-        return space::under(replica, command, params);
+        return space::under(kdm_state, command, params);
     }
     if command.starts_with("reel.") {
-        return crate::reels::under(replica, command, params);
+        return crate::reels::under(kdm_state, command, params);
     }
     let opacity_of = |id: &Value| json!({ "id": id, "fields": ["opacity"], "positions": [] });
-    let index_of = |value: &Value| index_spelling(value).or_else(|| if command == "clip.trim" { index_number(replica, value) } else { None });
+    let index_of = |value: &Value| index_spelling(value).or_else(|| if command == "clip.trim" { index_number(kdm_state, value) } else { None });
     if let Some(index) = params.get("clip").and_then(index_of) {
-        let (found, within) = at_index(replica, index, current)?;
+        let (found, within) = at_index(kdm_state, index, current)?;
         return Ok(Some(json!({ "objects": found.into_iter().collect::<Vec<_>>(), "within": [within] })));
     }
     match command {
@@ -523,7 +523,7 @@ pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>, time
             let mut within = Vec::new();
             match params.get("from") {
                 Some(from) if index_spelling(from).is_some() => {
-                    let (found, window) = at_index(replica, index_spelling(from).unwrap_or_default(), current)?;
+                    let (found, window) = at_index(kdm_state, index_spelling(from).unwrap_or_default(), current)?;
                     premises.extend(found.map(|number| opacity_of(&json!(number))));
                     objects.extend(found.map(|number| json!(number)));
                     within.push(window);
@@ -536,15 +536,17 @@ pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>, time
         _ => {}
     }
     let time = match command {
-        "timeline.selectAt" | "timeline.razor" | "clip.stamp" => time.ok_or("the place needs a time (`at.time`)")?,
+        "timeline.selectAt" | "timeline.razor" | "clip.stamp" => {
+            params.get("time").and_then(Value::as_f64).or(time).ok_or("the place needs a time (`time`, else the playhead)")?
+        }
         "timeline.insert" | "clip.paste" => params.get("at").and_then(Value::as_f64).ok_or("`at` is the time to insert at")?,
         _ => return Ok(None),
     };
     let track = params.get("track").and_then(Value::as_str);
     let mut objects = Vec::new();
     let mut within = Vec::new();
-    for track in tracks_named(replica, track)? {
-        let (found, window) = window_at(replica, &track, time);
+    for track in tracks_named(kdm_state, track)? {
+        let (found, window) = window_at(kdm_state, &track, time);
         objects.extend(found.into_iter().map(|number| json!(number)));
         within.push(window);
     }
@@ -562,10 +564,10 @@ pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>, time
 }
 
 /// The clips under the playhead (`time`) on `track` (every track when none), by number.
-fn clips_at(replica: &Replica, track: Option<&str>, time: f64) -> Result<Vec<u64>, String> {
+fn clips_at(kdm_state: &KdmState, track: Option<&str>, time: f64) -> Result<Vec<u64>, String> {
     let mut found = Vec::new();
-    for track in tracks_named(replica, track)? {
-        found.extend(under_on(replica, &track, time).0);
+    for track in tracks_named(kdm_state, track)? {
+        found.extend(under_on(kdm_state, &track, time).0);
     }
     Ok(found)
 }
@@ -581,7 +583,7 @@ pub struct Edited {
 /// Runs one of the timeline's commands as `origin`, with the editor's playhead and selection.
 #[allow(clippy::too_many_arguments)]
 pub fn edit(
-    replica: &mut Replica,
+    kdm_state: &mut KdmState,
     command: &str,
     params: &Map<String, Value>,
     origin: &Origin,
@@ -590,78 +592,80 @@ pub fn edit(
     current: usize,
 ) -> Result<Edited, String> {
     if *PROJECTED {
-        return projected::edit(replica, command, params, origin);
+        return projected::edit(kdm_state, command, params, origin);
     }
     if *ORDER {
-        return order::edit(replica, command, params, origin);
+        return order::edit(kdm_state, command, params, origin);
     }
     if *STACK {
-        return stack::edit(replica, command, params, origin);
+        return stack::edit(kdm_state, command, params, origin);
     }
     if *SPACE {
-        return space::edit(replica, command, params, origin);
+        return space::edit(kdm_state, command, params, origin);
     }
-    if let Some(edited) = crate::reels::edit(replica, command, params, origin) {
+    if let Some(edited) = crate::reels::edit(kdm_state, command, params, origin) {
         return edited;
     }
     let kdm = |error: kition_kdm::KdmError| error.to_string();
     let number = |key: &str| {
         params
             .get(key)
-            .and_then(|id| clip_named(replica, id, current, command == "clip.trim"))
+            .and_then(|id| clip_named(kdm_state, id, current, command == "clip.trim"))
             .ok_or_else(|| format!("`{key}` is a clip id, a whole number, or `#<n>` the n-th clip of the track"))
     };
     let seconds = |key: &str| {
         params.get(key).and_then(Value::as_f64).filter(|value| value.is_finite()).ok_or_else(|| format!("`{key}` is a number of seconds"))
     };
     let done = |result: Option<Value>| Ok(Edited { changed: true, result, selection: None });
+    // The time a command that acts at a time takes in its `time` parameter, else the playhead.
+    let playhead = params.get("time").and_then(Value::as_f64).unwrap_or(playhead);
     match command {
         // The editor's, not the document's: the caller moves it ([`crate::kit`]).
         "playhead.set" => Ok(Edited { changed: false, result: None, selection: None }),
         "timeline.selectAt" => {
-            let found = clips_at(replica, params.get("track").and_then(Value::as_str), playhead)?;
+            let found = clips_at(kdm_state, params.get("track").and_then(Value::as_str), playhead)?;
             Ok(Edited { changed: false, result: Some(json!({ "clips": found })), selection: Some(found.iter().map(u64::to_string).collect()) })
         }
         "clip.opacity" => {
-            let (clip, _, _) = clip(replica, number("clip")?)?;
+            let (clip, _, _) = clip(kdm_state, number("clip")?)?;
             let value = seconds("opacity").map_err(|_| "`opacity` is a number from 0 to 100".to_owned())?;
-            replica.transact(origin, |tx| tx.set(&clip, "opacity", json!(value))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&clip, "opacity", json!(value))).map_err(kdm)?;
             done(None)
         }
         "clip.copyOpacity" => {
-            let (target, _, _) = clip(replica, number("clip")?)?;
-            let (from, _, _) = clip(replica, number("from")?)?;
-            let value = replica.get(&from, "opacity").ok().and_then(|value| value.as_f64()).unwrap_or(100.0);
-            replica.transact(origin, |tx| tx.set(&target, "opacity", json!(value))).map_err(kdm)?;
+            let (target, _, _) = clip(kdm_state, number("clip")?)?;
+            let (from, _, _) = clip(kdm_state, number("from")?)?;
+            let value = kdm_state.get(&from, "opacity").ok().and_then(|value| value.as_f64()).unwrap_or(100.0);
+            kdm_state.transact(origin, |tx| tx.set(&target, "opacity", json!(value))).map_err(kdm)?;
             done(None)
         }
         "clip.paste" => {
-            let (source, _, _) = clip(replica, number("clip")?)?;
-            let value = replica.get(&source, "opacity").ok().and_then(|value| value.as_f64()).unwrap_or(100.0);
-            let found = clips_at(replica, params.get("track").and_then(Value::as_str), seconds("at")?)?;
-            let objects = found.iter().map(|number| clip(replica, *number).map(|(clip, _, _)| clip)).collect::<Result<Vec<_>, _>>()?;
-            replica.transact(origin, |tx| objects.iter().try_for_each(|clip| tx.set(clip, "opacity", json!(value)))).map_err(kdm)?;
+            let (source, _, _) = clip(kdm_state, number("clip")?)?;
+            let value = kdm_state.get(&source, "opacity").ok().and_then(|value| value.as_f64()).unwrap_or(100.0);
+            let found = clips_at(kdm_state, params.get("track").and_then(Value::as_str), seconds("at")?)?;
+            let objects = found.iter().map(|number| clip(kdm_state, *number).map(|(clip, _, _)| clip)).collect::<Result<Vec<_>, _>>()?;
+            kdm_state.transact(origin, |tx| objects.iter().try_for_each(|clip| tx.set(clip, "opacity", json!(value)))).map_err(kdm)?;
             done(Some(json!({ "pasted": found })))
         }
         "clip.stamp" => {
-            let (source, _, _) = clip(replica, number("clip")?)?;
-            let value = replica.get(&source, "opacity").ok().and_then(|value| value.as_f64()).unwrap_or(100.0);
-            let found = clips_at(replica, None, playhead)?;
-            let objects = found.iter().map(|number| clip(replica, *number).map(|(clip, _, _)| clip)).collect::<Result<Vec<_>, _>>()?;
-            replica.transact(origin, |tx| objects.iter().try_for_each(|clip| tx.set(clip, "opacity", json!(value)))).map_err(kdm)?;
+            let (source, _, _) = clip(kdm_state, number("clip")?)?;
+            let value = kdm_state.get(&source, "opacity").ok().and_then(|value| value.as_f64()).unwrap_or(100.0);
+            let found = clips_at(kdm_state, None, playhead)?;
+            let objects = found.iter().map(|number| clip(kdm_state, *number).map(|(clip, _, _)| clip)).collect::<Result<Vec<_>, _>>()?;
+            kdm_state.transact(origin, |tx| objects.iter().try_for_each(|clip| tx.set(clip, "opacity", json!(value)))).map_err(kdm)?;
             done(Some(json!({ "stamped": found })))
         }
         "clip.effect" => {
-            let (clip, _, _) = clip(replica, number("clip")?)?;
+            let (clip, _, _) = clip(kdm_state, number("clip")?)?;
             let wanted = params.get("name").and_then(Value::as_str).ok_or("`name` names the effect")?;
             let amount = seconds("amount").map_err(|_| "`amount` is a number".to_owned())?;
-            let effect = replica
+            let effect = kdm_state
                 .list(&clip, "effects")
                 .unwrap_or_default()
                 .into_iter()
-                .find(|effect| replica.get(effect, "name").ok().and_then(|value| value.as_str().map(str::to_owned)).as_deref() == Some(wanted))
+                .find(|effect| kdm_state.get(effect, "name").ok().and_then(|value| value.as_str().map(str::to_owned)).as_deref() == Some(wanted))
                 .ok_or_else(|| format!("the clip has no effect `{wanted}`"))?;
-            replica.transact(origin, |tx| tx.set(&effect, "amount", json!(amount))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&effect, "amount", json!(amount))).map_err(kdm)?;
             done(None)
         }
         "track.set" => {
@@ -670,14 +674,14 @@ pub fn edit(
                 return Err(format!("`{key}` holds a separator of the file"));
             }
             let value = params.get("value").cloned().unwrap_or(Value::Null);
-            let track = current_track(replica, current)?;
-            replica.transact(origin, |tx| tx.map_set(&track, "attrs", key, value.clone())).map_err(kdm)?;
+            let track = current_track(kdm_state, current)?;
+            kdm_state.transact(origin, |tx| tx.map_set(&track, "attrs", key, value.clone())).map_err(kdm)?;
             done(None)
         }
         "clip.trim" => {
-            let (clip, _, _) = clip(replica, number("clip")?)?;
+            let (clip, _, _) = clip(kdm_state, number("clip")?)?;
             let value = seconds("duration")?;
-            replica.transact(origin, |tx| tx.set(&clip, "duration", json!(value))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&clip, "duration", json!(value))).map_err(kdm)?;
             done(None)
         }
         "clip.disable" => {
@@ -688,23 +692,23 @@ pub fn edit(
             if given.is_empty() {
                 return Err("`clip.disable` disables the clips `clips`, else the selected ones, and nothing is selected".to_owned());
             }
-            let objects = given.iter().map(|number| clip(replica, *number).map(|(clip, _, _)| clip)).collect::<Result<Vec<_>, _>>()?;
-            replica.transact(origin, |tx| objects.iter().try_for_each(|clip| tx.set(clip, "enabled", json!(false)))).map_err(kdm)?;
+            let objects = given.iter().map(|number| clip(kdm_state, *number).map(|(clip, _, _)| clip)).collect::<Result<Vec<_>, _>>()?;
+            kdm_state.transact(origin, |tx| objects.iter().try_for_each(|clip| tx.set(clip, "enabled", json!(false)))).map_err(kdm)?;
             done(None)
         }
         "timeline.razor" => {
-            let found = clips_at(replica, params.get("track").and_then(Value::as_str), playhead)?;
-            let mut next = replica.objects_of_type("Clip").iter().map(|id| clip_line(replica, id).number).max().unwrap_or(0);
+            let found = clips_at(kdm_state, params.get("track").and_then(Value::as_str), playhead)?;
+            let mut next = kdm_state.objects_of_type("Clip").iter().map(|id| clip_line(kdm_state, id).number).max().unwrap_or(0);
             let mut pieces = Vec::new();
             for number in found {
-                let (object, track, index) = clip(replica, number)?;
-                let line = clip_line(replica, &object);
+                let (object, track, index) = clip(kdm_state, number)?;
+                let line = clip_line(kdm_state, &object);
                 if line.start >= playhead {
                     continue;
                 }
                 next += 1;
                 let right = ClipLine { number: next, start: playhead, duration: line.start + line.duration - playhead, ..line.clone() };
-                replica
+                kdm_state
                     .transact(origin, |tx| {
                         tx.set(&object, "duration", json!(playhead - line.start))?;
                         let piece = tx.create("Clip", clip_fields(&right))?;
@@ -720,12 +724,12 @@ pub fn edit(
             // moves later by it.
             let at = seconds("at")?;
             let duration = seconds("duration")?;
-            let track = tracks_named(replica, Some(params.get("track").and_then(Value::as_str).ok_or("`track` names the track")?))?.remove(0);
-            let listed = clips(replica, &track);
-            let index = listed.iter().position(|clip| clip_line(replica, clip).start >= at).unwrap_or(listed.len());
-            let next = replica.objects_of_type("Clip").iter().map(|id| clip_line(replica, id).number).max().unwrap_or(0) + 1;
-            let later: Vec<(ObjectId, f64)> = listed[index..].iter().map(|clip| (clip.clone(), clip_line(replica, clip).start)).collect();
-            replica
+            let track = tracks_named(kdm_state, Some(params.get("track").and_then(Value::as_str).ok_or("`track` names the track")?))?.remove(0);
+            let listed = clips(kdm_state, &track);
+            let index = listed.iter().position(|clip| clip_line(kdm_state, clip).start >= at).unwrap_or(listed.len());
+            let next = kdm_state.objects_of_type("Clip").iter().map(|id| clip_line(kdm_state, id).number).max().unwrap_or(0) + 1;
+            let later: Vec<(ObjectId, f64)> = listed[index..].iter().map(|clip| (clip.clone(), clip_line(kdm_state, clip).start)).collect();
+            kdm_state
                 .transact(origin, |tx| {
                     for (clip, start) in &later {
                         tx.set(clip, "start", json!(start + duration))?;
@@ -748,11 +752,11 @@ pub fn edit(
                 .map(|id| clip_number(id).ok_or_else(|| format!("{id} is no clip id")))
                 .collect::<Result<_, _>>()?;
             for number in given {
-                let (object, track, index) = clip(replica, number)?;
-                let gone = clip_line(replica, &object).duration;
+                let (object, track, index) = clip(kdm_state, number)?;
+                let gone = clip_line(kdm_state, &object).duration;
                 let later: Vec<(ObjectId, f64)> =
-                    clips(replica, &track)[index + 1..].iter().map(|clip| (clip.clone(), clip_line(replica, clip).start)).collect();
-                replica
+                    clips(kdm_state, &track)[index + 1..].iter().map(|clip| (clip.clone(), clip_line(kdm_state, clip).start)).collect();
+                kdm_state
                     .transact(origin, |tx| {
                         tx.list_remove(&track, "clips", index)?;
                         tx.delete(&object)?;
@@ -767,7 +771,7 @@ pub fn edit(
                 Some(scope) => UndoScope::parse(scope).ok_or("`scope` is person or agent")?,
                 None => UndoScope::of(origin.kind).unwrap_or(UndoScope::Person),
             };
-            if !replica.undo_in(scope).map_err(kdm)?.is_done() {
+            if !kdm_state.undo_in(scope).map_err(kdm)?.is_done() {
                 return Err("nothing to undo".to_owned());
             }
             done(None)
@@ -795,18 +799,19 @@ pub fn commands() -> Vec<(&'static str, &'static str, bool, Value)> {
     }
     let clip = json!({ "type": "integer", "minimum": 1, "x-khp-role": "targets" });
     let track = json!({ "type": "string", "x-khp-role": "place" });
+    let time = json!({ "type": "number", "minimum": 0, "x-khp-role": "place" });
     let mut all = vec![
         (
             "timeline.selectAt",
-            "Selects the clips under the playhead on `track` (every track when none).",
+            "Selects the clips at `time` seconds (else under the playhead) on `track` (every track when none).",
             false,
-            json!({ "type": "object", "additionalProperties": false, "x-khp-reads": ["time"], "properties": { "track": track } }),
+            json!({ "type": "object", "additionalProperties": false, "x-khp-reads": ["time"], "properties": { "track": track, "time": time } }),
         ),
         (
             "timeline.razor",
-            "Cuts the clips under the playhead on `track` (every track when none) in two.",
+            "Cuts the clips at `time` seconds (else under the playhead) on `track` (every track when none) in two.",
             true,
-            json!({ "type": "object", "additionalProperties": false, "x-khp-reads": ["time"], "properties": { "track": track } }),
+            json!({ "type": "object", "additionalProperties": false, "x-khp-reads": ["time"], "properties": { "track": track, "time": time } }),
         ),
         (
             "timeline.insert",
@@ -851,9 +856,9 @@ pub fn commands() -> Vec<(&'static str, &'static str, bool, Value)> {
         ),
         (
             "clip.stamp",
-            "Gives the clips under the playhead on every track the opacity of `clip` (named by id: the playhead is the place).",
+            "Gives the clips at `time` seconds (else under the playhead) on every track the opacity of `clip` (named by id: the time is the place).",
             true,
-            json!({ "type": "object", "additionalProperties": false, "required": ["clip"], "x-khp-reads": ["time"], "properties": { "clip": clip.clone() } }),
+            json!({ "type": "object", "additionalProperties": false, "required": ["clip"], "x-khp-reads": ["time"], "properties": { "clip": clip.clone(), "time": time.clone() } }),
         ),
         (
             "playhead.set",

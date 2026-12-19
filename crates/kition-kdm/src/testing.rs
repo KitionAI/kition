@@ -3,7 +3,7 @@
 //! ids numbered as a kit numbers them. Not meant for production use. Bad input is still an error,
 //! never a panic.
 
-use crate::{Replica, Result};
+use crate::{KdmState, Result};
 
 /// A small deterministic random generator (xorshift64*), so failing seeds reproduce.
 pub struct Rng(u64);
@@ -41,15 +41,16 @@ impl Rng {
 /// its type under the same holder (an object of the type's parent holding it in a list or ref
 /// field; the whole document when the type names no parent), in type then id order, in one
 /// transaction per type. `fixtures/tool-ids.json` is numbered so in both languages.
-pub fn number_tool_ids(replica: &mut Replica) -> Result<()> {
-    let schema = replica.schema().clone();
+pub fn number_tool_ids(kdm_state: &mut KdmState) -> Result<()> {
+    let schema = kdm_state.schema().clone();
     for (ty, def) in &schema.types {
-        let Some(tool) = &def.tool_id else { continue };
-        let objects = replica.objects_of_type(ty);
-        let scope = |id: &crate::ObjectId| tool.parent.as_deref().and_then(|parent| holder(replica, parent, ty, id));
+        // An object named by its own id (`$id`) needs no number.
+        let Some(tool) = def.tool_id.as_ref().filter(|tool| !tool.own_id()) else { continue };
+        let objects = kdm_state.objects_of_type(ty);
+        let scope = |id: &crate::ObjectId| tool.parent.as_deref().and_then(|parent| holder(kdm_state, parent, ty, id));
         let mut numbered: Vec<(crate::ObjectId, i64)> = Vec::new();
         for id in &objects {
-            if !replica.get(id, &tool.field)?.is_null() {
+            if !kdm_state.get(id, &tool.field)?.is_null() {
                 continue;
             }
             let mine = scope(id);
@@ -57,7 +58,7 @@ pub fn number_tool_ids(replica: &mut Replica) -> Result<()> {
                 .iter()
                 .filter(|other| scope(other) == mine)
                 .filter_map(|other| {
-                    replica
+                    kdm_state
                         .get(other, &tool.field)
                         .ok()
                         .and_then(|value| value.as_i64())
@@ -70,7 +71,7 @@ pub fn number_tool_ids(replica: &mut Replica) -> Result<()> {
         if numbered.is_empty() {
             continue;
         }
-        replica.transact(&crate::Origin::system("number"), |tx| {
+        kdm_state.transact(&crate::Origin::system("number"), |tx| {
             for (id, n) in &numbered {
                 tx.set(id, &tool.field, serde_json::json!(n))?;
             }
@@ -81,13 +82,13 @@ pub fn number_tool_ids(replica: &mut Replica) -> Result<()> {
 }
 
 /// The first object of `parent` whose list or ref field of `ty` holds `id`.
-fn holder(replica: &Replica, parent: &str, ty: &str, id: &crate::ObjectId) -> Option<crate::ObjectId> {
-    let def = replica.schema().type_def(parent).ok()?;
-    replica.objects_of_type(parent).into_iter().find(|owner| {
+fn holder(kdm_state: &KdmState, parent: &str, ty: &str, id: &crate::ObjectId) -> Option<crate::ObjectId> {
+    let def = kdm_state.schema().type_def(parent).ok()?;
+    kdm_state.objects_of_type(parent).into_iter().find(|owner| {
         def.fields.iter().filter(|(_, field)| field.of.as_deref() == Some(ty)).any(|(name, field)| match field.kind {
-            crate::FieldKind::List => replica.list(owner, name).unwrap_or_default().contains(id),
+            crate::FieldKind::List => kdm_state.list(owner, name).unwrap_or_default().contains(id),
             crate::FieldKind::Ref => {
-                replica.get(owner, name).ok().and_then(|value| value.as_str().map(str::to_owned)).as_deref() == Some(id.as_str())
+                kdm_state.get(owner, name).ok().and_then(|value| value.as_str().map(str::to_owned)).as_deref() == Some(id.as_str())
             }
             _ => false,
         })
@@ -99,9 +100,9 @@ fn holder(replica: &Replica, parent: &str, ty: &str, id: &crate::ObjectId) -> Op
 /// content (what its file holds) has the described shapes.
 ///
 /// ```text
-/// let report = kition_kdm::testing::conformance(&replica)?;
+/// let report = kition_kdm::testing::conformance(&KDM state)?;
 /// assert!(report.is_clean(), "{report}");
 /// ```
-pub fn conformance(replica: &Replica) -> Result<crate::conformance::Conformance> {
-    crate::conformance::Conformance::of(replica)
+pub fn conformance(kdm_state: &KdmState) -> Result<crate::conformance::Conformance> {
+    crate::conformance::Conformance::of(kdm_state)
 }

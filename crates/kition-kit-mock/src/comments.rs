@@ -2,7 +2,7 @@
 //! Shared comment types exercised through commands and raw batches.
 use std::sync::{Arc, LazyLock};
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, comment};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, comment};
 use serde_json::{Map, Value, json};
 
 use crate::tracks::Edited;
@@ -21,13 +21,13 @@ pub fn schema() -> &'static str {
     &SCHEMA
 }
 
-pub fn build(text: &str) -> Result<Replica, String> {
+pub fn build(text: &str) -> Result<KdmState, String> {
     let schema = Arc::new(Schema::parse(schema()).map_err(|e| e.to_string())?);
     if text != "new" {
         let bytes: Vec<u8> = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        return Replica::load(schema, &bytes, ActorId::random()).map_err(|e| e.to_string());
+        return KdmState::load(schema, &bytes, ActorId::random()).map_err(|e| e.to_string());
     }
-    Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+    KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         tx.create_with_id("Root", &ObjectId::from_string("root-comments"), Map::new())?;
         for name in ["held", "other"] {
             let thread = tx.create_with_id(
@@ -45,12 +45,12 @@ pub fn build(text: &str) -> Result<Replica, String> {
         }
         Ok(())
     })
-    .map(|(replica, ())| replica)
+    .map(|(kdm_state, ())| kdm_state)
     .map_err(|e| e.to_string())
 }
 
-pub fn text_of(replica: &Replica) -> Result<String, String> {
-    replica.content_snapshot().map(|bytes| json!(bytes).to_string()).map_err(|e| e.to_string())
+pub fn text_of(kdm_state: &KdmState) -> Result<String, String> {
+    kdm_state.content_snapshot().map(|bytes| json!(bytes).to_string()).map_err(|e| e.to_string())
 }
 
 pub fn under(command: &str, params: &Map<String, Value>) -> Value {
@@ -68,9 +68,9 @@ pub fn under(command: &str, params: &Map<String, Value>) -> Value {
     json!({"objects":[],"premises":[premise]})
 }
 
-pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
+pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
     let target = ObjectId::from_string(params["target"].as_str().ok_or("target must be a string")?);
-    replica
+    kdm_state
         .transact(origin, |tx| match command {
             "comment.reply" => comment::reply(
                 tx,

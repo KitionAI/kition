@@ -27,6 +27,7 @@ async fn probe(process: &KitProcess) -> Value {
         locale: None,
         appearance: None,
         host_services: Vec::new(),
+        features: Vec::new(),
     };
     client.initialize(&params).await.unwrap();
     let execute = json!({ "documentId": "none", "command": "probe.environment", "params": {}, "origin": "user" });

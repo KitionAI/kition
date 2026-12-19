@@ -1,10 +1,10 @@
 // Copied from kition-sdk crates/kition-kit/src/session/mod.rs by scripts/sync-kit-host.mjs; change it there, not here.
-//! Engine contract 2: a kit keeps its document as a KDM replica ([`crate::kdm`]).
+//! Engine contract 2: a kit keeps its document as a KDM state ([`crate::kdm`]).
 //!
 //! The engine implements [`KitModel`]: its materialised view of the document, loaded from a
-//! replica and patched from the objects that changed. [`KitSession`] owns everything else: the
-//! replica, per-person undo, the change exchange, the post-merge repair, and the blobs. Commands
-//! become transactions ([`KitSession::execute`]); the view follows from the replica, never the
+//! KDM state and patched from the objects that changed. [`KitSession`] owns everything else: the
+//! KDM state, per-person undo, the change exchange, the post-merge repair, and the blobs. Commands
+//! become transactions ([`KitSession::execute`]); the view follows from the KDM state, never the
 //! other way round. [`export_kit_session!`](crate::export_kit_session) adds the contract 2 members
 //! to the class [`export_kit_document!`](crate::export_kit_document) made.
 
@@ -13,7 +13,7 @@ use std::hash::Hash;
 use std::sync::Arc;
 
 use kition_kdm::live_port::LiveRequest;
-use kition_kdm::{ActorId, KdmError, ObjectId, Origin, Replica, Schema, Tx, UndoOutcome, UndoScope, Version};
+use kition_kdm::{ActorId, KdmError, KdmState, ObjectId, Origin, Schema, Tx, UndoOutcome, UndoScope, Version};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -23,12 +23,12 @@ mod state;
 mod text;
 mod web;
 
-pub use state::{State, state, take_file, write_state};
+pub use state::{State, keep_comments, state, take_file, take_file_keeping_comments, write_state};
 pub use text::{DIFF_BUDGET, TextEdit, TextRun, diff_text, write_marks, write_rich_text, write_text};
 pub use web::KitSessionDocument;
 #[cfg(target_arch = "wasm32")]
 #[doc(hidden)]
-pub use web::NoReplicaPort;
+pub use web::NoKdmStatePort;
 #[doc(hidden)]
 pub use web::{
     __author_schema_version, __can_redo, __can_undo, __changes_since, __compare_changes, __execute_as, __export_changes, __import_changes,
@@ -136,6 +136,48 @@ impl BlobSink for MemoryBlobs {
     }
 }
 
+/// The asset references (`kdm.AssetRef`, M30) `state` holds anywhere, each hash once, in the order
+/// they are first met: `state` is the state a KDM state holds as JSON ([`KdmState::state_json`]).
+#[must_use]
+pub fn referenced_assets(state: &Value) -> Vec<kition_kdm::asset::AssetRef> {
+    fn walk(value: &Value, seen: &mut BTreeSet<String>, out: &mut Vec<kition_kdm::asset::AssetRef>) {
+        if kition_kdm::asset::is_asset_ref_value(value)
+            && let Ok(asset) = serde_json::from_value::<kition_kdm::asset::AssetRef>(value.clone())
+            && let Some(hash) = asset.hash()
+        {
+            if seen.insert(hash.to_owned()) {
+                out.push(asset);
+            }
+            return;
+        }
+        match value {
+            Value::Array(items) => items.iter().for_each(|item| walk(item, seen, out)),
+            Value::Object(members) => members.values().for_each(|member| walk(member, seen, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(state, &mut BTreeSet::new(), &mut out);
+    out
+}
+
+/// The blobs `state` references ([`referenced_assets`]) that `source` holds, in the kits' blob
+/// encoding, `(64-char hex SHA-256, u64 LE length, bytes) * N` ([`KdmStatePort::model_open_kdm_state`]):
+/// what a copy of the document opened from its snapshot needs beside it. A blob `source` lacks is
+/// left out.
+#[must_use]
+pub fn encode_referenced_blobs(source: &dyn BlobSource, state: &Value) -> Vec<u8> {
+    let mut encoded = Vec::new();
+    for asset in referenced_assets(state) {
+        let Some(hash) = asset.hash() else { continue };
+        let Some(bytes) = source.get(hash) else { continue };
+        encoded.extend_from_slice(hash.as_bytes());
+        encoded.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+        encoded.extend_from_slice(&bytes);
+    }
+    encoded
+}
+
 /// SHA-256 as lowercase hex, the hash an asset reference names.
 pub fn sha256_hex(bytes: &[u8]) -> String {
     Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
@@ -173,33 +215,33 @@ pub trait KitModel: Sized {
     /// The kit's schema (`model/schema.json`).
     fn schema() -> Arc<Schema>;
     /// The view of the whole document.
-    fn load(replica: &Replica, blobs: &dyn BlobSource) -> Result<Self>;
+    fn load(kdm_state: &KdmState, blobs: &dyn BlobSource) -> Result<Self>;
     /// Patches the view after `changed` objects changed (created, edited, or deleted) in
-    /// `replica`, rather than rebuilding it (E11). If it fails, the session reloads the view.
-    fn apply(&mut self, replica: &Replica, changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage>;
+    /// `kdm_state`, rather than rebuilding it (E11). If it fails, the session reloads the view.
+    fn apply(&mut self, kdm_state: &KdmState, changed: &BTreeSet<ObjectId>, blobs: &dyn BlobSource) -> Result<Damage>;
     /// Deterministic repair after a merge (E14), such as dropping list entries of deleted
     /// objects; answers whether it wrote anything. It reads and writes through `tx` and has no
     /// `self`: the view is stale until the change and the repair are applied to it together. After
     /// a draft's merge or a restore it runs inside that change, so its writes are part of the same
     /// undo step (data model 6.6, D9); after an import, an undo or a redo, in the session's own
-    /// `system` transaction. Every replica runs it, so it must give the same writes for the same
+    /// `system` transaction. Every KDM state runs it, so it must give the same writes for the same
     /// state.
     fn validate(tx: &mut Tx<'_>, changed: &BTreeSet<ObjectId>) -> Result<bool>;
-    /// A new document from a file (E13); bulk content goes in `Replica::create_with` (P2).
-    fn import(name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<Replica>;
+    /// A new document from a file (E13); bulk content goes in `KdmState::create_with` (P2).
+    fn import(name: &str, bytes: &[u8], blobs: &mut dyn BlobSink, actor: ActorId) -> Result<KdmState>;
     /// The document as file bytes in `name`'s format.
-    fn export(&self, replica: &Replica, name: &str, blobs: &dyn BlobSource) -> Result<Vec<u8>>;
+    fn export(&self, kdm_state: &KdmState, name: &str, blobs: &dyn BlobSource) -> Result<Vec<u8>>;
 }
 
-/// One open document under contract 2: the replica, the kit's view of it, and its blobs.
+/// One open document under contract 2: the KDM state, the kit's view of it, and its blobs.
 pub struct KitSession<M: KitModel> {
-    replica: Replica,
+    kdm_state: KdmState,
     model: M,
     blobs: Box<dyn BlobSink + Send>,
 }
 
 /// The kit's repair ([`KitModel::validate`]) as a merge runs it in its transaction
-/// (`Replica::merge_changes_repaired`): a kit error that is not the KDM's is kept in `kit_error`,
+/// (`KdmState::merge_changes_repaired`): a kit error that is not the KDM's is kept in `kit_error`,
 /// for the caller to answer in place of the merge's refusal.
 fn repair<M: KitModel>(kit_error: &mut Option<KitError>) -> impl FnOnce(&mut Tx<'_>, &BTreeSet<ObjectId>) -> kition_kdm::Result<()> + '_ {
     move |tx, changed| {
@@ -214,27 +256,27 @@ fn repair<M: KitModel>(kit_error: &mut Option<KitError>) -> impl FnOnce(&mut Tx<
 }
 
 impl<M: KitModel> KitSession<M> {
-    /// Opens a snapshot (or a full change export) as a replica of `actor`.
+    /// Opens a snapshot (or a full change export) as a KDM state of `actor`.
     pub fn open_snapshot(bytes: &[u8], blobs: Box<dyn BlobSink + Send>, actor: ActorId) -> Result<Self> {
-        let replica = Replica::load(M::schema(), bytes, actor)?;
-        Self::attach(replica, blobs)
+        let kdm_state = KdmState::load(M::schema(), bytes, actor)?;
+        Self::attach(kdm_state, blobs)
     }
 
     /// A new document from a file, through [`KitModel::import`].
     pub fn import(name: &str, bytes: &[u8], mut blobs: Box<dyn BlobSink + Send>, actor: ActorId) -> Result<Self> {
-        let replica = M::import(name, bytes, blobs.as_mut(), actor)?;
-        Self::attach(replica, blobs)
+        let kdm_state = M::import(name, bytes, blobs.as_mut(), actor)?;
+        Self::attach(kdm_state, blobs)
     }
 
-    /// A session over a replica the kit made itself (a new, empty document).
-    pub fn from_replica(replica: Replica, blobs: Box<dyn BlobSink + Send>) -> Result<Self> {
-        Self::attach(replica, blobs)
+    /// A session over a KDM state the kit made itself (a new, empty document).
+    pub fn from_kdm_state(kdm_state: KdmState, blobs: Box<dyn BlobSink + Send>) -> Result<Self> {
+        Self::attach(kdm_state, blobs)
     }
 
-    fn attach(mut replica: Replica, blobs: Box<dyn BlobSink + Send>) -> Result<Self> {
-        replica.take_changed();
-        let model = M::load(&replica, blobs.as_ref())?;
-        Ok(Self { replica, model, blobs })
+    fn attach(mut kdm_state: KdmState, blobs: Box<dyn BlobSink + Send>) -> Result<Self> {
+        kdm_state.take_changed();
+        let model = M::load(&kdm_state, blobs.as_ref())?;
+        Ok(Self { kdm_state, model, blobs })
     }
 
     /// Runs one transaction with `origin` (E12). `f` reads the view and writes the transaction;
@@ -242,12 +284,12 @@ impl<M: KitModel> KitSession<M> {
     /// `f`'s result and the damage.
     pub fn execute<R>(&mut self, origin: &Origin, f: impl FnOnce(&M, &mut Tx<'_>) -> Result<R>) -> Result<(R, Damage)> {
         let model = &self.model;
-        let value = transact(&mut self.replica, origin, |tx| f(model, tx))?;
-        let changed = self.replica.take_changed();
+        let value = transact(&mut self.kdm_state, origin, |tx| f(model, tx))?;
+        let changed = self.kdm_state.take_changed();
         Ok((value, self.refresh(&changed)?))
     }
 
-    /// Applies a validated file difference to the existing replica as an import transaction.
+    /// Applies a validated file difference to the existing KDM state as an import transaction.
     /// The kit resolves imported identities and writes only changed values in `reconcile`.
     /// Both undo histories stay attached; outside writes are never new undo steps.
     pub fn reread(&mut self, reconcile: impl FnOnce(&M, &mut Tx<'_>) -> Result<()>) -> Result<Damage> {
@@ -256,24 +298,24 @@ impl<M: KitModel> KitSession<M> {
 
     /// Writes one transaction without applying it to the view: for bridges that already changed
     /// their own view and turn that change into a transaction. Undo and imports still patch the
-    /// view from the replica.
+    /// view from the KDM state.
     pub fn record<R>(&mut self, origin: &Origin, f: impl FnOnce(&mut Tx<'_>) -> Result<R>) -> Result<R> {
-        let value = transact(&mut self.replica, origin, f)?;
-        self.replica.take_changed();
+        let value = transact(&mut self.kdm_state, origin, f)?;
+        self.kdm_state.take_changed();
         Ok(value)
     }
 
-    /// Undoes this replica's last person or agent transaction (never imports or repairs).
+    /// Undoes this KDM state's last person or agent transaction (never imports or repairs).
     /// Answers whether there was one, and the damage. Then repairs the result like
     /// [`KitSession::import_changes`]: an undo can bring back state that later edits made invalid.
     pub fn undo(&mut self) -> Result<(bool, Damage)> {
-        let done = self.replica.undo()?.is_done();
+        let done = self.kdm_state.undo()?.is_done();
         Ok((done, self.settle()?))
     }
 
     /// Repairs the result like [`KitSession::undo`].
     pub fn redo(&mut self) -> Result<(bool, Damage)> {
-        let done = self.replica.redo()?.is_done();
+        let done = self.kdm_state.redo()?.is_done();
         Ok((done, self.settle()?))
     }
 
@@ -293,76 +335,76 @@ impl<M: KitModel> KitSession<M> {
 
     /// [`KitSession::undo_in`] answering which steps the undo took off the stack
     /// ([`UndoOutcome`]: the steps passed over, top first, and the one taken back) instead of
-    /// whether it took one. A kit that keeps its own labels or entries beside the replica's
+    /// whether it took one. A kit that keeps its own labels or entries beside the KDM state's
     /// history drops one for each step the outcome names ([`UndoOutcome::steps`]): an undo that
     /// passes over a step with nothing left to change takes two off the stack.
     pub fn undo_in_outcome(&mut self, scope: UndoScope) -> Result<(UndoOutcome, Damage)> {
-        let outcome = self.replica.undo_in(scope)?;
+        let outcome = self.kdm_state.undo_in(scope)?;
         Ok((outcome, self.settle()?))
     }
 
     /// [`KitSession::redo_in`] answering which steps it took, like [`KitSession::undo_in_outcome`].
     pub fn redo_in_outcome(&mut self, scope: UndoScope) -> Result<(UndoOutcome, Damage)> {
-        let outcome = self.replica.redo_in(scope)?;
+        let outcome = self.kdm_state.redo_in(scope)?;
         Ok((outcome, self.settle()?))
     }
 
-    /// [`Replica::undo_depth`]: how many undo steps `scope` holds. A kit that keeps an undo label
+    /// [`KdmState::undo_depth`]: how many undo steps `scope` holds. A kit that keeps an undo label
     /// of its own per step keeps this many (a `model/batch` is one step, its commands included).
     pub fn undo_depth(&self, scope: UndoScope) -> usize {
-        self.replica.undo_depth(scope)
+        self.kdm_state.undo_depth(scope)
     }
 
-    /// [`Replica::redo_depth`].
+    /// [`KdmState::redo_depth`].
     pub fn redo_depth(&self, scope: UndoScope) -> usize {
-        self.replica.redo_depth(scope)
+        self.kdm_state.redo_depth(scope)
     }
 
-    /// [`Replica::in_undo_group`]: whether an undo group (a `model/batch`) is open, so a command
+    /// [`KdmState::in_undo_group`]: whether an undo group (a `model/batch`) is open, so a command
     /// run now joins the group's step instead of adding one.
     pub fn in_undo_group(&self) -> bool {
-        self.replica.in_undo_group()
+        self.kdm_state.in_undo_group()
     }
 
     pub fn can_undo_in(&self, scope: UndoScope) -> bool {
-        self.replica.can_undo_in(scope)
+        self.kdm_state.can_undo_in(scope)
     }
 
     pub fn can_redo_in(&self, scope: UndoScope) -> bool {
-        self.replica.can_redo_in(scope)
+        self.kdm_state.can_redo_in(scope)
     }
 
     pub fn undo_touches_in(&self, scope: UndoScope) -> Vec<kition_kdm::UndoTouch> {
-        self.replica.undo_touches_in(scope)
+        self.kdm_state.undo_touches_in(scope)
     }
 
     pub fn redo_touches_in(&self, scope: UndoScope) -> Vec<kition_kdm::UndoTouch> {
-        self.replica.redo_touches_in(scope)
+        self.kdm_state.redo_touches_in(scope)
     }
 
     pub fn can_undo(&self) -> bool {
-        self.replica.can_undo()
+        self.kdm_state.can_undo()
     }
 
     pub fn can_redo(&self) -> bool {
-        self.replica.can_redo()
+        self.kdm_state.can_redo()
     }
 
     /// The transactions until [`KitSession::end_undo_group`] undo as one step.
     pub fn begin_undo_group(&mut self) -> Result<()> {
-        Ok(self.replica.begin_undo_group()?)
+        Ok(self.kdm_state.begin_undo_group()?)
     }
 
     pub fn end_undo_group(&mut self) {
-        self.replica.end_undo_group();
+        self.kdm_state.end_undo_group();
     }
 
     pub fn version(&self) -> Version {
-        self.replica.version()
+        self.kdm_state.version()
     }
 
     pub fn export_changes(&self, since: &Version) -> Result<Vec<u8>> {
-        Ok(self.replica.export_changes(since)?)
+        Ok(self.kdm_state.export_changes(since)?)
     }
 
     /// Imports remote or stored changes, repairs the merged state with [`KitModel::validate`] in
@@ -371,21 +413,21 @@ impl<M: KitModel> KitSession<M> {
         if let Some(request) = LiveRequest::from_import(bytes) {
             return self.apply_live(request);
         }
-        self.replica.import_changes(bytes)?;
+        self.kdm_state.import_changes(bytes)?;
         self.settle()
     }
 
     /// Reads the object ids touched by each ordered batch following this session's version.
     pub fn touched_objects(&self, batches: &[Vec<u8>]) -> Result<Vec<BTreeSet<ObjectId>>> {
-        Ok(self.replica.touched_objects(batches)?)
+        Ok(self.kdm_state.touched_objects(batches)?)
     }
 
     pub fn start_live(&mut self, seq: u64) -> Result<()> {
-        Ok(self.replica.start_live(seq)?)
+        Ok(self.kdm_state.start_live(seq)?)
     }
 
     pub fn export_live(&self) -> Result<Vec<u8>> {
-        Ok(self.replica.export_live()?)
+        Ok(self.kdm_state.export_live()?)
     }
 
     /// The port uses zero bytes to signal an empty suffix.
@@ -395,7 +437,7 @@ impl<M: KitModel> KitSession<M> {
     }
 
     pub fn accept_live(&mut self, seq: u64, changes: &[u8]) -> Result<()> {
-        Ok(self.replica.accept_live(seq, changes)?)
+        Ok(self.kdm_state.accept_live(seq, changes)?)
     }
 
     pub fn receive_live(&mut self, seq: u64, changes: &[u8]) -> Result<Damage> {
@@ -404,20 +446,32 @@ impl<M: KitModel> KitSession<M> {
 
     fn apply_live(&mut self, request: LiveRequest) -> Result<Damage> {
         let mut kit_error = None;
-        let result = request.apply(&mut self.replica, |tx, changed| repair::<M>(&mut kit_error)(tx, changed));
+        let result = request.apply(&mut self.kdm_state, |tx, changed| repair::<M>(&mut kit_error)(tx, changed));
         kit_result(result, kit_error)?;
-        let changed = self.replica.take_changed();
+        let changed = self.kdm_state.take_changed();
         self.refresh(&changed)
     }
 
-    /// A draft of the document (standard 2.0 A12): a session on a fork of this one's replica,
-    /// with its own actor and a copy of its blobs.
-    pub fn fork(&self, actor: ActorId, blobs: Box<dyn BlobSink + Send>) -> Result<Self> {
-        Self::attach(self.replica.fork(actor)?, blobs)
+    /// A draft of the document (standard 2.0 A12), or a copy for a premise plan
+    /// ([`crate::KitDocument::fork_for_premises`]): a session on a fork of this one's KDM state,
+    /// with its own actor and a copy of its blobs. `blobs` gets every blob the fork's state
+    /// references that it lacks and this session holds ([`referenced_assets`]), before the fork's
+    /// view is loaded: a kit passes an empty store and the copy still has its pictures.
+    pub fn fork(&self, actor: ActorId, mut blobs: Box<dyn BlobSink + Send>) -> Result<Self> {
+        let kdm_state = self.kdm_state.fork(actor)?;
+        for asset in referenced_assets(&kdm_state.state_json()?) {
+            let Some(hash) = asset.hash() else { continue };
+            if blobs.get(hash).is_none()
+                && let Some(bytes) = self.blobs.get(hash)
+            {
+                blobs.put(&bytes[..], &asset.mime);
+            }
+        }
+        Self::attach(kdm_state, blobs)
     }
 
     /// Takes a draft's changes (its changes since it was forked) into this document as one
-    /// transaction with `origin` (`Replica::merge_changes_repaired`): one undo step, the edits made
+    /// transaction with `origin` (`KdmState::merge_changes_repaired`): one undo step, the edits made
     /// here since the fork kept. The kit's repair ([`KitModel::validate`]) of the merged state is
     /// part of that change and that step (data model 6.6, D9): one undo gives back the exact state
     /// before the merge, one redo the exact repaired state. A repair that fails refuses the merge,
@@ -431,9 +485,9 @@ impl<M: KitModel> KitSession<M> {
     /// change, the version stays, no step, `None` and [`Damage::None`].
     pub fn merge_changes(&mut self, bytes: &[u8], origin: &Origin) -> Result<(Option<UndoScope>, Damage)> {
         let mut kit_error = None;
-        let merged = self.replica.merge_changes_repaired(bytes, origin, repair::<M>(&mut kit_error));
+        let merged = self.kdm_state.merge_changes_repaired(bytes, origin, repair::<M>(&mut kit_error));
         let merged = kit_error.map_or(Ok(()), Err).and(merged.map_err(KitError::from))?;
-        let changed = self.replica.take_changed();
+        let changed = self.kdm_state.take_changed();
         Ok((merged.scope, self.refresh(&changed)?))
     }
 
@@ -452,9 +506,9 @@ impl<M: KitModel> KitSession<M> {
         origin: &Origin,
         follow: impl FnOnce(&M, &mut Tx<'_>) -> Result<()>,
     ) -> Result<(Option<UndoScope>, Damage)> {
-        let before = self.replica.version();
+        let before = self.kdm_state.version();
         let (scope, damage) = self.merge_changes(bytes, origin)?;
-        if self.replica.version() == before {
+        if self.kdm_state.version() == before {
             return Ok((scope, damage));
         }
         let (scope, more) = match scope {
@@ -471,9 +525,9 @@ impl<M: KitModel> KitSession<M> {
     }
 
     /// Runs one transaction with `origin` that joins the top undo step of `scope`
-    /// (`Replica::transact_in_step`): for writes a kit computes from its view right after a
+    /// (`KdmState::transact_in_step`): for writes a kit computes from its view right after a
     /// merge or a restore that recorded that step, so one undo takes back both. The step must
-    /// hold the replica's newest change, else it is refused and nothing changes. Applies the
+    /// hold the KDM state's newest change, else it is refused and nothing changes. Applies the
     /// changes to the view like [`KitSession::execute`]. Answers `f`'s result, the scope the step
     /// is in (`None` when the step, with these writes, changes nothing anymore and was dropped)
     /// and the damage.
@@ -485,9 +539,9 @@ impl<M: KitModel> KitSession<M> {
     ) -> Result<(R, Option<UndoScope>, Damage)> {
         let model = &self.model;
         let mut kit_error = None;
-        let result = self.replica.transact_in_step(scope, origin, kit_closure(&mut kit_error, |tx| f(model, tx)));
+        let result = self.kdm_state.transact_in_step(scope, origin, kit_closure(&mut kit_error, |tx| f(model, tx)));
         let (value, scope) = kit_result(result, kit_error)?;
-        let changed = self.replica.take_changed();
+        let changed = self.kdm_state.take_changed();
         Ok((value, scope, self.refresh(&changed)?))
     }
 
@@ -500,28 +554,28 @@ impl<M: KitModel> KitSession<M> {
         f: impl FnOnce(&mut Tx<'_>) -> Result<R>,
     ) -> Result<(R, Option<UndoScope>)> {
         let mut kit_error = None;
-        let result = self.replica.transact_in_step(scope, origin, kit_closure(&mut kit_error, f));
+        let result = self.kdm_state.transact_in_step(scope, origin, kit_closure(&mut kit_error, f));
         let answer = kit_result(result, kit_error)?;
-        self.replica.take_changed();
+        self.kdm_state.take_changed();
         Ok(answer)
     }
 
     /// What merging a draft's changes would change in the document now, the kit's repair
     /// ([`KitModel::validate`]) included as [`KitSession::merge_changes`] runs it
-    /// (`Replica::compare_changes_repaired`), so a draft's preview is what accepting it gives;
+    /// (`KdmState::compare_changes_repaired`), so a draft's preview is what accepting it gives;
     /// nothing changes. Refuses what the merge refuses. The repair runs on a copy for every
     /// comparison: a repair that reads only the objects it is given costs what they cost.
     pub fn compare_changes(&self, bytes: &[u8]) -> Result<kition_kdm::diff::StateDiff> {
         let mut kit_error = None;
-        let compared = self.replica.compare_changes_repaired(bytes, repair::<M>(&mut kit_error));
+        let compared = self.kdm_state.compare_changes_repaired(bytes, repair::<M>(&mut kit_error));
         kit_error.map_or(Ok(()), Err).and(compared.map_err(KitError::from))
     }
 
     /// The canonical state merging a draft's changes would give, the kit's repair included
-    /// (`Replica::merged_state_repaired`, see [`KitSession::compare_changes`]); nothing changes.
+    /// (`KdmState::merged_state_repaired`, see [`KitSession::compare_changes`]); nothing changes.
     pub fn merged_state(&self, bytes: &[u8]) -> Result<Value> {
         let mut kit_error = None;
-        let merged = self.replica.merged_state_repaired(bytes, repair::<M>(&mut kit_error));
+        let merged = self.kdm_state.merged_state_repaired(bytes, repair::<M>(&mut kit_error));
         kit_error.map_or(Ok(()), Err).and(merged.map_err(KitError::from))
     }
 
@@ -532,15 +586,15 @@ impl<M: KitModel> KitSession<M> {
     /// before. Nothing changes (no change, no step, the version stays) when the states are equal,
     /// and when the repair takes back all the restore wrote (a stored state whose only difference
     /// is a parent the document deleted since, which the repair clears)
-    /// (`Replica::transact_unless_unchanged`). Refuses ([`KdmError::WrongDocument`]) another
+    /// (`KdmState::transact_unless_unchanged`). Refuses ([`KdmError::WrongDocument`]) another
     /// document's.
     pub fn restore_state(&mut self, snapshot: &[u8], origin: &Origin) -> Result<Damage> {
         let schema = M::schema();
-        let loaded = Replica::load(Arc::clone(&schema), snapshot, self.replica.actor())?;
-        if loaded.doc_id() != self.replica.doc_id() {
-            return Err(KdmError::WrongDocument { expected: self.replica.doc_id().to_string(), found: loaded.doc_id().to_string() }.into());
+        let loaded = KdmState::load(Arc::clone(&schema), snapshot, self.kdm_state.actor())?;
+        if loaded.doc_id() != self.kdm_state.doc_id() {
+            return Err(KdmError::WrongDocument { expected: self.kdm_state.doc_id().to_string(), found: loaded.doc_id().to_string() }.into());
         }
-        let (now, then) = (state(&self.replica)?, state(&loaded)?);
+        let (now, then) = (state(&self.kdm_state)?, state(&loaded)?);
         if now == then {
             return Ok(Damage::None);
         }
@@ -548,7 +602,7 @@ impl<M: KitModel> KitSession<M> {
         let changed: BTreeSet<ObjectId> =
             now.keys().chain(then.keys()).filter(|id| now.get(*id) != then.get(*id)).map(ObjectId::from_string).collect();
         let mut kit_error = None;
-        let result = self.replica.transact_unless_unchanged(
+        let result = self.kdm_state.transact_unless_unchanged(
             origin,
             kit_closure(&mut kit_error, |tx| {
                 write_state(tx, &schema, &now, &then)?;
@@ -556,29 +610,29 @@ impl<M: KitModel> KitSession<M> {
             }),
         );
         kit_result(result, kit_error)?;
-        let changed = self.replica.take_changed();
+        let changed = self.kdm_state.take_changed();
         self.refresh(&changed)
     }
 
-    /// The document's state with its version ([`Replica::snapshot`]): for the host's store,
-    /// drafts and new replicas, never for a person's file.
+    /// The document's state with its version ([`KdmState::snapshot`]): for the host's store,
+    /// drafts and new KDM states, never for a person's file.
     pub fn snapshot(&self) -> Result<Vec<u8>> {
-        Ok(self.replica.snapshot()?)
+        Ok(self.kdm_state.snapshot()?)
     }
 
-    /// The document's content for a person's file ([`Replica::content_snapshot`]): the state, no
+    /// The document's content for a person's file ([`KdmState::content_snapshot`]): the state, no
     /// history, the same bytes for the same state.
     pub fn content_snapshot(&self) -> Result<Vec<u8>> {
-        Ok(self.replica.content_snapshot()?)
+        Ok(self.kdm_state.content_snapshot()?)
     }
 
     pub fn state_hash(&self) -> Result<String> {
-        Ok(self.replica.state_hash()?)
+        Ok(self.kdm_state.state_hash()?)
     }
 
     /// The document as file bytes, through [`KitModel::export`].
     pub fn export(&self, name: &str) -> Result<Vec<u8>> {
-        self.model.export(&self.replica, name, self.blobs.as_ref())
+        self.model.export(&self.kdm_state, name, self.blobs.as_ref())
     }
 
     pub fn model(&self) -> &M {
@@ -590,8 +644,8 @@ impl<M: KitModel> KitSession<M> {
         &mut self.model
     }
 
-    pub fn replica(&self) -> &Replica {
-        &self.replica
+    pub fn kdm_state(&self) -> &KdmState {
+        &self.kdm_state
     }
 
     pub fn blobs(&self) -> &dyn BlobSink {
@@ -604,12 +658,12 @@ impl<M: KitModel> KitSession<M> {
 
     /// After an import, undo, or redo: runs [`KitModel::validate`] over what changed in a
     /// `system` transaction labelled `repair` (not an undo step), then applies both to the view.
-    /// The view is applied even if the repair fails, so it always matches the replica.
+    /// The view is applied even if the repair fails, so it always matches the KDM state.
     fn settle(&mut self) -> Result<Damage> {
-        let mut changed = self.replica.take_changed();
+        let mut changed = self.kdm_state.take_changed();
         let repaired =
-            if changed.is_empty() { Ok(false) } else { transact(&mut self.replica, &Origin::system("repair"), |tx| M::validate(tx, &changed)) };
-        changed.extend(self.replica.take_changed());
+            if changed.is_empty() { Ok(false) } else { transact(&mut self.kdm_state, &Origin::system("repair"), |tx| M::validate(tx, &changed)) };
+        changed.extend(self.kdm_state.take_changed());
         let damage = self.refresh(&changed)?;
         repaired?;
         Ok(damage)
@@ -620,10 +674,10 @@ impl<M: KitModel> KitSession<M> {
         if changed.is_empty() {
             return Ok(Damage::None);
         }
-        match self.model.apply(&self.replica, changed, self.blobs.as_ref()) {
+        match self.model.apply(&self.kdm_state, changed, self.blobs.as_ref()) {
             Ok(damage) => Ok(damage),
             Err(_) => {
-                self.model = M::load(&self.replica, self.blobs.as_ref())?;
+                self.model = M::load(&self.kdm_state, self.blobs.as_ref())?;
                 Ok(Damage::Full)
             }
         }
@@ -643,11 +697,11 @@ pub fn history_scope(params: &Value, origin: &Origin) -> Result<UndoScope> {
     }
 }
 
-/// [`Replica::transact`] with a closure that fails with a [`KitError`]: the KDM's closure must
+/// [`KdmState::transact`] with a closure that fails with a [`KitError`]: the KDM's closure must
 /// fail with a [`KdmError`], so a kit's own error is kept aside and returned instead.
-fn transact<R>(replica: &mut Replica, origin: &Origin, f: impl FnOnce(&mut Tx<'_>) -> Result<R>) -> Result<R> {
+fn transact<R>(kdm_state: &mut KdmState, origin: &Origin, f: impl FnOnce(&mut Tx<'_>) -> Result<R>) -> Result<R> {
     let mut kit_error = None;
-    let result = replica.transact(origin, |tx| {
+    let result = kdm_state.transact(origin, |tx| {
         f(tx).map_err(|error| match error {
             KitError::Kdm(error) => error,
             other => {

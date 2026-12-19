@@ -114,7 +114,7 @@ async fn queries_and_batches_the_headless_kit() {
     let kits = &f.kits;
     let path = "art/Note.example";
 
-    let read = call(kits, "example_query", json!({ "path": path, "describe": "*" })).await.unwrap_or_else(|err| panic!("{err}"));
+    let read = call(kits, "example_query", json!({ "path": path, "objects": ["root"], "describe": "*" })).await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(read["objects"][0]["type"], "Note", "{read}");
     assert_eq!(read["objects"][0]["fields"]["text"], "hello");
     assert_eq!(read["describe"]["root"], "Note");
@@ -150,6 +150,20 @@ async fn queries_and_batches_the_headless_kit() {
     // Following fields from the root, and reading by id.
     let tags = call(kits, "example_query", json!({ "path": path, "follow": "tags", "fields": ["name"] })).await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(tags["objects"], json!([{ "id": tag, "type": "Tag", "fields": { "name": "draft" } }]));
+    // A described name that is a shared value, not an object type, answers that value's type.
+    let run = call(kits, "example_query", json!({ "path": path, "describe": "Run,Fill" })).await.unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(run["values"]["Run"]["type"], "office.Run", "{run}");
+    assert_eq!(run["values"]["Fill"]["schema"]["examples"], json!([{ "color": { "rgb": "#FFFFFF" } }]), "{run}");
+    // Describing answers the types asked for and reads no object.
+    assert!(run.get("objects").is_none(), "no root dump with `describe`: {run}");
+    let listed = call(kits, "example_query", json!({ "path": path, "describe": "types" })).await.unwrap_or_else(|err| panic!("{err}"));
+    assert!(listed.get("objects").is_none() && listed["types"].is_string(), "{listed}");
+    let nothing = call(kits, "example_query", json!({ "path": path, "describe": "Frobnicator" })).await.err().unwrap_or_default();
+    assert_eq!(nothing["error"]["code"], "not-found", "{nothing}");
+    let said = nothing["error"]["message"].as_str().unwrap_or_default();
+    assert!(said.contains("Tag") && said.contains("office.Stroke") && said.contains("office.Fill"), "the object types and the value types: {said}");
+    let word = call(kits, "example_query", json!({ "path": path, "describe": true })).await.err().unwrap_or_default();
+    assert_eq!(word["error"]["code"], "invalid-params", "`describe` takes words, not a boolean: {word}");
     let first = call(kits, "example_query", json!({ "path": path, "follow": "tags.0" })).await.unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(first["objects"][0]["id"], tag);
 
@@ -168,6 +182,20 @@ async fn queries_and_batches_the_headless_kit() {
     assert_eq!(missing["error"]["code"], "not-found", "{missing}");
     assert_eq!(missing["error"]["index"], 1);
     assert_eq!(std::fs::read_to_string(f.workspace.path().join(path)).unwrap_or_default(), "hello, world", "nothing of a failed batch is kept");
+    // A whole number that names no object may be the per-slide number inspect lists as `id`: the
+    // refusal names the `toolId` beside it as the id to pass (KHP A47).
+    for number in [json!(287), json!("287")] {
+        let numbered =
+            call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "set", "target": number, "field": "name", "value": "y" }] }))
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("an op on a number that names nothing fails"));
+        assert_eq!((numbered["error"]["code"].clone(), numbered["error"]["index"].clone()), (json!("not-found"), json!(0)), "{numbered}");
+        let message = numbered["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains("`toolId`") && message.contains("example_inspect") && message.contains("`287`"), "{message}");
+    }
+    let named = missing["error"]["message"].as_str().unwrap_or_default();
+    assert!(!named.contains("toolId"), "a target that is no number gets no such hint: {named}");
     let bad = call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "paint" }] })).await.err().unwrap_or_default();
     assert_eq!(bad["error"]["code"], "invalid-op", "{bad}");
     let command = call(kits, "example_batch", json!({ "path": path, "ops": [{ "op": "command", "id": "text.append", "params": { "text": "!" } }] }))
@@ -234,14 +262,19 @@ async fn describe_and_batch_tell_the_fields_a_batch_cannot_set() {
     assert_eq!(tag["parent"]["x-kdm-ref"], "Tag", "{tag}");
     assert_eq!(full["schema"]["$defs"]["Note"]["properties"]["text"]["x-kdm-ops"], json!(["text.insert", "text.delete", "text.set"]));
     assert_eq!(full["schema"]["$defs"]["Kept"]["readOnly"], true);
-    let listing = call(kits, "example_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("{err}"));
+    let listing = call(kits, "example_query", json!({ "path": path, "describe": "types" })).await.unwrap_or_else(|err| panic!("{err}"));
     let types = listing["types"].as_str().unwrap_or_default();
     for marked in
         ["text: text (set a string, or text.* ops)", "handle: string, read-only", "parent: ref to Tag", "color: enum red|green", "Kept (read-only)"]
     {
         assert!(types.contains(marked), "{marked} in {types}");
     }
-    let unknown = call(kits, "example_query", json!({ "path": path, "describe": "Tag,Shape" })).await.err().unwrap_or_default();
+    // A name that exists beside one that does not: the known type is answered, the unknown one is
+    // named; a call that names nothing that exists is refused, listing the types.
+    let partly = call(kits, "example_query", json!({ "path": path, "describe": "Tag,Shape" })).await.unwrap_or_else(|err| panic!("{err}"));
+    assert!(partly["describe"]["types"]["Tag"].is_object(), "{partly}");
+    assert_eq!(partly["unknown"][0]["name"], "Shape", "{partly}");
+    let unknown = call(kits, "example_query", json!({ "path": path, "describe": "Shape" })).await.err().unwrap_or_default();
     assert_eq!(unknown["error"]["code"], "not-found", "{unknown}");
     assert!(unknown["error"]["message"].as_str().unwrap_or_default().contains("its types are Note, Kept, Tag"), "{unknown}");
 
@@ -317,7 +350,7 @@ async fn the_tools_give_a_document_one_id_space() {
     let path = "Ids.example";
 
     // `describe` says which kind of id each type uses.
-    let listing = call(kits, "example_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("{err}"));
+    let listing = call(kits, "example_query", json!({ "path": path, "describe": "types" })).await.unwrap_or_else(|err| panic!("{err}"));
     let types = listing["types"].as_str().unwrap_or_default();
     for marked in
         ["Frame (ids frame:<number>)", "Cell (ids <Frame id>/cell:<number>)", "Pin (ids <number>)", "Tag (object ids)", "Note (root) (object ids)"]
@@ -614,7 +647,9 @@ async fn a_file_open_in_an_editor_is_queried_and_batched_live() {
     let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(example, None)]);
     let calls = editor(&kits, "art/Live.example", false);
 
-    let read = call(&kits, "example_query", json!({ "path": "art/Live.example", "describe": true })).await.unwrap_or_else(|err| panic!("{err}"));
+    let read = call(&kits, "example_query", json!({ "path": "art/Live.example", "objects": ["root"], "describe": "types" }))
+        .await
+        .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!((read["live"].clone(), read["objects"][0]["fields"]["text"].clone()), (json!(true), json!("live text")));
     assert_eq!(kits.described("kit.example").map(|described| described["root"].clone()), Some(json!("Note")));
 
@@ -626,7 +661,7 @@ async fn a_file_open_in_an_editor_is_queried_and_batched_live() {
     .await
     .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!((edited["live"].clone(), edited["saved"].clone()), (json!(true), json!(true)));
-    assert!(edited.get("version").is_none(), "replica versions are not for the model");
+    assert!(edited.get("version").is_none(), "KDM state versions are not for the model");
 
     // On the draft: the editor is asked for its draft, and nothing is saved.
     let drafted = call(

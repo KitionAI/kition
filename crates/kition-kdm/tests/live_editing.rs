@@ -6,7 +6,7 @@ mod common;
 use std::sync::Arc;
 
 use common::{fields, person};
-use kition_kdm::{ActorId, DocId, ObjectId, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Schema};
 use serde_json::{Value, json};
 
 fn actor(id: u64) -> ActorId {
@@ -14,7 +14,7 @@ fn actor(id: u64) -> ActorId {
 }
 
 struct Document {
-    line: Replica,
+    line: KdmState,
     shape: ObjectId,
     page: ObjectId,
     sheet: ObjectId,
@@ -24,7 +24,7 @@ fn document() -> Document {
     let mut schema: Value = serde_json::from_str(include_str!("fixtures/test-schema.json")).unwrap();
     schema["types"]["Shape"]["fields"]["label"]["marks"] = json!({"color":{"expand":"none"}});
     let schema = Arc::new(Schema::parse(&schema.to_string()).unwrap());
-    let (line, (shape, page, sheet)) = Replica::create_with(schema, DocId::new(), actor(1), &person(), |tx| {
+    let (line, (shape, page, sheet)) = KdmState::create_with(schema, DocId::new(), actor(1), &person(), |tx| {
         let page = tx.create("Page", fields(json!({"title":"old"})))?;
         let shape = tx.create("Shape", fields(json!({"kind":"rect","x":0,"y":0})))?;
         tx.text_insert(&shape, "label", 0, "abcd")?;
@@ -35,13 +35,13 @@ fn document() -> Document {
     Document { line, shape, page, sheet }
 }
 
-fn editor(line: &Replica, id: u64) -> Replica {
-    let mut replica = line.fork(actor(id)).unwrap();
-    replica.start_live(0).unwrap();
-    replica
+fn editor(line: &KdmState, id: u64) -> KdmState {
+    let mut kdm_state = line.fork(actor(id)).unwrap();
+    kdm_state.start_live(0).unwrap();
+    kdm_state
 }
 
-fn pending(r: &Replica) -> Vec<u8> {
+fn pending(r: &KdmState) -> Vec<u8> {
     r.export_live().unwrap()
 }
 
@@ -49,14 +49,14 @@ fn count(bytes: &[u8]) -> usize {
     serde_json::from_slice::<Value>(bytes).unwrap()["changes"].as_array().unwrap().len()
 }
 
-fn submit(author: &mut Replica, peer: &mut Replica, seq: u64) -> Vec<u8> {
+fn submit(author: &mut KdmState, peer: &mut KdmState, seq: u64) -> Vec<u8> {
     let bytes = pending(author);
     author.accept_live(seq, &bytes).unwrap();
     peer.receive_live(seq, &bytes).unwrap();
     bytes
 }
 
-fn submit_and_check_replay(author: &mut Replica, peer: &mut Replica, seq: u64, replay: &mut Replica) {
+fn submit_and_check_replay(author: &mut KdmState, peer: &mut KdmState, seq: u64, replay: &mut KdmState) {
     replay.import_changes(&submit(author, peer, seq)).unwrap();
     let expected = replay.snapshot().unwrap();
     assert_eq!(author.snapshot().unwrap(), expected);
@@ -188,7 +188,7 @@ fn either_map_writer_can_restore_the_key_it_saw() {
 #[test]
 fn the_first_writer_can_undo_as_soon_as_the_overwrite_is_agreed() {
     let Document { mut line, shape, page, sheet } = document();
-    let write = |r: &mut Replica, value: &str| {
+    let write = |r: &mut KdmState, value: &str| {
         r.transact(&person(), |tx| {
             tx.set(&page, "title", json!(value))?;
             tx.map_set(&sheet, "cells", "k", json!(value))?;
@@ -235,7 +235,7 @@ fn either_mark_writer_can_restore_the_values_on_its_surviving_range() {
     line.import_changes(&submit(&mut a, &mut b, 1)).unwrap();
     a.transact(&person(), |tx| tx.text_mark(&shape, "label", 0, 4, "color", json!("remote"))).unwrap();
     line.import_changes(&submit(&mut a, &mut b, 2)).unwrap();
-    let runs = |r: &Replica| {
+    let runs = |r: &KdmState| {
         r.text_delta(&shape, "label").unwrap().into_iter().map(|run| (run.insert, run.attributes.get("color").cloned())).collect::<Vec<_>>()
     };
     let run = |s: &str, color: &str| (s.to_owned(), Some(json!(color)));

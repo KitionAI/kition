@@ -171,6 +171,12 @@ pub(crate) struct Step {
     /// The target values that may be names (the command declares `x-khp-name`): each
     /// with the field holding names.
     names: Vec<(String, String, Option<Vec<String>>)>,
+    /// The step's own name (`as`): later steps of the run write `"$name"` for the object it
+    /// creates.
+    called: Option<String>,
+    /// The values its parameters hold where an id may be, but for its target and place
+    /// parameters ([`Premises::mentions`]): whether the step names an object that way.
+    mentioned: BTreeSet<String>,
 }
 
 /// What a write acts on, as the agent was told about it.
@@ -524,7 +530,8 @@ impl Premises {
             let declared = acts.get(command);
             let independent = declared.is_some_and(|acts| acts.independent);
             let mut ids: BTreeMap<String, Need> = BTreeMap::new();
-            for id in step.get("on").and_then(Value::as_array).into_iter().flatten().filter_map(id_text) {
+            // `"$name"`: an object an earlier step of the run creates, which no one else changed.
+            for id in step.get("on").and_then(Value::as_array).into_iter().flatten().filter_map(id_text).filter(|id| !id.starts_with('$')) {
                 add_need(&mut ids, id, Need::of_command(independent));
             }
             premises.params(step.get("params"), declared, &mut ids);
@@ -635,7 +642,9 @@ impl Premises {
             let ask = Ask { step: number, command: command.to_owned(), on: selected, params: asked, part: part.cloned(), time };
             // Target strings that may be names: told apart from ids when the document is read.
             let names = declared.map(|acts| acts.named_values(&params)).unwrap_or_default();
-            premises.steps.push(Step { state, ask, under: None, ids, later_time, names });
+            let called = step.get("as").and_then(Value::as_str).map(str::to_owned);
+            let mentioned = Self::mentions(step.get("params"), declared);
+            premises.steps.push(Step { state, ask, under: None, ids, later_time, names, called, mentioned });
             // A place: a place parameter (also beside the declared targets: where a placed clip
             // lands), an index spelling, or the time the command reads, also for a step that
             // names objects by id; the kit's
@@ -763,6 +772,8 @@ impl Premises {
             ids: BTreeMap::new(),
             later_time: None,
             names: vec![],
+            called: None,
+            mentioned: BTreeSet::new(),
         });
     }
 
@@ -838,6 +849,12 @@ fn nth_free(taken: &BTreeSet<usize>, rank: usize) -> usize {
         }
         index += 1;
     }
+}
+
+/// Whether one of `others` changed `id` so that it is no longer shown on its own: its kit marked
+/// the change `gone` (`model.carried`), as for a paragraph merged into another, whose record stays.
+fn made_gone(others: &[&Entry], id: &str) -> bool {
+    others.iter().any(|entry| entry.changes.as_ref().and_then(|changes| listed(changes, "changed", id)).is_some_and(|item| item["gone"] == true))
 }
 
 /// Every list an entry's change set changed, with what it did there.
@@ -1207,27 +1224,68 @@ impl Described {
         self.field(ty, root_field(path)).is_some_and(|def| def["position"] == true)
     }
 
-    /// Whether `path` from an object of `ty` (`clips`, `comp.layers`) ends at a list or tree field:
-    /// a change there is told by the objects created, deleted or moved in it, not as content of
-    /// the object. A path into a value (`comp.attrs`) or to an item (`body.paragraphs.2`) does not.
+    /// Whether `path` from an object of `ty` (`clips`, `comp.layers`) ends at a list or tree field,
+    /// or at a map that owns its objects (`cells`, `"owns": true`) or one entry of it
+    /// (`cells.<key>`, which a change set tells as the entry's new object id): a change there is
+    /// told by the objects created, deleted or moved in it, not as content of the object. A path
+    /// into a value (`comp.attrs`) or to a list item (`body.paragraphs.2`) does not.
     fn holds_objects(&self, ty: &str, path: &str) -> bool {
         let mut ty = ty.to_owned();
         let segments: Vec<&str> = path.split('.').collect();
-        for (at, segment) in segments.iter().enumerate() {
+        let mut at = 0;
+        while let Some(segment) = segments.get(at) {
             if segment.parse::<usize>().is_ok() {
+                at += 1;
                 continue;
             }
             let Some(def) = self.field(&ty, segment) else { return false };
             let kind = def["kind"].as_str().unwrap_or_default();
-            if at + 1 == segments.len() {
-                return matches!(kind, "list" | "tree");
+            let owning_map = kind == "map" && def["owns"] == true;
+            // An owning map's entry (its key) names one of its objects.
+            let last = if owning_map { at + 2 >= segments.len() } else { at + 1 == segments.len() };
+            if last {
+                return matches!(kind, "list" | "tree") || owning_map;
             }
             match (kind, def["of"].as_str()) {
                 ("ref" | "list" | "tree", Some(of)) => ty = of.to_owned(),
+                ("map", Some(of)) if owning_map => {
+                    ty = of.to_owned();
+                    at += 1;
+                }
                 _ => return false,
             }
+            at += 1;
         }
         false
+    }
+
+    /// Whether `path` is one entry of a map of `ty` declared `perWriter` (`keys.192089`): one
+    /// writer's own entry, which no other writer writes, so a change there loses no update.
+    fn writers_own_entry(&self, ty: &str, path: &str) -> bool {
+        path.split_once('.')
+            .is_some_and(|(field, key)| !key.is_empty() && self.field(ty, field).is_some_and(|def| def["kind"] == "map" && def["perWriter"] == true))
+    }
+
+    /// Whether `field` of the changed object `item` (of `ty`) is the type's tool-id field filled
+    /// in where it held none (`key`: null -> 1655177217): the object's own identity, issued once
+    /// by the kit, never a value another writer set. `item` tells it by its `edits`.
+    fn issued_identity(&self, ty: &str, field: &str, item: &Value) -> bool {
+        let Some(tool) = self.0.as_ref().and_then(|described| described["types"][ty]["toolId"]["field"].as_str()) else { return false };
+        tool == field
+            && item["edits"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|edit| edit["field"] == field)
+                .is_some_and(|edit| edit["before"].is_null() && !edit["after"].is_null())
+    }
+
+    /// Whether a step that names no object, acting on its part (of `ty`), holds the part's field
+    /// `path`: a stored field of its own, not a position field, not a list, tree or owning map of
+    /// objects (their objects are held on their own), and not a derived value (`~hiddenCount`),
+    /// which a step holds only where its kit declares it in the step's premises.
+    fn part_holds(&self, ty: &str, path: &str) -> bool {
+        !path.starts_with(super::derived::MARK) && !self.position(ty, path) && !self.holds_objects(ty, path)
     }
 
     /// Whether objects of `ty` have tool ids (`toolId`).
@@ -1307,6 +1365,16 @@ impl Described {
     /// parent), and that prefix; else, for a kit's declared noun whose parts' tool ids have no
     /// such prefix (a sheet listed by its id `3`), the type named as the noun (`Sheet`) with its
     /// tool id as it is (prefix empty).
+    /// The tool id of the part a call names by `noun` and `part`: for a kit that names its parts by
+    /// id alone (`agent.partIds`, the noun `id`), the part is its tool id already (`slide:272`);
+    /// otherwise the tool id of the part type the noun names, with that value.
+    fn part_id(&self, noun: &str, part: &str) -> Option<String> {
+        if noun == "id" {
+            return crate::tools::context::is_typed_id(part).then(|| part.to_owned());
+        }
+        self.part_type(noun).map(|(_, prefix)| format!("{prefix}{part}"))
+    }
+
     fn part_type(&self, noun: &str) -> Option<(String, String)> {
         let prefix = format!("{noun}:");
         let types = self.0.as_ref()?["types"].as_object()?;
@@ -2756,7 +2824,7 @@ pub(crate) async fn batch_conflicts(
         && let Ok(contract) = batch_contract(kits, view, ops).await
         && contract.iter().all(|op| op["op"] != "command")
     {
-        return Ok(conflicts_at(kits, view, &Premises::of_batch(&contract, acts), entries, agent, inputs, basis_model).await);
+        return checked_at(kits, view, &Premises::of_batch(&contract, acts), entries, agent, inputs, basis_model).await.map(|(found, _)| found);
     }
     let mut found = BTreeMap::new();
     let mut active: Option<String> = None;
@@ -2806,7 +2874,14 @@ pub(crate) async fn batch_conflicts(
             for step in &mut one.steps {
                 step.ask.step = index;
             }
-            for conflict in conflicts_at(kits, reader, &one, &history, agent, inputs, basis_model).await {
+            let here = match checked_at(kits, reader, &one, &history, agent, inputs, basis_model).await {
+                Ok((here, _)) => here,
+                Err(error) => {
+                    end_plan(kits, view, active).await;
+                    return Err(error);
+                }
+            };
+            for conflict in here {
                 add_to(&mut found, conflict);
             }
         } else {
@@ -2837,14 +2912,30 @@ pub(crate) async fn conflicts(
     basis_model: Option<&Value>,
 ) -> Result<Vec<Conflict>, super::KitToolError> {
     if premises.steps.len() < 2 || premises.raw_values.is_some() {
-        return Ok(conflicts_at(kits, view, premises, entries, agent, inputs, basis_model).await);
+        let (found, unheld) = checked_at(kits, view, premises, entries, agent, inputs, basis_model).await?;
+        if found.is_empty()
+            && premises.raw_values.is_none()
+            && unheld.contains(&0)
+            && let Some(changes) = changes_of_step(kits, view, None, 1, &planned_step(&premises.steps[0])).await
+        {
+            let touched = unheld_changes(&Described(view.described(kits).await), &Value::Null, &changes);
+            if !touched.is_empty() {
+                return Err(unheld_fault(&premises.steps[0].ask, &touched));
+            }
+        }
+        return Ok(found);
     }
     let mut found = BTreeMap::new();
     let mut previous = None;
     let mut active: Option<String> = None;
+    // The run's step names (`as`), bound to the object each named step created in the plan.
+    let mut bound = NamedInPlan::default();
+    let mut previous_name: Option<String> = None;
+    // The step before, when it held nothing ([`holds_nothing`]), and the plan's change set before it.
+    let mut unheld_before: Option<(Ask, Value)> = None;
     for (index, step) in premises.steps.iter().enumerate() {
+        let mut step = step.clone();
         let mut one = premises.clone();
-        one.steps = vec![step.clone()];
         one.state = step.state.clone();
         one.places.retain(|place| place.step == index);
         for place in &mut one.places {
@@ -2870,6 +2961,14 @@ pub(crate) async fn conflicts(
         if let Some(token) = token {
             active = Some(token.to_owned());
         }
+        if let Some(plan) = &plan {
+            bound.after(plan, previous_name.take());
+        }
+        if let Err(conflict) = bound.resolve(&mut step) {
+            add_to(&mut found, *conflict);
+            break;
+        }
+        one.steps = vec![step.clone()];
         let planned = token.map(|token| Reader::Plan { source: &view, token }).unwrap_or(view);
         let mut history = entries.to_vec();
         if let Some(plan) = &plan {
@@ -2881,28 +2980,426 @@ pub(crate) async fn conflicts(
                 changes: Some(plan["changes"].clone()),
             });
         }
-        for conflict in conflicts_at(kits, planned, &one, &history, agent, inputs, basis_model).await {
+        // The step before held nothing: what it changed of existing objects, from the plan.
+        if let (Some(before), Some(plan)) = (&unheld_before, &plan) {
+            let touched = unheld_changes(&Described(view.described(kits).await), &before.1, &plan["changes"]);
+            if !touched.is_empty() {
+                end_plan(kits, view, active).await;
+                return Err(unheld_fault(&before.0, &touched));
+            }
+        }
+        let (here, unheld) = match checked_at(kits, planned, &one, &history, agent, inputs, basis_model).await {
+            Ok(checked) => checked,
+            Err(error) => {
+                end_plan(kits, view, active).await;
+                return Err(error);
+            }
+        };
+        for conflict in here {
             add_to(&mut found, conflict);
         }
-        let mut context = Map::new();
-        if !step.ask.on.is_empty() {
-            context.insert("on".into(), json!(step.ask.on));
-        }
-        if let Some(part) = &step.ask.part {
-            context.insert("part".into(), part.clone());
-        }
-        if let Some(time) = step.ask.time {
-            context.insert("time".into(), json!(time));
-        }
-        previous = Some(json!({"command":step.ask.command,"params":step.ask.params,"context":context}));
+        unheld_before = unheld.contains(&0).then(|| (step.ask.clone(), plan.as_ref().map_or(Value::Null, |plan| plan["changes"].clone())));
+        previous = Some(planned_step(&step));
+        previous_name.clone_from(&step.called);
         if !found.is_empty() {
             break;
+        }
+    }
+    if found.is_empty()
+        && let (Some((ask, before)), Some(last)) = (&unheld_before, &previous)
+        && let Some(changes) = changes_of_step(kits, view, active.as_deref(), premises.steps.len(), last).await
+    {
+        let touched = unheld_changes(&Described(view.described(kits).await), before, &changes);
+        if !touched.is_empty() {
+            end_plan(kits, view, active).await;
+            return Err(unheld_fault(ask, &touched));
         }
     }
     end_plan(kits, view, active).await;
     Ok(found.into_values().collect())
 }
 
+/// A step as a premise plan runs it: its command, parameters and call context.
+fn planned_step(step: &Step) -> Value {
+    let mut context = Map::new();
+    if !step.ask.on.is_empty() {
+        context.insert("on".into(), json!(step.ask.on));
+    }
+    if let Some(part) = &step.ask.part {
+        context.insert("part".into(), part.clone());
+    }
+    if let Some(time) = step.ask.time {
+        context.insert("time".into(), json!(time));
+    }
+    json!({"command":step.ask.command,"params":step.ask.params,"context":context})
+}
+
+/// A run's step names (`as`) in a premise plan: each bound, as the run binds it
+/// (`context::Bound`), to the object its step answered (`{id}`, or the one id of `ids`), else to
+/// the one top-level object its step created in the plan (what the plan's `changes` list as
+/// created after it and not before). The answer comes first: an object the kit projects from its
+/// stored content (a note's table) is in no KDM state's list of created objects.
+#[derive(Default)]
+struct NamedInPlan {
+    names: HashMap<String, Option<Value>>,
+    created: BTreeSet<String>,
+}
+
+impl NamedInPlan {
+    /// Reads the plan after a step ran: its answer (`result`) and what it created, and binds the
+    /// step's `name`.
+    fn after(&mut self, plan: &Value, name: Option<String>) {
+        let id = |value: &Value| (value.is_string() || value.is_u64() || value.is_i64()).then(|| value.clone());
+        let answered = id(&plan["result"]["id"]).or_else(|| match plan["result"]["ids"].as_array().map(Vec::as_slice) {
+            Some([one]) => id(one),
+            _ => None,
+        });
+        let created = plan["changes"]["created"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let ids: BTreeSet<String> = created.iter().filter_map(|item| item["id"].as_str().map(str::to_owned)).collect();
+        let new: Vec<String> = created
+            .iter()
+            .filter(|item| item["at"]["parent"].as_str().is_none_or(|parent| !ids.contains(parent)))
+            .filter_map(|item| item["id"].as_str())
+            .filter(|id| !self.created.contains(*id))
+            .map(str::to_owned)
+            .collect();
+        if let Some(name) = name {
+            let one = answered.or_else(|| match new.as_slice() {
+                [one] => Some(json!(one)),
+                _ => None,
+            });
+            self.names.insert(name, one);
+        }
+        self.created = ids;
+    }
+
+    /// Puts the bound ids into `step`'s parameters and selection; a name that stands for no
+    /// object in the plan is a premise that cannot be established.
+    fn resolve(&self, step: &mut Step) -> Result<(), Box<Conflict>> {
+        if self.names.is_empty() {
+            return Ok(());
+        }
+        let mut unbound = None;
+        let mut replace = |value: &mut Value| {
+            fn walk(value: &mut Value, names: &HashMap<String, Option<Value>>, unbound: &mut Option<String>) {
+                match value {
+                    Value::Array(items) => items.iter_mut().for_each(|item| walk(item, names, unbound)),
+                    Value::Object(fields) => {
+                        // A key that names a step's object (`"$field"`), as a value does.
+                        let keys: Vec<String> =
+                            fields.keys().filter(|key| super::context::reference(&Value::String((*key).clone())).is_some()).cloned().collect();
+                        for key in keys {
+                            match names.get(&key[1..]) {
+                                Some(Some(id)) => {
+                                    let id = id.as_str().map(str::to_owned).unwrap_or_else(|| id.to_string());
+                                    if let Some(member) = fields.remove(&key) {
+                                        fields.insert(id, member);
+                                    }
+                                }
+                                Some(None) => {
+                                    unbound.get_or_insert(key[1..].to_owned());
+                                }
+                                None => {}
+                            }
+                        }
+                        fields.values_mut().for_each(|field| walk(field, names, unbound));
+                    }
+                    other => {
+                        if let Some(name) = super::context::reference(other).map(str::to_owned)
+                            && let Some(bound) = names.get(&name)
+                        {
+                            match bound {
+                                Some(id) => *other = id.clone(),
+                                None => {
+                                    unbound.get_or_insert(name);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            walk(value, &self.names, &mut unbound);
+        };
+        replace(&mut step.ask.params);
+        for id in &mut step.ask.on {
+            replace(id);
+        }
+        match unbound {
+            None => Ok(()),
+            Some(name) => {
+                let mut conflict = Conflict::unknown().because(Unavailable::Plan);
+                let detail = format!(
+                    "checking step {} `{}`: the step named `{name}` did not create one object in the premise plan, so `${name}` names none. To retry, split the plan into smaller guarded calls and use the ids returned by earlier calls",
+                    step.ask.step, step.ask.command
+                );
+                conflict.place = Some(json!({"step":step.ask.step,"command":step.ask.command,"unknown":detail}));
+                Err(Box::new(conflict))
+            }
+        }
+    }
+}
+
+/// What the kit says each step depends on (`context.under`), asked once per step (a step whose
+/// answer is already known keeps it).
+async fn under_answers(kits: &KitManager, view: Reader<'_>, premises: &Premises) -> Vec<Option<Value>> {
+    let mut answers = Vec::with_capacity(premises.steps.len());
+    for step in &premises.steps {
+        answers.push(match &step.under {
+            Some(under) => Some(under.clone()),
+            None => view.under(kits, &step.ask).await,
+        });
+    }
+    // A premise on an agent name (`frame`, KitObjectModel OM10) holds the stored members it
+    // stands for, which others' change sets name.
+    if answers.iter().flatten().any(|answer| answer["premises"].as_array().is_some_and(|premises| !premises.is_empty())) {
+        let names = super::names::AgentNames::of(view.described(kits).await.as_ref());
+        if !names.is_empty() {
+            for premise in answers.iter_mut().flatten().filter_map(|answer| answer.get_mut("premises")).filter_map(Value::as_array_mut).flatten() {
+                if let Some(fields) = premise.get("fields").and_then(Value::as_array) {
+                    let given: Vec<String> = fields.iter().filter_map(Value::as_str).map(str::to_owned).collect();
+                    premise["fields"] = json!(names.fields_in_any(&given, true));
+                }
+            }
+        }
+    }
+    answers
+}
+
+/// The objects a kit's `context.under` answer names by id, each with the member naming it:
+/// `objects`, `premises`, `content`, `orders`.
+fn kit_named(answer: &Value) -> Vec<(&'static str, String)> {
+    let mut named = Vec::new();
+    for id in answer["objects"].as_array().into_iter().flatten().filter_map(id_text) {
+        named.push(("objects", id));
+    }
+    for key in ["premises", "content"] {
+        for id in answer[key].as_array().into_iter().flatten().filter_map(|item| id_text(&item["id"])) {
+            named.push((key, id));
+        }
+    }
+    for order in answer["orders"].as_array().into_iter().flatten() {
+        for id in order["objects"].as_array().into_iter().flatten().filter_map(id_text) {
+            named.push(("orders", id));
+        }
+    }
+    named
+}
+
+/// A kit's premise names an object by a form the guard never sees: the bare id `3` of an object
+/// whose type gives its tool ids the prefix `layer:`, so others' changes name it `layer:3`. The
+/// premise would hold nothing, so the guarded write is refused as an internal error, a fault of the
+/// kit (`failed`), never as a `conflict` and never run as if the premise held nothing.
+fn kit_premise_fault(step: usize, command: &str, member: &str, id: &str, typed: &str) -> super::KitToolError {
+    super::KitToolError::new(
+        super::ErrorCode::Failed,
+        format!(
+            "Internal error, a fault of the kit, not of the call: step {step} (`{command}`) states its premise in `context.under` `{member}` as `{id}`, while the guard reads that object in others' changes as `{typed}` (the tool id the kit's schema gives its type). The premise would hold nothing, so another writer's change there would be overwritten without a conflict; nothing was run. The kit names objects in its premise answers by the ids its inspect lists (`{typed}`)."
+        ),
+    )
+}
+
+/// The ids every object others' change sets name, public and private (`$objects`, `$unnamed`,
+/// `$premises`): what a premise may name without a read.
+fn changed_ids(entries: &[Entry]) -> BTreeSet<String> {
+    let mut known = BTreeSet::new();
+    for changes in entries.iter().filter_map(|entry| entry.changes.as_ref()) {
+        for sets in [changes, &changes["$objects"], &changes["$unnamed"]] {
+            for list in LISTS {
+                known.extend(sets[list].as_array().into_iter().flatten().filter_map(|item| id_text(&item["id"])));
+            }
+        }
+        known.extend(changes["$premises"].as_array().into_iter().flatten().filter_map(|item| id_text(&item["id"])));
+    }
+    known
+}
+
+/// Every object the kit's answers name must be named as the guard matches it with others'
+/// changes. A premise that names an object the document has (by tool id or by object id), or one
+/// others' changes name, or nothing at all (an absence, an object deleted since `basis`) stands.
+/// One that names nothing while the same text with a type's tool-id prefix (`layer:` + `3`), or
+/// with a prefix no type has replaced by one (`layer:3` where the type's tool ids are `shape:3`),
+/// names an object the document has or others changed is the silent loss of protection: refused
+/// ([`kit_premise_fault`]). At most [`MENTIONED_READS`] ids are read.
+async fn check_kit_premises(
+    kits: &KitManager,
+    view: Reader<'_>,
+    premises: &Premises,
+    answers: &[Option<Value>],
+    entries: &[Entry],
+) -> Result<(), super::KitToolError> {
+    let known = changed_ids(entries);
+    let mut asked: Vec<(usize, &'static str, String)> = Vec::new();
+    let mut seen: BTreeSet<String> = BTreeSet::new();
+    for (number, answer) in answers.iter().enumerate() {
+        let Some(answer) = answer.as_ref().filter(|answer| answer["$unavailable"] != true) else { continue };
+        for (member, id) in kit_named(answer) {
+            if !known.contains(id.as_str()) && seen.insert(id.clone()) {
+                asked.push((number, member, id));
+            }
+        }
+    }
+    if asked.is_empty() {
+        return Ok(());
+    }
+    let described = Described(view.described(kits).await);
+    let prefixes: BTreeSet<String> = described
+        .0
+        .as_ref()
+        .and_then(|model| model["types"].as_object())
+        .into_iter()
+        .flatten()
+        .flat_map(|(_, def)| super::context::described_prefixes(&def["toolId"]))
+        .collect();
+    if prefixes.is_empty() {
+        return Ok(());
+    }
+    let load = |id: &str| json!([{ "target": id, "fields": [] }]);
+    let loads = |id: String| async move { view.load(kits, load(&id)).await.and_then(|answer| answer["loaded"][0]["id"].as_str().map(str::to_owned)) };
+    let all = view.load(kits, Value::Array(asked.iter().map(|(_, _, id)| json!({ "target": id, "fields": [] })).collect())).await;
+    if all.as_ref().and_then(|answer| answer["loaded"].as_array()).is_some_and(|loaded| loaded.len() == asked.len()) {
+        return Ok(());
+    }
+    for (number, member, id) in asked.iter().take(MENTIONED_READS) {
+        if prefixes.iter().any(|prefix| id.starts_with(prefix.as_str())) || loads(id.clone()).await.is_some() {
+            continue;
+        }
+        // A bare id (`3`), or one under a prefix no type of the schema has (`layer:3` where the
+        // type's tool ids are `shape:3`): the guard never reads either in others' changes.
+        let bare = id.split_once(':').filter(|(head, rest)| !head.is_empty() && !rest.is_empty()).map_or(id.as_str(), |(_, rest)| rest);
+        for prefix in &prefixes {
+            let typed = format!("{prefix}{bare}");
+            let found = if known.contains(&typed) { Some(typed.clone()) } else { loads(typed.clone()).await };
+            if let Some(typed) = found {
+                let step = &premises.steps[*number].ask;
+                return Err(kit_premise_fault(step.step, &step.command, member, id, &typed));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Whether a step holds nothing: it names no object (no `on`, no target, no part, no time, no
+/// place, no editor state it reads, no parameter value naming an object of the document) and the
+/// kit's answer states no premise (no objects, premises, windows, orders, content or inputs).
+/// Such a step's changes of existing objects would be guarded by nothing ([`unheld_changes`]).
+/// The agents' undo and redo are checked by their own refusal (the step they take back must be
+/// the agent's).
+async fn holds_nothing(kits: &KitManager, view: Reader<'_>, premises: &Premises, number: usize, answer: Option<&Value>) -> bool {
+    let step = &premises.steps[number];
+    if matches!(step.ask.command.as_str(), "edit.undo" | "edit.redo") || step.ask.command.is_empty() {
+        return false;
+    }
+    let names = !step.ids.is_empty()
+        || !step.ask.on.is_empty()
+        || step.ask.part.is_some()
+        || step.ask.time.is_some()
+        || !step.state.is_empty()
+        || !step.names.is_empty()
+        || step.later_time.is_some()
+        || premises.places.iter().any(|place| place.step == number);
+    if names {
+        return false;
+    }
+    if let Some(answer) = answer {
+        let listed = |key: &str| answer[key].as_array().is_some_and(|items| !items.is_empty());
+        if ["objects", "within", "orders", "premises", "content", "inputs"].iter().any(|key| listed(key))
+            || answer["covers"].is_object()
+            || answer["$unavailable"] == true
+        {
+            return false;
+        }
+    }
+    for text in step.mentioned.iter().take(MENTIONED_READS) {
+        if view.load(kits, json!([{ "target": text, "fields": [] }])).await.is_some() {
+            return false;
+        }
+    }
+    true
+}
+
+/// The objects that existed before a step and that it changed (its plan's change set `after`,
+/// beside the earlier steps' `before`): deleted, moved, or changed in a field that is no list of
+/// objects (a list's change is told by its objects). Objects the run created are left out.
+fn unheld_changes(described: &Described, before: &Value, after: &Value) -> Vec<String> {
+    let created: BTreeSet<&str> = after["created"].as_array().into_iter().flatten().filter_map(|item| item["id"].as_str()).collect();
+    let mut touched = BTreeSet::new();
+    for list in ["changed", "moved", "deleted"] {
+        for item in after[list].as_array().into_iter().flatten() {
+            let Some(id) = item["id"].as_str().filter(|id| !created.contains(id)) else { continue };
+            if before[list].as_array().is_some_and(|earlier| earlier.contains(item)) {
+                continue;
+            }
+            if list == "changed" {
+                let ty = item["type"].as_str().unwrap_or_default();
+                let content = item["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| {
+                    !described.holds_objects(ty, field) && !described.writers_own_entry(ty, field) && !described.issued_identity(ty, field, item)
+                });
+                if !content {
+                    continue;
+                }
+            }
+            touched.insert(id.to_owned());
+        }
+    }
+    touched.into_iter().collect()
+}
+
+/// A step that holds nothing changed existing objects: refused as a fault of the kit.
+fn unheld_fault(step: &Ask, touched: &[String]) -> super::KitToolError {
+    let named: Vec<String> = touched.iter().take(5).map(|id| format!("`{id}`")).collect();
+    super::KitToolError::new(
+        super::ErrorCode::Failed,
+        format!(
+            "Internal error, a fault of the kit, not of the call: the kit states no premise for step {} (`{}`), which changes objects that exist ({}) and names none of them. The guarded write would hold nothing, so another writer's change there would be overwritten without a conflict; nothing was run. The kit's `context.under` names what the step reads (`premises`: `{{ id, fields: [<the fields it reads>] }}`, or `{{ id, fields: [] }}` for an object it writes from what it holds now).",
+            step.step,
+            step.command,
+            named.join(", ")
+        ),
+    )
+}
+
+/// The kit's answers for every step of `premises`, checked ([`check_kit_premises`]), then the
+/// conflicts, and the steps (by their index in `premises.steps`) that hold nothing
+/// ([`holds_nothing`]).
+async fn checked_at(
+    kits: &KitManager,
+    view: Reader<'_>,
+    premises: &Premises,
+    entries: &[Entry],
+    agent: &str,
+    inputs: Option<&Value>,
+    basis_model: Option<&Value>,
+) -> Result<(Vec<Conflict>, Vec<usize>), super::KitToolError> {
+    let answers = under_answers(kits, view, premises).await;
+    check_kit_premises(kits, view, premises, &answers, entries).await?;
+    let mut unheld = Vec::new();
+    for (number, answer) in answers.iter().enumerate() {
+        if holds_nothing(kits, view, premises, number, answer.as_ref()).await {
+            unheld.push(number);
+        }
+    }
+    let found = conflicts_at(kits, view, premises, entries, agent, inputs, basis_model, answers).await;
+    Ok((found, unheld))
+}
+
+/// The plan of one more step `step` after the plan `active` (or from the document): its change
+/// set, beside the one before it; `None` when the kit cannot plan it (then nothing is told).
+async fn changes_of_step(kits: &KitManager, view: Reader<'_>, active: Option<&str>, index: usize, step: &Value) -> Option<Value> {
+    let mut params = Map::from_iter([
+        ("action".into(), json!(if active.is_some() { "advance" } else { "begin" })),
+        ("token".into(), json!(active)),
+        ("step".into(), json!(index)),
+    ]);
+    params.insert("steps".into(), json!([step]));
+    let plan = view.context(kits, "plan", params).await.ok().flatten()?;
+    let token = plan["token"].as_str().map(str::to_owned);
+    if active.is_none() {
+        end_plan(kits, view, token).await;
+    }
+    plan.get("changes").cloned()
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn conflicts_at(
     kits: &KitManager,
     view: Reader<'_>,
@@ -2911,14 +3408,8 @@ async fn conflicts_at(
     agent: &str,
     inputs: Option<&Value>,
     basis_model: Option<&Value>,
+    mut answers: Vec<Option<Value>>,
 ) -> Vec<Conflict> {
-    let mut answers = Vec::with_capacity(premises.steps.len());
-    for step in &premises.steps {
-        answers.push(match &step.under {
-            Some(under) => Some(under.clone()),
-            None => view.under(kits, &step.ask).await,
-        });
-    }
     let mut found: BTreeMap<String, Conflict> = BTreeMap::new();
     for input in answers.iter().flatten().flat_map(|answer| answer["inputs"].as_array().into_iter().flatten()) {
         let Some(name) = input.as_str() else {
@@ -3316,6 +3807,31 @@ async fn conflicts_at(
                 }
             }
         }
+    }
+    // An object named by its own object id (`toolId.field` `$id`) may be given by that id
+    // (`<id>`) where others' changes name it by its typed id (`record:<id>`): the target and the
+    // mentioned id are that typed id, so another writer's deletion or change of it is found.
+    let own_prefixes: Vec<String> = described
+        .0
+        .as_ref()
+        .and_then(|described| described["types"].as_object())
+        .into_iter()
+        .flatten()
+        .filter(|(_, def)| def["toolId"]["field"] == kition_kdm::OWN_ID)
+        .flat_map(|(_, def)| super::context::described_prefixes(&def["toolId"]))
+        .collect();
+    let typed_own = |id: &str| -> Option<String> {
+        if named.contains_key(id) || own_prefixes.iter().any(|prefix| id.starts_with(prefix.as_str())) {
+            return None;
+        }
+        own_prefixes.iter().map(|prefix| format!("{prefix}{id}")).find(|typed| named.contains_key(typed.as_str()))
+    };
+    if !own_prefixes.is_empty() {
+        for (id, need) in std::mem::take(&mut targets) {
+            let id = typed_own(&id).unwrap_or(id);
+            add_need(&mut targets, id, need);
+        }
+        mentioned = mentioned.into_iter().map(|text| typed_own(&text).unwrap_or(text)).collect();
     }
     for text in &mentioned {
         if targets.contains_key(text) {
@@ -3924,7 +4440,9 @@ async fn conflicts_at(
             continue;
         }
         let in_list = |list: &str| others.iter().any(|entry| entry.changes.as_ref().and_then(|changes| listed(changes, list, id)).is_some());
-        if in_list("deleted") {
+        // Changed so that it is no longer shown on its own (its kit says `gone`: a paragraph merged
+        // into another keeps its record): for a write that holds it by id, deleted.
+        if in_list("deleted") || made_gone(&others, id) {
             add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "deleted", None)));
             continue;
         }
@@ -4133,6 +4651,19 @@ async fn conflicts_at(
         // shape): its change is the target's, through the field it is held by. What holds what is
         // the schema's to say: without the kit's description, nothing is taken as held.
         let inside: Vec<&str> = named.keys().copied().filter(|other| *other != id).collect();
+        // A held object without a tool id of its own (a property node) whose change the target's
+        // own change set also tells at its path (`properties.3`): the target's own check above read
+        // that already, so it is not read again here, where a premise in the kit's words would
+        // take any change of it as touched. One whose change is told only by its own id (a
+        // picture's file, `Media.asset`, held at the root's `media.<key>`) is read here: the
+        // target's own check never saw it.
+        let typed = |other: &str| named[other].iter().any(|(_, change)| change["type"].as_str().is_some_and(|ty| described.has_tool_id(ty)));
+        let told_at = |through: &str| {
+            named.get(id.as_str()).into_iter().flatten().any(|(list, change)| {
+                *list == "changed"
+                    && change["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| overlaps(field, through))
+            })
+        };
         if !inside.is_empty() && described.is_known() && need.fields.as_ref().is_none_or(|fields| !fields.is_empty()) && may_hold(id) {
             if !held_cache.contains_key(id) {
                 let held = held_by(kits, view, &described, id, &mut budget).await;
@@ -4143,7 +4674,7 @@ async fn conflicts_at(
             // a clip at `sequence.videoTracks.0.items.3`) is not touched; one in the kit's words
             // (`transform/opacity`) cannot be compared with a path and is.
             let changed = inside.iter().any(|other| {
-                held.get(*other).is_some_and(|through| {
+                held.get(*other).filter(|through| typed(other) || !told_at(through)).is_some_and(|through| {
                     named[*other].iter().any(|(list, change)| match &need.fields {
                         None => true,
                         Some(fields) if *list != "changed" => fields.iter().any(|field| overlaps(through, field) || field.contains(['/', '#'])),
@@ -4210,8 +4741,7 @@ async fn conflicts_at(
         }
     }
     for (noun, part) in &premises.named {
-        let Some((_, prefix)) = described.part_type(noun) else { continue };
-        let id = format!("{prefix}{part}");
+        let Some(id) = described.part_id(noun, part) else { continue };
         if others.iter().any(|entry| entry.changes.as_ref().and_then(|changes| listed(changes, "deleted", &id)).is_some()) {
             add_to(&mut found, Conflict::of(Some(id), "deleted", None));
         }
@@ -4301,26 +4831,22 @@ async fn conflicts_at(
             add_to(&mut found, Conflict::of(id, reason, now));
         }
     }
-    // A step that names no object acts on its part: others' changes of the part's own fields
-    // (not its position fields, not its lists of objects, not the objects with tool ids it holds)
-    // refuse it.
+    // A step that names no object acts on its part: others' changes of the part's own stored
+    // fields (not its position fields, not its lists or owning maps of objects, not the objects
+    // with tool ids it holds, not its derived values, which a step holds only where its kit
+    // declares them in its premises) refuse it.
     for step in &premises.part_steps {
         if step.mentioned.iter().any(|text| resolved.contains(text)) {
             continue;
         }
         let id = match &step.part {
-            PartRef::Named(noun, part) => described.part_type(noun).map(|(_, prefix)| format!("{prefix}{part}")),
+            PartRef::Named(noun, part) => described.part_id(noun, part),
             PartRef::Numbered(noun, number) => numbered_ids.get(&(noun.clone(), *number)).cloned(),
         };
         let Some(id) = id else { continue };
         let own = |change: &Value| {
             let ty = change["type"].as_str().unwrap_or_default();
-            change["fields"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .any(|field| !described.position(ty, field) && !described.holds_objects(ty, field))
+            change["fields"].as_array().into_iter().flatten().filter_map(Value::as_str).any(|field| described.part_holds(ty, field))
         };
         if named.get(id.as_str()).into_iter().flatten().any(|(list, change)| *list == "changed" && own(change)) {
             add_to(&mut found, Conflict::of(Some(id), "changed", None));
@@ -4420,9 +4946,8 @@ async fn with_positions_now(kits: &KitManager, view: Reader<'_>, found: &mut [Co
 /// [`Told`]); `by` names the authors. A shift of many objects is stated once (`footprint`), read
 /// with the lists `source` holds now, and integer tool ids are numbers ([`receipts::IdForm`]).
 ///
-/// A created object is told by its id, type, where it was put (`at`), its fields' names, and the
-/// values of its naming fields ([`NAMING_FIELDS`]) and `position` fields: its other values only
-/// for a call that asks for every change (`changes: "all"`, `full`).
+/// A created object is told as a receipt's summary tells it ([`receipts::summarized`]): its other
+/// values only for a call that asks for every change (`changes: "all"`, `full`).
 pub(crate) async fn merged(
     kits: &KitManager,
     source: Option<receipts::Source<'_>>,
@@ -4433,7 +4958,7 @@ pub(crate) async fn merged(
 ) -> Value {
     let mut set = merged_set(others);
     if !full {
-        named_values_only(&mut set, described);
+        receipts::summarized(&mut set, described);
     }
     if let Some(source) = source {
         set = receipts::compacted(kits, source, &set).await;
@@ -4442,30 +4967,6 @@ pub(crate) async fn merged(
     receipts::IdForm::of(described).changes(&mut set);
     receipts::unrecorded(&mut set);
     set
-}
-
-/// The fields that name an object to a person, as kit-env reads labels: a created object's values
-/// in `others` keep these (when strings) and its `position` fields.
-const NAMING_FIELDS: [&str; 6] = ["name", "title", "label", "text", "caption", "kind"];
-
-/// `set`'s created objects with only the values that name them and say where they are.
-fn named_values_only(set: &mut Value, described: Option<&Value>) {
-    for created in set.get_mut("created").and_then(Value::as_array_mut).into_iter().flatten() {
-        let ty = created["type"].as_str().unwrap_or_default().to_owned();
-        let Some(values) = created.get_mut("values").and_then(Value::as_object_mut) else { continue };
-        let def = described.map(|described| &described["types"][ty.as_str()]["fields"]);
-        values.retain(|field, value| {
-            let position = def.is_some_and(|fields| fields[field.as_str()]["position"] == true);
-            let naming = NAMING_FIELDS.contains(&field.as_str()) && (value.is_string() || value.is_number());
-            position || naming
-        });
-        // Its fields by name, not every path into what it holds.
-        if let Some(fields) = created.get("fields").and_then(Value::as_array) {
-            let named: BTreeSet<String> =
-                fields.iter().filter_map(Value::as_str).map(|field| field.split('.').next().unwrap_or(field).to_owned()).collect();
-            created["fields"] = json!(named);
-        }
-    }
 }
 
 /// [`merged`]'s change set, object by object and whole.
@@ -4756,8 +5257,12 @@ fn nested_tree(flat: &Value, parent: Option<&str>) -> Value {
     )
 }
 
-/// Whether `text` has the form of an object id kition-kdm mints (a UUID: 8-4-4-4-12 hex digits).
+/// Whether `text` has the form of an object id kition-kdm mints: the compact form of a UUID v7
+/// (22 base-62 digits), or a UUID (8-4-4-4-12 hex digits), the form ids were minted in before.
 fn minted_form(text: &str) -> bool {
+    if kition_kdm::ObjectId::is_minted_form(text) {
+        return true;
+    }
     let groups: Vec<&str> = text.split('-').collect();
     groups.len() == 5
         && groups.iter().zip([8, 4, 4, 4, 12]).all(|(group, length)| group.len() == length && group.chars().all(|c| c.is_ascii_hexdigit()))
@@ -4785,6 +5290,8 @@ fn strings_in(value: &Value, out: &mut BTreeSet<String>) {
 fn renamed_inside(value: &Value, names: &HashMap<String, String>) -> Value {
     let key = |key: &str| match names.get(key) {
         Some(name) => name.clone(),
+        // A key named already (`field:<id>`): its segments are never named again.
+        None if names.values().any(|name| name == key) => key.to_owned(),
         None if key.contains(':') => key.split(':').map(|segment| names.get(segment).map_or(segment, String::as_str)).collect::<Vec<_>>().join(":"),
         None => key.to_owned(),
     };
@@ -4813,7 +5320,39 @@ async fn named_inside(kits: &KitManager, reader: Reader<'_>, described: &Describ
             }
         }
     }
-    wanted.retain(|text| minted_form(text) && !found.contains_key(text));
+    // An object named by its own object id (`toolId.field` `$id`) keeps that id on every read: a
+    // key or value naming it by its object id stays as stored, as the kit's receipts and premises
+    // name it (`values.<field id>`), never as its typed id.
+    let own_prefixes: Vec<String> = described
+        .0
+        .as_ref()
+        .and_then(|described| described["types"].as_object())
+        .into_iter()
+        .flatten()
+        .filter(|(_, def)| def["toolId"]["field"] == kition_kdm::OWN_ID)
+        .flat_map(|(_, def)| super::context::described_prefixes(&def["toolId"]))
+        .collect();
+    wanted.retain(|text| {
+        minted_form(text) && !found.contains_key(text) && !own_prefixes.iter().any(|prefix| found.contains_key(&format!("{prefix}{text}")))
+    });
+    // A load names a map's key that is such an object's id by its typed id (`field:<id>`), where
+    // change sets, receipts and premises name it as stored (`values.<id>`): the key as stored, so
+    // another writer's change of a cell is told at the path the guard holds.
+    if !own_prefixes.is_empty() {
+        let stored_key =
+            |key: &str| own_prefixes.iter().find_map(|prefix| key.strip_prefix(prefix.as_str()).filter(|rest| minted_form(rest)).map(str::to_owned));
+        for object in found.values_mut() {
+            let ty = object["$type"].as_str().unwrap_or_default().to_owned();
+            let Some(fields) = object.as_object_mut() else { continue };
+            for (field, value) in fields.iter_mut() {
+                if described.field(&ty, field).is_some_and(|def| def["kind"] == "map")
+                    && let Some(entries) = value.as_object_mut()
+                {
+                    *entries = std::mem::take(entries).into_iter().map(|(key, entry)| (stored_key(&key).unwrap_or(key), entry)).collect();
+                }
+            }
+        }
+    }
     if wanted.is_empty() {
         return;
     }
@@ -4991,7 +5530,66 @@ pub(crate) fn is_nothing(changes: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+
+    /// regressions (kition-table): a map key named by its typed id on one read (`field:<id>`) was
+    /// named again segment by segment on the next (`field:field:<id>`), so another process's
+    /// change of a cell matched no premise: a lost update. A key named already stays.
+    #[test]
+    fn a_key_named_already_is_never_named_again() {
+        let names: HashMap<String, String> = HashMap::from([("0a1b".to_owned(), "field:0a1b".to_owned())]);
+        let value = json!({ "0a1b": 1, "field:0a1b": 2, "row:0a1b": 3 });
+        assert_eq!(renamed_inside(&value, &names), json!({ "field:0a1b": 2, "row:field:0a1b": 3 }));
+    }
     use super::*;
+
+    /// A step on its part (no object named) holds the part's own stored fields only: a map that
+    /// owns its objects (a sheet's `cells`), at the map or at one of its entries, holds objects as
+    /// a list does, and a derived value (`~hiddenCount`) is held only where the kit declares it;
+    /// a plain map, a map that owns nothing, a stored field and a path into an owned object's
+    /// value still count.
+    #[test]
+    fn a_step_on_its_part_holds_its_own_stored_fields_not_owned_maps_or_derived_values() {
+        let described = Described(Some(json!({ "root": "W", "types": {
+            "Sheet": { "fields": {
+                "cells": { "kind": "map", "owns": true, "of": "Cell" },
+                "attrs": { "kind": "map" },
+                "notes": { "kind": "map", "of": "Note" },
+                "rows": { "kind": "list", "of": "Row" },
+                "name": { "kind": "string" },
+                "index": { "kind": "int", "position": true }
+            } },
+            "Cell": { "fields": { "value": { "kind": "string" } } }
+        } })));
+        assert!(described.holds_objects("Sheet", "cells") && described.holds_objects("Sheet", "cells.row:p1:column:p2"));
+        assert!(!described.holds_objects("Sheet", "cells.row:p1:column:p2.value"));
+        assert!(!described.holds_objects("Sheet", "attrs") && !described.holds_objects("Sheet", "notes.a"));
+        for held in ["name", "attrs", "attrs.width", "notes", "notes.a"] {
+            assert!(described.part_holds("Sheet", held), "{held}");
+        }
+        for free in ["cells", "cells.row:p1:column:p2", "rows", "index", "~hiddenCount"] {
+            assert!(!described.part_holds("Sheet", free), "{free}");
+        }
+    }
+
+    /// A held id another writer's change left unshown on its own (`gone`, a merged paragraph whose
+    /// record stays) is gone for the guard, as a deleted one is; a plain change of it or the same
+    /// mark on another object is not.
+    #[test]
+    fn a_change_its_kit_marks_gone_makes_a_held_id_gone() {
+        let entry = |author: &str, changed: Value| Entry {
+            seq: 1,
+            author: author.into(),
+            changes: Some(json!({ "created": [], "changed": [changed], "moved": [], "deleted": [] })),
+        };
+        let merged = entry("colleague", json!({ "id": "para:2", "fields": ["text"], "gone": true }));
+        let edited = entry("colleague", json!({ "id": "para:2", "fields": ["text"] }));
+        let unknown = Entry { seq: 2, author: "colleague".into(), changes: None };
+        assert!(made_gone(&[&merged], "para:2"));
+        assert!(made_gone(&[&unknown, &edited, &merged], "para:2"));
+        assert!(!made_gone(&[&edited], "para:2"));
+        assert!(!made_gone(&[&merged], "para:1"));
+        assert!(!made_gone(&[], "para:2"));
+    }
 
     macro_rules! unknown_message {
         ($name:ident, $cause:ident, $prefix:literal) => {

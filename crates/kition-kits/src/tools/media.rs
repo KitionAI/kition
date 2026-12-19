@@ -9,7 +9,12 @@ use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 use super::{ErrorCode, KitToolError, KitToolOutput, KitToolResult, KitToolSpec};
+use kition_kit_process_protocol::types::Origin;
+
 use crate::{Caller, DocumentView, KitManager};
+
+/// The host feature the media tool's commands run as (`originLabel` with origin `system`).
+const MEDIA_LABEL: &str = "media";
 
 pub(super) const TOOL: &str = "motion_media";
 
@@ -70,8 +75,11 @@ pub(super) async fn workspace(kits: &KitManager, input: &Value) -> KitToolResult
     run(kits, input, |path| Ok(kits.resolve(path)?)).await
 }
 
+/// One of the tool's commands on its scratch project, run as the tool (the host's feature
+/// `media`, origin `system` on the host's connection), never as the agent: a kit may close
+/// `media.*` to agents' runs while this tool still works.
 async fn execute(kits: &KitManager, project: &DocumentView, id: &str, params: Map<String, Value>) -> Result<Value, KitToolError> {
-    let run = kits.execute(Caller::Agent, project.kit_id, &project.document_id, id, params).await?;
+    let run = kits.execute_as(Caller::User, Origin::System, Some(MEDIA_LABEL), project.kit_id, &project.document_id, id, params).await?;
     run.result.filter(Value::is_object).ok_or_else(|| failed(format!("{id} returned no result")))
 }
 
@@ -196,7 +204,7 @@ async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<
 
     let scratch = kits.in_workspace(dir.path().to_path_buf());
     let result = async {
-        let project = scratch.create_at(Caller::Agent, "Media.kmotion", Map::new()).await?;
+        let project = scratch.create_at(Caller::User, "Media.kmotion", Map::new()).await?;
         if command == "frame" && !params.contains_key("width") {
             return source_frame(&scratch, &project, params).await;
         }

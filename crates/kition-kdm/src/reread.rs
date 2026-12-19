@@ -2,7 +2,7 @@
 //! Two reads of one document's file compared: what changed when another
 //! program changed the file and the kit read it again.
 //!
-//! A kit that builds its replica from its file mints new object ids on every read (Kition platform
+//! A kit that builds its KDM state from its file mints new object ids on every read (Kition platform
 //! `docs/platform/data-model.md`, "Ids of a file opened again"): only tool ids survive, and often
 //! the root's id, which a kit may keep constant. Compared by object id, two reads of the same file
 //! differ in every object without a tool id. So the objects of the two reads are first paired
@@ -607,7 +607,7 @@ pub fn pair(schema: &Schema, before: &Value, after: &Value) -> Pairing {
             pairer.link(id, id);
         }
     }
-    // Canonical replica states still use raw ids; model loads may already use tool ids.
+    // Canonical KDM states still use raw ids; model loads may already use tool ids.
     for id in old.keys() {
         if let Some(tool) = pairer.before.tools.tool_id(&ObjectId::from_string(id))
             && let Ok(other) = pairer.after.tools.resolve(tool, |id| new.contains_key(id.as_str()))

@@ -126,7 +126,7 @@ async fn serves_tools_errors_and_resources_over_stdio() {
     assert!(names.contains(&"example_query".to_owned()) && names.contains(&"example_batch".to_owned()), "{names:?}");
 
     let path = "notes/Plan.example";
-    let queried = server.tool("example_query", json!({ "path": path, "describe": true })).await;
+    let queried = server.tool("example_query", json!({ "path": path, "objects": ["root"], "describe": "types" })).await;
     assert_eq!(queried["isError"], false, "{queried}");
     assert_eq!(queried["structuredContent"]["objects"][0]["fields"]["text"], "plan");
     let root = queried["structuredContent"]["objects"][0]["id"].as_str().unwrap_or_default().to_owned();

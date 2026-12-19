@@ -32,6 +32,8 @@ static GENERIC: KitDefinition = KitDefinition {
         prefix: "<prefix>",
         drafts: true,
         object_model: true,
+        batch: true,
+        create_size: true,
         noun: "document",
         formats: "<formats>",
         reports: "the document",
@@ -41,7 +43,10 @@ static GENERIC: KitDefinition = KitDefinition {
         use_for: None,
         render: None,
         parts: None,
+        on_ranges: false,
         export: None,
+        values: &[],
+        editor_only: &[],
     },
 };
 
@@ -104,10 +109,12 @@ fn diagnostic_schema() -> Value {
                 "properties": {
                     "objectId": { "type": ["string", "integer"], "description": "The object's id as the kit gives it: an integer where its objects are numbered." },
                     "path": { "type": "string" },
+                    "part": { "type": "string", "description": "The part by its id (`slide:257`), for a kit that names parts by id; it then gives no `page` or `slide`." },
                     "page": { "type": "integer", "minimum": 1 },
                     "slide": { "type": "integer", "minimum": 1 },
                     "sheet": { "type": "string" },
-                    "cell": { "type": "string" }
+                    "cell": { "type": "string" },
+                    "time": { "type": "number", "description": "When on the composition's or sequence's time, in seconds." }
                 },
                 "description": "Empty for the whole document."
             },
@@ -136,14 +143,14 @@ fn position_schema() -> Value {
     })
 }
 
-/// What a write changed (KDM `Replica::changes_since`), by the ids the tools use.
+/// What a write changed (KDM `KdmState::changes_since`), by the ids the tools use.
 fn changes_schema() -> Value {
     let place = json!({ "anyOf": [position_schema(), { "type": "null" }] });
     let counts = json!({ "type": "integer", "minimum": 0 });
     let id = json!({ "type": ["string", "integer"], "description": "A tool id; a whole number for a kit whose tool ids are numbers (as its commands take them)." });
     json!({
         "type": ["object", "null"],
-        "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`, or the reference itself when it gives no size); blob before values keep the whole asset reference (`{ asset, mime, name?, size? }`). A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: false`.",
+        "description": "What the call changed, objects named by the ids the inspect and query tools use (tool ids where the kit declares them), each list ordered by id. A value is given as it is, except a text over 80 characters (`{ excerpt, length }`) and a blob after value (`{ size }`, or the reference itself when it gives no size); blob before values keep the whole asset reference (`{ asset, mime, name?, size? }`). A list or tree field's change is told by `moved`, `created` and `deleted`. `null` when the kit cannot say (`changesUnavailable` says why); left out with `changes: \"none\"`.",
         "properties": {
             "created": {
                 "type": "array",
@@ -152,11 +159,11 @@ fn changes_schema() -> Value {
                     "properties": {
                         "id": id.clone(),
                         "type": { "type": "string" },
-                        "fields": { "type": "array", "items": { "type": "string" }, "description": "The fields holding a value." },
-                        "values": { "type": "object", "description": "Each of them but list and tree fields, by name." },
+                        "fields": { "type": "array", "items": { "type": "string" }, "description": "With `changes: \"all\"`: the fields holding a value." },
+                        "values": { "type": "object", "description": "With `changes: \"all\"`: each of them but list and tree fields, by name. By default (`\"summary\"`) only the values that name the object (`name`, `title`, `label`, `text`, `caption`, `kind`, when strings or numbers) and say where it is (`position` fields); left out when it has none." },
                         "at": position_schema()
                     },
-                    "required": ["id", "type", "fields"]
+                    "required": ["id", "type"]
                 }
             },
             "changed": {
@@ -336,12 +343,15 @@ pub fn output_schema(action: Action) -> Value {
                             "title": { "type": "string" },
                             "description": { "type": ["string", "null"] },
                             "enabled": { "type": "boolean" },
-                            "mutates": { "type": "boolean" }
+                            "mutates": { "type": "boolean" },
+                            "closest": { "type": "boolean", "description": "It does not match the query: one of the nearest commands (KHP A49)." }
                         },
                         "required": ["id"]
                     }
                 },
-                "total": { "type": "integer", "description": "How many matched; at most 40 are listed." }
+                "total": { "type": "integer", "description": "How many matched; at most 40 are listed." },
+                "closest": { "type": "boolean", "description": "No command matches the query: the commands listed are the nearest, marked `closest` (KHP A49)." },
+                "types": { "type": "object", "description": "The shared value types the listed parameters reference (`#/types/<name>`), each once." }
             }),
             &[],
         ),

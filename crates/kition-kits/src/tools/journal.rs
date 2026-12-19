@@ -28,7 +28,7 @@ pub const OUTSIDE: &str = "outside";
 /// What a headless draft's journal adds to its file's name.
 pub const DRAFT: &str = "#draft";
 /// What the journal of a file open in its editor adds to the file's name (C3b): the editor's
-/// replica is another document than the headless kit's, so its revisions are its own.
+/// KDM state is another document than the headless kit's, so its revisions are its own.
 pub const EDITOR: &str = "#editor";
 /// The author of a change in the open editor that the editor reported as the person's (C3b).
 pub const PERSON: &str = "person";
@@ -78,7 +78,7 @@ struct Journal {
     /// Who made each step of the agents' undo history, oldest first, and the steps they undid.
     undo: Vec<String>,
     undone: Vec<String>,
-    /// The open editor's replica version the journal is up to (C3b): what changed after it was
+    /// The open editor's KDM state version the journal is up to (C3b): what changed after it was
     /// made by no call of this server yet.
     seen: Option<String>,
     state: Option<Value>,
@@ -262,12 +262,12 @@ impl Journals {
         self.with(document, |journal| journal.head > 0)
     }
 
-    /// The open editor's replica version the journal is up to, if it follows one (C3b).
+    /// The open editor's KDM state version the journal is up to, if it follows one (C3b).
     pub fn seen(&self, document: &str) -> Option<String> {
         self.with(document, |journal| journal.seen.clone())
     }
 
-    /// The journal is up to the open editor's replica version `version` (C3b).
+    /// The journal is up to the open editor's KDM state version `version` (C3b).
     pub fn set_seen(&self, document: &str, version: Option<String>) {
         self.with(document, |journal| journal.seen = version);
     }

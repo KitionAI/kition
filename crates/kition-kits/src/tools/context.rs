@@ -15,8 +15,19 @@
 //! sets them (`context.set`); after the last step, and after a failed run is rolled back, it puts
 //! the saved state back (`context.restore`). A kit without these requests still has its part
 //! addressed through its `slide.go` or `page.go`, which it is then left on.
+//!
+//! A step may also carry `as: "<name>"`, and a later step of the same run then writes `"$<name>"`
+//! wherever it gives an object id: in `on`, or as any value of its `params` (a JSON string that is
+//! exactly `$<name>`, at any depth). The server puts in the id the named step answered: its
+//! result's `id`, else the single id of its result's `ids`, else the one object it created (its
+//! receipt's top-level `created`). A named step that answers several ids or none and creates
+//! several objects or none leaves the name unbound: a later step that uses it is refused
+//! (`invalid-params`) and the run is rolled back. A name is letters, digits, `_` and `-`, starting
+//! with a letter or `_`, and is given once; a `$<name>` that no earlier step defines is
+//! `invalid-params` before anything runs ([`step_names`]). Strings that look like references are
+//! only read as such in a run where some step has `as`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde_json::{Map, Value, json};
 
@@ -24,7 +35,7 @@ use super::{ErrorCode, KitToolError};
 use crate::manager::{Caller, CommandView, KitManager};
 
 /// The keys a step takes.
-const STEP_KEYS: [&str; 4] = ["command", "params", "on", "at"];
+const STEP_KEYS: [&str; 5] = ["command", "params", "on", "at", "as"];
 
 /// The kit's editor state as `context.get` answered it before a call.
 #[derive(Clone, Debug, PartialEq)]
@@ -111,8 +122,15 @@ pub(crate) struct Acts {
     /// The parameters the command takes, when its schema takes no others
     /// (`additionalProperties: false`).
     pub(crate) known: Option<Vec<String>>,
+    /// The parameters the command requires (the schema's `required`).
+    pub(crate) required: Vec<String>,
     /// Each top-level parameter's JSON Schema, for the type a value must have.
     pub(crate) properties: Map<String, Value>,
+    /// The id form of each parameter that names objects of types whose tool ids carry a prefix
+    /// (`"x-khp-types": ["Layer"]` and the model's `toolId.prefix` `layer:`): `` `layer:…` ``,
+    /// or `` `layer:…` or `shape:…` `` ([`with_id_forms`]). Said in a refusal of the parameter's
+    /// value and of a step's `on`.
+    pub(crate) id_forms: BTreeMap<String, String>,
 }
 
 /// Whether `value` has a type `schema` allows: its `type` (a name or a list of them), or one of
@@ -138,10 +156,50 @@ fn fits_type(schema: &Value, value: &Value) -> bool {
     }
 }
 
-/// The type a schema allows, in words (`a number`, `an integer or a string`).
+/// Whether `value` holds a step's `"$name"` anywhere.
+fn holds_reference(value: &Value) -> bool {
+    match value {
+        Value::String(_) => reference(value).is_some(),
+        Value::Array(items) => items.iter().any(holds_reference),
+        Value::Object(members) => members.values().any(holds_reference),
+        _ => false,
+    }
+}
+
+/// The first thing `value` breaks of its parameter's `schema`, where it breaks it
+/// (` at /fill/color: …`); `None` when it keeps it, or when the schema cannot be compiled on its
+/// own (it refers to definitions elsewhere). A member left out is never an error here: `on` may
+/// give it.
+/// `value` without the members that are null, at any depth (items of a list stay).
+fn without_null_members(value: &Value) -> Value {
+    match value {
+        Value::Object(members) => Value::Object(
+            members.iter().filter(|(_, member)| !member.is_null()).map(|(key, member)| (key.clone(), without_null_members(member))).collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(without_null_members).collect()),
+        other => other.clone(),
+    }
+}
+
+fn schema_error(schema: &Value, value: &Value) -> Option<String> {
+    let validator = jsonschema::validator_for(schema).ok()?;
+    let error = validator.iter_errors(value).find(|error| !matches!(error.kind(), jsonschema::error::ValidationErrorKind::Required { .. }))?;
+    let at = error.instance_path().to_string();
+    let at = if at.is_empty() { String::new() } else { format!(" at {at}") };
+    Some(format!("{at}: {error}"))
+}
+
+/// The type a schema allows, in words (`a number`, `an integer or a string`), each named once:
+/// a `oneOf` of three objects is `an object`.
 fn type_words(schema: &Value) -> String {
     if let Some(branches) = schema.get("oneOf").or_else(|| schema.get("anyOf")).and_then(Value::as_array) {
-        return branches.iter().map(type_words).collect::<Vec<_>>().join(" or ");
+        let mut words: Vec<String> = Vec::new();
+        for word in branches.iter().map(type_words) {
+            if !words.contains(&word) {
+                words.push(word);
+            }
+        }
+        return words.join(" or ");
     }
     let word = |kind: &str| match kind {
         "integer" | "array" | "object" => format!("an {kind}"),
@@ -220,8 +278,72 @@ impl Acts {
         });
         let known = (params.get("additionalProperties") == Some(&Value::Bool(false)))
             .then(|| properties.map(|properties| properties.keys().cloned().collect()).unwrap_or_default());
+        let required = params
+            .get("required")
+            .and_then(Value::as_array)
+            .map(|required| required.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default();
         let properties = properties.cloned().unwrap_or_default();
-        Self { targets, id_type, index, index_reversed, index_numbers, reads, places, independent, parts, targets_name_part, known, properties }
+        Self {
+            targets,
+            id_type,
+            index,
+            index_reversed,
+            index_numbers,
+            reads,
+            places,
+            independent,
+            parts,
+            targets_name_part,
+            known,
+            required,
+            properties,
+            id_forms: BTreeMap::new(),
+        }
+    }
+
+    /// The id form of the parameter `name`, when it names objects of types with a tool-id prefix
+    /// ([`with_id_forms`]).
+    pub(crate) fn id_form(&self, name: &str) -> Option<&str> {
+        self.id_forms.get(name).map(String::as_str)
+    }
+
+    /// The id form the command's target parameter takes, when it is known.
+    pub(crate) fn target_form(&self) -> Option<&str> {
+        self.targets.as_ref().and_then(|(name, _)| self.id_form(name))
+    }
+
+    /// The paths a step gives in the parameters the command's schema marks as files
+    /// (`x-khp-file`, KHP A29, on the parameter, its items or a `oneOf` branch): each parameter's
+    /// name, the path, and the extensions the parameter accepts (empty: any).
+    pub(crate) fn files(&self, params: &Map<String, Value>) -> Vec<(String, String, Vec<String>)> {
+        fn file_of(node: &Value) -> Option<&Value> {
+            node.get("x-khp-file")
+                .or_else(|| node.get("items").and_then(file_of))
+                .or_else(|| node.get("oneOf").and_then(Value::as_array).and_then(|branches| branches.iter().find_map(file_of)))
+        }
+        let mut found = Vec::new();
+        // A file member of an object parameter (`picture.path`), one level down.
+        for (name, schema) in &self.properties {
+            let (Some(members), Some(given)) = (schema.get("properties").and_then(Value::as_object), params.get(name).and_then(Value::as_object))
+            else {
+                continue;
+            };
+            let inner = Acts { properties: members.clone(), ..Acts::default() };
+            found.extend(inner.files(given).into_iter().map(|(member, path, accept)| (format!("{name}.{member}"), path, accept)));
+        }
+        for (name, schema) in &self.properties {
+            let (Some(file), Some(given)) = (file_of(schema), params.get(name)) else { continue };
+            let accept: Vec<String> =
+                file["accept"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|extension| extension.to_ascii_lowercase()).collect();
+            let paths: Vec<&str> = match given {
+                Value::String(path) => vec![path.as_str()],
+                Value::Array(items) => items.iter().filter_map(Value::as_str).collect(),
+                _ => Vec::new(),
+            };
+            found.extend(paths.into_iter().map(|path| (name.clone(), path.to_owned(), accept.clone())));
+        }
+        found
     }
 
     pub(crate) fn named_values(&self, params: &Value) -> Vec<(String, String, Option<Vec<String>>)> {
@@ -439,21 +561,21 @@ impl Acts {
         }
     }
 
-    /// Refuses a parameter the command's schema does not take, in the words a kit answers
-    /// (`kition_kit::schema::refuse_unknown`): checked before the premise guard, so a step the kit
-    /// would refuse is never answered as a conflict.
-    pub(crate) fn refuse_unknown(&self, command: &str, params: Option<&Value>) -> Result<(), KitToolError> {
+    /// Refuses a parameter the command's schema does not take, in the words a kit answers an
+    /// agent (`kition_kit::schema::refuse_unoffered`): naming only the parameters an agent is
+    /// offered (not `withheld`, those the kit keeps for a person) and the one written form (`form`,
+    /// the kit's `agent.editorOnly` `<command>#*`, else the command with its offered parameters).
+    /// Checked before the premise guard, so a step the kit would refuse is never answered as a
+    /// conflict.
+    pub(crate) fn refuse_unknown(&self, command: &str, params: Option<&Value>, withheld: &[&str], form: Option<&str>) -> Result<(), KitToolError> {
         let coerced = params.and_then(Value::as_object).map(|params| self.coerced(params));
         let given = coerced.as_ref();
         if let Some(known) = &self.known
             && let Some(unknown) = given.into_iter().flatten().map(|(key, _)| key).find(|key| !known.contains(key))
         {
-            let taken = if known.is_empty() {
-                "it takes no parameters".to_owned()
-            } else {
-                format!("it takes {}", known.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", "))
-            };
-            return Err(KitToolError::invalid(format!("`{command}` has no parameter `{unknown}` ({taken})")));
+            let offered: Vec<(&str, bool)> =
+                known.iter().filter(|name| !withheld.contains(&name.as_str())).map(|name| (name.as_str(), self.required.contains(name))).collect();
+            return Err(KitToolError::invalid(kition_kit::schema::unoffered_member(command, unknown, &offered, form)));
         }
         // A top-level value of a type its parameter does not take (`null` is a value left out):
         // the kit would refuse it too, so it is never answered as a conflict.
@@ -463,9 +585,36 @@ impl Acts {
             .filter(|(_, value)| !value.is_null())
             .find_map(|(name, value)| self.properties.get(name).filter(|schema| !fits_type(schema, value)).map(|schema| (name, value, schema)))
         {
-            return Err(KitToolError::invalid(format!("`{command}`: `{name}` is {value}: expected {}", type_words(schema))));
+            let form = match (self.id_form(name), &self.targets) {
+                (Some(form), Some((target, true))) if target == name => format!("; it takes a list of {form} ids, as the inspect tool lists them"),
+                (Some(form), _) => format!("; it takes a {form} id, as the inspect tool lists it"),
+                (None, _) => String::new(),
+            };
+            // The one form, as the kit's own check words it: the type, the parameter's
+            // description and an example to copy (R11).
+            let wanted = if schema.get("description").is_some() || schema.get("examples").is_some() || schema.get("default").is_some() {
+                kition_kit::schema::expected(schema)
+            } else {
+                type_words(schema)
+            };
+            return Err(KitToolError::invalid(format!("`{command}`: `{name}` is {value}: expected {wanted}{form}")));
         }
         Ok(())
+    }
+
+    /// What `params` break inside a parameter of what its schema states (an id's pattern, a
+    /// member's type, a word), where; `None` when they keep it. A value that holds a step's
+    /// `"$name"` is the kit's to check once the run has made it. The premise guard answers no
+    /// conflict about a step that breaks it: the kit says why.
+    pub(crate) fn schema_break(&self, command: &str, params: Option<&Value>) -> Option<String> {
+        let coerced = params.and_then(Value::as_object).map(|params| self.coerced(params));
+        coerced.iter().flatten().filter(|(_, value)| !value.is_null() && !holds_reference(value)).find_map(|(name, value)| {
+            let schema = self.properties.get(name)?;
+            // A null member of an object is a member not given (a value written back as it was
+            // read, `frame.rotation: null`): it never breaks the schema, so the guard still holds
+            // what the step reads.
+            schema_error(schema, &without_null_members(value)).map(|error| format!("`{command}`: `{name}`{error}"))
+        })
     }
 
     /// What the command reads that no call context sets (`mode`, `active`, `area`), said to the model so
@@ -506,6 +655,8 @@ pub(crate) struct Planned {
     pub(crate) set: Option<Map<String, Value>>,
     /// The part to go to through the kit's `slide.go` or `page.go` (a kit without hooks).
     pub(crate) go: Option<Value>,
+    /// The step's `as`: the name later steps use (`"$name"`) for the object it creates.
+    pub(crate) name: Option<String>,
 }
 
 /// The part members a kit that declares none takes: a slide or page counted from 1, or its id.
@@ -525,6 +676,22 @@ fn either(names: &[&str]) -> String {
 /// number or a string), which goes to the kit unchanged; a kit that declares none takes `slide`,
 /// `page`, `slideId` or `pageId`, a slide or page counted from 1 or a part's id. `at` names it in
 /// messages.
+/// What a kit that names its parts by id but keeps no current part (no `context.set`) answers a
+/// call that names a part as its `target`, `at.part` or inspect `target`.
+pub(crate) fn no_current_part(ty: &str) -> String {
+    format!(
+        "this kit keeps no current {ty}: it names the {ty} in each command's own parameter, so leave `target.id` and `at.part` out and give the {ty}'s id (`{ty}:<id>`) to the command; nothing was run."
+    )
+}
+
+/// Whether `id` is a typed id, `<type>:<identity>` (`slide:257`): a lower camel case type, a
+/// colon, and a non-empty identity.
+pub(crate) fn is_typed_id(id: &str) -> bool {
+    id.split_once(':').is_some_and(|(ty, identity)| {
+        ty.starts_with(|c: char| c.is_ascii_lowercase()) && ty.chars().all(|c| c.is_ascii_alphanumeric()) && !identity.trim().is_empty()
+    })
+}
+
 pub(crate) fn check_part(part: &Value, at: &str, parts: Option<&[&str]>) -> Result<(), KitToolError> {
     let accepted: &[&str] = parts.unwrap_or(&DEFAULT_PARTS);
     let Some(fields) = part.as_object().filter(|fields| !fields.is_empty()) else {
@@ -538,11 +705,23 @@ pub(crate) fn check_part(part: &Value, at: &str, parts: Option<&[&str]>) -> Resu
             ),
         }));
     };
+    let by_id = crate::definitions::part_id_type(parts);
+    let example = by_id.map(|ty| format!("{{\"id\": \"{ty}:<id>\"}}")).unwrap_or_default();
     for (key, value) in fields {
+        if by_id.is_some() && key != "id" {
+            return Err(KitToolError::invalid(format!(
+                "`{at}` has `{key}`: this kit names a part by its id alone, `{example}` as the inspect tool lists it, never by its place"
+            )));
+        }
         if !accepted.contains(&key.as_str()) {
             return Err(KitToolError::invalid(format!("`{at}` has `{key}`, which names no part of this kit: a part is {}", either(accepted))));
         }
         match key.as_str() {
+            "id" if by_id.is_some() => {
+                if !value.as_str().is_some_and(is_typed_id) {
+                    return Err(KitToolError::invalid(format!("`{at}.id` is {value}: a part's id as the inspect tool lists it, `{example}`")));
+                }
+            }
             // A declared noun carries the part's id as the kit lists it, even `slide` or `page`.
             _ if parts.is_some() => {
                 if !(value.is_u64() || value.as_str().is_some_and(|id| !id.trim().is_empty())) {
@@ -576,9 +755,32 @@ pub(crate) fn run_part(input: &Value, parts: Option<&[&str]>) -> Result<Option<V
     Ok(Some(target.clone()))
 }
 
-/// Whether any step gives `on`, or a numeric string a declaration may make an integer.
+/// Whether any step gives `on`, a numeric string a declaration may make an integer, or `at.time`
+/// (refused naming the command's own place parameters).
 pub(crate) fn any_on(steps: &[Value]) -> bool {
-    steps.iter().any(|step| step.get("on").is_some() || has_digits(step.get("params")))
+    steps.iter().any(|step| step.get("on").is_some() || has_digits(step.get("params")) || step.get("at").and_then(|at| at.get("time")).is_some())
+}
+
+/// Whether any step's parameters hold a string that may be a file path (one with a `/` or `\\`,
+/// one that starts with `.` or `~`, or a name with an extension): only then are the commands'
+/// declarations read to check the paths their file parameters are given ([`Acts::files`]).
+pub(crate) fn any_path(steps: &[Value]) -> bool {
+    fn path_like(value: &Value) -> bool {
+        match value {
+            Value::String(text) => {
+                text.contains(['/', '\\'])
+                    || text.starts_with(['.', '~'])
+                    || (!text.contains(char::is_whitespace)
+                        && text.rsplit_once('.').is_some_and(|(stem, extension)| {
+                            !stem.is_empty() && (1..=5).contains(&extension.len()) && extension.chars().all(|c| c.is_ascii_alphanumeric())
+                        }))
+            }
+            Value::Array(items) => items.iter().any(path_like),
+            Value::Object(fields) => fields.values().any(path_like),
+            _ => false,
+        }
+    }
+    steps.iter().any(|step| step.get("params").is_some_and(path_like))
 }
 
 /// Whether a step's parameters hold a numeric string at their top level or in a list there: an
@@ -598,6 +800,165 @@ pub(crate) fn acts_by_id(commands: &[CommandView]) -> HashMap<String, Acts> {
     commands.iter().map(|command| (command.id.clone(), Acts::of(&command.params))).collect()
 }
 
+/// The id forms of a kit's types (`model.describe`'s `types`, `toolId.prefix`): `Layer` →
+/// `layer:`. A type without a prefix has none.
+fn prefixes_of(described: &Value) -> BTreeMap<String, Vec<String>> {
+    described["types"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(ty, def)| {
+            let prefixes = described_prefixes(&def["toolId"]);
+            (!prefixes.is_empty()).then(|| (ty.clone(), prefixes))
+        })
+        .collect()
+}
+
+/// Every prefix a described type's `toolId` names its objects with: `prefix`, then those of its
+/// `prefixBy` (`shape:`, `layer:`), each once.
+pub(crate) fn described_prefixes(tool: &Value) -> Vec<String> {
+    let mut all: Vec<String> = Vec::new();
+    let chosen = tool["prefixBy"]["prefixes"].as_object().into_iter().flatten().filter_map(|(_, prefix)| prefix.as_str());
+    for prefix in tool["prefix"].as_str().into_iter().chain(chosen) {
+        if !prefix.is_empty() && !all.iter().any(|known| known == prefix) {
+            all.push(prefix.to_owned());
+        }
+    }
+    all
+}
+
+/// The id forms of the prefixes `prefixes`, each once, in backticks: `` `layer:…` or `shape:…` ``.
+fn form_words(prefixes: impl IntoIterator<Item = String>) -> Option<String> {
+    let mut words: Vec<String> = Vec::new();
+    for prefix in prefixes {
+        let word = format!("`{prefix}…`");
+        if !words.contains(&word) {
+            words.push(word);
+        }
+    }
+    (!words.is_empty()).then(|| words.join(" or "))
+}
+
+/// Notes on each command's parameters that name objects (`"x-khp-types"`) the id form of their
+/// types from the kit's object model (`described`, as `model.describe` answers it): what a refusal
+/// of such a parameter's value or of a step's `on` says. Without a description nothing is noted.
+pub(crate) fn with_id_forms(mut acts: HashMap<String, Acts>, described: Option<&Value>) -> HashMap<String, Acts> {
+    let Some(described) = described else { return acts };
+    let prefixes = prefixes_of(described);
+    if prefixes.is_empty() {
+        return acts;
+    }
+    for declared in acts.values_mut() {
+        let names: Vec<String> = declared.properties.keys().cloned().collect();
+        for name in names {
+            let Some(types) = declared.types_of(&name) else { continue };
+            if let Some(form) = form_words(types.iter().filter_map(|ty| prefixes.get(ty).cloned()).flatten()) {
+                declared.id_forms.insert(name, form);
+            }
+        }
+    }
+    acts
+}
+
+/// The id forms of every type of the kit whose tool ids carry a prefix, for the run tool's
+/// description of `on`: `` `layer:…` or `shape:…` ``.
+pub(crate) fn all_id_forms(described: Option<&Value>) -> Option<String> {
+    form_words(prefixes_of(described?).into_values().flatten())
+}
+
+/// [`plan`] for `kit`: its part nouns, and for a kit whose `on` names ranges (`agent.on:
+/// "ranges"`) a step that names whole objects in `on` for a command with an id parameter refused,
+/// saying to give the ids in that parameter.
+pub(crate) fn plan_for(
+    kit: &crate::manager::KitDefinition,
+    steps: &[Value],
+    target: Option<&Value>,
+    acts: &HashMap<String, Acts>,
+    hooks: bool,
+) -> Result<Vec<Planned>, KitToolError> {
+    if kit.takes_no_run_context() {
+        refuse_run_context(kit, steps, target, acts)?;
+    }
+    refuse_step_time(steps, acts)?;
+    if kit.agent.on_ranges {
+        for (index, step) in steps.iter().enumerate() {
+            let command = step["command"].as_str().unwrap_or_default();
+            let Some(on) = step.get("on").and_then(Value::as_array) else { continue };
+            if let (Some(id), Some(Some((name, many)))) =
+                (on.iter().find(|item| !item.is_object()), acts.get(command).map(|declared| &declared.targets))
+            {
+                let parameter = if *many { format!("`params.{name}`: [{id}]") } else { format!("`params.{name}`: {id}") };
+                return Err(KitToolError::invalid(format!(
+                    "step {index}: `on` names a range inside an object here (as the kit declares it), not a whole object: `{command}` takes {id} in {parameter}"
+                ))
+                .at(Some(index)));
+            }
+        }
+    }
+    plan(steps, target, acts, hooks, kit.agent.parts)
+}
+
+/// For a kit that takes no run context (`agent.on: "none"`): a step's `on` or `at.time`, and a
+/// run's `target` or a step's `at.part` when the kit declares no parts, refused in one sentence
+/// that names the command's own parameter.
+pub(crate) fn refuse_run_context(
+    kit: &crate::manager::KitDefinition,
+    steps: &[Value],
+    target: Option<&Value>,
+    acts: &HashMap<String, Acts>,
+) -> Result<(), KitToolError> {
+    let own = |command: &str| match acts.get(command).and_then(|declared| declared.targets.as_ref()) {
+        Some((name, true)) => format!("`{command}` takes what it acts on in `params.{name}`: [<id>, ...]"),
+        Some((name, false)) => format!("`{command}` takes what it acts on in `params.{name}`"),
+        None => format!("`{command}` names what it acts on in its own `params`"),
+    };
+    let parts = kit.agent.parts.is_some();
+    if !parts
+        && target.is_some_and(|target| !target.is_null())
+        && let Some(first) = steps.first()
+    {
+        let command = first["command"].as_str().unwrap_or_default();
+        return Err(KitToolError::invalid(format!("`target` is not taken: the kit has no parts and takes no run context, and {}.", own(command))));
+    }
+    for (index, step) in steps.iter().enumerate() {
+        let command = step["command"].as_str().unwrap_or_default();
+        let given = [
+            ("on", step.get("on").is_some_and(|on| !on.is_null())),
+            ("at.time", step.get("at").and_then(|at| at.get("time")).is_some_and(|time| !time.is_null())),
+            ("at.part", !parts && step.get("at").and_then(|at| at.get("part")).is_some_and(|part| !part.is_null())),
+        ];
+        if let Some((member, _)) = given.iter().find(|(_, given)| *given) {
+            return Err(KitToolError::invalid(format!("step {index}: `{member}` is not taken: the kit takes no run context, and {}.", own(command)))
+                .at(Some(index)));
+        }
+    }
+    Ok(())
+}
+
+/// A step's `at.time`, refused in every kit (the vocabulary: `at.time` is not an agent's): a time
+/// is the command's own parameter, in seconds, and a step never sets the current time. The refusal
+/// names the command's parameters that take a time (its place parameters), when it has any.
+fn refuse_step_time(steps: &[Value], acts: &HashMap<String, Acts>) -> Result<(), KitToolError> {
+    for (index, step) in steps.iter().enumerate() {
+        if step.get("at").and_then(|at| at.get("time")).is_none_or(Value::is_null) {
+            continue;
+        }
+        let command = step["command"].as_str().unwrap_or_default();
+        let places: Vec<String> =
+            acts.get(command).into_iter().flat_map(|declared| declared.places.iter()).map(|name| format!("`params.{name}`")).collect();
+        let own = if places.is_empty() {
+            format!("`{command}` takes any time it acts at in its own `params`")
+        } else {
+            format!("`{command}` takes where it acts in {}", places.join(", "))
+        };
+        return Err(KitToolError::invalid(format!(
+            "step {index}: `at.time` is not taken: a time is a command's own parameter, in seconds, and a step does not set the current time; {own}. Nothing was run."
+        ))
+        .at(Some(index)));
+    }
+    Ok(())
+}
+
 /// Plans `steps` (KHP A53: every step is checked before any runs): each step's command and
 /// parameters, `on` written into the command's target parameter, and the context to set before it
 /// (`part` from `at.part`, else the run's `target`). `acts` holds the commands' declarations (needed
@@ -611,11 +972,231 @@ pub(crate) fn plan(
     hooks: bool,
     parts: Option<&[&str]>,
 ) -> Result<Vec<Planned>, KitToolError> {
+    let names = step_names(steps)?;
     steps
         .iter()
+        .zip(names)
         .enumerate()
-        .map(|(index, step)| plan_step(step, target, acts, hooks, parts).map_err(|error| error.at(Some(index)).context(&format!("step {index}: "))))
+        .map(|(index, (step, name))| {
+            plan_step(step, target, acts, hooks, parts)
+                .map(|planned| Planned { name, ..planned })
+                .map_err(|error| error.at(Some(index)).context(&format!("step {index}: ")))
+        })
         .collect()
+}
+
+/// Whether `text` is a step name: ASCII letters, digits, `_` and `-`, starting with a letter or `_`.
+fn is_name(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next().is_some_and(|first| first.is_ascii_alphabetic() || first == '_')
+        && chars.all(|next| next.is_ascii_alphanumeric() || next == '_' || next == '-')
+        && text.len() <= 64
+}
+
+/// The step name a value refers to: a string that is exactly `$<name>`.
+pub(crate) fn reference(value: &Value) -> Option<&str> {
+    value.as_str()?.strip_prefix('$').filter(|name| is_name(name))
+}
+
+/// Whether some step of the run names itself (`as`): only then are `"$name"` strings references.
+pub(crate) fn names_steps(steps: &[Value]) -> bool {
+    steps.iter().any(|step| step.get("as").is_some())
+}
+
+/// Every `$name` reference in `value`, at any depth.
+fn references_in<'a>(value: &'a Value, out: &mut Vec<&'a str>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|item| references_in(item, out)),
+        Value::Object(fields) => {
+            // A key may name the object too (`values: {"$field": 3}`, a record's cell by its field).
+            out.extend(fields.keys().filter_map(|key| key.strip_prefix('$').filter(|name| is_name(name))));
+            fields.values().for_each(|field| references_in(field, out));
+        }
+        other => out.extend(reference(other)),
+    }
+}
+
+/// The step names a run defines so far, for an error: `` `a` (step 0), `b` (step 2) ``.
+fn defined_so_far(defined: &[(String, usize)]) -> String {
+    if defined.is_empty() {
+        return "no step before it has a name (`as`)".to_owned();
+    }
+    let listed: Vec<String> = defined.iter().map(|(name, index)| format!("`{name}` (step {index})")).collect();
+    format!("the names defined before it are {}", listed.join(", "))
+}
+
+/// Each step's name (`as`), checked before anything runs: a name is a string of letters, digits,
+/// `_` and `-` (starting with a letter or `_`) that no other step has, and every `$name` a step
+/// uses (in `on` or in its `params`) is the name of a step before it. Any other is `invalid-params`
+/// at the step's index, with the names defined so far. In a run where no step has `as`, strings
+/// are plain values.
+pub(crate) fn step_names(steps: &[Value]) -> Result<Vec<Option<String>>, KitToolError> {
+    if !names_steps(steps) {
+        return Ok(vec![None; steps.len()]);
+    }
+    let mut defined: Vec<(String, usize)> = Vec::new();
+    let mut names = Vec::with_capacity(steps.len());
+    for (index, step) in steps.iter().enumerate() {
+        let mut used = Vec::new();
+        for key in ["on", "params"] {
+            if let Some(value) = step.get(key) {
+                references_in(value, &mut used);
+            }
+        }
+        for name in used {
+            if defined.iter().any(|(known, _)| known == name) {
+                continue;
+            }
+            let later = steps.iter().enumerate().skip(index).find(|(_, later)| later.get("as").and_then(Value::as_str) == Some(name));
+            let why = match later {
+                Some((at, _)) if at == index => format!("`${name}` is this step's own name: a step can use only the names of the steps before it"),
+                Some((at, _)) => {
+                    format!("`${name}` is the name of step {at}, which runs later: a step can use only the names of the steps before it")
+                }
+                None => format!("no step before it is named `{name}`"),
+            };
+            return Err(KitToolError::invalid(format!(
+                "step {index}: {why}; {}. Give the step that creates the object `as: \"{name}\"` and put it first, or use an id the inspect tool lists",
+                defined_so_far(&defined)
+            ))
+            .at(Some(index)));
+        }
+        let name = match step.get("as") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(name)) if is_name(name) => {
+                if let Some((_, first)) = defined.iter().find(|(known, _)| known == name) {
+                    return Err(KitToolError::invalid(format!(
+                        "step {index}: `as` is `{name}`, the name step {first} already has: give each step its own name; {}",
+                        defined_so_far(&defined)
+                    ))
+                    .at(Some(index)));
+                }
+                defined.push((name.clone(), index));
+                Some(name.clone())
+            }
+            Some(other) => {
+                return Err(KitToolError::invalid(format!(
+                    "step {index}: `as` is {other}: a name of letters, digits, `_` and `-` that starts with a letter or `_` (for example \"card\"), which later steps write as `\"$card\"` where they give an object id"
+                ))
+                .at(Some(index)));
+            }
+        };
+        names.push(name);
+    }
+    Ok(names)
+}
+
+/// What each name of a run stands for once its step ran: the id, or why it stands for none.
+#[derive(Debug, Default)]
+pub(crate) struct Bound {
+    names: HashMap<String, Result<Value, String>>,
+}
+
+impl Bound {
+    /// The id a named step stands for, from its `result` (its `id`, else the one id of its `ids`),
+    /// else the one object of `created` (the top-level objects the step created, read only when
+    /// the result names none); else why it stands for none.
+    pub(crate) fn bind(&mut self, index: usize, step: &Planned, result: Option<&Value>, created: Option<Vec<Value>>) {
+        let Some(name) = &step.name else { return };
+        let id = |value: &Value| (value.is_string() || value.is_u64() || value.is_i64()).then(|| value.clone());
+        let answered = result.and_then(|result| result.get("id")).and_then(id).or_else(|| {
+            match result.and_then(|result| result.get("ids")).and_then(Value::as_array).map(Vec::as_slice) {
+                Some([one]) => id(one),
+                _ => None,
+            }
+        });
+        let bound = match (answered, created) {
+            (Some(id), _) => Ok(id),
+            (None, Some(created)) if created.len() == 1 => Ok(created[0].clone()),
+            (None, Some(created)) if created.len() > 1 => {
+                let listed: Vec<String> =
+                    created.iter().take(8).map(|id| format!("`{}`", id.as_str().map_or_else(|| id.to_string(), str::to_owned))).collect();
+                Err(format!(
+                    "step {index} (`{}`), named `{name}`, created {} objects ({}) and its result names no single `id`: a name stands for one object. Name a step that creates one object, or run this step alone and use the ids its answer lists",
+                    step.command,
+                    created.len(),
+                    listed.join(", ")
+                ))
+            }
+            _ => Err(format!(
+                "step {index} (`{}`), named `{name}`, created no object and its result has no `id`: `as` names the object a step creates. Name the step that creates it, or use an id the inspect tool lists",
+                step.command
+            )),
+        };
+        self.names.insert(name.clone(), bound);
+    }
+
+    /// The id `name` stands for, once its step ran: none for a name not defined yet, or whose step
+    /// created no single object.
+    pub(crate) fn id(&self, name: &str) -> Option<&Value> {
+        self.names.get(name)?.as_ref().ok()
+    }
+
+    /// `step` with every `$name` in its parameters and its context (`on`) replaced by the id the
+    /// name stands for; `invalid-params` at `index` for a name whose step created no single object.
+    pub(crate) fn resolve(&self, index: usize, step: &Planned) -> Result<Planned, KitToolError> {
+        if self.names.is_empty() {
+            return Ok(step.clone());
+        }
+        let mut resolved = step.clone();
+        let mut failed = None;
+        let mut params = Value::Object(std::mem::take(&mut resolved.params));
+        self.replace(&mut params, &mut failed);
+        resolved.params = match params {
+            Value::Object(params) => params,
+            _ => Map::new(),
+        };
+        if let Some(set) = &mut resolved.set {
+            let mut value = Value::Object(std::mem::take(set));
+            self.replace(&mut value, &mut failed);
+            if let Value::Object(value) = value {
+                *set = value;
+            }
+        }
+        match failed {
+            Some(why) => {
+                Err(KitToolError::invalid(format!("step {index} (`{}`) uses a name that stands for no object: {why}", step.command)).at(Some(index)))
+            }
+            None => Ok(resolved),
+        }
+    }
+
+    fn replace(&self, value: &mut Value, failed: &mut Option<String>) {
+        match value {
+            Value::Array(items) => items.iter_mut().for_each(|item| self.replace(item, failed)),
+            Value::Object(fields) => {
+                // A key that names a step's object (`"$field"`) becomes its id, as a value does.
+                let keys: Vec<String> = fields.keys().filter(|key| reference(&Value::String((*key).clone())).is_some()).cloned().collect();
+                for key in keys {
+                    let name = &key[1..];
+                    match self.names.get(name) {
+                        Some(Ok(id)) => {
+                            if let (Some(id), Some(member)) =
+                                (id.as_str().map(str::to_owned).or_else(|| id.as_u64().map(|n| n.to_string())), fields.remove(&key))
+                            {
+                                fields.insert(id, member);
+                            }
+                        }
+                        Some(Err(why)) => {
+                            failed.get_or_insert_with(|| why.clone());
+                        }
+                        None => {}
+                    }
+                }
+                fields.values_mut().for_each(|field| self.replace(field, failed));
+            }
+            other => {
+                if let Some(bound) = reference(other).and_then(|name| self.names.get(name)) {
+                    match bound {
+                        Ok(id) => *other = id.clone(),
+                        Err(why) => {
+                            failed.get_or_insert_with(|| why.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn plan_step(
@@ -626,10 +1207,10 @@ fn plan_step(
     parts: Option<&[&str]>,
 ) -> Result<Planned, KitToolError> {
     let Some(fields) = step.as_object() else {
-        return Err(KitToolError::invalid("a step is an object `{command, params?, on?, at?}`"));
+        return Err(KitToolError::invalid("a step is an object `{command, params?, on?, at?, as?}`"));
     };
     if let Some(other) = fields.keys().find(|key| !STEP_KEYS.contains(&key.as_str())) {
-        return Err(KitToolError::invalid(format!("a step has no `{other}`: it is `{{command, params?, on?, at?}}`")));
+        return Err(KitToolError::invalid(format!("a step has no `{other}`: it is `{{command, params?, on?, at?, as?}}`")));
     }
     let command = fields.get("command").and_then(Value::as_str).map(str::trim).unwrap_or_default().to_owned();
     if command.is_empty() {
@@ -670,15 +1251,26 @@ fn plan_step(
     if let Some(on) = fields.get("on") {
         let ids = on
             .as_array()
-            .filter(|ids| !ids.is_empty() && ids.iter().all(|id| id.is_string() || id.is_u64() || id.is_i64()))
-            .ok_or_else(|| KitToolError::invalid(format!("`on` is {on}: a non-empty list of the ids the inspect tool lists")))?;
+            .filter(|ids| !ids.is_empty() && ids.iter().all(|id| id.is_string() || id.is_u64() || id.is_i64() || id.is_object()))
+            .ok_or_else(|| {
+                let form = acts.get(&command).and_then(Acts::target_form).map(|form| format!(" ({form} ids for `{command}`)")).unwrap_or_default();
+                KitToolError::invalid(format!("`on` is {on}: a non-empty list of the ids the inspect tool lists{form}"))
+            })?;
+        // A range inside an object (`{para, start, end}`, as the kit declares it) is selected for a
+        // command that acts on the selection; it never fills an id parameter.
+        if let (Some(range), Some(Some((name, _)))) = (ids.iter().find(|id| id.is_object()), acts.get(&command).map(|declared| &declared.targets)) {
+            return Err(KitToolError::invalid(format!(
+                "`on` is {range}, a range inside an object, and `{command}` names whole objects in `params.{name}`: give their ids there"
+            )));
+        }
         // A command the kit does not list is the kit's to refuse (unknown command) when it runs.
         if let Some(declared) = acts.get(&command) {
             // `on` takes ids: a value the command reads as a place in a list is refused, so that
             // it is checked as a place (given in the target parameter) or replaced by the id.
             if let (Some(spelled), Some((name, _))) = (ids.iter().find_map(|id| declared.index_of(id).and(id.as_str())), &declared.targets) {
+                let form = declared.target_form().map(|form| format!(" (a {form} id)")).unwrap_or_default();
                 return Err(KitToolError::invalid(format!(
-                    "`on` takes ids, and `{spelled}` names an object by its place in a list: give the object's id as the inspect tool lists it, or give `{spelled}` in `params.{name}`, where a write with `basis` is refused when what it names changed"
+                    "`on` takes ids, and `{spelled}` names an object by its place in a list: give the object's id as the inspect tool lists it{form}, or give `{spelled}` in `params.{name}`, where a write with `basis` is refused when what it names changed"
                 )));
             }
             match &declared.targets {
@@ -729,6 +1321,8 @@ fn plan_step(
     if let Some(part) = part {
         if hooks {
             set.insert("part".into(), part);
+        } else if let Some(ty) = crate::definitions::part_id_type(parts) {
+            return Err(KitToolError::new(ErrorCode::Unsupported, no_current_part(ty)));
         } else if parts.is_some() {
             // A declared part noun has no command to go to it: only `context.set` reaches it.
             return Err(KitToolError::new(
@@ -741,7 +1335,7 @@ fn plan_step(
             go = Some(part);
         }
     }
-    Ok(Planned { command, params, set: (!set.is_empty()).then_some(set), go })
+    Ok(Planned { command, params, set: (!set.is_empty()).then_some(set), go, name: None })
 }
 
 /// Sets what `step` acts in and on before it runs: `context.set` with the step's members, else
@@ -931,6 +1525,117 @@ mod tests {
         }
     }
 
+    /// A step named with `as` is used by a later step of the same run as `"$name"`, in `on` and in
+    /// any value of its parameters; the name stands for the id the step answered (its `id`, the
+    /// one id of its `ids`, else the one object it created). An unknown name, a name given twice,
+    /// a name used before its step, and a malformed name are `invalid-params` at the step, with
+    /// the names defined so far; a name whose step created several objects or none refuses the
+    /// step that uses it.
+    #[test]
+    /// kition-table: a key may name an earlier step's object too (a record's cell by its field,
+    /// `values: {"$field": 3}`): it becomes the object's id, as a value does, and a key naming no
+    /// step before it is refused as a value would be.
+    fn a_key_names_an_earlier_steps_object_too() {
+        let steps = [
+            json!({ "command": "text.append", "as": "field", "params": { "text": "x" } }),
+            json!({ "command": "shape.text", "params": { "id": "shape:1", "values": { "$field": 3, "plain": 4 } } }),
+        ];
+        let planned = plan(&steps, None, &acts(), true, None).unwrap_or_else(|error| panic!("{}", error.message));
+        let mut bound = Bound::default();
+        bound.bind(0, &planned[0], Some(&json!({ "id": "field:7" })), None);
+        let resolved = bound.resolve(1, &planned[1]).unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(resolved.params["values"], json!({ "field:7": 3, "plain": 4 }));
+        let unknown =
+            plan(&[json!({ "command": "shape.text", "params": { "values": { "$nothing": 1 } } }), steps[0].clone()], None, &acts(), true, None)
+                .err()
+                .unwrap_or_else(|| panic!("refused"));
+        assert!(unknown.message.contains("no step before it is named `nothing`"), "{}", unknown.message);
+    }
+
+    /// kition-cad (R11): a parameter of the wrong JSON type is refused with its one form to copy:
+    /// the type, the parameter's description and an example, as the kit's own check words it.
+    #[test]
+    fn a_value_of_the_wrong_type_is_refused_with_the_form_to_copy() {
+        let acts = Acts::of(&json!({ "type": "object", "properties": {
+            "center": { "type": "object", "description": "The centre point, in drawing units", "examples": [{ "x": 0, "y": 0 }] },
+            "radius": { "type": "number" }
+        } }));
+        let refused = acts.refuse_unknown("circle.add", Some(&json!({ "center": [0, 0] })), &[], None).err().unwrap_or_else(|| panic!("refused"));
+        assert!(
+            refused.message.contains("`center` is [0,0]: expected an object (The centre point, in drawing units), for example {\"x\":0,\"y\":0}"),
+            "{}",
+            refused.message
+        );
+        let plain = acts.refuse_unknown("circle.add", Some(&json!({ "radius": "5" })), &[], None).err().unwrap_or_else(|| panic!("refused"));
+        assert!(plain.message.ends_with("expected a number"), "{}", plain.message);
+    }
+
+    #[test]
+    fn a_step_uses_the_object_an_earlier_step_of_the_run_created_by_its_name() {
+        let steps = [
+            json!({ "command": "text.append", "as": "card", "params": { "text": "x" } }),
+            json!({ "command": "shape.upper", "on": ["$card"] }),
+            json!({ "command": "shape.text", "params": { "id": "$card", "text": "$card is plain text here?", "nested": [{ "to": "$card" }] } }),
+        ];
+        let planned = plan(&steps, None, &acts(), true, None).unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(planned.iter().map(|step| step.name.clone()).collect::<Vec<_>>(), [Some("card".to_owned()), None, None]);
+        assert_eq!(planned[1].params["ids"], json!(["$card"]), "`on` is written into the targets before the run");
+        let mut bound = Bound::default();
+        assert_eq!(bound.resolve(1, &planned[1]).map(|step| step.params).ok(), Some(planned[1].params.clone()), "nothing is bound yet");
+        bound.bind(0, &planned[0], Some(&json!({ "id": "shape:7" })), None);
+        let resolved = bound.resolve(1, &planned[1]).unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(resolved.params["ids"], json!(["shape:7"]));
+        let resolved = bound.resolve(2, &planned[2]).unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(resolved.params["id"], "shape:7");
+        assert_eq!(resolved.params["text"], "$card is plain text here?", "only a string that is exactly `$name` is a reference");
+        assert_eq!(resolved.params["nested"], json!([{ "to": "shape:7" }]));
+
+        // The id comes from `ids` with one id, else from the one object the step created.
+        let named = Planned { name: Some("n".to_owned()), ..planned[0].clone() };
+        let uses = Planned { params: Map::from_iter([("id".to_owned(), json!("$n"))]), ..planned[2].clone() };
+        let bound_to = |result: Value, created: Option<Vec<Value>>| {
+            let mut bound = Bound::default();
+            bound.bind(0, &named, Some(&result), created);
+            bound.resolve(1, &uses)
+        };
+        assert_eq!(bound_to(json!({ "ids": [12] }), None).map(|step| step.params["id"].clone()).ok(), Some(json!(12)));
+        assert_eq!(bound_to(json!({}), Some(vec![json!("shape:9")])).map(|step| step.params["id"].clone()).ok(), Some(json!("shape:9")));
+        let several = bound_to(json!({}), Some(vec![json!("a"), json!("b")])).err().unwrap_or_else(|| panic!("several objects bind no name"));
+        assert_eq!((several.code, several.index), (ErrorCode::InvalidParams, Some(1)));
+        assert!(several.message.contains("created 2 objects (`a`, `b`)") && several.message.contains("one object"), "{}", several.message);
+        let none = bound_to(json!({ "ids": [1, 2] }), Some(Vec::new())).err().unwrap_or_else(|| panic!("no object binds no name"));
+        assert!(none.message.contains("created no object"), "{}", none.message);
+
+        let refused = |steps: &[Value]| plan(steps, None, &acts(), true, None).err().unwrap_or_else(|| panic!("refused: {steps:?}"));
+        let unknown = refused(&[steps[0].clone(), json!({ "command": "shape.upper", "on": ["$cart"] })]);
+        assert_eq!((unknown.code, unknown.index), (ErrorCode::InvalidParams, Some(1)));
+        assert!(unknown.message.contains("no step before it is named `cart`") && unknown.message.contains("`card` (step 0)"), "{}", unknown.message);
+        let early = refused(&[json!({ "command": "shape.text", "params": { "id": "$card" } }), steps[0].clone()]);
+        assert_eq!(early.index, Some(0));
+        assert!(early.message.contains("step 1, which runs later") && early.message.contains("no step before it has a name"), "{}", early.message);
+        let own = refused(&[json!({ "command": "shape.text", "as": "me", "params": { "id": "$me" } })]);
+        assert!(own.message.contains("this step's own name"), "{}", own.message);
+        let twice = refused(&[steps[0].clone(), steps[0].clone()]);
+        assert_eq!((twice.code, twice.index), (ErrorCode::InvalidParams, Some(1)));
+        assert!(twice.message.contains("the name step 0 already has"), "{}", twice.message);
+        for bad in [json!(1), json!(""), json!("2nd"), json!("a b"), json!("$a")] {
+            let malformed = refused(&[json!({ "command": "text.append", "as": bad })]);
+            assert_eq!(malformed.code, ErrorCode::InvalidParams, "{bad}");
+        }
+        // Without a named step, strings are plain values.
+        let plain = plan(
+            &[
+                json!({ "command": "text.append", "params": { "text": "$5 and $card" } }),
+                json!({ "command": "text.append", "params": { "text": "$card" } }),
+            ],
+            None,
+            &acts(),
+            true,
+            None,
+        );
+        assert!(plain.is_ok_and(|planned| planned[1].params["text"] == "$card"));
+    }
+
     /// The rule for `on`: it fills the command's declared `targets` when there is one
     /// (and then sets no selection, even for a command that also reads it: explicit ids else the
     /// selection, as the video kit's `clip.enable`); else it becomes the selection when the command
@@ -989,10 +1694,50 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{}", error.message));
         assert_eq!(planned[0].params["clip"], json!(9), "a numeric string for an integer id");
         assert_eq!(planned[1].params["ids"], json!(["7", "s2"]), "a number for a string id");
-        let refused = clip.refuse_unknown("clip.opacity", Some(&json!({ "clip": 9, "near": "3" }))).err().unwrap_or_else(|| panic!("refused"));
+        let refused =
+            clip.refuse_unknown("clip.opacity", Some(&json!({ "clip": 9, "near": "3" })), &[], None).err().unwrap_or_else(|| panic!("refused"));
         assert_eq!(refused.code, ErrorCode::InvalidParams);
         assert!(refused.message.contains("`near`") && refused.message.contains("`opacity`"), "{}", refused.message);
-        assert!(acts["shape.text"].refuse_unknown("shape.text", Some(&json!({ "anything": 1 }))).is_ok(), "an open schema takes any key");
+        // An agent is told only what it is offered: a member kept for a person is neither listed
+        // nor suggested, and the refusal ends with the one form, the kit's or the offered members.
+        let refused = clip.refuse_unknown("clip.opacity", Some(&json!({ "trak": "a" })), &["track"], None).err().unwrap_or_else(|| panic!("refused"));
+        assert!(!refused.message.contains("track"), "{}", refused.message);
+        assert!(refused.message.ends_with("write it as clip.opacity {clip?, opacity?}"), "{}", refused.message);
+        let refused = clip
+            .refuse_unknown("clip.opacity", Some(&json!({ "alpha": 1 })), &["track"], Some("clip.opacity {clip, opacity: 0..1}"))
+            .err()
+            .unwrap_or_else(|| panic!("refused"));
+        assert_eq!(
+            refused.message,
+            "`clip.opacity` has no parameter `alpha` (it takes `clip`, `opacity`); write it as clip.opacity {clip, opacity: 0..1}"
+        );
+        assert!(acts["shape.text"].refuse_unknown("shape.text", Some(&json!({ "anything": 1 })), &[], None).is_ok(), "an open schema takes any key");
+    }
+
+    /// What a parameter's schema states inside it (an id's pattern, a member's type) is checked
+    /// before the guard, so a malformed value is never answered as a conflict; a member `on` may
+    /// give, or a step's `"$name"`, is not counted. A type error names each type once.
+    #[test]
+    fn a_parameter_is_checked_whole_before_the_guard() {
+        let format = Acts::of(&json!({ "type": "object", "properties": {
+            "id": { "type": "string", "pattern": "^shape:", "x-khp-role": "targets" },
+            "fill": { "type": "object", "properties": { "color": { "oneOf": [
+                { "type": "object", "required": ["rgb"] }, { "type": "object", "required": ["theme"] }, { "type": "object", "required": ["auto"] }
+            ] } } }
+        } }));
+        let malformed = format.schema_break("drawing.format", Some(&json!({ "id": "nope" }))).unwrap_or_else(|| panic!("broken"));
+        assert!(malformed.contains("`id`"), "{malformed}");
+        assert!(format.refuse_unknown("drawing.format", Some(&json!({ "id": "nope" })), &[], None).is_ok(), "the type fits: the kit says why");
+        let deep = format.schema_break("drawing.format", Some(&json!({ "fill": { "color": "#FF0000" } }))).unwrap_or_else(|| panic!("broken"));
+        assert!(deep.contains("/color"), "where inside: {deep}");
+        assert!(format.schema_break("drawing.format", Some(&json!({ "fill": { "color": { "rgb": "#FF0000" } } }))).is_none());
+        assert!(
+            format.schema_break("drawing.format", Some(&json!({ "fill": { "color": "$shade" } }))).is_none(),
+            "a step's name is the kit's to check"
+        );
+        let colour = json!({ "oneOf": [{ "type": "object" }, { "type": "object" }, { "type": "object" }] });
+        assert_eq!(type_words(&colour), "an object");
+        assert_eq!(type_words(&json!({ "oneOf": [{ "type": "integer" }, { "type": "string" }, { "type": "integer" }] })), "an integer or a string");
     }
 
     /// a target parameter's index spelling (`x-khp-index`) is a place: `on` refuses it
@@ -1014,6 +1759,35 @@ mod tests {
         assert!(plan(&[json!({ "command": "prop.set", "on": [7] })], None, &acts, true, None).is_ok());
         assert!(plan(&[json!({ "command": "prop.set", "params": { "layer": "#3" } })], None, &acts, true, None).is_ok());
         assert!(acts["shape.text"].index_of(&json!("#3")).is_none(), "no spelling declared: an id");
+    }
+
+    /// A kit that names parts by id (`agent.partIds`) takes `{id: "slide:257"}` alone: a place
+    /// (`{slide: 3}`), a bare number or an id without its type is refused, saying the one form.
+    #[test]
+    fn a_kit_that_names_parts_by_id_takes_the_id_alone() {
+        let by_id: Option<&[&str]> = Some(&["id", "slide"]);
+        assert!(check_part(&json!({ "id": "slide:257" }), "target", by_id).is_ok());
+        for refused in [json!({ "slide": 3 }), json!({ "slideId": 257 }), json!({ "id": 257 }), json!({ "id": "257" }), json!({ "id": "slide:" })] {
+            let error = check_part(&refused, "target", by_id).err().unwrap_or_else(|| panic!("{refused} refused"));
+            assert!(error.message.contains("slide:<id>"), "{refused}: {}", error.message);
+        }
+        let planned = plan(&[json!({ "command": "text.append", "at": { "part": { "id": "page:p12" } } })], None, &acts(), true, by_id)
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(planned[0].set.as_ref().and_then(|set| set.get("part")), Some(&json!({ "id": "page:p12" })));
+        assert!(is_typed_id("sheet:2") && !is_typed_id("Sheet:2") && !is_typed_id("2"));
+    }
+
+    /// A range inside an object (`{para, start, end}`) in `on` is selected for a command that acts
+    /// on the selection, and never fills an id parameter.
+    #[test]
+    fn on_takes_a_range_for_a_command_on_the_selection_only() {
+        let range = json!({ "para": "para:12", "start": 0, "end": 5 });
+        let planned = plan(&[json!({ "command": "format.mark", "on": [range.clone()] })], None, &acts(), true, None)
+            .unwrap_or_else(|error| panic!("{}", error.message));
+        assert_eq!(planned[0].set.as_ref().and_then(|set| set.get("on")), Some(&json!([range.clone()])));
+        let refused =
+            plan(&[json!({ "command": "shape.text", "on": [range] })], None, &acts(), true, None).err().unwrap_or_else(|| panic!("refused"));
+        assert!(refused.message.contains("params.id"), "{}", refused.message);
     }
 
     #[test]
@@ -1083,9 +1857,9 @@ mod tests {
         let steps = [json!({ "command": "drawing.describe", "on": ["shape:ab12"], "params": {} })];
         let ready = in_editor(&json!({ "target": { "slide": 1 } }), &steps, &acts, "a.x", "X").unwrap_or_else(|error| panic!("{}", error.message));
         assert_eq!(ready, [json!({ "command": "drawing.describe", "params": { "ids": ["shape:ab12"] } })]);
-        let one = in_editor(&json!({}), &[json!({ "command": "shape.text", "on": ["s1"] })], &acts, "a.x", "X")
+        let one = in_editor(&json!({}), &[json!({ "command": "shape.text", "on": ["s1"], "as": "t" })], &acts, "a.x", "X")
             .unwrap_or_else(|error| panic!("{}", error.message));
-        assert_eq!(one, [json!({ "command": "shape.text", "params": { "id": "s1" } })]);
+        assert_eq!(one, [json!({ "command": "shape.text", "params": { "id": "s1" }, "as": "t" })]);
         // Steps that name no context pass as they are.
         let plain = [json!({ "command": "text.append", "params": { "text": "!" } })];
         assert_eq!(in_editor(&json!({}), &plain, &acts, "a.x", "X").ok(), Some(plain.to_vec()));

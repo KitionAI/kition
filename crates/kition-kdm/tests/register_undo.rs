@@ -1,15 +1,15 @@
 // Copied from kition-sdk crates/kition-kdm/tests/register_undo.rs by scripts/sync-kit-host.mjs; change it there, not here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! Undo and redo of transactions that only write registers (register fields, keys of map fields):
-//! the replica writes back the values they replaced, which it noted when they committed, instead
+//! the KDM state writes back the values they replaced, which it noted when they committed, instead
 //! of asking the engine to look them up in the document's history (case
 //! regressions/issue-kdm-bulk-undo-memory). Every other transaction stays the engine's undo step.
 //! These tests hold the two kinds of steps to one behaviour: the same scripts give the same states
-//! either way, replicas converge, and steps of both kinds group, keep later changes, and survive
+//! either way, KDM states converge, and steps of both kinds group, keep later changes, and survive
 //! an object's deletion and return.
 
 use kition_kdm::testing::Rng;
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, UndoScope};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, UndoScope};
 use serde_json::{Value, json};
 
 mod common;
@@ -27,9 +27,9 @@ const SHEETS: [&str; 2] = ["s0", "s1"];
 const SHAPES: [&str; 2] = ["h0", "h1"];
 
 /// A document of two sheets with cells `k0`..`k2`, two shapes in a page, made before undo
-/// history starts, on `count` replicas (actors 1, 2, ...).
-fn replicas(count: u64) -> Vec<Replica> {
-    let (first, ()) = Replica::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("import"), |tx| {
+/// history starts, on `count` KDM states (actors 1, 2, ...).
+fn kdm_states(count: u64) -> Vec<KdmState> {
+    let (first, ()) = KdmState::create_with(schema(), DocId::new(), ActorId::from_u64(1).unwrap(), &Origin::system("import"), |tx| {
         let page = tx.create_with_id("Page", &id("p0"), fields(json!({ "title": "Page" })))?;
         for (index, shape) in SHAPES.iter().enumerate() {
             tx.create_with_id("Shape", &id(shape), fields(json!({ "kind": "rect", "x": index, "y": 0 })))?;
@@ -47,21 +47,21 @@ fn replicas(count: u64) -> Vec<Replica> {
     let snapshot = first.snapshot().unwrap();
     let mut all = vec![first];
     for actor in 2..=count {
-        all.push(Replica::load(schema(), &snapshot, ActorId::from_u64(actor).unwrap()).unwrap());
+        all.push(KdmState::load(schema(), &snapshot, ActorId::from_u64(actor).unwrap()).unwrap());
     }
     all
 }
 
-fn objects(replica: &Replica) -> Value {
-    replica.state_json().unwrap()["objects"].clone()
+fn objects(kdm_state: &KdmState) -> Value {
+    kdm_state.state_json().unwrap()["objects"].clone()
 }
 
-fn sync(replicas: &mut [Replica]) {
-    for from in 0..replicas.len() {
-        for to in 0..replicas.len() {
+fn sync(kdm_states: &mut [KdmState]) {
+    for from in 0..kdm_states.len() {
+        for to in 0..kdm_states.len() {
             if from != to {
-                let bytes = replicas[from].export_changes(&replicas[to].version()).unwrap();
-                replicas[to].import_changes(&bytes).unwrap();
+                let bytes = kdm_states[from].export_changes(&kdm_states[to].version()).unwrap();
+                kdm_states[to].import_changes(&bytes).unwrap();
             }
         }
     }
@@ -77,19 +77,19 @@ enum Write {
 /// One step of a script.
 #[derive(Clone, Debug)]
 enum Action {
-    Write { replica: usize, agent: bool, writes: Vec<Write> },
-    Undo { replica: usize, agent: bool },
-    Redo { replica: usize, agent: bool },
-    Group { replica: usize, open: bool },
+    Write { kdm_state: usize, agent: bool, writes: Vec<Write> },
+    Undo { kdm_state: usize, agent: bool },
+    Redo { kdm_state: usize, agent: bool },
+    Group { kdm_state: usize, open: bool },
 }
 
-fn script(seed: u64, replicas: usize, length: usize) -> Vec<Action> {
+fn script(seed: u64, kdm_states: usize, length: usize) -> Vec<Action> {
     let mut rng = Rng::new(seed);
     // Above every value the document starts with.
     let mut fresh = 100;
     (0..length)
         .map(|_| {
-            let replica = rng.below(replicas);
+            let kdm_state = rng.below(kdm_states);
             let agent = rng.below(4) == 0;
             match rng.below(10) {
                 0..=4 => {
@@ -104,26 +104,26 @@ fn script(seed: u64, replicas: usize, length: usize) -> Vec<Action> {
                             _ => Write::Cell(rng.below(2), rng.below(3), (rng.below(3) > 0).then_some(fresh)),
                         });
                     }
-                    Action::Write { replica, agent, writes }
+                    Action::Write { kdm_state, agent, writes }
                 }
-                5 | 6 => Action::Undo { replica, agent },
-                7 => Action::Redo { replica, agent },
-                _ => Action::Group { replica, open: rng.below(2) == 0 },
+                5 | 6 => Action::Undo { kdm_state, agent },
+                7 => Action::Redo { kdm_state, agent },
+                _ => Action::Group { kdm_state, open: rng.below(2) == 0 },
             }
         })
         .collect()
 }
 
-/// Runs `actions` on `replicas`, syncing all after each when `sync_each`. With `engine`, each
+/// Runs `actions` on `kdm_states`, syncing all after each when `sync_each`. With `engine`, each
 /// write also inserts and removes a list item, which leaves the list as it was but makes the
 /// transaction the engine's undo step. Answers what each undo and redo returned.
-fn run(replicas: &mut [Replica], actions: &[Action], engine: bool, sync_each: bool) -> Vec<bool> {
+fn run(kdm_states: &mut [KdmState], actions: &[Action], engine: bool, sync_each: bool) -> Vec<bool> {
     let mut answers = Vec::new();
     for action in actions {
         match action {
-            Action::Write { replica, agent: by_agent, writes } => {
+            Action::Write { kdm_state, agent: by_agent, writes } => {
                 let origin = if *by_agent { agent() } else { person() };
-                replicas[*replica]
+                kdm_states[*kdm_state]
                     .transact(&origin, |tx| {
                         for write in writes {
                             match write {
@@ -140,60 +140,60 @@ fn run(replicas: &mut [Replica], actions: &[Action], engine: bool, sync_each: bo
                     })
                     .unwrap();
             }
-            Action::Undo { replica, agent } => {
+            Action::Undo { kdm_state, agent } => {
                 let scope = if *agent { UndoScope::Agent } else { UndoScope::Person };
-                answers.push(replicas[*replica].undo_in(scope).unwrap().is_done());
+                answers.push(kdm_states[*kdm_state].undo_in(scope).unwrap().is_done());
             }
-            Action::Redo { replica, agent } => {
+            Action::Redo { kdm_state, agent } => {
                 let scope = if *agent { UndoScope::Agent } else { UndoScope::Person };
-                answers.push(replicas[*replica].redo_in(scope).unwrap().is_done());
+                answers.push(kdm_states[*kdm_state].redo_in(scope).unwrap().is_done());
             }
-            Action::Group { replica, open: true } => {
-                let _ = replicas[*replica].begin_undo_group();
+            Action::Group { kdm_state, open: true } => {
+                let _ = kdm_states[*kdm_state].begin_undo_group();
             }
-            Action::Group { replica, open: false } => replicas[*replica].end_undo_group(),
+            Action::Group { kdm_state, open: false } => kdm_states[*kdm_state].end_undo_group(),
         }
         if sync_each {
-            sync(replicas);
+            sync(kdm_states);
         }
     }
     answers
 }
 
 /// The same scripts give the same states and undo answers whether their writes are steps the
-/// replica keeps or the engine's, with every change delivered to every replica between
-/// actions: other replicas' and the other scope's later writes kept, groups one step, redo
+/// KDM state keeps or the engine's, with every change delivered to every KDM state between
+/// actions: other KDM states' and the other scope's later writes kept, groups one step, redo
 /// symmetric.
 #[test]
 fn register_steps_undo_and_redo_as_the_engines_steps_do() {
     for seed in 0..40 {
         let actions = script(seed, 3, 40);
-        let mut kept = replicas(3);
-        let mut engine = replicas(3);
+        let mut kept = kdm_states(3);
+        let mut engine = kdm_states(3);
         for (at, action) in actions.iter().enumerate() {
             let answers = (run(&mut kept, std::slice::from_ref(action), false, true), run(&mut engine, std::slice::from_ref(action), true, true));
             let what = || format!("seed {seed}, after {:?}", &actions[..=at]);
             assert_eq!(answers.0, answers.1, "{}: undo and redo answers", what());
             for (index, (a, b)) in kept.iter().zip(&engine).enumerate() {
-                assert_eq!(objects(a), objects(b), "{}: replica {index}", what());
-                // A step the replica keeps is never missing from the engine's history. The engine
+                assert_eq!(objects(a), objects(b), "{}: KDM state {index}", what());
+                // A step the KDM state keeps is never missing from the engine's history. The engine
                 // can hold one more: when a step's undo changes nothing it undoes the one before
                 // it in the same call, and that one's own step is left with nothing to replay
-                // (the next undo skips it, as the replica skips its empty steps).
+                // (the next undo skips it, as the KDM state skips its empty steps).
                 for scope in [UndoScope::Person, UndoScope::Agent] {
-                    assert!(!a.can_undo_in(scope) || b.can_undo_in(scope), "{}: replica {index} can undo", what());
-                    assert!(!a.can_redo_in(scope) || b.can_redo_in(scope), "{}: replica {index} can redo", what());
+                    assert!(!a.can_undo_in(scope) || b.can_undo_in(scope), "{}: KDM state {index} can undo", what());
+                    assert!(!a.can_redo_in(scope) || b.can_redo_in(scope), "{}: KDM state {index} can redo", what());
                 }
             }
         }
     }
 }
 
-/// Two replicas write the same cell and different cells at once; one undoes. The cell the other
-/// wrote later keeps its value, the rest goes back, and both replicas end equal.
+/// Two KDM states write the same cell and different cells at once; one undoes. The cell the other
+/// wrote later keeps its value, the rest goes back, and both KDM states end equal.
 #[test]
-fn an_undo_keeps_the_cells_another_replica_wrote_later_and_converges() {
-    let mut net = replicas(2);
+fn an_undo_keeps_the_cells_another_kdm_state_wrote_later_and_converges() {
+    let mut net = kdm_states(2);
     let sheet = id("s0");
     net[0]
         .transact(&person(), |tx| {
@@ -211,7 +211,7 @@ fn an_undo_keeps_the_cells_another_replica_wrote_later_and_converges() {
     sync(&mut net);
     assert!(net[0].undo().unwrap().is_done());
     sync(&mut net);
-    let cells = |replica: &Replica| ["k0", "k1", "k2"].map(|key| replica.map_get(&sheet, "cells", key).unwrap());
+    let cells = |kdm_state: &KdmState| ["k0", "k1", "k2"].map(|key| kdm_state.map_get(&sheet, "cells", key).unwrap());
     assert_eq!(cells(&net[0]), [json!("s0.0"), json!("theirs"), json!("theirs")]);
     assert_eq!(cells(&net[1]), cells(&net[0]));
     assert!(net[0].redo().unwrap().is_done());
@@ -223,56 +223,56 @@ fn an_undo_keeps_the_cells_another_replica_wrote_later_and_converges() {
 /// An undo group with register writes and other edits undoes and redoes as one step.
 #[test]
 fn a_group_of_register_writes_and_other_edits_is_one_step() {
-    let mut replica = replicas(1).remove(0);
+    let mut kdm_state = kdm_states(1).remove(0);
     let shape = id("h0");
-    let before = objects(&replica);
-    replica.begin_undo_group().unwrap();
-    replica.transact(&person(), |tx| tx.set(&shape, "x", json!(5))).unwrap();
-    replica.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, "Hello")).unwrap();
-    replica.transact(&person(), |tx| tx.map_set(&id("s1"), "cells", "k0", json!("grouped"))).unwrap();
-    replica.end_undo_group();
-    let after = objects(&replica);
-    assert!(replica.undo().unwrap().is_done());
-    assert_eq!(objects(&replica), before);
-    assert!(!replica.can_undo());
-    assert!(replica.redo().unwrap().is_done());
-    assert_eq!(objects(&replica), after);
-    assert!(replica.undo().unwrap().is_done());
-    assert_eq!(objects(&replica), before);
+    let before = objects(&kdm_state);
+    kdm_state.begin_undo_group().unwrap();
+    kdm_state.transact(&person(), |tx| tx.set(&shape, "x", json!(5))).unwrap();
+    kdm_state.transact(&person(), |tx| tx.text_insert(&shape, "label", 0, "Hello")).unwrap();
+    kdm_state.transact(&person(), |tx| tx.map_set(&id("s1"), "cells", "k0", json!("grouped"))).unwrap();
+    kdm_state.end_undo_group();
+    let after = objects(&kdm_state);
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(objects(&kdm_state), before);
+    assert!(!kdm_state.can_undo());
+    assert!(kdm_state.redo().unwrap().is_done());
+    assert_eq!(objects(&kdm_state), after);
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(objects(&kdm_state), before);
 }
 
 /// A register step undone after the object was deleted and brought back by an undo (the engine
 /// makes its maps anew) writes back into the object as it is now.
 #[test]
 fn a_register_step_undoes_into_an_object_deleted_and_brought_back() {
-    let mut replica = replicas(1).remove(0);
+    let mut kdm_state = kdm_states(1).remove(0);
     let (shape, sheet) = (id("h1"), id("s0"));
-    replica.transact(&person(), |tx| tx.set(&shape, "x", json!(50))).unwrap();
-    replica.transact(&person(), |tx| tx.map_set(&sheet, "cells", "k0", json!("changed"))).unwrap();
-    let written = objects(&replica);
-    replica
+    kdm_state.transact(&person(), |tx| tx.set(&shape, "x", json!(50))).unwrap();
+    kdm_state.transact(&person(), |tx| tx.map_set(&sheet, "cells", "k0", json!("changed"))).unwrap();
+    let written = objects(&kdm_state);
+    kdm_state
         .transact(&person(), |tx| {
             tx.delete(&shape)?;
             tx.delete(&sheet)
         })
         .unwrap();
-    assert!(!replica.exists(&shape));
-    assert!(replica.undo().unwrap().is_done());
-    assert_eq!(objects(&replica), written);
-    assert!(replica.undo().unwrap().is_done());
-    assert!(replica.undo().unwrap().is_done());
-    assert_eq!(replica.get(&shape, "x").unwrap(), json!(1));
-    assert_eq!(replica.map_get(&sheet, "cells", "k0").unwrap(), json!("s0.0"));
-    assert!(replica.redo().unwrap().is_done());
-    assert!(replica.redo().unwrap().is_done());
-    assert_eq!(objects(&replica), written);
+    assert!(!kdm_state.exists(&shape));
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(objects(&kdm_state), written);
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(kdm_state.get(&shape, "x").unwrap(), json!(1));
+    assert_eq!(kdm_state.map_get(&sheet, "cells", "k0").unwrap(), json!("s0.0"));
+    assert!(kdm_state.redo().unwrap().is_done());
+    assert!(kdm_state.redo().unwrap().is_done());
+    assert_eq!(objects(&kdm_state), written);
 }
 
-/// Another replica deletes an object after this one wrote it: the undo leaves the object deleted
+/// Another KDM state deletes an object after this one wrote it: the undo leaves the object deleted
 /// and still writes back the rest.
 #[test]
-fn an_undo_after_another_replica_deleted_the_object_writes_back_the_rest() {
-    let mut net = replicas(2);
+fn an_undo_after_another_kdm_state_deleted_the_object_writes_back_the_rest() {
+    let mut net = kdm_states(2);
     let (gone, kept) = (id("s0"), id("s1"));
     net[0]
         .transact(&person(), |tx| {
@@ -294,31 +294,31 @@ fn an_undo_after_another_replica_deleted_the_object_writes_back_the_rest() {
 /// person's (M12a); each scope's redo puts back only its own.
 #[test]
 fn register_steps_keep_the_other_scopes_later_writes() {
-    let mut replica = replicas(1).remove(0);
+    let mut kdm_state = kdm_states(1).remove(0);
     let sheet = id("s0");
-    let cell = |replica: &Replica, key: &str| replica.map_get(&sheet, "cells", key).unwrap();
-    replica.transact(&person(), |tx| tx.map_set(&sheet, "cells", "k0", json!("person"))).unwrap();
-    replica
+    let cell = |kdm_state: &KdmState, key: &str| kdm_state.map_get(&sheet, "cells", key).unwrap();
+    kdm_state.transact(&person(), |tx| tx.map_set(&sheet, "cells", "k0", json!("person"))).unwrap();
+    kdm_state
         .transact(&agent(), |tx| {
             tx.map_set(&sheet, "cells", "k0", json!("agent"))?;
             tx.map_set(&sheet, "cells", "k1", json!("agent"))
         })
         .unwrap();
-    assert!(replica.undo().unwrap().is_done());
-    assert_eq!([cell(&replica, "k0"), cell(&replica, "k1")], [json!("agent"), json!("agent")]);
-    assert!(replica.undo_in(UndoScope::Agent).unwrap().is_done());
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!([cell(&kdm_state, "k0"), cell(&kdm_state, "k1")], [json!("agent"), json!("agent")]);
+    assert!(kdm_state.undo_in(UndoScope::Agent).unwrap().is_done());
     // The agent's undo writes back what its step replaced: the person's value, which nothing
     // wrote since (the person's undo kept the agent's value instead of writing its own).
-    assert_eq!([cell(&replica, "k0"), cell(&replica, "k1")], [json!("person"), json!("s0.1")]);
-    assert!(replica.redo_in(UndoScope::Agent).unwrap().is_done());
-    assert_eq!([cell(&replica, "k0"), cell(&replica, "k1")], [json!("agent"), json!("agent")]);
+    assert_eq!([cell(&kdm_state, "k0"), cell(&kdm_state, "k1")], [json!("person"), json!("s0.1")]);
+    assert!(kdm_state.redo_in(UndoScope::Agent).unwrap().is_done());
+    assert_eq!([cell(&kdm_state, "k0"), cell(&kdm_state, "k1")], [json!("agent"), json!("agent")]);
 }
 
-/// A step with nothing left to write back (another replica deleted every object it wrote) is
+/// A step with nothing left to write back (another KDM state deleted every object it wrote) is
 /// dropped, and the same undo takes back the step before it, as the engine does with its own.
 #[test]
 fn an_undo_skips_a_step_whose_objects_are_all_gone() {
-    let mut net = replicas(2);
+    let mut net = kdm_states(2);
     let (shape, sheet) = (id("h0"), id("s0"));
     net[0].transact(&person(), |tx| tx.set(&shape, "x", json!(50))).unwrap();
     net[0].transact(&person(), |tx| tx.map_set(&sheet, "cells", "k0", json!("gone soon"))).unwrap();

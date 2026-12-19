@@ -1,5 +1,5 @@
 {
-  "about": "A failed run on a document open in its editor (C3b). Each run is played twice: `packages/kit-editor/src/useKitSession.test.tsx` drives the editor's `ai/run` with the script and checks that the editor calls its engine with `calls` and answers `editor`; `crates/kition-kits/tests/live_editor.rs` answers `editor` from a fake editor window and checks that `<prefix>_run` answers `tool`. `script.fails` is the index of the step whose engine command throws `broken`; `script.unchanged` lists the commands that change nothing; `script.personEditsBefore` lists the steps before which the person edits the document; `script.origins` says whether the engine runs commands as an origin (its own agent undo scope); `script.undoChanges: false` makes the agent's undo change nothing.",
+  "about": "A failed run on a document open in its editor (C3b). Each run is played twice: `packages/kit-editor/src/useKitSession.test.tsx` drives the editor's `ai/run` with the script and checks that the editor calls its engine with `calls` and answers `editor`; `crates/kition-kits/tests/live_editor.rs` answers `editor` from a fake editor window and checks that `<prefix>_run` answers `tool`. `script.fails` is the index of the step whose engine command throws `broken`; `script.unchanged` lists the commands that change nothing; `script.personEditsBefore` lists the steps before which the person edits the document; `script.origins` says whether the engine runs commands as an origin (its own agent undo scope); `script.undoChanges: false` makes the agent's undo change nothing. `steps` are the agent's call; `editorSteps`, where given, are the steps as the server hands them to the editor (an agent's `edit.undo` in the agent's undo scope, which the server sets), which the editor's tests play.",
   "runs": [
     {
       "name": "rolled-back",
@@ -64,7 +64,8 @@
     {
       "name": "own-undo",
       "intent": "The run's own steps undid an edit: counting undos back would not restore the document, so nothing is undone and the steps stay, as on the headless path.",
-      "steps": [{ "command": "layer.new" }, { "command": "edit.undo", "params": { "scope": "agent" } }, { "command": "image.crop" }],
+      "steps": [{ "command": "layer.new" }, { "command": "edit.undo" }, { "command": "image.crop" }],
+      "editorSteps": [{ "command": "layer.new" }, { "command": "edit.undo", "params": { "scope": "agent" } }, { "command": "image.crop" }],
       "script": { "fails": 2, "unchanged": [], "personEditsBefore": [], "origins": true, "undoChanges": true },
       "calls": ["layer.new", "edit.undo", "image.crop"],
       "editor": {

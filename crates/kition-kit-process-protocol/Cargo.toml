@@ -13,13 +13,18 @@ workspace = true
 
 [features]
 tokio = ["dep:tokio"]
+# Time at the agent boundary (`seconds`): seconds for an agent, ticks for a kit.
+seconds = ["dep:kition-kdm", "dep:tokio", "tokio/rt"]
 
 [dependencies]
+kition-kdm = { path = "../kition-kdm", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { version = "1", optional = true, features = ["io-util"] }
 
 [dev-dependencies]
+# The crate's own tests cover the time boundary (src/seconds.rs).
+kition-kit-process-protocol = { path = ".", features = ["seconds"] }
 jsonschema = { version = "0.58", default-features = false }
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }

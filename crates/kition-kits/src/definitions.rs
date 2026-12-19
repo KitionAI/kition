@@ -77,9 +77,17 @@ pub struct KitAgent {
     pub prefix: &'static str,
     /// `agent.drafts`: the kit keeps an agent's drafts, so it offers the draft tools (KHP A35).
     pub drafts: bool,
-    /// `agent.objectModel`: the kit has an object model, so it offers `<prefix>_query` and
-    /// `<prefix>_batch` (KHP A16, A35).
+    /// `agent.objectModel`: the kit has an object model, so it offers `<prefix>_query` (KHP A16,
+    /// A35).
     pub object_model: bool,
+    /// `agent.batch`: the kit offers `<prefix>_batch` to an agent beside `<prefix>_query`; it has an
+    /// object model too. Default false: an agent writes through the kit's commands
+    /// (`<prefix>_run`), which keep what a raw object-model write may lose.
+    pub batch: bool,
+    /// `agent.createSize`: `<prefix>_create` takes `size`, the new document's size. Default true;
+    /// false for a kit whose new documents have no size of their own (a web page): the tool lists
+    /// no `size` and refuses one.
+    pub create_size: bool,
     /// What one file is, for example `layered image` (`agent.describe.noun`).
     pub noun: &'static str,
     /// The file types as people know them, for example `PSD, PSB, or .kphoto`
@@ -107,9 +115,24 @@ pub struct KitAgent {
     /// unchanged to the kit's `context.set`. `None` when the kit declares none: a part is then
     /// `slide`, `page`, `slideId` or `pageId`.
     pub parts: Option<&'static [&'static str]>,
+    /// `agent.on: "ranges"`: a run step's `on` names ranges inside objects as the kit declares them
+    /// (a document's `{para, start, end}`), for a command that acts on the selection; whole objects
+    /// are named in the command's own `id`/`ids`, never in `on`. Default false (`"ids"`).
+    pub on_ranges: bool,
     /// How `<prefix>_export` writes the document to a new file (KHP A41, `agent.export`); `None`
     /// when the agent cannot export through the kit.
     pub export: Option<KitExport>,
+    /// The variants of shared value types the kit's commands take and its files keep
+    /// (`agent.values`, for example `{"kdm.Color": ["rgb", "theme"]}`): what `<prefix>_commands`
+    /// shows of each type; a type the kit names none of shows its canonical example's.
+    pub values: &'static [(&'static str, &'static [&'static str])],
+    /// The commands that are a person's, the editor's (`agent.editorOnly`): each with what an
+    /// agent uses instead. Kition's tools never list them to an agent and refuse a run or batch
+    /// step that names one, saying what to use; the kit and the tools' own reads still run them.
+    /// It holds `kition_kit::schema::AGENT_CLOSED` too, worded by Kition unless the kit words it;
+    /// one the kit opens (`false`) is held with no text (`None`), so it stays open under a family
+    /// key that would close it.
+    pub editor_only: &'static [(&'static str, Option<&'static str>)],
 }
 
 /// How `<prefix>_export` writes a new file through the kit's engine (`kit.json` `agent.export`).
@@ -124,6 +147,31 @@ pub struct KitExport {
     /// Parameters every export passes, a JSON object, so the open editor and the headless kit
     /// export the same thing (KHP A26) whatever the person has selected.
     pub params: &'static str,
+}
+
+// The commands and parameters (`<command>#<parameter>`) Kition closes to agents for every kit
+// (the reads the tools already do, a comment's author and time, the undo scope), shared with the
+// kits' own gate: they are in every kit's `KitAgent::editor_only`, worded by `closed_by_default`
+// unless the kit words one itself; a kit whose agents need one declares it `false` in
+// `agent.editorOnly`. Kition's tools still run the commands for the agent.
+use kition_kit::schema::AGENT_CLOSED;
+
+/// What an agent uses instead of `command` of `AGENT_CLOSED`, in a kit with the tool prefix
+/// `prefix` that does (`exports`) or does not declare `agent.export`.
+fn closed_by_default(command: &str, prefix: &str, exports: bool) -> String {
+    match command {
+        "file.render" => format!("the {prefix}_inspect tool with {{preview: true}} (and `target` for the view it draws)"),
+        "file.export" if exports => format!("the {prefix}_export tool {{path, to}}"),
+        "file.export" => format!("nothing: the kit exports no files for an agent; {prefix}_run saves the file"),
+        "comment.edit#author" => "comment.edit without it: a comment is changed as you, and only by its author".to_owned(),
+        "edit.undo#scope" => "edit.undo without it: an agent's undo takes back its own steps".to_owned(),
+        "edit.redo#scope" => "edit.redo without it: an agent's redo brings back its own steps".to_owned(),
+        _ => match command.split_once('#') {
+            Some((owner, "author")) => format!("{owner} without it: a comment is written as you"),
+            Some((owner, _)) => format!("{owner} without it: a comment is dated when it is written"),
+            None => format!("the {prefix}_inspect tool"),
+        },
+    }
 }
 
 fn leak(text: String) -> &'static str {
@@ -156,6 +204,31 @@ fn extension_list(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The part type of a kit that names its parts by id alone (`agent.partIds: "<type>"`), from its
+/// part members (`["id", "<type>"]`): the one member a part is named by is `id`.
+pub fn part_id_type<'a>(parts: Option<&[&'a str]>) -> Option<&'a str> {
+    match parts {
+        Some(["id", ty]) => Some(ty),
+        _ => None,
+    }
+}
+
+/// What each kit's `view.describe` `state` (the inspect tool's `details`) holds, as a JSON Schema
+/// object (`kit.json` `agent.details`), by kit id: a member marked `"unit": "tick"` (or a shared
+/// type holding times) is shown to an agent in seconds, as Kition shows every time.
+static DETAILS: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<String, Value>>> = std::sync::LazyLock::new(Default::default);
+
+fn declare_details(kit: &str, schema: Value) {
+    if let Ok(mut known) = DETAILS.lock() {
+        known.insert(kit.to_owned(), schema);
+    }
+}
+
+/// The schema of `kit`'s inspect details (`agent.details`), when it declares one.
+pub(crate) fn details_schema(kit: &str) -> Option<Value> {
+    DETAILS.lock().ok()?.get(kit).cloned()
+}
+
 /// The model-facing files of a kit (KHP K17), at their paths beside its `kit.json`.
 pub const GUIDE_FILE: &str = "agent/guide.md";
 /// See [`GUIDE_FILE`].
@@ -181,6 +254,16 @@ fn agent_file(folder: &Path, name: &str) -> Option<String> {
 }
 
 impl KitDefinition {
+    /// `agent.on: "none"`: the kit takes no run context. A step's `on` and `at.time` are refused,
+    /// and so are a run's `target` and a step's `at.part` unless the kit declares parts
+    /// (`agent.parts`, `agent.partIds`); the run tool's schema leaves them out. Every command names
+    /// what it acts on in its own parameters. Read from the manifest ([`KitDefinition::manifest`]),
+    /// which [`KitDefinition::from_manifest`] checked.
+    #[must_use]
+    pub fn takes_no_run_context(&self) -> bool {
+        serde_json::from_str::<Value>(self.manifest).is_ok_and(|manifest| manifest["agent"]["on"] == "none")
+    }
+
     /// The kit a KHP manifest's text declares; the text is served as it is (K20).
     pub fn from_manifest_text(text: &str) -> Result<&'static Self, String> {
         let manifest: Value = serde_json::from_str(text).map_err(|error| format!("kit.json is not JSON: {error}"))?;
@@ -266,6 +349,11 @@ impl KitDefinition {
         let queries = worded("queries", "a word from a command's title".to_owned());
         let command = worded("example", "edit.undo".to_owned());
         let render = text(&agent, "render");
+        match agent.get("details") {
+            None | Some(Value::Null) => {}
+            Some(schema @ Value::Object(_)) => declare_details(&id, schema.clone()),
+            Some(_) => return Err(format!("kit `{id}`: `agent.details` is a JSON Schema object of the inspect tool's details")),
+        }
         let parts = match agent.get("parts") {
             None | Some(Value::Null) => None,
             Some(Value::Array(nouns)) => {
@@ -279,6 +367,31 @@ impl KitDefinition {
                 Some(leak_all(nouns.into_iter().map(leak).collect()))
             }
             Some(_) => return Err(format!("{id}: `agent.parts` is a list of the kit's part nouns")),
+        };
+        // `agent.partIds`: a part is named by its id alone (`{"id": "slide:257"}`), never by a place.
+        // `agent.partIds: "<type>"`: a part is named by its id alone, `<type>:<identity>`
+        // (`{"id": "page:p3"}`), never by a place; the type is the kit's own part type.
+        let parts = match agent.get("partIds") {
+            None | Some(Value::Null) => parts,
+            Some(Value::String(ty))
+                if parts.is_none() && ty.starts_with(|c: char| c.is_ascii_lowercase()) && ty.chars().all(|c| c.is_ascii_alphanumeric()) =>
+            {
+                Some(leak_all(vec!["id", leak(ty.clone())]))
+            }
+            Some(Value::String(_)) if parts.is_some() => {
+                return Err(format!("{id}: `agent.partIds` names a part by its id alone, so the kit declares no part nouns (`agent.parts`)"));
+            }
+            Some(_) => {
+                return Err(format!("{id}: `agent.partIds` is the kit's part type, the word its part ids start with (`\"slide\"` for `slide:257`)"));
+            }
+        };
+        // `agent.on`: what a run step's `on` names, whole objects (`ids`, the default) or ranges
+        // inside them (`ranges`); `none`, no run context ([`KitDefinition::takes_no_run_context`]).
+        let on_ranges = match agent.get("on").and_then(Value::as_str) {
+            None if agent.get("on").is_none_or(Value::is_null) => false,
+            Some("ids" | "none") => false,
+            Some("ranges") => true,
+            _ => return Err(format!("{id}: `agent.on` is \"ids\", \"ranges\" or \"none\"")),
         };
         let export = match agent.get("export") {
             Some(export) => {
@@ -298,6 +411,56 @@ impl KitDefinition {
             }
             None => None,
         };
+        let values = match agent.get("values") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Object(types)) => {
+                let mut values = Vec::new();
+                for (name, variants) in types {
+                    let Some(variants) = variants.as_array().filter(|variants| !variants.is_empty() && variants.iter().all(Value::is_string)) else {
+                        return Err(format!("{id}: `agent.values.{name}` lists the variants the kit takes of that type (`[\"rgb\", \"theme\"]`)"));
+                    };
+                    let variants: Vec<&'static str> = variants.iter().filter_map(Value::as_str).map(|variant| leak(variant.to_owned())).collect();
+                    values.push((leak(name.clone()), leak_all(variants)));
+                }
+                values
+            }
+            Some(_) => return Err(format!("{id}: `agent.values` maps a shared value type to the variants the kit takes of it")),
+        };
+        let mut editor_only = match agent.get("editorOnly") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Object(commands)) => {
+                let mut out = Vec::new();
+                for (command, instead) in commands {
+                    // `false`: a command Kition closes to agents by default ([`AGENT_CLOSED`]) that
+                    // this kit's agents run.
+                    if *instead == Value::Bool(false) {
+                        if !AGENT_CLOSED.contains(&command.as_str()) {
+                            return Err(format!(
+                                "{id}: `agent.editorOnly.{command}` is `false`, which only opens a command or parameter Kition closes to agents by default ({})",
+                                AGENT_CLOSED.iter().map(|closed| format!("`{closed}`")).collect::<Vec<_>>().join(", ")
+                            ));
+                        }
+                        out.push((leak(command.clone()), None));
+                        continue;
+                    }
+                    let Some(instead) = instead.as_str().filter(|instead| !instead.trim().is_empty() && !command.is_empty()) else {
+                        return Err(format!(
+                            "{id}: `agent.editorOnly.{command}` says what an agent uses instead (`\"drawing.insert {{kind: \\\"shape\\\", frame}}\"`)"
+                        ));
+                    };
+                    out.push((leak(command.clone()), Some(leak(instead.to_owned()))));
+                }
+                out
+            }
+            Some(_) => return Err(format!("{id}: `agent.editorOnly` maps each command that is a person's to what an agent uses instead")),
+        };
+        // The reads the tools do are closed to agents for every kit, unless the kit words it itself
+        // or opens it (`false`).
+        for command in AGENT_CLOSED {
+            if !editor_only.iter().any(|(declared, _)| declared == command) {
+                editor_only.push((*command, Some(leak(closed_by_default(command, &prefix, export.is_some())))));
+            }
+        }
         let definition = Self {
             id: leak(id),
             name: leak(name),
@@ -320,7 +483,11 @@ impl KitDefinition {
             agent: KitAgent {
                 prefix: leak(prefix),
                 drafts: agent.get("drafts").and_then(Value::as_bool).unwrap_or(false),
+                on_ranges,
                 object_model: agent.get("objectModel").and_then(Value::as_bool).unwrap_or(false),
+                batch: agent.get("objectModel").and_then(Value::as_bool).unwrap_or(false)
+                    && agent.get("batch").and_then(Value::as_bool).unwrap_or(false),
+                create_size: agent.get("createSize").and_then(Value::as_bool).unwrap_or(true),
                 noun: leak(noun),
                 formats: leak(formats),
                 reports: leak(reports),
@@ -331,6 +498,8 @@ impl KitDefinition {
                 render: render.map(leak),
                 parts,
                 export,
+                values: leak_all(values),
+                editor_only: leak_all(editor_only),
             },
         };
         Ok(Box::leak(Box::new(definition)))
@@ -982,5 +1151,32 @@ mod tests {
         assert_eq!(listed(&["kdesign"]), ".kdesign");
         assert_eq!(listed(&["kslide", "pptx"]), ".kslide and .pptx");
         assert_eq!(listed(&["psd", "psb", "kphoto"]), ".psd, .psb, or .kphoto");
+    }
+
+    /// `agent.batch` (default false, only with an object model), `agent.partIds` (a part by its
+    /// id alone, never beside part nouns) and `agent.on` (`ids`, `ranges` or `none`).
+    #[test]
+    fn the_agent_switches_for_batch_parts_and_on_are_read() {
+        let manifest = |agent: Value| {
+            let prefix = agent["prefix"].as_str().unwrap_or_default().to_owned();
+            json!({ "id": format!("kit.{prefix}"), "name": "Kition Switch", "version": "0.1.0", "formats": [{ "role": "edit", "extensions": [prefix] }], "agent": agent })
+        };
+        let plain =
+            KitDefinition::from_manifest(&manifest(json!({ "prefix": "switcha", "objectModel": true }))).unwrap_or_else(|error| panic!("{error}"));
+        assert!(!plain.agent.batch && plain.agent.parts.is_none() && !plain.agent.on_ranges);
+        let all = KitDefinition::from_manifest(&manifest(
+            json!({ "prefix": "switchb", "objectModel": true, "batch": true, "partIds": "page", "on": "ranges" }),
+        ))
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert!(all.agent.batch && part_id_type(all.agent.parts) == Some("page") && all.agent.on_ranges);
+        let no_model =
+            KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchc", "batch": true }))).unwrap_or_else(|error| panic!("{error}"));
+        assert!(!no_model.agent.batch, "a batch needs an object model");
+        assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchd", "partIds": "sheet", "parts": ["sheet"] }))).is_err());
+        assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchf", "partIds": true }))).is_err(), "the part type is named");
+        assert!(KitDefinition::from_manifest(&manifest(json!({ "prefix": "switche", "on": "objects" }))).is_err());
+        let none = KitDefinition::from_manifest(&manifest(json!({ "prefix": "switchg", "on": "none" }))).unwrap_or_else(|error| panic!("{error}"));
+        assert!(none.takes_no_run_context() && !none.agent.on_ranges);
+        assert!(!plain.takes_no_run_context());
     }
 }

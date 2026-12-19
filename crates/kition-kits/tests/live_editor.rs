@@ -17,13 +17,13 @@
 //!   that does not list it keeps the typed refusal (`tests/call_context.rs`).
 //!
 //! - Receipts: an editor that lists the capability `changes` answers the bridge's `version` and
-//!   `changes {since}` from its replica, so `<prefix>_run` and `<prefix>_batch` in it answer
+//!   `changes {since}` from its KDM state, so `<prefix>_run` and `<prefix>_batch` in it answer
 //!   `changes` and `diagnostics {new, resolved}` exactly as headless (`fixtures/live-receipts.json`,
 //!   whose change set the editor's worker tests compute); one that does not keeps
 //!   `changesUnavailable` (`tests/receipts.rs`).
 //!
 //! - The revision chain and the premise guard: an editor that lists `changes` has a journal here
-//!   (`<file>#editor`). Before every call the server reads the editor's replica version, and
+//!   (`<file>#editor`). Before every call the server reads the editor's KDM state version, and
 //!   what changed since the version it saw last that the agents' own calls did not make is
 //!   someone else's: a journal entry by `person` (the editor reported the change as the person's)
 //!   or `other`, with its change set. `basis`, `others` and `conflict` then work as headless: the
@@ -194,7 +194,14 @@ impl Editor {
     async fn call(&self, action: &str, mut input: Value) -> Result<Value, Value> {
         input["path"] = json!(self.path);
         let tool = format!("{}_{action}", self.kit.agent.prefix);
-        match tools::call(&self.kits, &tool, &input).await {
+        // The fixture's kit offers agents no `<prefix>_batch` (`agent.batch` off): its operations run on
+        // the environment's path, as kit-env runs them (only the route changed, owner decision P1).
+        let answer = if action == "batch" {
+            tools::call_as_environment(&self.kits, &tool, &input, tools::CallOptions::default(), tools::process_agent()).await
+        } else {
+            tools::call(&self.kits, &tool, &input).await
+        };
+        match answer {
             Some(Ok(output)) => Ok(output.output),
             Some(Err(error)) => Err(error.structured()),
             None => panic!("{tool} is not a kit tool"),
@@ -316,7 +323,9 @@ async fn atomic_a_failed_run_answers_what_the_editor_rolled_back_as_headless_doe
         let mut output = refused.clone();
         output.as_object_mut().map(|fields| fields.remove("error"));
         assert_eq!(output, expected["output"], "{name}");
-        assert_eq!(editor.got("run"), [json!({ "steps": run["steps"], "save": false })], "{name}: the steps went to the editor as given");
+        // The steps reach the editor as given, an undo in the agent's undo scope, which the SDK sets.
+        let sent = if run["editorSteps"].is_null() { &run["steps"] } else { &run["editorSteps"] };
+        assert_eq!(editor.got("run"), [json!({ "steps": sent, "save": false })], "{name}: the steps went to the editor as given");
         editor.close().await;
     }
 }
@@ -427,9 +436,83 @@ async fn context_a_run_on_the_agent_s_draft_in_the_editor_still_refuses_a_contex
     editor.close().await;
 }
 
+// ---- Step names ----
+
+/// An editor listing `capabilities` whose run answers `completed` as the editor's `ai/run` names it.
+fn naming_editor(name: &str, capabilities: &[&str]) -> Editor {
+    Editor::open(
+        name,
+        capabilities,
+        Box::new(|tool, arguments| match tool {
+            "run" => {
+                let completed: Vec<Value> = arguments["steps"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|step| {
+                        let mut entry = json!({ "command": step["command"], "changed": true, "result": { "id": "shape:4" } });
+                        if let Some(name) = step.get("as") {
+                            entry["as"] = name.clone();
+                            entry["id"] = json!("shape:4");
+                        }
+                        entry
+                    })
+                    .collect();
+                json!({ "result": { "completed": completed, "saved": false, "document": { "summary": "1 shape" } } })
+            }
+            _ => json!({ "error": { "code": -32000, "message": "unexpected call" } }),
+        }),
+    )
+}
+
+/// An editor that lists `step-names` binds a step's `as` and a later step's `$name` itself (SDK
+/// round 7): the steps reach it as the agent wrote them, and the answer keeps each named step's
+/// `as` and `id`. One that does not list it refuses the run, and nothing reaches it.
+#[tokio::test]
+async fn names_an_editor_that_names_steps_gets_them_and_answers_the_names() {
+    let steps = json!([
+        { "command": "shape.add", "params": { "kind": "rect" }, "as": "card" },
+        { "command": "shape.text", "params": { "id": "$card", "text": "Hi" } }
+    ]);
+    let editor = naming_editor("lvnames", &["step-names"]);
+    let answer = editor.call("run", json!({ "steps": steps, "save": false })).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(editor.got("run"), [json!({ "steps": steps, "save": false })]);
+    assert_eq!(answer["completed"][0]["as"], "card", "{answer}");
+    assert_eq!(answer["completed"][0]["id"], "shape:4", "{answer}");
+    assert!(answer["completed"][1].get("as").is_none(), "{answer}");
+    // A `$name` only a later step defines is refused as on the headless path, before the editor sees it.
+    let later = json!([{ "command": "shape.text", "params": { "id": "$card" } }, { "command": "shape.add", "as": "card" }]);
+    let refused = editor.refused("run", json!({ "steps": later, "save": false })).await;
+    assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
+    assert_eq!(editor.got("run").len(), 1);
+    editor.close().await;
+
+    let old = naming_editor("lvnonames", &[]);
+    let refused = old.refused("run", json!({ "steps": steps, "save": false })).await;
+    assert_eq!(refused["error"]["code"], "unsupported", "{refused}");
+    assert!(refused["error"]["message"].as_str().unwrap_or_default().contains("the editor runs all steps at once"), "{refused}");
+    assert!(old.got("run").is_empty());
+    old.close().await;
+}
+
+/// With `context`, the planned steps reach the editor with their names too.
+#[tokio::test]
+async fn names_reach_an_editor_that_takes_a_call_context() {
+    let editor = naming_editor("lvnamesctx", &["step-names", "context"]);
+    let steps = json!([
+        { "command": "shape.add", "params": { "kind": "rect" }, "as": "card" },
+        { "command": "shape.text", "params": { "id": "$card", "text": "Hi" } }
+    ]);
+    editor.call("run", json!({ "steps": steps, "save": false })).await.unwrap_or_else(|error| panic!("{error}"));
+    let sent = editor.got("run");
+    assert_eq!(sent[0]["steps"][0]["as"], "card", "{sent:?}");
+    assert_eq!(sent[0]["steps"][1]["params"]["id"], "$card", "{sent:?}");
+    editor.close().await;
+}
+
 // ---- Receipts ----
 
-/// An editor that lists `changes`: its replica is at `v<n>` after `n - 1` writes; `changes`
+/// An editor that lists `changes`: its KDM state is at `v<n>` after `n - 1` writes; `changes`
 /// answers `found` (the fixture's change set, or no change set and why); `check` answers the
 /// fixture's checks in turn.
 fn receipts_editor(name: &str, found: Value) -> Editor {
@@ -500,7 +583,7 @@ async fn receipts_a_run_and_a_batch_in_the_editor_answer_what_they_changed_as_he
 
 #[tokio::test]
 async fn receipts_an_editor_that_cannot_say_answers_why_never_an_empty_change_set() {
-    let editor = receipts_editor("lvrcno", json!({ "changes": null, "unavailable": "the version is not in this replica's history" }));
+    let editor = receipts_editor("lvrcno", json!({ "changes": null, "unavailable": "the version is not in this KDM state's history" }));
     let answer =
         editor.call("run", json!({ "steps": [{ "command": "page.rename" }], "save": false })).await.unwrap_or_else(|error| panic!("{error}"));
     assert!(answer["changes"].is_null(), "{answer}");
@@ -513,7 +596,7 @@ async fn receipts_a_call_that_asks_for_neither_reads_no_diagnostics_and_answers_
     let receipts = fixture("live-receipts.json");
     let editor = receipts_editor("lvrcoff", json!({ "changes": receipts["changes"] }));
     let answer = editor
-        .call("run", json!({ "steps": [{ "command": "page.rename" }], "save": false, "changes": false, "check": false }))
+        .call("run", json!({ "steps": [{ "command": "page.rename" }], "save": false, "changes": "none", "check": false }))
         .await
         .unwrap_or_else(|error| panic!("{error}"));
     assert!(answer.get("changes").is_none() && answer.get("diagnostics").is_none(), "{answer}");
@@ -578,7 +661,7 @@ async fn live_plan_state_refusal_names_the_failed_prefix_and_the_next_step() {
     editor.close().await;
 }
 
-/// The document in a scripted editor with a replica: shapes `shape:1`, `shape:2`, `shape:3` in
+/// The document in a scripted editor with a KDM state: shapes `shape:1`, `shape:2`, `shape:3` in
 /// the page's list, a version `v<n>` that moves with each change, and each change's change set.
 #[derive(Default)]
 struct Sim {
@@ -911,7 +994,7 @@ async fn guard_an_editor_that_cannot_say_what_changed_keeps_saying_the_guard_is_
 /// An editor whose kit renders views with `file.render`, which takes `target.time` and
 /// `target.sequence`, as `ai/commands` lists it (`schema`).
 fn rendering_editor(name: &str) -> Editor {
-    let commands = json!([{ "id": "file.render", "title": "Render", "description": null, "enabled": true, "mutates": false, "schema": { "type": "object", "properties": { "target": { "type": "object", "properties": { "time": { "type": "number" }, "sequence": { "type": "string" } } }, "scale": { "type": "number" } } } }]);
+    let commands = json!([{ "id": "file.render", "title": "Render", "description": null, "enabled": true, "mutates": false, "schema": { "type": "object", "properties": { "target": { "type": "object", "properties": { "time": { "type": "number" }, "id": { "type": "string" } } }, "scale": { "type": "number" } } } }]);
     Editor::open(
         name,
         &[],
@@ -940,13 +1023,45 @@ async fn render_a_view_member_the_editor_s_render_command_does_not_take_is_inval
 #[tokio::test]
 async fn render_the_view_reaches_the_editor_s_render_command_intact() {
     let editor = rendering_editor("lvrenderok");
-    let answer =
-        editor.call("inspect", json!({ "preview": true, "target": { "time": 3, "sequence": "s2" } })).await.unwrap_or_else(|error| panic!("{error}"));
+    let answer = editor
+        .call("inspect", json!({ "preview": true, "target": { "time": 3, "id": "sequence:2" } }))
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(answer["live"], true, "{answer}");
     let runs = editor.got("run");
     assert_eq!(runs.len(), 1, "{runs:?}");
     assert_eq!(runs[0]["steps"][0]["command"], "file.render");
-    assert_eq!(runs[0]["steps"][0]["params"]["target"], json!({ "time": 3, "sequence": "s2" }), "the view as asked");
+    assert_eq!(runs[0]["steps"][0]["params"]["target"], json!({ "time": 3, "id": "sequence:2" }), "the view as asked");
     assert_eq!(runs[0]["save"], false, "a preview is never saved");
+    editor.close().await;
+}
+
+// ---- A host's system write ----
+
+#[tokio::test]
+async fn a_hosts_system_run_reaches_the_editor_as_the_app_it_names() {
+    let editor = Editor::open(
+        "lvsystem",
+        &[],
+        Box::new(|tool, _| match tool {
+            "run" => {
+                json!({"result":{"completed":[{"command":"text.append","changed":true,"result":null}],"saved":true,"document":{"summary":"one line"}}})
+            }
+            _ => json!({"result":{}}),
+        }),
+    );
+    let options = tools::CallOptions { system: tools::SystemOrigin::new("emailsync"), ..tools::CallOptions::default() };
+    let input = json!({ "path": editor.path, "steps": [{ "command": "text.append", "params": { "text": "x" } }] });
+    let tool = format!("{}_run", editor.kit.agent.prefix);
+    let answer = tools::call_with(&editor.kits, &tool, &input, options).await.and_then(Result::ok).unwrap_or_else(|| panic!("the run failed"));
+    assert_eq!(answer.output["live"], true, "{}", answer.output);
+    let sent = editor.got("run");
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!((sent[0]["origin"].as_str(), sent[0]["originLabel"].as_str()), (Some("system"), Some("emailsync")), "{sent:?}");
+
+    // An agent's run carries no origin: the editor runs it as the agent.
+    editor.call("run", json!({ "steps": [{ "command": "text.append", "params": { "text": "y" } }] })).await.unwrap_or_else(|err| panic!("{err}"));
+    let sent = editor.got("run");
+    assert!(sent[1].get("origin").is_none(), "{sent:?}");
     editor.close().await;
 }

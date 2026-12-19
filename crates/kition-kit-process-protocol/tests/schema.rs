@@ -69,6 +69,7 @@ fn lifecycle_shapes_match_the_schema() {
             locale: Some("zh-CN".into()),
             appearance: Some(Appearance::Light),
             host_services: vec![HOST_SERVICE_FILES.into(), HOST_SERVICE_FILES_PRINT.into()],
+            features: Vec::new(),
         },
     );
     round_trip(
@@ -81,6 +82,21 @@ fn lifecycle_shapes_match_the_schema() {
             locale: None,
             appearance: None,
             host_services: Vec::new(),
+            features: Vec::new(),
+        },
+    );
+    // An agent that connects on its own and asks for times in seconds.
+    round_trip(
+        "initializeParams",
+        &InitializeParams {
+            protocol_version: 1,
+            token: TOKEN.into(),
+            role: Role::Agent,
+            client: ClientInfo { name: "my-agent".into(), version: "1.0.0".into() },
+            locale: None,
+            appearance: None,
+            host_services: Vec::new(),
+            features: vec![TIME_SECONDS_FEATURE.into()],
         },
     );
     round_trip(
@@ -260,6 +276,45 @@ fn host_service_shapes_match_the_schema() {
     round_trip("filesResolveParams", &FilesResolveParams { document_id: Some("d1".into()), file: None, link: "../media/a.png".into() });
     round_trip("filesResolveParams", &FilesResolveParams { document_id: None, file: Some(HANDLE.into()), link: "media/a.png".into() });
     round_trip("filesReleaseParams", &FilesReleaseParams { handles: vec![HANDLE.into()] });
+}
+
+/// Section 5.1a: the fonts a host lends.
+#[test]
+fn font_service_shapes_match_the_schema() {
+    round_trip(
+        "fontsMatchParams",
+        &FontsMatchParams {
+            font_families: vec![
+                FontUse { font_family: "SimSun".into(), weight: None, italic: None },
+                FontUse { font_family: "Calibri".into(), weight: Some(700), italic: Some(true) },
+            ],
+        },
+    );
+    round_trip(
+        "fontsMatchResult",
+        &FontsMatchResult {
+            faces: vec![LentFace {
+                font: "font1".into(),
+                font_family: "SimSun".into(),
+                weight: 400,
+                italic: false,
+                index: 0,
+                byte_length: 18_000_000,
+            }],
+        },
+    );
+    round_trip("fontsMatchResult", &FontsMatchResult::default());
+    round_trip("fontsReadParams", &FontsReadParams { font: "font1".into(), offset: 0, length: FILE_CHUNK as u64 });
+    round_trip("fontsReadResult", &FontsReadResult { data: "R1JJRA==".into() });
+    round_trip(
+        "fontsListResult",
+        &FontsListResult {
+            font_families: vec![
+                FontFamilyEntry { font_family: "SimSun".into(), local_name: Some("宋体".into()) },
+                FontFamilyEntry { font_family: "Inter".into(), local_name: None },
+            ],
+        },
+    );
 }
 
 #[test]

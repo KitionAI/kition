@@ -1,6 +1,6 @@
 // Copied from kition-sdk crates/kition-kit-mock/src/replay.rs by scripts/sync-kit-host.mjs; change it there, not here.
 //! A slide-like owned body and a motion-like owned composition with addressable layers.
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, Tx};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, Tx};
 use serde_json::{Map, Value, json};
 use std::sync::{Arc, LazyLock};
 
@@ -18,9 +18,9 @@ static SCHEMA: LazyLock<String> = LazyLock::new(|| {
 pub fn schema() -> &'static str {
     &SCHEMA
 }
-pub fn build(text: &str) -> Result<Replica, String> {
+pub fn build(text: &str) -> Result<KdmState, String> {
     let file: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-    Replica::create_with(
+    KdmState::create_with(
         Arc::new(Schema::parse(schema()).map_err(|e| e.to_string())?),
         DocId::new(),
         ActorId::random(),
@@ -50,16 +50,16 @@ pub fn build(text: &str) -> Result<Replica, String> {
             Ok(())
         },
     )
-    .map(|(replica, ())| replica)
+    .map(|(kdm_state, ())| kdm_state)
     .map_err(|e| e.to_string())
 }
-pub fn text_of(replica: &Replica) -> Result<String, String> {
-    let items = replica.list(&ObjectId::from_string("replay-root"), "items").map_err(|e| e.to_string())?;
+pub fn text_of(kdm_state: &KdmState) -> Result<String, String> {
+    let items = kdm_state.list(&ObjectId::from_string("replay-root"), "items").map_err(|e| e.to_string())?;
     let file:Vec<_>=items.iter().map(|id|{
-        let body=ObjectId::from_string(replica.get(id,"notesBody").unwrap().as_str().unwrap());
-        let comp=ObjectId::from_string(replica.get(id,"comp").unwrap().as_str().unwrap());
-        let paragraphs=replica.list(&body,"paragraphs").unwrap();
-        json!({"id":replica.get(id,"id").unwrap(),"name":replica.get(id,"name").unwrap(),"notes":paragraphs.first().map(|id|replica.get(id,"text").unwrap()).unwrap_or(json!("")),"layers":replica.list(&comp,"layers").unwrap().iter().map(|id|json!({"id":replica.get(id,"id").unwrap(),"name":replica.get(id,"name").unwrap()})).collect::<Vec<_>>()})
+        let body=ObjectId::from_string(kdm_state.get(id,"notesBody").unwrap().as_str().unwrap());
+        let comp=ObjectId::from_string(kdm_state.get(id,"comp").unwrap().as_str().unwrap());
+        let paragraphs=kdm_state.list(&body,"paragraphs").unwrap();
+        json!({"id":kdm_state.get(id,"id").unwrap(),"name":kdm_state.get(id,"name").unwrap(),"notes":paragraphs.first().map(|id|kdm_state.get(id,"text").unwrap()).unwrap_or(json!("")),"layers":kdm_state.list(&comp,"layers").unwrap().iter().map(|id|json!({"id":kdm_state.get(id,"id").unwrap(),"name":kdm_state.get(id,"name").unwrap()})).collect::<Vec<_>>()})
     }).collect();
     Ok(json!({"items":file}).to_string())
 }

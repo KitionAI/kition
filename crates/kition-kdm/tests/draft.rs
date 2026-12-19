@@ -1,13 +1,13 @@
 // Copied from kition-sdk crates/kition-kdm/tests/draft.rs by scripts/sync-kit-host.mjs; change it there, not here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
-//! Drafts (standard 2.0 A12 to A15): a fork edited apart from the live replica, compared, and
+//! Drafts (standard 2.0 A12 to A15): a fork edited apart from the live KDM state, compared, and
 //! merged back as one undo step, or discarded.
 
 mod common;
 
 use common::{fields, page_with_shape, person, schema};
 use kition_kdm::diff::diff_states;
-use kition_kdm::{ActorId, DocId, KdmError, Origin, Replica, UndoScope};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, Origin, UndoScope};
 use serde_json::json;
 
 fn actor(n: u64) -> ActorId {
@@ -18,8 +18,8 @@ fn agent() -> Origin {
     Origin::agent("user:test").with_label("Merged the agent's draft")
 }
 
-fn live() -> Replica {
-    Replica::create(schema(), DocId::new(), actor(1)).expect("create")
+fn live() -> KdmState {
+    KdmState::create(schema(), DocId::new(), actor(1)).expect("create")
 }
 
 #[test]
@@ -95,8 +95,8 @@ fn a_merge_is_one_undo_step() {
     assert!(live.undo().expect("undo").is_done());
     assert!(!live.exists(&page));
 
-    // A replica that syncs with this one gets the merge as ordinary changes. (Never the draft's
-    // own changes as well: a replica holding both would show the draft's effects twice.)
+    // A KDM state that syncs with this one gets the merge as ordinary changes. (Never the draft's
+    // own changes as well: a KDM state holding both would show the draft's effects twice.)
     assert!(live.redo().expect("redo").is_done() && live.redo().expect("redo").is_done());
     follower.import_changes(&live.export_changes(&follower.version()).expect("export")).expect("import");
     assert_eq!(follower.state_json().expect("state"), live.state_json().expect("state"));
@@ -129,7 +129,7 @@ fn live_edits_made_during_a_draft_survive_its_merge_and_its_undo() {
     // Meanwhile the person moves the shape vertically, and a collaborator renames the page: other
     // fields than the draft's.
     live.transact(&person(), |tx| tx.set(&shape, "y", json!(7))).expect("live y");
-    let mut collaborator = Replica::load(schema(), &live.snapshot().expect("snapshot"), actor(5)).expect("load");
+    let mut collaborator = KdmState::load(schema(), &live.snapshot().expect("snapshot"), actor(5)).expect("load");
     collaborator.transact(&person(), |tx| tx.set(&page, "title", json!("Theirs"))).expect("collaborator");
     live.import_changes(&collaborator.export_changes(&live.version()).expect("export")).expect("import");
 
@@ -142,7 +142,7 @@ fn live_edits_made_during_a_draft_survive_its_merge_and_its_undo() {
 
     // Undoing the merge keeps everyone else's edits, including a later one to the same object.
     live.import_changes(&{
-        let mut later = Replica::load(schema(), &live.snapshot().expect("snapshot"), actor(8)).expect("load");
+        let mut later = KdmState::load(schema(), &live.snapshot().expect("snapshot"), actor(8)).expect("load");
         later.transact(&person(), |tx| tx.set(&shape, "fill", json!("red"))).expect("later");
         later.export_changes(&live.version()).expect("export")
     })
@@ -191,10 +191,10 @@ fn a_merge_refuses_changes_it_cannot_take_and_changes_nothing() {
     let mut live = live();
     let (page, _) = page_with_shape(&mut live);
     let before = (live.version(), live.state_json().expect("state"));
-    let other = Replica::create(schema(), DocId::new(), actor(2)).expect("create");
+    let other = KdmState::create(schema(), DocId::new(), actor(2)).expect("create");
     let error = live.merge_changes(&other.export_changes(&kition_kdm::Version::empty()).expect("export"), &agent()).expect_err("other document");
     assert!(matches!(error, KdmError::WrongDocument { .. }), "{error:?}");
-    // Changes made on top of something this replica lacks.
+    // Changes made on top of something this KDM state lacks.
     let mut ahead = live.fork(actor(9)).expect("fork");
     ahead.transact(&person(), |tx| tx.set(&page, "title", json!("A"))).expect("edit");
     let gap = ahead.version();
@@ -261,7 +261,7 @@ fn the_comparison_lists_created_changed_and_deleted_objects_and_texts() {
 /// state; a repair that fails refuses the merge, which changes nothing.
 #[test]
 fn a_merges_repair_joins_its_change_and_undo_step() {
-    let mut live = Replica::create(schema(), DocId::new(), actor(1)).unwrap();
+    let mut live = KdmState::create(schema(), DocId::new(), actor(1)).unwrap();
     let (page, shape) = page_with_shape(&mut live);
     let mut draft = live.fork(actor(2)).unwrap();
     let base = draft.version();

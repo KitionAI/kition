@@ -5,11 +5,11 @@
 //! Two ways in:
 //!
 //! - **Direct**, for a [`KitSessionDocument`]: [`session_describe`] and [`session_batch`] write the
-//!   session's own replica. A batch is one undo step of the document, and its commands run through
+//!   session's own KDM state. A batch is one undo step of the document, and its commands run through
 //!   [`KitSessionDocument::execute_as`]. [`export_kit_session!`](crate::export_kit_session) exports
 //!   them as `modelDescribe()` and `modelBatch(json)`.
-//! - **Exchange**, for any engine that exchanges changes ([`ReplicaPort`]): an [`Exchange`] keeps a
-//!   scratch replica of the document on the host's side, catches it up with the engine's changes,
+//! - **Exchange**, for any engine that exchanges changes ([`KdmStatePort`]): an [`Exchange`] keeps a
+//!   scratch KDM state of the document on the host's side, catches it up with the engine's changes,
 //!   runs the batch's model operations on it, and hands the new changes to the engine, which takes
 //!   them as it takes a collaborator's (its merge repair runs). No kit change is needed; script
 //!   edits then arrive as another actor's changes and are not in the person's undo history.
@@ -17,7 +17,7 @@
 use std::sync::Arc;
 
 use kition_kdm::batch::{self, BatchTarget};
-use kition_kdm::{ActorId, Origin, Replica, Schema, Tx};
+use kition_kdm::{ActorId, KdmState, Origin, Schema, Tx};
 use serde_json::Value;
 
 use super::{KitError, KitSessionDocument};
@@ -33,7 +33,7 @@ fn with_commands(mut described: Value, commands: &[KitCommand]) -> Value {
 
 /// `model/describe` for a [`KitSessionDocument`].
 pub fn session_describe<D: KitSessionDocument>(document: &D) -> Value {
-    with_commands(batch::describe(document.session().replica()), &document.commands())
+    with_commands(batch::describe(document.session().kdm_state()), &document.commands())
 }
 
 /// `model/batch` for a [`KitSessionDocument`]: one undo step; `read_only` refuses writes.
@@ -72,8 +72,8 @@ impl<D: KitSessionDocument> BatchTarget for SessionTarget<'_, D> {
     fn value_limits(&mut self) -> Option<batch::ValueLimits> {
         self.document.value_limits()
     }
-    fn replica(&mut self) -> Result<&Replica, ModelError> {
-        Ok(self.document.session().replica())
+    fn kdm_state(&mut self) -> Result<&KdmState, ModelError> {
+        Ok(self.document.session().kdm_state())
     }
 
     fn transact(&mut self, origin: &Origin, write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), ModelError>) -> Result<(), ModelError> {
@@ -112,9 +112,9 @@ impl<D: KitSessionDocument> BatchTarget for SessionTarget<'_, D> {
     }
 }
 
-/// An engine that exchanges changes with other replicas of its document: every contract 2 kit's
+/// An engine that exchanges changes with other KDM states of its document: every contract 2 kit's
 /// engine has these members (`exportChanges`, `importChanges`, `executeAs` in JavaScript).
-pub trait ReplicaPort {
+pub trait KdmStatePort {
     /// The kit's schema (`model/schema.json`).
     fn model_schema(&self) -> Arc<Schema>;
     /// The changes since the encoded version `since`; empty bytes ask for every change.
@@ -122,12 +122,12 @@ pub trait ReplicaPort {
     /// Takes changes made elsewhere, as from a collaborator.
     fn model_import(&mut self, bytes: &[u8]) -> Result<(), String>;
     /// Adds the media changes reference (pixels, embedded files), in the kits' blob encoding
-    /// (see [`ReplicaPort::model_open_replica`]), before the [`ReplicaPort::model_import`] that
+    /// (see [`KdmStatePort::model_open_kdm_state`]), before the [`KdmStatePort::model_import`] that
     /// needs them. A kit whose changes carry no blobs keeps the default, which takes none.
     fn model_add_blobs(&mut self, blobs: &[u8]) -> Result<(), String> {
         if blobs.is_empty() { Ok(()) } else { Err("this kit's changes carry no blobs".into()) }
     }
-    /// The blobs a replica at the encoded version `since` needs for the changes since then (empty
+    /// The blobs a KDM state at the encoded version `since` needs for the changes since then (empty
     /// bytes: every blob the current state references), in the same encoding. None by default.
     fn model_blobs_since(&mut self, _since: &[u8]) -> Result<Vec<u8>, String> {
         Ok(Vec::new())
@@ -136,25 +136,25 @@ pub trait ReplicaPort {
     fn model_command(&mut self, command: &str, params: Value, origin: &Origin) -> Result<Value, String>;
     /// The kit's commands, for `model/describe`.
     fn model_commands(&self) -> Vec<KitCommand>;
-    /// Opens a replica of a shared document that has no file yet, as a server's headless kit
+    /// Opens a KDM state of a shared document that has no file yet, as a server's headless kit
     /// opens a sync room's state (`model.open` in `kition-headless`): `snapshot` is a KDM snapshot
     /// or a full change export, and `blobs` the media it references in the kits' blob encoding,
     /// `(64-char hex SHA-256, u64 LE length, bytes) * N` (empty for none). The document is the
-    /// replica's alone, under a fresh actor. Kits answer with their `open_with_replica(name, &[],
+    /// KDM state's alone, under a fresh actor. Kits answer with their `open_with_kdm_state(name, &[],
     /// snapshot, blobs)`, but must fail rather than fall back to an empty document: a server
     /// checks changes against what this opens. By default a kit cannot.
-    fn model_open_replica(_name: &str, _snapshot: &[u8], _blobs: &[u8]) -> Result<Self, String>
+    fn model_open_kdm_state(_name: &str, _snapshot: &[u8], _blobs: &[u8]) -> Result<Self, String>
     where
         Self: Sized,
     {
-        Err("this kit cannot open a document from its replica yet".into())
+        Err("this kit cannot open a document from its KDM state yet".into())
     }
 }
 
-/// The host's side of the object model over a [`ReplicaPort`]: a scratch replica of one document.
+/// The host's side of the object model over a [`KdmStatePort`]: a scratch KDM state of one document.
 #[derive(Default)]
 pub struct Exchange {
-    scratch: Option<Replica>,
+    scratch: Option<KdmState>,
 }
 
 impl Exchange {
@@ -163,25 +163,25 @@ impl Exchange {
     }
 
     /// `model/describe` for the port's document.
-    pub fn describe<P: ReplicaPort>(&mut self, port: &mut P) -> Result<Value, ModelError> {
+    pub fn describe<P: KdmStatePort>(&mut self, port: &mut P) -> Result<Value, ModelError> {
         let commands = port.model_commands();
-        let replica = catch_up(&mut self.scratch, port)?;
-        Ok(with_commands(batch::describe(replica), &commands))
+        let kdm_state = catch_up(&mut self.scratch, port)?;
+        Ok(with_commands(batch::describe(kdm_state), &commands))
     }
 
     /// `model/batch` for the port's document; `read_only` refuses writes.
-    pub fn batch<P: ReplicaPort + crate::KitDocument>(&mut self, port: &mut P, request: &Value, read_only: bool) -> Result<Value, ModelError> {
+    pub fn batch<P: KdmStatePort + crate::KitDocument>(&mut self, port: &mut P, request: &Value, read_only: bool) -> Result<Value, ModelError> {
         let settle = port.batch_settler();
         batch::run(&mut ExchangeTarget { scratch: &mut self.scratch, port, read_only, settle }, request)
     }
 
-    /// The scratch replica, caught up with the engine: what `model.version` and `model.changes`
+    /// The scratch KDM state, caught up with the engine: what `model.version` and `model.changes`
     /// read (the document's version, and what changed since one).
-    pub fn replica<P: ReplicaPort>(&mut self, port: &mut P) -> Result<&Replica, ModelError> {
+    pub fn kdm_state<P: KdmStatePort>(&mut self, port: &mut P) -> Result<&KdmState, ModelError> {
         catch_up(&mut self.scratch, port)
     }
 
-    /// Forgets the scratch replica (the engine opened another document).
+    /// Forgets the scratch KDM state (the engine opened another document).
     pub fn reset(&mut self) {
         self.scratch = None;
     }
@@ -193,66 +193,66 @@ fn failed(message: impl std::fmt::Display) -> ModelError {
     ModelError::new(ModelErrorCode::InvalidValue, None, message.to_string())
 }
 
-/// The scratch replica, caught up with the engine.
-fn catch_up<'a, P: ReplicaPort>(scratch: &'a mut Option<Replica>, port: &mut P) -> Result<&'a Replica, ModelError> {
+/// The scratch KDM state, caught up with the engine.
+fn catch_up<'a, P: KdmStatePort>(scratch: &'a mut Option<KdmState>, port: &mut P) -> Result<&'a KdmState, ModelError> {
     match scratch {
-        Some(replica) => {
-            let changes = port.model_export(&replica.version().encode()).map_err(failed)?;
-            match replica.import_changes(&changes) {
+        Some(kdm_state) => {
+            let changes = port.model_export(&kdm_state.version().encode()).map_err(failed)?;
+            match kdm_state.import_changes(&changes) {
                 Ok(_) => {}
                 Err(kition_kdm::KdmError::WrongDocument { .. } | kition_kdm::KdmError::Stale(_)) => {
                     // A command may replace the engine's document. Histories of distinct
                     // documents never merge; load the replacement under a fresh actor.
                     *scratch = None;
                     let all = port.model_export(&[]).map_err(failed)?;
-                    *scratch = Some(Replica::load(port.model_schema(), &all, ActorId::random()).map_err(failed)?);
+                    *scratch = Some(KdmState::load(port.model_schema(), &all, ActorId::random()).map_err(failed)?);
                 }
                 Err(error) => return Err(failed(error)),
             }
         }
         None => {
             let all = port.model_export(&[]).map_err(failed)?;
-            *scratch = Some(Replica::load(port.model_schema(), &all, ActorId::random()).map_err(failed)?);
+            *scratch = Some(KdmState::load(port.model_schema(), &all, ActorId::random()).map_err(failed)?);
         }
     }
-    scratch.as_ref().ok_or_else(|| failed("no replica"))
+    scratch.as_ref().ok_or_else(|| failed("no KDM state"))
 }
 
 struct ExchangeTarget<'a, P> {
-    scratch: &'a mut Option<Replica>,
+    scratch: &'a mut Option<KdmState>,
     port: &'a mut P,
     read_only: bool,
     settle: Option<crate::BatchSettler>,
 }
 
-impl<P: ReplicaPort + crate::KitDocument> BatchTarget for ExchangeTarget<'_, P> {
+impl<P: KdmStatePort + crate::KitDocument> BatchTarget for ExchangeTarget<'_, P> {
     fn projected_objects(&mut self) -> Result<Vec<kition_kdm::projection::ProjectedObject>, ModelError> {
         self.port.projected_objects().map_err(failed)
     }
     fn value_limits(&mut self) -> Option<batch::ValueLimits> {
         self.port.value_limits()
     }
-    fn replica(&mut self) -> Result<&Replica, ModelError> {
+    fn kdm_state(&mut self) -> Result<&KdmState, ModelError> {
         catch_up(self.scratch, self.port)
     }
 
     fn transact(&mut self, origin: &Origin, write: &mut dyn FnMut(&mut Tx<'_>) -> Result<(), ModelError>) -> Result<(), ModelError> {
         catch_up(self.scratch, self.port)?;
-        let replica = self.scratch.as_mut().ok_or_else(|| failed("no replica"))?;
-        let before = replica.version();
-        batch::transact_replica(replica, origin, &mut |tx| {
+        let kdm_state = self.scratch.as_mut().ok_or_else(|| failed("no KDM state"))?;
+        let before = kdm_state.version();
+        batch::transact_kdm_state(kdm_state, origin, &mut |tx| {
             write(tx)?;
             self.settle.as_ref().map_or(Ok(()), |settle| settle(tx).map_err(failed))
         })?;
-        if replica.version() == before {
+        if kdm_state.version() == before {
             return Ok(());
         }
-        let changes = replica.export_changes(&before).map_err(failed)?;
+        let changes = kdm_state.export_changes(&before).map_err(failed)?;
         if let Err(message) = self.port.model_import(&changes) {
-            // The engine has not taken the change: the scratch replica takes it back and keeps
+            // The engine has not taken the change: the scratch KDM state takes it back and keeps
             // its log, so what changed since an earlier version can still be told; one that
             // cannot starts again from the engine.
-            if replica.take_back_to(&before).is_err() {
+            if kdm_state.take_back_to(&before).is_err() {
                 *self.scratch = None;
             }
             return Err(failed(format!("{REFUSED}: {message}")));

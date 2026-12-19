@@ -11,7 +11,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use kition_kdm::{ActorId, DocId, KdmError, NodeRef, ObjectId, Origin, Replica, Schema, UndoScope};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, NodeRef, ObjectId, Origin, Schema, UndoScope};
 use serde_json::{Map, Value, json};
 
 const SCHEMA: &str = r#"{
@@ -94,7 +94,7 @@ enum Kind {
 const ALL: [Kind; 5] = [Kind::Text, Kind::List, Kind::Tree, Kind::Map, Kind::Register];
 
 struct Doc {
-    replica: Replica,
+    kdm_state: KdmState,
     doc: ObjectId,
     items: Vec<ObjectId>,
 }
@@ -113,8 +113,8 @@ fn origin(scope: UndoScope) -> Origin {
 
 fn setup() -> Doc {
     let schema = Arc::new(Schema::parse(SCHEMA).unwrap());
-    let mut replica = Replica::create(schema, DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
-    let (doc, items) = replica
+    let mut kdm_state = KdmState::create(schema, DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
+    let (doc, items) = kdm_state
         .transact(&Origin::system("fixture"), |tx| {
             let mut title = Map::new();
             title.insert("title".into(), json!("T"));
@@ -129,7 +129,7 @@ fn setup() -> Doc {
             Ok((doc, items))
         })
         .unwrap();
-    Doc { replica, doc, items }
+    Doc { kdm_state, doc, items }
 }
 
 fn letters(rng: &mut Rng) -> String {
@@ -138,10 +138,10 @@ fn letters(rng: &mut Rng) -> String {
 
 /// A random edit of one of `kinds`, chosen against the document as it is.
 fn edit(rng: &mut Rng, doc: &Doc, kinds: &[Kind]) -> Edit {
-    let replica = &doc.replica;
-    let len = replica.text(&doc.doc, "body").unwrap().chars().count();
-    let list = replica.list(&doc.doc, "items").unwrap();
-    let tree: Vec<ObjectId> = replica.tree(&doc.doc, "outline").unwrap().into_iter().map(|entry| entry.object).collect();
+    let kdm_state = &doc.kdm_state;
+    let len = kdm_state.text(&doc.doc, "body").unwrap().chars().count();
+    let list = kdm_state.list(&doc.doc, "items").unwrap();
+    let tree: Vec<ObjectId> = kdm_state.tree(&doc.doc, "outline").unwrap().into_iter().map(|entry| entry.object).collect();
     let kind = kinds[rng.below(kinds.len())];
     match kind {
         Kind::Text => match rng.below(3) {
@@ -190,10 +190,10 @@ fn edit(rng: &mut Rng, doc: &Doc, kinds: &[Kind]) -> Edit {
 
 /// Applies `edits` as one transaction of `origin`; answers whether it was taken (a refused edit
 /// refuses the whole transaction, and nothing changes).
-fn apply(replica: &mut Replica, doc: &ObjectId, origin: &Origin, edits: &[Edit]) -> bool {
-    let nodes: BTreeMap<ObjectId, NodeRef> = replica.tree(doc, "outline").unwrap().into_iter().map(|entry| (entry.object, entry.node)).collect();
+fn apply(kdm_state: &mut KdmState, doc: &ObjectId, origin: &Origin, edits: &[Edit]) -> bool {
+    let nodes: BTreeMap<ObjectId, NodeRef> = kdm_state.tree(doc, "outline").unwrap().into_iter().map(|entry| (entry.object, entry.node)).collect();
     let node = |object: &ObjectId| nodes.get(object).cloned().ok_or_else(|| KdmError::NotFound(object.to_string()));
-    replica
+    kdm_state
         .transact(origin, |tx| {
             for edit in edits {
                 match edit {
@@ -229,11 +229,11 @@ fn step(rng: &mut Rng, doc: &mut Doc, origin: &Origin, kinds: &[Kind]) -> Vec<Ed
     if rng.chance(25) {
         edits.push(edit(rng, doc, kinds));
     }
-    if apply(&mut doc.replica, &doc.doc, origin, &edits) { edits } else { Vec::new() }
+    if apply(&mut doc.kdm_state, &doc.doc, origin, &edits) { edits } else { Vec::new() }
 }
 
-fn state(replica: &Replica) -> Value {
-    replica.state_json().unwrap()
+fn state(kdm_state: &KdmState) -> Value {
+    kdm_state.state_json().unwrap()
 }
 
 /// `states` without the repeats in a row: a step that changes nothing is passed over by the undo
@@ -249,19 +249,19 @@ fn distinct(states: Vec<Value>) -> Vec<Value> {
 }
 
 /// Undoes every step of `scope`; answers the states after each undo.
-fn undo_all(replica: &mut Replica, scope: UndoScope) -> Vec<Value> {
+fn undo_all(kdm_state: &mut KdmState, scope: UndoScope) -> Vec<Value> {
     let mut states = Vec::new();
-    while replica.undo_in(scope).unwrap().is_done() {
-        states.push(state(replica));
+    while kdm_state.undo_in(scope).unwrap().is_done() {
+        states.push(state(kdm_state));
     }
     states
 }
 
 /// Redoes every undone step of `scope`; answers the states after each redo.
-fn redo_all(replica: &mut Replica, scope: UndoScope) -> Vec<Value> {
+fn redo_all(kdm_state: &mut KdmState, scope: UndoScope) -> Vec<Value> {
     let mut states = Vec::new();
-    while replica.redo_in(scope).unwrap().is_done() {
-        states.push(state(replica));
+    while kdm_state.redo_in(scope).unwrap().is_done() {
+        states.push(state(kdm_state));
     }
     states
 }
@@ -278,23 +278,23 @@ fn undos_of_one_scope_give_back_each_earlier_state_exactly_and_redos_each_later_
         let mut doc = setup();
         let scope = if seed % 2 == 0 { UndoScope::Person } else { UndoScope::Agent };
         let origin = origin(scope);
-        let mut states = vec![state(&doc.replica)];
+        let mut states = vec![state(&doc.kdm_state)];
         for _ in 0..30 {
             if rng.chance(15) {
-                doc.replica.begin_undo_group().unwrap();
+                doc.kdm_state.begin_undo_group().unwrap();
                 step(&mut rng, &mut doc, &origin, &ALL);
                 step(&mut rng, &mut doc, &origin, &ALL);
-                doc.replica.end_undo_group();
+                doc.kdm_state.end_undo_group();
             } else {
                 step(&mut rng, &mut doc, &origin, &ALL);
             }
-            states.push(state(&doc.replica));
+            states.push(state(&doc.kdm_state));
         }
         let states = distinct(states);
         let back: Vec<Value> = states.iter().rev().skip(1).cloned().collect();
-        assert_eq!(undo_all(&mut doc.replica, scope), back, "seed {seed}: the undos give back each earlier state in turn");
+        assert_eq!(undo_all(&mut doc.kdm_state, scope), back, "seed {seed}: the undos give back each earlier state in turn");
         let forward: Vec<Value> = states.iter().skip(1).cloned().collect();
-        assert_eq!(redo_all(&mut doc.replica, scope), forward, "seed {seed}: the redos give back each later state in turn");
+        assert_eq!(redo_all(&mut doc.kdm_state, scope), forward, "seed {seed}: the redos give back each later state in turn");
     }
 }
 
@@ -310,12 +310,12 @@ fn undoing_and_redoing_all_of_one_scope_among_another_scopes_edits_gives_back_th
             let origin = if rng.chance(50) { person() } else { agent() };
             step(&mut rng, &mut doc, &origin, &ALL);
         }
-        let after = state(&doc.replica);
+        let after = state(&doc.kdm_state);
         for scope in [UndoScope::Person, UndoScope::Agent] {
-            undo_all(&mut doc.replica, scope);
-            assert!(!doc.replica.can_undo_in(scope), "seed {seed}: every step is undone");
-            redo_all(&mut doc.replica, scope);
-            assert_eq!(state(&doc.replica), after, "seed {seed}: undoing and redoing all of a scope gives back the state");
+            undo_all(&mut doc.kdm_state, scope);
+            assert!(!doc.kdm_state.can_undo_in(scope), "seed {seed}: every step is undone");
+            redo_all(&mut doc.kdm_state, scope);
+            assert_eq!(state(&doc.kdm_state), after, "seed {seed}: undoing and redoing all of a scope gives back the state");
         }
     }
 }
@@ -330,9 +330,9 @@ fn each_undo_takes_back_its_own_steps_effect_among_another_scopes_edits() {
     for seed in 0..SEEDS {
         let mut rng = Rng::new(2000 + seed);
         let mut doc = setup();
-        let before = state(&doc.replica);
+        let before = state(&doc.kdm_state);
         // The agent's edits alone, on a copy of the document.
-        let mut alone = doc.replica.fork(ActorId::from_u64(2).unwrap()).unwrap();
+        let mut alone = doc.kdm_state.fork(ActorId::from_u64(2).unwrap()).unwrap();
         for _ in 0..30 {
             if rng.chance(50) {
                 step(&mut rng, &mut doc, &person(), &mine);
@@ -343,10 +343,10 @@ fn each_undo_takes_back_its_own_steps_effect_among_another_scopes_edits() {
                 }
             }
         }
-        undo_all(&mut doc.replica, UndoScope::Person);
-        assert_eq!(state(&doc.replica), state(&alone), "seed {seed}: the person's undos leave the agent's edits alone");
-        undo_all(&mut doc.replica, UndoScope::Agent);
-        assert_eq!(state(&doc.replica), before, "seed {seed}: the agent's undos then give back the state before both");
+        undo_all(&mut doc.kdm_state, UndoScope::Person);
+        assert_eq!(state(&doc.kdm_state), state(&alone), "seed {seed}: the person's undos leave the agent's edits alone");
+        undo_all(&mut doc.kdm_state, UndoScope::Agent);
+        assert_eq!(state(&doc.kdm_state), before, "seed {seed}: the agent's undos then give back the state before both");
     }
 }
 
@@ -358,23 +358,23 @@ fn undos_of_one_scope_after_another_scopes_steps_give_back_each_state_exactly() 
     for seed in 0..SEEDS {
         let mut rng = Rng::new(3000 + seed);
         let mut doc = setup();
-        let before = state(&doc.replica);
+        let before = state(&doc.kdm_state);
         for _ in 0..15 {
             step(&mut rng, &mut doc, &agent(), &ALL);
         }
-        let agents = state(&doc.replica);
+        let agents = state(&doc.kdm_state);
         for _ in 0..15 {
             step(&mut rng, &mut doc, &person(), &ALL);
         }
-        let after = state(&doc.replica);
-        undo_all(&mut doc.replica, UndoScope::Person);
-        assert_eq!(state(&doc.replica), agents, "seed {seed}: the person's undos give back the state after the agent's steps");
-        undo_all(&mut doc.replica, UndoScope::Agent);
-        assert_eq!(state(&doc.replica), before, "seed {seed}: the agent's undos give back the state before both");
-        redo_all(&mut doc.replica, UndoScope::Agent);
-        assert_eq!(state(&doc.replica), agents, "seed {seed}: the agent's redos give back the state after its steps");
-        redo_all(&mut doc.replica, UndoScope::Person);
-        assert_eq!(state(&doc.replica), after, "seed {seed}: the person's redos give back the state after both");
+        let after = state(&doc.kdm_state);
+        undo_all(&mut doc.kdm_state, UndoScope::Person);
+        assert_eq!(state(&doc.kdm_state), agents, "seed {seed}: the person's undos give back the state after the agent's steps");
+        undo_all(&mut doc.kdm_state, UndoScope::Agent);
+        assert_eq!(state(&doc.kdm_state), before, "seed {seed}: the agent's undos give back the state before both");
+        redo_all(&mut doc.kdm_state, UndoScope::Agent);
+        assert_eq!(state(&doc.kdm_state), agents, "seed {seed}: the agent's redos give back the state after its steps");
+        redo_all(&mut doc.kdm_state, UndoScope::Person);
+        assert_eq!(state(&doc.kdm_state), after, "seed {seed}: the person's redos give back the state after both");
     }
 }
 
@@ -395,20 +395,20 @@ fn undos_in_turn_of_overlapping_text_edits_give_back_each_earlier_text() {
         Edit::Delete(0, 2),
         Edit::Insert(4, "row".into()),
     ];
-    let mut texts = vec![(doc.replica.text_delta(&doc.doc, "body").unwrap(), state(&doc.replica))];
+    let mut texts = vec![(doc.kdm_state.text_delta(&doc.doc, "body").unwrap(), state(&doc.kdm_state))];
     for edit in &edits {
-        assert!(apply(&mut doc.replica, &doc.doc, &person(), std::slice::from_ref(edit)), "{edit:?} applies");
-        texts.push((doc.replica.text_delta(&doc.doc, "body").unwrap(), state(&doc.replica)));
+        assert!(apply(&mut doc.kdm_state, &doc.doc, &person(), std::slice::from_ref(edit)), "{edit:?} applies");
+        texts.push((doc.kdm_state.text_delta(&doc.doc, "body").unwrap(), state(&doc.kdm_state)));
     }
     for (n, (text, state_before)) in texts.iter().rev().skip(1).enumerate() {
-        assert!(doc.replica.undo().unwrap().is_done());
-        assert_eq!(&doc.replica.text_delta(&doc.doc, "body").unwrap(), text, "undo {}", n + 1);
-        assert_eq!(&state(&doc.replica), state_before, "undo {}", n + 1);
+        assert!(doc.kdm_state.undo().unwrap().is_done());
+        assert_eq!(&doc.kdm_state.text_delta(&doc.doc, "body").unwrap(), text, "undo {}", n + 1);
+        assert_eq!(&state(&doc.kdm_state), state_before, "undo {}", n + 1);
     }
-    assert!(!doc.replica.can_undo());
+    assert!(!doc.kdm_state.can_undo());
     for (n, (text, _)) in texts.iter().skip(1).enumerate() {
-        assert!(doc.replica.redo().unwrap().is_done());
-        assert_eq!(&doc.replica.text_delta(&doc.doc, "body").unwrap(), text, "redo {}", n + 1);
+        assert!(doc.kdm_state.redo().unwrap().is_done());
+        assert_eq!(&doc.kdm_state.text_delta(&doc.doc, "body").unwrap(), text, "redo {}", n + 1);
     }
 }
 
@@ -418,27 +418,27 @@ fn undos_in_turn_of_overlapping_text_edits_give_back_each_earlier_text() {
 fn undos_in_turn_keep_what_another_scope_typed_inside_the_text() {
     let mut doc = setup();
     let delete_all = Edit::Delete(0, 9);
-    assert!(apply(&mut doc.replica, &doc.doc, &Origin::system("fixture"), &[delete_all]));
-    assert!(apply(&mut doc.replica, &doc.doc, &person(), &[Edit::Insert(0, "abc".into())]));
-    assert!(apply(&mut doc.replica, &doc.doc, &agent(), &[Edit::Insert(1, "X".into())]));
-    assert!(apply(&mut doc.replica, &doc.doc, &person(), &[Edit::Delete(2, 1)]));
-    assert_eq!(doc.replica.text(&doc.doc, "body").unwrap(), "aXc");
-    assert!(doc.replica.undo().unwrap().is_done());
-    assert_eq!(doc.replica.text(&doc.doc, "body").unwrap(), "aXbc");
-    assert!(doc.replica.undo().unwrap().is_done());
-    assert_eq!(doc.replica.text(&doc.doc, "body").unwrap(), "X");
+    assert!(apply(&mut doc.kdm_state, &doc.doc, &Origin::system("fixture"), &[delete_all]));
+    assert!(apply(&mut doc.kdm_state, &doc.doc, &person(), &[Edit::Insert(0, "abc".into())]));
+    assert!(apply(&mut doc.kdm_state, &doc.doc, &agent(), &[Edit::Insert(1, "X".into())]));
+    assert!(apply(&mut doc.kdm_state, &doc.doc, &person(), &[Edit::Delete(2, 1)]));
+    assert_eq!(doc.kdm_state.text(&doc.doc, "body").unwrap(), "aXc");
+    assert!(doc.kdm_state.undo().unwrap().is_done());
+    assert_eq!(doc.kdm_state.text(&doc.doc, "body").unwrap(), "aXbc");
+    assert!(doc.kdm_state.undo().unwrap().is_done());
+    assert_eq!(doc.kdm_state.text(&doc.doc, "body").unwrap(), "X");
 }
 
 /// Undoes every step of `scope` and redoes them all, one call at a time; answers the states
 /// after each undo and after each redo.
-fn undo_and_redo_one_by_one(replica: &mut Replica) -> (Vec<Value>, Vec<Value>) {
+fn undo_and_redo_one_by_one(kdm_state: &mut KdmState) -> (Vec<Value>, Vec<Value>) {
     let mut undone = Vec::new();
-    while replica.undo().unwrap().is_done() {
-        undone.push(state(replica));
+    while kdm_state.undo().unwrap().is_done() {
+        undone.push(state(kdm_state));
     }
     let mut redone = Vec::new();
-    while replica.redo().unwrap().is_done() {
-        redone.push(state(replica));
+    while kdm_state.redo().unwrap().is_done() {
+        redone.push(state(kdm_state));
     }
     (undone, redone)
 }
@@ -452,12 +452,12 @@ fn appended_objects_and_text_come_back_in_order_after_undoing_and_redoing_them_a
     for count in [3, 5, 8] {
         let mut doc = setup();
         let group = doc.items[0].clone();
-        assert!(apply(&mut doc.replica, &doc.doc, &Origin::system("fixture"), &[Edit::TreeCreate(group.clone(), None)]));
-        let mut states = vec![state(&doc.replica)];
+        assert!(apply(&mut doc.kdm_state, &doc.doc, &Origin::system("fixture"), &[Edit::TreeCreate(group.clone(), None)]));
+        let mut states = vec![state(&doc.kdm_state)];
         for n in 0..count {
             let target = doc.doc.clone();
-            let parent = doc.replica.tree(&target, "outline").unwrap().into_iter().find(|entry| entry.object == group).unwrap().node;
-            doc.replica
+            let parent = doc.kdm_state.tree(&target, "outline").unwrap().into_iter().find(|entry| entry.object == group).unwrap().node;
+            doc.kdm_state
                 .transact(&person(), |tx| {
                     let mut name = Map::new();
                     name.insert("name".into(), json!(format!("made {n}")));
@@ -469,9 +469,9 @@ fn appended_objects_and_text_come_back_in_order_after_undoing_and_redoing_them_a
                     tx.text_insert(&target, "body", len, &format!(" {n}"))
                 })
                 .unwrap();
-            states.push(state(&doc.replica));
+            states.push(state(&doc.kdm_state));
         }
-        let (undone, redone) = undo_and_redo_one_by_one(&mut doc.replica);
+        let (undone, redone) = undo_and_redo_one_by_one(&mut doc.kdm_state);
         assert_eq!(undone, states.iter().rev().skip(1).cloned().collect::<Vec<_>>(), "{count} objects: each undo");
         assert_eq!(redone, states.iter().skip(1).cloned().collect::<Vec<_>>(), "{count} objects: each redo, the siblings in order");
     }
@@ -484,13 +484,13 @@ fn appended_objects_and_text_come_back_in_order_after_undoing_and_redoing_them_a
 #[test]
 fn undoing_two_deletions_at_one_place_puts_the_text_back_in_its_order() {
     let mut doc = setup();
-    let all = doc.replica.text(&doc.doc, "body").unwrap().chars().count();
-    assert!(apply(&mut doc.replica, &doc.doc, &Origin::system("fixture"), &[Edit::Delete(0, all), Edit::Insert(0, "The catdog sat".into())]));
-    assert!(apply(&mut doc.replica, &doc.doc, &person(), &[Edit::Delete(4, 3)]));
-    assert!(apply(&mut doc.replica, &doc.doc, &person(), &[Edit::Delete(4, 3)]));
-    assert_eq!(doc.replica.text(&doc.doc, "body").unwrap(), "The  sat");
-    assert!(doc.replica.undo().unwrap().is_done());
-    assert_eq!(doc.replica.text(&doc.doc, "body").unwrap(), "The dog sat");
-    assert!(doc.replica.undo().unwrap().is_done());
-    assert_eq!(doc.replica.text(&doc.doc, "body").unwrap(), "The catdog sat");
+    let all = doc.kdm_state.text(&doc.doc, "body").unwrap().chars().count();
+    assert!(apply(&mut doc.kdm_state, &doc.doc, &Origin::system("fixture"), &[Edit::Delete(0, all), Edit::Insert(0, "The catdog sat".into())]));
+    assert!(apply(&mut doc.kdm_state, &doc.doc, &person(), &[Edit::Delete(4, 3)]));
+    assert!(apply(&mut doc.kdm_state, &doc.doc, &person(), &[Edit::Delete(4, 3)]));
+    assert_eq!(doc.kdm_state.text(&doc.doc, "body").unwrap(), "The  sat");
+    assert!(doc.kdm_state.undo().unwrap().is_done());
+    assert_eq!(doc.kdm_state.text(&doc.doc, "body").unwrap(), "The dog sat");
+    assert!(doc.kdm_state.undo().unwrap().is_done());
+    assert_eq!(doc.kdm_state.text(&doc.doc, "body").unwrap(), "The catdog sat");
 }

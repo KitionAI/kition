@@ -12,7 +12,7 @@ use crate::value::canonical;
 
 /// One run of a text field: characters that carry the same marks.
 ///
-/// [`crate::Replica::text_delta`] reads a text field as runs in order; adjacent runs differ in
+/// [`crate::KdmState::text_delta`] reads a text field as runs in order; adjacent runs differ in
 /// their marks, no run is empty, and `attributes` holds only the field's declared marks, keys
 /// sorted, values in canonical form. A run without marks has empty `attributes`, which its JSON
 /// form (`{ "insert": "..." }`) omits.

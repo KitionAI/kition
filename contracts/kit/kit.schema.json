@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
-  "title": "Kition kit manifest (kit.json): KHP 1.0's manifest plus the Kition kit platform's fields",
+  "title": "Kition kit manifest (kit.json): KHP 202612's manifest plus the Kition kit platform's fields",
   "description": "KHP's fields (khp, id, name, version, formats, creates, exports, agent, level) follow KHP spec/manifest.md, rules K1, K2, K4, K5, K16, K17, K19, K21; the other fields are the Kition kit platform's (docs/platform/kits/manifest.md, rules K3, K6 to K15, K18). tools/check-manifest.mjs checks both and names the rules as KHP or platform rules.",
   "type": "object",
   "additionalProperties": false,
@@ -20,8 +20,8 @@
     },
     "khp": {
       "type": "string",
-      "pattern": "^1\\.[0-9]+$",
-      "description": "The KHP version the kit conforms to, as major.minor (KHP K2): 1.0. It says nothing about the Kition platform fields (engine.contract, model, ui), which carry their own versions."
+      "pattern": "^[0-9]{4}(0[1-9]|1[0-2])$",
+      "description": "The KHP version the kit conforms to, as a six-digit year and month (YYYYMM, KHP K2). It says nothing about the Kition platform fields (engine.contract, model, ui), which carry their own versions."
     },
     "level": {
       "enum": [
@@ -392,7 +392,22 @@
                 "type": "string",
                 "pattern": "^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)+$"
               },
-              "description": "The engine commands that write only CommentThread and Comment objects: what a commenter's read-only session runs (Kit UI protocol document.comments)."
+              "description": "The engine commands that write only CommentThread and Comment objects (and what `objects` lists): what a commenter's read-only session runs (Kit UI protocol document.comments)."
+            },
+            "objects": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "description": "The objects the comment commands change besides CommentThread and Comment, by type, with the fields of theirs they change: for a kit whose comment is also an object of its content (a PDF comment is an annotation on its page). A commenter's comment command may make and delete objects of these types and change only these fields of the others (@kition/kit-editor's KitModuleManifest.commentObjects)."
+            },
+            "shared": {
+              "type": "boolean",
+              "description": "The kit's comment commands are the shared ones (kition_kit::comments): one `id` names the object a command acts on, `thread:…` or `comment:…` (`comment.edit {id, body}` with the comment's id, `comment.delete {id}` with a comment's or a thread's). The shared editor (@kition/kit-editor's useComments, through KitModuleManifest.sharedComments) then writes that form; without it, a kit's own commands, which take the thread's `id` and the comment's `comment`. Remove it with the old form once every kit has moved."
             }
           }
         }
@@ -570,7 +585,15 @@
         },
         "objectModel": {
           "type": "boolean",
-          "description": "The kit has an object model and offers <prefix>_query and <prefix>_batch (KHP A16, A35). Default false. On Kition's platform its headless executable serves model.describe and model.batch."
+          "description": "The kit has an object model and offers <prefix>_query (KHP A16, A35). Default false. On Kition's platform its headless executable serves model.describe and model.batch."
+        },
+        "batch": {
+          "type": "boolean",
+          "description": "The kit offers <prefix>_batch to an agent beside <prefix>_query, and the host's instructions and tool descriptions name it (KHP A16, A35). Default false: an agent writes through the kit's commands (<prefix>_run). Only with objectModel."
+        },
+        "createSize": {
+          "type": "boolean",
+          "description": "Kition platform (K21): <prefix>_create takes `size`, the new document's size in pixels. Default true; false for a kit whose new documents have no size of their own (a web page): the tool lists no `size` and refuses one."
         },
         "layout": {
           "type": "boolean",
@@ -610,10 +633,47 @@
           "type": "string", "pattern": "^[a-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*$",
           "description": "Kition platform (K21): the engine command that renders a preview of one part of a document or of a diagnostic's target (KHP A39): `{slide?, target?, scale?, maxSize?}` answers `{png}`, base64. Without it previews are `view.screenshot`'s."
         },
+        "details": {
+          "type": "object",
+          "description": "What the kit's `view.describe` `state` (the inspect tool's `details`) holds, as a JSON Schema object: a member marked `\"unit\": \"tick\"` (or `\"x-khp-type\": \"kdm.Tick\"`, or a shared type holding times) is shown to an agent in seconds, as every time is."
+        },
         "parts": {
           "type": "array", "minItems": 1, "uniqueItems": true,
           "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" },
           "description": "Kition platform (K21): the kit's part nouns, for example `[\"sequence\"]`: the members a `<prefix>_run`'s `target` and a step's `at.part` take, each naming a part by the id the kit's inspect lists, passed unchanged to `context.set` (Kit Process Protocol section 7a). Without it a part is `slide`, `page`, `slideId` or `pageId`."
+        },
+        "partIds": {
+          "type": "string",
+          "pattern": "^[a-z][A-Za-z0-9]*$",
+          "description": "Kition platform: the kit names a part by its id alone, and this is its part type, the word its part ids start with (`\"page\"` for `page:p3`): a run's `target` and a step's `at.part` are `{\"id\": \"<type>:<identity>\"}`, passed to `context.set` as `part`, and the positional forms (`slide`, `page`, `sheet`, `slideId`, `pageId`) are refused for agents. A kit without `context.set` keeps no current part: a part named there is refused, the kit naming it in each command's own parameter. Not with `parts`."
+        },
+        "on": {
+          "enum": ["ids", "ranges", "none"],
+          "description": "Kition platform: what a run step's `on` names. `ids` (the default): whole objects, by the ids the inspect tool lists. `ranges`: ranges inside objects as the kit declares them (a document's `{para, start, end}`), selected for a command that acts on the selection; a command with an `id`/`ids` parameter takes its objects there, and `on` naming whole objects is refused. `none`: the kit takes no run context; every command names what it acts on in its own parameters. A step's `on` and `at.time` are refused, and a run's `target` and a step's `at.part` too unless the kit declares parts (`parts`, `partIds`), each in one sentence naming the command's own parameter; the run tool's schema leaves them out. The inspect tool's `target` (what a preview shows) stays."
+        },
+        "editorOnly": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*(\\.\\*|#([A-Za-z][A-Za-z0-9_]*|\\*))?$" },
+          "properties": {
+            "file.inspect": { "$ref": "#/$defs/agentClosedByDefault" },
+            "file.render": { "$ref": "#/$defs/agentClosedByDefault" },
+            "file.export": { "$ref": "#/$defs/agentClosedByDefault" },
+            "comment.add#author": { "$ref": "#/$defs/agentClosedByDefault" },
+            "comment.add#created": { "$ref": "#/$defs/agentClosedByDefault" },
+            "comment.reply#author": { "$ref": "#/$defs/agentClosedByDefault" },
+            "comment.reply#created": { "$ref": "#/$defs/agentClosedByDefault" },
+            "comment.edit#author": { "$ref": "#/$defs/agentClosedByDefault" },
+            "edit.undo#scope": { "$ref": "#/$defs/agentClosedByDefault" },
+            "edit.redo#scope": { "$ref": "#/$defs/agentClosedByDefault" }
+          },
+          "additionalProperties": { "type": "string", "minLength": 1 },
+          "description": "Kition platform (K21): the commands that are a person's (the editor's), each with what an agent uses instead, for example `{\"shape.insert\": \"drawing.insert {kind: \\\"shape\\\", frame}\"}`. `<prefix>_commands` never lists them to an agent, and a `<prefix>_run` step or `<prefix>_batch` command operation that names one is refused (`unknown-command`) with that text, in a headless session and in the open editor alike. The kit and Kition's own tools still run them (`file.inspect`, a render or export command). A key `<command>#<parameter>` keeps one parameter of a command for a person: it is not listed to an agent, and a step that gives it is refused with that text. A key `<command>#*` is the one written form of a command an agent is offered (`\"comment.add#*\": \"comment.add {anchor: {range: {start, end}}, body}\"`): a step that gives a member the command does not take is refused naming the members an agent is offered and this form (without it, the command with its offered members). `file.inspect`, `file.render` and `file.export` (the reads the tools do: `<prefix>_inspect`, with `preview: true`, `<prefix>_export`; `file.properties`, which also writes the metadata, stays open), and `author` and `created` of `comment.add` and `comment.reply` and `author` of `comment.edit` (a comment is written as its caller, when it is written), and `scope` of `edit.undo` and `edit.redo` (Kition's tools run an agent's undo and redo in the agent's own undo scope) are closed to agents in every kit without an entry; an entry words the refusal instead, and `false` opens the command or parameter for the kit's agents. A key `<namespace>.*` closes a whole family with one text (`\"effect.*\": \"effect.apply {ids, effect}\"` closes `effect.blur` and `effect.color.curves`); an exact key still wins over its family (an exact `false` too: it keeps a command Kition closes by default open under a family that would close it), and the longest family wins over a shorter one. `check-manifest` checks that a family key names at least one of the kit's commands and that no command an agent is offered is closed."
+        },
+        "values": {
+          "type": "object",
+          "propertyNames": { "pattern": "^(kdm|office)(\\.[A-Z][A-Za-z0-9]*)+$" },
+          "additionalProperties": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][A-Za-z0-9]*$" } },
+          "description": "Kition platform (K21): the variants of shared value types the kit's commands take and its files keep, for example `{\"kdm.Color\": [\"rgb\", \"theme\"]}`: what `<prefix>_commands` shows of each type it lists. A type not named here shows the variants of its canonical example. `office.TextBody` names the forms a text parameter takes: `object` (the text object) and `string` (plain text); without `string` the commands answer the text object only."
         },
         "export": {
           "type": "object",
@@ -624,18 +684,6 @@
             "command": { "type": "string", "pattern": "^[a-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)*$", "description": "The command every format runs, with `format` set to the extension; it answers the file's bytes and names no file." },
             "data": { "type": "string", "minLength": 1, "description": "The field of the command's answer that holds the file, base64." },
             "params": { "type": "object", "description": "Parameters every export passes, so the open editor and the headless kit export the same thing (KHP A26) whatever the person has selected." }
-          }
-        },
-        "include": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "exclude": {
-          "type": "array",
-          "items": {
-            "type": "string"
           }
         }
       }
@@ -675,6 +723,10 @@
     }
   },
   "$defs": {
+    "agentClosedByDefault": {
+      "oneOf": [{ "type": "string", "minLength": 1 }, { "const": false }],
+      "description": "A command or parameter Kition closes to agents in every kit: what an agent uses instead, or `false` to open it for the kit's agents."
+    },
     "extension": {
       "type": "string",
       "pattern": "^[a-z0-9]{1,12}$"

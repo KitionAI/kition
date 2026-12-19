@@ -27,10 +27,14 @@ mod inputs;
 pub mod journal;
 pub mod media;
 pub mod model;
+pub(crate) mod names;
 mod outside;
 pub mod receipts;
 pub mod schemas;
 mod selector;
+mod shared;
+/// Time at the agent boundary, shared with `kition-kit-server`.
+pub(crate) use kition_kit_process_protocol::seconds as time;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -42,13 +46,17 @@ use crate::bridge::{BridgeFailure, LiveDocument};
 use crate::definitions::known;
 use crate::drafts::{self, DraftState};
 use crate::manager::{Caller, DocumentView, KitDefinition, KitError, KitManager, PreviewRequest};
+use kition_kit_process_protocol::Origin;
 
 const PREVIEW_SIZE: u32 = 1024;
 const MAX_COMMANDS: usize = 12;
 /// Commands a page when `<prefix>_commands` lists every command (no query, KHP A5b): the default
-/// and the most a page may hold.
-const DEFAULT_LISTED: usize = 50;
-const MAX_LISTED: usize = 200;
+/// and the most a page may hold. A page also stops at [`PAGE_BUDGET`] characters, so a kit's whole
+/// catalogue (485 commands for Doc) is listed in a few pages of one line each.
+const DEFAULT_LISTED: usize = 200;
+const MAX_LISTED: usize = 500;
+/// The most characters a page of the whole listing holds (one command at least).
+const PAGE_BUDGET: usize = 24_000;
 
 /// What a kit tool does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,6 +125,43 @@ pub struct CallOptions {
     pub guard: Guard,
     /// Refuse `<prefix>_run` and `<prefix>_batch` without `basis` (`--require-basis`).
     pub require_basis: bool,
+    /// The host's own write (`origin: "system"` on a gateway connection that showed the host's
+    /// token): `<prefix>_run` steps run as the app named by the label, never as an agent, so they
+    /// are no step in any undo history and the editor says the app made them.
+    pub system: Option<SystemOrigin>,
+}
+
+/// The label of a host's system write (`originLabel`, such as `emailsync`): 1 to 64 letters,
+/// digits, `-`, `_` or `.`, as the Kit Process Protocol takes it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct SystemOrigin {
+    label: [u8; 64],
+    len: u8,
+}
+
+impl SystemOrigin {
+    /// The label a system write carries when the host names none.
+    pub const DEFAULT_LABEL: &'static str = kition_kit_process_protocol::types::SYSTEM_LABEL;
+
+    /// `label` as a system origin, or `None` when it is no origin label.
+    pub fn new(label: &str) -> Option<Self> {
+        if !kition_kit_process_protocol::types::is_origin_label(label) {
+            return None;
+        }
+        let mut bytes = [0; 64];
+        bytes[..label.len()].copy_from_slice(label.as_bytes());
+        Some(Self { label: bytes, len: u8::try_from(label.len()).ok()? })
+    }
+
+    pub fn label(&self) -> &str {
+        std::str::from_utf8(&self.label[..usize::from(self.len)]).unwrap_or(Self::DEFAULT_LABEL)
+    }
+}
+
+impl std::fmt::Debug for SystemOrigin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("SystemOrigin").field(&self.label()).finish()
+    }
 }
 
 /// How a write with `basis` is checked against the changes others made since (the server's
@@ -288,6 +333,14 @@ pub(crate) fn draft_property() -> Value {
 /// What a run's `target` and a step's `at.part` take: one of the kit's declared part nouns
 /// (`agent.parts`), each a part's id as the inspect tool lists it, or else a slide or page.
 fn part_schema(kit: &KitDefinition) -> Value {
+    if let Some(ty) = crate::definitions::part_id_type(kit.agent.parts) {
+        let properties = json!({ "id": {
+            "type": "string",
+            "pattern": format!("^{ty}:.+$"),
+            "description": format!("A part by its id as the inspect tool lists it (`{ty}:<id>`): it names the same part after parts are added, deleted or moved.")
+        } });
+        return json!({ "type": "object", "properties": properties, "additionalProperties": false, "minProperties": 1, "maxProperties": 1 });
+    }
     let properties = match kit.agent.parts {
         Some(nouns) => Value::Object(
             nouns
@@ -307,9 +360,48 @@ fn part_schema(kit: &KitDefinition) -> Value {
     json!({ "type": "object", "properties": properties, "additionalProperties": false, "minProperties": 1, "maxProperties": 1 })
 }
 
+/// A run step's `on`: the objects it acts on by their ids, or, for a kit whose `on` names ranges
+/// (`agent.on: "ranges"`), ranges inside objects selected for a command that acts on the
+/// selection.
+fn on_schema(kit: &KitDefinition, inspect: &str, commands: &str, described: Option<&Value>) -> Value {
+    if kit.agent.on_ranges {
+        return json!({ "type": "array", "minItems": 1, "items": { "type": "object" }, "description": format!("Ranges inside objects the step acts on, as {} declares them (for example {{\"para\": \"para:12\", \"start\": 0, \"end\": 5}}): selected for a command that acts on the selection (`reads` lists `selection` in {commands} with `detail`), and the selection is put back afterwards. Whole objects are named in the command's own `id` or `ids`, never in `on`.", kit.name) });
+    }
+    let forms = context::all_id_forms(described).map(|forms| format!(" ({forms})")).unwrap_or_default();
+    json!({ "type": "array", "minItems": 1, "items": { "type": ["string", "integer"] }, "description": format!("The objects the step acts on, by the ids {inspect} lists{forms}. They go into the command's id parameter (its `targets` in {commands} with `detail`; do not give that parameter too), or are selected for a command that acts on the selection (`reads` lists `selection`); the selection is put back afterwards. A command that takes neither refuses `on`.") })
+}
+
+/// `<prefix>_inspect`'s `target`: for a kit that names its parts by id alone (`agent.partIds`)
+/// only `id`, with the kit's pattern, as its run's `target`; for every other kit the members a
+/// view may give.
+fn inspect_target_schema(kit: &KitDefinition) -> Value {
+    if let Some(ty) = crate::definitions::part_id_type(kit.agent.parts) {
+        return json!({ "type": "object", "additionalProperties": false, "description": format!("The part to read, by its id as the inspect tool lists it: {{\"id\": \"{ty}:<id>\"}}. Omit target for an overview."), "properties": { "id": {
+            "type": "string",
+            "pattern": format!("^{ty}:.+$"),
+            "description": format!("A {ty} by its id (`{ty}:<id>`).")
+        } } });
+    }
+    json!({ "type": "object", "additionalProperties": false, "description": "Supply only the view you need: `{id, time}` for one frame, `{id, range: {start, duration}, frames}` for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "id": { "type": "string", "description": "What to look at, by its typed id as the inspect tool lists it: a part (`slide:257`), a composition or sequence (`comp:3`, `sequence:2`), a layer or clip (`layer:12`, `clip:4`)." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "oneOf": [{ "type": "string", "description": "A spreadsheet's cells (`A1:J20`)." }, { "type": "object", "additionalProperties": false, "required": ["start", "duration"], "properties": { "start": { "type": "number", "minimum": 0 }, "duration": { "type": "number", "exclusiveMinimum": 0 } }, "description": "A timeline's span in seconds, for a contact sheet of `frames`." }] }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } })
+}
+
+/// A run step's `at`: `part` as the kit names its parts, and `time` only for a kit that does not
+/// name its parts by id alone (a timeline's kit).
+/// A step's `at`: only `part`. A time is a command's own parameter, never the step's (`at.time` is
+/// refused, [`context::plan_for`]).
+fn at_schema(_kit: &KitDefinition, part: Value) -> Value {
+    json!({ "type": "object", "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`). A time is the command's own parameter, in seconds.", "properties": { "part": part }, "additionalProperties": false })
+}
+
 /// A run's `target` ([`part_schema`]), described.
 fn run_target_schema(kit: &KitDefinition) -> Value {
     let mut schema = part_schema(kit);
+    if let Some(ty) = crate::definitions::part_id_type(kit.agent.parts) {
+        schema["description"] = json!(format!(
+            "The part the steps act on, by its id as the inspect tool lists it: {{\"id\": \"{ty}:<id>\"}}. The ids the inspect tool listed for that part work in the steps; a step's `at.part` overrides it for that step. The kit's current part is as it was after the call."
+        ));
+        return schema;
+    }
     schema["description"] = json!(match kit.agent.parts {
         Some(nouns) => format!(
             "The part the steps act on: {}, by the id the inspect tool lists. The ids the inspect tool listed for that part work in the steps; a step's `at.part` overrides it for that step. The kit's current part is as it was after the call.",
@@ -329,6 +421,12 @@ fn create_schema(kit: &KitDefinition) -> Value {
         },
         "required": ["path"]
     });
+    // A kit whose new documents have no size of their own (`agent.createSize: false`) takes none.
+    if !kit.agent.create_size
+        && let Some(properties) = schema["properties"].as_object_mut()
+    {
+        properties.remove("size");
+    }
     if matches!(kit.id, "kit.photo" | "kit.<kit>") {
         schema["properties"]["source"] = photo_source_property();
     }
@@ -350,14 +448,15 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
     let (name, noun) = (kit.name, agent.noun);
     let commands = tool_name(kit, Action::Commands);
     let run = tool_name(kit, Action::Run);
+    let query = tool_name(kit, Action::Query);
     let inspect = tool_name(kit, Action::Inspect);
     let mut run_changes = receipts::input_properties()[0].1.clone();
     run_changes["description"] = json!(
-        "List the objects created, changed, moved and deleted. True lists up to 50, \"all\" lists every object, and false omits the lists. Montage, storyboard and Motion text edits return compact receipts by default."
+        "What the answer's `changes` lists: \"summary\" (the default) the objects created, changed, moved and deleted, up to 50, a created object by its id, type, place, kind and name; \"all\" every object with every value; \"none\" leaves the lists out. Montage, storyboard and Motion text edits leave them out unless `changes` is given."
     );
     let part_schema = part_schema(kit);
     let ready = tool_name(kit, Action::DraftReady);
-    [
+    let mut specs = [
         KitToolSpec {
             name: tool_name(kit, Action::Inspect),
             description: format!("Inspect a {noun} in {name}. Returns its structure and revision. Request a preview only to see a specific view."),
@@ -366,7 +465,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                 "properties": {
                     "path": path_property(kit),
                     "preview": { "type": "boolean", "description": "Attach a rendered preview image of what you look at. Defaults to false: pass true when you need to see it (layout, overlaps, colours)." },
-                    "target": { "type": "object", "additionalProperties": false, "description": "Supply only the view you need. Use time for one frame, or range and frames for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "path": { "type": "string" }, "objectId": { "type": ["string", "integer"], "description": "An object's id as the kit gives it: an integer where its objects are numbered." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "type": ["string", "array"], "minItems": 2, "maxItems": 2, "items": { "type": "number" }, "description": "A spreadsheet's cells (`A1:J20`), or a timeline's [from, to] in seconds for a contact sheet of `frames`." }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sequence": { "type": ["integer", "string"], "description": "A timeline's sequence, as the kit names it." }, "comp": { "type": ["integer", "string"], "description": "A motion-graphics composition, as the kit names it." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } },
+                    "target": inspect_target_schema(kit),
                     "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 2, "description": "Preview pixels per document unit, up to 2 (default 1). A kit that cannot draw that scale fails the preview with `unsupported`, saying the scale it draws at most." },
                     "maxSize": { "type": "integer", "minimum": 16, "maximum": 4096, "description": "The most preview pixels on the longer side (default 1024 for kits without their own render command)." },
                     "basis": basis_property(),
@@ -380,7 +479,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: commands.clone(),
             description: format!(
-                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id, a page at a time (`cursor`, `limit`). Pass an id to {run}.",
+                "Search {name}'s editing commands ({}) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id in one line each, a page at a time (`next` while more follow: pass it as `cursor`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; {query} with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full. Pass an id to {run}.",
                 agent.covers
             ),
             input_schema: json!({
@@ -390,7 +489,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                     "query": { "type": "string", "description": format!("Keywords to match in the command id, title, or description, for example {}. Leave it out to list every command.", agent.queries) },
                     "detail": { "type": "boolean", "description": "List each command's full parameter and result schemas instead of one line." },
                     "cursor": { "type": "string", "description": "Without a query: the `next` of the previous page." },
-                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LISTED, "description": format!("Without a query: commands a page, at most {MAX_LISTED} (default {DEFAULT_LISTED}).") }
+                    "limit": { "type": "integer", "minimum": 1, "maximum": MAX_LISTED, "description": format!("Without a query: commands a page, at most {MAX_LISTED} (default {DEFAULT_LISTED}); a page also stops at {PAGE_BUDGET} characters.") }
                 },
                 "required": ["path"]
             }),
@@ -399,7 +498,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
         KitToolSpec {
             name: run.clone(),
             description: format!(
-                "Edit a {noun} in {name} by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by {commands}; `on` names the objects a step acts on by the ids {inspect} lists, and `at` where it acts (a part, a time). The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and rolls the run back: the file and the document are as they were before the call, and nothing is saved. Answers each step's result and a short document summary. {} {BASIS} With `draft`, the steps edit your draft of the file instead (never saved); call {ready} when it is done.",
+                "Edit a {noun} in {name} by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by {commands}; `on` names the objects a step acts on by the ids {inspect} lists, and `at` where it acts (a part, a time). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and rolls the run back: the file and the document are as they were before the call, and nothing is saved. Answers each step's result and a short document summary. {} {BASIS} With `draft`, the steps edit your draft of the file instead (never saved); call {ready} when it is done.",
                 receipts::DESCRIBED
             ),
             input_schema: json!({
@@ -415,8 +514,9 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                             "properties": {
                                 "command": { "type": "string", "description": format!("A command id from {commands}, for example `{}`.", agent.command) },
                                 "params": { "type": "object", "description": "Command parameters." },
-                                "on": { "type": "array", "minItems": 1, "items": { "type": ["string", "integer"] }, "description": format!("The objects the step acts on, by the ids {inspect} lists. They go into the command's id parameter (its `targets` in {commands} with `detail`; do not give that parameter too), or are selected for a command that acts on the selection (`reads` lists `selection`); the selection is put back afterwards. A command that takes neither refuses `on`.") },
-                                "at": { "type": "object", "description": "Where the step acts, for this step only: `part` as in `target` (it overrides the run's `target`), `time` in seconds for kits with a timeline.", "properties": { "part": part_schema, "time": { "type": "number", "minimum": 0 } }, "additionalProperties": false }
+                                "on": on_schema(kit, &inspect, &commands, described),
+                                "at": at_schema(kit, part_schema.clone()),
+                                "as": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]{0,63}$", "description": "A name for the object this step creates. A later step of this run writes `\"$<name>\"` where it gives an object id (in `on`, or as any value of `params`); the server puts in the id this step answered (its result's `id`), or the one object it created. A step that answers several ids or none and creates several objects or none cannot be used by name: the step that uses it fails and the run is rolled back. Each name once; a step uses only the names of steps before it." }
                             },
                             "required": ["command"],
                             "additionalProperties": false
@@ -505,7 +605,29 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
             input_schema: create_schema(kit),
             writes: true,
         },
-    ]
+    ];
+    if kit.takes_no_run_context() {
+        without_run_context(kit, &mut specs[2].input_schema);
+    }
+    specs
+}
+
+/// The run tool's schema for a kit that takes no run context (`agent.on: "none"`): no step `on`,
+/// and no `at` or run `target` unless the kit declares parts. Every command
+/// names what it acts on in its own parameters.
+fn without_run_context(kit: &KitDefinition, run: &mut Value) {
+    let step = &mut run["properties"]["steps"]["items"]["properties"];
+    if let Some(step) = step.as_object_mut() {
+        step.remove("on");
+        if kit.agent.parts.is_none() {
+            step.remove("at");
+        }
+    }
+    if kit.agent.parts.is_none()
+        && let Some(properties) = run["properties"].as_object_mut()
+    {
+        properties.remove("target");
+    }
 }
 
 /// Every known kit's tools.
@@ -610,13 +732,15 @@ fn unified_offered(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
     let creates = on.iter().any(|kit| !kit.creates.is_empty());
     let drafts = on.iter().any(|kit| kit.agent.drafts);
     let models = on.iter().any(|kit| kit.agent.object_model);
+    let batches = on.iter().any(|kit| kit.agent.batch);
     unified_specs(on)
         .into_iter()
         .filter(|spec| match parse_unified(&spec.name) {
             Some(Action::Export) => exports,
             Some(Action::Create) => creates,
             Some(Action::DraftReady | Action::DraftReopen) => drafts,
-            Some(Action::Query | Action::Batch) => models,
+            Some(Action::Query) => models,
+            Some(Action::Batch) => batches,
             _ => true,
         })
         .collect()
@@ -669,15 +793,16 @@ pub fn offered(kits: &KitManager) -> Vec<KitToolSpec> {
 
 /// Whether `kit` offers the tool `name` once installed (KHP A35, A41): `<prefix>_export` only
 /// when it exports for the agent, `<prefix>_create` only when it creates files, the draft tools
-/// only when its manifest declares drafts (`agent.drafts`), and `<prefix>_query` and
-/// `<prefix>_batch` only when it has an object model (`agent.objectModel`); every other tool
-/// always.
+/// only when its manifest declares drafts (`agent.drafts`), `<prefix>_query` only when it has an
+/// object model (`agent.objectModel`), and `<prefix>_batch` only when it also offers it
+/// (`agent.batch`, default false); every other tool always.
 fn offers(kit: &KitDefinition, name: &str) -> bool {
     let is = |action: Action| name == tool_name(kit, action);
     (kit.agent.export.is_some() || !is(Action::Export))
         && (!kit.creates.is_empty() || !is(Action::Create))
         && (kit.agent.drafts || !(is(Action::DraftReady) || is(Action::DraftReopen)))
-        && (kit.agent.object_model || !(is(Action::Query) || is(Action::Batch)))
+        && (kit.agent.object_model || !is(Action::Query))
+        && (kit.agent.batch || !is(Action::Batch))
 }
 
 /// The tools `kit` offers the agent once installed, by name (`<prefix>_inspect`, ...), as its
@@ -848,6 +973,13 @@ fn check_target_part(input: &Value, parts: Option<&[&str]>) -> Result<(), KitToo
     let Some(target) = input.get("target") else {
         return Ok(());
     };
+    if let Some(ty) = crate::definitions::part_id_type(parts)
+        && let Some(place) = ["slide", "page", "slideId", "pageId", "sheet"].into_iter().find(|key| target.get(*key).is_some())
+    {
+        return Err(KitToolError::invalid(format!(
+            "`target` has `{place}`: this kit names a part by its id alone, `{{\"id\": \"{ty}:<id>\"}}` as the inspect tool lists it, never by its place"
+        )));
+    }
     if let Some(nouns) = parts {
         let named = declared_part(target, nouns);
         return named.map_or(Ok(()), |named| context::check_part(&named, "target", parts));
@@ -918,6 +1050,11 @@ fn part_by_id(input: &Value) -> Option<u64> {
 /// parts are added, deleted or moved.
 fn come_back(input: &Value, objects: &Value) -> String {
     let key = if input.get("target").and_then(|t| t.get("page").or_else(|| t.get("pageId"))).is_some() { "page" } else { "slide" };
+    if let Some(id) = objects.get("id").and_then(Value::as_str).filter(|id| context::is_typed_id(id)) {
+        return format!(
+            "to come back to it later, pass `target: {{\"id\": \"{id}\"}}` to the run tool: it names this {key} even after {key}s are added, deleted or moved."
+        );
+    }
     match objects.get("id").and_then(Value::as_u64) {
         Some(id) => format!(
             "to come back to it later, pass `target: {{\"{key}Id\": {id}}}` to the run tool: it names this {key} even after {key}s are added, deleted or moved, where `{{\"{key}\": n}}` names whatever {key} is n-th by then."
@@ -1022,9 +1159,9 @@ async fn settled(kits: &KitManager, kit: &KitDefinition, path: &str, input: &Val
 }
 
 /// The members the tools' `target` lists for the views of the kits' render commands, beside the
-/// part members: a diagnostic's `path` or `objectId`, a timeline's `time`, `range`, `frames`,
-/// `sequence`, `comp`, a spreadsheet's `sheet` and `range`, a document's `paragraphs`.
-const VIEW_MEMBERS: [&str; 9] = ["path", "objectId", "time", "range", "frames", "sequence", "comp", "sheet", "paragraphs"];
+/// part members: what to look at by its typed `id`, a timeline's `time`, `range` and `frames`, a
+/// spreadsheet's `sheet` and `range`, a document's `paragraphs`.
+const VIEW_MEMBERS: [&str; 6] = ["id", "time", "range", "frames", "sheet", "paragraphs"];
 
 /// The view a kit's render command ([`KitAgent::render`]) takes, read from the parameter schema the
 /// kit publishes for it (`command.list`), so a kit adds a view member (`time`, `range`,
@@ -1170,10 +1307,10 @@ fn view_refused(kit: &KitDefinition, command: &str, view: &RenderView, refused: 
 }
 
 /// What a rendered preview shows, for its caption: `part 2 of `a.kdesign``, `layer:12 of `a.kdesign``,
-/// `{"time":3} of `a.kfilm``.
+/// `{"id":"sequence:2","time":3} of `a.kfilm``.
 fn rendered_caption(kit: &KitDefinition, params: &Map<String, Value>, file: &str) -> String {
     let what = if let Some(target) = params.get("target") {
-        let named = target.get("path").or_else(|| target.get("objectId")).and_then(|id| match id {
+        let named = target.get("id").filter(|_| target.as_object().is_some_and(|members| members.len() == 1)).and_then(|id| match id {
             Value::String(text) => Some(text.clone()),
             Value::Number(number) => Some(number.to_string()),
             _ => None,
@@ -1315,7 +1452,7 @@ async fn rendered_preview(
     let caption = rendered_caption(kit, &params, view.path.as_deref().unwrap_or(&view.title));
     let mut params = params;
     let executed = loop {
-        match kits.execute(Caller::Agent, view.kit_id, &view.document_id, command, params.clone()).await {
+        match kits.execute(Caller::User, view.kit_id, &view.document_id, command, params.clone()).await {
             Err(error) if let Some(narrowed) = part_alone(kit, &params, &error.to_string()) => params = narrowed,
             other => break other,
         }
@@ -1386,14 +1523,14 @@ async fn part_content(kits: &KitManager, view: &DocumentView, input: &Value) -> 
         return None;
     }
     let (params, asked) = content_params(target);
-    if let Ok(executed) = kits.execute(Caller::Agent, view.kit_id, &view.document_id, "sheet.read", params).await
+    if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "sheet.read", params).await
         && let Some(result) = executed.result
     {
         return Some(sheet_content(&result, asked));
     }
     let mut params = Map::new();
     params.insert("text".into(), json!(true));
-    if let Ok(executed) = kits.execute(Caller::Agent, view.kit_id, &view.document_id, "file.inspect", params).await
+    if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "file.inspect", params).await
         && let Some(blocks) = executed.result.as_ref().and_then(|r| r.get("blocks")).and_then(Value::as_array)
     {
         let span = target
@@ -1487,7 +1624,15 @@ fn document_content(blocks: &[Value], span: Option<(usize, Option<usize>)>) -> V
         .iter()
         .skip(from)
         .take(to.saturating_sub(from))
-        .map(|b| json!({ "index": b["index"], "kind": b["kind"], "style": b["style"], "text": cut(b["text"].as_str().unwrap_or_default(), 200) }))
+        .map(|b| {
+            let mut paragraph =
+                json!({ "index": b["index"], "kind": b["kind"], "style": b["style"], "text": cut(b["text"].as_str().unwrap_or_default(), 200) });
+            // Its id where the kit gives one: what a command names it by.
+            if !b["id"].is_null() {
+                paragraph["id"] = b["id"].clone();
+            }
+            paragraph
+        })
         .collect();
     let mut content = json!({ "paragraphs": paragraphs, "total": blocks.len() });
     if to < blocks.len() {
@@ -1538,7 +1683,7 @@ async fn part_command(
     context: &str,
 ) -> Result<Option<crate::manager::ExecuteView>, KitToolError> {
     for command in commands {
-        match kits.execute(Caller::Agent, view.kit_id, &view.document_id, command, params.clone()).await {
+        match kits.execute(Caller::User, view.kit_id, &view.document_id, command, params.clone()).await {
             Ok(executed) => return Ok(Some(executed)),
             Err(KitError::Kit { reason: Some(kition_kit_process_protocol::ErrorReason::CommandNotFound), .. }) => {}
             Err(error) => return Err(KitToolError::from(error).context(context)),
@@ -1698,14 +1843,232 @@ pub(crate) fn suffix() -> String {
 /// Runs the kit tool `name` with `input` and the harness's `options` as the agent `agent` (its
 /// connection's principal, the author of its writes in the document's journal).
 pub async fn call_as(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str) -> Option<KitToolResult> {
+    call_routed(kits, name, input, options, agent, false).await
+}
+
+/// Runs the kit tool `name` as [`call_as`] does, for the environment (kition-env), which is not an
+/// agent: it generates tasks and replays their object-model operations through `<prefix>_batch`
+/// whether or not the kit offers that tool to agents (`agent.batch`). An agent's call of
+/// `<prefix>_batch` that the kit does not offer is refused; nothing an agent sends reaches this.
+pub async fn call_as_environment(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str) -> Option<KitToolResult> {
+    call_routed(kits, name, input, options, agent, true).await
+}
+
+async fn call_routed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
     if name == media::TOOL {
         return Some(media::workspace(kits, input).await);
     }
-    kits.in_document(kits.document_key(input), call_as_inner(kits, name, input, options, agent)).await
+    kits.in_document(kits.document_key(input), call_timed(kits, name, input, options, agent, environment)).await
 }
 
-async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str) -> Option<KitToolResult> {
+/// The commands of `kit` whose parameters or answer hold a time (`unit: tick`, `kdm.Tick`), with
+/// those schemas: what [`call_timed`] converts. Read once per kit from its headless executable's
+/// command list, or, for a kit whose executable is not here in a host with editors, from the
+/// editor that has the call's `path` open; a kit with neither has none here.
+async fn timed_commands(
+    kits: &KitManager,
+    kit: &'static KitDefinition,
+    input: &Value,
+) -> std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>> {
+    type Timed = std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>>;
+    static TIMED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<&'static str, Timed>>> = std::sync::LazyLock::new(Default::default);
+    if let Some(known) = TIMED.lock().ok().and_then(|known| known.get(kit.id).cloned()) {
+        return known;
+    }
+    if kit.executable.is_none() {
+        return Timed::default();
+    }
+    let commands: Vec<(String, Value, Option<Value>)> = if kits.has_executable(kit.id) || !kits.editors() {
+        let Ok(commands) = kits.commands(Caller::Agent, kit.id, None, None).await else { return Timed::default() };
+        commands.into_iter().map(|command| (command.id, command.params, command.output)).collect()
+    } else {
+        let Ok(path) = kit_path(input, kit) else { return Timed::default() };
+        let Some(document) = live(kits, kit, &path).await else { return Timed::default() };
+        let Ok(answer) = kits.bridge().call(&document, "commands", json!({ "query": "" })).await else { return Timed::default() };
+        answer["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|command| {
+                let id = command["id"].as_str()?.to_owned();
+                let output = command.get("output").or_else(|| command.get("outputSchema")).filter(|output| !output.is_null()).cloned();
+                Some((id, command.get("schema").or_else(|| command.get("params")).cloned().unwrap_or(Value::Null), output))
+            })
+            .collect()
+    };
+    let timed: Timed = std::sync::Arc::new(
+        commands
+            .into_iter()
+            .filter(|(_, params, output)| time::holds_time(params) || output.as_ref().is_some_and(time::holds_time))
+            .map(|(id, params, output)| (id, (params, output)))
+            .collect(),
+    );
+    if let Ok(mut known) = TIMED.lock() {
+        known.insert(kit.id, std::sync::Arc::clone(&timed));
+    }
+    timed
+}
+
+/// A tool call with every time an agent writes and reads in seconds ([`time`]): the seconds of
+/// its run steps' and batch commands' parameters, and of a batch's field values, become the
+/// ticks the kit takes before anything runs (a time in any other form is refused, naming the step);
+/// the ticks of the steps' answers, of the objects read and changed, and of diagnostics' targets
+/// become seconds after.
+async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
+    let commands = if matches!(action, Action::Run | Action::Batch | Action::Inspect | Action::Check) {
+        timed_commands(kits, kit, input).await
+    } else {
+        Default::default()
+    };
+    // A batch the kit does not offer the caller is refused as such by the call, before any of its
+    // values is read.
+    let offered = action != Action::Batch || kit.agent.batch || environment;
+    // A batch's operations are converted by the kit's description: read it now in a process where
+    // nothing has yet (the batch reads its document before anything runs anyway).
+    if action == Action::Batch && offered {
+        described_now(kits, kit, input).await;
+    }
+    let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
+    let mut input = input.clone();
+    if offered && let Err(refused) = timed_input(&commands, &fields, action, &mut input) {
+        return Some(Err(refused));
+    }
+    if let Err(refused) = timed_view_input(kit, &commands, action, &mut input) {
+        return Some(Err(refused));
+    }
+    let answer = call_as_inner(kits, name, &input, options, agent, environment).await?;
+    let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
+    let details = crate::definitions::details_schema(kit.id);
+    // A refusal tells its times in seconds too: what others changed (`others`), the objects it
+    // names and a conflict's place in time.
+    let answer = answer.map_err(|mut failure| {
+        if let Some(output) = failure.output.as_mut() {
+            timed_output(&commands, &fields, action, &input, output);
+            if !fields.is_empty() {
+                time::places_out(output);
+            }
+        }
+        failure
+    });
+    Some(answer.map(|mut out| {
+        timed_output(&commands, &fields, action, &input, &mut out.output);
+        // What a preview shows (`preview`), by the render command's output schema.
+        if let (Some((_, Some(schema))), Some(shows)) = (kit.agent.render.and_then(|render| commands.get(render)), out.output.get_mut("preview")) {
+            time::seconds_out(schema, shows);
+        }
+        // A conflict's place in time, for a kit whose object model keeps ticks.
+        if !fields.is_empty() {
+            time::places_out(&mut out.output);
+        }
+        // The document's details (`view.describe` `state`) as the kit declares them
+        // (`agent.details`): its times in seconds.
+        // The details sit in the answer's `document`, or at its top (an inspect answer's own).
+        if let Some(schema) = &details {
+            if let Some(state) = out.output.get_mut("document").and_then(|document| document.get_mut("details")) {
+                time::seconds_out(schema, state);
+            }
+            if let Some(state) = out.output.get_mut("details") {
+                time::seconds_out(schema, state);
+            }
+        }
+        out
+    }))
+}
+
+/// The kit's description (`model.describe`), read from the call's headless document when no call
+/// has read it yet in this process, so a batch's seconds are converted on a cold process's first
+/// call as on a warm one's. A document open in its editor is the editor's to describe; one that
+/// cannot be read is left to the call, which says why.
+async fn described_now(kits: &KitManager, kit: &'static KitDefinition, input: &Value) {
+    if kits.described(kit.id).is_some() || kit.executable.is_none() {
+        return;
+    }
+    let Ok(path) = kit_path(input, kit) else { return };
+    if live(kits, kit, &path).await.is_some() {
+        return;
+    }
+    let described = match kits.open(Caller::Agent, &path).await {
+        Ok(view) => kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.describe", Map::new()).await.ok(),
+        Err(_) => None,
+    };
+    if let Some(described) = described.filter(|described| described["types"].is_object()) {
+        kits.remember_described(kit.id, &described);
+    }
+}
+
+/// The seconds of `input` as ticks ([`call_timed`]).
+fn timed_input(
+    commands: &std::collections::HashMap<String, (Value, Option<Value>)>,
+    fields: &std::collections::HashMap<String, Map<String, Value>>,
+    action: Action,
+    input: &mut Value,
+) -> Result<(), KitToolError> {
+    let (list, what) = match action {
+        Action::Run => ("steps", "step"),
+        Action::Batch => ("ops", "op"),
+        _ => return Ok(()),
+    };
+    for (index, step) in input.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+        let command = if action == Action::Run { step["command"].as_str() } else { step["id"].as_str().filter(|_| step["op"] == "command") };
+        let Some((schema, _)) = command.and_then(|command| commands.get(command)) else { continue };
+        let Some(params) = step.get_mut("params") else { continue };
+        time::ticks_in(schema, params, &format!("/{list}/{index}/params"), "params")
+            .map_err(|why| KitToolError::invalid(format!("{what} {index}: {why}. Nothing was run.")).at(Some(index)))?;
+    }
+    if action == Action::Batch
+        && let Some(ops) = input.get_mut("ops")
+    {
+        time::ops_in(fields, ops, "/ops").map_err(|why| KitToolError::invalid(format!("{why}. Nothing was run.")))?;
+    }
+    Ok(())
+}
+
+/// The ticks of an answer as seconds ([`call_timed`]).
+fn timed_output(
+    commands: &std::collections::HashMap<String, (Value, Option<Value>)>,
+    fields: &std::collections::HashMap<String, Map<String, Value>>,
+    action: Action,
+    input: &Value,
+    output: &mut Value,
+) {
+    if action == Action::Run {
+        let steps: Vec<Option<&str>> = input["steps"].as_array().into_iter().flatten().map(|step| step["command"].as_str()).collect();
+        for (index, done) in output.get_mut("completed").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+            let command = done["command"].as_str().map(str::to_owned).or_else(|| steps.get(index).copied().flatten().map(str::to_owned));
+            if let (Some((_, Some(schema))), Some(result)) = (command.and_then(|command| commands.get(&command)), done.get_mut("result")) {
+                time::seconds_out(schema, result);
+            }
+        }
+    }
+    time::objects_out(fields, output);
+    time::diagnostics_out(output, commands);
+}
+
+/// The view a preview draws (an inspect's `target`, a run's `view`), its seconds as ticks where
+/// the kit's render command (`agent.render`) marks its `target`'s times.
+fn timed_view_input(
+    kit: &KitDefinition,
+    commands: &std::collections::HashMap<String, (Value, Option<Value>)>,
+    action: Action,
+    input: &mut Value,
+) -> Result<(), KitToolError> {
+    let member = match action {
+        Action::Inspect if input["preview"] == true => "target",
+        Action::Run => "view",
+        _ => return Ok(()),
+    };
+    let Some((schema, _)) = kit.agent.render.and_then(|render| commands.get(render)) else { return Ok(()) };
+    let Some(target_schema) = schema.pointer("/properties/target") else { return Ok(()) };
+    let Some(view) = input.get_mut(member).filter(|view| view.is_object()) else { return Ok(()) };
+    time::ticks_in(target_schema, view, &format!("/{member}"), member).map_err(|why| KitToolError::invalid(format!("{why}. Nothing was drawn.")))
+}
+
+async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
+    let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
+    if let Err(refused) = refuse_editor_only(kit, action, input) {
+        return Some(Err(refused));
+    }
     // The call a model meant that filled in every optional parameter (`basis: ""`, every kit's
     // `target` members): `given.rs`.
     let input = &given::arguments(kits, kit, input).await;
@@ -1732,6 +2095,41 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     if let Err(refused) = refuse_without_executable(kits, kit, action, input, draft).await {
         return Some(Err(refused));
     }
+    if options.system.is_some()
+        && let Err(refused) = refuse_system(action, input, draft)
+    {
+        return Some(Err(refused));
+    }
+    // A tool the kit does not offer is refused, whoever names it: an agent writes through
+    // `<prefix>_run`. Only the environment replays object-model operations (`call_as_environment`).
+    if action == Action::Batch && !kit.agent.batch && !environment {
+        return Some(Err(KitToolError::new(
+            ErrorCode::Unsupported,
+            format!(
+                "{} does not offer `{}` (its kit.json does not declare `agent.batch`): write through {} steps, commands such as those {} finds. Nothing was run.",
+                kit.name,
+                tool_name(kit, Action::Batch),
+                tool_name(kit, Action::Run),
+                tool_name(kit, Action::Commands)
+            ),
+        )));
+    }
+    // A kit that takes no run context and has no parts refuses a run's `target` in its own
+    // words, naming the command's parameter, whatever shape the target has: before the shape is
+    // checked (a step's `on` and `at` are refused later, with the command's declarations).
+    if action == Action::Run
+        && kit.takes_no_run_context()
+        && kit.agent.parts.is_none()
+        && input.get("target").is_some_and(|target| !target.is_null())
+        && let Err(error) = context::refuse_run_context(
+            kit,
+            input["steps"].as_array().map(|steps| &steps[..steps.len().min(1)]).unwrap_or_default(),
+            input.get("target"),
+            &Default::default(),
+        )
+    {
+        return Some(Err(error));
+    }
     if matches!(action, Action::Inspect | Action::Run)
         && let Err(error) = check_target_part(input, kit.agent.parts)
     {
@@ -1757,7 +2155,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     let in_editor = editor.is_some();
     // The document's journal: the file the headless kit edits, or the agent's headless draft
     // of it; or, for a file open in an editor that says what changed (capability `changes`, C3b),
-    // the editor's document, whose edits are followed from its replica (`follow_editor`).
+    // the editor's document, whose edits are followed from its KDM state (`follow_editor`).
     let journaled = match &path {
         Some(path) if !in_editor && (!draft || kits.headless_drafts()) => kits.resolve(path).ok().map(|file| (path.clone(), file)),
         _ => None,
@@ -1790,6 +2188,9 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         if basis.is_some() {
             // Told what others changed (`others`) instead.
             outside::clear(file);
+        } else if writes && !refuses_outside(options) {
+            // `--guard off` (or a host's system write) is told, not refused.
+            notice = outside::take_refusal(file);
         } else if writes {
             if let Some(found) = outside::take_refusal(file) {
                 let what = if action == Action::Run { "run" } else { "batch" };
@@ -1823,6 +2224,8 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         }
         if basis.is_some() {
             outside::clear(notice_key);
+        } else if writes && !refuses_outside(options) {
+            notice = outside::take_refusal(notice_key);
         } else if writes {
             if let Some(found) = outside::take_refusal(notice_key) {
                 let mut error = KitToolError::new(ErrorCode::Failed, found.summary);
@@ -1905,7 +2308,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             .scope(grant.token.clone(), guarded(kits, kit, action, input, path, key, draft, followed, since.as_ref(), &others, options.guard, agent))
             .await
         {
-            Ok(None) if action == Action::Run => undo_refusal(kits, key, input, agent),
+            Ok(None) if action == Action::Run && options.system.is_none() => undo_refusal(kits, key, input, agent),
             Ok(other) => other,
             Err(error) => return Some(Err(error)),
         };
@@ -1937,6 +2340,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
     }
     let call = std::sync::Arc::new(CallContext {
         agent: agent.to_owned(),
+        system: options.system,
         recorded: std::sync::Mutex::new(None),
         version: std::sync::Mutex::new(None),
         version_before,
@@ -1976,8 +2380,11 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 {
                     inputs::observe(kits, key, &view).await;
                 }
-                let revision =
-                    if writes { journal_write(kits, key, action, &out.output, recorded, agent) } else { Some(kits.inner.journals.revision(key)) };
+                let revision = if writes {
+                    journal_write(kits, key, action, &out.output, recorded, agent, options.system.is_none())
+                } else {
+                    Some(kits.inner.journals.revision(key))
+                };
                 if !closed
                     && writes
                     && !in_editor
@@ -1987,7 +2394,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                     history::capture(kits, key, &view).await;
                     derived::capture(kits, key, &view).await;
                 }
-                // The agent's write is in the journal: the editor's replica is followed from after it.
+                // The agent's write is in the journal: the editor's KDM state is followed from after it.
                 if !closed
                     && writes
                     && let Some(document) = followed
@@ -2042,7 +2449,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
             }
             if action == Action::Run
                 && compact_design_run(kit, input)
-                && !matches!(&input["changes"], Value::Bool(true) | Value::String(_))
+                && !matches!(&input["changes"], Value::String(word) if word != "none")
                 && let Some(document) = out.output.get_mut("document").and_then(Value::as_object_mut)
             {
                 document.remove("details");
@@ -2122,7 +2529,7 @@ async fn model_version(kits: &KitManager, kit_id: &str, document_id: &str) -> Op
 /// otherwise what changed is unknown, except that an opted-in blob document may have a bounded
 /// latest model checkpoint for a session which has already closed.
 /// The two reads are compared by pairing their objects, not by object id (`kition_kdm::reread`):
-/// a kit that builds its replica from its file gives new object ids on every read.
+/// a kit that builds its KDM state from its file gives new object ids on every read.
 ///
 /// A document with unsaved edits keeps them (saving it is then a conflict) and what changed is
 /// unknown. A read that finds nothing changed (a file saved again as it was) is no change: no
@@ -2130,8 +2537,8 @@ async fn model_version(kits: &KitManager, kit_id: &str, document_id: &str) -> Op
 async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, key: Option<&str>) {
     let held = kits.held(Caller::Agent, path).await;
     let last = outside::last_served(file);
-    // A local editor transaction can advance the replica while the saved file stays put.
-    // Preserve its undo history and use that replica's change stream before considering a reread.
+    // A local editor transaction can advance the KDM state while the saved file stays put.
+    // Preserve its undo history and use that KDM state's change stream before considering a reread.
     if !outside::moved(file)
         && let (Some(view), Some((document, since)), Some(key)) = (&held, &last, key)
         && document == &view.document_id
@@ -2242,13 +2649,15 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
 }
 
 /// What a tool call carries down to the code that answers it: the agent, the change set a
-/// write recorded for the document's journal, and the open editor's replica version after it
+/// write recorded for the document's journal, and the open editor's KDM state version after it
 /// (C3b).
 pub(crate) struct CallContext {
     pub(crate) agent: String,
+    /// A host's system write ([`CallOptions::system`]).
+    pub(crate) system: Option<SystemOrigin>,
     pub(crate) recorded: std::sync::Mutex<Option<receipts::Recorded>>,
     pub(crate) version: std::sync::Mutex<Option<String>>,
-    /// The open editor's replica version the journal was brought up to before the call (C3b).
+    /// The open editor's KDM state version the journal was brought up to before the call (C3b).
     pub(crate) version_before: Option<String>,
 }
 
@@ -2265,7 +2674,7 @@ pub(crate) fn record(recorded: receipts::Recorded) {
     });
 }
 
-/// Records the open editor's replica version after the running call's write (C3b), as the change
+/// Records the open editor's KDM state version after the running call's write (C3b), as the change
 /// set's answer gave it.
 pub(crate) fn saw_version(version: String) {
     let _ = CALL.try_with(|call| {
@@ -2275,18 +2684,18 @@ pub(crate) fn saw_version(version: String) {
     });
 }
 
-/// The open editor's replica version the running call's journal was brought up to before it (C3b):
+/// The open editor's KDM state version the running call's journal was brought up to before it (C3b):
 /// what its receipt compares against, read once.
 pub(crate) fn version_before() -> Option<String> {
     CALL.try_with(|call| call.version_before.clone()).ok().flatten()
 }
 
-/// The open editor's replica version now (the bridge's `version`), if it answers one.
+/// The open editor's KDM state version now (the bridge's `version`), if it answers one.
 async fn editor_version(kits: &KitManager, document: &LiveDocument) -> Option<String> {
     kits.bridge().call(document, "version", json!({})).await.ok()?["version"].as_str().map(str::to_owned)
 }
 
-/// Brings the journal `key` of a file open in its editor up to the editor's replica (C3b). What
+/// Brings the journal `key` of a file open in its editor up to the editor's KDM state (C3b). What
 /// changed since the version it is up to was made by no call of this server (each write moves it
 /// past its own change), so it is someone else's: an entry by `person` when the editor reported
 /// the document's last change as the person's (`kit.changed`), else by `other`, with the change
@@ -2390,6 +2799,39 @@ async fn editor_took_over(kits: &KitManager, document: &LiveDocument, key: &str,
 }
 
 /// The agent the running call is made for, if a tool call is running.
+/// Whether a write is refused once after its file changed outside the caller's calls: not with
+/// `--guard off`.
+fn refuses_outside(options: CallOptions) -> bool {
+    options.guard != Guard::Off && options.system.is_none()
+}
+
+/// What a host's system write (`origin: "system"`) cannot be: a draft (drafts are an agent's), a
+/// `<prefix>_batch` (an object-model batch takes no system origin), or an undo or redo step
+/// (a system write is in no undo history, so it undoes nobody's).
+fn refuse_system(action: Action, input: &Value, draft: bool) -> Result<(), KitToolError> {
+    if draft {
+        return Err(KitToolError::invalid(
+            "a system write (`origin: \"system\"`) edits the file itself: drafts are an agent's. Call with `draft: false`.",
+        ));
+    }
+    if action == Action::Batch {
+        return Err(KitToolError::new(
+            ErrorCode::Unsupported,
+            "a system write (`origin: \"system\"`) runs commands: use `<prefix>_run`; `<prefix>_batch` takes no system origin",
+        ));
+    }
+    let undoes = input["steps"].as_array().into_iter().flatten().any(|step| matches!(step["command"].as_str(), Some("edit.undo" | "edit.redo")));
+    if action == Action::Run && undoes {
+        return Err(KitToolError::invalid("a system write (`origin: \"system\"`) is in no undo history, so it cannot undo or redo: nothing was run"));
+    }
+    Ok(())
+}
+
+/// The running call's system origin, when it is a host's system write.
+pub(crate) fn current_system() -> Option<SystemOrigin> {
+    CALL.try_with(|call| call.system).ok().flatten()
+}
+
 pub(crate) fn current_agent() -> Option<String> {
     CALL.try_with(|call| call.agent.clone()).ok()
 }
@@ -2411,7 +2853,16 @@ fn others_summary(told: &Value) -> String {
 
 /// Adds a successful write to the document's journal by `agent`, with the agents' undo
 /// history; answers the revision the result carries (none for a kit without an object model).
-fn journal_write(kits: &KitManager, key: &str, action: Action, output: &Value, recorded: Option<receipts::Recorded>, agent: &str) -> Option<String> {
+/// `steps`: whether the write is a step in the agents' undo history (a host's system write is not).
+fn journal_write(
+    kits: &KitManager,
+    key: &str,
+    action: Action,
+    output: &Value,
+    recorded: Option<receipts::Recorded>,
+    agent: &str,
+    steps_undo: bool,
+) -> Option<String> {
     let journals = &kits.inner.journals;
     let steps: Vec<(Option<bool>, bool)> = if action == Action::Run {
         output["completed"]
@@ -2443,7 +2894,7 @@ fn journal_write(kits: &KitManager, key: &str, action: Action, output: &Value, r
     if let Some(changes) = changes {
         journals.append(key, agent, changes);
         for (undo, changed) in steps {
-            if undo.is_some() || changed {
+            if steps_undo && (undo.is_some() || changed) {
                 journals.note_step(key, agent, undo);
             }
         }
@@ -2470,7 +2921,12 @@ async fn guarded(
     mode: Guard,
     agent: &str,
 ) -> Result<Option<Refusal>, KitToolError> {
-    let batch_ops = input.get("ops").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+    // A `set` of an agent name (`frame`, KitObjectModel OM10) holds the stored members it writes.
+    let stored_ops = names::AgentNames::of(kits.described(kit.id).as_ref())
+        .ops_in(input.get("ops").and_then(Value::as_array).map_or(&[][..], Vec::as_slice))
+        .map_err(KitToolError::invalid)?
+        .0;
+    let batch_ops = stored_ops.as_slice();
     if action == Action::Batch
         && batch_ops.iter().any(|op| op["op"] != "command")
         && (editor.is_none() || kit.agent.object_model || kits.described(kit.id).is_some())
@@ -2501,9 +2957,13 @@ async fn guarded(
     let Some(since) = since else { return Ok(None) };
     let ops = batch_ops;
     let needs_acts = action == Action::Run || action == Action::Batch;
-    // A step or operation whose parameters the command's schema refuses is the kit's to refuse
-    // (`invalid-params`), never a conflict: checked first, as the kit would.
-    let refuse_unknown = |acts: &std::collections::HashMap<String, context::Acts>| -> Result<(), KitToolError> {
+    // A step or operation whose parameters the command's schema refuses is never a conflict: a
+    // parameter it does not take, or a top-level value of the wrong type, is refused here
+    // (`invalid-params`), as the kit would; a value that breaks what the schema states inside a
+    // parameter (a malformed id, a member's type, `Ok(false)`) gets no conflict either: the guard
+    // stands aside, and the kit's premise plan or the run says why; a run that fails is rolled
+    // back whole.
+    let refuse_unknown = |acts: &std::collections::HashMap<String, context::Acts>| -> Result<bool, KitToolError> {
         let steps = input.get("steps").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
         let named = |item: &Value, key: &str| item.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         let calls: Vec<(String, Option<&Value>)> = match action {
@@ -2514,17 +2974,32 @@ async fn guarded(
                 .map(|op| (named(op, "id"), op.get("params")))
                 .collect(),
         };
+        // A step's `"$name"` stands for an id only the run makes: its type is the kit's to check.
+        let named = action == Action::Run && context::names_steps(steps);
+        let mut valid = true;
         for (index, (command, params)) in calls.iter().enumerate() {
             if let Some(declared) = acts.get(command) {
+                let unnamed = params.filter(|_| named).and_then(|params| params.as_object()).map(|params| {
+                    Value::Object(
+                        params
+                            .iter()
+                            .map(|(key, value)| (key.clone(), if context::reference(value).is_some() { Value::Null } else { value.clone() }))
+                            .collect(),
+                    )
+                });
+                let withheld: Vec<&str> = editor_only_params(kit, command).into_iter().map(|(param, _)| param).collect();
                 declared
-                    .refuse_unknown(command, *params)
+                    .refuse_unknown(command, unnamed.as_ref().or(*params), &withheld, written_form(kit, command))
                     .map_err(|error| if action == Action::Run { error.at(Some(index)).context(&format!("step {index}: ")) } else { error })?;
+                if declared.schema_break(command, unnamed.as_ref().or(*params)).is_some() {
+                    valid = false;
+                }
             }
         }
         if action == Action::Run {
-            context::plan(steps, input.get("target"), acts, true, kit.agent.parts)?;
+            context::plan_for(kit, steps, input.get("target"), acts, true)?;
         }
-        Ok(())
+        Ok(valid)
     };
     let owned;
     let reader = match editor {
@@ -2539,18 +3014,22 @@ async fn guarded(
         }
     };
     let acts = if needs_acts {
-        match editor {
+        let acts = match editor {
             Some(document) => live_acts(kits, document).await?,
             None => match reader {
                 guard::Reader::Kit(view) => context::acts_by_id(&kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), None).await?),
                 _ => unreachable!("headless guard reader"),
             },
-        }
+        };
+        context::with_id_forms(acts, kits.described(kit.id).as_ref())
     } else {
         Default::default()
     };
-    refuse_unknown(&acts)?;
+    let valid = refuse_unknown(&acts)?;
     let inspect = tool_name(kit, Action::Inspect);
+    if !valid && !matches!(since, journal::Since::Covered(_)) {
+        return Ok(None);
+    }
     let entries = match since {
         journal::Since::Unknown(why) => {
             if mode == Guard::Off {
@@ -2608,7 +3087,7 @@ async fn guarded(
             guard::conflicts(kits, reader, &premises, entries, agent, kits.inner.journals.inputs(key).as_ref(), basis.as_ref()).await?
         }
     };
-    if conflicts.is_empty() {
+    if conflicts.is_empty() || !valid {
         return Ok(None);
     }
     let listed: Vec<String> = conflicts
@@ -2802,9 +3281,34 @@ fn refuse_export_command(kit: &KitDefinition, steps: &[Value]) -> Result<(), Kit
     Ok(())
 }
 
+/// A run step of the kit's export command whose `path` the workspace refuses (KHP A29): the path
+/// is `not-allowed` before the command is refused for the run, so a path out of the workspace
+/// is answered as such whichever command names it.
+fn refuse_export_path(kits: &KitManager, kit: &KitDefinition, steps: &[Value]) -> Result<(), KitToolError> {
+    let Some(export) = kit.agent.export.as_ref() else { return Ok(()) };
+    for (index, step) in steps.iter().enumerate().filter(|(_, step)| step["command"] == export.command) {
+        if let Some(path) = step["params"]["path"].as_str()
+            && let Err(KitError::NotAllowed(why)) = kits.resolve(path)
+        {
+            return Err(KitToolError::new(
+                ErrorCode::NotAllowed,
+                format!(
+                    "step {index} (`{}`): `path` is `{path}`: {why}. Nothing was run; write files with {} and a `to` inside the workspace.",
+                    export.command,
+                    tool_name(kit, Action::Export)
+                ),
+            )
+            .at(Some(index)));
+        }
+    }
+    Ok(())
+}
+
 /// The agent's steps with every `edit.undo` and `edit.redo` in the agent's undo scope
 /// (`{"scope":"agent"}`, engine contract 2 E14a, KitModel 1.1 M12a), so an agent's undo or
-/// revert takes back only its own steps and never the person's. A scope the step names stays.
+/// revert takes back only its own steps and never the person's. An agent does not give `scope`
+/// (`edit.undo#scope` and `edit.redo#scope` are closed to agents by default, refused before the
+/// run); one reaches here only in a kit that opens it (`false`), and then it stays.
 fn in_agent_scope(steps: &[Value]) -> Vec<Value> {
     steps
         .iter()
@@ -2860,6 +3364,7 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
         .and_then(Value::as_array)
         .filter(|steps| !steps.is_empty())
         .ok_or_else(|| KitToolError::invalid("`steps` must be a non-empty array"))?;
+    refuse_export_path(kits, kit, steps)?;
     refuse_export_command(kit, steps)?;
     let steps = &in_agent_scope(steps);
     let target = context::run_part(input, kit.agent.parts)?;
@@ -2884,6 +3389,7 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
         }
     };
     let steps = &editor_steps(kits, kit, &document, input, steps, &path).await?;
+    refuse_names_in_editor(kit, &document, steps, &path)?;
     let mut answer = run_in_editor(kits, kit, &document, steps, false, true).await?;
     if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
     {
@@ -2922,20 +3428,35 @@ async fn run_on_headless_draft(
 ) -> KitToolResult {
     let mut view = kits.document(Caller::Agent, kit.id, id).await?;
     let saved = context::save(kits, kit.id, id).await?;
-    let acts =
-        if context::any_on(steps) { context::acts_by_id(&kits.commands(Caller::Agent, kit.id, Some(id), None).await?) } else { Default::default() };
-    let planned = context::plan(steps, target, &acts, saved.hooks(), kit.agent.parts)?;
+    let acts = if context::any_on(steps) || context::any_path(steps) {
+        context::with_id_forms(context::acts_by_id(&kits.commands(Caller::Agent, kit.id, Some(id), None).await?), kits.described(kit.id).as_ref())
+    } else {
+        Default::default()
+    };
+    let planned = context::plan_for(kit, steps, target, &acts, saved.hooks())?;
+    refuse_files(kits, &acts, &planned)?;
     let receipt = receipts::before(kits, kit.name, receipts::Source::Kit { kit_id: kit.id, document_id: id }, wanted).await;
     let mut done = Vec::new();
     let mut failure = None;
+    let mut bound = context::Bound::default();
     for (index, step) in planned.iter().enumerate() {
+        let step = &match bound.resolve(index, step) {
+            Ok(step) => step,
+            Err(error) => {
+                failure = Some(error);
+                break;
+            }
+        };
         if let Err(error) = prepare(kits, &view, step, path).await {
             failure = Some(error.at(Some(index)).context(&format!("step {index} (`{}`): ", step.command)));
             break;
         }
+        let since = named_version(kits, kit.id, id, step).await;
         match kits.execute(Caller::Agent, kit.id, id, &step.command, step.params.clone()).await {
             Ok(executed) => {
-                done.push(step_entry(&step.command, executed.changed, executed.result));
+                let created = named_created(kits, kit.id, id, step, executed.result.as_ref(), since.as_deref()).await;
+                bound.bind(index, step, executed.result.as_ref(), created);
+                done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step, &bound));
                 let Some(document) = executed.document else { return Ok(closed_run(path, done, planned.len(), true)) };
                 view = document;
             }
@@ -2944,7 +3465,7 @@ async fn run_on_headless_draft(
                 if !matches!(error.code, ErrorCode::UnknownCommand | ErrorCode::NotAllowed | ErrorCode::Unavailable) {
                     error.code = ErrorCode::COMMAND_FAILED;
                 }
-                failure = Some(error.context(&format!("step {index} (`{}`) failed: ", step.command)).at(Some(index)));
+                failure = Some(step_failed(index, &step.command, error));
                 break;
             }
         }
@@ -3103,6 +3624,13 @@ async fn inspect_view(
     let goes = target_part(kit, input).is_some() || target_part_id(kit, input).is_some() || declared.is_some();
     let saved = if goes { context::save(kits, view.kit_id, &view.document_id).await? } else { context::Saved::Unsupported };
     let (kit_id, document_id) = (view.kit_id, view.document_id.clone());
+    // A kit that names its parts by id but keeps no current part names the part in each command.
+    if let (Some(_), Some(ty)) = (&declared, crate::definitions::part_id_type(kit.agent.parts))
+        && !saved.hooks()
+    {
+        let _ = context::restore(kits, kit_id, &document_id, &saved).await;
+        return Err(KitToolError::new(ErrorCode::Unsupported, context::no_current_part(ty)));
+    }
     if let Some(part) = declared
         && saved.hooks()
     {
@@ -3176,12 +3704,38 @@ async fn inspect_part(
         answer["part"] = objects;
         lean_objects(&mut answer["part"]);
         answer["edit"] = json!(format!(
-            "Edit these objects by their `id` with {} and a command (find commands with {}), for example text.set {{\"id\": <id>, \"text\": \"...\"}}; commands keep formatting. \
+            "Edit these objects by their `id` with {} and a command (find commands with {}{}); commands keep formatting. \
                  {back} \
-                 Commands count slides and pages from 0: this part ({part}, counted from 1) is `index` {}. The query and batch tools take these ids too.",
+                 Commands count slides and pages from 0: this part ({part}, counted from 1) is `index` {}. The {} these ids too.",
             tool_name(kit, Action::Run),
             tool_name(kit, Action::Commands),
-            part - 1
+            edit_example(kit).map(|command| format!(", for example `{command}`")).unwrap_or_default(),
+            part - 1,
+            if kit.agent.batch { "query and batch tools take" } else { "query tool takes" }
+        ));
+    }
+    // A kit that names parts by id alone (`agent.partIds`): the inspect went to the part through
+    // `context.set`; its objects are the kit's part listing there, named for coming back by that id.
+    if crate::definitions::part_id_type(kit.agent.parts).is_some()
+        && let Some(id) = input.pointer("/target/id").and_then(Value::as_str)
+        && let Some(objects) = part_command(kits, &view, ["slide.inspect", "page.inspect"], Map::new(), &format!("part `{id}`: "))
+            .await?
+            .and_then(|executed| executed.result)
+    {
+        answer = document_summary_json(&view);
+        if draft {
+            answer["path"] = Value::String(path.to_owned());
+            answer["draft"] = Value::Bool(true);
+        }
+        answer["part"] = objects;
+        lean_objects(&mut answer["part"]);
+        answer["edit"] = json!(format!(
+            "Edit these objects by their `id` with {} and a command (find commands with {}{}); commands keep formatting. \
+                 To come back to this part later, pass `target: {{\"id\": \"{id}\"}}` to the run tool: it names this part even after parts are added, deleted or moved. The {} these ids too.",
+            tool_name(kit, Action::Run),
+            tool_name(kit, Action::Commands),
+            edit_example(kit).map(|command| format!(", for example `{command}`")).unwrap_or_default(),
+            if kit.agent.batch { "query and batch tools take" } else { "query tool takes" }
         ));
     }
     if let Some(shows) = shows {
@@ -3189,6 +3743,13 @@ async fn inspect_part(
     }
     let opened = if draft { format!("Opened your draft of `{path}`: {}", view.summary) } else { format!("Opened `{path}`: {}", view.summary) };
     Ok(KitToolOutput { previews, ..KitToolOutput::new(opened, answer) })
+}
+
+/// The command an edit hint names as its example: the one the kit declares
+/// (`agent.describe.example`), unless it is a person's (`agent.editorOnly`); none otherwise, so a
+/// hint never names a command the kit withholds from an agent.
+fn edit_example(kit: &KitDefinition) -> Option<&'static str> {
+    Some(kit.agent.command).filter(|command| !command.is_empty() && editor_only(kit, command).is_none())
 }
 
 /// `<prefix>_check` (standard 2.0 A22): the diagnostics of the agent's draft, of the open editor's
@@ -3276,10 +3837,13 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
                 command
             })
             .collect();
-        return Ok(match page {
+        let (found, used) = with_shared_types(found, kit);
+        let mut answer = match page {
             Some(page) => paged_commands(found, page, detail),
             None => listed_commands_with(&query, found, detail),
-        });
+        };
+        add_types(&mut answer, kit, &used);
+        return Ok(answer);
     }
     let view = kits.open(Caller::Agent, &path).await?;
     let found = kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), Some(&query)).await?;
@@ -3304,16 +3868,227 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
             entry
         })
         .collect();
+    let (found, used) = with_shared_types(found, kit);
     if let Some(page) = page {
-        return Ok(paged_commands(found, page, detail));
+        let mut answer = paged_commands(found, page, detail);
+        add_types(&mut answer, kit, &used);
+        return Ok(answer);
     }
     let mut answer = listed_commands_with(&query, found, detail);
+    add_types(&mut answer, kit, &used);
     if let Some(hint) = file_tool_hint(kit, &query) {
         answer.summary = format!("{hint}\n{}", answer.summary);
         answer.output["hint"] = json!(hint);
     }
     Ok(answer)
 }
+
+/// The commands with the shared values of their parameters typed ([`shared::typed`]), and the
+/// types each command's parameters reference, by command id.
+fn with_shared_types(found: Vec<Value>, kit: &KitDefinition) -> (Vec<Value>, std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
+    let text_forms = kit.agent.values.iter().find(|(name, _)| *name == "office.TextBody").map(|(_, forms)| *forms);
+    let plain_text = shared::takes_plain_text(text_forms);
+    // A person's commands are never listed to an agent (`agent.editorOnly`).
+    let found: Vec<Value> = found.into_iter().filter(|command| command["id"].as_str().is_none_or(|id| editor_only(kit, id).is_none())).collect();
+    let mut used = std::collections::HashMap::new();
+    let found = found
+        .into_iter()
+        .map(|mut command| {
+            // A parameter the kit keeps for a person is not listed to an agent.
+            let withheld = command["id"].as_str().map(|id| editor_only_params(kit, id)).unwrap_or_default();
+            for (param, _) in &withheld {
+                if let Some(properties) = command["params"].get_mut("properties").and_then(Value::as_object_mut) {
+                    properties.remove(*param);
+                }
+                if let Some(required) = command["params"].get_mut("required").and_then(Value::as_array_mut) {
+                    required.retain(|name| name != *param);
+                }
+            }
+            // A time is listed as an agent writes and reads it: a number of seconds.
+            for side in ["params", "output", "outputSchema"] {
+                if let Some(schema) = command.get_mut(side) {
+                    time::as_seconds(schema);
+                }
+            }
+            if command["params"].is_object() {
+                let (mut params, names) = shared::typed(&command["params"]);
+                if !plain_text {
+                    shared::without_plain_text(&mut params);
+                }
+                // A parameter that holds only with one object says so beside its type.
+                let id = command["id"].as_str().unwrap_or_default();
+                for (_, param, limit) in kition_office_core::ops::PARAMETER_LIMITS.iter().filter(|(command, _, _)| *command == id) {
+                    if let Some(property) =
+                        params.get_mut("properties").and_then(|properties| properties.get_mut(*param)).and_then(Value::as_object_mut)
+                    {
+                        property.insert("x-khp-limit".into(), json!(limit));
+                        let description = match property.get("description").and_then(Value::as_str) {
+                            Some(description) if !description.contains(limit) => format!("{description} ({limit})"),
+                            Some(description) => description.to_owned(),
+                            None => (*limit).to_owned(),
+                        };
+                        property.insert("description".into(), json!(description));
+                    }
+                }
+                command["params"] = params;
+                if !names.is_empty() {
+                    used.insert(command["id"].as_str().unwrap_or_default().to_owned(), names);
+                }
+            }
+            command
+        })
+        .collect();
+    (found, used)
+}
+
+/// The shared value types the listed commands' parameters name, once for the answer (`types`):
+/// each in one line of notation with its canonical example, the types it names not expanded,
+/// and of a type's variants those the kit declares it takes (`agent.values`). A parameter's
+/// `$ref` (`#/types/office.Fill`) points into it; a type's whole JSON Schema is
+/// `<prefix>_query {describe: "<type>"}`'s answer.
+fn add_types(answer: &mut KitToolOutput, kit: &KitDefinition, used: &std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
+    let mut names = std::collections::BTreeSet::new();
+    for command in answer.output["commands"].as_array().into_iter().flatten() {
+        let Some(listed) = command["id"].as_str().and_then(|id| used.get(id)) else { continue };
+        match command["params"].as_str() {
+            // A one-line row: the types the line names (a nested object's members are named
+            // without their types there).
+            Some(line) => names.extend(
+                listed
+                    .iter()
+                    .filter(|name| line.split(|c: char| !(c.is_ascii_alphanumeric() || c == '.')).any(|word| word == name.as_str()))
+                    .cloned(),
+            ),
+            None => names.extend(listed.iter().cloned()),
+        }
+    }
+    if names.is_empty() {
+        return;
+    }
+    let declared = |name: &str| kit.agent.values.iter().find(|(named, _)| *named == name).map(|(_, variants)| *variants);
+    // Every type a listed command or type line names is stated in the answer too: its own line,
+    // added until none is only named.
+    let stated = |full: bool| {
+        let mut types = shared::compact(&names, &declared, full);
+        loop {
+            let named: std::collections::BTreeSet<String> =
+                types.values().filter_map(|line| line["is"].as_str()).flat_map(shared::names_in).filter(|name| !types.contains_key(name)).collect();
+            if named.is_empty() {
+                break;
+            }
+            types.extend(shared::compact(&named, &declared, full));
+            if named.iter().all(|name| types.contains_key(name)) {
+                continue;
+            }
+            break;
+        }
+        types
+    };
+    let query = tool_name(kit, Action::Query);
+    let commands = tool_name(kit, Action::Commands);
+    // One command's answer (12,000 characters) is where an agent writes from: every type it
+    // names is stated in a full line (every member, word and alternative). A search (6,000)
+    // states in full the types its rows use most, `office.Fill` and `office.TextBody` always,
+    // and names the others in `typesMore`; when even those two do not fit, its lines are short.
+    let one = answer.output["commands"].as_array().is_some_and(|commands| commands.len() == 1);
+    let budget = if one { COMMAND_BUDGET } else { SEARCH_BUDGET };
+    // What `typesMore` says: the types named and not stated, with where each is stated in full;
+    // else how to ask for a whole schema. Only what the answer itself names counts: the command
+    // rows and the lines it states (a type named only by a line left out is not named here).
+    let rows = shared::names_in(&answer.output.to_string());
+    let more_of = |types: &Map<String, Value>| -> String {
+        let named_only: std::collections::BTreeSet<String> = types
+            .values()
+            .filter_map(|line| line["is"].as_str())
+            .flat_map(shared::names_in)
+            .chain(rows.iter().cloned())
+            .filter(|name| !types.contains_key(name))
+            .collect();
+        if named_only.is_empty() {
+            format!("whole schema: {query} {{describe: \"<type>\"}}")
+        } else if one {
+            format!("unstated: {}; describe each: {query}", named_only.into_iter().collect::<Vec<_>>().join(", "))
+        } else {
+            format!(
+                "named here, stated in full by the answer for one command ({commands} {{query: \"<command id>\"}}): {}; or describe each: {query}",
+                named_only.into_iter().collect::<Vec<_>>().join(", ")
+            )
+        }
+    };
+    let size =
+        |types: &Map<String, Value>| answer.output.to_string().len() + Value::Object(types.clone()).to_string().len() + more_of(types).len() + 32;
+    let mut types = stated(true);
+    // Past the budget the examples go first, the largest first; a line is never cut.
+    while size(&types) > budget {
+        let Some(name) = types
+            .iter()
+            .filter(|(_, line)| line.get("example").is_some())
+            .max_by_key(|(_, line)| line["example"].to_string().len())
+            .map(|(name, _)| name.clone())
+        else {
+            break;
+        };
+        if let Some(line) = types.get_mut(&name).and_then(Value::as_object_mut) {
+            line.remove("example");
+        }
+    }
+    // Then whole lines go, named in `typesMore`: the types the fewest command rows name first,
+    // the largest among equals; one command keeps the types agents write most, a search
+    // `office.Fill` and `office.TextBody`.
+    let listed: Vec<String> = answer.output["commands"].as_array().into_iter().flatten().map(Value::to_string).collect();
+    let uses = |name: &str| listed.iter().filter(|row| shared::names_in(row).contains(name)).count();
+    while size(&types) > budget {
+        let Some(name) = types
+            .iter()
+            .filter(|(name, _)| !if one { COMMAND_KEEPS.as_slice() } else { SEARCH_KEEPS.as_slice() }.contains(&name.as_str()))
+            .min_by_key(|(name, line)| (uses(name), std::cmp::Reverse(line.to_string().len())))
+            .map(|(name, _)| name.clone())
+        else {
+            break;
+        };
+        types.remove(&name);
+    }
+    if !one && size(&types) > budget {
+        // Not even `office.Fill` and `office.TextBody` in full fit: short lines, the largest that
+        // no command row names left out first.
+        types = stated(false);
+        while size(&types) > budget {
+            let Some(largest) =
+                types.iter().filter(|(name, _)| !names.contains(*name)).max_by_key(|(_, line)| line.to_string().len()).map(|(name, _)| name.clone())
+            else {
+                break;
+            };
+            types.remove(&largest);
+        }
+    }
+    let more = more_of(&types);
+    answer.output["types"] = Value::Object(types);
+    answer.output["typesMore"] = json!(more);
+}
+
+/// The types a search of `<prefix>_commands` always states in full: those agents write most.
+const SEARCH_KEEPS: [&str; 2] = ["office.Fill", "office.TextBody"];
+
+/// The types one command's answer always states in full when it names them: those agents write
+/// most, and whose hidden members were written wrong (a boolean `wrap` written as a word).
+const COMMAND_KEEPS: [&str; 10] = [
+    "office.TextBody",
+    "office.Paragraph",
+    "office.Run",
+    "office.Stroke",
+    "office.Fill",
+    "office.Frame",
+    "kdm.Color",
+    "office.Chart.Described",
+    "office.Chart.Described.Series",
+    "office.Chart.TextMarks",
+];
+
+/// The most characters one command's answer of `<prefix>_commands` holds with its types.
+const COMMAND_BUDGET: usize = 12_000;
+
+/// The most characters a search of `<prefix>_commands` answers with the types it names.
+const SEARCH_BUDGET: usize = 6_000;
 
 /// Points a search for exporting or creating files at `<prefix>_export` and `<prefix>_create`:
 /// those are tools, not commands, and commands that name files are not available to the agent.
@@ -3335,6 +4110,15 @@ fn file_tool_hint(kit: &KitDefinition, query: &str) -> Option<String> {
     None
 }
 
+/// A `size` given to `<prefix>_create` of a kit whose new documents have none
+/// (`agent.createSize: false`): refused, never passed on as a size nothing reads back.
+fn refuse_create_size(kit: &KitDefinition, input: &Value) -> Result<(), KitToolError> {
+    if kit.agent.create_size || input.get("size").is_none_or(Value::is_null) {
+        return Ok(());
+    }
+    Err(KitToolError::invalid(format!("{}'s new documents have no size of their own: leave `size` out. Nothing was created.", kit.name)))
+}
+
 /// `<prefix>_create`: a new file through the kit (KHP A41); the result lists it (A30).
 async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToolResult {
     let path = kit_path(input, kit)?;
@@ -3347,6 +4131,7 @@ async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToo
         )));
     }
     let mut options = Map::new();
+    refuse_create_size(kit, input)?;
     if let Some(size) = input.get("size").and_then(Value::as_object) {
         options.extend(size.iter().filter(|(key, _)| *key == "width" || *key == "height").map(|(key, value)| (key.clone(), value.clone())));
     }
@@ -3416,7 +4201,12 @@ fn detailed_command(command: Value) -> Value {
 /// `a|b`), with what it answers. The schema in full is one call away (`detail: true`, or the id as
 /// the query).
 fn brief_command(command: Value) -> Value {
-    let mut out = json!({ "id": command["id"], "title": command["title"], "params": signature(&command["params"]) });
+    brief_command_noting(command, &mut std::collections::HashSet::new())
+}
+
+/// [`brief_command`] with the parameter notes the answer gave already (`seen`, [`signature_noting`]).
+fn brief_command_noting(command: Value, seen: &mut std::collections::HashSet<(String, String)>) -> Value {
+    let mut out = json!({ "id": command["id"], "title": command["title"], "params": signature_noting(&command["params"], seen) });
     if let Some(description) = command["description"].as_str().filter(|text| !text.is_empty()) {
         out["description"] = Value::String(first_sentence(description, 140));
     }
@@ -3455,6 +4245,13 @@ fn first_sentence(text: &str, max: usize) -> String {
 
 /// An object schema as one line: `{name: type, optional?: type (short note)}`.
 fn signature(schema: &Value) -> String {
+    signature_noting(schema, &mut std::collections::HashSet::new())
+}
+
+/// [`signature`] that gives a parameter's note only the first time the answer shows that
+/// parameter with that note (`seen`): `onSlide?: integer (the slide the ids are on, from 1)` once
+/// for a search of twelve commands that all take it.
+fn signature_noting(schema: &Value, seen: &mut std::collections::HashSet<(String, String)>) -> String {
     let Some(properties) = schema.get("properties").and_then(Value::as_object) else {
         return "{}".to_owned();
     };
@@ -3468,7 +4265,16 @@ fn signature(schema: &Value) -> String {
         .into_iter()
         .map(|(name, property)| {
             let mut field = format!("{name}{}: {}", if required.contains(&name.as_str()) { "" } else { "?" }, type_text(property));
-            if let Some(note) = property.get("description").and_then(Value::as_str).filter(|note| note.chars().count() <= 48) {
+            // A limit of the shared drawing set (`with exactly one id`) is said beside the type.
+            if let Some(limit) = property.get("x-khp-limit").and_then(Value::as_str) {
+                field.push_str(&format!(" ({limit})"));
+                return field;
+            }
+            // A member list or a named type says its shape itself: a note restating it is left out.
+            let shaped = property.get("properties").is_some() || property.get("$ref").is_some();
+            if let Some(note) = property.get("description").and_then(Value::as_str).filter(|note| note.chars().count() <= 48 && !shaped)
+                && seen.insert((name.clone(), note.to_owned()))
+            {
                 field.push_str(&format!(" ({note})"));
             }
             field
@@ -3477,7 +4283,31 @@ fn signature(schema: &Value) -> String {
     format!("{{{}}}", fields.join(", "))
 }
 
+/// An object parameter's members in a one-line listing: their names, `?` after an optional one;
+/// their types are in the command's full form (`detail`).
+fn member_names(schema: &Value) -> String {
+    let required: Vec<&str> =
+        schema.get("required").and_then(Value::as_array).map(|keys| keys.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let mut names: Vec<&String> = schema["properties"].as_object().map(|properties| properties.keys().collect()).unwrap_or_default();
+    names.sort();
+    let names: Vec<String> = names.into_iter().map(|name| format!("{name}{}", if required.contains(&name.as_str()) { "" } else { "?" })).collect();
+    format!("{{{}}}", names.join(", "))
+}
+
 fn type_text(property: &Value) -> String {
+    if let Some(name) = property.get("$ref").and_then(Value::as_str).and_then(|text| text.strip_prefix("#/types/")) {
+        return name.to_owned();
+    }
+    if let Some(branches) = property.get("anyOf").and_then(Value::as_array) {
+        return branches
+            .iter()
+            .map(|branch| match branch.get("description").and_then(Value::as_str) {
+                Some(note @ "plain text only") => format!("{} ({note})", type_text(branch)),
+                _ => type_text(branch),
+            })
+            .collect::<Vec<_>>()
+            .join("|");
+    }
     if let Some(values) = property.get("enum").and_then(Value::as_array) {
         let names: Vec<String> = values.iter().take(10).map(|value| value.as_str().map_or_else(|| value.to_string(), str::to_owned)).collect();
         return format!("{}{}", names.join("|"), if values.len() > 10 { "|…" } else { "" });
@@ -3487,7 +4317,7 @@ fn type_text(property: &Value) -> String {
     }
     match property.get("type").and_then(Value::as_str) {
         Some("array") => format!("{}[]", property.get("items").map_or_else(|| "any".to_owned(), type_text)),
-        Some("object") if property.get("properties").is_some() => signature(property),
+        Some("object") if property.get("properties").is_some() => member_names(property),
         Some(kind) => kind.to_owned(),
         None => "any".to_owned(),
     }
@@ -3552,23 +4382,42 @@ impl Page {
 fn paged_commands(mut found: Vec<Value>, page: Page, detail: bool) -> KitToolOutput {
     found.sort_by(|a, b| a["id"].as_str().unwrap_or_default().cmp(b["id"].as_str().unwrap_or_default()));
     let total = found.len();
-    let end = page.start.saturating_add(page.limit).min(total);
+    let mut size = 0;
     let listed: Vec<Value> = found
         .into_iter()
         .skip(page.start)
         .take(page.limit)
-        .map(|command| if detail { detailed_command(command) } else { brief_command(command) })
+        .map(|command| if detail { detailed_command(command) } else { listed_row(command) })
+        .take_while(|row| {
+            let first = size == 0;
+            size += row.to_string().len();
+            first || size <= PAGE_BUDGET
+        })
         .collect();
+    let end = page.start.saturating_add(listed.len()).min(total);
     let mut output = json!({ "commands": listed, "total": total });
     let summary = if page.start >= total {
         format!("No commands after the first {total}.")
     } else if end < total {
         output["next"] = json!(end.to_string());
-        format!("Commands {}–{end} of {total}, by id; pass `cursor: \"{end}\"` for the next page.", page.start + 1)
+        format!("Commands {}–{end} of {total}, by id; {} more: pass `cursor: \"{end}\"` for the next page.", page.start + 1, total - end)
     } else {
         format!("Commands {}–{end} of {total}, by id.", page.start + 1)
     };
     KitToolOutput::new(summary, output)
+}
+
+/// A command as the whole listing (no query) gives it: its id, title and one-line parameters; a
+/// search or the command's id as the query says more.
+fn listed_row(command: Value) -> Value {
+    let brief = brief_command(command);
+    let mut row = json!({ "id": brief["id"], "title": brief["title"], "params": brief["params"] });
+    for flag in ["enabled", "dependsOn"] {
+        if let Some(value) = brief.get(flag) {
+            row[flag] = value.clone();
+        }
+    }
+    row
 }
 
 /// The commands that matched, at most [`MAX_COMMANDS`] of them, as the tool answers them.
@@ -3581,12 +4430,26 @@ fn listed_commands(query: &str, found: Vec<Value>) -> KitToolOutput {
 /// with `detail`; a command whose id is the query is always in full.
 fn listed_commands_with(query: &str, found: Vec<Value>, detail: bool) -> KitToolOutput {
     let wanted = query.trim();
-    let shown = |command: Value| if detail || command["id"] == wanted { detailed_command(command) } else { brief_command(command) };
+    // A command's id as the query answers that command alone, in full.
+    if let Some(command) = found.iter().find(|command| command["id"] == wanted && command["closest"] != true).cloned() {
+        return KitToolOutput::new(format!("`{wanted}`, in full."), json!({ "commands": [detailed_command(command)], "total": 1 }));
+    }
+    let mut seen = std::collections::HashSet::new();
+    let mut shown = |command: Value| if detail { detailed_command(command) } else { brief_command_noting(command, &mut seen) };
     if found.first().is_some_and(|command| command["closest"] == true) {
-        let listed: Vec<Value> = found.into_iter().take(MAX_COMMANDS).map(shown).collect();
+        // Marked as not matching (KHP A49): the answer and each command it lists.
+        let listed: Vec<Value> = found
+            .into_iter()
+            .take(MAX_COMMANDS)
+            .map(|command| {
+                let mut row = shown(command);
+                row["closest"] = Value::Bool(true);
+                row
+            })
+            .collect();
         return KitToolOutput::new(
             format!("No command matches `{query}`; these are the closest by spelling. Try other words, for example what the command does."),
-            json!({ "commands": listed, "total": 0 }),
+            json!({ "commands": listed, "total": 0, "closest": true }),
         );
     }
     let total = found.len();
@@ -3689,6 +4552,10 @@ async fn run_in_editor(
     if draft {
         args["draft"] = Value::Bool(true);
     }
+    if let Some(system) = current_system() {
+        args["origin"] = json!("system");
+        args["originLabel"] = json!(system.label());
+    }
     let mut answer = kits.bridge().call(document, "run", args).await.map_err(|failure| {
         let mut err = live_run_failure(kit, editor.len(), failure);
         err.index = err.index.and_then(|index| positions.get(index).copied());
@@ -3719,6 +4586,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         .and_then(Value::as_array)
         .filter(|steps| !steps.is_empty())
         .ok_or_else(|| KitToolError::invalid("`steps` must be a non-empty array"))?;
+    refuse_export_path(kits, kit, steps)?;
     refuse_export_command(kit, steps)?;
     let steps = &in_agent_scope(steps);
     let save = input.get("save").and_then(Value::as_bool) != Some(false);
@@ -3728,6 +4596,20 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     if let Some(document) = live(kits, kit, &path).await {
         // An editor that runs each step in an editor state of the agent's own takes the run's
         // call context, planned as headless (C3b); another refuses it, never ignores it.
+        refuse_names_in_editor(kit, &document, steps, &path)?;
+        if context::any_path(steps) {
+            let given: Vec<context::Planned> = steps
+                .iter()
+                .map(|step| context::Planned {
+                    command: step["command"].as_str().unwrap_or_default().to_owned(),
+                    params: step["params"].as_object().cloned().unwrap_or_default(),
+                    set: None,
+                    go: None,
+                    name: None,
+                })
+                .collect();
+            refuse_files(kits, &live_acts(kits, &document).await?, &given)?;
+        }
         let steps = if document.can("context") {
             &live_steps(kits, kit, &document, steps, target.as_ref()).await?
         } else {
@@ -3736,7 +4618,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         if let (Some(command), Some(request)) = (kit.agent.render, &shown) {
             checked_render_params(kit, command, request, target_part(kit, request), live_render_view(kits, &document, command)).await?;
         }
-        // An editor that keeps a replica says what the run changed, as headless (C3b).
+        // An editor that keeps a KDM state says what the run changed, as headless (C3b).
         let receipt =
             if document.can("changes") { Some(receipts::before(kits, kit.name, receipts::Source::Editor(&document), wanted).await) } else { None };
         let mut answer = run_in_editor(kits, kit, &document, steps, save, false).await?;
@@ -3784,27 +4666,56 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         checked_render_params(kit, command, request, target_part(kit, request), render_view(kits, &view, command)).await?;
     }
     // Whether the document held unsaved edits before the call: a failed run puts it back as it
-    // was (KHP A53), by reopening the file when it had none, else by undoing the run's steps.
+    // was (KHP A53) by undoing the run's steps; one that had none and is not clean after that is
+    // reopened from its file.
     let was_dirty = view.dirty;
     // The kit's selection and current part before the call, put back after it.
     let saved = context::save(kits, view.kit_id, &view.document_id).await?;
-    let acts = if context::any_on(steps) {
-        context::acts_by_id(&kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), None).await?)
+    let acts = if context::any_on(steps) || context::any_path(steps) {
+        context::with_id_forms(
+            context::acts_by_id(&kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), None).await?),
+            kits.described(view.kit_id).as_ref(),
+        )
     } else {
         Default::default()
     };
-    let planned = context::plan(steps, target.as_ref(), &acts, saved.hooks(), kit.agent.parts)?;
+    let planned = context::plan_for(kit, steps, target.as_ref(), &acts, saved.hooks())?;
+    refuse_files(kits, &acts, &planned)?;
     // What the receipt compares against: the version and the diagnostics before the first step.
     let receipt = receipts::before(kits, kit.name, receipts::Source::Kit { kit_id: view.kit_id, document_id: &view.document_id }, wanted).await;
     let mut done = Vec::new();
+    let mut bound = context::Bound::default();
     for (index, step) in planned.iter().enumerate() {
+        let step = &match bound.resolve(index, step) {
+            Ok(step) => step,
+            Err(failure) => return Err(rolled_back(kits, &path, &view, was_dirty, done, &saved, failure).await),
+        };
         if let Err(failure) = prepare(kits, &view, step, &path).await {
             let failure = failure.at(Some(index)).context(&format!("step {index} (`{}`): ", step.command));
             return Err(rolled_back(kits, &path, &view, was_dirty, done, &saved, failure).await);
         }
-        match kits.execute(Caller::Agent, view.kit_id, &view.document_id, &step.command, step.params.clone()).await {
+        let since = named_version(kits, view.kit_id, &view.document_id, step).await;
+        let executed = match current_system() {
+            // The host's own write: on the host connection, as the app the label names.
+            Some(system) => {
+                kits.execute_as(
+                    Caller::User,
+                    Origin::System,
+                    Some(system.label()),
+                    view.kit_id,
+                    &view.document_id,
+                    &step.command,
+                    step.params.clone(),
+                )
+                .await
+            }
+            None => kits.execute(Caller::Agent, view.kit_id, &view.document_id, &step.command, step.params.clone()).await,
+        };
+        match executed {
             Ok(executed) => {
-                done.push(step_entry(&step.command, executed.changed, executed.result));
+                let created = named_created(kits, view.kit_id, &view.document_id, step, executed.result.as_ref(), since.as_deref()).await;
+                bound.bind(index, step, executed.result.as_ref(), created);
+                done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step, &bound));
                 let Some(document) = executed.document else { return Ok(closed_run(&path, done, planned.len(), false)) };
                 view = document;
             }
@@ -3816,7 +4727,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
                 if !matches!(failure.code, ErrorCode::UnknownCommand | ErrorCode::NotAllowed | ErrorCode::Unavailable) {
                     failure.code = ErrorCode::COMMAND_FAILED;
                 }
-                let failure = failure.context(&format!("step {index} (`{}`) failed: ", step.command)).at(Some(index));
+                let failure = step_failed(index, &step.command, failure);
                 return Err(rolled_back(kits, &path, &view, was_dirty, done, &saved, failure).await);
             }
         }
@@ -3836,6 +4747,9 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     }
     let saved = if save { "saved" } else { "not saved" };
     let mut answer = json!({ "completed": done, "saved": save, "document": document_summary_json(&view) });
+    if !save && view.dirty {
+        answer["note"] = json!(UNSAVED_NOTE);
+    }
     receipts::add(kits, kit.name, receipts::Source::Kit { kit_id: view.kit_id, document_id: &view.document_id }, receipt, wanted, &mut answer).await;
     let mut summary = format!("Ran {} commands on `{path}` ({saved}): {}{unrestored}{}", done.len(), view.summary, receipts::summary(&answer));
     // The after-picture: the kit's render command draws the run's `view` (the whole document
@@ -3885,6 +4799,137 @@ fn closed_run(path: &str, completed: Vec<Value>, planned: usize, draft: bool) ->
     KitToolOutput::new(format!("Closed `{path}`; {remaining} remaining commands were not run."), output)
 }
 
+/// Refuses a run whose step gives a file parameter (`x-khp-file`, KHP A29) a path that leaves the
+/// workspace (`..`, an absolute path elsewhere, a symbolic link out), has a hidden segment, or has
+/// an extension the parameter does not accept: `not-allowed` at the step, before anything runs,
+/// the same whether the file exists or not.
+fn refuse_files(
+    kits: &KitManager,
+    acts: &std::collections::HashMap<String, context::Acts>,
+    planned: &[context::Planned],
+) -> Result<(), KitToolError> {
+    for (index, step) in planned.iter().enumerate() {
+        let Some(declared) = acts.get(&step.command) else { continue };
+        for (name, path, accept) in declared.files(&step.params) {
+            let refused = |why: String| {
+                KitToolError::new(ErrorCode::NotAllowed, format!("step {index} (`{}`): `{name}` is `{path}`: {why}. Nothing was run.", step.command))
+                    .at(Some(index))
+            };
+            match kits.resolve(&path) {
+                Ok(_) => {}
+                Err(KitError::NotAllowed(why)) => {
+                    return Err(refused(format!(
+                        "{why}; give a path inside the workspace, relative to it, not through `..`, a symbolic link or a hidden folder"
+                    )));
+                }
+                Err(error) => return Err(KitToolError::invalid(format!("step {index} (`{}`): `{name}`: {error}", step.command)).at(Some(index))),
+            }
+            let extension = path.rsplit('/').next().and_then(|file| file.rsplit_once('.')).map(|(_, extension)| extension.to_ascii_lowercase());
+            if !accept.is_empty() && !extension.as_ref().is_some_and(|extension| accept.contains(extension)) {
+                let taken: Vec<String> = accept.iter().map(|extension| format!(".{extension}")).collect();
+                return Err(refused(format!("it takes {} files", taken.join(", "))));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What an agent uses instead of `command`, when the kit declares `command` a person's, the
+/// editor's (`agent.editorOnly`).
+pub(crate) fn editor_only(kit: &KitDefinition, command: &str) -> Option<&'static str> {
+    kition_kit::schema::editor_only_text(kit.agent.editor_only.iter().copied(), command)
+}
+
+/// The parameters of `command` the kit keeps for a person (`agent.editorOnly` keys
+/// `<command>#<parameter>`), each with what an agent uses instead.
+pub(crate) fn editor_only_params<'a>(kit: &'a KitDefinition, command: &str) -> Vec<(&'a str, &'a str)> {
+    kit.agent
+        .editor_only
+        .iter()
+        .filter_map(|(key, instead)| {
+            let (owner, param) = key.split_once('#')?;
+            (owner == command && param != "*").then_some((param, (*instead)?))
+        })
+        .collect()
+}
+
+/// The one written form of `command` the kit declares for the refusal of a member an agent is not
+/// offered (`agent.editorOnly` `<command>#*`, `kition_kit::schema::form_key`).
+pub(crate) fn written_form(kit: &KitDefinition, command: &str) -> Option<&'static str> {
+    editor_only(kit, &kition_kit::schema::form_key(command))
+}
+
+/// Refuses a run step or a batch `command` operation that names a command the kit keeps for a
+/// person (`agent.editorOnly`): `unknown-command` at the step, saying what an agent uses
+/// instead, before anything runs. The kit and Kition's tools still run the command themselves.
+fn refuse_editor_only(kit: &KitDefinition, action: Action, input: &Value) -> Result<(), KitToolError> {
+    if kit.agent.editor_only.is_empty() {
+        return Ok(());
+    }
+    let named: Vec<&str> = match action {
+        Action::Run => input["steps"].as_array().into_iter().flatten().map(|step| step["command"].as_str().unwrap_or_default()).collect(),
+        Action::Batch => input["ops"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|op| if op["op"] == "command" { op["id"].as_str().unwrap_or_default() } else { "" })
+            .collect(),
+        _ => return Ok(()),
+    };
+    let params: Vec<Option<&Value>> = match action {
+        Action::Run => input["steps"].as_array().into_iter().flatten().map(|step| step.get("params")).collect(),
+        _ => input["ops"].as_array().into_iter().flatten().map(|op| op.get("params")).collect(),
+    };
+    for (index, command) in named.iter().enumerate() {
+        // A parameter the kit keeps for a person: refused, naming what an agent gives instead.
+        for (param, instead) in editor_only_params(kit, command) {
+            if params.get(index).copied().flatten().and_then(|params| params.get(param)).is_some() {
+                let what = if action == Action::Run { "step" } else { "op" };
+                return Err(KitToolError::invalid(format!(
+                    "{what} {index}: `{param}` of `{command}` is the editor's, not an agent's parameter: use {instead}. Nothing was run."
+                ))
+                .at(Some(index)));
+            }
+        }
+        if let Some(instead) = editor_only(kit, command) {
+            let what = if action == Action::Run { "step" } else { "op" };
+            return Err(KitToolError::new(
+                ErrorCode::UnknownCommand,
+                format!("{what} {index}: `{command}` is the editor's, not an agent's command: use {instead}. Nothing was run."),
+            )
+            .at(Some(index)));
+        }
+    }
+    Ok(())
+}
+
+/// The capability of an editor whose `ai/run` honours a step's `as` and a later step's `$name` as
+/// the headless run does (Kit UI protocol, `@kition/sdk/editor`).
+const STEP_NAMES: &str = "step-names";
+
+/// A run that names its steps (`as`) on a document open in its editor: the steps' names are checked
+/// as on the headless path, and the editor that lists `step-names` puts each named step's id into
+/// the later steps itself. Another editor runs every step in one request, so the server cannot put
+/// an earlier step's id into a later one: refused, never run with `$name` left in. So is a Motion
+/// run that also has a step the server runs natively, which the editor never sees.
+fn refuse_names_in_editor(kit: &KitDefinition, document: &LiveDocument, steps: &[Value], path: &str) -> Result<(), KitToolError> {
+    context::step_names(steps)?;
+    if !context::names_steps(steps) {
+        return Ok(());
+    }
+    let native = kit.id == "kit.motion" && steps.iter().any(|step| media::native(step["command"].as_str().unwrap_or_default()));
+    if document.can(STEP_NAMES) && !native {
+        return Ok(());
+    }
+    let editor = short(kit);
+    Err(KitToolError::new(
+        ErrorCode::Unsupported,
+        format!(
+            "a step's `as` (and `$name` in a later step) cannot be honoured while `{path}` is open in its {editor} editor: the editor runs all steps at once. Nothing was run. Run the steps that create objects first and use the ids their answer gives in the next call."
+        ),
+    ))
+}
+
 /// The steps of a run in an editor that takes a call context (capability `context`, C3b), planned
 /// as on the headless path ([`context::plan`]): `on` written into the command's targets or made
 /// the selection, the part from `at.part` or the run's `target`, the time from `at.time`. Each goes
@@ -3898,14 +4943,22 @@ async fn live_steps(
     steps: &[Value],
     target: Option<&Value>,
 ) -> Result<Vec<Value>, KitToolError> {
-    let acts = if context::any_on(steps) { live_acts(kits, document).await? } else { Default::default() };
-    let planned = context::plan(steps, target, &acts, true, kit.agent.parts)?;
+    let acts = if context::any_on(steps) {
+        context::with_id_forms(live_acts(kits, document).await?, kits.described(kit.id).as_ref())
+    } else {
+        Default::default()
+    };
+    let planned = context::plan_for(kit, steps, target, &acts, true)?;
     Ok(planned
         .into_iter()
         .map(|step| {
             let mut sent = json!({ "command": step.command, "params": step.params });
             if let Some(set) = step.set {
                 sent["context"] = Value::Object(set);
+            }
+            // The editor that names steps (`step-names`) binds the name itself.
+            if let Some(name) = step.name {
+                sent["as"] = Value::String(name);
             }
             sent
         })
@@ -4064,24 +5117,42 @@ async fn rolled_back(
     }
 }
 
-/// Puts the headless document of a failed run back as it was before the call: a document that
-/// had no unsaved edits is closed without saving and opened again from its file; one that had is
-/// taken back by undoing each step that changed it, in the agent's undo scope. Answers the
-/// document as it now is.
+/// Puts the headless document of a failed run back as it was before the call by undoing each
+/// step that changed it, in the agent's undo scope, so the undo history of earlier calls stays
+/// (KHP A53: the session's document is as it was). A document that had no unsaved edits and is
+/// not clean after the undo (or cannot be undone) is closed without saving and opened again from
+/// its file, which loses its undo history but never its file. Answers the document as it now is.
 async fn restore(kits: &KitManager, path: &str, view: &DocumentView, was_dirty: bool, done: &[Value]) -> Result<DocumentView, String> {
     let now = kits.document(Caller::Agent, view.kit_id, &view.document_id).await.map_err(|error| error.to_string())?;
     let changed = done.iter().filter(|step| step.get("changed") != Some(&Value::Bool(false))).count();
-    if !was_dirty {
-        if !now.dirty && changed == 0 {
-            return Ok(now);
-        }
-        kits.close(view.kit_id, &view.document_id, true).await.map_err(|error| error.to_string())?;
-        return kits.open(Caller::Agent, path).await.map_err(|error| error.to_string());
+    if !was_dirty && !now.dirty && changed == 0 {
+        return Ok(now);
     }
+    // A host's system steps are in no undo history: a document that was clean is read again from
+    // its file; one with unsaved edits keeps the steps (undoing the agents' scope would take
+    // another's edit).
+    let undone = if current_system().is_some() {
+        Err("a system write is in no undo history".to_owned())
+    } else {
+        undo_steps(kits, view, now, done, changed).await
+    };
+    if was_dirty {
+        return undone;
+    }
+    match undone {
+        Ok(now) if !now.dirty => Ok(now),
+        _ => {
+            kits.close(view.kit_id, &view.document_id, true).await.map_err(|error| error.to_string())?;
+            kits.open(Caller::Agent, path).await.map_err(|error| error.to_string())
+        }
+    }
+}
+
+/// Undoes the `changed` steps of `done` that changed the document, in the agent's undo scope.
+async fn undo_steps(kits: &KitManager, view: &DocumentView, mut now: DocumentView, done: &[Value], changed: usize) -> Result<DocumentView, String> {
     if done.iter().any(|step| matches!(step["command"].as_str(), Some("edit.undo" | "edit.redo"))) {
         return Err("the steps undid or redid edits themselves".into());
     }
-    let mut now = now;
     for _ in 0..changed {
         let mut params = Map::new();
         params.insert("scope".into(), Value::String("agent".into()));
@@ -4130,9 +5201,84 @@ fn lean_params(params: &Value) -> Value {
     schema
 }
 
+/// What a call with `save: false` that left edits in the open document says: they are not lost,
+/// and they are not kept out of the file either.
+pub(crate) const UNSAVED_NOTE: &str = "Not saved: the changes stay in the open document, and the next call that saves (any run or batch without `save: false`) writes them to the file with its own. To drop them, undo them (`edit.undo`).";
+
+/// A kit's refusal of step `index` (`command`) as one statement: `step 2 (`x`) failed: …`, or
+/// for a refusal of its parameters `step 2 (`x`) has invalid parameters: …` without the prefixes
+/// each layer adds (the protocol's `invalid command parameters: `, the engine's `invalid parameters
+/// for `x`: `), ending in a full stop so what the run did next reads as its own sentence.
+fn step_failed(index: usize, command: &str, mut failure: KitToolError) -> KitToolError {
+    let own = format!("invalid parameters for `{command}`: ");
+    let mut message = failure.message.trim();
+    let mut parameters = false;
+    for prefix in ["invalid command parameters: ", own.as_str(), "invalid: "] {
+        if let Some(rest) = message.strip_prefix(prefix) {
+            message = rest.trim_start();
+            parameters = true;
+        }
+    }
+    let stop = if message.ends_with(['.', '!', '?']) { "" } else { "." };
+    failure.message = if parameters {
+        format!("step {index} (`{command}`) has invalid parameters: {message}{stop}")
+    } else {
+        format!("step {index} (`{command}`) failed: {message}{stop}")
+    };
+    failure.at(Some(index))
+}
+
+/// The document's version before a named step (`as`) runs, for the objects it creates when its
+/// result names none ([`named_created`]); `None` for a step without a name.
+async fn named_version(kits: &KitManager, kit_id: &str, document_id: &str, step: &context::Planned) -> Option<String> {
+    step.name.as_ref()?;
+    let answer = kits.model(Caller::Agent, kit_id, document_id, "model.version", Map::new()).await.ok()?;
+    answer["version"].as_str().map(str::to_owned)
+}
+
+/// The top-level objects a named step created (`model.changes` since `since`), read only when its
+/// result names no id (`id`, or one of `ids`): `None` otherwise, or when the kit cannot say.
+async fn named_created(
+    kits: &KitManager,
+    kit_id: &str,
+    document_id: &str,
+    step: &context::Planned,
+    result: Option<&Value>,
+    since: Option<&str>,
+) -> Option<Vec<Value>> {
+    step.name.as_ref()?;
+    if result.is_some_and(|result| result.get("id").is_some_and(|id| !id.is_null()) || result["ids"].as_array().is_some_and(|ids| ids.len() == 1)) {
+        return None;
+    }
+    let params = Map::from_iter([("since".to_owned(), json!(since?))]);
+    let answer = kits.model(Caller::Agent, kit_id, document_id, "model.changes", params).await.ok()?;
+    let created = answer["changes"]["created"].as_array()?;
+    let ids: std::collections::BTreeSet<&str> = created.iter().filter_map(|item| item["id"].as_str()).collect();
+    Some(
+        created
+            .iter()
+            .filter(|item| item["at"]["parent"].as_str().is_none_or(|parent| !ids.contains(parent)))
+            .filter_map(|item| item.get("id").cloned())
+            .collect(),
+    )
+}
+
+/// A step's entry with the name it was given (`as`), when it has one, and the id that name stands
+/// for (`id`), when it stands for one object.
+fn named_entry(mut entry: Value, step: &context::Planned, bound: &context::Bound) -> Value {
+    if let Some(name) = &step.name {
+        entry["as"] = json!(name);
+        if let Some(id) = bound.id(name) {
+            entry["id"] = id.clone();
+        }
+    }
+    entry
+}
+
 /// One step of a `<prefix>_run` answer: its command, `changed: false` only when it changed nothing,
 /// and its `result` only when it answered one. A step that changed the document and answered
-/// nothing (most formatting) is `{command}`.
+/// nothing (most formatting) is `{command}`; a named step's entry adds `as` and, when the name
+/// stands for one object, its `id` ([`named_entry`]).
 fn step_entry(command: &str, changed: bool, result: Option<Value>) -> Value {
     let mut entry = json!({ "command": command });
     if !changed {
@@ -4194,7 +5340,14 @@ fn lean_completed(answer: &mut Value) {
         for step in steps.iter_mut() {
             let command = step["command"].as_str().unwrap_or_default().to_owned();
             let changed = step["changed"].as_bool() != Some(false);
-            *step = step_entry(&command, changed, step.get("result").cloned());
+            let mut entry = step_entry(&command, changed, step.get("result").cloned());
+            // A named step's name and the id it stands for, as the editor answered them.
+            for key in ["as", "id"] {
+                if let Some(value) = step.get(key).filter(|value| !value.is_null()) {
+                    entry[key] = value.clone();
+                }
+            }
+            *step = entry;
         }
     }
 }
@@ -4202,6 +5355,626 @@ fn lean_completed(answer: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Exercise the defaults using the same drawing commands as Slide, without its declarations
+    /// of object-only text, colour variants and typed part ids.
+    fn slide_with_defaults() -> &'static KitDefinition {
+        let manifest = json!({
+            "id": "kit.slide", "name": "Slide", "agent": {"prefix": "slide"},
+            "formats": [{"id": "slide", "extensions": ["kslide"], "role": "edit"}]
+        });
+        KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    /// The Slide kit's catalogue (`tests/fixtures/catalogues/slide.json`) as the commands tool reads
+    /// a kit's command list, with the shared values typed.
+    fn slide_catalogue(slide: &KitDefinition) -> (Vec<Value>, std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogues/slide.json");
+        let catalogue: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        let found = catalogue["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|command| {
+                let mut entry = command.clone();
+                entry["enabled"] = json!(true);
+                entry["mutates"] = json!(true);
+                entry["closest"] = json!(false);
+                entry
+            })
+            .collect();
+        with_shared_types(found, slide)
+    }
+
+    /// What a search answers stays small enough to read on every later request: 12 commands in the
+    /// one-line notation with the types they name, in one line each, at most 6,000 characters;
+    /// a command's id as the query (with `detail`) that command alone, its types one level deep,
+    /// at most 12,000. A type is never a JSON Schema here, and nested types are named, not expanded.
+    #[test]
+    fn a_command_search_and_a_command_in_full_stay_within_their_budgets() {
+        crate::definitions::fixture_kits();
+        check_drawing_budget(slide_with_defaults());
+        check_drawing_budget(kit("kit.slide"));
+    }
+
+    fn check_drawing_budget(slide: &KitDefinition) {
+        let (found, used) = slide_catalogue(slide);
+        let drawing = [
+            "drawing.insert",
+            "drawing.describe",
+            "drawing.delete",
+            "drawing.transform",
+            "drawing.format",
+            "drawing.text",
+            "drawing.arrange",
+            "drawing.reconnect",
+            "drawing.connect",
+            "drawing.group",
+            "drawing.ungroup",
+            "drawing.chart",
+        ];
+        let searched: Vec<Value> = drawing.iter().filter_map(|id| found.iter().find(|command| command["id"] == *id).cloned()).collect();
+        assert_eq!(searched.len(), 12);
+        let mut brief = listed_commands_with("drawing", searched, false);
+        add_types(&mut brief, slide, &used);
+        let size = brief.output.to_string().len();
+        let parts: Vec<String> = brief.output["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|command| format!("{} {}", command["id"], command.to_string().len()))
+            .chain(brief.output["types"].as_object().into_iter().flatten().map(|(name, line)| format!("{name} {}", line.to_string().len())))
+            .collect();
+        assert!(size <= 6_000, "a search of 12 commands answers {size} characters ({}): {}", parts.join(", "), brief.output);
+        let line = brief.output["commands"][0]["params"].as_str().unwrap_or_default();
+        if slide.agent.values.is_empty() {
+            assert!(line.contains("fill?: office.Fill") && line.contains("text?: office.TextBody|string (plain text only)"), "{line}");
+        } else {
+            assert!(line.contains("fill?: office.Fill") && line.contains("text?: office.TextBody,") && !line.contains("plain text only"), "{line}");
+        }
+        let types = brief.output["types"].as_object().cloned().unwrap_or_default();
+        let more = brief.output["typesMore"].as_str().unwrap_or_default();
+        assert!(
+            types.contains_key("office.Fill")
+                && types.contains_key("office.TextBody")
+                && (types.contains_key("kdm.Color") || more.contains("kdm.Color")),
+            "the types the lines name, and those their lines name, stated or named in `typesMore`: {types:?}"
+        );
+        assert!(types.values().all(|entry| entry["is"].is_string() && entry.get("anyOf").is_none()), "{types:?}");
+        assert!(!types.contains_key("office.Run.Marks"), "a type no line names is not listed: {types:?}");
+        assert!(brief.output["typesMore"].as_str().is_some_and(|more| more.contains("slide_query")), "{}", brief.output);
+
+        let mut full = listed_commands_with("drawing.insert", found, true);
+        add_types(&mut full, slide, &used);
+        let size = full.output.to_string().len();
+        assert_eq!(full.output["commands"].as_array().map(Vec::len), Some(1), "the command alone");
+        assert!(size <= 12_000, "drawing.insert in full answers {size} characters");
+        assert_eq!(full.output["commands"][0]["params"]["properties"]["fill"]["$ref"], "#/types/office.Fill");
+        let types = full.output["types"].as_object().cloned().unwrap_or_default();
+        assert!(
+            types.contains_key("office.Paragraph") && types.contains_key("office.Run"),
+            "one command's answer lists the paragraph and run one level deeper: {:?}",
+            types.keys().collect::<Vec<_>>()
+        );
+        assert!(
+            brief.output["typesMore"].as_str().is_some_and(|more| more.contains("office.Paragraph"))
+                || brief.output["types"].get("office.Paragraph").is_some(),
+            "{}",
+            brief.output
+        );
+    }
+
+    /// Every shared type an answer of `<prefix>_commands` names, in a command row or in a type
+    /// line, is stated in that answer (its line under `types`) or named in `typesMore`, for one
+    /// `drawing.*` command and for a search alike, within the budgets.
+    #[test]
+    fn every_type_an_answer_names_is_stated_or_named_in_types_more() {
+        crate::definitions::fixture_kits();
+        let slide = kit("kit.slide");
+        let (found, used) = slide_catalogue(slide);
+        let mut queries: Vec<String> =
+            found.iter().filter_map(|command| command["id"].as_str()).filter(|id| id.starts_with("drawing.")).map(str::to_owned).collect();
+        queries.extend(["chart", "table", "text"].map(str::to_owned));
+        for query in queries {
+            let mut answer = listed_commands_with(&query, found.clone(), false);
+            add_types(&mut answer, slide, &used);
+            let types = answer.output["types"].as_object().cloned().unwrap_or_default();
+            let more = answer.output["typesMore"].as_str().unwrap_or_default().to_owned();
+            let unstated: Vec<String> = shared::names_in(&answer.output.to_string())
+                .into_iter()
+                .filter(|name| !types.contains_key(name) && !more.contains(name.as_str()))
+                .collect();
+            assert!(unstated.is_empty(), "{query}: named and not stated: {unstated:?}");
+            let one = answer.output["commands"].as_array().is_some_and(|commands| commands.len() == 1);
+            let size = answer.output.to_string().len();
+            assert!(size <= if one { COMMAND_BUDGET } else { SEARCH_BUDGET }, "{query}: {size} characters");
+        }
+        // A line spacing's every form is said where it is named, with what its number counts.
+        let mut answer = listed_commands_with("drawing.text", found.clone(), false);
+        add_types(&mut answer, slide, &used);
+        let spacing = answer.output["types"]["office.Paragraph.Spacing"]["is"].as_str().unwrap_or_default().to_owned();
+        assert!(spacing.contains("points") && spacing.contains("atLeast") && spacing.contains("Lines"), "{spacing}");
+    }
+
+    /// A chart's `text` is listed for writing as `office.Chart.TextMarks`, the four marks the
+    /// operation takes, in `drawing.insert`'s `chart` and in `drawing.chart` alike, never as the
+    /// stored `office.Chart.Text` (every run mark).
+    #[test]
+    fn a_charts_text_is_listed_with_the_four_marks_the_operation_takes() {
+        crate::definitions::fixture_kits();
+        let slide = kit("kit.slide");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogues/slide.json");
+        let catalogue: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        let mut commands: Vec<Value> = catalogue["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|command| command["id"] == "drawing.insert" || command["id"] == "drawing.chart")
+            .cloned()
+            .collect();
+        assert_eq!(commands.len(), 2);
+        // As Slide declares them: the chart's members, its `text` among them, and `drawing.chart`'s
+        // `text`, each named `office.Chart.TextMarks` by `x-khp-type`.
+        for command in &mut commands {
+            command["enabled"] = json!(true);
+            command["mutates"] = json!(true);
+            command["closest"] = json!(false);
+            if command["id"] == "drawing.insert" {
+                command["params"]["properties"]["chart"] = json!({ "type": "object", "properties": { "kind": { "type": "string" }, "title": { "type": "string" }, "text": { "description": "all of its text", "x-khp-type": "office.Chart.TextMarks" } } });
+            } else {
+                command["params"]["properties"]["text"] = json!({ "description": "all of its text", "x-khp-type": "office.Chart.TextMarks" });
+            }
+        }
+        let (found, used) = with_shared_types(commands, slide);
+        let operation: std::collections::BTreeSet<&str> = kition_office_core::chart::CHART_TEXT_MEMBERS.into_iter().collect();
+        for (id, at) in [("drawing.insert", "/params/properties/chart/properties/text"), ("drawing.chart", "/params/properties/text")] {
+            let command = found.iter().find(|command| command["id"] == id).cloned().unwrap_or_default();
+            let mut answer = listed_commands_with(id, found.clone(), true);
+            add_types(&mut answer, slide, &used);
+            // The member typed in place, or the chart typed whole and its line naming the type.
+            let in_place = command.pointer(at).and_then(|text| text.get("$ref")) == Some(&json!("#/types/office.Chart.TextMarks"));
+            let chart_line = answer.output["types"]["office.Chart.Described"]["is"].as_str().unwrap_or_default().to_owned();
+            assert!(in_place || chart_line.contains("text?: office.Chart.TextMarks"), "{id}: {command} {chart_line}");
+            let line = answer.output["types"]["office.Chart.TextMarks"]["is"].as_str().unwrap_or_default().to_owned();
+            let listed: std::collections::BTreeSet<&str> =
+                line.trim_matches(|c| c == '{' || c == '}').split(", ").filter_map(|member| member.split('?').next()).collect();
+            assert_eq!(listed, operation, "{id}: {line}");
+        }
+        // A chart listed whole (`drawing.insert`'s `chart` as `office.Chart`) names the same type.
+        let mut whole = std::collections::BTreeSet::new();
+        whole.insert("office.Chart.Described".to_owned());
+        let lines = shared::compact(&whole, &|_| None, true);
+        let chart = lines["office.Chart.Described"]["is"].as_str().unwrap_or_default();
+        assert!(chart.contains("text?: office.Chart.TextMarks"), "{chart}");
+    }
+
+    /// A chart listed for writing (`drawing.insert`'s `chart`, `drawing.chart`) is the written
+    /// chart, `office.Chart.Described`: every member its lines list is one the operation takes, and
+    /// the stored chart's further members (`titleFormat`, `chartArea`, `view3D`, `kept`) and the
+    /// types they reach are not listed.
+    #[test]
+    fn a_chart_is_listed_for_writing_in_the_members_the_operation_takes() {
+        use kition_office_core::chart::{AXIS_MEMBERS, CHART_MEMBERS, SERIES_MEMBERS};
+        crate::definitions::fixture_kits();
+        let slide = kit("kit.slide");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogues/slide.json");
+        let catalogue: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        let commands: Vec<Value> = catalogue["commands"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|command| command["id"] == "drawing.insert" || command["id"] == "drawing.chart")
+            .map(|command| {
+                let mut command = command.clone();
+                command["enabled"] = json!(true);
+                command["mutates"] = json!(true);
+                command["closest"] = json!(false);
+                // As Slide declares them now: the chart's members by name, untyped.
+                if command["id"] == "drawing.chart" {
+                    command["params"]["properties"]["axes"] = json!({ "type": "array", "description": "the axes by id" });
+                } else {
+                    let members: serde_json::Map<String, Value> =
+                        ["kind", "grouping", "title", "categories", "series", "legend", "labels", "axes", "text"]
+                            .into_iter()
+                            .map(|member| (member.to_owned(), json!({})))
+                            .collect();
+                    command["params"]["properties"]["chart"] = json!({ "type": "object", "properties": members });
+                }
+                command
+            })
+            .collect();
+        let (found, used) = with_shared_types(commands, slide);
+        // The top-level member names of a line of notation (`{a?: T, b: {c: U}}` → a, b).
+        let members = |line: &str| -> std::collections::BTreeSet<String> {
+            let inner = line.trim().strip_prefix('{').and_then(|rest| rest.strip_suffix('}')).unwrap_or_default();
+            let (mut depth, mut start, mut names) = (0i32, 0usize, std::collections::BTreeSet::new());
+            for (at, c) in inner.char_indices().chain(std::iter::once((inner.len(), ','))) {
+                match c {
+                    '{' | '[' | '(' => depth += 1,
+                    '}' | ']' | ')' => depth -= 1,
+                    ',' if depth == 0 => {
+                        let name = inner[start..at].trim().split([':', '?']).next().unwrap_or_default().to_owned();
+                        if !name.is_empty() {
+                            names.insert(name);
+                        }
+                        start = at + 1;
+                    }
+                    _ => {}
+                }
+            }
+            names
+        };
+        let set = |list: &[&str]| list.iter().map(|name| (*name).to_owned()).collect::<std::collections::BTreeSet<String>>();
+        for id in ["drawing.insert", "drawing.chart"] {
+            let mut answer = listed_commands_with(id, found.clone(), true);
+            add_types(&mut answer, slide, &used);
+            let types = answer.output["types"].as_object().cloned().unwrap_or_default();
+            let line = |name: &str| types.get(name).and_then(|entry| entry["is"].as_str()).map(str::to_owned);
+            for stored in [
+                "office.Chart",
+                "office.Chart.Series",
+                "office.Chart.Axis",
+                "office.Chart.Text",
+                "office.Chart.ElementFormat",
+                "office.Chart.Area",
+                "office.Chart.View3D",
+                "office.Chart.Kept",
+            ] {
+                assert!(!types.contains_key(stored), "{id}: the stored `{stored}` is listed: {:?}", types.keys().collect::<Vec<_>>());
+            }
+            let written: [(&str, Vec<&str>); 3] = [
+                ("office.Chart.Described", CHART_MEMBERS.into_iter().filter(|member| *member != "seriesFormat").collect()),
+                ("office.Chart.Described.Series", SERIES_MEMBERS.to_vec()),
+                ("office.Chart.Described.Axis", AXIS_MEMBERS.to_vec()),
+            ];
+            for (name, taken) in written {
+                // `drawing.chart` lists its members as the kit declares them; a written type it
+                // names is stated whole.
+                let Some(line) = line(name) else {
+                    assert!(id == "drawing.chart", "{id}: `{name}` is not stated: {:?}", types.keys().collect::<Vec<_>>());
+                    continue;
+                };
+                assert_eq!(members(&line), set(&taken), "{id}: `{name}` lists what the operation takes: {line}");
+            }
+        }
+        // What the written chart lists is taken: its example goes through `drawing.insert`, and
+        // describe → insert gives the same chart.
+        let example: Value = shared::example("office.Chart.Described").unwrap_or_default();
+        let op = kition_office_core::ops::DrawingOp::parse("drawing.insert", &json!({ "kind": "chart", "chart": example }));
+        let Ok(kition_office_core::ops::DrawingOp::Insert(inserted)) = op else { panic!("the example is taken: {op:?}") };
+        let described = serde_json::to_value(inserted.chart.unwrap_or_default()).unwrap_or_default();
+        assert!(members(&described.to_string().replace('"', "")).iter().all(|member| CHART_MEMBERS.contains(&member.as_str())), "{described}");
+        let again = kition_office_core::ops::DrawingOp::parse("drawing.insert", &json!({ "kind": "chart", "chart": described }));
+        assert!(again.is_ok(), "describe → insert: {again:?}");
+    }
+
+    /// A parameter of the shared drawing set that holds only with one object says so where an
+    /// agent reads it: in the one-line form beside its type, and in the full form's description.
+    #[test]
+    fn a_frame_for_one_object_says_so_beside_its_type() {
+        crate::definitions::fixture_kits();
+        let (found, _) = slide_catalogue(kit("kit.slide"));
+        let transform = found.iter().find(|command| command["id"] == "drawing.transform").cloned().unwrap_or_default();
+        let others = found
+            .iter()
+            .filter(|command| ["drawing.transform", "drawing.format"].contains(&command["id"].as_str().unwrap_or_default()))
+            .cloned()
+            .collect();
+        let brief = listed_commands_with("drawing", others, false);
+        let row = brief.output["commands"].as_array().into_iter().flatten().find(|row| row["id"] == "drawing.transform").cloned().unwrap_or_default();
+        let line = row["params"].as_str().unwrap_or_default();
+        assert!(line.contains("frame?: office.Frame (with exactly one id)"), "{line}");
+        let full = listed_commands_with("drawing.transform", vec![transform], true);
+        let description = full.output["commands"][0]["params"]["properties"]["frame"]["description"].as_str().unwrap_or_default();
+        assert!(description.contains("with exactly one id"), "{description}");
+    }
+
+    /// The answer for one command states each type it names in a full line: no member, word or
+    /// alternative is hidden behind an elision (`…+13`, `{…}`); a type is stated whole or named.
+    #[test]
+    fn no_type_line_of_one_commands_answer_hides_a_member() {
+        crate::definitions::fixture_kits();
+        let slide = kit("kit.slide");
+        let (found, used) = slide_catalogue(slide);
+        let ids: Vec<String> =
+            found.iter().filter_map(|command| command["id"].as_str()).filter(|id| used.contains_key(*id)).map(str::to_owned).collect();
+        assert!(ids.iter().any(|id| id == "drawing.insert"), "{ids:?}");
+        for id in ids {
+            let mut answer = listed_commands_with(&id, found.clone(), true);
+            add_types(&mut answer, slide, &used);
+            assert_eq!(answer.output["commands"].as_array().map(Vec::len), Some(1), "{id}");
+            let types = answer.output["types"].as_object().cloned().unwrap_or_default();
+            for (name, line) in &types {
+                let is = line["is"].as_str().unwrap_or_default();
+                assert!(!is.contains('…'), "{id}: `{name}` hides members: {is}");
+            }
+            let size = answer.output.to_string().len();
+            assert!(size <= COMMAND_BUDGET, "{id}: {size} characters");
+        }
+    }
+
+    /// A command the kit declares a person's (`agent.editorOnly`) is never listed to an agent, and
+    /// a run step or batch operation that names it is refused before anything runs, saying what an
+    /// agent uses instead; other commands and other tools are untouched.
+    #[test]
+    fn a_persons_command_is_neither_listed_nor_run_for_an_agent() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kits/slide.json");
+        let mut manifest: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        manifest["agent"]["editorOnly"] = json!({ "shape.insert": "drawing.insert {kind: \"shape\", frame}", "file.inspect": "slide_inspect" });
+        let slide = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(editor_only(slide, "file.inspect"), Some("slide_inspect"));
+        let commands = vec![
+            json!({ "id": "shape.insert", "params": {} }),
+            json!({ "id": "drawing.insert", "params": {} }),
+            json!({ "id": "file.inspect", "params": {} }),
+        ];
+        let (listed, _) = with_shared_types(commands, slide);
+        assert_eq!(listed.iter().map(|command| command["id"].clone()).collect::<Vec<_>>(), [json!("drawing.insert")]);
+        let run = json!({ "steps": [{ "command": "drawing.insert" }, { "command": "shape.insert", "params": {} }] });
+        let refused = refuse_editor_only(slide, Action::Run, &run).err().unwrap_or_else(|| panic!("refused"));
+        assert_eq!((refused.code, refused.index), (ErrorCode::UnknownCommand, Some(1)));
+        assert!(
+            refused.message.contains("`shape.insert` is the editor's") && refused.message.contains("drawing.insert {kind"),
+            "{}",
+            refused.message
+        );
+        let batch = json!({ "ops": [{ "op": "set", "target": "x" }, { "op": "command", "id": "file.inspect" }] });
+        assert_eq!(refuse_editor_only(slide, Action::Batch, &batch).err().map(|error| error.index), Some(Some(1)));
+        assert!(refuse_editor_only(slide, Action::Inspect, &json!({})).is_ok());
+        assert!(refuse_editor_only(slide, Action::Run, &json!({ "steps": [{ "command": "drawing.insert" }] })).is_ok());
+        // A parameter the kit keeps for a person (`<command>#<parameter>`) is not listed, and a step
+        // that gives it is refused saying what to use.
+        let mut parametered = manifest.clone();
+        parametered["agent"]["editorOnly"]["drawing.insert#index"] = json!("`at`");
+        let parametered = KitDefinition::from_manifest(&parametered).unwrap_or_else(|error| panic!("{error}"));
+        let commands = vec![
+            json!({ "id": "drawing.insert", "params": { "type": "object", "properties": { "index": { "type": "integer" }, "kind": { "type": "string" } }, "required": ["index"] } }),
+        ];
+        let (listed, _) = with_shared_types(commands, parametered);
+        assert!(listed[0]["params"]["properties"].get("index").is_none() && listed[0]["params"]["required"] == json!([]), "{}", listed[0]);
+        let refused = refuse_editor_only(parametered, Action::Run, &json!({ "steps": [{ "command": "drawing.insert", "params": { "index": 2 } }] }))
+            .err()
+            .unwrap_or_else(|| panic!("refused"));
+        assert!(refused.message.contains("`index` of `drawing.insert`") && refused.message.contains("use `at`"), "{}", refused.message);
+        // A family key closes a whole namespace with one text; an exact key still wins.
+        let mut family = manifest.clone();
+        family["agent"]["editorOnly"]["effect.*"] = json!("effect.apply {ids, effect}");
+        family["agent"]["editorOnly"]["effect.apply"] = json!("the one effect command is not offered here");
+        let family = KitDefinition::from_manifest(&family).unwrap_or_else(|error| panic!("{error}"));
+        let refused = refuse_editor_only(family, Action::Run, &json!({ "steps": [{ "command": "effect.color.curves" }] }))
+            .err()
+            .unwrap_or_else(|| panic!("a command of a closed family is refused"));
+        assert_eq!(refused.code, ErrorCode::UnknownCommand);
+        assert!(
+            refused.message.contains("`effect.color.curves` is the editor's") && refused.message.contains("use effect.apply {ids, effect}"),
+            "{}",
+            refused.message
+        );
+        assert_eq!(editor_only(family, "effect.apply"), Some("the one effect command is not offered here"));
+        assert_eq!(editor_only(family, "effects.list"), None);
+        assert!(refuse_editor_only(family, Action::Run, &json!({ "steps": [{ "command": "drawing.insert" }] })).is_ok());
+        // The inspect tool's edit hint names the kit's own example, never a person's command.
+        assert_eq!(edit_example(slide), Some(slide.agent.command).filter(|command| editor_only(slide, command).is_none()));
+        let mut withheld = manifest.clone();
+        let example = slide.agent.command.to_owned();
+        withheld["agent"]["editorOnly"][&example] = json!("drawing.text");
+        let withheld = KitDefinition::from_manifest(&withheld).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(edit_example(withheld), None, "`{example}` is a person's: the hint names no example");
+        let bad = json!({ "agent": { "prefix": "x", "editorOnly": { "a.b": "" } } });
+        assert!(KitDefinition::from_manifest(&json!({ "id": "kit.x", "name": "X", "formats": [], "agent": bad["agent"] })).is_err());
+    }
+
+    /// The reads the tools do (`file.inspect`, `file.render`, `file.export`) are closed to agents in
+    /// every kit, each refusal naming the tool that does it; a kit's own wording wins, and `false`
+    /// opens one for the kit's agents. `file.properties`, which also writes a document's metadata,
+    /// stays open, and `false` opens nothing else.
+    #[test]
+    fn the_reads_the_tools_do_are_closed_to_agents_by_default() {
+        let manifest = |agent: Value| json!({ "id": "kit.x", "name": "X", "formats": [{ "id": "x", "extensions": ["x"], "role": "edit" }], "exports": [{ "extension": "pdf" }], "agent": agent });
+        let plain = KitDefinition::from_manifest(&manifest(json!({ "prefix": "x" }))).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(editor_only(plain, "file.inspect"), Some("the x_inspect tool"));
+        assert_eq!(editor_only(plain, "file.properties"), None, "it writes a document's metadata too");
+        assert_eq!(editor_only(plain, "file.render"), Some("the x_inspect tool with {preview: true} (and `target` for the view it draws)"));
+        assert_eq!(editor_only(plain, "file.export"), Some("nothing: the kit exports no files for an agent; x_run saves the file"));
+        let steps = |command: &str| json!({ "steps": [{ "command": "text.append" }, { "command": command, "params": {} }] });
+        for command in ["file.inspect", "file.render", "file.export"] {
+            let refused = refuse_editor_only(plain, Action::Run, &steps(command)).err().unwrap_or_else(|| panic!("{command} refused"));
+            assert_eq!((refused.code, refused.index), (ErrorCode::UnknownCommand, Some(1)), "{command}");
+            assert!(refused.message.contains("x_inspect") || refused.message.contains("x_run"), "{}", refused.message);
+        }
+        let (listed, _) = with_shared_types(vec![json!({ "id": "file.inspect", "params": {} }), json!({ "id": "text.append", "params": {} })], plain);
+        assert_eq!(listed.iter().map(|command| command["id"].clone()).collect::<Vec<_>>(), [json!("text.append")]);
+        // A kit that exports for agents is pointed at its export tool.
+        let exporting = manifest(json!({ "prefix": "x", "export": { "command": "file.export", "data": "data" } }));
+        let exporting = KitDefinition::from_manifest(&exporting).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(editor_only(exporting, "file.export"), Some("the x_export tool {path, to}"));
+        // The kit's wording wins; `false` opens a command for its agents.
+        let declared = manifest(json!({ "prefix": "x", "editorOnly": { "file.inspect": "x_inspect {path}", "file.render": false } }));
+        let declared = KitDefinition::from_manifest(&declared).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(editor_only(declared, "file.inspect"), Some("x_inspect {path}"));
+        assert_eq!(declared.agent.editor_only.iter().filter(|(command, _)| *command == "file.inspect").count(), 1);
+        assert_eq!(editor_only(declared, "file.render"), None);
+        assert!(refuse_editor_only(declared, Action::Run, &steps("file.render")).is_ok());
+        assert!(refuse_editor_only(plain, Action::Run, &steps("file.properties")).is_ok());
+        assert!(editor_only(declared, "file.export").is_some());
+        // An exact `false` beats a family key that would close the command, as check-manifest reads it.
+        let family = manifest(json!({ "prefix": "x", "editorOnly": { "file.*": "x_run saves the file", "file.render": false } }));
+        let family = KitDefinition::from_manifest(&family).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(editor_only(family, "file.render"), None);
+        assert!(refuse_editor_only(family, Action::Run, &steps("file.render")).is_ok());
+        assert_eq!(editor_only(family, "file.properties"), Some("x_run saves the file"));
+        assert_eq!(editor_only(family, "file.inspect"), Some("the x_inspect tool"), "its own default text, an exact key");
+        // `false` is only for a command Kition closes by default.
+        let error =
+            KitDefinition::from_manifest(&manifest(json!({ "prefix": "x", "editorOnly": { "shape.insert": false } }))).err().unwrap_or_default();
+        assert!(error.contains("`agent.editorOnly.shape.insert` is `false`") && error.contains("`file.inspect`"), "{error}");
+        let error =
+            KitDefinition::from_manifest(&manifest(json!({ "prefix": "x", "editorOnly": { "file.properties": false } }))).err().unwrap_or_default();
+        assert!(error.contains("`agent.editorOnly.file.properties` is `false`"), "{error}");
+    }
+
+    /// An agent's comment is written as its caller, when it is written: `author` and `created` of
+    /// `comment.add` and `comment.reply`, and `author` of `comment.edit`, are closed to agents in
+    /// every kit (refused when given, left out of the listed schema); the comment commands run
+    /// without them, and a kit's own wording wins.
+    #[test]
+    fn a_comments_author_and_time_are_closed_to_agents_by_default() {
+        let manifest =
+            |agent: Value| json!({ "id": "kit.x", "name": "X", "formats": [{ "id": "x", "extensions": ["x"], "role": "edit" }], "agent": agent });
+        let plain = KitDefinition::from_manifest(&manifest(json!({ "prefix": "x" }))).unwrap_or_else(|error| panic!("{error}"));
+        let step = |command: &str, params: Value| json!({ "steps": [{ "command": "text.append" }, { "command": command, "params": params }] });
+        for (command, param, says) in [
+            ("comment.add", "author", "comment.add without it: a comment is written as you"),
+            ("comment.add", "created", "comment.add without it: a comment is dated when it is written"),
+            ("comment.reply", "author", "comment.reply without it: a comment is written as you"),
+            ("comment.reply", "created", "comment.reply without it: a comment is dated when it is written"),
+            ("comment.edit", "author", "comment.edit without it: a comment is changed as you, and only by its author"),
+        ] {
+            let refused = refuse_editor_only(plain, Action::Run, &step(command, json!({ "body": "x", param: "y" })))
+                .err()
+                .unwrap_or_else(|| panic!("{command}#{param} refused"));
+            assert_eq!((refused.code, refused.index), (ErrorCode::InvalidParams, Some(1)), "{command}#{param}");
+            assert!(refused.message.contains(&format!("`{param}` of `{command}`")) && refused.message.contains(says), "{}", refused.message);
+            assert!(refuse_editor_only(plain, Action::Run, &step(command, json!({ "body": "x" }))).is_ok(), "{command} without {param}");
+        }
+        assert!(
+            refuse_editor_only(plain, Action::Run, &step("comment.edit", json!({ "body": "x", "created": "y" }))).is_ok(),
+            "edit has no closed time"
+        );
+        let schema = json!({ "type": "object", "properties": { "body": { "type": "string" }, "author": { "type": "string" }, "created": { "type": "string" } } });
+        let (listed, _) = with_shared_types(vec![json!({ "id": "comment.add", "params": schema })], plain);
+        let shown: Vec<&String> = listed[0]["params"]["properties"].as_object().map(|properties| properties.keys().collect()).unwrap_or_default();
+        assert_eq!(shown, ["body"], "{}", listed[0]);
+        let worded = manifest(json!({ "prefix": "x", "editorOnly": { "comment.add#author": "leave it out", "comment.reply#created": false } }));
+        let worded = KitDefinition::from_manifest(&worded).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            editor_only_params(worded, "comment.add"),
+            [("author", "leave it out"), ("created", "comment.add without it: a comment is dated when it is written")]
+        );
+        assert!(editor_only_params(worded, "comment.reply").iter().all(|(param, _)| *param != "created"));
+    }
+
+    /// A kit's manifest says which forms of a shared value its commands take (`agent.values`): a
+    /// kit that takes the text object only lists `text?: office.TextBody`, and its colours in the
+    /// variants it names.
+    #[test]
+    fn a_kits_declared_values_narrow_what_its_commands_answer() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kits/slide.json");
+        let mut manifest: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        manifest["agent"]["values"] = json!({ "office.TextBody": ["object"], "kdm.Color": ["rgb", "theme"] });
+        let declared = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(declared.agent.values.len(), 2);
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/catalogues/slide.json");
+        let catalogue: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap_or_default()).unwrap_or_default();
+        let insert =
+            catalogue["commands"].as_array().into_iter().flatten().find(|command| command["id"] == "drawing.insert").cloned().unwrap_or_default();
+        let (typed, used) = with_shared_types(vec![insert.clone()], declared);
+        let mut answer = listed_commands_with("drawing", typed, false);
+        add_types(&mut answer, declared, &used);
+        let line = answer.output["commands"][0]["params"].as_str().unwrap_or_default();
+        assert!(line.contains("text?: office.TextBody,") && !line.contains("plain text only"), "{line}");
+        let (plain, _) = with_shared_types(vec![insert], slide_with_defaults());
+        assert!(plain[0]["params"]["properties"]["text"]["anyOf"].is_array(), "a kit that declares nothing keeps both forms");
+    }
+
+    /// A type shows the variants the kit declares it takes (`agent.values`), else those of its
+    /// canonical example, and counts the others with the call that answers them.
+    #[test]
+    fn a_type_shows_the_variants_the_kit_takes() {
+        let names = std::collections::BTreeSet::from(["kdm.Color".to_owned()]);
+        let default = shared::compact(&names, &|_| None, false);
+        let line = default["kdm.Color"]["is"].as_str().unwrap_or_default();
+        assert!(line.contains("rgb") && !line.contains("cmyk") && line.contains("(describe `kdm.Color`)"), "{line}");
+        let declared: &'static [&'static str] = &["rgb", "theme"];
+        for full in [false, true] {
+            let slide = shared::compact(&names, &|name| (name == "kdm.Color").then_some(declared), full);
+            let line = slide["kdm.Color"]["is"].as_str().unwrap_or_default();
+            assert!(line.contains("{rgb: \"#RRGGBB\"") && line.contains("theme: ") && line.contains("accent1") && !line.contains("lab"), "{line}");
+            assert!(!line.contains("describe `kdm.Color`"), "{line}");
+        }
+    }
+
+    /// A step's parameter error is one statement that keeps the step, the command, the parameter,
+    /// the value and what it takes, without the prefix each layer adds.
+    #[test]
+    fn a_steps_parameter_error_is_said_once() {
+        let failed = |message: &str| step_failed(1, "text.set", KitToolError::new(ErrorCode::COMMAND_FAILED, message));
+        let doubled = failed(
+            "invalid command parameters: invalid parameters for `text.set`: `id` is \"shape:nope\": a shape id is a number, as slide.inspect lists it",
+        );
+        assert_eq!(
+            doubled.message,
+            "step 1 (`text.set`) has invalid parameters: `id` is \"shape:nope\": a shape id is a number, as slide.inspect lists it."
+        );
+        assert_eq!((doubled.code, doubled.index), (ErrorCode::COMMAND_FAILED, Some(1)));
+        let bare = failed("invalid command parameters: invalid parameters for `text.set`: invalid: give `text`");
+        assert_eq!(bare.message, "step 1 (`text.set`) has invalid parameters: give `text`.");
+        assert_eq!(failed("nothing to undo.").message, "step 1 (`text.set`) failed: nothing to undo.");
+    }
+
+    /// A path a step gives a file parameter (`x-khp-file`) is checked before anything runs
+    /// (KHP A29): out of the workspace, through `..`, through a symbolic link out or with a hidden
+    /// segment, and with an extension the parameter does not take, it is `not-allowed` at the step,
+    /// whether the file exists or not.
+    #[test]
+    fn a_file_parameter_outside_the_workspace_is_not_allowed() {
+        let root = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let workspace = root.path().join("work");
+        let outside = root.path().join("outside");
+        for dir in [workspace.join("pics"), workspace.join(".hidden"), outside.clone()] {
+            std::fs::create_dir_all(dir).unwrap_or_else(|error| panic!("{error}"));
+        }
+        std::fs::write(outside.join("o.png"), b"x").unwrap_or_else(|error| panic!("{error}"));
+        std::os::unix::fs::symlink(&outside, workspace.join("link")).unwrap_or_else(|error| panic!("{error}"));
+        let workspace = std::fs::canonicalize(&workspace).unwrap_or_else(|error| panic!("{error}"));
+        let kits = KitManager::new(Some(workspace.clone()), Vec::new());
+        let picture = context::Acts::of(
+            &json!({ "properties": { "picture": { "type": "object", "properties": { "path": { "type": "string", "x-khp-file": { "access": "read", "accept": ["png"] } } } } } }),
+        );
+        let nested = context::Planned {
+            command: "drawing.insert".into(),
+            params: Map::from_iter([("picture".to_owned(), json!({ "path": "../outside/o.png" }))]),
+            set: None,
+            go: None,
+            name: None,
+        };
+        let refused = refuse_files(&kits, &std::collections::HashMap::from([("drawing.insert".to_owned(), picture)]), &[nested])
+            .err()
+            .unwrap_or_else(|| panic!("a file member of an object parameter is checked too"));
+        assert!(refused.message.contains("`picture.path`"), "{}", refused.message);
+        let acts = std::collections::HashMap::from([(
+            "image.insert".to_owned(),
+            context::Acts::of(
+                &json!({ "properties": { "path": { "type": "string", "x-khp-file": { "access": "read", "accept": ["png", "jpg"] } }, "id": { "type": "string" } } }),
+            ),
+        )]);
+        let step = |path: &str| context::Planned {
+            command: "image.insert".into(),
+            params: Map::from_iter([("path".to_owned(), json!(path)), ("id".to_owned(), json!("../not-a-file"))]),
+            set: None,
+            go: None,
+            name: None,
+        };
+        let fine = step("text.append");
+        let checked = |path: &str| refuse_files(&kits, &acts, &[context::Planned { command: "other".into(), ..fine.clone() }, step(path)]);
+        for allowed in ["pics/a.png", "pics/new.PNG", workspace.join("pics/b.jpg").to_str().unwrap_or_default()] {
+            assert!(checked(allowed).is_ok(), "{allowed}");
+        }
+        let outside_file = outside.join("o.png");
+        for refused in [
+            "../outside/o.png",
+            "../outside/missing.png",
+            outside_file.to_str().unwrap_or_default(),
+            "link/o.png",
+            "link/missing.png",
+            ".hidden/a.png",
+            "pics/a.gif",
+        ] {
+            let error = checked(refused).err().unwrap_or_else(|| panic!("{refused} is refused"));
+            assert_eq!((error.code, error.index), (ErrorCode::NotAllowed, Some(1)), "{refused}: {}", error.message);
+            assert!(error.message.contains("step 1 (`image.insert`): `path`"), "{}", error.message);
+        }
+    }
 
     fn kit(id: &str) -> &'static KitDefinition {
         crate::definitions::fixture_kit(id)
@@ -4221,11 +5994,33 @@ mod tests {
         assert!(native_analysis_path(&json!({"command":"layer.setText","params":{"file":"a.mp4"}})).is_none());
     }
 
+    /// A kit that declares its inspect details (`agent.details`) has their times shown in
+    /// seconds; a details value that is no JSON Schema object is refused.
+    #[test]
+    fn declared_inspect_details_read_their_times_in_seconds() {
+        let manifest = json!({ "id": "kit.detailtimes", "name": "Kition Details", "version": "0.1.0",
+            "formats": [{ "role": "edit", "extensions": ["detailtimes"] }],
+            "agent": { "prefix": "detailtimes", "details": { "type": "object", "properties": {
+                "playhead": { "type": "integer", "unit": "tick" },
+                "comps": { "type": "array", "items": { "type": "object", "properties": { "duration": { "type": "integer", "unit": "tick" } } } }
+            } } } });
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let schema = crate::definitions::details_schema(kit.id).unwrap_or_else(|| panic!("declared"));
+        let second = 254_016_000_000_i64;
+        let mut details = json!({ "playhead": second * 5 / 2, "comps": [{ "duration": second * 10, "name": "Main" }] });
+        time::seconds_out(&schema, &mut details);
+        assert_eq!(details, json!({ "playhead": 2.5, "comps": [{ "duration": 10, "name": "Main" }] }));
+        let mut wrong = manifest.clone();
+        wrong["id"] = json!("kit.detailtimes2");
+        wrong["agent"]["details"] = json!("playhead");
+        assert!(KitDefinition::from_manifest(&wrong).is_err());
+    }
+
     #[test]
     fn filled_motion_views_use_the_requested_frame_count() {
         let motion = kit("kit.motion");
         for (frames, time, sheet) in [(1, 0., false), (6, 0., true), (6, 0.8, true)] {
-            let input = json!({"target":{"comp":1,"frames":frames,"time":time,"range":[0.8,14.5],"slide":1,"page":1,"objectId":"","paragraphs":[]}});
+            let input = json!({"target":{"id":"comp:1","frames":frames,"time":time,"range":{"start":0.8,"duration":13.7},"slide":1,"page":1,"paragraphs":[]}});
             let args = given::given(motion, &input);
             assert_eq!(args["target"].get("time").is_some(), !sheet);
             assert_eq!(args["target"].get("range").is_some(), sheet);
@@ -4265,6 +6060,8 @@ mod tests {
         assert!(!editor_run_preview(motion, &edit));
     }
 
+    /// An agent's undo and redo run in its own undo scope, which the SDK sets; an agent's step
+    /// that gives `scope` is refused before anything runs, naming the one form (P7, 2026-12-11).
     #[test]
     fn the_agents_undo_and_redo_steps_run_in_its_undo_scope() {
         crate::definitions::fixture_kits();
@@ -4274,11 +6071,54 @@ mod tests {
             json!({ "command": "edit.redo", "params": { "steps": 2 } }),
             json!({ "command": "edit.undo", "params": { "scope": "person" } }),
         ];
-        let scoped = in_agent_scope(&steps);
+        let scoped = in_agent_scope(&steps[..3]);
         assert_eq!(scoped[0], steps[0]);
         assert_eq!(scoped[1], json!({ "command": "edit.undo", "params": { "scope": "agent" } }));
         assert_eq!(scoped[2], json!({ "command": "edit.redo", "params": { "steps": 2, "scope": "agent" } }));
-        assert_eq!(scoped[3], steps[3]);
+        let manifest =
+            json!({ "id": "kit.x", "name": "X", "formats": [{ "id": "x", "extensions": ["x"], "role": "edit" }], "agent": { "prefix": "x" } });
+        let plain = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        assert!(refuse_editor_only(plain, Action::Run, &json!({ "steps": steps[..3] })).is_ok());
+        let refused = refuse_editor_only(plain, Action::Run, &json!({ "steps": steps })).err().unwrap_or_else(|| panic!("a given scope is refused"));
+        assert_eq!((refused.code, refused.index), (ErrorCode::InvalidParams, Some(3)));
+        assert!(
+            refused.message.contains("`scope` of `edit.undo`")
+                && refused.message.contains("edit.undo without it: an agent's undo takes back its own steps"),
+            "{}",
+            refused.message
+        );
+        let redo = json!({ "steps": [{ "command": "edit.redo", "params": { "scope": "agent" } }] });
+        let refused = refuse_editor_only(plain, Action::Run, &redo).err().unwrap_or_else(|| panic!("a given redo scope is refused"));
+        assert!(refused.message.contains("edit.redo without it: an agent's redo brings back its own steps"), "{}", refused.message);
+        let batch = json!({ "ops": [{ "op": "command", "id": "edit.undo", "params": { "scope": "agent" } }] });
+        assert_eq!(refuse_editor_only(plain, Action::Batch, &batch).err().map(|error| error.index), Some(Some(0)));
+        // The listed schemas leave `scope` out.
+        let schema = json!({ "type": "object", "properties": { "steps": { "type": "integer" }, "scope": { "type": "string" } } });
+        let (listed, _) = with_shared_types(vec![json!({ "id": "edit.undo", "params": schema })], plain);
+        let shown: Vec<&String> = listed[0]["params"]["properties"].as_object().map(|properties| properties.keys().collect()).unwrap_or_default();
+        assert_eq!(shown, ["steps"], "{}", listed[0]);
+    }
+
+    /// `<prefix>_create` takes `size` unless the kit says its new documents have none
+    /// (`agent.createSize: false`): then the tool lists no `size` and refuses one.
+    #[test]
+    fn a_kit_whose_new_documents_have_no_size_is_offered_and_takes_none() {
+        let manifest = |agent: Value| json!({ "id": "kit.x", "name": "X", "formats": [{ "id": "x", "extensions": ["x"], "role": "edit" }], "creates": [{ "id": "x", "extension": "x", "baseName": "Untitled", "size": { "width": 640, "height": 480 } }], "agent": agent });
+        let sized = KitDefinition::from_manifest(&manifest(json!({ "prefix": "x" }))).unwrap_or_else(|error| panic!("{error}"));
+        assert!(sized.agent.create_size);
+        assert!(create_schema(sized)["properties"].get("size").is_some());
+        let given = json!({ "path": "a.x", "size": { "width": 1920, "height": 1080 } });
+        assert!(refuse_create_size(sized, &given).is_ok());
+        let sizeless =
+            KitDefinition::from_manifest(&manifest(json!({ "prefix": "x", "createSize": false }))).unwrap_or_else(|error| panic!("{error}"));
+        assert!(!sizeless.agent.create_size);
+        let schema = create_schema(sizeless);
+        assert!(schema["properties"].get("size").is_none() && schema["properties"].get("path").is_some(), "{schema}");
+        let refused = refuse_create_size(sizeless, &given).err().unwrap_or_else(|| panic!("a size is refused"));
+        assert_eq!(refused.code, ErrorCode::InvalidParams);
+        assert!(refused.message.contains("leave `size` out"), "{}", refused.message);
+        assert!(refuse_create_size(sizeless, &json!({ "path": "a.x" })).is_ok());
+        assert!(refuse_create_size(sizeless, &json!({ "path": "a.x", "size": null })).is_ok());
     }
 
     #[test]
@@ -4316,7 +6156,11 @@ mod tests {
             assert!(error.message.contains("whole number"), "{}", error.message);
         }
         assert!(check_target_part(&json!({"target": {"slideId": 260}}), None).is_ok());
-        assert_eq!(target_part_id(kit("kit.slide"), &json!({"target": {"slideId": 260}})), Some(260));
+        assert_eq!(target_part_id(slide_with_defaults(), &json!({"target": {"slideId": 260}})), Some(260));
+        let slide = kit("kit.slide");
+        assert_eq!(target_part_id(slide, &json!({"target": {"slideId": 260}})), None);
+        assert!(check_target_part(&json!({"target": {"slideId": 260}}), slide.agent.parts).is_err());
+        assert!(check_target_part(&json!({"target": {"id": "slide:260"}}), slide.agent.parts).is_ok());
         assert_eq!(target_part(kit("kit.slide"), &json!({"target": {"slideId": 260}})), None);
         let by_number = json!({"target": {"slide": 3}});
         let back = come_back(&by_number, &json!({"id": 260, "shapes": []}));
@@ -4338,6 +6182,24 @@ mod tests {
     }
 
     #[test]
+    fn unified_movie_export_routes_by_source_and_keeps_the_destination_in_the_host() {
+        crate::definitions::fixture_kits();
+        for (ext, id) in [("kfilm", "kit.film"), ("kmotion", "kit.motion"), ("kslide", "kit.slide"), ("pptx", "kit.slide")] {
+            let input = json!({"path": format!("Edit.{ext}"), "to": "Cut.mp4", "options": {"path":"Other.mp4"}});
+            let Some((owner, Action::Export)) = unified_route("kit_export", &input) else {
+                panic!("no movie export for {ext}");
+            };
+            assert_eq!(owner.id, id);
+            let Some(spec) = &owner.agent.export else { panic!("missing export for {id}") };
+            assert_eq!((spec.command, spec.data), ("file.export", "data"));
+            let (format, to) = export::target(&input, spec).unwrap_or_else(|e| panic!("{}", e.message));
+            assert_eq!((format.as_str(), to.as_str()), ("mp4", "Cut.mp4"));
+            let params = export::params(spec, &format, input.get("options")).unwrap_or_else(|e| panic!("{}", e.message));
+            assert_eq!(Value::Object(params), json!({"format":"mp4"}));
+        }
+    }
+
+    #[test]
     fn run_refuses_the_export_command() {
         crate::definitions::fixture_kits();
         let motion = kit("kit.motion");
@@ -4347,6 +6209,11 @@ mod tests {
         };
         assert!(error.message.contains("motion_export"), "{}", error.message);
         assert!(refuse_export_command(motion, &[json!({ "command": "layer.newText" })]).is_ok());
+        let kits = KitManager::new(Some(std::env::temp_dir()), Vec::new());
+        let outside = [json!({ "command": "text.append" }), json!({ "command": "file.export", "params": { "path": "../outside.mp4" } })];
+        let refused = refuse_export_path(&kits, motion, &outside).err().unwrap_or_else(|| panic!("a path out of the workspace is refused"));
+        assert_eq!((refused.code, refused.index), (ErrorCode::NotAllowed, Some(1)), "{}", refused.message);
+        assert!(refuse_export_path(&kits, motion, &steps).is_ok(), "no path: refused as the export command");
     }
 
     #[test]
@@ -4356,6 +6223,9 @@ mod tests {
         let answer = listed_commands("mp4", closest);
         assert!(answer.summary.starts_with("No command matches `mp4`"), "{}", answer.summary);
         assert_eq!(answer.output["total"], 0);
+        assert_eq!(answer.output["closest"], true, "the nearest commands are marked as not matching (KHP A49)");
+        assert_eq!(answer.output["commands"][0]["closest"], true);
+        assert!(listed_commands("render", vec![json!({ "id": "renderQueue.add", "title": "Add", "params": {} })]).output.get("closest").is_none());
         let motion = kit("kit.motion");
         let sheet = kit("kit.sheet");
         assert!(file_tool_hint(motion, "render mp4").is_some_and(|hint| hint.contains("motion_export")));
@@ -4398,7 +6268,10 @@ mod tests {
         manifest["id"] = json!("kit.plain");
         manifest["agent"]["prefix"] = json!("plain");
         manifest["agent"]["drafts"] = json!(false);
+        // It offers `<prefix>_batch` too, which a kit declares (`agent.batch`, default false).
+        manifest["agent"]["batch"] = json!(true);
         let no_drafts = KitDefinition::from_manifest(&manifest).unwrap_or_else(|err| panic!("{err}"));
+        assert!(no_drafts.agent.batch && !design.agent.batch && !html.agent.batch);
         assert!(!no_drafts.agent.drafts && no_drafts.agent.object_model && design.agent.drafts && design.agent.object_model);
         assert!(film.agent.drafts && html.agent.drafts && !html.agent.object_model);
         for (kit, action, offered) in [
@@ -4409,7 +6282,7 @@ mod tests {
             (design, Action::DraftReady, true),
             (design, Action::DraftReopen, true),
             (design, Action::Query, true),
-            (design, Action::Batch, true),
+            (design, Action::Batch, false),
             (film, Action::DraftReady, true),
             (film, Action::DraftReopen, true),
             (html, Action::DraftReady, true),
@@ -4419,6 +6292,161 @@ mod tests {
         ] {
             assert_eq!(offers(kit, &tool_name(kit, action)), offered, "{} {action:?} (KHP A35)", kit.id);
         }
+    }
+
+    /// A kit that does not offer `<prefix>_batch` (`agent.batch` off) is never told about it: no
+    /// served tool description names it.
+    #[test]
+    fn a_kit_without_batch_names_it_in_no_tool() {
+        crate::definitions::fixture_kits();
+        let slide = kit("kit.slide");
+        assert!(!slide.agent.batch);
+        let batch = tool_name(slide, Action::Batch);
+        for spec in specs_of(slide).iter().filter(|spec| offers(slide, &spec.name)) {
+            let said = format!("{} {}", spec.description, spec.input_schema);
+            assert!(!said.contains(&batch), "{} names {batch}", spec.name);
+        }
+    }
+
+    /// A kit that names its parts by id alone is offered only that in every tool's schema: the
+    /// inspect `target`, the run `target` and a step's `at` take `id` with the kit's pattern.
+    #[test]
+    fn a_kit_that_names_parts_by_id_is_offered_only_the_id() {
+        let manifest = json!({ "id": "kit.pidschema", "name": "Kition PidSchema", "version": "0.1.0",
+            "formats": [{ "role": "edit", "extensions": ["pidschema"] }], "agent": { "prefix": "pidschema", "partIds": "slide" } });
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        let specs = specs_of(kit);
+        let inspect = specs.iter().find(|spec| spec.name == "pidschema_inspect").unwrap_or_else(|| panic!("inspect"));
+        let properties = inspect.input_schema["properties"]["target"]["properties"].as_object().cloned().unwrap_or_default();
+        assert_eq!(properties.keys().collect::<Vec<_>>(), ["id"], "{properties:?}");
+        assert_eq!(properties["id"]["pattern"], "^slide:.+$");
+        let run = specs.iter().find(|spec| spec.name == "pidschema_run").unwrap_or_else(|| panic!("run"));
+        assert_eq!(
+            run.input_schema["properties"]["target"]["properties"].as_object().map(|p| p.keys().cloned().collect::<Vec<_>>()),
+            Some(vec!["id".to_owned()])
+        );
+        let at = &run.input_schema["properties"]["steps"]["items"]["properties"]["at"]["properties"];
+        assert!(at.get("time").is_none() && at["part"]["properties"]["id"].is_object(), "{at}");
+    }
+
+    /// A kit that takes no run context (`agent.on: "none"`) is offered no `on`, `at` or run
+    /// `target`, and a call that gives one is refused in one sentence naming the command's own
+    /// parameter; with parts declared, `at.part` and `target` stay and `at.time` goes.
+    /// A kit that takes no run context refuses a run's `target` in its own words whatever shape
+    /// the target has (a string, another kit's part): before the target's shape is checked.
+    #[tokio::test]
+    async fn a_no_context_kit_refuses_any_target_in_its_own_words() {
+        let manifest = json!({ "id": "kit.nonetgt", "name": "Kition None", "version": "0.1.0", "formats": [{ "role": "edit", "extensions": ["nonetgt"] }], "agent": { "prefix": "nonetgt", "on": "none" } });
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        crate::definitions::register([&kit]);
+        let kits = KitManager::new(Some(std::env::temp_dir()), vec![(kit, None)]);
+        for target in [json!("page:1"), json!({ "slide": 2 }), json!({ "sheet": "Data" })] {
+            let input = json!({ "path": "a.nonetgt", "target": target, "steps": [{ "command": "shape.set", "params": {} }] });
+            let refused =
+                call(&kits, "nonetgt_run", &input).await.unwrap_or_else(|| panic!("a tool")).err().unwrap_or_else(|| panic!("refused: {target}"));
+            assert!(
+                refused.message.contains("`target` is not taken: the kit has no parts and takes no run context"),
+                "{target}: {}",
+                refused.message
+            );
+        }
+    }
+
+    #[test]
+    fn a_kit_that_takes_no_run_context_refuses_on_at_and_target() {
+        let manifest = |agent: Value| {
+            let prefix = agent["prefix"].as_str().unwrap_or_default().to_owned();
+            json!({ "id": format!("kit.{prefix}"), "name": "Kition None", "version": "0.1.0", "formats": [{ "role": "edit", "extensions": [prefix] }], "agent": agent })
+        };
+        let kit = KitDefinition::from_manifest(&manifest(json!({ "prefix": "nonectx", "on": "none" }))).unwrap_or_else(|error| panic!("{error}"));
+        let specs = specs_of(kit);
+        let run = specs.iter().find(|spec| spec.name == "nonectx_run").unwrap_or_else(|| panic!("run"));
+        let step = &run.input_schema["properties"]["steps"]["items"]["properties"];
+        assert!(step.get("on").is_none() && step.get("at").is_none(), "{step}");
+        assert!(run.input_schema["properties"].get("target").is_none(), "{}", run.input_schema);
+        let acts = std::collections::HashMap::from([(
+            "shape.set".to_owned(),
+            context::Acts::of(&json!({ "properties": { "ids": { "type": "array", "x-khp-role": "targets" }, "fill": {} } })),
+        )]);
+        let refused = |steps: Value, target: Option<Value>| {
+            context::plan_for(kit, steps.as_array().map_or(&[][..], Vec::as_slice), target.as_ref(), &acts, true)
+                .err()
+                .unwrap_or_else(|| panic!("refused: {steps}"))
+        };
+        let on = refused(json!([{ "command": "shape.set", "on": ["shape:1"], "params": { "fill": "red" } }]), None);
+        assert_eq!(on.code, ErrorCode::InvalidParams);
+        assert!(
+            on.message.contains(
+                "step 0: `on` is not taken: the kit takes no run context, and `shape.set` takes what it acts on in `params.ids`: [<id>, ...]"
+            ),
+            "{}",
+            on.message
+        );
+        let time = refused(json!([{ "command": "shape.set", "at": { "time": 2 }, "params": { "ids": ["shape:1"] } }]), None);
+        assert!(time.message.contains("`at.time` is not taken"), "{}", time.message);
+        let part = refused(json!([{ "command": "shape.set", "at": { "part": { "page": 1 } }, "params": { "ids": ["shape:1"] } }]), None);
+        assert!(part.message.contains("`at.part` is not taken"), "{}", part.message);
+        let target = refused(json!([{ "command": "shape.set", "params": { "ids": ["shape:1"] } }]), Some(json!({ "page": 1 })));
+        assert!(target.message.contains("`target` is not taken: the kit has no parts and takes no run context"), "{}", target.message);
+        assert!(context::plan_for(kit, &[json!({ "command": "shape.set", "params": { "ids": ["shape:1"] } })], None, &acts, true).is_ok());
+        // With parts declared, a part is still named; a time is not.
+        let parted = KitDefinition::from_manifest(&manifest(json!({ "prefix": "nonepart", "on": "none", "partIds": "page" })))
+            .unwrap_or_else(|error| panic!("{error}"));
+        let specs = specs_of(parted);
+        let run = specs.iter().find(|spec| spec.name == "nonepart_run").unwrap_or_else(|| panic!("run"));
+        let step = &run.input_schema["properties"]["steps"]["items"]["properties"];
+        assert!(step.get("on").is_none() && step["at"]["properties"].get("time").is_none() && step["at"]["properties"]["part"].is_object(), "{step}");
+        assert!(run.input_schema["properties"]["target"].is_object());
+        let time =
+            context::plan_for(parted, &[json!({ "command": "shape.set", "at": { "time": 1 }, "params": { "ids": ["shape:1"] } })], None, &acts, true)
+                .err()
+                .unwrap_or_else(|| panic!("a time is refused"));
+        assert!(time.message.contains("`at.time` is not taken"), "{}", time.message);
+    }
+
+    /// A parameter that names objects of a type whose tool ids carry a prefix says that id form
+    /// when its value has the wrong type, and so does a refusal of a step's `on`; the run tool's
+    /// `on` lists the kit's id forms.
+    #[test]
+    fn refusals_of_ids_state_the_typed_id_form() {
+        let described = json!({ "types": {
+            "Layer": { "toolId": { "field": "number", "prefix": "layer:" } },
+            "Shape": { "toolId": { "field": "number", "prefix": "shape:" } },
+            "Plain": {}
+        } });
+        let acts = context::with_id_forms(
+            std::collections::HashMap::from([(
+                "layer.set".to_owned(),
+                context::Acts::of(&json!({ "properties": {
+                    "id": { "type": "string", "x-khp-role": "targets", "x-khp-types": ["Layer"], "x-khp-index": "#" },
+                    "under": { "type": "string", "x-khp-role": "object", "x-khp-types": ["Layer", "Shape"] },
+                    "name": { "type": "string" }
+                } })),
+            )]),
+            Some(&described),
+        );
+        let declared = &acts["layer.set"];
+        let refused = declared.refuse_unknown("layer.set", Some(&json!({ "id": true })), &[], None).err().unwrap_or_else(|| panic!("refused"));
+        assert_eq!(refused.message, "`layer.set`: `id` is true: expected a string; it takes a `layer:…` id, as the inspect tool lists it");
+        let refused = declared.refuse_unknown("layer.set", Some(&json!({ "under": [1] })), &[], None).err().unwrap_or_else(|| panic!("refused"));
+        assert!(refused.message.ends_with("it takes a `layer:…` or `shape:…` id, as the inspect tool lists it"), "{}", refused.message);
+        let refused = declared.refuse_unknown("layer.set", Some(&json!({ "name": 3 })), &[], None).err().unwrap_or_else(|| panic!("refused"));
+        assert_eq!(refused.message, "`layer.set`: `name` is 3: expected a string", "no id form for a value that names nothing");
+        let kit = KitDefinition::from_manifest(&json!({ "id": "kit.idforms", "name": "Kition IdForms", "version": "0.1.0",
+            "formats": [{ "role": "edit", "extensions": ["idforms"] }], "agent": { "prefix": "idforms" } }))
+        .unwrap_or_else(|error| panic!("{error}"));
+        let place = context::plan_for(kit, &[json!({ "command": "layer.set", "on": ["#2"], "params": { "name": "A" } })], None, &acts, true)
+            .err()
+            .unwrap_or_else(|| panic!("a place in `on` is refused"));
+        assert!(place.message.contains("give the object's id as the inspect tool lists it (a `layer:…` id)"), "{}", place.message);
+        let empty = context::plan_for(kit, &[json!({ "command": "layer.set", "on": [], "params": { "name": "A" } })], None, &acts, true)
+            .err()
+            .unwrap_or_else(|| panic!("an empty `on` is refused"));
+        assert!(empty.message.contains("(`layer:…` ids for `layer.set`)"), "{}", empty.message);
+        let specs = specs_described(kit, Some(&described));
+        let run = specs.iter().find(|spec| spec.name == "idforms_run").unwrap_or_else(|| panic!("run"));
+        let on = run.input_schema["properties"]["steps"]["items"]["properties"]["on"]["description"].as_str().unwrap_or_default();
+        assert!(on.contains("(`layer:…` or `shape:…`)"), "{on}");
     }
 
     #[test]
@@ -4714,5 +6742,20 @@ mod tests {
         assert!(Page::from_input(&json!({ "cursor": "x" })).is_err());
         assert!(Page::from_input(&json!({ "limit": 0 })).is_err());
         assert!(Page::from_input(&json!({ "limit": MAX_LISTED + 1 })).is_err());
+        // A catalogue the size of Doc's is listed whole in a few pages within the budget.
+        let many: Vec<Value> = (0..485).map(|at| command(&format!("cmd.number{at:03}"))).collect();
+        let (mut start, mut pages, mut seen) = (0, 0, 0);
+        loop {
+            let page = paged_commands(many.clone(), Page { start, limit: DEFAULT_LISTED }, false);
+            assert!(page.output["commands"].to_string().len() <= PAGE_BUDGET, "page {pages}");
+            seen += page.output["commands"].as_array().map_or(0, Vec::len);
+            pages += 1;
+            match page.output["next"].as_str() {
+                Some(next) => start = next.parse().unwrap_or_default(),
+                None => break,
+            }
+        }
+        assert_eq!(seen, 485);
+        assert!(pages <= 4, "{pages} pages");
     }
 }

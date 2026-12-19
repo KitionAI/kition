@@ -27,11 +27,11 @@ pub enum KdmError {
     /// document migrated by a newer build, which this build would misread.
     #[error("the document needs schema version {found}; this kit reads schema versions up to {reads}")]
     NewerSchema { found: u64, reads: u32 },
-    /// A version this replica's change log no longer (or never) held: before the log's start, or
-    /// of another line of changes ([`crate::Replica::fork_at`], [`crate::Replica::changes_since`]).
+    /// A version this KDM state's change log no longer (or never) held: before the log's start, or
+    /// of another line of changes ([`crate::KdmState::fork_at`], [`crate::KdmState::changes_since`]).
     #[error("history missing: {0}")]
     HistoryMissing(String),
-    /// Changes that do not follow this replica's state: they continue another version, or an
+    /// Changes that do not follow the state this KDM state holds: they continue another version, or an
     /// operation's precondition (its object, its position, the list item at it) does not hold.
     /// Nothing was applied.
     #[error("stale: {0}")]

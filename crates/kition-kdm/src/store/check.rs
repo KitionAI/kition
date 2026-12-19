@@ -1,11 +1,11 @@
 // Copied from kition-sdk crates/kition-kdm/src/store/check.rs by scripts/sync-kit-host.mjs; change it there, not here.
-//! Operations from another replica (an import, a draft's merge) checked against the schema as a
+//! Operations from another KDM state (an import, a draft's merge) checked against the schema as a
 //! transaction checks its own ([`crate::Tx`]): a field used as the kind the schema declares it
 //! (no `set` on a list), values a transaction would accept (no integer beyond ±2^53, no nesting a
 //! change cannot carry, a declared register's kind and limits), items and nodes of the declared
 //! type, and values in their canonical form. An object of a type, or a field, the schema does not
 //! declare (written under a newer schema, data model 7.4 C9) passes as it is, its values checked
-//! for what every replica reads.
+//! for what every KDM state reads.
 
 use serde_json::Value;
 

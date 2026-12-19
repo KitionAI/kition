@@ -18,7 +18,7 @@
 
 use std::sync::{Arc, LazyLock};
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, UndoScope};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, UndoScope};
 use serde_json::{Map, Value, json};
 
 use crate::tracks::Edited;
@@ -129,12 +129,12 @@ fn parse_layers(value: &Value) -> Result<Vec<Layer>, String> {
         .collect()
 }
 
-/// A new image replica from its text.
-pub fn build(text: &str) -> Result<Replica, String> {
+/// A new image KDM state from its text.
+pub fn build(text: &str) -> Result<KdmState, String> {
     let file: Value = serde_json::from_str(text).map_err(|error| format!("the image is no JSON: {error}"))?;
     let layers = parse_layers(&file["layers"])?;
     let schema = Arc::new(Schema::parse(schema()).map_err(|error| error.to_string())?);
-    let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+    let (kdm_state, ()) = KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         let mut fields = Map::from_iter([("name".to_owned(), json!(file["name"].as_str().unwrap_or_default()))]);
         if let Some(resources) = file.get("resources") {
             fields.insert("resources".into(), resources.clone());
@@ -172,7 +172,7 @@ pub fn build(text: &str) -> Result<Replica, String> {
         Ok(())
     })
     .map_err(|error| error.to_string())?;
-    Ok(replica)
+    Ok(kdm_state)
 }
 
 fn fields_of(layer: &Layer) -> Map<String, Value> {
@@ -220,8 +220,8 @@ fn root() -> ObjectId {
 }
 
 /// Every layer's object and its parent layer's object (`None`: the top level), in pre-order.
-fn entries(replica: &Replica) -> Vec<(ObjectId, Option<ObjectId>)> {
-    let entries = replica.tree(&root(), "layers").unwrap_or_default();
+fn entries(kdm_state: &KdmState) -> Vec<(ObjectId, Option<ObjectId>)> {
+    let entries = kdm_state.tree(&root(), "layers").unwrap_or_default();
     entries
         .iter()
         .map(|entry| {
@@ -233,29 +233,29 @@ fn entries(replica: &Replica) -> Vec<(ObjectId, Option<ObjectId>)> {
 }
 
 /// The children of `parent` (`None`: the top level), in stored order.
-fn children(replica: &Replica, parent: Option<&ObjectId>) -> Vec<ObjectId> {
-    entries(replica).into_iter().filter(|(_, of)| of.as_ref() == parent).map(|(object, _)| object).collect()
+fn children(kdm_state: &KdmState, parent: Option<&ObjectId>) -> Vec<ObjectId> {
+    entries(kdm_state).into_iter().filter(|(_, of)| of.as_ref() == parent).map(|(object, _)| object).collect()
 }
 
-fn number(replica: &Replica, object: &ObjectId, field: &str) -> f64 {
-    replica.get(object, field).ok().and_then(|value| value.as_f64()).unwrap_or(0.0)
+fn number(kdm_state: &KdmState, object: &ObjectId, field: &str) -> f64 {
+    kdm_state.get(object, field).ok().and_then(|value| value.as_f64()).unwrap_or(0.0)
 }
 
-fn layer_id(replica: &Replica, object: &ObjectId) -> u64 {
-    number(replica, object, "id") as u64
+fn layer_id(kdm_state: &KdmState, object: &ObjectId) -> u64 {
+    number(kdm_state, object, "id") as u64
 }
 
-fn layer_of(replica: &Replica, object: &ObjectId) -> Layer {
+fn layer_of(kdm_state: &KdmState, object: &ObjectId) -> Layer {
     Layer {
-        id: layer_id(replica, object),
-        name: replica.get(object, "name").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default(),
-        opacity: number(replica, object, "opacity"),
-        fill_opacity: replica.get(object, "fillOpacity").ok().and_then(|value| value.as_f64()),
-        data: replica.get(object, "data").ok().filter(|value| !value.is_null()),
-        address: replica.get(object, "address").ok().filter(|value| !value.is_null()),
-        look: json!(replica.map_entries(object, "look").unwrap_or_default().into_iter().collect::<Map<_, _>>()),
-        caption: json!(replica.text_delta(object, "caption").unwrap_or_default()),
-        layers: children(replica, Some(object)).iter().map(|child| layer_of(replica, child)).collect(),
+        id: layer_id(kdm_state, object),
+        name: kdm_state.get(object, "name").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default(),
+        opacity: number(kdm_state, object, "opacity"),
+        fill_opacity: kdm_state.get(object, "fillOpacity").ok().and_then(|value| value.as_f64()),
+        data: kdm_state.get(object, "data").ok().filter(|value| !value.is_null()),
+        address: kdm_state.get(object, "address").ok().filter(|value| !value.is_null()),
+        look: json!(kdm_state.map_entries(object, "look").unwrap_or_default().into_iter().collect::<Map<_, _>>()),
+        caption: json!(kdm_state.text_delta(object, "caption").unwrap_or_default()),
+        layers: children(kdm_state, Some(object)).iter().map(|child| layer_of(kdm_state, child)).collect(),
     }
 }
 
@@ -281,11 +281,11 @@ fn layer_json(layer: &Layer) -> Value {
 }
 
 /// The image as the file holds it.
-pub fn text_of(replica: &Replica) -> String {
-    let name = replica.get(&root(), "name").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default();
-    let layers: Vec<Value> = children(replica, None).iter().map(|object| layer_json(&layer_of(replica, object))).collect();
+pub fn text_of(kdm_state: &KdmState) -> String {
+    let name = kdm_state.get(&root(), "name").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default();
+    let layers: Vec<Value> = children(kdm_state, None).iter().map(|object| layer_json(&layer_of(kdm_state, object))).collect();
     let mut file = json!({ "name": name, "layers": layers });
-    if let Ok(resources) = replica.get(&root(), "resources")
+    if let Ok(resources) = kdm_state.get(&root(), "resources")
         && !resources.is_null()
     {
         file["resources"] = resources;
@@ -294,8 +294,8 @@ pub fn text_of(replica: &Replica) -> String {
 }
 
 /// How many layers the image has, at any depth.
-pub fn count(replica: &Replica) -> usize {
-    entries(replica).len()
+pub fn count(kdm_state: &KdmState) -> usize {
+    entries(kdm_state).len()
 }
 
 fn id_of(value: &Value) -> Option<u64> {
@@ -303,24 +303,24 @@ fn id_of(value: &Value) -> Option<u64> {
 }
 
 /// The layer with id `id`.
-fn find(replica: &Replica, id: u64) -> Result<ObjectId, String> {
-    entries(replica)
+fn find(kdm_state: &KdmState, id: u64) -> Result<ObjectId, String> {
+    entries(kdm_state)
         .into_iter()
         .map(|(object, _)| object)
-        .find(|object| layer_id(replica, object) == id)
+        .find(|object| layer_id(kdm_state, object) == id)
         .ok_or_else(|| format!("no layer {id} in the image"))
 }
 
 /// Whether the image has the layer `id`.
-pub fn has_layer(replica: &Replica, id: &Value) -> bool {
-    id_of(id).is_some_and(|id| find(replica, id).is_ok())
+pub fn has_layer(kdm_state: &KdmState, id: &Value) -> bool {
+    id_of(id).is_some_and(|id| find(kdm_state, id).is_ok())
 }
 
 /// The group `in` names (`None`: the top level).
-fn group(replica: &Replica, params: &Map<String, Value>) -> Result<Option<ObjectId>, String> {
+fn group(kdm_state: &KdmState, params: &Map<String, Value>) -> Result<Option<ObjectId>, String> {
     match params.get("in") {
         None | Some(Value::Null) => Ok(None),
-        Some(id) => Ok(Some(find(replica, id_of(id).ok_or_else(|| format!("`in` is a layer id, not {id}"))?)?)),
+        Some(id) => Ok(Some(find(kdm_state, id_of(id).ok_or_else(|| format!("`in` is a layer id, not {id}"))?)?)),
     }
 }
 
@@ -338,14 +338,14 @@ fn reversed(command: &str) -> bool {
 
 /// The layer the target `layer` names: an id, or `"#n"` among the children of `in`; with, for an
 /// index, its window among its siblings as `context.under` gives it.
-fn target(replica: &Replica, command: &str, params: &Map<String, Value>) -> Result<(Option<u64>, Option<Value>), String> {
+fn target(kdm_state: &KdmState, command: &str, params: &Map<String, Value>) -> Result<(Option<u64>, Option<Value>), String> {
     let given = params.get("layer").ok_or("`layer` names the layer: its id or `#n`")?;
     if given.as_str().is_some_and(|text| text.starts_with('#')) {
-        let group = group(replica, params)?;
-        let siblings = children(replica, group.as_ref());
-        let parent = group.as_ref().map_or_else(|| json!(ROOT), |group| json!(layer_id(replica, group)));
+        let group = group(kdm_state, params)?;
+        let siblings = children(kdm_state, group.as_ref());
+        let parent = group.as_ref().map_or_else(|| json!(ROOT), |group| json!(layer_id(kdm_state, group)));
         let index = stored_index(given, siblings.len(), reversed(command));
-        let found = index.and_then(|index| siblings.get(index)).map(|object| layer_id(replica, object));
+        let found = index.and_then(|index| siblings.get(index)).map(|object| layer_id(kdm_state, object));
         let from = index.unwrap_or(siblings.len());
         let to = if found.is_some() { from + 1 } else { from };
         return Ok((found, Some(json!({ "parent": parent, "field": "layers", "from": from, "to": to }))));
@@ -355,7 +355,7 @@ fn target(replica: &Replica, command: &str, params: &Map<String, Value>) -> Resu
 }
 
 /// `context.under`: for a write by index, the layer the index names now and its window.
-pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+pub fn under(kdm_state: &KdmState, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
     if matches!(command, "resource.rename" | "resource.delete") {
         let list = params.get("list").and_then(Value::as_str).ok_or("`list` names the resource list")?;
         let name = params.get("name").ok_or("`name` names the resource")?;
@@ -375,22 +375,23 @@ pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> R
     // it is (its children's order is the place's window).
     let premises: Vec<Value> =
         params.get("in").filter(|group| !group.is_null()).map(|group| json!({ "id": group, "fields": [], "positions": [] })).into_iter().collect();
-    match target(replica, command, params)? {
+    match target(kdm_state, command, params)? {
         (found, Some(window)) => Ok(Some(json!({ "objects": found.into_iter().collect::<Vec<_>>(), "within": [window], "premises": premises }))),
         (_, None) => Ok(None),
     }
 }
 
 /// `model.derived`: the root's `layerCount`, by its object id.
-pub fn derived(replica: &Replica, ids: Option<&[Value]>) -> Result<Value, String> {
+pub fn derived(kdm_state: &KdmState, ids: Option<&[Value]>) -> Result<Value, String> {
     let wanted = ids.is_none_or(|ids| ids.iter().any(|id| id.as_str() == Some(ROOT)));
-    let mut objects = if wanted { vec![json!({ "id": ROOT, "values": { "layerCount": count(replica) } })] } else { Vec::new() };
+    let mut objects = if wanted { vec![json!({ "id": ROOT, "values": { "layerCount": count(kdm_state) } })] } else { Vec::new() };
     if *CONTAINERS {
-        for (layer, _) in entries(replica) {
-            let id = layer_id(replica, &layer);
+        for (layer, _) in entries(kdm_state) {
+            let id = layer_id(kdm_state, &layer);
             if ids.is_none_or(|ids| ids.iter().any(|value| id_of(value) == Some(id))) {
-                objects
-                    .push(json!({"id":id,"values":{"nameLength":replica.get(&layer,"name").unwrap_or_default().as_str().unwrap_or_default().len()}}));
+                objects.push(
+                    json!({"id":id,"values":{"nameLength":kdm_state.get(&layer,"name").unwrap_or_default().as_str().unwrap_or_default().len()}}),
+                );
             }
         }
     }
@@ -398,7 +399,7 @@ pub fn derived(replica: &Replica, ids: Option<&[Value]>) -> Result<Value, String
 }
 
 /// Runs one of the image's commands as `origin`.
-pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
+pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
     let kdm = |error: kition_kdm::KdmError| error.to_string();
     let done = |result: Option<Value>| Ok(Edited { changed: true, result, selection: None });
     let root = root();
@@ -406,7 +407,7 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
         "resource.rename" | "resource.delete" => {
             let list = params.get("list").and_then(Value::as_str).ok_or("`list` names the resource list")?;
             let name = params.get("name").ok_or("`name` names the resource")?;
-            let mut resources = replica.get(&root, "resources").map_err(kdm)?;
+            let mut resources = kdm_state.get(&root, "resources").map_err(kdm)?;
             let items = resources[list].as_array_mut().ok_or("no resource list")?;
             let index = items.iter().position(|item| item["name"] == *name).ok_or("no resource with that name")?;
             if command == "resource.delete" {
@@ -414,30 +415,30 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
             } else {
                 items[index]["name"] = params.get("to").cloned().ok_or("`to` is the new name")?;
             }
-            replica.transact(origin, |tx| tx.set(&root, "resources", resources)).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&root, "resources", resources)).map_err(kdm)?;
             done(None)
         }
         "layer.opacity" | "layer.fade" => {
-            let (found, _) = target(replica, command, params)?;
-            let object = find(replica, found.ok_or("no layer at that place")?)?;
+            let (found, _) = target(kdm_state, command, params)?;
+            let object = find(kdm_state, found.ok_or("no layer at that place")?)?;
             let opacity = params.get("opacity").and_then(Value::as_f64).ok_or("`opacity` is a number from 0 to 100")?;
-            replica.transact(origin, |tx| tx.set(&object, "opacity", json!(opacity))).map_err(kdm)?;
-            done(Some(json!({ "layer": layer_id(replica, &object) })))
+            kdm_state.transact(origin, |tx| tx.set(&object, "opacity", json!(opacity))).map_err(kdm)?;
+            done(Some(json!({ "layer": layer_id(kdm_state, &object) })))
         }
         "layer.add" => {
-            let group = group(replica, params)?;
+            let group = group(kdm_state, params)?;
             let id = params.get("id").and_then(id_of).ok_or("`id` is the new layer's id")?;
-            if find(replica, id).is_ok() {
+            if find(kdm_state, id).is_ok() {
                 return Err(format!("the image has a layer {id}"));
             }
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
-            let siblings = children(replica, group.as_ref());
+            let siblings = children(kdm_state, group.as_ref());
             let at = params.get("at").and_then(Value::as_u64).and_then(|at| usize::try_from(at).ok()).unwrap_or(siblings.len()).min(siblings.len());
-            let nodes = replica.tree(&root, "layers").map_err(kdm)?;
+            let nodes = kdm_state.tree(&root, "layers").map_err(kdm)?;
             let node_of = |object: &ObjectId| nodes.iter().find(|entry| entry.object == *object).map(|entry| entry.node.clone());
             let parent = group.as_ref().and_then(node_of);
             let later: Vec<_> = siblings[at..].iter().filter_map(node_of).collect();
-            replica
+            kdm_state
                 .transact(origin, |tx| {
                     let object = tx.create(
                         "Layer",
@@ -461,29 +462,29 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
             done(None)
         }
         "layer.delete" => {
-            let object = find(replica, params.get("layer").and_then(id_of).ok_or("`layer` is a layer id")?)?;
-            replica.transact(origin, |tx| tx.delete(&object)).map_err(kdm)?;
+            let object = find(kdm_state, params.get("layer").and_then(id_of).ok_or("`layer` is a layer id")?)?;
+            kdm_state.transact(origin, |tx| tx.delete(&object)).map_err(kdm)?;
             done(None)
         }
         "layer.move" => {
-            let object = find(replica, params.get("layer").and_then(id_of).ok_or("`layer` is a layer id")?)?;
-            let group = group(replica, params)?;
-            let nodes = replica.tree(&root, "layers").map_err(kdm)?;
+            let object = find(kdm_state, params.get("layer").and_then(id_of).ok_or("`layer` is a layer id")?)?;
+            let group = group(kdm_state, params)?;
+            let nodes = kdm_state.tree(&root, "layers").map_err(kdm)?;
             let node_of = |object: &ObjectId| nodes.iter().find(|entry| entry.object == *object).map(|entry| entry.node.clone());
             let node = node_of(&object).ok_or("the layer is in no tree")?;
             let parent = group.as_ref().and_then(node_of);
-            replica.transact(origin, |tx| tx.tree_move(&root, "layers", &node, parent.as_ref())).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.tree_move(&root, "layers", &node, parent.as_ref())).map_err(kdm)?;
             done(None)
         }
         "image.caption" => {
             let text = params.get("text").and_then(Value::as_str).ok_or("`text` is the caption")?;
-            let name = format!("{text} ({} layers)", count(replica));
-            replica.transact(origin, |tx| tx.set(&root, "name", json!(name))).map_err(kdm)?;
+            let name = format!("{text} ({} layers)", count(kdm_state));
+            kdm_state.transact(origin, |tx| tx.set(&root, "name", json!(name))).map_err(kdm)?;
             done(None)
         }
         "image.rename" => {
             let name = params.get("name").and_then(Value::as_str).ok_or("`name` is the image's new name")?;
-            replica.transact(origin, |tx| tx.set(&root, "name", json!(name))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&root, "name", json!(name))).map_err(kdm)?;
             done(None)
         }
         "edit.undo" => {
@@ -491,7 +492,7 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
                 Some(scope) => UndoScope::parse(scope).ok_or("`scope` is person or agent")?,
                 None => UndoScope::of(origin.kind).unwrap_or(UndoScope::Person),
             };
-            if !replica.undo_in(scope).map_err(kdm)?.is_done() {
+            if !kdm_state.undo_in(scope).map_err(kdm)?.is_done() {
                 return Err("nothing to undo".to_owned());
             }
             done(None)

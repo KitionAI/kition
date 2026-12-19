@@ -1,7 +1,7 @@
 // Copied from kition-sdk crates/kition-kdm/tests/content.rs by scripts/sync-kit-host.mjs; change it there, not here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
-//! The content encoding (data model 7.4): every rule is a test here, through [`Replica::load`],
-//! [`Replica::content_snapshot`] and [`Replica::snapshot`], the one reader and writer. The
+//! The content encoding (data model 7.4): every rule is a test here, through [`KdmState::load`],
+//! [`KdmState::content_snapshot`] and [`KdmState::snapshot`], the one reader and writer. The
 //! fixtures under `fixtures/content/` are the bytes it writes; they are written by hand from the
 //! rules and never regenerated to make a test pass. Every byte comparison prints both sides in
 //! full when it fails.
@@ -9,7 +9,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use kition_kdm::{ActorId, DocId, KdmError, ObjectId, Origin, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Schema};
 use serde_json::{Map, Value, json};
 
 const DOC: &str = "0193a5c4-0000-7000-8000-000000000001";
@@ -77,8 +77,8 @@ fn file(objects: &[&str]) -> String {
 }
 
 #[track_caller]
-fn load(bytes: &[u8]) -> Replica {
-    Replica::load(schema(), bytes, actor()).unwrap_or_else(|error| panic!("{error}: {}", text(bytes)))
+fn load(bytes: &[u8]) -> KdmState {
+    KdmState::load(schema(), bytes, actor()).unwrap_or_else(|error| panic!("{error}: {}", text(bytes)))
 }
 
 /// Loads `bytes` and saves them again: the content written.
@@ -90,7 +90,7 @@ fn resaved(bytes: &[u8]) -> Vec<u8> {
 /// Fails unless loading `bytes` is refused as not the encoding.
 #[track_caller]
 fn assert_refused(bytes: &[u8], what: &str) {
-    match Replica::load(schema(), bytes, actor()) {
+    match KdmState::load(schema(), bytes, actor()) {
         Err(KdmError::Encoding(_)) => {}
         Err(other) => panic!("{what}: refused as {other:?}, not as an encoding error: {}", text(bytes)),
         Ok(_) => panic!("{what}: loaded: {}", text(bytes)),
@@ -98,10 +98,10 @@ fn assert_refused(bytes: &[u8], what: &str) {
 }
 
 /// A new document of `kit.content` with id [`DOC`], its objects made by `build`.
-fn built(schema: Arc<Schema>, build: impl FnOnce(&mut kition_kdm::Tx<'_>) -> kition_kdm::Result<()>) -> Replica {
-    let mut replica = Replica::create(schema, DocId::parse(DOC).expect("a doc id"), actor()).expect("a document");
-    replica.transact(&person(), build).expect("the transaction applies");
-    replica
+fn built(schema: Arc<Schema>, build: impl FnOnce(&mut kition_kdm::Tx<'_>) -> kition_kdm::Result<()>) -> KdmState {
+    let mut kdm_state = KdmState::create(schema, DocId::parse(DOC).expect("a doc id"), actor()).expect("a document");
+    kdm_state.transact(&person(), build).expect("the transaction applies");
+    kdm_state
 }
 
 /// A state's JSON in canonical form: keys sorted, whole doubles within ±2^53 as integers.
@@ -139,11 +139,11 @@ fn fixtures() -> Vec<(&'static str, &'static str, &'static [u8], bool)> {
 #[test]
 fn every_fixture_loads_to_its_state_and_saves_to_its_bytes_exactly() {
     for (name, state, bytes, snapshot) in fixtures() {
-        let replica = Replica::load(schema(), bytes, actor()).unwrap_or_else(|error| panic!("{name}: {error}"));
-        let saved = if snapshot { replica.snapshot() } else { replica.content_snapshot() }.unwrap_or_else(|error| panic!("{name}: {error}"));
+        let kdm_state = KdmState::load(schema(), bytes, actor()).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let saved = if snapshot { kdm_state.snapshot() } else { kdm_state.content_snapshot() }.unwrap_or_else(|error| panic!("{name}: {error}"));
         assert_bytes(&saved, bytes, name);
         let state: Value = serde_json::from_str(state).expect("the state is JSON");
-        assert_eq!(replica.state_json().expect("the state reads"), canonical(state), "{name}: the state read");
+        assert_eq!(kdm_state.state_json().expect("the state reads"), canonical(state), "{name}: the state read");
     }
 }
 
@@ -187,11 +187,11 @@ fn a_snapshot_puts_its_version_after_the_doc_id_and_a_file_has_none() {
     assert!(text(snapshot).starts_with(
         r#"{"kdm":1,"kit":"kit.content","docId":"0193a5c4-0000-7000-8000-000000000003","version":{"lineage":"0193a5c4-0000-7000-8000-0000000000ff","seq":42},"schemaVersion":2,"objects":{"#
     ));
-    let replica = load(snapshot);
+    let kdm_state = load(snapshot);
     let lineage = uuid::Uuid::parse_str("0193a5c4-0000-7000-8000-0000000000ff").expect("a UUID");
-    assert_eq!(replica.version().encode(), [lineage.as_bytes().as_slice(), &42u64.to_be_bytes()].concat());
-    assert_bytes(&replica.snapshot().expect("a snapshot"), snapshot, "the snapshot saved again");
-    let file = replica.content_snapshot().expect("the content");
+    assert_eq!(kdm_state.version().encode(), [lineage.as_bytes().as_slice(), &42u64.to_be_bytes()].concat());
+    assert_bytes(&kdm_state.snapshot().expect("a snapshot"), snapshot, "the snapshot saved again");
+    let file = kdm_state.content_snapshot().expect("the content");
     assert_bytes(
         &file,
         b"{\"kdm\":1,\"kit\":\"kit.content\",\"docId\":\"0193a5c4-0000-7000-8000-000000000003\",\"schemaVersion\":2,\"objects\":{\n\"0193a5c4-0000-7000-8000-0000000000a1\":{\"$type\":\"Board\",\"title\":\"Q4\"}\n}}\n",
@@ -214,7 +214,7 @@ fn keys_and_ids_sort_by_their_utf8_bytes_not_by_utf16() {
         assert!(line.contains(":{\"$type\":"), "{line}");
     }
     // Written by a transaction in another order, the same order.
-    let replica = built(schema(), |tx| {
+    let kdm_state = built(schema(), |tx| {
         let board = tx.create_with_id("Board", &id("a0"), fields(json!({ "title": "T" })))?;
         for (key, value) in [("\u{1f600}", 6), ("\u{ff5a}", 5), ("a", 3), ("_", 2), ("B", 1)] {
             tx.map_set(&board, "vars", key, json!(value))?;
@@ -222,7 +222,7 @@ fn keys_and_ids_sort_by_their_utf8_bytes_not_by_utf16() {
         Ok(())
     });
     assert_bytes(
-        &replica.content_snapshot().unwrap(),
+        &kdm_state.content_snapshot().unwrap(),
         file(&["\"a0\":{\"$type\":\"Board\",\"title\":\"T\",\"vars\":{\"B\":1,\"_\":2,\"a\":3,\"\u{ff5a}\":5,\"\u{1f600}\":6}}"]).as_bytes(),
         "map keys in byte order",
     );
@@ -263,7 +263,7 @@ fn integers_beyond_two_to_the_53_are_refused() {
 
 #[test]
 fn null_and_empty_containers_are_left_out_and_registers_holding_empty_values_are_written() {
-    let replica = built(schema(), |tx| {
+    let kdm_state = built(schema(), |tx| {
         for (name, value) in [("p0", json!([])), ("p1", json!({})), ("p2", json!("")), ("p3", json!(false)), ("p4", json!(0))] {
             tx.create_with_id("Page", &id(name), fields(json!({ "name": "n", "box": value })))?;
         }
@@ -286,7 +286,7 @@ fn null_and_empty_containers_are_left_out_and_registers_holding_empty_values_are
         r#""p4":{"$type":"Page","box":0,"name":"n"}"#,
         r#""p5":{"$type":"Page","name":"n"}"#,
     ]);
-    assert_bytes(&replica.content_snapshot().unwrap(), expected.as_bytes(), "C5");
+    assert_bytes(&kdm_state.content_snapshot().unwrap(), expected.as_bytes(), "C5");
     // They survive a round trip.
     let read = load(expected.as_bytes());
     for (name, value) in [("p0", json!([])), ("p1", json!({})), ("p2", json!("")), ("p3", json!(false)), ("p4", json!(0)), ("p5", Value::Null)] {
@@ -297,15 +297,15 @@ fn null_and_empty_containers_are_left_out_and_registers_holding_empty_values_are
 
 #[test]
 fn a_map_key_set_to_null_is_deleted() {
-    let replica = built(schema(), |tx| {
+    let kdm_state = built(schema(), |tx| {
         let board = tx.create_with_id("Board", &id("b"), fields(json!({ "title": "T" })))?;
         tx.map_set(&board, "vars", "gap", json!(8))?;
         tx.map_set(&board, "vars", "zoom", json!(2))?;
         tx.map_set(&board, "vars", "zoom", Value::Null)?;
         tx.map_set(&board, "vars", "none", Value::Null)
     });
-    assert_eq!(replica.map_entries(&id("b"), "vars").unwrap(), vec![("gap".to_owned(), json!(8))]);
-    assert_bytes(&replica.content_snapshot().unwrap(), file(&[r#""b":{"$type":"Board","title":"T","vars":{"gap":8}}"#]).as_bytes(), "map");
+    assert_eq!(kdm_state.map_entries(&id("b"), "vars").unwrap(), vec![("gap".to_owned(), json!(8))]);
+    assert_bytes(&kdm_state.content_snapshot().unwrap(), file(&[r#""b":{"$type":"Board","title":"T","vars":{"gap":8}}"#]).as_bytes(), "map");
     // A map entry written as null is not the encoding.
     assert_refused(file(&[r#""b":{"$type":"Board","title":"T","vars":{"gap":8,"zoom":null}}"#]).as_bytes(), "a null map entry");
 }
@@ -314,7 +314,7 @@ fn a_map_key_set_to_null_is_deleted() {
 
 #[test]
 fn a_text_is_a_string_exactly_when_no_run_carries_a_mark() {
-    let replica = built(schema(), |tx| {
+    let kdm_state = built(schema(), |tx| {
         let merged = tx.create_with_id("Page", &id("p"), fields(json!({ "name": "x" })))?;
         tx.text_insert(&merged, "body", 0, "abcd")?;
         tx.text_mark(&merged, "body", 0, 2, "bold", json!(true))?;
@@ -334,7 +334,7 @@ fn a_text_is_a_string_exactly_when_no_run_carries_a_mark() {
         r#""q":{"$type":"Page","body":[{"attributes":{"bold":false},"insert":"a"},{"insert":"b"}],"name":"x"}"#,
         r#""r":{"$type":"Page","body":"xy","name":"x"}"#,
     ]);
-    assert_bytes(&replica.content_snapshot().unwrap(), expected.as_bytes(), "C8");
+    assert_bytes(&kdm_state.content_snapshot().unwrap(), expected.as_bytes(), "C8");
     let read = load(expected.as_bytes());
     assert_eq!(read.text_delta(&id("r"), "body").unwrap(), vec![kition_kdm::TextRun::new("xy")]);
     assert_eq!(
@@ -348,7 +348,7 @@ fn a_text_is_a_string_exactly_when_no_run_carries_a_mark() {
 fn the_bytes_depend_on_the_state_never_on_the_schema_that_writes_them() {
     // Read and written under a schema that adds marks to a field and adds fields: the same bytes.
     let board = include_bytes!("fixtures/content/board.content.json");
-    let grown = Replica::load(grown_schema(), board, actor()).unwrap();
+    let grown = KdmState::load(grown_schema(), board, actor()).unwrap();
     assert_bytes(&grown.content_snapshot().unwrap(), board, "the board fixture under the grown schema");
     // A document of the older schema whose `notes` (no marks there) and `body` (marks there,
     // none set) hold plain text: the same bytes under either schema.
@@ -361,7 +361,7 @@ fn the_bytes_depend_on_the_state_never_on_the_schema_that_writes_them() {
     let written = older.content_snapshot().unwrap();
     let expected = file(&[r#""b":{"$type":"Board","notes":"plain","title":"T"}"#, r#""p":{"$type":"Page","body":"also plain","name":"P"}"#]);
     assert_bytes(&written, expected.as_bytes(), "under the older schema");
-    let mut grown = Replica::load(grown_schema(), &written, actor()).unwrap();
+    let mut grown = KdmState::load(grown_schema(), &written, actor()).unwrap();
     assert_bytes(&grown.content_snapshot().unwrap(), &written, "under the grown schema");
     // The new fields set under the grown schema, the older one reads and writes them as they are.
     grown
@@ -385,16 +385,16 @@ fn the_bytes_depend_on_the_state_never_on_the_schema_that_writes_them() {
 fn fields_and_types_the_schema_does_not_declare_are_kept_as_they_are() {
     let bytes =
         file(&[r#""n":{"$type":"Note","body":"from a newer kit","lines":[]}"#, r#""p":{"$type":"Page","later":[],"name":"x","sub":[[0,"n"]]}"#]);
-    let replica = load(bytes.as_bytes());
-    assert_eq!(replica.state_json().unwrap()["objects"]["n"], json!({ "$type": "Note" }));
-    assert_bytes(&replica.content_snapshot().unwrap(), bytes.as_bytes(), "C9");
+    let kdm_state = load(bytes.as_bytes());
+    assert_eq!(kdm_state.state_json().unwrap()["objects"]["n"], json!({ "$type": "Note" }));
+    assert_bytes(&kdm_state.content_snapshot().unwrap(), bytes.as_bytes(), "C9");
 }
 
 // ---- F1: trees are flat ----
 
 #[test]
 fn a_tree_is_its_nodes_in_pre_order_with_their_depths() {
-    let replica = built(schema(), |tx| {
+    let kdm_state = built(schema(), |tx| {
         let board = tx.create_with_id("Board", &id("b"), fields(json!({ "title": "T" })))?;
         for page in ["p1", "p2", "p3", "p4"] {
             tx.create_with_id("Page", &id(page), fields(json!({ "name": page })))?;
@@ -412,18 +412,18 @@ fn a_tree_is_its_nodes_in_pre_order_with_their_depths() {
         r#""p3":{"$type":"Page","name":"p3"}"#,
         r#""p4":{"$type":"Page","name":"p4"}"#,
     ]);
-    assert_bytes(&replica.content_snapshot().unwrap(), expected.as_bytes(), "F1");
+    assert_bytes(&kdm_state.content_snapshot().unwrap(), expected.as_bytes(), "F1");
     let read = load(expected.as_bytes());
-    let shape = |replica: &Replica| -> Vec<(String, Option<String>)> {
-        replica
+    let shape = |kdm_state: &KdmState| -> Vec<(String, Option<String>)> {
+        kdm_state
             .tree(&id("b"), "outline")
             .unwrap()
             .into_iter()
             .map(|entry| (entry.object.to_string(), entry.parent.map(|parent| parent.object().to_string())))
             .collect()
     };
-    assert_eq!(shape(&read), shape(&replica));
-    assert_eq!(read.state_json().unwrap(), replica.state_json().unwrap());
+    assert_eq!(shape(&read), shape(&kdm_state));
+    assert_eq!(read.state_json().unwrap(), kdm_state.state_json().unwrap());
     assert_bytes(&read.content_snapshot().unwrap(), expected.as_bytes(), "F1 saved again");
 }
 
@@ -436,9 +436,9 @@ fn a_tree_of_any_depth_loads_and_saves() {
     lines.extend(ids.iter().map(|node| format!("\"{node}\":{{\"$type\":\"Page\",\"name\":\"x\"}}")));
     let bytes = file(&lines.iter().map(String::as_str).collect::<Vec<_>>());
     let started = Instant::now();
-    let replica = load(bytes.as_bytes());
-    assert_bytes(&replica.content_snapshot().unwrap(), bytes.as_bytes(), "a chain of 100,000 nodes");
-    let entries = replica.tree(&id("b"), "outline").unwrap();
+    let kdm_state = load(bytes.as_bytes());
+    assert_bytes(&kdm_state.content_snapshot().unwrap(), bytes.as_bytes(), "a chain of 100,000 nodes");
+    let entries = kdm_state.tree(&id("b"), "outline").unwrap();
     assert_eq!(entries.len(), DEPTH);
     let last = entries.last().expect("a last node");
     assert_eq!((last.object.as_str(), last.parent.as_ref().map(|parent| parent.object().as_str())), ("n099999", Some("n099998")));
@@ -583,6 +583,42 @@ fn a_uuid_not_in_lowercase_hyphenated_form_is_refused() {
     load(file(&[&format!("\"{lower}\":{{\"$type\":\"Page\",\"name\":\"x\",\"next\":\"{lower}\"}}")]).as_bytes());
 }
 
+// ---- C12: object ids in the compact form and in the hyphenated UUID form ----
+
+#[test]
+fn object_ids_in_the_compact_form_and_the_hyphenated_uuid_form_load_side_by_side() {
+    // Ids minted since 2026-12-17 are UUID v7 values in the compact form (22 base-62 digits);
+    // ids minted before are UUIDs in lowercase hyphenated form. A file may hold both.
+    let new = "02ySyoOnP98hlh7rXjzBar";
+    let old = "0193a5c4-0000-7000-8000-0000000000b1";
+    let both = file(&[
+        &format!("\"{old}\":{{\"$type\":\"Page\",\"name\":\"old\",\"next\":\"{new}\"}}"),
+        &format!("\"{new}\":{{\"$type\":\"Page\",\"name\":\"new\",\"next\":\"{old}\"}}"),
+        &format!(
+            "\"a\":{{\"$type\":\"Board\",\"outline\":[[0,\"{new}\"],[1,\"{old}\"]],\"pages\":[\"{old}\",\"{new}\"],\"title\":\"T\",\"vars\":{{\"{old}:{old}\":2,\"{new}:{old}\":3,\"{new}:{new}\":1}}}}"
+        ),
+    ]);
+    let kdm_state = load(both.as_bytes());
+    assert_eq!(kdm_state.list(&id("a"), "pages").unwrap(), vec![id(old), id(new)]);
+    assert_eq!(kdm_state.get(&id(new), "next").unwrap(), json!(old));
+    assert_eq!(kdm_state.get(&id(old), "next").unwrap(), json!(new));
+    assert_eq!(kdm_state.map_get(&id("a"), "vars", &format!("{new}:{new}")).unwrap(), json!(1));
+    assert_eq!(id(new).to_u128(), id(old).to_u128().map(|value| value - 0xb1 + 0xa1));
+    // Saved again, the same bytes: each id keeps the form it was written in.
+    assert_bytes(&resaved(both.as_bytes()), both.as_bytes(), "both forms");
+    // A file of hyphenated ids only (every file before 2026-12-17) loads and saves as it was.
+    let only_old = file(&[&format!("\"{old}\":{{\"$type\":\"Page\",\"name\":\"old\",\"next\":\"{old}\"}}")]);
+    assert_bytes(&resaved(only_old.as_bytes()), only_old.as_bytes(), "hyphenated ids");
+    // An object created in it takes an id in the compact form, beside the old one.
+    let mut kdm_state = load(only_old.as_bytes());
+    let created = kdm_state.transact(&person(), |tx| tx.create("Page", fields(json!({ "name": "added", "next": old })))).unwrap();
+    assert_eq!(created.as_str().len(), 22);
+    assert!(ObjectId::is_minted_form(created.as_str()));
+    let saved = text(&kdm_state.content_snapshot().unwrap());
+    assert!(saved.contains(&format!("\"{created}\":{{\"$type\":\"Page\"")) && saved.contains(&format!("\"{old}\":")), "{saved}");
+    load(saved.as_bytes());
+}
+
 #[test]
 fn an_unknown_key_in_the_header_or_a_run_is_refused() {
     let page = r#""p":{"$type":"Page","name":"x"}"#;
@@ -627,7 +663,7 @@ fn a_value_of_the_wrong_shape_is_refused() {
         assert_refused(bytes.as_bytes(), what);
     }
     let other_kdm = file(&[page]).replacen("{\"kdm\":1,", "{\"kdm\":2,", 1);
-    assert!(matches!(Replica::load(schema(), other_kdm.as_bytes(), actor()), Err(KdmError::Schema(_))));
+    assert!(matches!(KdmState::load(schema(), other_kdm.as_bytes(), actor()), Err(KdmError::Schema(_))));
     let changes = format!(r#"{{"kdm":1,"docId":"{DOC}","changes":[]}}"#);
     assert_refused(changes.as_bytes(), "changes, not content");
 }
@@ -645,8 +681,8 @@ fn values_nest_at_most_127_levels_deep() {
     for _ in 0..200 {
         deep = Value::Array(vec![deep]);
     }
-    let mut replica = Replica::create(schema(), DocId::parse(DOC).expect("a doc id"), actor()).expect("a document");
-    let refused = replica.transact(&person(), |tx| tx.create_with_id("Page", &id("p"), fields(json!({ "name": "x", "box": deep }))).map(drop));
+    let mut kdm_state = KdmState::create(schema(), DocId::parse(DOC).expect("a doc id"), actor()).expect("a document");
+    let refused = kdm_state.transact(&person(), |tx| tx.create_with_id("Page", &id("p"), fields(json!({ "name": "x", "box": deep }))).map(drop));
     assert!(matches!(refused, Err(KdmError::InvalidValue { .. })), "{refused:?}");
 }
 
@@ -654,7 +690,7 @@ fn values_nest_at_most_127_levels_deep() {
 
 #[test]
 fn list_items_naming_no_object_are_left_out_when_saved_and_refused_when_read() {
-    let mut replica = built(schema(), |tx| {
+    let mut kdm_state = built(schema(), |tx| {
         let board = tx.create_with_id("Board", &id("b"), fields(json!({ "title": "T" })))?;
         for (index, page) in ["p1", "p2"].into_iter().enumerate() {
             tx.create_with_id("Page", &id(page), fields(json!({ "name": page })))?;
@@ -663,21 +699,21 @@ fn list_items_naming_no_object_are_left_out_when_saved_and_refused_when_read() {
         Ok(())
     });
     // The store keeps a deleted object's list entries until the kit removes them.
-    replica.transact(&person(), |tx| tx.delete(&id("p2"))).unwrap();
-    assert_eq!(replica.list(&id("b"), "pages").unwrap(), vec![id("p1"), id("p2")]);
+    kdm_state.transact(&person(), |tx| tx.delete(&id("p2"))).unwrap();
+    assert_eq!(kdm_state.list(&id("b"), "pages").unwrap(), vec![id("p1"), id("p2")]);
     let expected = file(&[r#""b":{"$type":"Board","pages":["p1"],"title":"T"}"#, r#""p1":{"$type":"Page","name":"p1"}"#]);
-    assert_bytes(&replica.content_snapshot().unwrap(), expected.as_bytes(), "a dangling list entry");
+    assert_bytes(&kdm_state.content_snapshot().unwrap(), expected.as_bytes(), "a dangling list entry");
     let read = load(expected.as_bytes());
     assert_eq!(read.list(&id("b"), "pages").unwrap(), vec![id("p1")]);
     assert_bytes(&read.content_snapshot().unwrap(), expected.as_bytes(), "saved again");
-    // A snapshot holds the state exactly: a replica loaded from it at its version holds the entry,
+    // A snapshot holds the state exactly: a KDM state loaded from it at its version holds the entry,
     // and the kit's removal of it, made on the writer, imports.
-    let mut follower = Replica::load(schema(), &replica.snapshot().unwrap(), actor()).unwrap();
+    let mut follower = KdmState::load(schema(), &kdm_state.snapshot().unwrap(), actor()).unwrap();
     assert_eq!(follower.list(&id("b"), "pages").unwrap(), vec![id("p1"), id("p2")]);
-    assert_bytes(&follower.snapshot().unwrap(), &replica.snapshot().unwrap(), "the snapshot saved again");
-    let at = replica.version();
-    replica.transact(&person(), |tx| tx.list_remove(&id("b"), "pages", 1)).unwrap();
-    follower.import_changes(&replica.export_changes(&at).unwrap()).unwrap();
+    assert_bytes(&follower.snapshot().unwrap(), &kdm_state.snapshot().unwrap(), "the snapshot saved again");
+    let at = kdm_state.version();
+    kdm_state.transact(&person(), |tx| tx.list_remove(&id("b"), "pages", 1)).unwrap();
+    follower.import_changes(&kdm_state.export_changes(&at).unwrap()).unwrap();
     assert_eq!(follower.list(&id("b"), "pages").unwrap(), vec![id("p1")]);
     // A file that names a missing object is not the encoding.
     let page = r#""p1":{"$type":"Page","name":"p1"}"#;

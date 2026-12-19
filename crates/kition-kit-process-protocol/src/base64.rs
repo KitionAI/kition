@@ -1,5 +1,5 @@
 // Copied from kition-sdk crates/kition-kit-process-protocol/src/base64.rs by scripts/sync-kit-host.mjs; change it there, not here.
-//! Standard base64 with padding: how file bytes, images and replicas travel (section 2).
+//! Standard base64 with padding: how file bytes, images and KDM states travel (section 2).
 
 const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 

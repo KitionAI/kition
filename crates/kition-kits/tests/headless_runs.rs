@@ -12,10 +12,15 @@
 //!   (`KITION_KIT_MOCK_PARTS=slides`) numbers objects per slide, so the same id is on every slide.
 //! - Changes made outside the agent's calls (A56): the next inspect says so in `changedOutside`,
 //!   the next run is refused once (`failed`, retryable) and changes nothing, and the run after it
-//!   proceeds. A file the agent saved itself is not reported.
+//!   proceeds. A file the agent saved itself is not reported. With `--guard off` the run is not
+//!   refused: it proceeds and its answer says what changed outside.
+//! - `<prefix>_create` makes the missing folders of its path inside the workspace, and takes away
+//!   the ones it made when the create fails; a folder that is a file, a hidden folder or a link out
+//!   of the workspace is still refused.
 //!
 //! Cases: `sdk.agent.headless-runs/atomic-run`, `sdk.agent.headless-runs/run-target`,
-//! `sdk.agent.headless-runs/changed-outside`.
+//! `sdk.agent.headless-runs/changed-outside`, `sdk.agent.headless-runs/guard-off-outside`,
+//! `sdk.agent.headless-runs/create-folders`.
 //!
 //! The mock kit executable is built with the workspace (`cargo build -p kition-kit-mock`); when
 //! it is missing locally, tests that can skip it say so and pass. CI requires it.
@@ -34,6 +39,7 @@ fn kit(name: &str) -> &'static KitDefinition {
     let manifest = json!({
         "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.0.0",
         "formats": [{ "id": name, "extensions": [name], "role": "edit" }],
+        "creates": [{ "id": "mock.text", "extension": name }],
         "agent": { "prefix": name, "tools": "document" },
         "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
     });
@@ -79,9 +85,25 @@ impl Fixture {
 
     /// A tool's answer, or its error as the tool answers it (`{ error, …output }`).
     async fn call(&self, tool: &str, input: Value) -> Result<Value, Value> {
-        match tools::call(&self.kits, tool, &input).await {
+        // The fixture's kit offers agents no `<prefix>_batch` (`agent.batch` off): its operations run on
+        // the environment's path, as kit-env runs them (only the route changed, owner decision P1).
+        let answer = if tool.ends_with("_batch") {
+            tools::call_as_environment(&self.kits, tool, &input, tools::CallOptions::default(), tools::process_agent()).await
+        } else {
+            tools::call(&self.kits, tool, &input).await
+        };
+        match answer {
             Some(Ok(output)) => Ok(output.output),
             Some(Err(error)) => Err(error.structured()),
+            None => panic!("{tool} is not a kit tool"),
+        }
+    }
+
+    /// A tool's answer with the server's call options `options`.
+    async fn ok_with(&self, tool: &str, input: Value, options: tools::CallOptions) -> Value {
+        match tools::call_with(&self.kits, tool, &input, options).await {
+            Some(Ok(output)) => output.output,
+            Some(Err(error)) => panic!("{tool}: {}", error.structured()),
             None => panic!("{tool} is not a kit tool"),
         }
     }
@@ -189,6 +211,8 @@ async fn atomic_a_failing_run_keeps_the_unsaved_edits_of_earlier_runs_and_drops_
     let path = "a.unsaved";
     let kept = f.ok("unsaved_run", json!({ "path": path, "steps": [append(" kept")], "save": false })).await;
     assert_eq!(kept["saved"], false, "{kept}");
+    let note = kept["note"].as_str().unwrap_or_default();
+    assert!(note.contains("the next call that saves") && note.contains("edit.undo"), "the answer says the edit stays and is saved later: {kept}");
     assert_eq!(f.read(path), "hello", "an unsaved run does not write the file");
     let before = f.ok("unsaved_inspect", json!({ "path": path })).await;
     assert_eq!(before["details"]["text"], "hello kept", "{before}");
@@ -207,6 +231,31 @@ async fn atomic_a_failing_run_keeps_the_unsaved_edits_of_earlier_runs_and_drops_
     // Saving now writes the earlier edit and nothing of the failed run.
     f.ok("unsaved_run", json!({ "path": path, "steps": [append("!")] })).await;
     assert_eq!(f.read(path), "hello kept!");
+    f.shutdown().await;
+}
+
+/// A failed run on a saved document takes back only its own steps: the undo history of the calls
+/// before it stays, so the agent can still undo an earlier, saved edit (KHP A53: the session's
+/// document is as it was).
+#[tokio::test]
+async fn atomic_a_failing_run_on_a_saved_document_keeps_the_undo_history_of_earlier_calls() {
+    let Some(f) = Fixture::new("history", "", &[("a.history", "hello")]) else { return };
+    let path = "a.history";
+    f.ok("history_run", json!({ "path": path, "steps": [append(" one")] })).await;
+    let before = f.ok("history_inspect", json!({ "path": path })).await;
+    assert_eq!((before["dirty"].clone(), before["canUndo"].clone()), (json!(false), json!(true)), "{before}");
+    let modified = f.modified(path);
+
+    let failed = f.refused("history_run", json!({ "path": path, "steps": [append(" two"), failing_step()] })).await;
+    assert_eq!(commands(&failed["rolledBack"]), ["text.append"], "{failed}");
+    assert_eq!(failed["document"]["dirty"], false, "{failed}");
+    assert_eq!(failed["document"]["canUndo"], true, "the earlier call's edit can still be undone: {failed}");
+    assert_eq!((f.read(path), f.modified(path)), ("hello one".to_owned(), modified), "the file was not written");
+    let after = f.ok("history_inspect", json!({ "path": path })).await;
+    assert_eq!(after, before, "the document is as it was before the call, its undo history too");
+
+    let undone = f.ok("history_run", json!({ "path": path, "steps": [{ "command": "edit.undo" }] })).await;
+    assert_eq!(f.read(path), "hello", "the earlier call's edit was undone and saved: {undone}");
     f.shutdown().await;
 }
 
@@ -334,5 +383,95 @@ async fn outside_the_next_run_after_a_change_outside_is_refused_once_and_the_one
     let ran = f.ok("outside_run", json!({ "path": path, "steps": [append(" again")] })).await;
     assert_eq!(ran["saved"], true, "{ran}");
     assert_eq!(f.read(path), format!("{theirs} again"), "the run kept the change made outside and added its own");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn outside_with_guard_off_the_next_run_proceeds_and_says_what_changed_outside() {
+    let Some(f) = Fixture::new("unguarded", "", &[("a.unguarded", "hello")]) else { return };
+    let path = "a.unguarded";
+    let off = tools::CallOptions { guard: tools::Guard::Off, ..tools::CallOptions::default() };
+    f.ok_with("unguarded_run", json!({ "path": path, "steps": [append(" mine")] }), off).await;
+
+    let theirs = "someone else's text";
+    let at = earlier(&f, path);
+    f.write_outside(path, theirs, at);
+    let ran = f.ok_with("unguarded_run", json!({ "path": path, "steps": [append(" again")] }), off).await;
+    assert_eq!(ran["changedOutside"]["path"], path, "the run says what changed outside: {ran}");
+    assert_eq!(f.read(path), format!("{theirs} again"), "the run kept the change made outside and added its own");
+
+    let next = f.ok_with("unguarded_run", json!({ "path": path, "steps": [append("!")] }), off).await;
+    assert!(next.get("changedOutside").is_none(), "said once: {next}");
+    f.shutdown().await;
+}
+
+// ---- `<prefix>_create` and the folders of its path ----
+
+#[tokio::test]
+async fn create_makes_the_missing_folders_of_its_path() {
+    let Some(f) = Fixture::new("folders", "", &[]) else { return };
+    let created = f.ok("folders_create", json!({ "path": "mail/2026/inbox.folders" })).await;
+    assert_eq!(created["files"][0]["path"], "mail/2026/inbox.folders", "{created}");
+    assert!(f.file("mail/2026/inbox.folders").is_file(), "the file is written in the folders made for it");
+
+    // A folder that is a file, or a hidden folder, is still refused, and nothing is made.
+    std::fs::write(f.file("plain"), "a file").unwrap_or_else(|err| panic!("{err}"));
+    let refused = f.refused("folders_create", json!({ "path": "plain/x.folders" })).await;
+    assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
+    let hidden = f.refused("folders_create", json!({ "path": "a/.hidden/x.folders" })).await;
+    assert!(hidden["error"]["message"].as_str().unwrap_or_default().contains("hidden"), "{hidden}");
+    assert!(!f.file("a").exists(), "a refused create makes no folder");
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn create_never_makes_folders_through_a_link_out_of_the_workspace() {
+    let Some(f) = Fixture::new("linked", "", &[]) else { return };
+    let outside = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    std::os::unix::fs::symlink(outside.path(), f.file("out")).unwrap_or_else(|err| panic!("{err}"));
+    let refused = f.refused("linked_create", json!({ "path": "out/new/x.linked" })).await;
+    assert_eq!(refused["error"]["code"], "not-allowed", "{refused}");
+    assert!(!outside.path().join("new").exists(), "no folder is made outside the workspace");
+    f.shutdown().await;
+}
+
+// ---- A host's system write (`origin: "system"`) ----
+
+fn system(label: &str) -> tools::CallOptions {
+    tools::CallOptions { system: tools::SystemOrigin::new(label), ..tools::CallOptions::default() }
+}
+
+#[tokio::test]
+async fn system_a_hosts_run_writes_as_the_app_and_is_not_refused_after_a_change_outside() {
+    let Some(f) = Fixture::new("hostrun", "", &[("a.hostrun", "hello")]) else { return };
+    let path = "a.hostrun";
+    let ran = f.ok_with("hostrun_run", json!({ "path": path, "steps": [append(" synced")] }), system("emailsync")).await;
+    assert_eq!(ran["saved"], true, "{ran}");
+    assert_eq!(f.read(path), "hello synced");
+
+    // A change made outside is told, not refused: the host's steps carry no ids it read before.
+    let theirs = "someone else's text";
+    f.write_outside(path, theirs, earlier(&f, path));
+    let again = f.ok_with("hostrun_run", json!({ "path": path, "steps": [append(" again")] }), system("emailsync")).await;
+    assert_eq!(again["changedOutside"]["path"], path, "{again}");
+    assert_eq!(f.read(path), format!("{theirs} again"));
+    f.shutdown().await;
+}
+
+#[tokio::test]
+async fn system_a_hosts_write_neither_undoes_nor_batches() {
+    let Some(f) = Fixture::new("hostno", "", &[("a.hostno", "hello")]) else { return };
+    let path = "a.hostno";
+    let undo = json!({ "path": path, "steps": [{ "command": "edit.undo" }] });
+    match tools::call_with(&f.kits, "hostno_run", &undo, system("emailsync")).await {
+        Some(Err(error)) => assert_eq!(error.structured()["error"]["code"], "invalid-params"),
+        other => panic!("an undo step in a system write is refused: {other:?}"),
+    }
+    let batch = json!({ "path": path, "ops": [{ "op": "set", "target": "root", "field": "text", "value": "x" }] });
+    match tools::call_with(&f.kits, "hostno_batch", &batch, system("emailsync")).await {
+        Some(Err(error)) => assert_eq!(error.structured()["error"]["code"], "unsupported"),
+        other => panic!("a system batch is refused: {other:?}"),
+    }
+    assert_eq!(f.read(path), "hello", "nothing ran");
     f.shutdown().await;
 }

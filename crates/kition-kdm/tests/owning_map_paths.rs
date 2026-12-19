@@ -8,9 +8,9 @@
 
 use std::sync::Arc;
 
-use kition_kdm::batch::{self, ReplicaTarget};
+use kition_kdm::batch::{self, KdmStateTarget};
 use kition_kdm::reread::diff_paired;
-use kition_kdm::{ActorId, DocId, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmState, Schema};
 use serde_json::{Value, json};
 
 fn schema() -> Arc<Schema> {
@@ -45,8 +45,8 @@ fn schema() -> Arc<Schema> {
 
 /// A slide with one shape holding a 2 x 2 table: cells `r1:c1` and `r1:c2` are entries holding
 /// their text bodies under `text`, `r2:c1` is its text body's id itself.
-fn deck() -> Replica {
-    let mut replica = Replica::create(schema(), DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
+fn deck() -> KdmState {
+    let mut kdm_state = KdmState::create(schema(), DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
     let mut ops = vec![
         json!({ "op": "create", "type": "Doc", "id": "doc" }),
         json!({ "op": "create", "type": "Slide", "id": "s1", "in": "doc.slides" }),
@@ -66,9 +66,9 @@ fn deck() -> Replica {
         let value = if bare { json!(body) } else { json!({ "text": body, "span": 1 }) };
         ops.push(json!({ "op": "map.set", "target": "t1", "field": "cells", "key": key, "value": value }));
     }
-    batch::run(&mut ReplicaTarget(&mut replica), &json!({ "ops": ops })).unwrap();
-    kition_kdm::testing::number_tool_ids(&mut replica).unwrap();
-    replica
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({ "ops": ops })).unwrap();
+    kition_kdm::testing::number_tool_ids(&mut kdm_state).unwrap();
+    kdm_state
 }
 
 /// The edits that change a cell's entry and the texts its bodies hold.
@@ -81,16 +81,16 @@ fn edits() -> Value {
     ] })
 }
 
-fn run(replica: &mut Replica, request: &Value) -> Result<Value, kition_kdm::batch::BatchError> {
-    batch::run(&mut ReplicaTarget(replica), request)
+fn run(kdm_state: &mut KdmState, request: &Value) -> Result<Value, kition_kdm::batch::BatchError> {
+    batch::run(&mut KdmStateTarget(kdm_state), request)
 }
 
 #[test]
 fn a_map_that_owns_is_told_by_key_down_to_the_changed_members() {
-    let mut replica = deck();
-    let (version, before) = (replica.version(), replica.state_json().unwrap());
-    run(&mut replica, &edits()).unwrap();
-    let receipt = replica.changes_since(&version).unwrap().to_json();
+    let mut kdm_state = deck();
+    let (version, before) = (kdm_state.version(), kdm_state.state_json().unwrap());
+    run(&mut kdm_state, &edits()).unwrap();
+    let receipt = kdm_state.changes_since(&version).unwrap().to_json();
     let fields = ["table.cells.0:0.span", "table.cells.0:0.text.paragraphs.0.text", "table.cells.0:1.fill", "table.cells.1:0.paragraphs.0.text"];
     assert_eq!(
         receipt["changed"],
@@ -109,17 +109,17 @@ fn a_map_that_owns_is_told_by_key_down_to_the_changed_members() {
         assert_eq!(receipt[list], json!([]), "{receipt}");
     }
     // The comparison of the two whole states tells it at the same paths.
-    let compared = diff_paired(replica.schema(), &before, &replica.state_json().unwrap()).to_json();
+    let compared = diff_paired(kdm_state.schema(), &before, &kdm_state.state_json().unwrap()).to_json();
     assert_eq!(compared["changed"], receipt["changed"], "{compared}");
 }
 
 #[test]
 fn every_path_a_change_set_names_in_a_map_that_owns_is_written_by_set() {
-    let mut replica = deck();
-    let (version, before) = (replica.version(), replica.state_json().unwrap());
-    run(&mut replica, &edits()).unwrap();
-    let after = replica.state_json().unwrap();
-    let receipt = replica.changes_since(&version).unwrap().to_json();
+    let mut kdm_state = deck();
+    let (version, before) = (kdm_state.version(), kdm_state.state_json().unwrap());
+    run(&mut kdm_state, &edits()).unwrap();
+    let after = kdm_state.state_json().unwrap();
+    let receipt = kdm_state.changes_since(&version).unwrap().to_json();
     let writes = |side: &str| -> Value {
         let ops: Vec<Value> = receipt["changed"]
             .as_array()
@@ -137,18 +137,18 @@ fn every_path_a_change_set_names_in_a_map_that_owns_is_written_by_set() {
     };
     for (side, expected) in [("before", &before), ("after", &after)] {
         let ops = writes(side);
-        run(&mut replica, &ops).unwrap_or_else(|error| panic!("{side} written at the receipt's paths: {error:?}\n{ops}"));
-        let difference = diff_paired(replica.schema(), expected, &replica.state_json().unwrap()).to_json();
+        run(&mut kdm_state, &ops).unwrap_or_else(|error| panic!("{side} written at the receipt's paths: {error:?}\n{ops}"));
+        let difference = diff_paired(kdm_state.schema(), expected, &kdm_state.state_json().unwrap()).to_json();
         for list in ["created", "changed", "moved", "deleted"] {
             assert_eq!(difference[list], json!([]), "the {side} values at {ops} leave {difference}");
         }
     }
     // A value read at an entry's path, written back, changes nothing: the whole entry too, its
     // text body given as the receipt reads it.
-    let unchanged = replica.version();
-    let state = replica.state_json().unwrap();
+    let unchanged = kdm_state.version();
+    let state = kdm_state.state_json().unwrap();
     run(
-        &mut replica,
+        &mut kdm_state,
         &json!({ "ops": [
             { "op": "set", "target": "shape:1", "field": "table.cells.0:1.fill", "value": { "color": "#C00000" } },
             { "op": "set", "target": "shape:1", "field": "table.cells.0:0", "value": { "text": "shape:1.table.cells.0:0.text", "span": 2 } },
@@ -156,23 +156,23 @@ fn every_path_a_change_set_names_in_a_map_that_owns_is_written_by_set() {
         ] }),
     )
     .unwrap();
-    assert_eq!(replica.state_json().unwrap(), state);
-    assert!(replica.changes_since(&unchanged).unwrap().is_empty(), "{}", replica.changes_since(&unchanged).unwrap().to_json());
+    assert_eq!(kdm_state.state_json().unwrap(), state);
+    assert!(kdm_state.changes_since(&unchanged).unwrap().is_empty(), "{}", kdm_state.changes_since(&unchanged).unwrap().to_json());
 }
 
 #[test]
 fn set_does_not_overwrite_an_object_an_entry_holds() {
-    let mut replica = deck();
-    let state = replica.state_json().unwrap();
-    let refused = |replica: &mut Replica, field: &str, value: Value| -> String {
-        let error = run(replica, &json!({ "ops": [{ "op": "set", "target": "shape:1", "field": field, "value": value }] }))
+    let mut kdm_state = deck();
+    let state = kdm_state.state_json().unwrap();
+    let refused = |kdm_state: &mut KdmState, field: &str, value: Value| -> String {
+        let error = run(kdm_state, &json!({ "ops": [{ "op": "set", "target": "shape:1", "field": field, "value": value }] }))
             .expect_err(&format!("`{field}` is refused"));
         assert_eq!(error.code.as_str(), "invalid-op", "{field}: {error:?}");
         error.message
     };
     // A member holding the cell's text body, and the whole entry without it.
     for (field, value) in [("table.cells.0:0.text", json!("tb1")), ("table.cells.0:0.text", Value::Null), ("table.cells.0:0", json!({ "span": 1 }))] {
-        let message = refused(&mut replica, field, value);
+        let message = refused(&mut kdm_state, field, value);
         assert_eq!(
             message,
             format!(
@@ -181,16 +181,16 @@ fn set_does_not_overwrite_an_object_an_entry_holds() {
         );
     }
     // An entry that is its text body's id.
-    let message = refused(&mut replica, "table.cells.1:0", Value::Null);
+    let message = refused(&mut kdm_state, "table.cells.1:0", Value::Null);
     assert!(message.contains("`table.cells.1:0` holds the `TextBody` the entry owns"), "{message}");
     // An entry taking another object of the document.
-    let message = refused(&mut replica, "table.cells.0:0.note", json!("tb2"));
+    let message = refused(&mut kdm_state, "table.cells.0:0.note", json!("tb2"));
     assert!(message.contains("an entry holds only the objects the kit's commands give it"), "{message}");
     // An entry that is not there.
-    let message = refused(&mut replica, "table.cells.1:1.span", json!(1));
+    let message = refused(&mut kdm_state, "table.cells.1:1.span", json!(1));
     assert_eq!(
         message,
         "`field` `table.cells.1:1.span`: `Table.cells` has no entry `1:1` (it has the entries `0:0`, `0:1` and `1:0`): `set` changes an entry that is there; the kit's commands add one"
     );
-    assert_eq!(replica.state_json().unwrap(), state, "a refused batch changes nothing");
+    assert_eq!(kdm_state.state_json().unwrap(), state, "a refused batch changes nothing");
 }

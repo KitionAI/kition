@@ -21,7 +21,7 @@
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, LazyLock};
 
-use kition_kdm::{ActorId, DocId, ObjectId, Origin, Replica, Schema, UndoScope};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin, Schema, UndoScope};
 use serde_json::{Map, Value, json};
 
 use crate::tracks::Edited;
@@ -167,12 +167,12 @@ fn fields_of(node: &Node) -> Map<String, Value> {
     fields
 }
 
-/// A new scene replica from its text.
-pub fn build(text: &str) -> Result<Replica, String> {
+/// A new scene KDM state from its text.
+pub fn build(text: &str) -> Result<KdmState, String> {
     let nodes = parse(text)?;
     let file: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
     let schema = Arc::new(Schema::parse(schema()).map_err(|error| error.to_string())?);
-    let (replica, ()) = Replica::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
+    let (kdm_state, ()) = KdmState::create_with(schema, DocId::new(), ActorId::random(), &Origin::system("open"), |tx| {
         let root = tx.create_with_id("Scene", &ObjectId::from_string(ROOT), Map::new())?;
         for (at, node) in nodes.iter().enumerate() {
             let mut fields = fields_of(node);
@@ -190,20 +190,20 @@ pub fn build(text: &str) -> Result<Replica, String> {
         Ok(())
     })
     .map_err(|error| error.to_string())?;
-    Ok(replica)
+    Ok(kdm_state)
 }
 
-fn objects(replica: &Replica) -> Vec<ObjectId> {
-    kition_kdm::batch::root_id(replica).and_then(|root| replica.list(&root, "nodes").ok()).unwrap_or_default()
+fn objects(kdm_state: &KdmState) -> Vec<ObjectId> {
+    kition_kdm::batch::root_id(kdm_state).and_then(|root| kdm_state.list(&root, "nodes").ok()).unwrap_or_default()
 }
 
-fn node_of(replica: &Replica, object: &ObjectId) -> Node {
-    let get = |field: &str| replica.get(object, field).unwrap_or(Value::Null);
+fn node_of(kdm_state: &KdmState, object: &ObjectId) -> Node {
+    let get = |field: &str| kdm_state.get(object, field).unwrap_or(Value::Null);
     Node {
         key: get("key").as_u64().unwrap_or(0),
         name: get("name").as_str().unwrap_or_default().to_owned(),
         location: vec3(&get("location")).unwrap_or_default(),
-        frame: replica.get(object, "frame").ok().filter(|value| !value.is_null()),
+        frame: kdm_state.get(object, "frame").ok().filter(|value| !value.is_null()),
         parent: get("parent").as_u64(),
         hidden: get("hidden").as_bool().unwrap_or(false),
         mesh: mesh_of(&get("mesh")),
@@ -211,49 +211,49 @@ fn node_of(replica: &Replica, object: &ObjectId) -> Node {
     }
 }
 
-fn nodes(replica: &Replica) -> Vec<Node> {
-    objects(replica).iter().map(|object| node_of(replica, object)).collect()
+fn nodes(kdm_state: &KdmState) -> Vec<Node> {
+    objects(kdm_state).iter().map(|object| node_of(kdm_state, object)).collect()
 }
 
 /// The scene as the file holds it.
-pub fn text_of(replica: &Replica) -> String {
-    let nodes: Vec<Value> = objects(replica)
+pub fn text_of(kdm_state: &KdmState) -> String {
+    let nodes: Vec<Value> = objects(kdm_state)
         .iter()
         .map(|object| {
-            let mut fields = fields_of(&node_of(replica, object));
+            let mut fields = fields_of(&node_of(kdm_state, object));
             if *CREATION_KIND {
-                fields.insert("kind".into(), replica.get(object, "kind").unwrap());
+                fields.insert("kind".into(), kdm_state.get(object, "kind").unwrap());
             }
             Value::Object(fields)
         })
         .collect();
-    let materials: Vec<Value> = replica
+    let materials: Vec<Value> = kdm_state
         .list(&ObjectId::from_string(ROOT), "materials")
         .unwrap_or_default()
         .iter()
-        .map(|id| replica.get(id, "name").unwrap_or(Value::Null))
+        .map(|id| kdm_state.get(id, "name").unwrap_or(Value::Null))
         .collect();
     json!({ "nodes": nodes, "materials": materials }).to_string()
 }
 
 /// How many nodes the scene has.
-pub fn count(replica: &Replica) -> usize {
-    objects(replica).len()
+pub fn count(kdm_state: &KdmState) -> usize {
+    objects(kdm_state).len()
 }
 
 /// The node with key `key`, its object and index.
-fn find(replica: &Replica, key: u64) -> Result<(ObjectId, usize), String> {
-    objects(replica)
+fn find(kdm_state: &KdmState, key: u64) -> Result<(ObjectId, usize), String> {
+    objects(kdm_state)
         .into_iter()
         .enumerate()
-        .find(|(_, object)| replica.get(object, "key").ok().and_then(|value| value.as_u64()) == Some(key))
+        .find(|(_, object)| kdm_state.get(object, "key").ok().and_then(|value| value.as_u64()) == Some(key))
         .map(|(index, object)| (object, index))
         .ok_or_else(|| format!("no node {key} in the scene"))
 }
 
 /// Whether the scene has the node `id` (its key, as a number or numeric string).
-pub fn has_node(replica: &Replica, id: &Value) -> bool {
-    key_of(id).is_some_and(|key| find(replica, key).is_ok())
+pub fn has_node(kdm_state: &KdmState, id: &Value) -> bool {
+    key_of(id).is_some_and(|key| find(kdm_state, key).is_ok())
 }
 
 fn key_of(id: &Value) -> Option<u64> {
@@ -342,8 +342,8 @@ fn named(nodes: &[Node], id: &Value) -> Option<u64> {
 /// what moved (`covers`: the place depends on every node's position, its `hidden` flag and its
 /// mesh's bounds); a write by element index needs the mesh's topology alone; a rename the name
 /// alone (by key, by name, or by a pick).
-pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
-    let nodes = nodes(replica);
+pub fn under(kdm_state: &KdmState, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+    let nodes = nodes(kdm_state);
     if let Some(index) = params.get("rootIndex").and_then(Value::as_u64) {
         return Ok(Some(json!({"objects":[],"within":[{"parent":ROOT,"field":"nodes","from":index,"to":index+1}]})));
     }
@@ -397,7 +397,7 @@ pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> R
 /// created one left out), and for each object whether it (or a node below it) was what it named;
 /// nothing in the document changes. An object whose before state is not fully told (`unknown`) is
 /// answered `null`.
-pub fn covered(replica: &Replica, params: &Map<String, Value>, objects: &[Value]) -> Result<Value, String> {
+pub fn covered(kdm_state: &KdmState, params: &Map<String, Value>, objects: &[Value]) -> Result<Value, String> {
     if objects.len() > COVERED_BUDGET {
         return Err(format!("at most {COVERED_BUDGET} objects a request"));
     }
@@ -405,7 +405,7 @@ pub fn covered(replica: &Replica, params: &Map<String, Value>, objects: &[Value]
         return Ok(json!({"under":[],"covered":objects.iter().map(|o|json!({"id":o["id"],"covered":null})).collect::<Vec<_>>()}));
     }
     let at = params.get("pick").and_then(vec3).ok_or("`covered` answers a pick: `params.pick` is a world point [x, y, z]")?;
-    let mut before = nodes(replica);
+    let mut before = nodes(kdm_state);
     let mut positions = Vec::new();
     for object in objects {
         let key = key_of(&object["id"]).ok_or_else(|| format!("{} is no node key", object["id"]))?;
@@ -501,13 +501,13 @@ fn derived_of(node: &Node, names: &[String]) -> Map<String, Value> {
 
 /// `model.derived`: the derived values `names` (every declared one when none) of the nodes `ids`
 /// (every node when none), by key.
-pub fn derived(replica: &Replica, ids: Option<&[Value]>, names: Option<&[String]>) -> Result<Value, String> {
-    if std::env::var_os("KITION_KIT_MOCK_DERIVED_FAILURE").is_some() && nodes(replica).iter().any(|node| node.name == "Fail derived") {
+pub fn derived(kdm_state: &KdmState, ids: Option<&[Value]>, names: Option<&[String]>) -> Result<Value, String> {
+    if std::env::var_os("KITION_KIT_MOCK_DERIVED_FAILURE").is_some() && nodes(kdm_state).iter().any(|node| node.name == "Fail derived") {
         return Err("derived values unavailable".into());
     }
     let all = ["topology".to_owned(), "bounds".to_owned(), "worldLocation".to_owned()];
     let names = names.unwrap_or(&all);
-    let nodes = nodes(replica);
+    let nodes = nodes(kdm_state);
     let mut found = Vec::new();
     match ids {
         Some(ids) => {
@@ -534,8 +534,8 @@ pub fn derived(replica: &Replica, ids: Option<&[Value]>, names: Option<&[String]
 
 /// `model.carried`: for each node of `ids` that has descendants, how many it carries in world
 /// space (a change of its location moves them all).
-pub fn carried(replica: &Replica, ids: &[Value], changes: &[Value]) -> Result<Value, String> {
-    let nodes = nodes(replica);
+pub fn carried(kdm_state: &KdmState, ids: &[Value], changes: &[Value]) -> Result<Value, String> {
+    let nodes = nodes(kdm_state);
     let mut found = Vec::new();
     for id in ids {
         let Some(key) = key_of(id) else { continue };
@@ -569,9 +569,9 @@ pub fn carried(replica: &Replica, ids: &[Value], changes: &[Value]) -> Result<Va
 }
 
 /// Runs one of the scene's commands as `origin`.
-pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
+pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
     let kdm = |error: kition_kdm::KdmError| error.to_string();
-    let all = nodes(replica);
+    let all = nodes(kdm_state);
     let target = |key: &str| -> Result<(ObjectId, Node), String> {
         let named = match (params.get(key), params.get("pick")) {
             (Some(id), _) => named(&all, id).ok_or_else(|| format!("no node {id} in the scene"))?,
@@ -584,8 +584,8 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
                 .map(|node| node.key)
                 .ok_or_else(|| format!("`{key}` names the node (its key or its name), or `pick` a world point"))?,
         };
-        let (object, _) = find(replica, named)?;
-        Ok((object.clone(), node_of(replica, &object)))
+        let (object, _) = find(kdm_state, named)?;
+        Ok((object.clone(), node_of(kdm_state, &object)))
     };
     let keys = |key: &str| -> Result<Vec<u64>, String> {
         match params.get(key) {
@@ -600,50 +600,50 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
         "node.rename" => {
             let (object, node) = target("node")?;
             let name = params.get("name").and_then(Value::as_str).ok_or("`name` is the new name")?;
-            replica.transact(origin, |tx| tx.set(&object, "name", json!(name))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&object, "name", json!(name))).map_err(kdm)?;
             done(Some(json!({ "node": node.key })))
         }
         "node.move" => {
             let (object, node) = target("node")?;
             let by = offset("offset")?;
             let to: Vec3 = std::array::from_fn(|axis| node.location[axis] + by[axis]);
-            replica.transact(origin, |tx| tx.set(&object, "location", json!(to))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&object, "location", json!(to))).map_err(kdm)?;
             done(None)
         }
         "node.place" => {
             let (object, _) = target("node")?;
             let value = params.get("location").ok_or("location is required")?;
             let to = if let Some(key) = named(&all, value) {
-                let (node, _) = find(replica, key)?;
-                node_of(replica, &node).location
+                let (node, _) = find(kdm_state, key)?;
+                node_of(kdm_state, &node).location
             } else {
                 offset("location")?
             };
-            replica.transact(origin, |tx| tx.set(&object, "location", json!(to))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&object, "location", json!(to))).map_err(kdm)?;
             done(None)
         }
         "node.parent" => {
             let (object, node) = target("node")?;
             let parent = match params.get("parent") {
                 None | Some(Value::Null) => None,
-                Some(id) => Some(named(&all, id).filter(|key| find(replica, *key).is_ok()).ok_or_else(|| format!("no node {id} in the scene"))?),
+                Some(id) => Some(named(&all, id).filter(|key| find(kdm_state, *key).is_ok()).ok_or_else(|| format!("no node {id} in the scene"))?),
             };
             if parent.is_some_and(|parent| derives_from(&all, parent, node.key)) {
                 return Err("a node cannot be its own parent".to_owned());
             }
-            replica.transact(origin, |tx| tx.set(&object, "parent", parent.map_or(Value::Null, |parent| json!(parent)))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&object, "parent", parent.map_or(Value::Null, |parent| json!(parent)))).map_err(kdm)?;
             done(None)
         }
         "node.hide" => {
-            let objects = keys("nodes")?.into_iter().map(|key| find(replica, key).map(|(object, _)| object)).collect::<Result<Vec<_>, _>>()?;
-            replica.transact(origin, |tx| objects.iter().try_for_each(|object| tx.set(object, "hidden", json!(true)))).map_err(kdm)?;
+            let objects = keys("nodes")?.into_iter().map(|key| find(kdm_state, key).map(|(object, _)| object)).collect::<Result<Vec<_>, _>>()?;
+            kdm_state.transact(origin, |tx| objects.iter().try_for_each(|object| tx.set(object, "hidden", json!(true)))).map_err(kdm)?;
             done(None)
         }
         "node.delete" => {
-            let root = kition_kdm::batch::root_id(replica).ok_or("the scene has no root")?;
+            let root = kition_kdm::batch::root_id(kdm_state).ok_or("the scene has no root")?;
             for key in keys("nodes")? {
-                let (object, index) = find(replica, key)?;
-                replica
+                let (object, index) = find(kdm_state, key)?;
+                kdm_state
                     .transact(origin, |tx| {
                         tx.list_remove(&root, "nodes", index)?;
                         tx.delete(&object)
@@ -660,7 +660,7 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
             let by = offset("offset")?;
             let point = mesh.verts.get_mut(vertex).ok_or_else(|| format!("the mesh has no vertex {vertex}"))?;
             *point = std::array::from_fn(|axis| point[axis] + by[axis]);
-            replica.transact(origin, |tx| tx.set(&object, "mesh", mesh_json(&mesh))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&object, "mesh", mesh_json(&mesh))).map_err(kdm)?;
             done(None)
         }
         "mesh.subdivide" => {
@@ -676,7 +676,7 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
                 let mid = mesh.verts.len() - 1;
                 mesh.faces.push(vec![a, mid, b]);
             }
-            replica.transact(origin, |tx| tx.set(&object, "mesh", mesh_json(&mesh))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&object, "mesh", mesh_json(&mesh))).map_err(kdm)?;
             done(None)
         }
         "mesh.extrude" => {
@@ -692,7 +692,7 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
                 lifted.push(mesh.verts.len() - 1);
             }
             mesh.faces.push(lifted);
-            replica.transact(origin, |tx| tx.set(&object, "mesh", mesh_json(&mesh))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&object, "mesh", mesh_json(&mesh))).map_err(kdm)?;
             done(Some(json!({ "faces": mesh.faces.len() })))
         }
         "edit.undo" => {
@@ -700,7 +700,7 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
                 Some(scope) => UndoScope::parse(scope).ok_or("`scope` is person or agent")?,
                 None => UndoScope::of(origin.kind).unwrap_or(UndoScope::Person),
             };
-            if !replica.undo_in(scope).map_err(kdm)?.is_done() {
+            if !kdm_state.undo_in(scope).map_err(kdm)?.is_done() {
                 return Err("nothing to undo".to_owned());
             }
             done(None)

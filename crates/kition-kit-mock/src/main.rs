@@ -15,16 +15,16 @@
 //! previews at scale 2 and one that refuses it. `KITION_KIT_MOCK_SCHEMA=every-kind`
 //! adds an enum, a read-only field, a reference, and a read-only type to its
 //! object model; `KITION_KIT_MOCK_SCHEMA=tool-ids` adds types it numbers and names by those
-//! numbers (tool ids, KitObjectModel OM9). `KITION_KIT_MOCK_REPLICA=full` enables snapshot export/open for draft review;
-//! `export` enables only export, exercising file-copy review when replica opening fails. Without
-//! this option replica transport is absent. `KITION_KIT_MOCK_FILE_REPLICA=1` keeps the document's
-//! replica in its file (the text, a marker line, the content in base64), as kits whose files embed
-//! their replica do, and serves `file.identity` and `file.fork` (feature
+//! numbers (tool ids, KitObjectModel OM9). `KITION_KIT_MOCK_KDM_STATE=full` enables snapshot export/open for draft review;
+//! `export` enables only export, exercising file-copy review when KDM state opening fails. Without
+//! this option KDM state transport is absent. `KITION_KIT_MOCK_FILE_KDM_STATE=1` keeps the document's
+//! KDM state in its file (the text, a marker line, the content in base64), as kits whose files embed
+//! their KDM state do, and serves `file.identity` and `file.fork` (feature
 //! `file.identity`), `model.export` and `model.import`; without it the mock declares neither
 //! request and answers both "method not found". `KITION_KIT_MOCK_SCHEMA=none` leaves documents without
 //! an object model (every `model.*` request is not found). `KITION_KIT_MOCK_SCHEMA=grid` serves ordered
 //! batches with moves for the root’s rows and columns and follows held and edited cells in its context. Documents with one answer `model.version` and
-//! `model.changes` (a change set since a version, KDM `Replica::changes_since`); a reload starts the
+//! `model.changes` (a change set since a version, KDM `KdmState::changes_since`); a reload starts the
 //! object model again from the text. `file.check` warns (`mock.todo`) while the text holds `TODO`. It reports its manifest's version (`kit.json`), or what
 //! `KITION_KIT_MOCK_VERSION` names when it stands in for another kit
 //! (`KITION_KIT_MOCK_AS`) or plays a stale executable. `KITION_KIT_MOCK_BATCH=commands` (in a deck, its editing commands)

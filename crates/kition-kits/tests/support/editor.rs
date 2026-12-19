@@ -249,11 +249,19 @@ async fn answer(
                 let mut input = args;
                 input["path"] = json!(path);
                 input["basis"] = current["revision"].clone();
-                return tools::call(backend, &format!("{}_batch", kit.agent.prefix), &input)
-                    .await
-                    .ok_or("missing batch")?
-                    .map(|out| out.output)
-                    .map_err(|error| error.structured().to_string());
+                // The kit offers agents no `<prefix>_batch`: the editor's batch runs on the
+                // environment's path (only the route changed, owner decision P1).
+                return tools::call_as_environment(
+                    backend,
+                    &format!("{}_batch", kit.agent.prefix),
+                    &input,
+                    tools::CallOptions::default(),
+                    tools::process_agent(),
+                )
+                .await
+                .ok_or("missing batch")?
+                .map(|out| out.output)
+                .map_err(|error| error.structured().to_string());
             }
             let result = model("model.batch", args.clone()).await?;
             Ok(result)

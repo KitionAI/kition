@@ -19,7 +19,7 @@
 //! (`body.markers[id=7]`); a key by a selector on its time (`body.keys[time=2]`), or with
 //! `byIndex` by its index now (`body.keys.<i>`).
 
-use kition_kdm::{ObjectId, Origin, Replica, Tx};
+use kition_kdm::{KdmState, ObjectId, Origin, Tx};
 use serde_json::{Map, Value, json};
 
 use crate::tracks::Edited;
@@ -84,49 +84,49 @@ pub fn create(tx: &mut Tx<'_>, root: &ObjectId, index: usize, line: &ReelLine) -
     Ok(())
 }
 
-fn reels(replica: &Replica) -> Vec<ObjectId> {
-    kition_kdm::batch::root_id(replica).and_then(|root| replica.list(&root, "reels").ok()).unwrap_or_default()
+fn reels(kdm_state: &KdmState) -> Vec<ObjectId> {
+    kition_kdm::batch::root_id(kdm_state).and_then(|root| kdm_state.list(&root, "reels").ok()).unwrap_or_default()
 }
 
-fn text(replica: &Replica, object: &ObjectId, field: &str) -> String {
-    replica.get(object, field).ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+fn text(kdm_state: &KdmState, object: &ObjectId, field: &str) -> String {
+    kdm_state.get(object, field).ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
 }
 
-fn number(replica: &Replica, object: &ObjectId, field: &str) -> f64 {
-    replica.get(object, field).ok().and_then(|value| value.as_f64()).unwrap_or(0.0)
+fn number(kdm_state: &KdmState, object: &ObjectId, field: &str) -> f64 {
+    kdm_state.get(object, field).ok().and_then(|value| value.as_f64()).unwrap_or(0.0)
 }
 
-fn lane(replica: &Replica, reel: &ObjectId) -> Option<ObjectId> {
-    replica.get(reel, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string))
+fn lane(kdm_state: &KdmState, reel: &ObjectId) -> Option<ObjectId> {
+    kdm_state.get(reel, "body").ok().and_then(|value| value.as_str().map(ObjectId::from_string))
 }
 
 /// The reels as the file holds them, a line each.
-pub fn lines(replica: &Replica) -> Vec<String> {
+pub fn lines(kdm_state: &KdmState) -> Vec<String> {
     let format = |n: f64| if n.fract() == 0.0 { format!("{}", n as i64) } else { format!("{n}") };
-    reels(replica)
+    reels(kdm_state)
         .iter()
         .map(|reel| {
-            let lane = lane(replica, reel);
-            let list = |field: &str| lane.as_ref().and_then(|lane| replica.list(lane, field).ok()).unwrap_or_default();
+            let lane = lane(kdm_state, reel);
+            let list = |field: &str| lane.as_ref().and_then(|lane| kdm_state.list(lane, field).ok()).unwrap_or_default();
             let shots: Vec<String> = list("shots")
                 .iter()
-                .map(|shot| format!("{}={}", number(replica, shot, "id") as u64, format(number(replica, shot, "amount"))))
+                .map(|shot| format!("{}={}", number(kdm_state, shot, "id") as u64, format(number(kdm_state, shot, "amount"))))
                 .collect();
             let keys: Vec<String> = list("keys")
                 .iter()
-                .map(|key| format!("{}={}", format(number(replica, key, "time")), format(number(replica, key, "value"))))
+                .map(|key| format!("{}={}", format(number(kdm_state, key, "time")), format(number(kdm_state, key, "value"))))
                 .collect();
-            let markers = lane.as_ref().and_then(|lane| replica.get(lane, "markers").ok()).unwrap_or_else(|| json!([]));
-            format!("@{}|{}|{}|{}", text(replica, reel, "name"), shots.join(","), keys.join(","), markers)
+            let markers = lane.as_ref().and_then(|lane| kdm_state.get(lane, "markers").ok()).unwrap_or_else(|| json!([]));
+            format!("@{}|{}|{}|{}", text(kdm_state, reel, "name"), shots.join(","), keys.join(","), markers)
         })
         .collect()
 }
 
 /// The reel a call names (`reel`: its tool id `reel:<name>` or its name).
-fn reel_named(replica: &Replica, params: &Map<String, Value>) -> Result<ObjectId, String> {
+fn reel_named(kdm_state: &KdmState, params: &Map<String, Value>) -> Result<ObjectId, String> {
     let given = params.get("reel").and_then(Value::as_str).ok_or("`reel` names the reel")?;
     let name = given.strip_prefix("reel:").unwrap_or(given);
-    reels(replica).into_iter().find(|reel| text(replica, reel, "name") == name).ok_or_else(|| format!("no reel `{given}`"))
+    reels(kdm_state).into_iter().find(|reel| text(kdm_state, reel, "name") == name).ok_or_else(|| format!("no reel `{given}`"))
 }
 
 /// The index of the marker with id `id` in `markers`.
@@ -135,42 +135,42 @@ fn marker_index(markers: &Value, id: &Value) -> Option<usize> {
 }
 
 /// The keys of a lane: (key, time).
-fn keys(replica: &Replica, lane: &ObjectId) -> Vec<(ObjectId, f64)> {
-    replica.list(lane, "keys").unwrap_or_default().into_iter().map(|key| (key.clone(), number(replica, &key, "time"))).collect()
+fn keys(kdm_state: &KdmState, lane: &ObjectId) -> Vec<(ObjectId, f64)> {
+    kdm_state.list(lane, "keys").unwrap_or_default().into_iter().map(|key| (key.clone(), number(kdm_state, &key, "time"))).collect()
 }
 
 /// `context.under` for the reels' commands: their premises (see the module).
-pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
+pub fn under(kdm_state: &KdmState, command: &str, params: &Map<String, Value>) -> Result<Option<Value>, String> {
     match command {
         "reel.shot" => {
             let shot = params.get("shot").cloned().unwrap_or(Value::Null);
             Ok(Some(json!({ "objects": [], "premises": [{ "id": shot, "fields": ["amount"], "positions": [] }] })))
         }
         "reel.marker" => {
-            let reel = reel_named(replica, params)?;
-            let lane = lane(replica, &reel).ok_or("the reel has no lane")?;
+            let reel = reel_named(kdm_state, params)?;
+            let lane = lane(kdm_state, &reel).ok_or("the reel has no lane")?;
             let id = params.get("id").cloned().unwrap_or(Value::Null);
-            let markers = replica.get(&lane, "markers").unwrap_or(Value::Null);
+            let markers = kdm_state.get(&lane, "markers").unwrap_or(Value::Null);
             let path = match (params.get("byKey").and_then(Value::as_bool) == Some(true), marker_index(&markers, &id)) {
                 (true, _) => format!("body.markers[id={id}]"),
                 (false, Some(index)) => format!("body.markers.{index}"),
                 (false, None) => "body.markers".to_owned(),
             };
-            let reel_id = format!("reel:{}", text(replica, &reel, "name"));
+            let reel_id = format!("reel:{}", text(kdm_state, &reel, "name"));
             Ok(Some(json!({ "objects": [], "premises": [{ "id": reel_id, "fields": [path], "positions": [] }] })))
         }
         "reel.key" => {
-            let reel = reel_named(replica, params)?;
-            let lane = lane(replica, &reel).ok_or("the reel has no lane")?;
+            let reel = reel_named(kdm_state, params)?;
+            let lane = lane(kdm_state, &reel).ok_or("the reel has no lane")?;
             let time = params.get("time").and_then(Value::as_f64).ok_or("`time` is the key's time")?;
             let path = match params.get("byIndex").and_then(Value::as_bool) == Some(true) {
-                true => match keys(replica, &lane).iter().position(|(_, at)| *at == time) {
+                true => match keys(kdm_state, &lane).iter().position(|(_, at)| *at == time) {
                     Some(index) => format!("body.keys.{index}"),
                     None => "body.keys".to_owned(),
                 },
                 false => format!("body.keys[time={}]", json!(time)),
             };
-            let reel_id = format!("reel:{}", text(replica, &reel, "name"));
+            let reel_id = format!("reel:{}", text(kdm_state, &reel, "name"));
             Ok(Some(json!({ "objects": [], "premises": [{ "id": reel_id, "fields": [path], "positions": [] }] })))
         }
         _ => Ok(None),
@@ -178,25 +178,25 @@ pub fn under(replica: &Replica, command: &str, params: &Map<String, Value>) -> R
 }
 
 /// Runs one of the reels' commands as `origin`; `None` for another command.
-pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, origin: &Origin) -> Option<Result<Edited, String>> {
+pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Option<Result<Edited, String>> {
     let kdm = |error: kition_kdm::KdmError| error.to_string();
     let done = Edited { changed: true, result: None, selection: None };
     let result = match command {
         "reel.shot" => (|| {
             let id = params.get("shot").and_then(|id| id.as_u64().or_else(|| id.as_str()?.parse().ok())).ok_or("`shot` is a shot's id")?;
-            let shot = replica
+            let shot = kdm_state
                 .objects_of_type("Shot")
                 .into_iter()
-                .find(|shot| number(replica, shot, "id") as u64 == id)
+                .find(|shot| number(kdm_state, shot, "id") as u64 == id)
                 .ok_or_else(|| format!("no shot {id}"))?;
             let amount = params.get("amount").and_then(Value::as_f64).ok_or("`amount` is a number")?;
-            replica.transact(origin, |tx| tx.set(&shot, "amount", json!(amount))).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&shot, "amount", json!(amount))).map_err(kdm)?;
             Ok(done)
         })(),
         "reel.marker" | "reel.markerAdd" => (|| {
-            let reel = reel_named(replica, params)?;
-            let lane = lane(replica, &reel).ok_or("the reel has no lane")?;
-            let mut markers = replica.get(&lane, "markers").unwrap_or_else(|_| json!([]));
+            let reel = reel_named(kdm_state, params)?;
+            let lane = lane(kdm_state, &reel).ok_or("the reel has no lane")?;
+            let mut markers = kdm_state.get(&lane, "markers").unwrap_or_else(|_| json!([]));
             let list = markers.as_array_mut().ok_or("the markers are no list")?;
             let id = params.get("id").cloned().unwrap_or(Value::Null);
             let name = params.get("name").cloned().unwrap_or_else(|| json!(""));
@@ -208,20 +208,20 @@ pub fn edit(replica: &mut Replica, command: &str, params: &Map<String, Value>, o
                 let index = marker_index(&Value::Array(list.clone()), &id).ok_or_else(|| format!("no marker {id}"))?;
                 list[index]["name"] = name;
             }
-            replica.transact(origin, |tx| tx.set(&lane, "markers", markers.clone())).map_err(kdm)?;
+            kdm_state.transact(origin, |tx| tx.set(&lane, "markers", markers.clone())).map_err(kdm)?;
             Ok(done)
         })(),
         "reel.key" => (|| {
-            let reel = reel_named(replica, params)?;
-            let lane = lane(replica, &reel).ok_or("the reel has no lane")?;
+            let reel = reel_named(kdm_state, params)?;
+            let lane = lane(kdm_state, &reel).ok_or("the reel has no lane")?;
             let time = params.get("time").and_then(Value::as_f64).ok_or("`time` is the key's time")?;
             let value = params.get("value").and_then(Value::as_f64).ok_or("`value` is a number")?;
-            let listed = keys(replica, &lane);
+            let listed = keys(kdm_state, &lane);
             match listed.iter().find(|(_, at)| *at == time) {
-                Some((key, _)) => replica.transact(origin, |tx| tx.set(key, "value", json!(value))).map_err(kdm)?,
+                Some((key, _)) => kdm_state.transact(origin, |tx| tx.set(key, "value", json!(value))).map_err(kdm)?,
                 None => {
                     let index = listed.iter().position(|(_, at)| *at > time).unwrap_or(listed.len());
-                    replica
+                    kdm_state
                         .transact(origin, |tx| {
                             let key = tx.create("Key", Map::from_iter([("time".to_owned(), json!(time)), ("value".to_owned(), json!(value))]))?;
                             tx.list_insert(&lane, "keys", index, &key)

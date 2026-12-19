@@ -78,7 +78,15 @@ impl Fixture {
     /// tool answers it (`{ error, …output }`), with the summary.
     async fn call(&self, action: &str, mut input: Value) -> (Result<Value, Value>, String) {
         input["path"] = json!(self.path());
-        match tools::call(&self.kits, &format!("{}_{action}", self.name), &input).await {
+        // The fixture's kit offers agents no `<prefix>_batch` (`agent.batch` off): its operations run on
+        // the environment's path, as kit-env runs them (only the route changed, owner decision P1).
+        let tool = format!("{}_{action}", self.name);
+        let answer = if action == "batch" {
+            tools::call_as_environment(&self.kits, &tool, &input, tools::CallOptions::default(), tools::process_agent()).await
+        } else {
+            tools::call(&self.kits, &tool, &input).await
+        };
+        match answer {
             Some(Ok(output)) => (Ok(output.output), output.summary),
             Some(Err(error)) => (Err(error.structured()), error.message),
             None => panic!("{action} is not a kit tool"),
@@ -130,7 +138,7 @@ async fn derived_receipts_only_report_proven_public_changes() {
             );
             let name = format!("proven{public}{available}");
             let f = Fixture::new(&name, &env, &file.to_string()).expect("build mock");
-            for changes in [json!(true), json!("all")] {
+            for changes in [json!("summary"), json!("all")] {
                 let answer = f.ok("batch", json!({"changes":changes,"ops":[{"op":"set","target":"A","field":"name","value":"Renamed"}]})).await;
                 assert!(!answer["changes"].to_string().contains("~layerItems"), "unchanged or unknown facts are not changes: {answer}");
             }
@@ -352,7 +360,7 @@ async fn batch_receipt_lists_at_most_fifty_objects_unless_asked_for_all_and_can_
     assert_eq!(count(&all["changes"], "created"), 60, "{}", all["changes"]);
     assert!(all["changes"].get("truncated").is_none());
 
-    let left_out = f.ok("run", json!({ "steps": [append("!")], "changes": false })).await;
+    let left_out = f.ok("run", json!({ "steps": [append("!")], "changes": "none" })).await;
     assert!(left_out.get("changes").is_none() && left_out.get("changesUnavailable").is_none(), "{left_out}");
     assert!(left_out["revision"].is_string(), "{left_out}");
     let (refused, _) = f.call("run", json!({ "steps": [append("!")], "changes": "some" })).await;
@@ -408,11 +416,13 @@ async fn unavailable_for_a_write_in_an_open_editor() {
         ("rclive_run", json!({ "path": "a.rclive", "steps": [append("!")] })),
         ("rclive_batch", json!({ "path": "a.rclive", "ops": [{ "op": "set", "target": "root", "field": "text", "value": "x" }] })),
     ] {
-        let answer = tools::call(&kits, tool, &input)
-            .await
-            .unwrap_or_else(|| panic!("{tool}"))
-            .unwrap_or_else(|error| panic!("{tool}: {}", error.message))
-            .output;
+        // `rclive_batch`: on the environment's path (the kit offers agents no batch; owner decision P1).
+        let answer = if tool.ends_with("_batch") {
+            tools::call_as_environment(&kits, tool, &input, tools::CallOptions::default(), tools::process_agent()).await
+        } else {
+            tools::call(&kits, tool, &input).await
+        };
+        let answer = answer.unwrap_or_else(|| panic!("{tool}")).unwrap_or_else(|error| panic!("{tool}: {}", error.message)).output;
         assert_eq!(answer["live"], true, "{answer}");
         assert!(answer["changes"].is_null(), "{tool}: {answer}");
         assert!(answer["changesUnavailable"].as_str().is_some_and(|why| why.contains("open in its")), "{tool}: {answer}");
@@ -444,7 +454,7 @@ async fn diagnostics_a_call_introduced_and_resolved() {
 }
 
 /// What a receipt costs on the mock: runs of one step with the change set and the checks, without
-/// the checks (`check: false`), and without either (`changes: false, check: false`). Reported,
+/// the checks (`check: false`), and without either (`changes: "none", check: false`). Reported,
 /// not asserted: the machine is shared, so no tight time budget.
 #[tokio::test]
 async fn overhead_of_receipts_on_the_mock() {
@@ -453,7 +463,7 @@ async fn overhead_of_receipts_on_the_mock() {
     const RUNS: u32 = 20;
     let mut timings = Vec::new();
     for (label, extra) in [
-        ("bare (changes: false, check: false)", json!({ "changes": false, "check": false })),
+        ("bare (changes: \"none\", check: false)", json!({ "changes": "none", "check": false })),
         ("changes, no check", json!({ "check": false })),
         ("changes and check (default)", json!({})),
     ] {

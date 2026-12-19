@@ -1,13 +1,13 @@
 // Copied from kition-sdk crates/kition-kdm/src/live_port.rs by scripts/sync-kit-host.mjs; change it there, not here.
-//! Route a live operation through a kit's existing synchronous replica port. That port knows
-//! which replica is active, flushes its buffered edits, and follows imports in its own view.
+//! Route a live operation through a kit's existing synchronous KDM state port. That port knows
+//! which KDM state is active, flushes its buffered edits, and follows imports in its own view.
 //! The ticket lives only for this call on this thread. Stored or received KDM bytes can never
 //! select a live operation. A nested call restores its caller's ticket, including on unwind.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use crate::{KdmError, ObjectId, Replica, Result, Tx, Version};
+use crate::{KdmError, KdmState, ObjectId, Result, Tx, Version};
 
 pub type LiveRepair = Box<dyn Fn(&mut Tx<'_>) -> Result<()>>;
 
@@ -47,7 +47,7 @@ impl LiveRequest {
         let _restore = Restore(CALL.replace(Some(Call { ticket, request: Some(self) })));
         let result = port(&bytes)?;
         if CALL.with_borrow(|call| call.as_ref().is_some_and(|c| c.request.is_some())) {
-            return Err(unsupported("the kit did not forward the live request to its replica"));
+            return Err(unsupported("the kit did not forward the live request to its KDM state"));
         }
         Ok(result)
     }
@@ -74,14 +74,14 @@ impl LiveRequest {
         })
     }
 
-    /// Performs a routed import on the active replica, with the kit session's validation when
+    /// Performs a routed import on the active KDM state, with the kit session's validation when
     /// available. Hand-written ports supply their batch validation with the request.
-    pub fn apply(self, replica: &mut Replica, validate: impl FnMut(&mut Tx<'_>, &BTreeSet<ObjectId>) -> Result<()>) -> Result<BTreeSet<ObjectId>> {
+    pub fn apply(self, kdm_state: &mut KdmState, validate: impl FnMut(&mut Tx<'_>, &BTreeSet<ObjectId>) -> Result<()>) -> Result<BTreeSet<ObjectId>> {
         match self {
-            Self::Start(seq) => replica.start_live(seq).map(|()| BTreeSet::new()),
-            Self::Accept(seq, bytes) => replica.accept_live(seq, &bytes).map(|()| BTreeSet::new()),
-            Self::Receive(seq, bytes, Some(repair)) => replica.receive_live_repaired(seq, &bytes, |tx, _| repair(tx)),
-            Self::Receive(seq, bytes, None) => replica.receive_live_repaired(seq, &bytes, validate),
+            Self::Start(seq) => kdm_state.start_live(seq).map(|()| BTreeSet::new()),
+            Self::Accept(seq, bytes) => kdm_state.accept_live(seq, &bytes).map(|()| BTreeSet::new()),
+            Self::Receive(seq, bytes, Some(repair)) => kdm_state.receive_live_repaired(seq, &bytes, |tx, _| repair(tx)),
+            Self::Receive(seq, bytes, None) => kdm_state.receive_live_repaired(seq, &bytes, validate),
             Self::Export | Self::TouchedObjects(_) => Err(KdmError::Encoding("a live export needs the read port".into())),
         }
     }

@@ -7,7 +7,8 @@
 //! costs 32 bytes plus an allocation for each string, and a `String` key 24 bytes plus its text
 //! (36 bytes for a UUID, repeated in every record). Here a value is 24 bytes and needs no
 //! allocation of its own when it is a number, a boolean, a UUID or a string of up to
-//! [`INLINE`] bytes; a key is 24 bytes and needs none when it is a UUID or short; a map of up to
+//! [`INLINE`] bytes (an object id in the compact form among them); a key is 24 bytes and needs
+//! none when it is a UUID or short; a map of up to
 //! [`SMALL`] entries is one sorted array of them. Each converts to and from its JSON value
 //! exactly: `Scalar::from_value(value).to_value() == value`, and two values are equal exactly when
 //! their JSON values are.
@@ -18,7 +19,7 @@ use std::collections::BTreeMap;
 use serde_json::{Number, Value};
 use uuid::Uuid;
 
-use crate::ids::is_lower_uuid;
+use crate::ids::{COMPACT_LEN, compact_text, compact_value, is_lower_uuid};
 
 /// The longest string (in UTF-8 bytes) a value or key holds inline.
 pub(crate) const INLINE: usize = 22;
@@ -65,6 +66,39 @@ fn pair_bytes(text: &str) -> Option<[u8; 32]> {
     Some(both)
 }
 
+/// The 32 bytes of two object ids in the compact form joined by `:` (`<row id>:<column id>`), each
+/// its value's 16 bytes, most significant first (so pairs compare as their text does); `None` for
+/// any other text.
+fn compact_pair_bytes(text: &str) -> Option<[u8; 32]> {
+    let bytes = text.as_bytes();
+    if bytes.len() != COMPACT_PAIR_LEN || bytes.get(COMPACT_LEN) != Some(&b':') {
+        return None;
+    }
+    let row = compact_value(bytes.get(..COMPACT_LEN)?)?;
+    let column = compact_value(bytes.get(COMPACT_LEN + 1..)?)?;
+    let mut both = [0_u8; 32];
+    let (first, second) = both.split_at_mut(16);
+    first.copy_from_slice(&row.to_be_bytes());
+    second.copy_from_slice(&column.to_be_bytes());
+    Some(both)
+}
+
+/// Calls `f` with the text of a pair of compact ids ([`compact_pair_bytes`]).
+fn with_compact_pair<R>(both: &[u8; 32], f: impl FnOnce(&str) -> R) -> R {
+    let mut out = [b':'; COMPACT_PAIR_LEN];
+    let (row, column) = both.split_at(16);
+    let value = |half: &[u8]| <[u8; 16]>::try_from(half).map(u128::from_be_bytes).unwrap_or_default();
+    let (first, rest) = out.split_at_mut(COMPACT_LEN);
+    first.copy_from_slice(&compact_text(value(row)));
+    if let Some(second) = rest.get_mut(1..) {
+        second.copy_from_slice(&compact_text(value(column)));
+    }
+    f(std::str::from_utf8(&out).unwrap_or_default())
+}
+
+/// The length of a pair of compact ids and `:`.
+const COMPACT_PAIR_LEN: usize = 2 * COMPACT_LEN + 1;
+
 /// Calls `f` with the text of a pair ([`pair_bytes`]).
 fn with_pair<R>(both: &[u8; 32], f: impl FnOnce(&str) -> R) -> R {
     let mut out = [0_u8; PAIR_LEN];
@@ -108,6 +142,9 @@ pub(crate) enum Scalar {
     /// A string that is two of them joined by `:` (a sheet's `<row id>:<column id>`), as their 32
     /// bytes.
     Pair(Box<[u8; 32]>),
+    /// A string that is two object ids in the compact form joined by `:`, as their 32 bytes
+    /// ([`compact_pair_bytes`]).
+    CompactPair(Box<[u8; 32]>),
     /// Any other string.
     Str(Box<str>),
     /// An array or an object, as its text in the content encoding (data model 7.4: keys in byte
@@ -151,6 +188,9 @@ impl Scalar {
         if let Some(both) = pair_bytes(text) {
             return Some(Self::Pair(Box::new(both)));
         }
+        if let Some(both) = compact_pair_bytes(text) {
+            return Some(Self::CompactPair(Box::new(both)));
+        }
         inline(text).map(|(len, bytes)| Self::Short { len, bytes })
     }
 
@@ -175,7 +215,7 @@ impl Scalar {
             Self::Int(integer) => Value::from(*integer),
             Self::Big(integer) => Value::from(*integer),
             Self::Float(float) => Number::from_f64(*float).map_or(Value::Null, Value::Number),
-            Self::Short { .. } | Self::Uuid(_) | Self::Pair(_) | Self::Str(_) => {
+            Self::Short { .. } | Self::Uuid(_) | Self::Pair(_) | Self::CompactPair(_) | Self::Str(_) => {
                 Value::String(self.with_str(|text| text.unwrap_or_default().to_owned()))
             }
             Self::Json(text) => serde_json::from_str(text).unwrap_or(Value::Null),
@@ -193,6 +233,7 @@ impl Scalar {
                 f(std::str::from_utf8(&text).ok())
             }
             Self::Pair(both) => with_pair(both, |text| f(Some(text))),
+            Self::CompactPair(both) => with_compact_pair(both, |text| f(Some(text))),
             Self::Str(text) => f(Some(text)),
             _ => f(None),
         }
@@ -204,7 +245,7 @@ impl Scalar {
             (Self::Null, Value::Null) => true,
             (Self::Bool(a), Value::Bool(b)) => a == b,
             (Self::Int(_) | Self::Big(_) | Self::Float(_), Value::Number(number)) => *self == Self::from_number(number),
-            (Self::Short { .. } | Self::Uuid(_) | Self::Pair(_) | Self::Str(_), Value::String(text)) => {
+            (Self::Short { .. } | Self::Uuid(_) | Self::Pair(_) | Self::CompactPair(_) | Self::Str(_), Value::String(text)) => {
                 self.with_str(|held| held == Some(text.as_str()))
             }
             (Self::Json(held), Value::Array(_) | Value::Object(_)) => serde_json::from_str::<Value>(held).is_ok_and(|held| held == *value),
@@ -221,6 +262,8 @@ pub(crate) enum Key {
     Uuid([u8; 16]),
     /// Two of them joined by `:` (`<row id>:<column id>`), as their 32 bytes.
     Pair(Box<[u8; 32]>),
+    /// Two object ids in the compact form joined by `:`, as their 32 bytes ([`compact_pair_bytes`]).
+    CompactPair(Box<[u8; 32]>),
     /// Up to [`INLINE`] bytes of any other text.
     Short {
         len: u8,
@@ -237,6 +280,9 @@ impl Key {
         if let Some(both) = pair_bytes(text) {
             return Self::Pair(Box::new(both));
         }
+        if let Some(both) = compact_pair_bytes(text) {
+            return Self::CompactPair(Box::new(both));
+        }
         match inline(text) {
             Some((len, bytes)) => Self::Short { len, bytes },
             None => Self::Text(text.into()),
@@ -252,6 +298,7 @@ impl Key {
                 f(std::str::from_utf8(&text).unwrap_or_default())
             }
             Self::Pair(both) => with_pair(both, f),
+            Self::CompactPair(both) => with_compact_pair(both, f),
             Self::Short { len, bytes } => f(inline_str(*len, bytes)),
             Self::Text(text) => f(text),
         }
@@ -269,12 +316,13 @@ impl PartialOrd for Key {
 }
 
 /// By the keys' UTF-8 bytes. A UUID's lowercase hex digits sort as its bytes do and its hyphens
-/// stand at the same places, so two UUIDs (or two pairs) compare by their bytes.
+/// stand at the same places, so two UUIDs (or two pairs) compare by their bytes; so do two pairs of
+/// compact ids, whose fixed-width digits sort as their values do.
 impl Ord for Key {
     fn cmp(&self, other: &Self) -> Ordering {
         match (self, other) {
             (Self::Uuid(a), Self::Uuid(b)) => a.cmp(b),
-            (Self::Pair(a), Self::Pair(b)) => a.cmp(b),
+            (Self::Pair(a), Self::Pair(b)) | (Self::CompactPair(a), Self::CompactPair(b)) => a.cmp(b),
             (Self::Short { len: a, bytes: x }, Self::Short { len: b, bytes: y }) => inline_str(*a, x).cmp(inline_str(*b, y)),
             (Self::Text(a), Self::Text(b)) => a.cmp(b),
             _ => self.with_str(|a| other.with_str(|b| a.as_bytes().cmp(b.as_bytes()))),
@@ -482,6 +530,47 @@ mod tests {
             assert_eq!(&key.to_text(), text);
         }
         assert!(matches!(Key::new(a), Key::Uuid(_)) && matches!(Key::new(&format!("{a}:{b}")), Key::Pair(_)));
+        keys.sort();
+        let mut sorted = texts.to_vec();
+        sorted.sort_by(|x, y| x.as_bytes().cmp(y.as_bytes()));
+        assert_eq!(keys.iter().map(Key::to_text).collect::<Vec<_>>(), sorted);
+    }
+
+    #[test]
+    fn compact_ids_and_their_pairs_are_held_without_a_copy_and_sort_by_their_text() {
+        let low = crate::ObjectId::from_u128(0x0193_a5c4_0000_7000_8000_0000_0000_00a1).to_string();
+        let high = crate::ObjectId::from_u128(u128::MAX).to_string();
+        let zero = crate::ObjectId::from_u128(0).to_string();
+        let uuid = "0193a5c4-0000-7000-8000-0000000000a1";
+        assert_eq!((low.len(), high.as_str(), zero.as_str()), (22, "7n42DGM5Tflk9n8mt7Fhc7", "0000000000000000000000"));
+        let texts = [
+            low.clone(),
+            high.clone(),
+            zero.clone(),
+            format!("{low}:{high}"),
+            format!("{high}:{low}"),
+            format!("{zero}:{zero}"),
+            format!("{low}:{low}"),
+            format!("{low}:{uuid}"),
+            format!("{uuid}:{low}"),
+            // 22 digits beyond 2^128: text, not an id's value.
+            "zzzzzzzzzzzzzzzzzzzzzz".into(),
+            "zzzzzzzzzzzzzzzzzzzzzz:zzzzzzzzzzzzzzzzzzzzzz".into(),
+            format!("{low}:{high}x"),
+            uuid.into(),
+        ];
+        for text in &texts {
+            let value = json!(text);
+            let scalar = Scalar::from_value(value.clone());
+            assert_eq!(scalar.to_value(), value, "{text}");
+            assert!(scalar.is(&value), "{text}");
+            assert_eq!(&Key::new(text).to_text(), text);
+        }
+        assert!(matches!(Scalar::from_value(json!(low)), Scalar::Short { .. }));
+        assert!(matches!(Scalar::from_value(json!(format!("{low}:{high}"))), Scalar::CompactPair(_)));
+        assert!(matches!(Key::new(&format!("{high}:{low}")), Key::CompactPair(_)));
+        assert!(matches!(Key::new("zzzzzzzzzzzzzzzzzzzzzz:zzzzzzzzzzzzzzzzzzzzzz"), Key::Text(_)));
+        let mut keys: Vec<Key> = texts.iter().map(|text| Key::new(text)).collect();
         keys.sort();
         let mut sorted = texts.to_vec();
         sorted.sort_by(|x, y| x.as_bytes().cmp(y.as_bytes()));

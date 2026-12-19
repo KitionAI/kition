@@ -3,7 +3,7 @@
 mod common;
 
 use common::{fields, page_with_shape, person, schema};
-use kition_kdm::{ActorId, DocId, ObjectId, Replica, UndoScope};
+use kition_kdm::{ActorId, DocId, KdmState, ObjectId, UndoScope};
 use serde_json::json;
 use std::collections::BTreeSet;
 
@@ -13,7 +13,7 @@ fn ids(items: &[&ObjectId]) -> BTreeSet<ObjectId> {
 
 #[test]
 fn ordered_batches_identify_objects_and_placements_on_a_private_fork() {
-    let mut base = Replica::create(schema(), DocId::new(), ActorId::random()).unwrap();
+    let mut base = KdmState::create(schema(), DocId::new(), ActorId::random()).unwrap();
     let (page, a) = page_with_shape(&mut base);
     let (b, sheet) = base
         .transact(&person(), |tx| {
@@ -27,7 +27,7 @@ fn ordered_batches_identify_objects_and_placements_on_a_private_fork() {
     let mut writer = base.fork(ActorId::random()).unwrap();
     let mut batches = Vec::new();
     let mut start = writer.version();
-    let mut capture = |writer: &Replica| {
+    let mut capture = |writer: &KdmState| {
         batches.push(writer.export_changes(&start).unwrap());
         start = writer.version();
     };
@@ -84,7 +84,7 @@ fn reports_children_of_owned_refs_and_maps_but_ignores_unrelated_ids() {
     page["link"] = json!({"kind":"ref","of":"Shape","optional":true});
     page["cells"] = json!({"kind":"map","owns":true});
     let schema = kition_kdm::Schema::parse(&def.to_string()).unwrap();
-    let mut base = Replica::create(schema.into(), DocId::new(), ActorId::random()).unwrap();
+    let mut base = KdmState::create(schema.into(), DocId::new(), ActorId::random()).unwrap();
     let (page, a) = page_with_shape(&mut base);
     let (b, c) = base
         .transact(&person(), |tx| {

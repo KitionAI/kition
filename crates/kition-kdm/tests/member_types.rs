@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use kition_kdm::{
-    ActorId, DocId, Replica, Schema,
-    batch::{self, ReplicaTarget},
+    ActorId, DocId, KdmState, Schema,
+    batch::{self, KdmStateTarget},
 };
 use serde_json::json;
 
@@ -19,9 +19,9 @@ fn typed_owning_maps_enforce_values_and_roundtrip_through_tools() {
         .to_string(),
     )
     .expect("typed owning map schema");
-    let mut replica = Replica::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
+    let mut kdm_state = KdmState::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
     batch::run(
-        &mut ReplicaTarget(&mut replica),
+        &mut KdmStateTarget(&mut kdm_state),
         &json!({"ops":[
             {"op":"create","type":"Root","id":"r"},
             {"op":"create","type":"Cell","id":"c","fields":{"text":"value"}},
@@ -31,21 +31,24 @@ fn typed_owning_maps_enforce_values_and_roundtrip_through_tools() {
         ]}),
     )
     .unwrap();
-    assert_eq!(batch::describe(&replica)["types"]["Root"]["fields"]["cells"]["of"], "Cell");
+    assert_eq!(batch::describe(&kdm_state)["types"]["Root"]["fields"]["cells"]["of"], "Cell");
     for value in [json!("o"), json!(42), json!({"body":"c"})] {
-        let before = replica.state_hash().unwrap();
+        let before = kdm_state.state_hash().unwrap();
         assert!(
-            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"map.set","target":"root","field":"cells","key":"B1","value":value}]}))
-                .is_err(),
+            batch::run(
+                &mut KdmStateTarget(&mut kdm_state),
+                &json!({"ops":[{"op":"map.set","target":"root","field":"cells","key":"B1","value":value}]})
+            )
+            .is_err(),
             "accepted {value}"
         );
-        assert_eq!(replica.state_hash().unwrap(), before);
+        assert_eq!(kdm_state.state_hash().unwrap(), before);
     }
-    let loaded = batch::run(&mut ReplicaTarget(&mut replica), &json!({"load":[{"target":"root","fields":["cells"]}]})).unwrap();
+    let loaded = batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({"load":[{"target":"root","fields":["cells"]}]})).unwrap();
     assert_eq!(loaded["loaded"][0]["fields"]["cells"]["A1"], "c");
     let root = kition_kdm::ObjectId::from_string("r");
     let other = kition_kdm::ObjectId::from_string("o");
-    assert!(replica.transact(&kition_kdm::Origin::person("map-test"), |tx| tx.map_set(&root, "cells", "B1", json!(other.as_str()))).is_err());
+    assert!(kdm_state.transact(&kition_kdm::Origin::person("map-test"), |tx| tx.map_set(&root, "cells", "B1", json!(other.as_str()))).is_err());
 }
 
 #[test]
@@ -57,8 +60,8 @@ fn bounded_members_require_numeric_scalars() {
         .to_string(),
     )
     .unwrap();
-    let mut replica = Replica::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
-    batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"create","type":"Root","id":"r","fields":{"data":{}}}]})).unwrap();
+    let mut kdm_state = KdmState::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({"ops":[{"op":"create","type":"Root","id":"r","fields":{"data":{}}}]})).unwrap();
     for value in [
         json!({"roughness":"bad"}),
         json!({"roughness":false}),
@@ -66,15 +69,15 @@ fn bounded_members_require_numeric_scalars() {
         json!({"resolution":[2,"bad",2]}),
         json!({"a":{"b":false}}),
     ] {
-        let before = replica.state_hash().unwrap();
+        let before = kdm_state.state_hash().unwrap();
         assert!(
-            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":"data","value":value}]})).is_err(),
+            batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({"ops":[{"op":"set","target":"root","field":"data","value":value}]})).is_err(),
             "accepted {value}"
         );
-        assert_eq!(replica.state_hash().unwrap(), before);
+        assert_eq!(kdm_state.state_hash().unwrap(), before);
     }
     for value in [json!({}), json!({"resolution":2}), json!({"resolution":[2,2,2]}), json!({"roughness":{},"a":{"b":[]}})] {
-        batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":"data","value":value}]})).unwrap();
+        batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({"ops":[{"op":"set","target":"root","field":"data","value":value}]})).unwrap();
     }
 }
 
@@ -87,12 +90,14 @@ fn nullable_member_limits_roundtrip_and_validate() {
         .to_string(),
     )
     .unwrap();
-    let mut replica = Replica::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
-    batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"create","type":"Root","id":"r","fields":{"data":{"count":null}}}]})).unwrap();
-    assert_eq!(batch::describe(&replica)["types"]["Root"]["fields"]["data"]["members"]["count"]["nullable"], true);
+    let mut kdm_state = KdmState::create(Arc::new(schema), DocId::new(), ActorId::random()).unwrap();
+    batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({"ops":[{"op":"create","type":"Root","id":"r","fields":{"data":{"count":null}}}]}))
+        .unwrap();
+    assert_eq!(batch::describe(&kdm_state)["types"]["Root"]["fields"]["data"]["members"]["count"]["nullable"], true);
     for value in [json!(1.5), json!(-1), json!(false), json!("bad")] {
         assert!(
-            batch::run(&mut ReplicaTarget(&mut replica), &json!({"ops":[{"op":"set","target":"root","field":"data.count","value":value}]})).is_err()
+            batch::run(&mut KdmStateTarget(&mut kdm_state), &json!({"ops":[{"op":"set","target":"root","field":"data.count","value":value}]}))
+                .is_err()
         );
     }
 }

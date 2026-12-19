@@ -1,13 +1,13 @@
 // Copied from kition-sdk crates/kition-kdm/tests/load_from.rs by scripts/sync-kit-host.mjs; change it there, not here.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
-//! `Replica::load_from` reads content from a reader in chunks (data model 7.4): the same replica
-//! as `Replica::load` of the same bytes, every fixture byte for byte, the same refusals, and a
+//! `KdmState::load_from` reads content from a reader in chunks (data model 7.4): the same KDM state
+//! as `KdmState::load` of the same bytes, every fixture byte for byte, the same refusals, and a
 //! large document streamed a few kilobytes at a time.
 
 use std::io::Read;
 use std::sync::Arc;
 
-use kition_kdm::{ActorId, DocId, KdmError, Origin, Replica, Schema};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, Origin, Schema};
 use serde_json::{Map, json};
 
 fn schema() -> Arc<Schema> {
@@ -46,9 +46,10 @@ const FIXTURES: [(&str, &[u8]); 6] = [
 #[test]
 fn every_fixture_streamed_in_any_chunks_loads_as_its_bytes_do() {
     for (name, bytes) in FIXTURES {
-        let loaded = Replica::load(schema(), bytes, actor()).unwrap_or_else(|error| panic!("{name}: {error}"));
+        let loaded = KdmState::load(schema(), bytes, actor()).unwrap_or_else(|error| panic!("{name}: {error}"));
         for step in [1, 2, 3, 7, 4096] {
-            let streamed = Replica::load_from(schema(), Trickle { bytes, step }, actor()).unwrap_or_else(|error| panic!("{name} by {step}: {error}"));
+            let streamed =
+                KdmState::load_from(schema(), Trickle { bytes, step }, actor()).unwrap_or_else(|error| panic!("{name} by {step}: {error}"));
             // Content starts a new line of changes at each load; a snapshot continues its own.
             if name == "snapshot" || name == "changes-start" {
                 assert_eq!(streamed.version(), loaded.version(), "{name} by {step}: the version");
@@ -75,9 +76,9 @@ fn what_load_refuses_load_from_refuses_alike() {
         ("trailing bytes", format!("{board}x").into_bytes()),
     ];
     for (what, bytes) in refused {
-        let loaded = Replica::load(schema(), &bytes, actor()).err().unwrap_or_else(|| panic!("{what}: load refuses it"));
+        let loaded = KdmState::load(schema(), &bytes, actor()).err().unwrap_or_else(|| panic!("{what}: load refuses it"));
         for step in [1, 5, 4096] {
-            let streamed = Replica::load_from(schema(), Trickle { bytes: &bytes, step }, actor())
+            let streamed = KdmState::load_from(schema(), Trickle { bytes: &bytes, step }, actor())
                 .err()
                 .unwrap_or_else(|| panic!("{what}: load_from refuses it"));
             assert_eq!(std::mem::discriminant(&streamed), std::mem::discriminant(&loaded), "{what} by {step}: {streamed:?} and {loaded:?}");
@@ -90,7 +91,7 @@ fn what_load_refuses_load_from_refuses_alike() {
             Err(std::io::Error::other("the disk is gone"))
         }
     }
-    assert!(matches!(Replica::load_from(schema(), Failing, actor()), Err(KdmError::Encoding(_))));
+    assert!(matches!(KdmState::load_from(schema(), Failing, actor()), Err(KdmError::Encoding(_))));
 }
 
 #[test]
@@ -103,7 +104,7 @@ fn a_large_document_streams_a_few_kilobytes_at_a_time() {
         )
         .expect("schema"),
     );
-    let (built, ()) = Replica::create_with(Arc::clone(&schema), DocId::new(), actor(), &Origin::system("import"), |tx| {
+    let (built, ()) = KdmState::create_with(Arc::clone(&schema), DocId::new(), actor(), &Origin::system("import"), |tx| {
         let sheet = tx.create("Sheet", Map::new())?;
         for at in 0..20_000 {
             tx.map_set(&sheet, "cells", &format!("r{at}:c{}", at % 7), json!(at as f64 / 8.0))?;
@@ -117,6 +118,6 @@ fn a_large_document_streams_a_few_kilobytes_at_a_time() {
     })
     .expect("built");
     let content = built.content_snapshot().expect("content");
-    let streamed = Replica::load_from(schema, Trickle { bytes: &content, step: 4096 }, actor()).expect("streamed");
+    let streamed = KdmState::load_from(schema, Trickle { bytes: &content, step: 4096 }, actor()).expect("streamed");
     assert_eq!(streamed.content_snapshot().expect("content"), content);
 }

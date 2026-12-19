@@ -1,10 +1,10 @@
 {
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
-  "khp": "1.0",
+  "khp": "202612",
   "level": "basic",
   "id": "kit.board",
   "name": "Board",
-  "version": "0.2.0",
+  "version": "0.2.5",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -59,16 +59,39 @@
     "tools": "document",
     "drafts": true,
     "objectModel": true,
-    "parts": ["page"],
+    "on": "none",
     "layout": false,
     "render": "file.render",
     "export": { "command": "file.export", "data": "base64" },
+    "values": { "kdm.Color": ["preset", "rgb"] },
+    "editorOnly": {
+      "comment.goto": "comment.list (each thread with its id and anchor)",
+      "comment.next": "comment.list (each thread with its id and anchor)",
+      "comment.previous": "comment.list (each thread with its id and anchor)",
+      "edit.copy": "edit.duplicate {ids, page?}: copies on the elements' own page, or on the page `page` names",
+      "edit.paste": "edit.duplicate {ids, page?}: copies on the elements' own page, or on the page `page` names",
+      "element.move": "element.transform {ids, dx, dy}; element.reparent {ids, parent} puts elements into a frame",
+      "element.resize": "element.transform {ids: [id], frame} for one element's box, {ids, scaleX, scaleY} to scale several",
+      "element.rotate": "element.transform {ids, rotateBy}: each turns about its own centre",
+      "element.getStyle": "board_query reads each element's style fields as element.style writes them",
+      "shape.previews": "board_commands {detail: [\"element.add\"]} lists the shapeKind values",
+      "frame.add": "element.add {page, elements: [{kind: \"frame\", frame, text?}]}, then element.reparent {ids, parent: <the frame's id>} to put elements in it",
+      "stroke.add": "element.add {page, elements: [{kind: \"stroke\", points, strokeColor?, strokeSize?}]}",
+      "element.setText#baseText": "element.setText {id, text}: the whole new text",
+      "text.mark#units": "text.mark {id, range: {start, end}, mark}: characters counted from 0",
+      "page.activate": "nothing: name the page in each command's own `page` (`page:…`)",
+      "page.add#activate": "page.add {name?, before?}, then name the new page in each command's own `page`",
+      "page.move#placement": "page.move {page, before?}: before the page `before` names, last without it",
+      "file.print": "board_export {path, format: \"pdf\"}",
+      "comment.move": "comment.resolve {id}, then comment.add {anchor, body} at the new place",
+      "comment.delete": "comment.resolve {id}: a thread that is dealt with is resolved, not deleted"
+    },
     "describe": {
       "noun": "board",
       "fileTypes": ".kboard",
-      "reports": "its pages, frames, and element counts",
-      "covers": "shapes, sticky notes, text, connectors, frames, mind maps, whole diagrams laid out without coordinates, templates, layout, pages, and more; `diagram.add` draws a flow chart from nodes and edges, `diagram.import` a Markdown outline or a Mermaid flowchart, `element.add` adds elements",
-      "queries": "`diagram`, `connector`, `frame`, or `mindmap`",
+      "reports": "its pages, with their ids and element counts",
+      "covers": "shapes, sticky notes, text, connectors, frames, mind maps, whole diagrams laid out without coordinates, templates, layout, pages, and comments; `element.add` adds elements with their `frame`, `connector.add` joins two, `diagram.add` draws a flow chart from nodes and edges, `diagram.import` a Markdown outline or a Mermaid flowchart",
+      "queries": "`element`, `connector`, `frame`, or `mindmap`",
       "example": "element.add"
     }
   },
@@ -117,7 +140,8 @@
     "leases": ["page", "object", "thread:{objectId}"],
     "serverValidation": false,
     "comments": {
-      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"],
+      "shared": true
     }
   },
   "objectModel": {

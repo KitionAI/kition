@@ -517,7 +517,7 @@ pub fn check_required<D: KitDocument>(
 /// parameter that names a file is typed `file`; a command whose parameters name files otherwise is
 /// not offered to agents). A command is offered when it has a parameter schema, no `file`
 /// parameter (or the kit lists it in `sandboxed`, as it does for kition-headless), and the
-/// manifest's `agent.include` and `agent.exclude` keep it. Each of its free-text string
+/// manifest does not keep it for a person (`agent.editorOnly`). Each of its free-text string
 /// parameters, at any depth, whose name says `path`, `file`, `folder`, `dir`, `location`,
 /// `destination`, `source`, `src`, `url`, `uri`, `output` or `input` (a word of the name:
 /// `outputDir`, `file_name`), or whose description says `file path`, `folder`, `directory`,
@@ -538,17 +538,14 @@ pub fn check_required<D: KitDocument>(
 /// ```
 pub fn check_file_parameters(commands: &[crate::KitCommand], manifest: &str, sandboxed: &[&str]) -> Result<(), Vec<String>> {
     let manifest: serde_json::Value = serde_json::from_str(manifest).map_err(|error| vec![format!("kit.json is not JSON: {error}")])?;
-    let patterns = |key: &str| -> Option<Vec<String>> {
-        manifest["agent"][key].as_array().map(|list| list.iter().filter_map(|pattern| pattern.as_str().map(str::to_owned)).collect())
-    };
-    let (include, exclude) = (patterns("include"), patterns("exclude").unwrap_or_default());
-    let named = |patterns: &[String], id: &str| patterns.iter().any(|pattern| crate::dispatch::pattern_matches(pattern, id));
+    let editor_only = manifest["agent"]["editorOnly"].as_object();
     let mut problems = Vec::new();
     for command in commands {
         let Some(schema) = &command.schema else { continue };
         let offered = (sandboxed.contains(&command.id.as_str()) || crate::schema::file_params(schema).is_empty())
-            && include.as_deref().is_none_or(|include| named(include, &command.id))
-            && !named(&exclude, &command.id);
+            && !editor_only.is_some_and(|commands| {
+                crate::schema::editor_only_text(commands.iter().map(|(key, instead)| (key.as_str(), instead.as_str())), &command.id).is_some()
+            });
         if !offered {
             continue;
         }
@@ -1242,7 +1239,7 @@ mod file_parameter_tests {
         KitCommand { id: id.into(), title: id.into(), schema: Some(schema), enabled: true, ..Default::default() }
     }
 
-    const MANIFEST: &str = r#"{ "id": "kit.x", "agent": { "prefix": "x", "exclude": ["prefs.*"] } }"#;
+    const MANIFEST: &str = r#"{ "id": "kit.x", "agent": { "prefix": "x", "editorOnly": { "prefs.folder": "a file parameter" } } }"#;
 
     #[test]
     fn a_path_in_a_plain_string_is_a_problem_until_typed_or_reviewed() {

@@ -799,6 +799,9 @@ fn value_node(node: &Value, at: &str, property: bool) -> Result<(), String> {
             "maximum",
             "multipleOf",
             "unit",
+            // The shared type the value is (`kdm.CommentAnchor`, `kdm.Tick`), as the SDK's own
+            // shared commands publish it.
+            "x-khp-type",
         ]
         .contains(&key.as_str())
             || (property && key == "required")
@@ -807,6 +810,9 @@ fn value_node(node: &Value, at: &str, property: bool) -> Result<(), String> {
         if !allowed {
             return Err(format!("{at}: unknown keyword {key}"));
         }
+    }
+    if object.get("x-khp-type").is_some_and(|ty| !ty.as_str().is_some_and(|name| name.starts_with("kdm.") || name.starts_with("office."))) {
+        return Err(format!("{at}: x-khp-type names a shared type, such as \"kdm.CommentAnchor\""));
     }
     if property && object.get("required").is_some_and(|required| required != &Value::Bool(true)) {
         return Err(format!("{at}: required must be true when present"));
@@ -985,6 +991,84 @@ pub fn param_errors(schema: &Value, params: &Map<String, Value>) -> Vec<ParamErr
     errors
 }
 
+/// The types the objects a parameter names are of (`x-khp-types` on its node, its `items` or one of
+/// its `oneOf` branches), as a `ParameterSchemaSpec` or a JSON Schema declares them; `None` for a
+/// parameter that names no objects.
+#[must_use]
+pub fn object_types_of(node: &Value) -> Option<Vec<String>> {
+    if let Some(listed) = node.get(TYPES_KEYWORD).and_then(Value::as_array) {
+        return Some(listed.iter().filter_map(Value::as_str).map(str::to_owned).collect());
+    }
+    node.get("oneOf")
+        .or_else(|| node.get("anyOf"))
+        .and_then(Value::as_array)
+        .and_then(|branches| branches.iter().find_map(object_types_of))
+        .or_else(|| node.get("items").and_then(object_types_of))
+}
+
+/// The tool-id prefixes of each type of a KDM schema whose tool ids carry one (`toolId.prefix`,
+/// then those its `prefixBy` chooses): `Layer` → `[layer:]`, `Node` → `[shape:, layer:]`.
+pub type IdPrefixes = std::collections::BTreeMap<String, Vec<String>>;
+
+/// [`IdPrefixes`] of `schema`.
+#[cfg(feature = "session")]
+#[must_use]
+pub fn tool_id_prefixes(schema: &crate::kdm::Schema) -> IdPrefixes {
+    schema
+        .types
+        .iter()
+        .filter_map(|(ty, def)| {
+            let prefixes: Vec<String> = def.tool_id.as_ref()?.prefixes().into_iter().map(str::to_owned).collect();
+            (!prefixes.is_empty()).then(|| (ty.clone(), prefixes))
+        })
+        .collect()
+}
+
+/// The id form of objects of `types`, each prefix once, in backticks: `` `layer:…` `` or
+/// `` `layer:…` or `shape:…` ``; `None` when none of the types has a prefix.
+#[must_use]
+pub fn id_form(types: &[String], prefixes: &IdPrefixes) -> Option<String> {
+    let mut words: Vec<String> = Vec::new();
+    for word in types.iter().filter_map(|ty| prefixes.get(ty)).flatten().map(|prefix| format!("`{prefix}…`")) {
+        if !words.contains(&word) {
+            words.push(word);
+        }
+    }
+    (!words.is_empty()).then(|| words.join(" or "))
+}
+
+/// `errors` (from [`param_errors`] of `schema`), each error of a parameter that names objects of
+/// types whose tool ids carry a prefix ending with that id form, in the words Kition's tools use:
+/// `; it takes a `layer:…` id, as the inspect tool lists it` (a list: `a list of `layer:…` ids,
+/// as the inspect tool lists them`). `prefixes` are the kit's ([`tool_id_prefixes`]).
+/// kition-headless applies it to every refusal of its gate; a kit that checks parameters itself
+/// (its own binding) calls it on its errors before it answers them.
+#[must_use]
+pub fn with_id_forms(schema: &Value, mut errors: Vec<ParamError>, prefixes: &IdPrefixes) -> Vec<ParamError> {
+    if prefixes.is_empty() {
+        return errors;
+    }
+    for error in &mut errors {
+        let Some(key) = error.path.strip_prefix('/').map(|path| path.split('/').next().unwrap_or_default().replace("~1", "/").replace("~0", "~"))
+        else {
+            continue;
+        };
+        let Some(node) = schema.get(&key) else { continue };
+        let Some(form) = object_types_of(node).and_then(|types| id_form(&types, prefixes)) else { continue };
+        if error.message.contains(&form) {
+            continue;
+        }
+        let list = node.get("type").and_then(Value::as_str) == Some("array");
+        let words = if list {
+            format!("; it takes a list of {form} ids, as the inspect tool lists them")
+        } else {
+            format!("; it takes a {form} id, as the inspect tool lists it")
+        };
+        error.message = format!("{}{words}", error.message.trim_end_matches('.'));
+    }
+    errors
+}
+
 /// [`param_errors`]' first error, as its message.
 pub fn check_params(schema: &Value, params: &Map<String, Value>) -> Result<(), String> {
     match param_errors(schema, params).into_iter().next() {
@@ -1005,23 +1089,184 @@ fn pointer_token(key: &str) -> String {
 /// is open (`KitCommand::open_params`), before the command runs; kits may call it too, at
 /// dispatch, and answer the same words. `check_params` leaves the top level open.
 pub fn refuse_unknown(command: &str, schema: &Value, params: &Value) -> Result<(), String> {
+    refuse_unoffered(command, schema, params, &[], None)
+}
+
+/// The commands and parameters (`<command>#<parameter>`) Kition closes to agents in every kit:
+/// the reads the agent tools already do (`<prefix>_inspect`, its preview, `<prefix>_export`; not
+/// `file.properties`, which also writes a document's title and metadata), the author and time of
+/// a comment, which the kit writes for its caller, and the undo scope of `edit.undo` and
+/// `edit.redo`, which Kition's tools set to the agent's own. A kit opens one for its agents with
+/// `false` in `agent.editorOnly`; Kition's tools still run them for the agent.
+pub const AGENT_CLOSED: &[&str] = &[
+    "file.inspect",
+    "file.render",
+    "file.export",
+    "comment.add#author",
+    "comment.add#created",
+    "comment.reply#author",
+    "comment.reply#created",
+    "comment.edit#author",
+    "edit.undo#scope",
+    "edit.redo#scope",
+];
+
+/// The text `agent.editorOnly` gives for `command`, what an agent uses instead: its exact key, else
+/// the longest family key `<namespace>.*` whose namespace begins the command's id (`effect.*`
+/// closes `effect.blur` and `effect.color.curves`, not `effects.list`). An exact key wins over its
+/// family, an exact `false` too (`None` here: a command Kition closes by default that the kit opens
+/// for its agents stays open under a family that would close it). A family closes commands only: a
+/// key with `#` (a parameter, a written form) is looked up exactly.
+pub fn editor_only_text<'a>(entries: impl IntoIterator<Item = (&'a str, Option<&'a str>)>, command: &str) -> Option<&'a str> {
+    let mut family: Option<(usize, &'a str)> = None;
+    for (key, text) in entries {
+        if key == command {
+            return text;
+        }
+        if let Some(namespace) = family_namespace(key)
+            && let Some(text) = text
+            && !command.contains('#')
+            && command.strip_prefix(namespace).is_some_and(|rest| rest.len() > 1 && rest.starts_with('.'))
+            && family.is_none_or(|(length, _)| namespace.len() > length)
+        {
+            family = Some((namespace.len(), text));
+        }
+    }
+    family.map(|(_, text)| text)
+}
+
+/// The namespace an `agent.editorOnly` family key closes (`effect` of `effect.*`); `None` for a key
+/// that names one command, a parameter or a written form.
+#[must_use]
+pub fn family_namespace(key: &str) -> Option<&str> {
+    key.strip_suffix(".*").filter(|namespace| !namespace.is_empty() && !namespace.contains(['#', '*']))
+}
+
+/// The `agent.editorOnly` key that words, for one command, the written form an agent is told when
+/// it gives a member the command does not offer it: `<command>#*`.
+#[must_use]
+pub fn form_key(command: &str) -> String {
+    format!("{command}#*")
+}
+
+/// The parameters of `command` an agent is not offered, by `kit.json`'s `agent.editorOnly`
+/// (`manifest_agent` is its `agent` object): its `<command>#<parameter>` keys and those of
+/// [`AGENT_CLOSED`] the kit does not open (`false`); and the written form the kit declares for the
+/// command (`<command>#*`, [`form_key`]), if any.
+#[must_use]
+pub fn agent_withheld(manifest_agent: &Value, command: &str) -> (Vec<String>, Option<String>) {
+    let declared = manifest_agent.get("editorOnly").and_then(Value::as_object);
+    let param = |key: &str| key.split_once('#').filter(|(owner, param)| *owner == command && *param != "*").map(|(_, param)| param.to_owned());
+    let mut withheld: Vec<String> =
+        declared.into_iter().flatten().filter(|(_, instead)| instead.is_string()).filter_map(|(key, _)| param(key)).collect();
+    for key in AGENT_CLOSED {
+        if let Some(param) = param(key)
+            && declared.and_then(|declared| declared.get(*key)).is_none()
+            && !withheld.contains(&param)
+        {
+            withheld.push(param);
+        }
+    }
+    let form = declared.and_then(|declared| declared.get(&form_key(command))).and_then(Value::as_str).map(str::to_owned);
+    (withheld, form)
+}
+
+/// [`refuse_unknown`] for a caller that is offered only some of the command's parameters (an
+/// agent: `withheld` are the ones kept for a person, `agent.editorOnly`): a key the schema does
+/// not name is refused naming only the offered parameters, the offered one it most resembles, and
+/// the one written form: `form` when the kit declares it (`agent.editorOnly` `<command>#*`), else
+/// the command with its offered parameters (`task.set {id, checked}`, `?` after an optional one).
+/// A withheld key the schema names is not refused here: Kition's tools refuse an agent's and run
+/// their own.
+pub fn refuse_unoffered(command: &str, schema: &Value, params: &Value, withheld: &[&str], form: Option<&str>) -> Result<(), String> {
     let (Some(names), Some(given)) = (schema.as_object(), params.as_object()) else { return Ok(()) };
     let Some(unknown) = given.keys().find(|key| !names.contains_key(*key)) else { return Ok(()) };
+    let offered: Vec<(&str, bool)> = names
+        .iter()
+        .filter(|(name, _)| !withheld.contains(&name.as_str()))
+        .map(|(name, node)| (name.as_str(), node.get("required") == Some(&Value::Bool(true))))
+        .collect();
+    Err(unoffered_member(command, unknown, &offered, form))
+}
+
+/// Why a call's parameters are refused ([`call_refusal`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallRefusal {
+    /// A top-level key the schema does not name, in the words of [`refuse_unoffered`].
+    Unknown(String),
+    /// Values that are not what the schema states ([`param_errors`]), in order.
+    Params(Vec<ParamError>),
+}
+
+/// The check of one call's parameters against its command's `ParameterSchemaSpec` (KHP A5, A18),
+/// which kition-headless's gate applies to every call and [`refuse_call`] applies in a kit's own
+/// binding: a key the schema does not name is refused first ([`refuse_unoffered`] with `withheld`
+/// and `form`; not when the top level is `open`, `KitCommand::open_params`), so a misspelt
+/// required key is named rather than reported missing; then each value against its declared type
+/// ([`param_errors`]): an array where an object is declared, a word not in the list, a value of
+/// another kind, a member of a closed object it does not list. `None` when the call is fine.
+#[must_use]
+pub fn call_refusal(command: &str, schema: &Value, params: &Value, open: bool, withheld: &[&str], form: Option<&str>) -> Option<CallRefusal> {
+    if !open && let Err(message) = refuse_unoffered(command, schema, params, withheld, form) {
+        return Some(CallRefusal::Unknown(message));
+    }
+    let errors = param_errors(schema, params.as_object().unwrap_or(&Map::new()));
+    (!errors.is_empty()).then_some(CallRefusal::Params(errors))
+}
+
+/// The origins whose calls [`refuse_call`] checks in full (by the origin's kind, as KDM names it:
+/// `person`, `agent`, `extension`, `import`, `system`). A person's calls through the kit's own
+/// editor are checked only for unknown keys for now: several kits' editors send forms narrower
+/// schemas would refuse. Adding a kind here is the one switch.
+pub const CALL_CHECKED_ORIGINS: &[&str] = &["agent", "system"];
+
+/// The typed check of a call for a kit's binding (its `execute`/`executeAs`), as the headless gate
+/// checks it: for an origin of [`CALL_CHECKED_ORIGINS`], [`call_refusal`] (unknown keys, then each
+/// value's type, enum, constant, items and closed members); for any other origin exactly
+/// [`refuse_unknown`]. `origin` is the kind of the call's origin (`origin.kind.as_str()`). A refusal
+/// of values is a [`refusal`] message, so the binding answers `invalid_params` with `data.errors`
+/// as for an engine's own refusal; an unknown key is [`refuse_unknown`]'s message. Kits adopt it in
+/// place of `refuse_unknown` (`docs/development.md`, "The typed call check").
+pub fn refuse_call(command: &str, schema: &Value, params: &Value, origin: &str) -> Result<(), String> {
+    if !CALL_CHECKED_ORIGINS.contains(&origin) {
+        return refuse_unknown(command, schema, params);
+    }
+    match call_refusal(command, schema, params, false, &[], None) {
+        None => Ok(()),
+        Some(CallRefusal::Unknown(message)) => Err(message),
+        Some(CallRefusal::Params(errors)) => Err(refusal(&errors)),
+    }
+}
+
+/// The refusal of the member `unknown`, which `command` does not take: the offered member it most
+/// resembles, the offered members (`(name, required)`, in order), and the one written form
+/// (`form`, else the command with its offered members). The words of [`refuse_unoffered`], for a
+/// host that has the members without a `ParameterSchemaSpec` (Kition's tools, from a JSON Schema).
+#[must_use]
+pub fn unoffered_member(command: &str, unknown: &str, offered: &[(&str, bool)], form: Option<&str>) -> String {
     let lower = unknown.to_ascii_lowercase();
     let limit = (unknown.len() / 3).max(2);
-    let closest = names
-        .keys()
-        .map(|name| (edit_distance(&lower, &name.to_ascii_lowercase()), name))
+    let closest = offered
+        .iter()
+        .map(|(name, _)| (edit_distance(&lower, &name.to_ascii_lowercase()), name))
         .filter(|(distance, _)| *distance <= limit)
         .min_by_key(|(distance, _)| *distance)
         .map(|(_, name)| format!("; did you mean `{name}`?"))
         .unwrap_or_default();
-    let taken = if names.is_empty() {
-        "it takes no parameters".to_owned()
-    } else {
-        format!("it takes {}", names.keys().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", "))
-    };
-    Err(format!("`{command}` has no parameter `{unknown}`{closest} ({taken})"))
+    if offered.is_empty() {
+        let form = form.map(|form| format!("; write it as {form}")).unwrap_or_default();
+        return format!("`{command}` has no parameter `{unknown}` (it takes no parameters){form}");
+    }
+    let taken = offered.iter().map(|(name, _)| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+    let form = form.map_or_else(
+        || {
+            let members: Vec<String> =
+                offered.iter().map(|(name, required)| if *required { (*name).to_owned() } else { format!("{name}?") }).collect();
+            format!("{command} {{{}}}", members.join(", "))
+        },
+        str::to_owned,
+    );
+    format!("`{command}` has no parameter `{unknown}`{closest} (it takes {taken}); write it as {form}")
 }
 
 fn edit_distance(a: &str, b: &str) -> usize {
@@ -1149,7 +1394,8 @@ fn mismatch(at: &str, node: &Value, value: &Value) -> String {
 }
 
 /// What a node takes, for an error: its type, enum or constant, and an example.
-fn expected(node: &Value) -> String {
+#[must_use]
+pub fn expected(node: &Value) -> String {
     let Some(object) = node.as_object() else { return "a value".into() };
     if let Some(branches) = object.get("oneOf").and_then(Value::as_array) {
         return branches.iter().map(expected).collect::<Vec<_>>().join(" or ");
@@ -1431,6 +1677,62 @@ mod tests {
         assert!(!error.contains("did you mean"), "{error}");
     }
 
+    /// An agent's unknown member is refused naming only what an agent is offered (check 3 of the
+    /// agent-interface standard): a member kept for a person is neither listed nor suggested, and
+    /// the refusal ends with the one written form, the kit's (`<command>#*`) or the offered members.
+    #[test]
+    fn an_agents_unknown_member_names_only_the_offered_ones_and_the_one_form() {
+        let schema = json!({
+            "id": { "type": "string" },
+            "checked": { "type": "boolean", "required": true },
+            "line": { "type": "integer" },
+            "blockId": { "type": "string" },
+        });
+        let agent = json!({ "editorOnly": { "task.set#line": "id", "task.set#blockId": "id", "comment.add#*": "comment.add {anchor: {range: {start, end}}, body}" } });
+        let (mut withheld, form) = agent_withheld(&agent, "task.set");
+        withheld.sort();
+        assert_eq!((withheld, form), (vec!["blockId".to_owned(), "line".to_owned()], None));
+        let withheld = ["line", "blockId"];
+        let error = refuse_unoffered("task.set", &schema, &json!({ "id": "task:2", "done": true }), &withheld, None).unwrap_err();
+        // The members in the schema's order (sorted unless serde_json keeps the order).
+        let one_of = |error: &str, forms: [&str; 2]| forms.contains(&error);
+        assert!(
+            one_of(
+                &error,
+                [
+                    "`task.set` has no parameter `done` (it takes `id`, `checked`); write it as task.set {id?, checked}",
+                    "`task.set` has no parameter `done` (it takes `checked`, `id`); write it as task.set {checked, id?}",
+                ]
+            ),
+            "{error}"
+        );
+        assert!(!error.contains("line") && !error.contains("blockId"), "a person's member is not suggested: {error}");
+        // Before, the person's `line` was the suggestion (`done` is two edits from it).
+        let before = refuse_unknown("task.set", &schema, &json!({ "done": true })).unwrap_err();
+        assert!(before.contains("did you mean `line`"), "{before}");
+        assert_eq!(refuse_unoffered("task.set", &schema, &json!({ "line": 3, "checked": true }), &withheld, None), Ok(()), "the tools refuse it");
+        // The kit's own form, and the comment members Kition closes in every kit.
+        let comment = json!({ "anchor": { "type": "json", "required": true }, "body": { "type": "string", "required": true }, "author": { "type": "string" }, "created": { "type": "string" } });
+        let (withheld, form) = agent_withheld(&agent, "comment.add");
+        assert_eq!(withheld, ["author", "created"]);
+        let withheld: Vec<&str> = withheld.iter().map(String::as_str).collect();
+        let error = refuse_unoffered("comment.add", &comment, &json!({ "body": "b", "quote": "x" }), &withheld, form.as_deref()).unwrap_err();
+        assert_eq!(
+            error,
+            "`comment.add` has no parameter `quote` (it takes `anchor`, `body`); write it as comment.add {anchor: {range: {start, end}}, body}"
+        );
+        let error = refuse_unoffered("comment.add", &comment, &json!({ "autor": "x" }), &withheld, None).unwrap_err();
+        assert!(!error.contains("did you mean") && error.ends_with("write it as comment.add {anchor, body}"), "{error}");
+        assert_eq!(
+            unoffered_member("edit.undo", "steps", &[], None),
+            "`edit.undo` has no parameter `steps` (it takes no parameters)",
+            "nothing to write: no form"
+        );
+        // A kit that opens a closed member offers it again.
+        let opened = json!({ "editorOnly": { "comment.add#created": false } });
+        assert_eq!(agent_withheld(&opened, "comment.add").0, ["author"]);
+    }
+
     #[test]
     fn null_is_none_for_a_key_that_is_not_required() {
         // Kits clear a value with null (`layer.setParent {parent: null}`, a check's own fix); a
@@ -1704,6 +2006,82 @@ mod tests {
         assert!(from_kit_params(r##"{"a":[1,2"##).is_err());
         // A result description after the parameters is ignored.
         assert_eq!(convert(r##"{} → {groups:[{name}],count}"##), json!({}));
+    }
+
+    /// `agent.editorOnly` families: `effect.*` closes every `effect.` command with one text, an
+    /// exact key wins over its family, the longest family over a shorter one, and parameter and
+    /// written-form keys stay exact.
+    #[test]
+    fn an_editor_only_family_closes_its_namespace_and_an_exact_key_wins() {
+        let entries = [
+            ("effect.*", "effect.apply {ids, effect}"),
+            ("effect.color.*", "color.adjust {ids}"),
+            ("effect.apply", "kept"),
+            ("shape.insert", "drawing.insert"),
+            ("comment.add#author", "nothing"),
+        ];
+        let text = |command: &str| editor_only_text(entries.iter().map(|(key, text)| (*key, Some(*text))), command);
+        assert_eq!(text("effect.blur"), Some("effect.apply {ids, effect}"));
+        assert_eq!(text("effect.color.curves"), Some("color.adjust {ids}"));
+        assert_eq!(text("effect.apply"), Some("kept"), "an exact key wins over its family");
+        assert_eq!(text("effects.list"), None);
+        assert_eq!(text("effect"), None);
+        assert_eq!(text("shape.insert"), Some("drawing.insert"));
+        assert_eq!(text("effect.blur#radius"), None, "a parameter key is exact");
+        assert_eq!(text("comment.add#author"), Some("nothing"));
+        let reversed: Vec<_> = entries.iter().rev().map(|(key, text)| (*key, Some(*text))).collect();
+        assert_eq!(editor_only_text(reversed.iter().copied(), "effect.apply"), Some("kept"), "whatever the order");
+        assert_eq!(editor_only_text(reversed.iter().copied(), "effect.color.curves"), Some("color.adjust {ids}"));
+        assert_eq!(family_namespace("effect.*"), Some("effect"));
+        assert_eq!(family_namespace("effect.blur"), None);
+        assert_eq!(family_namespace("comment.add#*"), None);
+    }
+
+    /// A refusal of a parameter that names objects (`x-khp-types`) of a type whose tool ids carry a
+    /// prefix states the id form, as Kition's tools' own checks do; a list says ids, a type without a
+    /// prefix and a parameter that names no objects stay as they were.
+    #[test]
+    fn a_refused_object_parameter_states_its_id_form() {
+        let schema = json!({
+            "id": { "type": "string", "x-khp-types": ["Layer", "Shape"] },
+            "ids": { "type": "array", "items": { "type": "string", "x-khp-types": ["Layer"] } },
+            "track": { "type": "string", "x-khp-types": ["Track"] },
+            "name": { "type": "string" }
+        });
+        let prefixes: IdPrefixes =
+            [("Layer", "layer:"), ("Shape", "shape:")].into_iter().map(|(ty, prefix)| (ty.to_owned(), vec![prefix.to_owned()])).collect();
+        let params = json!({ "id": 3, "ids": "layer:1", "track": 2, "name": 4 });
+        let errors = with_id_forms(&schema, param_errors(&schema, params.as_object().unwrap()), &prefixes);
+        let message = |key: &str| errors.iter().find(|error| error.path == format!("/{key}")).map(|error| error.message.clone()).unwrap();
+        assert!(message("id").ends_with("; it takes a `layer:…` or `shape:…` id, as the inspect tool lists it"), "{}", message("id"));
+        assert!(message("ids").ends_with("; it takes a list of `layer:…` ids, as the inspect tool lists them"), "{}", message("ids"));
+        assert!(!message("track").contains("it takes"), "{}", message("track"));
+        assert!(!message("name").contains("it takes"), "{}", message("name"));
+        assert_eq!(id_form(&["Shape".to_owned(), "Layer".to_owned(), "Shape".to_owned()], &prefixes).as_deref(), Some("`shape:…` or `layer:…`"));
+        assert_eq!(object_types_of(&schema["ids"]), Some(vec!["Layer".to_owned()]));
+    }
+
+    /// An exact `false` (a command Kition closes by default that the kit opens) beats a family key
+    /// that would close it, in either order, as check-manifest reads it.
+    #[test]
+    fn an_exact_false_opens_a_command_under_a_family_that_closes_it() {
+        let entries = [("file.*", Some("file.properties {title}")), ("file.inspect", None)];
+        assert_eq!(editor_only_text(entries.iter().copied(), "file.inspect"), None);
+        assert_eq!(editor_only_text(entries.iter().rev().copied(), "file.inspect"), None, "whatever the order");
+        assert_eq!(editor_only_text(entries.iter().copied(), "file.render"), Some("file.properties {title}"));
+        let opened_family = [("file.*", None)];
+        assert_eq!(editor_only_text(opened_family.iter().copied(), "file.render"), None, "a family is closed by a text only");
+    }
+
+    /// The shared comment commands' parameters, as `comments::commands` publishes them with a
+    /// kit's anchor marked `x-khp-type`, are a valid `ParameterSchemaSpec` (kition-board's
+    /// `agent_commands_have_parameter_schemas` refused the keyword).
+    #[test]
+    fn a_shared_type_marked_on_a_parameter_validates() {
+        let anchor = json!({ "anchor": { "type": "object", "additionalProperties": false, "x-khp-type": "kdm.CommentAnchor", "properties": { "page": { "type": "string" } } }, "time": { "type": "integer", "x-khp-type": "kdm.Tick" } });
+        assert_eq!(validate(&anchor), Ok(()));
+        assert!(validate(&json!({ "a": { "type": "string", "x-khp-type": 3 } })).is_err());
+        assert!(validate(&json!({ "a": { "type": "string", "x-khp-type": "Shape" } })).is_err());
     }
 
     #[test]

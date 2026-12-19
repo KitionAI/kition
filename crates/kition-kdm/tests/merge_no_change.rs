@@ -9,7 +9,7 @@
 //! the same call (case regressions/issue-merge-changing-nothing).
 //!
 //! And writes a kit computes from its own view after a merge join the merge's undo step
-//! (`Replica::transact_in_step`): one Undo gives back the exact state before the merge, one Redo
+//! (`KdmState::transact_in_step`): one Undo gives back the exact state before the merge, one Redo
 //! the merge with them (case regressions/issue-merge-follow-up-in-step).
 
 mod common;
@@ -17,7 +17,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use common::{fields, person, schema};
-use kition_kdm::{ActorId, DocId, KdmError, ObjectId, Origin, Replica, Tx, UndoScope};
+use kition_kdm::{ActorId, DocId, KdmError, KdmState, ObjectId, Origin, Tx, UndoScope};
 use serde_json::json;
 
 fn actor(n: u64) -> ActorId {
@@ -30,8 +30,8 @@ fn agent() -> Origin {
 
 /// A page with a cube and a light. A shape's `fill` names its parent here (`""`: none), as a
 /// Kition Scene node's parent does.
-fn scene() -> (Replica, ObjectId, ObjectId, ObjectId) {
-    let (replica, (page, cube, light)) = Replica::create_with(schema(), DocId::new(), actor(1), &Origin::system("import"), |tx| {
+fn scene() -> (KdmState, ObjectId, ObjectId, ObjectId) {
+    let (kdm_state, (page, cube, light)) = KdmState::create_with(schema(), DocId::new(), actor(1), &Origin::system("import"), |tx| {
         let page = tx.create("Page", fields(json!({ "title": "Scene" })))?;
         let cube = tx.create("Shape", fields(json!({ "kind": "rect", "x": 10, "y": 20, "fill": "" })))?;
         let light = tx.create("Shape", fields(json!({ "kind": "ellipse", "x": 0, "y": 0, "fill": "" })))?;
@@ -40,7 +40,7 @@ fn scene() -> (Replica, ObjectId, ObjectId, ObjectId) {
         Ok((page, cube, light))
     })
     .expect("scene");
-    (replica, page, cube, light)
+    (kdm_state, page, cube, light)
 }
 
 /// The kit's repair: a changed shape whose parent is gone has none.
@@ -59,8 +59,8 @@ fn clear_dangling_parents(tx: &mut Tx<'_>, changed: &BTreeSet<ObjectId>) -> kiti
 }
 
 /// The person moves the cube (their earlier step) and deletes the light (their last step) while
-/// the agent's draft parents the cube to the light. Answers the replica and the draft's changes.
-fn deleted_meanwhile() -> (Replica, ObjectId, ObjectId, Vec<u8>) {
+/// the agent's draft parents the cube to the light. Answers the KDM state and the draft's changes.
+fn deleted_meanwhile() -> (KdmState, ObjectId, ObjectId, Vec<u8>) {
     let (mut live, page, cube, light) = scene();
     let mut draft = live.fork(actor(2)).expect("fork");
     let base = draft.version();
@@ -193,7 +193,7 @@ fn writes_after_a_merge_join_its_undo_step() {
     assert_eq!(live.get(&page, "title").unwrap(), json!("Scene"));
 }
 
-/// Only the step holding the replica's newest change can be joined: after another write, an
+/// Only the step holding the KDM state's newest change can be joined: after another write, an
 /// import or a system change, and in a scope with no such step, the join is refused and changes
 /// nothing.
 #[test]
