@@ -207,7 +207,10 @@ impl Caller {
             principal: author_of(origin),
             person: origin.kind == OriginKind::Person,
             now: now.into(),
-            name: (origin.kind == OriginKind::Agent).then(|| origin.label.clone()).flatten().filter(|label| !label.trim().is_empty()),
+            name: (origin.kind == OriginKind::Agent)
+                .then(|| origin.label.clone())
+                .flatten()
+                .filter(|label| !label.trim().is_empty() && label != RUN_LABEL),
             role: Role::Edit,
         }
     }
@@ -221,14 +224,33 @@ impl Caller {
     /// The same caller with the display name `name` when the caller is a person (the name the host
     /// gives the person the session serves, `document.comments.name`); an agent keeps its own name.
     pub fn with_person_name(mut self, name: Option<&str>) -> Self {
-        if self.person {
-            if let Some(name) = name.filter(|name| !name.trim().is_empty()) {
-                self.name = Some(name.to_owned());
-            }
+        if self.person
+            && let Some(name) = name.filter(|name| !name.trim().is_empty())
+        {
+            self.name = Some(name.to_owned());
         }
         self
     }
+
+    /// The caller of a command run with `origin` in a session that serves the person named `name`
+    /// (`document.comments.name`), with `role`: a person's comments carry that name, and so do
+    /// those of an agent step the kit editor runs for the person (an `ai/run` step, [`RUN_LABEL`]:
+    /// the page running commands as the person's agent names no agent); any other agent keeps its
+    /// own name. What [`crate::session::KitSession::comment_caller`] answers.
+    pub fn serving(origin: &Origin, role: Role, name: Option<&str>) -> Self {
+        let caller = Self::of(origin).with_role(role).with_person_name(name);
+        let run_for_person = origin.kind == OriginKind::Agent && origin.label.as_deref() == Some(RUN_LABEL);
+        match name.filter(|name| run_for_person && !name.trim().is_empty()) {
+            Some(name) => Self { name: Some(name.to_owned()), ..caller },
+            None => caller,
+        }
+    }
 }
+
+/// The label of the origin the kit editor gives an agent's `ai/run` step (`useKitSession`): it
+/// names no agent, so it is never a comment's display name; the comment takes the name of the
+/// person the step runs for ([`Caller::serving`]).
+pub const RUN_LABEL: &str = "ai/run";
 
 /// The principal a comment by `origin` is written as ([`Caller::at`]): an agent acting for the
 /// person `person:<p>` writes as `agent:<p>`; any other origin as its principal.
@@ -370,26 +392,7 @@ fn mentions_param(params: &Value) -> Result<Option<Vec<comment::CommentMention>>
 /// characters, none overlaps another ([`comment::CommentMention::problem`]), and each covers `@`
 /// followed by its `name` (letter case aside, as the panel finds a typed mention).
 pub fn mentions_problem(body: &str, mentions: &[comment::CommentMention]) -> Option<String> {
-    if let Some(problem) = comment::CommentMention::problem(body, mentions) {
-        return Some(problem);
-    }
-    let units: Vec<u16> = body.encode_utf16().collect();
-    for mention in mentions {
-        let (start, stop) = (mention.start as usize, (mention.start + mention.length) as usize);
-        let covered = String::from_utf16_lossy(units.get(start..stop).unwrap_or_default());
-        if mention.name.trim().is_empty() {
-            return Some(format!("the mention of {:?} at {} has no `name`", mention.person, mention.start));
-        }
-        if covered.to_lowercase() != format!("@{}", mention.name).to_lowercase() {
-            return Some(format!(
-                "the mention of {:?} at {} covers {covered:?}, not {:?}",
-                mention.person,
-                mention.start,
-                format!("@{}", mention.name)
-            ));
-        }
-    }
-    None
+    comment::CommentMention::problem(body, mentions).or_else(|| comment::CommentMention::name_problem(body, mentions))
 }
 
 /// Stores the people `comment`'s text mentions, checked against its body ([`mentions_problem`]);
@@ -1086,13 +1089,18 @@ pub fn __set_comment_role_member<D: CommentMembers + ?Sized>(document: &mut D, r
 
 /// What a `mirror` part's comment `written` gives back to the comment the document holds (`held`),
 /// the one rule of [`reconciled`] and [`restorations`]: the `author`'s user id where the document
-/// holds the display name the file gave (its author is empty, its `name`, or `written`'s `name`);
-/// and, when the body is `written`'s, the mentioned people's ids (all of `written`'s mentions when
+/// holds the display name the file gave (its author is empty, its `name`, or `written`'s `name`)
+/// and that name is `written`'s (an id a kit reuses, a sheet's `thread#2` after a reply was
+/// deleted, may name another person's comment now: its author is not given another's id; a comment
+/// with no name at all has nothing to tell them apart and takes it); and, when the body is `written`'s, the mentioned people's ids (all of `written`'s mentions when
 /// the document has none; else each mention at the same place with the same name whose person is
 /// empty or its name). `None` where nothing changes.
 fn restoration(id: String, held: &Held, written: &KitionComment) -> Restoration {
+    let held_names: Vec<&str> = [held.name.as_deref(), Some(held.author.as_str())].into_iter().flatten().filter(|name| !name.is_empty()).collect();
+    let same_person = held_names.is_empty() || written.name.as_deref().is_some_and(|name| held_names.contains(&name));
     let author = (!written.author.is_empty()
         && held.author != written.author
+        && same_person
         && (held.author.is_empty() || Some(&held.author) == held.name.as_ref() || Some(held.author.as_str()) == written.name.as_deref()))
     .then(|| written.author.clone());
     let mentions = if written.mentions.is_empty() || held.body != written.body {
@@ -1778,6 +1786,53 @@ mod tests {
         assert!(restorations(&json!({}), &KitionComments { role: CommentsRole::Mirror, ..part }).is_err(), "a list has threads");
     }
 
+    /// An id a kit reuses (a sheet's `thread#2` once the second reply was deleted and another
+    /// written) names another person's comment now: the part's user id goes back only to a comment
+    /// whose name is the one the part wrote with it (document-data-1218 review fix #11).
+    #[test]
+    fn a_user_id_goes_back_only_to_the_same_name() {
+        struct Own {
+            listed: Value,
+            written: Vec<Restoration>,
+        }
+        impl OwnComments for Own {
+            fn comment_list(&self) -> Result<Value> {
+                Ok(self.listed.clone())
+            }
+            fn restore_comments(&mut self, restorations: &[Restoration]) -> Result<()> {
+                self.written.extend_from_slice(restorations);
+                Ok(())
+            }
+        }
+        let mut own = Own {
+            listed: json!({ "threads": [{ "id": "A1", "comments": [
+                { "id": "A1#1", "author": "Ann", "name": "Ann", "body": "First" },
+                { "id": "A1#2", "author": "Bob", "name": "Bob", "body": "Bob's reply" },
+                { "id": "A1#3", "author": "", "body": "No name" },
+            ] }] }),
+            written: Vec::new(),
+        };
+        let part = KitionComments::from_list(
+            CommentsRole::Mirror,
+            &"a".repeat(64),
+            &json!({ "threads": [
+            { "id": "A1", "anchor": { "page": "sheet:1" }, "resolved": false, "comments": [
+                { "id": "A1#1", "author": "u_ann", "name": "Ann", "body": "First" },
+                { "id": "A1#2", "author": "u_cy", "name": "Cy", "body": "Cy's deleted reply" },
+                { "id": "A1#3", "author": "u_dee", "name": "Dee", "body": "No name" },
+            ] },
+        ] }),
+        )
+        .unwrap();
+        assert!(reconcile_own(&mut own, &part).unwrap());
+        let authors: Vec<(String, Option<String>)> = own.written.iter().map(|restored| (restored.id.clone(), restored.author.clone())).collect();
+        assert_eq!(
+            authors,
+            [("A1#1".to_owned(), Some("u_ann".to_owned())), ("A1#3".to_owned(), Some("u_dee".to_owned()))],
+            "Bob's is not given Cy's id"
+        );
+    }
+
     /// `export_comment_members!`'s two members: the role is one of three words, refused otherwise
     /// with nothing kept; the part is read and checked before the kit sees it, and the kit's damage
     /// comes back as JSON text (document-data-1218 follow-up).
@@ -1889,6 +1944,34 @@ mod tests {
         assert_eq!(Role::parse("comment"), Some(Role::Comment));
         assert_eq!(Role::parse("owner"), None);
         assert_eq!(Caller::at(&ann, "2026-12-10T09:30:00Z").role, Role::Edit);
+    }
+
+    /// An `ai/run` step the kit editor runs (the page's `editor.commands.run`, as the person's
+    /// agent) writes the person's display name, not the label `ai/run`; a named agent keeps its
+    /// own, and without the person's name the comment has none (document-data-1218 review R6).
+    #[test]
+    fn a_step_the_page_runs_writes_the_persons_name() {
+        let run = Origin::agent("person:robin").with_label(RUN_LABEL);
+        let caller = Caller::serving(&run, Role::Edit, Some("Robin"));
+        assert_eq!((caller.principal.as_str(), caller.name.as_deref(), caller.person), ("agent:robin", Some("Robin"), false));
+        assert_eq!(Caller::serving(&run, Role::Edit, None).name, None, "never `ai/run`");
+        assert_eq!(Caller::at(&run, "2026-12-10T09:30:00Z").name, None);
+        let named = Origin::agent("person:robin").with_label("claude-code-x3k9");
+        assert_eq!(Caller::serving(&named, Role::Edit, Some("Robin")).name.as_deref(), Some("claude-code-x3k9"));
+        let person = Origin::person("person:robin");
+        assert_eq!(Caller::serving(&person, Role::Comment, Some("Robin")).name.as_deref(), Some("Robin"));
+        assert_eq!(Caller::serving(&person, Role::Comment, Some("Robin")).role, Role::Comment);
+        // Written through the shared commands, the comment carries the name.
+        let mut doc = document();
+        let caller = Caller::serving(&run, Role::Edit, Some("Robin"));
+        let at = json!({ "point": { "x": 0, "y": 0 } });
+        doc.transact(&run, |tx| {
+            write(tx, "comment.add", &json!({ "anchor": at, "body": "From the page" }), &caller, &Page)
+                .map_err(|error| crate::kdm::KdmError::InvalidValue { ty: String::new(), field: String::new(), reason: error.to_string() })
+        })
+        .unwrap();
+        let comment = &list(&doc, &json!({})).unwrap()["threads"][0]["comments"][0];
+        assert_eq!((comment["author"].clone(), comment["name"].clone()), (json!("agent:robin"), json!("Robin")));
     }
 
     /// A comment whose author is only a name (as a file that keeps names, not user ids, gives it:

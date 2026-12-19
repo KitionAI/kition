@@ -5,6 +5,7 @@
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::template::*;
 use crate::types::*;
 
 /// A request method.
@@ -74,6 +75,8 @@ requests! {
     DocumentIdentity = "file.identity" (DocumentIdentityParams) -> DocumentIdentityResult;
     /// Optional: a kit with the feature `file.identity` (section 5.6).
     DocumentFork = "file.fork" (DocumentForkParams) -> DocumentForkResult;
+    /// Optional: a kit with the feature `template.instantiate` (`KitTemplates 1.0`).
+    TemplateInstantiate = "template.instantiate" (TemplateInstantiateParams) -> TemplateInstantiateResult;
     /// Host: reads the document's file again, dropping its unsaved edits (a conflict, section 5).
     DocumentReload = "file.reload" (DocumentRef) -> DocumentState;
     CommandsList = "command.list" (CommandsListParams) -> CommandsListResult;

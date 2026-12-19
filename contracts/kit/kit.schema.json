@@ -185,6 +185,11 @@
               "view"
             ],
             "description": "edit: the kit opens these files and saves them in place (KHP K4); view: it opens them read-only."
+          },
+          "instantiatesAs": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$",
+            "description": "Kition platform (KitTemplates 1.0 TF1, K27): this is a template format, and a document made from such a file is written in the format of this id, another format of the same manifest that has no instantiatesAs itself."
           }
         }
       }
@@ -715,7 +720,7 @@
         },
         "features": {
           "type": "array",
-          "description": "Optional Kit Process Protocol features the executable serves, as kit.initialize lists them in capabilities.features (for example model.describe and model.batch, the object model; file.identity, the file.identity and file.fork requests).",
+          "description": "Optional Kit Process Protocol features the executable serves, as kit.initialize lists them in capabilities.features (for example model.describe and model.batch, the object model; file.identity, the file.identity and file.fork requests; template.instantiate, new documents from templates, KitTemplates 1.0, beside file.identity).",
           "uniqueItems": true,
           "items": {
             "type": "string",

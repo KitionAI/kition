@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(stored.target.file_id, None);
         assert_eq!(serde_json::to_string(&stored).unwrap(), r#"{"kind":"link","target":{"path":"notes.md"}}"#);
         let definition = Link::definition();
-        let target = &definition["members"]["target"]["members"];
-        assert!(target.get("fileId").is_some() && target.get("docId").is_none());
+        let target = definition.get("members").and_then(|m| m.get("target")).and_then(|t| t.get("members"));
+        assert!(target.is_some_and(|t| t.get("fileId").is_some() && t.get("docId").is_none()));
     }
 }

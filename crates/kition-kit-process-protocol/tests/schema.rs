@@ -5,6 +5,7 @@
 
 use kition_kit_process_protocol::error::{ErrorData, ErrorReason};
 use kition_kit_process_protocol::launch::Surface;
+use kition_kit_process_protocol::template::*;
 use kition_kit_process_protocol::types::*;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -143,6 +144,39 @@ fn document_shapes_match_the_schema() {
     round_trip("documentForkParams", &DocumentForkParams { file: HANDLE.into(), target: HANDLE.into() });
     round_trip("documentForkResult", &DocumentForkResult { doc_id: Some(doc_id.into()), name: "b.kboard".into(), version: "v1".into() });
     round_trip("documentForkResult", &DocumentForkResult { doc_id: None, name: "b.kboard".into(), version: "v1".into() });
+    round_trip(
+        "templateInstantiateParams",
+        &TemplateInstantiateParams { file: HANDLE.into(), target: HANDLE.into(), properties: None, comments: None, assets: None },
+    );
+    round_trip(
+        "templateInstantiateParams",
+        &TemplateInstantiateParams {
+            file: HANDLE.into(),
+            target: HANDLE.into(),
+            properties: Some(TemplateProperties { author: Some("Ada".into()), title: None }),
+            comments: Some(TemplateComments::Keep),
+            assets: Some(HANDLE.into()),
+        },
+    );
+    let picture =
+        kition_kdm::asset::AssetRef { asset: format!("kition-asset:{}", "a".repeat(64)), mime: "image/png".into(), name: None, size: Some(3) };
+    let instance = TemplateInstantiateResult {
+        name: "contract.docx".into(),
+        version: "v1".into(),
+        format: "docx".into(),
+        lossy: vec![Lossy { code: "macros_dropped".into(), detail: "The macros were left out.".into() }],
+        assets: TemplateAssets { copied: vec![picture.clone()], missing: vec![picture] },
+        properties: Some(TemplateProperties { author: None, title: Some("Lease".into()) }),
+    };
+    round_trip("templateInstantiateResult", &instance);
+    let bare = TemplateInstantiateResult { lossy: Vec::new(), assets: TemplateAssets::default(), properties: None, ..instance };
+    round_trip("templateInstantiateResult", &bare);
+    let answered = serde_json::to_value(&bare).unwrap();
+    assert_eq!(
+        answered,
+        json!({ "name": "contract.docx", "version": "v1", "format": "docx", "lossy": [], "assets": { "copied": [], "missing": [] } })
+    );
+    assert!(answered.get("docId").is_none(), "an instance reports no id (TP3)");
     round_trip("documentCloseParams", &DocumentCloseParams { document_id: "d1".into(), discard_changes: Some(true) });
     round_trip("documentTextParams", &DocumentTextParams { document_id: "d1".into(), limit: Some(DOCUMENT_TEXT_LIMIT) });
     round_trip("documentTextParams", &DocumentTextParams { document_id: "d1".into(), limit: None });

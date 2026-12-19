@@ -6,8 +6,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use kition_kit_process_protocol::methods::{DocumentFork, DocumentIdentity};
+use kition_kit_process_protocol::methods::{DocumentFork, DocumentIdentity, TemplateInstantiate};
 use kition_kit_process_protocol::methods::{Initialize, Initialized};
+use kition_kit_process_protocol::template::{TemplateComments, TemplateInstantiateParams, TemplateInstantiateResult, TemplateProperties};
 use kition_kit_process_protocol::types::{
     ClientInfo, DocumentForkParams, DocumentForkResult, DocumentIdentityParams, DocumentIdentityResult, Empty, InitializeParams, Role,
 };
@@ -21,6 +22,16 @@ use crate::process::{KitProcess, LaunchOptions};
 
 /// The person a headless host acts for, in its grant log.
 pub const HOST_PRINCIPAL: &str = "person:local";
+
+/// The optional parameters of [`HeadlessKit::instantiate`] (`KitTemplates 1.0` TI5): the
+/// properties to write, whether the template's comments are kept (dropped when `None`), and the
+/// workspace path of a package whose `objects/` give attachment bytes (`assets`).
+#[derive(Clone, Debug, Default)]
+pub struct TemplateOptions<'a> {
+    pub properties: Option<TemplateProperties>,
+    pub comments: Option<TemplateComments>,
+    pub assets: Option<&'a str>,
+}
 
 /// A running kit with one initialized host connection. Dropping it kills the process.
 pub struct HeadlessKit {
@@ -161,6 +172,29 @@ impl HeadlessKit {
         let file = files.document(path, true, false).map_err(|error| ClientError::Rpc(file_error(&error)))?.handle;
         let target = files.export(target).map_err(|error| ClientError::Rpc(file_error(&error)))?.handle;
         let answer = self.request(DocumentFork::NAME, serde_json::to_value(DocumentForkParams { file, target })?, limit).await?;
+        Ok(serde_json::from_value(answer)?)
+    }
+
+    /// `template.instantiate` (Kit Process Protocol section 5.7, `KitTemplates 1.0`): a new
+    /// document from the template at the workspace path `path` (a document of the kit, or a
+    /// package of one), written to the new workspace file `target` (a `create` handle: it never
+    /// replaces a file). With attachments, what is written is a package of the new document and the
+    /// objects it uses (`kition_package::unpack` reads it). A kit without the feature
+    /// `template.instantiate` answers "method not found" (`-32601`).
+    pub async fn instantiate(
+        &self,
+        path: &str,
+        target: &str,
+        options: TemplateOptions<'_>,
+        limit: Duration,
+    ) -> Result<TemplateInstantiateResult, ClientError> {
+        let files = self.workspace_files()?;
+        let mint = |path: &str| files.document(path, true, false).map(|stat| stat.handle).map_err(|error| ClientError::Rpc(file_error(&error)));
+        let file = mint(path)?;
+        let assets = options.assets.map(mint).transpose()?;
+        let target = files.export(target).map_err(|error| ClientError::Rpc(file_error(&error)))?.handle;
+        let params = TemplateInstantiateParams { file, target, properties: options.properties, comments: options.comments, assets };
+        let answer = self.request(TemplateInstantiate::NAME, serde_json::to_value(params)?, limit).await?;
         Ok(serde_json::from_value(answer)?)
     }
 

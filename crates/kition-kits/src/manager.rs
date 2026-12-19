@@ -33,6 +33,19 @@ pub enum FileWrite<'a> {
     New,
 }
 
+/// The optional parameters of [`KitManager::instantiate`] (`KitTemplates 1.0` TI5): the properties
+/// to write, whether the template's comments are kept, and the workspace path of a package whose
+/// `objects/` give attachment bytes.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+pub struct TemplateRequest {
+    #[serde(default)]
+    pub properties: Option<kition_kit_process_protocol::TemplateProperties>,
+    #[serde(default)]
+    pub comments: Option<kition_kit_process_protocol::TemplateComments>,
+    #[serde(default)]
+    pub assets: Option<String>,
+}
+
 /// Who is asking: a person in a kit tab or the agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Caller {
@@ -272,7 +285,7 @@ impl RunningKit {
         );
     }
 
-    async fn request(&self, caller: Caller, method: &str, params: Value) -> Result<Value, ClientError> {
+    pub(crate) async fn request(&self, caller: Caller, method: &str, params: Value) -> Result<Value, ClientError> {
         {
             let mut activity = self.activity.lock().unwrap_or_else(PoisonError::into_inner);
             if activity.stopped {
@@ -446,8 +459,14 @@ pub(crate) struct Inner {
     limits: Mutex<crate::control::Limits>,
     /// The headless kits' draft documents, by workspace path.
     pub(crate) draft_documents: tokio::sync::Mutex<HashMap<String, String>>,
-    /// The workspace's document data (`.kition/data/`), where the drafts are kept.
+    /// The workspace's document data (`.kition/data/`), where the drafts and the headless
+    /// documents' comments parts are kept (`document_data.rs`).
     store: Option<kition_document_store::DocumentStore>,
+    /// The workspace paths whose stored document data did not read this session.
+    held_data: crate::document_data::Held,
+    /// The store's writer lock this process holds for its whole life (`kition serve`'s editor
+    /// pages), which the headless documents' writes use too ([`KitManager::share_store_lock`]).
+    store_lock: OnceLock<Arc<kition_document_store::StoreLock>>,
     /// The file grants kits hold (`kition_kit_host::files`, KitFiles 1.1): the editor pages'
     /// sessions and each headless kit's.
     grants: Arc<GrantStore>,
@@ -490,6 +509,8 @@ impl KitManager {
             inner: Arc::new(Inner {
                 grants: Arc::new(GrantStore::new(workspace.clone())),
                 store: workspace.clone().map(kition_document_store::DocumentStore::new),
+                held_data: crate::document_data::Held::default(),
+                store_lock: OnceLock::new(),
                 workspace,
                 kits: RwLock::new(kits),
                 supply: OnceLock::new(),
@@ -658,6 +679,22 @@ impl KitManager {
     /// The workspace's document data (`.kition/data/`), if there is a workspace.
     pub fn document_store(&self) -> Option<&kition_document_store::DocumentStore> {
         self.inner.store.as_ref()
+    }
+
+    /// Has the headless documents' document data written under `lock`, the store's writer lock this
+    /// process holds (`kition serve`), instead of taking the lock for each write. Set once.
+    pub fn share_store_lock(&self, lock: Arc<kition_document_store::StoreLock>) {
+        let _ = self.inner.store_lock.set(lock);
+    }
+
+    /// The store lock this process holds ([`KitManager::share_store_lock`]), if any.
+    pub(crate) fn store_lock(&self) -> Option<&Arc<kition_document_store::StoreLock>> {
+        self.inner.store_lock.get()
+    }
+
+    /// The workspace paths whose stored document data did not read this session (`document_data.rs`).
+    pub(crate) fn held_data(&self) -> &crate::document_data::Held {
+        &self.inner.held_data
     }
 
     /// The file grants kits hold in this workspace (KitFiles 1.1).
@@ -1025,6 +1062,9 @@ impl KitManager {
         let running = self.running_at(kit, Some(path)).await?;
         let handle = self.document_grant(&running, path, own, true)?.handle;
         let (running, state) = self.open_handle(kit, caller, running, handle, None).await?;
+        if !own {
+            crate::document_data::bring_in(self, kit, &running, path, &state.document_id).await;
+        }
         self.view(kit, &running, caller, state).await
     }
 
@@ -1620,9 +1660,10 @@ impl KitManager {
         let kit = self.definition(kit_id)?;
         let inner = document_id;
         let params = DocumentRef { document_id: inner.to_owned() };
-        self.call::<methods::DocumentSave>(kit, caller, &params).await?;
+        let (running, _) = self.call::<methods::DocumentSave>(kit, caller, &params).await?;
         let view = self.document(caller, kit_id, document_id).await?;
         if let Some(path) = view.path.clone() {
+            crate::document_data::keep(self, kit, &running, &path, document_id).await;
             let _ = self.inner.saves.send(SavedFile { kit_id: view.kit_id, path, document_id: document_id.to_owned() });
         }
         Ok(view)
@@ -1654,6 +1695,7 @@ impl KitManager {
         }
         let view = self.document(caller, kit_id, document_id).await?;
         if let Some(path) = view.path.clone() {
+            crate::document_data::keep(self, kit, &running, &path, document_id).await;
             let _ = self.inner.saves.send(SavedFile { kit_id: view.kit_id, path, document_id: document_id.to_owned() });
         }
         if view.path != running.path {
@@ -1671,6 +1713,60 @@ impl KitManager {
             }
         }
         Ok(view)
+    }
+
+    /// `template.instantiate` (Kit Process Protocol section 5.7, `KitTemplates 1.0`): the new
+    /// workspace file `path` made from the workspace file `template` by `kit` (by default the kit
+    /// that opens the template), with a `create` handle (it never replaces a file) and a `read`
+    /// handle on the template and on `assets`. The kit writes the document, or a package of it with
+    /// the attachments it refers to; the answer is the kit's.
+    pub async fn instantiate(
+        &self,
+        caller: Caller,
+        kit: Option<&str>,
+        template: &str,
+        path: &str,
+        request: TemplateRequest,
+    ) -> Result<kition_kit_process_protocol::TemplateInstantiateResult, KitError> {
+        let inside = |path: &str| -> Result<String, KitError> {
+            self.relative(&self.resolve(path)?).ok_or_else(|| KitError::NotAllowed(format!("`{path}` is outside the workspace")))
+        };
+        let template = inside(template)?;
+        let kit = match kit {
+            Some(id) => self.definition(id)?,
+            None => self.kit_for_path(&template).ok_or_else(|| KitError::InvalidPath(format!("no kit opens `{template}`: name the kit")))?,
+        };
+        if !self.resolve(&template)?.is_file() {
+            return Err(KitError::InvalidPath(format!("`{template}` does not exist")));
+        }
+        let target = inside(path)?;
+        if self.resolve(&target)?.symlink_metadata().is_ok() {
+            return Err(KitError::InvalidPath(format!("`{target}` exists: a new document never replaces a file")));
+        }
+        let running = self.running_at(kit, None).await?;
+        let granted = |stat: Result<FileStat, kition_kit_host::files::FileError>| {
+            stat.map(|stat| stat.handle).map_err(|error| {
+                let error = file_error(&error);
+                KitError::Kit {
+                    reason: error.reason(),
+                    message: error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or(&error.message).to_owned(),
+                    errors: Vec::new(),
+                    step: None,
+                }
+            })
+        };
+        let assets = match request.assets.as_deref() {
+            Some(assets) => Some(granted(running.files.document(&inside(assets)?, true, false))?),
+            None => None,
+        };
+        let params = kition_kit_process_protocol::TemplateInstantiateParams {
+            file: granted(running.files.document(&template, true, false))?,
+            target: granted(running.files.export(&target))?,
+            properties: request.properties,
+            comments: request.comments,
+            assets,
+        };
+        running.call::<methods::TemplateInstantiate>(caller, &params).await.map_err(|error| KitError::from_client(kit, error))
     }
 
     /// The document's file read again, its unsaved edits dropped: how a conflict is resolved in

@@ -15,6 +15,9 @@ use crate::tracks::{self, TRACKS};
 use crate::{deck, grid_moves};
 use kition_kit_process_protocol::launch::{REQUEST_TIMEOUT, Surface};
 use kition_kit_process_protocol::methods::{self, HostServiceMethod, NotificationMethod, RequestMethod};
+use kition_kit_process_protocol::template::{
+    Lossy, TEMPLATE_FEATURE, TemplateAssets, TemplateComments, TemplateInstantiateParams, TemplateInstantiateResult,
+};
 use kition_kit_process_protocol::transport::BoxWriter;
 use kition_kit_process_protocol::types::*;
 use kition_kit_process_protocol::{ErrorData, ErrorReason, Message, Notification, PROTOCOL_VERSION, Request, RequestId, Response, RpcError, base64};
@@ -133,6 +136,16 @@ static KDM_STATE: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_
 /// `model.export` and `model.import`; without it, it declares neither and answers both "method not
 /// found", as a kit that has not declared the feature does.
 static FILE_KDM_STATE: LazyLock<bool> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_FILE_KDM_STATE").is_some_and(|value| value == "1"));
+
+/// `KITION_KIT_MOCK_TEMPLATES=1`: the kit serves `template.instantiate` (feature
+/// `template.instantiate`, `KitTemplates 1.0`) with code of its own, as a second kit side beside
+/// `kition-kit-server`'s. Its template format is `.mocktpl` (`mock.template`), written as the kit's
+/// own text format; a line `MACRO` cannot be kept and is reported as `macros_dropped`. With
+/// [`FILE_KDM_STATE`] a template's KDM state is forked (TI1).
+static TEMPLATES: LazyLock<bool> = LazyLock::new(|| std::env::var_os("KITION_KIT_MOCK_TEMPLATES").is_some_and(|value| value == "1"));
+
+/// The extension of the mock's template format.
+const TEMPLATE_EXTENSION: &str = "mocktpl";
 
 /// Where a [`FILE_KDM_STATE`] file's KDM state starts.
 const KDM_STATE_MARK: &str = "\n%%kition-mock-kdm-state%%\n";
@@ -794,6 +807,13 @@ impl Kit {
 
     /// A whole file, as text, and its version (a mock document is small: one chunk at a time).
     fn read_file(&self, handle: &str) -> Result<(String, String), RpcError> {
+        let (bytes, version) = self.read_bytes(handle)?;
+        let text = String::from_utf8(bytes).map_err(|_| RpcError::kit_detail(ErrorReason::UnsupportedFormat, "the file is not UTF-8 text"))?;
+        Ok((text, version))
+    }
+
+    /// A whole file's bytes and its version.
+    fn read_bytes(&self, handle: &str) -> Result<(Vec<u8>, String), RpcError> {
         let mut bytes = Vec::new();
         loop {
             let read =
@@ -803,16 +823,19 @@ impl Kit {
             let done = chunk.is_empty() || (bytes.len() + chunk.len()) as u64 >= read.size;
             bytes.extend(chunk);
             if done {
-                let text =
-                    String::from_utf8(bytes).map_err(|_| RpcError::kit_detail(ErrorReason::UnsupportedFormat, "the file is not UTF-8 text"))?;
-                return Ok((text, read.version));
+                return Ok((bytes, read.version));
             }
         }
     }
 
     /// Writes `text` to the file of `handle` and commits it; answers the committed version.
     fn write_file(&self, handle: &str, text: &str, expected: Option<String>) -> Result<String, RpcError> {
-        let chunk = FilesWriteParams { handle: handle.to_owned(), data: base64::encode(text.as_bytes()), offset: 0, last: Some(true), expected };
+        self.write_bytes(handle, text.as_bytes(), expected)
+    }
+
+    /// Writes `bytes` to the file of `handle` in one chunk and commits them.
+    fn write_bytes(&self, handle: &str, bytes: &[u8], expected: Option<String>) -> Result<String, RpcError> {
+        let chunk = FilesWriteParams { handle: handle.to_owned(), data: base64::encode(bytes), offset: 0, last: Some(true), expected };
         self.ask::<methods::FilesWrite>(&chunk)?.version.ok_or_else(|| RpcError::kit_detail(ErrorReason::IoError, "the host committed no version"))
     }
 
@@ -920,7 +943,10 @@ impl Kit {
                     }
                     (true, false) => vec!["view.describe".to_owned(), "model.describe".to_owned(), "model.batch".to_owned()],
                     (false, _) => vec!["view.describe".to_owned()],
-                },
+                }
+                .into_iter()
+                .chain(TEMPLATES.then(|| TEMPLATE_FEATURE.to_owned()))
+                .collect(),
                 capabilities: Vec::new(),
             },
         })
@@ -1071,6 +1097,7 @@ impl Kit {
                 to_value(DocumentIdentityResult { doc_id: embedded.map(|kdm_state| kdm_state.doc_id().to_string()) })
             }
             "file.fork" if *FILE_KDM_STATE => self.fork(parse(params)?),
+            methods::TemplateInstantiate::NAME if *TEMPLATES => self.instantiate(parse(params)?),
             method if method.starts_with("model.") && !*MODEL => Err(RpcError::method_not_found(method)),
             "model.liveStart" | "model.liveExport" | "model.liveReceive" | "model.liveAccept" if schema_text() == GRID_SCHEMA => {
                 let id = document_param(&params)?;
@@ -1501,6 +1528,68 @@ impl Kit {
         // A fork never replaces a file: the target is a `create` handle, committed once.
         let version = self.write_file(&params.target, &contents, None)?;
         to_value(DocumentForkResult { doc_id, name: stat.name, version })
+    }
+
+    /// `template.instantiate` (`KitTemplates 1.0`), the mock's own composition: a package is
+    /// unpacked (TA6), the KDM state forked (TI1), a `.mocktpl` written as the kit's text with its
+    /// `MACRO` lines reported (TI2, TF3), the attachments and a kept `home` comments part written
+    /// as a package (TI3, TI5), and the target committed once (TI6).
+    fn instantiate(&self, params: TemplateInstantiateParams) -> Handled {
+        let invalid = |detail: String| RpcError::kit_detail(ErrorReason::TemplateInvalid, detail);
+        let (read, _) = self.read_bytes(&params.file)?;
+        let (name, bytes, package) = match kition_package::unpack(&read).map_err(invalid)? {
+            Some(mut package) if package.kit.is_empty() || package.kit == IDENTITY.0 => {
+                let document = std::mem::take(&mut package.document);
+                (package.file_name.clone(), document, Some(package))
+            }
+            Some(package) => return Err(invalid(format!("the package holds a document of {}", package.kit))),
+            None => (self.ask::<methods::FilesStat>(&FileRef { handle: params.file.clone() })?.name, read, None),
+        };
+        let extra = match &params.assets {
+            Some(handle) => {
+                let (bytes, _) = self.read_bytes(handle)?;
+                kition_package::unpack(&bytes).map_err(invalid)?.ok_or_else(|| invalid("`assets` names no package".to_owned()))?.objects
+            }
+            None => kition_package::Objects::new(),
+        };
+        let template = match name.rsplit_once('.').map(|(_, extension)| extension) {
+            Some(extension) if extension == IDENTITY.1 => false,
+            Some(TEMPLATE_EXTENSION) => true,
+            _ => return Err(RpcError::kit_detail(ErrorReason::TemplateUnsupported, format!("{name} is no mock document or template"))),
+        };
+        let text = String::from_utf8(bytes).map_err(|_| invalid("the template is not UTF-8 text".to_owned()))?;
+        let (body, embedded) = split_file(text).map_err(|error| {
+            invalid(error.data.as_ref().and_then(|data| data["detail"].as_str()).unwrap_or("the KDM state does not read").to_owned())
+        })?;
+        let forked = embedded
+            .map(|source| source.copy_as_new_document(DocId::new(), ActorId::random()).map_err(|error| RpcError::internal(error.to_string())))
+            .transpose()?;
+        let mut lossy = Vec::new();
+        let body = if template {
+            let kept: Vec<&str> = body.lines().filter(|line| *line != "MACRO").collect();
+            if kept.len() != body.lines().count() {
+                lossy.push(Lossy { code: "macros_dropped".to_owned(), detail: "A mock document has no macros; they were left out.".to_owned() });
+            }
+            kept.join("\n")
+        } else {
+            body
+        };
+        let document = joined_file(&body, forked.as_ref())?.into_bytes();
+        let target = self.ask::<methods::FilesStat>(&FileRef { handle: params.target.clone() })?.name;
+        let keep = params.comments == Some(TemplateComments::Keep);
+        let comments = kition_package::instance::carried_comments(package.as_ref().and_then(|package| package.comments.as_deref()), keep);
+        let empty = kition_package::Objects::new();
+        let sources = [package.as_ref().map_or(&empty, |package| &package.objects), &extra];
+        let composed = kition_package::instance::compose(&IDENTITY.0, &target, document, comments, &sources).map_err(RpcError::internal)?;
+        let version = self.write_bytes(&params.target, &composed.bytes, None)?;
+        to_value(TemplateInstantiateResult {
+            name: target,
+            version,
+            format: IDENTITY.2.clone(),
+            lossy,
+            assets: TemplateAssets { copied: composed.copied, missing: composed.missing },
+            properties: None,
+        })
     }
 
     /// Writes the document to its file (or to `target`'s, which it then lives in), committed with

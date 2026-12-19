@@ -253,6 +253,73 @@
         "version": { "type": "string", "minLength": 1 }
       }
     },
+    "templateProperties": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "KitTemplates 1.0 TI5: the author's name and the title of a new document, each only for a format that holds it.",
+      "properties": {
+        "author": { "type": "string" },
+        "title": { "type": "string" }
+      }
+    },
+    "assetRef": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["asset", "mime"],
+      "description": "kdm.AssetRef (KitModel M30): bytes a document names but does not hold.",
+      "properties": {
+        "asset": { "type": "string", "pattern": "^kition-asset:[0-9a-f]{64}$" },
+        "mime": { "type": "string", "minLength": 1 },
+        "name": { "type": "string" },
+        "size": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "templateInstantiateParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file", "target"],
+      "properties": {
+        "file": { "$ref": "#/$defs/fileHandle", "description": "A read handle on the template: a document of the kit, or a kition-package/1 or /2 holding one." },
+        "target": { "$ref": "#/$defs/fileHandle", "description": "A create handle: an instance never replaces a file (H5)." },
+        "properties": { "$ref": "#/$defs/templateProperties" },
+        "comments": { "enum": ["drop", "keep"], "description": "TI5: the template's comments are left out (drop, the default) or kept." },
+        "assets": { "$ref": "#/$defs/fileHandle", "description": "A read handle on a package of which only objects/ is read." }
+      }
+    },
+    "templateInstantiateResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "version", "format", "lossy", "assets"],
+      "description": "What template.instantiate wrote. It carries no id: the new file's identity is its host's fileId (TP3).",
+      "properties": {
+        "name": { "$ref": "#/$defs/fileName" },
+        "version": { "type": "string", "minLength": 1 },
+        "format": { "type": "string", "minLength": 1, "description": "The manifest id of the format written." },
+        "lossy": {
+          "type": "array",
+          "description": "TF3: what the document format could not hold; empty when nothing was lost.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "detail"],
+            "properties": {
+              "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "detail": { "type": "string", "minLength": 1 }
+            }
+          }
+        },
+        "assets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["copied", "missing"],
+          "properties": {
+            "copied": { "type": "array", "items": { "$ref": "#/$defs/assetRef" }, "description": "The attachments written with the new document (a package when not empty)." },
+            "missing": { "type": "array", "items": { "$ref": "#/$defs/assetRef" }, "description": "The attachments the template refers to that neither it nor assets held (TA4)." }
+          }
+        },
+        "properties": { "$ref": "#/$defs/templateProperties", "description": "The members written into the file; left out when none was." }
+      }
+    },
     "documentCloseParams": {
       "type": "object",
       "additionalProperties": false,
@@ -628,6 +695,8 @@
             "command_disabled",
             "invalid_params",
             "file_not_found",
+            "template_unsupported",
+            "template_invalid",
             "request_cancelled"
           ]
         },

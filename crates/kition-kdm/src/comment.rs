@@ -248,6 +248,26 @@ impl CommentMention {
         }
         None
     }
+
+    /// Why one of `mentions` does not cover `@` followed by its `name` in `body` (letter case
+    /// aside, as the comments panel finds a typed mention), or names nobody, or `None` (KitCommon
+    /// CM-C13). Run after [`CommentMention::problem`], which checks the ranges.
+    pub fn name_problem(body: &str, mentions: &[CommentMention]) -> Option<String> {
+        let units: Vec<u16> = body.encode_utf16().collect();
+        for mention in mentions {
+            let start = usize::try_from(mention.start).unwrap_or(usize::MAX);
+            let stop = start.saturating_add(usize::try_from(mention.length).unwrap_or(usize::MAX));
+            let covered = String::from_utf16_lossy(units.get(start..stop).unwrap_or_default());
+            if mention.name.trim().is_empty() {
+                return Some(format!("the mention of {:?} at {} has no `name`", mention.person, mention.start));
+            }
+            let named = format!("@{}", mention.name);
+            if covered.to_lowercase() != named.to_lowercase() {
+                return Some(format!("the mention of {:?} at {} covers {covered:?}, not {named:?}", mention.person, mention.start));
+            }
+        }
+        None
+    }
 }
 
 /// A comment to write: who, their display name, the text, and when (ISO 8601 UTC; `None` when
@@ -681,6 +701,11 @@ mod tests {
             let problem = CommentMention::problem(body, &bad).unwrap_or_default();
             assert!(problem.contains(says), "{problem}");
         }
+        // A mention covers `@` and the name, letter case aside (CM-C13).
+        let named = |name: &str, start, length| CommentMention { person: "u:bo".into(), name: name.into(), start, length };
+        assert_eq!(CommentMention::name_problem(body, &[named("bo", 3, 3)]), None);
+        assert!(CommentMention::name_problem(body, &[named("Ada", 3, 3)]).is_some_and(|problem| problem.contains("not \"@Ada\"")));
+        assert!(CommentMention::name_problem(body, &[named(" ", 3, 3)]).is_some_and(|problem| problem.contains("no `name`")));
         let mut doc = KdmState::create(with_mentions(), DocId::new(), ActorId::random()).unwrap();
         let object = ObjectId::from_string("root");
         let (thread, comment) =

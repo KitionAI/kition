@@ -663,10 +663,11 @@ impl<M: KitModel> KitSession<M> {
     }
 
     /// The caller of a shared comment command ([`crate::comments::write`]) run with `origin`, now,
-    /// with this session's comment role and, for a person, the person's name: what a kit passes so
-    /// the one permission rule holds.
+    /// with this session's comment role and, for a person (or an `ai/run` step the editor runs for
+    /// them), the person's name: what a kit passes so the one permission rule holds
+    /// ([`crate::comments::Caller::serving`]).
     pub fn comment_caller(&self, origin: &Origin) -> crate::comments::Caller {
-        crate::comments::Caller::of(origin).with_role(self.comment_role).with_person_name(self.comment_name.as_deref())
+        crate::comments::Caller::serving(origin, self.comment_role, self.comment_name.as_deref())
     }
 
     /// The document's state with its version ([`KdmState::snapshot`]): for the host's store,
@@ -860,4 +861,18 @@ impl<L: Copy + Eq + Hash> IdMap<L> {
 /// A JSON value's text, for the contract 2 answers.
 fn json(value: &impl Serialize) -> String {
     serde_json::to_string(value).unwrap_or_else(|_| Value::Null.to_string())
+}
+
+/// [`crate::KitDocument::fork_file`] for a kit whose files embed the document's KDM state
+/// (`KitTemplates 1.0` TI1): `find` answers the KDM state's bytes in `file` (or `None`), `replace`
+/// answers `file` holding the given content in its place, the same functions the kit's headless
+/// `EmbeddedKdmState` calls. The copy is [`kition_kdm::file_fork::fork_file`], the code headless
+/// `file.fork` runs, so a page and the headless executable fork alike.
+pub fn fork_embedded<E: std::fmt::Display>(
+    file: &[u8],
+    schema: Arc<Schema>,
+    find: impl FnOnce(&[u8]) -> Result<Option<Vec<u8>>, E>,
+    replace: impl FnOnce(&[u8], &[u8]) -> Result<Vec<u8>, E>,
+) -> Result<Vec<u8>, String> {
+    kition_kdm::file_fork::fork_file(file, schema, find, replace).map(|(bytes, _)| bytes).map_err(|error| error.to_string())
 }

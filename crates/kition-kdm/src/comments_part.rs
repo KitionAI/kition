@@ -15,7 +15,7 @@
 //!
 //! [`parse`] is the one reader, for every host and the kit: it checks the format, the ids, each
 //! anchor ([`check_anchor`], the checks of the Kit UI protocol's `parseCommentAnchor`), the
-//! mentions against their body ([`CommentMention::problem`]) and the sizes ([`PART_LIMIT`] and the
+//! mentions against their body ([`CommentMention::problem`], [`CommentMention::name_problem`]) and the sizes ([`PART_LIMIT`] and the
 //! others), and refuses the whole part on the first problem. Members it does not know are left
 //! out; an anchor is kept as written (a kit's own anchor members included).
 
@@ -191,7 +191,9 @@ pub fn check(part: &KitionComments) -> Result<(), String> {
             if comment.created.as_deref().is_some_and(|created| !line(created, ID_LIMIT)) {
                 return Err(format!("{label}: `created` is one line (ISO 8601 UTC)"));
             }
-            if let Some(problem) = CommentMention::problem(&comment.body, &comment.mentions) {
+            if let Some(problem) =
+                CommentMention::problem(&comment.body, &comment.mentions).or_else(|| CommentMention::name_problem(&comment.body, &comment.mentions))
+            {
                 return Err(format!("{label}: {problem}"));
             }
         }
@@ -306,6 +308,12 @@ mod tests {
         let mut outside = thread();
         outside["comments"][0]["mentions"][0]["length"] = json!(40);
         assert!(refused(part(json!([outside]))));
+        let mut misnamed = thread();
+        misnamed["comments"][0]["mentions"][0]["name"] = json!("Ada");
+        assert!(refused(part(json!([misnamed]))), "a mention covers `@` and its name");
+        let mut other_case = thread();
+        other_case["comments"][0]["mentions"][0]["name"] = json!("bo");
+        assert!(!refused(part(json!([other_case]))), "letter case aside");
         let mut empty = thread();
         empty["comments"] = json!([]);
         assert!(refused(part(json!([empty]))));

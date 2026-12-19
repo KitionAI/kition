@@ -29,11 +29,18 @@ pub enum ErrorReason {
     /// not exist (section 10). A path that fails a check is `FileNotAllowed`, whether it exists
     /// or not.
     FileNotFound,
+    /// `template.instantiate` (`KitTemplates 1.0`, TF1): the file is in no format the kit
+    /// instantiates, or in a template format whose document format the kit cannot write.
+    TemplateUnsupported,
+    /// `template.instantiate` (TA6): the template cannot be read: a damaged file or KDM state, a
+    /// package without its document, a `kition.json` that names another kit or an unknown package
+    /// format.
+    TemplateInvalid,
     RequestCancelled,
 }
 
 impl ErrorReason {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::Unauthorized,
         Self::NotInitialized,
         Self::RoleForbidden,
@@ -52,6 +59,8 @@ impl ErrorReason {
         Self::CommandDisabled,
         Self::InvalidParams,
         Self::FileNotFound,
+        Self::TemplateUnsupported,
+        Self::TemplateInvalid,
         Self::RequestCancelled,
     ];
 
@@ -76,6 +85,8 @@ impl ErrorReason {
             Self::CommandDisabled => -32021,
             Self::InvalidParams => -32022,
             Self::FileNotFound => -32023,
+            Self::TemplateUnsupported => -32050,
+            Self::TemplateInvalid => -32051,
             Self::RequestCancelled => -32800,
         }
     }
@@ -104,6 +115,8 @@ impl ErrorReason {
             Self::CommandDisabled => "command disabled",
             Self::InvalidParams => "invalid command parameters",
             Self::FileNotFound => "no such file",
+            Self::TemplateUnsupported => "not a format the kit instantiates",
+            Self::TemplateInvalid => "the template does not read",
             Self::RequestCancelled => "request cancelled",
         }
     }

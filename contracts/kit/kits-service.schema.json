@@ -142,6 +142,48 @@
       "oneOf": [{ "required": ["document"] }, { "required": ["result"], "properties": { "result": { "type": "object", "required": ["closed"], "properties": { "closed": { "const": true } } } } }],
       "properties": { "changed": { "type": "boolean" }, "result": {}, "document": { "$ref": "#/$defs/document" } }
     },
+    "templateNewParams": {
+      "type": "object",
+      "required": ["template", "path"],
+      "description": "A new document `path` made from the workspace file `template` (a document of the kit, or a package of one) by the kit's `template.instantiate` (Kit Process Protocol section 5.7). `path` must not exist.",
+      "properties": {
+        "template": { "$ref": "#/$defs/workspacePath" },
+        "path": { "$ref": "#/$defs/workspacePath" },
+        "kit": { "$ref": "#/$defs/kitId", "description": "The kit that makes it; by default the kit that opens `template`." },
+        "properties": { "$ref": "#/$defs/templateProperties" },
+        "comments": { "enum": ["keep", "drop"], "description": "Keep the template's comments; `drop` by default." },
+        "assets": { "$ref": "#/$defs/workspacePath", "description": "A package whose objects give attachment bytes beside the template's." }
+      }
+    },
+    "templateProperties": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "author": { "type": "string" }, "title": { "type": "string" } }
+    },
+    "templateNewResult": {
+      "type": "object",
+      "required": ["name", "version", "format", "lossy", "assets"],
+      "additionalProperties": false,
+      "description": "What the kit wrote: the document, or a package of it with the attachments it refers to. No id.",
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "format": { "type": "string" },
+        "lossy": {
+          "type": "array",
+          "items": { "type": "object", "required": ["code", "detail"], "properties": { "code": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, "detail": { "type": "string" } } }
+        },
+        "assets": {
+          "type": "object",
+          "required": ["copied", "missing"],
+          "properties": {
+            "copied": { "type": "array", "items": { "type": "object", "required": ["asset", "mime"] } },
+            "missing": { "type": "array", "items": { "type": "object", "required": ["asset", "mime"] } }
+          }
+        },
+        "properties": { "$ref": "#/$defs/templateProperties" }
+      }
+    },
     "error": {
       "type": "object",
       "required": ["code", "message", "data"],
@@ -175,7 +217,9 @@
                 "command_disabled",
                 "invalid_params",
                 "role_forbidden",
-                "request_cancelled"
+                "request_cancelled",
+                "template_unsupported",
+                "template_invalid"
               ]
             },
             "detail": { "type": "string" },
@@ -195,6 +239,7 @@
     "documents.save": { "params": "#/$defs/documentRef", "result": "#/$defs/document" },
     "documents.saveAs": { "params": "#/$defs/saveAsParams", "result": "#/$defs/document" },
     "documents.reload": { "params": "#/$defs/documentRef", "result": "#/$defs/document" },
+    "template.new": { "params": "#/$defs/templateNewParams", "result": "#/$defs/templateNewResult" },
     "documents.changedOnDisk": { "params": "#/$defs/pathParams" },
     "documents.close": { "params": "#/$defs/closeParams" },
     "documents.preview": { "params": "#/$defs/previewParams", "result": "#/$defs/previewResult" },

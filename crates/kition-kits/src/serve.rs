@@ -20,7 +20,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::io::BufReader;
 
-use crate::manager::{Caller, KitError, KitManager};
+use crate::manager::{Caller, KitError, KitManager, TemplateRequest};
 
 /// The Kits Service API's version, answered by `kits.initialize`.
 pub const SERVICE_VERSION: u32 = 1;
@@ -145,6 +145,18 @@ struct ExecuteParams {
     origin_label: Option<String>,
 }
 
+/// `template.new`: the new file `path` from the workspace file `template`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TemplateNewParams {
+    template: String,
+    path: String,
+    #[serde(default)]
+    kit: Option<String>,
+    #[serde(flatten)]
+    request: TemplateRequest,
+}
+
 fn user() -> ServiceOrigin {
     ServiceOrigin::User
 }
@@ -191,6 +203,10 @@ async fn handle_inner(kits: &KitManager, method: &str, request: Value) -> Result
         "documents.saveAs" => {
             let save: SaveAsParams = params(request)?;
             to_value(kits.save_as(Caller::User, &save.kit, &save.document_id, &save.path, save.format.as_deref()).await.map_err(failed)?)
+        }
+        "template.new" => {
+            let new: TemplateNewParams = params(request)?;
+            to_value(kits.instantiate(Caller::User, new.kit.as_deref(), &new.template, &new.path, new.request).await.map_err(failed)?)
         }
         "documents.reload" => {
             let document: DocumentParams = params(request)?;

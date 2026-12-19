@@ -21,6 +21,7 @@ pub mod launch;
 pub mod methods;
 #[cfg(feature = "seconds")]
 pub mod seconds;
+pub mod template;
 #[cfg(feature = "tokio")]
 pub mod transport;
 pub mod types;
@@ -28,6 +29,7 @@ pub mod types;
 pub use error::{ErrorData, ErrorReason, InvalidParam, RpcError};
 pub use jsonrpc::{Message, Notification, Request, RequestId, Response};
 pub use methods::{HostServiceMethod, NotificationMethod, RequestMethod};
+pub use template::*;
 pub use types::*;
 
 /// The protocol version this crate implements.

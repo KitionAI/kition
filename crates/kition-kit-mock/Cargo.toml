@@ -18,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 kition-kit = { path = "../kition-kit" }
 kition-kdm = { path = "../kition-kdm" }
+kition-package = { path = "../kition-package" }
 kition-kit-process-protocol = { path = "../kition-kit-process-protocol", features = ["tokio"] }
 
 serde = { workspace = true }

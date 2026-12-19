@@ -35,6 +35,11 @@ use binary::mock_binary;
 
 /// A kits folder with the example kit's manifest and, as its executable, the mock kit.
 fn kits_dir(dir: &Path, mock: &Path) -> PathBuf {
+    kits_dir_with(dir, mock, "")
+}
+
+/// [`kits_dir`] with `env` (`NAME=value ...`) set for the mock kit.
+fn kits_dir_with(dir: &Path, mock: &Path, env: &str) -> PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let kit = dir.join("kits/example");
     std::fs::create_dir_all(&kit).unwrap();
@@ -45,7 +50,10 @@ fn kits_dir(dir: &Path, mock: &Path) -> PathBuf {
     let executable = kit.join("kition-example");
     std::fs::write(
         &executable,
-        format!("#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example:example KITION_KIT_MOCK_VERSION={version} exec '{}' \"$@\"\n", mock.display()),
+        format!(
+            "#!/bin/sh\n{env} KITION_KIT_MOCK_AS=kit.example:example:example KITION_KIT_MOCK_VERSION={version} exec '{}' \"$@\"\n",
+            mock.display()
+        ),
     )
     .unwrap();
     std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -212,4 +220,47 @@ async fn the_service_answers_on_the_default_thread_stack() {
     let initialized = service.call("kits.initialize", json!({ "client": { "name": "test", "version": "0" } })).await.unwrap();
     assert_eq!(initialized["kits"], json!([]));
     assert_eq!(service.call("kits.ping", json!({})).await.unwrap(), json!({}));
+}
+
+/// `template.new`: a host makes a new document from a template by path; the kit (named, since the
+/// mock's template format is not in its manifest) writes it, a template with attachments comes
+/// back as a package, and a file that exists or a template the kit refuses writes nothing.
+#[tokio::test]
+async fn a_host_makes_a_document_from_a_template() {
+    let Some(mock) = mock_binary() else {
+        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("work");
+    std::fs::create_dir_all(workspace.join("templates")).unwrap();
+    std::fs::write(workspace.join("templates/lease.mocktpl"), "Terms\nMACRO\nEnd").unwrap();
+    std::fs::write(workspace.join("taken.example"), "someone else's").unwrap();
+    let mut service = Service::start(&workspace, &kits_dir_with(dir.path(), &mock, "KITION_KIT_MOCK_TEMPLATES=1"));
+    service.call("kits.initialize", json!({ "client": { "name": "test", "version": "0" } })).await.unwrap();
+
+    let params =
+        json!({ "template": "templates/lease.mocktpl", "path": "contracts-flat.example", "kit": "kit.example", "properties": { "title": "Flat 4" } });
+    check("templateNewParams", &params);
+    let made = service.call("template.new", params).await.unwrap();
+    check("templateNewResult", &made);
+    assert_eq!((made["name"].as_str(), made["format"].as_str()), (Some("contracts-flat.example"), Some("example")), "{made}");
+    assert_eq!(made["lossy"][0]["code"], "macros_dropped", "{made}");
+    assert_eq!(std::fs::read_to_string(workspace.join("contracts-flat.example")).unwrap(), "Terms\nEnd");
+
+    let refused = service
+        .call("template.new", json!({ "template": "templates/lease.mocktpl", "path": "taken.example", "kit": "kit.example" }))
+        .await
+        .unwrap_err();
+    check("error", &refused);
+    assert_eq!(refused["data"]["reason"], "invalid_path", "{refused}");
+    assert_eq!(std::fs::read_to_string(workspace.join("taken.example")).unwrap(), "someone else's");
+    std::fs::write(workspace.join("templates/notes.txt"), "not the kit's").unwrap();
+    let refused =
+        service.call("template.new", json!({ "template": "templates/notes.txt", "path": "one.example", "kit": "kit.example" })).await.unwrap_err();
+    check("error", &refused);
+    assert_eq!(refused["data"]["reason"], "template_unsupported", "{refused}");
+    let refused = service.call("template.new", json!({ "template": "templates/lease.mocktpl", "path": "two.example" })).await.unwrap_err();
+    assert_eq!(refused["data"]["reason"], "invalid_path", "no kit opens a .mocktpl unless named: {refused}");
+    assert!(!workspace.join("one.example").exists() && !workspace.join("two.example").exists());
 }

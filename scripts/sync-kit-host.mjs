@@ -20,16 +20,18 @@ import { execFileSync } from 'node:child_process'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk at the document-data work's follow-ups (a comment whose author is only a name is the
-// person's own by that name; agents act as their caller on comment.move and comment.delete;
-// OwnComments), on phases 6 and 7 (links name their target by fileId, the path decides; one
+// kition-sdk at the document-data review fixes (a comments-only `host/kdmStateRead` answer, omit =
+// keep and null = delete for the comments part, commentsHome from the manifest's collaboration,
+// the document store's set-aside, recognition, the headless comments part, the embed conflict
+// merge, Caller::serving), on the follow-ups (a comment whose author is only a name is the
+// person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = '4d1b03fdd7543bddfd0fbaf667735426b95f981f'
+const revision = '71db6d98e46fd68e0bcb41bf5f6037728df57f67'
 // Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
 // Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.
-const backports = ['c0444391-remove-useless-code.patch']
+const backports = []
 let sdk = checkout
 if (fs.existsSync(path.join(checkout, '.git'))) {
   sdk = fs.mkdtempSync(path.join(os.tmpdir(), 'kition-sdk-snapshot-'))
@@ -167,11 +169,12 @@ ${dependencies}`
 // The Kit Process Protocol's host side and the kits' MCP server (crates/kition-kit-process-protocol,
 // kition-kit-host, kition-kit-mock, kition-kits, with kition-kits-mcp), the kit side the mock
 // kit is built on (kition-kit), and what kition-kits builds on: the workspace's document data
-// (kition-document-store, `.kition/data/`) and the shared value types (kition-office-core): their
+// (kition-document-store, `.kition/data/`), the shared value types (kition-office-core) and the
+// Kition package templates are instantiated from (kition-package): their
 // sources, tests, and fixtures, unchanged but for the schemas'
 // place (kition-sdk `schemas/`, here `contracts/kit/`), with manifests written here. Kition serves
 // them over HTTP in crates/kition-kits-http.
-const rustKitCrates = ['crates/kition-kit', 'crates/kition-kit-process-protocol', 'crates/kition-kit-host', 'crates/kition-kit-mock', 'crates/kition-kits', 'crates/kition-document-store', 'crates/kition-office-core']
+const rustKitCrates = ['crates/kition-kit', 'crates/kition-kit-process-protocol', 'crates/kition-kit-host', 'crates/kition-kit-mock', 'crates/kition-kits', 'crates/kition-document-store', 'crates/kition-office-core', 'crates/kition-package']
 const schemaPlace = (text) =>
   text
     .replaceAll('../../../cases/regressions/issue-live-plan-state/steps.json', 'fixtures/live-plan-state.json')

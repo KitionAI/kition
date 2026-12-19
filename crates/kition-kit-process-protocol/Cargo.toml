@@ -14,10 +14,11 @@ workspace = true
 [features]
 tokio = ["dep:tokio"]
 # Time at the agent boundary (`seconds`): seconds for an agent, ticks for a kit.
-seconds = ["dep:kition-kdm", "dep:tokio", "tokio/rt"]
+seconds = ["dep:tokio", "tokio/rt"]
 
 [dependencies]
-kition-kdm = { path = "../kition-kdm", optional = true }
+# `kdm.AssetRef` in `template.instantiate` (KitTemplates 1.0), and the tick conversion (`seconds`).
+kition-kdm = { path = "../kition-kdm" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

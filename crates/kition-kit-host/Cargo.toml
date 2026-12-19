@@ -31,4 +31,6 @@ landlock = "0.4"
 seccompiler = "0.4"
 
 [dev-dependencies]
+kition-kdm = { path = "../kition-kdm" }
+kition-package = { path = "../kition-package" }
 tempfile = "3"

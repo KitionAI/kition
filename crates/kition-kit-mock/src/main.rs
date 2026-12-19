@@ -21,7 +21,10 @@
 //! KDM state in its file (the text, a marker line, the content in base64), as kits whose files embed
 //! their KDM state do, and serves `file.identity` and `file.fork` (feature
 //! `file.identity`), `model.export` and `model.import`; without it the mock declares neither
-//! request and answers both "method not found". `KITION_KIT_MOCK_SCHEMA=none` leaves documents without
+//! request and answers both "method not found". `KITION_KIT_MOCK_TEMPLATES=1` serves `template.instantiate`
+//! (feature `template.instantiate`) with its own code: `.mocktpl` is its template format, written as
+//! its text format, a `MACRO` line is reported in `lossy`, a template's KDM state is forked when its
+//! files keep one, and attachments and a kept comments part are written as a package. `KITION_KIT_MOCK_SCHEMA=none` leaves documents without
 //! an object model (every `model.*` request is not found). `KITION_KIT_MOCK_SCHEMA=grid` serves ordered
 //! batches with moves for the root’s rows and columns and follows held and edited cells in its context. Documents with one answer `model.version` and
 //! `model.changes` (a change set since a version, KDM `KdmState::changes_since`); a reload starts the

@@ -22,7 +22,7 @@ pub mod sandbox;
 pub use client::{ClientError, KitClient};
 pub use endpoint::Endpoint;
 pub use fonts::{FontSource, HostFonts, SystemFonts, WithFonts};
-pub use headless::{HOST_PRINCIPAL, HeadlessKit};
+pub use headless::{HOST_PRINCIPAL, HeadlessKit, TemplateOptions};
 pub use kit_files::{HostService, KitFiles, file_error};
 pub use kit_home::KitHome;
 pub use kition_kit_process_protocol as protocol;
