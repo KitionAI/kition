@@ -480,25 +480,39 @@ build menu tabs).
 - File ▸ Send a Copy… (`file.sendCopy`, the desktop app, a workspace file) saves the
   editor, packs the file and asks where to save the package
   (`src-tauri/src/workspace/package.rs`, `kitPackages.ts`). The package is a ZIP in the
-  file's own name and extension: `kition.json` (`{ "format": "kition-package/1", "kit",
+  file's own name and extension: `kition.json` (`{ "format": "kition-package/2", "kit",
   "document": "document/<file>" }`), `document/<file>` (the file's bytes as they are),
+  `comments.json` (the document's comments part, `kition-comments/1`, when its role is
+  `home`: the file's format has no place for comments, such as `.md`, `.html` or `.dxf`;
+  a `mirror` part stays behind, since the file carries those comments),
   and `objects/sha256/<hash>` with `<hash>.json` for every asset it refers to (pictures,
-  video and sound stored, not compressed again). Which assets: every
+  video and sound stored, not compressed again). The KDM state never goes along (the
+  receiver rebuilds it from the file and the comments part), and neither does the history
+  (the standard's optional `history/` is not written). Which assets: every
   `kition-asset:<hash>` in the file's bytes and in its stored KDM state
   (`.kition/data/<fileId>/state.bin`), whichever kit wrote them; one the store lacks is
   left out and the person is told. A text document (Kition's Markdown, plain text and
   HTML) leaves as `<name>.zip`: `<file>` with each reference written as
   `assets/<hash>.<ext>`, the assets in `assets/`, and `kition.json` (`"document":
-  "<file>"`, `"assets": "assets/"`), so any editor of the format shows the pictures once
-  unzipped. Before a kit opens a workspace file, and when a file is imported, a Kition
-  package (a ZIP whose `kition.json` names `kition-package/1`) is unpacked: its assets
-  go into the store (each verified against its hash, those the store has skipped) and
-  the file becomes its document (a text package's links written back). Nothing else is
-  unpacked, a Word file or any other ZIP included. Only a document of Kition's own
-  formats (a kit format whose `mime` is `application/vnd.kition.*`: `.kdoc`, `.ksheet`,
-  `.kslide`, `.kboard`, ...) and a text document are packed: a document of another
-  application's format (`.docx`, `.xlsx`, `.pptx`, `.pdf`, `.psd`) holds its pictures
-  itself, so its copy is the file as it is, under its own name (`package::send_copy`).
+  "<file>"`, `"assets": "assets/"`, and `comments.json` beside them), so any editor of
+  the format shows the pictures once unzipped. Before a kit opens a workspace file, and
+  when a file is imported, a Kition package (a ZIP whose `kition.json` names
+  `kition-package/2`, or `kition-package/1`, which Kition wrote before and still reads but
+  never writes) is unpacked: its assets go into the store (each verified against its
+  hash, those the store has skipped), its comments part (checked like a stored one; one
+  that does not read refuses the package) becomes the new document's data entry under a
+  new file id bound to its path (`package::receive_comments`: no KDM state yet, so the kit
+  opens the file alone and makes the threads again from the part, and its first save
+  writes the real state), and the file becomes its document (a text package's links
+  written back). When another Kition writes the store, a package with comments is left
+  as it is. Nothing else is unpacked, a Word file or any other ZIP included. Only a
+  document of Kition's own formats (a kit format whose `mime` is
+  `application/vnd.kition.*`: `.kdoc`, `.ksheet`, `.kslide`, `.kboard`, ...) and a text
+  document are packed: a document of another application's format (`.docx`, `.xlsx`,
+  `.pptx`, `.pdf`, `.psd`) holds its pictures itself, so its copy is the file as it is,
+  under its own name (`package::send_copy`), unless its comments live only in Kition (a
+  `.dxf` or `.png` with a `home` comments part): then it is packed as `<file>.zip`.
+  The package code is Desktop's for now; it belongs in kition-sdk, shared by every host.
 - A kit editor's top bar has Ask Agent (`openAgent`), which opens the same
   Agent pane as the topbar's Open AI Chat (✦). While the tab in front is a
   workspace file whose kit editor is open, the topbar leaves ✦ out; it shows

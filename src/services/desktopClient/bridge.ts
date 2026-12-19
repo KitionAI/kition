@@ -452,8 +452,12 @@ export type WorkspacePackageRequest = {
   path: string
 }
 
-/** Whether the file was a package and is now its document; its kit, its assets, and how many of them were new to the store. */
-export type WorkspaceUnpackResult = { unpacked: false } | { unpacked: true; kit: string; assets: number; added: number }
+/**
+ * Whether the file was a package and is now its document; its kit, its assets, and how many of them were new to the
+ * store; the linked files written beside it; and whether it carried a comments part (`kition-package/2`), now in the
+ * document's data entry, which its kit brings in when it opens the file.
+ */
+export type WorkspaceUnpackResult = { unpacked: false } | { unpacked: true; kit: string; assets: number; added: number; linked?: string[]; comments?: boolean }
 
 export type DocumentIndexRequest = {
   expected_root?: string

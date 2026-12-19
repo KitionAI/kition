@@ -52,7 +52,8 @@ export function kitSendCopy({ path, kitId, t, beforePacking, links }: { path: st
 
 /**
  * Before a kit opens the workspace file `path`: when the file is a Kition package (a copy someone sent), its assets
- * go into the store and the file becomes its document. Answers whether it was a package.
+ * go into the store, the comments part it carried into the document's data entry (the kit's KDM state read then hands
+ * it over, and the kit brings the threads in), and the file becomes its document. Answers whether it was a package.
  */
 export async function unpackBeforeOpening(path: string): Promise<boolean> {
   const result = await unpackWorkspacePackage(path)

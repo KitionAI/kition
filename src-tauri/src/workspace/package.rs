@@ -8,12 +8,25 @@
 //!
 //! ```text
 //! <name>.<the document's own extension>      ZIP
-//!   kition.json                { "format": "kition-package/1", "kit", "document": "document/<file>" }
+//!   kition.json                { "format": "kition-package/2", "kit", "document": "document/<file>" }
 //!   document/<file>            the workspace file, byte for byte
+//!   comments.json              the comments part, when the file's format has no place for them
 //!   objects/sha256/<hash>      each asset the document refers to
 //!   objects/sha256/<hash>.json { "mime", "size" }
 //!   linked/<n>/<file>          each workspace file the document links (a film's media)
 //! ```
+//!
+//! The parts of the document's data that go along (document-data standard section 7): the
+//! comments part (`comments.json`, `kition-comments/1`) when its role is `home` (the file's format
+//! holds no comments: `.md`, `.html`, `.dxf`, ...); a `mirror` part stays home, since the file
+//! carries the comments. Never the KDM state (the receiver rebuilds it from the file and the
+//! comments part) and, for now, no history (the standard's optional `history/`). Unpacking a
+//! package with a comments part gives the new document a data entry holding it
+//! (`receive_comments`), so its kit brings the threads back when it opens the file.
+//!
+//! Kition wrote `kition-package/1` (the same layout without `comments.json`) before; such files
+//! are out there, so they are still unpacked, and only `kition-package/2` is written. The package
+//! code belongs in kition-sdk, shared with the other hosts, once the SDK has it.
 //!
 //! The files a document links where they are (`KitLinks 1.0`: a project's video and audio files,
 //! which no asset store holds) come along when the kit reported them (`links/changed`): the
@@ -24,8 +37,8 @@
 //! A text document (Markdown, plain text, HTML) leaves as `<name>.zip` that
 //! any editor of its format reads once unzipped: `<file>` at the top with each
 //! `kition-asset:<hash>` written as `assets/<hash>.<ext>`, the assets in
-//! `assets/`, and the same `kition.json` (`"document": "<file>"`, `"assets":
-//! "assets/"`) so that Kition unpacks it too.
+//! `assets/`, its comments part as `comments.json`, and the same `kition.json`
+//! (`"document": "<file>"`, `"assets": "assets/"`) so that Kition unpacks it too.
 //!
 //! Which assets: the references in the document's bytes (and, for a ZIP
 //! container, in every entry inflated: a kit's `content.json` is deflated) and
@@ -36,7 +49,9 @@
 //!
 //! Only Kition's own formats and text documents are packed (`send_copy`): a
 //! document of another application's format (`.docx`, `.xlsx`, `.pptx`,
-//! `.pdf`) holds its attachments itself, and its copy is the file.
+//! `.pdf`) holds its attachments itself, and its copy is the file, unless its
+//! comments live only in Kition (a `.dxf` or `.png` with a `home` comments
+//! part): then it is packed too, as `<file>.zip`, so the comments go along.
 
 use std::collections::BTreeSet;
 use std::io::{self, Cursor, Read, Write as _};
@@ -46,14 +61,21 @@ use serde_json::{Value, json};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+use kition_kdm::comments_part::{self, CommentsRole};
+
 use super::assets::{self, Asset, DEFAULT_MIME, clean_mime, is_hash, sha256_hex};
-use super::docstore;
+use super::docstore::{self, Access, INDEX_CONFLICT, Save, Write};
 use super::formats;
 use super::guarded::GuardedWrites;
 use super::safety::invalid;
 
-pub const FORMAT: &str = "kition-package/1";
+/// The format written.
+pub const FORMAT: &str = "kition-package/2";
+/// The format Kition wrote before (no comments part): still unpacked, never written.
+const FORMAT_1: &str = "kition-package/1";
 pub const MANIFEST: &str = "kition.json";
+/// The comments part's entry: at the top of the package, beside `kition.json`.
+pub const COMMENTS: &str = "comments.json";
 const ASSET_PREFIX: &[u8] = b"kition-asset:";
 const DOCUMENT_DIR: &str = "document/";
 const OBJECTS_DIR: &str = "objects/sha256/";
@@ -122,23 +144,41 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .position(|window| window == needle)
 }
 
-/// The assets `document` (the bytes of the workspace file `path`) refers to:
-/// those in its bytes and in its KDM state's stored state.
-pub fn referenced_assets(
+/// What of a workspace document's data goes into its package.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Carried {
+    /// The assets it refers to.
+    pub assets: BTreeSet<String>,
+    /// Its comments part (`comments.json`) when the part is their `home`; `None` for none or a
+    /// `mirror` part (the file carries the comments).
+    pub comments: Option<Vec<u8>>,
+}
+
+/// What `document` (the bytes of the workspace file `path`) takes along: the assets in its bytes
+/// and in its KDM state's stored state, and its stored comments part when that is their home. A
+/// stored part that does not read fails, rather than leaving the comments out of the copy.
+pub fn carried(
     root: &Path,
     locks: &GuardedWrites,
     path: &str,
     document: &[u8],
-) -> io::Result<BTreeSet<String>> {
-    let mut found = BTreeSet::new();
-    scan_document(document, &mut found);
+) -> io::Result<Carried> {
+    let mut carried = Carried::default();
+    scan_document(document, &mut carried.assets);
     let index = docstore::read_index(root, locks)?;
     if let Some(file_id) = index.entries.get(path)
         && let Some(entry) = docstore::read_entry(root, locks, file_id)?
     {
-        scan(&entry.snapshot, &mut found);
+        scan(&entry.snapshot, &mut carried.assets);
+        if let Some(comments) = entry.comments {
+            let part = comments_part::parse(&comments)
+                .map_err(|why| invalid(format!("the stored comments part of {path}: {why}")))?;
+            if part.role == CommentsRole::Home {
+                carried.comments = Some(comments);
+            }
+        }
     }
-    Ok(found)
+    Ok(carried)
 }
 
 /// The usual extension of a MIME type, for an asset written as a plain file.
@@ -371,6 +411,8 @@ pub struct PackRequest<'a> {
     pub text: bool,
     /// The workspace files the document links (`linked_files`), carried with it.
     pub linked: &'a [LinkedFile],
+    /// The comments part to carry (`Carried::comments`: a `home` part).
+    pub comments: Option<&'a [u8]>,
 }
 
 fn zip_error(error: zip::result::ZipError) -> io::Error {
@@ -390,10 +432,17 @@ fn entry_name(file_name: &str) -> io::Result<String> {
 /// Kition's own formats (`formats::is_native`: `.kdoc`, `.ksheet`, `.kslide`,
 /// `.kboard`, …) or a text document is packed (`pack`); a document of another
 /// application's format (`.docx`, `.xlsx`, `.pptx`, `.pdf`, `.psd`) carries its
-/// attachments itself, so its copy is the file, byte for byte, under its name.
+/// attachments itself, so its copy is the file, byte for byte, under its name,
+/// unless it has comments that live only in Kition (a `home` part): then it is
+/// packed as `<file>.zip`, a name no other application mistakes for the file.
 pub fn send_copy(root: &Path, request: &PackRequest<'_>) -> io::Result<Packed> {
     if request.text || formats::is_native(request.file_name) {
         return pack(root, request);
+    }
+    if request.comments.is_some() {
+        let mut packed = pack(root, request)?;
+        packed.name = format!("{}.zip", packed.name);
+        return Ok(packed);
     }
     Ok(Packed {
         name: entry_name(request.file_name)?,
@@ -431,6 +480,9 @@ pub fn pack(root: &Path, request: &PackRequest<'_>) -> io::Result<Packed> {
         let manifest = json!({ "format": FORMAT, "kit": request.kit, "document": file_name, "assets": TEXT_ASSETS_DIR });
         add(MANIFEST, &manifest_bytes(&manifest)?, false)?;
         add(&file_name, &text, false)?;
+        if let Some(comments) = request.comments {
+            add(COMMENTS, comments, false)?;
+        }
         for (hash, asset) in &found {
             let path = format!("{TEXT_ASSETS_DIR}{hash}.{}", extension_for(&asset.mime));
             add(
@@ -466,6 +518,9 @@ pub fn pack(root: &Path, request: &PackRequest<'_>) -> io::Result<Packed> {
             request.document,
             request.document.starts_with(ZIP_SIGNATURE),
         )?;
+        if let Some(comments) = request.comments {
+            add(COMMENTS, comments, false)?;
+        }
         for (hash, asset) in &found {
             add(
                 &format!("{OBJECTS_DIR}{hash}"),
@@ -527,6 +582,9 @@ pub struct Unpacked {
     /// The workspace files the document links that the package carried, to write beside it
     /// (`write_linked`).
     pub linked: Vec<LinkedFile>,
+    /// The comments part the package carried (checked), for the new document's data entry
+    /// (`receive_comments`).
+    pub comments: Option<Vec<u8>>,
 }
 
 /// Whether `bytes` start as a ZIP does (a cheap first test before `unpack`).
@@ -556,7 +614,8 @@ fn read_entry(
 }
 
 /// The package's manifest, or `None` when `bytes` are no Kition package (any
-/// other file, a ZIP included).
+/// other file, a ZIP included): one naming `kition-package/2`, or the older
+/// `kition-package/1`.
 fn manifest(archive: &mut ZipArchive<Cursor<&[u8]>>) -> io::Result<Option<Value>> {
     let Some(raw) = read_entry(archive, MANIFEST, MAX_MANIFEST)? else {
         return Ok(None);
@@ -564,7 +623,26 @@ fn manifest(archive: &mut ZipArchive<Cursor<&[u8]>>) -> io::Result<Option<Value>
     let Ok(value) = serde_json::from_slice::<Value>(&raw) else {
         return Ok(None);
     };
-    Ok((value.get("format").and_then(Value::as_str) == Some(FORMAT)).then_some(value))
+    let format = value.get("format").and_then(Value::as_str);
+    Ok(matches!(format, Some(FORMAT | FORMAT_1)).then_some(value))
+}
+
+/// The comments part a `kition-package/2` carries, checked as the document store checks one
+/// (`kition-comments/1`); a part that does not read refuses the package, since it may be the only
+/// copy of the comments. A `kition-package/1` carries none.
+fn package_comments(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    manifest: &Value,
+) -> io::Result<Option<Vec<u8>>> {
+    if manifest.get("format").and_then(Value::as_str) != Some(FORMAT) {
+        return Ok(None);
+    }
+    let Some(bytes) = read_entry(archive, COMMENTS, comments_part::PART_LIMIT as u64)? else {
+        return Ok(None);
+    };
+    comments_part::parse(&bytes)
+        .map_err(|why| invalid(format!("the package's {COMMENTS} does not read: {why}")))?;
+    Ok(Some(bytes))
 }
 
 /// The document entry the manifest names: `document/<file>`, or `<file>` in a
@@ -605,6 +683,7 @@ pub fn unpack(root: &Path, bytes: &[u8]) -> io::Result<Option<Unpacked>> {
     let Some(mut document) = read_entry(&mut archive, &entry, MAX_ENTRY)? else {
         return Err(invalid("the package's document is missing"));
     };
+    let comments = package_comments(&mut archive, &manifest)?;
     // Every asset entry: `objects/sha256/<hash>` (its type in `<hash>.json`) or, in a text
     // package, `assets/<hash>.<ext>`.
     let names: Vec<String> = archive.file_names().map(str::to_owned).collect();
@@ -682,6 +761,7 @@ pub fn unpack(root: &Path, bytes: &[u8]) -> io::Result<Option<Unpacked>> {
     }
     Ok(Some(Unpacked {
         linked,
+        comments,
         file_name,
         document,
         kit: manifest
@@ -692,6 +772,58 @@ pub fn unpack(root: &Path, bytes: &[u8]) -> io::Result<Option<Unpacked>> {
         assets: count,
         added,
     }))
+}
+
+/// How many times `receive_comments` retries binding the path when another writer changed the
+/// index meanwhile.
+const INDEX_ATTEMPTS: usize = 8;
+
+/// Gives the unpacked document now at the workspace path `path` (edited by `kit`) a data entry of
+/// its own holding the comments part its package carried, and binds `path` to it in the index:
+/// a new file id, since it is a new document (a binding `path` had is replaced). The entry has no
+/// KDM state yet: its snapshot and blobs are empty and its `fileStamp` names no file, so the kit
+/// opens the file alone and then brings the threads in from the part (Kit UI protocol UI-R8:
+/// for a `home` part the part wins, and every thread is made again from it); its first save
+/// writes the real state. Answers the file id. Fails with `DOCUMENT_STORE_READ_ONLY`, writing
+/// nothing, when another Kition writes the store: call it before the document is written.
+pub fn receive_comments(
+    root: &Path,
+    locks: &GuardedWrites,
+    access: Access,
+    path: &str,
+    kit: &str,
+    comments: &[u8],
+) -> io::Result<String> {
+    let file_id = uuid::Uuid::new_v4().to_string();
+    let meta = json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": "" });
+    // The entry first: a reader never finds the binding without it.
+    docstore::write_entry(
+        root,
+        locks,
+        access,
+        &file_id,
+        Save {
+            write: Write {
+                meta: &meta,
+                snapshot: &[],
+                version: "",
+                blobs: Some(&[]),
+                comments: Some(comments),
+            },
+            checkpoint: None,
+        },
+    )?;
+    for _ in 0..INDEX_ATTEMPTS {
+        let index = docstore::read_index(root, locks)?;
+        let mut entries = index.entries;
+        entries.insert(path.to_owned(), file_id.clone());
+        match docstore::write_index(root, locks, access, &entries, index.version.as_deref()) {
+            Ok(_) => return Ok(file_id),
+            Err(error) if error.to_string().contains(INDEX_CONFLICT) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other(INDEX_CONFLICT))
 }
 
 #[cfg(test)]

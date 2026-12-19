@@ -5,7 +5,16 @@ use std::path::PathBuf;
 use serde_json::json;
 
 use super::*;
-use crate::workspace::docstore::{Access, Save, Write};
+
+/// The assets `carried` finds.
+fn referenced_assets(
+    root: &Path,
+    locks: &GuardedWrites,
+    path: &str,
+    document: &[u8],
+) -> io::Result<BTreeSet<String>> {
+    carried(root, locks, path, document).map(|carried| carried.assets)
+}
 
 fn ok<T>(result: io::Result<T>) -> T {
     result.unwrap_or_else(|err| panic!("{err}"))
@@ -173,6 +182,7 @@ fn a_package_holds_the_document_and_every_asset_it_refers_to() {
             references: &references,
             text: false,
             linked: &[],
+            comments: None,
         },
     ));
     assert_eq!(packed.name, "Report.ktable");
@@ -192,7 +202,7 @@ fn a_package_holds_the_document_and_every_asset_it_refers_to() {
     assert!(!entries.keys().any(|name| name.contains(&unused)));
     assert_eq!(
         json_of(&entries["kition.json"].0),
-        json!({ "format": "kition-package/1", "kit": "kit.table", "document": "document/Report.ktable" })
+        json!({ "format": "kition-package/2", "kit": "kit.table", "document": "document/Report.ktable" })
     );
     assert_eq!(entries["document/Report.ktable"].0, document);
     assert!(
@@ -236,6 +246,7 @@ fn a_text_package_is_a_zip_any_editor_reads() {
             references: &references,
             text: true,
             linked: &[],
+            comments: None,
         },
     ));
     assert_eq!(packed.name, "Trip.zip");
@@ -252,7 +263,7 @@ fn a_text_package_is_a_zip_any_editor_reads() {
     assert_eq!(entries[&link].0, PNG);
     assert_eq!(
         json_of(&entries["kition.json"].0),
-        json!({ "format": "kition-package/1", "kit": "kit.note", "document": "Trip.md", "assets": "assets/" })
+        json!({ "format": "kition-package/2", "kit": "kit.note", "document": "Trip.md", "assets": "assets/" })
     );
 }
 
@@ -270,6 +281,7 @@ fn unpacking_puts_the_assets_into_the_store_and_answers_the_document() {
             references: &BTreeSet::from([png.clone()]),
             text: false,
             linked: &[],
+            comments: None,
         },
     ));
 
@@ -284,6 +296,7 @@ fn unpacking_puts_the_assets_into_the_store_and_answers_the_document() {
             assets: 1,
             added: 1,
             linked: Vec::new(),
+            comments: None,
         }
     );
     assert_eq!(
@@ -314,6 +327,7 @@ fn a_text_package_unpacks_with_its_links_written_back() {
             references: &BTreeSet::from([png.clone()]),
             text: true,
             linked: &[],
+            comments: None,
         },
     ));
     let (_receiver, to) = workspace();
@@ -354,7 +368,7 @@ fn nothing_but_a_kition_package_is_unpacked() {
     let other = zip_of(&[
         (
             "kition.json",
-            br#"{"format":"kition-package/2","document":"document/a.kboard"}"#,
+            br#"{"format":"kition-package/3","document":"document/a.kboard"}"#,
         ),
         ("document/a.kboard", b"{}"),
     ]);
@@ -421,6 +435,7 @@ fn a_copy_of_kition_s_own_format_is_a_package_and_of_another_application_s_the_f
         references: &references,
         text: false,
         linked: &[],
+        comments: None,
     };
     // Kition's own format: the package of the asset standard, under the same extension.
     let native = ok(send_copy(&root, &request("Launch.kslide")));
@@ -508,6 +523,7 @@ fn a_copy_carries_the_files_its_document_links_and_unpacks_them_beside_it() {
             references: &BTreeSet::new(),
             text: false,
             linked: &linked,
+            comments: None,
         },
     ));
     let inside = entries(&packed.bytes);
@@ -564,4 +580,187 @@ fn a_copy_carries_the_files_its_document_links_and_unpacks_them_beside_it() {
         "an entry outside linked/ is no linked file"
     );
     assert!(ok(write_linked(&elsewhere, "shared/Cut.kfilm", &opened.linked)).is_empty());
+}
+
+/// A comments part of `role` for a file whose content hashes to `sha256` of `b"file"`.
+fn comments_part_json(role: &str) -> String {
+    json!({ "format": "kition-comments/1", "role": role, "file": { "sha256": sha256_hex(b"file") }, "threads": [
+        { "id": "thread:t1", "anchor": { "quote": "Plan" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Why?" }] }
+    ] })
+    .to_string()
+}
+
+/// Stores `comments` with a KDM state for the workspace file `path`.
+fn store_comments(root: &Path, locks: &GuardedWrites, path: &str, comments: Option<&str>) {
+    ok(docstore::write_index(
+        root,
+        locks,
+        Access::Writer,
+        &BTreeMap::from([(path.to_owned(), "doc-1".to_owned())]),
+        None,
+    ));
+    ok(docstore::write_entry(
+        root,
+        locks,
+        Access::Writer,
+        "doc-1",
+        Save {
+            write: Write {
+                meta: &json!({ "fileId": "doc-1" }),
+                snapshot: b"state",
+                version: "v1",
+                blobs: None,
+                comments: comments.map(str::as_bytes),
+            },
+            checkpoint: None,
+        },
+    ));
+}
+
+/// `kition-package/2` (document-data standard section 7): a `home` comments part goes along, a
+/// `mirror` part does not (the file carries those comments), and the KDM state never does
+/// (document-data-1218 phase 8).
+#[test]
+fn a_copy_carries_the_comments_only_when_they_live_in_kition() {
+    let locks = GuardedWrites::default();
+    let home = comments_part_json("home");
+    let (_home_dir, root) = workspace();
+    store_comments(&root, &locks, "Plan.md", Some(&home));
+    let carried_home = ok(carried(&root, &locks, "Plan.md", b"# Plan\n"));
+    assert_eq!(carried_home.comments.as_deref(), Some(home.as_bytes()));
+    let (_mirror_dir, mirror_root) = workspace();
+    store_comments(
+        &mirror_root,
+        &locks,
+        "Plan.kdoc",
+        Some(&comments_part_json("mirror")),
+    );
+    assert_eq!(
+        ok(carried(&mirror_root, &locks, "Plan.kdoc", b"PK\x03\x04")).comments,
+        None
+    );
+    let (_none_dir, none_root) = workspace();
+    store_comments(&none_root, &locks, "Plan.md", None);
+    assert_eq!(
+        ok(carried(&none_root, &locks, "Plan.md", b"# Plan\n")).comments,
+        None
+    );
+
+    // In a package: `comments.json` at the top, beside `kition.json`; no KDM state.
+    let no_assets = BTreeSet::new();
+    let request = |file_name, text| PackRequest {
+        file_name,
+        kit: "kit.note",
+        document: b"# Plan\n",
+        references: &no_assets,
+        text,
+        linked: &[],
+        comments: carried_home.comments.as_deref(),
+    };
+    for (name, text, document) in [
+        ("Plan.md", true, "Plan.md"),
+        ("Plan.kslide", false, "document/Plan.kslide"),
+    ] {
+        let packed = ok(send_copy(&root, &request(name, text)));
+        let inside = entries(&packed.bytes);
+        assert_eq!(
+            inside.keys().map(String::as_str).collect::<Vec<_>>(),
+            ["comments.json", document, "kition.json"],
+            "{name}"
+        );
+        assert_eq!(inside["comments.json"].0, home.as_bytes(), "{name}");
+        assert_eq!(json_of(&inside["kition.json"].0)["format"], json!(FORMAT));
+    }
+    // Another application's format whose comments live in Kition is packed too, as `<file>.zip`.
+    let drawing = ok(send_copy(&root, &request("Site.dxf", false)));
+    assert_eq!(drawing.name, "Site.dxf.zip");
+    assert!(is_package(&drawing.bytes));
+    assert!(entries(&drawing.bytes).contains_key("comments.json"));
+}
+
+/// Unpacking answers the comments part a `kition-package/2` carries, checked; one that does not
+/// read refuses the package; a `kition-package/1` (still read, never written) carries none.
+#[test]
+fn unpacking_answers_the_comments_part() {
+    let (_dir, root) = workspace();
+    let home = comments_part_json("home");
+    let package = |format: &str, comments: &[u8]| {
+        zip_of(&[
+            (
+                "kition.json",
+                json!({ "format": format, "kit": "kit.note", "document": "document/Plan.md" })
+                    .to_string()
+                    .as_bytes(),
+            ),
+            ("document/Plan.md", b"# Plan\n"),
+            ("comments.json", comments),
+        ])
+    };
+    let unpacked =
+        ok(unpack(&root, &package(FORMAT, home.as_bytes()))).unwrap_or_else(|| panic!("a package"));
+    assert_eq!(unpacked.comments.as_deref(), Some(home.as_bytes()));
+    assert!(
+        unpack(
+            &root,
+            &package(FORMAT, br#"{"format":"kition-comments/1"}"#)
+        )
+        .is_err()
+    );
+    let older = ok(unpack(&root, &package("kition-package/1", home.as_bytes())))
+        .unwrap_or_else(|| panic!("a kition-package/1 is still unpacked"));
+    assert_eq!(older.document, b"# Plan\n");
+    assert_eq!(older.comments, None);
+}
+
+/// The received comments part becomes the new document's: an entry under a new file id holding
+/// the part and no KDM state, bound to the document's path in place of any earlier binding.
+#[test]
+fn received_comments_get_a_data_entry_of_their_own() {
+    let (_dir, root) = workspace();
+    let locks = GuardedWrites::default();
+    let home = comments_part_json("home");
+    store_comments(&root, &locks, "Plan.md", None);
+    assert!(
+        receive_comments(
+            &root,
+            &locks,
+            Access::ReadOnly,
+            "Plan.md",
+            "kit.note",
+            home.as_bytes()
+        )
+        .is_err()
+    );
+    assert_eq!(
+        ok(docstore::read_index(&root, &locks))
+            .entries
+            .get("Plan.md")
+            .map(String::as_str),
+        Some("doc-1"),
+        "a store this Kition does not write is left as it is"
+    );
+    let file_id = ok(receive_comments(
+        &root,
+        &locks,
+        Access::Writer,
+        "Plan.md",
+        "kit.note",
+        home.as_bytes(),
+    ));
+    assert_ne!(file_id, "doc-1");
+    assert_eq!(
+        ok(docstore::read_index(&root, &locks))
+            .entries
+            .get("Plan.md"),
+        Some(&file_id)
+    );
+    let entry =
+        ok(docstore::read_entry(&root, &locks, &file_id)).unwrap_or_else(|| panic!("an entry"));
+    assert_eq!(entry.comments, Some(home.into_bytes()));
+    assert_eq!(
+        entry.meta,
+        json!({ "fileId": file_id, "kit": "kit.note", "path": "Plan.md", "fileStamp": "" })
+    );
+    assert!(entry.snapshot.is_empty());
+    assert_eq!(entry.blobs, Some(Vec::new()));
 }

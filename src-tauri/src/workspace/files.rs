@@ -12,7 +12,9 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::docstore::Access;
 use super::formats;
+use super::guarded::GuardedWrites;
 use super::safety::{
     assert_safe, copy_atomically, invalid, join_relative, normalize_relative, write_atomically,
 };
@@ -592,14 +594,27 @@ fn sanitize_imported_filename(filename: &str) -> String {
     format!("{stem}{extension}")
 }
 
-pub fn import_file(root: &Path, request: &Request) -> io::Result<Value> {
-    let imported = import_file_path(root, request)?;
+/// Imports a file (`import_file_path`); `locks` and `access` are the document store's, where a
+/// package's comments part goes.
+pub fn import_file(
+    root: &Path,
+    request: &Request,
+    locks: &GuardedWrites,
+    access: Access,
+) -> io::Result<Value> {
+    let imported = import_file_path(root, request, locks, access)?;
     list_with(root, "imported_path", &imported)
 }
 
 /// Copies a file into the workspace (a page's bytes, or a file a kit's picker chose outside it):
-/// its workspace path.
-fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
+/// its workspace path. A package's comments part becomes the imported document's
+/// (`package::receive_comments`), before the file is written.
+fn import_file_path(
+    root: &Path,
+    request: &Request,
+    locks: &GuardedWrites,
+    access: Access,
+) -> io::Result<String> {
     ensure_initialized(root)?;
     check_expected_root(root, request)?;
     let folder = request.trimmed("folder");
@@ -635,12 +650,14 @@ fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
     // A copy someone sent (a Kition package, a text document's `.zip` included) comes in
     // unpacked: its assets into the store, its document as the file.
     let mut linked = Vec::new();
+    let mut comments = None;
     if source_file.is_none()
         && let Some(unpacked) = super::package::unpack(root, &bytes)?
     {
         requested = sanitize_imported_filename(&unpacked.file_name);
         bytes = unpacked.document;
         linked = unpacked.linked;
+        comments = unpacked.comments.map(|part| (unpacked.kit, part));
     }
     if !formats::is_supported(&requested) {
         return Err(invalid("unsupported workspace file type"));
@@ -655,11 +672,14 @@ fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
     let filename = unique_imported_target(&folder_resolved.absolute, &requested)?;
     let target = folder_resolved.absolute.join(&filename);
     assert_safe(root, &target, true)?;
+    let imported = join_relative_path(&folder, &filename);
+    if let Some((kit, part)) = &comments {
+        super::package::receive_comments(root, locks, access, &imported, kit, part)?;
+    }
     match source_file.as_mut() {
         Some(file) => copy_atomically(&target, file)?,
         None => write_atomically(&target, &bytes)?,
     }
-    let imported = join_relative_path(&folder, &filename);
     // The files a packed document links, beside it where its links name them (existing ones kept).
     super::package::write_linked(root, &imported, &linked)?;
     Ok(imported)
@@ -673,6 +693,15 @@ mod tests {
 
     fn request(value: Value) -> Request {
         Request::new(Some(value))
+    }
+
+    /// `super::import_file` with a store this test writes.
+    fn import_file(root: &Path, request: &Request) -> io::Result<Value> {
+        super::import_file(root, request, &GuardedWrites::default(), Access::Writer)
+    }
+
+    fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
+        super::import_file_path(root, request, &GuardedWrites::default(), Access::Writer)
     }
 
     fn workspace() -> (tempfile::TempDir, PathBuf) {
@@ -878,6 +907,7 @@ mod tests {
                 references: &references,
                 text: true,
                 linked: &[],
+                comments: None,
             },
         )
         .unwrap_or_else(|err| panic!("{err}"));
@@ -901,5 +931,60 @@ mod tests {
                 .map(|asset| asset.bytes),
             Some(b"picture".to_vec())
         );
+    }
+
+    /// A sent copy's comments part (`kition-package/2`, a `home` part) becomes the imported
+    /// document's: a data entry of its own, bound to the imported path, holding the part
+    /// (document-data-1218 phase 8).
+    #[test]
+    fn imports_a_sent_copy_unpacked_with_its_comments() {
+        use crate::workspace::{docstore, package};
+        let (_sender, from) = workspace();
+        let comments = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+            { "id": "thread:t1", "anchor": { "quote": "Plan" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Why?" }] }
+        ] })
+        .to_string();
+        let packed = package::pack(
+            &from,
+            &package::PackRequest {
+                file_name: "Plan.md",
+                kit: "kit.note",
+                document: b"# Plan\n",
+                references: &std::collections::BTreeSet::new(),
+                text: true,
+                linked: &[],
+                comments: Some(comments.as_bytes()),
+            },
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        let (_dir, root) = workspace();
+        let locks = GuardedWrites::default();
+        let import = |access| {
+            super::import_file(
+                &root,
+                &request(
+                    json!({ "filename": packed.name, "base64_content": BASE64.encode(&packed.bytes) }),
+                ),
+                &locks,
+                access,
+            )
+        };
+        // Another Kition writes the store: nothing is imported, so no comment is lost.
+        assert!(import(Access::ReadOnly).is_err());
+        assert!(!root.join("Plan.md").exists());
+        let imported = import(Access::Writer).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(imported["imported_path"], json!("Plan.md"));
+        let index = docstore::read_index(&root, &locks).unwrap_or_else(|err| panic!("{err}"));
+        let file_id = index
+            .entries
+            .get("Plan.md")
+            .unwrap_or_else(|| panic!("the imported document is in the index"));
+        let entry = docstore::read_entry(&root, &locks, file_id)
+            .unwrap_or_else(|err| panic!("{err}"))
+            .unwrap_or_else(|| panic!("the imported document has a data entry"));
+        assert_eq!(entry.comments, Some(comments.into_bytes()));
+        assert_eq!(entry.meta["kit"], json!("kit.note"));
+        assert_eq!(entry.meta["path"], json!("Plan.md"));
+        assert!(entry.snapshot.is_empty(), "no KDM state travels");
     }
 }

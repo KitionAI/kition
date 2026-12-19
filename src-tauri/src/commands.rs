@@ -336,7 +336,18 @@ workspace_command!(move_workspace_document, files::move_document);
 workspace_command!(move_workspace_folder, files::move_folder);
 workspace_command!(delete_workspace_document, files::delete_document);
 workspace_command!(delete_workspace_folder, files::delete_folder);
-workspace_command!(import_workspace_file, files::import_file);
+
+/// `files::import_file`, with the document store a package's comments part goes to.
+#[tauri::command]
+pub async fn import_workspace_file(app: AppHandle, request: Option<Value>) -> CommandResult {
+    blocking(move || {
+        let state = app.state::<Desktop>();
+        let root = state.workspace_root();
+        let access = docstore::Access::of(&state.store_locks.lock_for(&root));
+        files::import_file(&root, &req(request), &state.guarded, access)
+    })
+    .await
+}
 
 #[tauri::command]
 pub async fn list_workspace_documents(state: State<'_, Desktop>) -> CommandResult {
@@ -447,8 +458,8 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
         let state = handle.state::<Desktop>();
         let root = state.workspace_root();
         let (resolved, bytes) = workspace_file(&root, &packing)?;
-        let references =
-            package::referenced_assets(&root, &state.guarded, &resolved.relative, &bytes)?;
+        // The assets it refers to and, when they live only in Kition, its comments.
+        let carried = package::carried(&root, &state.guarded, &resolved.relative, &bytes)?;
         let file_name = resolved
             .relative
             .rsplit('/')
@@ -466,9 +477,10 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
                 file_name: &file_name,
                 kit: &kit,
                 document: &bytes,
-                references: &references,
+                references: &carried.assets,
                 text,
                 linked: &linked,
+                comments: carried.comments.as_deref(),
             },
         )
         .map(|packed| (packed, linked.len(), unlinked))
@@ -498,8 +510,10 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
 }
 
 /// `{ path, expected_root? }`: when the workspace file is a Kition package (`package`), puts its
-/// assets into the asset store and replaces the file with the package's document, then answers
-/// `{ unpacked: true, kit, assets, added }`; any other file is left as it is (`{ unpacked: false }`).
+/// assets into the asset store, gives the document a data entry holding the comments part the
+/// package carried (`package::receive_comments`), and replaces the file with the package's
+/// document, then answers `{ unpacked: true, kit, assets, added, linked, comments }`; any other
+/// file is left as it is (`{ unpacked: false }`).
 #[tauri::command]
 pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) -> CommandResult {
     blocking(move || {
@@ -523,11 +537,16 @@ pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) ->
             let Some(unpacked) = package::unpack(&root, &bytes)? else {
                 return not_a_package();
             };
+            // The comments before the document: when the store is another Kition's, nothing changes.
+            if let Some(comments) = &unpacked.comments {
+                let access = docstore::Access::of(&state.store_locks.lock_for(&root));
+                package::receive_comments(&root, &state.guarded, access, &resolved.relative, &unpacked.kit, comments)?;
+            }
             state.mark_self_write(&resolved.absolute);
             crate::workspace::safety::write_atomically(&resolved.absolute, &unpacked.document)?;
             // The files the document links, beside it where its links name them (existing ones kept).
             let linked = package::write_linked(&root, &resolved.relative, &unpacked.linked)?;
-            Ok(json!({ "unpacked": true, "kit": unpacked.kit, "assets": unpacked.assets, "added": unpacked.added, "linked": linked }))
+            Ok(json!({ "unpacked": true, "kit": unpacked.kit, "assets": unpacked.assets, "added": unpacked.added, "linked": linked, "comments": unpacked.comments.is_some() }))
         })
     })
     .await

@@ -7,8 +7,11 @@ intent: >-
   Send a Copy packs a document of Kition's own format (.kdoc, .ksheet, .kslide, .kboard, ...) with every
   kition-asset it or its KDM state refers to (one ZIP in the file's own extension, a text document as a
   .zip any editor reads), gives another application's format (.docx, .xlsx, .pptx, .pdf) as the file
-  itself, and opening or importing
-  such a package unpacks it, verifying every asset; no other file, a ZIP included, is ever unpacked.
+  itself, and writes kition-package/2: the comments part (comments.json) goes along when its role is
+  home (the file's format holds no comments), never a mirror part or the KDM state. Opening or importing
+  such a package (kition-package/2, or the older kition-package/1) unpacks it, verifying every asset and
+  the comments part, which becomes the new document's data entry; no other file, a ZIP included, is
+  ever unpacked.
   Kit editors get asset.get always, asset.put when they may edit, and file.sendCopy for a workspace file.
 layer: gate
 source:
