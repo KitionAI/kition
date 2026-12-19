@@ -5829,6 +5829,8 @@ mod tests {
             ("comment.reply", "author", "comment.reply without it: a comment is written as you"),
             ("comment.reply", "created", "comment.reply without it: a comment is dated when it is written"),
             ("comment.edit", "author", "comment.edit without it: a comment is changed as you, and only by its author"),
+            ("comment.move", "author", "comment.move without it: a thread is moved as you"),
+            ("comment.delete", "author", "comment.delete without it: a comment is deleted as you"),
         ] {
             let refused = refuse_editor_only(plain, Action::Run, &step(command, json!({ "body": "x", param: "y" })))
                 .err()

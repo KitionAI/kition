@@ -33,7 +33,7 @@ pub use web::NoKdmStatePort;
 pub use web::{
     __author_schema_version, __can_redo, __can_undo, __changes_since, __compare_changes, __execute_as, __export_changes, __import_changes,
     __live_receive, __merge_changes, __model_batch, __model_describe, __model_reply, __reconcile_comments, __redo, __remote_axis_moves,
-    __restore_state, __schema_version, __set_comment_role, __snapshot, __undo, __version,
+    __restore_state, __schema_version, __set_comment_name, __set_comment_role, __snapshot, __undo, __version,
 };
 
 /// A failure of a kit session: the KDM's, or the kit's own message.
@@ -241,6 +241,9 @@ pub struct KitSession<M: KitModel> {
     /// What the person this session serves may do with comments ([`crate::comments::Role`]):
     /// `edit` until the host says otherwise ([`KitSession::set_comment_role`]).
     comment_role: crate::comments::Role,
+    /// The display name of the person this session serves (`document.comments.name`), by which a
+    /// comment whose author is only a name is theirs ([`KitSession::set_comment_name`]).
+    comment_name: Option<String>,
 }
 
 /// The kit's repair ([`KitModel::validate`]) as a merge runs it in its transaction
@@ -279,7 +282,7 @@ impl<M: KitModel> KitSession<M> {
     fn attach(mut kdm_state: KdmState, blobs: Box<dyn BlobSink + Send>) -> Result<Self> {
         kdm_state.take_changed();
         let model = M::load(&kdm_state, blobs.as_ref())?;
-        Ok(Self { kdm_state, model, blobs, comment_role: crate::comments::Role::Edit })
+        Ok(Self { kdm_state, model, blobs, comment_role: crate::comments::Role::Edit, comment_name: None })
     }
 
     /// Runs one transaction with `origin` (E12). `f` reads the view and writes the transaction;
@@ -641,15 +644,29 @@ impl<M: KitModel> KitSession<M> {
         self.comment_role = role;
     }
 
+    /// The display name of the person this session serves (the host's `document.comments.name`; the
+    /// editor sets it with `setCommentName`, which [`export_kit_session!`](crate::export_kit_session)
+    /// provides): a comment whose author is only a name (read from a file that keeps names, not user
+    /// ids) is theirs when it is this name ([`crate::comments::is_own`]). Empty clears it.
+    pub fn set_comment_name(&mut self, name: &str) {
+        self.comment_name = (!name.trim().is_empty()).then(|| name.to_owned());
+    }
+
+    /// The name [`KitSession::set_comment_name`] set.
+    pub fn comment_name(&self) -> Option<&str> {
+        self.comment_name.as_deref()
+    }
+
     /// The role [`KitSession::set_comment_role`] set.
     pub fn comment_role(&self) -> crate::comments::Role {
         self.comment_role
     }
 
     /// The caller of a shared comment command ([`crate::comments::write`]) run with `origin`, now,
-    /// with this session's comment role: what a kit passes so the one permission rule holds.
+    /// with this session's comment role and, for a person, the person's name: what a kit passes so
+    /// the one permission rule holds.
     pub fn comment_caller(&self, origin: &Origin) -> crate::comments::Caller {
-        crate::comments::Caller::of(origin).with_role(self.comment_role)
+        crate::comments::Caller::of(origin).with_role(self.comment_role).with_person_name(self.comment_name.as_deref())
     }
 
     /// The document's state with its version ([`KdmState::snapshot`]): for the host's store,

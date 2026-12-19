@@ -20,10 +20,12 @@ import { execFileSync } from 'node:child_process'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk at the document-data work's phases 6 and 7 (links name their target by fileId, the
-// path decides; one comment permission rule by role), on phases 3 to 5A (KDM state names, the
-// document store, the comments part).
-const revision = 'f35c0bddea8830e3bddd13c1c717a7de15c8e1ed'
+// kition-sdk at the document-data work's follow-ups (a comment whose author is only a name is the
+// person's own by that name; agents act as their caller on comment.move and comment.delete;
+// OwnComments), on phases 6 and 7 (links name their target by fileId, the path decides; one
+// comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
+// comments part).
+const revision = '4d1b03fdd7543bddfd0fbaf667735426b95f981f'
 // Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
 // Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.

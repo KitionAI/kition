@@ -248,9 +248,16 @@ pub fn __reconcile_comments<D: KitSessionDocument>(document: &mut D, part: &str)
 /// ([`super::KitSession::comment_caller`]).
 #[doc(hidden)]
 pub fn __set_comment_role<D: KitSessionDocument>(document: &mut D, role: &str) -> Result<(), String> {
-    let role = crate::comments::Role::parse(role).ok_or_else(|| format!("{role:?} is not a comment role: edit, comment or view"))?;
-    document.session_mut().set_comment_role(role);
+    document.session_mut().set_comment_role(crate::comments::Role::named(role)?);
     Ok(())
+}
+
+/// `setCommentName(name)`: the display name of the person the editor serves
+/// (`document.comments.name`), by which a comment whose author is only a name is theirs
+/// ([`super::KitSession::set_comment_name`]).
+#[doc(hidden)]
+pub fn __set_comment_name<D: KitSessionDocument>(document: &mut D, name: &str) {
+    document.session_mut().set_comment_name(name);
 }
 
 /// What changed since the version `since` (a receipt, `KdmState::changes_since`):
@@ -289,12 +296,75 @@ pub fn __model_batch<D: KitSessionDocument>(document: &mut D, request: &str) -> 
 /// object model, `modelDescribe()` and `modelBatch(request)` (JSON text in and out); a draft's
 /// `mergeChanges(changes, origin)` and `compareChanges(changes)`; `restoreState(snapshot, origin)`;
 /// the receipt `changesSince(since)`; `modelReply(value)`, an agent's reply in tool ids;
-/// `reconcileComments(part)`, the comments part the host stored brought into the document; and
-/// `setCommentRole(role)`, what the person may do with comments (`edit`, `comment`, `view`).
+/// `reconcileComments(part)`, the comments part the host stored brought into the document;
+/// `setCommentRole(role)`, what the person may do with comments (`edit`, `comment`, `view`); and
+/// `setCommentName(name)`, the person's display name, by which name-only authors are theirs.
 #[macro_export]
 macro_rules! export_kit_session {
     ($document:ident as $js_name:literal) => {
         $crate::__export_kit_session_paste!($document, $js_name);
+    };
+}
+
+/// Exports `setCommentRole(role)`, `setCommentName(name)` and `reconcileComments(part)` (Kit UI
+/// protocol UI-R8, KitCommon CM-C12) on a kit's wasm class from its document's [`CommentMembers`](crate::comments::CommentMembers),
+/// for a kit that `export_kit_session!` does not serve (it exports both itself). `$web` is the
+/// wasm class's Rust type as the invoking module names it (`__kition_kit_export::WebDocument` after
+/// `export_kit_document!`, or the kit's own), a tuple struct over the document; `$js_name` its
+/// JavaScript class:
+///
+/// ```ignore
+/// kition_kit::export_kit_document!(CadDocument as "CadDocument");
+/// kition_kit::export_comment_members!(__kition_kit_export::WebDocument as "CadDocument");
+/// ```
+///
+/// Invoke it once per module; it expands to nothing outside `wasm32`.
+#[macro_export]
+macro_rules! export_comment_members {
+    ($web:ty as $js_name:literal) => {
+        $crate::__export_comment_members_paste!($web, $js_name);
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(not(target_arch = "wasm32"))]
+macro_rules! __export_comment_members_paste {
+    ($web:ty, $js_name:literal) => {};
+}
+
+#[doc(hidden)]
+#[macro_export]
+#[cfg(target_arch = "wasm32")]
+macro_rules! __export_comment_members_paste {
+    ($web:ty, $js_name:literal) => {
+        #[doc(hidden)]
+        pub mod __kition_comment_members {
+            #[allow(unused_imports)]
+            use super::*;
+            // wasm-bindgen's generated code names the crate `wasm_bindgen`; the SDK's copy answers.
+            use $crate::__wasm_bindgen as wasm_bindgen;
+
+            type Web = $web;
+
+            #[$crate::__wasm_bindgen::prelude::wasm_bindgen(js_class = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
+            impl Web {
+                #[wasm_bindgen(js_name = reconcileComments)]
+                pub fn reconcile_comments(&mut self, part: &str) -> ::core::result::Result<::std::string::String, $crate::__wasm_bindgen::JsError> {
+                    $crate::comments::__reconcile_comments_member(&mut self.0, part).map_err(|error| $crate::__wasm_bindgen::JsError::new(&error))
+                }
+
+                #[wasm_bindgen(js_name = setCommentRole)]
+                pub fn set_comment_role(&mut self, role: &str) -> ::core::result::Result<(), $crate::__wasm_bindgen::JsError> {
+                    $crate::comments::__set_comment_role_member(&mut self.0, role).map_err(|error| $crate::__wasm_bindgen::JsError::new(&error))
+                }
+
+                #[wasm_bindgen(js_name = setCommentName)]
+                pub fn set_comment_name(&mut self, name: &str) {
+                    $crate::comments::CommentMembers::set_comment_name(&mut self.0, name)
+                }
+            }
+        }
     };
 }
 
@@ -418,6 +488,11 @@ macro_rules! __export_kit_session_paste {
                 #[wasm_bindgen(js_name = setCommentRole)]
                 pub fn set_comment_role(&mut self, role: &str) -> Result<(), JsError> {
                     session::__set_comment_role(&mut self.0, role).map_err(error)
+                }
+
+                #[wasm_bindgen(js_name = setCommentName)]
+                pub fn set_comment_name(&mut self, name: &str) {
+                    session::__set_comment_name(&mut self.0, name)
                 }
             }
 

@@ -164,6 +164,8 @@ fn closed_by_default(command: &str, prefix: &str, exports: bool) -> String {
         "file.export" if exports => format!("the {prefix}_export tool {{path, to}}"),
         "file.export" => format!("nothing: the kit exports no files for an agent; {prefix}_run saves the file"),
         "comment.edit#author" => "comment.edit without it: a comment is changed as you, and only by its author".to_owned(),
+        "comment.move#author" => "comment.move without it: a thread is moved as you".to_owned(),
+        "comment.delete#author" => "comment.delete without it: a comment is deleted as you".to_owned(),
         "edit.undo#scope" => "edit.undo without it: an agent's undo takes back its own steps".to_owned(),
         "edit.redo#scope" => "edit.redo without it: an agent's redo brings back its own steps".to_owned(),
         _ => match command.split_once('#') {
