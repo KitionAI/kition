@@ -147,12 +147,18 @@ fn keeps_a_kit_kdm_state_with_its_blobs() {
         vec![blobs::BLOBS_DIR, entry::META_FILE, entry::STATE_FILE]
     );
 
-    // Damaged or missing blobs make the entry unreadable: a snapshot without its blobs is none.
+    // Damaged or missing blobs are damage: a snapshot without its blobs is
+    // neither read nor written over.
     let blob = folder.join(blobs::BLOBS_DIR).join(sha256_hex(b"blobs"));
     ok(fs::write(&blob, b"other"));
-    assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
+    assert!(error_text(read_entry(&root, &locks, DOC)).starts_with(entry::ENTRY_DAMAGED));
     ok(fs::remove_file(&blob));
-    assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
+    assert!(error_text(read_entry(&root, &locks, DOC)).starts_with(entry::ENTRY_DAMAGED));
+    assert!(
+        error_text(put(&root, &locks, DOC, &kit_meta, b"snap", Some(b"blobs")))
+            .starts_with(entry::ENTRY_DAMAGED)
+    );
+    ok(fs::write(&blob, b"blobs"));
 
     // A write without blobs leaves none behind.
     ok(put(&root, &locks, DOC, &kit_meta, b"snap", Some(b"blobs")));
@@ -284,9 +290,18 @@ fn rejects_a_torn_or_foreign_entry() {
     let locks = GuardedWrites::default();
     ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"one", None));
     let folder = root.join(".kition/data").join(DOC);
-    // A state the meta does not describe.
+    // A state the meta does not describe is damage, and is not written over.
     ok(fs::write(folder.join(entry::STATE_FILE), b"two"));
-    assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
+    assert!(error_text(read_entry(&root, &locks, DOC)).starts_with(entry::ENTRY_DAMAGED));
+    assert!(
+        error_text(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"three", None))
+            .starts_with(entry::ENTRY_DAMAGED)
+    );
+    assert_eq!(
+        ok(fs::read(folder.join(entry::STATE_FILE))),
+        b"two".to_vec()
+    );
+    // A manifest that does not read is no entry (and is not written over either).
     ok(fs::write(folder.join(entry::META_FILE), b"not json"));
     assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
     ok(fs::remove_file(folder.join(entry::META_FILE)));
