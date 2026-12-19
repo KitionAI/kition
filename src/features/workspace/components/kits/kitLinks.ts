@@ -21,13 +21,22 @@ function workspaceSegments(path: string) {
 const extensionOf = (path: string) => (/\.([^./]+)$/.exec(path)?.[1] ?? '').toLowerCase()
 const stemOf = (path: string) => (path.split('/').pop() ?? '').replace(/\.[^.]*$/, '').toLowerCase()
 
+/** Unicode code-point order (not UTF-16 code units, not the locale's collation). */
+function compareCodePoints(a: string, b: string) {
+  const [pa, pb] = [Array.from(a, (c) => c.codePointAt(0) ?? 0), Array.from(b, (c) => c.codePointAt(0) ?? 0)]
+  for (let i = 0; i < Math.min(pa.length, pb.length); i += 1) if (pa[i] !== pb[i]) return (pa[i] ?? 0) - (pb[i] ?? 0)
+  return pa.length - pb.length
+}
+
 /**
  * The workspace file a kit's link names from the document at `from` (KitLinks 1.0 LR4), by its
  * path or name: a path relative to the document's folder (a leading `/` from the workspace root),
- * or, for a bare name, the workspace file with that name, one beside the document and of its
- * extension first. A name no file has answers the path a new file would take, beside the document
- * with its extension. `null` for a link Kition cannot place in the workspace by path or name (none,
- * a path above the root or in a hidden folder).
+ * or, for a bare name, the workspace file whose base name without its extension matches it
+ * case-insensitively (a name that gives an extension matches the whole file name, extension too):
+ * among several, one in the document's own folder first, then the shortest path (fewest segments),
+ * then the first in Unicode code-point order of the path. A name no file has answers the path a new
+ * file would take, beside the document with its extension. `null` for a link Kition cannot place in
+ * the workspace by path or name (none, a path above the root or in a hidden folder).
  */
 function resolveByPath(link: KitLinkRef, from: string, files: readonly string[]): { path: string; exists: boolean } | null {
   const folder = from.split('/').filter(Boolean).slice(0, -1).join('/')
@@ -40,9 +49,19 @@ function resolveByPath(link: KitLinkRef, from: string, files: readonly string[])
   const name = link.name?.trim()
   if (!name || name.includes('/') || name.startsWith('.')) return null
   const extension = extensionOf(from)
-  const named = files.filter((path) => stemOf(path) === name.toLowerCase() && workspaceSegments(path) !== null)
-  const rank = (path: string) => (extensionOf(path) === extension ? 0 : 2) + (path.split('/').slice(0, -1).join('/') === folder ? 0 : 1)
-  const found = [...named].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))[0]
+  const wanted = name.toLowerCase()
+  const named = files.filter((path) => {
+    const base = (path.split('/').pop() ?? '').toLowerCase()
+    return (base === wanted || stemOf(path) === wanted) && workspaceSegments(path)?.join('/') === path
+  })
+  const rank = (path: string) => {
+    const segments = path.split('/')
+    return [segments.slice(0, -1).join('/') === folder ? 0 : 1, segments.length] as const
+  }
+  const found = named.sort((a, b) => {
+    const [ra, rb] = [rank(a), rank(b)]
+    return ra[0] - rb[0] || ra[1] - rb[1] || compareCodePoints(a, b)
+  })[0]
   if (found) return { path: found, exists: true }
   return { path: [folder, extension ? `${name}.${extension}` : name].filter(Boolean).join('/'), exists: false }
 }

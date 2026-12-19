@@ -19,10 +19,21 @@ describe('resolveKitLink', () => {
     expect(resolveKitLink({ name: '../Plan' }, 'notes/Today.md', FILES)).toBeNull()
   })
 
-  it('finds a name beside the document and of its extension first, never in a hidden folder', () => {
+  it('finds a name in the document’s own folder first, then the shortest path, then code-point order (LR4)', () => {
     expect(resolveKitLink({ name: 'Plan' }, 'notes/Today.md', FILES)).toEqual({ path: 'notes/Plan.md', exists: true })
+    expect(resolveKitLink({ name: 'Plan' }, 'notes/Today.ktable', FILES)).toEqual({ path: 'notes/Plan.md', exists: true })
     expect(resolveKitLink({ name: 'plan' }, 'Today.md', FILES)).toEqual({ path: 'Plan.md', exists: true })
-    expect(resolveKitLink({ name: 'Plan' }, 'other/Today.ktable', FILES)).toEqual({ path: 'notes/plan.ktable', exists: true })
+    expect(resolveKitLink({ name: 'Plan' }, 'other/Today.ktable', FILES)).toEqual({ path: 'Plan.md', exists: true })
+    expect(resolveKitLink({ name: 'Plan' }, 'other/Today.md', ['notes/deep/Plan.md', 'zz/Plan.md', 'archive/Plan.md'])).toEqual({ path: 'archive/Plan.md', exists: true })
+    expect(resolveKitLink({ name: 'Plan' }, 'other/Today.md', ['b/Plan.md', 'B/Plan.md', 'a/b/Plan.md'])).toEqual({ path: 'B/Plan.md', exists: true })
+    expect(resolveKitLink({ name: 'Plan' }, 'other/Today.md', ['\u00e9/Plan.md', '\u{1F600}/Plan.md', '\uff5e/Plan.md'])).toEqual({ path: '\u00e9/Plan.md', exists: true })
+    expect(resolveKitLink({ name: 'Plan' }, 'other/Today.md', ['\u{1F600}/Plan.md', '\uff5e/Plan.md'])).toEqual({ path: '\uff5e/Plan.md', exists: true })
+  })
+
+  it('matches a name with an extension only on that extension, never in a hidden folder', () => {
+    expect(resolveKitLink({ name: 'plan.KTABLE' }, 'Today.md', FILES)).toEqual({ path: 'notes/plan.ktable', exists: true })
+    expect(resolveKitLink({ name: 'a.png' }, 'notes/Today.md', FILES)).toEqual({ path: 'pictures/a.png', exists: true })
+    expect(resolveKitLink({ name: 'a.jpg' }, 'notes/Today.md', FILES)?.exists).toBe(false)
     expect(resolveKitLink({ name: 'Ideas' }, 'notes/Today.md', FILES)).toEqual({ path: 'notes/Ideas.md', exists: false })
     expect(resolveKitLink({ name: 'Plan' }, 'notes/Today.md', ['.kition/Plan.md'])).toEqual({ path: 'notes/Plan.md', exists: false })
   })
