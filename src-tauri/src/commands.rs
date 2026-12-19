@@ -396,6 +396,7 @@ macro_rules! document_store_command {
 }
 
 document_store_command!(read_document_store, docstore::read_entry_request);
+document_store_command!(read_document_comments, docstore::read_comments_request);
 document_store_command!(write_document_store, docstore::write_entry_request);
 document_store_command!(delete_document_store, docstore::delete_entry_request);
 document_store_command!(read_document_index, docstore::read_index_request);

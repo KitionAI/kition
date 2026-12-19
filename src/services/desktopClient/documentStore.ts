@@ -185,6 +185,24 @@ export async function readDocumentStore(fileId: string, options?: DocumentStoreO
 }
 
 /**
+ * The comments part stored for `fileId`, read without its KDM state (document-data standard D5): for a document whose
+ * stored state does not read (`DOCUMENT_STORE_DAMAGED`), so a kit opens it from the file and these comments. `null` for
+ * none; a part that does not read fails. The browser preview's session data has no such damage: `null`.
+ */
+export async function readDocumentComments(fileId: string, options?: DocumentStoreOptions): Promise<KitionComments | null> {
+  checkDocumentId(fileId)
+  const bridge = getDesktopBridge()
+  if (!bridge?.ReadDocumentComments) return null
+  const answer = await bridge.ReadDocumentComments({ file_id: fileId, ...rootRequest(options) })
+  return typeof answer?.comments_json === 'string' ? commentsPart(answer.comments_json) : null
+}
+
+/** Whether `error` says the document store holds something that does not read (`DOCUMENT_STORE_DAMAGED`). */
+export function isDocumentStoreDamaged(error: unknown): boolean {
+  return String(error instanceof Error ? error.message : error).includes(DOCUMENT_STORE_DAMAGED)
+}
+
+/**
  * Replaces the KDM state of `fileId` whole: meta, snapshot, version, blobs, and the comments part land together or not
  * at all (an entry without `comments` deletes the stored part; one that does not check is refused, storing nothing);
  * with `checkpoint`, records a checkpoint keeping this snapshot in the same step (the threads are in the snapshot: a

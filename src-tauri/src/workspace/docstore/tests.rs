@@ -301,9 +301,14 @@ fn rejects_a_torn_or_foreign_entry() {
         ok(fs::read(folder.join(entry::STATE_FILE))),
         b"two".to_vec()
     );
-    // A manifest that does not read is no entry (and is not written over either).
+    // A manifest that does not read is damage too (and is not written over
+    // either): a copy sent never leaves its comments out as if it had none.
     ok(fs::write(folder.join(entry::META_FILE), b"not json"));
-    assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
+    assert!(error_text(read_entry(&root, &locks, DOC)).starts_with(entry::ENTRY_DAMAGED));
+    assert!(
+        error_text(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"three", None))
+            .starts_with(entry::ENTRY_DAMAGED)
+    );
     ok(fs::remove_file(folder.join(entry::META_FILE)));
     assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
 

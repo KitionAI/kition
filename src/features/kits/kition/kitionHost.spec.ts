@@ -173,6 +173,31 @@ describe('the comments part kept with the KDM state (Kit UI protocol UI-R8)', ()
       delete (window as { kitionDesktop?: unknown }).kitionDesktop
     }
   })
+
+  it('hands over the part alone when the stored state does not read (standard D5), and fails when the part does not either', async () => {
+    const damaged = new Error('DOCUMENT_STORE_DAMAGED: the stored data of doc-1: the state is missing; it is left as it is')
+    const ReadDocumentComments = vi.fn(async () => ({ comments_json: JSON.stringify(comments) as string | null }))
+    window.kitionDesktop = {
+      ReadDocumentIndex: async () => ({ entries: { 'notes/a.md': 'doc-1' }, version: 'i1' }),
+      ReadDocumentStore: async () => {
+        throw damaged
+      },
+      ReadDocumentComments,
+    } as unknown as typeof window.kitionDesktop
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await expect(readKitKdmState('notes/a.md', 'kit.note')).resolves.toEqual({ comments })
+      expect(ReadDocumentComments).toHaveBeenCalledWith({ file_id: 'doc-1' })
+      // No part kept: the damage is the answer, never "no data".
+      ReadDocumentComments.mockResolvedValueOnce({ comments_json: null })
+      await expect(readKitKdmState('notes/a.md', 'kit.note')).rejects.toThrow(/DOCUMENT_STORE_DAMAGED/)
+      ReadDocumentComments.mockResolvedValueOnce({ comments_json: '{"format":"kition-comments/1"}' })
+      await expect(readKitKdmState('notes/a.md', 'kit.note')).rejects.toThrow(/DOCUMENT_STORE_DAMAGED/)
+    } finally {
+      warn.mockRestore()
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
 })
 
 describe('files renamed or moved outside Kition', () => {

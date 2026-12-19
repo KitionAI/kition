@@ -679,17 +679,28 @@ fn a_copy_carries_the_comments_only_when_they_live_in_kition() {
     assert!(entries(&drawing.bytes).contains_key("comments.json"));
 }
 
-/// A copy whose document data is damaged fails, saying why, instead of going without its
-/// comments (document-data-1218 review #25).
+/// A copy whose stored state is damaged (a state not the one named, a manifest that does not
+/// read) still carries its comments, read without the state (document-data standard D5); when the
+/// comments do not read either, it fails, saying why, instead of going without them
+/// (document-data-1218 review #25, review 2 #7).
 #[test]
-fn a_copy_of_a_document_with_damaged_data_fails() {
+fn a_copy_of_a_document_with_damaged_data_carries_its_comments_or_fails() {
     let locks = GuardedWrites::default();
     let (_dir, root) = workspace();
-    store_comments(&root, &locks, "Plan.md", Some(&comments_part_json("home")));
-    ok(fs::write(
-        root.join(".kition/data/doc-1/state.bin"),
-        b"not the state",
-    ));
+    let home = comments_part_json("home");
+    store_comments(&root, &locks, "Plan.md", Some(&home));
+    let folder = root.join(".kition/data/doc-1");
+    ok(fs::write(folder.join("state.bin"), b"not the state"));
+    let sent = ok(carried(&root, &locks, "Plan.md", b"# Plan\n"));
+    assert_eq!(sent.comments.as_deref(), Some(home.as_bytes()));
+    ok(fs::write(folder.join("meta.json"), b"{ not json"));
+    let sent = ok(carried(&root, &locks, "Plan.md", b"# Plan\n"));
+    assert_eq!(
+        sent.comments.as_deref(),
+        Some(home.as_bytes()),
+        "a manifest that does not read"
+    );
+    ok(fs::write(folder.join("comments.json"), b"{ not json"));
     let error = carried(&root, &locks, "Plan.md", b"# Plan\n")
         .err()
         .map(|error| error.to_string())

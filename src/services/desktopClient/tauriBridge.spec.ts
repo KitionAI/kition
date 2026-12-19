@@ -49,6 +49,7 @@ describe('createTauriBridge', () => {
       WriteWorkspaceDocument: 'write_workspace_document',
       CreateWorkspaceDocument: 'create_workspace_document',
       ReadDocumentStore: 'read_document_store',
+      ReadDocumentComments: 'read_document_comments',
       WriteDocumentStore: 'write_document_store',
       DeleteDocumentStore: 'delete_document_store',
       ReadDocumentIndex: 'read_document_index',

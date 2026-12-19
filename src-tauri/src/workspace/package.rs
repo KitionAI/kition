@@ -173,8 +173,9 @@ pub struct Carried {
 
 /// What `document` (the bytes of the workspace file `path`) takes along: the assets in its bytes
 /// and in its KDM state's stored state, and its stored comments part when that is their home. A
-/// stored state or part that does not read (`ENTRY_DAMAGED`) fails, saying so, rather than leaving
-/// the comments out of the copy.
+/// stored state that does not read (`ENTRY_DAMAGED`) still sends its comments part, read without
+/// it (document-data standard D5); a part that does not read either fails, saying so, rather than
+/// leaving the comments out of the copy.
 pub fn carried(
     root: &Path,
     locks: &GuardedWrites,
@@ -187,22 +188,30 @@ pub fn carried(
     let Some(file_id) = index.entries.get(path) else {
         return Ok(carried);
     };
-    let entry = docstore::read_entry(root, locks, file_id).map_err(|error| {
+    let unreadable = |error: io::Error| {
         io::Error::new(
             error.kind(),
             format!(
                 "the document data of {path} does not read, so its comments cannot go with the copy ({error})"
             ),
         )
-    })?;
-    if let Some(entry) = entry {
-        scan(&entry.snapshot, &mut carried.assets);
-        if let Some(comments) = entry.comments {
-            let part = comments_part::parse(&comments)
-                .map_err(|why| invalid(format!("the stored comments part of {path}: {why}")))?;
-            if part.role == CommentsRole::Home {
-                carried.comments = Some(comments);
-            }
+    };
+    let comments = match docstore::read_entry(root, locks, file_id) {
+        Ok(None) => None,
+        Ok(Some(entry)) => {
+            scan(&entry.snapshot, &mut carried.assets);
+            entry.comments
+        }
+        Err(error) if error.to_string().starts_with(docstore::ENTRY_DAMAGED) => {
+            docstore::read_comments(root, locks, file_id).map_err(unreadable)?
+        }
+        Err(error) => return Err(unreadable(error)),
+    };
+    if let Some(comments) = comments {
+        let part = comments_part::parse(&comments)
+            .map_err(|why| invalid(format!("the stored comments part of {path}: {why}")))?;
+        if part.role == CommentsRole::Home {
+            carried.comments = Some(comments);
         }
     }
     Ok(carried)

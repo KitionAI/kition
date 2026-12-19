@@ -60,6 +60,8 @@ type KitionDesktopBridge = {
   WriteWorkspaceDocument?: (request: WorkspaceDocumentWriteRequest) => Promise<WorkspaceDocument>
   CreateWorkspaceDocument?: (request: WorkspaceDocumentCreateRequest) => Promise<WorkspaceDocument>
   ReadDocumentStore?: (request: DocumentStoreRequest) => Promise<DocumentStorePayload | null>
+  /** The comments part stored for a document, read without its KDM state (document-data standard D5), for one whose state does not read. */
+  ReadDocumentComments?: (request: DocumentStoreRequest) => Promise<{ comments_json: string | null }>
   WriteDocumentStore?: (request: DocumentStoreWriteRequest) => Promise<DocumentStoreWritten>
   DeleteDocumentStore?: (request: DocumentStoreRequest) => Promise<void | null>
   ReadDocumentIndex?: (request: DocumentIndexRequest) => Promise<DocumentIndexPayload>

@@ -1,6 +1,6 @@
 import { writeKitFile } from '@/api/kits'
 import { bindDocumentId, recognizeDocumentId } from '@/lib/documentIndex'
-import { readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocumentStore, type DocumentCheckpointInput, type KitKdmStateMeta } from '@/services/desktop'
+import { isDocumentStoreDamaged, readDocumentComments, readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocumentStore, type DocumentCheckpointInput, type KitKdmStateMeta } from '@/services/desktop'
 import { resolveKitFilesRootURL, resolveKitFileURL, resolveWorkspaceFileURL } from '@/services/workspaceFiles'
 import { stampFromHeaders, type KitHost } from '../engine/kitHost'
 import type { KdmStateAndComments, KitCheckpoint, KitionComments, WrittenKdmState } from '@kition/sdk/host'
@@ -80,12 +80,22 @@ export type KitKdmStateRead = KdmStateAndComments | StoredCommentsOnly
  * change. The host never reads the snapshot's bytes. The comments part stored with it comes
  * along as `comments` (UI-R8); a stored part that does not read fails the read instead of being dropped. A stored
  * state this kit cannot take (another kit's, or one without blobs) still hands over the comments part alone, so the
- * document's comments are never lost to a kit that opens it next.
+ * document's comments are never lost to a kit that opens it next. So does a stored state that does not read
+ * (document-data standard D5: the kit opens from the file and the part); its save then says the data is damaged.
  */
 export async function readKitKdmState(path: string, kitId: string): Promise<KitKdmStateRead | null> {
   const fileId = (await readDocumentIndex()).entries[path] ?? (await recognizeDocumentId(path))
   if (!fileId) return null
-  const entry = await readDocumentStore(fileId)
+  let entry: Awaited<ReturnType<typeof readDocumentStore>>
+  try {
+    entry = await readDocumentStore(fileId)
+  } catch (error) {
+    if (!isDocumentStoreDamaged(error)) throw error
+    const comments = await readDocumentComments(fileId)
+    if (!comments) throw error
+    console.warn(`[kition] the stored KDM state of ${path} does not read; it opens from the file with its comments`, error)
+    return { comments }
+  }
   if (!entry) return null
   const meta = entry.meta
   if (!entry.blobs || meta?.kit !== kitId || meta.fileId !== fileId || typeof meta.fileStamp !== 'string') return entry.comments ? { comments: entry.comments } : null

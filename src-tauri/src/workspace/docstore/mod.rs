@@ -47,7 +47,7 @@ pub mod lock;
 pub mod migrate;
 pub mod recognize;
 
-pub use entry::{Entry, Write, Written};
+pub use entry::{ENTRY_DAMAGED, Entry, Write, Written};
 pub use history::{Checkpoint, CheckpointInput};
 pub use lock::{STORE_READ_ONLY, StoreLock, StoreLocks};
 
@@ -177,11 +177,23 @@ fn check_meta(file_id: &str, meta: &Value) -> io::Result<()> {
     Ok(())
 }
 
-/// Reads `file_id`'s stored state, or `None` when there is none, it is of
-/// another layout, or it is damaged.
+/// Reads `file_id`'s stored state, or `None` when there is none or it is of
+/// another layout; `ENTRY_DAMAGED` when it does not read.
 pub fn read_entry(root: &Path, locks: &GuardedWrites, file_id: &str) -> io::Result<Option<Entry>> {
     let dir = entry_dir(root, file_id)?;
     locks.exclusive(&dir, || entry::read(root, &dir, file_id))
+}
+
+/// `file_id`'s comments part alone, read without its state (document-data
+/// standard D5), for a reader whose [`read_entry`] answers `ENTRY_DAMAGED`:
+/// `None` for no comments.
+pub fn read_comments(
+    root: &Path,
+    locks: &GuardedWrites,
+    file_id: &str,
+) -> io::Result<Option<Vec<u8>>> {
+    let dir = entry_dir(root, file_id)?;
+    locks.exclusive(&dir, || entry::read_comments_only(root, &dir, file_id))
 }
 
 /// A state write and the checkpoint asked with it.
@@ -463,6 +475,29 @@ pub fn read_entry_request(
             payload
         }
     })
+}
+
+/// `{ file_id, expected_root? }` to `{ comments_json }`, the comments part
+/// stored for `file_id` read without its state (standard D5: a kit whose
+/// stored state does not read opens from the file and these comments), or
+/// `{ comments_json: null }` for none.
+pub fn read_comments_request(
+    root: &Path,
+    locks: &GuardedWrites,
+    _access: Access,
+    request: &Request,
+) -> io::Result<Value> {
+    prepare(root, request)?;
+    let comments = match read_comments(root, locks, &request.str("file_id"))? {
+        None => Value::Null,
+        Some(comments) => Value::String(String::from_utf8(comments).map_err(|_| {
+            io::Error::other(format!(
+                "{}: the comments part is not UTF-8",
+                entry::ENTRY_DAMAGED
+            ))
+        })?),
+    };
+    Ok(json!({ "comments_json": comments }))
 }
 
 /// `{ file_id, meta, snapshot_base64, version, blobs_base64?, comments_json?,

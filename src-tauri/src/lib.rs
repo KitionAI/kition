@@ -362,6 +362,7 @@ pub fn run() {
             commands::read_workspace_document,
             commands::write_workspace_document,
             commands::read_document_store,
+            commands::read_document_comments,
             commands::write_document_store,
             commands::delete_document_store,
             commands::read_document_index,

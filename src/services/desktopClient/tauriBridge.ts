@@ -104,6 +104,7 @@ export function createTauriBridge(
     WriteWorkspaceDocument: request('write_workspace_document'),
     CreateWorkspaceDocument: request('create_workspace_document'),
     ReadDocumentStore: request('read_document_store'),
+    ReadDocumentComments: request('read_document_comments'),
     WriteDocumentStore: request('write_document_store'),
     DeleteDocumentStore: request('delete_document_store'),
     ReadDocumentIndex: request('read_document_index'),
