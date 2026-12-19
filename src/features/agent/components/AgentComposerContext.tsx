@@ -1,27 +1,31 @@
 import './AgentComposerContext.css'
-import { DatabaseIcon as Database, FileCodeCornerIcon as FileCode2, FileImageIcon as FileImage, FileSpreadsheetIcon as FileSpreadsheet, FileTextIcon as FileText, FolderIcon as Folder, FolderLockIcon as FolderLock, XIcon as X } from '@kition/tessera/icons/react'
+import { ClipboardPasteIcon as ClipboardPaste, DatabaseIcon as Database, FileCodeCornerIcon as FileCode2, FileImageIcon as FileImage, FileSpreadsheetIcon as FileSpreadsheet, FileTextIcon as FileText, FolderIcon as Folder, FolderLockIcon as FolderLock, XIcon as X } from '@kition/tessera/icons/react'
 import { useTranslation } from 'react-i18next'
 import { kitIconComponent } from '@/components/KitIcon'
 import { kitOwningWorkspacePath } from '@/services/workspaceFormats'
 import type { AgentLocalSource } from '@/api/agent'
+import type { AgentPastedText } from '../lib/agentComposerInput'
 import type { AgentDocumentReference } from './AgentDocumentReferences'
 
-export function AgentComposerContext({ documents, sources, disabled = false, onOpenPath, onRemoveDocument, onRemoveSource }: {
+export function AgentComposerContext({ documents, sources, pasted = [], disabled = false, onOpenPath, onRemoveDocument, onRemoveSource, onRemovePasted }: {
   documents: AgentDocumentReference[]
   sources: AgentLocalSource[]
+  /** Long texts pasted into the composer, each a "Pasted text" chip. */
+  pasted?: AgentPastedText[]
   disabled?: boolean
   onOpenPath?: (path: string) => void
   onRemoveDocument: (path: string) => void
   onRemoveSource?: (sourceId: string) => void
+  onRemovePasted?: (id: string) => void
 }) {
-  const { t } = useTranslation('agent')
-  const count = documents.length + sources.length
+  const { t, i18n } = useTranslation('agent')
+  const count = documents.length + sources.length + pasted.length
   if (!count) return null
   return (
     <div className="agent-composer-context" role="list" aria-label={t('analysisWorkspace.contextCount', { count })}
       data-testid="agent-composer-context">
       {documents.map((document) => {
-        const name = basename(document.path)
+        const name = document.label || basename(document.path)
         const Icon = referenceIcon(document)
         return <span key={document.path} role="listitem" className="agent-composer-reference" data-testid="agent-composer-reference">
           <button type="button" className="agent-composer-reference__name" title={document.path}
@@ -34,6 +38,19 @@ export function AgentComposerContext({ documents, sources, disabled = false, onO
             title={t('analysisWorkspace.removeReference', { name })}
             aria-label={t('analysisWorkspace.removeReference', { name })}
             onClick={() => onRemoveDocument(document.path)}><X className="size-3" aria-hidden="true" /></button>
+        </span>
+      })}
+      {pasted.map((item) => {
+        const characters = new Intl.NumberFormat(i18n.resolvedLanguage).format(item.text.length)
+        return <span key={item.id} role="listitem" className="agent-composer-reference" data-testid="agent-composer-pasted">
+          <span className="agent-composer-reference__name" title={t('composer.pastedTextHint', { count: item.text.length, characters })}>
+            <ClipboardPaste className="size-3.5 shrink-0" aria-hidden="true" />
+            <span className="truncate">{t('composer.pastedText')}</span>
+          </span>
+          {onRemovePasted ? <button type="button" className="agent-composer-reference__remove" disabled={disabled}
+            title={t('analysisWorkspace.removeReference', { name: t('composer.pastedText') })}
+            aria-label={t('analysisWorkspace.removeReference', { name: t('composer.pastedText') })}
+            onClick={() => onRemovePasted(item.id)}><X className="size-3" aria-hidden="true" /></button> : null}
         </span>
       })}
       {sources.map((source) => <span key={source.id} role="listitem" className="agent-composer-reference" data-testid="agent-composer-reference">

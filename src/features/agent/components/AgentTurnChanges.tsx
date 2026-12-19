@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { Button } from '@kition/tessera/ui'
 import { CrosshairIcon as Crosshair, FileDiffIcon as FileDiff, LoaderCircleIcon as LoaderCircle, Undo2Icon as Undo2 } from '@kition/tessera/icons/react'
 import { discardAgentDraft, revealInKit, reviewAgentDraft, useAgentDraft, whenKitDocumentMounted } from '@/features/kits/public'
@@ -28,6 +29,30 @@ async function undoDecision(changes: AgentDocumentChanges) {
   const checkpoints = agentTurnCheckpoints(await documentCheckpoints(changes.path), changes.firstAt, changes.lastAt)
   const version = await currentDocumentVersion(changes.path).catch(() => null)
   return { checkpoints, decision: decideAgentTurnUndo({ mode: changes.mode, checkpoints, version }) }
+}
+
+/**
+ * Compares a turn's changes of one document: a draft opens its review; a live edit opens the
+ * document's history at the versions before and after the turn.
+ */
+export async function compareAgentChanges(changes: AgentDocumentChanges, onOpen: (path: string) => void, t: TFunction<'agent'>) {
+  if (changes.mode === 'draft') {
+    onOpen(changes.path)
+    await whenKitDocumentMounted(changes.path)
+    reviewAgentDraft(changes.path)
+    return
+  }
+  if (!(await openedForHistory(changes.path, onOpen))) {
+    notify.error(t('turnChanges.notOpen'))
+    return
+  }
+  const { checkpoints } = await undoDecision(changes)
+  if (!checkpoints.after) {
+    notify.info(t('turnChanges.noVersions'))
+    requestDocumentHistory(changes.path)
+    return
+  }
+  requestDocumentHistory(changes.path, { before: checkpoints.before?.id ?? null, after: checkpoints.after.id })
 }
 
 type Busy = 'compare' | 'undo' | null
@@ -63,25 +88,7 @@ function DocumentChanges({ changes, locale, onOpen }: {
     }
   }
 
-  const compare = () => run('compare', async () => {
-    if (draft) {
-      onOpen(changes.path)
-      await whenKitDocumentMounted(changes.path)
-      reviewAgentDraft(changes.path)
-      return
-    }
-    if (!(await openedForHistory(changes.path, onOpen))) {
-      notify.error(t('turnChanges.notOpen'))
-      return
-    }
-    const { checkpoints } = await undoDecision(changes)
-    if (!checkpoints.after) {
-      notify.info(t('turnChanges.noVersions'))
-      requestDocumentHistory(changes.path)
-      return
-    }
-    requestDocumentHistory(changes.path, { before: checkpoints.before?.id ?? null, after: checkpoints.after.id })
-  })
+  const compare = () => run('compare', () => compareAgentChanges(changes, onOpen, t))
 
   const undo = () => run('undo', async () => {
     if (draft) {

@@ -3,14 +3,20 @@ import { useEffect, useRef } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
-  AgentLocalSource, AgentSession,
+  AgentId, AgentLocalSource, AgentSession, AgentStatus,
   AgentShellApprovalDecision, AgentShellApprovalRequest,
 } from '@/api/agent'
+import { notify } from '@/lib/notify'
 import { KitionLogoMark } from '@/components/KitionLogoMark'
 import { AgentAiComposer } from './AgentAiComposer'
 import { AgentChangedFilesCard, AgentConversation } from './AgentConversation'
 import { AgentPanelEmptyState } from './AgentPanelChrome'
 import { AgentCreditsBanner } from './AgentCreditsBanner'
+import { AgentComposerQueue } from './AgentComposerQueue'
+import { compareAgentChanges } from './AgentTurnChanges'
+import { agentTurnChanges } from '../lib/agentTurnChanges'
+import type { AgentQueuedMessage } from '../lib/agentMessageQueue'
+import type { AgentPastedText } from '../lib/agentComposerInput'
 import type { AgentCredits } from '../lib/agentCredits'
 import type { AgentSendFailure } from '../lib/agentTurnError'
 import type { KitionAccountStatus } from '@/features/account/hooks/useKitionAccount'
@@ -65,8 +71,33 @@ type AgentChatPanelProps = {
     decision: AgentShellApprovalDecision,
   ) => void
   onImportFiles?: (files: File[]) => Promise<string[]>
-  /** Who answers the session (`AgentPicker`), shown in the composer. */
-  agentPicker?: ReactNode
+  /** Kition Agent and the agents on this computer, for the composer's agent and model control. */
+  agents?: AgentStatus[]
+  /** Who answers the session. */
+  agentId?: AgentId
+  /** The conversation stays with its agent. */
+  agentLocked?: boolean
+  onAgentChange?: (id: AgentId) => void
+  onInstallAgent?: (agent: AgentStatus) => void
+  /** The documents open in the workspace's tabs (the @ menu's Open documents). */
+  openDocumentPaths?: string[]
+  /** Long texts pasted into the composer, sent after the typed message. */
+  pastedTexts?: AgentPastedText[]
+  onPasteText?: (text: string) => void
+  onRemovePastedText?: (id: string) => void
+  /** Messages typed while the agent works. */
+  queue?: AgentQueuedMessage[]
+  /** The queue waits for the person: the last turn was stopped or failed. */
+  queueHeld?: boolean
+  /** Queues the composer's message; `next` (⌘↩) puts it first. */
+  onQueue?: (options: { next: boolean }) => void
+  onEditQueued?: (id: string, text: string) => void
+  onRemoveQueued?: (id: string) => void
+  onSendQueued?: (id: string) => void
+  /** `/new` */
+  onNewChat?: () => void
+  /** `/history` */
+  onOpenHistory?: () => void
   /** The external agent answering the session; empty for Kition Agent, which uses the models. */
   externalAgentName?: string
   /** Answers an external agent's permission request. */
@@ -116,7 +147,23 @@ export function AgentChatPanel({
   onReviewModifiedArtifact,
   onShellApprovalDecision,
   onImportFiles,
-  agentPicker,
+  agents = [],
+  agentId = 'kition',
+  agentLocked = false,
+  onAgentChange,
+  onInstallAgent,
+  openDocumentPaths = [],
+  pastedTexts = [],
+  onPasteText,
+  onRemovePastedText,
+  queue = [],
+  queueHeld = false,
+  onQueue,
+  onEditQueued,
+  onRemoveQueued,
+  onSendQueued,
+  onNewChat,
+  onOpenHistory,
   externalAgentName = '',
   onAgentPermission,
   paneContext = 'document',
@@ -128,7 +175,9 @@ export function AgentChatPanel({
   const hostedAccountBlocked = Boolean(accountAction?.blocking)
   const hostedAccountCreditsEmpty = hostedAccountStatus === 'credits_empty'
   const canSend = !busy && !hostedAccountBusy && !hostedAccountCreditsEmpty
-  const composerCanSend = canSend && draft.trim().length > 0
+  const hasMessage = draft.trim().length > 0 || pastedTexts.length > 0
+  const composerCanSend = canSend && hasMessage
+  const canQueue = busy && hasMessage && Boolean(onQueue)
   // An external agent brings its own model and sign-in.
   const usesModels = !externalAgentName
   const modelConfigMissing = usesModels && needsModelConfig
@@ -164,9 +213,38 @@ export function AgentChatPanel({
     followLatestRef.current = distanceFromBottom <= 48
   }
 
+  const { t } = useTranslation('agent')
+  // ↑ in an empty composer brings back the last message sent.
+  const lastPrompt = pendingUserText
+    || [...view.turns].reverse().find((turn) => turn.source === 'user' && turn.userText)?.userText
+    || ''
+  // `/compare`: the latest changes the agent made, one document's.
+  const latestChanges = [...view.turns].reverse().map((turn) => agentTurnChanges(turn)).find((changes) => changes.length)?.[0]
+  const openChanges = onReviewModifiedArtifact || onOpenArtifact
+  const compareLatest = latestChanges ? () => {
+    compareAgentChanges(latestChanges, openChanges, t).catch((error: unknown) => {
+      notify.error(t('turnChanges.compareFailed'), { description: error instanceof Error ? error.message : String(error) })
+    })
+  } : undefined
+
   function handleKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
     const nativeEvent = event.nativeEvent as KeyboardEvent
+    // Enter that picks an input method's candidate never sends.
     if (nativeEvent.isComposing || nativeEvent.keyCode === 229) {
+      return
+    }
+    if (event.key === 'Escape') {
+      if (busy) {
+        event.preventDefault()
+        onStop()
+      }
+      return
+    }
+    if (event.key === 'ArrowUp' && !draft && !pastedTexts.length && lastPrompt) {
+      event.preventDefault()
+      onDraftChange(lastPrompt)
+      const textarea = event.currentTarget
+      window.requestAnimationFrame(() => textarea.setSelectionRange(lastPrompt.length, lastPrompt.length))
       return
     }
     if (event.key !== 'Enter') {
@@ -190,13 +268,17 @@ export function AgentChatPanel({
       return
     }
     event.preventDefault()
+    if (busy) {
+      // While the agent works: Enter queues, ⌘↩ (Ctrl+Enter) puts the message first.
+      if (canQueue) onQueue?.({ next: event.metaKey || event.ctrlKey })
+      return
+    }
     if (composerCanSend) {
       sendComposer()
     }
   }
 
   const isEmptyChat = !view.turns.length && !pendingUserText && !busy && !sendFailure
-  const { t } = useTranslation('agent')
 
   return (
     <div className={cn('agent-chat-panel', isEmptyChat && 'is-empty')}>
@@ -290,10 +372,35 @@ export function AgentChatPanel({
           view={view}
           onOpen={onReviewModifiedArtifact || onOpenArtifact}
         />
+        {onEditQueued && onRemoveQueued && onSendQueued ? (
+          <AgentComposerQueue
+            queue={queue}
+            busy={busy}
+            held={queueHeld}
+            onEdit={onEditQueued}
+            onRemove={onRemoveQueued}
+            onSendNow={onSendQueued}
+          />
+        ) : null}
         <AgentAiComposer
           busy={busy}
           canSend={composerCanSend}
+          canQueue={canQueue}
+          onQueue={() => onQueue?.({ next: false })}
           compact
+          openDocumentPaths={openDocumentPaths}
+          pastedTexts={pastedTexts}
+          onPasteText={onPasteText}
+          onRemovePastedText={onRemovePastedText}
+          agents={agents}
+          agentId={usesModels ? 'kition' : agentId}
+          agentLocked={agentLocked}
+          kitionCredits={usesModels && hostedAccountStatus ? hostedCredits?.balance : undefined}
+          onAgentChange={onAgentChange}
+          onInstallAgent={onInstallAgent}
+          onNewChat={onNewChat}
+          onOpenHistory={onOpenHistory}
+          onCompare={compareLatest}
           currentDocumentPath={currentDocumentPath}
           documentContextPaths={documentContextPaths}
           draft={draft}
@@ -302,8 +409,6 @@ export function AgentChatPanel({
           modelOptions={modelOptions}
           needsModelConfig={modelConfigMissing}
           hostedAccountStatus={usesModels ? hostedAccountStatus : undefined}
-          agentPicker={agentPicker}
-          showModelPicker={usesModels}
           selectedModelKey={selectedModelKey}
           onConfigureModel={onConfigureModel}
           onHostedAccountConnect={onHostedAccountConnect}

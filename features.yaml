@@ -982,3 +982,26 @@ features:
     cases:
       - kition.agent.turn-errors/error-card
     since: "2026-12-18"
+  - id: kition.agent.composer-queue
+    title: AI Chat's composer takes messages while the agent works (a queue to edit or remove, Esc stops), has four footer controls with "…" in a narrow panel, slash commands, a grouped @ menu, paste chips, ↑ recall, IME-safe Enter and per-chat drafts
+    dimension: [ai, function]
+    priority: P1
+    status: partial
+    paths:
+      - src/features/agent/components/AgentAiComposer.tsx
+      - src/features/agent/components/AgentChatPanel.tsx
+      - src/features/agent/components/AgentComposerQueue.tsx
+      - src/features/agent/components/AgentComposerMenus.tsx
+      - src/features/agent/components/AgentModelControl.tsx
+      - src/features/agent/components/AgentKitEditModeToggle.tsx
+      - src/features/agent/components/AgentComposerContext.tsx
+      - src/features/agent/lib/agentMessageQueue.ts
+      - src/features/agent/lib/agentSlashCommands.ts
+      - src/features/agent/lib/agentComposerInput.ts
+      - src/features/agent/lib/agentComposerStore.ts
+      - src/features/agent/hooks/useWorkspaceAgent.ts
+      - src/features/workspace/components/WorkspaceAgentPane.tsx
+    gap: "No agent runtime takes a message during a turn, so ⌘↩ puts the message first in the queue and it is sent when the turn ends. No context-usage ring: the runtime logs each model call's token counts but not the model's context window, so there is nothing to measure them against."
+    cases:
+      - kition.agent.composer-queue/type-while-running
+    since: "2026-12-18"

@@ -1,27 +1,32 @@
-import { GitBranchIcon as GitBranch } from '@kition/tessera/icons/react'
 import { useTranslation } from 'react-i18next'
+import { Segmented } from '@kition/tessera/ui'
 import { setAgentKitEditMode, useAgentKitEditMode } from '@/features/agent/lib/agentKitEditMode'
-import { cn } from '@/lib/cn'
+import type { AgentKitEditMode } from '@/api/agent'
 
-/** The composer's choice of how the agent edits kit documents: live, or as a draft to review. */
-export function AgentKitEditModeToggle({ disabled }: { disabled?: boolean }) {
+/** How the agent writes to kit documents, in words: Edit directly (live) or Draft first (a draft to review). */
+export function AgentKitEditModeToggle({ disabled, fill = false }: { disabled?: boolean; fill?: boolean }) {
   const { t } = useTranslation('agent')
   const mode = useAgentKitEditMode()
-  const draft = mode === 'draft'
-  const hint = draft ? t('kitEditMode.draftHint') : t('kitEditMode.liveHint')
   return (
-    <button
-      type="button"
-      className={cn('agent-ai-kit-edit-mode', draft && 'is-draft')}
-      aria-pressed={draft}
-      aria-label={`${t('kitEditMode.label')}: ${draft ? t('kitEditMode.draft') : t('kitEditMode.live')}`}
-      title={hint}
-      disabled={disabled}
-      onClick={() => setAgentKitEditMode(draft ? 'live' : 'draft')}
+    <span
+      className="agent-ai-kit-edit-mode"
+      title={mode === 'draft' ? t('kitEditMode.draftHint') : t('kitEditMode.liveHint')}
       data-testid="agent-kit-edit-mode"
+      data-mode={mode}
     >
-      <GitBranch className="size-3.5" aria-hidden="true" />
-      {draft ? t('kitEditMode.draft') : t('kitEditMode.live')}
-    </button>
+      <Segmented<AgentKitEditMode>
+        label={t('kitEditMode.label')}
+        value={mode}
+        segments={[
+          { value: 'live', label: t('kitEditMode.live') },
+          { value: 'draft', label: t('kitEditMode.draft') },
+        ]}
+        disabled={disabled}
+        onChange={setAgentKitEditMode}
+        size="2xs"
+        fill={fill}
+        testId="agent-kit-edit-mode"
+      />
+    </span>
   )
 }

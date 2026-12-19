@@ -1,18 +1,34 @@
-import { ArrowUpIcon as ArrowUp, CheckIcon as Check, FileTextIcon as FileText, FolderIcon as Folder, XIcon as X } from '@kition/tessera/icons/react'
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import {
+  ArrowUpIcon as ArrowUp, CheckIcon as Check, FolderIcon as Folder, ListPlusIcon as ListPlus,
+  SquareIcon as Square,
+} from '@kition/tessera/icons/react'
+import type { ClipboardEvent as ReactClipboardEvent, KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/cn'
-import { Textarea } from '@kition/tessera/ui'
-import type { AgentLocalSource } from '@/api/agent'
+import {
+  SuggestionList, Textarea,
+  type ListRow, type SuggestionListHandle,
+} from '@kition/tessera/ui'
+import type { AgentId, AgentLocalSource, AgentStatus } from '@/api/agent'
 import { AgentContextAddMenu } from '@/features/agent/components/AgentContextAddMenu'
 import { AgentComposerContext } from '@/features/agent/components/AgentComposerContext'
-import { AgentModelPicker } from '@/features/agent/components/AgentModelPicker'
+import { AgentModelControl } from '@/features/agent/components/AgentModelControl'
 import { AgentKitEditModeToggle } from '@/features/agent/components/AgentKitEditModeToggle'
+import { AgentComposerHelp, AgentComposerOverflow, AgentSlashMenu, useNarrowComposer } from '@/features/agent/components/AgentComposerMenus'
+import { agentDocumentIcon } from '@/features/agent/components/agentDocumentIcon'
 import type { KitionAccountStatus } from '@/features/account/hooks/useKitionAccount'
 import { hostedAccountAction } from '@/features/agent/lib/hostedAccountAction'
 import type { AgentModelOption } from '@/features/agent/lib/agentConfig'
+import { setAgentKitEditMode, useAgentKitEditMode } from '@/features/agent/lib/agentKitEditMode'
+import { readRecentAgentMentions, rememberRecentAgentMention } from '@/features/agent/lib/agentComposerStore'
+import {
+  AGENT_PASTED_TEXT_LIMIT, groupAgentMentions, type AgentMentionGroup, type AgentPastedText,
+} from '@/features/agent/lib/agentComposerInput'
+import {
+  findAgentSlashQuery, matchAgentSlashCommands, type AgentSlashCommandId,
+} from '@/features/agent/lib/agentSlashCommands'
 import {
   findAgentMentionQuery,
   resolveAgentMentionDocumentPath,
@@ -21,24 +37,42 @@ import {
   type AgentMentionableDocument,
 } from '@/features/agent/lib/documentMentions'
 
+const MENTION_GROUPS: readonly AgentMentionGroup[] = ['current', 'open', 'recent', 'workspace']
+
 type AgentAiComposerProps = {
   busy: boolean
   canSend: boolean
+  /** The agent works and the composer has a message to queue. */
+  canQueue?: boolean
   compact?: boolean
   currentDocumentPath?: string
   documentContextPaths?: string[]
+  /** The documents open in the workspace's tabs (the @ menu's Open documents). */
+  openDocumentPaths?: string[]
   draft: string
+  pastedTexts?: AgentPastedText[]
   localSources?: AgentLocalSource[]
   mentionableDocuments: AgentMentionableDocument[]
   modelOptions: AgentModelOption[]
   needsModelConfig: boolean
   hostedAccountStatus?: KitionAccountStatus
   selectedModelKey: string
+  /** Kition Agent and the agents on this computer. */
+  agents?: AgentStatus[]
+  agentId?: AgentId
+  /** The conversation stays with its agent. */
+  agentLocked?: boolean
+  /** The Kition credits left, while Kition Agent answers on a Kition Cloud model. */
+  kitionCredits?: number
+  onAgentChange?: (id: AgentId) => void
+  onInstallAgent?: (agent: AgentStatus) => void
   onConfigureModel: () => void
   onHostedAccountConnect?: () => void
   onHostedAccountCancel?: () => void
   onHostedAccountBilling?: () => void
   onDraftChange: (value: string) => void
+  onPasteText?: (text: string) => void
+  onRemovePastedText?: (id: string) => void
   onAddLocalSource?: () => void
   onImportFiles?: (files: File[]) => Promise<string[]>
   onOpenPath?: (path: string) => void
@@ -48,31 +82,45 @@ type AgentAiComposerProps = {
   onKeyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void
   onModelChange: (value: string) => void
   onSend: () => void
+  onQueue?: () => void
   onStop: () => void
-  /** Who answers the session, before the model picker. */
-  agentPicker?: ReactNode
-  /** False while an external agent answers: it brings its own model. */
-  showModelPicker?: boolean
+  /** `/new`: a new chat. */
+  onNewChat?: () => void
+  /** `/history`: the chat history. */
+  onOpenHistory?: () => void
+  /** `/compare`: compares the latest changes the agent made; absent while there are none. */
+  onCompare?: () => void
 }
 
 export function AgentAiComposer({
   busy,
   canSend,
+  canQueue = false,
   compact = false,
   currentDocumentPath = '',
   documentContextPaths = [],
+  openDocumentPaths = [],
   draft,
+  pastedTexts = [],
   localSources = [],
   mentionableDocuments,
   modelOptions,
   needsModelConfig,
   hostedAccountStatus,
   selectedModelKey,
+  agents = [],
+  agentId = 'kition',
+  agentLocked = false,
+  kitionCredits,
+  onAgentChange,
+  onInstallAgent,
   onConfigureModel,
   onHostedAccountConnect,
   onHostedAccountCancel,
   onHostedAccountBilling,
   onDraftChange,
+  onPasteText,
+  onRemovePastedText,
   onAddLocalSource,
   onImportFiles,
   onOpenPath,
@@ -81,20 +129,36 @@ export function AgentAiComposer({
   onRemoveLocalSource,
   onKeyDown,
   onModelChange,
-  agentPicker,
-  showModelPicker = true,
   onSend,
+  onQueue,
   onStop,
+  onNewChat,
+  onOpenHistory,
+  onCompare,
 }: AgentAiComposerProps) {
   const { t } = useTranslation('agent')
+  const external = agentId !== 'kition'
   // With the credits used up, the banner above the composer offers the top-up.
   const accountAction = hostedAccountStatus === 'credits_empty' ? null : hostedAccountAction(hostedAccountStatus)
-  const [highlightedMentionIndex, setHighlightedMentionIndex] = useState(0)
+  // An agent on this computer edits documents live only.
+  const writeModeShown = !external
+  const editMode = useAgentKitEditMode()
+  const [rootElement, setRootElement] = useState<HTMLDivElement | null>(null)
+  const narrow = useNarrowComposer(rootElement)
+  const [overflowOpen, setOverflowOpen] = useState(false)
+  const [modelMenuOpen, setModelMenuOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const [mentionMenuDismissed, setMentionMenuDismissed] = useState(false)
+  const [slashMenuDismissed, setSlashMenuDismissed] = useState(false)
+  const [activeSlash, setActiveSlash] = useState<string>('')
+  // Where the caret is, as the person last moved it; the draft's end until then.
+  const [caret, setCaret] = useState<number | null>(null)
+  const [imageLabels, setImageLabels] = useState<Record<string, string>>({})
+  const [recentPaths] = useState(() => new Set(readRecentAgentMentions()))
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)
-  const mentionMenuRef = useRef<HTMLDivElement | null>(null)
+  const mentionListRef = useRef<SuggestionListHandle | null>(null)
   const visibleDraft = stripAgentDocumentMentions(draft)
-  const hasContext = documentContextPaths.length > 0 || localSources.length > 0
+  const hasContext = documentContextPaths.length > 0 || localSources.length > 0 || pastedTexts.length > 0
   useEffect(() => {
     const textarea = textareaRef.current
     if (!textarea) return
@@ -118,6 +182,7 @@ export function AgentAiComposer({
     return {
       path,
       kind: documentsByPath.get(resolvedPath)?.kind,
+      label: imageLabels[path],
       current: Boolean(
         resolvedCurrentDocumentPath && resolvedPath === resolvedCurrentDocumentPath,
       ),
@@ -140,9 +205,24 @@ export function AgentAiComposer({
     }
   }, [])
 
-  const mentionQuery = findAgentMentionQuery(
+  // Slash commands: the whole message is `/` and a command's first letters.
+  const slashQuery = findAgentSlashQuery(visibleDraft)
+  const slashCommands = slashQuery === null
+    ? []
+    : matchAgentSlashCommands(slashQuery, { draftMode: writeModeShown, models: !external })
+  const slashMenuOpen = slashQuery !== null && !slashMenuDismissed && slashCommands.length > 0
+  const highlightedSlash = slashCommands.includes(activeSlash as AgentSlashCommandId)
+    ? activeSlash as AgentSlashCommandId
+    : slashCommands[0]
+
+  useEffect(() => {
+    setSlashMenuDismissed(false)
+    setActiveSlash('')
+  }, [slashQuery])
+
+  const mentionQuery = slashMenuOpen ? null : findAgentMentionQuery(
     visibleDraft,
-    textareaRef.current?.selectionStart ?? visibleDraft.length,
+    caret === null ? visibleDraft.length : Math.min(caret, visibleDraft.length),
   )
   const matchingMentions = useMemo(
     () => mentionQuery
@@ -155,38 +235,67 @@ export function AgentAiComposer({
       : [],
     [currentDocumentPath, documentContextPaths, mentionQuery?.query, mentionableDocuments],
   )
-  const visibleMentions = matchingMentions.slice(
-    0,
-    mentionQuery?.query.trim() ? 50 : 16,
-  )
-  const selectableMentions = visibleMentions.filter(
-    (document) => !attachedDocumentPaths.has(document.path),
-  )
-  const highlightedMention = selectableMentions[highlightedMentionIndex]
   const mentionMenuOpen = Boolean(mentionQuery && !mentionMenuDismissed)
+  const mentionRows = useMemo<ListRow[]>(() => {
+    if (!mentionMenuOpen) return []
+    const visible = matchingMentions.slice(0, mentionQuery?.query.trim() ? 50 : 16)
+    const openPaths = new Set(openDocumentPaths.map((path) => resolveAgentMentionDocumentPath(mentionableDocuments, path)))
+    return groupAgentMentions({
+      documents: visible,
+      currentPath: resolvedCurrentDocumentPath,
+      openPaths,
+      recentPaths,
+    }).map(({ document, group }) => {
+      const attached = attachedDocumentPaths.has(document.path)
+      const current = document.path === resolvedCurrentDocumentPath
+      return {
+        key: document.path,
+        label: document.title,
+        text: document.title,
+        description: document.path,
+        icon: document.kind === 'folder' ? Folder : agentDocumentIcon(document.path),
+        group,
+        disabled: attached,
+        className: cn('agent-mention-menu__item', attached && 'is-attached'),
+        data: { 'mention-path': document.path },
+        trailing: current || attached ? (
+          <>
+            {current ? <small className="agent-mention-menu__badge">{t('analysisWorkspace.current')}</small> : null}
+            {attached ? (
+              <span className="agent-mention-menu__attached">
+                <Check className="size-3" aria-hidden="true" />
+                {t('mentions.attached')}
+              </span>
+            ) : null}
+          </>
+        ) : undefined,
+      }
+    })
+    // attachedDocumentPaths is derived from documentContextPaths.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [documentContextPaths, matchingMentions, mentionMenuOpen, mentionQuery?.query, mentionableDocuments, openDocumentPaths, recentPaths, resolvedCurrentDocumentPath, t])
+  const mentionGroups = useMemo(() => MENTION_GROUPS
+    .filter((group) => mentionRows.some((row) => row.group === group))
+    .map((group) => ({ key: group, label: t(`mentions.groups.${group}`) })), [mentionRows, t])
 
   useEffect(() => {
-    setHighlightedMentionIndex(0)
     setMentionMenuDismissed(false)
   }, [mentionQuery?.query])
 
-  useEffect(() => {
-    if (!highlightedMention) return
-    const highlightedElement = Array.from(
-      mentionMenuRef.current?.querySelectorAll<HTMLElement>('[data-mention-path]') || [],
-    ).find((element) => element.dataset.mentionPath === highlightedMention.path)
-    highlightedElement?.scrollIntoView?.({ block: 'nearest' })
-  }, [highlightedMention])
-
-  function updateVisibleDraft(nextVisibleDraft: string) {
-    onDraftChange(nextVisibleDraft)
+  function focusTextarea(caret?: number) {
+    window.requestAnimationFrame(() => {
+      const textarea = textareaRef.current
+      if (!textarea) return
+      textarea.focus()
+      if (caret !== undefined) textarea.setSelectionRange(caret, caret)
+    })
   }
 
-  function selectMention(document: AgentMentionableDocument) {
+  function selectMention(path: string) {
     if (!mentionQuery) {
       return
     }
-    if (attachedDocumentPaths.has(document.path)) {
+    if (attachedDocumentPaths.has(path)) {
       return
     }
     const head = visibleDraft.slice(0, mentionQuery.start)
@@ -196,14 +305,37 @@ export function AgentAiComposer({
       : rawTail
     const nextVisibleDraft = `${head}${tail}`
     onDraftChange(nextVisibleDraft)
-    onAddDocumentContext?.(document.path)
-    window.requestAnimationFrame(() => {
-      textareaRef.current?.focus()
-      textareaRef.current?.setSelectionRange(head.length, head.length)
-    })
+    onAddDocumentContext?.(path)
+    rememberRecentAgentMention(path)
+    focusTextarea(head.length)
   }
 
-  async function handleImportedFiles(files: File[]) {
+  function runSlashCommand(id: AgentSlashCommandId) {
+    onDraftChange('')
+    switch (id) {
+      case 'new':
+        onNewChat?.()
+        return
+      case 'history':
+        onOpenHistory?.()
+        return
+      case 'model':
+        setModelMenuOpen(true)
+        return
+      case 'draft':
+        setAgentKitEditMode(editMode === 'draft' ? 'live' : 'draft')
+        focusTextarea()
+        return
+      case 'compare':
+        onCompare?.()
+        return
+      case 'help':
+        setHelpOpen(true)
+        focusTextarea()
+    }
+  }
+
+  async function handleImportedFiles(files: File[], options: { pastedImages?: boolean } = {}) {
     if (!onImportFiles || !files.length) {
       return
     }
@@ -211,33 +343,113 @@ export function AgentAiComposer({
     if (!importedPaths.length) {
       return
     }
-    onDraftChange(visibleDraft)
+    if (options.pastedImages) {
+      setImageLabels((current) => {
+        const next = { ...current }
+        let number = Object.keys(current).length
+        for (const path of importedPaths) {
+          if (next[path]) continue
+          number += 1
+          next[path] = t('composer.imageLabel', { number })
+        }
+        return next
+      })
+    }
     importedPaths.forEach((path) => onAddDocumentContext?.(path))
-    window.requestAnimationFrame(() => {
-      textareaRef.current?.focus()
-    })
+    focusTextarea()
+  }
+
+  function handlePaste(event: ReactClipboardEvent<HTMLTextAreaElement>) {
+    const files = Array.from(event.clipboardData?.files || [])
+    if (files.length) {
+      if (!onImportFiles) return
+      event.preventDefault()
+      void handleImportedFiles(files, { pastedImages: files.every((file) => file.type.startsWith('image/')) })
+      return
+    }
+    const text = event.clipboardData?.getData('text/plain') || ''
+    if (onPasteText && text.length > AGENT_PASTED_TEXT_LIMIT) {
+      event.preventDefault()
+      onPasteText(text)
+    }
   }
 
   function requestDocumentReference() {
     const spacer = visibleDraft && !/\s$/.test(visibleDraft) ? ' ' : ''
     const nextVisibleDraft = `${visibleDraft}${spacer}@`
-    updateVisibleDraft(nextVisibleDraft)
-    window.requestAnimationFrame(() => {
-      const textarea = textareaRef.current
-      if (!textarea) {
-        return
-      }
-      textarea.focus()
-      textarea.setSelectionRange(nextVisibleDraft.length, nextVisibleDraft.length)
-    })
+    onDraftChange(nextVisibleDraft)
+    focusTextarea(nextVisibleDraft.length)
   }
 
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
+    const nativeEvent = event.nativeEvent as KeyboardEvent
+    // Keys that pick a candidate of an input method are the input method's.
+    if (nativeEvent.isComposing || nativeEvent.keyCode === 229) {
+      return
+    }
+    if (slashMenuOpen && highlightedSlash) {
+      const index = slashCommands.indexOf(highlightedSlash)
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        setActiveSlash(slashCommands[(index + step + slashCommands.length) % slashCommands.length])
+        return
+      }
+      if ((event.key === 'Enter' && !event.shiftKey) || event.key === 'Tab') {
+        event.preventDefault()
+        runSlashCommand(highlightedSlash)
+        return
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        setSlashMenuDismissed(true)
+        return
+      }
+    }
+    if (mentionMenuOpen && mentionListRef.current?.handleKey(event)) {
+      return
+    }
+    if (helpOpen && event.key === 'Escape') {
+      event.preventDefault()
+      setHelpOpen(false)
+      return
+    }
+    onKeyDown(event)
+  }
+
+  const showWriteModeInline = writeModeShown && !narrow
+  const showAccountInline = Boolean(accountAction) && !narrow
+  const overflowShown = narrow && (writeModeShown || Boolean(accountAction))
+  const runAccountAction = accountAction?.run === 'billing'
+    ? onHostedAccountBilling
+    : accountAction?.run === 'cancel'
+      ? onHostedAccountCancel
+      : onHostedAccountConnect
+  const accountButton = accountAction ? (
+    <button
+      type="button"
+      className="agent-ai-configure"
+      onClick={() => {
+        setOverflowOpen(false)
+        runAccountAction?.()
+      }}
+      disabled={accountAction.disabled}
+      data-testid="agent-composer-kition-account"
+    >
+      {t(`emptyState.kitionAccount.${accountAction.label}`)}
+    </button>
+  ) : null
+
   return (
-    <div className={cn('agent-ai-composer', compact && 'is-compact', hasContext && 'has-context')}>
+    <div
+      ref={setRootElement}
+      className={cn('agent-ai-composer', compact && 'is-compact', hasContext && 'has-context', narrow && 'is-narrow')}
+      data-narrow={narrow || undefined}
+    >
       <AgentComposerContext
         documents={contextDocuments}
         sources={localSources}
-        disabled={busy}
+        pasted={pastedTexts}
         onOpenPath={onOpenPath}
         onRemoveDocument={(path) => {
           onRemoveDocumentContext?.(path)
@@ -247,12 +459,20 @@ export function AgentAiComposer({
           onRemoveLocalSource(id)
           textareaRef.current?.focus()
         } : undefined}
+        onRemovePasted={onRemovePastedText ? (id) => {
+          onRemovePastedText(id)
+          textareaRef.current?.focus()
+        } : undefined}
       />
       <Textarea
         className="agent-ai-draft"
         ref={textareaRef}
         value={visibleDraft}
-        onChange={(event) => updateVisibleDraft(event.target.value)}
+        onChange={(event) => {
+          setCaret(event.target.selectionStart)
+          onDraftChange(event.target.value)
+        }}
+        onSelect={(event) => setCaret(event.currentTarget.selectionStart)}
         onDragOver={onImportFiles ? (event) => {
           if (event.dataTransfer?.types?.includes('Files')) {
             event.preventDefault()
@@ -267,180 +487,115 @@ export function AgentAiComposer({
           event.preventDefault()
           void handleImportedFiles(files)
         } : undefined}
-        onPaste={onImportFiles ? (event) => {
-          const files = Array.from(event.clipboardData?.files || [])
-          if (!files.length) {
-            return
-          }
-          event.preventDefault()
-          void handleImportedFiles(files)
-        } : undefined}
-        onKeyDown={(event) => {
-          if (mentionMenuOpen) {
-            if (event.key === 'ArrowDown') {
-              event.preventDefault()
-              setHighlightedMentionIndex((current) =>
-                Math.min(Math.max(0, selectableMentions.length - 1), current + 1),
-              )
-              return
-            }
-            if (event.key === 'ArrowUp') {
-              event.preventDefault()
-              setHighlightedMentionIndex((current) => Math.max(0, current - 1))
-              return
-            }
-            if (event.key === 'Enter' && !event.shiftKey) {
-              const selectedMention = highlightedMention || selectableMentions[0]
-              if (selectedMention) {
-                event.preventDefault()
-                selectMention(selectedMention)
-                return
-              }
-            }
-            if (event.key === 'Escape') {
-              event.preventDefault()
-              setMentionMenuDismissed(true)
-              return
-            }
-          }
-          onKeyDown(event)
-        }}
-        placeholder="Plan, write, or ask anything…"
-        disabled={busy}
+        onPaste={handlePaste}
+        onKeyDown={handleKeyDown}
+        placeholder={t('composer.placeholder')}
+        aria-label={t('composer.label')}
+        data-testid="agent-composer-input"
       />
+      {slashMenuOpen && highlightedSlash ? (
+        <AgentSlashMenu
+          commands={slashCommands}
+          active={highlightedSlash}
+          editMode={editMode}
+          canCompare={Boolean(onCompare)}
+          onActiveChange={setActiveSlash}
+          onRun={runSlashCommand}
+        />
+      ) : null}
       {mentionMenuOpen ? (
         <div
-          className="agent-mention-menu max-h-[22rem] overflow-y-auto"
-          ref={mentionMenuRef}
-          role="listbox"
-          style={{
-            overscrollBehavior: 'contain',
-            scrollbarColor: 'hsl(var(--muted-foreground) / 0.28) transparent',
-            scrollbarWidth: 'thin',
+          className="agent-mention-menu"
+          data-testid="agent-mention-menu"
+          // A press picks the document at once, before the message box could lose the caret.
+          onMouseDown={(event) => {
+            const row = (event.target as HTMLElement).closest<HTMLElement>('[data-mention-path]')
+            if (!row || row.getAttribute('aria-disabled') === 'true') return
+            event.preventDefault()
+            selectMention(row.dataset.mentionPath || '')
           }}
         >
-          <div className="agent-mention-menu__header sticky top-0 z-[1] border-b bg-card/95 px-4 py-2 text-[11px] text-muted-foreground backdrop-blur">
+          <div className="agent-mention-menu__header">
             {mentionQuery?.query.trim()
               ? t('mentions.resultCount', { count: matchingMentions.length })
               : t('mentions.searchHint')}
           </div>
-          {visibleMentions.length ? visibleMentions.map((document) => {
-            const attached = attachedDocumentPaths.has(document.path)
-            const current = document.path === resolvedCurrentDocumentPath
-            const active = highlightedMention?.path === document.path
-            const content = (
-              <>
-                {document.kind === 'folder' ? (
-                  <Folder className="agent-mention-menu__icon size-4 shrink-0" />
-                ) : (
-                  <FileText className="agent-mention-menu__icon size-4 shrink-0" />
-                )}
-                <span className="agent-mention-menu__text">
-                  <strong>{document.title}</strong>
-                  <span>{document.path}</span>
-                </span>
-                {current ? (
-                  <small className="shrink-0 rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-medium text-accent-foreground">
-                    {t('analysisWorkspace.current')}
-                  </small>
-                ) : null}
-                {attached ? (
-                  <span className="agent-mention-menu__attached inline-flex shrink-0 items-center gap-1 text-[10px] font-medium text-muted-foreground">
-                    <Check className="size-3" aria-hidden="true" />
-                    {t('mentions.attached')}
-                  </span>
-                ) : null}
-              </>
-            )
-            return attached ? (
-              <div
-                key={document.path}
-                className="agent-mention-menu__item is-attached cursor-default bg-muted/25"
-                data-mention-path={document.path}
-                role="option"
-                aria-disabled="true"
-              >
-                {content}
-              </div>
-            ) : (
-              <button
-                key={document.path}
-                type="button"
-                className={cn('agent-mention-menu__item', active && 'is-active')}
-                data-mention-path={document.path}
-                role="option"
-                aria-selected={active}
-                onMouseDown={(event) => {
-                  event.preventDefault()
-                  selectMention(document)
-                }}
-              >
-                {content}
-              </button>
-            )
-          }) : (
-            <div className="agent-mention-menu__empty px-4 py-6 text-center text-xs text-muted-foreground">
-              {t('mentions.noMatches')}
-            </div>
-          )}
+          <SuggestionList
+            rows={mentionRows}
+            groups={mentionGroups}
+            label={t('mentions.label')}
+            handle={mentionListRef}
+            resetKey={mentionQuery?.query}
+            onActivate={(path) => selectMention(path)}
+            onClose={() => setMentionMenuDismissed(true)}
+            maxHeight="18rem"
+            className="agent-mention-menu__list"
+            testId="agent-mention-list"
+            empty={<div className="agent-mention-menu__empty">{t('mentions.noMatches')}</div>}
+          />
         </div>
       ) : null}
+      {helpOpen ? <AgentComposerHelp onClose={() => setHelpOpen(false)} /> : null}
       <div className="agent-ai-footer">
         <AgentContextAddMenu
-          disabled={busy}
           currentDocumentTitle={currentDocument?.title}
           currentDocumentAttached={Boolean(
             resolvedCurrentDocumentPath && attachedDocumentPaths.has(resolvedCurrentDocumentPath),
           )}
           localSourceCount={localSources.length}
           onAddCurrentDocument={currentDocument && onAddDocumentContext
-            ? () => onAddDocumentContext(currentDocument.path)
+            ? () => {
+                onAddDocumentContext(currentDocument.path)
+                rememberRecentAgentMention(currentDocument.path)
+              }
             : undefined}
           onAddLocalSource={onAddLocalSource}
           onRequestDocumentReference={requestDocumentReference}
         />
-        <AgentKitEditModeToggle disabled={busy} />
-        {agentPicker}
-        {/* With no model set up, Configure stands in for the picker: it would only read "No model". */}
-        {showModelPicker && !needsModelConfig ? (
-          <AgentModelPicker
-            className="agent-ai-model-picker"
-            variant="compact"
-            menuPlacement="top"
-            value={selectedModelKey}
-            options={modelOptions}
-            onChange={onModelChange}
-            disabled={busy || !modelOptions.length}
-          />
+        {showWriteModeInline ? <AgentKitEditModeToggle /> : null}
+        <AgentModelControl
+          agents={agents}
+          agentId={agentId}
+          locked={agentLocked}
+          disabled={busy}
+          modelOptions={modelOptions}
+          selectedModelKey={selectedModelKey}
+          needsModelConfig={needsModelConfig}
+          kitionCredits={kitionCredits}
+          open={modelMenuOpen}
+          onOpenChange={setModelMenuOpen}
+          onAgentChange={onAgentChange}
+          onInstallAgent={onInstallAgent}
+          onModelChange={onModelChange}
+          onConfigureModel={onConfigureModel}
+        />
+        {showAccountInline ? accountButton : null}
+        {overflowShown ? (
+          <AgentComposerOverflow writeMode={writeModeShown} open={overflowOpen} onOpenChange={setOverflowOpen}>
+            {accountButton}
+          </AgentComposerOverflow>
         ) : null}
-        {needsModelConfig ? (
-          <button type="button" className="agent-ai-configure" onClick={onConfigureModel}>
-            Configure
-          </button>
-        ) : accountAction ? (
+        {busy && canQueue && onQueue ? (
           <button
             type="button"
-            className="agent-ai-configure"
-            onClick={accountAction.run === 'billing'
-              ? onHostedAccountBilling
-              : accountAction.run === 'cancel'
-                ? onHostedAccountCancel
-                : onHostedAccountConnect}
-            disabled={accountAction.disabled}
-            data-testid="agent-composer-kition-account"
+            className="agent-ai-queue"
+            aria-label={t('composer.queue')}
+            title={`${t('composer.queue')} (${t('composer.help.keys.enter')})`}
+            onClick={onQueue}
+            data-testid="agent-composer-queue"
           >
-            {t(`emptyState.kitionAccount.${accountAction.label}`)}
+            <ListPlus className="size-4" aria-hidden="true" />
           </button>
         ) : null}
         <button
           type="button"
-          className="agent-ai-send"
-          aria-label={busy ? 'Stop' : 'Send'}
-          title={busy ? 'Stop' : 'Send'}
+          className={cn('agent-ai-send', busy && 'is-stop')}
+          aria-label={busy ? t('composer.stop') : t('composer.send')}
+          title={busy ? `${t('composer.stop')} (${t('composer.help.keys.escape')})` : t('composer.send')}
           onClick={busy ? onStop : onSend}
           disabled={busy ? false : (!canSend || needsModelConfig)}
         >
-          {busy ? <X className="size-4" /> : <ArrowUp className="size-4" />}
+          {busy ? <Square className="size-3.5 fill-current" aria-hidden="true" /> : <ArrowUp className="size-4" aria-hidden="true" />}
         </button>
       </div>
     </div>

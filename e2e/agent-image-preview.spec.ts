@@ -30,7 +30,7 @@ for (const source of ['workspace path', 'runtime URL'] as const) {
       if (source === 'workspace path') turn.deliver('call_image', { path: imagePath, description: 'Edited poster' })
       turn.reply(`The edited image is saved at: \`${imagePath}\``)
     })
-    const composer = page.getByPlaceholder('Plan, write, or ask anything…')
+    const composer = page.getByPlaceholder('Ask anything, @ to reference a document, / for commands')
     await composer.fill('Edit this poster and save the image')
     await composer.press('Enter')
     const thumbnail = page.locator('.agent-tool-image-thumb')

@@ -1,6 +1,7 @@
 import { lazy, Suspense, type ComponentProps } from 'react'
 
 import type { getKitionAccountLinks, useKitionAccount } from '@/features/account/public'
+import type { AgentStatus } from '@/api/agent'
 import {
   AgentPicker, agentCreditsOf, emptyAgentSessionView, isTerminalAgent, sessionAgentId,
   type useWorkspaceAgent,
@@ -35,6 +36,12 @@ export type WorkspaceAgentPaneProps = {
   onReviewModifiedArtifact: (path: string) => void
   /** Imports dropped files as attachments and resolves to their workspace paths. */
   onImportFiles: (files: File[], target: 'attachments') => Promise<string[]>
+  /** The documents open in the workspace's tabs, for the composer's @ menu. */
+  openDocumentPaths?: string[]
+  /** The composer's `/new`. */
+  onNewChat?: () => void
+  /** The composer's `/history`. */
+  onOpenHistory?: () => void
 }
 
 /** The view of a session whose log has not been read yet. */
@@ -61,19 +68,24 @@ export function WorkspaceAgentPane({
   onOpenDocument,
   onReviewModifiedArtifact,
   onImportFiles,
+  openDocumentPaths,
+  onNewChat,
+  onOpenHistory,
 }: WorkspaceAgentPaneProps) {
   const agentId = sessionAgentId(session)
   const external = agentId === 'kition' ? null : agent.agents.find((item) => item.id === agentId)
   // Kition credits matter only while Kition Agent answers on a Kition Cloud model.
   const hosted = agent.selectedAgentModel?.providerKind === 'kition_console'
   const credits = hosted ? agentCreditsOf(kitionAccount.state.session) : null
+  const installAgent = (item: AgentStatus) => { if (item.install_url) void openExternalURL(item.install_url) }
+  // The terminal's bar offers the agents; the chat's composer has its own agent and model control.
   const picker = session && agent.agents.length > 1 ? (
     <AgentPicker
       agents={agent.agents}
       value={agentId}
       locked={agent.isAgentLocked(session.id)}
       disabled={agent.agentBusySessions.has(session.id)}
-      onInstall={(item) => { if (item.install_url) void openExternalURL(item.install_url) }}
+      onInstall={installAgent}
       onChange={(id) => void agent.switchAgent(session.id, id)}
       kitionCredits={credits?.balance}
     />
@@ -128,7 +140,23 @@ export function WorkspaceAgentPane({
       onImportFiles: isDesktopRuntime() ? (files) => onImportFiles(files, 'attachments') : undefined,
       externalAgentName: external ? external.name : agentId === 'kition' ? '' : agentId,
       onAgentPermission: (callId: string, optionId: string) => agent.answerAgentPermission(session.id, callId, optionId),
-      agentPicker: picker,
+      agents: agent.agents,
+      agentId,
+      agentLocked: agent.isAgentLocked(session.id),
+      onAgentChange: (id) => void agent.switchAgent(session.id, id),
+      onInstallAgent: installAgent,
+      openDocumentPaths,
+      pastedTexts: agent.agentPastedTexts[session.id],
+      onPasteText: (text: string) => agent.addAgentPastedText(session.id, text),
+      onRemovePastedText: (id: string) => agent.removeAgentPastedText(session.id, id),
+      queue: agent.agentQueues[session.id],
+      queueHeld: agent.agentQueueHeld.has(session.id),
+      onQueue: ({ next }) => agent.queueAgentDraft(session.id, { next }),
+      onEditQueued: (id: string, text: string) => agent.editQueuedAgentDraft(session.id, id, text),
+      onRemoveQueued: (id: string) => agent.removeQueuedAgentDraft(session.id, id),
+      onSendQueued: (id: string) => agent.sendQueuedAgentDraft(session.id, id),
+      onNewChat,
+      onOpenHistory,
       // Same mapping as the Agent's system prompt so the empty-state copy
       // matches the pane the user is looking at before the first message.
       paneContext: deriveAgentPaneContext(activeWorkspaceTab),

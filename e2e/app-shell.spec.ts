@@ -527,7 +527,7 @@ test.describe('app shell navigation', () => {
     await page.getByRole('button', { name: 'New chat' }).click()
     await expect(page.getByRole('tab', { name: 'New chat', selected: true }))
       .toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
-    await expect(page.getByPlaceholder('Plan, write, or ask anything…')).toBeVisible()
+    await expect(page.getByPlaceholder('Ask anything, @ to reference a document, / for commands')).toBeVisible()
   })
 
   test('keeps document workspace flush at narrow desktop widths', async ({ page }) => {
@@ -627,7 +627,7 @@ test.describe('app shell navigation', () => {
 
     await expect(page.getByRole('tab', { name: 'New chat', selected: true }))
       .toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
-    await expect(page.getByPlaceholder('Plan, write, or ask anything…')).toBeVisible()
+    await expect(page.getByPlaceholder('Ask anything, @ to reference a document, / for commands')).toBeVisible()
     const defaultDocumentChip = page.getByTestId('agent-composer-context')
     await expect(defaultDocumentChip).toHaveCount(1)
     await expect(defaultDocumentChip).not.toContainText('Current ·')
@@ -645,7 +645,7 @@ test.describe('app shell navigation', () => {
     await expect(page.getByRole('tab', { name: 'New chat', selected: true }))
       .toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
 
-    const composer = page.getByPlaceholder('Plan, write, or ask anything…')
+    const composer = page.getByPlaceholder('Ask anything, @ to reference a document, / for commands')
     await composer.fill('First line')
     await composer.press('Shift+Enter')
     await composer.type('Second line')
@@ -674,7 +674,7 @@ test.describe('app shell navigation', () => {
     await page.locator('.workspace-agent-tab-close').click()
 
     await expectAgentLauncher(page)
-    await expect(page.getByPlaceholder('Plan, write, or ask anything…')).toHaveCount(0)
+    await expect(page.getByPlaceholder('Ask anything, @ to reference a document, / for commands')).toHaveCount(0)
     expect(deletedSessionUrls).toEqual([])
 
     await openAgentPane(page)
@@ -722,7 +722,7 @@ test.describe('app shell navigation', () => {
     await expect(currentDocumentChip).toHaveCount(0)
     await expect(page.getByTestId('document-editor')).toBeVisible()
 
-    await page.getByPlaceholder('Plan, write, or ask anything…').fill('Answer without document context')
+    await page.getByPlaceholder('Ask anything, @ to reference a document, / for commands').fill('Answer without document context')
     await page.getByRole('button', { name: 'Send' }).click()
     await expect.poll(() => turns.requests.length).toBe(1)
     expect(turns.requests[0].body).toMatchObject({

@@ -14,17 +14,21 @@
     "deny": "Negar"
   },
   "modelPicker": {
-    "noModelConfigured": "Nenhum modelo configurado",
-    "chooseModel": "Escolher modelo de IA",
-    "modelLabel": "Modelo",
     "searchPlaceholder": "Pesquisar modelos",
-    "noMatches": "Nenhum modelo corresponde a \"{{query}}\""
+    "noModelsFound": "Nenhum resultado"
   },
   "mentions": {
     "searchHint": "Digite após @ para pesquisar em todo o espaço de trabalho",
     "resultCount": "{{count}} referências correspondentes",
     "attached": "Anexado",
-    "noMatches": "Nenhum documento correspondente"
+    "noMatches": "Nenhum documento correspondente",
+    "label": "Documentos para referenciar",
+    "groups": {
+      "current": "Seleção atual",
+      "open": "Documentos abertos",
+      "recent": "Recentes",
+      "workspace": "Arquivos do espaço de trabalho"
+    }
   },
   "analysisWorkspace": {
     "addContext": "Adicionar contexto",
@@ -287,9 +291,9 @@
     "imageResult": "Resultado em imagem"
   },
   "kitEditMode": {
-    "label": "Edição de kits",
-    "live": "Ao vivo",
-    "draft": "Rascunho",
+    "label": "Como o agente escreve",
+    "live": "Editar diretamente",
+    "draft": "Rascunho primeiro",
     "liveHint": "O agente edita diretamente os documentos de kit abertos; você pode desfazer as edições.",
     "draftHint": "O agente edita um rascunho dos documentos de kit abertos; você revisa e mescla ou descarta."
   },
@@ -419,5 +423,68 @@
     "createSession": "Não foi possível iniciar uma nova conversa.",
     "deleteSession": "Não foi possível excluir a conversa.",
     "permissionGone": "O agente não está mais esperando esta resposta."
+  },
+  "composer": {
+    "placeholder": "Pergunte qualquer coisa, @ para referenciar um documento, / para comandos",
+    "label": "Mensagem para o agente",
+    "send": "Enviar",
+    "stop": "Parar",
+    "queue": "Colocar na fila",
+    "more": "Mais opções",
+    "agentAndModel": "Agente e modelo",
+    "setUpModel": "Configurar um modelo",
+    "imageLabel": "Imagem {{number}}",
+    "pastedText": "Texto colado",
+    "pastedTextHint": "Texto colado, {{characters}} caracteres",
+    "queued": "Na fila: {{count}}",
+    "queueSendsNext": "Enviada quando o agente terminar",
+    "queueHeld": "Aguardando você: envie uma para continuar",
+    "editQueued": "Editar mensagem na fila",
+    "removeQueued": "Remover mensagem da fila",
+    "sendQueued": "Enviar agora",
+    "slash": {
+      "label": "Comandos",
+      "heading": "Comandos",
+      "compareNone": "Ainda não há alterações para comparar",
+      "commands": {
+        "new": "Novo chat",
+        "history": "Histórico de chats",
+        "model": "Agente e modelo",
+        "draft": "Rascunho primeiro",
+        "live": "Editar diretamente",
+        "compare": "Comparar alterações",
+        "help": "Teclas e comandos"
+      },
+      "hints": {
+        "new": "Começar uma nova conversa",
+        "history": "Abrir conversas anteriores",
+        "model": "Escolher quem responde e com qual modelo",
+        "draft": "Mudar como o agente escreve nos documentos",
+        "compare": "Comparar as últimas alterações com a versão anterior",
+        "help": "Mostrar as teclas e os comandos da caixa de mensagem"
+      }
+    },
+    "help": {
+      "title": "Teclas e comandos",
+      "close": "Fechar",
+      "keys": {
+        "enter": "Enter",
+        "shiftEnter": "Shift+Enter",
+        "modEnter": "⌘Enter / Ctrl+Enter",
+        "escape": "Esc",
+        "arrowUp": "↑",
+        "mention": "@",
+        "slash": "/"
+      },
+      "does": {
+        "enter": "Enviar, ou colocar na fila enquanto o agente trabalha",
+        "shiftEnter": "Nova linha",
+        "modEnter": "Enquanto o agente trabalha: primeiro da fila, enviada em seguida",
+        "escape": "Parar o agente",
+        "arrowUp": "Com a caixa vazia: trazer de volta a última mensagem",
+        "mention": "Referenciar um documento",
+        "slash": "Comandos"
+      }
+    }
   }
 }

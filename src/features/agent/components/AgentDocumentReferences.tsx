@@ -6,6 +6,8 @@ export type AgentDocumentReference = {
   path: string
   kind?: 'file' | 'folder'
   current?: boolean
+  /** What the chip says instead of the file name ("Image 1" for a pasted image). */
+  label?: string
 }
 
 type AgentDocumentReferencesProps = {

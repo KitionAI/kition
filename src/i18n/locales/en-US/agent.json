@@ -14,17 +14,21 @@
     "deny": "Deny"
   },
   "modelPicker": {
-    "noModelConfigured": "No model configured",
-    "chooseModel": "Choose AI model",
-    "modelLabel": "Model",
     "searchPlaceholder": "Search models",
-    "noMatches": "No models match \"{{query}}\""
+    "noModelsFound": "No matches"
   },
   "mentions": {
     "searchHint": "Type after @ to search every workspace document",
     "resultCount": "{{count}} matching references",
     "attached": "Attached",
-    "noMatches": "No matching workspace documents"
+    "noMatches": "No matching workspace documents",
+    "label": "Documents to reference",
+    "groups": {
+      "current": "Current selection",
+      "open": "Open documents",
+      "recent": "Recent",
+      "workspace": "Workspace files"
+    }
   },
   "analysisWorkspace": {
     "addContext": "Add context",
@@ -277,9 +281,9 @@
     "imageResult": "Image result"
   },
   "kitEditMode": {
-    "label": "Kit edits",
-    "live": "Live",
-    "draft": "Draft",
+    "label": "How the agent writes",
+    "live": "Edit directly",
+    "draft": "Draft first",
     "liveHint": "The agent edits open kit documents directly; you can undo its edits.",
     "draftHint": "The agent edits a draft of open kit documents; you review it and merge or discard it."
   },
@@ -409,5 +413,68 @@
     "createSession": "Could not start a new chat.",
     "deleteSession": "Could not delete the chat.",
     "permissionGone": "The agent is no longer waiting for this answer."
+  },
+  "composer": {
+    "placeholder": "Ask anything, @ to reference a document, / for commands",
+    "label": "Message to the agent",
+    "send": "Send",
+    "stop": "Stop",
+    "queue": "Queue message",
+    "more": "More options",
+    "agentAndModel": "Agent and model",
+    "setUpModel": "Set up a model",
+    "imageLabel": "Image {{number}}",
+    "pastedText": "Pasted text",
+    "pastedTextHint": "Pasted text, {{characters}} characters",
+    "queued": "{{count}} queued",
+    "queueSendsNext": "Sends when the agent finishes",
+    "queueHeld": "Waiting for you: send one to go on",
+    "editQueued": "Edit queued message",
+    "removeQueued": "Remove queued message",
+    "sendQueued": "Send now",
+    "slash": {
+      "label": "Commands",
+      "heading": "Commands",
+      "compareNone": "No changes to compare yet",
+      "commands": {
+        "new": "New chat",
+        "history": "Chat history",
+        "model": "Agent and model",
+        "draft": "Draft first",
+        "live": "Edit directly",
+        "compare": "Compare changes",
+        "help": "Keys and commands"
+      },
+      "hints": {
+        "new": "Start a new conversation",
+        "history": "Open earlier conversations",
+        "model": "Choose who answers and on which model",
+        "draft": "Change how the agent writes to documents",
+        "compare": "Compare the latest changes with the version before",
+        "help": "Show the composer's keys and commands"
+      }
+    },
+    "help": {
+      "title": "Keys and commands",
+      "close": "Close",
+      "keys": {
+        "enter": "Enter",
+        "shiftEnter": "Shift+Enter",
+        "modEnter": "⌘Enter / Ctrl+Enter",
+        "escape": "Esc",
+        "arrowUp": "↑",
+        "mention": "@",
+        "slash": "/"
+      },
+      "does": {
+        "enter": "Send, or queue while the agent works",
+        "shiftEnter": "New line",
+        "modEnter": "While the agent works: queue first, to send next",
+        "escape": "Stop the agent",
+        "arrowUp": "In an empty box: bring back the last message",
+        "mention": "Reference a document",
+        "slash": "Commands"
+      }
+    }
   }
 }

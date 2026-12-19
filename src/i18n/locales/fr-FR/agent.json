@@ -14,17 +14,21 @@
     "deny": "Refuser"
   },
   "modelPicker": {
-    "noModelConfigured": "Aucun modèle configuré",
-    "chooseModel": "Choisir un modèle IA",
-    "modelLabel": "Modèle",
     "searchPlaceholder": "Rechercher des modèles",
-    "noMatches": "Aucun modèle ne correspond à « {{query}} »"
+    "noModelsFound": "Aucun résultat"
   },
   "mentions": {
     "searchHint": "Saisissez après @ pour rechercher dans tout l’espace de travail",
     "resultCount": "{{count}} références correspondantes",
     "attached": "Joint",
-    "noMatches": "Aucun document correspondant"
+    "noMatches": "Aucun document correspondant",
+    "label": "Documents à référencer",
+    "groups": {
+      "current": "Sélection actuelle",
+      "open": "Documents ouverts",
+      "recent": "Récents",
+      "workspace": "Fichiers de l'espace de travail"
+    }
   },
   "analysisWorkspace": {
     "addContext": "Ajouter du contexte",
@@ -287,9 +291,9 @@
     "imageResult": "Image du résultat"
   },
   "kitEditMode": {
-    "label": "Modifications des kits",
-    "live": "En direct",
-    "draft": "Brouillon",
+    "label": "Comment l'agent écrit",
+    "live": "Modifier directement",
+    "draft": "Brouillon d'abord",
     "liveHint": "L'agent modifie directement les documents de kit ouverts ; vous pouvez annuler ses modifications.",
     "draftHint": "L'agent modifie un brouillon des documents de kit ouverts ; vous le relisez puis le fusionnez ou l'abandonnez."
   },
@@ -419,5 +423,68 @@
     "createSession": "Impossible de démarrer une nouvelle discussion.",
     "deleteSession": "Impossible de supprimer la discussion.",
     "permissionGone": "L’agent n’attend plus cette réponse."
+  },
+  "composer": {
+    "placeholder": "Demandez ce que vous voulez, @ pour citer un document, / pour les commandes",
+    "label": "Message à l'agent",
+    "send": "Envoyer",
+    "stop": "Arrêter",
+    "queue": "Mettre en file",
+    "more": "Plus d'options",
+    "agentAndModel": "Agent et modèle",
+    "setUpModel": "Configurer un modèle",
+    "imageLabel": "Image {{number}}",
+    "pastedText": "Texte collé",
+    "pastedTextHint": "Texte collé, {{characters}} caractères",
+    "queued": "En file : {{count}}",
+    "queueSendsNext": "Envoyé quand l'agent a fini",
+    "queueHeld": "En attente : envoyez-en un pour continuer",
+    "editQueued": "Modifier le message en file",
+    "removeQueued": "Retirer le message de la file",
+    "sendQueued": "Envoyer maintenant",
+    "slash": {
+      "label": "Commandes",
+      "heading": "Commandes",
+      "compareNone": "Aucune modification à comparer pour le moment",
+      "commands": {
+        "new": "Nouvelle discussion",
+        "history": "Historique des discussions",
+        "model": "Agent et modèle",
+        "draft": "Brouillon d'abord",
+        "live": "Modifier directement",
+        "compare": "Comparer les modifications",
+        "help": "Touches et commandes"
+      },
+      "hints": {
+        "new": "Commencer une nouvelle conversation",
+        "history": "Ouvrir les conversations précédentes",
+        "model": "Choisir qui répond et avec quel modèle",
+        "draft": "Changer la façon dont l'agent écrit dans les documents",
+        "compare": "Comparer les dernières modifications avec la version précédente",
+        "help": "Afficher les touches et les commandes de la zone de saisie"
+      }
+    },
+    "help": {
+      "title": "Touches et commandes",
+      "close": "Fermer",
+      "keys": {
+        "enter": "Entrée",
+        "shiftEnter": "Maj+Entrée",
+        "modEnter": "⌘Entrée / Ctrl+Entrée",
+        "escape": "Échap",
+        "arrowUp": "↑",
+        "mention": "@",
+        "slash": "/"
+      },
+      "does": {
+        "enter": "Envoyer, ou mettre en file pendant que l'agent travaille",
+        "shiftEnter": "Nouvelle ligne",
+        "modEnter": "Pendant que l'agent travaille : en tête de file, envoyé ensuite",
+        "escape": "Arrêter l'agent",
+        "arrowUp": "Zone vide : reprendre le dernier message",
+        "mention": "Citer un document",
+        "slash": "Commandes"
+      }
+    }
   }
 }

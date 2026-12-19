@@ -1,0 +1,29 @@
+format: 1
+id: kition.agent.composer-queue/type-while-running
+feature: kition.agent.composer-queue
+intent: >-
+  The composer stays open while the agent works: Enter queues the message ("1 queued"), each queued message can be
+  edited or removed, and the queue sends one message each time a turn ends; ⌘↩ (Ctrl+Enter) asks to steer, which no
+  runtime takes during a turn, so the message goes first in the queue. Esc stops the turn, and a stopped or failed
+  turn holds the queue until the person sends one. An Enter that picks an input method's candidate never sends. The
+  footer has four controls (+, write mode as "Edit directly / Draft first" for Kition Agent only, one agent and model
+  control with the Kition credits left, Send or Stop); in a 340px panel the write mode and an account action move into
+  "…". /new, /history, /model, /draft, /compare and /help run from the message box; the @ menu groups references under
+  Current selection, Open documents, Recent and Workspace files with each file's kit icon; pasted images become
+  "Image 1" chips and a text over 2,000 characters a "Pasted text" chip; ↑ in an empty box brings back the last
+  message; each chat keeps its own unsent draft.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentChatComposer.spec.tsx, src/features/agent/hooks/useWorkspaceAgent.queue.spec.ts, src/features/agent/lib/agentComposerInput.spec.ts, src/features/agent/components/AgentAiComposer.spec.tsx, src/features/agent/components/AgentChatPanel.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-18"

@@ -111,7 +111,6 @@ module.exports = {
         'src/app/Shell.tsx',
         'src/features/agent/components/AgentAiComposer.tsx',
         'src/features/agent/components/AgentChatPanel.tsx',
-        'src/features/agent/components/AgentModelPicker.tsx',
         'src/features/agent/hooks/useWorkspaceAgent.ts',
         'src/features/workspace/templates/documentTemplates.ts',
         'src/features/workspace/templates/extendedDocumentTemplates.ts',

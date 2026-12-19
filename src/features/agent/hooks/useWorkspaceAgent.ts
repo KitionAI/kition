@@ -81,6 +81,14 @@ import { isWebPreviewMode } from '@/lib/runtimeMode'
 import { buildAgentShellApprovalFollowup } from '@/features/agent/lib/agentShellApproval'
 import { retryWhileSessionBusy } from '@/features/agent/lib/agentSendRetry'
 import { newChatAgent, readDefaultAgent, readUsedTerminals, writeDefaultAgent, writeUsedTerminals } from '@/features/agent/lib/agentDefault'
+import { readAgentDraftsForWorkspace, writeAgentDraftForSession } from '@/features/agent/lib/agentComposerStore'
+import { agentPastedText, composeAgentMessage, type AgentPastedText } from '@/features/agent/lib/agentComposerInput'
+import {
+  editQueuedAgentMessage,
+  enqueueAgentMessage,
+  removeQueuedAgentMessage,
+  type AgentQueuedMessage,
+} from '@/features/agent/lib/agentMessageQueue'
 
 type WorkspaceAgentTurnContext = {
   activeDocumentPath?: string
@@ -182,6 +190,14 @@ export function useWorkspaceAgent({
   // The text a visible send shows until its `user/message` arrives.
   const [agentPendingUserText, setAgentPendingUserText] = useState<Record<number, string>>({})
   const [agentDrafts, setAgentDrafts] = useState<Record<number, string>>({})
+  // Long texts pasted into each chat's composer, sent after its typed message.
+  const [agentPastedTexts, setAgentPastedTexts] = useState<Record<number, AgentPastedText[]>>({})
+  // Messages typed while each chat's agent works; one is sent each time a turn ends.
+  const [agentQueues, setAgentQueues] = useState<Record<number, AgentQueuedMessage[]>>({})
+  // Chats whose queue waits for the person: their last turn was stopped or failed.
+  const [agentQueueHeld, setAgentQueueHeld] = useState<Set<number>>(() => new Set())
+  // The workspace the drafts belong to, read with them so a write never lands in another workspace.
+  const agentDraftsRootRef = useRef('')
   // The latest send of each session that failed before its turn ended in the log; the panel shows it as an error card.
   const [agentSendFailures, setAgentSendFailures] = useState<Record<number, AgentSendFailure>>({})
   // The latest message each session sent visibly, as sent, for Retry.
@@ -304,8 +320,77 @@ export function useWorkspaceAgent({
   )
   const selectedAgentModel = agentModelOptions.find((option) => option.key === resolvedAgentModelKey) || null
 
-  const setAgentDraft = useCallback((sessionId: number, value: string) => {
-    setAgentDrafts((current) => ({ ...current, [sessionId]: value }))
+  /** Sets a chat's draft and keeps it on this computer, so it is there when the chat comes back. */
+  const storeAgentDraft = useCallback((sessionId: number, value: string) => {
+    setAgentDrafts((current) => (current[sessionId] || '') === value ? current : { ...current, [sessionId]: value })
+    writeAgentDraftForSession(agentDraftsRootRef.current, sessionId, value)
+  }, [])
+
+  const setAgentDraft = storeAgentDraft
+
+  const setQueueHeld = useCallback((sessionId: number, held: boolean) => {
+    setAgentQueueHeld((current) => {
+      if (held === current.has(sessionId)) return current
+      const next = new Set(current)
+      if (held) next.add(sessionId)
+      else next.delete(sessionId)
+      return next
+    })
+  }, [])
+
+  const updateAgentQueue = useCallback((sessionId: number, change: (queue: AgentQueuedMessage[]) => AgentQueuedMessage[]) => {
+    setAgentQueues((current) => {
+      const next = change(current[sessionId] || [])
+      const queues = { ...current }
+      if (next.length) queues[sessionId] = next
+      else delete queues[sessionId]
+      return queues
+    })
+  }, [])
+
+  const removePastedTexts = useCallback((sessionId: number) => {
+    setAgentPastedTexts((current) => {
+      if (!(sessionId in current)) return current
+      const next = { ...current }
+      delete next[sessionId]
+      return next
+    })
+  }, [])
+
+  /**
+   * Queues the chat's draft (and its pasted texts) while its agent works, and empties the composer.
+   * `next` (⌘↩) asks to steer the running turn; no runtime takes a message mid-turn, so it goes
+   * first in the queue and is sent as soon as the turn ends.
+   */
+  const queueAgentDraft = useCallback((sessionId: number, options: { next?: boolean } = {}) => {
+    const text = composeAgentMessage(agentDrafts[sessionId] || '', agentPastedTexts[sessionId])
+    if (!text) return
+    updateAgentQueue(sessionId, (queue) => enqueueAgentMessage(queue, text, options))
+    storeAgentDraft(sessionId, '')
+    removePastedTexts(sessionId)
+  }, [agentDrafts, agentPastedTexts, removePastedTexts, storeAgentDraft, updateAgentQueue])
+
+  const editQueuedAgentDraft = useCallback((sessionId: number, id: string, text: string) => {
+    updateAgentQueue(sessionId, (queue) => editQueuedAgentMessage(queue, id, text))
+  }, [updateAgentQueue])
+
+  const removeQueuedAgentDraft = useCallback((sessionId: number, id: string) => {
+    updateAgentQueue(sessionId, (queue) => removeQueuedAgentMessage(queue, id))
+  }, [updateAgentQueue])
+
+  const addAgentPastedText = useCallback((sessionId: number, text: string) => {
+    const pasted = agentPastedText(text)
+    setAgentPastedTexts((current) => ({ ...current, [sessionId]: [...(current[sessionId] || []), pasted] }))
+  }, [])
+
+  const removeAgentPastedText = useCallback((sessionId: number, id: string) => {
+    setAgentPastedTexts((current) => {
+      const remaining = (current[sessionId] || []).filter((item) => item.id !== id)
+      const next = { ...current }
+      if (remaining.length) next[sessionId] = remaining
+      else delete next[sessionId]
+      return next
+    })
   }, [])
 
   const addAgentDocumentContext = useCallback((
@@ -468,7 +553,11 @@ export function useWorkspaceAgent({
     setAgentPendingUserText({})
     setAgentSendFailures({})
     agentLastSentRef.current = {}
-    setAgentDrafts({})
+    agentDraftsRootRef.current = nextRoot
+    setAgentDrafts(readAgentDraftsForWorkspace(nextRoot))
+    setAgentPastedTexts({})
+    setAgentQueues({})
+    setAgentQueueHeld(new Set())
     setAgentModifiedDocumentPaths(new Set())
     setAgentBusySessions(new Set())
     setPendingFocusedSessionId(null)
@@ -563,6 +652,10 @@ export function useWorkspaceAgent({
     setAgentSendFailures(dropSession)
     delete agentLastSentRef.current[sessionId]
     setAgentDrafts(dropSession)
+    writeAgentDraftForSession(agentDraftsRootRef.current, sessionId, '')
+    setAgentPastedTexts(dropSession)
+    setAgentQueues(dropSession)
+    setQueueHeld(sessionId, false)
     setAgentLocalSources(dropSession)
     setAgentDocumentContexts((current) => {
       const next = dropSession(current)
@@ -573,7 +666,7 @@ export function useWorkspaceAgent({
     writeAgentDocumentContextsForSession(rootPath, sessionId, undefined)
     agentSendInFlightSessions.current.delete(sessionId)
     markSessionBusy(sessionId, false)
-  }, [clearResyncTimers, dropSessionView, markSessionBusy, onError, rootPath])
+  }, [clearResyncTimers, dropSessionView, markSessionBusy, onError, rootPath, setQueueHeld])
 
   const markAgentModifiedDocuments = useCallback((paths: string[], sessionId: number) => {
     setAgentModifiedDocumentPaths((current) => {
@@ -594,7 +687,13 @@ export function useWorkspaceAgent({
       shellApproval?: AgentShellApprovalResponse
     },
   ) => {
-    const content = (followup?.content ?? agentDrafts[sessionId] ?? '').trim()
+    // The composer's send carries the typed draft and the texts pasted as chips.
+    const fromComposer = followup?.content === undefined
+    const typedDraft = agentDrafts[sessionId] ?? ''
+    const pastedTexts = fromComposer ? agentPastedTexts[sessionId] ?? [] : []
+    const content = fromComposer
+      ? composeAgentMessage(typedDraft, pastedTexts)
+      : (followup?.content ?? '').trim()
     // Block double-sends for THIS session only — other sessions remain
     // free to run independently. The bare `if (agentBusySessionId)`
     // form was the cross-session silent-skip bug; a click on another
@@ -620,6 +719,7 @@ export function useWorkspaceAgent({
     setSendFailure(sessionId, null)
     if (!external && (!runtimeModel || !selectedAgentModel)) {
       failSend(i18next.t('turnError.cause.model', { ns: 'agent' }), { cause: 'model' })
+      setQueueHeld(sessionId, true)
       return
     }
     agentSendInFlightSessions.current.add(sessionId)
@@ -633,24 +733,29 @@ export function useWorkspaceAgent({
     })
     if (!documentPrepared) {
       agentSendInFlightSessions.current.delete(sessionId)
+      setQueueHeld(sessionId, true)
       return
     }
 
-    setAgentDrafts((current) => ({
-      ...current,
-      [sessionId]: current[sessionId]?.trim() === content ? '' : current[sessionId] || '',
-    }))
+    if (fromComposer || agentDrafts[sessionId]?.trim() === content) storeAgentDraft(sessionId, '')
+    if (pastedTexts.length) removePastedTexts(sessionId)
+    // A send of the person's lets the queue go on after this turn.
+    setQueueHeld(sessionId, false)
     if (!followup?.hideUserMessage) setPendingUserText(sessionId, content)
     onError('')
     onFeedback('')
 
     const rollbackPendingSend = () => {
       setPendingUserText(sessionId, '')
-      if (followup?.content === undefined) {
-        setAgentDrafts((current) => ({
-          ...current,
-          [sessionId]: current[sessionId]?.trim() ? current[sessionId] : content,
-        }))
+      if (fromComposer) {
+        setAgentDrafts((current) => {
+          if (current[sessionId]?.trim()) return current
+          writeAgentDraftForSession(agentDraftsRootRef.current, sessionId, typedDraft)
+          return { ...current, [sessionId]: typedDraft }
+        })
+        if (pastedTexts.length) {
+          setAgentPastedTexts((current) => ({ ...current, [sessionId]: [...pastedTexts, ...(current[sessionId] || [])] }))
+        }
       }
     }
 
@@ -661,6 +766,7 @@ export function useWorkspaceAgent({
           if (!ready) {
             agentSendInFlightSessions.current.delete(sessionId)
             rollbackPendingSend()
+            setQueueHeld(sessionId, true)
             return
           }
         } else {
@@ -669,6 +775,7 @@ export function useWorkspaceAgent({
       } catch (error) {
         agentSendInFlightSessions.current.delete(sessionId)
         rollbackPendingSend()
+        setQueueHeld(sessionId, true)
         const message = error instanceof Error ? error.message : ''
         // The draft is back in the composer, so the card offers no Retry of its own.
         failSend(message || i18next.t('turnError.cause.signIn', { ns: 'agent' }), {
@@ -837,6 +944,8 @@ export function useWorkspaceAgent({
         : applyStatus(view, 'idle'))
       // The turn this send opened, when the log has it and it has not ended.
       const openedTurn = view.turns.length > turnsBefore && !view.turns.at(-1)?.end ? view.turns.at(-1)!.turn : null
+      // The queue waits for the person after a stopped, interrupted or failed turn.
+      setQueueHeld(sessionId, true)
       if (canceled) {
         // The runtime logs the stopped turn a moment after the stream closes.
         clearResyncTimers(sessionId)
@@ -860,6 +969,7 @@ export function useWorkspaceAgent({
   }, [
     agentBusySessions,
     agentDrafts,
+    agentPastedTexts,
     agentSessions,
     clearResyncTimers,
     commitSessionView,
@@ -879,7 +989,34 @@ export function useWorkspaceAgent({
     setSendFailure,
     syncSessionEvents,
     markSessionBusy,
+    removePastedTexts,
+    setQueueHeld,
+    storeAgentDraft,
   ])
+
+  // Each time a chat's turn ends, its queue sends the next message, unless it is held.
+  useEffect(() => {
+    for (const [key, queue] of Object.entries(agentQueues)) {
+      const sessionId = Number(key)
+      const next = queue[0]
+      if (
+        !next
+        || agentQueueHeld.has(sessionId)
+        || agentBusySessions.has(sessionId)
+        || agentSendInFlightSessions.current.has(sessionId)
+      ) continue
+      updateAgentQueue(sessionId, (current) => removeQueuedAgentMessage(current, next.id))
+      void sendAgentMessage(sessionId, { content: next.text })
+    }
+  }, [agentBusySessions, agentQueueHeld, agentQueues, sendAgentMessage, updateAgentQueue])
+
+  /** Sends a queued message now, while its chat's agent is not working, and lets the rest of the queue follow. */
+  const sendQueuedAgentDraft = useCallback((sessionId: number, id: string) => {
+    const message = agentQueues[sessionId]?.find((item) => item.id === id)
+    if (!message || agentBusySessions.has(sessionId)) return
+    updateAgentQueue(sessionId, (queue) => removeQueuedAgentMessage(queue, id))
+    void sendAgentMessage(sessionId, { content: message.text })
+  }, [agentBusySessions, agentQueues, sendAgentMessage, updateAgentQueue])
 
   /** Sends the latest turn's message again, as it was sent (`text`, as logged, when this run did not send it). */
   const retryAgentTurn = useCallback((sessionId: number, text: string) => {
@@ -928,13 +1065,15 @@ export function useWorkspaceAgent({
   }, [sendAgentMessage])
 
   const stopAgentMessage = useCallback((sessionId: number) => {
+    // Esc or Stop: what was queued waits until the person sends again.
+    setQueueHeld(sessionId, true)
     // The runtime stops the turn (an external agent too); the stream then ends.
     void Promise.resolve().then(() => cancelAgentTurn(sessionId)).catch(() => undefined)
     agentAbortControllers.current[sessionId]?.abort()
     delete agentAbortControllers.current[sessionId]
     markSessionBusy(sessionId, false)
     onFeedback('Agent task stopped')
-  }, [markSessionBusy, onFeedback])
+  }, [markSessionBusy, onFeedback, setQueueHeld])
 
   const answerAgentPermission = useCallback(async (sessionId: number, callId: string, optionId: string) => {
     try {
@@ -978,10 +1117,13 @@ export function useWorkspaceAgent({
     if (!created || sessionId === null) return
     // What the user was typing moves to the new conversation.
     const draft = agentDrafts[sessionId] || ''
-    if (draft.trim()) setAgentDrafts((current) => ({ ...current, [created.id]: draft, [sessionId]: '' }))
+    if (draft.trim()) {
+      storeAgentDraft(created.id, draft)
+      storeAgentDraft(sessionId, '')
+    }
     // An unused conversation would only clutter the history.
     if (!isAgentLocked(sessionId)) await deleteAgentChat(sessionId)
-  }, [agentDrafts, createNewAgentChat, deleteAgentChat, isAgentLocked])
+  }, [agentDrafts, createNewAgentChat, deleteAgentChat, isAgentLocked, storeAgentDraft])
 
   return {
     agents,
@@ -992,6 +1134,15 @@ export function useWorkspaceAgent({
     markTerminalUsed,
     agentBusySessions,
     agentDrafts,
+    agentPastedTexts,
+    agentQueues,
+    agentQueueHeld,
+    addAgentPastedText,
+    removeAgentPastedText,
+    queueAgentDraft,
+    editQueuedAgentDraft,
+    removeQueuedAgentDraft,
+    sendQueuedAgentDraft,
     agentDocumentContexts,
     agentLocalSources,
     mentionableDocuments,

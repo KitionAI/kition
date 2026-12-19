@@ -14,17 +14,21 @@
     "deny": "拒绝"
   },
   "modelPicker": {
-    "noModelConfigured": "未配置模型",
-    "chooseModel": "选择 AI 模型",
-    "modelLabel": "模型",
     "searchPlaceholder": "搜索模型",
-    "noMatches": "没有匹配“{{query}}”的模型"
+    "noModelsFound": "没有匹配项"
   },
   "mentions": {
     "searchHint": "在 @ 后输入关键词，搜索整个工作区",
     "resultCount": "找到 {{count}} 个引用",
     "attached": "已在上下文",
-    "noMatches": "没有匹配的工作区文档"
+    "noMatches": "没有匹配的工作区文档",
+    "label": "可引用的文档",
+    "groups": {
+      "current": "当前选择",
+      "open": "已打开的文档",
+      "recent": "最近使用",
+      "workspace": "工作区文件"
+    }
   },
   "analysisWorkspace": {
     "addContext": "添加上下文",
@@ -267,9 +271,9 @@
     "imageResult": "图片结果"
   },
   "kitEditMode": {
-    "label": "套件编辑",
-    "live": "实时",
-    "draft": "草稿",
+    "label": "智能体的写入方式",
+    "live": "直接编辑",
+    "draft": "先出草稿",
     "liveHint": "智能体直接编辑打开的套件文档，你可以撤销其编辑。",
     "draftHint": "智能体编辑打开的套件文档的草稿，由你审阅后合并或丢弃。"
   },
@@ -393,5 +397,68 @@
     "createSession": "无法开始新对话。",
     "deleteSession": "无法删除此对话。",
     "permissionGone": "智能体已不再等待这个回答。"
+  },
+  "composer": {
+    "placeholder": "随便问，用 @ 引用文档，用 / 调出命令",
+    "label": "发给智能体的消息",
+    "send": "发送",
+    "stop": "停止",
+    "queue": "加入队列",
+    "more": "更多选项",
+    "agentAndModel": "智能体和模型",
+    "setUpModel": "设置模型",
+    "imageLabel": "图片 {{number}}",
+    "pastedText": "粘贴的文本",
+    "pastedTextHint": "粘贴的文本，{{characters}} 个字符",
+    "queued": "{{count}} 条排队中",
+    "queueSendsNext": "智能体完成后发送",
+    "queueHeld": "等你操作：发送一条即可继续",
+    "editQueued": "编辑排队的消息",
+    "removeQueued": "移除排队的消息",
+    "sendQueued": "立即发送",
+    "slash": {
+      "label": "命令",
+      "heading": "命令",
+      "compareNone": "还没有可对比的修改",
+      "commands": {
+        "new": "新对话",
+        "history": "对话历史",
+        "model": "智能体和模型",
+        "draft": "先出草稿",
+        "live": "直接编辑",
+        "compare": "对比修改",
+        "help": "快捷键和命令"
+      },
+      "hints": {
+        "new": "开始一个新对话",
+        "history": "打开以前的对话",
+        "model": "选择由谁回答、使用哪个模型",
+        "draft": "切换智能体写入文档的方式",
+        "compare": "将最近的修改与之前的版本对比",
+        "help": "显示输入框的快捷键和命令"
+      }
+    },
+    "help": {
+      "title": "快捷键和命令",
+      "close": "关闭",
+      "keys": {
+        "enter": "Enter",
+        "shiftEnter": "Shift+Enter",
+        "modEnter": "⌘Enter / Ctrl+Enter",
+        "escape": "Esc",
+        "arrowUp": "↑",
+        "mention": "@",
+        "slash": "/"
+      },
+      "does": {
+        "enter": "发送；智能体工作时加入队列",
+        "shiftEnter": "换行",
+        "modEnter": "智能体工作时：排到队首，下一条发送",
+        "escape": "停止智能体",
+        "arrowUp": "输入框为空时：取回上一条消息",
+        "mention": "引用文档",
+        "slash": "命令"
+      }
+    }
   }
 }

@@ -387,6 +387,9 @@ export function WorkspaceScreen({
       onOpenDocument={(path) => void openDocument(path)}
       onReviewModifiedArtifact={(path) => void openDocument(path)}
       onImportFiles={(files, target) => importBrowserFiles(files, target)}
+      openDocumentPaths={workspaceTabs.flatMap((tab) => tab.type === 'file-viewer' ? [tab.path] : [])}
+      onNewChat={() => void agentPanel.createChat()}
+      onOpenHistory={() => agentPanel.setHistoryOpen(true)}
     />
   ) : null
 
