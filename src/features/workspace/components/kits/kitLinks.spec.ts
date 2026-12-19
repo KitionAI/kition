@@ -11,10 +11,11 @@ describe('resolveKitLink', () => {
     expect(resolveKitLink({ path: 'New.md' }, 'notes/Today.md', FILES)).toEqual({ path: 'notes/New.md', exists: false })
   })
 
-  it('refuses a path above the workspace, in a hidden folder, or an id alone', () => {
+  it('refuses a path above the workspace, in a hidden folder, or an id the index does not give', () => {
     expect(resolveKitLink({ path: '../../outside.md' }, 'notes/Today.md', FILES)).toBeNull()
     expect(resolveKitLink({ path: '/.kition/Plan.md' }, 'notes/Today.md', FILES)).toBeNull()
-    expect(resolveKitLink({ docId: 'd1' }, 'notes/Today.md', FILES)).toBeNull()
+    expect(resolveKitLink({ fileId: 'd1' }, 'notes/Today.md', FILES)).toBeNull()
+    expect(resolveKitLink({ fileId: 'd1' }, 'notes/Today.md', FILES, { 'archive/Plan.md': 'd2' })).toBeNull()
     expect(resolveKitLink({ name: '../Plan' }, 'notes/Today.md', FILES)).toBeNull()
   })
 
@@ -27,10 +28,31 @@ describe('resolveKitLink', () => {
   })
 })
 
+describe('resolveKitLink with a fileId (LR4: the path decides)', () => {
+  const INDEX = { 'archive/Plan.md': 'f-moved', 'notes/Plan.md': 'f-plan', '.kition/Plan.md': 'f-hidden', 'gone.md': 'f-gone' }
+
+  it('lets an existing path win over the fileId', () => {
+    expect(resolveKitLink({ path: 'Plan.md', fileId: 'f-moved' }, 'notes/Today.md', FILES, INDEX)).toEqual({ path: 'notes/Plan.md', exists: true })
+    expect(resolveKitLink({ name: 'Plan', fileId: 'f-moved' }, 'notes/Today.md', FILES, INDEX)).toEqual({ path: 'notes/Plan.md', exists: true })
+  })
+
+  it('follows a target renamed or moved within Kition by its index id when the path names no file', () => {
+    expect(resolveKitLink({ path: 'Old plan.md', fileId: 'f-moved' }, 'notes/Today.md', FILES, INDEX)).toEqual({ path: 'archive/Plan.md', exists: true })
+    expect(resolveKitLink({ name: 'Old plan', fileId: 'f-moved' }, 'notes/Today.md', FILES, INDEX)).toEqual({ path: 'archive/Plan.md', exists: true })
+    expect(resolveKitLink({ fileId: 'f-moved' }, 'notes/Today.md', FILES, INDEX)).toEqual({ path: 'archive/Plan.md', exists: true })
+  })
+
+  it('ignores an id the index does not give, one of a hidden or missing file, and keeps the path’s answer', () => {
+    expect(resolveKitLink({ path: 'Old plan.md', fileId: 'f-other-host' }, 'notes/Today.md', FILES, INDEX)).toEqual({ path: 'notes/Old plan.md', exists: false })
+    expect(resolveKitLink({ path: 'Old plan.md', fileId: 'f-hidden' }, 'notes/Today.md', FILES, INDEX)).toEqual({ path: 'notes/Old plan.md', exists: false })
+    expect(resolveKitLink({ path: 'Old plan.md', fileId: 'f-gone' }, 'notes/Today.md', FILES, INDEX)).toEqual({ path: 'notes/Old plan.md', exists: false })
+  })
+})
+
 describe('openKitLink', () => {
   const opener = (overrides: Partial<KitLinkOpener> = {}): KitLinkOpener & { opened: unknown[] } => {
     const opened: unknown[] = []
-    return { opened, files: async () => FILES, create: vi.fn(async () => true), open: (path, view) => void opened.push({ path, view }), ...overrides }
+    return { opened, files: async () => FILES, fileIds: vi.fn(async () => ({ 'archive/Plan.md': 'f-moved' })), create: vi.fn(async () => true), open: (path, view) => void opened.push({ path, view }), ...overrides }
   }
   const reason = (error: unknown) => (error as { data?: { reason?: string } }).data?.reason
 
@@ -49,6 +71,16 @@ describe('openKitLink', () => {
     expect(host.opened).toEqual([{ path: 'notes/Ideas.md', view: undefined }])
     const none = opener({ create: async () => false })
     expect(reason(await openKitLink('notes/Today.md', { link: { path: 'Ideas.xyz' }, placement: 'tab', create: {} }, none).catch((error: unknown) => error))).toBe('no-kit')
-    expect(reason(await openKitLink('notes/Today.md', { link: { docId: 'd1' }, placement: 'tab' }, host).catch((error: unknown) => error))).toBe('not-found')
+    expect(reason(await openKitLink('notes/Today.md', { link: { fileId: 'd1' }, placement: 'tab' }, host).catch((error: unknown) => error))).toBe('not-found')
+  })
+
+  it('opens a renamed target by its fileId, and reads the index only for a link that has one', async () => {
+    const host = opener()
+    expect(await openKitLink('notes/Today.md', { link: { path: 'Old plan.md', fileId: 'f-moved' }, placement: 'tab' }, host)).toEqual({ opened: true })
+    expect(host.opened).toEqual([{ path: 'archive/Plan.md', view: undefined }])
+    expect(host.create).not.toHaveBeenCalled()
+    const plain = opener()
+    await openKitLink('notes/Today.md', { link: { name: 'Plan' }, placement: 'tab' }, plain)
+    expect(plain.fileIds).not.toHaveBeenCalled()
   })
 })

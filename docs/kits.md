@@ -354,7 +354,11 @@ build menu tabs).
   document. Links (KitLinks 1.0
   section 5): `host/open` opens the workspace file a link names in a tab
   (`kitLinks.ts`: a path from the document's folder, or a bare name resolved
-  to the nearest file of that name), at the link's view, and creates a
+  to the nearest file of that name; the path decides, LR4, and only when it
+  names no file does the link's `fileId` count, as a hint: an id the
+  workspace's document index `.kition/data/index.json` gives an existing,
+  visible file opens that file, a target renamed or moved within Kition, and
+  any other id is ignored), at the link's view, and creates a
   missing one with the engine of a kit that creates its extension when the
   kit asks (`create`), else `not-found` or `no-kit`; `host/openUrl` opens an
   `https:`, `http:`, or `mailto:` address in the system's browser after the
@@ -517,10 +521,16 @@ build menu tabs).
   Agent pane as the topbar's Open AI Chat (✦). While the tab in front is a
   workspace file whose kit editor is open, the topbar leaves ✦ out; it shows
   everywhere else, and while that editor is still opening or failed to open.
-- The frame receives the person's comment identity in `document.comments`.
+- The frame receives the person's comment identity in `document.comments`
+  (`me`, `name`, `canComment`; there is no `othersReadOnly`).
   The display name comes from the operating system account. A signed-in
   account supplies its user id and, if the system name is unavailable,
   its account email. A local installation has a stable public author id.
+  What the person may do to a comment is the kit's one rule by role
+  (KitCommon CM-C12, in the shared comment commands): `@kition/sdk/editor`
+  opens a writable document with the role `edit` (reply, resolve, delete and
+  move any comment, change only their own comments' text) and a read-only one
+  with `view`; Kition keeps no comment rule of its own.
 - A past version the version history shows opens with `document.readOnly`.
   `@kition/sdk/editor`'s engine worker then refuses every edit (reason `read-only`) by
   its exported `READ_ONLY_RULES`, and the editor shows View only instead of
@@ -963,7 +973,7 @@ and records no checkpoint.
 
 A kit's view state of a document (section 7n: the page, zoom, panels) is the
 person's, not the document's, so it is not in the store: it is in the app's
-own data, `<app data>/view-state/<workspace key>/<docId>.bin` (the workspace
+own data, `<app data>/view-state/<workspace key>/<fileId>.bin` (the workspace
 key is the first 32 hex digits of the SHA-256 of the workspace folder's path;
 the file is the JSON's length, 8 bytes little-endian, the JSON object, then
 the bytes), at most 256 KB of JSON and 16 MB of bytes, written whole

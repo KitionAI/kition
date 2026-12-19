@@ -1,6 +1,6 @@
 import { WORKSPACE_RELOAD_EVENT } from '@/api/invalidation'
 import { KITION_KIT_HOST, KitRpcError, createKitFile, revealInKit, type KitLinkRef, type KitOpenParams, type KitOpenResult } from '@/features/kits/public'
-import { listWorkspaceDocuments } from '@/services/desktop'
+import { listWorkspaceDocuments, readDocumentIndex } from '@/services/desktop'
 import { flattenWorkspaceDocumentItems } from '../../lib/workspaceTree'
 import { creatableKits } from './kitEditors'
 
@@ -22,14 +22,14 @@ const extensionOf = (path: string) => (/\.([^./]+)$/.exec(path)?.[1] ?? '').toLo
 const stemOf = (path: string) => (path.split('/').pop() ?? '').replace(/\.[^.]*$/, '').toLowerCase()
 
 /**
- * The workspace file a kit's link names from the document at `from` (KitLinks 1.0 LR4): a path
- * relative to the document's folder (a leading `/` from the workspace root), or, for a bare
- * name, the workspace file with that name, one beside the document and of its extension first.
- * A name no file has answers the path a new file would take, beside the document with its
- * extension. `null` for a link Kition cannot place in the workspace (an id alone, a path above
- * the root or in a hidden folder).
+ * The workspace file a kit's link names from the document at `from` (KitLinks 1.0 LR4), by its
+ * path or name: a path relative to the document's folder (a leading `/` from the workspace root),
+ * or, for a bare name, the workspace file with that name, one beside the document and of its
+ * extension first. A name no file has answers the path a new file would take, beside the document
+ * with its extension. `null` for a link Kition cannot place in the workspace by path or name (none,
+ * a path above the root or in a hidden folder).
  */
-export function resolveKitLink(link: KitLinkRef, from: string, files: readonly string[]): { path: string; exists: boolean } | null {
+function resolveByPath(link: KitLinkRef, from: string, files: readonly string[]): { path: string; exists: boolean } | null {
   const folder = from.split('/').filter(Boolean).slice(0, -1).join('/')
   if (link.path) {
     const parts = workspaceSegments(link.path.startsWith('/') ? link.path : `${folder}/${link.path}`)
@@ -47,10 +47,27 @@ export function resolveKitLink(link: KitLinkRef, from: string, files: readonly s
   return { path: [folder, extension ? `${name}.${extension}` : name].filter(Boolean).join('/'), exists: false }
 }
 
+/**
+ * The workspace file a kit's link names from the document at `from` (KitLinks 1.0 LR4, document-data
+ * A7): the path (or name) decides. Only when it names no existing file does the link's `fileId`
+ * count, as a hint to follow a target renamed or moved within Kition: `fileIds` is the workspace's
+ * document index (`.kition/data/index.json`, path to file id), and an id it gives an existing,
+ * visible file answers that file's current path. An id the index does not give (a link written by
+ * another host) is ignored, and the path's answer stands.
+ */
+export function resolveKitLink(link: KitLinkRef, from: string, files: readonly string[], fileIds: Readonly<Record<string, string>> = {}): { path: string; exists: boolean } | null {
+  const byPath = resolveByPath(link, from, files)
+  if (byPath?.exists || !link.fileId) return byPath
+  const renamed = Object.keys(fileIds).find((path) => fileIds[path] === link.fileId && files.includes(path) && workspaceSegments(path)?.join('/') === path)
+  return renamed ? { path: renamed, exists: true } : byPath
+}
+
 /** What opening a kit's link needs of Kition. */
 export type KitLinkOpener = {
   /** Every file of the workspace, by path. */
   files: () => Promise<string[]>
+  /** The workspace's document index: each indexed path's file id (the `fileId` of the links Kition resolves). */
+  fileIds: () => Promise<Record<string, string>>
   /** Makes a new, empty file at `path` with a kit that creates its extension (`kit` picks one); `false` when none does. */
   create: (path: string, kit?: string) => Promise<boolean>
   /** Opens `path` in a tab, showing `view` in its editor when there is one. */
@@ -61,12 +78,13 @@ const refused = (reason: 'not-found' | 'no-kit', message: string) => new KitRpcE
 
 /**
  * `host/open` from the kit editing `from` (KitLinks 1.0 OP2 to OP5): the linked workspace file
- * opens in a tab with its view (OP3); a missing one is `not-found`, unless `create` asks for a new
+ * (`resolveKitLink`: the path decides, the `fileId` follows a rename) opens in a tab with its view (OP3); a missing one is `not-found`, unless `create` asks for a new
  * file, which a kit that creates its extension makes first (OP4, never replacing a file), else
  * `no-kit`. Kition opens files in tabs only, so `placement` `beside` opens a tab too.
  */
 export async function openKitLink(from: string, params: KitOpenParams, opener: KitLinkOpener): Promise<KitOpenResult> {
-  const target = resolveKitLink(params.link, from, await opener.files())
+  const [files, fileIds] = await Promise.all([opener.files(), params.link.fileId ? opener.fileIds() : {}])
+  const target = resolveKitLink(params.link, from, files, fileIds)
   if (!target) throw refused('not-found', 'the link names no file of the workspace')
   if (!target.exists) {
     if (!params.create) throw refused('not-found', `${target.path} is not in the workspace`)
@@ -90,12 +108,14 @@ export async function makeKitDocument(path: string, kit?: string): Promise<boole
 }
 
 /**
- * Kition's side of opening: the workspace's files from its tree, a new file made by the engine of
+ * Kition's side of opening: the workspace's files from its tree, their file ids from the document
+ * index (none when it does not read: the path alone decides), a new file made by the engine of
  * a kit that creates its extension (as the create menu makes one), and a tab opened by path, its
  * kit editor shown at `view`.
  */
 export const KITION_LINK_OPENER: KitLinkOpener = {
   files: async () => flattenWorkspaceDocumentItems((await listWorkspaceDocuments()).items ?? []).map((item) => item.path),
+  fileIds: async () => (await readDocumentIndex().catch(() => null))?.entries ?? {},
   create: async (path, kit) => {
     if (!(await makeKitDocument(path, kit))) return false
     window.dispatchEvent(new Event(WORKSPACE_RELOAD_EVENT))

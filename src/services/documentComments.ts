@@ -2,9 +2,11 @@ import { getDesktopBridge } from './desktopClient/bridge'
 import { loadStoredPortalAccountSession } from './portalAccount'
 
 /**
- * Who comments on a document here, and how (Kition platform rule M23). Kition Desktop has one
- * person: they comment as the local person, and comment threads others wrote (in a file someone
- * sent them) are read-only history.
+ * Who comments on a document here (Kition platform rule M23). Kition Desktop has one person: they
+ * comment as the local person. What they may do to a comment is the kit's one rule by role
+ * (KitCommon CM-C12): a writable document opens with the role `edit`, so they reply to, resolve,
+ * delete and move any thread, including those others wrote in a file someone sent them, and change
+ * only their own comments' text; a read-only one takes no comments.
  */
 /** The principal of edits and comments made in this window. */
 export const LOCAL_COMMENT_AUTHOR = 'user:local'
@@ -14,15 +16,13 @@ export type DocumentCommentAccess = {
   me: string
   /** Whether this person may write comments. */
   canComment: boolean
-  /** Threads others opened are read-only history. */
-  othersReadOnly: boolean
   /** Whether `author` is this person. */
   mine: (author: string) => boolean
 }
 
 /** The comment access of a document; a `readOnly` document takes no comments. */
 export function documentCommentAccess(readOnly: boolean): DocumentCommentAccess {
-  return { me: LOCAL_COMMENT_AUTHOR, canComment: !readOnly, othersReadOnly: true, mine: (author) => author === LOCAL_COMMENT_AUTHOR }
+  return { me: LOCAL_COMMENT_AUTHOR, canComment: !readOnly, mine: (author) => author === LOCAL_COMMENT_AUTHOR }
 }
 
 /** Only the person's public identity crosses the frame boundary. The local account supplies the
@@ -34,7 +34,7 @@ export async function kitCommentIdentity(readOnly: boolean) {
     bridge?.LocalDisplayName?.().catch(() => ''),
   ])
   const account = session && session.expires_at > Date.now() && session.user_id > 0 ? session : null
-  const { me, canComment, othersReadOnly } = documentCommentAccess(readOnly)
+  const { me, canComment } = documentCommentAccess(readOnly)
   // The installation belongs to this OS account and is shared by its workspace windows.
   // Give documents their own public identifier, independent of display-name changes.
   let author = me
@@ -51,6 +51,5 @@ export async function kitCommentIdentity(readOnly: boolean) {
     me: author,
     name: localName?.trim() || account?.user_email || '',
     canComment,
-    othersReadOnly,
   }
 }

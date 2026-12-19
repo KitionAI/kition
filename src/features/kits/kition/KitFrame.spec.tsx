@@ -598,7 +598,7 @@ describe('KitCommon host', () => {
     localStorage.setItem(PORTAL_ACCOUNT_STORAGE_KEY, JSON.stringify({ access_token: 'test', user_id: 42, user_email: 'river@example.test', expires_at: Date.now() + 60000 }))
     window.kitionDesktop = { LocalDisplayName: async () => 'River Lee' }
     await mount()
-    expect(options().document.comments).toEqual({ me: 'user:42', name: 'River Lee', canComment: true, othersReadOnly: true })
+    expect(options().document.comments).toEqual({ me: 'user:42', name: 'River Lee', canComment: true })
   })
 
   it('keeps the local comment author when the person changes their display name', async () => {
