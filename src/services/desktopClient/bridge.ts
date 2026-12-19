@@ -308,10 +308,10 @@ export type WorkspaceDocumentWriteRequest = {
 }
 
 /**
- * What the store keeps about a replica a kit editor keeps for its file (Kit UI protocol capability `replica`): the
+ * What the store keeps about a KDM state a kit editor keeps for its file (Kit UI protocol capability `kdm-state`): the
  * file id the index gives the file (the store's key), and the stamp of the file it was saved with.
  */
-export type KitReplicaMeta = {
+export type KitKdmStateMeta = {
   fileId: string
   kit: string
   path: string
@@ -323,15 +323,15 @@ export type DocumentStoreRequest = {
   file_id: string
 }
 
-/** A stored replica: the last written snapshot (opaque bytes), the version it holds (base64), and its blob bundle. */
+/** A stored KDM state: the last written snapshot (opaque bytes), the version it holds (base64), and its blob bundle. */
 export type DocumentStorePayload = {
-  meta: KitReplicaMeta
+  meta: KitKdmStateMeta
   snapshot_base64: string
   version: string
   blobs_base64?: string
 }
 
-/** What the renderer asks to record with a replica write (Kit UI protocol section 7m). */
+/** What the renderer asks to record with a KDM state write (Kit UI protocol section 7m). */
 export type DocumentCheckpointInput = {
   /** `kit`, `save`, `agent`. */
   origin: string
@@ -375,9 +375,9 @@ export type KitCheckpointQuery = {
   limit?: number
 }
 
-/** A replica write: the snapshot, the version it holds (base64 of the kit's bytes), its blobs, and the checkpoint asked. */
+/** A KDM state write: the snapshot, the version it holds (base64 of the kit's bytes), its blobs, and the checkpoint asked. */
 export type DocumentStoreWriteRequest = DocumentStoreRequest & {
-  meta: KitReplicaMeta
+  meta: KitKdmStateMeta
   snapshot_base64: string
   version: string
   blobs_base64?: string

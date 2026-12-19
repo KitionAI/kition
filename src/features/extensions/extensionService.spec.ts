@@ -77,12 +77,12 @@ function fakeKitDocument(path: string, readOnly = false): MountedKitDocument & {
   const toBuffer = (bytes: Uint8Array) => bytes.slice().buffer as ArrayBuffer
   const connection = {
     kit: { id: 'kit.test' },
-    capabilities: ['replica', 'model'],
+    capabilities: ['kdm-state', 'model'],
     ai: {
       commands: async () => [],
       run: async () => ({ completed: [] }),
     },
-    replica: {
+    kdmState: {
       onChanged: (listener: (version: ArrayBuffer) => void) => kit.onChanged((version) => listener(toBuffer(version))),
     },
     model: {

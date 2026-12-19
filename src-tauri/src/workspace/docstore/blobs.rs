@@ -1,4 +1,4 @@
-//! A kit replica's blobs as content-addressed files, `blobs/<sha256>`, in its
+//! A kit KDM state's blobs as content-addressed files, `blobs/<sha256>`, in its
 //! document's folder.
 //!
 //! A kit hands its blobs over as one bundle (Kit UI protocol section 7):

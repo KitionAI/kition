@@ -69,7 +69,7 @@ export function useWorkspaceFileOpener({
     }
   }), [setTreeItems])
 
-  // The workspace opened: drop the replicas of documents deleted before (once per window). The tree's files
+  // The workspace opened: drop the KDM states of documents deleted before (once per window). The tree's files
   // spare the store a listing of the workspace each time a document opens.
   useEffect(() => {
     void pruneDocumentStoreOnOpen(rootPath)

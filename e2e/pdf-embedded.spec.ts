@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { kitEngine, kitPackageHasReplicaInfo, openInKitFrame, openTreeFile, replicaVersion } from './helpers/embeddedKit'
+import { kitEngine, kitPackageHasKdmStateInfo, openInKitFrame, openTreeFile, kdmStateVersion } from './helpers/embeddedKit'
 import { dismissFirstRunActivation } from './helpers/onboarding'
 import { canReadBlobBodies } from './helpers/requestBody'
 
@@ -69,9 +69,9 @@ test('opens a PDF in the PDF kit’s own editor, edits it there, and saves it th
   }
 })
 
-test('keeps a PDF’s replica across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
+test('keeps a PDF’s KDM state across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
   test.skip(!engine.built, 'the PDF kit editor is not built into public/kits/pdf-ui')
-  test.skip(!kitPackageHasReplicaInfo('pdf', 'kition_pdf_kit'), 'the PDF kit package predates replica/info (Kit UI 1.3); build it locally with scripts/build-kit-ui.sh pdf')
+  test.skip(!kitPackageHasKdmStateInfo('pdf', 'kition_pdf_kit'), 'the PDF kit package predates kdmState/info (Kit UI 1.3); build it locally with scripts/build-kit-ui.sh pdf')
   test.setTimeout(180_000)
   const name = 'Replica.pdf'
   const { host, kit } = await openInKitFrame(page, baseURL!, name, await guideFixture(), {}, { persist: true, modes: { 'kit.pdf': 'classic' } })
@@ -87,29 +87,29 @@ test('keeps a PDF’s replica across a save and a reopen, and opens a file chang
     await kit.getByTestId('pdf-save').click()
     await expect(kit.getByTestId('pdf-unsaved')).toHaveCount(0, { timeout: 30_000 })
 
-    // The replica sits in the document store under the file's identity, with the saved file's stamp.
+    // The KDM state sits in the document store under the file's identity, with the saved file's stamp.
     const store = path.join(host.root, '.kition', 'data')
     const readJson = async (file: string) => JSON.parse(await fs.readFile(path.join(store, file), 'utf8').catch(() => '{}'))
     await expect.poll(async () => (await readJson('index.json')).entries?.[name] ?? null, { timeout: 15_000 }).not.toBeNull()
     const fileId = (await readJson('index.json')).entries[name] as string
     await expect.poll(async () => (await readJson(`${fileId}/meta.json`)).meta?.kit ?? null).toBe('kit.pdf')
-    // The replica's blobs, one content-addressed file each.
+    // The KDM state's blobs, one content-addressed file each.
     expect((await fs.stat(path.join(store, fileId, 'blobs'))).isDirectory()).toBe(true)
-    const saved = await replicaVersion(page, name)
+    const saved = await kdmStateVersion(page, name)
     expect(saved).not.toBe('')
 
-    // Reopened, the PDF is the replica it was saved with: the third page survives, nothing unsaved.
+    // Reopened, the PDF is the KDM state it was saved with: the third page survives, nothing unsaved.
     const reopened = await reopen()
     await expect(reopened.getByTestId('pdf-status')).toHaveText(/of 3$/, { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
     await expect(reopened.getByTestId('pdf-unsaved')).toHaveCount(0)
 
-    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new replica.
+    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new KDM state.
     await fs.writeFile(path.join(host.root, name), await guideFixture())
     const changed = await reopen()
     await expect(changed.getByTestId('pdf-status')).toHaveText(/of 2$/, { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
-    expect(await replicaVersion(page, name)).not.toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
+    expect(await kdmStateVersion(page, name)).not.toBe(saved)
   } finally {
     await host.dispose()
   }

@@ -50,13 +50,13 @@ vi.mock('@/lib/notify', () => ({
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 function draft(overrides: Partial<KitsHeadlessDraft> = {}): KitsHeadlessDraft {
-  return { version: 1, path: PATH, kit: 'kit.sheet', mode: 'replica', state: 'ready', baseSha256: 'a'.repeat(64), created: 1, updated: 1, stale: false, ...overrides }
+  return { version: 1, path: PATH, kit: 'kit.sheet', mode: 'kdmState', state: 'ready', baseSha256: 'a'.repeat(64), created: 1, updated: 1, stale: false, ...overrides }
 }
 
 const comparison: KitsDraftComparison = {
   path: PATH,
   kit: 'kit.sheet',
-  mode: 'replica',
+  mode: 'kdmState',
   state: 'ready',
   stale: false,
   diff: { created: [{ id: 'c1', type: 'Cell', fields: ['value'] }], changed: [], deleted: [], texts: [{ id: 'c1', field: 'value', before: '', after: 'Q3' }] },
@@ -150,7 +150,7 @@ describe('headless drafts in the workspace', () => {
   })
 
   it('says when the kit compares by summary and preview only', async () => {
-    api.comparison = { ...comparison, mode: 'file', diff: null, diffUnavailable: 'a copy of the file has no replica history to compare' }
+    api.comparison = { ...comparison, mode: 'file', diff: null, diffUnavailable: 'a copy of the file has no KDM state history to compare' }
     await render()
     await act(async () => byTestId('headless-draft-badge')?.click())
     await vi.waitFor(() => expect(byTestId('headless-draft-no-diff')).not.toBeNull())

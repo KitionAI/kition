@@ -1,6 +1,6 @@
 /**
  * Tree operations keep Markdown documents' identities: renames and moves of files (with their child pages) and of
- * folders remap the replica store's path index, deletes forget entries (their replicas are kept until the next
+ * folders remap the KDM state store's path index, deletes forget entries (their KDM states are kept until the next
  * workspace open prunes them), and a duplicate gets no entry. Store failures never block the file operation. The store is the real browser-preview backend.
  */
 import { act, createElement } from 'react'
@@ -200,7 +200,7 @@ describe('useWorkspaceTreeNodeActions — document identity', () => {
   /** The index entries on workspace paths (deleted documents wait for the next prune under `.kition/`). */
   const livePaths = async () => Object.fromEntries(Object.entries(await index()).filter(([path]) => !path.startsWith('.kition/')))
 
-  it('forgets a deleted file with its child pages and keeps their replicas until the next prune', async () => {
+  it('forgets a deleted file with its child pages and keeps their KDM states until the next prune', async () => {
     await run(() => api!.deleteDocumentNode(node('Notes/Plan.md')))
     expect(await livePaths()).toEqual({ 'Notes/Other.md': 'doc-other', 'Team/Sub/Deep.md': 'doc-deep' })
     expect(await desktop.readDocumentStore('doc-plan')).not.toBeNull()

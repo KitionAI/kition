@@ -1,5 +1,5 @@
 //! The document data of the workspace's files under `.kition/data/` (Kit UI
-//! protocol capability `replica`): each document's last written state and its
+//! protocol capability `kdm-state`): each document's last written state and its
 //! checkpoints, under the file id the index gives the file.
 //!
 //! ```text
@@ -395,7 +395,7 @@ pub fn read_entry_request(
 /// `{ file_id, meta, snapshot_base64, version, blobs_base64?, checkpoint?: {
 /// origin, author?, label?, description? }, expected_root? }` to `{ version,
 /// checkpoint? }`, the checkpoint as a kit sees it (Kit UI protocol
-/// `host/replicaWrite`). `version` is the version the snapshot holds, as the
+/// `host/kdmStateWrite`). `version` is the version the snapshot holds, as the
 /// writer names it (base64 of the kit's bytes); the store keeps it as it is.
 pub fn write_entry_request(
     root: &Path,

@@ -1,12 +1,12 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test, type FrameLocator, type Page, type Route } from '@playwright/test'
-import { kitEngine, kitPackageHasReplicaInfo, openInKitFrame, requireKitPackage } from './helpers/embeddedKit'
+import { kitEngine, kitPackageHasKdmStateInfo, openInKitFrame, requireKitPackage } from './helpers/embeddedKit'
 
 /**
- * Design on engine contract 2 (`kit.design`, a design is a KDM replica): the agent reads and edits
+ * Design on engine contract 2 (`kit.design`, a design is a KDM state): the agent reads and edits
  * the open design through its object model (`model/describe`, `model/batch` over the Kit AI bridge)
- * while each Undo takes back only its own side's steps (KHP E14a). The replica goes to Kition's
+ * while each Undo takes back only its own side's steps (KHP E14a). The KDM state goes to Kition's
  * store (`.kition/data/`). Case: kition.agent.kit-object-model/design-open-editor.
  */
 
@@ -95,7 +95,7 @@ const call = (id: number, file: string, tool: string, args: Record<string, unkno
 
 test("the agent reads and edits an open design through its object model, and each Undo takes back only its own side's step", async ({ page, baseURL }) => {
   requireKitPackage('design', engine.built, missing)
-  requireKitPackage('design', kitPackageHasReplicaInfo('design', 'kition_design_kit'), 'the Design kit package predates engine contract 2')
+  requireKitPackage('design', kitPackageHasKdmStateInfo('design', 'kition_design_kit'), 'the Design kit package predates engine contract 2')
   test.setTimeout(180_000)
   const agent = agentBridge()
   const file = 'Screen.kdesign'
@@ -156,7 +156,7 @@ test("the agent reads and edits an open design through its object model, and eac
     await expect.poll(() => liveLayers(page, file)).toBe(2)
     await expect(layers).not.toContainText('Agent note')
 
-    // Saved, the file is what the editor shows; the replica is in Kition's store.
+    // Saved, the file is what the editor shows; the KDM state is in Kition's store.
     await kit.getByTestId('design-save').click()
     await expect.poll(() => saves.map((save) => save.path), { timeout: 30_000 }).toContain(file)
     expect(await layersOf(saves.at(-1)!.bytes)).toBe(2)

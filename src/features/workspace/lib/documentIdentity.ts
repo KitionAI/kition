@@ -1,5 +1,5 @@
 /**
- * Keeps documents' identities (the replica store's path index under `.kition/data/`) in step with file
+ * Keeps documents' identities (the KDM state store's path index under `.kition/data/`) in step with file
  * operations in the tree. Each call runs after the file operation succeeded and is best effort: a store failure
  * is logged and never fails or undoes the user's operation. A document that loses its entry gets a new identity
  * (or is recognised by its hash) when next opened.
@@ -28,7 +28,7 @@ export function syncDocumentFolderMoved(rootPath: string, fromPath: string, toPa
   return sync(rootPath, (store, options) => store.renameDocumentFolder(fromPath, toPath, options))
 }
 
-/** A file (with its child pages) was deleted; its replica is kept until the next workspace open prunes it. */
+/** A file (with its child pages) was deleted; its KDM state is kept until the next workspace open prunes it. */
 export function syncDocumentFileDeleted(rootPath: string, path: string) {
   return sync(rootPath, (store, options) => store.forgetDocument(path, options))
 }

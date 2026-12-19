@@ -13,14 +13,14 @@ const store = vi.hoisted(() => ({
   servesViewState: vi.fn(() => true),
   uint8ArrayToBase64: vi.fn(),
 }))
-const writeKitReplica = vi.hoisted(() => vi.fn())
-vi.mock('./kitionHost', () => ({ writeKitReplica }))
+const writeKitKdmState = vi.hoisted(() => vi.fn())
+vi.mock('./kitionHost', () => ({ writeKitKdmState }))
 const bindDocumentId = vi.hoisted(() => vi.fn())
 vi.mock('@/services/desktop', () => store)
 vi.mock('@/lib/documentIndex', () => ({ bindDocumentId }))
 
 import { KitRpcError } from '@kition/sdk/protocol'
-import { KITION_CHECKPOINTS, KITION_VIEW_STATE, checkpointBeforeAgentWrite, kitHistoryHandlers, kitStoreError, replicaWriteCheckpoint } from './kitCheckpoints'
+import { KITION_CHECKPOINTS, KITION_VIEW_STATE, checkpointBeforeAgentWrite, kitHistoryHandlers, kitStoreError, kdmStateWriteCheckpoint } from './kitCheckpoints'
 
 const DOC = '0199c2a4-7b3e-7cde-8f00-1234567890ab'
 const checkpoint = { id: 'c1', time: 1, origin: 'kit', label: 'Draft', version: 'AQI=' }
@@ -34,7 +34,7 @@ afterEach(() => {
   store.servesKitCheckpoints.mockImplementation(() => true)
   store.servesViewState.mockImplementation(() => true)
   bindDocumentId.mockReset()
-  writeKitReplica.mockReset()
+  writeKitKdmState.mockReset()
 })
 
 describe('kit checkpoints over the document store', () => {
@@ -86,10 +86,10 @@ describe('kit checkpoints over the document store', () => {
     expect(reason(await KITION_CHECKPOINTS.read({ path: 'a.kdesign', id: 'c2' }).catch((error: unknown) => error))).toBe('not-found')
   })
 
-  it('records the kit checkpoint a replica write asks for, the host save otherwise', () => {
-    expect(replicaWriteCheckpoint({ label: 'Draft', description: 'For review' }, 'person')).toEqual({ origin: 'kit', author: 'user:local', label: 'Draft', description: 'For review' })
-    expect(replicaWriteCheckpoint(undefined, 'agent')).toEqual({ origin: 'agent', author: 'agent:kition' })
-    expect(replicaWriteCheckpoint(undefined, 'person')).toEqual({ origin: 'save', author: 'user:local' })
+  it('records the kit checkpoint a KDM state write asks for, the host save otherwise', () => {
+    expect(kdmStateWriteCheckpoint({ label: 'Draft', description: 'For review' }, 'person')).toEqual({ origin: 'kit', author: 'user:local', label: 'Draft', description: 'For review' })
+    expect(kdmStateWriteCheckpoint(undefined, 'agent')).toEqual({ origin: 'agent', author: 'agent:kition' })
+    expect(kdmStateWriteCheckpoint(undefined, 'person')).toEqual({ origin: 'save', author: 'user:local' })
   })
 })
 
@@ -125,15 +125,15 @@ describe("the kit editor's history handlers", () => {
     if (wanted !== path) throw new Error(`${wanted} is not this editor's document`)
     return wanted
   }
-  const replica = { snapshot: new ArrayBuffer(1), blobs: new ArrayBuffer(0), fileStamp: 's', version: new Uint8Array([1, 2]).buffer }
+  const kdmState = { snapshot: new ArrayBuffer(1), blobs: new ArrayBuffer(0), fileStamp: 's', version: new Uint8Array([1, 2]).buffer }
 
-  it('records the checkpoint a replica write asks for and answers it', async () => {
+  it('records the checkpoint a KDM state write asks for and answers it', async () => {
     const handlers = kitHistoryHandlers({ path: 'a.kdesign', kitId: 'kit.design', preview: false, lastBy: () => 'person', checkPath })
-    writeKitReplica.mockResolvedValue({ checkpoint })
-    await expect(handlers.replicaWrite?.({ path: 'a.kdesign', ...replica, checkpoint: { origin: 'kit', label: 'Draft' } })).resolves.toEqual({ checkpoint })
-    expect(writeKitReplica).toHaveBeenCalledWith('a.kdesign', 'kit.design', replica, { checkpoint: { origin: 'kit', author: 'user:local', label: 'Draft' } })
-    await handlers.replicaWrite?.({ path: 'a.kdesign', ...replica })
-    expect(writeKitReplica).toHaveBeenLastCalledWith('a.kdesign', 'kit.design', replica, { checkpoint: { origin: 'save', author: 'user:local' } })
+    writeKitKdmState.mockResolvedValue({ checkpoint })
+    await expect(handlers.kdmStateWrite?.({ path: 'a.kdesign', ...kdmState, checkpoint: { origin: 'kit', label: 'Draft' } })).resolves.toEqual({ checkpoint })
+    expect(writeKitKdmState).toHaveBeenCalledWith('a.kdesign', 'kit.design', kdmState, { checkpoint: { origin: 'kit', author: 'user:local', label: 'Draft' } })
+    await handlers.kdmStateWrite?.({ path: 'a.kdesign', ...kdmState })
+    expect(writeKitKdmState).toHaveBeenLastCalledWith('a.kdesign', 'kit.design', kdmState, { checkpoint: { origin: 'save', author: 'user:local' } })
   })
 
   it("serves only this editor's document", async () => {
@@ -148,8 +148,8 @@ describe("the kit editor's history handlers", () => {
     const preview = kitHistoryHandlers({ path: 'a.kdesign', kitId: 'kit.design', preview: true, lastBy: () => 'person', checkPath })
     expect(preview.checkpoints).toBeUndefined()
     expect(preview.viewState).toBeUndefined()
-    await expect(preview.replicaWrite?.({ path: 'a.kdesign', ...replica })).resolves.toEqual({})
-    expect(writeKitReplica).not.toHaveBeenCalled()
+    await expect(preview.kdmStateWrite?.({ path: 'a.kdesign', ...kdmState })).resolves.toEqual({})
+    expect(writeKitKdmState).not.toHaveBeenCalled()
     store.servesKitCheckpoints.mockImplementation(() => false)
     store.servesViewState.mockImplementation(() => false)
     const browser = kitHistoryHandlers({ path: 'a.kdesign', kitId: 'kit.design', preview: false, lastBy: () => 'person', checkPath })
@@ -159,7 +159,7 @@ describe("the kit editor's history handlers", () => {
 })
 
 describe("the checkpoint before an agent's write", () => {
-  const replica = (bytes: number[]) => ({ capabilities: ['replica'], replica: { version: async () => new Uint8Array(bytes).buffer } }) as never
+  const kdmState = (bytes: number[]) => ({ capabilities: ['kdm-state'], kdmState: { version: async () => new Uint8Array(bytes).buffer } }) as never
   const known = (version: string) => {
     store.uint8ArrayToBase64.mockImplementation((bytes: Uint8Array) => Buffer.from(bytes).toString('base64'))
     store.readDocumentIndex.mockResolvedValue({ entries: { 'deck.kslide': DOC } })
@@ -169,7 +169,7 @@ describe("the checkpoint before an agent's write", () => {
   it('saves first when no checkpoint holds the document as it is now', async () => {
     known('AQI=')
     const save = vi.fn(async () => true)
-    await checkpointBeforeAgentWrite('deck.kslide', replica([1, 2, 3]), save)
+    await checkpointBeforeAgentWrite('deck.kslide', kdmState([1, 2, 3]), save)
     expect(store.listKitCheckpoints).toHaveBeenCalledWith(DOC, { limit: 1 })
     expect(save).toHaveBeenCalledOnce()
   })
@@ -178,18 +178,18 @@ describe("the checkpoint before an agent's write", () => {
     store.uint8ArrayToBase64.mockImplementation((bytes: Uint8Array) => Buffer.from(bytes).toString('base64'))
     store.readDocumentIndex.mockResolvedValue({ entries: {} })
     const save = vi.fn(async () => true)
-    await checkpointBeforeAgentWrite('deck.kslide', replica([1]), save)
+    await checkpointBeforeAgentWrite('deck.kslide', kdmState([1]), save)
     expect(store.listKitCheckpoints).not.toHaveBeenCalled()
     expect(save).toHaveBeenCalledOnce()
   })
 
-  it('leaves a document at its newest checkpoint alone, and records nothing without a replica or the store', async () => {
+  it('leaves a document at its newest checkpoint alone, and records nothing without a KDM state or the store', async () => {
     known('AQI=')
     const save = vi.fn(async () => true)
-    await checkpointBeforeAgentWrite('deck.kslide', replica([1, 2]), save)
-    await checkpointBeforeAgentWrite('deck.kslide', { capabilities: [], replica: {} } as never, save)
+    await checkpointBeforeAgentWrite('deck.kslide', kdmState([1, 2]), save)
+    await checkpointBeforeAgentWrite('deck.kslide', { capabilities: [], kdmState: {} } as never, save)
     store.servesKitCheckpoints.mockImplementation(() => false)
-    await checkpointBeforeAgentWrite('deck.kslide', replica([9]), save)
+    await checkpointBeforeAgentWrite('deck.kslide', kdmState([9]), save)
     expect(save).not.toHaveBeenCalled()
   })
 })

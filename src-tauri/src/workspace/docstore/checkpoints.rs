@@ -2,8 +2,8 @@
 //! `checkpoints`, section 7m): listed, found, renamed, deleted, and read.
 //!
 //! A kit's checkpoint is `{ id, time, origin, author?, label?, description?,
-//! version }`, its `version` the one the replica write named (base64, as the
-//! protocol carries it). A kit records its checkpoints with the replica write
+//! version }`, its `version` the one the KDM state write named (base64, as the
+//! protocol carries it). A kit records its checkpoints with the KDM state write
 //! that holds their state (`write_entry_request`'s `checkpoint`, origin `kit`),
 //! and changes only those: the host's own are listed and read, never changed.
 //! Reading one answers the snapshot it keeps. Refusals are the `history`
@@ -143,7 +143,7 @@ pub fn delete_request(
 
 /// `{ file_id, id, expected_root? }` to `{ checkpoint, snapshot_base64,
 /// blobs_base64 }`: the snapshot the checkpoint keeps and the blobs it named
-/// (empty for a replica without blobs). A checkpoint whose state or blobs are
+/// (empty for a KDM state without blobs). A checkpoint whose state or blobs are
 /// missing or damaged on disk fails with an error of its own, not a protocol
 /// reason: the store lost it.
 pub fn read_request(
@@ -201,7 +201,7 @@ mod tests {
         Request::new(Some(value))
     }
 
-    /// Writes a kit replica whose snapshot is `state`, at `version`, with `blobs`, and the checkpoint asked.
+    /// Writes a kit KDM state whose snapshot is `state`, at `version`, with `blobs`, and the checkpoint asked.
     fn save(
         root: &Path,
         locks: &GuardedWrites,

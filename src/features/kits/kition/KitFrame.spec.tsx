@@ -6,9 +6,9 @@ type Opened = {
   /** The frame the kit was mounted in: a kit page answers one handshake, so each open needs its own. */
   element: unknown
   readOnly: boolean
-  /** The file's bytes the kit was opened with (empty: the replica alone is the document). */
+  /** The file's bytes the kit was opened with (empty: the KDM state alone is the document). */
   bytes: ArrayBuffer
-  /** What `host/replicaRead` answered as the kit opened. */
+  /** What `host/kdmStateRead` answered as the kit opened. */
   stored: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string } | null
   closed: boolean
   write: (params: { path: string; bytes: ArrayBuffer; mode: 'save' | 'export' | 'create' }) => Promise<{ path: string; version: string }>
@@ -22,8 +22,8 @@ const encode = (text: string) => new TextEncoder().encode(text).buffer as ArrayB
 
 /** The file: a slide file's titles as JSON. */
 const fileState = { titles: ['Title', 'Agenda'], stamp: 'v1' }
-/** The replica saved with the file, as the host's document store keeps it. */
-const store: { replica: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string } | null } = { replica: null }
+/** The KDM state saved with the file, as the host's document store keeps it. */
+const store: { kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string } | null } = { kdmState: null }
 
 /** Every kit opened, oldest first. */
 const opened: Opened[] = []
@@ -38,14 +38,14 @@ type FakeOptions = {
     read: Opened['read']
     stamp: Opened['stamp']
     shortcut: Opened['shortcut']
-    replicaRead: (params: { path: string }) => Promise<{ snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string } | null>
+    kdmStateRead: (params: { path: string }) => Promise<{ snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string } | null>
   }
 }
 
-/** A kit as the standard's kits open a document: it asks for the replica saved with the file, then opens. */
+/** A kit as the standard's kits open a document: it asks for the KDM state saved with the file, then opens. */
 async function openFakeKit(element: unknown, options: FakeOptions): Promise<Opened> {
   const { document, handlers } = options
-  const stored = await handlers.replicaRead({ path: document.path })
+  const stored = await handlers.kdmStateRead({ path: document.path })
   return {
     element,
     readOnly: Boolean(document.readOnly),
@@ -67,7 +67,7 @@ vi.mock('@kition/sdk/host', async (importOriginal) => ({
     const kit = await openFakeKit(element, options)
     opened.push(kit)
     return {
-      capabilities: ['replica'],
+      capabilities: ['kdm-state'],
       close: () => {
         kit.closed = true
       },
@@ -107,9 +107,9 @@ vi.mock('./kitionHost', () => ({
     reads.kit.push(path)
     return missingKitFiles.has(path) ? null : 'lent-1'
   },
-  readKitReplica: async () => store.replica,
-  writeKitReplica: async (_path: string, _kitId: string, replica: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }) => {
-    store.replica = replica
+  readKitKdmState: async () => store.kdmState,
+  writeKitKdmState: async (_path: string, _kitId: string, kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }) => {
+    store.kdmState = kdmState
   },
 }))
 
@@ -183,7 +183,7 @@ beforeEach(() => {
   reads.host.length = 0
   reads.kit.length = 0
   fileState.titles = ['Title', 'Agenda']
-  store.replica = null
+  store.kdmState = null
   external.opened.length = 0
 })
 
@@ -428,16 +428,16 @@ describe('KitFrame', () => {
     }
   })
 
-  it('hands the kit the replica saved with its file, whatever the file stamp (UI-R1)', async () => {
-    store.replica = { snapshot: encode('saved'), blobs: new ArrayBuffer(0), fileStamp: 'v0' }
+  it('hands the kit the KDM state saved with its file, whatever the file stamp (UI-R1)', async () => {
+    store.kdmState = { snapshot: encode('saved'), blobs: new ArrayBuffer(0), fileStamp: 'v0' }
     await mount()
-    expect(opened[0].stored).toEqual(store.replica)
+    expect(opened[0].stored).toEqual(store.kdmState)
     expect(opened[0].bytes.byteLength).toBeGreaterThan(0)
     expect(opened[0].readOnly).toBe(false)
   })
 
   it("shows a past version read-only from its snapshot alone, under the file's stamp, and saves nothing", async () => {
-    store.replica = { snapshot: encode('saved'), blobs: new ArrayBuffer(0), fileStamp: 'v1' }
+    store.kdmState = { snapshot: encode('saved'), blobs: new ArrayBuffer(0), fileStamp: 'v1' }
     const preview = { snapshot: encode('past'), blobs: encode('blobs') }
     await mount({ preview })
     const [kit] = opened
@@ -446,9 +446,9 @@ describe('KitFrame', () => {
     expect(kit.stored).toEqual({ snapshot: preview.snapshot, blobs: preview.blobs, fileStamp: fileState.stamp })
     await expect(kit.write({ path: PATH, bytes: new ArrayBuffer(1), mode: 'save' })).rejects.toThrow(/read-only/)
     expect(writes).toEqual([])
-    expect(lastHandlers().replicaWrite).toBeDefined()
-    await lastHandlers().replicaWrite!({ path: PATH, snapshot: encode('x'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })
-    expect(store.replica?.snapshot).toEqual(encode('saved'))
+    expect(lastHandlers().kdmStateWrite).toBeDefined()
+    await lastHandlers().kdmStateWrite!({ path: PATH, snapshot: encode('x'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })
+    expect(store.kdmState?.snapshot).toEqual(encode('saved'))
   })
 
   it('saves only the document the frame opened, and names it to the runtime', async () => {

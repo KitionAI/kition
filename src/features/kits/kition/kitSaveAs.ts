@@ -80,7 +80,7 @@ export function kitSaveAs({ path, untitledId, pick, revision }: SaveAsDocument) 
         destination = null
       }
     }),
-    // Only host/write in save mode and its associated replica write use this destination. The
+    // Only host/write in save mode and its associated KDM state write use this destination. The
     // callers still validate the incoming path against the document that owns this session.
     destination: () => destination,
   }

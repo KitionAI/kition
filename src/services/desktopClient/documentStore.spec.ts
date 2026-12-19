@@ -6,7 +6,7 @@ import {
   DOCUMENT_INDEX_CONFLICT,
   type DocumentIndex,
   type DocumentStoreEntry,
-  type KitReplicaMeta,
+  type KitKdmStateMeta,
   compareDocumentStates,
   deleteDocumentStore,
   isDocumentIndexConflict,
@@ -19,7 +19,7 @@ import {
 
 const DOC = '0199c2a4-7b3e-7cde-8f00-1234567890ab'
 
-function meta(fileId: string = DOC, path = 'notes/a.md'): KitReplicaMeta {
+function meta(fileId: string = DOC, path = 'notes/a.md'): KitKdmStateMeta {
   return { fileId, kit: 'kit.note', path, fileStamp: 'abc' }
 }
 
@@ -114,8 +114,8 @@ describe('document store over the desktop bridge', () => {
   })
 })
 
-describe('kit replicas in the document store', () => {
-  const kitMeta: KitReplicaMeta = { fileId: DOC, kit: 'kit.photo', path: 'art/a.psd', fileStamp: 'v1' }
+describe('kit KDM states in the document store', () => {
+  const kitMeta: KitKdmStateMeta = { fileId: DOC, kit: 'kit.photo', path: 'art/a.psd', fileStamp: 'v1' }
 
   it('carries blobs over the desktop bridge', async () => {
     const bridge = {

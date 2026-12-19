@@ -3,7 +3,7 @@
 //! ```text
 //! <fileId>/meta.json        the manifest: the renderer's meta, the state's hash, its version, its blobs
 //! <fileId>/state.bin        the last written snapshot, opaque bytes, replaced whole
-//! <fileId>/blobs/<sha256>   a kit replica's blobs (see `blobs`)
+//! <fileId>/blobs/<sha256>   a kit KDM state's blobs (see `blobs`)
 //! <fileId>/history.json     the checkpoints (see `history`)
 //! <fileId>/states/<sha256>  each checkpoint's snapshot, the same bytes once
 //! ```
@@ -82,7 +82,7 @@ pub(super) struct Manifest {
 }
 
 /// One stored document: the renderer's meta, the snapshot, the version it
-/// holds, and a kit replica's blob bundle.
+/// holds, and a kit KDM state's blob bundle.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub meta: Value,

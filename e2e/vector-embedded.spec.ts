@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { kitEngine, kitPackageHasReplicaInfo, openInKitFrame, openTreeFile, replicaVersion } from './helpers/embeddedKit'
+import { kitEngine, kitPackageHasKdmStateInfo, openInKitFrame, openTreeFile, kdmStateVersion } from './helpers/embeddedKit'
 import { dismissFirstRunActivation } from './helpers/onboarding'
 
 type NodeVectorDocument = { save(): Uint8Array; execute(command: string, params: string): string; free(): void }
@@ -52,9 +52,9 @@ test('opens a drawing in the Vector kit’s own editor, draws in it, and saves i
   }
 })
 
-test('keeps a drawing’s replica across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
+test('keeps a drawing’s KDM state across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
   test.skip(!engine.built, 'the Vector kit editor is not built into public/kits/vector-ui')
-  test.skip(!kitPackageHasReplicaInfo('vector', 'kition_vector_kit'), 'the Vector kit package predates replica/info (Kit UI 1.3); build it locally with scripts/build-kit-ui.sh vector')
+  test.skip(!kitPackageHasKdmStateInfo('vector', 'kition_vector_kit'), 'the Vector kit package predates kdmState/info (Kit UI 1.3); build it locally with scripts/build-kit-ui.sh vector')
   test.setTimeout(180_000)
   const name = 'Replica.kvector'
   const { host, kit } = await openInKitFrame(page, baseURL!, name, await logoFixture(), {}, { persist: true })
@@ -76,29 +76,29 @@ test('keeps a drawing’s replica across a save and a reopen, and opens a file c
     await kit.getByTestId('vector-save').click()
     await expect(kit.getByTestId('vector-unsaved')).toHaveCount(0, { timeout: 30_000 })
 
-    // The replica sits in the document store under the file's identity, with the saved file's stamp.
+    // The KDM state sits in the document store under the file's identity, with the saved file's stamp.
     const store = path.join(host.root, '.kition', 'data')
     const readJson = async (file: string) => JSON.parse(await fs.readFile(path.join(store, file), 'utf8').catch(() => '{}'))
     await expect.poll(async () => (await readJson('index.json')).entries?.[name] ?? null, { timeout: 15_000 }).not.toBeNull()
     const fileId = (await readJson('index.json')).entries[name] as string
     await expect.poll(async () => (await readJson(`${fileId}/meta.json`)).meta?.kit ?? null).toBe('kit.vector')
-    // The replica's blobs, one content-addressed file each.
+    // The KDM state's blobs, one content-addressed file each.
     expect((await fs.stat(path.join(store, fileId, 'blobs'))).isDirectory()).toBe(true)
-    const saved = await replicaVersion(page, name)
+    const saved = await kdmStateVersion(page, name)
     expect(saved).not.toBe('')
 
-    // Reopened, the drawing is the replica it was saved with: the second rectangle survives.
+    // Reopened, the drawing is the KDM state it was saved with: the second rectangle survives.
     const reopened = await reopen()
     await expect(reopened.getByTestId('vector-status')).toContainText('2 objects', { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
     await expect(reopened.getByTestId('vector-unsaved')).toHaveCount(0)
 
-    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new replica.
+    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new KDM state.
     await fs.writeFile(path.join(host.root, name), await logoFixture())
     const changed = await reopen()
     await expect(changed.getByTestId('vector-status')).toContainText('1 objects', { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
-    expect(await replicaVersion(page, name)).not.toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
+    expect(await kdmStateVersion(page, name)).not.toBe(saved)
   } finally {
     await host.dispose()
   }

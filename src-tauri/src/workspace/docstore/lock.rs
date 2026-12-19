@@ -11,7 +11,7 @@
 //! their own `seq`, so the store has one writer: the Kition that holds the lock
 //! file, which names it (an instance id, its process id, its host, when it
 //! started) and which it touches every `HEARTBEAT`. Any other Kition opens the
-//! store read-only: it reads replicas and history, and saves files as usual,
+//! store read-only: it reads KDM states and history, and saves files as usual,
 //! but writes nothing to the store, and tells the person why.
 //!
 //! A lock is stale, and the next Kition takes it over, when its heartbeat is

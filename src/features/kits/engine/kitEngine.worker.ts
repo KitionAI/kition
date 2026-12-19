@@ -16,7 +16,7 @@ let doc: KitModuleDocument | null = null
 let docName: string | undefined
 
 /** The shared contract's own methods, which `invoke` must not reach around. */
-const CONTRACT = new Set(['free', 'execute', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithReplica'])
+const CONTRACT = new Set(['free', 'execute', 'save', 'markSaved', 'constructor', 'open', 'create', 'openWithKdmState'])
 
 function info(open: KitModuleDocument): KitEngineInfo {
   const inspected = JSON.parse(open.inspect()) as Record<string, unknown>
@@ -45,7 +45,7 @@ async function handle(request: KitEngineRequest): Promise<{ value: unknown; tran
       lendFiles(request.lent)
       doc?.free()
       docName = request.name
-      doc = openKitModuleDocument(sdk, request.manifest, request.name, new Uint8Array(request.bytes), request.replica ? { snapshot: new Uint8Array(request.replica.snapshot), blobs: new Uint8Array(request.replica.blobs) } : null)
+      doc = openKitModuleDocument(sdk, request.manifest, request.name, new Uint8Array(request.bytes), request.kdmState ? { snapshot: new Uint8Array(request.kdmState.snapshot), blobs: new Uint8Array(request.kdmState.blobs) } : null)
       return { value: info(doc) }
     }
     case 'create': {

@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { kitEngine, openInKitFrame, openTreeFile, replicaVersion as embeddedReplicaVersion } from './helpers/embeddedKit'
+import { kitEngine, openInKitFrame, openTreeFile, kdmStateVersion as embeddedKdmStateVersion } from './helpers/embeddedKit'
 import { filmAddEdit, filmClips, filmPlay } from './helpers/film'
 import { dismissFirstRunActivation } from './helpers/onboarding'
 
@@ -67,12 +67,12 @@ test('opens a video project in the Film kit’s own editor, edits it there, and 
   }
 })
 
-/** The replica version of the kit editor showing `path`, as hex (Kition's development test hook). */
-function replicaVersion(page: Page, path: string) {
-  return embeddedReplicaVersion(page, path)
+/** The KDM state version of the kit editor showing `path`, as hex (Kition's development test hook). */
+function kdmStateVersion(page: Page, path: string) {
+  return embeddedKdmStateVersion(page, path)
 }
 
-test('keeps an .kfilm’s replica across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
+test('keeps an .kfilm’s KDM state across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
   test.skip(!engine.built, 'the Film kit editor is not built into public/kits/film-ui')
   test.setTimeout(180_000)
   const clip = await fs.readFile(CLIP)
@@ -96,27 +96,27 @@ test('keeps an .kfilm’s replica across a save and a reopen, and opens a file c
     await kit.getByTestId('film-save').click()
     await expect(kit.getByTestId('film-unsaved')).toHaveCount(0, { timeout: 30_000 })
 
-    // The replica sits in the document store under the file's identity, with the saved file's stamp.
+    // The KDM state sits in the document store under the file's identity, with the saved file's stamp.
     const store = path.join(host.root, '.kition', 'data')
     const readJson = async (file: string) => JSON.parse(await fs.readFile(path.join(store, file), 'utf8').catch(() => '{}'))
     await expect.poll(async () => (await readJson('index.json')).entries?.[name] ?? null, { timeout: 15_000 }).not.toBeNull()
     const fileId = (await readJson('index.json')).entries[name] as string
     await expect.poll(async () => (await readJson(`${fileId}/meta.json`)).meta?.kit ?? null).toBe('kit.film')
-    const saved = await replicaVersion(page, name)
+    const saved = await kdmStateVersion(page, name)
     expect(saved).not.toBe('')
 
-    // Reopened, the project is the replica it was saved with: the edit survives.
+    // Reopened, the project is the KDM state it was saved with: the edit survives.
     const reopened = await reopen()
     await expect(filmClips(reopened)).toHaveCount(2, { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
     await expect(reopened.getByTestId('film-unsaved')).toHaveCount(0)
 
-    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new replica.
+    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new KDM state.
     await fs.writeFile(path.join(host.root, name), await trailerFixture(clip, 'bars.mp4'))
     const changed = await reopen()
     await expect(filmClips(changed)).toHaveCount(1, { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
-    expect(await replicaVersion(page, name)).not.toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
+    expect(await kdmStateVersion(page, name)).not.toBe(saved)
   } finally {
     await host.dispose()
   }

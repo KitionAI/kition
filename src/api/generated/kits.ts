@@ -305,9 +305,9 @@ export type KitsGrantSessionEnd = {
 }
 
 /**
- * replica: the draft is a KDM replica the kit compares object by object; file: a copy of the file, compared by summaries and renders.
+ * kdmState: the draft is a KDM state the kit compares object by object; file: a copy of the file, compared by summaries and renders.
  */
-export type KitsDraftMode = "replica" | "file"
+export type KitsDraftMode = "kdmState" | "file"
 
 /**
  * A draft an agent keeps beside a workspace file over kition-kits-mcp --drafts (KHP A27), as GET /v1/kits/drafts lists it. Only the person merges or discards it (A14).
@@ -386,7 +386,7 @@ export type KitsDraftSides = {
 }
 
 /**
- * The comparison a person reviews before merging: diff for replica drafts whose kit describes its schema (null otherwise, with diffUnavailable), each side's summary, and with previews both sides rendered.
+ * The comparison a person reviews before merging: diff for KDM state drafts whose kit describes its schema (null otherwise, with diffUnavailable), each side's summary, and with previews both sides rendered.
  */
 export type KitsDraftComparison = {
   path: KitsWorkspacePath

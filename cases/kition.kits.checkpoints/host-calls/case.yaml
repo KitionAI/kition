@@ -3,7 +3,7 @@ id: kition.kits.checkpoints/host-calls
 feature: kition.kits.checkpoints
 intent: >-
   A kit open in Kition's KitFrame on the desktop shell is offered checkpoints and view state: a
-  replica write that asks for a labelled checkpoint is answered with the kit's own checkpoint, which
+  KDM state write that asks for a labelled checkpoint is answered with the kit's own checkpoint, which
   the kit lists, renames, reads (with the snapshot it keeps, after later writes) and deletes (a write
   without its version refused -32602, unknown ids not-found, labels past 200 characters
   too-long); its view state is kept in the app's data, never the workspace, read back whole,

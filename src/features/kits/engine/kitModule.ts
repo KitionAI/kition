@@ -97,13 +97,13 @@ export function loadKitModule(manifest: KitModuleManifest): Promise<KitModuleExp
   return module
 }
 
-/** A document's KDM replica to open it with: a snapshot (or a full change export) and its blobs. */
-export type KitModuleReplica = { snapshot: Uint8Array; blobs: Uint8Array }
+/** A document's KDM state to open it with: a snapshot (or a full change export) and its blobs. */
+export type KitModuleKdmState = { snapshot: Uint8Array; blobs: Uint8Array }
 
 type KitModuleClass = {
   open?: (name: string, bytes: Uint8Array) => KitModuleDocument
-  /** Opens a document as a stored replica (engine contract 2); empty `bytes`: the replica alone. */
-  openWithReplica?: (name: string, bytes: Uint8Array, snapshot: Uint8Array, blobs: Uint8Array) => KitModuleDocument
+  /** Opens a document as a stored KDM state (engine contract 2); empty `bytes`: the KDM state alone. */
+  openWithKdmState?: (name: string, bytes: Uint8Array, snapshot: Uint8Array, blobs: Uint8Array) => KitModuleDocument
   create?: (name: string, width: number, height: number) => KitModuleDocument
   contractVersion?: () => number
 }
@@ -117,14 +117,14 @@ function documentClassOf(module: KitModuleExports, manifest: KitModuleManifest) 
 }
 
 /**
- * Opens file bytes with a loaded SDK's document class; with `replica`, as that replica (a kit
- * without `openWithReplica` cannot, and fails).
+ * Opens file bytes with a loaded SDK's document class; with `kdmState`, as that KDM state (a kit
+ * without `openWithKdmState` cannot, and fails).
  */
-export function openKitModuleDocument(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array, replica: KitModuleReplica | null = null) {
+export function openKitModuleDocument(module: KitModuleExports, manifest: KitModuleManifest, name: string, bytes: Uint8Array, kdmState: KitModuleKdmState | null = null) {
   const documentClass = documentClassOf(module, manifest)
-  if (!replica) return documentClass.open!(name, bytes)
-  if (typeof documentClass.openWithReplica !== 'function') throw new Error(`${manifest.module} cannot open a replica`)
-  return documentClass.openWithReplica(name, bytes, replica.snapshot, replica.blobs)
+  if (!kdmState) return documentClass.open!(name, bytes)
+  if (typeof documentClass.openWithKdmState !== 'function') throw new Error(`${manifest.module} cannot open a KDM state`)
+  return documentClass.openWithKdmState(name, bytes, kdmState.snapshot, kdmState.blobs)
 }
 
 /**

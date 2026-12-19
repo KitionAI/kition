@@ -5,7 +5,7 @@ import { createHmac } from 'node:crypto'
 import { renameDocument } from '@/lib/documentIndex'
 import { readDocumentIndex } from '@/services/desktop'
 import { setRuntimeTokenForTests } from '@/services/runtimeAuth'
-import { KITION_KIT_HOST, readKitFile, readKitReplica, stampKitFile, writeKitReplica } from './kitionHost'
+import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile, writeKitKdmState } from './kitionHost'
 
 const bytes = (...values: number[]) => new Uint8Array(values).buffer
 
@@ -71,31 +71,31 @@ describe("the URLs a kit is given in the desktop app (kit frame isolation, phase
   })
 })
 
-describe('kit replicas in Kition', () => {
-  it('keeps a kit replica under the file’s identity, through renames', async () => {
-    await expect(readKitReplica('art/a.psd', 'kit.photo')).resolves.toBeNull()
-    await writeKitReplica('art/a.psd', 'kit.photo', { snapshot: bytes(1, 2), blobs: bytes(3), fileStamp: 'v1', version: bytes(1) })
+describe('kit KDM states in Kition', () => {
+  it('keeps a kit KDM state under the file’s identity, through renames', async () => {
+    await expect(readKitKdmState('art/a.psd', 'kit.photo')).resolves.toBeNull()
+    await writeKitKdmState('art/a.psd', 'kit.photo', { snapshot: bytes(1, 2), blobs: bytes(3), fileStamp: 'v1', version: bytes(1) })
     const fileId = (await readDocumentIndex()).entries['art/a.psd']
     expect(fileId).toBeTruthy()
 
-    const read = await readKitReplica('art/a.psd', 'kit.photo')
+    const read = await readKitKdmState('art/a.psd', 'kit.photo')
     expect(read?.fileStamp).toBe('v1')
     expect(Array.from(new Uint8Array(read!.snapshot))).toEqual([1, 2])
     expect(Array.from(new Uint8Array(read!.blobs))).toEqual([3])
     // Another kit's editor never takes it.
-    await expect(readKitReplica('art/a.psd', 'kit.layout')).resolves.toBeNull()
+    await expect(readKitKdmState('art/a.psd', 'kit.layout')).resolves.toBeNull()
 
     // A later save replaces it under the same identity; a rename keeps it.
-    await writeKitReplica('art/a.psd', 'kit.photo', { snapshot: bytes(9), blobs: bytes(), fileStamp: 'v2', version: bytes(2) })
+    await writeKitKdmState('art/a.psd', 'kit.photo', { snapshot: bytes(9), blobs: bytes(), fileStamp: 'v2', version: bytes(2) })
     expect((await readDocumentIndex()).entries['art/a.psd']).toBe(fileId)
     await renameDocument('art/a.psd', 'art/b.psd')
-    await expect(readKitReplica('art/a.psd', 'kit.photo')).resolves.toBeNull()
-    const renamed = await readKitReplica('art/b.psd', 'kit.photo')
+    await expect(readKitKdmState('art/a.psd', 'kit.photo')).resolves.toBeNull()
+    const renamed = await readKitKdmState('art/b.psd', 'kit.photo')
     expect(renamed?.fileStamp).toBe('v2')
     expect(Array.from(new Uint8Array(renamed!.snapshot))).toEqual([9])
   })
 
-  it('takes no other kit’s entry for a kit replica', async () => {
+  it('takes no other kit’s entry for a kit KDM state', async () => {
     const { writeDocumentStore, writeDocumentIndex } = await import('@/services/desktop')
     await writeDocumentIndex({ 'notes/a.md': 'doc-1' }, null)
     await writeDocumentStore('doc-1', {
@@ -103,16 +103,16 @@ describe('kit replicas in Kition', () => {
       snapshot: new Uint8Array([1]),
       version: '',
     })
-    await expect(readKitReplica('notes/a.md', 'kit.photo')).resolves.toBeNull()
+    await expect(readKitKdmState('notes/a.md', 'kit.photo')).resolves.toBeNull()
   })
 })
 
-describe('kit replica writes (Kit UI protocol UI-R6)', () => {
+describe('kit KDM state writes (Kit UI protocol UI-R6)', () => {
   it('stores the snapshot whole, as the bytes the kit wrote, with the version it carries', async () => {
     const { readDocumentStore } = await import('@/services/desktop')
     // Not KDM bytes at all: the host never reads them.
     const snapshot = new TextEncoder().encode('any bytes').buffer as ArrayBuffer
-    const answer = await writeKitReplica('art/a.psd', 'kit.photo', { snapshot, blobs: bytes(7), fileStamp: 'v1', version: bytes(0, 255, 16) }, { checkpoint: { origin: 'save' } })
+    const answer = await writeKitKdmState('art/a.psd', 'kit.photo', { snapshot, blobs: bytes(7), fileStamp: 'v1', version: bytes(0, 255, 16) }, { checkpoint: { origin: 'save' } })
     // The browser preview keeps no checkpoints.
     expect(answer).toEqual({})
     const fileId = (await readDocumentIndex()).entries['art/a.psd']
@@ -120,7 +120,7 @@ describe('kit replica writes (Kit UI protocol UI-R6)', () => {
     expect(new TextDecoder().decode(entry!.snapshot)).toBe('any bytes')
     expect(entry?.version).toBe(btoa(String.fromCharCode(0, 255, 16)))
     // The kit gets it back whatever the file's stamp is now (UI-R1).
-    const read = await readKitReplica('art/a.psd', 'kit.photo')
+    const read = await readKitKdmState('art/a.psd', 'kit.photo')
     expect(read?.fileStamp).toBe('v1')
     expect(new TextDecoder().decode(read!.snapshot)).toBe('any bytes')
   })
@@ -134,7 +134,7 @@ describe('kit replica writes (Kit UI protocol UI-R6)', () => {
       WriteDocumentStore,
     } as unknown as typeof window.kitionDesktop
     try {
-      const answer = await writeKitReplica('art/a.psd', 'kit.photo', { snapshot: bytes(5), blobs: bytes(), fileStamp: 'v1', version: bytes(1) }, { checkpoint: { origin: 'kit', label: 'Draft' } })
+      const answer = await writeKitKdmState('art/a.psd', 'kit.photo', { snapshot: bytes(5), blobs: bytes(), fileStamp: 'v1', version: bytes(1) }, { checkpoint: { origin: 'kit', label: 'Draft' } })
       expect(answer).toEqual({ checkpoint })
       expect(WriteDocumentStore).toHaveBeenCalledWith(expect.objectContaining({ snapshot_base64: 'BQ==', version: 'AQ==', checkpoint: { origin: 'kit', label: 'Draft' } }))
     } finally {

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { kitEngine, openInKitFrame, openTreeFile, replicaVersion } from './helpers/embeddedKit'
+import { kitEngine, openInKitFrame, openTreeFile, kdmStateVersion } from './helpers/embeddedKit'
 import { dismissFirstRunActivation } from './helpers/onboarding'
 
 type NodePhotoDocument = { save(): Uint8Array; execute(command: string, params: string): string; free(): void }
@@ -50,7 +50,7 @@ test('opens an image in the Photo kit’s own editor, paints in it, and saves it
   }
 })
 
-test('keeps a PSD’s replica across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
+test('keeps a PSD’s KDM state across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
   test.skip(!engine.built, 'the Photo kit editor is not built into public/kits/photo-ui')
   test.setTimeout(180_000)
   const name = 'Replica.psd'
@@ -67,15 +67,15 @@ test('keeps a PSD’s replica across a save and a reopen, and opens a file chang
     await kit.getByTestId('photo-save').click()
     await expect(kit.getByTestId('photo-unsaved')).toHaveCount(0, { timeout: 30_000 })
 
-    // The replica sits in the document store under the file's identity, with the saved file's stamp.
+    // The KDM state sits in the document store under the file's identity, with the saved file's stamp.
     const store = path.join(host.root, '.kition', 'data')
     const readJson = async (file: string) => JSON.parse(await fs.readFile(path.join(store, file), 'utf8').catch(() => '{}'))
     await expect.poll(async () => (await readJson('index.json')).entries?.[name] ?? null, { timeout: 15_000 }).not.toBeNull()
     const fileId = (await readJson('index.json')).entries[name] as string
     await expect.poll(async () => (await readJson(`${fileId}/meta.json`)).meta?.kit ?? null).toBe('kit.photo')
-    // The replica's blobs, one content-addressed file each.
+    // The KDM state's blobs, one content-addressed file each.
     expect((await fs.stat(path.join(store, fileId, 'blobs'))).isDirectory()).toBe(true)
-    const saved = await replicaVersion(page, name)
+    const saved = await kdmStateVersion(page, name)
     expect(saved).not.toBe('')
     // The manifest (store format 3) names the snapshot in state.bin by its hash, and the version it holds.
     const manifest = async () => {
@@ -85,10 +85,10 @@ test('keeps a PSD’s replica across a save and a reopen, and opens a file chang
     }
     await expect.poll(manifest, { timeout: 15_000 }).toEqual({ format: 3, version: saved, stateMatches: true })
 
-    // Reopened, the image is the replica it was saved with.
+    // Reopened, the image is the KDM state it was saved with.
     const reopened = await reopen()
     await expect(reopened.getByTestId('photo-status')).toContainText('3 layers', { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
     await expect(reopened.getByTestId('photo-unsaved')).toHaveCount(0)
 
     // A second save replaces the stored snapshot whole with one of both edits; reopened, the image is both.
@@ -96,19 +96,19 @@ test('keeps a PSD’s replica across a save and a reopen, and opens a file chang
     await expect(reopened.getByTestId('photo-status')).toContainText('4 layers')
     await reopened.getByTestId('photo-save').click()
     await expect(reopened.getByTestId('photo-unsaved')).toHaveCount(0, { timeout: 30_000 })
-    const appended = await replicaVersion(page, name)
+    const appended = await kdmStateVersion(page, name)
     expect(appended).not.toBe(saved)
     await expect.poll(manifest, { timeout: 15_000 }).toEqual({ format: 3, version: appended, stateMatches: true })
     const again = await reopen()
     await expect(again.getByTestId('photo-status')).toContainText('4 layers', { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(appended)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(appended)
 
-    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new replica.
+    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new KDM state.
     await fs.writeFile(path.join(host.root, name), await posterFixture(96, 64))
     const changed = await reopen()
     await expect(changed.getByTestId('photo-status')).toContainText('2 layers', { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
-    expect(await replicaVersion(page, name)).not.toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
+    expect(await kdmStateVersion(page, name)).not.toBe(saved)
   } finally {
     await host.dispose()
   }

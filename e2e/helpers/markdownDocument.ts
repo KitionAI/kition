@@ -1,7 +1,7 @@
 /**
  * Mounts the workspace with an in-memory desktop bridge that serves one
  * Markdown document (plus optional extra documents) and an in-memory document
- * replica store (`./documentStore`), so editor specs can run against the real
+ * KDM state store (`./documentStore`), so editor specs can run against the real
  * renderer without the desktop shell or the runtime.
  *
  * The files behave like the desktop shell's: they keep their exact text (CRLF
@@ -290,7 +290,7 @@ export async function failMarkdownFileWrites(page: Page, message: string | null)
   }, message)
 }
 
-/** The document id the replica store's index gives `path`, or `null` when it has none. */
+/** The document id the KDM state store's index gives `path`, or `null` when it has none. */
 export async function readDocumentIdOf(page: Page, path: string = DEFAULT_DOC_PATH) {
   return (await readDocumentStoreState(page)).index.entries[path] ?? null
 }

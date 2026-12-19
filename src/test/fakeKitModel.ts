@@ -3,8 +3,8 @@
 /**
  * A kit's document for tests, in plain objects: it answers `model/describe` and `model/batch` the
  * way a kit's engine does (each batch atomic and one undo step), for the ops the object model's
- * proxies send. Reads use the KDM replica's names (`get`, `text`, `list`, `tree`), so assertions
- * read as they would on a kit's replica.
+ * proxies send. Reads use the KDM state's names (`get`, `text`, `list`, `tree`), so assertions
+ * read as they would on a kit's KDM state.
  */
 import { BatchError, OBJECT_MODEL_CAPABILITY, type BatchOp, type BatchRequest, type BatchResult, type LoadedObject, type Origin, type Schema } from '@kition/sdk/kdm'
 

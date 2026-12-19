@@ -4,7 +4,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { installDesktopHost } from './helpers/desktopHost'
-import { kitPackageHasReplicaInfo, openInKitFrame, openTreeFile, pinKitModes, replicaVersion, serveWorkspace } from './helpers/embeddedKit'
+import { kitPackageHasKdmStateInfo, openInKitFrame, openTreeFile, pinKitModes, kdmStateVersion, serveWorkspace } from './helpers/embeddedKit'
 import { fulfillJson, mockLocalWorkspaceApi } from './helpers/mockApi'
 import { dismissFirstRunActivation } from './helpers/onboarding'
 import { canReadBlobBodies } from './helpers/requestBody'
@@ -141,9 +141,9 @@ test('opens a Doc document in the Doc kit’s own editor, edits it there, and sa
   }
 })
 
-test('keeps a Doc document’s replica across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
+test('keeps a Doc document’s KDM state across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
   test.skip(!existsSync(SDK_WASM) || !existsSync(UI_MARKER), 'the Doc kit editor is not built into public/kits/doc-ui')
-  test.skip(!kitPackageHasReplicaInfo('doc', 'kition_doc_kit'), 'the Doc kit package predates replica/info (Kit UI 1.3); build it locally with scripts/build-kit-ui.sh doc')
+  test.skip(!kitPackageHasKdmStateInfo('doc', 'kition_doc_kit'), 'the Doc kit package predates kdmState/info (Kit UI 1.3); build it locally with scripts/build-kit-ui.sh doc')
   test.setTimeout(180_000)
   const name = 'Replica.docx'
   const { host, kit } = await openInKitFrame(page, baseURL!, name, await letterFixture(), {}, { persist: true, modes: { 'kit.doc': 'classic' } })
@@ -158,12 +158,12 @@ test('keeps a Doc document’s replica across a save and a reopen, and opens a f
     await page.keyboard.press('Control+End')
     await page.keyboard.press('Meta+ArrowDown')
     await page.keyboard.type(' A line added before saving.')
-    // The kit applies the keys a moment after they are sent: save once its replica holds still,
+    // The kit applies the keys a moment after they are sent: save once its KDM state holds still,
     // or keys applied after the save leave the letter unsaved again.
     await expect(kit.getByTestId('doc-unsaved')).toBeVisible()
     let last = ''
     await expect.poll(async () => {
-      const now = await replicaVersion(page, name)
+      const now = await kdmStateVersion(page, name)
       const still = now !== '' && now === last
       last = now
       return still
@@ -171,30 +171,30 @@ test('keeps a Doc document’s replica across a save and a reopen, and opens a f
     await kit.getByTestId('doc-save').click()
     await expect(kit.getByTestId('doc-unsaved')).toHaveCount(0, { timeout: 30_000 })
 
-    // The replica sits in the document store under the file's identity, with the saved file's stamp.
+    // The KDM state sits in the document store under the file's identity, with the saved file's stamp.
     const store = path.join(host.root, '.kition', 'data')
     const readJson = async (file: string) => JSON.parse(await fs.readFile(path.join(store, file), 'utf8').catch(() => '{}'))
     await expect.poll(async () => (await readJson('index.json')).entries?.[name] ?? null, { timeout: 15_000 }).not.toBeNull()
     const fileId = (await readJson('index.json')).entries[name] as string
     await expect.poll(async () => (await readJson(`${fileId}/meta.json`)).meta?.kit ?? null).toBe('kit.doc')
-    // The replica's blobs, one content-addressed file each.
+    // The KDM state's blobs, one content-addressed file each.
     expect((await fs.stat(path.join(store, fileId, 'blobs'))).isDirectory()).toBe(true)
-    const saved = await replicaVersion(page, name)
+    const saved = await kdmStateVersion(page, name)
     expect(saved).not.toBe('')
 
-    // Reopened, the letter is the replica it was saved with: the same replica version.
+    // Reopened, the letter is the KDM state it was saved with: the same KDM state version.
     const reopened = await reopen()
     await expect(reopened.getByTestId('doc-status')).toHaveText('Page 1 of 1', { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
     await expect(reopened.getByTestId('doc-unsaved')).toHaveCount(0)
 
-    // A file changed elsewhere (a new stamp) still opens with its stored replica (the file wins
+    // A file changed elsewhere (a new stamp) still opens with its stored KDM state (the file wins
     // where they disagree), recorded as a fresh change: a different version, never the old one.
     await fs.writeFile(path.join(host.root, name), await letterFixture())
     const changed = await reopen()
     await expect(changed.getByTestId('doc-status')).toHaveText('Page 1 of 1', { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
-    expect(await replicaVersion(page, name)).not.toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
+    expect(await kdmStateVersion(page, name)).not.toBe(saved)
   } finally {
     await host.dispose()
   }

@@ -8,7 +8,7 @@ import { canReadBlobBodies } from './helpers/requestBody'
 /**
  * Markdown notes in the Note kit (`kit.note`) inside Kition: the kit's own editor in a frame, its
  * Rust engine in a worker (which lays the note out and draws it on a canvas), the file saved
- * through Kition, comments in the replica Kition keeps beside the file, and changes made on disk
+ * through Kition, comments in the KDM state Kition keeps beside the file, and changes made on disk
  * reaching the open note (`document/fileChanged`).
  */
 test.setTimeout(180_000)
@@ -53,7 +53,7 @@ test('edits, comments on, and saves a note: the file keeps its line endings and 
     expect(saves[0].bytes.toString('utf8')).toBe('# Plan\r\n\r\nGoals for the quarter. Then grow.\r\n\r\n- Hire\r\n- Ship\r\n')
   }
 
-  // Opened again, the note has its comment back: Kition kept the replica beside the file.
+  // Opened again, the note has its comment back: Kition kept the KDM state beside the file.
   await page.reload()
   const again = page.frameLocator('[data-testid="kit-frame"][data-active="true"] [data-testid="kit-frame-window"]')
   await expect(again.getByTestId('note-editor')).toBeVisible({ timeout: 60_000 })

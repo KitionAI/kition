@@ -317,7 +317,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 
 /// The workspace as kits read it: `host/read`, `host/stamp`, and lent reads by kit engines (Kit
 /// UI protocol). Like `/workspace-files`, but it never serves a hidden file or folder, Kition's
-/// own store `.kition/` (other documents' replicas and comment threads) among them, nor a file a
+/// own store `.kition/` (other documents' KDM states and comment threads) among them, nor a file a
 /// link leads to outside the workspace (rule LR2).
 fn kit_files(dir: &Path) -> Router {
     let root = std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());

@@ -213,7 +213,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     }
   }
 
-  // The document replica store under `.kition/data/`, laid out like the desktop shell's.
+  // The document KDM state store under `.kition/data/`, laid out like the desktop shell's.
   const fileIdPattern = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
   const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
   const storeDir = () => path.join(activeRoot, '.kition', 'data')

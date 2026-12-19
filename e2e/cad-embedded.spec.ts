@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { kitEngine, kitPackageHasReplicaInfo, openInKitFrame, openTreeFile, replicaVersion } from './helpers/embeddedKit'
+import { kitEngine, kitPackageHasKdmStateInfo, openInKitFrame, openTreeFile, kdmStateVersion } from './helpers/embeddedKit'
 import { dismissFirstRunActivation } from './helpers/onboarding'
 import { canReadBlobBodies } from './helpers/requestBody'
 
@@ -70,9 +70,9 @@ test('opens a drawing in the CAD kit’s own editor, draws in it, and saves it t
   }
 })
 
-test('keeps a CAD drawing’s replica across a save and a reopen, and opens a file changed elsewhere with what it holds', async ({ page, baseURL }) => {
+test('keeps a CAD drawing’s KDM state across a save and a reopen, and opens a file changed elsewhere with what it holds', async ({ page, baseURL }) => {
   test.skip(!engine.built, 'the CAD kit editor is not built into public/kits/cad-ui')
-  test.skip(!kitPackageHasReplicaInfo('cad', 'kition_cad_kit'), 'the CAD kit package predates replica/info (Kit UI 1.3); build it locally with scripts/build-kit-ui.sh cad')
+  test.skip(!kitPackageHasKdmStateInfo('cad', 'kition_cad_kit'), 'the CAD kit package predates kdmState/info (Kit UI 1.3); build it locally with scripts/build-kit-ui.sh cad')
   test.setTimeout(180_000)
   const name = 'Replica.dxf'
   const { host, kit } = await openInKitFrame(page, baseURL!, name, await planFixture(), {}, { persist: true, modes: { 'kit.cad': 'classic' } })
@@ -94,28 +94,28 @@ test('keeps a CAD drawing’s replica across a save and a reopen, and opens a fi
     await kit.getByTestId('cad-save').click()
     await expect(kit.getByTestId('cad-unsaved')).toHaveCount(0, { timeout: 30_000 })
 
-    // The replica sits in the document store under the file's identity, with the saved file's stamp.
+    // The KDM state sits in the document store under the file's identity, with the saved file's stamp.
     const store = path.join(host.root, '.kition', 'data')
     const readJson = async (file: string) => JSON.parse(await fs.readFile(path.join(store, file), 'utf8').catch(() => '{}'))
     await expect.poll(async () => (await readJson('index.json')).entries?.[name] ?? null, { timeout: 15_000 }).not.toBeNull()
     const fileId = (await readJson('index.json')).entries[name] as string
     await expect.poll(async () => (await readJson(`${fileId}/meta.json`)).meta?.kit ?? null).toBe('kit.cad')
-    const saved = await replicaVersion(page, name)
+    const saved = await kdmStateVersion(page, name)
     expect(saved).not.toBe('')
 
-    // Reopened, the drawing is the replica it was saved with: the line survives, the same version.
+    // Reopened, the drawing is the KDM state it was saved with: the line survives, the same version.
     const reopened = await reopen()
     await expect(reopened.getByTestId('cad-status')).toHaveText('2 objects', { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
     await expect(reopened.getByTestId('cad-unsaved')).toHaveCount(0)
 
-    // A file changed elsewhere (a new stamp) opens with what the file holds, on a replica version
+    // A file changed elsewhere (a new stamp) opens with what the file holds, on a KDM state version
     // the saved one never was.
     await fs.writeFile(path.join(host.root, name), await planFixture())
     const changed = await reopen()
     await expect(changed.getByTestId('cad-status')).toHaveText('1 objects', { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
-    expect(await replicaVersion(page, name)).not.toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
+    expect(await kdmStateVersion(page, name)).not.toBe(saved)
   } finally {
     await host.dispose()
   }

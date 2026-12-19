@@ -2,7 +2,7 @@
 //! `view-state`, section 7n): the page, the zoom, the camera, the panels a kit
 //! keeps for one document. It belongs to the person on this device, not to the
 //! document, so it is kept in the app's own data, never in the workspace, the
-//! replica, or the file:
+//! KDM state, or the file:
 //!
 //! ```text
 //! <app data>/view-state/
@@ -13,7 +13,7 @@
 //! `<app data>` is the app's per-user data folder (shared by its workspace
 //! windows), and `<fileId>` the document's id in the workspace's document index
 //! (`.kition/data/index.json`, with `:` written `%3A`), so the view state
-//! follows the file's renames and moves as its replica does. A value is
+//! follows the file's renames and moves as its KDM state does. A value is
 //! written whole (the last write wins); `state: null` deletes it. A missing or
 //! damaged file reads as no view state. Deleting the folder loses nothing of
 //! any document.

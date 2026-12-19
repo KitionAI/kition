@@ -17,7 +17,7 @@ fn meta(file_id: &str, path: &str) -> Value {
 
 const W: Access = Access::Writer;
 
-/// Writes a whole replica, as the store's writer.
+/// Writes a whole KDM state, as the store's writer.
 fn put(
     root: &Path,
     locks: &GuardedWrites,
@@ -129,7 +129,7 @@ fn writes_meta_and_snapshot_together() {
 }
 
 #[test]
-fn keeps_a_kit_replica_with_its_blobs() {
+fn keeps_a_kit_kdm_state_with_its_blobs() {
     let (_dir, root) = workspace();
     let locks = GuardedWrites::default();
     let kit_meta =
@@ -427,7 +427,7 @@ fn answers_renderer_requests() {
             "expected_root": root_text,
         })),
     );
-    // The empty version (a replica without changes) is a version like any other.
+    // The empty version (a KDM state without changes) is a version like any other.
     assert_eq!(ok(written), json!({ "version": "" }));
     // A write without its version stores nothing.
     assert!(

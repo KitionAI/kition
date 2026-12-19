@@ -1,7 +1,7 @@
 /**
  * A document's version history: the checkpoints this device recorded in the document store, each keeping the
  * document's state when it was recorded. A past version is shown from its own snapshot and restored by the document's
- * kit as one new change (`replica/restore`), never by replacing the document.
+ * kit as one new change (`kdmState/restore`), never by replacing the document.
  */
 import type { KitCheckpoint } from '@kition/sdk/protocol'
 import { compareDocumentStates, CURRENT_DOCUMENT_STATE, readDocumentHistory, readDocumentIndex, readKitCheckpoint, type DocumentStateDiff } from '@/services/desktop'

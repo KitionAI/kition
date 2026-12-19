@@ -1,8 +1,8 @@
 /**
  * The identity index of the workspace's document store (`.kition/data/`): which file id (a random id Kition gives the
  * file, the store's key for its document data) each workspace file has, kept on the file's path as files are renamed,
- * moved, deleted, restored, and copied, for every editor that keeps a replica beside a file (kits, through
- * `host/replicaRead` and `host/replicaWrite`). Index failures never block reading or writing a file.
+ * moved, deleted, restored, and copied, for every editor that keeps a KDM state beside a file (kits, through
+ * `host/kdmStateRead` and `host/kdmStateWrite`). Index failures never block reading or writing a file.
  */
 import {
   deleteDocumentStore,
@@ -125,7 +125,7 @@ const branchTarget = (path: string, fromPrefix: string, toPrefix: string) => (pa
 
 /**
  * Where the index keeps a document whose file is gone until the next prune (`pruneDocumentStore`): a path no file
- * has, so the document is not opened by path, while the index still names its id, so its replica and history stay in
+ * has, so the document is not opened by path, while the index still names its id, so its KDM state and history stay in
  * the store (an entry is deleted only once no index path names it). Nothing links a file back to it: a file restored or
  * moved outside Kition has no entry at its path and opens as a new document.
  */
@@ -195,7 +195,7 @@ export function orphans(others: [string, string][], existing: Set<string>): [str
 
 /**
  * The document id the index keeps for the file at `path`, recording `mint()`'s there when it has none: for the
- * replicas editors keep in the store (a kit's, for a file that cannot carry one), whose identity then follows the
+ * KDM states editors keep in the store (a kit's, for a file that cannot carry one), whose identity then follows the
  * file's renames and moves.
  */
 export async function bindDocumentId(path: string, mint: () => string, options?: Options): Promise<string> {
@@ -227,7 +227,7 @@ export async function renameDocumentFolder(oldFolder: string, newFolder: string,
 }
 
 /**
- * The file at `path` (and its child pages) was deleted: their paths no longer name them. Their stored replicas
+ * The file at `path` (and its child pages) was deleted: their paths no longer name them. Their stored KDM states
  * are kept until the next workspace open prunes them (`pruneDocumentStore`), so a file restored meanwhile gets
  * its identity and history back.
  */
@@ -237,7 +237,7 @@ export async function forgetDocument(path: string, options?: Options): Promise<v
   await updateIndex((entries) => buryEntries(entries, (entry) => entry === path || entry.startsWith(prefix)), options)
 }
 
-/** The folder was deleted: its documents' paths no longer name them; their replicas are kept until the next prune. */
+/** The folder was deleted: its documents' paths no longer name them; their KDM states are kept until the next prune. */
 export async function forgetDocumentFolder(folder: string, options?: Options): Promise<void> {
   if (!folder) return
   await updateIndex((entries) => buryEntries(entries, (entry) => entry.startsWith(`${folder}/`)), options)
@@ -257,9 +257,9 @@ export async function pruneDocumentStoreOnOpen(root: string): Promise<void> {
 }
 
 /**
- * Prunes the store when a workspace opens (best effort): deletes the replicas of documents deleted before (in
+ * Prunes the store when a workspace opens (best effort): deletes the KDM states of documents deleted before (in
  * Kition, or outside it and not seen since the previous prune), and moves the entries of files that went away outside
- * Kition to their deleted paths, which keeps their replicas and history until the next prune. A file renamed or
+ * Kition to their deleted paths, which keeps their KDM states and history until the next prune. A file renamed or
  * restored outside Kition meanwhile is not linked back to its document: it has no entry at its path and opens as a
  * new document.
  */

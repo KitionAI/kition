@@ -23,7 +23,7 @@ import {
   uint8ArrayToBase64,
   type DocumentCheckpointInput,
 } from '@/services/desktop'
-import { writeKitReplica } from './kitionHost'
+import { writeKitKdmState } from './kitionHost'
 
 /** The store's errors and the protocol reasons they are (`error.data.reason` of a `-32000` refusal). */
 const REASONS: ReadonlyArray<readonly [string, string]> = [
@@ -70,10 +70,10 @@ function buffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 /**
- * What a replica write records: the kit's own checkpoint (origin `kit`, with its label and description) when it asked
+ * What a KDM state write records: the kit's own checkpoint (origin `kit`, with its label and description) when it asked
  * for one, the host's save otherwise.
  */
-export function replicaWriteCheckpoint(asked: { label?: string; description?: string; author?: string } | undefined, by: 'agent' | 'person'): DocumentCheckpointInput {
+export function kdmStateWriteCheckpoint(asked: { label?: string; description?: string; author?: string } | undefined, by: 'agent' | 'person'): DocumentCheckpointInput {
   if (asked) {
     return {
       origin: 'kit',
@@ -123,13 +123,13 @@ export const KITION_CHECKPOINTS = {
  * Before an agent's write that saves the document open in `connection`: when no checkpoint holds the document as it
  * is now (the person's unsaved edits, or a file opened and not saved since), saves it first, so the version history
  * has the state the agent started from, apart from the agent's own save after it. A document already at its newest
- * checkpoint's version is left alone; without the desktop's store or a replica there is nothing to record.
+ * checkpoint's version is left alone; without the desktop's store or a KDM state there is nothing to record.
  */
-export async function checkpointBeforeAgentWrite(path: string, connection: Pick<KitConnection, 'capabilities' | 'replica'>, save: () => Promise<unknown>): Promise<void> {
-  if (!servesKitCheckpoints() || !connection.capabilities.includes('replica')) return
+export async function checkpointBeforeAgentWrite(path: string, connection: Pick<KitConnection, 'capabilities' | 'kdmState'>, save: () => Promise<unknown>): Promise<void> {
+  if (!servesKitCheckpoints() || !connection.capabilities.includes('kdm-state')) return
   const fileId = await fileIdOf(path)
   const newest = fileId ? (await listKitCheckpoints(fileId, { limit: 1 })).checkpoints[0] : undefined
-  const version = uint8ArrayToBase64(new Uint8Array(await connection.replica.version()))
+  const version = uint8ArrayToBase64(new Uint8Array(await connection.kdmState.version()))
   if (newest?.version === version) return
   await save()
 }
@@ -153,19 +153,19 @@ export const KITION_VIEW_STATE = {
 }
 
 /**
- * The replica write, checkpoints and view state of the kit editing `path` (`mountKit`'s `replicaWrite`, `checkpoints`
+ * The KDM state write, checkpoints and view state of the kit editing `path` (`mountKit`'s `kdmStateWrite`, `checkpoints`
  * and `viewState`). Every call names this document only (`checkPath` refuses others, UI-H2). A preview keeps nothing:
  * its writes are dropped and it is offered neither checkpoints nor view state; without the desktop shell neither is
  * offered.
  */
-export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath, saveDestination }: { saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'replicaWrite' | 'checkpoints' | 'viewState'> {
+export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath, saveDestination }: { saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'kdmStateWrite' | 'checkpoints' | 'viewState'> {
   const confined = <P extends { path: string }, R>(run: (params: P) => R) => (params: P) => run({ ...params, path: checkPath(params.path, path) })
   return {
-    replicaWrite: async ({ path: wanted, checkpoint: asked, ...replica }) => {
+    kdmStateWrite: async ({ path: wanted, checkpoint: asked, ...kdmState }) => {
       const document = checkPath(wanted, path)
       const target = saveDestination?.()
       if (preview && !target) return {}
-      return writeKitReplica(target ?? document, kitId, replica, { checkpoint: replicaWriteCheckpoint(asked, lastBy()) })
+      return writeKitKdmState(target ?? document, kitId, kdmState, { checkpoint: kdmStateWriteCheckpoint(asked, lastBy()) })
     },
     checkpoints: preview || !servesKitCheckpoints() ? undefined : {
       find: confined(KITION_CHECKPOINTS.find),

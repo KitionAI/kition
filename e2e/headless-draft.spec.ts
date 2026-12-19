@@ -10,13 +10,13 @@ const FILE = 'Budget.xlsx'
 
 /** A draft an agent kept beside the file over `kition-kits-mcp --drafts`, as the runtime lists it. */
 function draft(stale: boolean) {
-  return { version: 1, path: FILE, kit: 'kit.sheet', mode: 'replica', state: 'ready', baseSha256: 'a'.repeat(64), created: 1, updated: 1, stale }
+  return { version: 1, path: FILE, kit: 'kit.sheet', mode: 'kdmState', state: 'ready', baseSha256: 'a'.repeat(64), created: 1, updated: 1, stale }
 }
 
 const comparison = {
   path: FILE,
   kit: 'kit.sheet',
-  mode: 'replica',
+  mode: 'kdmState',
   state: 'ready',
   stale: true,
   diff: {

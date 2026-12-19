@@ -29,7 +29,7 @@
 //!
 //! Which assets: the references in the document's bytes (and, for a ZIP
 //! container, in every entry inflated: a kit's `content.json` is deflated) and
-//! in its replica's stored state (`.kition/data/<fileId>/state.bin`), whichever
+//! in its KDM state's stored state (`.kition/data/<fileId>/state.bin`), whichever
 //! kit wrote them.
 //! A file is a package only when it is a ZIP whose `kition.json` names this
 //! format; nothing else is ever unpacked.
@@ -123,7 +123,7 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 }
 
 /// The assets `document` (the bytes of the workspace file `path`) refers to:
-/// those in its bytes and in its replica's stored state.
+/// those in its bytes and in its KDM state's stored state.
 pub fn referenced_assets(
     root: &Path,
     locks: &GuardedWrites,

@@ -385,7 +385,7 @@ build menu tabs).
   a design's library files). Engines read lent files under the same
   `/kit-files/` root, given to them as a URL signed for that folder only
   (below). The runtime refuses every hidden path there, Kition's
-  own store `.kition/` (other documents' replicas and comment threads) among
+  own store `.kition/` (other documents' KDM states and comment threads) among
   them, and links that lead into one or out of the workspace (rule LR2 of the
   host-capabilities proposal). `/workspace-files/` stays Kition's own.
 - The runtime answers only callers holding this launch's API token
@@ -484,7 +484,7 @@ build menu tabs).
   "document": "document/<file>" }`), `document/<file>` (the file's bytes as they are),
   and `objects/sha256/<hash>` with `<hash>.json` for every asset it refers to (pictures,
   video and sound stored, not compressed again). Which assets: every
-  `kition-asset:<hash>` in the file's bytes and in its replica's stored state
+  `kition-asset:<hash>` in the file's bytes and in its stored KDM state
   (`.kition/data/<fileId>/state.bin`), whichever kit wrote them; one the store lacks is
   left out and the person is told. A text document (Kition's Markdown, plain text and
   HTML) leaves as `<name>.zip`: `<file>` with each reference written as
@@ -532,12 +532,13 @@ build menu tabs).
   extension host (`@kition/sdk/extensions`). `node scripts/sync-kit-host.mjs`
   copies from a kition-sdk checkout what no npm package ships, and
   `pnpm check:kit-host` fails when those copies drift (it copies a fixed
-  kition-sdk revision, plus the later kition-sdk commits it lists as patches
+  kition-sdk revision, plus any later kition-sdk commits it lists as patches
   in `scripts/kit-host-backports/`): kition-sdk's `kit.json`
   schema into `contracts/kit/kit.schema.json`, which the conformance suite
   checks manifests against, the other schemas of `contracts/kit/`, the
   Rust crates (`crates/kition-kdm`, the Kit Process Protocol's host side,
-  `kition-kits`, and `kition-kit`, which the mock kit is built on), and the
+  `kition-kits` with the `kition-document-store` and `kition-office-core` it
+  builds on, and `kition-kit`, which the mock kit is built on), and the
   example extension the end-to-end tests install
   (`e2e/fixtures/extensions/title-case/`).
 - Extensions and scripts (`KitExtensions 1.0`) work on open kit documents
@@ -812,10 +813,10 @@ worker. The engine also imports `.fig` and `.sketch` files; Kition opens only
 (one 1440 x 1024 frame) with the engine in the page, and the agent's `design_*`
 tools run on the headless `kition-design` (`view.describe`, `file.check`, and
 the object model's `model.*`). Design is on engine contract 2: a design is a
-KDM replica of schema `kit.design` v2 (kition-design `docs/kdm.md`; v2 adds the
+KDM state of schema `kit.design` v2 (kition-design `docs/kdm.md`; v2 adds the
 libraries a design uses, `Library` objects in `Design.libraries`), carried inside
 the `.kdesign` file under `kdm/`, and the
-editor lists the `replica` capability (its replica also goes to Kition's
+editor lists the `kdm-state` capability (its KDM state also goes to Kition's
 store, below). Its object model (namespace `Design`, registered in
 `@kition/sdk/script/kits/design`) serves `design_query` and `design_batch`, in the open
 editor through the Kit AI bridge and headless; workspace scripts use it too.
@@ -872,14 +873,14 @@ a canvas (Find, then the arrow keys) and read the text from `note-text`
 (`e2e/helpers/noteKit.ts`). The editor's own behavior is tested in the kit's
 repository.
 
-### The replica store
+### The KDM state store
 
-A kit that declares the `replica` capability keeps its replica for a file in
+A kit that declares the `kdm-state` capability keeps its KDM state for a file in
 Kition's store, `.kition/data/` under the workspace root, through the Kit UI
-protocol's `replicaRead` and `replicaWrite`. The store
+protocol's `kdmStateRead` and `kdmStateWrite`. The store
 (`src-tauri/src/workspace/docstore/`, whose module comments are the
 reference) maps workspace paths to file ids (`index.json`; a random id Kition
-gives the file, the key of its document data), so a replica follows its file
+gives the file, the key of its document data), so a KDM state follows its file
 through a rename in the tree. For each document it keeps the
 last written snapshot whole (`state.bin`, opaque bytes it never reads, with
 the version the write named) and a manifest that names it by its hash, so a
@@ -888,11 +889,11 @@ one that does not read, reads as none, is never deleted, and a write to it is
 refused, so the kit tells the person the state is not kept. Its `history.json` is the version
 history on this device, each checkpoint with its own snapshot
 (`states/<sha256>`, the same bytes once), which `src/features/history/` shows
-and restores through the kit (`replica/restore`). The history also compares two
+and restores through the kit (`kdmState/restore`). The history also compares two
 states (`docstore/compare.rs`, command `compare_document_states`: two checkpoints,
 or a checkpoint and `current`, the last saved state): a snapshot that is Kit
 Data Model state JSON is compared object by object with `kition-kdm`'s
-`diff_states` (objects pair by id, as one replica keeps them), and any other
+`diff_states` (objects pair by id, as one KDM state keeps them), and any other
 snapshot is refused as `DOCUMENT_STATE_NOT_COMPARABLE`. A kit's File > Version
 History (host service `file.history`) opens the same dialog for its document.
 Only the Kition holding
@@ -918,7 +919,7 @@ The same history serves kits' checkpoints (Kit UI protocol section 7m,
 `find_kit_checkpoint`, `update_kit_checkpoint`, `delete_kit_checkpoint`,
 `read_kit_checkpoint`). A checkpoint has an optional label (at most 200
 characters) and description (at most 2000). A kit records one with its
-replica write (origin `kit`); a label at the newest checkpoint's version names
+KDM state write (origin `kit`); a label at the newest checkpoint's version names
 that checkpoint and makes it the kit's (versions compare as the bytes the
 writes named). A kit renames or deletes only checkpoints of origin `kit`.
 Labelled checkpoints are never thinned for unlabelled ones (at most 200 of
@@ -1666,12 +1667,12 @@ or the adapter's `large()` fixture. Run it from the kit repository with
 
 | Step | Budget |
 | --- | --- |
-| Open a replica from a snapshot | < 50 ms |
+| Open a KDM state from a snapshot | < 50 ms |
 | Apply 1,000 remote changes, each its own import | < 10 s (10 ms a change) |
 | Local keystroke to paint (the command and the repaint of the visible page) | p95 < 50 ms |
-| Memory per replica of the working document | < 16 MB |
+| Memory per KDM state of the working document | < 16 MB |
 
-| Kit | Objects, snapshot | Open | 1,000 remote changes | Keystroke p50 / p95 | Memory per replica |
+| Kit | Objects, snapshot | Open | 1,000 remote changes | Keystroke p50 / p95 | Memory per KDM state |
 | --- | --- | --- | --- | --- | --- |
 | Doc | 173, 59 KB | 2.3 ms | 11.8 s (7 ms a change when idle) | 9.0 / 25 ms | 2.2 MB |
 | Slide | 354, 167 KB | 6.0 ms | 2.5 s (an import re-reads only the slides it touched) | 4.8 / 6.0 ms (one slide shown, as in the editor) | 4.1 MB |

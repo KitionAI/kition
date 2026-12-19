@@ -7,7 +7,7 @@
 //! compared object by object (`kition_kdm::diff::diff_states`): created,
 //! changed, moved and deleted objects with their field edits, and each changed
 //! text-like field's plain text before and after (`texts`). Both states come
-//! from one replica of the document, whose object ids stay the same from one
+//! from one KDM state of the document, whose object ids stay the same from one
 //! write to the next, so the objects pair by id; nothing here knows any kit's
 //! schema. A snapshot that is not such a state (a kit that writes another
 //! encoding) fails with `DOCUMENT_STATE_NOT_COMPARABLE`.

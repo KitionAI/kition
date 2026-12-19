@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { kitEngine, kitPackageHasReplicaInfo, openInKitFrame, openTreeFile, replicaVersion } from './helpers/embeddedKit'
+import { kitEngine, kitPackageHasKdmStateInfo, openInKitFrame, openTreeFile, kdmStateVersion } from './helpers/embeddedKit'
 import { dismissFirstRunActivation } from './helpers/onboarding'
 import { canReadBlobBodies } from './helpers/requestBody'
 
@@ -10,7 +10,7 @@ const engine = kitEngine<{ MotionDocument: { create(name: string, width: number,
 
 test.beforeAll(() => {
   expect(engine.built, 'Build or fetch public/kits/motion-ui before running the Motion gate').toBe(true)
-  expect(kitPackageHasReplicaInfo('motion', 'kition_motion_kit'), 'The Motion package must support replica/info').toBe(true)
+  expect(kitPackageHasKdmStateInfo('motion', 'kition_motion_kit'), 'The Motion package must support kdmState/info').toBe(true)
 })
 
 const SECOND = 254_016_000_000
@@ -67,7 +67,7 @@ test('opens a motion project in the Motion kit’s own editor, animates it, and 
   }
 })
 
-test('keeps a motion project’s replica across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
+test('keeps a motion project’s KDM state across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
   test.setTimeout(180_000)
   // A flat name: the document tree's own folder-expand toggle (clicked again on each reopen)
   // would otherwise collapse a folder a previous open already expanded.
@@ -87,27 +87,27 @@ test('keeps a motion project’s replica across a save and a reopen, and opens a
     await kit.getByTestId('motion-save').click()
     await expect(kit.getByTestId('motion-unsaved')).toHaveCount(0, { timeout: 30_000 })
 
-    // The replica sits in the document store under the file's identity, with the saved file's stamp.
+    // The KDM state sits in the document store under the file's identity, with the saved file's stamp.
     const store = path.join(host.root, '.kition', 'data')
     const readJson = async (file: string) => JSON.parse(await fs.readFile(path.join(store, file), 'utf8').catch(() => '{}'))
     await expect.poll(async () => (await readJson('index.json')).entries?.[name] ?? null, { timeout: 15_000 }).not.toBeNull()
     const fileId = (await readJson('index.json')).entries[name] as string
     await expect.poll(async () => (await readJson(`${fileId}/meta.json`)).meta?.kit ?? null).toBe('kit.motion')
-    const saved = await replicaVersion(page, name)
+    const saved = await kdmStateVersion(page, name)
     expect(saved).not.toBe('')
 
-    // Reopened, the project is the replica it was saved with: the text layer survives.
+    // Reopened, the project is the KDM state it was saved with: the text layer survives.
     const reopened = await reopen()
     await expect(reopened.getByTestId('motion-status')).toContainText('2 layers', { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
     await expect(reopened.getByTestId('motion-unsaved')).toHaveCount(0)
 
-    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new replica.
+    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new KDM state.
     await fs.writeFile(path.join(host.root, name), await introFixture())
     const changed = await reopen()
     await expect(changed.getByTestId('motion-status')).toContainText('1 layer', { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
-    expect(await replicaVersion(page, name)).not.toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
+    expect(await kdmStateVersion(page, name)).not.toBe(saved)
   } finally {
     await host.dispose()
   }

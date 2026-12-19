@@ -128,7 +128,7 @@ async function handle(method: string, params: Record<string, unknown>) {
           const ops = Array.isArray(args.ops) ? (args.ops as Array<Record<string, unknown>>) : []
           const load = Array.isArray(args.load) ? (args.load as Array<Record<string, unknown>>) : []
           if (ops.length > 0 && !onDraft.draft && args.save === true) await checkpointFirst(editor)
-          // The replica version is the host's, not the agent's.
+          // The KDM state version is the host's, not the agent's.
           const answer: Record<string, unknown> = { ...(await model.batch({ origin: args.origin, ops, load }, onDraft)) }
           delete answer.version
           const writes = ops.length > 0

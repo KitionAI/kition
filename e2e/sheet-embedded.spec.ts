@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { kitEngine, kitPackageHasReplicaInfo, openInKitFrame, openTreeFile, replicaVersion } from './helpers/embeddedKit'
+import { kitEngine, kitPackageHasKdmStateInfo, openInKitFrame, openTreeFile, kdmStateVersion } from './helpers/embeddedKit'
 import { dismissFirstRunActivation } from './helpers/onboarding'
 import { canReadBlobBodies } from './helpers/requestBody'
 
@@ -76,9 +76,9 @@ test('opens a workbook in the Sheet kit’s own editor, edits it there, and save
   }
 })
 
-test('keeps a workbook’s replica across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
+test('keeps a workbook’s KDM state across a save and a reopen, and opens a file changed elsewhere plainly', async ({ page, baseURL }) => {
   test.skip(!engine.built, 'the Sheet kit editor is not built into public/kits/sheet-ui')
-  test.skip(!kitPackageHasReplicaInfo('sheet', 'kition_sheet_kit'), 'the Sheet kit package predates replica/info (Kit UI 1.3); build it locally with scripts/build-kit-ui.sh sheet')
+  test.skip(!kitPackageHasKdmStateInfo('sheet', 'kition_sheet_kit'), 'the Sheet kit package predates kdmState/info (Kit UI 1.3); build it locally with scripts/build-kit-ui.sh sheet')
   test.setTimeout(180_000)
   const name = 'Replica.xlsx'
   const { host, kit } = await openInKitFrame(page, baseURL!, name, await budgetFixture(), {}, { persist: true, modes: { 'kit.sheet': 'classic' } })
@@ -89,7 +89,7 @@ test('keeps a workbook’s replica across a save and a reopen, and opens a file 
   }
   try {
     await expect(kit.getByTestId('sheet-status')).toHaveText('Sheet1 · A1', { timeout: 60_000 })
-    // A second sheet and a new rent: changes both the file and the replica keep.
+    // A second sheet and a new rent: changes both the file and the KDM state keep.
     await kit.getByTestId('sheet-name-box').fill('B2')
     await kit.getByTestId('sheet-name-box').press('Enter')
     await kit.getByTestId('sheet-formula').fill('1300')
@@ -99,34 +99,34 @@ test('keeps a workbook’s replica across a save and a reopen, and opens a file 
     await kit.getByTestId('sheet-save').click()
     await expect(kit.getByTestId('sheet-unsaved')).toHaveCount(0, { timeout: 30_000 })
 
-    // The replica sits in the document store under the file's identity, with the saved file's stamp.
+    // The KDM state sits in the document store under the file's identity, with the saved file's stamp.
     const store = path.join(host.root, '.kition', 'data')
     const readJson = async (file: string) => JSON.parse(await fs.readFile(path.join(store, file), 'utf8').catch(() => '{}'))
     await expect.poll(async () => (await readJson('index.json')).entries?.[name] ?? null, { timeout: 15_000 }).not.toBeNull()
     const fileId = (await readJson('index.json')).entries[name] as string
     await expect.poll(async () => (await readJson(`${fileId}/meta.json`)).meta?.kit ?? null).toBe('kit.sheet')
-    // The replica's blobs, one content-addressed file each.
+    // The KDM state's blobs, one content-addressed file each.
     expect((await fs.stat(path.join(store, fileId, 'blobs'))).isDirectory()).toBe(true)
-    const saved = await replicaVersion(page, name)
+    const saved = await kdmStateVersion(page, name)
     expect(saved).not.toBe('')
 
-    // Reopened, the workbook is the replica it was saved with: the second sheet and the new rent
-    // survive, and opening records nothing (the file is what the replica saves).
+    // Reopened, the workbook is the KDM state it was saved with: the second sheet and the new rent
+    // survive, and opening records nothing (the file is what the KDM state saves).
     const reopened = await reopen()
     await expect(reopened.locator('[data-testid^="sheet-tab-"]')).toHaveCount(2, { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).toBe(saved)
     await expect(reopened.getByTestId('sheet-unsaved')).toHaveCount(0)
     await reopened.getByTestId('sheet-tab-Sheet1').click()
     await reopened.getByTestId('sheet-name-box').fill('B2')
     await reopened.getByTestId('sheet-name-box').press('Enter')
     await expect(reopened.getByTestId('sheet-formula')).toHaveValue('1300')
 
-    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new replica.
+    // A file changed elsewhere (a new stamp) opens plainly: what the file holds, a new KDM state.
     await fs.writeFile(path.join(host.root, name), await budgetFixture())
     const changed = await reopen()
     await expect(changed.locator('[data-testid^="sheet-tab-"]')).toHaveCount(1, { timeout: 60_000 })
-    await expect.poll(() => replicaVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
-    expect(await replicaVersion(page, name)).not.toBe(saved)
+    await expect.poll(() => kdmStateVersion(page, name).catch(() => ''), { timeout: 15_000 }).not.toBe('')
+    expect(await kdmStateVersion(page, name)).not.toBe(saved)
   } finally {
     await host.dispose()
   }

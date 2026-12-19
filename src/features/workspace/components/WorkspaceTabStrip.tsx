@@ -249,7 +249,7 @@ export function WorkspaceTabStrip({
         disabled: !supportsCopyRef || !onCopyTabRef,
         onSelect: () => onCopyTabRef?.(tab),
       },
-      // The document's version history, for a document whose editor keeps a replica.
+      // The document's version history, for a document whose editor keeps a KDM state.
       ...(documentPath && canShowDocumentHistory(documentPath)
         ? [{ key: 'history', label: tHistory('open'), onSelect: () => requestDocumentHistory(documentPath) }]
         : []),

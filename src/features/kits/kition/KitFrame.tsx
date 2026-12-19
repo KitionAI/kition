@@ -12,7 +12,7 @@ import { useDocumentSchemaNotice } from '@/services/documentSchema'
 import { mountKit, type KitConnection, type KitHostHandlers, type KitLinksPickParams, type KitOpenParams, type KitOpenResult, type KitUiConfig } from '@kition/sdk/host'
 import { KITION_CAPABILITY_SETS } from './capabilitySets'
 import { kitSchemaNotices } from './kitSchemaNotices'
-import { KITION_KIT_HOST, readKitFile, readKitReplica, stampKitFile } from './kitionHost'
+import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile } from './kitionHost'
 import { checkpointBeforeAgentWrite, kitHistoryHandlers } from './kitCheckpoints'
 import { agentInspect, kitEditorState } from './editorState'
 import { registerBridgeEditor, reportBridgeChange } from './kitBridge'
@@ -83,7 +83,7 @@ function workspacePath(path: string) {
   return parts.join('/')
 }
 
-/** The document's own path: a kit saves only its document, and keeps only its document's replica. */
+/** The document's own path: a kit saves only its document, and keeps only its document's KDM state. */
 function documentPath(wanted: string, path: string) {
   const checked = workspacePath(wanted)
   if (checked !== workspacePath(path)) throw new Error(`${wanted} is not this editor's document`)
@@ -107,7 +107,7 @@ async function unusedPath(path: string) {
  * Kition's file service wherever the document is; and any other workspace file whose path has no
  * hidden segment, through the kit file service (which the runtime confines the same way): the
  * files beside the document, and those its links name elsewhere (film and motion clips, linked
- * pictures). Never Kition's own store (`.kition/`, other documents' replicas and comment threads)
+ * pictures). Never Kition's own store (`.kition/`, other documents' KDM states and comment threads)
  * or any other hidden file or folder (rule LR2). The lent files engines read follow the same rule.
  */
 function readableFile(wanted: string, path: string) {
@@ -151,7 +151,7 @@ async function writeForKit(path: string, readOnly: boolean, { path: wanted, byte
  * AI bridge to it.
  */
 /**
- * A replica a kit shows instead of its document's file (the document at a point of its version history): the kit
+ * A KDM state a kit shows instead of its document's file (the document at a point of its version history): the kit
  * opens it read-only, saves nothing, and is no editor of the file (no agent or bridge registration).
  */
 export type KitPreview = { snapshot: ArrayBuffer; blobs: ArrayBuffer }
@@ -465,7 +465,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
         const { bytes, stamp } = await ownReader(made)(path)
         if (closed) return
         // A preview opens its snapshot alone: the kit gets no file bytes, so that the snapshot is the
-        // document, and reads it as the replica saved with the file as it is now.
+        // document, and reads it as the KDM state saved with the file as it is now.
         const fileStamp = preview ? (stamp ?? (await KITION_KIT_HOST.stamp(path))) : null
         const comments = await kitCommentIdentity(readOnly)
         files = preview ? null : await kitionFilesOption({ kit: kit.kitId, dir: kit.dir, document: made ? null : path, readOnly, pick: picker.pick, revealExport, principal: comments.me })
@@ -500,13 +500,13 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
             // Files the kit links where they are (`links/pick`): not for a preview or a read-only
             // document, whose kit cannot store the link (UI-N4).
             pickLinks: preview || readOnly ? undefined : (params) => pickLinkedFiles(picker.pick, path, params),
-            // The replica the kit keeps next to its file (a PSD's), in the document store.
-            replicaRead: async ({ path: wanted }) => {
+            // The KDM state the kit keeps next to its file (a PSD's), in the document store.
+            kdmStateRead: async ({ path: wanted }) => {
               const checked = documentPath(wanted, path)
               if (made) return null
-              const replica = fromPreview
+              const kdmState = fromPreview
               fromPreview = null
-              return replica ?? readKitReplica(checked, kit.kitId)
+              return kdmState ?? readKitKdmState(checked, kit.kitId)
             },
             ...kitHistoryHandlers({
               path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath,

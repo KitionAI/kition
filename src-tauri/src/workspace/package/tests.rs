@@ -64,11 +64,11 @@ fn scan_finds_each_reference_once_and_nothing_else() {
 }
 
 #[test]
-fn references_come_from_the_file_and_from_its_replica() {
+fn references_come_from_the_file_and_from_its_kdm_state() {
     let (_dir, root) = workspace();
     let locks = GuardedWrites::default();
     let in_file = sha256_hex(b"in file");
-    let in_replica = sha256_hex(b"in replica");
+    let in_kdm_state = sha256_hex(b"in KDM state");
     ok(docstore::write_index(
         &root,
         &locks,
@@ -76,7 +76,7 @@ fn references_come_from_the_file_and_from_its_replica() {
         &BTreeMap::from([("Report.ktable".to_owned(), "doc-1".to_owned())]),
         None,
     ));
-    let snapshot = format!("{{\"kdm\":1,\"cells\":[{{\"url\":\"kition-asset:{in_replica}\"}}]}}");
+    let snapshot = format!("{{\"kdm\":1,\"cells\":[{{\"url\":\"kition-asset:{in_kdm_state}\"}}]}}");
     ok(docstore::write_entry(
         &root,
         &locks,
@@ -99,8 +99,8 @@ fn references_come_from_the_file_and_from_its_replica() {
         "Report.ktable",
         document.as_bytes(),
     ));
-    assert_eq!(found, BTreeSet::from([in_file.clone(), in_replica]));
-    // Another file's replica is not this one's.
+    assert_eq!(found, BTreeSet::from([in_file.clone(), in_kdm_state]));
+    // Another file's KDM state is not this one's.
     assert_eq!(
         ok(referenced_assets(
             &root,

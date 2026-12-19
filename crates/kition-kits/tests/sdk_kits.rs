@@ -408,7 +408,7 @@ async fn design_layers(kits: &KitManager, path: &str) -> Vec<(String, String)> {
 /// agent through its headless executable: `design_query` describes the schema and reads the layer
 /// tree, `design_batch` renames a layer and runs a command in one call and saves it (a failing op keeps
 /// nothing of its batch), the agent's undo and redo take the command back and forward, and the
-/// saved file carries its replica,
+/// saved file carries its KDM state,
 /// so the layers keep their object ids when the design is opened again.
 /// Cases: kition.agent.kit-object-model/design-headless.
 #[tokio::test]
@@ -465,9 +465,9 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
     assert_eq!(edited.len(), 4, "{edited:?}");
     assert!(edited.contains(&(rectangle.clone(), "Hero card".to_owned())));
     let saved = std::fs::read(&file).unwrap_or_else(|err| panic!("{err}"));
-    // The file is the replica itself: its KDM metadata and content entries (meta.json, content.json).
+    // The file is the KDM state itself: its KDM metadata and content entries (meta.json, content.json).
     for entry in [&b"meta.json"[..], &b"content.json"[..]] {
-        assert!(saved.windows(entry.len()).any(|window| window == entry), "the saved design carries its replica");
+        assert!(saved.windows(entry.len()).any(|window| window == entry), "the saved design carries its KDM state");
     }
 
     // A failing op changes nothing and names itself.
@@ -501,7 +501,7 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
     assert_eq!(design_layers(&kits, path).await, edited, "redo brings it back");
     kits.shutdown().await;
 
-    // Opened again, the design is its saved replica: the same objects, the rename kept.
+    // Opened again, the design is its saved KDM state: the same objects, the rename kept.
     let again = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(executable))]);
     assert_eq!(design_layers(&again, path).await, edited);
     again.shutdown().await;

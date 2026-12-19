@@ -14,14 +14,14 @@ import {
   type DocumentStoreWriteRequest,
   type DocumentStoreWritten,
   type KitCheckpointQuery,
-  type KitReplicaMeta,
+  type KitKdmStateMeta,
   getDesktopBridge,
 } from './bridge'
 import type { KitCheckpoint } from '@kition/sdk/protocol'
 import { normalizeWorkspaceDocumentPath } from './workspaceDocuments'
 import { uint8ArrayToBase64 } from './workspaceFiles'
 
-export type { DocumentCheckpointInput, DocumentObjectChange, DocumentStateDiff, DocumentStoreStatus, DocumentStoreWritten, KitReplicaMeta } from './bridge'
+export type { DocumentCheckpointInput, DocumentObjectChange, DocumentStateDiff, DocumentStoreStatus, DocumentStoreWritten, KitKdmStateMeta } from './bridge'
 
 /** The error a guarded index write fails with when another writer changed the index since it was read. */
 export const DOCUMENT_INDEX_CONFLICT = 'DOCUMENT_INDEX_CONFLICT'
@@ -33,9 +33,9 @@ const browserIndexStorageKey = 'kition.workspace.document-store.index.v1'
 const browserEntryStoragePrefix = 'kition.workspace.document-store.entry.v1:'
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
 
-/** A stored replica: the snapshot as the kit wrote it, the version it holds (base64), and its blob bundle. */
+/** A stored KDM state: the snapshot as the kit wrote it, the version it holds (base64), and its blob bundle. */
 export type DocumentStoreEntry = {
-  meta: KitReplicaMeta
+  meta: KitKdmStateMeta
   snapshot: Uint8Array
   version: string
   blobs?: Uint8Array
@@ -74,7 +74,7 @@ function checkDocumentId(fileId: string) {
   if (!isValidDocumentId(fileId)) throw new Error('invalid document id')
 }
 
-function checkMeta(fileId: string, meta: KitReplicaMeta) {
+function checkMeta(fileId: string, meta: KitKdmStateMeta) {
   if (!meta || typeof meta !== 'object' || meta.fileId !== fileId) throw new Error('document store meta names another document')
 }
 
@@ -169,7 +169,7 @@ function nextBrowserIndexVersion() {
 
 // --- API ----------------------------------------------------------------
 
-/** The stored replica of `fileId`, or `null` when there is none (or it is damaged, or of an older layout). */
+/** The stored KDM state of `fileId`, or `null` when there is none (or it is damaged, or of an older layout). */
 export async function readDocumentStore(fileId: string, options?: DocumentStoreOptions): Promise<DocumentStoreEntry | null> {
   checkDocumentId(fileId)
   const bridge = getDesktopBridge()
@@ -186,7 +186,7 @@ export async function readDocumentStore(fileId: string, options?: DocumentStoreO
 }
 
 /**
- * Replaces the replica of `fileId` whole: meta, snapshot, version, and blobs land together or not at all; with
+ * Replaces the KDM state of `fileId` whole: meta, snapshot, version, and blobs land together or not at all; with
  * `checkpoint`, records a checkpoint keeping this snapshot in the same step. Answers the stored version and the
  * checkpoint as a kit sees it (the browser preview keeps no checkpoints).
  */
@@ -258,7 +258,7 @@ export async function deleteKitCheckpoint(fileId: string, id: string, options?: 
   await kitBridge().DeleteKitCheckpoint({ file_id: fileId, id, ...rootRequest(options) })
 }
 
-/** The checkpoint `id`, the snapshot it keeps, and the blobs the replica named then. */
+/** The checkpoint `id`, the snapshot it keeps, and the blobs the KDM state named then. */
 export async function readKitCheckpoint(fileId: string, id: string, options?: DocumentStoreOptions): Promise<{ checkpoint: KitCheckpoint; snapshot: Uint8Array; blobs: Uint8Array }> {
   checkDocumentId(fileId)
   const answer = await kitBridge().ReadKitCheckpoint({ file_id: fileId, id, ...rootRequest(options) })

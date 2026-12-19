@@ -129,15 +129,15 @@ export async function openInKitFrame(
 }
 
 /**
- * The replica version of the kit editor showing `path` (Kition's development test hook), as hex;
+ * The KDM state version of the kit editor showing `path` (Kition's development test hook), as hex;
  * '' while there is none. Equal versions are equal bytes (Kit UI protocol section 7).
  */
-export async function replicaVersion(page: Page, path: string) {
-  return page.evaluate(async (wanted) => (window.__KITION_KIT_TEST__ ? window.__KITION_KIT_TEST__.replicaVersion(wanted) : ''), path)
+export async function kdmStateVersion(page: Page, path: string) {
+  return page.evaluate(async (wanted) => (window.__KITION_KIT_TEST__ ? window.__KITION_KIT_TEST__.kdmStateVersion(wanted) : ''), path)
 }
 
-/** Whether the kit package in `public/kits/<kit>-ui` serves `replica/info` (Kit UI 1.3): its engine has `docId`. */
-export function kitPackageHasReplicaInfo(kit: string, module: string) {
+/** Whether the kit package in `public/kits/<kit>-ui` serves `kdmState/info` (Kit UI 1.3): its engine has `docId`. */
+export function kitPackageHasKdmStateInfo(kit: string, module: string) {
   const glue = path.join(process.cwd(), 'public', 'kits', `${kit}-ui`, 'engine', `${module}.js`)
   if (!existsSync(glue)) return false
   return /\bdocId\b/.test(readFileSync(glue, 'utf8'))

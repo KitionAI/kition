@@ -58,7 +58,7 @@ describe('kit engine worker', () => {
 
   it('saves an opened document under the name it was opened with', async () => {
     saved.length = 0
-    expect(await send({ method: 'open', manifest, name: 'Budget.xlsx', bytes: new ArrayBuffer(1), lent: null, replica: null })).toMatchObject({ ok: true })
+    expect(await send({ method: 'open', manifest, name: 'Budget.xlsx', bytes: new ArrayBuffer(1), lent: null, kdmState: null })).toMatchObject({ ok: true })
     expect(await send({ method: 'save' })).toMatchObject({ ok: true })
     expect(saved).toEqual(['Budget.xlsx'])
   })

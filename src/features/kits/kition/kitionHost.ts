@@ -1,9 +1,9 @@
 import { writeKitFile } from '@/api/kits'
 import { bindDocumentId } from '@/lib/documentIndex'
-import { readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocumentStore, type DocumentCheckpointInput, type KitReplicaMeta } from '@/services/desktop'
+import { readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocumentStore, type DocumentCheckpointInput, type KitKdmStateMeta } from '@/services/desktop'
 import { resolveKitFilesRootURL, resolveKitFileURL, resolveWorkspaceFileURL } from '@/services/workspaceFiles'
 import { stampFromHeaders, type KitHost } from '../engine/kitHost'
-import type { KitCheckpoint, StoredReplica, WrittenReplica } from '@kition/sdk/host'
+import type { KitCheckpoint, StoredKdmState, WrittenKdmState } from '@kition/sdk/host'
 import { saveFailureText } from './kitFailures'
 import { runtimeFetch } from '@/services/runtimeAuth'
 
@@ -65,12 +65,12 @@ function buffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 /**
- * The replica `kitId`'s editor keeps for the workspace file at `path` (Kit UI protocol capability `replica`), from
+ * The KDM state `kitId`'s editor keeps for the workspace file at `path` (Kit UI protocol capability `kdm-state`), from
  * the document store (`.kition/data/`), or `null`. The document store's index names it, so it follows the file's
  * renames and moves. It is handed over whatever the file's stamp (UI-R1): the kit opens the file with it and records a
  * file that differs as one change. The host never reads the snapshot's bytes.
  */
-export async function readKitReplica(path: string, kitId: string): Promise<StoredReplica | null> {
+export async function readKitKdmState(path: string, kitId: string): Promise<StoredKdmState | null> {
   const fileId = (await readDocumentIndex()).entries[path]
   if (!fileId) return null
   const entry = await readDocumentStore(fileId)
@@ -80,17 +80,17 @@ export async function readKitReplica(path: string, kitId: string): Promise<Store
 }
 
 /**
- * Stores the replica `kitId`'s editor saved with the workspace file at `path`, under the file's identity: the snapshot
- * whole, as opaque bytes, with `replica.version`, the version it holds (UI-R6), which the store compares as bytes (a
+ * Stores the KDM state `kitId`'s editor saved with the workspace file at `path`, under the file's identity: the snapshot
+ * whole, as opaque bytes, with `kdmState.version`, the version it holds (UI-R6), which the store compares as bytes (a
  * write at the newest checkpoint's version answers that checkpoint). `checkpoint` records the save in the history,
- * keeping this snapshot, and the answer names it as a kit sees it (`host/replicaWrite`).
+ * keeping this snapshot, and the answer names it as a kit sees it (`host/kdmStateWrite`).
  */
-export async function writeKitReplica(path: string, kitId: string, replica: WrittenReplica, options: { checkpoint?: DocumentCheckpointInput } = {}): Promise<{ checkpoint?: KitCheckpoint }> {
+export async function writeKitKdmState(path: string, kitId: string, kdmState: WrittenKdmState, options: { checkpoint?: DocumentCheckpointInput } = {}): Promise<{ checkpoint?: KitCheckpoint }> {
   const fileId = await bindDocumentId(path, () => crypto.randomUUID())
-  const meta: KitReplicaMeta = { fileId, kit: kitId, path, fileStamp: replica.fileStamp }
+  const meta: KitKdmStateMeta = { fileId, kit: kitId, path, fileStamp: kdmState.fileStamp }
   const written = await writeDocumentStore(
     fileId,
-    { meta, snapshot: new Uint8Array(replica.snapshot), version: uint8ArrayToBase64(new Uint8Array(replica.version)), blobs: new Uint8Array(replica.blobs) },
+    { meta, snapshot: new Uint8Array(kdmState.snapshot), version: uint8ArrayToBase64(new Uint8Array(kdmState.version)), blobs: new Uint8Array(kdmState.blobs) },
     options.checkpoint ? { checkpoint: options.checkpoint } : {},
   )
   return written.checkpoint ? { checkpoint: written.checkpoint } : {}

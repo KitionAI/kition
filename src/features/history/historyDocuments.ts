@@ -1,7 +1,7 @@
 /**
- * The open documents the version history works on: kit documents, whose replica lives in the kit's engine, reached
- * over the Kit UI protocol. A past version is restored by the kit (`replica/restore`): it writes that state over the
- * document as one change, one step of the person's undo. Kition never reads the replica's bytes.
+ * The open documents the version history works on: kit documents, whose KDM state lives in the kit's engine, reached
+ * over the Kit UI protocol. A past version is restored by the kit (`kdmState/restore`): it writes that state over the
+ * document as one change, one step of the person's undo. Kition never reads the KDM state's bytes.
  */
 import { mountedKitDocument } from '@/features/kits/public'
 
@@ -20,12 +20,12 @@ export function historyDocumentFor(path: string): HistoryDocument | null {
   const kit = mountedKitDocument(path)
   if (!kit) return null
   const { connection } = kit
-  if (!connection.capabilities.includes('replica')) return null
+  if (!connection.capabilities.includes('kdm-state')) return null
   return {
     path,
     kitId: kit.kitId,
     restore: async (snapshot, blobs, label) => {
-      await connection.replica.restore(buffer(snapshot), buffer(blobs), { kind: 'person', principal: 'user:local', label })
+      await connection.kdmState.restore(buffer(snapshot), buffer(blobs), { kind: 'person', principal: 'user:local', label })
     },
   }
 }

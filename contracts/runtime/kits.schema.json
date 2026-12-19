@@ -720,10 +720,10 @@
     },
     "draftMode": {
       "enum": [
-        "replica",
+        "kdmState",
         "file"
       ],
-      "description": "replica: the draft is a KDM replica the kit compares object by object; file: a copy of the file, compared by summaries and renders."
+      "description": "kdmState: the draft is a KDM state the kit compares object by object; file: a copy of the file, compared by summaries and renders."
     },
     "headlessDraft": {
       "type": "object",
@@ -913,7 +913,7 @@
     "draftComparison": {
       "type": "object",
       "additionalProperties": false,
-      "description": "The comparison a person reviews before merging: diff for replica drafts whose kit describes its schema (null otherwise, with diffUnavailable), each side's summary, and with previews both sides rendered.",
+      "description": "The comparison a person reviews before merging: diff for KDM state drafts whose kit describes its schema (null otherwise, with diffUnavailable), each side's summary, and with previews both sides rendered.",
       "required": [
         "path",
         "kit",

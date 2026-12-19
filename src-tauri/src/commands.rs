@@ -366,7 +366,7 @@ pub async fn write_workspace_document(app: AppHandle, request: Option<Value>) ->
     .await
 }
 
-// --- Document replica store (`.kition/data`) -----------------------------
+// --- Document KDM state store (`.kition/data`) -----------------------------
 
 macro_rules! document_store_command {
     ($name:ident, $op:path) => {

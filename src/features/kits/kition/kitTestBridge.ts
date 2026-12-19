@@ -4,8 +4,8 @@ declare global {
   interface Window {
     /** Development builds only: what end-to-end tests read from the kit editors open in this window. */
     __KITION_KIT_TEST__?: {
-      /** The replica version (lowercase hex) of the kit editor showing `path`. */
-      replicaVersion: (path: string) => Promise<string>
+      /** The KDM state version (lowercase hex) of the kit editor showing `path`. */
+      kdmStateVersion: (path: string) => Promise<string>
       /** The live document of the kit editor showing `path`, as the Kit AI bridge's `inspect` answers it. */
       inspect: (path: string) => Promise<Record<string, unknown>>
     }
@@ -23,10 +23,10 @@ export function registerKitTestFrame(path: string, connection: KitConnection) {
   if (!import.meta.env.DEV || typeof window === 'undefined') return () => undefined
   frames.set(path, connection)
   window.__KITION_KIT_TEST__ ??= {
-    replicaVersion: async (wanted) => {
+    kdmStateVersion: async (wanted) => {
       const frame = frames.get(wanted)
       if (!frame) throw new Error(`${wanted} is not open in a kit editor`)
-      return hex(await frame.replica.version())
+      return hex(await frame.kdmState.version())
     },
     inspect: async (wanted) => {
       const frame = frames.get(wanted)

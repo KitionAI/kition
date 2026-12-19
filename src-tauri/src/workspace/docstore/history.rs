@@ -193,7 +193,7 @@ pub fn check_input(input: &CheckpointInput) -> io::Result<()> {
 /// Checks a written version: an opaque string the store keeps as it is.
 pub fn check_version(version: &str) -> io::Result<()> {
     if version.chars().count() > MAX_TEXT {
-        return Err(invalid("a replica version is at most 200 characters"));
+        return Err(invalid("a KDM state version is at most 200 characters"));
     }
     Ok(())
 }

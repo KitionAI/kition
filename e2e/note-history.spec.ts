@@ -5,7 +5,7 @@ import { caretAfter, noteText, openNote } from './helpers/noteKit'
 import { canReadBlobBodies } from './helpers/requestBody'
 
 /**
- * A note's version history on this device: each save keeps the note's replica with a checkpoint
+ * A note's version history on this device: each save keeps the note's KDM state with a checkpoint
  * in Kition's document store, the history lists the checkpoints and shows a past version, and
  * restoring one brings its text back into the open note, which saves like any edit.
  */

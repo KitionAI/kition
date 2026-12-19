@@ -1,5 +1,5 @@
 /**
- * An in-memory document replica store (`.kition/data/` on the desktop: each document's last snapshot and its checkpoints) for mock desktop bridges. It adds the store
+ * An in-memory document KDM state store (`.kition/data/` on the desktop: each document's last snapshot and its checkpoints) for mock desktop bridges. It adds the store
  * commands to the page's `window.kitionDesktop`, behaves like the desktop shell (document id and index path checks,
  * the index version guard, the workspace root check), keeps its state across reloads like a disk would, and exposes
  * hooks to inspect the store and to make writes fail.
@@ -7,14 +7,14 @@
 import type { Page } from '@playwright/test'
 
 import type { KitCheckpoint } from '@kition/sdk/protocol'
-import type { KitReplicaMeta } from '../../src/services/desktopClient/bridge'
+import type { KitKdmStateMeta } from '../../src/services/desktopClient/bridge'
 
 const STORAGE_KEY = 'kition.e2e.document-store'
 
 /** What the mock store holds, as tests read it. */
 export type DocumentStoreE2EState = {
   /** Per entry: the last written snapshot, the version it holds, and its blobs (base64). */
-  entries: Record<string, { meta: KitReplicaMeta; snapshotBase64: string; version: string; blobsBase64?: string }>
+  entries: Record<string, { meta: KitKdmStateMeta; snapshotBase64: string; version: string; blobsBase64?: string }>
   index: { entries: Record<string, string>; version: string | null }
   /** Per entry: its checkpoints, oldest first, each with the snapshot it keeps. */
   histories: Record<string, Array<KitCheckpoint & { snapshotBase64: string }>>
@@ -116,7 +116,7 @@ export async function installDocumentStoreBridge(page: Page, options: { root: st
         return { meta: JSON.parse(JSON.stringify(stored.meta)), snapshot_base64: stored.snapshotBase64, version: stored.version, ...(stored.blobsBase64 !== undefined ? { blobs_base64: stored.blobsBase64 } : {}) }
       },
       WriteDocumentStore: async (request: {
-        file_id: string; meta: KitReplicaMeta; snapshot_base64: string; version: string; blobs_base64?: string
+        file_id: string; meta: KitKdmStateMeta; snapshot_base64: string; version: string; blobs_base64?: string
         checkpoint?: { origin: string; author?: string; label?: string }; expected_root?: string
       }) => {
         store.entryWrites += 1
@@ -182,7 +182,7 @@ export async function readDocumentStoreState(page: Page): Promise<DocumentStoreE
   })
 }
 
-/** Makes every later replica write and delete fail with `message` (`null` lets them through). */
+/** Makes every later KDM state write and delete fail with `message` (`null` lets them through). */
 export async function failDocumentStoreWrites(page: Page, message: string | null) {
   await page.evaluate((failure) => {
     if (!window.__KITION_DOCUMENT_STORE_E2E__) throw new Error('The document store mock is unavailable')
