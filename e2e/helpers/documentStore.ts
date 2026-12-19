@@ -1,8 +1,10 @@
 /**
- * An in-memory document KDM state store (`.kition/data/` on the desktop: each document's last snapshot and its checkpoints) for mock desktop bridges. It adds the store
- * commands to the page's `window.kitionDesktop`, behaves like the desktop shell (document id and index path checks,
- * the index version guard, the workspace root check), keeps its state across reloads like a disk would, and exposes
- * hooks to inspect the store and to make writes fail.
+ * An in-memory document KDM state store (`.kition/data/` on the desktop: each document's last snapshot, the comments
+ * part written with it, and its checkpoints) for mock desktop bridges. It adds the store commands to the page's
+ * `window.kitionDesktop`, behaves like the desktop shell (document id and index path checks, the index version guard,
+ * the workspace root check, the comments part kept and answered as `comments_json`, written or deleted with the
+ * state), keeps its state across reloads like a disk would, and exposes hooks to inspect the store and to make writes
+ * fail.
  */
 import type { Page } from '@playwright/test'
 
@@ -13,8 +15,11 @@ const STORAGE_KEY = 'kition.e2e.document-store'
 
 /** What the mock store holds, as tests read it. */
 export type DocumentStoreE2EState = {
-  /** Per entry: the last written snapshot, the version it holds, and its blobs (base64). */
-  entries: Record<string, { meta: KitKdmStateMeta; snapshotBase64: string; version: string; blobsBase64?: string }>
+  /**
+   * Per entry: the last written snapshot, the version it holds, its blobs (base64), and the comments part written with
+   * it (`comments.json`, `kition-comments/1` JSON text as written).
+   */
+  entries: Record<string, { meta: KitKdmStateMeta; snapshotBase64: string; version: string; blobsBase64?: string; commentsJson?: string }>
   index: { entries: Record<string, string>; version: string | null }
   /** Per entry: its checkpoints, oldest first, each with the snapshot it keeps. */
   histories: Record<string, Array<KitCheckpoint & { snapshotBase64: string }>>
@@ -103,6 +108,24 @@ export async function installDocumentStoreBridge(page: Page, options: { root: st
       if (typeof fileId !== 'string' || !fileIdPattern.test(fileId)) throw new Error('invalid document id')
       return fileId
     }
+    /**
+     * A written comments part, checked as far as the desktop shell's parser goes without the SDK: JSON text of a
+     * `kition-comments/1` object with a `home` or `mirror` role, the file's hash and a thread list.
+     */
+    const checkComments = (fileId: string, text: unknown) => {
+      if (text === undefined || text === null) return undefined
+      if (typeof text !== 'string') throw new Error('a document store comments part is JSON text')
+      let part: { format?: unknown; role?: unknown; file?: { sha256?: unknown }; threads?: unknown } | null
+      try {
+        part = JSON.parse(text)
+      } catch {
+        part = null
+      }
+      const valid = part !== null && typeof part === 'object' && part.format === 'kition-comments/1' && (part.role === 'home' || part.role === 'mirror')
+        && typeof part.file?.sha256 === 'string' && Array.isArray(part.threads)
+      if (!valid) throw new Error(`the comments part of ${fileId} does not read`)
+      return text
+    }
     const isIndexPath = (path: string) => path !== ''
       && !path.includes('\\')
       && !path.startsWith('/')
@@ -113,10 +136,14 @@ export async function installDocumentStoreBridge(page: Page, options: { root: st
         checkRoot(request)
         const stored = store.entries[checkFileId(request?.file_id)]
         if (!stored) return null
-        return { meta: JSON.parse(JSON.stringify(stored.meta)), snapshot_base64: stored.snapshotBase64, version: stored.version, ...(stored.blobsBase64 !== undefined ? { blobs_base64: stored.blobsBase64 } : {}) }
+        return {
+          meta: JSON.parse(JSON.stringify(stored.meta)), snapshot_base64: stored.snapshotBase64, version: stored.version,
+          ...(stored.blobsBase64 !== undefined ? { blobs_base64: stored.blobsBase64 } : {}),
+          ...(stored.commentsJson !== undefined ? { comments_json: stored.commentsJson } : {}),
+        }
       },
       WriteDocumentStore: async (request: {
-        file_id: string; meta: KitKdmStateMeta; snapshot_base64: string; version: string; blobs_base64?: string
+        file_id: string; meta: KitKdmStateMeta; snapshot_base64: string; version: string; blobs_base64?: string; comments_json?: string | null
         checkpoint?: { origin: string; author?: string; label?: string }; expected_root?: string
       }) => {
         store.entryWrites += 1
@@ -127,8 +154,14 @@ export async function installDocumentStoreBridge(page: Page, options: { root: st
         if (request.meta?.fileId !== fileId) throw new Error('document store meta names another document')
         if (typeof request.snapshot_base64 !== 'string') throw new Error('a document store write carries a snapshot')
         if (typeof request.version !== 'string') throw new Error('a document store write names the version its snapshot holds')
+        // A part that does not check is refused, storing nothing; none (absent or null) deletes the stored one.
+        const commentsJson = checkComments(fileId, request.comments_json)
         const written = { snapshotBase64: request.snapshot_base64, version: request.version }
-        store.entries[fileId] = { meta: JSON.parse(JSON.stringify(request.meta)), ...written, ...(typeof request.blobs_base64 === 'string' ? { blobsBase64: request.blobs_base64 } : {}) }
+        store.entries[fileId] = {
+          meta: JSON.parse(JSON.stringify(request.meta)), ...written,
+          ...(typeof request.blobs_base64 === 'string' ? { blobsBase64: request.blobs_base64 } : {}),
+          ...(commentsJson !== undefined ? { commentsJson } : {}),
+        }
         const answer: Record<string, unknown> = { version: request.version }
         if (request.checkpoint) answer.checkpoint = asKit(record(fileId, request.checkpoint, written))
         persist()
