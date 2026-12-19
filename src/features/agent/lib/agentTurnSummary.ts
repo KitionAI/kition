@@ -256,6 +256,25 @@ export type AgentTurnSummary = {
   steps: AgentRunLogItem[]
   /** How the turn ended when that was not a success; shown under the line, never folded away. */
   outcome: AgentRunLogItem | null
+  /** The model call the running turn waits to try again: a countdown on the line, not a row. */
+  retry: AgentTurnRetry | null
+}
+
+/** A model call that failed and is tried again after `until` (ms since the epoch). */
+export type AgentTurnRetry = { attempt: number; maxRetries: number; until: number; started: boolean }
+
+/** A retry's row in the run log; the summary shows retries on its line instead. */
+function isRetryItem(item: AgentRunLogItem) {
+  return item.key.startsWith('retry-')
+}
+
+/** The running turn's latest retry that has not settled: no later retry, and its step has no answer yet. */
+function pendingRetry(turn: AgentTurnView): AgentTurnRetry | null {
+  const retry = turn.retries.at(-1)
+  if (!retry || turn.end) return null
+  const step = turn.steps.find((candidate) => candidate.step === retry.step)
+  if (step?.message || step?.attemptError) return null
+  return { attempt: retry.retry, maxRetries: retry.maxRetries, until: retry.at + Math.max(0, retry.delayMs), started: retry.started }
 }
 
 type Part = { category: AgentStepCategory; kit?: string; calls: number; keys: Set<string>; commands: number }
@@ -293,7 +312,7 @@ function doneSentence(steps: AgentRunLogItem[], locale: AgentTimelineLocale): st
 /** What the running turn is doing: its running step in the present tense, else thinking. */
 function runningSentence(items: AgentRunLogItem[], locale: AgentTimelineLocale): string {
   const dict = getAgentTimelineDict(locale)
-  const running = items.filter((item) => item.status === 'running').at(-1)
+  const running = items.filter((item) => item.status === 'running' && !isRetryItem(item)).at(-1)
   if (running?.kind === 'tool' && running.toolName) {
     const step = describeAgentToolStep(running.toolName, running.payload?.input, running.payload?.output, locale)
     const verb = agentStepVerb(step.verb, true, locale)
@@ -320,7 +339,8 @@ function stateOf(turn: AgentTurnView, busy: boolean): AgentTurnState {
 
 /**
  * The summary line of one turn, from its run log (`buildAgentRunLogItems`): the sentence, the
- * failures, the time it took, the steps it opens to, and an outcome that needs to stay in view.
+ * failures, the time it took, the steps it opens to, an outcome that needs to stay in view, and the
+ * retry the running turn waits for.
  */
 export function buildAgentTurnSummary({
   turn,
@@ -333,7 +353,7 @@ export function buildAgentTurnSummary({
   busy: boolean
   locale?: AgentTimelineLocale
 }): AgentTurnSummary {
-  const steps = items.filter((item) => item.key !== 'outcome' && item.kind !== 'model' && item.kind !== 'final')
+  const steps = items.filter((item) => item.key !== 'outcome' && item.kind !== 'model' && item.kind !== 'final' && !isRetryItem(item))
   const outcome = items.find((item) => item.key === 'outcome' && item.status !== 'completed') ?? null
   const state = stateOf(turn, busy)
   const endedAt = state === 'running' ? undefined : turn.end?.at ?? lastKnownAt(turn)
@@ -345,5 +365,6 @@ export function buildAgentTurnSummary({
   return {
     state, label, timed: !sentence, failed, startedAt: turn.startedAt,
     ...(endedAt === undefined ? {} : { endedAt }), steps, outcome,
+    retry: state === 'running' ? pendingRetry(turn) : null,
   }
 }

@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@kition/tessera/ui'
 import type { AgentId, AgentStatus } from '@/api/agent'
 import { readLastLocalAgent, writeLastLocalAgent } from '@/features/agent/lib/agentDefault'
+import { formatAgentCredits } from '@/features/agent/lib/agentCredits'
 import { cn } from '@/lib/cn'
 
 /** The neutral monogram of an agent: no vendor logos in Kition's chrome. */
@@ -37,6 +38,8 @@ type AgentPickerProps = {
   /** Opens an agent's install page. */
   onInstall?: (agent: AgentStatus) => void
   onChange: (id: AgentId) => void
+  /** The Kition credits left, shown with Kition Agent when it answers on a Kition Cloud model. */
+  kitionCredits?: number
 }
 
 /**
@@ -46,9 +49,10 @@ type AgentPickerProps = {
  * Switching starts a new conversation, because an external agent keeps its
  * context in its own process.
  */
-export function AgentPicker({ agents, value, disabled = false, locked = false, onInstall, onChange }: AgentPickerProps) {
-  const { t } = useTranslation('agent')
+export function AgentPicker({ agents, value, disabled = false, locked = false, onInstall, onChange, kitionCredits }: AgentPickerProps) {
+  const { t, i18n } = useTranslation('agent')
   const [open, setOpen] = useState(false)
+  const balance = kitionCredits === undefined ? '' : formatAgentCredits(kitionCredits, i18n.resolvedLanguage)
   const local = agents.filter((agent) => agent.kind !== 'builtin')
   const isAgent = value !== 'kition'
   const selected = local.find((agent) => agent.id === value)
@@ -135,9 +139,15 @@ export function AgentPicker({ agents, value, disabled = false, locked = false, o
               disabled={disabled}
               onClick={toApi}
               data-testid="agent-mode-api"
-              title={t('agentPicker.apiHint')}
+              title={balance ? `${t('agentPicker.apiHint')} · ${t('credits.balanceLabel', { balance })}` : t('agentPicker.apiHint')}
             >
               {t('agentPicker.api')}
+              {balance ? (
+                <span className="agent-mode__balance" data-testid="agent-mode-credits">
+                  <span aria-hidden="true">{balance}</span>
+                  <span className="sr-only">{t('credits.balanceLabel', { balance })}</span>
+                </span>
+              ) : null}
             </button>
             <button
               type="button"

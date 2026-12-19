@@ -376,5 +376,48 @@
       "pageId": "Page d'id {{value}}",
       "sheetId": "Feuille d'id {{value}}"
     }
+  },
+  "turnError": {
+    "cause": {
+      "network": "La connexion au service d’IA a échoué.",
+      "credits": "Vos crédits Kition sont épuisés.",
+      "signIn": "Connectez-vous à Kition pour utiliser les modèles Kition Cloud.",
+      "model": "Aucun modèle de texte n’est configuré pour l’agent.",
+      "refused": "Le modèle a refusé cette demande.",
+      "kit": "Une commande {{kit}} a échoué.",
+      "other": "Un problème est survenu et la tâche s’est arrêtée."
+    },
+    "kept_one": "Déjà fait : {{files}} a été modifié, et la modification est conservée.",
+    "kept_other": "Déjà fait : {{files}} ont été modifiés, et les modifications sont conservées.",
+    "nothingChanged": "Rien n’a été modifié.",
+    "notDone": "Non fait : {{steps}}.",
+    "restNotDone": "Le reste de la tâche n’a pas été exécuté.",
+    "moreSteps_one": "{{count}} de plus",
+    "moreSteps_other": "{{count}} de plus",
+    "failedAfter": "Échec après {{duration}}",
+    "retry": "Réessayer",
+    "continue": "Continuer",
+    "copy": "Copier l’erreur",
+    "copied": "Copié",
+    "openSettings": "Ouvrir les réglages",
+    "continueMessage": "Reprends là où tu t’es arrêté.",
+    "retryingIn": "Nouvel essai dans {{duration}} ({{attempt}}/{{max}})",
+    "retryingNow": "Nouvel essai ({{attempt}}/{{max}})",
+    "retryingLabel": "Nouvel essai, tentative {{attempt}} sur {{max}}"
+  },
+  "credits": {
+    "usedUp": "Les crédits Kition sont épuisés",
+    "topUp": "Recharger",
+    "ownKey": "Utiliser votre propre clé API",
+    "low": "Il reste peu de crédits Kition : {{balance}}.",
+    "balanceLabel": "Crédits Kition restants : {{balance}}",
+    "dismiss": "Ignorer"
+  },
+  "errors": {
+    "loadSessions": "Impossible de charger les discussions.",
+    "loadMessages": "Impossible de charger cette discussion.",
+    "createSession": "Impossible de démarrer une nouvelle discussion.",
+    "deleteSession": "Impossible de supprimer la discussion.",
+    "permissionGone": "L’agent n’attend plus cette réponse."
   }
 }

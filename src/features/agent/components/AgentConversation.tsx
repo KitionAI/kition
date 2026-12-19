@@ -27,6 +27,8 @@ import {
   type AgentToolImageResult,
 } from '../lib/agentTimeline'
 import { buildAgentTurnSummary } from '../lib/agentTurnSummary'
+import { agentSendError, agentTurnError, type AgentSendFailure } from '../lib/agentTurnError'
+import { AgentTurnErrorCard } from './AgentTurnErrorCard'
 
 const IMAGE_PATH = /\.(?:png|jpe?g|webp|gif|avif)$/i
 
@@ -99,8 +101,20 @@ export function AgentConversation({
   onShellApprovalDecision,
   agentName = '',
   onAgentPermission,
+  sendFailure = null,
+  onRetry,
+  onContinue,
+  onTopUp,
 }: {
   view: AgentSessionView
+  /** The latest send of the session, when it failed before its turn ended in the log. */
+  sendFailure?: AgentSendFailure | null
+  /** Sends the latest turn's message again (`text` is the message as logged). */
+  onRetry?: (text: string) => void
+  /** Asks the agent to go on after an interrupt or a stop. */
+  onContinue?: () => void
+  /** Opens the top-up page, for a turn that ran out of credits. */
+  onTopUp?: () => void
   /** The external agent answering the session, named on its permission requests. */
   agentName?: string
   /** Answers an external agent's permission request. */
@@ -118,11 +132,14 @@ export function AgentConversation({
   ) => void
 }) {
   const { i18n } = useTranslation('agent')
+  const locale = resolveAgentTimelineLocale(i18n.resolvedLanguage)
   const shellApprovalRequest = approvalRequestOf(view)
   const agentQuestion = pendingAgentQuestionOf(view)
   const lastTurn = view.turns.at(-1)
   // A send whose turn has not started yet still shows that the agent is working.
   const waiting = busy && (!lastTurn || Boolean(lastTurn.end) || Boolean(pendingUserText))
+  // A send that failed before its turn started has its own card at the end.
+  const looseFailure = sendFailure && sendFailure.turn === null && !busy ? sendFailure : null
 
   return (
     <>
@@ -146,6 +163,11 @@ export function AgentConversation({
               turn={turn}
               live={live}
               busy={turnBusy}
+              latest={isActiveTurn && !busy && !looseFailure}
+              sendFailure={isActiveTurn ? sendFailure : null}
+              onRetry={onRetry}
+              onContinue={onContinue}
+              onTopUp={onTopUp}
               onOpenArtifact={onOpenArtifact}
               changes={changes}
               onLocatePath={onLocatePath}
@@ -164,9 +186,25 @@ export function AgentConversation({
         <AgentPermissionCard approval={agentQuestion} agentName={agentName} onAnswer={onAgentPermission} />
       ) : null}
       {pendingUserText ? <AgentMessageBubble role="user" content={pendingUserText} onOpenPath={onOpenPath} /> : null}
+      {looseFailure ? (
+        <>
+          {looseFailure.content ? <AgentMessageBubble role="user" content={looseFailure.content} onOpenPath={onOpenPath} /> : null}
+          <div className="agent-inline-activity">
+            <div className="agent-run-log is-failed">
+              <AgentTurnErrorCard
+                error={agentSendError(looseFailure, locale)}
+                locale={locale}
+                announce
+                onRetry={onRetry && looseFailure.content ? () => onRetry(looseFailure.content) : undefined}
+                onTopUp={onTopUp}
+              />
+            </div>
+          </div>
+        </>
+      ) : null}
       {waiting ? (
         <div className="agent-inline-activity">
-          <AgentWorkingLine locale={resolveAgentTimelineLocale(i18n.resolvedLanguage)} />
+          <AgentWorkingLine locale={locale} />
         </div>
       ) : null}
     </>
@@ -182,10 +220,21 @@ function AgentInlineActivity({
   onLocatePath,
   shellApprovalRequest,
   onShellApprovalDecision,
+  latest,
+  sendFailure,
+  onRetry,
+  onContinue,
+  onTopUp,
 }: {
   turn: AgentTurnView
   live: AgentLiveAttempt | null
   busy: boolean
+  /** The session's latest turn, with nothing running: it offers Retry and Continue. */
+  latest: boolean
+  sendFailure: AgentSendFailure | null
+  onRetry?: (text: string) => void
+  onContinue?: () => void
+  onTopUp?: () => void
   onOpenArtifact: (path: string) => void
   /** The documents the turn changed. */
   changes: AgentDocumentChanges[]
@@ -207,8 +256,10 @@ function AgentInlineActivity({
     locale,
   })
   const summary = buildAgentTurnSummary({ turn, items: runLogItems, busy, locale })
+  const error = busy ? null : agentTurnError({ turn, changes, failure: sendFailure, locale })
+  const retryText = turn.source === 'user' ? turn.userText : ''
   // A turn that only answered still says how long it thought; a turn with nothing to show has no line.
-  const showsLog = busy || summary.steps.length > 0 || Boolean(summary.outcome) || Boolean(turn.reply || turn.partialReply || live?.text)
+  const showsLog = busy || summary.steps.length > 0 || Boolean(summary.outcome) || Boolean(error) || Boolean(turn.reply || turn.partialReply || live?.text)
   const modifiedPaths = agentModifiedDocumentPaths(turn.toolRuns)
   const shownImages = new Set<string>()
   const imageTools = turn.toolRuns
@@ -231,7 +282,17 @@ function AgentInlineActivity({
 
   return (
     <div className="agent-inline-activity">
-      {showsLog ? <AgentTurnLog summary={summary} locale={locale} /> : null}
+      {showsLog ? (
+        <AgentTurnLog
+          summary={summary}
+          locale={locale}
+          error={error}
+          announceError={latest}
+          onRetry={latest && onRetry && retryText ? () => onRetry(retryText) : undefined}
+          onContinue={latest ? onContinue : undefined}
+          onTopUp={onTopUp}
+        />
+      ) : null}
       <AgentTurnChanges changes={shownChanges} locale={locale} onOpen={onLocatePath} />
       {turn.todos ? (
         <PlanCard snapshot={{

@@ -352,5 +352,46 @@
       "pageId": "页面（ID {{value}}）",
       "sheetId": "工作表（ID {{value}}）"
     }
+  },
+  "turnError": {
+    "cause": {
+      "network": "与 AI 服务的连接失败。",
+      "credits": "你的 Kition 额度已用完。",
+      "signIn": "请登录 Kition 以使用 Kition Cloud 模型。",
+      "model": "尚未为智能体设置文本模型。",
+      "refused": "模型拒绝了这个请求。",
+      "kit": "一条 {{kit}} 命令执行失败。",
+      "other": "出现问题，任务已停止。"
+    },
+    "kept_other": "已完成：{{files}} 已修改，修改会保留。",
+    "nothingChanged": "没有任何修改。",
+    "notDone": "未完成：{{steps}}。",
+    "restNotDone": "任务的其余部分没有运行。",
+    "moreSteps_other": "另外 {{count}} 项",
+    "failedAfter": "{{duration}} 后失败",
+    "retry": "重试",
+    "continue": "继续",
+    "copy": "复制错误",
+    "copied": "已复制",
+    "openSettings": "打开设置",
+    "continueMessage": "请从中断的地方继续。",
+    "retryingIn": "{{duration}} 后重试（{{attempt}}/{{max}}）",
+    "retryingNow": "正在重试（{{attempt}}/{{max}}）",
+    "retryingLabel": "正在重试，第 {{attempt}} 次，共 {{max}} 次"
+  },
+  "credits": {
+    "usedUp": "Kition 额度已用完",
+    "topUp": "充值",
+    "ownKey": "使用自己的 API 密钥",
+    "low": "Kition 额度即将用完：剩余 {{balance}}。",
+    "balanceLabel": "Kition 剩余额度：{{balance}}",
+    "dismiss": "关闭"
+  },
+  "errors": {
+    "loadSessions": "无法加载对话列表。",
+    "loadMessages": "无法加载此对话。",
+    "createSession": "无法开始新对话。",
+    "deleteSession": "无法删除此对话。",
+    "permissionGone": "智能体已不再等待这个回答。"
   }
 }

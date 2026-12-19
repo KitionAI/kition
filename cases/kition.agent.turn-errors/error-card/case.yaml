@@ -1,0 +1,27 @@
+format: 1
+id: kition.agent.turn-errors/error-card
+feature: kition.agent.turn-errors
+intent: >-
+  A failed turn shows its error inside the turn, never as a toast: one plain sentence by cause (network, credits,
+  sign-in, no model, model refused, a kit's command, step limit, other), what already took effect and what did not,
+  Retry (which sends the turn's message again), Copy error, Open settings at the section that helps, and how long it
+  ran; a send that failed before its turn started gets the same card with its message. An interrupted or stopped
+  turn offers Continue, which sends a short continue message in the same chat. A retry counts down on the summary
+  line instead of adding rows, without being announced. Used-up credits show a banner above the composer with Top up
+  and Use your own API key, the balance shows with Kition Agent, and one quiet hint appears below a tenth of a known
+  allowance.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentTurnError.spec.ts, src/features/agent/components/AgentConversation.spec.tsx, src/features/agent/components/AgentChatPanel.spec.tsx, src/features/agent/components/AgentPicker.spec.tsx, src/features/agent/hooks/useWorkspaceAgent.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-18"

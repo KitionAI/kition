@@ -963,3 +963,22 @@ features:
     cases:
       - kition.agent.turn-changes/locate-compare-undo
     since: "2026-12-18"
+  - id: kition.agent.turn-errors
+    title: AI Chat shows a failed turn's error inside the turn with Retry, Continue after an interrupt, retries as a countdown, and a visible credits state
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/agent/lib/agentTurnError.ts
+      - src/features/agent/lib/agentCredits.ts
+      - src/features/agent/lib/agentTurnSummary.ts
+      - src/features/agent/components/AgentTurnErrorCard.tsx
+      - src/features/agent/components/AgentCreditsBanner.tsx
+      - src/features/agent/components/AgentTurnLog.tsx
+      - src/features/agent/components/AgentConversation.tsx
+      - src/features/agent/components/AgentChatPanel.tsx
+      - src/features/agent/components/AgentPicker.tsx
+      - src/features/agent/hooks/useWorkspaceAgent.ts
+    cases:
+      - kition.agent.turn-errors/error-card
+    since: "2026-12-18"

@@ -12,6 +12,7 @@ export { appendAgentLocalSource, extractAgentLocalPathReference } from './lib/ag
 export { isTerminalAgent, sessionAgentId, useWorkspaceAgent } from './hooks/useWorkspaceAgent'
 export { AgentPicker } from './components/AgentPicker'
 export { emptyAgentSessionView } from './lib/agentSessionView'
+export { agentCreditsOf } from './lib/agentCredits'
 export { readDefaultAgent, writeDefaultAgent } from './lib/agentDefault'
 
 /** An agent's own command line (Claude Code, Codex), loaded with xterm.js only when a session shows it. */

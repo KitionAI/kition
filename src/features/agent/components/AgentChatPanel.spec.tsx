@@ -713,6 +713,48 @@ describe('AgentChatPanel Kition Account readiness', () => {
     expect((container.querySelector('[aria-label="Send"]') as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('shows a banner above the composer when the credits are used up, with Top up and your own API key', async () => {
+    const onHostedAccountBilling = vi.fn()
+    const onConfigureModel = vi.fn()
+    await mount(createElement(AgentChatPanel, makeMinimalProps({
+      hostedAccountStatus: 'credits_empty',
+      onHostedAccountBilling,
+      onConfigureModel,
+    })))
+
+    const banner = container.querySelector('[data-testid="agent-credits-banner"]')!
+    expect(banner.closest('.agent-chat-composer')).not.toBeNull()
+    expect(banner.getAttribute('role')).toBe('alert')
+    expect(banner.textContent).toContain('Kition credits are used up')
+    const buttons = [...banner.querySelectorAll('button')]
+    await act(async () => buttons.find((button) => button.textContent === 'Top up')!.click())
+    await act(async () => buttons.find((button) => button.textContent === 'Use your own API key')!.click())
+    expect(onHostedAccountBilling).toHaveBeenCalledTimes(1)
+    expect(onConfigureModel).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('[data-testid="agent-composer-kition-account"]')).toBeNull()
+  })
+
+  it('shows one quiet hint below a tenth of a known allowance, and none without an allowance', async () => {
+    await mount(createElement(AgentChatPanel, makeMinimalProps({
+      hostedAccountStatus: 'credits_low',
+      hostedCredits: { balance: 40, total: 1000 },
+    })))
+    expect(container.querySelector('[data-testid="agent-credits-hint"]')?.textContent).toContain('Kition credits are running low: 40 left.')
+    expect(container.querySelector('[data-testid="agent-credits-banner"]')).toBeNull()
+
+    await mount(createElement(AgentChatPanel, makeMinimalProps({
+      hostedAccountStatus: 'credits_low',
+      hostedCredits: { balance: 40, total: null },
+    })))
+    expect(container.querySelector('[data-testid="agent-credits-hint"]')).toBeNull()
+
+    await mount(createElement(AgentChatPanel, makeMinimalProps({
+      hostedAccountStatus: 'credits_low',
+      hostedCredits: { balance: 200, total: 1000 },
+    })))
+    expect(container.querySelector('[data-testid="agent-credits-hint"]')).toBeNull()
+  })
+
   it('offers sign-in again for an expired account', async () => {
     await mount(createElement(AgentChatPanel, makeMinimalProps({
       hostedAccountStatus: 'expired',

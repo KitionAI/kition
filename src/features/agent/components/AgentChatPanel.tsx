@@ -10,6 +10,9 @@ import { KitionLogoMark } from '@/components/KitionLogoMark'
 import { AgentAiComposer } from './AgentAiComposer'
 import { AgentChangedFilesCard, AgentConversation } from './AgentConversation'
 import { AgentPanelEmptyState } from './AgentPanelChrome'
+import { AgentCreditsBanner } from './AgentCreditsBanner'
+import type { AgentCredits } from '../lib/agentCredits'
+import type { AgentSendFailure } from '../lib/agentTurnError'
 import type { KitionAccountStatus } from '@/features/account/hooks/useKitionAccount'
 import { hostedAccountAction } from '@/features/agent/lib/hostedAccountAction'
 import type { AgentMentionableDocument } from '@/features/agent/lib/documentMentions'
@@ -31,6 +34,14 @@ type AgentChatPanelProps = {
   selectedModelKey: string
   needsModelConfig: boolean
   hostedAccountStatus?: KitionAccountStatus
+  /** The Kition credits behind a Kition Cloud model, when the account reports them. */
+  hostedCredits?: AgentCredits | null
+  /** The session's latest send, when it failed before its turn ended in the log. */
+  sendFailure?: AgentSendFailure | null
+  /** Sends a failed turn's message again. */
+  onRetry?: (text: string) => void
+  /** Asks the agent to go on after an interrupt or a stop. */
+  onContinue?: () => void
   mentionableDocuments?: AgentMentionableDocument[]
   documentContextPaths?: string[]
   localSources?: AgentLocalSource[]
@@ -82,6 +93,10 @@ export function AgentChatPanel({
   selectedModelKey,
   needsModelConfig,
   hostedAccountStatus,
+  hostedCredits = null,
+  sendFailure = null,
+  onRetry,
+  onContinue,
   mentionableDocuments = [],
   documentContextPaths = [],
   localSources = [],
@@ -180,7 +195,7 @@ export function AgentChatPanel({
     }
   }
 
-  const isEmptyChat = !view.turns.length && !pendingUserText && !busy
+  const isEmptyChat = !view.turns.length && !pendingUserText && !busy && !sendFailure
   const { t } = useTranslation('agent')
 
   return (
@@ -254,11 +269,23 @@ export function AgentChatPanel({
             onShellApprovalDecision={onShellApprovalDecision}
             agentName={externalAgentName}
             onAgentPermission={onAgentPermission}
+            sendFailure={sendFailure}
+            onRetry={onRetry}
+            onContinue={onContinue}
+            onTopUp={onHostedAccountBilling}
           />
         )}
       </div>
       {progressCard ?? null}
       <div className="agent-chat-composer">
+        {usesModels ? (
+          <AgentCreditsBanner
+            status={hostedAccountStatus}
+            credits={hostedAccountStatus ? hostedCredits : null}
+            onTopUp={onHostedAccountBilling}
+            onUseOwnKey={onConfigureModel}
+          />
+        ) : null}
         <AgentChangedFilesCard
           view={view}
           onOpen={onReviewModifiedArtifact || onOpenArtifact}

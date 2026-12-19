@@ -175,4 +175,112 @@ describe('Agent conversation', () => {
     expect(container.querySelector('[data-role="assistant"]')?.textContent?.trim()).toBe('Half an answer')
     expect(container.textContent).toContain('Completion not confirmed')
   })
+
+  describe('error card', () => {
+    // The turn starts at 1ms and fails 1m 3s later.
+    const failedWith = (error: string, bodies: Body[] = []) => viewOf([...bodies, { type: 'turn/end', turn: 1, reason: 'failed', error, at: 63_001 }], false)
+
+    it('says a network failure in a sentence, offers Retry, Copy error and the network settings, and is announced once', async () => {
+      const onRetry = vi.fn()
+      const opened: unknown[] = []
+      const listen = (event: Event) => opened.push((event as CustomEvent).detail)
+      window.addEventListener('kition:settings:open', listen)
+      const writeText = vi.fn().mockResolvedValue(undefined)
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+      await mount({ view: failedWith('connection reset by peer'), onRetry })
+
+      const card = container.querySelector('[data-testid="agent-turn-error"]')!
+      expect(card.closest('.agent-run-log')).not.toBeNull()
+      expect(card.getAttribute('role')).toBe('alert')
+      expect(card.getAttribute('data-cause')).toBe('network')
+      expect(card.textContent).toContain('The connection to the AI service failed.')
+      expect(card.textContent).toContain('Nothing was changed.')
+      expect(card.textContent).toContain('The rest of the task did not run.')
+      expect(card.textContent).toContain('Failed after 1m 3s')
+      expect(container.querySelectorAll('[role="alert"]')).toHaveLength(1)
+
+      await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-turn-retry"]')!.click())
+      expect(onRetry).toHaveBeenCalledExactlyOnceWith('Edit the poster')
+      await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-turn-copy-error"]')!.click())
+      expect(writeText).toHaveBeenCalledExactlyOnceWith('The connection to the AI service failed.\n\nconnection reset by peer')
+      expect(container.querySelector('[data-testid="agent-turn-copy-error"]')?.textContent).toBe('Copied')
+      await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-turn-open-settings"]')!.click())
+      expect(opened).toEqual([{ section: 'network' }])
+      window.removeEventListener('kition:settings:open', listen)
+    })
+
+    it('names credits, refusal, a kit command and other failures, with what already took effect', async () => {
+      const onTopUp = vi.fn()
+      await mount({ view: failedWith('Console credits are exhausted'), onTopUp })
+      expect(container.querySelector('[data-testid="agent-turn-error"]')?.getAttribute('data-cause')).toBe('credits')
+      expect(container.textContent).toContain('Your Kition credits are used up.')
+      await act(async () => [...container.querySelectorAll<HTMLButtonElement>('[data-testid="agent-turn-error"] button')].find((button) => button.textContent === 'Top up')!.click())
+      expect(onTopUp).toHaveBeenCalledTimes(1)
+
+      await mount({ view: failedWith('The agent refused to continue.') })
+      expect(container.textContent).toContain('The model refused this request.')
+
+      await mount({ view: failedWith('step failed', [
+        { type: 'tool/call', callId: 'w1', name: 'document_write', arguments: { path: 'Docs/Guide.md' } },
+        { type: 'tool/result', callId: 'w1', name: 'document_write', isError: false, content: [], value: { name: 'document_write', summary: 'Saved', output: { path: 'Docs/Guide.md' } } },
+        { type: 'tool/call', callId: 'p1', name: 'apply_patch', arguments: { path: 'Docs/Plan.md' } },
+        { type: 'tool/result', callId: 'p1', name: 'apply_patch', isError: true, content: [{ type: 'text', text: 'permission denied' }] },
+      ]) })
+      const card = container.querySelector('[data-testid="agent-turn-error"]')!
+      expect(card.getAttribute('data-cause')).toBe('other')
+      expect(card.textContent).toContain('Already done: Guide.md was changed, and the change stays.')
+      expect(card.textContent).toContain('Not done: Editing Plan.md.')
+      expect(card.querySelector('[data-testid="agent-turn-open-settings"]')).toBeNull()
+    })
+
+    it('offers Continue after an interrupt and after a stop, on the latest turn only', async () => {
+      const onContinue = vi.fn()
+      const view = viewOf([], false)
+      view.turns = [{ ...view.turns[0], interrupted: true }]
+      await mount({ view, onContinue })
+      const card = container.querySelector('[data-testid="agent-turn-error"]')!
+      expect(card.textContent).toContain('Completion not confirmed')
+      expect(card.querySelector('[data-testid="agent-turn-retry"]')).toBeNull()
+      await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-turn-continue"]')!.click())
+      expect(onContinue).toHaveBeenCalledTimes(1)
+
+      await mount({ view: viewOf([{ type: 'turn/end', turn: 1, reason: 'cancelled' }], false), onContinue })
+      expect(container.querySelector('[data-testid="agent-turn-error"]')).toBeNull()
+      expect(container.querySelector('.agent-turn-outcome')?.textContent).toContain('Task stopped')
+      expect(container.querySelector('[data-testid="agent-turn-continue"]')).not.toBeNull()
+
+      await mount({ view: viewOf([{ type: 'turn/end', turn: 1, reason: 'cancelled' }], false), onContinue, busy: true })
+      expect(container.querySelector('[data-testid="agent-turn-continue"]')).toBeNull()
+    })
+
+    it('shows a send that failed before its turn as the message and its card, with Retry', async () => {
+      const onRetry = vi.fn()
+      await mount({
+        view: viewOf([]),
+        onRetry,
+        sendFailure: { content: 'Make it shorter', message: 'Agent request failed (502)', turn: null, startedAt: 0, at: 1000 },
+      })
+      const bubbles = [...container.querySelectorAll('[data-role="user"]')].map((node) => node.textContent?.trim())
+      expect(bubbles).toEqual(['Edit the poster', 'Make it shorter'])
+      const card = container.querySelector('[data-testid="agent-turn-error"]')!
+      expect(card.getAttribute('data-cause')).toBe('network')
+      expect(card.textContent).toContain('Failed after 1s')
+      await act(async () => card.querySelector<HTMLButtonElement>('[data-testid="agent-turn-retry"]')!.click())
+      expect(onRetry).toHaveBeenCalledExactlyOnceWith('Make it shorter')
+    })
+
+    it('counts a retry down on the running turn\'s line, not as a row, and does not announce it', async () => {
+      const view = viewOf([{
+        type: 'llm/retry', retryId: 'r', turn: 1, step: 1, provider: 'openai', mode: 'normal', policyKey: 'engine',
+        retry: 2, maxRetries: 5, delayMs: 8_000, failure: { message: 'busy', code: 'rate_limited' },
+      }], false)
+      view.turns = [{ ...view.turns[0], retries: view.turns[0].retries.map((each) => ({ ...each, at: Date.now() })) }]
+      await mount({ view: { ...view, running: true }, busy: true })
+      const countdown = container.querySelector('[data-testid="agent-turn-retry-countdown"]')!
+      expect(countdown.querySelector('[aria-hidden="true"]')?.textContent).toMatch(/^Retrying in \d+s \(2\/5\)$/)
+      expect(countdown.querySelector('.sr-only')?.textContent).toBe('Retrying, attempt 2 of 5')
+      expect(container.querySelectorAll('.agent-run-log-item')).toHaveLength(0)
+      expect(container.textContent).not.toContain('Reconnecting')
+    })
+  })
 })

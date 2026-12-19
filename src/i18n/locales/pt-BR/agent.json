@@ -376,5 +376,48 @@
       "pageId": "Página de id {{value}}",
       "sheetId": "Planilha de id {{value}}"
     }
+  },
+  "turnError": {
+    "cause": {
+      "network": "A conexão com o serviço de IA falhou.",
+      "credits": "Seus créditos da Kition acabaram.",
+      "signIn": "Entre na Kition para usar os modelos do Kition Cloud.",
+      "model": "Nenhum modelo de texto está configurado para o agente.",
+      "refused": "O modelo recusou este pedido.",
+      "kit": "Um comando do {{kit}} falhou.",
+      "other": "Algo deu errado e a tarefa parou."
+    },
+    "kept_one": "Já feito: {{files}} foi alterado, e a alteração permanece.",
+    "kept_other": "Já feito: {{files}} foram alterados, e as alterações permanecem.",
+    "nothingChanged": "Nada foi alterado.",
+    "notDone": "Não feito: {{steps}}.",
+    "restNotDone": "O restante da tarefa não foi executado.",
+    "moreSteps_one": "mais {{count}}",
+    "moreSteps_other": "mais {{count}}",
+    "failedAfter": "Falhou após {{duration}}",
+    "retry": "Tentar novamente",
+    "continue": "Continuar",
+    "copy": "Copiar erro",
+    "copied": "Copiado",
+    "openSettings": "Abrir configurações",
+    "continueMessage": "Continue de onde parou.",
+    "retryingIn": "Tentando de novo em {{duration}} ({{attempt}}/{{max}})",
+    "retryingNow": "Tentando de novo ({{attempt}}/{{max}})",
+    "retryingLabel": "Tentando de novo, tentativa {{attempt}} de {{max}}"
+  },
+  "credits": {
+    "usedUp": "Os créditos da Kition acabaram",
+    "topUp": "Recarregar",
+    "ownKey": "Usar sua própria chave de API",
+    "low": "Restam poucos créditos da Kition: {{balance}}.",
+    "balanceLabel": "Créditos da Kition restantes: {{balance}}",
+    "dismiss": "Dispensar"
+  },
+  "errors": {
+    "loadSessions": "Não foi possível carregar as conversas.",
+    "loadMessages": "Não foi possível carregar esta conversa.",
+    "createSession": "Não foi possível iniciar uma nova conversa.",
+    "deleteSession": "Não foi possível excluir a conversa.",
+    "permissionGone": "O agente não está mais esperando esta resposta."
   }
 }

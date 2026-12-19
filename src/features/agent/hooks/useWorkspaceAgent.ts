@@ -32,6 +32,7 @@ import {
   type AgentSessionView,
 } from '@/features/agent/lib/agentSessionView'
 import { stepAgentSession, type AgentEffect } from '@/features/agent/lib/agentEventEffects'
+import type { AgentSendFailure } from '@/features/agent/lib/agentTurnError'
 import { getCurrentLocale, getLanguageNameForLocale } from '@/i18n'
 import {
   buildAgentDocumentMentionPromptContext,
@@ -181,6 +182,10 @@ export function useWorkspaceAgent({
   // The text a visible send shows until its `user/message` arrives.
   const [agentPendingUserText, setAgentPendingUserText] = useState<Record<number, string>>({})
   const [agentDrafts, setAgentDrafts] = useState<Record<number, string>>({})
+  // The latest send of each session that failed before its turn ended in the log; the panel shows it as an error card.
+  const [agentSendFailures, setAgentSendFailures] = useState<Record<number, AgentSendFailure>>({})
+  // The latest message each session sent visibly, as sent, for Retry.
+  const agentLastSentRef = useRef<Record<number, string>>({})
   const [agentModifiedDocumentPaths, setAgentModifiedDocumentPaths] = useState<Set<string>>(new Set())
   // Per-session busy set. Was `agentBusySessionId: number | null` until
   // we hit the cross-session silent-skip: a stale id from session A
@@ -248,6 +253,16 @@ export function useWorkspaceAgent({
     delete next[sessionId]
     agentSessionViewsRef.current = next
     setAgentSessionViews(next)
+  }, [])
+
+  const setSendFailure = useCallback((sessionId: number, failure: AgentSendFailure | null) => {
+    setAgentSendFailures((current) => {
+      if (!failure && !(sessionId in current)) return current
+      const next = { ...current }
+      if (failure) next[sessionId] = failure
+      else delete next[sessionId]
+      return next
+    })
   }, [])
 
   const setPendingUserText = useCallback((sessionId: number, text: string) => {
@@ -418,7 +433,7 @@ export function useWorkspaceAgent({
       }
     } catch (requestError: any) {
       if (!options.silent) {
-        onError(requestError?.message || 'Failed to load agent sessions')
+        onError(requestError?.message || i18next.t('errors.loadSessions', { ns: 'agent' }))
       }
     }
   }, [onError])
@@ -451,6 +466,8 @@ export function useWorkspaceAgent({
     agentSessionSyncs.current.clear()
     setAgentSessionViews({})
     setAgentPendingUserText({})
+    setAgentSendFailures({})
+    agentLastSentRef.current = {}
     setAgentDrafts({})
     setAgentModifiedDocumentPaths(new Set())
     setAgentBusySessions(new Set())
@@ -480,7 +497,7 @@ export function useWorkspaceAgent({
     try {
       await syncSessionEvents(session.id)
     } catch (requestError: any) {
-      onError(requestError?.message || 'Failed to load agent messages')
+      onError(requestError?.message || i18next.t('errors.loadMessages', { ns: 'agent' }))
     }
   }, [onError, syncSessionEvents])
 
@@ -514,7 +531,7 @@ export function useWorkspaceAgent({
       }
       return session
     } catch (requestError: any) {
-      onError(requestError?.message || 'Failed to create agent session')
+      onError(requestError?.message || i18next.t('errors.createSession', { ns: 'agent' }))
       return null
     }
   }, [agents, commitSessionView, onError, onFeedback, rootPath])
@@ -527,7 +544,7 @@ export function useWorkspaceAgent({
     try {
       await deleteAgentSession(sessionId)
     } catch (requestError: any) {
-      onError(requestError?.message || 'Failed to delete agent session')
+      onError(requestError?.message || i18next.t('errors.deleteSession', { ns: 'agent' }))
       return
     }
 
@@ -543,6 +560,8 @@ export function useWorkspaceAgent({
     }
     dropSessionView(sessionId)
     setAgentPendingUserText(dropSession)
+    setAgentSendFailures(dropSession)
+    delete agentLastSentRef.current[sessionId]
     setAgentDrafts(dropSession)
     setAgentLocalSources(dropSession)
     setAgentDocumentContexts((current) => {
@@ -591,11 +610,20 @@ export function useWorkspaceAgent({
     // An external agent brings its own model and sign-in.
     const external = sessionAgentId(agentSessions.find((item) => item.id === sessionId)) !== 'kition'
     const runtimeModel = external ? undefined : selectedAgentModel?.runtimeModel
+    const startedAt = Date.now()
+    // A hidden follow-up (an approval, a context action) has no message of its own to show or send again.
+    const shownContent = followup?.hideUserMessage ? '' : content
+    // Agent errors stay in the panel, as the turn's error card; the shell's toasts are for everything else.
+    const failSend = (message: string, rest: Partial<AgentSendFailure> = {}) => setSendFailure(sessionId, {
+      content: shownContent, message, turn: null, startedAt, at: Date.now(), ...rest,
+    })
+    setSendFailure(sessionId, null)
     if (!external && (!runtimeModel || !selectedAgentModel)) {
-      onError('Select and configure a text model in Settings before using the agent.')
+      failSend(i18next.t('turnError.cause.model', { ns: 'agent' }), { cause: 'model' })
       return
     }
     agentSendInFlightSessions.current.add(sessionId)
+    if (shownContent) agentLastSentRef.current[sessionId] = shownContent
 
     const documentPrepared = await prepareAgentDocumentForTurn({
       prepare: agentDocumentContextsRef.current[sessionId]?.length === 0
@@ -641,13 +669,19 @@ export function useWorkspaceAgent({
       } catch (error) {
         agentSendInFlightSessions.current.delete(sessionId)
         rollbackPendingSend()
-        onError(error instanceof Error ? error.message : 'Sign in to Kition before using Kition Cloud models.')
+        const message = error instanceof Error ? error.message : ''
+        // The draft is back in the composer, so the card offers no Retry of its own.
+        failSend(message || i18next.t('turnError.cause.signIn', { ns: 'agent' }), {
+          content: '',
+          cause: message ? undefined : 'signIn',
+        })
         return
       }
     }
     markSessionBusy(sessionId, true)
     // Catch up with the log first, so live events continue from its end.
     await syncSessionEvents(sessionId).catch(() => undefined)
+    const turnsBefore = agentSessionViewsRef.current[sessionId]?.turns.length ?? 0
 
     const abortController = new AbortController()
     agentAbortControllers.current[sessionId] = abortController
@@ -796,10 +830,13 @@ export function useWorkspaceAgent({
       if (delivered) onFeedback(`Agent saved an artifact: ${delivered.path}`)
     } catch (requestError: any) {
       const canceled = requestError?.name === 'AbortError'
+      const interrupted = requestError instanceof AgentStreamInterruptedError
       const view = agentSessionViewsRef.current[sessionId] ?? emptyAgentSessionView()
-      commitSessionView(sessionId, canceled || requestError instanceof AgentStreamInterruptedError
+      commitSessionView(sessionId, canceled || interrupted
         ? markInterrupted(view)
         : applyStatus(view, 'idle'))
+      // The turn this send opened, when the log has it and it has not ended.
+      const openedTurn = view.turns.length > turnsBefore && !view.turns.at(-1)?.end ? view.turns.at(-1)!.turn : null
       if (canceled) {
         // The runtime logs the stopped turn a moment after the stream closes.
         clearResyncTimers(sessionId)
@@ -807,10 +844,11 @@ export function useWorkspaceAgent({
           agentResyncTimers.current.delete(sessionId)
           void syncSessionEvents(sessionId).catch(() => undefined)
         }, 1000))
-      } else if (requestError instanceof AgentStreamInterruptedError) {
-        onError(i18next.t('timeline.activity.interruptedDetail', { ns: 'agent' }))
+      } else if (interrupted) {
+        // An open turn is marked interrupted and its card offers Continue; a send without a turn gets a card here.
+        if (openedTurn === null) failSend(requestError.message, { interrupted: true, cause: 'network' })
       } else {
-        onError(requestError?.message || i18next.t('timeline.event.taskFailed', { ns: 'agent' }))
+        failSend(requestError?.message || i18next.t('timeline.event.taskFailed', { ns: 'agent' }), { turn: openedTurn })
       }
     } finally {
       delete agentAbortControllers.current[sessionId]
@@ -838,9 +876,20 @@ export function useWorkspaceAgent({
     refreshMentionableDocuments,
     selectedAgentModel,
     setPendingUserText,
+    setSendFailure,
     syncSessionEvents,
     markSessionBusy,
   ])
+
+  /** Sends the latest turn's message again, as it was sent (`text`, as logged, when this run did not send it). */
+  const retryAgentTurn = useCallback((sessionId: number, text: string) => {
+    void sendAgentMessage(sessionId, { content: agentLastSentRef.current[sessionId] || text })
+  }, [sendAgentMessage])
+
+  /** Asks the agent to go on with the task after an interrupt or a stop, in the same chat. */
+  const continueAgentTurn = useCallback((sessionId: number) => {
+    void sendAgentMessage(sessionId, { content: i18next.t('turnError.continueMessage', { ns: 'agent' }) })
+  }, [sendAgentMessage])
 
   const sendAiComposerMessage = useCallback((
     sessionId: number,
@@ -891,7 +940,7 @@ export function useWorkspaceAgent({
     try {
       await answerAgentApproval(sessionId, { call_id: callId, option_id: optionId })
     } catch (requestError: any) {
-      onError(requestError?.message || 'The agent is no longer waiting for this answer.')
+      onError(requestError?.message || i18next.t('errors.permissionGone', { ns: 'agent' }))
       void syncSessionEvents(sessionId).catch(() => undefined)
     }
   }, [onError, syncSessionEvents])
@@ -949,7 +998,10 @@ export function useWorkspaceAgent({
     agentModelOptions,
     agentModifiedDocumentPaths,
     agentPendingUserText,
+    agentSendFailures,
     agentSessions,
+    continueAgentTurn,
+    retryAgentTurn,
     agentSessionViews,
     clearPendingFocusedSessionId: () => setPendingFocusedSessionId(null),
     createNewAgentChat,

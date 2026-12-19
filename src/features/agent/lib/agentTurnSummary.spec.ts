@@ -112,6 +112,20 @@ describe('buildAgentTurnSummary', () => {
     expect(summaryOf(tenSteps).outcome).toBeNull()
   })
 
+  it('counts a retry down on the line instead of adding a row, and drops it once the step answers', () => {
+    const retry = (n: number, delayMs: number): Body => ({
+      type: 'llm/retry', retryId: 'r', turn: 1, step: 1, provider: 'openai', mode: 'normal', policyKey: 'engine',
+      retry: n, maxRetries: 5, delayMs, failure: { message: 'busy', code: 'rate_limited' },
+    })
+    const waiting = summaryOf(turnOf([step(1), retry(1, 1000), retry(2, 8000)]), true)
+    expect(waiting.retry).toEqual({ attempt: 2, maxRetries: 5, until: START + 3000 + 8000, started: false })
+    expect(waiting.steps).toEqual([])
+    expect(waiting.label).toBe('Thinking…')
+    const answered = summaryOf(turnOf([step(1), retry(1, 1000), { type: 'assistant/message', content: 'Hi.', stopReason: 'stop', model: 'm' }]), true)
+    expect(answered.retry).toBeNull()
+    expect(summaryOf(turnOf([step(1), retry(1, 1000), end('failed')])).retry).toBeNull()
+  })
+
   it('reads in the person\'s language', async () => {
     await setCurrentLocale('zh-CN')
     const turn = turnOf([step(1), ...ran('r1', 'document_read', { path: 'a.md' }), ...ran('r2', 'document_read', { path: 'b.md' }), end('completed')])

@@ -366,5 +366,48 @@
       "pageId": "Page id {{value}}",
       "sheetId": "Sheet id {{value}}"
     }
+  },
+  "turnError": {
+    "cause": {
+      "network": "The connection to the AI service failed.",
+      "credits": "Your Kition credits are used up.",
+      "signIn": "Sign in to Kition to use Kition Cloud models.",
+      "model": "No text model is set up for the agent.",
+      "refused": "The model refused this request.",
+      "kit": "The {{kit}} kit could not run a command.",
+      "other": "Something went wrong, and the task stopped."
+    },
+    "kept_one": "Already done: {{files}} was changed, and the change stays.",
+    "kept_other": "Already done: {{files}} were changed, and the changes stay.",
+    "nothingChanged": "Nothing was changed.",
+    "notDone": "Not done: {{steps}}.",
+    "restNotDone": "The rest of the task did not run.",
+    "moreSteps_one": "{{count}} more",
+    "moreSteps_other": "{{count}} more",
+    "failedAfter": "Failed after {{duration}}",
+    "retry": "Retry",
+    "continue": "Continue",
+    "copy": "Copy error",
+    "copied": "Copied",
+    "openSettings": "Open settings",
+    "continueMessage": "Continue where you left off.",
+    "retryingIn": "Retrying in {{duration}} ({{attempt}}/{{max}})",
+    "retryingNow": "Retrying ({{attempt}}/{{max}})",
+    "retryingLabel": "Retrying, attempt {{attempt}} of {{max}}"
+  },
+  "credits": {
+    "usedUp": "Kition credits are used up",
+    "topUp": "Top up",
+    "ownKey": "Use your own API key",
+    "low": "Kition credits are running low: {{balance}} left.",
+    "balanceLabel": "Kition credits left: {{balance}}",
+    "dismiss": "Dismiss"
+  },
+  "errors": {
+    "loadSessions": "Could not load the chats.",
+    "loadMessages": "Could not load this chat.",
+    "createSession": "Could not start a new chat.",
+    "deleteSession": "Could not delete the chat.",
+    "permissionGone": "The agent is no longer waiting for this answer."
   }
 }

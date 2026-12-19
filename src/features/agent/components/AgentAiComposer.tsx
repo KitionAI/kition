@@ -87,7 +87,8 @@ export function AgentAiComposer({
   onStop,
 }: AgentAiComposerProps) {
   const { t } = useTranslation('agent')
-  const accountAction = hostedAccountAction(hostedAccountStatus)
+  // With the credits used up, the banner above the composer offers the top-up.
+  const accountAction = hostedAccountStatus === 'credits_empty' ? null : hostedAccountAction(hostedAccountStatus)
   const [highlightedMentionIndex, setHighlightedMentionIndex] = useState(0)
   const [mentionMenuDismissed, setMentionMenuDismissed] = useState(false)
   const textareaRef = useRef<HTMLTextAreaElement | null>(null)

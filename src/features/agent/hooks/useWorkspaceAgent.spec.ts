@@ -325,7 +325,9 @@ describe('useWorkspaceAgent hosted console restore', () => {
 
     expect(mocks.ensurePortalAccountSessionRestored).toHaveBeenCalledTimes(1)
     expect(mocks.streamAgentMessage).not.toHaveBeenCalled()
-    expect(onError).toHaveBeenCalledWith('Kition Account could not be restored. Please try again.')
+    // The panel shows the error as a card, not a toast.
+    expect(latest.agentSendFailures[11]).toMatchObject({ message: 'Kition Account could not be restored. Please try again.', turn: null })
+    expect(onError).not.toHaveBeenCalledWith('Kition Account could not be restored. Please try again.')
     expect(latest.agentPendingUserText[11]).toBeUndefined()
 
     await act(async () => {
@@ -1071,8 +1073,54 @@ describe('useWorkspaceAgent session events', () => {
     const turn = latest.current.agentSessionViews[30].turns[0]
     expect(turn).toMatchObject({ interrupted: true, partialReply: 'Half' })
     expect(turn.end).toBeUndefined()
-    expect(onError).toHaveBeenLastCalledWith(expect.stringContaining('connection ended'))
+    // The interrupted turn's card says the outcome is unknown; no toast repeats it.
+    expect(onError.mock.calls.filter(([message]) => message)).toEqual([])
+    expect(latest.current.agentSendFailures[30]).toBeUndefined()
     expect(latest.current.agentBusySessions.has(30)).toBe(false)
+    await unmount()
+  })
+
+  it('keeps a send that failed before its turn as the panel\'s error card, and Retry sends it again', async () => {
+    const onError = vi.fn()
+    mocks.streamAgentMessage.mockRejectedValueOnce(Object.assign(new Error('Console credits are exhausted'), { status: 402 }))
+    const { latest, unmount } = await mountHook({ onError })
+    await send(latest, 30, 'Plan it')
+
+    expect(latest.current.agentSendFailures[30]).toMatchObject({ content: 'Plan it', message: 'Console credits are exhausted', turn: null })
+    expect(onError.mock.calls.filter(([message]) => message)).toEqual([])
+
+    mocks.streamAgentMessage.mockImplementation(async (args: any) => {
+      for (const notification of turnNotifications()) args.onNotification(notification)
+    })
+    await act(async () => {
+      latest.current.retryAgentTurn(30, 'ignored: this run sent the message')
+      await flushAsyncWork()
+    })
+    expect(mocks.streamAgentMessage).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: 30, content: 'Plan it' }))
+    expect(latest.current.agentSendFailures[30]).toBeUndefined()
+    await unmount()
+  })
+
+  it('keeps a failure after the turn started on that turn', async () => {
+    mocks.streamAgentMessage.mockImplementation(async (args: any) => {
+      for (const notification of turnNotifications().slice(0, 4)) args.onNotification(notification)
+      throw new Error('socket hang up')
+    })
+    const { latest, unmount } = await mountHook()
+    await send(latest, 30, 'Plan it')
+    expect(latest.current.agentSendFailures[30]).toMatchObject({ message: 'socket hang up', turn: 1 })
+    await unmount()
+  })
+
+  it('continues an interrupted task with a short message in the same chat', async () => {
+    const { latest, unmount } = await mountHook()
+    await act(async () => {
+      latest.current.continueAgentTurn(30)
+      await flushAsyncWork()
+    })
+    expect(mocks.streamAgentMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      sessionId: 30, content: 'Continue where you left off.', hideUserMessage: false,
+    }))
     await unmount()
   })
 

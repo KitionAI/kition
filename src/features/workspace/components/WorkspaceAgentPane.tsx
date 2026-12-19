@@ -1,7 +1,10 @@
 import { lazy, Suspense, type ComponentProps } from 'react'
 
 import type { getKitionAccountLinks, useKitionAccount } from '@/features/account/public'
-import { AgentPicker, emptyAgentSessionView, isTerminalAgent, sessionAgentId, type useWorkspaceAgent } from '@/features/agent/public'
+import {
+  AgentPicker, agentCreditsOf, emptyAgentSessionView, isTerminalAgent, sessionAgentId,
+  type useWorkspaceAgent,
+} from '@/features/agent/public'
 import type { WorkspaceAgentSidebar as WorkspaceAgentSidebarComponent } from '@/features/workspace/components/WorkspaceAgentSidebar'
 import { deriveAgentPaneContext } from '@/features/workspace/lib/agentPaneContext'
 import { formatWorkspaceTime, type WorkspaceTab } from '@/features/workspace/lib/workspace'
@@ -61,6 +64,9 @@ export function WorkspaceAgentPane({
 }: WorkspaceAgentPaneProps) {
   const agentId = sessionAgentId(session)
   const external = agentId === 'kition' ? null : agent.agents.find((item) => item.id === agentId)
+  // Kition credits matter only while Kition Agent answers on a Kition Cloud model.
+  const hosted = agent.selectedAgentModel?.providerKind === 'kition_console'
+  const credits = hosted ? agentCreditsOf(kitionAccount.state.session) : null
   const picker = session && agent.agents.length > 1 ? (
     <AgentPicker
       agents={agent.agents}
@@ -69,6 +75,7 @@ export function WorkspaceAgentPane({
       disabled={agent.agentBusySessions.has(session.id)}
       onInstall={(item) => { if (item.install_url) void openExternalURL(item.install_url) }}
       onChange={(id) => void agent.switchAgent(session.id, id)}
+      kitionCredits={credits?.balance}
     />
   ) : undefined
   const terminalProps: TerminalProps | null = session && isTerminalAgent(agentId, agent.agents)
@@ -94,9 +101,11 @@ export function WorkspaceAgentPane({
       modelOptions: agent.agentModelOptions,
       selectedModelKey: agent.resolvedAgentModelKey,
       needsModelConfig: !agent.selectedAgentModel?.runtimeModel,
-      hostedAccountStatus: agent.selectedAgentModel?.providerKind === 'kition_console'
-        ? kitionAccount.state.status
-        : undefined,
+      hostedAccountStatus: hosted ? kitionAccount.state.status : undefined,
+      hostedCredits: credits,
+      sendFailure: agent.agentSendFailures[session.id] ?? null,
+      onRetry: (text: string) => agent.retryAgentTurn(session.id, text),
+      onContinue: () => agent.continueAgentTurn(session.id),
       mentionableDocuments: agent.mentionableDocuments,
       documentContextPaths,
       localSources: agent.agentLocalSources[session.id] || [],

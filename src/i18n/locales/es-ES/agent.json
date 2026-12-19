@@ -376,5 +376,48 @@
       "pageId": "Página con id {{value}}",
       "sheetId": "Hoja con id {{value}}"
     }
+  },
+  "turnError": {
+    "cause": {
+      "network": "Falló la conexión con el servicio de IA.",
+      "credits": "Se han agotado tus créditos de Kition.",
+      "signIn": "Inicia sesión en Kition para usar los modelos de Kition Cloud.",
+      "model": "No hay ningún modelo de texto configurado para el agente.",
+      "refused": "El modelo rechazó esta solicitud.",
+      "kit": "Falló un comando de {{kit}}.",
+      "other": "Algo salió mal y la tarea se detuvo."
+    },
+    "kept_one": "Ya hecho: se modificó {{files}} y el cambio se mantiene.",
+    "kept_other": "Ya hecho: se modificaron {{files}} y los cambios se mantienen.",
+    "nothingChanged": "No se cambió nada.",
+    "notDone": "Sin hacer: {{steps}}.",
+    "restNotDone": "El resto de la tarea no se ejecutó.",
+    "moreSteps_one": "{{count}} más",
+    "moreSteps_other": "{{count}} más",
+    "failedAfter": "Falló tras {{duration}}",
+    "retry": "Reintentar",
+    "continue": "Continuar",
+    "copy": "Copiar error",
+    "copied": "Copiado",
+    "openSettings": "Abrir ajustes",
+    "continueMessage": "Continúa donde lo dejaste.",
+    "retryingIn": "Reintentando en {{duration}} ({{attempt}}/{{max}})",
+    "retryingNow": "Reintentando ({{attempt}}/{{max}})",
+    "retryingLabel": "Reintentando, intento {{attempt}} de {{max}}"
+  },
+  "credits": {
+    "usedUp": "Se han agotado los créditos de Kition",
+    "topUp": "Recargar",
+    "ownKey": "Usar tu propia clave de API",
+    "low": "Quedan pocos créditos de Kition: {{balance}}.",
+    "balanceLabel": "Créditos de Kition restantes: {{balance}}",
+    "dismiss": "Descartar"
+  },
+  "errors": {
+    "loadSessions": "No se pudieron cargar los chats.",
+    "loadMessages": "No se pudo cargar este chat.",
+    "createSession": "No se pudo iniciar un chat nuevo.",
+    "deleteSession": "No se pudo eliminar el chat.",
+    "permissionGone": "El agente ya no espera esta respuesta."
   }
 }

@@ -2461,6 +2461,89 @@
     @apply block break-words text-muted-foreground;
   }
 
+  .agent-turn-outcome-action {
+    @apply -my-0.5 ml-auto shrink-0;
+  }
+
+  /* A retry the running turn waits for, on its line: muted, its seconds in tabular figures. */
+  .agent-turn-retry {
+    @apply whitespace-nowrap tabular-nums text-muted-foreground;
+  }
+
+  /*
+   * The error card inside a failed turn: a 12px card with a hairline, the cause in the destructive tone (an
+   * interrupted turn in the warning tone), what took effect and what did not, the actions, and how long it ran.
+   */
+  .agent-turn-error {
+    @apply mt-1 flex min-w-0 flex-col gap-1.5 rounded-xl border px-3 py-2.5;
+    border-color: hsl(var(--destructive-border));
+    background: hsl(var(--destructive-background) / 0.55);
+  }
+
+  .agent-turn-error.is-interrupted {
+    border-color: hsl(var(--warning-border));
+    background: hsl(var(--warning-background) / 0.55);
+  }
+
+  .agent-turn-error-head {
+    @apply flex min-w-0 items-start gap-1.5;
+  }
+
+  .agent-turn-error-head .agent-turn-icon {
+    @apply text-destructive;
+    margin-top: 3px;
+  }
+
+  .agent-turn-error.is-interrupted .agent-turn-error-head .agent-turn-icon {
+    color: hsl(var(--warning-foreground));
+  }
+
+  .agent-turn-error-title {
+    @apply m-0 break-words font-medium text-foreground;
+  }
+
+  .agent-turn-error-text,
+  .agent-turn-error-detail {
+    @apply m-0 break-words text-secondary-foreground;
+  }
+
+  .agent-turn-error-detail {
+    font-size: 12px;
+  }
+
+  .agent-turn-error-effects {
+    @apply m-0 flex list-none flex-col gap-0.5 p-0 text-secondary-foreground;
+    padding-left: 20px;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .agent-turn-error-actions {
+    @apply flex flex-wrap items-center gap-1;
+    padding-left: 14px;
+  }
+
+  .agent-turn-error-footer {
+    @apply m-0 tabular-nums text-muted-foreground;
+    padding-left: 20px;
+    font-size: 12px;
+  }
+
+  /* Above the composer: the credits banner (Tessera Alert) and the one quiet low-balance hint. */
+  .agent-credits-banner-actions {
+    @apply flex flex-wrap items-center gap-1;
+  }
+
+  .agent-credits-hint {
+    @apply flex min-w-0 items-center gap-1 rounded-lg border bg-surface-soft px-3 py-1.5 text-muted-foreground;
+    font-size: 12px;
+  }
+
+  .agent-mode__balance {
+    @apply ml-1 tabular-nums text-muted-foreground;
+    font-weight: 400;
+  }
+
   .agent-tool-image-strip {
     @apply mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6;
   }

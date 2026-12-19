@@ -394,5 +394,52 @@
       "pageId": "Страница с id {{value}}",
       "sheetId": "Лист с id {{value}}"
     }
+  },
+  "turnError": {
+    "cause": {
+      "network": "Не удалось подключиться к сервису ИИ.",
+      "credits": "Кредиты Kition закончились.",
+      "signIn": "Войдите в Kition, чтобы использовать модели Kition Cloud.",
+      "model": "Для агента не настроена текстовая модель.",
+      "refused": "Модель отказалась выполнять этот запрос.",
+      "kit": "Команда {{kit}} завершилась с ошибкой.",
+      "other": "Что-то пошло не так, и задача остановлена."
+    },
+    "kept_one": "Уже сделано: {{files}} изменён, изменение сохранится.",
+    "kept_few": "Уже сделано: {{files}} изменены, изменения сохранятся.",
+    "kept_many": "Уже сделано: {{files}} изменены, изменения сохранятся.",
+    "kept_other": "Уже сделано: {{files}} изменены, изменения сохранятся.",
+    "nothingChanged": "Ничего не изменено.",
+    "notDone": "Не сделано: {{steps}}.",
+    "restNotDone": "Остальная часть задачи не выполнялась.",
+    "moreSteps_one": "ещё {{count}}",
+    "moreSteps_few": "ещё {{count}}",
+    "moreSteps_many": "ещё {{count}}",
+    "moreSteps_other": "ещё {{count}}",
+    "failedAfter": "Ошибка через {{duration}}",
+    "retry": "Повторить",
+    "continue": "Продолжить",
+    "copy": "Копировать ошибку",
+    "copied": "Скопировано",
+    "openSettings": "Открыть настройки",
+    "continueMessage": "Продолжи с того места, где остановился.",
+    "retryingIn": "Повтор через {{duration}} ({{attempt}}/{{max}})",
+    "retryingNow": "Повтор ({{attempt}}/{{max}})",
+    "retryingLabel": "Повтор, попытка {{attempt}} из {{max}}"
+  },
+  "credits": {
+    "usedUp": "Кредиты Kition закончились",
+    "topUp": "Пополнить",
+    "ownKey": "Использовать свой ключ API",
+    "low": "Кредиты Kition заканчиваются: осталось {{balance}}.",
+    "balanceLabel": "Осталось кредитов Kition: {{balance}}",
+    "dismiss": "Скрыть"
+  },
+  "errors": {
+    "loadSessions": "Не удалось загрузить чаты.",
+    "loadMessages": "Не удалось загрузить этот чат.",
+    "createSession": "Не удалось начать новый чат.",
+    "deleteSession": "Не удалось удалить чат.",
+    "permissionGone": "Агент больше не ждёт этого ответа."
   }
 }

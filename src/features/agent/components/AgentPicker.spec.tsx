@@ -45,6 +45,15 @@ describe('AgentPicker', () => {
     expect(document.querySelector('[data-testid="agent-picker-menu"]')).toBeNull()
   })
 
+  it('shows the Kition credits left with Kition Agent when they are known', async () => {
+    await act(async () => root.render(createElement(AgentPicker, { agents, value: 'kition', onChange: vi.fn(), kitionCredits: 1240 })))
+    const api = document.querySelector('[data-testid="agent-mode-api"]')!
+    expect(api.querySelector('[data-testid="agent-mode-credits"] [aria-hidden="true"]')?.textContent).toBe('1,240')
+    expect(api.textContent).toContain('Kition credits left: 1,240')
+    await render()
+    expect(document.querySelector('[data-testid="agent-mode-credits"]')).toBeNull()
+  })
+
   it('goes to the last agent used on this computer, else the first installed one', async () => {
     const first = await render()
     await click('agent-mode-agent')

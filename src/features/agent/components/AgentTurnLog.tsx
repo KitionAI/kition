@@ -10,8 +10,10 @@ import {
 import { getAgentTimelineDict } from '../lib/agentTimelineI18n'
 import {
   agentStepVerb, describeAgentToolStep, formatAgentDuration,
-  type AgentToolStep, type AgentTurnState, type AgentTurnSummary,
+  type AgentToolStep, type AgentTurnRetry, type AgentTurnState, type AgentTurnSummary,
 } from '../lib/agentTurnSummary'
+import type { AgentTurnError } from '../lib/agentTurnError'
+import { AgentTurnErrorCard } from './AgentTurnErrorCard'
 
 const LONG_LINES = 10
 const LONG_CHARS = 800
@@ -35,6 +37,32 @@ function Elapsed({ startedAt, locale }: { startedAt: number; locale: AgentTimeli
   return <span aria-hidden="true">{formatAgentDuration(now - startedAt, locale)}</span>
 }
 
+/**
+ * The retry a running turn waits for, counting down on its line ("Retrying in 8s (2/5)"). The countdown is not
+ * announced; a screen reader reads the attempt once.
+ */
+function RetryCountdown({ retry, locale }: { retry: AgentTurnRetry; locale: AgentTimelineLocale }) {
+  const { t } = useTranslation('agent')
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const left = retry.started ? 0 : retry.until - now
+  const counts = { attempt: retry.attempt, max: retry.maxRetries }
+  return (
+    <span className="agent-turn-retry" data-testid="agent-turn-retry-countdown">
+      {' · '}
+      <span aria-hidden="true">
+        {left >= 1000
+          ? t('turnError.retryingIn', { ...counts, duration: formatAgentDuration(Math.ceil(left / 1000) * 1000, locale) })
+          : t('turnError.retryingNow', counts)}
+      </span>
+      <span className="sr-only">{t('turnError.retryingLabel', counts)}</span>
+    </span>
+  )
+}
+
 function SummaryText({ summary, locale }: { summary: AgentTurnSummary; locale: AgentTimelineLocale }) {
   const { t } = useTranslation('agent')
   const running = summary.state === 'running'
@@ -55,16 +83,29 @@ function SummaryText({ summary, locale }: { summary: AgentTurnSummary; locale: A
         {summary.failed ? (
           <span className="agent-turn-failed">{' · '}{t('timeline.summary.failed', { count: summary.failed })}</span>
         ) : null}
+        {summary.retry ? <RetryCountdown retry={summary.retry} locale={locale} /> : null}
       </span>
     </span>
   )
 }
 
 /**
- * One turn's activity as one line that opens to every step. Failed steps and an outcome that was
- * not a success stay in view under the line.
+ * One turn's activity as one line that opens to every step. Failed steps stay in view under the line; a turn that
+ * failed or whose connection ended shows its error card, and a stopped turn says so.
  */
-export function AgentTurnLog({ summary, locale }: { summary: AgentTurnSummary; locale: AgentTimelineLocale }) {
+export function AgentTurnLog({ summary, locale, error = null, announceError = false, onRetry, onContinue, onTopUp }: {
+  summary: AgentTurnSummary
+  locale: AgentTimelineLocale
+  /** The error card of a failed or interrupted turn. */
+  error?: AgentTurnError | null
+  /** The card is the latest turn's: it is announced once. */
+  announceError?: boolean
+  /** Sends the turn's message again; only the latest turn offers it. */
+  onRetry?: () => void
+  /** Asks the agent to go on after an interrupt or a stop; only the latest turn offers it. */
+  onContinue?: () => void
+  onTopUp?: () => void
+}) {
   const [open, setOpen] = useState(false)
   const failedSteps = open ? [] : summary.steps.filter((item) => item.status === 'failed')
   return (
@@ -86,7 +127,9 @@ export function AgentTurnLog({ summary, locale }: { summary: AgentTurnSummary; l
         </div>
       )}
       {failedSteps.length ? <AgentStepList items={failedSteps} locale={locale} /> : null}
-      {summary.outcome ? <OutcomeLine item={summary.outcome} /> : null}
+      {error ? (
+        <AgentTurnErrorCard error={error} locale={locale} announce={announceError} onRetry={onRetry} onContinue={onContinue} onTopUp={onTopUp} />
+      ) : summary.outcome ? <OutcomeLine item={summary.outcome} onContinue={summary.state === 'stopped' ? onContinue : undefined} /> : null}
     </div>
   )
 }
@@ -107,7 +150,8 @@ export function AgentWorkingLine({ locale }: { locale: AgentTimelineLocale }) {
   )
 }
 
-function OutcomeLine({ item }: { item: AgentRunLogItem }) {
+function OutcomeLine({ item, onContinue }: { item: AgentRunLogItem; onContinue?: () => void }) {
+  const { t } = useTranslation('agent')
   return (
     <div className={cn('agent-turn-outcome', `is-${item.status}`)}>
       <span className="agent-turn-icon">{item.status === 'failed' ? <X className="size-3.5" aria-hidden="true" /> : <Clock3 className="size-3.5" aria-hidden="true" />}</span>
@@ -115,6 +159,11 @@ function OutcomeLine({ item }: { item: AgentRunLogItem }) {
         <strong>{item.title}</strong>
         {item.detail && item.detail !== item.title ? <span className="agent-turn-outcome-detail">{item.detail}</span> : null}
       </span>
+      {onContinue ? (
+        <Button size="xs" variant="ghost" className="agent-turn-outcome-action" onClick={onContinue} data-testid="agent-turn-continue">
+          {t('turnError.continue')}
+        </Button>
+      ) : null}
     </div>
   )
 }
