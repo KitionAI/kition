@@ -36,7 +36,8 @@
     "label": "显示",
     "preview": "预览",
     "version": "此版本的更改",
-    "current": "与当前版本比较"
+    "current": "与当前版本比较",
+    "range": "AI 本轮"
   },
   "compare": {
     "loading": "正在比较…",

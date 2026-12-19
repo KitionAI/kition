@@ -40,6 +40,16 @@ export async function restoreEntry(document: HistoryDocument, entry: HistoryEntr
 /** What a comparison of a version shows: what that version changed, or what changed from it to now. */
 export type CompareMode = 'version' | 'current'
 
+/** Two checkpoints compared as one span (an agent's turn): from `before` (none: an empty document) to `after`. */
+export type HistoryRange = { before: string | null; after: string }
+
+/** What changed over `range`, two checkpoints of `document`. */
+export async function compareRange(document: HistoryDocument, range: HistoryRange): Promise<HistoryComparison> {
+  const storeId = await storeIdFor(document.path)
+  if (!storeId) throw new Error(`no history of ${document.path}`)
+  return compareDocumentStates(storeId, range.before, range.after)
+}
+
 export type HistoryComparison = DocumentStateDiff
 
 /**

@@ -913,6 +913,15 @@ checkpoint's own snapshot. `KitFrame` passes both to `mountKit` on the desktop s
 (`src/features/kits/kition/kitCheckpoints.ts`, which confines every call to the
 editor's own document); a preview and the browser preview are offered neither.
 
+Before an agent's write that saves an open document (a live `run`, a `batch`
+with `save`; never a draft's), the Kit AI bridge saves the document first when
+no checkpoint holds its version now (`checkpointBeforeAgentWrite`): the
+person's unsaved edits, or a file opened and not saved since. So an agent's
+turn has a "before" apart from its own saves (origin `agent`), which AI Chat's
+changes card compares and puts back (`src/features/agent/lib/agentTurnUndo.ts`).
+An edit the agent makes with the document closed goes through the headless kit
+and records no checkpoint.
+
 A kit's view state of a document (section 7n: the page, zoom, panels) is the
 person's, not the document's, so it is not in the store: it is in the app's
 own data, `<app data>/view-state/<workspace key>/<docId>.bin` (the workspace

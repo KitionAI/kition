@@ -263,9 +263,6 @@
     }
   },
   "results": {
-    "modifiedFiles": "已修改 {{count}} 个文件",
-    "viewChanges": "查看 {{name}} 的修改",
-    "view": "查看",
     "modifiedArtifact": "已修改 {{path}}",
     "imageResult": "图片结果"
   },
@@ -307,5 +304,53 @@
     "restart": "重新启动",
     "restartFailed": "终端没能重新启动。",
     "ended": "会话已结束。可以重新启动，或换一个助手。"
+  },
+  "turnChanges": {
+    "title": "本轮修改",
+    "session_other": "本次对话修改了 {{count}} 个文档",
+    "locate": "定位",
+    "locateLabel": "定位 {{name}} 中的修改",
+    "compare": "对比",
+    "compareLabel": "对比 {{name}} 在本轮前后的版本",
+    "review": "审阅",
+    "reviewLabel": "审阅 {{name}} 的草稿",
+    "undoTurn": "撤销本轮",
+    "undoTurnLabel": "撤销本轮对 {{name}} 的修改",
+    "discard": "丢弃草稿",
+    "discardLabel": "丢弃 {{name}} 的草稿",
+    "draftNote": "在草稿中：合并之前文档保持不变。",
+    "undoLabel": "撤销 AI 本轮修改",
+    "undone": "已撤销本轮",
+    "undoneHint": "在文档中撤销即可恢复 AI 的修改。",
+    "undoFailed": "无法撤销本轮",
+    "compareFailed": "无法对比本轮",
+    "discarded": "已丢弃草稿",
+    "notOpen": "无法打开此文档。",
+    "noVersions": "本轮没有保留版本",
+    "notes": {
+      "undone": "已撤销。在文档中撤销即可恢复这些修改。",
+      "discarded": "已丢弃草稿，文档保持原样。",
+      "person-edits": "AI 修改之后你又编辑了此文档，请改用对比。",
+      "later-turn": "AI 之后又修改了此文档，请改用对比。",
+      "no-checkpoint": "没有保留本轮之前的版本，因此无法在此撤销。",
+      "not-open": "无法打开此文档，因此无法在此撤销本轮。"
+    },
+    "more_other": "（另有 {{count}} 项）",
+    "count_other": "{{count}} 处修改",
+    "summary": {
+      "ran": "执行了 {{commands}}",
+      "created": "创建了文档",
+      "rewritten": "写入了文件",
+      "objects_other": "修改了 {{count}} 个对象",
+      "changed": "修改了文档"
+    },
+    "parts": {
+      "slide": "第 {{value}} 张幻灯片",
+      "page": "第 {{value}} 页",
+      "sheet": "工作表 {{value}}",
+      "slideId": "幻灯片（ID {{value}}）",
+      "pageId": "页面（ID {{value}}）",
+      "sheetId": "工作表（ID {{value}}）"
+    }
   }
 }

@@ -283,9 +283,6 @@
     }
   },
   "results": {
-    "modifiedFiles": "Arquivos modificados: {{count}}",
-    "viewChanges": "Ver alterações em {{name}}",
-    "view": "Ver",
     "modifiedArtifact": "{{path}} modificado",
     "imageResult": "Resultado em imagem"
   },
@@ -327,5 +324,57 @@
     "restart": "Reiniciar",
     "restartFailed": "Não foi possível reiniciar o terminal.",
     "ended": "A sessão terminou. Reinicie ou escolha outro agente."
+  },
+  "turnChanges": {
+    "title": "Alterações neste turno",
+    "session_one": "{{count}} documento alterado nesta conversa",
+    "session_other": "{{count}} documentos alterados nesta conversa",
+    "locate": "Localizar",
+    "locateLabel": "Localizar as alterações em {{name}}",
+    "compare": "Comparar",
+    "compareLabel": "Comparar {{name}} antes e depois deste turno",
+    "review": "Revisar",
+    "reviewLabel": "Revisar o rascunho de {{name}}",
+    "undoTurn": "Desfazer este turno",
+    "undoTurnLabel": "Desfazer este turno em {{name}}",
+    "discard": "Descartar rascunho",
+    "discardLabel": "Descartar o rascunho de {{name}}",
+    "draftNote": "Em um rascunho: o documento fica como estava até você mesclá-lo.",
+    "undoLabel": "Desfazer o turno da IA",
+    "undone": "Turno desfeito",
+    "undoneHint": "Desfazer no documento traz de volta as alterações da IA.",
+    "undoFailed": "Não foi possível desfazer este turno",
+    "compareFailed": "Não foi possível comparar este turno",
+    "discarded": "Rascunho descartado",
+    "notOpen": "Não foi possível abrir este documento.",
+    "noVersions": "Nenhuma versão foi guardada para este turno",
+    "notes": {
+      "undone": "Desfeito. Desfazer no documento traz as alterações de volta.",
+      "discarded": "Rascunho descartado. O documento está como estava.",
+      "person-edits": "Você editou este documento depois da IA; compare em vez disso.",
+      "later-turn": "A IA alterou este documento de novo depois; compare em vez disso.",
+      "no-checkpoint": "Nenhuma versão de antes deste turno foi guardada, então ele não pode ser desfeito aqui.",
+      "not-open": "Não foi possível abrir este documento, então este turno não pode ser desfeito aqui."
+    },
+    "more_one": "(+{{count}} a mais)",
+    "more_other": "(+{{count}} a mais)",
+    "count_one": "{{count}} alteração",
+    "count_other": "{{count}} alterações",
+    "summary": {
+      "ran": "Executou {{commands}}",
+      "created": "Criou o documento",
+      "rewritten": "Escreveu o arquivo",
+      "objects_one": "Alterou {{count}} objeto",
+      "objects_other": "Alterou {{count}} objetos",
+      "changed": "Alterou o documento"
+    },
+    "parts": {
+      "slide": "Slide {{value}}",
+      "page": "Página {{value}}",
+      "sheet": "Planilha {{value}}",
+      "slideId": "Slide de id {{value}}",
+      "pageId": "Página de id {{value}}",
+      "sheetId": "Planilha de id {{value}}"
+    }
   }
 }

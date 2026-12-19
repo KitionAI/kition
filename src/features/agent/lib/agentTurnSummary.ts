@@ -4,7 +4,7 @@
  * step reads when the line is opened (a verb, then the file, command or query it acted on).
  */
 import i18next from 'i18next'
-import { kitCatalog, kitEditingExtension } from '@/lib/kitCatalog'
+import { kitCatalog, kitEditingExtension, type KitCatalogEntry } from '@/lib/kitCatalog'
 import { lastKnownAt } from './agentTimeline'
 import type { AgentRunLogItem } from './agentTimelineTypes'
 import type { AgentTurnView } from './agentSessionView'
@@ -113,16 +113,28 @@ export type AgentToolStep = {
   keys: string[]
 }
 
-function kitTool(name: string, input: Fields): { kit: string; verb: AgentStepVerb; category: AgentStepCategory } | null {
-  for (const [action, [verb, category]] of Object.entries(KIT_ACTIONS)) {
+/**
+ * The kit and action of a kit's tool call (`<prefix>_<action>`, or `kit_<action>` routed by the file's extension),
+ * or `null` for another tool.
+ */
+export function agentKitToolOf(name: string, argumentsValue: unknown): { kit: KitCatalogEntry; action: string } | null {
+  const input = fields(argumentsValue)
+  for (const action of Object.keys(KIT_ACTIONS)) {
     if (!name.endsWith(`_${action}`)) continue
     const prefix = name.slice(0, -(action.length + 1))
     const kit = prefix === 'kit'
       ? kitEditingExtension(extensionOf(text(input.path)))
       : kitCatalog().find((entry) => entry.agentPrefix === prefix)
-    if (kit) return { kit: kit.title, verb, category }
+    if (kit) return { kit, action }
   }
   return null
+}
+
+function kitTool(name: string, input: Fields): { kit: string; verb: AgentStepVerb; category: AgentStepCategory } | null {
+  const found = agentKitToolOf(name, input)
+  if (!found) return null
+  const [verb, category] = KIT_ACTIONS[found.action]
+  return { kit: found.kit.title, verb, category }
 }
 
 function quoted(value: string, locale: AgentTimelineLocale) {

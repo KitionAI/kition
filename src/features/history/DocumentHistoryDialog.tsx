@@ -7,7 +7,7 @@ import { KitFrame, type EmbeddedKit } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import { historyDocumentFor, type HistoryDocument } from './historyDocuments'
 import { HistoryComparePane } from './HistoryComparePane'
-import { compareEntry, loadHistory, previewOf, restoreEntry, type CompareMode, type HistoryComparison, type HistoryEntry, type HistoryPreview } from './historyModel'
+import { compareEntry, compareRange, loadHistory, previewOf, restoreEntry, type CompareMode, type HistoryComparison, type HistoryEntry, type HistoryPreview, type HistoryRange } from './historyModel'
 
 const ORIGINS = new Set(['save', 'agent', 'script', 'edit', 'open'])
 
@@ -64,8 +64,8 @@ function PreviewPane({ document, preview, kit }: { document: HistoryDocument; pr
   return <KitFrame kit={kit} path={document.path} active preview={kitPreview} />
 }
 
-/** What the pane beside the list shows of the chosen version: the version itself, or a comparison. */
-type PaneMode = 'preview' | CompareMode
+/** What the pane beside the list shows of the chosen version: the version itself, a comparison, or the asked span. */
+type PaneMode = 'preview' | CompareMode | 'range'
 const PANE_MODES: readonly PaneMode[] = ['preview', 'version', 'current']
 
 /** A comparison's error as the pane tells it: a document whose versions are not Kit Data Model states, or any other failure. */
@@ -91,7 +91,7 @@ function ComparePaneState({ comparison }: { comparison: { diff: HistoryCompariso
  * The version history of the document open at `path`: this device's checkpoints; a chosen version is shown read-only
  * (the document's kit draws it from the checkpoint's snapshot), and restored by the kit as one new change.
  */
-export function DocumentHistoryDialog({ path, onClose, kitFor }: { path: string; onClose: () => void; kitFor: (kitId: string) => EmbeddedKit | null }) {
+export function DocumentHistoryDialog({ path, range, onClose, kitFor }: { path: string; range?: HistoryRange; onClose: () => void; kitFor: (kitId: string) => EmbeddedKit | null }) {
   const { t } = useTranslation('history')
   const time = useTimeFormat()
   const document = useMemo(() => historyDocumentFor(path), [path])
@@ -100,14 +100,21 @@ export function DocumentHistoryDialog({ path, onClose, kitFor }: { path: string;
   const [selected, setSelected] = useState<HistoryEntry | null>(null)
   const [preview, setPreview] = useState<{ id: string; preview: HistoryPreview | null; failed: boolean } | null>(null)
   const [restoring, setRestoring] = useState(false)
-  const [mode, setMode] = useState<PaneMode>('preview')
+  const [mode, setMode] = useState<PaneMode>(range ? 'range' : 'preview')
   const [comparison, setComparison] = useState<{ key: string; diff: HistoryComparison | null; failed: 'notComparable' | 'failed' | null } | null>(null)
 
   useEffect(() => {
     if (!document) return undefined
     let live = true
     void loadHistory(document).then(
-      (device) => live && setEntries(device),
+      (device) => {
+        if (!live) return
+        setEntries(device)
+        // Asked for a span (an agent's turn): its last version, compared from where the span starts.
+        const end = range ? device.find((entry) => entry.id === range.after) : undefined
+        if (end) setSelected(end)
+        else if (range) setMode('preview')
+      },
       (error: unknown) => {
         console.warn('[history] could not read the history', error)
         if (live) setFailed(true)
@@ -116,7 +123,7 @@ export function DocumentHistoryDialog({ path, onClose, kitFor }: { path: string;
     return () => {
       live = false
     }
-  }, [document])
+  }, [document, range])
 
   useEffect(() => {
     if (!document || !selected) return undefined
@@ -139,7 +146,8 @@ export function DocumentHistoryDialog({ path, onClose, kitFor }: { path: string;
     let live = true
     const key = `${mode}:${selected.id}`
     setComparison({ key, diff: null, failed: null })
-    void compareEntry(document, entries, selected, mode).then(
+    const compared = mode === 'range' && range ? compareRange(document, range) : compareEntry(document, entries, selected, mode === 'range' ? 'version' : mode)
+    void compared.then(
       (diff) => live && setComparison({ key, diff, failed: null }),
       (error: unknown) => {
         console.warn('[history] could not compare versions', error)
@@ -149,7 +157,13 @@ export function DocumentHistoryDialog({ path, onClose, kitFor }: { path: string;
     return () => {
       live = false
     }
-  }, [document, entries, selected, mode])
+  }, [document, entries, selected, mode, range])
+
+  const choose = (entry: HistoryEntry) => {
+    setSelected(entry)
+    // The span belongs to its last version; another one shows its own changes.
+    if (mode === 'range' && entry.id !== range?.after) setMode('version')
+  }
 
   const restore = async () => {
     if (!document || !selected || restoring) return
@@ -189,14 +203,14 @@ export function DocumentHistoryDialog({ path, onClose, kitFor }: { path: string;
               <p className="px-3 py-2 text-[13px] text-muted-foreground" data-testid="history-empty">{t('empty')}</p>
             ) : (
               <div className="space-y-2">
-                <HistorySection label={t('device')} entries={entries} selected={selected?.id ?? null} onSelect={setSelected} />
+                <HistorySection label={t('device')} entries={entries} selected={selected?.id ?? null} onSelect={choose} />
               </div>
             )}
           </nav>
           <div className="flex min-w-0 flex-1 flex-col bg-surface-soft">
             {selected ? (
               <div className="flex shrink-0 items-center gap-1 border-b bg-background px-3 py-2" role="group" aria-label={t('view.label')} data-testid="history-modes">
-                {PANE_MODES.map((each) => (
+                {(range?.after === selected.id ? [...PANE_MODES, 'range' as const] : PANE_MODES).map((each) => (
                   <Button key={each} size="sm" variant="ghost" pressed={mode === each} onClick={() => setMode(each)} data-testid={`history-mode-${each}`}>
                     {t(`view.${each}`)}
                   </Button>

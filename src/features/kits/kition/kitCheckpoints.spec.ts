@@ -11,6 +11,7 @@ const store = vi.hoisted(() => ({
   writeViewState: vi.fn(),
   servesKitCheckpoints: vi.fn(() => true),
   servesViewState: vi.fn(() => true),
+  uint8ArrayToBase64: vi.fn(),
 }))
 const writeKitReplica = vi.hoisted(() => vi.fn())
 vi.mock('./kitionHost', () => ({ writeKitReplica }))
@@ -19,7 +20,7 @@ vi.mock('@/services/desktop', () => store)
 vi.mock('@/lib/documentIndex', () => ({ bindDocumentId }))
 
 import { KitRpcError } from '@kition/sdk/protocol'
-import { KITION_CHECKPOINTS, KITION_VIEW_STATE, kitHistoryHandlers, kitStoreError, replicaWriteCheckpoint } from './kitCheckpoints'
+import { KITION_CHECKPOINTS, KITION_VIEW_STATE, checkpointBeforeAgentWrite, kitHistoryHandlers, kitStoreError, replicaWriteCheckpoint } from './kitCheckpoints'
 
 const DOC = '0199c2a4-7b3e-7cde-8f00-1234567890ab'
 const checkpoint = { id: 'c1', time: 1, origin: 'kit', label: 'Draft', version: 'AQI=' }
@@ -154,5 +155,41 @@ describe("the kit editor's history handlers", () => {
     const browser = kitHistoryHandlers({ path: 'a.kdesign', kitId: 'kit.design', preview: false, lastBy: () => 'person', checkPath })
     expect(browser.checkpoints).toBeUndefined()
     expect(browser.viewState).toBeUndefined()
+  })
+})
+
+describe("the checkpoint before an agent's write", () => {
+  const replica = (bytes: number[]) => ({ capabilities: ['replica'], replica: { version: async () => new Uint8Array(bytes).buffer } }) as never
+  const known = (version: string) => {
+    store.uint8ArrayToBase64.mockImplementation((bytes: Uint8Array) => Buffer.from(bytes).toString('base64'))
+    store.readDocumentIndex.mockResolvedValue({ entries: { 'deck.kslide': DOC } })
+    store.listKitCheckpoints.mockResolvedValue({ checkpoints: [{ ...checkpoint, version }], more: false })
+  }
+
+  it('saves first when no checkpoint holds the document as it is now', async () => {
+    known('AQI=')
+    const save = vi.fn(async () => true)
+    await checkpointBeforeAgentWrite('deck.kslide', replica([1, 2, 3]), save)
+    expect(store.listKitCheckpoints).toHaveBeenCalledWith(DOC, { limit: 1 })
+    expect(save).toHaveBeenCalledOnce()
+  })
+
+  it('saves first a document the store holds nothing of yet', async () => {
+    store.uint8ArrayToBase64.mockImplementation((bytes: Uint8Array) => Buffer.from(bytes).toString('base64'))
+    store.readDocumentIndex.mockResolvedValue({ entries: {} })
+    const save = vi.fn(async () => true)
+    await checkpointBeforeAgentWrite('deck.kslide', replica([1]), save)
+    expect(store.listKitCheckpoints).not.toHaveBeenCalled()
+    expect(save).toHaveBeenCalledOnce()
+  })
+
+  it('leaves a document at its newest checkpoint alone, and records nothing without a replica or the store', async () => {
+    known('AQI=')
+    const save = vi.fn(async () => true)
+    await checkpointBeforeAgentWrite('deck.kslide', replica([1, 2]), save)
+    await checkpointBeforeAgentWrite('deck.kslide', { capabilities: [], replica: {} } as never, save)
+    store.servesKitCheckpoints.mockImplementation(() => false)
+    await checkpointBeforeAgentWrite('deck.kslide', replica([9]), save)
+    expect(save).not.toHaveBeenCalled()
   })
 })

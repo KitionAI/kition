@@ -942,3 +942,24 @@ features:
     cases:
       - kition.agent.turn-summary/one-line
     since: "2026-12-18"
+  - id: kition.agent.turn-changes
+    title: AI Chat shows under each turn the documents it changed, from the kits' receipts, with Locate, Compare and Undo this turn
+    dimension: [ai, function, data-safety]
+    priority: P1
+    status: partial
+    paths:
+      - src/features/agent/lib/agentTurnChanges.ts
+      - src/features/agent/lib/agentTurnUndo.ts
+      - src/features/agent/components/AgentTurnChanges.tsx
+      - src/features/agent/components/AgentConversation.tsx
+      - src/features/agent/components/InteractiveAgentMarkdown.tsx
+      - src/lib/markdown/markdownRenderer.ts
+      - src/features/history/turnHistory.ts
+      - src/features/history/DocumentHistoryDialog.tsx
+      - src/features/kits/kition/agentDrafts.ts
+      - src/features/kits/kition/kitBridge.ts
+      - src/features/kits/kition/kitCheckpoints.ts
+    gap: "Receipts carry no sentence of their own yet, so the line names the commands that ran. Compare and Undo work on documents open in a kit editor whose kit keeps a replica; an edit the agent made with the document closed (headless) records no checkpoint, so Locate opens it and Undo says no version was kept. Undo in Live mode puts the turn back only while the document is as the turn left it."
+    cases:
+      - kition.agent.turn-changes/locate-compare-undo
+    since: "2026-12-18"

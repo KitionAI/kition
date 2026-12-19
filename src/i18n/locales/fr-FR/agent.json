@@ -283,9 +283,6 @@
     }
   },
   "results": {
-    "modifiedFiles": "Fichiers modifiés : {{count}}",
-    "viewChanges": "Voir les modifications dans {{name}}",
-    "view": "Voir",
     "modifiedArtifact": "{{path}} modifié",
     "imageResult": "Image du résultat"
   },
@@ -327,5 +324,57 @@
     "restart": "Redémarrer",
     "restartFailed": "Le terminal n’a pas pu redémarrer.",
     "ended": "La session est terminée. Redémarrez-la ou choisissez un autre agent."
+  },
+  "turnChanges": {
+    "title": "Modifications de ce tour",
+    "session_one": "{{count}} document modifié dans cette discussion",
+    "session_other": "{{count}} documents modifiés dans cette discussion",
+    "locate": "Localiser",
+    "locateLabel": "Localiser les modifications dans {{name}}",
+    "compare": "Comparer",
+    "compareLabel": "Comparer {{name}} avant et après ce tour",
+    "review": "Relire",
+    "reviewLabel": "Relire le brouillon de {{name}}",
+    "undoTurn": "Annuler ce tour",
+    "undoTurnLabel": "Annuler ce tour dans {{name}}",
+    "discard": "Abandonner le brouillon",
+    "discardLabel": "Abandonner le brouillon de {{name}}",
+    "draftNote": "Dans un brouillon : le document reste tel quel jusqu'à ce que vous le fusionniez.",
+    "undoLabel": "Annuler le tour de l'IA",
+    "undone": "Tour annulé",
+    "undoneHint": "Annuler dans le document rétablit les modifications de l'IA.",
+    "undoFailed": "Impossible d'annuler ce tour",
+    "compareFailed": "Impossible de comparer ce tour",
+    "discarded": "Brouillon abandonné",
+    "notOpen": "Impossible d'ouvrir ce document.",
+    "noVersions": "Aucune version n'a été conservée pour ce tour",
+    "notes": {
+      "undone": "Annulé. Annuler dans le document rétablit les modifications.",
+      "discarded": "Brouillon abandonné. Le document est tel qu'il était.",
+      "person-edits": "Vous avez modifié ce document après l'IA ; comparez plutôt.",
+      "later-turn": "L'IA a de nouveau modifié ce document ensuite ; comparez plutôt.",
+      "no-checkpoint": "Aucune version d'avant ce tour n'a été conservée : il ne peut pas être annulé ici.",
+      "not-open": "Impossible d'ouvrir ce document : ce tour ne peut pas être annulé ici."
+    },
+    "more_one": "(+{{count}} de plus)",
+    "more_other": "(+{{count}} de plus)",
+    "count_one": "{{count}} modification",
+    "count_other": "{{count}} modifications",
+    "summary": {
+      "ran": "A exécuté {{commands}}",
+      "created": "A créé le document",
+      "rewritten": "A écrit le fichier",
+      "objects_one": "A modifié {{count}} objet",
+      "objects_other": "A modifié {{count}} objets",
+      "changed": "A modifié le document"
+    },
+    "parts": {
+      "slide": "Diapositive {{value}}",
+      "page": "Page {{value}}",
+      "sheet": "Feuille {{value}}",
+      "slideId": "Diapositive d'id {{value}}",
+      "pageId": "Page d'id {{value}}",
+      "sheetId": "Feuille d'id {{value}}"
+    }
   }
 }

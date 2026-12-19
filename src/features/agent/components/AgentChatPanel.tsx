@@ -250,6 +250,7 @@ export function AgentChatPanel({
             busy={busy}
             onOpenPath={onOpenArtifact}
             onOpenArtifact={onOpenArtifact}
+            onLocatePath={onReviewModifiedArtifact || onOpenArtifact}
             onShellApprovalDecision={onShellApprovalDecision}
             agentName={externalAgentName}
             onAgentPermission={onAgentPermission}

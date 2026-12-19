@@ -19,8 +19,8 @@ export type AgentEffect =
   | { type: 'documents-modified'; paths: string[] }
   | { type: 'deliverables-saved'; paths: string[] }
 
-/** Workspace documents a completed run changed (the former `getAgentModifiedDocumentPaths`). */
-function modifiedPaths(run: AgentToolRun): string[] {
+/** Workspace documents a completed run of `document_write` or `apply_patch` changed. */
+export function modifiedPaths(run: AgentToolRun): string[] {
   const output = run.output
   const input = run.arguments
   if (run.name === 'document_write') {

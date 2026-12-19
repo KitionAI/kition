@@ -5,13 +5,17 @@ import { notify } from '@/lib/notify'
 import { documentStoreStatus, onDocumentStoreAccess, type DocumentStoreStatus } from '@/services/desktop'
 import { DocumentHistoryDialog } from './DocumentHistoryDialog'
 import { historyDocumentFor } from './historyDocuments'
+import type { HistoryRange } from './historyModel'
 
 const OPEN_EVENT = 'kition:history:open'
 const STORE_NOTICE = 'document-store-read-only'
 
-/** Asks the window to show the version history of the document open at `path`. */
-export function requestDocumentHistory(path: string) {
-  window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: { path } }))
+/**
+ * Asks the window to show the version history of the document open at `path`; with `range`, chosen at its `after`
+ * and comparing the span (what an agent's turn changed).
+ */
+export function requestDocumentHistory(path: string, range?: HistoryRange) {
+  window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: { path, ...(range ? { range } : {}) } }))
 }
 
 /** Whether the document open at `path` has a version history to show (an open document or kit document). */
@@ -64,15 +68,17 @@ function useDocumentStoreNotice() {
  * store. `kitFor` names the kit package that shows a kit document's past versions.
  */
 export function DocumentHistoryHost({ kitFor }: { kitFor: (kitId: string) => EmbeddedKit | null }) {
-  const [path, setPath] = useState<string | null>(null)
+  const [shown, setShown] = useState<{ path: string; range?: HistoryRange; seq: number } | null>(null)
   useDocumentStoreNotice()
   useEffect(() => {
+    let seq = 0
     const open = (event: Event) => {
-      const wanted = (event as CustomEvent<{ path?: string }>).detail?.path
-      if (wanted) setPath(wanted)
+      const detail = (event as CustomEvent<{ path?: string; range?: HistoryRange }>).detail
+      seq += 1
+      if (detail?.path) setShown({ path: detail.path, ...(detail.range ? { range: detail.range } : {}), seq })
     }
     window.addEventListener(OPEN_EVENT, open)
     return () => window.removeEventListener(OPEN_EVENT, open)
   }, [])
-  return path ? <DocumentHistoryDialog key={path} path={path} kitFor={kitFor} onClose={() => setPath(null)} /> : null
+  return shown ? <DocumentHistoryDialog key={`${shown.path}:${shown.seq}`} path={shown.path} range={shown.range} kitFor={kitFor} onClose={() => setShown(null)} /> : null
 }

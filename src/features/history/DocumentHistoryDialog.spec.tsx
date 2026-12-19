@@ -150,3 +150,21 @@ describe('DocumentHistoryDialog compare modes', () => {
     warn.mockRestore()
   })
 })
+
+describe('DocumentHistoryDialog for an agent turn', () => {
+  it('opens at the turn\'s last version, comparing the whole turn, and leaves the span for another version', async () => {
+    await act(async () => {
+      root!.render(createElement(DocumentHistoryDialog, { path: 'Notes/plan.md', range: { before: 'c1', after: 'c3' }, onClose: () => undefined, kitFor: () => null }))
+    })
+    await settle()
+    expect(allByTestId('history-entry')[0].getAttribute('aria-current')).toBe('true')
+    expect(byTestId('history-mode-range')?.getAttribute('aria-pressed')).toBe('true')
+    expect(byTestId('history-mode-range')?.textContent).toBe('This AI turn')
+    expect(desktop.compareDocumentStates).toHaveBeenLastCalledWith(STORE_ID, 'c1', 'c3')
+    expect(byTestId('history-compare-summary')?.textContent).toBe('1 added · 1 changed · 1 removed')
+    await click(allByTestId('history-entry')[1])
+    expect(byTestId('history-mode-range')).toBeNull()
+    expect(byTestId('history-mode-version')?.getAttribute('aria-pressed')).toBe('true')
+    expect(desktop.compareDocumentStates).toHaveBeenLastCalledWith(STORE_ID, 'c1', 'c2')
+  })
+})

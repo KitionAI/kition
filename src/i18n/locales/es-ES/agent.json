@@ -283,9 +283,6 @@
     }
   },
   "results": {
-    "modifiedFiles": "Archivos modificados: {{count}}",
-    "viewChanges": "Ver cambios en {{name}}",
-    "view": "Ver",
     "modifiedArtifact": "Modificado: {{path}}",
     "imageResult": "Imagen resultante"
   },
@@ -327,5 +324,57 @@
     "restart": "Reiniciar",
     "restartFailed": "No se pudo reiniciar la terminal.",
     "ended": "La sesión terminó. Reiníciala o elige otro agente."
+  },
+  "turnChanges": {
+    "title": "Cambios en este turno",
+    "session_one": "{{count}} documento cambiado en este chat",
+    "session_other": "{{count}} documentos cambiados en este chat",
+    "locate": "Localizar",
+    "locateLabel": "Localizar los cambios en {{name}}",
+    "compare": "Comparar",
+    "compareLabel": "Comparar {{name}} antes y después de este turno",
+    "review": "Revisar",
+    "reviewLabel": "Revisar el borrador de {{name}}",
+    "undoTurn": "Deshacer este turno",
+    "undoTurnLabel": "Deshacer este turno en {{name}}",
+    "discard": "Descartar borrador",
+    "discardLabel": "Descartar el borrador de {{name}}",
+    "draftNote": "En un borrador: el documento no cambia hasta que lo fusiones.",
+    "undoLabel": "Deshacer el turno de la IA",
+    "undone": "Turno deshecho",
+    "undoneHint": "Deshacer en el documento recupera los cambios de la IA.",
+    "undoFailed": "No se pudo deshacer este turno",
+    "compareFailed": "No se pudo comparar este turno",
+    "discarded": "Borrador descartado",
+    "notOpen": "No se pudo abrir este documento.",
+    "noVersions": "No se guardaron versiones de este turno",
+    "notes": {
+      "undone": "Deshecho. Deshacer en el documento recupera los cambios.",
+      "discarded": "Borrador descartado. El documento está como estaba.",
+      "person-edits": "Editaste este documento después de la IA; compáralo en su lugar.",
+      "later-turn": "La IA volvió a cambiar este documento más tarde; compáralo en su lugar.",
+      "no-checkpoint": "No se guardó ninguna versión de antes de este turno, así que no se puede deshacer aquí.",
+      "not-open": "No se pudo abrir este documento, así que este turno no se puede deshacer aquí."
+    },
+    "more_one": "(+{{count}} más)",
+    "more_other": "(+{{count}} más)",
+    "count_one": "{{count}} cambio",
+    "count_other": "{{count}} cambios",
+    "summary": {
+      "ran": "Ejecutó {{commands}}",
+      "created": "Creó el documento",
+      "rewritten": "Escribió el archivo",
+      "objects_one": "Cambió {{count}} objeto",
+      "objects_other": "Cambió {{count}} objetos",
+      "changed": "Cambió el documento"
+    },
+    "parts": {
+      "slide": "Diapositiva {{value}}",
+      "page": "Página {{value}}",
+      "sheet": "Hoja {{value}}",
+      "slideId": "Diapositiva con id {{value}}",
+      "pageId": "Página con id {{value}}",
+      "sheetId": "Hoja con id {{value}}"
+    }
   }
 }

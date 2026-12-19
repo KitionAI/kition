@@ -91,3 +91,25 @@ export function activeKitDocument(): MountedKitDocument | null {
   }
   return null
 }
+
+/**
+ * The kit editor of `path` once it is open in this window: at once when it is, else when it mounts; `null` when it
+ * has not after `timeoutMs` (the file opened in another kind of tab, or its kit failed).
+ */
+export function whenKitDocumentMounted(path: string, timeoutMs = 10_000): Promise<MountedKitDocument | null> {
+  const open = mounted.get(path)
+  if (open) return Promise.resolve(open)
+  return new Promise((resolve) => {
+    let stop = () => {}
+    const timer = window.setTimeout(() => {
+      stop()
+      resolve(null)
+    }, timeoutMs)
+    stop = followKitConnections((document) => {
+      if (document.path !== path) return
+      window.clearTimeout(timer)
+      queueMicrotask(() => stop())
+      resolve(document)
+    })
+  })
+}

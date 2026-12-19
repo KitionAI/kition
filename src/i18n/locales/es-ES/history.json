@@ -36,7 +36,8 @@
     "label": "Mostrar",
     "preview": "Vista previa",
     "version": "Cambios de esta versión",
-    "current": "Comparar con la actual"
+    "current": "Comparar con la actual",
+    "range": "Este turno de la IA"
   },
   "compare": {
     "loading": "Comparando…",

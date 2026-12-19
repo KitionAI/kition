@@ -72,6 +72,7 @@ describe('kitBridge on the shared bridge stream', () => {
   it("runs the agent's draft calls on the editor's draft, and offers no merge or discard", async () => {
     const { registerBridgeEditor } = await import('./kitBridge')
     const calls: unknown[] = []
+    const beforeWrites: number[] = []
     const live = { path: 'talks/a.pptx', summary: '1 slide', dirty: false, canUndo: false, canRedo: false, details: {} }
     const withdraw = registerBridgeEditor({
       path: 'talks/a.pptx',
@@ -83,6 +84,10 @@ describe('kitBridge on the shared bridge stream', () => {
       run: async (steps, save, options) => {
         calls.push(['run', steps.length, save, options])
         return { completed: [{ command: 'slide.add', changed: true, result: null }], saved: false }
+      },
+      // How many runs went before each checkpoint the bridge asked for.
+      beforeAgentWrite: async () => {
+        beforeWrites.push(calls.length)
       },
       preview: async (maxSize, options) => (options?.draft ? `draft ${maxSize}` : `live ${maxSize}`),
       draft: {
@@ -132,6 +137,8 @@ describe('kitBridge on the shared bridge stream', () => {
       ['run', 1, false, { draft: true }],
       ['run', 1, true, {}],
     ])
+    // Only the live run that saves records the version before it, and before it runs.
+    expect(beforeWrites).toEqual([1])
     withdraw()
     withdrawPlain()
   })

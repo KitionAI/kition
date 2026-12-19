@@ -2556,11 +2556,62 @@
   }
 
   .agent-artifact.is-modified {
-    @apply border-emerald-500/35 bg-emerald-500/5 text-foreground;
+    @apply text-foreground;
+    border-color: hsl(var(--success-border));
+    background: hsl(var(--success-background) / 0.5);
   }
 
-  .agent-artifact-at {
-    @apply grid size-5 shrink-0 place-items-center rounded-full bg-emerald-600 text-[11px] font-semibold text-white;
+  /* The changes card under a turn: one row per document it changed, with Locate, Compare and Undo. */
+  .agent-turn-changes {
+    @apply rounded-xl border bg-card;
+    border-color: var(--document-border, hsl(var(--border)));
+  }
+
+  .agent-turn-changes-list {
+    @apply flex flex-col;
+  }
+
+  .agent-turn-change {
+    @apply flex min-w-0 flex-col gap-0.5 px-3 py-2;
+  }
+
+  .agent-turn-change + .agent-turn-change {
+    @apply border-t;
+    border-top-color: var(--document-border, hsl(var(--border)));
+  }
+
+  .agent-turn-change-head {
+    @apply flex min-w-0 items-center gap-2;
+    font-size: 13px;
+  }
+
+  .agent-turn-change-icon {
+    @apply shrink-0;
+  }
+
+  .agent-turn-change-name {
+    @apply min-w-0 truncate font-medium text-foreground;
+  }
+
+  .agent-turn-change-scope {
+    @apply ml-auto shrink-0 text-muted-foreground;
+    font-size: 12px;
+  }
+
+  .agent-turn-change-summary {
+    @apply min-w-0 break-words text-secondary-foreground;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .agent-turn-change-note {
+    @apply text-muted-foreground;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .agent-turn-change-actions {
+    @apply -ml-1.5 mt-0.5 flex flex-wrap items-center gap-1;
   }
 
   .agent-artifact span {
@@ -2748,12 +2799,20 @@
     @apply flex-1;
   }
 
+  /* A document the reply names: a chip with its kit's icon and its file name. */
   .agent-inline-path {
-    @apply inline rounded-md border-0 bg-transparent p-0 text-left align-baseline text-inherit underline decoration-sky-300 underline-offset-2 transition-colors hover:text-sky-700 hover:decoration-sky-500;
+    @apply inline-flex max-w-full items-center gap-1 rounded-md border bg-secondary px-1.5 text-left align-baseline font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40;
+    border-color: var(--document-border, hsl(var(--border)));
+    font-size: 0.92em;
+    line-height: 1.5;
   }
 
-  .agent-inline-path code {
-    @apply rounded-md bg-sky-50 px-1.5 py-0.5 text-sky-900;
+  .agent-inline-path-icon {
+    @apply size-3.5 shrink-0;
+  }
+
+  .agent-inline-path-name {
+    @apply min-w-0 truncate;
   }
 
   .agent-ai-footer {

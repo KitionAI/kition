@@ -57,6 +57,21 @@ describe('markdownRenderer', () => {
     expect(html).toContain('class="agent-inline-path"')
   })
 
+  it('shows a workspace path as a chip with its file name, the whole path in its tooltip, and the icon given', () => {
+    const html = markdownToInteractiveHtml('Updated `Decks/Q3/Launch.kdeck` and `Docs/Plan.md`.', {
+      isDocumentPath: (path) => path.endsWith('.kdeck'),
+      iconFor: (path) => (path.endsWith('.kdeck') ? '/kit-icons/deck-small.svg' : null),
+    })
+
+    expect(html).toContain('data-open-path="Decks/Q3/Launch.kdeck" title="Decks/Q3/Launch.kdeck" aria-label="Decks/Q3/Launch.kdeck"><img class="agent-inline-path-icon" src="/kit-icons/deck-small.svg" alt="" aria-hidden="true"><span class="agent-inline-path-name">Launch.kdeck</span>')
+    expect(html).toContain('data-open-path="Docs/Plan.md" title="Docs/Plan.md" aria-label="Docs/Plan.md"><span class="agent-inline-path-name">Plan.md</span>')
+    expect(html).not.toContain('<code>Decks/Q3/Launch.kdeck</code>')
+  })
+
+  it('leaves a path of an unknown kind as code without a resolver', () => {
+    expect(markdownToInteractiveHtml('See `Decks/Launch.kdeck`.')).not.toContain('data-open-path=')
+  })
+
   it('does not linkify remote urls as workspace paths', () => {
     const html = linkifyWorkspacePathsInHtml('<p><code>https://example.com/Plan.md</code></p>')
 

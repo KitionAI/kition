@@ -4,3 +4,4 @@
  * tooling/dependency-cruiser.cjs).
  */
 export { canShowDocumentHistory, DocumentHistoryHost, requestDocumentHistory, showDocumentHistory } from './DocumentHistoryHost'
+export { currentDocumentVersion, documentCheckpoints, restoreDocumentCheckpoint } from './turnHistory'

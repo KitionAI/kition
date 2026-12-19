@@ -273,9 +273,6 @@
     }
   },
   "results": {
-    "modifiedFiles": "Files modified: {{count}}",
-    "viewChanges": "View changes in {{name}}",
-    "view": "View",
     "modifiedArtifact": "Modified {{path}}",
     "imageResult": "Image result"
   },
@@ -317,5 +314,57 @@
     "restart": "Restart",
     "restartFailed": "The terminal could not restart.",
     "ended": "The session ended. Restart it, or pick another agent."
+  },
+  "turnChanges": {
+    "title": "Changes in this turn",
+    "session_one": "{{count}} document changed in this chat",
+    "session_other": "{{count}} documents changed in this chat",
+    "locate": "Locate",
+    "locateLabel": "Locate the changes in {{name}}",
+    "compare": "Compare",
+    "compareLabel": "Compare {{name}} before and after this turn",
+    "review": "Review",
+    "reviewLabel": "Review the draft of {{name}}",
+    "undoTurn": "Undo this turn",
+    "undoTurnLabel": "Undo this turn in {{name}}",
+    "discard": "Discard draft",
+    "discardLabel": "Discard the draft of {{name}}",
+    "draftNote": "In a draft: the document stays as it was until you merge it.",
+    "undoLabel": "Undo the AI's turn",
+    "undone": "Turn undone",
+    "undoneHint": "Undo in the document brings the AI's changes back.",
+    "undoFailed": "Could not undo this turn",
+    "compareFailed": "Could not compare this turn",
+    "discarded": "Draft discarded",
+    "notOpen": "This document could not be opened.",
+    "noVersions": "No versions were kept for this turn",
+    "notes": {
+      "undone": "Undone. Undo in the document brings the changes back.",
+      "discarded": "Draft discarded. The document is as it was.",
+      "person-edits": "You edited this document after the AI; compare instead.",
+      "later-turn": "The AI changed this document again later; compare instead.",
+      "no-checkpoint": "No version from before this turn was kept, so it cannot be undone here.",
+      "not-open": "This document could not be opened, so this turn cannot be undone here."
+    },
+    "more_one": "(+{{count}} more)",
+    "more_other": "(+{{count}} more)",
+    "count_one": "{{count}} change",
+    "count_other": "{{count}} changes",
+    "summary": {
+      "ran": "Ran {{commands}}",
+      "created": "Created the document",
+      "rewritten": "Wrote the file",
+      "objects_one": "Changed {{count}} object",
+      "objects_other": "Changed {{count}} objects",
+      "changed": "Changed the document"
+    },
+    "parts": {
+      "slide": "Slide {{value}}",
+      "page": "Page {{value}}",
+      "sheet": "Sheet {{value}}",
+      "slideId": "Slide id {{value}}",
+      "pageId": "Page id {{value}}",
+      "sheetId": "Sheet id {{value}}"
+    }
   }
 }

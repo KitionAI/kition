@@ -36,7 +36,8 @@
     "label": "Show",
     "preview": "Preview",
     "version": "Changes in this version",
-    "current": "Compare with current"
+    "current": "Compare with current",
+    "range": "This AI turn"
   },
   "compare": {
     "loading": "Comparing…",

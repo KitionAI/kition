@@ -147,14 +147,14 @@ export function markdownToHtml(markdown: string): string {
 
 const workspacePathExtensionPattern = /\.(?:md|markdown|kitable|txt|html|htm|json|csv|tsv|docx|xlsx|xls|pptx|ppt|pdf|png|jpe?g|gif|webp|svg|mp4|mov|webm|mp3|wav|m4a)$/i
 
-function isLikelyWorkspacePath(value: string) {
+function isLikelyWorkspacePath(value: string, isDocumentPath?: (path: string) => boolean) {
   const normalized = String(value || '').trim().replace(/\\/g, '/')
   if (!normalized) return false
   if (normalized.includes('://')) return false
   if (normalized.startsWith('/')) return false
   if (/^[a-z]:\//i.test(normalized)) return false
-  if (!workspacePathExtensionPattern.test(normalized)) return false
-  return !/[<>"']/.test(normalized)
+  if (/[<>"']/.test(normalized)) return false
+  return workspacePathExtensionPattern.test(normalized) || Boolean(isDocumentPath?.(normalized))
 }
 
 function escapeHtmlAttribute(value: string) {
@@ -165,19 +165,35 @@ function escapeHtmlAttribute(value: string) {
     .replace(/>/g, '&gt;')
 }
 
-export function linkifyWorkspacePathsInHtml(html: string): string {
+/** How the workspace paths of an interactive message become document chips. */
+export type WorkspacePathChips = {
+  /** Whether a path with an extension the defaults do not know is a document (a kit's file). */
+  isDocumentPath?: (path: string) => boolean
+  /** The icon a chip shows for the path (an image URL), if any. */
+  iconFor?: (path: string) => string | null
+}
+
+/**
+ * Turns each workspace path in a code span into a document chip: the file's name and its icon, the whole path in
+ * its tooltip and accessible name, a button whose `data-open-path` the message's click handler opens.
+ */
+export function linkifyWorkspacePathsInHtml(html: string, chips: WorkspacePathChips = {}): string {
   if (!html) return ''
 
   return html.replace(/<code>([^<]+)<\/code>/gi, (match, rawValue = '') => {
     const value = String(rawValue || '').trim()
-    if (!isLikelyWorkspacePath(value)) {
+    if (!isLikelyWorkspacePath(value, chips.isDocumentPath)) {
       return match
     }
-    const escapedPath = escapeHtmlAttribute(value.replace(/\\/g, '/'))
-    return `<button type="button" class="agent-inline-path" data-open-path="${escapedPath}"><code>${rawValue}</code></button>`
+    const path = value.replace(/\\/g, '/')
+    const escapedPath = escapeHtmlAttribute(path)
+    const name = path.split('/').filter(Boolean).pop() || path
+    const icon = chips.iconFor?.(path)
+    const iconHtml = icon ? `<img class="agent-inline-path-icon" src="${escapeHtmlAttribute(icon)}" alt="" aria-hidden="true">` : ''
+    return `<button type="button" class="agent-inline-path" data-open-path="${escapedPath}" title="${escapedPath}" aria-label="${escapedPath}">${iconHtml}<span class="agent-inline-path-name">${name}</span></button>`
   })
 }
 
-export function markdownToInteractiveHtml(markdown: string): string {
-  return linkifyWorkspacePathsInHtml(markdownToHtml(markdown))
+export function markdownToInteractiveHtml(markdown: string, chips: WorkspacePathChips = {}): string {
+  return linkifyWorkspacePathsInHtml(markdownToHtml(markdown), chips)
 }

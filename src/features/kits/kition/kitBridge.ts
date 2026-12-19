@@ -44,6 +44,11 @@ export type BridgeEditor = {
   }
   /** Saves the document (`document/save`); answers whether it is saved. */
   save?: () => Promise<boolean>
+  /**
+   * Runs before an agent's write that saves the document (not a draft's): records the document as it is now in
+   * the version history when no checkpoint holds it, the "before" of the agent's turn.
+   */
+  beforeAgentWrite?: () => Promise<void>
   /** The kit's diagnostics on the document or the agent's draft (`document/check`, KHP A21), when the kit lists `check`. */
   check?: (options?: DraftOption) => Promise<unknown[]>
 }
@@ -79,6 +84,15 @@ function editorFor(params: Record<string, unknown> | undefined) {
   return editor
 }
 
+/** The checkpoint before an agent's saving write; a failure to record it never stops the write. */
+async function checkpointFirst(editor: BridgeEditor) {
+  try {
+    await editor.beforeAgentWrite?.()
+  } catch (error) {
+    console.warn('[kit] could not record the version before the agent\'s edit', error)
+  }
+}
+
 async function handle(method: string, params: Record<string, unknown>) {
   switch (method) {
     case 'kit/documents': {
@@ -100,7 +114,9 @@ async function handle(method: string, params: Record<string, unknown>) {
           const steps = Array.isArray(args.steps) ? (args.steps as Array<{ command: string; params?: Record<string, unknown> }>) : []
           if (!steps.length) throw new Error('`steps` must be a non-empty array')
           if (onDraft.draft && !editor.draft) throw new Error(`${editor.path} is open in an editor that keeps no drafts; edit it live`)
-          const { completed, saved } = await editor.run(steps, !onDraft.draft && args.save !== false, onDraft)
+          const saves = !onDraft.draft && args.save !== false
+          if (saves) await checkpointFirst(editor)
+          const { completed, saved } = await editor.run(steps, saves, onDraft)
           return { completed, saved, document: await editor.inspect(onDraft) }
         }
         case 'describe':
@@ -111,6 +127,7 @@ async function handle(method: string, params: Record<string, unknown>) {
           if (params.tool === 'describe') return model.describe(onDraft)
           const ops = Array.isArray(args.ops) ? (args.ops as Array<Record<string, unknown>>) : []
           const load = Array.isArray(args.load) ? (args.load as Array<Record<string, unknown>>) : []
+          if (ops.length > 0 && !onDraft.draft && args.save === true) await checkpointFirst(editor)
           // The replica version is the host's, not the agent's.
           const answer: Record<string, unknown> = { ...(await model.batch({ origin: args.origin, ops, load }, onDraft)) }
           delete answer.version

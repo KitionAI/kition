@@ -1,0 +1,28 @@
+format: 1
+id: kition.agent.turn-changes/locate-compare-undo
+feature: kition.agent.turn-changes
+intent: >-
+  Each turn ends with a card of the documents it changed, grouped by document: the kit's icon, the
+  file name (the path only in its tooltip), the part and how many objects changed, and a line from
+  the receipts (their own sentence when a kit gives one, else the commands that ran). Locate opens
+  the document at the changed object; Compare opens the version history from the turn's first
+  version to its last; Undo this turn discards the draft in Draft mode, and in Live mode restores
+  the version before the turn only while the document is as the turn left it, offering Compare with
+  a note once the person edited it since. Before an agent's saving write, a document with no
+  checkpoint of its current state is saved first, so the turn has a "before". Paths in the reply
+  are document chips that locate, with no "@" and no full path.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentTurnChanges.spec.ts, src/features/agent/lib/agentTurnUndo.spec.ts, src/features/agent/components/AgentTurnChanges.spec.tsx, src/features/history/DocumentHistoryDialog.spec.tsx, src/features/kits/kition/kitCheckpoints.spec.ts, src/features/kits/kition/kitBridge.spec.ts, src/lib/markdown/markdownRenderer.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-18"

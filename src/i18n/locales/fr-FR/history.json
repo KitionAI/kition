@@ -36,7 +36,8 @@
     "label": "Afficher",
     "preview": "Aperçu",
     "version": "Modifications de cette version",
-    "current": "Comparer avec la version actuelle"
+    "current": "Comparer avec la version actuelle",
+    "range": "Ce tour de l'IA"
   },
   "compare": {
     "loading": "Comparaison…",

@@ -6,6 +6,7 @@ import { notify } from '@/lib/notify'
 import type { DraftComparison, DraftInfo, DraftOrigin, DraftSummary, KitConnection } from '@kition/sdk/host'
 import { kitSchema } from './kitBridgeModel'
 import { useKitDraft } from './kitDrafts'
+import { useAgentDraftReviewRequest } from './agentDrafts'
 
 /** How many objects of each list the review shows before "and N more". */
 const LISTED = 12
@@ -209,6 +210,11 @@ export function KitDraftControls({ connection, kitId, path, active }: { connecti
   useEffect(() => {
     if (draft.state === 'none') setReviewing(false)
   }, [draft.state])
+  // AI Chat's Compare of a turn that edited a draft opens this review.
+  const reviewAsked = useAgentDraftReviewRequest(path)
+  useEffect(() => {
+    if (reviewAsked) setReviewing(true)
+  }, [reviewAsked])
   const compare = useCallback(async () => {
     if (!connection) throw new Error(t('kitEditor.opening'))
     return connection.draft.compare({ maxSize: 640, schema: await kitSchema(kitId) })

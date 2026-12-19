@@ -13,7 +13,7 @@ import { mountKit, type KitConnection, type KitHostHandlers, type KitLinksPickPa
 import { KITION_CAPABILITY_SETS } from './capabilitySets'
 import { kitSchemaNotices } from './kitSchemaNotices'
 import { KITION_KIT_HOST, readKitFile, readKitReplica, stampKitFile } from './kitionHost'
-import { kitHistoryHandlers } from './kitCheckpoints'
+import { checkpointBeforeAgentWrite, kitHistoryHandlers } from './kitCheckpoints'
 import { agentInspect, kitEditorState } from './editorState'
 import { registerBridgeEditor, reportBridgeChange } from './kitBridge'
 import { bridgeModel, registerPackageSchema } from './kitBridgeModel'
@@ -559,6 +559,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           draft: mounted.capabilities.includes('draft') ? { ready: () => mounted!.draft.ready(), reopen: () => mounted!.draft.reopen() } : undefined,
           model: bridgeModel(mounted, kit.kitId),
           save: readOnly ? undefined : async () => (await mounted!.save()).saved,
+          beforeAgentWrite: readOnly ? undefined : () => checkpointBeforeAgentWrite(path, editor, () => editor.save()),
           // Diagnostics (KHP A21): only from a kit that lists `check`, so an older one is refused, not "fine".
           check: mounted.capabilities.includes('check') ? (options) => mounted!.check(options) : undefined,
         })

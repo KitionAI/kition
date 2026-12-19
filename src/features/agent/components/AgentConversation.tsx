@@ -1,7 +1,5 @@
-import { kitIconComponent } from '@/components/KitIcon'
-import { kitOwningWorkspacePath } from '@/services/workspaceFormats'
 import { useTranslation } from 'react-i18next'
-import { ChevronRightIcon as ChevronRight, FileImageIcon as FileImage, FileSpreadsheetIcon as FileSpreadsheet, FileTextIcon as FileText, FileTypeCornerIcon as FileType2, FileVideoCameraIcon as FileVideo2, PresentationIcon as Presentation, Volume2Icon as Volume2, type IconComponent } from '@kition/tessera/icons/react'
+import { ChevronRightIcon as ChevronRight, FileTextIcon as FileText } from '@kition/tessera/icons/react'
 import { Fragment } from 'react'
 import type { AgentShellApprovalDecision, AgentShellApprovalRequest } from '@/api/agent'
 import { InteractiveAgentMarkdown } from './InteractiveAgentMarkdown'
@@ -10,6 +8,9 @@ import { AgentTurnLog, AgentWorkingLine } from './AgentTurnLog'
 import { AgentPermissionCard } from './AgentPermissionCard'
 import { AgentShellApprovalCard } from './AgentShellApprovalCard'
 import { agentModifiedDocumentPaths } from '../lib/agentEventEffects'
+import { agentSessionChangedPaths, agentTurnChanges, type AgentDocumentChanges } from '../lib/agentTurnChanges'
+import { AgentTurnChanges, locateAgentChanges } from './AgentTurnChanges'
+import { agentDocumentIcon, agentFileName } from './agentDocumentIcon'
 import {
   pendingAgentQuestionOf,
   pendingApprovalOf,
@@ -29,7 +30,10 @@ import { buildAgentTurnSummary } from '../lib/agentTurnSummary'
 
 const IMAGE_PATH = /\.(?:png|jpe?g|webp|gif|avif)$/i
 
-/** The files the session's turns changed, with the name each delivery gave them. */
+/**
+ * The session bar above the composer: how many documents the chat changed, opening to each of them; a document
+ * opens where its last turn changed it. The changes of each turn are in the card under that turn.
+ */
 export function AgentChangedFilesCard({
   view,
   onOpen,
@@ -38,37 +42,39 @@ export function AgentChangedFilesCard({
   onOpen: (path: string) => void
 }) {
   const { t } = useTranslation('agent')
-  const paths = Array.from(agentModifiedDocumentPaths(view.turns.flatMap((turn) => turn.toolRuns)))
+  const paths = agentSessionChangedPaths(view.turns)
   if (!paths.length) {
     return null
   }
 
   const deliverables = view.turns.flatMap((turn) => turn.deliverables)
   const resolveName = (path: string) =>
-    deliverables.find((file) => file.path === path)?.description || path.split('/').pop() || path
+    deliverables.find((file) => file.path === path)?.description || agentFileName(path)
+  const lastChanges = (path: string) =>
+    view.turns.flatMap((turn) => agentTurnChanges(turn)).filter((changes) => changes.path === path).at(-1)
 
   return (
     <details className="agent-changed-files">
       <summary className="agent-changed-files-head">
-        <FileText className="size-3.5" />
-        <span className="min-w-0 flex-1">{t('results.modifiedFiles', { count: paths.length })}</span>
-        <ChevronRight className="agent-changed-files-chevron size-4 shrink-0" />
+        <FileText className="size-3.5" aria-hidden="true" />
+        <span className="min-w-0 flex-1">{t('turnChanges.session', { count: paths.length })}</span>
+        <ChevronRight className="agent-changed-files-chevron size-4 shrink-0" aria-hidden="true" />
       </summary>
       <div className="agent-changed-files-list">
         {paths.map((path) => {
-          const FileIcon = resolveAgentArtifactIcon(path)
+          const FileIcon = agentDocumentIcon(path)
           return (
             <button
               key={path}
               type="button"
               className="agent-changed-file"
-              onClick={() => onOpen(path)}
+              onClick={() => locateAgentChanges(lastChanges(path) ?? { path }, onOpen)}
               title={path}
-              aria-label={t('results.viewChanges', { name: resolveName(path) })}
+              aria-label={t('turnChanges.locateLabel', { name: resolveName(path) })}
             >
-              <FileIcon className="size-4 shrink-0" />
+              <FileIcon className="size-4 shrink-0" aria-hidden="true" />
               <span className="agent-changed-file-name">{resolveName(path)}</span>
-              <span className="agent-changed-file-action">{t('results.view')}</span>
+              <span className="agent-changed-file-action">{t('turnChanges.locate')}</span>
             </button>
           )
         })}
@@ -89,6 +95,7 @@ export function AgentConversation({
   busy,
   onOpenPath,
   onOpenArtifact,
+  onLocatePath = onOpenPath,
   onShellApprovalDecision,
   agentName = '',
   onAgentPermission,
@@ -103,6 +110,8 @@ export function AgentConversation({
   busy: boolean
   onOpenPath: (path: string) => void
   onOpenArtifact: (path: string) => void
+  /** Opens a document the agent changed, where it changed it (Locate). */
+  onLocatePath?: (path: string) => void
   onShellApprovalDecision?: (
     request: AgentShellApprovalRequest,
     decision: AgentShellApprovalDecision,
@@ -121,6 +130,13 @@ export function AgentConversation({
         const isActiveTurn = turnIndex === view.turns.length - 1
         const turnBusy = isActiveTurn && busy && !turn.end && !pendingUserText
         const live = isActiveTurn && view.live?.turn === turn.turn ? view.live : null
+        const changes = agentTurnChanges(turn)
+        // A document the reply names opens where this turn changed it.
+        const openFromReply = (path: string) => {
+          const changed = changes.find((each) => each.path === path)
+          if (changed) locateAgentChanges(changed, onLocatePath)
+          else onOpenPath(path)
+        }
         return (
           <Fragment key={`turn-${turn.turn}`}>
             {turn.source === 'user' && turn.userText ? (
@@ -131,12 +147,14 @@ export function AgentConversation({
               live={live}
               busy={turnBusy}
               onOpenArtifact={onOpenArtifact}
+              changes={changes}
+              onLocatePath={onLocatePath}
               shellApprovalRequest={isActiveTurn ? shellApprovalRequest : null}
               onShellApprovalDecision={isActiveTurn ? onShellApprovalDecision : undefined}
             />
-            {turn.reply ? <AgentMessageBubble role="assistant" content={turn.reply} onOpenPath={onOpenPath} /> : null}
+            {turn.reply ? <AgentMessageBubble role="assistant" content={turn.reply} onOpenPath={openFromReply} /> : null}
             {!turn.reply && turn.partialReply && !live?.text ? (
-              <AgentMessageBubble role="assistant" content={turn.partialReply} onOpenPath={onOpenPath} />
+              <AgentMessageBubble role="assistant" content={turn.partialReply} onOpenPath={openFromReply} />
             ) : null}
             {live?.text ? <AgentStreamingMessageBubble content={live.text} /> : null}
           </Fragment>
@@ -160,6 +178,8 @@ function AgentInlineActivity({
   live,
   busy,
   onOpenArtifact,
+  changes,
+  onLocatePath,
   shellApprovalRequest,
   onShellApprovalDecision,
 }: {
@@ -167,6 +187,9 @@ function AgentInlineActivity({
   live: AgentLiveAttempt | null
   busy: boolean
   onOpenArtifact: (path: string) => void
+  /** The documents the turn changed. */
+  changes: AgentDocumentChanges[]
+  onLocatePath: (path: string) => void
   shellApprovalRequest?: AgentShellApprovalRequest | null
   onShellApprovalDecision?: (
     request: AgentShellApprovalRequest,
@@ -200,13 +223,16 @@ function AgentInlineActivity({
     .filter((file) => IMAGE_PATH.test(file.path) && !shownImages.has(file.path))
     .map((file) => ({ url: file.path, title: file.description }))
 
-  if (!showsLog && !turn.todos && !shellApprovalRequest && !imageTools.length && !deliverables.length) {
+  // The card shows once the turn stopped writing: Undo of a turn still running would race its writes.
+  const shownChanges = busy ? [] : changes
+  if (!showsLog && !turn.todos && !shellApprovalRequest && !imageTools.length && !deliverables.length && !shownChanges.length) {
     return null
   }
 
   return (
     <div className="agent-inline-activity">
       {showsLog ? <AgentTurnLog summary={summary} locale={locale} /> : null}
+      <AgentTurnChanges changes={shownChanges} locale={locale} onOpen={onLocatePath} />
       {turn.todos ? (
         <PlanCard snapshot={{
           explanation: turn.todos.explanation,
@@ -227,7 +253,7 @@ function AgentInlineActivity({
       {deliverables.length ? (
         <div className="agent-artifacts is-inline">
           {deliverables.map((file) => {
-            const ArtifactIcon = resolveAgentArtifactIcon(file.path)
+            const ArtifactIcon = agentDocumentIcon(file.path)
             const isModified = modifiedPaths.has(file.path)
             return (
               <button
@@ -237,9 +263,8 @@ function AgentInlineActivity({
                 onClick={() => onOpenArtifact(file.path)}
                 title={isModified ? t('results.modifiedArtifact', { path: file.path }) : file.path}
               >
-                {isModified ? <span className="agent-artifact-at">@</span> : null}
-                <ArtifactIcon className="size-4" />
-                <span>{file.path}</span>
+                <ArtifactIcon className="size-4" aria-hidden="true" />
+                <span>{agentFileName(file.path)}</span>
               </button>
             )
           })}
@@ -339,32 +364,4 @@ function AgentToolImageStrip({ images, onOpenArtifact }: {
       })}
     </div>
   )
-}
-
-function resolveAgentArtifactIcon(path: string): IconComponent {
-  const lowerPath = path.toLowerCase()
-  // A file only a kit knows shows the kit's icon.
-  const kit = kitOwningWorkspacePath(path)
-  if (kit) {
-    return kitIconComponent(kit.name, { small: true })
-  }
-  if (/\.(xlsx|xls|csv|tsv)$/i.test(lowerPath)) {
-    return FileSpreadsheet
-  }
-  if (/\.docx$/i.test(lowerPath)) {
-    return FileType2
-  }
-  if (/\.(pptx|ppt)$/i.test(lowerPath)) {
-    return Presentation
-  }
-  if (/\.(png|jpe?g|gif|webp|svg)$/i.test(lowerPath)) {
-    return FileImage
-  }
-  if (/\.(mp4|mov|webm)$/i.test(lowerPath)) {
-    return FileVideo2
-  }
-  if (/\.(mp3|wav|m4a)$/i.test(lowerPath)) {
-    return Volume2
-  }
-  return FileText
 }

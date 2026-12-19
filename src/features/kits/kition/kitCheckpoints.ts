@@ -6,7 +6,7 @@
  * per person and device, never in the workspace. Each checkpoint keeps its own snapshot. The store's refusals reach the
  * kit as the protocol's reasons.
  */
-import type { KitHostHandlers } from '@kition/sdk/host'
+import type { KitConnection, KitHostHandlers } from '@kition/sdk/host'
 import { KitRpcError, type KitCheckpoint } from '@kition/sdk/protocol'
 import { bindDocumentId } from '@/lib/documentIndex'
 import {
@@ -20,6 +20,7 @@ import {
   servesViewState,
   updateKitCheckpoint,
   writeViewState,
+  uint8ArrayToBase64,
   type DocumentCheckpointInput,
 } from '@/services/desktop'
 import { writeKitReplica } from './kitionHost'
@@ -116,6 +117,21 @@ export const KITION_CHECKPOINTS = {
       const { checkpoint, snapshot, blobs } = await readKitCheckpoint(await knownDocId(path, id), id)
       return { checkpoint, snapshot: buffer(snapshot), blobs: buffer(blobs) }
     }),
+}
+
+/**
+ * Before an agent's write that saves the document open in `connection`: when no checkpoint holds the document as it
+ * is now (the person's unsaved edits, or a file opened and not saved since), saves it first, so the version history
+ * has the state the agent started from, apart from the agent's own save after it. A document already at its newest
+ * checkpoint's version is left alone; without the desktop's store or a replica there is nothing to record.
+ */
+export async function checkpointBeforeAgentWrite(path: string, connection: Pick<KitConnection, 'capabilities' | 'replica'>, save: () => Promise<unknown>): Promise<void> {
+  if (!servesKitCheckpoints() || !connection.capabilities.includes('replica')) return
+  const docId = await docIdOf(path)
+  const newest = docId ? (await listKitCheckpoints(docId, { limit: 1 })).checkpoints[0] : undefined
+  const version = uint8ArrayToBase64(new Uint8Array(await connection.replica.version()))
+  if (newest?.version === version) return
+  await save()
 }
 
 /** `viewState` of `mountKit`'s handlers. */
