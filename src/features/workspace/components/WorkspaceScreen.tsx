@@ -297,7 +297,7 @@ export function WorkspaceScreen({
   } = treeActions
 
   refreshWorkspaceDocumentsRef.current = refreshWorkspaceDocuments
-  useDesktopFileOpens(preparing || workspaceTree.loading ? '' : rootPath, openDocument, refreshWorkspaceDocuments)
+  useDesktopFileOpens(preparing || workspaceTree.loading ? '' : rootPath, openDocument)
 
   const templateDialogs = useWorkspaceTemplateDialogs({ createDocument })
   const { openDocumentTemplateDialog } = templateDialogs

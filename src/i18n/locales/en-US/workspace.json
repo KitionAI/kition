@@ -190,7 +190,6 @@
     "browserDevModeSwitchDirectory": "You are running in browser dev mode and cannot switch native directories."
   },
   "feedback": {
-    "openedCopy": "Opened a workspace copy of “{{name}}”. Edits stay in this copy.",
     "refreshed": "Workspace refreshed",
     "documentCreated": "Document created",
     "folderCreated": "Folder created",

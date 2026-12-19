@@ -597,13 +597,14 @@ pub fn import_file(root: &Path, request: &Request) -> io::Result<Value> {
     list_with(root, "imported_path", &imported)
 }
 
-/// Import without walking the tree after each file of a multi-file Open With request.
-pub fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
+/// Copies a file into the workspace (a page's bytes, or a file a kit's picker chose outside it):
+/// its workspace path.
+fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
     ensure_initialized(root)?;
     check_expected_root(root, request)?;
     let folder = request.trimmed("folder");
     let mut requested = sanitize_imported_filename(&request.str("filename"));
-    // A file on disk (Open With, a drop) is copied as it is, whatever its size; only a zip is
+    // A file on disk is copied as it is, whatever its size; only a zip is
     // read into memory, to see whether it is a Kition package.
     let mut source_file = None;
     let mut bytes = Vec::new();

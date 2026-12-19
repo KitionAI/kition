@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { forgetUntitledDocument, openUntitledDocument, registerUntitledSave, saveUntitledDocument, untitledDocument, untitledDocumentSaved, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from './untitledDocuments'
+import { forgetUntitledDocument, openExternalDocument, openUntitledDocument, registerUntitledSave, saveExternalDocument, saveUntitledDocument, untitledDocument, untitledDocumentSaved, untitledHasEdits, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from './untitledDocuments'
 import { openKitDocument } from './kitionFiles'
 
 const encode = (text: string) => new TextEncoder().encode(text)
@@ -65,5 +65,55 @@ describe('documents a kit made (KitFiles 1.2 FA19)', () => {
     expect(await openKitDocument({ ref: '.kition/docs/x.pdf', name: 'x.pdf', placement: 'tab', gesture: true })).toBe(false)
     expect(await openKitDocument({ ref: '.chosen/token/Out.pdf', name: 'Out.pdf', placement: 'tab', gesture: true })).toBe(false)
     expect(paths.heard).toEqual([{ path: 'in/a.pdf' }])
+  })
+})
+
+describe('a file Open With opened from outside the workspace', () => {
+  const stops: Array<() => void> = []
+  afterEach(() => {
+    stops.splice(0).forEach((stop) => stop())
+    delete window.kitionDesktop
+  })
+
+  it('opens where it is in one tab, saves in its place, and asks before closing only with unsaved edits', async () => {
+    const opened = listen(UNTITLED_OPEN_EVENT)
+    stops.push(opened.stop)
+    const written: Array<[string, string]> = []
+    const forgotten: string[] = []
+    window.kitionDesktop = {
+      WriteExternalFile: async (token, bytes) => (written.push([token, new TextDecoder().decode(bytes)]), true),
+      ForgetExternalFile: async (token) => void forgotten.push(token),
+    }
+    openExternalDocument({ token: 't1', name: 'Room.kscene', bytes: encode('scene').buffer as ArrayBuffer })
+    // Opened again while its tab is open: the same tab, with the bytes it opened with.
+    openExternalDocument({ token: 't1', name: 'Room.kscene', bytes: encode('newer').buffer as ArrayBuffer })
+    const [first, second] = opened.heard as Array<{ id: string; name: string; format: string }>
+    expect(second).toEqual(first)
+    expect(first).toMatchObject({ name: 'Room.kscene' })
+    const document = untitledDocument(first!.id)!
+    expect(document.external).toBe('t1')
+    expect(new TextDecoder().decode(document.bytes)).toBe('scene')
+    // Nothing to lose until its editor has unsaved edits.
+    expect(untitledHasEdits(first!.id)).toBe(false)
+    let dirty = true
+    registerUntitledSave(first!.id, async () => true, () => dirty)
+    expect(untitledHasEdits(first!.id)).toBe(true)
+    dirty = false
+    expect(untitledHasEdits(first!.id)).toBe(false)
+    await saveExternalDocument(document, encode('edited'))
+    expect(written).toEqual([['t1', 'edited']])
+    forgetUntitledDocument(first!.id)
+    expect(forgotten).toEqual(['t1'])
+    expect(untitledDocument(first!.id)).toBeNull()
+  })
+
+  it('a document a kit made always has something to lose', () => {
+    const opened = listen(UNTITLED_OPEN_EVENT)
+    stops.push(opened.stop)
+    openUntitledDocument({ bytes: encode('%PDF'), name: 'New.pdf' })
+    const { id } = opened.heard[0] as { id: string }
+    registerUntitledSave(id, async () => true, () => false)
+    expect(untitledHasEdits(id)).toBe(true)
+    forgetUntitledDocument(id)
   })
 })

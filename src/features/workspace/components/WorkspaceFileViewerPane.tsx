@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CopyIcon as Copy, ExternalLinkIcon as ExternalLink, FileTextIcon as FileText, FolderOpenIcon as FolderOpen, ZoomInIcon as ZoomIn, ZoomOutIcon as ZoomOut } from '@kition/tessera/icons/react'
 import { useTranslation } from 'react-i18next'
 import { ContextMenu, MenuItem } from '@kition/tessera/ui'
@@ -6,7 +6,7 @@ import { cn } from '@/lib/cn'
 import { copyImageToClipboard, openWorkspaceFile, revealWorkspaceFolder } from '@/services/desktop'
 import { resolveWorkspaceFileURL } from '@/services/workspaceFiles'
 import type { WorkspaceDocumentFormat } from '@/services/desktop'
-import type { KitFileActions } from '@/features/kits/public'
+import { untitledDocument, type KitFileActions } from '@/features/kits/public'
 import {
   getWorkspaceItemFormatLabel,
   getWorkspaceItemIcon,
@@ -15,7 +15,7 @@ import {
 } from '@/features/workspace/lib/workspace'
 import { notify } from '@/lib/notify'
 import { KitImportButtons } from './kits/KitImportButtons'
-import { KitFilePane } from './kits/KitFilePane'
+import { KitFilePane, UntitledKitPane } from './kits/KitFilePane'
 import { kitEditorFor } from './kits/kitEditors'
 
 type WorkspaceFileViewerPaneProps = {
@@ -24,6 +24,8 @@ type WorkspaceFileViewerPaneProps = {
   active: boolean
   onOpenAgent?: () => void
   fileActions?: KitFileActions
+  /** The file's bytes as an object URL, for a file outside the workspace: no workspace actions then. */
+  source?: string
 }
 
 function basenameFromPath(path: string) {
@@ -45,6 +47,14 @@ export function WorkspaceFileViewerPane(props: WorkspaceFileViewerPaneProps) {
     return <KitFilePane kit={kit} path={props.path} active={props.active} onOpenAgent={props.onOpenAgent} fileActions={props.fileActions} />
   }
   return <WorkspaceFileViewer {...props} />
+}
+
+/**
+ * A tab with no workspace file: a document a kit made, or a file Open With opened from outside the
+ * workspace, in the kit that opens its format, else (only such a file) in the read-only Viewer.
+ */
+export function UntitledPane(props: { untitledId: string; name: string; format: WorkspaceDocumentFormat; active: boolean }) {
+  return kitEditorFor(props.format) ? <UntitledKitPane {...props} /> : <ExternalFileViewer {...props} />
 }
 
 /** Formats the Viewer shows as plain text. */
@@ -128,21 +138,65 @@ function ImageControls({ zoom, onStep, onToggleFit, onCopy, copying }: {
   )
 }
 
+/** The MIME type an object URL needs for the Viewer to show the format (a PDF's frame, an SVG). */
+function sourceType(name: string, format: WorkspaceDocumentFormat) {
+  if (format === 'pdf') return 'application/pdf'
+  if (/\.svg$/i.test(name)) return 'image/svg+xml'
+  return ''
+}
+
+/**
+ * A file Open With opened from outside the workspace that no kit of this build opens: the read-only
+ * Viewer on the bytes read from it, without the actions on a workspace file.
+ */
+export function ExternalFileViewer({ untitledId, name, format, active }: { untitledId: string; name: string; format: WorkspaceDocumentFormat; active: boolean }) {
+  const bytes = untitledDocument(untitledId)?.bytes
+  const source = useMemo(() => (bytes ? URL.createObjectURL(new Blob([bytes], { type: sourceType(name, format) })) : ''), [bytes, name, format])
+  useEffect(() => () => { if (source) URL.revokeObjectURL(source) }, [source])
+  return source ? <WorkspaceFileViewer path={name} format={format} active={active} source={source} /> : null
+}
+
+/** A workspace file's actions in the Viewer: the kits' imports, the system's app, and its folder. */
+function WorkspaceFileActions({ path, opening, onOpen }: { path: string; opening: boolean; onOpen: () => void }) {
+  const { t } = useTranslation('workspace')
+  const [revealing, setRevealing] = useState(false)
+  const reveal = async () => {
+    try {
+      setRevealing(true)
+      await revealWorkspaceFolder(parentFolderFromPath(path) || path)
+    } finally {
+      setRevealing(false)
+    }
+  }
+  return (
+    <>
+      <KitImportButtons path={path} />
+      <button type="button" className="workspace-file-viewer__action" onClick={onOpen} disabled={opening}>
+        <ExternalLink className="size-3.5" aria-hidden="true" />
+        <span>{t('fileViewer.openInSystem')}</span>
+      </button>
+      <button type="button" className="workspace-file-viewer__action" onClick={() => void reveal()} disabled={revealing}>
+        <FolderOpen className="size-3.5" aria-hidden="true" />
+        <span>{t('fileViewer.showInFinder')}</span>
+      </button>
+    </>
+  )
+}
+
 /**
  * The Viewer: a read-only look at a file no kit of this build edits (a picture, a clip, a sound,
  * plain text), or a card that says the file cannot be shown and offers the system app.
  */
-function WorkspaceFileViewer({ path, format, active }: WorkspaceFileViewerPaneProps) {
+function WorkspaceFileViewer({ path, format, active, source }: WorkspaceFileViewerPaneProps) {
   const { t } = useTranslation('workspace')
-  const url = resolveWorkspaceFileURL(path)
+  const url = source ?? resolveWorkspaceFileURL(path)
   const filename = basenameFromPath(path)
   const title = getWorkspaceItemTitle(filename)
   const label = getWorkspaceItemFormatLabel(format)
   const Icon = getWorkspaceItemIcon(format)
-  const folderPath = parentFolderFromPath(path)
   const isImage = format === 'image'
   const isText = TEXT_FORMATS.has(format)
-  const [busy, setBusy] = useState<'open' | 'reveal' | 'copy' | null>(null)
+  const [busy, setBusy] = useState<'open' | 'copy' | null>(null)
   const [imageMenu, setImageMenu] = useState<{ x: number; y: number } | null>(null)
   /** The picture's scale; `null` fits it to the pane. */
   const [zoom, setZoom] = useState<number | null>(null)
@@ -189,15 +243,6 @@ function WorkspaceFileViewer({ path, format, active }: WorkspaceFileViewerPanePr
     }
   }
 
-  const handleRevealInFinder = async () => {
-    try {
-      setBusy('reveal')
-      await revealWorkspaceFolder(folderPath || path)
-    } finally {
-      setBusy(null)
-    }
-  }
-
   /** Zooms from the scale on screen, so the first step out of "fit" does not jump. */
   const stepZoom = (factor: number) => {
     const image = imageRef.current
@@ -224,25 +269,7 @@ function WorkspaceFileViewer({ path, format, active }: WorkspaceFileViewerPanePr
               copying={busy === 'copy'}
             />
           ) : null}
-          <KitImportButtons path={path} />
-          <button
-            type="button"
-            className="workspace-file-viewer__action"
-            onClick={handleOpenExternal}
-            disabled={busy === 'open'}
-          >
-            <ExternalLink className="size-3.5" aria-hidden="true" />
-            <span>{t('fileViewer.openInSystem')}</span>
-          </button>
-          <button
-            type="button"
-            className="workspace-file-viewer__action"
-            onClick={handleRevealInFinder}
-            disabled={busy === 'reveal'}
-          >
-            <FolderOpen className="size-3.5" aria-hidden="true" />
-            <span>{t('fileViewer.showInFinder')}</span>
-          </button>
+          {source ? null : <WorkspaceFileActions path={path} opening={busy === 'open'} onOpen={handleOpenExternal} />}
         </div>
       </div>
       <div className="workspace-file-viewer__body">
@@ -310,15 +337,17 @@ function WorkspaceFileViewer({ path, format, active }: WorkspaceFileViewerPanePr
                 {t('fileViewer.previewTip')}
               </p>
               <p className="workspace-file-viewer__placeholder-path">{path}</p>
-              <button
-                type="button"
-                className="workspace-file-viewer__primary"
-                onClick={handleOpenExternal}
-                disabled={busy === 'open'}
-              >
-                <ExternalLink className="size-3.5" aria-hidden="true" />
-                <span>{t('fileViewer.openInSystem')}</span>
-              </button>
+              {source ? null : (
+                <button
+                  type="button"
+                  className="workspace-file-viewer__primary"
+                  onClick={handleOpenExternal}
+                  disabled={busy === 'open'}
+                >
+                  <ExternalLink className="size-3.5" aria-hidden="true" />
+                  <span>{t('fileViewer.openInSystem')}</span>
+                </button>
+              )}
             </div>
           </div>
         )}

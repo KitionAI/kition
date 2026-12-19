@@ -190,7 +190,6 @@
     "browserDevModeSwitchDirectory": "Estás en modo de desarrollo del navegador y no puedes cambiar de directorio nativo."
   },
   "feedback": {
-    "openedCopy": "Se abrió una copia de «{{name}}» en el espacio de trabajo. Los cambios se guardan en la copia.",
     "refreshed": "Espacio de trabajo actualizado",
     "documentCreated": "Documento creado",
     "folderCreated": "Carpeta creada",

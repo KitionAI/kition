@@ -4,7 +4,12 @@
 import type { KitCheckpoint } from '@kition/sdk/protocol'
 import type { AgentLocalSource } from '@/types/agentLocalSource'
 
-export type DesktopFileOpen = { path: string; imported: boolean } | { name: string; error: string }
+/**
+ * One file Finder or Explorer asked Kition to open: a workspace file by its path, a file outside the
+ * workspace by the token its tab reads and saves it through (`external`; the page never sees its path),
+ * or one that cannot open.
+ */
+export type DesktopFileOpen = { path: string } | { external: string; name: string } | { name: string; error: string }
 
 type KitionDesktopBridge = {
   shell?: string
@@ -90,6 +95,12 @@ type KitionDesktopBridge = {
   /** OS Open With requests stay in the shell until the active workspace can open tabs. */
   ListenForFileOpens?: (wake: () => void) => Promise<() => void>
   TakeOpenFiles?: (expectedRoot: string) => Promise<DesktopFileOpen[]>
+  /** The bytes of a file outside the workspace that Open With opened (its token), as they are on disk now. */
+  ReadExternalFile?: (token: string) => Promise<ArrayBuffer>
+  /** Saves that file in its place. */
+  WriteExternalFile?: (token: string, bytes: Uint8Array) => Promise<boolean>
+  /** Its tab closed: the token reads and saves nothing any more. */
+  ForgetExternalFile?: (token: string) => Promise<void>
   OpenWorkspaceFile?: (request: WorkspaceDocumentPathRequest) => Promise<string>
   ImportWorkspaceFile?: (request: WorkspaceFileImportRequest) => Promise<WorkspaceFileImportResponse>
   ChooseFilesToImport?: () => Promise<WorkspaceFileChooseResponse>

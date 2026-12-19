@@ -593,9 +593,13 @@ on uninstall. Neither changes an existing default. Only a kit that declares an O
 can open it. A shared label in the file tree does not imply support for an older file format.
 
 The shell queues file URLs from Finder and paths from Explorer until the workspace is ready.
-A file in the active workspace opens in place. For an external file the normal import rules
-apply, including the 50 MiB limit and an unused name in the workspace root. Kition opens the
-copy and tells the person that edits stay there. The editor receives only a workspace path.
+A file in the active workspace opens in place. A file outside it opens where it is, in a tab of
+its own, as any editor opens a file it is given: nothing is copied into the workspace, whatever
+the file's size. The page gets a token for the file, never its path; the tab reads the file
+through it once and saves back to the same file, and the token ends when the tab closes. Such a
+tab is a look at one file: it is not in the tree, and it has no history, document store or agent.
+Closing it asks first only when its editor has edits it has not saved. A format no kit of the build
+opens shows in the read-only Viewer. A second request for the same file shows its open tab.
 
 ### Kition Desktop host actions
 

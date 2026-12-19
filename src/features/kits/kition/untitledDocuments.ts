@@ -1,12 +1,12 @@
 import { inferWorkspaceItemFormat, kitForWorkspaceFormat } from '@/services/workspaceFormats'
-import type { WorkspaceDocumentFormat } from '@/services/desktop'
+import { getDesktopBridge, type WorkspaceDocumentFormat } from '@/services/desktop'
 
 /**
  * A document a kit made and asked Kition to open (KitFiles 1.2 FA19, `files/openDocument` with
  * bytes): it lives only in this window's memory, in a tab of its own, until the person saves it.
  * Its first save asks where, as Save As does; then the tab becomes the saved file's tab.
  */
-export type UntitledKitDocument = { id: string; name: string; format: WorkspaceDocumentFormat; bytes: ArrayBuffer }
+export type UntitledKitDocument = { id: string; name: string; format: WorkspaceDocumentFormat; bytes: ArrayBuffer; external?: string }
 
 /** Asks the workspace to show an untitled document in a new tab: `detail` is the document's `{ id, name, format }`. */
 export const UNTITLED_OPEN_EVENT = 'kition:workspace:open-untitled'
@@ -14,14 +14,16 @@ export const UNTITLED_OPEN_EVENT = 'kition:workspace:open-untitled'
 export const UNTITLED_SAVED_EVENT = 'kition:workspace:untitled-saved'
 
 const documents = new Map<string, UntitledKitDocument>()
+type UntitledEditor = { save: () => Promise<boolean>; dirty: () => boolean }
 /** How each open untitled document's editor saves it, as the person asked before closing its tab. */
-const savers = new Map<string, () => Promise<boolean>>()
+const savers = new Map<string, UntitledEditor>()
 
-/** The editor of untitled document `id` saves it with `save`; answers its withdrawal. */
-export function registerUntitledSave(id: string, save: () => Promise<boolean>) {
-  savers.set(id, save)
+/** The editor of untitled document `id` saves it with `save` and has edits not saved when `dirty`; answers its withdrawal. */
+export function registerUntitledSave(id: string, save: () => Promise<boolean>, dirty: () => boolean = () => true) {
+  const editor = { save, dirty }
+  savers.set(id, editor)
   return () => {
-    if (savers.get(id) === save) savers.delete(id)
+    if (savers.get(id) === editor) savers.delete(id)
   }
 }
 
@@ -30,7 +32,16 @@ export function registerUntitledSave(id: string, save: () => Promise<boolean>) {
  * Its first save asks where; `false` when the person chose no place or no editor of it is open.
  */
 export async function saveUntitledDocument(id: string) {
-  return (await savers.get(id)?.().catch(() => false)) === true
+  return (await savers.get(id)?.save().catch(() => false)) === true
+}
+
+/**
+ * Whether closing the tab of `id` would lose something: a document a kit made always (it was never
+ * saved), a file opened from outside the workspace only with edits its editor has not saved.
+ */
+export function untitledHasEdits(id: string) {
+  if (!documents.get(id)?.external) return true
+  return savers.get(id)?.dirty() ?? false
 }
 
 /** The kit-made document `id` while its tab is open, else `null`. */
@@ -54,10 +65,30 @@ export function openUntitledDocument({ bytes, name }: { bytes: Uint8Array; name:
   return true
 }
 
-/** Its tab closed: the document is gone. */
+/**
+ * Opens a file from outside the workspace where it is (Open With in Finder or Explorer), in a tab
+ * of its own: `token` reads and saves it, `bytes` are the file as it was read. Nothing is copied
+ * into the workspace, and the tab has no history, document store or agent. A file no kit of this
+ * build opens shows in the read-only Viewer. A file whose tab is open already shows that tab.
+ */
+export function openExternalDocument({ token, name, bytes }: { token: string; name: string; bytes: ArrayBuffer }) {
+  const id = `external-${token}`
+  if (!documents.has(id)) documents.set(id, { id, name, format: inferWorkspaceItemFormat(name), bytes, external: token })
+  window.dispatchEvent(new CustomEvent(UNTITLED_OPEN_EVENT, { detail: { id, name, format: documents.get(id)!.format } }))
+}
+
+/** Saves the file from outside the workspace that `document` opened, in its place. */
+export async function saveExternalDocument(document: UntitledKitDocument, bytes: Uint8Array) {
+  const write = getDesktopBridge()?.WriteExternalFile
+  if (!document.external || !write || !(await write(document.external, bytes))) throw new Error(`${document.name} could not be saved`)
+}
+
+/** Its tab closed: the document is gone (a file from outside the workspace is no longer reachable). */
 export function forgetUntitledDocument(id: string) {
+  const external = documents.get(id)?.external
   documents.delete(id)
   savers.delete(id)
+  if (external) void getDesktopBridge()?.ForgetExternalFile?.(external).catch(() => {})
 }
 
 /** The person saved the untitled document `id` as the workspace file `path`: it now opens from there. */

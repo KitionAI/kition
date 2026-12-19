@@ -749,7 +749,11 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
         if (command === 'plugin:event|unlisten') return null
         if (command.startsWith('plugin:window|')) return null
         const invokeHost = (window as unknown as { __kitionDesktopInvoke: (command: string, args: unknown) => Promise<unknown> }).__kitionDesktopInvoke
-        return invokeHost(command, args)
+        const answer = await invokeHost(command, args)
+        // A raw response (Tauri's `ipc::Response`, an ArrayBuffer) crosses the binding as base64.
+        const raw = answer && typeof answer === 'object' ? (answer as { rawResponseBase64?: unknown }).rawResponseBase64 : undefined
+        if (typeof raw === 'string') return Uint8Array.from(atob(raw), (char) => char.charCodeAt(0)).buffer
+        return answer
       },
     }
     target.__kitionDesktopEmit = (event: string, payload: unknown) => {

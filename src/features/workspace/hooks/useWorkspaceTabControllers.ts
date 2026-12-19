@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 
 import { useTranslation } from 'react-i18next'
-import { forgetUntitledDocument, openWithUnsavedEdits, runBeforeClose, saveOpenEditor, saveUntitledDocument, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } from '@/features/kits/public'
+import { forgetUntitledDocument, openWithUnsavedEdits, runBeforeClose, saveOpenEditor, saveUntitledDocument, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT, untitledHasEdits } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import type { UnsavedCloseChoice, UnsavedCloseScope } from '@/features/workspace/components/UnsavedCloseDialog'
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
@@ -54,8 +54,9 @@ export function useWorkspaceTabControllers({
       if (!(await runBeforeClose(closing.path, failed))) return
     }
     // A document a kit made was never saved: closing its tab loses it, unless it is saved first
-    // (which asks where, and then opens the saved file in a tab of its own).
-    if (closing.type === 'untitled') {
+    // (which asks where, and then opens the saved file in a tab of its own). A file opened from
+    // outside the workspace asks only when its editor has edits it has not saved.
+    if (closing.type === 'untitled' && untitledHasEdits(closing.untitledId)) {
       const choice = await askUnsavedClose({ kind: 'tab', names: [closing.title] })
       if (choice === 'cancel') return
       if (choice === 'save' && !(await saveUntitledDocument(closing.untitledId))) return

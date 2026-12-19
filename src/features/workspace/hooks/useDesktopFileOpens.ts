@@ -1,29 +1,35 @@
 import { useEffect, useEffectEvent } from 'react'
 import { useTranslation } from 'react-i18next'
+import { openExternalDocument } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import { getDesktopBridge, type DesktopFileOpen } from '@/services/desktop'
 
-/** Wait for the initial document selection, then use the same tab flow as a file in the tree. */
-export function useDesktopFileOpens(
-  root: string,
-  openDocument: (path: string) => Promise<void>,
-  refresh: (path: string | undefined, options: { silent: boolean; treeOnly: boolean }) => Promise<boolean>,
-) {
+/**
+ * Wait for the initial document selection, then use the same tab flow as a file in the tree. A file
+ * outside the workspace opens where it is, in a tab of its own: nothing is copied into the workspace.
+ */
+export function useDesktopFileOpens(root: string, openDocument: (path: string) => Promise<void>) {
   const { t } = useTranslation('workspace')
   const show = useEffectEvent(async (files: DesktopFileOpen[]) => {
-    let imported = false
+    const bridge = getDesktopBridge()
     for (const file of files) {
       if ('error' in file) {
         notify.error(t('kitEditor.openFailedTitle', { name: file.name }), { description: file.error })
         continue
       }
-      await openDocument(file.path)
-      if (file.imported) {
-        imported = true
-        notify.info(t('feedback.openedCopy', { name: file.path }))
+      if ('path' in file) {
+        await openDocument(file.path)
+        continue
+      }
+      try {
+        const read = bridge?.ReadExternalFile
+        if (!read) throw new Error('this build cannot read files outside the workspace')
+        openExternalDocument({ token: file.external, name: file.name, bytes: await read(file.external) })
+      } catch (error) {
+        void bridge?.ForgetExternalFile?.(file.external).catch(() => {})
+        notify.error(t('kitEditor.openFailedTitle', { name: file.name }), { description: error instanceof Error ? error.message : String(error) })
       }
     }
-    if (imported) await refresh(undefined, { silent: true, treeOnly: true })
   })
 
   useEffect(() => {

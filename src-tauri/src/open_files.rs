@@ -1,21 +1,25 @@
 //! Files handed to Kition by Finder or Explorer. Only the native shell sees the source paths.
 //! Keep them until a workspace is ready, even if no window or event listener exists yet.
+//!
+//! A file in the workspace opens in its place. A file anywhere else opens where it is too, in a
+//! tab of its own (as an editor opens any file it is given): nothing is copied into the workspace.
+//! The page gets a token for it, never its path; it reads the file and saves it back through that
+//! token until its tab closes. Such a tab has no place in the workspace's tree, history, document
+//! store or agent: it is a look at a file, and its saves go to that file.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
 use serde::Serialize;
-use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::desktop::{Desktop, MAIN_WINDOW, blocking};
 use crate::kit_files::workspace_relative;
-use crate::request::Request;
-use crate::workspace::safety::invalid;
+use crate::workspace::safety::{invalid, write_atomically};
 use crate::workspace::{files, formats};
 
 #[derive(Default)]
@@ -75,8 +79,83 @@ pub fn receive(app: &AppHandle, paths: impl IntoIterator<Item = PathBuf>) {
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum OpenResult {
-    Opened { path: String, imported: bool },
-    Failed { name: String, error: String },
+    /// A workspace file, by its workspace path.
+    Opened {
+        path: String,
+    },
+    /// A file outside the workspace, by the token its tab reads and saves it through.
+    External {
+        external: String,
+        name: String,
+    },
+    Failed {
+        name: String,
+        error: String,
+    },
+}
+
+/// The files outside the workspace whose tabs are open, by token.
+fn external_files() -> &'static Mutex<HashMap<String, PathBuf>> {
+    static FILES: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
+    FILES.get_or_init(Mutex::default)
+}
+
+/// The token of the external file `path`: the one it has while its tab is open, so a second
+/// request shows that tab again.
+fn external_token(path: PathBuf) -> String {
+    let mut files = external_files()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if let Some((token, _)) = files.iter().find(|(_, known)| **known == path) {
+        return token.clone();
+    }
+    let token = uuid::Uuid::new_v4().to_string();
+    files.insert(token.clone(), path);
+    token
+}
+
+fn external_path(token: &str) -> Result<PathBuf, String> {
+    external_files()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(token)
+        .cloned()
+        .ok_or_else(|| "this file is not open any more".to_owned())
+}
+
+/// The bytes of the external file `token`, as they are on disk now.
+#[tauri::command]
+pub async fn read_external_file(token: String) -> Result<tauri::ipc::Response, String> {
+    let path = external_path(&token)?;
+    let bytes = blocking(move || fs::read(&path)).await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Saves the external file the header `kition-external-file` names in its place: the raw body is
+/// the whole file.
+#[tauri::command]
+pub async fn write_external_file(request: tauri::ipc::Request<'_>) -> Result<bool, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("write_external_file takes the file as raw bytes".into());
+    };
+    let token = request
+        .headers()
+        .get("kition-external-file")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let path = external_path(token)?;
+    let bytes = bytes.clone();
+    blocking(move || write_atomically(&path, &bytes)).await?;
+    Ok(true)
+}
+
+/// Its tab closed: the page can no longer read or save the file.
+#[tauri::command]
+pub fn forget_external_file(token: String) {
+    external_files()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(&token);
 }
 
 fn open_file(root: &Path, source: &Path, name: &str) -> io::Result<OpenResult> {
@@ -87,7 +166,7 @@ fn open_file(root: &Path, source: &Path, name: &str) -> io::Result<OpenResult> {
         return Err(invalid("expected a regular file"));
     }
     // Also recognize a workspace reached through a different spelling of its root (e.g. /tmp
-    // on macOS). A hidden or unsafe workspace path must never fall through to an import.
+    // on macOS). A hidden or unsafe workspace path must never fall through to an outside file.
     let real_root = fs::canonicalize(root)?;
     let real_source = fs::canonicalize(source)?;
     let inside = if source.starts_with(root) {
@@ -106,15 +185,11 @@ fn open_file(root: &Path, source: &Path, name: &str) -> io::Result<OpenResult> {
         }
         return Ok(OpenResult::Opened {
             path: resolved.relative,
-            imported: false,
         });
     }
-
-    let request = Request::new(Some(json!({ "source_path": source, "filename": name })));
-    let path = files::import_file_path(root, &request)?;
-    Ok(OpenResult::Opened {
-        path,
-        imported: true,
+    Ok(OpenResult::External {
+        external: external_token(real_source),
+        name: name.to_owned(),
     })
 }
 
@@ -193,19 +268,17 @@ mod tests {
     }
 
     #[test]
-    fn opens_in_place_and_imports_a_copy_without_overwriting_or_exposing_hidden_paths()
-    -> io::Result<()> {
+    fn opens_workspace_files_in_place_and_outside_files_where_they_are() -> io::Result<()> {
         let folder = tempfile::tempdir()?;
         let root = folder.path().join("workspace");
         fs::create_dir_all(root.join("sub"))?;
         fs::create_dir_all(root.join(".kition"))?;
         let existing = root.join("sub/Plan.DOCX");
         let hidden = root.join(".kition/data.txt");
-        let outside = folder.path().join("Plan.xlsx");
+        let outside = folder.path().join("Room.kscene");
         fs::write(&existing, b"inside")?;
         fs::write(&hidden, b"private")?;
         fs::write(&outside, b"outside")?;
-        fs::write(root.join("Plan.xlsx"), b"keep")?;
         let results = open_batch(
             &root,
             vec![
@@ -217,21 +290,32 @@ mod tests {
                 root.join("tool.exe"),
             ],
         );
-        assert!(
-            matches!(&results[0], OpenResult::Opened { path, imported: false } if path == "sub/Plan.DOCX")
-        );
+        assert!(matches!(&results[0], OpenResult::Opened { path } if path == "sub/Plan.DOCX"));
         assert!(matches!(&results[1], OpenResult::Failed { .. }));
         assert!(matches!(&results[2], OpenResult::Failed { .. }));
-        assert!(
-            matches!(&results[3], OpenResult::Opened { path, imported: true } if path == "Plan 2.xlsx")
-        );
+        let OpenResult::External { external, name } = &results[3] else {
+            panic!(
+                "expected the outside file to open where it is: {:?}",
+                results[3]
+            );
+        };
+        assert_eq!(name, "Room.kscene");
         assert!(matches!(&results[4], OpenResult::Failed { .. }));
         assert_eq!(results.len(), 5);
-        assert_eq!(fs::read(root.join("Plan.xlsx"))?, b"keep");
-        assert_eq!(fs::read(root.join("Plan 2.xlsx"))?, b"outside");
+        // Nothing is copied into the workspace; the token reads and saves the file in its place.
+        assert!(!root.join("Room.kscene").exists());
+        assert_eq!(
+            fs::read(external_path(external).map_err(invalid)?)?,
+            b"outside"
+        );
+        // Opened again while its tab is open: the same token, so the same tab.
+        let again = open_batch(&root, vec![outside.clone()]);
+        assert!(
+            matches!(&again[0], OpenResult::External { external: token, .. } if token == external)
+        );
+        forget_external_file(external.clone());
+        assert!(external_path(external).is_err());
         assert_eq!(fs::read(outside)?, b"outside");
-        assert!(!root.join("Plan.DOCX").exists());
-        assert!(!root.join("data.txt").exists());
         Ok(())
     }
 }

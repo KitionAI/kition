@@ -4,7 +4,8 @@ feature: kition.platform.open-with
 intent: >-
   Finder and Explorer offer Kition for files the shipped editors and viewer open, without taking
   over file defaults. Requests at launch and while running reach file tabs after workspace startup.
-  Workspace files open in place and external files open as distinct, disclosed workspace copies.
+  Workspace files open in place; external files open where they are, in a tab of their own that
+  saves back to the same file, and nothing is copied into the workspace.
 layer: gate
 dimension: platform
 source:

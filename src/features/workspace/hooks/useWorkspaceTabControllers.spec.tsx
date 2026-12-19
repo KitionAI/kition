@@ -18,6 +18,8 @@ vi.mock('@/features/kits/public', () => ({
     return kits.saved
   },
   forgetUntitledDocument: (id: string) => kits.forgotten.push(id),
+  // A document a kit made always has something to lose; a file from outside the workspace only with unsaved edits.
+  untitledHasEdits: (id: string) => !id.startsWith('external-') || kits.unsaved.has(id),
   runBeforeClose: async (path: string) => {
     kits.beforeClose.push(path)
     return kits.hookRuns
@@ -130,6 +132,22 @@ describe('useWorkspaceTabControllers', () => {
     await act(async () => api!.handleCloseWorkspaceTabById(UNTITLED.id))
     expect(closeWorkspaceTab).toHaveBeenCalledWith(UNTITLED.id)
     expect(kits.forgotten).toEqual(['u1'])
+  })
+
+  it('closes the tab of a file from outside the workspace without asking when it has no unsaved edits', async () => {
+    const outside: WorkspaceTab = { id: 'untitled:external-t1', type: 'untitled', title: 'Room', untitledId: 'external-t1', name: 'Room.kscene', format: 'scene' }
+    const clean = await mount([outside])
+    await act(async () => api!.handleCloseWorkspaceTabById(outside.id))
+    expect(clean.askUnsavedClose).not.toHaveBeenCalled()
+    expect(clean.closeWorkspaceTab).toHaveBeenCalledWith(outside.id)
+    expect(kits.forgotten).toEqual(['external-t1'])
+    await act(async () => root?.unmount())
+    kits.unsaved.add('external-t1')
+    const edited = await mount([outside], 'save')
+    await act(async () => api!.handleCloseWorkspaceTabById(outside.id))
+    expect(edited.askUnsavedClose).toHaveBeenCalledWith({ kind: 'tab', names: ['Room'] })
+    expect(kits.saves).toEqual(['untitled:external-t1'])
+    expect(edited.closeWorkspaceTab).toHaveBeenCalledWith(outside.id)
   })
 
   it('closes a kit tab without unsaved edits without asking', async () => {

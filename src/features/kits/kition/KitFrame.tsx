@@ -29,7 +29,7 @@ import { registerKitTestFrame } from './kitTestBridge'
 import { kitionTheme, watchKitionTheme } from './kitionTheme'
 import { openingView, useKitReveal } from './kitViews'
 import { chosenPlaceToken, pickWorkspaceFile, writeChosenPlace } from './pickWorkspaceFile'
-import { registerUntitledSave, untitledDocument, untitledDocumentSaved, type UntitledKitDocument } from './untitledDocuments'
+import { registerUntitledSave, saveExternalDocument, untitledDocument, untitledDocumentSaved, type UntitledKitDocument } from './untitledDocuments'
 import { openConfirmedUrl, useOpenUrlConfirmation } from './KitOpenUrlDialog'
 import { openFailureKind, openFailureLimit, saveFailureText } from './kitFailures'
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
@@ -293,6 +293,12 @@ function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved }:
       await destination.write(params.bytes)
       return { path: destination.path, version: (await KITION_KIT_HOST.stamp(destination.path)) ?? '' }
     }
+    // A file opened from outside the workspace saves in its place.
+    if (made?.external && params.mode === 'save' && !readOnly) {
+      documentPath(params.path, path)
+      await saveExternalDocument(made, new Uint8Array(params.bytes))
+      return { path, version: '' }
+    }
     if (!made || params.mode !== 'save') {
       const written = await writeForKit(path, readOnly, params)
       if (params.mode === 'export') exports.add(written.path)
@@ -401,7 +407,8 @@ function linkHandlers(latest: { current: { onOpenLink?: (params: KitOpenParams) 
 /**
  * `untitled` opens a document a kit made (`files/openDocument`, KitFiles 1.2 FA19) instead of a
  * workspace file: `path` is then its name. It opens from memory, and its first save asks where
- * (`saveUntitled`); until then it is no editor of a file (no agent, history, or bridge).
+ * (`saveUntitled`); until then it is no editor of a file (no agent, history, or bridge). A file
+ * Open With opened from outside the workspace opens the same way, and saves in its own place.
  *
  * `fileActions` are the workspace's flows for the document (New, Rename, Move, Show in Finder,
  * Delete), which the kit's File menu offers as host services; never for a preview or an untitled
@@ -539,7 +546,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
         saveAsMenu.current = () => saveAs.menu(editor)
         if (detached) {
           const opened = mounted
-          if (made) withdraw = registerUntitledSave(made.id, async () => (await opened.save()).saved)
+          if (made) withdraw = registerUntitledSave(made.id, async () => (await opened.save()).saved, () => state.dirty)
           setConnection(mounted)
           return
         }

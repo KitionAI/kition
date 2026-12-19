@@ -190,7 +190,6 @@
     "browserDevModeSwitchDirectory": "你正在浏览器开发模式下运行，无法切换原生目录。"
   },
   "feedback": {
-    "openedCopy": "已在工作区打开副本“{{name}}”。编辑只会保存到副本。",
     "refreshed": "已刷新工作区",
     "documentCreated": "文档已创建",
     "folderCreated": "文件夹已创建",

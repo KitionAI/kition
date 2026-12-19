@@ -12,8 +12,8 @@ import { cn } from '@/lib/cn'
 const WorkspaceMediaPanel = lazy(() =>
   import('@/features/workspace/components/WorkspaceMediaPanel').then((module) => ({ default: module.WorkspaceMediaPanel })),
 )
-const UntitledKitPane = lazy(() =>
-  import('@/features/workspace/components/kits/KitFilePane').then((module) => ({ default: module.UntitledKitPane })),
+const UntitledPane = lazy(() =>
+  import('@/features/workspace/components/WorkspaceFileViewerPane').then((module) => ({ default: module.UntitledPane })),
 )
 const WorkspaceFileViewerPane = lazy(() =>
   import('@/features/workspace/components/WorkspaceFileViewerPane').then((module) => ({ default: module.WorkspaceFileViewerPane })),
@@ -129,7 +129,7 @@ export function WorkspaceEditorContent({
         .map((tab) => (
           <div key={tab.id} className={cn('document-editor-view', activeWorkspaceTabId === tab.id && 'is-active')} data-testid="untitled-document-view">
             <EditorPaneBoundary paneId="untitled">
-              <UntitledKitPane untitledId={tab.untitledId} name={tab.name} format={tab.format} active={activeWorkspaceTabId === tab.id} />
+              <UntitledPane untitledId={tab.untitledId} name={tab.name} format={tab.format} active={activeWorkspaceTabId === tab.id} />
             </EditorPaneBoundary>
           </div>
         ))}
