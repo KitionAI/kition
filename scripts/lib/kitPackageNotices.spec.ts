@@ -49,17 +49,17 @@ describe('bundledPackageDir', () => {
     const plugin = recordBundledPackages(dirs)
     plugin.generateBundle({}, {
       'index.js': { modules: { '/w/src/main.tsx': {}, '/w/node_modules/react/index.js': {} } },
-      'worker.js': { modules: { '/w/node_modules/loro-crdt/web/index.js': {} } },
+      'worker.js': { modules: { '/w/node_modules/pako/index.js': {} } },
       'style.css': { source: '' },
     })
-    expect([...dirs].sort()).toEqual(['/w/node_modules/loro-crdt', '/w/node_modules/react'])
+    expect([...dirs].sort()).toEqual(['/w/node_modules/pako', '/w/node_modules/react'])
   })
 })
 
 describe('renderKitPackageNotices', () => {
   it('groups the licence and notice files of bundled packages and linked crates', async () => {
     const icons = await npmPackage('@kition/tessera', '0.1.0', 'Apache-2.0', { LICENSE: 'Apache terms', 'LICENSE-lucide': 'ISC terms (Lucide)', NOTICE: 'Lucide notice' })
-    const editor = await npmPackage('@kition/sdk', '0.1.0', 'Apache-2.0', { 'dist/LICENSE': 'Apache terms', 'dist/THIRD_PARTY_NOTICES': 'Loro MIT terms' })
+    const editor = await npmPackage('@kition/sdk', '0.1.0', 'Apache-2.0', { 'dist/LICENSE': 'Apache terms', 'dist/THIRD_PARTY_NOTICES': 'Bundled MIT terms' })
     const react = await npmPackage('react', '19.0.0', 'MIT', { LICENSE: 'Copyright (c) Meta\r\nMIT terms' })
     const packages = readBundledPackages([react, icons, editor, react])
     const text = renderKitPackageNotices({
@@ -73,7 +73,7 @@ describe('renderKitPackageNotices', () => {
     expect(text).toContain('@kition/sdk 0.1.0\nLicense: Apache-2.0\nLicense text: N1, N2')
     expect(text).toContain('@kition/tessera 0.1.0\nLicense: Apache-2.0\nLicense text: N1, N3, N4')
     expect(text).toContain('License text N1\nPackages: @kition/sdk 0.1.0; @kition/tessera 0.1.0')
-    for (const part of ['ISC terms (Lucide)', 'Lucide notice', 'Loro MIT terms', 'Copyright (c) Meta\nMIT terms', 'Alpha MIT terms', 'Alpha notice']) {
+    for (const part of ['ISC terms (Lucide)', 'Lucide notice', 'Bundled MIT terms', 'Copyright (c) Meta\nMIT terms', 'Alpha MIT terms', 'Alpha notice']) {
       expect(text).toContain(part)
     }
     expect(text).toContain('1 third-party crates are compiled into its WebAssembly engine (wasm32-unknown-unknown).')

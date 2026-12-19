@@ -2,10 +2,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::result_large_err)]
 //! An undo step whose changes come to nothing (Enter then Backspace in one typing group, a value
 //! written and written back) changes nothing when undone, so undo and redo pass over it: the same
-//! undo takes back the step before it, as Loro's undo did with its own steps before the KDM state
-//! kept its steps itself (case regressions/issue-kdm-undo-step-that-changed-nothing). Before, the
-//! KDM state undid such a group as a step of its own: an Undo that changed nothing, and the
-//! person's typing before it stayed.
+//! undo takes back the step before it (case regressions/issue-kdm-undo-step-that-changed-nothing).
+//! Before, the KDM state undid such a group as a step of its own: an Undo that changed nothing,
+//! and the person's typing before it stayed.
 
 use kition_kdm::{ActorId, DocId, KdmState, ObjectId, Origin};
 use serde_json::json;

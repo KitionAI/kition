@@ -569,7 +569,7 @@ build menu tabs).
   through the object model (`KitObjectModel 1.0`): `@kition/sdk/script` (the
   object model) and `@kition/sdk/extensions` (the extension host; its built
   worker runtime is `@kition/sdk/extensions/runtime`), which share the page's
-  one Loro and one KDM with `@kition/sdk/kdm` and `/sync`. The sandbox and
+  one KDM with `@kition/sdk/kdm` and `/sync`. The sandbox and
   panel pages (`@kition/sdk/extensions/sandbox.html` and `/panel.html`) are
   copied into `public/extensions/` (git-ignored) by `tooling/vite.config.ts`
   when the development server or a build starts, so the dev server, the

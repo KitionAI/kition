@@ -477,7 +477,6 @@ features:
       - kition.platform.open-source-notices/licenses-view
       - regressions/issue-kit-package-notices
       - regressions/issue-notices-license-texts
-      - regressions/issue-notices-loro-repository
     since: "2026-10-31"
   - id: kition.agent.tool-policy
     title: The agent's shell runs read-only commands without asking only inside the workspace, and its URL tools (web_fetch, web_article_save, save_image_asset) reach only sites the person named without asking

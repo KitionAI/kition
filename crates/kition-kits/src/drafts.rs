@@ -27,8 +27,7 @@
 //!
 //! A file's KDM state is built afresh each time a kit opens the file, so a draft can only be
 //! merged onto the state it forked from: merging writes the draft as the file when the file is
-//! unchanged since the fork, which is the state a CRDT merge would give (A14) as nothing else
-//! changed. When the file changed since, the merge is refused as `stale` unless the person asks
+//! unchanged since the fork (A14), as nothing else changed. When the file changed since, the merge is refused as `stale` unless the person asks
 //! to overwrite the file's newer edits.
 
 use std::path::{Path, PathBuf};

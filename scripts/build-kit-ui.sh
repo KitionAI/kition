@@ -35,7 +35,7 @@ elif grep -Eq 'version: link:.*/kition-(sdk|tessera)/' "$web/node_modules/.pnpm/
 fi
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$kit_repo/target}"
 export KITION_DIR="${KITION_DIR:-$repo_root}"
-# C code in the engine's dependencies (psm's assembly, through loro) needs a C compiler that can
+# C code in the engine's dependencies (psm's assembly) needs a C compiler that can
 # target wasm32; Apple's clang cannot. Use Homebrew's LLVM when it is installed and none is set.
 llvm="${HOMEBREW_PREFIX:-/opt/homebrew}/opt/llvm/bin"
 if [[ -z "${CC_wasm32_unknown_unknown:-}" && -x "$llvm/clang" ]]; then

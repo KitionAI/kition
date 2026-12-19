@@ -357,7 +357,7 @@ jobs:
         if: steps.engine-cache.outputs.cache-hit != 'true'
         run: curl -fsSL https://github.com/rustwasm/wasm-pack/releases/download/${WASM_PACK_VERSION}/wasm-pack-${WASM_PACK_VERSION}-x86_64-unknown-linux-musl.tar.gz | tar -xz --strip-components=1 -C "$HOME/.cargo/bin" "wasm-pack-${WASM_PACK_VERSION}-x86_64-unknown-linux-musl/wasm-pack"
 
-      # C code in the engines' dependencies (psm's assembly, through loro) is compiled for wasm32
+      # C code in the engines' dependencies (psm's assembly) is compiled for wasm32
       # with the runner's LLVM.
       - name: Use LLVM for wasm32 C code
         if: steps.engine-cache.outputs.cache-hit != 'true'
