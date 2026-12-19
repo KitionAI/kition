@@ -20,14 +20,17 @@ import { execFileSync } from 'node:child_process'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk at the document-data review fixes (a comments-only `host/kdmStateRead` answer, omit =
+// kition-sdk at the second document-data review fixes (headless saves keep a comments part they
+// could not bring in and report what they could not keep, the document store reads a comments part
+// without its state, a save into a folder with no manifest sets existing data aside), on the
+// document-data review fixes (a comments-only `host/kdmStateRead` answer, omit =
 // keep and null = delete for the comments part, commentsHome from the manifest's collaboration,
 // the document store's set-aside, recognition, the headless comments part, the embed conflict
 // merge, Caller::serving), on the follow-ups (a comment whose author is only a name is the
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = '71db6d98e46fd68e0bcb41bf5f6037728df57f67'
+const revision = 'e6678b27193700216ef3fad0f4d522bb67cf9091'
 // Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
 // Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.

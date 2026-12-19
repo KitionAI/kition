@@ -23,7 +23,12 @@
         "conflict": { "type": "boolean", "description": "The file changed under unsaved edits: the next save fails file_conflict; reload or save elsewhere." },
         "version": { "type": "integer", "minimum": 0, "description": "Counts the kit's changes, so a view knows when to refresh." },
         "summary": { "type": "string" },
-        "details": { "type": "object", "description": "The kit's structured state (`view.describe`)." }
+        "details": { "type": "object", "description": "The kit's structured state (`view.describe`)." },
+        "warnings": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Only in a save's answer, when something was not kept: the document's comments not kept beside its file in the workspace's document data (for a reason other than Kition Desktop holding the store)."
+        }
       }
     },
     "kit": {

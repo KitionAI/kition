@@ -5,8 +5,10 @@
 //!
 //! Each write records in the entry's manifest (`meta.json`, field `file`) the SHA-256 and size of
 //! the workspace file the entry is bound to (the meta's `path`), as of that write
-//! ([`bound_file`]). The file is hashed only when its path or stamp (`fileStamp`) changed since the
-//! previous write; a write that keeps both keeps the recorded hash.
+//! ([`bound_file`]). A write that keeps the previous write's path and stamp (`fileStamp`) keeps the
+//! recorded hash only while the file still has that stamp ([`file_stamp`]); otherwise (another
+//! path, another stamp, no stamp, or the file changed since, as when a headless save rewrites only
+//! the comments over an editor's KDM state) the file is hashed again.
 //!
 //! When a workspace path has no index entry ([`recognize`]), before the host gives the file a new
 //! id: the entries no existing file holds (every index path naming them is gone) whose recorded
@@ -22,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -40,6 +43,14 @@ pub struct BoundFile {
     pub sha256: String,
     pub size: u64,
     pub written: u64,
+}
+
+/// A workspace file's version stamp: its size and modification time to the nanosecond, as
+/// `kition serve` gives it (the file's `ETag`) and its editors record it as a KDM state's
+/// `fileStamp`.
+pub fn file_stamp(metadata: &fs::Metadata) -> String {
+    let modified = metadata.modified().ok().and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()).map_or(0, |since| since.as_nanos());
+    format!("\"{:x}-{modified:x}\"", metadata.len())
 }
 
 /// The hash and size of the file at `path`, read in chunks.
@@ -69,22 +80,25 @@ pub(crate) fn workspace_file(root: &Path, path: &str) -> Option<PathBuf> {
 }
 
 /// What a write records about the file `meta` names (`meta.path`): the hash of `previous`, the
-/// entry's last write, when that named the same path and file stamp, otherwise the file's hash now.
-/// `None` when the meta names no file or it cannot be read (the write goes on without one; the
-/// document is then recognised by its path only).
+/// entry's last write, when that named the same path and the same, non-empty file stamp and the
+/// file still has that stamp; otherwise the file's hash now. `None` when the meta names no file or
+/// it cannot be read (the write goes on without one; the document is then recognised by its path
+/// only).
 pub(crate) fn bound_file(root: &Path, meta: &Value, previous: Option<&Stored>) -> Option<BoundFile> {
-    let text = |meta: &Value, key: &str| meta.get(key).and_then(Value::as_str).map(str::to_owned);
+    let text = |meta: &Value, key: &str| meta.get(key).and_then(Value::as_str).filter(|text| !text.is_empty()).map(str::to_owned);
     let path = text(meta, "path")?;
+    let absolute = workspace_file(root, &path)?;
     let written = now_ms();
     if let Some(previous) = previous
         && let Some(file) = &previous.file
         && text(&previous.meta, "path").as_deref() == Some(path.as_str())
-        && text(meta, "fileStamp").is_some()
-        && text(&previous.meta, "fileStamp") == text(meta, "fileStamp")
+        && let Some(stamp) = text(meta, "fileStamp")
+        && text(&previous.meta, "fileStamp").as_deref() == Some(stamp.as_str())
+        && fs::metadata(&absolute).is_ok_and(|metadata| file_stamp(&metadata) == stamp)
     {
         return Some(BoundFile { written, ..file.clone() });
     }
-    hash_file(&workspace_file(root, &path)?).ok().map(|(sha256, size)| BoundFile { sha256, size, written })
+    hash_file(&absolute).ok().map(|(sha256, size)| BoundFile { sha256, size, written })
 }
 
 /// The ids no existing file holds: every index path naming them is gone.

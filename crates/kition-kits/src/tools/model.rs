@@ -1068,6 +1068,9 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
                 answer["note"] = json!(super::UNSAVED_NOTE);
             }
             answer["document"] = json!({ "path": view.path, "summary": view.summary, "dirty": view.dirty, "canUndo": view.can_undo });
+            if !view.warnings.is_empty() {
+                answer["document"]["warnings"] = json!(view.warnings);
+            }
             if let Some(receipt) = receipt {
                 super::receipts::add(
                     kits,

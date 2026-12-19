@@ -306,14 +306,44 @@ fn records_the_bound_file_as_kition_desktop_does() {
     assert_eq!(file["sha256"], "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
     assert_eq!(file["size"], 5);
     assert!(file["written"].as_u64().is_some_and(|written| written > 0));
-    // The same stamp keeps the recorded hash; another stamp hashes the file again.
+    // The same stamp keeps the recorded hash only while the file has it: a file changed since the
+    // stamp (a headless save writing the comments over an editor's state) is hashed again.
     ok(fs::write(root.join("a.md"), b"changed"));
     let meta = json!({ "fileId": file_id, "kit": "kit.note", "path": "a.md", "fileStamp": "s1" });
     ok(store.write_entry(W, &file_id, save(&meta, b"state", "v", None)));
-    assert_eq!(recorded(&root, &file_id)["size"], 5);
-    let meta = json!({ "fileId": file_id, "kit": "kit.note", "path": "a.md", "fileStamp": "s2" });
-    ok(store.write_entry(W, &file_id, save(&meta, b"state", "v", None)));
     assert_eq!(recorded(&root, &file_id)["size"], 7);
+    let meta = json!({ "fileId": file_id, "kit": "kit.note", "path": "a.md", "fileStamp": "s2" });
+    ok(fs::write(root.join("a.md"), b"changed again"));
+    ok(store.write_entry(W, &file_id, save(&meta, b"state", "v", None)));
+    assert_eq!(recorded(&root, &file_id)["size"], 13);
+}
+
+/// A write whose stamp is the file's own keeps the recorded hash (the file is not read again); an
+/// empty stamp names no version, so every write with one hashes the file.
+#[test]
+fn the_recorded_hash_is_kept_while_the_file_keeps_its_stamp() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let path = root.join("a.md");
+    ok(fs::write(&path, b"hello"));
+    let modified = ok(ok(fs::metadata(&path)).modified());
+    let stamp = file_stamp(&ok(fs::metadata(&path)));
+    let file_id = document(&store, "a.md", b"hello", &stamp);
+    let hello = recorded(&root, &file_id)["sha256"].clone();
+    // Same size and modification time: the stamp is the same, the hash recorded is kept.
+    ok(fs::write(&path, b"hellx"));
+    ok(ok(fs::File::options().write(true).open(&path)).set_modified(modified));
+    assert_eq!(file_stamp(&ok(fs::metadata(&path))), stamp);
+    let meta = json!({ "fileId": file_id, "kit": "kit.note", "path": "a.md", "fileStamp": stamp });
+    ok(store.write_entry(W, &file_id, save(&meta, b"state", "v", None)));
+    assert_eq!(recorded(&root, &file_id)["sha256"], hello);
+    // An empty stamp: hashed again, though the previous write had it too.
+    let meta = json!({ "fileId": file_id, "kit": "kit.note", "path": "a.md", "fileStamp": "" });
+    ok(store.write_entry(W, &file_id, save(&meta, b"state", "v", None)));
+    ok(fs::write(&path, b"other content"));
+    ok(store.write_entry(W, &file_id, save(&meta, b"state", "v", None)));
+    assert_eq!(recorded(&root, &file_id)["size"], 13);
+    assert_ne!(recorded(&root, &file_id)["sha256"], hello);
 }
 
 #[test]

@@ -26,6 +26,7 @@
 //!   it may be the only copy of the comments.
 //! - [`scan_document`] lists the `kition-asset:` hashes a document refers to (TA1), in its bytes
 //!   and in every deflated entry of a ZIP container.
+//! - [`held_objects`] lists the attachments a ZIP document carries inside itself (`assets/<hash>`).
 //! - [`pack`] writes a package of a document and the objects it uses.
 //! - [`instance`] composes what `template.instantiate` writes (TI3, the package side of TI5).
 
@@ -305,6 +306,36 @@ pub fn scan_document(bytes: &[u8], found: &mut BTreeSet<String>) {
             scan(&inflated, found);
         }
     }
+}
+
+/// Where a kit's own container keeps the attachments it holds inside itself (D15).
+const HELD_ASSETS_DIR: &str = "assets/";
+
+/// The attachments a document carries inside itself (TA1, TA2): for a ZIP (a kit's own container
+/// that keeps a copy of its attachments), the hash of every entry named exactly `assets/<hash>`, at
+/// the archive's top level, whose bytes hash to it; an entry of that name in any other folder
+/// (`media/<hash>`, `x/assets/<hash>`) holds nothing. Such an attachment travels with
+/// the file's bytes, so a file that refers only to these needs no package. Empty for any other
+/// document; an entry that does not read, or is larger than a scanned entry may be, is left out.
+pub fn held_objects(bytes: &[u8]) -> BTreeSet<String> {
+    let mut held = BTreeSet::new();
+    if !looks_like_zip(bytes) {
+        return held;
+    }
+    let Ok(mut archive) = ZipArchive::new(Cursor::new(bytes)) else { return held };
+    for index in 0..archive.len().min(MAX_ENTRIES) {
+        let Ok(entry) = archive.by_index(index) else { continue };
+        let Ok(full) = entry.name() else { continue };
+        let Some(name) = full.strip_prefix(HELD_ASSETS_DIR).map(str::to_ascii_lowercase) else { continue };
+        if entry.is_dir() || !is_asset_hash(&name) || entry.size() > MAX_SCANNED_ENTRY {
+            continue;
+        }
+        let mut data = Vec::new();
+        if entry.take(MAX_SCANNED_ENTRY).read_to_end(&mut data).is_ok() && sha256_hex(&data) == name {
+            held.insert(name);
+        }
+    }
+    held
 }
 
 /// Bytes that are compressed already are stored; compressing them again only costs time.

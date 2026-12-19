@@ -108,6 +108,13 @@
         "summary": {
           "description": "One line on the document.",
           "type": "string"
+        },
+        "warnings": {
+          "description": "What the save did not keep: the document's comments not kept beside its file.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -2143,6 +2150,13 @@
           "summary": {
             "description": "One line on the document.",
             "type": "string"
+          },
+          "warnings": {
+            "description": "What the save did not keep: the document's comments not kept beside its file.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "type": "object"

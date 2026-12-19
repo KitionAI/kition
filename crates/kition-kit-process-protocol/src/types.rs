@@ -201,8 +201,10 @@ pub struct DocumentIdentityParams {
     pub file: String,
 }
 
-/// The permanent document id (KDM `DocId`, KitModel M7) the file carries, or `None` (`null`) when
-/// it carries none: the kit's files embed no KDM state, or this one has none yet.
+/// The KDM internal id (KDM `DocId`, KitModel M7) the file carries, or `None` (`null`) when it
+/// carries none: the kit's files embed no KDM state, or this one has none yet. It only tells which
+/// document a change belongs to; it is not the file's identity (the host gives that, its `fileId`:
+/// document-data standard D17), and a host never keys document data or links by it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocumentIdentityResult {
     #[serde(rename = "docId")]
@@ -217,9 +219,9 @@ pub struct DocumentForkParams {
     pub target: String,
 }
 
-/// What `file.fork` wrote: the new document's id (the kit made it), or `None` (`null`) when
-/// the file carries no identity and was written unchanged; the target's display name and the
-/// version its commit answered.
+/// What `file.fork` wrote: the new document's KDM internal id (the kit made it; not a file
+/// identity, D17), or `None` (`null`) when the file carries no KDM internal id and was written
+/// unchanged; the target's display name and the version its commit answered.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DocumentForkResult {
     #[serde(rename = "docId")]

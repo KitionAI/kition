@@ -260,7 +260,34 @@ async fn a_host_makes_a_document_from_a_template() {
         service.call("template.new", json!({ "template": "templates/notes.txt", "path": "one.example", "kit": "kit.example" })).await.unwrap_err();
     check("error", &refused);
     assert_eq!(refused["data"]["reason"], "template_unsupported", "{refused}");
+    // The service's own code, apart from kit_unavailable (-32050) and call_timeout (-32051).
+    assert_eq!(refused["code"], -32053, "{refused}");
     let refused = service.call("template.new", json!({ "template": "templates/lease.mocktpl", "path": "two.example" })).await.unwrap_err();
     assert_eq!(refused["data"]["reason"], "invalid_path", "no kit opens a .mocktpl unless named: {refused}");
     assert!(!workspace.join("one.example").exists() && !workspace.join("two.example").exists());
+}
+
+/// `template.new` for a kit that does not list the feature `template.instantiate` (host rule H19):
+/// the service does not send the request and answers `template_unsupported` under its own code;
+/// nothing is written.
+#[tokio::test]
+async fn a_kit_without_the_template_feature_is_not_asked() {
+    let Some(mock) = mock_binary() else {
+        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path().join("work");
+    std::fs::create_dir_all(workspace.join("templates")).unwrap();
+    std::fs::write(workspace.join("templates/lease.mocktpl"), "Terms\nEnd").unwrap();
+    let mut service = Service::start(&workspace, &kits_dir(dir.path(), &mock));
+    service.call("kits.initialize", json!({ "client": { "name": "test", "version": "0" } })).await.unwrap();
+    let refused = service
+        .call("template.new", json!({ "template": "templates/lease.mocktpl", "path": "new.example", "kit": "kit.example" }))
+        .await
+        .unwrap_err();
+    check("error", &refused);
+    assert_eq!((refused["code"].as_i64(), refused["data"]["reason"].as_str()), (Some(-32053), Some("template_unsupported")), "{refused}");
+    assert!(refused["data"]["detail"].as_str().is_some_and(|detail| detail.contains("template.instantiate")), "{refused}");
+    assert!(!workspace.join("new.example").exists());
 }

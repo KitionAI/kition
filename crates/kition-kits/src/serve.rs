@@ -29,6 +29,13 @@ pub const SERVICE_VERSION: u32 = 1;
 /// `kit_unavailable`); the call may succeed once the kit is installed or on a retry.
 pub const KIT_UNAVAILABLE: i64 = -32050;
 
+/// The error codes of `template.new`'s refusals (`KitTemplates 1.0` section 10): the Kit Process
+/// Protocol answers them as -32050 and -32051, which this service gives `kit_unavailable` and
+/// `call_timeout`, so the service answers them under codes of its own, the reason unchanged.
+pub const TEMPLATE_UNSUPPORTED: i64 = -32053;
+/// See [`TEMPLATE_UNSUPPORTED`]: `template_invalid`.
+pub const TEMPLATE_INVALID: i64 = -32054;
+
 /// `error` as the own error of a premise plan's step `step` (`data.step`), when it is one.
 fn at_step(error: RpcError, step: Option<usize>) -> RpcError {
     match step {
@@ -44,6 +51,8 @@ pub fn service_error(error: &KitError) -> RpcError {
     let with =
         |code: i64, reason: &str| RpcError { code, message: reason.replace('_', " "), data: Some(json!({ "reason": reason, "detail": detail })) };
     match error {
+        KitError::Kit { reason: Some(ErrorReason::TemplateUnsupported), .. } => with(TEMPLATE_UNSUPPORTED, "template_unsupported"),
+        KitError::Kit { reason: Some(ErrorReason::TemplateInvalid), .. } => with(TEMPLATE_INVALID, "template_invalid"),
         KitError::Kit { reason: Some(reason), errors, step, .. } => {
             let mut rpc = RpcError::kit_detail(*reason, detail);
             if let Some(Value::Object(data)) = rpc.data.as_mut()
@@ -332,4 +341,26 @@ where
     while running.join_next().await.is_some() {}
     kits.shutdown().await;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A template refusal is answered under the service's own code, apart from the codes it gives
+    /// `kit_unavailable`, `call_timeout` and `memory_limit`; any other kit reason keeps its code.
+    #[test]
+    fn template_refusals_have_codes_of_their_own() {
+        let kit = |reason| KitError::Kit { reason: Some(reason), message: "refused".into(), errors: Vec::new(), step: None };
+        let answered = |error: &KitError| {
+            let rpc = service_error(error);
+            (rpc.code, rpc.data.as_ref().and_then(|data| data["reason"].as_str().map(str::to_owned)))
+        };
+        assert_eq!(answered(&kit(ErrorReason::TemplateUnsupported)), (TEMPLATE_UNSUPPORTED, Some("template_unsupported".into())));
+        assert_eq!(answered(&kit(ErrorReason::TemplateInvalid)), (TEMPLATE_INVALID, Some("template_invalid".into())));
+        assert_eq!(answered(&KitError::Unavailable("gone".into())), (KIT_UNAVAILABLE, Some("kit_unavailable".into())));
+        let codes = [TEMPLATE_UNSUPPORTED, TEMPLATE_INVALID, KIT_UNAVAILABLE, -32051, -32052];
+        assert!(codes.iter().enumerate().all(|(at, code)| !codes.iter().take(at).any(|other| other == code)));
+        assert_eq!(answered(&kit(ErrorReason::FileConflict)).0, ErrorReason::FileConflict.code());
+    }
 }

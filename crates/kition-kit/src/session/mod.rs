@@ -876,3 +876,55 @@ pub fn fork_embedded<E: std::fmt::Display>(
 ) -> Result<Vec<u8>, String> {
     kition_kdm::file_fork::fork_file(file, schema, find, replace).map(|(bytes, _)| bytes).map_err(|error| error.to_string())
 }
+
+/// `file` without the comment threads its embedded KDM state holds (`KitTemplates 1.0` TI5), for a
+/// kit whose files embed the document's KDM state: `find` and `replace` are the container
+/// functions [`fork_embedded`] takes. Every `CommentThread` is deleted with its `Comment`s (the
+/// shared comment types, `kition_kdm::comment`); the document id and every other object stay. A
+/// file that holds no KDM state, or no comment, comes back unchanged. The code is
+/// [`kition_kdm::file_fork::drop_comments`].
+pub fn drop_embedded_comments<E: std::fmt::Display>(
+    file: &[u8],
+    schema: Arc<Schema>,
+    find: impl FnOnce(&[u8]) -> Result<Option<Vec<u8>>, E>,
+    replace: impl FnOnce(&[u8], &[u8]) -> Result<Vec<u8>, E>,
+) -> Result<Vec<u8>, String> {
+    kition_kdm::file_fork::drop_comments(file, schema, find, replace).map_err(|error| error.to_string())
+}
+
+/// [`crate::KitDocument::instantiate_format`] for a kit whose files embed the document's KDM state
+/// and keep their comments in it, with no template format and no times, revision or document
+/// properties in its files (`KitTemplates 1.0` TF2, TI5): with `comments: "drop"` (the default) the
+/// file without its comment threads ([`drop_embedded_comments`]), with `keep` the bytes as they
+/// are; in both the template's own format, with no loss and no property written. `find` and
+/// `replace` are the container functions [`fork_embedded`] takes. A template format
+/// (`params.instantiates_as`) is `template_unsupported`: a kit with one writes its own
+/// `instantiate_format`. A KDM state that does not read is `template_invalid`.
+///
+/// ```ignore
+/// fn instantiate_format(bytes: &[u8], format: &str, params: &InstantiateFormatParams) -> Result<InstantiatedFormat, TemplateError> {
+///     kition_kit::session::instantiate_embedded(bytes, format, params, MyModel::schema(), my_find, my_replace)
+/// }
+/// ```
+pub fn instantiate_embedded<E: std::fmt::Display>(
+    bytes: &[u8],
+    format: &str,
+    params: &crate::template::InstantiateFormatParams,
+    schema: Arc<Schema>,
+    find: impl FnOnce(&[u8]) -> Result<Option<Vec<u8>>, E>,
+    replace: impl FnOnce(&[u8], &[u8]) -> Result<Vec<u8>, E>,
+) -> Result<crate::template::InstantiatedFormat, crate::template::TemplateError> {
+    use crate::template::{InstantiatedFormat, TemplateComments, TemplateError};
+    if let Some(document) = &params.instantiates_as {
+        return Err(TemplateError::unsupported(format!(
+            "{format} instantiates as {document}, and this kit's instantiate_format converts no template format"
+        )));
+    }
+    match params.comments {
+        TemplateComments::Keep => Ok(InstantiatedFormat::unchanged(bytes, format)),
+        TemplateComments::Drop => {
+            let bytes = drop_embedded_comments(bytes, schema, find, replace).map_err(TemplateError::invalid)?;
+            Ok(InstantiatedFormat::unchanged(&bytes, format))
+        }
+    }
+}

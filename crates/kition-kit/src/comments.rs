@@ -1276,15 +1276,24 @@ mod tests {
     }
 
     fn run(doc: &mut KdmState, origin: &Origin, command: &str, params: Value) -> Result<Value> {
-        let caller = Caller::at(origin, "2026-12-10T09:30:00Z");
-        doc.transact(origin, |tx| {
-            write(tx, command, &params, &caller, &Page).map_err(|error| crate::kdm::KdmError::InvalidValue {
-                ty: String::new(),
-                field: String::new(),
-                reason: error.to_string(),
+        run_by(doc, origin, &Caller::at(origin, "2026-12-10T09:30:00Z"), command, params)
+    }
+
+    /// Runs `command` in one transaction and answers the command's own error as it is (a KDM
+    /// error only when the transaction itself failed), so a test asserts the text a caller sees.
+    fn run_by(doc: &mut KdmState, origin: &Origin, caller: &Caller, command: &str, params: Value) -> Result<Value> {
+        let mut refused = None;
+        let ran = doc.transact(origin, |tx| {
+            write(tx, command, &params, caller, &Page).map_err(|error| {
+                refused = Some(error);
+                crate::kdm::KdmError::InvalidValue { ty: String::new(), field: String::new(), reason: String::new() }
             })
-        })
-        .map_err(|error| KitError::new(error.to_string()))
+        });
+        match (ran, refused) {
+            (_, Some(error)) => Err(error),
+            (Ok(value), None) => Ok(value),
+            (Err(error), None) => Err(KitError::new(error.to_string())),
+        }
     }
 
     /// Every id is `thread:…` or `comment:…` in reads, parameters and answers; a creating command
@@ -1873,15 +1882,7 @@ mod tests {
     }
 
     fn run_as(doc: &mut KdmState, origin: &Origin, role: Role, command: &str, params: Value) -> Result<Value> {
-        let caller = Caller::at(origin, "2026-12-10T09:30:00Z").with_role(role);
-        doc.transact(origin, |tx| {
-            write(tx, command, &params, &caller, &Page).map_err(|error| crate::kdm::KdmError::InvalidValue {
-                ty: String::new(),
-                field: String::new(),
-                reason: error.to_string(),
-            })
-        })
-        .map_err(|error| KitError::new(error.to_string()))
+        run_by(doc, origin, &Caller::at(origin, "2026-12-10T09:30:00Z").with_role(role), command, params)
     }
 
     fn id_of(answer: Result<Value>) -> String {

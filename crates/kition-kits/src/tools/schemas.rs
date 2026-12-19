@@ -76,7 +76,12 @@ fn document_schema() -> Value {
             "canUndo": { "type": "boolean" },
             "canRedo": { "type": "boolean" },
             "details": { "description": "What the kit reports about the document." },
-            "draft": { "type": "boolean", "description": "This is the agent's draft of the file." }
+            "draft": { "type": "boolean", "description": "This is the agent's draft of the file." },
+            "warnings": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "What the save did not keep: the document's comments not kept beside its file."
+            }
         }
     })
 }

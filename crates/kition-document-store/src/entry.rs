@@ -34,6 +34,12 @@
 //! name, comments it does not name, or a missing blob is `STORE_DAMAGED`, for reads and writes alike, so the caller tells the
 //! person (document-data standard D18) instead of opening the document as if it had no state.
 //! Deleting the entry (`DocumentStore::delete_entry`, the person's choice) is the way out.
+//!
+//! The comments part reads without the state (standard D5, `read_comments_only`): the comments the
+//! manifest names, whatever `state.bin` holds; with no manifest that reads, a `comments.json` that
+//! reads as a comments part. A save into a folder with no manifest but a state or comments (a first
+//! write that stopped before naming them, a manifest deleted) sets them aside in
+//! `<fileId>.unlisted/` beside it first (`set_aside`), so a new entry is never written over them.
 
 use std::fs;
 use std::io;
@@ -100,7 +106,8 @@ pub(crate) struct Manifest {
 }
 
 /// One stored document: the writer's meta, the snapshot, the version it holds, its blob bundle,
-/// and the comments part written with it (`comments.json`, JSON bytes as written).
+/// the comments part written with it (`comments.json`, JSON bytes as written), and the workspace
+/// file it was bound to as of that write (`None`: it could not be read).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub meta: Value,
@@ -108,6 +115,7 @@ pub struct Entry {
     pub version: String,
     pub blobs: Option<Vec<u8>>,
     pub comments: Option<Vec<u8>>,
+    pub file: Option<BoundFile>,
 }
 
 /// A state to write.
@@ -226,7 +234,41 @@ pub(crate) fn read(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<
         Found::Current(manifest) => *manifest,
     };
     let held = held(root, dir, file_id, manifest)?;
-    Ok(Some(Entry { meta: held.stored.meta, snapshot: held.snapshot, version: held.stored.version, blobs: held.blobs, comments: held.comments }))
+    Ok(Some(Entry {
+        meta: held.stored.meta,
+        snapshot: held.snapshot,
+        version: held.stored.version,
+        blobs: held.blobs,
+        comments: held.comments,
+        file: held.stored.file,
+    }))
+}
+
+/// The comments part of the entry in `dir` alone, for a host that cannot read its state (standard
+/// D5: opened from the file and these comments): the comments the manifest names (its current
+/// write's, else its pending one's), whatever `state.bin` holds; when the manifest does not read or
+/// there is none, a `comments.json` (or a staged one) that reads as a comments part. `None`: none,
+/// or the folder is of another format. Callers serialise access to the entry.
+pub(crate) fn read_comments_only(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<Vec<u8>>> {
+    match read_manifest(root, dir, file_id) {
+        Ok(Found::Other(_)) => return Ok(None),
+        Ok(Found::Current(manifest)) => {
+            let manifest = *manifest;
+            let records = [Some(manifest.current), manifest.pending].into_iter().flatten().filter_map(|stored| stored.comments);
+            return Ok(records.into_iter().find_map(|record| read_comments(root, dir, &record)).map(|(bytes, _)| bytes));
+        }
+        Ok(Found::Missing) => {}
+        Err(error) if crate::is_damaged(&error) => {}
+        Err(error) => return Err(error),
+    }
+    for name in [COMMENTS_FILE, COMMENTS_NEXT] {
+        if let Some(bytes) = read_confined(root, &dir.join(name))?
+            && kition_kdm::comments_part::parse(&bytes).is_ok()
+        {
+            return Ok(Some(bytes));
+        }
+    }
+    Ok(None)
 }
 
 /// The comments `record` names and whether they are still staged: `comments.json`, or the staged
@@ -335,11 +377,12 @@ const NOT_STATE: [&str; 2] = [crate::DRAFTS_DIR, crate::DRAFTS_LOCK];
 /// Before a save: when `dir`'s manifest is of another format (an older layout, a newer Kition's),
 /// moves what the folder holds but drafts to the first `<folder>.format-<n>[.<k>]` beside it that
 /// holds no manifest (one a stopped move left is finished), the manifest last, so the save writes a
-/// new entry and the old data is kept. Answers where it went. A manifest that does not read is left
-/// in place (the write refuses it). Callers serialise access to the entry.
+/// new entry and the old data is kept; when there is no manifest, the state and comments the folder
+/// holds ([`set_aside_unlisted`]). Answers where it went. A manifest that does not read is left in
+/// place (the write refuses it). Callers serialise access to the entry.
 pub(crate) fn set_aside(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<PathBuf>> {
     let Some(bytes) = read_confined(root, &dir.join(META_FILE))? else {
-        return Ok(None);
+        return set_aside_unlisted(root, dir, file_id);
     };
     let format = serde_json::from_slice::<Value>(&bytes).ok().and_then(|value| value.get("format").and_then(Value::as_u64));
     let Some(format) = format.filter(|format| *format != FORMAT) else {
@@ -376,6 +419,44 @@ pub(crate) fn set_aside(root: &Path, dir: &Path, file_id: &str) -> io::Result<Op
         fs::rename(&from, &to)?;
     }
     eprintln!("document data: the stored data of {file_id} is of format {format}; it is kept in {} and the document saves anew", kept.display());
+    Ok(Some(kept))
+}
+
+/// The files a folder with no manifest holds that a new entry would write over: a state and comments
+/// no manifest names (a first write that stopped before naming them, a manifest deleted).
+const UNLISTED: [&str; 3] = [STATE_FILE, COMMENTS_FILE, COMMENTS_NEXT];
+
+/// Before a save into a folder with no manifest: moves the [`UNLISTED`] files it holds to the first
+/// `<folder>.unlisted[.<k>]` beside it that does not exist yet (never deleted, logged), so the new
+/// entry is not written over them; its comments still read there as a comments part. The blobs and
+/// history stay (a history names its own states). Callers serialise access to the entry.
+fn set_aside_unlisted(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<PathBuf>> {
+    let items: Vec<&str> = UNLISTED.into_iter().filter(|name| fs::symlink_metadata(dir.join(name)).is_ok()).collect();
+    if items.is_empty() {
+        return Ok(None);
+    }
+    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
+        return Err(invalid("a document folder has a parent"));
+    };
+    let name = name.to_string_lossy();
+    let mut kept = parent.join(format!("{name}.unlisted"));
+    let mut n = 1;
+    while fs::symlink_metadata(&kept).is_ok() {
+        n += 1;
+        kept = parent.join(format!("{name}.unlisted.{n}"));
+    }
+    assert_safe(root, &kept, true)?;
+    fs::create_dir_all(&kept)?;
+    for item in items {
+        let (from, to) = (dir.join(item), kept.join(item));
+        assert_safe(root, &from, true)?;
+        assert_safe(root, &to, true)?;
+        fs::rename(&from, &to)?;
+    }
+    eprintln!(
+        "document data: {file_id} holds a state or comments no manifest names; they are kept in {} and the document saves anew",
+        kept.display()
+    );
     Ok(Some(kept))
 }
 
@@ -509,6 +590,58 @@ mod tests {
         let other = json!({ "format": FORMAT, "meta": { "fileId": "another" }, "state": FileRecord::of(b"two"), "version": "v2" });
         ok(fs::write(dir.join(META_FILE), other.to_string()));
         assert!(is_damaged(read(&root, &dir, FILE)), "a manifest of another file");
+    }
+
+    /// Standard D5: the comments read without the state, the ones the manifest names; with no
+    /// manifest that reads, a `comments.json` that reads as a part; nothing of another format.
+    #[test]
+    fn the_comments_read_without_the_state() {
+        let (_temp, root, dir) = setup();
+        let (first, second) = (comments('a'), comments('b'));
+        put_with(&root, &dir, 1, b"one", Some(&first));
+        ok(fs::write(dir.join(STATE_FILE), b"not the state"));
+        assert!(is_damaged(read(&root, &dir, FILE)), "the state is not the one named");
+        assert_eq!(ok(read_comments_only(&root, &dir, FILE)), Some(first.clone()));
+        ok(fs::remove_file(dir.join(STATE_FILE)));
+        assert_eq!(ok(read_comments_only(&root, &dir, FILE)), Some(first.clone()), "a missing state");
+        // Comments the manifest does not name are not read while it reads.
+        ok(fs::write(dir.join(COMMENTS_FILE), &second));
+        assert_eq!(ok(read_comments_only(&root, &dir, FILE)), None);
+        // No manifest that reads: the comments.json that reads as a part.
+        ok(fs::write(dir.join(META_FILE), b"{ not json"));
+        assert_eq!(ok(read_comments_only(&root, &dir, FILE)), Some(second.clone()));
+        ok(fs::remove_file(dir.join(META_FILE)));
+        assert_eq!(ok(read_comments_only(&root, &dir, FILE)), Some(second));
+        ok(fs::write(dir.join(COMMENTS_FILE), b"{}"));
+        assert_eq!(ok(read_comments_only(&root, &dir, FILE)), None, "not a comments part");
+        ok(fs::write(dir.join(META_FILE), json!({ "format": FORMAT + 1 }).to_string()));
+        assert_eq!(ok(read_comments_only(&root, &dir, FILE)), None, "another format");
+    }
+
+    /// A save into a folder with no manifest keeps the state and comments it finds there aside,
+    /// each time in a new folder, instead of writing over them.
+    #[test]
+    fn a_state_no_manifest_names_is_set_aside_not_written_over() {
+        let (_temp, root, dir) = setup();
+        let old = comments('a');
+        ok(fs::create_dir_all(dir.join(crate::DRAFTS_DIR)));
+        ok(fs::write(dir.join(STATE_FILE), b"orphan"));
+        ok(fs::write(dir.join(COMMENTS_FILE), &old));
+        let kept = ok(set_aside(&root, &dir, FILE)).unwrap_or_else(|| panic!("nothing set aside"));
+        assert_eq!(kept, dir.with_file_name(format!("{FILE}.unlisted")));
+        assert_eq!((ok(fs::read(kept.join(STATE_FILE))), ok(fs::read(kept.join(COMMENTS_FILE)))), (b"orphan".to_vec(), old.clone()));
+        assert_eq!(names(&dir), vec![crate::DRAFTS_DIR.to_owned()], "the drafts stay with the document");
+        assert_eq!(ok(read_comments_only(&root, &kept, FILE)), Some(old.clone()), "the comments still read where they went");
+        assert_eq!(ok(set_aside(&root, &dir, FILE)), None, "nothing left to keep");
+        // A second time: another folder, the first one left as it is.
+        ok(fs::write(dir.join(COMMENTS_FILE), comments('b')));
+        let again = ok(set_aside(&root, &dir, FILE)).unwrap_or_else(|| panic!("nothing set aside"));
+        assert_eq!(again, dir.with_file_name(format!("{FILE}.unlisted.2")));
+        assert_eq!(ok(fs::read(kept.join(COMMENTS_FILE))), old);
+        // An entry with a manifest is not touched.
+        put(&root, &dir, 1, b"one", "v1");
+        assert_eq!(ok(set_aside(&root, &dir, FILE)), None);
+        assert_eq!(ok(fs::read(dir.join(STATE_FILE))), b"one");
     }
 
     fn comments(sha: char) -> Vec<u8> {

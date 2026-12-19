@@ -8,8 +8,11 @@
 //! A kit with template formats (manifest formats with `instantiatesAs`, K27) writes the document
 //! format there; a kit whose formats keep created and modified times, a revision, comments or
 //! document properties applies the parts of TI4 and TI5 that [`InstantiateFormatParams`] carries.
-//! Every other kit needs nothing: the default answers the bytes it was given
-//! ([`InstantiatedFormat::unchanged`]).
+//! A kit whose files embed the document's KDM state, and so may hold comment threads, with no
+//! template format and no times, revision or properties, answers with
+//! `session::instantiate_embedded` (feature `session`): the comments dropped unless kept. Only a
+//! kit whose files hold none of these needs nothing: the default answers the bytes it was given
+//! ([`InstantiatedFormat::unchanged`]), which fails TI5 on a template that holds comments.
 //!
 //! ```ignore
 //! fn instantiate_format(bytes: &[u8], format: &str, params: &InstantiateFormatParams) -> Result<InstantiatedFormat, TemplateError> {

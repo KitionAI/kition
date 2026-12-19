@@ -785,8 +785,12 @@ pub trait KitDocument: Sized {
     /// it (TI3). Bytes it cannot read are [`template::TemplateError::Invalid`] (`template_invalid`;
     /// a `String` error converts to it), a template whose format it cannot write is
     /// [`template::TemplateError::Unsupported`] (`template_unsupported`). By default the bytes as
-    /// they are, in their own format ([`template::InstantiatedFormat::unchanged`]): right for a kit
-    /// with no template format whose files keep no times, revision, comments or properties.
+    /// they are, in their own format ([`template::InstantiatedFormat::unchanged`]): right only for a
+    /// kit with no template format whose files keep no times, revision, comments or properties. A
+    /// kit whose files embed a KDM state that may hold comment threads does not keep the default:
+    /// it would carry a template's comments into every document (TI5). With no template format and
+    /// nothing else of TI4 or TI5 in its files, it answers with `session::instantiate_embedded`
+    /// (feature `session`) and the container functions its `fork_file` gives `session::fork_embedded`.
     fn instantiate_format(
         bytes: &[u8],
         format: &str,

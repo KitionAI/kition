@@ -36,7 +36,9 @@
 //! drafts) and never deletes what it cannot read: a read that fails is an error
 //! ([`STORE_DAMAGED`], [`ENTRY_OTHER_FORMAT`]) for the caller to tell the person about
 //! (standard D18), not an empty store. A save over a document's data of another format keeps that
-//! data aside in `<fileId>.format-<n>/` and writes anew; damaged data is not written over.
+//! data aside in `<fileId>.format-<n>/` and writes anew (a state and comments no manifest names, in
+//! `<fileId>.unlisted/`); damaged data is not written over. The comments part reads without the
+//! state ([`DocumentStore::read_comments`], standard D5).
 
 #![forbid(unsafe_code)]
 
@@ -63,7 +65,7 @@ pub use history::{
     MAX_LABELLED_CHECKPOINTS, Page,
 };
 pub use lock::{FileLock, STORE_BUSY, STORE_READ_ONLY, StoreLock};
-pub use recognize::BoundFile;
+pub use recognize::{BoundFile, file_stamp};
 pub use safety::normalize_relative;
 
 use safety::{assert_safe, invalid, join_relative, read_confined, remove_folder, write_atomically};
@@ -417,6 +419,15 @@ impl DocumentStore {
         self.guards.exclusive(&dir, || entry::read(&self.root, &dir, file_id))
     }
 
+    /// `file_id`'s comments part alone, read without its state (document-data standard D5): for a
+    /// host whose [`DocumentStore::read_entry`] answers `STORE_DAMAGED` (a state missing or not the
+    /// one the manifest names, a manifest that does not read), which then opens the document from
+    /// its file and these comments. `None`: none that reads, or the data is of another format.
+    pub fn read_comments(&self, file_id: &str) -> io::Result<Option<Vec<u8>>> {
+        let dir = self.entry_dir(file_id)?;
+        self.guards.exclusive(&dir, || entry::read_comments_only(&self.root, &dir, file_id))
+    }
+
     /// Writes `file_id`'s state, and records the checkpoint asked with it, as the store's writer.
     pub fn write_entry(&self, access: Access, file_id: &str, save: Save<'_>) -> io::Result<Saved> {
         let dir = self.entry_dir(file_id)?;
@@ -428,7 +439,8 @@ impl DocumentStore {
         access.check()?;
         self.guards.exclusive(&dir, || {
             ensure_store(&self.root)?;
-            // Data of another format is kept aside, so the document saves anew.
+            // Data of another format, or a state and comments no manifest names, is kept aside,
+            // so the document saves anew.
             entry::set_aside(&self.root, &dir, file_id)?;
             // A history that does not read is not written over, nor its blobs collected.
             history::check_readable(&self.root, &dir)?;

@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use kition_kdm::asset::{AssetRef, sha256_hex};
 use kition_kdm::comments_part::{self, CommentsRole};
 
-use crate::{DEFAULT_MIME, Object, Objects, PackRequest, pack, scan_document};
+use crate::{DEFAULT_MIME, Object, Objects, PackRequest, held_objects, pack, scan_document};
 
 /// What to write to `target`, and the attachments that go with it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,11 +38,17 @@ pub fn carried_comments(package_comments: Option<&[u8]>, keep: bool) -> Option<&
 /// The new document `document` (named `file_name`, of the kit `kit`) as it is written: a
 /// `kition-package/2` holding it, the objects of `sources` it refers to (the first source that has
 /// a hash gives its bytes) and `comments` (rebound to the new document's bytes), when it carries
-/// any object or a comments part; else the document itself. Every hash the document refers to
-/// and no source holds is reported missing, never an error (TA4).
+/// any object or a comments part; else the document itself. An attachment the document carries
+/// inside itself ([`held_objects`], document data D15) travels with its bytes: neither copied nor
+/// missing. Every other hash the document refers to and no source holds is reported missing,
+/// never an error (TA4).
 pub fn compose(kit: &str, file_name: &str, document: Vec<u8>, comments: Option<&[u8]>, sources: &[&Objects]) -> Result<Composed, String> {
     let mut hashes = BTreeSet::new();
     scan_document(&document, &mut hashes);
+    if !hashes.is_empty() {
+        let held = held_objects(&document);
+        hashes.retain(|hash| !held.contains(hash));
+    }
     let mut carried: Vec<(&str, &Object)> = Vec::new();
     let mut copied = Vec::new();
     let mut missing = Vec::new();

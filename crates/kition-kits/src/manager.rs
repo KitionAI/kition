@@ -180,6 +180,11 @@ pub struct DocumentView {
     pub summary: String,
     /// Kit-defined structure from `view.describe`, for example layers.
     pub details: Map<String, Value>,
+    /// What a save did not keep and the person or agent should know: the document's comments not
+    /// kept beside its file in the workspace's document data (a failure other than Kition Desktop
+    /// holding the store). Only a save's answer has any.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -247,6 +252,9 @@ pub(crate) struct RunningKit {
     saves: tokio::sync::broadcast::Sender<SavedFile>,
     /// The kit takes the agent's own name with its commands (`command.agentLabel`).
     agent_labels: bool,
+    /// The kit lists the feature `template.instantiate` (`KitTemplates 1.0`): only then is it sent
+    /// (host rule H19: a host reads the feature and never probes by calling).
+    templates: bool,
 }
 
 struct InFlight<'a> {
@@ -934,6 +942,7 @@ impl KitManager {
                     .map_err(|_| KitError::Timeout { name: kit.name, method: "kit.initialize".into() })?
                     .map_err(|error| launch_error(format!("kit.initialize failed: {error}")))?;
                 let labels = result.capabilities.features.iter().any(|feature| feature == AGENT_LABEL_FEATURE);
+                let templates = result.capabilities.features.iter().any(|feature| feature == kition_kit_process_protocol::TEMPLATE_FEATURE);
                 if result.kit.id != kit.id {
                     return Err(launch_error(format!("the executable is `{}`, not `{}`", result.kit.id, kit.id)));
                 }
@@ -947,11 +956,11 @@ impl KitManager {
                         manifest: kit.version,
                     });
                 }
-                Ok::<_, KitError>((Arc::new(client), labels))
+                Ok::<_, KitError>((Arc::new(client), labels, templates))
             }
         };
-        let (host, agent_labels) = connect(Role::Host).await?;
-        let (agent, _) = connect(Role::Agent).await?;
+        let (host, agent_labels, templates) = connect(Role::Host).await?;
+        let (agent, _, _) = connect(Role::Agent).await?;
         let versions: Versions = Arc::default();
         tokio::spawn(watch_notifications(Arc::clone(&host), Arc::clone(&versions)));
         // The agent connection receives the same notifications; drain them.
@@ -975,6 +984,7 @@ impl KitManager {
             memory_reported: AtomicBool::new(false),
             saves: self.inner.saves.clone(),
             agent_labels,
+            templates,
         })
     }
 
@@ -1291,6 +1301,7 @@ impl KitManager {
             conflict: state.conflict,
             summary: described.summary,
             details: described.state,
+            warnings: Vec::new(),
         })
     }
 
@@ -1661,9 +1672,9 @@ impl KitManager {
         let inner = document_id;
         let params = DocumentRef { document_id: inner.to_owned() };
         let (running, _) = self.call::<methods::DocumentSave>(kit, caller, &params).await?;
-        let view = self.document(caller, kit_id, document_id).await?;
+        let mut view = self.document(caller, kit_id, document_id).await?;
         if let Some(path) = view.path.clone() {
-            crate::document_data::keep(self, kit, &running, &path, document_id).await;
+            view.warnings.extend(crate::document_data::keep(self, kit, &running, &path, document_id).await);
             let _ = self.inner.saves.send(SavedFile { kit_id: view.kit_id, path, document_id: document_id.to_owned() });
         }
         Ok(view)
@@ -1693,9 +1704,9 @@ impl KitManager {
         if let Some(route) = self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).get_mut(document_id) {
             route.path = Some(path.to_owned());
         }
-        let view = self.document(caller, kit_id, document_id).await?;
+        let mut view = self.document(caller, kit_id, document_id).await?;
         if let Some(path) = view.path.clone() {
-            crate::document_data::keep(self, kit, &running, &path, document_id).await;
+            view.warnings.extend(crate::document_data::keep(self, kit, &running, &path, document_id).await);
             let _ = self.inner.saves.send(SavedFile { kit_id: view.kit_id, path, document_id: document_id.to_owned() });
         }
         if view.path != running.path {
@@ -1744,6 +1755,19 @@ impl KitManager {
             return Err(KitError::InvalidPath(format!("`{target}` exists: a new document never replaces a file")));
         }
         let running = self.running_at(kit, None).await?;
+        // H19: a kit that does not list the feature is not asked; it makes no document from a template.
+        if !running.templates {
+            return Err(KitError::Kit {
+                reason: Some(ErrorReason::TemplateUnsupported),
+                message: format!(
+                    "{} makes no documents from templates: it does not list the feature {}",
+                    kit.name,
+                    kition_kit_process_protocol::TEMPLATE_FEATURE
+                ),
+                errors: Vec::new(),
+                step: None,
+            });
+        }
         let granted = |stat: Result<FileStat, kition_kit_host::files::FileError>| {
             stat.map(|stat| stat.handle).map_err(|error| {
                 let error = file_error(&error);

@@ -163,3 +163,54 @@ fn the_time_of_an_instance_is_iso_utc() {
     assert_eq!(iso(0), "1970-01-01T00:00:00Z");
     assert_eq!(iso(1_797_672_600), "2026-12-19T09:30:00Z");
 }
+
+#[test]
+fn a_zip_document_holds_the_attachments_whose_entries_hash_to_their_names() {
+    let (hash, object) = picture();
+    let wrong = sha256_hex(b"other bytes");
+    let content = format!("{{\"tile\":\"kition-asset:{hash}\",\"other\":\"kition-asset:{wrong}\"}}");
+    let document = zip_of(&[
+        ("content.json", content.as_bytes()),
+        (&format!("assets/{hash}"), &object.bytes),
+        // Bytes that do not hash to their name are not held (TA2).
+        (&format!("assets/{wrong}"), b"not the other bytes"),
+        ("assets/readme", b"no hash"),
+    ]);
+    let mut referred = BTreeSet::new();
+    scan_document(&document, &mut referred);
+    assert_eq!(referred, BTreeSet::from([hash.clone(), wrong]));
+    assert_eq!(held_objects(&document), BTreeSet::from([hash.clone()]));
+    assert!(held_objects(format!("kition-asset:{hash}").as_bytes()).is_empty(), "a document that is no ZIP holds none");
+}
+
+#[test]
+fn only_a_top_level_assets_entry_holds_an_attachment() {
+    let (hash, object) = picture();
+    // The same bytes under the hash in another folder, or deeper, are no attachment the file holds (D15).
+    for name in [format!("media/{hash}"), format!("x/assets/{hash}"), hash.clone(), format!("assets/{hash}/")] {
+        let document = zip_of(&[("content.json", format!("kition-asset:{hash}").as_bytes()), (&name, &object.bytes)]);
+        assert!(held_objects(&document).is_empty(), "{name} holds nothing");
+    }
+    let document = zip_of(&[(&format!("assets/{hash}"), &object.bytes)]);
+    assert_eq!(held_objects(&document), BTreeSet::from([hash]));
+}
+
+#[test]
+fn an_attachment_the_document_carries_inside_is_neither_copied_nor_missing() {
+    let (hash, object) = picture();
+    let wrong = sha256_hex(b"other bytes");
+    let absent = "f".repeat(64);
+    let content = format!("kition-asset:{hash} kition-asset:{wrong} kition-asset:{absent}");
+    let document = zip_of(&[
+        ("content.json", content.as_bytes()),
+        (&format!("assets/{hash}"), &object.bytes),
+        (&format!("assets/{wrong}"), b"not the other bytes"),
+    ]);
+    // Even a source that holds it does not make it copied: it travels with the file's bytes (D15).
+    let template: Objects = [(hash.clone(), object)].into_iter().collect();
+    let composed = compose("kit.photo", "new.kphoto", document.clone(), None, &[&template]).unwrap();
+    assert!(composed.copied.is_empty(), "{:?}", composed.copied);
+    let missing: BTreeSet<String> = composed.missing.iter().map(|asset| asset.asset.clone()).collect();
+    assert_eq!(missing, BTreeSet::from([format!("kition-asset:{wrong}"), format!("kition-asset:{absent}")]));
+    assert!(!composed.packed && composed.bytes == document, "nothing carried: the document itself");
+}

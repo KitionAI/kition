@@ -955,13 +955,17 @@ fn document_json(view: &DocumentView) -> Value {
 /// edits, so a long document's outline is not repeated on every call. `<prefix>_inspect` still
 /// answers the whole of it.
 fn document_summary_json(view: &DocumentView) -> Value {
-    json!({
+    let mut document = json!({
         "path": view.path,
         "summary": view.summary,
         "dirty": view.dirty,
         "canUndo": view.can_undo,
         "canRedo": view.can_redo,
-    })
+    });
+    if !view.warnings.is_empty() {
+        document["warnings"] = json!(view.warnings);
+    }
+    document
 }
 
 /// A `target.slide` or `target.page` that is not a whole number from 1 is an error: dropped, it
