@@ -433,9 +433,11 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
         async move { kition_kits::tools::call(kits, name, &input).await.unwrap_or_else(|| panic!("{name} is a kit tool")) }
     };
 
-    // The schema: the root `Design`, its layer tree of `Node` objects.
-    let described =
-        call("design_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("design_query: {}", err.message));
+    // The schema: the root `Design`, its layer tree of `Node` objects (`describe: "types"`, with
+    // the root read beside it).
+    let described = call("design_query", json!({ "path": path, "describe": "types", "objects": ["root"] }))
+        .await
+        .unwrap_or_else(|err| panic!("design_query: {}", err.message));
     assert_eq!(described.output["objects"][0]["id"], "design");
     assert_eq!(described.output["objects"][0]["type"], "Design");
     let types = described.output["types"].as_str().unwrap_or_default();
@@ -539,7 +541,7 @@ async fn the_agent_reads_the_libraries_a_design_links() {
     };
 
     let described =
-        call("design_query", json!({ "path": path, "describe": true })).await.unwrap_or_else(|err| panic!("design_query: {}", err.message));
+        call("design_query", json!({ "path": path, "describe": "types" })).await.unwrap_or_else(|err| panic!("design_query: {}", err.message));
     let types = described.output["types"].as_str().unwrap_or_default();
     assert!(types.contains("libraries: list of Library"), "schema v2 lists the design's libraries: {types}");
     let read = call("design_query", json!({ "path": path, "follow": "libraries", "fields": ["name", "path", "version"] }))

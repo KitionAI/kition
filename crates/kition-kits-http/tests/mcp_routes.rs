@@ -140,6 +140,8 @@ async fn calls_a_real_kit_and_returns_its_preview() {
         dir.path().join("art/Drawing.kvector"),
     )
     .unwrap_or_else(|err| panic!("{err}"));
+    // `vector_batch` is offered only by a kit that declares `agent.batch` (the SDK's tool contract).
+    let batch = kit.agent.batch;
     let kits = KitManager::new(Some(dir.path().to_path_buf()), vec![(kit, Some(binary))]);
     let app = app(kits.clone());
     let (_, listed) = post(
@@ -156,29 +158,37 @@ async fn calls_a_real_kit_and_returns_its_preview() {
                 .collect()
         })
         .unwrap_or_default();
+    let expected: Vec<&str> = [
+        "vector_inspect",
+        "vector_commands",
+        "vector_run",
+        "vector_draft_ready",
+        "vector_draft_reopen",
+        "vector_query",
+        "vector_batch",
+        "vector_check",
+        "vector_export",
+        "vector_create",
+    ]
+    .into_iter()
+    .filter(|name| batch || *name != "vector_batch")
+    .collect();
+    assert_eq!(names, expected);
+    let read_only = |name: &str| {
+        listed["result"]["tools"]
+            .as_array()
+            .and_then(|tools| tools.iter().find(|tool| tool["name"] == name))
+            .map(|tool| tool["annotations"]["readOnlyHint"].clone())
+            .unwrap_or_default()
+    };
     assert_eq!(
-        names,
-        [
-            "vector_inspect",
-            "vector_commands",
-            "vector_run",
-            "vector_draft_ready",
-            "vector_draft_reopen",
-            "vector_query",
-            "vector_batch",
-            "vector_check",
-            "vector_export",
-            "vector_create"
-        ]
-    );
-    assert_eq!(
-        listed["result"]["tools"][7]["annotations"]["readOnlyHint"], true,
+        read_only("vector_check"),
+        true,
         "vector_check changes nothing"
     );
-    assert_eq!(
-        listed["result"]["tools"][6]["annotations"]["readOnlyHint"], false,
-        "vector_batch writes"
-    );
+    if batch {
+        assert_eq!(read_only("vector_batch"), false, "vector_batch writes");
+    }
     assert_eq!(
         listed["result"]["tools"][0]["annotations"]["readOnlyHint"],
         true
@@ -209,7 +219,7 @@ async fn calls_a_real_kit_and_returns_its_preview() {
     );
 
     // The object model of the real kit: read, or a clear `unsupported` when its build serves none.
-    let (_, queried) = post(&app, json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "vector_query", "arguments": { "path": "art/Drawing.kvector", "describe": true } } })).await;
+    let (_, queried) = post(&app, json!({ "jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": { "name": "vector_query", "arguments": { "path": "art/Drawing.kvector", "describe": "types", "objects": ["root"] } } })).await;
     let result = &queried["result"];
     conforms(&listed, "vector_query", result);
     if result["isError"] == true {
