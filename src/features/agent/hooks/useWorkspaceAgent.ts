@@ -44,6 +44,8 @@ import {
 } from '@/features/agent/lib/documentMentions'
 import { resolveAgentDocumentTarget } from '@/features/agent/lib/agentDocumentTargeting'
 import { inferWorkspaceItemFormat } from '@/services/workspaceFormats'
+import { recordAgentTaskDone } from '@/services/desktopState'
+import { useProactiveBusy } from '@/features/proactive/public'
 import {
   normalizeAgentDocumentContextPaths,
   readAgentDocumentContextsForWorkspace,
@@ -149,6 +151,11 @@ function notificationOf(notification: AgentStreamNotification) {
   return null
 }
 
+/** Whether a session event ends a turn without an error. */
+function cleanTurnEnd(notification: AgentStreamNotification) {
+  return notification.method === 'session.event' && notification.params.event.type === 'turn/end' && notification.params.event.reason === 'completed'
+}
+
 export function useWorkspaceAgent({
   settings,
   rootPath,
@@ -186,6 +193,8 @@ export function useWorkspaceAgent({
   // in flight.
   const [agentBusySessions, setAgentBusySessions] = useState<Set<number>>(() => new Set())
   const [usedTerminals, setUsedTerminals] = useState<Set<number>>(readUsedTerminals)
+  // No proactive surface (tips, the star prompt) while an agent runs.
+  useProactiveBusy('agent', agentBusySessions.size > 0)
   const markSessionBusy = useCallback((sessionId: number, busy: boolean) => {
     setAgentBusySessions((current) => {
       if (busy ? current.has(sessionId) : !current.has(sessionId)) return current
@@ -672,6 +681,7 @@ export function useWorkspaceAgent({
       }
       step.effects.forEach(runEffect)
       const desktopNotification = step.view.cursor > before.cursor ? notificationOf(notification) : null
+      if (step.view.cursor > before.cursor && cleanTurnEnd(notification)) void recordAgentTaskDone()
       if (desktopNotification) void notifyFromAgentEvent(desktopNotification)
     }
 

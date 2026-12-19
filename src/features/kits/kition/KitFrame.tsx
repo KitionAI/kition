@@ -42,6 +42,8 @@ import { forgetKitLinks, kitLinkPaths, setKitLinks } from './kitLinks'
 import { kitionExportReveal, kitionFilesOption } from './kitionFiles'
 import { kitExports, openInPlace, type KitExports } from './kitExports'
 import { useWorkspacePicker, type WorkspacePickRequest } from './WorkspaceFilePicker'
+import { recordSavedEdit } from '@/services/desktopState'
+import { noteProactiveInput } from '@/features/proactive/public'
 
 /** An embedded kit UI in Kition: its package under `public/kits/<dir>/`. */
 export type EmbeddedKit = { kitId: string; dir: string; entry?: string }
@@ -277,20 +279,27 @@ function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved }:
     stamp: (params) => stampForKit(path, params, Boolean(made)),
     describe: (params) => describeForKit(path, params, Boolean(made)),
     write: async (params) => {
-      const destination = params.mode === 'save' ? saveAs.destination() : null
-      if (destination && !readOnly) {
-        documentPath(params.path, path)
-        await destination.write(params.bytes)
-        return { path: destination.path, version: (await KITION_KIT_HOST.stamp(destination.path)) ?? '' }
-      }
-      if (!made || params.mode !== 'save') {
-        const written = await writeForKit(path, readOnly, params)
-        if (params.mode === 'export') exports.add(written.path)
-        return written
-      }
-      documentPath(params.path, path)
-      return saveUntitled(made.id, path, params.bytes, pick, notSaved())
+      const written = await writeFile(params)
+      // A successful save counts as a saved edit (kept on this computer only).
+      if (params.mode === 'save') void recordSavedEdit()
+      return written
     },
+  }
+
+  async function writeFile(params: Parameters<KitHostHandlers['write']>[0]) {
+    const destination = params.mode === 'save' ? saveAs.destination() : null
+    if (destination && !readOnly) {
+      documentPath(params.path, path)
+      await destination.write(params.bytes)
+      return { path: destination.path, version: (await KITION_KIT_HOST.stamp(destination.path)) ?? '' }
+    }
+    if (!made || params.mode !== 'save') {
+      const written = await writeForKit(path, readOnly, params)
+      if (params.mode === 'export') exports.add(written.path)
+      return written
+    }
+    documentPath(params.path, path)
+    return saveUntitled(made.id, path, params.bytes, pick, notSaved())
   }
 }
 
@@ -502,6 +511,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
               const agentEdit = next.by === 'agent'
               state = { dirty: next.dirty, revision: next.revision }
               lastBy = agentEdit ? 'agent' : 'person'
+              // Typing in the kit's frame reaches no key listener of this window.
+              if (!agentEdit) noteProactiveInput()
               if (!detached) reportBridgeChange({ path, revision: next.revision, by: agentEdit ? 'agent' : 'person' })
             },
             notify: showKitNotice,

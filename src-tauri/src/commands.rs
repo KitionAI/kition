@@ -20,7 +20,7 @@ use crate::request::Request;
 use crate::supervisor::portal_base_url;
 use crate::updates::UpdateManager;
 use crate::workspace::{assets, docstore, files, package, viewstate};
-use crate::{feedback, pdf, window, workspace_window};
+use crate::{desktop_state, feedback, pdf, window, workspace_window};
 
 type CommandResult<T = Value> = Result<T, String>;
 
@@ -172,6 +172,25 @@ pub async fn bootstrap_create_attestation(state: State<'_, Desktop>) -> CommandR
 #[tauri::command]
 pub async fn bootstrap_status(state: State<'_, Desktop>) -> CommandResult {
     state.bootstrap.status().map_err(io_error)
+}
+
+/// `{ state }`: the install-level usage state, `null` before the first write.
+#[tauri::command]
+pub async fn read_desktop_state(state: State<'_, Desktop>) -> CommandResult {
+    let data_dir = state.shared_data_dir.clone();
+    blocking(move || desktop_state::read(&data_dir)).await
+}
+
+/// Replaces the install-level usage state with the request's `state` object.
+#[tauri::command]
+pub async fn write_desktop_state(
+    state: State<'_, Desktop>,
+    request: Option<Value>,
+) -> CommandResult<()> {
+    let data_dir = state.shared_data_dir.clone();
+    let request = req(request);
+    let next = request.value("state").cloned();
+    blocking(move || desktop_state::write(&data_dir, next.as_ref())).await
 }
 
 #[tauri::command]

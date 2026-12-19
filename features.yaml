@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-12-16"
+updated: "2026-12-18"
 gate_budget_s: 600
 features:
   - id: kition.platform.open-with
@@ -916,3 +916,16 @@ features:
       - kition.kits.blank-new/module-function
       - regressions/issue-closed-tab-returns
     since: "2026-12-01"
+  - id: kition.proactive.gate
+    title: Kition counts its use on this computer only, and shows proactive prompts one at a time, only at quiet moments
+    dimension: [function, data-safety]
+    priority: P2
+    status: has
+    paths:
+      - src/services/desktopState.ts
+      - src/services/desktopState.spec.ts
+      - src/features/proactive/**
+      - src-tauri/src/desktop_state.rs
+    cases:
+      - kition.proactive.gate/state-and-gate
+    since: "2026-12-18"

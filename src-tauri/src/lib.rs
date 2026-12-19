@@ -6,6 +6,7 @@ mod bootstrap;
 mod commands;
 mod copied_files;
 mod desktop;
+mod desktop_state;
 mod env;
 mod external;
 mod feedback;
@@ -339,6 +340,8 @@ pub fn run() {
             commands::bootstrap_initialize,
             commands::bootstrap_create_attestation,
             commands::bootstrap_status,
+            commands::read_desktop_state,
+            commands::write_desktop_state,
             commands::submit_feedback,
             commands::save_pdf_file,
             menu::set_save_as_enabled,

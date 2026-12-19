@@ -38,6 +38,8 @@ import { ONBOARDING_WELCOME_PATH } from '@/features/onboarding/onboardingManifes
 import { firstRunFolders } from '@/features/onboarding/onboardingPacks'
 import { ExtensionDialogs, startInstalledExtensions } from '@/features/extensions/public'
 import { CommunityLinks } from '@/features/community/public'
+import { useProactiveBusy } from '@/features/proactive/public'
+import { recordDesktopActivity } from '@/services/desktopState'
 
 const CommandPalette = lazy(() =>
   import('@/app/CommandPalette').then((module) => ({ default: module.CommandPalette })),
@@ -81,6 +83,11 @@ export function AppShell() {
     void startInstalledExtensions()
   }, [])
 
+  // A launch is activity: it sets the first launch and counts the day (kept on this computer only).
+  useEffect(() => {
+    void recordDesktopActivity()
+  }, [])
+
   useEffect(() => {
     if (!isNarrowShell && sidebarDrawerOpen) {
       setSidebarDrawerOpen(false)
@@ -97,6 +104,9 @@ export function AppShell() {
   }, [sidebarDrawerOpen])
   const [launcherBusy, setLauncherBusy] = useState(false)
   const settingsModalOpen = settingsOpen
+  // No proactive surface (tips, the star prompt) over Settings, the launcher, or a first run.
+  useProactiveBusy('settings', settingsOpen)
+  useProactiveBusy('onboarding', onboardingOpen || launcherVariant !== null || Object.values(firstRuns).includes('running'))
 
   useEffect(() => {
     if (isWebPreviewMode()) {

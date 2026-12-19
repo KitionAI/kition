@@ -87,6 +87,7 @@ describe('createTauriBridge', () => {
       SignDigest: 'sign_digest',
       ReadKitPolicy: 'read_kit_policy',
       ScanImages: 'scan_images',
+      WriteDesktopState: 'write_desktop_state',
     } as const
     const plainCommands = {
       DesktopInfo: 'desktop_info',
@@ -95,6 +96,7 @@ describe('createTauriBridge', () => {
       BootstrapInitialize: 'bootstrap_initialize',
       BootstrapCreateAttestation: 'bootstrap_create_attestation',
       BootstrapStatus: 'bootstrap_status',
+      ReadDesktopState: 'read_desktop_state',
       ListWorkspaceDocuments: 'list_workspace_documents',
       ListPrinters: 'list_printers',
       ListSigningIdentities: 'list_signing_identities',

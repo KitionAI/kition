@@ -1,0 +1,25 @@
+format: 1
+id: kition.proactive.gate/state-and-gate
+feature: kition.proactive.gate
+intent: >-
+  The install-level usage state starts empty without a file, keeps every counter another window
+  stored, counts a day once in the local time zone (across midnight, never when the clock or the
+  zone moves back), and stays on this computer with no network request. A proactive surface shows
+  only at a quiet moment (no modal, Settings, onboarding or agent run, no typing for 1.2 s) and
+  never while another one shows.
+layer: gate
+source:
+  kind: synthetic
+  from: KitionAI/kition#69
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopState.spec.ts, src/features/proactive/]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, desktop_state]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-18"

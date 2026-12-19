@@ -21,6 +21,10 @@ type KitionDesktopBridge = {
   BootstrapInitialize?: () => Promise<BootstrapInitializeResult>
   BootstrapCreateAttestation?: (request: BootstrapAttestationRequest) => Promise<BootstrapAttestationResult>
   BootstrapStatus?: () => Promise<BootstrapStatus>
+  /** The install-level usage state (`src/services/desktopState.ts`), `null` before the first write. */
+  ReadDesktopState?: () => Promise<{ state: Record<string, unknown> | null }>
+  /** Replaces the install-level usage state; local only, never sent anywhere. */
+  WriteDesktopState?: (request: { state: Record<string, unknown> }) => Promise<void>
   SavePdfFile?: (request: SavePdfFileRequest) => Promise<string>
   CopyImage?: (request: { url: string }) => Promise<boolean>
   /** The image files the person copied in the file manager, read from the system clipboard. */
