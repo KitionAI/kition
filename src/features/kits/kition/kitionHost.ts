@@ -65,19 +65,29 @@ function buffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 /**
+ * What `host/kdmStateRead` answers: the stored KDM state with its comments part, or the comments part alone when
+ * there is no KDM state the kit can take (another kit's, or none stored) but the document has comments; the editor
+ * then opens from the file and reconciles them from the part.
+ */
+export type KitKdmStateRead = KdmStateAndComments | { comments: KitionComments }
+
+/**
  * The KDM state `kitId`'s editor keeps for the workspace file at `path` (Kit UI protocol capability `kdm-state`), from
  * the document store (`.kition/data/`), or `null`. The document store's index names it, so it follows the file's
  * renames and moves; a file renamed or moved outside Kition is recognised by its content (`recognizeDocumentId`). It is
  * handed over whatever the file's stamp (UI-R1): the kit opens the file with it and records a file that differs as one
  * change. The host never reads the snapshot's bytes. The comments part stored with it comes
- * along as `comments` (UI-R8); a stored part that does not read fails the read instead of being dropped.
+ * along as `comments` (UI-R8); a stored part that does not read fails the read instead of being dropped. A stored
+ * state this kit cannot take (another kit's, or one without blobs) still hands over the comments part alone, so the
+ * document's comments are never lost to a kit that opens it next.
  */
-export async function readKitKdmState(path: string, kitId: string): Promise<KdmStateAndComments | null> {
+export async function readKitKdmState(path: string, kitId: string): Promise<KitKdmStateRead | null> {
   const fileId = (await readDocumentIndex()).entries[path] ?? (await recognizeDocumentId(path))
   if (!fileId) return null
   const entry = await readDocumentStore(fileId)
-  const meta = entry?.meta
-  if (!entry?.blobs || meta?.kit !== kitId || meta.fileId !== fileId || typeof meta.fileStamp !== 'string') return null
+  if (!entry) return null
+  const meta = entry.meta
+  if (!entry.blobs || meta?.kit !== kitId || meta.fileId !== fileId || typeof meta.fileStamp !== 'string') return entry.comments ? { comments: entry.comments } : null
   const kdmState: KdmStateAndComments = { snapshot: buffer(entry.snapshot), blobs: buffer(entry.blobs), fileStamp: meta.fileStamp }
   if (entry.comments) kdmState.comments = entry.comments
   return kdmState
@@ -88,12 +98,13 @@ export async function readKitKdmState(path: string, kitId: string): Promise<KdmS
  * whole, as opaque bytes, with `kdmState.version`, the version it holds (UI-R6), which the store compares as bytes (a
  * write at the newest checkpoint's version answers that checkpoint). `checkpoint` records the save in the history,
  * keeping this snapshot, and the answer names it as a kit sees it (`host/kdmStateWrite`). `kdmState.comments` is the
- * comments part, committed with the state (a save's and a commenter's write alike, UI-R7, UI-R8); without it the stored
- * part is deleted.
+ * comments part, committed with the state (a save's and a commenter's write alike, UI-R7, UI-R8); `null` deletes the
+ * stored part, and a write that leaves it out (a kit that did not read the part) keeps the stored one.
  */
 export async function writeKitKdmState(path: string, kitId: string, kdmState: WrittenKdmState & { comments?: KitionComments | null }, options: { checkpoint?: DocumentCheckpointInput } = {}): Promise<{ checkpoint?: KitCheckpoint }> {
   const fileId = await bindDocumentId(path, () => crypto.randomUUID())
   const meta: KitKdmStateMeta = { fileId, kit: kitId, path, fileStamp: kdmState.fileStamp }
+  const comments = kdmState.comments !== undefined ? kdmState.comments : ((await readDocumentStore(fileId))?.comments ?? null)
   const written = await writeDocumentStore(
     fileId,
     {
@@ -101,7 +112,7 @@ export async function writeKitKdmState(path: string, kitId: string, kdmState: Wr
       snapshot: new Uint8Array(kdmState.snapshot),
       version: uint8ArrayToBase64(new Uint8Array(kdmState.version)),
       blobs: new Uint8Array(kdmState.blobs),
-      comments: kdmState.comments ?? null,
+      comments,
     },
     options.checkpoint ? { checkpoint: options.checkpoint } : {},
   )

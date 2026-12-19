@@ -5,9 +5,12 @@ import { createHmac } from 'node:crypto'
 import { renameDocument } from '@/lib/documentIndex'
 import { forgetSessionDocumentData, readDocumentIndex } from '@/services/desktop'
 import { setRuntimeTokenForTests } from '@/services/runtimeAuth'
-import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile, writeKitKdmState } from './kitionHost'
+import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile, writeKitKdmState, type KitKdmStateRead } from './kitionHost'
 
 const bytes = (...values: number[]) => new Uint8Array(values).buffer
+
+/** The KDM state a read answered, not the comments part alone. */
+const held = (read: KitKdmStateRead | null) => (read && 'snapshot' in read ? read : null)
 
 afterEach(() => {
   forgetSessionDocumentData()
@@ -78,7 +81,7 @@ describe('kit KDM states in Kition', () => {
     const fileId = (await readDocumentIndex()).entries['art/a.psd']
     expect(fileId).toBeTruthy()
 
-    const read = await readKitKdmState('art/a.psd', 'kit.photo')
+    const read = held(await readKitKdmState('art/a.psd', 'kit.photo'))
     expect(read?.fileStamp).toBe('v1')
     expect(Array.from(new Uint8Array(read!.snapshot))).toEqual([1, 2])
     expect(Array.from(new Uint8Array(read!.blobs))).toEqual([3])
@@ -90,7 +93,7 @@ describe('kit KDM states in Kition', () => {
     expect((await readDocumentIndex()).entries['art/a.psd']).toBe(fileId)
     await renameDocument('art/a.psd', 'art/b.psd')
     await expect(readKitKdmState('art/a.psd', 'kit.photo')).resolves.toBeNull()
-    const renamed = await readKitKdmState('art/b.psd', 'kit.photo')
+    const renamed = held(await readKitKdmState('art/b.psd', 'kit.photo'))
     expect(renamed?.fileStamp).toBe('v2')
     expect(Array.from(new Uint8Array(renamed!.snapshot))).toEqual([9])
   })
@@ -124,16 +127,33 @@ describe('the comments part kept with the KDM state (Kit UI protocol UI-R8)', ()
     await writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(2), comments: replied })
     expect((await readKitKdmState('notes/a.md', 'kit.note'))?.comments).toEqual(replied)
     await writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(3), comments: null })
-    const read = await readKitKdmState('notes/a.md', 'kit.note')
+    const read = held(await readKitKdmState('notes/a.md', 'kit.note'))
     expect(read?.fileStamp).toBe('v3')
     expect(read).not.toHaveProperty('comments')
+  })
+
+  it('hands over the part alone when the stored state is another kit’s or has no blobs, and keeps it on a write that leaves it out', async () => {
+    const { writeDocumentStore, writeDocumentIndex } = await import('@/services/desktop')
+    await writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(1), comments })
+    // Another kit opens the document: no KDM state it can take, but the comments come along.
+    await expect(readKitKdmState('notes/a.md', 'kit.doc')).resolves.toEqual({ comments })
+    // Its first save did not read a part: the stored one stays; `null` still deletes it.
+    await writeKitKdmState('notes/a.md', 'kit.doc', kdmState(2))
+    expect(held(await readKitKdmState('notes/a.md', 'kit.doc'))?.comments).toEqual(comments)
+    await writeKitKdmState('notes/a.md', 'kit.doc', { ...kdmState(3), comments: null })
+    await expect(readKitKdmState('notes/a.md', 'kit.note')).resolves.toBeNull()
+    // A stored state without blobs (another writer's) still answers its part.
+    const index = await readDocumentIndex()
+    await writeDocumentIndex({ ...index.entries, 'notes/b.md': 'doc-b' }, index.version)
+    await writeDocumentStore('doc-b', { meta: { fileId: 'doc-b', kit: 'kit.note', path: 'notes/b.md', fileStamp: 'v1' }, snapshot: new Uint8Array([1]), version: '', comments })
+    await expect(readKitKdmState('notes/b.md', 'kit.note')).resolves.toEqual({ comments })
   })
 
   it('refuses a part that does not check, storing nothing, and never reads a damaged one as none', async () => {
     await writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(1), comments })
     const notAPart = { ...comments, format: 'kition-comments/2' } as unknown as typeof comments
     await expect(writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(2), comments: notAPart })).rejects.toThrow(/kition-comments\/1/)
-    const read = await readKitKdmState('notes/a.md', 'kit.note')
+    const read = held(await readKitKdmState('notes/a.md', 'kit.note'))
     expect([read?.fileStamp, read?.comments]).toEqual(['v1', comments])
 
     // The desktop shell answers a stored part that does not check: the read fails.
@@ -168,7 +188,7 @@ describe('files renamed or moved outside Kition', () => {
       RecognizeDocument,
       ReadDocumentStore,
     } as unknown as typeof window.kitionDesktop
-    const read = await readKitKdmState('new.md', 'kit.note')
+    const read = held(await readKitKdmState('new.md', 'kit.note'))
     expect(RecognizeDocument).toHaveBeenCalledWith({ path: 'new.md' })
     expect(ReadDocumentStore).toHaveBeenCalledWith({ file_id: 'doc-1' })
     expect(read?.fileStamp).toBe('v1')
@@ -209,7 +229,7 @@ describe('kit KDM state writes (Kit UI protocol UI-R6)', () => {
     expect(new TextDecoder().decode(entry!.snapshot)).toBe('any bytes')
     expect(entry?.version).toBe(btoa(String.fromCharCode(0, 255, 16)))
     // The kit gets it back whatever the file's stamp is now (UI-R1).
-    const read = await readKitKdmState('art/a.psd', 'kit.photo')
+    const read = held(await readKitKdmState('art/a.psd', 'kit.photo'))
     expect(read?.fileStamp).toBe('v1')
     expect(new TextDecoder().decode(read!.snapshot)).toBe('any bytes')
   })
