@@ -308,7 +308,7 @@ async fn in_page_editors_save_kit_files_inside_the_workspace() {
         ("%2e%2e%2fx.mockout", StatusCode::FORBIDDEN),
         ("art%2f..%2f..%2fx.mockout", StatusCode::FORBIDDEN),
         ("/tmp/kition-escape.mockout", StatusCode::FORBIDDEN),
-        (".kition/docs/x.mockout", StatusCode::FORBIDDEN),
+        (".kition/data/x.mockout", StatusCode::FORBIDDEN),
     ] {
         assert_eq!(
             put(&format!("/kits/files?path={path}")).await,

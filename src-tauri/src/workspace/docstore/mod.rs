@@ -1,17 +1,18 @@
-//! The private store of the replicas kit editors keep for their files under
-//! `.kition/docs/` (Kit UI protocol capability `replica`): each document's last
-//! written state and its checkpoints.
+//! The document data of the workspace's files under `.kition/data/` (Kit UI
+//! protocol capability `replica`): each document's last written state and its
+//! checkpoints, under the file id the index gives the file.
 //!
 //! ```text
-//! .kition/docs/
+//! .kition/data/
 //!   .gitignore                 keeps the store out of the workspace's Git history
-//!   index.json                 workspace paths to document ids
+//!   index.json                 workspace paths to file ids
 //!   store.lock                 the store's one writer (`lock`)
-//!   <docId>/                   one document (`entry`, `blobs`, `history`)
+//!   <fileId>/                  one document (`entry`, `blobs`, `history`)
 //! ```
 //!
 //! `checkpoints` serves the history to kits (Kit UI protocol section 7m);
-//! `compare` compares two of a document's states for the version history.
+//! `compare` compares two of a document's states for the version history;
+//! `migrate` moves the store of an older Kition (`.kition/docs/`) here once.
 //! Where the person was in a document (its view state, section 7n) is not
 //! kept here but in the app's own data: see `super::viewstate`.
 //!
@@ -39,6 +40,7 @@ pub mod compare;
 pub mod entry;
 pub mod history;
 pub mod lock;
+pub mod migrate;
 
 pub use entry::{Entry, Write, Written};
 pub use history::{Checkpoint, CheckpointInput};
@@ -53,12 +55,12 @@ use crate::request::Request;
 /// the version the renderer expected.
 pub const INDEX_CONFLICT: &str = "DOCUMENT_INDEX_CONFLICT";
 
-const STORE_DIR: &str = ".kition/docs";
+const STORE_DIR: &str = ".kition/data";
 const INDEX_FILE: &str = "index.json";
 const GITIGNORE_FILE: &str = ".gitignore";
 const GITIGNORE: &str = "*\n!.gitignore\n";
 const INDEX_FORMAT: u64 = 1;
-const MAX_DOC_ID_LEN: usize = 128;
+const MAX_FILE_ID_LEN: usize = 128;
 
 /// Whether this Kition may write the store (it holds the store lock).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,18 +86,19 @@ impl Access {
     }
 }
 
-/// The path-to-document index and the version a guarded write must name.
+/// The path-to-file-id index and the version a guarded write must name.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Index {
     pub entries: BTreeMap<String, String>,
     pub version: Option<String>,
 }
 
-/// Accepts `^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$`.
-pub fn validate_doc_id(doc_id: &str) -> io::Result<()> {
-    let bytes = doc_id.as_bytes();
+/// A file id (the store's key for a document): accepts
+/// `^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$`.
+pub fn validate_file_id(file_id: &str) -> io::Result<()> {
+    let bytes = file_id.as_bytes();
     let valid = !bytes.is_empty()
-        && bytes.len() <= MAX_DOC_ID_LEN
+        && bytes.len() <= MAX_FILE_ID_LEN
         && bytes[0].is_ascii_alphanumeric()
         && bytes
             .iter()
@@ -109,8 +112,8 @@ pub fn validate_doc_id(doc_id: &str) -> io::Result<()> {
 
 /// The folder name of a document: its id, with `:` (not allowed in Windows
 /// file names) written as `%3A`.
-fn entry_folder_name(doc_id: &str) -> String {
-    doc_id.replace(':', "%3A")
+fn entry_folder_name(file_id: &str) -> String {
+    file_id.replace(':', "%3A")
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -121,9 +124,9 @@ fn store_dir(root: &Path) -> PathBuf {
     join_relative(root, STORE_DIR)
 }
 
-fn entry_dir(root: &Path, doc_id: &str) -> io::Result<PathBuf> {
-    validate_doc_id(doc_id)?;
-    Ok(store_dir(root).join(entry_folder_name(doc_id)))
+fn entry_dir(root: &Path, file_id: &str) -> io::Result<PathBuf> {
+    validate_file_id(file_id)?;
+    Ok(store_dir(root).join(entry_folder_name(file_id)))
 }
 
 fn index_path(root: &Path) -> PathBuf {
@@ -140,7 +143,7 @@ fn read_confined(root: &Path, path: &Path) -> io::Result<Option<Vec<u8>>> {
     }
 }
 
-/// Creates `.kition/docs/` inside the workspace, with the `.gitignore` that
+/// Creates `.kition/data/` inside the workspace, with the `.gitignore` that
 /// keeps it local, and returns it.
 fn ensure_store(root: &Path) -> io::Result<PathBuf> {
     let dir = store_dir(root);
@@ -158,21 +161,21 @@ fn ensure_store(root: &Path) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-fn check_meta(doc_id: &str, meta: &Value) -> io::Result<()> {
+fn check_meta(file_id: &str, meta: &Value) -> io::Result<()> {
     let Some(object) = meta.as_object() else {
         return Err(invalid("document store meta must be an object"));
     };
-    if object.get("docId").and_then(Value::as_str) != Some(doc_id) {
+    if object.get("fileId").and_then(Value::as_str) != Some(file_id) {
         return Err(invalid("document store meta names another document"));
     }
     Ok(())
 }
 
-/// Reads `doc_id`'s stored state, or `None` when there is none, it is of
+/// Reads `file_id`'s stored state, or `None` when there is none, it is of
 /// another layout, or it is damaged.
-pub fn read_entry(root: &Path, locks: &GuardedWrites, doc_id: &str) -> io::Result<Option<Entry>> {
-    let dir = entry_dir(root, doc_id)?;
-    locks.exclusive(&dir, || entry::read(root, &dir, doc_id))
+pub fn read_entry(root: &Path, locks: &GuardedWrites, file_id: &str) -> io::Result<Option<Entry>> {
+    let dir = entry_dir(root, file_id)?;
+    locks.exclusive(&dir, || entry::read(root, &dir, file_id))
 }
 
 /// A state write and the checkpoint asked with it.
@@ -191,9 +194,9 @@ pub struct Saved {
 
 /// Removes the blob and state files that neither the stored state nor a
 /// checkpoint names.
-pub(super) fn collect(root: &Path, dir: &Path, doc_id: &str) -> io::Result<()> {
+pub(super) fn collect(root: &Path, dir: &Path, file_id: &str) -> io::Result<()> {
     let mut keep = history::blob_records(root, dir)?;
-    keep.extend(entry::blob_records(root, dir, doc_id)?);
+    keep.extend(entry::blob_records(root, dir, file_id)?);
     blobs::collect_garbage(root, dir, keep.iter())
 }
 
@@ -201,11 +204,11 @@ pub fn write_entry(
     root: &Path,
     locks: &GuardedWrites,
     access: Access,
-    doc_id: &str,
+    file_id: &str,
     save: Save<'_>,
 ) -> io::Result<Saved> {
-    let dir = entry_dir(root, doc_id)?;
-    check_meta(doc_id, save.write.meta)?;
+    let dir = entry_dir(root, file_id)?;
+    check_meta(file_id, save.write.meta)?;
     history::check_version(save.write.version)?;
     if let Some(input) = &save.checkpoint {
         history::check_input(input)?;
@@ -213,7 +216,9 @@ pub fn write_entry(
     access.check()?;
     locks.exclusive(&dir, || {
         ensure_store(root)?;
-        let written = entry::write(root, &dir, doc_id, &save.write)?;
+        // A history this Kition cannot read is never replaced (nor its states collected).
+        history::check_writable(root, &dir)?;
+        let written = entry::write(root, &dir, file_id, &save.write)?;
         let checkpoint = match save.checkpoint {
             Some(input) => history::record(
                 root,
@@ -227,7 +232,7 @@ pub fn write_entry(
             )?,
             None => None,
         };
-        collect(root, &dir, doc_id)?;
+        collect(root, &dir, file_id)?;
         Ok(Saved {
             written,
             checkpoint,
@@ -239,9 +244,9 @@ pub fn delete_entry(
     root: &Path,
     locks: &GuardedWrites,
     access: Access,
-    doc_id: &str,
+    file_id: &str,
 ) -> io::Result<()> {
-    let dir = entry_dir(root, doc_id)?;
+    let dir = entry_dir(root, file_id)?;
     access.check()?;
     locks.exclusive(&dir, || {
         assert_safe(root, &dir, true)?;
@@ -256,9 +261,9 @@ pub fn delete_entry(
 pub fn read_history(
     root: &Path,
     locks: &GuardedWrites,
-    doc_id: &str,
+    file_id: &str,
 ) -> io::Result<Vec<Checkpoint>> {
-    let dir = entry_dir(root, doc_id)?;
+    let dir = entry_dir(root, file_id)?;
     locks.exclusive(&dir, || history::list(root, &dir))
 }
 
@@ -276,10 +281,10 @@ fn parse_index(bytes: &[u8]) -> BTreeMap<String, String> {
     };
     entries
         .iter()
-        .filter_map(|(path, doc_id)| {
-            let doc_id = doc_id.as_str()?;
-            (is_index_path(path) && validate_doc_id(doc_id).is_ok())
-                .then(|| (path.clone(), doc_id.to_owned()))
+        .filter_map(|(path, file_id)| {
+            let file_id = file_id.as_str()?;
+            (is_index_path(path) && validate_file_id(file_id).is_ok())
+                .then(|| (path.clone(), file_id.to_owned()))
         })
         .collect()
 }
@@ -308,11 +313,11 @@ pub fn write_index(
     entries: &BTreeMap<String, String>,
     expected_version: Option<&str>,
 ) -> io::Result<String> {
-    for (path, doc_id) in entries {
+    for (path, file_id) in entries {
         if !is_index_path(path) {
             return Err(invalid("invalid document path in the document index"));
         }
-        validate_doc_id(doc_id)?;
+        validate_file_id(file_id)?;
     }
     access.check()?;
     let mut bytes =
@@ -362,7 +367,7 @@ fn checkpoint_input(value: &Value) -> io::Result<CheckpointInput> {
     })
 }
 
-/// `{ doc_id, expected_root? }` to `null`, or `{ meta, snapshot_base64,
+/// `{ file_id, expected_root? }` to `null`, or `{ meta, snapshot_base64,
 /// version, blobs_base64? }`.
 pub fn read_entry_request(
     root: &Path,
@@ -371,7 +376,7 @@ pub fn read_entry_request(
     request: &Request,
 ) -> io::Result<Value> {
     prepare(root, request)?;
-    Ok(match read_entry(root, locks, &request.str("doc_id"))? {
+    Ok(match read_entry(root, locks, &request.str("file_id"))? {
         None => Value::Null,
         Some(entry) => {
             let mut payload = json!({
@@ -387,7 +392,7 @@ pub fn read_entry_request(
     })
 }
 
-/// `{ doc_id, meta, snapshot_base64, version, blobs_base64?, checkpoint?: {
+/// `{ file_id, meta, snapshot_base64, version, blobs_base64?, checkpoint?: {
 /// origin, author?, label?, description? }, expected_root? }` to `{ version,
 /// checkpoint? }`, the checkpoint as a kit sees it (Kit UI protocol
 /// `host/replicaWrite`). `version` is the version the snapshot holds, as the
@@ -421,7 +426,7 @@ pub fn write_entry_request(
         root,
         locks,
         access,
-        &request.str("doc_id"),
+        &request.str("file_id"),
         Save {
             write: Write {
                 meta: &meta,
@@ -439,7 +444,7 @@ pub fn write_entry_request(
     Ok(answer)
 }
 
-/// `{ doc_id, expected_root? }`.
+/// `{ file_id, expected_root? }`.
 pub fn delete_entry_request(
     root: &Path,
     locks: &GuardedWrites,
@@ -447,11 +452,11 @@ pub fn delete_entry_request(
     request: &Request,
 ) -> io::Result<Value> {
     prepare(root, request)?;
-    delete_entry(root, locks, access, &request.str("doc_id"))?;
+    delete_entry(root, locks, access, &request.str("file_id"))?;
     Ok(Value::Null)
 }
 
-/// `{ doc_id, expected_root? }` to `{ checkpoints }`, newest first, each as a
+/// `{ file_id, expected_root? }` to `{ checkpoints }`, newest first, each as a
 /// kit sees it.
 pub fn read_history_request(
     root: &Path,
@@ -460,7 +465,7 @@ pub fn read_history_request(
     request: &Request,
 ) -> io::Result<Value> {
     prepare(root, request)?;
-    let checkpoints = read_history(root, locks, &request.str("doc_id"))?;
+    let checkpoints = read_history(root, locks, &request.str("file_id"))?;
     Ok(
         json!({ "checkpoints": checkpoints.iter().map(checkpoints::kit_checkpoint_json).collect::<Vec<_>>() }),
     )
@@ -491,9 +496,9 @@ pub fn write_index_request(
     };
     let entries = raw
         .iter()
-        .map(|(path, doc_id)| match doc_id.as_str() {
-            Some(doc_id) => Ok((path.clone(), doc_id.to_owned())),
-            None => Err(invalid("document index entries map paths to document ids")),
+        .map(|(path, file_id)| match file_id.as_str() {
+            Some(file_id) => Ok((path.clone(), file_id.to_owned())),
+            None => Err(invalid("document index entries map paths to file ids")),
         })
         .collect::<io::Result<BTreeMap<_, _>>>()?;
     let expected = request.exact_string("expected_version");

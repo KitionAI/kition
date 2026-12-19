@@ -7,7 +7,7 @@ import { kitEngine, kitPackageHasReplicaInfo, openInKitFrame, requireKitPackage 
  * Design on engine contract 2 (`kit.design`, a design is a KDM replica): the agent reads and edits
  * the open design through its object model (`model/describe`, `model/batch` over the Kit AI bridge)
  * while each Undo takes back only its own side's steps (KHP E14a). The replica goes to Kition's
- * store (`.kition/docs/`). Case: kition.agent.kit-object-model/design-open-editor.
+ * store (`.kition/data/`). Case: kition.agent.kit-object-model/design-open-editor.
  */
 
 type NodeDesignDocument = { execute(command: string, params: string): string; inspect(): string; save(): Uint8Array; free(): void }
@@ -162,7 +162,7 @@ test("the agent reads and edits an open design through its object model, and eac
     expect(await layersOf(saves.at(-1)!.bytes)).toBe(2)
     await expect
       .poll(async () => {
-        const index = await fs.readFile(path.join(host.root, '.kition', 'docs', 'index.json'), 'utf8').catch(() => '{}')
+        const index = await fs.readFile(path.join(host.root, '.kition', 'data', 'index.json'), 'utf8').catch(() => '{}')
         return Object.keys((JSON.parse(index) as { entries?: Record<string, string> }).entries ?? {})
       }, { timeout: 30_000 })
       .toContain(file)

@@ -7,12 +7,12 @@
 //! ```text
 //! <app data>/view-state/
 //!   <workspace key>/   the first 32 hex digits of the SHA-256 of the workspace folder's path
-//!     <docId>.bin      the JSON's length (8 bytes, little-endian), the JSON object, then the bytes
+//!     <fileId>.bin      the JSON's length (8 bytes, little-endian), the JSON object, then the bytes
 //! ```
 //!
 //! `<app data>` is the app's per-user data folder (shared by its workspace
-//! windows), and `<docId>` the document's id in the workspace's document index
-//! (`.kition/docs/index.json`, with `:` written `%3A`), so the view state
+//! windows), and `<fileId>` the document's id in the workspace's document index
+//! (`.kition/data/index.json`, with `:` written `%3A`), so the view state
 //! follows the file's renames and moves as its replica does. A value is
 //! written whole (the last write wins); `state: null` deletes it. A missing or
 //! damaged file reads as no view state. Deleting the folder loses nothing of
@@ -27,7 +27,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use super::docstore::validate_doc_id;
+use super::docstore::validate_file_id;
 use super::files::check_expected_root;
 use super::guarded::GuardedWrites;
 use super::safety::{invalid, write_atomically};
@@ -56,10 +56,10 @@ fn workspace_dir(data_dir: &Path, root: &Path) -> PathBuf {
     data_dir.join(VIEW_STATE_DIR).join(&digest[..32])
 }
 
-/// The file of `doc_id`'s view state.
-pub fn file(data_dir: &Path, root: &Path, doc_id: &str) -> io::Result<PathBuf> {
-    validate_doc_id(doc_id)?;
-    Ok(workspace_dir(data_dir, root).join(format!("{}.bin", doc_id.replace(':', "%3A"))))
+/// The file of `file_id`'s view state.
+pub fn file(data_dir: &Path, root: &Path, file_id: &str) -> io::Result<PathBuf> {
+    validate_file_id(file_id)?;
+    Ok(workspace_dir(data_dir, root).join(format!("{}.bin", file_id.replace(':', "%3A"))))
 }
 
 /// The file's contents as a view state, or none when they are damaged.
@@ -89,14 +89,14 @@ fn parse(content: &[u8]) -> ViewState {
     }
 }
 
-/// `doc_id`'s view state; none when there is none or it is damaged.
+/// `file_id`'s view state; none when there is none or it is damaged.
 pub fn read(
     data_dir: &Path,
     root: &Path,
     locks: &GuardedWrites,
-    doc_id: &str,
+    file_id: &str,
 ) -> io::Result<ViewState> {
-    let path = file(data_dir, root, doc_id)?;
+    let path = file(data_dir, root, file_id)?;
     locks.exclusive(&path, || match fs::read(&path) {
         Ok(content) => Ok(parse(&content)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(ViewState::default()),
@@ -104,16 +104,16 @@ pub fn read(
     })
 }
 
-/// Replaces `doc_id`'s view state whole; a value without `state` deletes it.
+/// Replaces `file_id`'s view state whole; a value without `state` deletes it.
 /// A larger value than the limits is refused and nothing is kept.
 pub fn write(
     data_dir: &Path,
     root: &Path,
     locks: &GuardedWrites,
-    doc_id: &str,
+    file_id: &str,
     value: &ViewState,
 ) -> io::Result<()> {
-    let path = file(data_dir, root, doc_id)?;
+    let path = file(data_dir, root, file_id)?;
     let content = match &value.state {
         None => None,
         Some(state) => {
@@ -140,7 +140,7 @@ pub fn write(
 
 // --- Renderer requests --------------------------------------------------
 
-/// `{ doc_id, expected_root? }` to `{ state, bytes_base64? }`.
+/// `{ file_id, expected_root? }` to `{ state, bytes_base64? }`.
 pub fn read_request(
     data_dir: &Path,
     root: &Path,
@@ -148,7 +148,7 @@ pub fn read_request(
     request: &Request,
 ) -> io::Result<Value> {
     check_expected_root(root, request)?;
-    let value = read(data_dir, root, locks, &request.str("doc_id"))?;
+    let value = read(data_dir, root, locks, &request.str("file_id"))?;
     let mut answer = json!({ "state": value.state });
     if let (Some(_), Some(bytes)) = (&value.state, &value.bytes) {
         answer["bytes_base64"] = Value::String(BASE64.encode(bytes));
@@ -156,7 +156,7 @@ pub fn read_request(
     Ok(answer)
 }
 
-/// `{ doc_id, state: object | null, bytes_base64?, expected_root? }`.
+/// `{ file_id, state: object | null, bytes_base64?, expected_root? }`.
 pub fn write_request(
     data_dir: &Path,
     root: &Path,
@@ -181,7 +181,7 @@ pub fn write_request(
         data_dir,
         root,
         locks,
-        &request.str("doc_id"),
+        &request.str("file_id"),
         &ViewState { state, bytes },
     )?;
     Ok(Value::Null)
@@ -350,7 +350,7 @@ mod tests {
                 &f.data,
                 &f.root,
                 &locks,
-                &request(json!({ "doc_id": DOC }))
+                &request(json!({ "file_id": DOC }))
             )),
             json!({ "state": null })
         );
@@ -359,7 +359,7 @@ mod tests {
             &f.root,
             &locks,
             &request(
-                json!({ "doc_id": DOC, "state": { "v": 2 }, "bytes_base64": BASE64.encode([9, 8]) }),
+                json!({ "file_id": DOC, "state": { "v": 2 }, "bytes_base64": BASE64.encode([9, 8]) }),
             ),
         ));
         assert_eq!(
@@ -367,7 +367,7 @@ mod tests {
                 &f.data,
                 &f.root,
                 &locks,
-                &request(json!({ "doc_id": DOC }))
+                &request(json!({ "file_id": DOC }))
             )),
             json!({ "state": { "v": 2 }, "bytes_base64": BASE64.encode([9, 8]) })
         );
@@ -376,7 +376,7 @@ mod tests {
                 &f.data,
                 &f.root,
                 &locks,
-                &request(json!({ "doc_id": DOC, "state": [1] }))
+                &request(json!({ "file_id": DOC, "state": [1] }))
             )
             .is_err()
         );
@@ -384,14 +384,14 @@ mod tests {
             &f.data,
             &f.root,
             &locks,
-            &request(json!({ "doc_id": DOC, "state": null })),
+            &request(json!({ "file_id": DOC, "state": null })),
         ));
         assert_eq!(
             ok(read_request(
                 &f.data,
                 &f.root,
                 &locks,
-                &request(json!({ "doc_id": DOC }))
+                &request(json!({ "file_id": DOC }))
             )),
             json!({ "state": null })
         );

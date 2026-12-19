@@ -30,6 +30,7 @@
     "readOnlyOther": "Kition sur {{host}} conserve l'historique de cet espace de travail, cette fenêtre n'enregistre donc pas de versions. Vos modifications sont toujours enregistrées dans vos fichiers.",
     "readOnlySame": "Une autre fenêtre Kition sur cet ordinateur conserve l'historique de cet espace de travail, cette fenêtre n'enregistre donc pas de versions. Vos modifications sont toujours enregistrées dans vos fichiers.",
     "readOnlyUnknown": "Cette fenêtre ne peut pas conserver l'historique de cet espace de travail et n'enregistre donc pas de versions. Vos modifications sont toujours enregistrées dans vos fichiers.",
+    "moveFailed": "Kition n'a pas pu déplacer les commentaires et l'historique des versions de cet espace de travail vers leur nouveau dossier ({{reason}}). Rien n'a été supprimé. Tant que ce n'est pas résolu, cette fenêtre n'enregistre pas de versions ni les commentaires que vos fichiers ne peuvent pas contenir. Vos modifications sont toujours enregistrées dans vos fichiers.",
     "writable": "Cette fenêtre conserve désormais l'historique des versions de l'espace de travail."
   },
   "view": {

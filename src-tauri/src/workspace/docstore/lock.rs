@@ -1,4 +1,9 @@
-//! One writer per store: `.kition/docs/store.lock`.
+//! One writer per store: `.kition/data/store.lock`.
+//!
+//! Opening a workspace's store first moves an older Kition's store into place
+//! (`super::migrate`). When that fails, this Kition neither takes the lock nor
+//! writes the store, `status` says why (`moveFailed`), and every heartbeat
+//! tries the move again.
 //!
 //! People may keep a workspace in their own file sync (Dropbox, iCloud Drive,
 //! OneDrive) and open it on two devices, or open it in a second Kition. Two
@@ -16,6 +21,7 @@
 //! `STALE_AFTER` and was taken over) becomes read-only.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use std::{fs, io};
@@ -96,6 +102,11 @@ pub struct StoreLock {
     root: PathBuf,
     me: Mutex<LockRecord>,
     state: Mutex<State>,
+    /// Why the older store could not be moved into place (`None`: it was, or
+    /// there was none); the store stays read-only meanwhile.
+    move_failed: Mutex<Option<String>>,
+    /// The move is done (or there was nothing to move) for this opening.
+    moved: AtomicBool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -125,9 +136,44 @@ impl StoreLock {
                 writer: false,
                 holder: None,
             }),
+            move_failed: Mutex::new(None),
+            moved: AtomicBool::new(false),
         };
         lock.refresh();
         lock
+    }
+
+    /// Moves an older Kition's store into place; answers whether the store may
+    /// be opened (the move is done, or there was nothing to move).
+    fn migrate(&self) -> bool {
+        if self.moved.load(Ordering::Acquire) {
+            return true;
+        }
+        let me = self
+            .me
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let result = super::migrate::run(&self.root, &me);
+        let mut failed = self
+            .move_failed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        match result {
+            Ok(()) => {
+                *failed = None;
+                self.moved.store(true, Ordering::Release);
+                true
+            }
+            Err(error) => {
+                let reason = error.to_string();
+                if failed.as_deref() != Some(reason.as_str()) {
+                    eprintln!("document data: the older store stays where it is: {reason}");
+                }
+                *failed = Some(reason);
+                false
+            }
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -239,6 +285,12 @@ impl StoreLock {
     /// Touches the lock when this Kition holds it, takes it over when it is
     /// stale, and answers whether the access changed.
     pub fn refresh(&self) -> bool {
+        if !self.migrate() {
+            return self.set_state(State {
+                writer: false,
+                holder: None,
+            });
+        }
         let next = self.try_refresh().unwrap_or_else(|error| {
             eprintln!("document store lock: {error}");
             State {
@@ -266,7 +318,9 @@ impl StoreLock {
         }
     }
 
-    /// `{ writable, holder: { host, pid, started, heartbeat, sameHost } | null }`.
+    /// `{ writable, holder: { host, pid, started, heartbeat, sameHost } | null,
+    /// moveFailed: string | null }`; `moveFailed` says why an older Kition's
+    /// store could not be moved into place.
     pub fn status(&self) -> Value {
         let state = self
             .state
@@ -288,6 +342,11 @@ impl StoreLock {
                 "heartbeat": holder.heartbeat,
                 "sameHost": holder.host == host,
             })),
+            "moveFailed": self
+                .move_failed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .clone(),
         })
     }
 
@@ -312,6 +371,40 @@ impl StoreLock {
             writer: false,
             holder: None,
         });
+    }
+}
+
+/// Writes `me` into the lock file at `path` (another store's, such as an older
+/// Kition's) unless a live Kition holds it; answers whether `me` holds it now.
+pub(super) fn claim(root: &Path, path: &Path, me: &LockRecord) -> io::Result<bool> {
+    assert_safe(root, path, true)?;
+    let now = now_ms();
+    let current = read_confined(root, path)?
+        .and_then(|bytes| serde_json::from_slice::<LockRecord>(&bytes).ok());
+    if current
+        .as_ref()
+        .is_some_and(|record| record.instance != me.instance && !is_stale(record, me, now))
+    {
+        return Ok(false);
+    }
+    let mut record = me.clone();
+    record.heartbeat = now;
+    let mut bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
+    bytes.push(b'\n');
+    write_atomically(path, &bytes)?;
+    Ok(true)
+}
+
+/// Removes the lock file at `path` when it names `me`.
+pub(super) fn unclaim(root: &Path, path: &Path, me: &LockRecord) {
+    let ours = assert_safe(root, path, true).is_ok()
+        && read_confined(root, path)
+            .ok()
+            .flatten()
+            .and_then(|bytes| serde_json::from_slice::<LockRecord>(&bytes).ok())
+            .is_some_and(|record| record.instance == me.instance);
+    if ours {
+        let _ = fs::remove_file(path);
     }
 }
 
@@ -411,7 +504,7 @@ mod tests {
     }
 
     fn lock_file(root: &Path) -> PathBuf {
-        root.join(".kition/docs").join(LOCK_FILE)
+        root.join(".kition/data").join(LOCK_FILE)
     }
 
     fn rewrite(root: &Path, edit: impl FnOnce(&mut LockRecord)) {

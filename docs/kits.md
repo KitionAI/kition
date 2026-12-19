@@ -485,7 +485,7 @@ build menu tabs).
   and `objects/sha256/<hash>` with `<hash>.json` for every asset it refers to (pictures,
   video and sound stored, not compressed again). Which assets: every
   `kition-asset:<hash>` in the file's bytes and in its replica's stored state
-  (`.kition/docs/<docId>/state.bin`), whichever kit wrote them; one the store lacks is
+  (`.kition/data/<fileId>/state.bin`), whichever kit wrote them; one the store lacks is
   left out and the person is told. A text document (Kition's Markdown, plain text and
   HTML) leaves as `<name>.zip`: `<file>` with each reference written as
   `assets/<hash>.<ext>`, the assets in `assets/`, and `kition.json` (`"document":
@@ -875,15 +875,17 @@ repository.
 ### The replica store
 
 A kit that declares the `replica` capability keeps its replica for a file in
-Kition's store, `.kition/docs/` under the workspace root, through the Kit UI
+Kition's store, `.kition/data/` under the workspace root, through the Kit UI
 protocol's `replicaRead` and `replicaWrite`. The store
 (`src-tauri/src/workspace/docstore/`, whose module comments are the
-reference) maps workspace paths to document ids (`index.json`), so a replica
-follows its file through a rename in the tree. For each document it keeps the
+reference) maps workspace paths to file ids (`index.json`; a random id Kition
+gives the file, the key of its document data), so a replica follows its file
+through a rename in the tree. For each document it keeps the
 last written snapshot whole (`state.bin`, opaque bytes it never reads, with
 the version the write named) and a manifest that names it by its hash, so a
-crash reads as one of the written versions; a folder of another layout reads
-as none and the next write replaces it. Its `history.json` is the version
+crash reads as one of the written versions; a folder of another layout, or
+one that does not read, reads as none, is never deleted, and a write to it is
+refused, so the kit tells the person the state is not kept. Its `history.json` is the version
 history on this device, each checkpoint with its own snapshot
 (`states/<sha256>`, the same bytes once), which `src/features/history/` shows
 and restores through the kit (`replica/restore`). The history also compares two
@@ -895,8 +897,19 @@ snapshot is refused as `DOCUMENT_STATE_NOT_COMPARABLE`. A kit's File > Version
 History (host service `file.history`) opens the same dialog for its document.
 Only the Kition holding
 `store.lock` writes; another Kition reads the store and says why it does not
-write. The store is local and stays out of Git (its own `.gitignore`): losing
-it loses history, never text, since the workspace file is the document. The Note kit's model of a `.md` file
+write. The store is local and stays out of Git (its own `.gitignore`). It
+holds user data, not a cache: losing it never loses text, since the workspace
+file is the document, but it loses the version history, the object ids links
+name, and the comments of files whose format cannot hold them. Opening a
+workspace an older Kition used moves its store, `.kition/docs/`, to
+`.kition/data/` once (`docstore/migrate.rs`: one rename, or a merge into an
+existing store that keeps the newer copy of a document and leaves the older one
+where it was); when the move cannot be done safely, both stay as they are and
+the store opens read-only with a message saying why. The same opening deletes
+what no Kition uses any more: `.kition/replicas/`, `.kition/drafts/` and
+`.kition/dsh-reviews.json`. Attachments an older runtime kept in
+`.kition/assets/` move into `.kition/objects/sha256/` when the runtime starts
+(`kition-workspace`'s `AssetStore::merge_old_assets`). The Note kit's model of a `.md` file
 (schema `kit.note`, line endings, comments, identity, and merging a file
 changed on disk) is in kition-note's `docs/architecture.md`, section 2.
 

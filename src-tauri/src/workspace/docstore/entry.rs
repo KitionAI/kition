@@ -1,11 +1,11 @@
 //! One document's stored state (format 3):
 //!
 //! ```text
-//! <docId>/meta.json        the manifest: the renderer's meta, the state's hash, its version, its blobs
-//! <docId>/state.bin        the last written snapshot, opaque bytes, replaced whole
-//! <docId>/blobs/<sha256>   a kit replica's blobs (see `blobs`)
-//! <docId>/history.json     the checkpoints (see `history`)
-//! <docId>/states/<sha256>  each checkpoint's snapshot, the same bytes once
+//! <fileId>/meta.json        the manifest: the renderer's meta, the state's hash, its version, its blobs
+//! <fileId>/state.bin        the last written snapshot, opaque bytes, replaced whole
+//! <fileId>/blobs/<sha256>   a kit replica's blobs (see `blobs`)
+//! <fileId>/history.json     the checkpoints (see `history`)
+//! <fileId>/states/<sha256>  each checkpoint's snapshot, the same bytes once
 //! ```
 //!
 //! A write replaces the state whole: the manifest first names the new state as
@@ -15,8 +15,12 @@
 //! are the kit's (Kit UI protocol section 7), and `version` is the opaque
 //! version the writer says they hold.
 //!
-//! A folder whose manifest is not this format (an older layout, a damaged
-//! file) reads as no entry, and the next write replaces the folder whole.
+//! The store never deletes what it cannot read (document-data plan A5): a
+//! folder whose manifest is not this format (an older layout, a newer
+//! Kition's) or does not read (a damaged file) reads as no entry and is left
+//! as it is, and a write to it is refused (`ENTRY_OTHER_FORMAT`,
+//! `ENTRY_DAMAGED`), so the person is told that this document's data is not
+//! kept (document-data standard D18). Deleting the entry is the way out.
 
 use std::fs;
 use std::io;
@@ -32,6 +36,10 @@ use crate::workspace::safety::{assert_safe, write_atomically};
 pub(super) const META_FILE: &str = "meta.json";
 pub(super) const STATE_FILE: &str = "state.bin";
 pub(super) const FORMAT: u64 = 3;
+/// The error a write fails with when the folder holds a manifest of another format.
+pub const ENTRY_OTHER_FORMAT: &str = "DOCUMENT_ENTRY_OTHER_FORMAT";
+/// The error a write fails with when the folder's manifest does not read.
+pub const ENTRY_DAMAGED: &str = "DOCUMENT_STORE_DAMAGED";
 
 /// A file the manifest names: its hash and size.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -98,20 +106,27 @@ pub struct Written {
     pub blobs: Option<BlobRecord>,
 }
 
-fn parse_manifest(doc_id: &str, bytes: &[u8]) -> Option<Manifest> {
+fn parse_manifest(file_id: &str, bytes: &[u8]) -> Option<Manifest> {
     let value: Value = serde_json::from_slice(bytes).ok()?;
     if value.get("format").and_then(Value::as_u64) != Some(FORMAT) {
         return None;
     }
     let manifest: Manifest = serde_json::from_value(value).ok()?;
-    check_meta(doc_id, &manifest.current.meta).ok()?;
+    check_meta(file_id, &manifest.current.meta).ok()?;
     Some(manifest)
 }
 
 /// The manifest of a format-3 entry, or `None` (no entry, another layout, or
 /// a damaged manifest).
-pub(super) fn read_manifest(root: &Path, dir: &Path, doc_id: &str) -> io::Result<Option<Manifest>> {
-    Ok(read_confined(root, &dir.join(META_FILE))?.and_then(|bytes| parse_manifest(doc_id, &bytes)))
+pub(super) fn read_manifest(
+    root: &Path,
+    dir: &Path,
+    file_id: &str,
+) -> io::Result<Option<Manifest>> {
+    Ok(
+        read_confined(root, &dir.join(META_FILE))?
+            .and_then(|bytes| parse_manifest(file_id, &bytes)),
+    )
 }
 
 fn write_manifest(root: &Path, dir: &Path, manifest: &Manifest) -> io::Result<()> {
@@ -125,8 +140,8 @@ fn write_manifest(root: &Path, dir: &Path, manifest: &Manifest) -> io::Result<()
 /// Reads the entry in `dir`, or `None` when there is none, it is of another
 /// layout, or its state or blobs are missing or damaged. Callers serialise
 /// access to the entry.
-pub(super) fn read(root: &Path, dir: &Path, doc_id: &str) -> io::Result<Option<Entry>> {
-    let Some(manifest) = read_manifest(root, dir, doc_id)? else {
+pub(super) fn read(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<Entry>> {
+    let Some(manifest) = read_manifest(root, dir, file_id)? else {
         return Ok(None);
     };
     let Some(snapshot) = read_confined(root, &dir.join(STATE_FILE))? else {
@@ -157,34 +172,39 @@ pub(super) fn read(root: &Path, dir: &Path, doc_id: &str) -> io::Result<Option<E
     }))
 }
 
-/// Clears `dir` when it holds something other than a format-3 entry (an
-/// older layout, a damaged manifest), so a write replaces it whole.
-fn replace_other_layout(root: &Path, dir: &Path, doc_id: &str) -> io::Result<Option<Manifest>> {
-    let meta = dir.join(META_FILE);
-    let Some(bytes) = read_confined(root, &meta)? else {
+/// The manifest in `dir`, `None` when there is none; refuses (and leaves as it
+/// is) a manifest of another format or one that does not read.
+fn current_manifest(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<Manifest>> {
+    let Some(bytes) = read_confined(root, &dir.join(META_FILE))? else {
         return Ok(None);
     };
-    if let Some(manifest) = parse_manifest(doc_id, &bytes) {
+    if let Some(manifest) = parse_manifest(file_id, &bytes) {
         return Ok(Some(manifest));
     }
-    assert_safe(root, dir, true)?;
-    match fs::remove_dir_all(dir) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
-        _ => Ok(None),
-    }
+    let format = serde_json::from_slice::<Value>(&bytes)
+        .ok()
+        .and_then(|value| value.get("format").and_then(Value::as_u64));
+    Err(io::Error::other(match format {
+        Some(format) if format != FORMAT => format!(
+            "{ENTRY_OTHER_FORMAT}: the stored state of {file_id} is of format {format}; it is left as it is"
+        ),
+        _ => format!(
+            "{ENTRY_DAMAGED}: the stored state of {file_id} does not read; it is left as it is"
+        ),
+    }))
 }
 
 /// Writes a state (see `Write`). Callers serialise access to the entry.
 pub(super) fn write(
     root: &Path,
     dir: &Path,
-    doc_id: &str,
+    file_id: &str,
     input: &Write<'_>,
 ) -> io::Result<Written> {
-    check_meta(doc_id, input.meta)?;
+    check_meta(file_id, input.meta)?;
     ensure_store(root)?;
     assert_safe(root, dir, true)?;
-    let current = replace_other_layout(root, dir, doc_id)?;
+    let current = current_manifest(root, dir, file_id)?;
     fs::create_dir_all(dir)?;
     let blobs = match input.blobs {
         Some(bundle) => Some(blobs::store(root, dir, bundle)?),
@@ -218,8 +238,8 @@ pub(super) fn write(
 }
 
 /// The blobs the stored state names, so they survive a collection.
-pub(super) fn blob_records(root: &Path, dir: &Path, doc_id: &str) -> io::Result<Vec<BlobRecord>> {
-    Ok(read_manifest(root, dir, doc_id)?
+pub(super) fn blob_records(root: &Path, dir: &Path, file_id: &str) -> io::Result<Vec<BlobRecord>> {
+    Ok(read_manifest(root, dir, file_id)?
         .map(|manifest| {
             [Some(manifest.current), manifest.pending]
                 .into_iter()
@@ -246,12 +266,12 @@ mod tests {
         let temp = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         let root = temp.path().join("workspace");
         ok(fs::create_dir_all(&root));
-        let dir = root.join(".kition/docs").join(DOC);
+        let dir = root.join(".kition/data").join(DOC);
         (temp, root, dir)
     }
 
     fn meta(n: u64) -> Value {
-        json!({ "docId": DOC, "kit": "kit.test", "path": "a.test", "n": n })
+        json!({ "fileId": DOC, "kit": "kit.test", "path": "a.test", "n": n })
     }
 
     fn put(root: &Path, dir: &Path, n: u64, bytes: &[u8], version: &str) -> Written {
@@ -330,7 +350,7 @@ mod tests {
     }
 
     #[test]
-    fn ignores_another_layout_and_replaces_it_on_the_next_write() {
+    fn leaves_another_layout_and_refuses_to_write_over_it() {
         let (_temp, root, dir) = setup();
         ok(fs::create_dir_all(dir.join("changes")));
         let old = json!({ "format": 2, "meta": meta(1), "snapshot": { "sha256": sha256_hex(b"s"), "size": 1, "seq": 1 } });
@@ -341,10 +361,48 @@ mod tests {
             dir.join("history.json"),
             b"{\"format\":1,\"checkpoints\":[{\"id\":\"x\"}]}",
         ));
+        let before = names(&dir);
         assert_eq!(ok(read(&root, &dir, DOC)), None);
-        put(&root, &dir, 2, b"new", "v");
-        assert_eq!(names(&dir), vec![META_FILE, STATE_FILE]);
-        assert!(ok(read(&root, &dir, DOC)).is_some_and(|entry| entry.snapshot == b"new"));
+        let refused = write(
+            &root,
+            &dir,
+            DOC,
+            &Write {
+                meta: &meta(2),
+                snapshot: b"new",
+                version: "v",
+                blobs: None,
+            },
+        );
+        assert!(
+            refused
+                .err()
+                .is_some_and(|error| error.to_string().starts_with(ENTRY_OTHER_FORMAT))
+        );
+        assert_eq!(names(&dir), before);
+        assert_eq!(
+            ok(fs::read(dir.join(META_FILE))),
+            old.to_string().into_bytes()
+        );
+        // A manifest that does not read is left too.
+        ok(fs::write(dir.join(META_FILE), b"garbage"));
+        let refused = write(
+            &root,
+            &dir,
+            DOC,
+            &Write {
+                meta: &meta(2),
+                snapshot: b"new",
+                version: "v",
+                blobs: None,
+            },
+        );
+        assert!(
+            refused
+                .err()
+                .is_some_and(|error| error.to_string().starts_with(ENTRY_DAMAGED))
+        );
+        assert_eq!(ok(fs::read(dir.join(META_FILE))), b"garbage".to_vec());
     }
 
     #[test]
@@ -378,7 +436,7 @@ mod tests {
             return;
         };
         let root = PathBuf::from(base);
-        let dir = root.join(".kition/docs").join(DOC);
+        let dir = root.join(".kition/data").join(DOC);
         let mut text = String::new();
         for n in 1u64..u64::MAX {
             text.push_str(&format!("c{n};"));

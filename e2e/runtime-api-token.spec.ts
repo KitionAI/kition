@@ -108,9 +108,9 @@ test.describe('a real runtime', () => {
     const port = await freePort()
     api = `http://127.0.0.1:${port}`
     const workspace = path.join(dir, 'workspace')
-    await fs.mkdir(path.join(workspace, '.kition', 'docs'), { recursive: true })
+    await fs.mkdir(path.join(workspace, '.kition', 'data'), { recursive: true })
     await fs.mkdir(path.join(workspace, 'art'), { recursive: true })
-    await fs.writeFile(path.join(workspace, '.kition', 'docs', 'index.json'), '{"store":"private"}')
+    await fs.writeFile(path.join(workspace, '.kition', 'data', 'index.json'), '{"store":"private"}')
     await fs.writeFile(path.join(workspace, 'art', 'note.txt'), 'the note')
     const config = path.join(dir, 'runtime.toml')
     await fs.writeFile(config, [
@@ -165,12 +165,12 @@ test.describe('a real runtime', () => {
         createHook: await attempt(`${api}/api/v1/desktop/hooks`, { method: 'POST', headers: { 'content-type': 'application/json', 'kition-token': 'guess' }, body: hook }),
         createHookFormPost: await attempt(`${api}/api/v1/desktop/hooks`, { method: 'POST', mode: 'no-cors', headers: { 'content-type': 'text/plain' }, body: hook }),
         triggerHooks: await attempt(`${api}/api/v1/desktop/hooks/lifecycle`, { method: 'POST', mode: 'no-cors', headers: { 'content-type': 'text/plain' }, body: '{"event":"session_started"}' }),
-        store: await attempt(`${api}/workspace-files/.kition/docs/index.json`),
-        storeNoCors: await attempt(`${api}/workspace-files/.kition/docs/index.json`, { mode: 'no-cors' }),
+        store: await attempt(`${api}/workspace-files/.kition/data/index.json`),
+        storeNoCors: await attempt(`${api}/workspace-files/.kition/data/index.json`, { mode: 'no-cors' }),
         save: await attempt(`${api}/api/v1/kits/files?path=art/note.txt&document=art/note.txt`, { method: 'PUT', body: 'overwritten' }),
         runtime: await attempt(`${api}/api/v1/desktop/runtime`),
         health: await attempt(`${api}/health`),
-        storeImage: await image(`${api}/workspace-files/.kition/docs/index.json`),
+        storeImage: await image(`${api}/workspace-files/.kition/data/index.json`),
       }
     }, { api, hook })
 
@@ -192,7 +192,7 @@ test.describe('a real runtime', () => {
       fetch(`${api}/api/v1/desktop/hooks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: hook }),
       fetch(`${api}/api/v1/desktop/hooks`, { method: 'POST', headers: { 'content-type': 'application/json', 'kition-token': token.replace(/.$/, (last) => (last === '0' ? '1' : '0')) }, body: hook }),
       fetch(`${api}/api/v1/desktop/hooks`, { method: 'POST', headers: { 'content-type': 'application/json', 'kition-token': token, origin: 'http://localhost:5555' }, body: hook }),
-      fetch(`${api}/workspace-files/.kition/docs/index.json`),
+      fetch(`${api}/workspace-files/.kition/data/index.json`),
     ])
     expect(refused.map((response) => response.status)).toEqual([401, 401, 403, 401])
     expect((await fetch(`${api}/api/v1/desktop/hooks`, { headers: { 'Kition-Token': token } }).then((response) => response.json() as Promise<{ data: { items: unknown[] } }>)).data.items).toEqual([])

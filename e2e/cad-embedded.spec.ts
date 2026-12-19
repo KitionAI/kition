@@ -95,11 +95,11 @@ test('keeps a CAD drawing’s replica across a save and a reopen, and opens a fi
     await expect(kit.getByTestId('cad-unsaved')).toHaveCount(0, { timeout: 30_000 })
 
     // The replica sits in the document store under the file's identity, with the saved file's stamp.
-    const store = path.join(host.root, '.kition', 'docs')
+    const store = path.join(host.root, '.kition', 'data')
     const readJson = async (file: string) => JSON.parse(await fs.readFile(path.join(store, file), 'utf8').catch(() => '{}'))
     await expect.poll(async () => (await readJson('index.json')).entries?.[name] ?? null, { timeout: 15_000 }).not.toBeNull()
-    const docId = (await readJson('index.json')).entries[name] as string
-    await expect.poll(async () => (await readJson(`${docId}/meta.json`)).meta?.kit ?? null).toBe('kit.cad')
+    const fileId = (await readJson('index.json')).entries[name] as string
+    await expect.poll(async () => (await readJson(`${fileId}/meta.json`)).meta?.kit ?? null).toBe('kit.cad')
     const saved = await replicaVersion(page, name)
     expect(saved).not.toBe('')
 

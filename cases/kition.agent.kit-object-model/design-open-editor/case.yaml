@@ -5,7 +5,7 @@ intent: >-
   With a design open in its editor, the agent's describe and batch over the Kit AI bridge read
   the kit.design schema and layer tree and rename a page, which the editor shows; the person's Undo
   takes back the person's rectangle and not the agent's newer text layer, the agent's undo (scope
-  agent) takes back only that text, and the saved file and Kition's replica store (.kition/docs/)
+  agent) takes back only that text, and the saved file and Kition's replica store (.kition/data/)
   hold the result.
 layer: gate
 dimension: ai

@@ -57,7 +57,7 @@ fn edit_field(request: &Request, key: &str) -> io::Result<Option<String>> {
     }
 }
 
-/// `{ doc_id, labelled?, before?, limit?, expected_root? }` to `{ checkpoints,
+/// `{ file_id, labelled?, before?, limit?, expected_root? }` to `{ checkpoints,
 /// more }`: newest first, at most `limit` (default and most `LIST_LIMIT`).
 pub fn list_request(
     root: &Path,
@@ -66,7 +66,7 @@ pub fn list_request(
     request: &Request,
 ) -> io::Result<Value> {
     prepare(root, request)?;
-    let dir = entry_dir(root, &request.str("doc_id"))?;
+    let dir = entry_dir(root, &request.str("file_id"))?;
     let limit = request
         .number("limit")
         .filter(|limit| limit.fract() == 0.0 && *limit >= 1.0)
@@ -83,7 +83,7 @@ pub fn list_request(
     }))
 }
 
-/// `{ doc_id, id, expected_root? }` to the checkpoint, or `null`.
+/// `{ file_id, id, expected_root? }` to the checkpoint, or `null`.
 pub fn find_request(
     root: &Path,
     locks: &GuardedWrites,
@@ -91,13 +91,13 @@ pub fn find_request(
     request: &Request,
 ) -> io::Result<Value> {
     prepare(root, request)?;
-    let dir = entry_dir(root, &request.str("doc_id"))?;
+    let dir = entry_dir(root, &request.str("file_id"))?;
     let id = request.str("id");
     let found = locks.exclusive(&dir, || history::find(root, &dir, &id))?;
     Ok(found.as_ref().map_or(Value::Null, kit_checkpoint_json))
 }
 
-/// `{ doc_id, id, label?, description?, expected_root? }` to `{ checkpoint }`:
+/// `{ file_id, id, label?, description?, expected_root? }` to `{ checkpoint }`:
 /// renames the kit's checkpoint (an absent field is kept, an empty one removed).
 pub fn update_request(
     root: &Path,
@@ -106,23 +106,23 @@ pub fn update_request(
     request: &Request,
 ) -> io::Result<Value> {
     prepare(root, request)?;
-    let dir = entry_dir(root, &request.str("doc_id"))?;
+    let dir = entry_dir(root, &request.str("file_id"))?;
     let edit = history::Edit {
         label: edit_field(request, "label")?,
         description: edit_field(request, "description")?,
     };
     access.check()?;
     let id = request.str("id");
-    let doc_id = request.str("doc_id");
+    let file_id = request.str("file_id");
     let updated = locks.exclusive(&dir, || {
         let updated = history::update(root, &dir, &id, edit)?;
-        collect(root, &dir, &doc_id)?;
+        collect(root, &dir, &file_id)?;
         Ok(updated)
     })?;
     Ok(json!({ "checkpoint": kit_checkpoint_json(&updated) }))
 }
 
-/// `{ doc_id, id, expected_root? }`: deletes the kit's checkpoint.
+/// `{ file_id, id, expected_root? }`: deletes the kit's checkpoint.
 pub fn delete_request(
     root: &Path,
     locks: &GuardedWrites,
@@ -130,18 +130,18 @@ pub fn delete_request(
     request: &Request,
 ) -> io::Result<Value> {
     prepare(root, request)?;
-    let dir = entry_dir(root, &request.str("doc_id"))?;
+    let dir = entry_dir(root, &request.str("file_id"))?;
     access.check()?;
     let id = request.str("id");
-    let doc_id = request.str("doc_id");
+    let file_id = request.str("file_id");
     locks.exclusive(&dir, || {
         history::delete(root, &dir, &id)?;
-        collect(root, &dir, &doc_id)
+        collect(root, &dir, &file_id)
     })?;
     Ok(Value::Null)
 }
 
-/// `{ doc_id, id, expected_root? }` to `{ checkpoint, snapshot_base64,
+/// `{ file_id, id, expected_root? }` to `{ checkpoint, snapshot_base64,
 /// blobs_base64 }`: the snapshot the checkpoint keeps and the blobs it named
 /// (empty for a replica without blobs). A checkpoint whose state or blobs are
 /// missing or damaged on disk fails with an error of its own, not a protocol
@@ -153,7 +153,7 @@ pub fn read_request(
     request: &Request,
 ) -> io::Result<Value> {
     prepare(root, request)?;
-    let dir = entry_dir(root, &request.str("doc_id"))?;
+    let dir = entry_dir(root, &request.str("file_id"))?;
     let id = request.str("id");
     locks.exclusive(&dir, || {
         let Some(checkpoint) = history::find(root, &dir, &id)? else {
@@ -211,13 +211,13 @@ mod tests {
         checkpoint: Value,
     ) -> Value {
         let meta =
-            json!({ "docId": DOC, "kit": "kit.design", "path": "a.kdesign", "fileStamp": "v1" });
+            json!({ "fileId": DOC, "kit": "kit.design", "path": "a.kdesign", "fileStamp": "v1" });
         ok(write_entry_request(
             root,
             locks,
             W,
             &request(json!({
-                "doc_id": DOC, "meta": meta, "snapshot_base64": BASE64.encode(state),
+                "file_id": DOC, "meta": meta, "snapshot_base64": BASE64.encode(state),
                 "version": version, "blobs_base64": BASE64.encode(blobs), "checkpoint": checkpoint,
             })),
         ))
@@ -266,7 +266,7 @@ mod tests {
             &root,
             &locks,
             W,
-            &request(json!({ "doc_id": DOC })),
+            &request(json!({ "file_id": DOC })),
         ));
         assert_eq!(listed["more"], json!(false));
         let checkpoints = listed["checkpoints"]
@@ -291,7 +291,7 @@ mod tests {
             &root,
             &locks,
             W,
-            &request(json!({ "doc_id": DOC, "labelled": true, "limit": 1 })),
+            &request(json!({ "file_id": DOC, "labelled": true, "limit": 1 })),
         ));
         assert_eq!(labelled["checkpoints"], json!([draft]));
         assert_eq!(
@@ -299,7 +299,7 @@ mod tests {
                 &root,
                 &locks,
                 W,
-                &request(json!({ "doc_id": DOC, "before": "none" }))
+                &request(json!({ "file_id": DOC, "before": "none" }))
             )),
             CHECKPOINT_NOT_FOUND
         );
@@ -309,7 +309,7 @@ mod tests {
                 &root,
                 &locks,
                 W,
-                &request(json!({ "doc_id": DOC, "id": id }))
+                &request(json!({ "file_id": DOC, "id": id }))
             )),
             draft
         );
@@ -318,7 +318,7 @@ mod tests {
                 &root,
                 &locks,
                 W,
-                &request(json!({ "doc_id": DOC, "id": "none" }))
+                &request(json!({ "file_id": DOC, "id": "none" }))
             )),
             Value::Null
         );
@@ -328,7 +328,7 @@ mod tests {
             &root,
             &locks,
             W,
-            &request(json!({ "doc_id": DOC, "id": id })),
+            &request(json!({ "file_id": DOC, "id": id })),
         ));
         assert_eq!(read["snapshot_base64"], json!(BASE64.encode(b"first")));
         assert_eq!(read["blobs_base64"], json!(BASE64.encode(&first)));
@@ -338,7 +338,7 @@ mod tests {
                 &root,
                 &locks,
                 W,
-                &request(json!({ "doc_id": DOC, "id": "none" }))
+                &request(json!({ "file_id": DOC, "id": "none" }))
             )),
             CHECKPOINT_NOT_FOUND
         );
@@ -350,7 +350,7 @@ mod tests {
                 &root,
                 &locks,
                 W,
-                &request(json!({ "doc_id": DOC, "id": agent_id, "label": "Mine" }))
+                &request(json!({ "file_id": DOC, "id": agent_id, "label": "Mine" }))
             )),
             history::CHECKPOINT_READ_ONLY
         );
@@ -358,7 +358,7 @@ mod tests {
             &root,
             &locks,
             W,
-            &request(json!({ "doc_id": DOC, "id": id, "description": "" })),
+            &request(json!({ "file_id": DOC, "id": id, "description": "" })),
         ));
         assert_eq!(updated["checkpoint"]["label"], json!("Draft"));
         assert_eq!(updated["checkpoint"].get("description"), None);
@@ -367,7 +367,7 @@ mod tests {
                 &root,
                 &locks,
                 W,
-                &request(json!({ "doc_id": DOC, "id": id, "label": "x".repeat(201) }))
+                &request(json!({ "file_id": DOC, "id": id, "label": "x".repeat(201) }))
             )),
             history::CHECKPOINT_TOO_LONG
         );
@@ -377,7 +377,7 @@ mod tests {
                 &root,
                 &locks,
                 Access::ReadOnly,
-                &request(json!({ "doc_id": DOC, "id": id, "label": "x" }))
+                &request(json!({ "file_id": DOC, "id": id, "label": "x" }))
             )),
             STORE_READ_ONLY
         );
@@ -386,13 +386,13 @@ mod tests {
                 &root,
                 &locks,
                 Access::ReadOnly,
-                &request(json!({ "doc_id": DOC, "id": id }))
+                &request(json!({ "file_id": DOC, "id": id }))
             )),
             STORE_READ_ONLY
         );
 
         // Delete: gone from the list, and its state and blobs with it.
-        let folder = root.join(".kition/docs").join(DOC);
+        let folder = root.join(".kition/data").join(DOC);
         let count = |sub: &str| {
             std::fs::read_dir(folder.join(sub))
                 .map(Iterator::count)
@@ -403,14 +403,14 @@ mod tests {
             &root,
             &locks,
             W,
-            &request(json!({ "doc_id": DOC, "id": id })),
+            &request(json!({ "file_id": DOC, "id": id })),
         ));
         assert_eq!(
             ok(list_request(
                 &root,
                 &locks,
                 W,
-                &request(json!({ "doc_id": DOC }))
+                &request(json!({ "file_id": DOC }))
             ))["checkpoints"]
                 .as_array()
                 .map(Vec::len),
@@ -422,7 +422,7 @@ mod tests {
                 &root,
                 &locks,
                 W,
-                &request(json!({ "doc_id": DOC, "id": id }))
+                &request(json!({ "file_id": DOC, "id": id }))
             )),
             CHECKPOINT_NOT_FOUND
         );
@@ -444,13 +444,13 @@ mod tests {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        let states = root.join(".kition/docs").join(DOC).join("states");
+        let states = root.join(".kition/data").join(DOC).join("states");
         ok(std::fs::remove_dir_all(&states));
         let text = error_text(read_request(
             &root,
             &locks,
             W,
-            &request(json!({ "doc_id": DOC, "id": id })),
+            &request(json!({ "file_id": DOC, "id": id })),
         ));
         assert!(text.contains("lost"), "{text}");
         assert_ne!(text, CHECKPOINT_NOT_FOUND);
@@ -461,13 +461,13 @@ mod tests {
         let (_dir, root) = workspace();
         let locks = GuardedWrites::default();
         let meta =
-            json!({ "docId": DOC, "kit": "kit.design", "path": "a.kdesign", "fileStamp": "v1" });
+            json!({ "fileId": DOC, "kit": "kit.design", "path": "a.kdesign", "fileStamp": "v1" });
         let written = write_entry_request(
             &root,
             &locks,
             W,
             &request(json!({
-                "doc_id": DOC, "meta": meta, "snapshot_base64": BASE64.encode(b"s"), "version": "AQ==",
+                "file_id": DOC, "meta": meta, "snapshot_base64": BASE64.encode(b"s"), "version": "AQ==",
                 "checkpoint": { "origin": "kit", "description": "d".repeat(2001) },
             })),
         );
@@ -477,7 +477,7 @@ mod tests {
                 &root,
                 &locks,
                 W,
-                &request(json!({ "doc_id": DOC }))
+                &request(json!({ "file_id": DOC }))
             )),
             Value::Null
         );

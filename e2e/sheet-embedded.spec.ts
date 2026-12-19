@@ -100,13 +100,13 @@ test('keeps a workbook’s replica across a save and a reopen, and opens a file 
     await expect(kit.getByTestId('sheet-unsaved')).toHaveCount(0, { timeout: 30_000 })
 
     // The replica sits in the document store under the file's identity, with the saved file's stamp.
-    const store = path.join(host.root, '.kition', 'docs')
+    const store = path.join(host.root, '.kition', 'data')
     const readJson = async (file: string) => JSON.parse(await fs.readFile(path.join(store, file), 'utf8').catch(() => '{}'))
     await expect.poll(async () => (await readJson('index.json')).entries?.[name] ?? null, { timeout: 15_000 }).not.toBeNull()
-    const docId = (await readJson('index.json')).entries[name] as string
-    await expect.poll(async () => (await readJson(`${docId}/meta.json`)).meta?.kit ?? null).toBe('kit.sheet')
+    const fileId = (await readJson('index.json')).entries[name] as string
+    await expect.poll(async () => (await readJson(`${fileId}/meta.json`)).meta?.kit ?? null).toBe('kit.sheet')
     // The replica's blobs, one content-addressed file each.
-    expect((await fs.stat(path.join(store, docId, 'blobs'))).isDirectory()).toBe(true)
+    expect((await fs.stat(path.join(store, fileId, 'blobs'))).isDirectory()).toBe(true)
     const saved = await replicaVersion(page, name)
     expect(saved).not.toBe('')
 

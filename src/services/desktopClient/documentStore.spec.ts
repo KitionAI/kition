@@ -19,8 +19,8 @@ import {
 
 const DOC = '0199c2a4-7b3e-7cde-8f00-1234567890ab'
 
-function meta(docId: string = DOC, path = 'notes/a.md'): KitReplicaMeta {
-  return { docId, kit: 'kit.note', path, fileStamp: 'abc' }
+function meta(fileId: string = DOC, path = 'notes/a.md'): KitReplicaMeta {
+  return { fileId, kit: 'kit.note', path, fileStamp: 'abc' }
 }
 
 function entry(bytes: number[], path?: string): DocumentStoreEntry {
@@ -56,7 +56,7 @@ describe('document store over the desktop bridge', () => {
 
     await expect(writeDocumentStore(DOC, entry([0, 1, 2, 255]), { expectedRoot: '/w', checkpoint: { origin: 'save' } })).resolves.toEqual({ version: 'AQ==' })
     expect(bridge.WriteDocumentStore).toHaveBeenCalledWith({
-      doc_id: DOC,
+      file_id: DOC,
       meta: meta(),
       snapshot_base64: 'AAEC/w==',
       version: 'AQ==',
@@ -64,13 +64,13 @@ describe('document store over the desktop bridge', () => {
       expected_root: '/w',
     })
     const read = await readDocumentStore(DOC)
-    expect(bridge.ReadDocumentStore).toHaveBeenCalledWith({ doc_id: DOC })
+    expect(bridge.ReadDocumentStore).toHaveBeenCalledWith({ file_id: DOC })
     expect(read?.meta).toEqual(meta())
     expect(Array.from(read?.snapshot || [])).toEqual([0, 1, 2, 255])
     expect(read?.version).toBe('AQ==')
 
     await deleteDocumentStore(DOC, { expectedRoot: '/w' })
-    expect(bridge.DeleteDocumentStore).toHaveBeenCalledWith({ doc_id: DOC, expected_root: '/w' })
+    expect(bridge.DeleteDocumentStore).toHaveBeenCalledWith({ file_id: DOC, expected_root: '/w' })
 
     const index: DocumentIndex = await readDocumentIndex()
     expect(index).toEqual({ entries: { 'a.md': DOC }, version: 'v1' })
@@ -115,7 +115,7 @@ describe('document store over the desktop bridge', () => {
 })
 
 describe('kit replicas in the document store', () => {
-  const kitMeta: KitReplicaMeta = { docId: DOC, kit: 'kit.photo', path: 'art/a.psd', fileStamp: 'v1' }
+  const kitMeta: KitReplicaMeta = { fileId: DOC, kit: 'kit.photo', path: 'art/a.psd', fileStamp: 'v1' }
 
   it('carries blobs over the desktop bridge', async () => {
     const bridge = {
@@ -124,7 +124,7 @@ describe('kit replicas in the document store', () => {
     }
     window.kitionDesktop = bridge
     await writeDocumentStore(DOC, { meta: kitMeta, snapshot: new Uint8Array([1]), version: '', blobs: new Uint8Array([2, 3]) })
-    expect(bridge.WriteDocumentStore).toHaveBeenCalledWith({ doc_id: DOC, meta: kitMeta, snapshot_base64: 'AQ==', version: '', blobs_base64: 'AgM=' })
+    expect(bridge.WriteDocumentStore).toHaveBeenCalledWith({ file_id: DOC, meta: kitMeta, snapshot_base64: 'AQ==', version: '', blobs_base64: 'AgM=' })
     const read = await readDocumentStore(DOC)
     expect(read?.meta.fileStamp).toBe('v1')
     expect(Array.from(read?.blobs || [])).toEqual([2, 3])
@@ -146,9 +146,9 @@ describe('comparing two states of a document', () => {
     const bridge = { CompareDocumentStates: vi.fn().mockResolvedValue(diff) }
     window.kitionDesktop = bridge
     await expect(compareDocumentStates(DOC, 'c1', CURRENT_DOCUMENT_STATE)).resolves.toEqual(diff)
-    expect(bridge.CompareDocumentStates).toHaveBeenLastCalledWith({ doc_id: DOC, before: 'c1', after: 'current' })
+    expect(bridge.CompareDocumentStates).toHaveBeenLastCalledWith({ file_id: DOC, before: 'c1', after: 'current' })
     await compareDocumentStates(DOC, null, 'c1')
-    expect(bridge.CompareDocumentStates).toHaveBeenLastCalledWith({ doc_id: DOC, before: null, after: 'c1' })
+    expect(bridge.CompareDocumentStates).toHaveBeenLastCalledWith({ file_id: DOC, before: null, after: 'c1' })
   })
 
   it('refuses in the browser preview, which keeps no checkpoints', async () => {

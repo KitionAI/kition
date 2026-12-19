@@ -1,5 +1,5 @@
 /**
- * An in-memory document replica store (`.kition/docs/` on the desktop: each document's last snapshot and its checkpoints) for mock desktop bridges. It adds the store
+ * An in-memory document replica store (`.kition/data/` on the desktop: each document's last snapshot and its checkpoints) for mock desktop bridges. It adds the store
  * commands to the page's `window.kitionDesktop`, behaves like the desktop shell (document id and index path checks,
  * the index version guard, the workspace root check), keeps its state across reloads like a disk would, and exposes
  * hooks to inspect the store and to make writes fail.
@@ -82,26 +82,26 @@ export async function installDocumentStoreBridge(page: Page, options: { root: st
     }
     window.__KITION_DOCUMENT_STORE_E2E__ = store
 
-    const docIdPattern = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
+    const fileIdPattern = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
     /** Records a checkpoint keeping the written snapshot, like the desktop store; a write at the newest one's version answers it. */
-    const record = (docId: string, input: { origin: string; author?: string; label?: string }, written: { snapshotBase64: string; version: string }) => {
-      const history = store.histories[docId] ?? []
+    const record = (fileId: string, input: { origin: string; author?: string; label?: string }, written: { snapshotBase64: string; version: string }) => {
+      const history = store.histories[fileId] ?? []
       const last = history[history.length - 1]
       if (last && last.version === written.version) return last
       const checkpoint = {
         id: crypto.randomUUID(), time: Date.now(), origin: input.origin, version: written.version, snapshotBase64: written.snapshotBase64,
         ...(input.author ? { author: input.author } : {}), ...(input.label ? { label: input.label } : {}),
       }
-      store.histories[docId] = [...history, checkpoint].slice(-200)
+      store.histories[fileId] = [...history, checkpoint].slice(-200)
       return checkpoint
     }
     const asKit = ({ snapshotBase64: _snapshot, ...checkpoint }: KitCheckpoint & { snapshotBase64: string }) => checkpoint
     const checkRoot = (request: { expected_root?: string } | null | undefined) => {
       if (request?.expected_root && request.expected_root !== root) throw new Error('DESIGN_WORKSPACE_CHANGED')
     }
-    const checkDocId = (docId: unknown) => {
-      if (typeof docId !== 'string' || !docIdPattern.test(docId)) throw new Error('invalid document id')
-      return docId
+    const checkFileId = (fileId: unknown) => {
+      if (typeof fileId !== 'string' || !fileIdPattern.test(fileId)) throw new Error('invalid document id')
+      return fileId
     }
     const isIndexPath = (path: string) => path !== ''
       && !path.includes('\\')
@@ -109,44 +109,44 @@ export async function installDocumentStoreBridge(page: Page, options: { root: st
       && path.split('/').every((part) => part !== '' && part !== '.' && part !== '..' && part.trim() === part)
 
     Object.assign(bridge, {
-      ReadDocumentStore: async (request: { doc_id: string; expected_root?: string }) => {
+      ReadDocumentStore: async (request: { file_id: string; expected_root?: string }) => {
         checkRoot(request)
-        const stored = store.entries[checkDocId(request?.doc_id)]
+        const stored = store.entries[checkFileId(request?.file_id)]
         if (!stored) return null
         return { meta: JSON.parse(JSON.stringify(stored.meta)), snapshot_base64: stored.snapshotBase64, version: stored.version, ...(stored.blobsBase64 !== undefined ? { blobs_base64: stored.blobsBase64 } : {}) }
       },
       WriteDocumentStore: async (request: {
-        doc_id: string; meta: KitReplicaMeta; snapshot_base64: string; version: string; blobs_base64?: string
+        file_id: string; meta: KitReplicaMeta; snapshot_base64: string; version: string; blobs_base64?: string
         checkpoint?: { origin: string; author?: string; label?: string }; expected_root?: string
       }) => {
         store.entryWrites += 1
         persist()
         if (store.failWrites !== null) throw new Error(store.failWrites)
         checkRoot(request)
-        const docId = checkDocId(request?.doc_id)
-        if (request.meta?.docId !== docId) throw new Error('document store meta names another document')
+        const fileId = checkFileId(request?.file_id)
+        if (request.meta?.fileId !== fileId) throw new Error('document store meta names another document')
         if (typeof request.snapshot_base64 !== 'string') throw new Error('a document store write carries a snapshot')
         if (typeof request.version !== 'string') throw new Error('a document store write names the version its snapshot holds')
         const written = { snapshotBase64: request.snapshot_base64, version: request.version }
-        store.entries[docId] = { meta: JSON.parse(JSON.stringify(request.meta)), ...written, ...(typeof request.blobs_base64 === 'string' ? { blobsBase64: request.blobs_base64 } : {}) }
+        store.entries[fileId] = { meta: JSON.parse(JSON.stringify(request.meta)), ...written, ...(typeof request.blobs_base64 === 'string' ? { blobsBase64: request.blobs_base64 } : {}) }
         const answer: Record<string, unknown> = { version: request.version }
-        if (request.checkpoint) answer.checkpoint = asKit(record(docId, request.checkpoint, written))
+        if (request.checkpoint) answer.checkpoint = asKit(record(fileId, request.checkpoint, written))
         persist()
         return answer
       },
-      ReadDocumentHistory: async (request: { doc_id: string; expected_root?: string }) => {
+      ReadDocumentHistory: async (request: { file_id: string; expected_root?: string }) => {
         checkRoot(request)
-        return { checkpoints: [...(store.histories[checkDocId(request?.doc_id)] ?? [])].reverse().map(asKit) }
+        return { checkpoints: [...(store.histories[checkFileId(request?.file_id)] ?? [])].reverse().map(asKit) }
       },
       DocumentStoreStatus: async () => ({ writable: true, holder: null }),
-      DeleteDocumentStore: async (request: { doc_id: string; expected_root?: string }) => {
+      DeleteDocumentStore: async (request: { file_id: string; expected_root?: string }) => {
         store.deletes += 1
         persist()
         if (store.failWrites !== null) throw new Error(store.failWrites)
         checkRoot(request)
-        const docId = checkDocId(request?.doc_id)
-        delete store.entries[docId]
-        delete store.histories[docId]
+        const fileId = checkFileId(request?.file_id)
+        delete store.entries[fileId]
+        delete store.histories[fileId]
         persist()
         return null
       },
@@ -159,9 +159,9 @@ export async function installDocumentStoreBridge(page: Page, options: { root: st
         persist()
         if (store.failIndexWrites !== null) throw new Error(store.failIndexWrites)
         checkRoot(request)
-        for (const [path, docId] of Object.entries(request?.entries || {})) {
+        for (const [path, fileId] of Object.entries(request?.entries || {})) {
           if (!isIndexPath(path)) throw new Error('invalid document path in the document index')
-          checkDocId(docId)
+          checkFileId(fileId)
         }
         if ((request?.expected_version ?? null) !== store.index.version) throw new Error('DOCUMENT_INDEX_CONFLICT')
         store.index = { entries: { ...request.entries }, version: nextVersion() }

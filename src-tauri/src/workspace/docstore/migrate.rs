@@ -1,0 +1,533 @@
+//! Moves the store of an older Kition, `.kition/docs/`, to `.kition/data/`
+//! once, when the workspace's store is opened (document-data plan, phase 4B).
+//! Nothing reads the old place afterwards.
+//!
+//! The move holds the old store's lock (and the new one's, when there is one),
+//! then checks the old index and each document's manifest, then:
+//!
+//! - writes each document's id into its meta as `fileId` (the store's key: a
+//!   document's folder name is its file id), leaving everything else as it is,
+//!   and rewrites the index paths that named the old place
+//!   (`.kition/docs/deleted/<id>`, where the index keeps deleted files);
+//! - renames `.kition/docs/` to `.kition/data/` in one step (same folder, same
+//!   file system) when there is no `.kition/data/` yet;
+//! - otherwise moves each document the new store lacks, keeps the newer of a
+//!   document both have (by when its manifest was last written) and leaves the
+//!   older one in `.kition/docs/`, adds the index paths the new index lacks,
+//!   and removes `.kition/docs/` only once nothing of a document is left in it.
+//!
+//! On any doubt (a lock another Kition holds, an index that does not read, a
+//! link, an error) both stay where they are and the caller opens the store
+//! read-only and tells the person (document-data standard D18); nothing of
+//! the old store is deleted. Each step can be run again: a move that stopped
+//! halfway finishes at the next opening.
+//!
+//! Once the store is in place, what no Kition uses any more is deleted
+//! (document-data plan D-1, D-3): the gateway's `.kition/replicas/`, the
+//! headless agent's `.kition/drafts/` and `.kition/dsh-reviews.json`.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde_json::{Value, json};
+
+use super::entry::{FORMAT, META_FILE};
+use super::lock::{self, LOCK_FILE, LockRecord};
+use super::{
+    GITIGNORE_FILE, INDEX_FILE, INDEX_FORMAT, STORE_DIR, read_confined, store_dir, validate_file_id,
+};
+use crate::workspace::safety::{assert_safe, join_relative, write_atomically};
+
+/// Where an older Kition kept the store.
+pub const OLD_STORE_DIR: &str = ".kition/docs";
+/// What no Kition uses any more, deleted once the store is in place.
+pub const REPLACED: [&str; 3] = [
+    ".kition/replicas",
+    ".kition/drafts",
+    ".kition/dsh-reviews.json",
+];
+
+fn doubt(message: impl Into<String>) -> io::Error {
+    io::Error::other(message.into())
+}
+
+/// Moves `.kition/docs/` into place (see the module); `Ok` when there was
+/// nothing to move or the move is done.
+pub fn run(root: &Path, me: &LockRecord) -> io::Result<()> {
+    let old = join_relative(root, OLD_STORE_DIR);
+    match fs::symlink_metadata(&old) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+        Ok(metadata) if !metadata.is_dir() => {
+            return Err(doubt(format!("{OLD_STORE_DIR} is not a folder")));
+        }
+        Ok(_) => {}
+    }
+    assert_safe(root, &old, false)?;
+    let new = store_dir(root);
+    let new_exists = match fs::symlink_metadata(&new) {
+        Ok(_) => {
+            assert_safe(root, &new, false)?;
+            true
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
+    };
+    let old_lock = old.join(LOCK_FILE);
+    let new_lock = new.join(LOCK_FILE);
+    if !lock::claim(root, &old_lock, me)? {
+        return Err(doubt(
+            "another Kition is using this workspace's document data in its older folder",
+        ));
+    }
+    if new_exists && !lock::claim(root, &new_lock, me)? {
+        lock::unclaim(root, &old_lock, me);
+        return Err(doubt(
+            "another Kition is using this workspace's document data",
+        ));
+    }
+    let moved = (|| {
+        let folders = check(root, &old)?;
+        name_file_ids(root, &old, &folders)?;
+        if new_exists {
+            merge(root, &old, &new, &folders)
+        } else {
+            move_index_paths(root, &old)?;
+            fs::rename(&old, &new)?;
+            eprintln!(
+                "document data: moved {OLD_STORE_DIR}/ to {STORE_DIR}/ ({} documents)",
+                folders.len()
+            );
+            Ok(())
+        }
+    })();
+    match moved {
+        Ok(()) => {
+            // Gone with the rename, or kept with the older copies a merge left.
+            lock::unclaim(root, &old_lock, me);
+            remove_replaced(root);
+            Ok(())
+        }
+        Err(error) => {
+            lock::unclaim(root, &old_lock, me);
+            if new_exists {
+                lock::unclaim(root, &new_lock, me);
+            }
+            Err(error)
+        }
+    }
+}
+
+/// A document folder of a store: its name and the file id it stands for.
+#[derive(Clone, Debug)]
+struct Folder {
+    name: String,
+    file_id: String,
+    /// When its manifest was last written, before the move touched it.
+    written: Option<SystemTime>,
+}
+
+fn file_id_of(folder: &str) -> Option<String> {
+    let file_id = folder.replace("%3A", ":");
+    validate_file_id(&file_id).ok().map(|()| file_id)
+}
+
+/// Checks the old store: its index reads, and it holds only folders and the
+/// store's own files, no links. Answers the document folders.
+fn check(root: &Path, old: &Path) -> io::Result<Vec<Folder>> {
+    if let Some(bytes) = read_confined(root, &old.join(INDEX_FILE))? {
+        read_index(&bytes)?;
+    }
+    let mut folders = Vec::new();
+    for item in fs::read_dir(old)? {
+        let item = item?;
+        let name = item.file_name().to_string_lossy().into_owned();
+        let kind = item.file_type()?;
+        if kind.is_symlink() {
+            return Err(doubt(format!("{OLD_STORE_DIR}/{name} is a link")));
+        }
+        if kind.is_dir() {
+            match file_id_of(&name) {
+                Some(file_id) => {
+                    let written = written_at(root, &item.path())?;
+                    folders.push(Folder {
+                        name,
+                        file_id,
+                        written,
+                    });
+                }
+                None => {
+                    return Err(doubt(format!(
+                        "{OLD_STORE_DIR}/{name} is not a document of the store"
+                    )));
+                }
+            }
+        }
+    }
+    folders.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(folders)
+}
+
+/// The entries of an index; fails when it does not read.
+fn read_index(bytes: &[u8]) -> io::Result<BTreeMap<String, String>> {
+    let value: Value =
+        serde_json::from_slice(bytes).map_err(|_| doubt("the document index does not read"))?;
+    if value.get("format").and_then(Value::as_u64) != Some(INDEX_FORMAT) {
+        return Err(doubt("the document index is of another format"));
+    }
+    let Some(entries) = value.get("entries").and_then(Value::as_object) else {
+        return Err(doubt("the document index has no entries"));
+    };
+    entries
+        .iter()
+        .map(|(path, file_id)| match file_id.as_str() {
+            Some(file_id) => Ok((path.clone(), file_id.to_owned())),
+            None => Err(doubt("the document index names something other than an id")),
+        })
+        .collect()
+}
+
+fn write_index(root: &Path, path: &Path, entries: &BTreeMap<String, String>) -> io::Result<()> {
+    assert_safe(root, path, true)?;
+    let mut bytes =
+        serde_json::to_vec_pretty(&json!({ "format": INDEX_FORMAT, "entries": entries }))
+            .map_err(io::Error::other)?;
+    bytes.push(b'\n');
+    write_atomically(path, &bytes)
+}
+
+/// An index path that named the old place, as it names the new one.
+fn moved_path(path: &str) -> Option<String> {
+    path.strip_prefix(OLD_STORE_DIR)
+        .filter(|rest| rest.starts_with('/'))
+        .map(|rest| format!("{STORE_DIR}{rest}"))
+}
+
+/// Rewrites the paths of the old index that named the old place.
+fn move_index_paths(root: &Path, old: &Path) -> io::Result<()> {
+    let path = old.join(INDEX_FILE);
+    let Some(bytes) = read_confined(root, &path)? else {
+        return Ok(());
+    };
+    let entries = read_index(&bytes)?;
+    if !entries.keys().any(|key| moved_path(key).is_some()) {
+        return Ok(());
+    }
+    let entries = entries
+        .into_iter()
+        .map(|(key, file_id)| (moved_path(&key).unwrap_or(key), file_id))
+        .collect();
+    write_index(root, &path, &entries)
+}
+
+/// Writes `fileId` into the meta of each format-3 manifest that names its
+/// folder's document by its older key, `docId`. A manifest of another format,
+/// or one that does not read, is left as it is (it reads as no entry).
+fn name_file_ids(root: &Path, store: &Path, folders: &[Folder]) -> io::Result<()> {
+    let mut left = 0usize;
+    for folder in folders {
+        let path = store.join(&folder.name).join(META_FILE);
+        let Some(bytes) = read_confined(root, &path)? else {
+            continue;
+        };
+        let Some(mut manifest) = serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .filter(|value| value.get("format").and_then(Value::as_u64) == Some(FORMAT))
+        else {
+            left += 1;
+            continue;
+        };
+        let mut changed = false;
+        for stored in ["meta", "pending"] {
+            let meta = if stored == "meta" {
+                manifest.get_mut("meta")
+            } else {
+                manifest
+                    .get_mut("pending")
+                    .and_then(|pending| pending.get_mut("meta"))
+            };
+            let Some(meta) = meta.and_then(Value::as_object_mut) else {
+                continue;
+            };
+            let names_it = meta.get("docId").and_then(Value::as_str) == Some(&folder.file_id);
+            if names_it && meta.get("fileId").and_then(Value::as_str) != Some(&folder.file_id) {
+                meta.insert("fileId".into(), Value::String(folder.file_id.clone()));
+                changed = true;
+            }
+        }
+        if changed {
+            let mut bytes = serde_json::to_vec_pretty(&manifest).map_err(io::Error::other)?;
+            bytes.push(b'\n');
+            assert_safe(root, &path, true)?;
+            write_atomically(&path, &bytes)?;
+        }
+    }
+    if left > 0 {
+        eprintln!(
+            "document data: {left} documents are of an older layout; they are moved as they are"
+        );
+    }
+    Ok(())
+}
+
+/// When a document's manifest was last written.
+fn written_at(root: &Path, folder: &Path) -> io::Result<Option<SystemTime>> {
+    let path = folder.join(META_FILE);
+    assert_safe(root, &path, true)?;
+    match fs::metadata(&path) {
+        Ok(metadata) => Ok(Some(metadata.modified()?)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Moves into `new` what it lacks of `old` (see the module).
+fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder]) -> io::Result<()> {
+    let new_index_path = new.join(INDEX_FILE);
+    let mut index = match read_confined(root, &new_index_path)? {
+        Some(bytes) => read_index(&bytes)?,
+        None => BTreeMap::new(),
+    };
+    let old_index = match read_confined(root, &old.join(INDEX_FILE))? {
+        Some(bytes) => read_index(&bytes)?,
+        None => BTreeMap::new(),
+    };
+    let (mut moved, mut replaced, mut kept) = (0usize, 0usize, 0usize);
+    for folder in folders {
+        let from = old.join(&folder.name);
+        let to = new.join(&folder.name);
+        assert_safe(root, &to, true)?;
+        match fs::symlink_metadata(&to) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                fs::rename(&from, &to)?;
+                moved += 1;
+            }
+            Err(error) => return Err(error),
+            Ok(metadata) if !metadata.is_dir() => {
+                return Err(doubt(format!(
+                    "{STORE_DIR}/{} is not a folder",
+                    folder.name
+                )));
+            }
+            Ok(_) => {
+                if folder.written > written_at(root, &to)? {
+                    // The older copy goes where the newer one was, so both are kept.
+                    let aside = old.join(format!(".{}.swap", folder.name));
+                    fs::rename(&to, &aside)?;
+                    fs::rename(&from, &to)?;
+                    fs::rename(&aside, &from)?;
+                    replaced += 1;
+                } else {
+                    kept += 1;
+                }
+            }
+        }
+    }
+    let mut added = 0usize;
+    for (path, file_id) in old_index {
+        let path = moved_path(&path).unwrap_or(path);
+        if let std::collections::btree_map::Entry::Vacant(entry) = index.entry(path) {
+            entry.insert(file_id);
+            added += 1;
+        }
+    }
+    if added > 0 {
+        write_index(root, &new_index_path, &index)?;
+    }
+    eprintln!(
+        "document data: merged {OLD_STORE_DIR}/ into {STORE_DIR}/: {moved} documents moved, {replaced} replaced by a newer copy, {kept} already newer, {added} index paths added"
+    );
+    if replaced + kept == 0 {
+        remove_old_store(root, old)?;
+    } else {
+        eprintln!(
+            "document data: {} older copies stay in {OLD_STORE_DIR}/",
+            replaced + kept
+        );
+    }
+    Ok(())
+}
+
+/// Removes the old store once it holds no document, only its own files.
+fn remove_old_store(root: &Path, old: &Path) -> io::Result<()> {
+    for item in fs::read_dir(old)? {
+        let item = item?;
+        let name = item.file_name().to_string_lossy().into_owned();
+        let own = name == INDEX_FILE
+            || name == LOCK_FILE
+            || name == GITIGNORE_FILE
+            || (name.starts_with('.') && name.ends_with(".tmp"));
+        if !own || item.file_type()?.is_dir() {
+            return Ok(());
+        }
+    }
+    assert_safe(root, old, false)?;
+    fs::remove_dir_all(old)
+}
+
+/// Deletes what no Kition uses any more (`REPLACED`), saying what went.
+fn remove_replaced(root: &Path) {
+    for relative in REPLACED {
+        let path: PathBuf = join_relative(root, relative);
+        let Ok(metadata) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        let removed = assert_safe(root, &path, true).and_then(|_| {
+            if metadata.is_dir() {
+                fs::remove_dir_all(&path)
+            } else {
+                fs::remove_file(&path)
+            }
+        });
+        match removed {
+            Ok(()) => eprintln!("document data: removed {relative}, which Kition no longer uses"),
+            Err(error) => eprintln!("document data: could not remove {relative}: {error}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::workspace::docstore::entry::STATE_FILE;
+
+    fn ok<T>(result: io::Result<T>) -> T {
+        result.unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    fn workspace() -> (tempfile::TempDir, PathBuf) {
+        let temp = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let root = temp.path().join("workspace");
+        ok(fs::create_dir_all(&root));
+        (temp, root)
+    }
+
+    fn me() -> LockRecord {
+        LockRecord {
+            format: 1,
+            instance: "me".into(),
+            pid: std::process::id(),
+            host: "here".into(),
+            started: 0,
+            heartbeat: 0,
+        }
+    }
+
+    fn put_entry(store: &Path, file_id: &str, state: &[u8]) {
+        let folder = store.join(file_id.replace(':', "%3A"));
+        ok(fs::create_dir_all(&folder));
+        ok(fs::write(folder.join(STATE_FILE), state));
+        let manifest = json!({
+            "format": FORMAT,
+            "meta": { "docId": file_id, "kit": "kit.note", "path": "a.md", "fileStamp": "v1" },
+            "state": { "sha256": super::super::sha256_hex(state), "size": state.len() },
+            "version": "v",
+        });
+        ok(fs::write(folder.join(META_FILE), manifest.to_string()));
+    }
+
+    fn put_index(store: &Path, entries: Value) {
+        ok(fs::create_dir_all(store));
+        ok(fs::write(
+            store.join(INDEX_FILE),
+            json!({ "format": 1, "entries": entries }).to_string(),
+        ));
+    }
+
+    fn meta_of(store: &Path, folder: &str) -> Value {
+        let bytes = ok(fs::read(store.join(folder).join(META_FILE)));
+        serde_json::from_slice::<Value>(&bytes).unwrap_or_default()["meta"].clone()
+    }
+
+    #[test]
+    fn renames_the_old_store_and_names_file_ids() {
+        let (_temp, root) = workspace();
+        let old = root.join(OLD_STORE_DIR);
+        put_index(
+            &old,
+            json!({ "a.md": "d1", ".kition/docs/deleted/urn:x": "urn:x" }),
+        );
+        put_entry(&old, "d1", b"one");
+        put_entry(&old, "urn:x", b"two");
+        ok(fs::create_dir_all(root.join(".kition/replicas/abc")));
+        ok(fs::write(root.join(".kition/dsh-reviews.json"), b"{}"));
+        ok(run(&root, &me()));
+        let new = store_dir(&root);
+        assert!(!old.exists());
+        assert_eq!(meta_of(&new, "d1")["fileId"], json!("d1"));
+        assert_eq!(meta_of(&new, "d1")["docId"], json!("d1"));
+        assert_eq!(meta_of(&new, "urn%3Ax")["fileId"], json!("urn:x"));
+        let index = ok(read_index(&ok(fs::read(new.join(INDEX_FILE)))));
+        assert_eq!(
+            index.get(".kition/data/deleted/urn:x"),
+            Some(&"urn:x".to_owned())
+        );
+        assert_eq!(
+            ok(fs::read(new.join("d1").join(STATE_FILE))),
+            b"one".to_vec()
+        );
+        assert!(!root.join(".kition/replicas").exists());
+        assert!(!root.join(".kition/dsh-reviews.json").exists());
+        // Nothing left to move: a second run changes nothing.
+        ok(run(&root, &me()));
+        assert!(new.join("d1").exists());
+    }
+
+    #[test]
+    fn merges_into_an_existing_store_and_keeps_older_copies() {
+        let (_temp, root) = workspace();
+        let old = root.join(OLD_STORE_DIR);
+        let new = store_dir(&root);
+        put_index(&old, json!({ "a.md": "d1", "b.md": "d2" }));
+        put_index(&new, json!({ "a.md": "d1" }));
+        put_entry(&new, "d1", b"new");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        put_entry(&old, "d1", b"old but newer");
+        put_entry(&old, "d2", b"only old");
+        ok(run(&root, &me()));
+        assert_eq!(
+            ok(fs::read(new.join("d1").join(STATE_FILE))),
+            b"old but newer".to_vec()
+        );
+        assert_eq!(
+            ok(fs::read(old.join("d1").join(STATE_FILE))),
+            b"new".to_vec()
+        );
+        assert_eq!(
+            ok(fs::read(new.join("d2").join(STATE_FILE))),
+            b"only old".to_vec()
+        );
+        let index = ok(read_index(&ok(fs::read(new.join(INDEX_FILE)))));
+        assert_eq!(index.len(), 2);
+        assert!(!old.join(LOCK_FILE).exists());
+    }
+
+    #[test]
+    fn leaves_both_in_place_on_doubt() {
+        let (_temp, root) = workspace();
+        let old = root.join(OLD_STORE_DIR);
+        put_entry(&old, "d1", b"one");
+        ok(fs::write(old.join(INDEX_FILE), b"garbage"));
+        assert!(run(&root, &me()).is_err());
+        assert!(old.join("d1").join(STATE_FILE).exists());
+        assert!(!store_dir(&root).exists());
+        // Another live Kition holding the old store's lock.
+        put_index(&old, json!({}));
+        let other = LockRecord {
+            instance: "other".into(),
+            heartbeat: lock::now_ms(),
+            host: "elsewhere".into(),
+            ..me()
+        };
+        ok(fs::write(
+            old.join(LOCK_FILE),
+            ok(serde_json::to_vec(&other).map_err(io::Error::other)),
+        ));
+        assert!(run(&root, &me()).is_err());
+        assert!(old.join("d1").exists());
+        assert!(!store_dir(&root).exists());
+    }
+}

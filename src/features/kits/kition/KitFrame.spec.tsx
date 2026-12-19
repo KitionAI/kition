@@ -482,7 +482,7 @@ describe('KitFrame', () => {
     await mount()
     const kit = opened[0]
     reads.host.length = 0
-    for (const hidden of ['.kition/docs/index.json', '.kition/drafts/a/draft.bin', 'Shared/.hidden/cover.png', '.git/config', 'Shared/.env']) {
+    for (const hidden of ['.kition/data/index.json', '.kition/drafts/a/draft.bin', 'Shared/.hidden/cover.png', '.git/config', 'Shared/.env']) {
       await expect(kit.read({ path: hidden })).rejects.toThrow(/not readable by a kit/)
       await expect(kit.stamp({ path: hidden })).rejects.toThrow(/not readable by a kit/)
     }
@@ -501,7 +501,7 @@ describe('KitFrame', () => {
     const describeFile = (path: string) => lastHandlers().describe!({ path })
     reads.host.length = 0
     reads.kit.length = 0
-    for (const hidden of ['.kition/docs/index.json', 'Shared/.hidden/cover.ktest', '.git/config']) {
+    for (const hidden of ['.kition/data/index.json', 'Shared/.hidden/cover.ktest', '.git/config']) {
       await expect(describeFile(hidden)).rejects.toThrow(/not readable by a kit/)
     }
     await expect(describeFile('../outside.ktest')).rejects.toThrow(/outside the workspace/)

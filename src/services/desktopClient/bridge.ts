@@ -309,10 +309,10 @@ export type WorkspaceDocumentWriteRequest = {
 
 /**
  * What the store keeps about a replica a kit editor keeps for its file (Kit UI protocol capability `replica`): the
- * stamp of the file it was saved with.
+ * file id the index gives the file (the store's key), and the stamp of the file it was saved with.
  */
 export type KitReplicaMeta = {
-  docId: string
+  fileId: string
   kit: string
   path: string
   fileStamp: string
@@ -320,7 +320,7 @@ export type KitReplicaMeta = {
 
 export type DocumentStoreRequest = {
   expected_root?: string
-  doc_id: string
+  file_id: string
 }
 
 /** A stored replica: the last written snapshot (opaque bytes), the version it holds (base64), and its blob bundle. */
@@ -397,6 +397,8 @@ export type DocumentStoreWritten = {
 export type DocumentStoreStatus = {
   writable: boolean
   holder: { host: string; pid: number; started: number; heartbeat: number; sameHost: boolean } | null
+  /** Why an older Kition's store (`.kition/docs/`) could not be moved to `.kition/data/`: the store stays read-only, and nothing was deleted. */
+  moveFailed?: string | null
 }
 
 /** An asset to keep: its bytes (base64), its type, and the hash the caller expects them to have. */
@@ -453,7 +455,7 @@ export type DocumentIndexRequest = {
   expected_root?: string
 }
 
-/** The `.kition/docs/index.json` mapping of workspace paths to document ids; `version` is `null` before the first write. */
+/** The `.kition/data/index.json` mapping of workspace paths to file ids; `version` is `null` before the first write. */
 export type DocumentIndexPayload = {
   entries: Record<string, string>
   version: string | null

@@ -51,9 +51,9 @@ pub fn compare_states(before: Option<&[u8]>, after: &[u8]) -> io::Result<Value> 
 }
 
 /// The snapshot one side names: a checkpoint's, or the last saved one.
-fn side_snapshot(root: &Path, dir: &Path, doc_id: &str, side: &str) -> io::Result<Vec<u8>> {
+fn side_snapshot(root: &Path, dir: &Path, file_id: &str, side: &str) -> io::Result<Vec<u8>> {
     if side == CURRENT {
-        return entry::read(root, dir, doc_id)?
+        return entry::read(root, dir, file_id)?
             .map(|entry| entry.snapshot)
             .ok_or_else(|| io::Error::other(NO_SAVED_STATE));
     }
@@ -64,7 +64,7 @@ fn side_snapshot(root: &Path, dir: &Path, doc_id: &str, side: &str) -> io::Resul
         .ok_or_else(|| io::Error::other(format!("the store lost checkpoint {side}'s state")))
 }
 
-/// `{ doc_id, before, after, expected_root? }` to the comparison of two states
+/// `{ file_id, before, after, expected_root? }` to the comparison of two states
 /// of the document: `before` and `after` each a checkpoint id or `"current"`
 /// (the last saved state); `before` null or absent compares from an empty
 /// document. An unknown checkpoint fails with `DOCUMENT_CHECKPOINT_NOT_FOUND`.
@@ -75,18 +75,18 @@ pub fn request(
     request: &Request,
 ) -> io::Result<Value> {
     prepare(root, request)?;
-    let doc_id = request.str("doc_id");
-    let dir = entry_dir(root, &doc_id)?;
+    let file_id = request.str("file_id");
+    let dir = entry_dir(root, &file_id)?;
     let before = request.string("before");
     let after = request
         .string("after")
         .unwrap_or_else(|| CURRENT.to_owned());
     let (before, after) = locks.exclusive(&dir, || {
         let before = match &before {
-            Some(side) => Some(side_snapshot(root, &dir, &doc_id, side)?),
+            Some(side) => Some(side_snapshot(root, &dir, &file_id, side)?),
             None => None,
         };
-        Ok((before, side_snapshot(root, &dir, &doc_id, &after)?))
+        Ok((before, side_snapshot(root, &dir, &file_id, &after)?))
     })?;
     compare_states(before.as_deref(), &after)
 }
@@ -183,14 +183,14 @@ mod tests {
         std::fs::create_dir_all(&root).unwrap_or_else(|err| panic!("{err}"));
         let locks = GuardedWrites::default();
         let meta =
-            json!({ "docId": DOC, "kit": "kit.example", "path": "a.example", "fileStamp": "v1" });
+            json!({ "fileId": DOC, "kit": "kit.example", "path": "a.example", "fileStamp": "v1" });
         let save = |snapshot: &[u8], version: &str| {
             ok(write_entry_request(
                 &root,
                 &locks,
                 Access::Writer,
                 &Request::new(Some(json!({
-                    "doc_id": DOC, "meta": meta, "snapshot_base64": BASE64.encode(snapshot),
+                    "file_id": DOC, "meta": meta, "snapshot_base64": BASE64.encode(snapshot),
                     "version": version, "checkpoint": { "origin": "save" },
                 }))),
             ))
@@ -204,11 +204,11 @@ mod tests {
         let compare =
             |body: Value| request(&root, &locks, Access::Writer, &Request::new(Some(body)));
         let diff = ok(compare(
-            json!({ "doc_id": DOC, "before": checkpoint, "after": CURRENT }),
+            json!({ "file_id": DOC, "before": checkpoint, "after": CURRENT }),
         ));
         assert_eq!(ids(&diff, "created"), ["c"]);
         assert_eq!(ids(&diff, "deleted"), ["b"]);
-        let missing = compare(json!({ "doc_id": DOC, "before": "nope", "after": CURRENT }));
+        let missing = compare(json!({ "file_id": DOC, "before": "nope", "after": CURRENT }));
         assert_eq!(
             missing.err().map(|err| err.to_string()).unwrap_or_default(),
             CHECKPOINT_NOT_FOUND

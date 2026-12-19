@@ -1,8 +1,8 @@
 /**
- * The identity index of the workspace's document store (`.kition/docs/`): which document id (KDM document id) each
- * workspace file has, kept on the file's path as files are renamed, moved, deleted, restored, and copied, for every
- * editor that keeps a replica beside a file (kits, through `host/replicaRead` and `host/replicaWrite`). Index
- * failures never block reading or writing a file.
+ * The identity index of the workspace's document store (`.kition/data/`): which file id (a random id Kition gives the
+ * file, the store's key for its document data) each workspace file has, kept on the file's path as files are renamed,
+ * moved, deleted, restored, and copied, for every editor that keeps a replica beside a file (kits, through
+ * `host/replicaRead` and `host/replicaWrite`). Index failures never block reading or writing a file.
  */
 import {
   deleteDocumentStore,
@@ -82,10 +82,10 @@ export function updateIndex(change: (entries: Record<string, string>) => Record<
 export async function dropUnreferenced(change: IndexChange | null, options?: Options) {
   if (!change) return
   const kept = new Set(Object.values(change.after))
-  const dropped = new Set(Object.values(change.before).filter((docId) => !kept.has(docId)))
-  for (const docId of dropped) {
+  const dropped = new Set(Object.values(change.before).filter((fileId) => !kept.has(fileId)))
+  for (const fileId of dropped) {
     try {
-      await deleteDocumentStore(docId, storeOptions(options))
+      await deleteDocumentStore(fileId, storeOptions(options))
     } catch (error) {
       if (isWorkspaceChanged(error)) throw error
       warn('could not delete a document store entry', error)
@@ -93,23 +93,23 @@ export async function dropUnreferenced(change: IndexChange | null, options?: Opt
   }
 }
 
-/** `entries` with `path` → `docId`, or `null` when it already says so. */
-export const withEntry = (path: string, docId: string) => (entries: Record<string, string>) => {
-  if (entries[path] === docId) return null
-  entries[path] = docId
+/** `entries` with `path` → `fileId`, or `null` when it already says so. */
+export const withEntry = (path: string, fileId: string) => (entries: Record<string, string>) => {
+  if (entries[path] === fileId) return null
+  entries[path] = fileId
   return entries
 }
 
 /** `entries` with the keys `rename` maps moved; `null` when none moved. */
 function remapEntries(entries: Record<string, string>, rename: (path: string) => string | null): Record<string, string> | null {
   const moved: [string, string, string][] = []
-  for (const [path, docId] of Object.entries(entries)) {
+  for (const [path, fileId] of Object.entries(entries)) {
     const target = rename(path)
-    if (target !== null && target !== path) moved.push([path, target, docId])
+    if (target !== null && target !== path) moved.push([path, target, fileId])
   }
   if (moved.length === 0) return null
   for (const [path] of moved) delete entries[path]
-  for (const [, target, docId] of moved) entries[target] = docId
+  for (const [, target, fileId] of moved) entries[target] = fileId
   return entries
 }
 
@@ -129,8 +129,8 @@ const branchTarget = (path: string, fromPrefix: string, toPrefix: string) => (pa
  * the store (an entry is deleted only once no index path names it). Nothing links a file back to it: a file restored or
  * moved outside Kition has no entry at its path and opens as a new document.
  */
-const DELETED_PREFIX = '.kition/docs/deleted/'
-const deletedPath = (docId: string) => `${DELETED_PREFIX}${docId}`
+const DELETED_PREFIX = '.kition/data/deleted/'
+const deletedPath = (fileId: string) => `${DELETED_PREFIX}${fileId}`
 const isDeletedPath = (path: string) => path.startsWith(DELETED_PREFIX)
 
 /** `entries` with the keys `drop` selects moved to their deleted paths; `null` when none. */
@@ -138,9 +138,9 @@ function buryEntries(entries: Record<string, string>, drop: (path: string) => bo
   const paths = Object.keys(entries).filter((path) => !isDeletedPath(path) && drop(path))
   if (paths.length === 0) return null
   for (const path of paths) {
-    const docId = entries[path]
+    const fileId = entries[path]
     delete entries[path]
-    entries[deletedPath(docId)] = docId
+    entries[deletedPath(fileId)] = fileId
   }
   return entries
 }
@@ -187,8 +187,8 @@ export async function listFiles(options?: Options): Promise<Set<string> | null> 
 
 /** The index entries other than `path` that no existing file holds: documents whose files went away. */
 export function orphans(others: [string, string][], existing: Set<string>): [string, string][] {
-  const live = new Set(others.filter(([entryPath]) => existing.has(entryPath)).map(([, docId]) => docId))
-  return others.filter(([entryPath, docId]) => !existing.has(entryPath) && !live.has(docId))
+  const live = new Set(others.filter(([entryPath]) => existing.has(entryPath)).map(([, fileId]) => fileId))
+  return others.filter(([entryPath, fileId]) => !existing.has(entryPath) && !live.has(fileId))
 }
 
 // --- Document ids -------------------------------------------------------------
@@ -199,12 +199,12 @@ export function orphans(others: [string, string][], existing: Set<string>): [str
  * file's renames and moves.
  */
 export async function bindDocumentId(path: string, mint: () => string, options?: Options): Promise<string> {
-  let docId = ''
+  let fileId = ''
   await updateIndex((entries) => {
-    docId = entries[path] ?? mint()
-    return withEntry(path, docId)(entries)
+    fileId = entries[path] ?? mint()
+    return withEntry(path, fileId)(entries)
   }, options)
-  return docId
+  return fileId
 }
 
 // --- Identity across tree operations ----------------------------------------
@@ -270,13 +270,13 @@ export async function pruneDocumentStore(options?: Options): Promise<void> {
   const change = await updateIndex((entries) => {
     let changed = false
     const next: Record<string, string> = {}
-    for (const [path, docId] of Object.entries(entries)) {
+    for (const [path, fileId] of Object.entries(entries)) {
       if (isDeletedPath(path)) {
         changed = true
       } else if (existing.has(path)) {
-        next[path] = docId
+        next[path] = fileId
       } else {
-        next[deletedPath(docId)] = docId
+        next[deletedPath(fileId)] = fileId
         changed = true
       }
     }

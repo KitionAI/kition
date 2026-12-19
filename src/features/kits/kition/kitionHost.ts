@@ -66,16 +66,16 @@ function buffer(bytes: Uint8Array): ArrayBuffer {
 
 /**
  * The replica `kitId`'s editor keeps for the workspace file at `path` (Kit UI protocol capability `replica`), from
- * the document store (`.kition/docs/`), or `null`. The document store's index names it, so it follows the file's
+ * the document store (`.kition/data/`), or `null`. The document store's index names it, so it follows the file's
  * renames and moves. It is handed over whatever the file's stamp (UI-R1): the kit opens the file with it and records a
  * file that differs as one change. The host never reads the snapshot's bytes.
  */
 export async function readKitReplica(path: string, kitId: string): Promise<StoredReplica | null> {
-  const docId = (await readDocumentIndex()).entries[path]
-  if (!docId) return null
-  const entry = await readDocumentStore(docId)
+  const fileId = (await readDocumentIndex()).entries[path]
+  if (!fileId) return null
+  const entry = await readDocumentStore(fileId)
   const meta = entry?.meta
-  if (!entry?.blobs || meta?.kit !== kitId || meta.docId !== docId || typeof meta.fileStamp !== 'string') return null
+  if (!entry?.blobs || meta?.kit !== kitId || meta.fileId !== fileId || typeof meta.fileStamp !== 'string') return null
   return { snapshot: buffer(entry.snapshot), blobs: buffer(entry.blobs), fileStamp: meta.fileStamp }
 }
 
@@ -86,10 +86,10 @@ export async function readKitReplica(path: string, kitId: string): Promise<Store
  * keeping this snapshot, and the answer names it as a kit sees it (`host/replicaWrite`).
  */
 export async function writeKitReplica(path: string, kitId: string, replica: WrittenReplica, options: { checkpoint?: DocumentCheckpointInput } = {}): Promise<{ checkpoint?: KitCheckpoint }> {
-  const docId = await bindDocumentId(path, () => crypto.randomUUID())
-  const meta: KitReplicaMeta = { docId, kit: kitId, path, fileStamp: replica.fileStamp }
+  const fileId = await bindDocumentId(path, () => crypto.randomUUID())
+  const meta: KitReplicaMeta = { fileId, kit: kitId, path, fileStamp: replica.fileStamp }
   const written = await writeDocumentStore(
-    docId,
+    fileId,
     { meta, snapshot: new Uint8Array(replica.snapshot), version: uint8ArrayToBase64(new Uint8Array(replica.version)), blobs: new Uint8Array(replica.blobs) },
     options.checkpoint ? { checkpoint: options.checkpoint } : {},
   )

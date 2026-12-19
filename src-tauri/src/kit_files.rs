@@ -261,7 +261,7 @@ mod tests {
             Some("c.pdf")
         );
         assert_eq!(workspace_relative(root, root), None);
-        assert_eq!(workspace_relative(root, &root.join(".kition/docs/x")), None);
+        assert_eq!(workspace_relative(root, &root.join(".kition/data/x")), None);
         assert_eq!(
             workspace_relative(root, Path::new("/home/test-user/Other/b.pdf")),
             None

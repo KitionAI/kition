@@ -109,9 +109,9 @@ function movedPath({ path, target_folder, target_name }: { path: string; target_
 const index = async () => (await desktop.readDocumentIndex()).entries
 const errors = () => setError.mock.calls.map(([message]) => message).filter(Boolean)
 
-async function storeEntry(docId: string) {
-  await desktop.writeDocumentStore(docId, {
-    meta: { docId, kit: 'kit.note', path: '', fileStamp: '' },
+async function storeEntry(fileId: string) {
+  await desktop.writeDocumentStore(fileId, {
+    meta: { fileId, kit: 'kit.note', path: '', fileStamp: '' },
     snapshot: new Uint8Array([1]),
     version: '',
   })
@@ -128,7 +128,7 @@ beforeEach(async () => {
   vi.clearAllMocks()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   await desktop.writeDocumentIndex({ ...IDS }, null)
-  for (const docId of Object.values(IDS)) await storeEntry(docId)
+  for (const fileId of Object.values(IDS)) await storeEntry(fileId)
   vi.mocked(desktop.moveWorkspaceDocument).mockImplementation(async (request) => {
     const target = movedPath(request)
     return { path: target, name: target.split('/').pop()!, content: '' }

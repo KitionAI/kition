@@ -11,8 +11,8 @@ fn workspace() -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
-fn meta(doc_id: &str, path: &str) -> Value {
-    json!({ "docId": doc_id, "kit": "kit.note", "path": path, "fileStamp": "v1" })
+fn meta(file_id: &str, path: &str) -> Value {
+    json!({ "fileId": file_id, "kit": "kit.note", "path": path, "fileStamp": "v1" })
 }
 
 const W: Access = Access::Writer;
@@ -21,7 +21,7 @@ const W: Access = Access::Writer;
 fn put(
     root: &Path,
     locks: &GuardedWrites,
-    doc_id: &str,
+    file_id: &str,
     meta: &Value,
     snapshot: &[u8],
     blobs: Option<&[u8]>,
@@ -35,7 +35,7 @@ fn put(
         },
         checkpoint: None,
     };
-    write_entry(root, locks, W, doc_id, save).map(|_| ())
+    write_entry(root, locks, W, file_id, save).map(|_| ())
 }
 
 /// An entry's meta, snapshot, and blobs.
@@ -67,7 +67,7 @@ fn file_names(dir: &Path) -> Vec<String> {
 #[test]
 fn validates_document_ids() {
     for valid in [DOC, "a", "A:b_c-d", &"x".repeat(128)] {
-        assert!(validate_doc_id(valid).is_ok(), "{valid}");
+        assert!(validate_file_id(valid).is_ok(), "{valid}");
     }
     for bad in [
         "",
@@ -82,7 +82,7 @@ fn validates_document_ids() {
         &"x".repeat(129),
         "\u{e9}",
     ] {
-        assert!(validate_doc_id(bad).is_err(), "{bad}");
+        assert!(validate_file_id(bad).is_err(), "{bad}");
     }
     let (_dir, root) = workspace();
     let locks = GuardedWrites::default();
@@ -114,13 +114,13 @@ fn writes_meta_and_snapshot_together() {
         Some((second, b"second".to_vec()))
     );
 
-    let folder = root.join(".kition/docs").join(DOC);
+    let folder = root.join(".kition/data").join(DOC);
     assert_eq!(
         file_names(&folder),
         vec![entry::META_FILE, entry::STATE_FILE]
     );
     assert_eq!(
-        file_names(&root.join(".kition/docs")),
+        file_names(&root.join(".kition/data")),
         vec![".gitignore".to_owned(), DOC.to_owned()]
     );
     // The document tree never shows the store.
@@ -133,14 +133,14 @@ fn keeps_a_kit_replica_with_its_blobs() {
     let (_dir, root) = workspace();
     let locks = GuardedWrites::default();
     let kit_meta =
-        json!({ "docId": DOC, "kit": "kit.photo", "path": "art/a.psd", "fileStamp": "v1" });
+        json!({ "fileId": DOC, "kit": "kit.photo", "path": "art/a.psd", "fileStamp": "v1" });
     ok(put(&root, &locks, DOC, &kit_meta, b"snap", Some(b"blobs")));
     let entry = ok(read_entry(&root, &locks, DOC));
     assert_eq!(
         plain(entry),
         Some((kit_meta.clone(), b"snap".to_vec(), Some(b"blobs".to_vec())))
     );
-    let folder = root.join(".kition/docs").join(DOC);
+    let folder = root.join(".kition/data").join(DOC);
     assert_eq!(
         file_names(&folder),
         vec![blobs::BLOBS_DIR, entry::META_FILE, entry::STATE_FILE]
@@ -171,7 +171,7 @@ fn keeps_a_kit_replica_with_its_blobs() {
         &locks,
         W,
         &request(json!({
-            "doc_id": DOC,
+            "file_id": DOC,
             "meta": kit_meta,
             "snapshot_base64": BASE64.encode([1]),
             "version": "AQ==",
@@ -182,7 +182,7 @@ fn keeps_a_kit_replica_with_its_blobs() {
         &root,
         &locks,
         W,
-        &request(json!({ "doc_id": DOC })),
+        &request(json!({ "file_id": DOC })),
     ));
     assert_eq!(read["blobs_base64"], json!(BASE64.encode([2, 3])));
     assert!(
@@ -190,7 +190,7 @@ fn keeps_a_kit_replica_with_its_blobs() {
             &root,
             &locks,
             W,
-            &request(json!({ "doc_id": DOC, "meta": meta(DOC, "a.md"), "snapshot_base64": "", "version": "", "blobs_base64": "%%%" })),
+            &request(json!({ "file_id": DOC, "meta": meta(DOC, "a.md"), "snapshot_base64": "", "version": "", "blobs_base64": "%%%" })),
         )
         .is_err()
     );
@@ -201,7 +201,7 @@ fn rejects_a_torn_or_foreign_entry() {
     let (_dir, root) = workspace();
     let locks = GuardedWrites::default();
     ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"one", None));
-    let folder = root.join(".kition/docs").join(DOC);
+    let folder = root.join(".kition/data").join(DOC);
     // A state the meta does not describe.
     ok(fs::write(folder.join(entry::STATE_FILE), b"two"));
     assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
@@ -223,7 +223,7 @@ fn stores_ids_with_colons_under_portable_names() {
     let locks = GuardedWrites::default();
     let id = "urn:uuid:1";
     ok(put(&root, &locks, id, &meta(id, "a.md"), b"s", None));
-    assert!(root.join(".kition/docs/urn%3Auuid%3A1/meta.json").is_file());
+    assert!(root.join(".kition/data/urn%3Auuid%3A1/meta.json").is_file());
     assert_eq!(
         ok(read_entry(&root, &locks, id)).map(|entry| entry.snapshot),
         Some(b"s".to_vec())
@@ -238,7 +238,7 @@ fn deletes_an_entry() {
     ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"s", None));
     ok(delete_entry(&root, &locks, W, DOC));
     assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
-    assert!(!root.join(".kition/docs").join(DOC).exists());
+    assert!(!root.join(".kition/data").join(DOC).exists());
     ok(delete_entry(&root, &locks, W, DOC));
 }
 
@@ -246,7 +246,7 @@ fn deletes_an_entry() {
 fn creates_the_gitignore_once() {
     let (_dir, root) = workspace();
     let locks = GuardedWrites::default();
-    let gitignore = root.join(".kition/docs/.gitignore");
+    let gitignore = root.join(".kition/data/.gitignore");
     ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"s", None));
     assert_eq!(ok(fs::read_to_string(&gitignore)), "*\n!.gitignore\n");
     ok(fs::write(&gitignore, "# kept by the user\n"));
@@ -290,7 +290,7 @@ fn guards_index_writes_by_version() {
 
     // Another writer changes the file: the version moves with it.
     ok(fs::write(
-        root.join(".kition/docs/index.json"),
+        root.join(".kition/data/index.json"),
         b"{\"entries\":{}}",
     ));
     assert_eq!(
@@ -303,23 +303,23 @@ fn guards_index_writes_by_version() {
 fn validates_index_entries() {
     let (_dir, root) = workspace();
     let locks = GuardedWrites::default();
-    for (path, doc_id) in [
+    for (path, file_id) in [
         ("../a.md", DOC),
         ("/abs.md", DOC),
         ("a//b.md", DOC),
         ("", DOC),
         ("a.md", "bad id"),
     ] {
-        let entries = BTreeMap::from([(path.to_owned(), doc_id.to_owned())]);
+        let entries = BTreeMap::from([(path.to_owned(), file_id.to_owned())]);
         assert!(
             write_index(&root, &locks, W, &entries, None).is_err(),
-            "{path} {doc_id}"
+            "{path} {file_id}"
         );
     }
     // A damaged index reads as empty and can be replaced under its version.
-    ok(fs::create_dir_all(root.join(".kition/docs")));
+    ok(fs::create_dir_all(root.join(".kition/data")));
     ok(fs::write(
-        root.join(".kition/docs/index.json"),
+        root.join(".kition/data/index.json"),
         format!("{{\"entries\":{{\"ok.md\":\"{DOC}\",\"../x.md\":\"{DOC}\",\"n.md\":3}}}}"),
     ));
     let index = ok(read_index(&root, &locks));
@@ -327,7 +327,7 @@ fn validates_index_entries() {
         index.entries,
         BTreeMap::from([("ok.md".to_owned(), DOC.to_owned())])
     );
-    ok(fs::write(root.join(".kition/docs/index.json"), b"garbage"));
+    ok(fs::write(root.join(".kition/data/index.json"), b"garbage"));
     let index = ok(read_index(&root, &locks));
     assert!(index.entries.is_empty());
     assert!(write_index(&root, &locks, W, &BTreeMap::new(), index.version.as_deref()).is_ok());
@@ -354,7 +354,7 @@ fn stays_inside_the_workspace() {
     ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"s", None));
     let secret = outside.join("secret");
     ok(fs::write(&secret, b"secret"));
-    let snapshot = root.join(".kition/docs").join(DOC).join(entry::STATE_FILE);
+    let snapshot = root.join(".kition/data").join(DOC).join(entry::STATE_FILE);
     ok(fs::remove_file(&snapshot));
     ok(std::os::unix::fs::symlink(&secret, &snapshot));
     assert!(read_entry(&root, &locks, DOC).is_err());
@@ -401,7 +401,7 @@ fn serialises_concurrent_writes_of_one_document() {
     for worker in workers {
         assert!(worker.join().is_ok());
     }
-    let folder = root.join(".kition/docs").join(DOC);
+    let folder = root.join(".kition/data").join(DOC);
     assert_eq!(
         file_names(&folder),
         vec![entry::META_FILE, entry::STATE_FILE]
@@ -420,7 +420,7 @@ fn answers_renderer_requests() {
         &locks,
         W,
         &request(json!({
-            "doc_id": DOC,
+            "file_id": DOC,
             "meta": meta(DOC, "a.md"),
             "snapshot_base64": BASE64.encode([1, 2, 3]),
             "version": "",
@@ -435,7 +435,7 @@ fn answers_renderer_requests() {
             &root,
             &locks,
             W,
-            &request(json!({ "doc_id": DOC, "meta": meta(DOC, "b.md"), "snapshot_base64": BASE64.encode([9]) })),
+            &request(json!({ "file_id": DOC, "meta": meta(DOC, "b.md"), "snapshot_base64": BASE64.encode([9]) })),
         )
         .is_err()
     );
@@ -443,7 +443,7 @@ fn answers_renderer_requests() {
         &root,
         &locks,
         W,
-        &request(json!({ "doc_id": DOC })),
+        &request(json!({ "file_id": DOC })),
     ));
     assert_eq!(read["snapshot_base64"], json!(BASE64.encode([1, 2, 3])));
     assert_eq!(read["meta"]["path"], json!("a.md"));
@@ -453,7 +453,7 @@ fn answers_renderer_requests() {
             &root,
             &locks,
             W,
-            &request(json!({ "doc_id": DOC, "meta": meta(DOC, "a.md"), "snapshot_base64": "%%%", "version": "" })),
+            &request(json!({ "file_id": DOC, "meta": meta(DOC, "a.md"), "snapshot_base64": "%%%", "version": "" })),
         )
         .is_err()
     );
@@ -462,7 +462,7 @@ fn answers_renderer_requests() {
             &root,
             &locks,
             W,
-            &request(json!({ "doc_id": DOC, "expected_root": "/elsewhere" })),
+            &request(json!({ "file_id": DOC, "expected_root": "/elsewhere" })),
         )),
         super::super::files::WORKSPACE_CHANGED
     );
@@ -504,14 +504,14 @@ fn answers_renderer_requests() {
         &root,
         &locks,
         W,
-        &request(json!({ "doc_id": DOC })),
+        &request(json!({ "file_id": DOC })),
     ));
     assert_eq!(
         ok(read_entry_request(
             &root,
             &locks,
             W,
-            &request(json!({ "doc_id": DOC }))
+            &request(json!({ "file_id": DOC }))
         )),
         Value::Null
     );
@@ -523,7 +523,7 @@ fn records_checkpoints_through_requests() {
     let locks = GuardedWrites::default();
     let request = |value: Value| Request::new(Some(value));
     let kit_meta =
-        json!({ "docId": DOC, "kit": "kit.photo", "path": "art/a.psd", "fileStamp": "v1" });
+        json!({ "fileId": DOC, "kit": "kit.photo", "path": "art/a.psd", "fileStamp": "v1" });
     let first = blobs::bundle(&[b"layer"]);
     let write = |state: &[u8], version: &str, blobs: &[u8], checkpoint: Value| {
         write_entry_request(
@@ -531,7 +531,7 @@ fn records_checkpoints_through_requests() {
             &locks,
             W,
             &request(json!({
-                "doc_id": DOC, "meta": kit_meta, "snapshot_base64": BASE64.encode(state), "version": version,
+                "file_id": DOC, "meta": kit_meta, "snapshot_base64": BASE64.encode(state), "version": version,
                 "blobs_base64": BASE64.encode(blobs), "checkpoint": checkpoint,
             })),
         )
@@ -558,7 +558,7 @@ fn records_checkpoints_through_requests() {
         &root,
         &locks,
         W,
-        &request(json!({ "doc_id": DOC })),
+        &request(json!({ "file_id": DOC })),
     ));
     assert_eq!(read["snapshot_base64"], json!(BASE64.encode(b"three")));
     assert_eq!(read["version"], json!("zA=="));
@@ -572,7 +572,7 @@ fn records_checkpoints_through_requests() {
         &root,
         &locks,
         W,
-        &request(json!({ "doc_id": DOC })),
+        &request(json!({ "file_id": DOC })),
     ));
     let checkpoints = history["checkpoints"]
         .as_array()
@@ -590,13 +590,13 @@ fn records_checkpoints_through_requests() {
         &root,
         &locks,
         W,
-        &request(json!({ "doc_id": DOC, "id": oldest })),
+        &request(json!({ "file_id": DOC, "id": oldest })),
     ));
     assert_eq!(at["snapshot_base64"], json!(BASE64.encode(b"one")));
     assert_eq!(at["blobs_base64"], json!(BASE64.encode(&first)));
 
     // The folder holds the state, its blobs, the history, and one state per checkpoint.
-    let folder = root.join(".kition/docs").join(DOC);
+    let folder = root.join(".kition/data").join(DOC);
     assert_eq!(
         file_names(&folder),
         vec![
@@ -619,7 +619,7 @@ fn records_checkpoints_through_requests() {
 fn replaces_an_entry_of_an_older_layout() {
     let (_dir, root) = workspace();
     let locks = GuardedWrites::default();
-    let folder = root.join(".kition/docs").join(DOC);
+    let folder = root.join(".kition/data").join(DOC);
     ok(fs::create_dir_all(folder.join("changes")));
     let old = json!({
         "format": 2, "meta": meta(DOC, "a.md"),

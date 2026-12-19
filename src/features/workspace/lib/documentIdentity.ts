@@ -1,5 +1,5 @@
 /**
- * Keeps documents' identities (the replica store's path index under `.kition/docs/`) in step with file
+ * Keeps documents' identities (the replica store's path index under `.kition/data/`) in step with file
  * operations in the tree. Each call runs after the file operation succeeded and is best effort: a store failure
  * is logged and never fails or undoes the user's operation. A document that loses its entry gets a new identity
  * (or is recognised by its hash) when next opened.

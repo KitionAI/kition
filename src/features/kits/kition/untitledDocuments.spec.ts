@@ -62,7 +62,7 @@ describe('documents a kit made (KitFiles 1.2 FA19)', () => {
     expect(await openKitDocument({ bytes: encode('%PDF'), name: 'A.pdf', placement: 'window', gesture: false })).toBe(true)
     expect(untitled.heard).toHaveLength(1)
     expect(await openKitDocument({ ref: 'in/a.pdf', name: 'a.pdf', placement: 'tab', gesture: true })).toBe(true)
-    expect(await openKitDocument({ ref: '.kition/docs/x.pdf', name: 'x.pdf', placement: 'tab', gesture: true })).toBe(false)
+    expect(await openKitDocument({ ref: '.kition/data/x.pdf', name: 'x.pdf', placement: 'tab', gesture: true })).toBe(false)
     expect(await openKitDocument({ ref: '.chosen/token/Out.pdf', name: 'Out.pdf', placement: 'tab', gesture: true })).toBe(false)
     expect(paths.heard).toEqual([{ path: 'in/a.pdf' }])
   })

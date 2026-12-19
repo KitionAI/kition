@@ -75,8 +75,8 @@ describe('kit replicas in Kition', () => {
   it('keeps a kit replica under the file’s identity, through renames', async () => {
     await expect(readKitReplica('art/a.psd', 'kit.photo')).resolves.toBeNull()
     await writeKitReplica('art/a.psd', 'kit.photo', { snapshot: bytes(1, 2), blobs: bytes(3), fileStamp: 'v1', version: bytes(1) })
-    const docId = (await readDocumentIndex()).entries['art/a.psd']
-    expect(docId).toBeTruthy()
+    const fileId = (await readDocumentIndex()).entries['art/a.psd']
+    expect(fileId).toBeTruthy()
 
     const read = await readKitReplica('art/a.psd', 'kit.photo')
     expect(read?.fileStamp).toBe('v1')
@@ -87,7 +87,7 @@ describe('kit replicas in Kition', () => {
 
     // A later save replaces it under the same identity; a rename keeps it.
     await writeKitReplica('art/a.psd', 'kit.photo', { snapshot: bytes(9), blobs: bytes(), fileStamp: 'v2', version: bytes(2) })
-    expect((await readDocumentIndex()).entries['art/a.psd']).toBe(docId)
+    expect((await readDocumentIndex()).entries['art/a.psd']).toBe(fileId)
     await renameDocument('art/a.psd', 'art/b.psd')
     await expect(readKitReplica('art/a.psd', 'kit.photo')).resolves.toBeNull()
     const renamed = await readKitReplica('art/b.psd', 'kit.photo')
@@ -99,7 +99,7 @@ describe('kit replicas in Kition', () => {
     const { writeDocumentStore, writeDocumentIndex } = await import('@/services/desktop')
     await writeDocumentIndex({ 'notes/a.md': 'doc-1' }, null)
     await writeDocumentStore('doc-1', {
-      meta: { docId: 'doc-1', kit: 'kit.note', path: 'notes/a.md', fileStamp: 'v1' },
+      meta: { fileId: 'doc-1', kit: 'kit.note', path: 'notes/a.md', fileStamp: 'v1' },
       snapshot: new Uint8Array([1]),
       version: '',
     })
@@ -115,8 +115,8 @@ describe('kit replica writes (Kit UI protocol UI-R6)', () => {
     const answer = await writeKitReplica('art/a.psd', 'kit.photo', { snapshot, blobs: bytes(7), fileStamp: 'v1', version: bytes(0, 255, 16) }, { checkpoint: { origin: 'save' } })
     // The browser preview keeps no checkpoints.
     expect(answer).toEqual({})
-    const docId = (await readDocumentIndex()).entries['art/a.psd']
-    const entry = await readDocumentStore(docId)
+    const fileId = (await readDocumentIndex()).entries['art/a.psd']
+    const entry = await readDocumentStore(fileId)
     expect(new TextDecoder().decode(entry!.snapshot)).toBe('any bytes')
     expect(entry?.version).toBe(btoa(String.fromCharCode(0, 255, 16)))
     // The kit gets it back whatever the file's stamp is now (UI-R1).

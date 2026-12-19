@@ -2,7 +2,7 @@
  * Checkpoints and view state for kits (Kit UI protocol sections 7m and 7n, capabilities `checkpoints` and
  * `view-state`), over Kition's document store: the handlers `mountKit` takes as `checkpoints` and `viewState`, keyed by
  * the document's path. The store names a document by its id in the document index, so both follow the file's renames
- * and moves. Checkpoints live in the workspace's `.kition/docs/<docId>/history.json`; view state in the app's own data,
+ * and moves. Checkpoints live in the workspace's `.kition/data/<fileId>/history.json`; view state in the app's own data,
  * per person and device, never in the workspace. Each checkpoint keeps its own snapshot. The store's refusals reach the
  * kit as the protocol's reasons.
  */
@@ -54,15 +54,15 @@ async function refused<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The document id of the file at `path`, or `null` when the store holds nothing of it. */
-async function docIdOf(path: string): Promise<string | null> {
+/** The file id of the file at `path`, or `null` when the store holds nothing of it. */
+async function fileIdOf(path: string): Promise<string | null> {
   return (await readDocumentIndex()).entries[path] ?? null
 }
 
-async function knownDocId(path: string, id: string): Promise<string> {
-  const docId = await docIdOf(path)
-  if (!docId) throw refusal('not-found', `no checkpoint ${id}`)
-  return docId
+async function knownFileId(path: string, id: string): Promise<string> {
+  const fileId = await fileIdOf(path)
+  if (!fileId) throw refusal('not-found', `no checkpoint ${id}`)
+  return fileId
 }
 
 function buffer(bytes: Uint8Array): ArrayBuffer {
@@ -89,32 +89,32 @@ export function replicaWriteCheckpoint(asked: { label?: string; description?: st
 export const KITION_CHECKPOINTS = {
   find: ({ path, id }: { path: string; id: string }): Promise<KitCheckpoint | null> =>
     refused(async () => {
-      const docId = await docIdOf(path)
-      return docId ? findKitCheckpoint(docId, id) : null
+      const fileId = await fileIdOf(path)
+      return fileId ? findKitCheckpoint(fileId, id) : null
     }),
   list: ({ path, labelled, before, limit }: { path: string; labelled?: boolean; before?: string; limit?: number }) =>
     refused(async () => {
-      const docId = await docIdOf(path)
-      if (!docId) {
+      const fileId = await fileIdOf(path)
+      if (!fileId) {
         if (before) throw refusal('not-found', `no checkpoint ${before}`)
         return { checkpoints: [] as KitCheckpoint[], more: false }
       }
-      return listKitCheckpoints(docId, { ...(labelled ? { labelled } : {}), ...(before ? { before } : {}), ...(limit ? { limit } : {}) })
+      return listKitCheckpoints(fileId, { ...(labelled ? { labelled } : {}), ...(before ? { before } : {}), ...(limit ? { limit } : {}) })
     }),
   update: ({ path, id, label, description }: { path: string; id: string; label?: string; description?: string }) =>
     refused(async () => {
-      const docId = await knownDocId(path, id)
+      const fileId = await knownFileId(path, id)
       const edit = { ...(label !== undefined ? { label } : {}), ...(description !== undefined ? { description } : {}) }
-      return { checkpoint: await updateKitCheckpoint(docId, id, edit) }
+      return { checkpoint: await updateKitCheckpoint(fileId, id, edit) }
     }),
   delete: ({ path, id }: { path: string; id: string }) =>
     refused(async () => {
-      await deleteKitCheckpoint(await knownDocId(path, id), id)
+      await deleteKitCheckpoint(await knownFileId(path, id), id)
     }),
   /** The snapshot the checkpoint keeps and the blobs it needs (UI-C4), whatever was written since. */
   read: ({ path, id }: { path: string; id: string }) =>
     refused(async () => {
-      const { checkpoint, snapshot, blobs } = await readKitCheckpoint(await knownDocId(path, id), id)
+      const { checkpoint, snapshot, blobs } = await readKitCheckpoint(await knownFileId(path, id), id)
       return { checkpoint, snapshot: buffer(snapshot), blobs: buffer(blobs) }
     }),
 }
@@ -127,8 +127,8 @@ export const KITION_CHECKPOINTS = {
  */
 export async function checkpointBeforeAgentWrite(path: string, connection: Pick<KitConnection, 'capabilities' | 'replica'>, save: () => Promise<unknown>): Promise<void> {
   if (!servesKitCheckpoints() || !connection.capabilities.includes('replica')) return
-  const docId = await docIdOf(path)
-  const newest = docId ? (await listKitCheckpoints(docId, { limit: 1 })).checkpoints[0] : undefined
+  const fileId = await fileIdOf(path)
+  const newest = fileId ? (await listKitCheckpoints(fileId, { limit: 1 })).checkpoints[0] : undefined
   const version = uint8ArrayToBase64(new Uint8Array(await connection.replica.version()))
   if (newest?.version === version) return
   await save()
@@ -138,17 +138,17 @@ export async function checkpointBeforeAgentWrite(path: string, connection: Pick<
 export const KITION_VIEW_STATE = {
   read: ({ path }: { path: string }): Promise<{ state: Record<string, unknown> | null; bytes?: ArrayBuffer }> =>
     refused(async () => {
-      const docId = await docIdOf(path)
-      if (!docId) return { state: null }
-      const kept = await readViewState(docId)
+      const fileId = await fileIdOf(path)
+      if (!fileId) return { state: null }
+      const kept = await readViewState(fileId)
       return kept.state && kept.bytes ? { state: kept.state, bytes: buffer(kept.bytes) } : { state: kept.state }
     }),
   /** Replaces it whole; `state: null` deletes it. A document the store does not know yet gets its id here. */
   write: ({ path, state, bytes }: { path: string; state: Record<string, unknown> | null; bytes?: ArrayBuffer }) =>
     refused(async () => {
-      const docId = state === null ? await docIdOf(path) : await bindDocumentId(path, () => crypto.randomUUID())
-      if (!docId) return
-      await writeViewState(docId, state, bytes ? new Uint8Array(bytes) : undefined)
+      const fileId = state === null ? await fileIdOf(path) : await bindDocumentId(path, () => crypto.randomUUID())
+      if (!fileId) return
+      await writeViewState(fileId, state, bytes ? new Uint8Array(bytes) : undefined)
     }),
 }
 

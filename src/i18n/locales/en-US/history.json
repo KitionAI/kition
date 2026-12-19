@@ -30,6 +30,7 @@
     "readOnlyOther": "Kition on {{host}} keeps this workspace's history, so this window does not record versions. Your edits are still saved to your files.",
     "readOnlySame": "Another Kition window on this computer keeps this workspace's history, so this window does not record versions. Your edits are still saved to your files.",
     "readOnlyUnknown": "This window cannot keep this workspace's history, so it does not record versions. Your edits are still saved to your files.",
+    "moveFailed": "Kition could not move this workspace's comments and version history to their new folder ({{reason}}). Nothing was deleted. Until this is fixed, this window does not record versions or keep comments made outside your files. Your edits are still saved to your files.",
     "writable": "This window now keeps the workspace's version history."
   },
   "view": {

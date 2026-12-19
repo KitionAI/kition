@@ -1,9 +1,9 @@
 /**
- * The private store of the replicas kit editors keep for their files (`.kition/docs/` in the workspace): each
- * document's last written snapshot (opaque bytes), the version it holds and its blobs, its checkpoints on this device,
- * and the index from workspace paths to document ids. The desktop shell keeps it on disk, written by one Kition at a
- * time (the store lock); without a desktop bridge the browser preview keeps the snapshots (not the checkpoints) in
- * localStorage.
+ * The document data kit editors keep for their files (`.kition/data/` in the workspace), under the file id the index
+ * gives each file: each document's last written snapshot (opaque bytes), the version it holds and its blobs, its
+ * checkpoints on this device, and the index from workspace paths to file ids. The desktop shell keeps it on disk,
+ * written by one Kition at a time (the store lock); without a desktop bridge the browser preview keeps the snapshots
+ * (not the checkpoints) in localStorage.
  */
 import {
   type DocumentCheckpointInput,
@@ -53,8 +53,8 @@ export type DocumentStoreWriteOptions = DocumentStoreOptions & {
 
 export type DocumentIndex = DocumentIndexPayload
 
-export function isValidDocumentId(docId: string) {
-  return typeof docId === 'string' && DOCUMENT_ID_PATTERN.test(docId)
+export function isValidDocumentId(fileId: string) {
+  return typeof fileId === 'string' && DOCUMENT_ID_PATTERN.test(fileId)
 }
 
 function errorText(error: unknown) {
@@ -70,12 +70,12 @@ export function isDocumentStoreReadOnly(error: unknown) {
   return errorText(error).includes(DOCUMENT_STORE_READ_ONLY)
 }
 
-function checkDocumentId(docId: string) {
-  if (!isValidDocumentId(docId)) throw new Error('invalid document id')
+function checkDocumentId(fileId: string) {
+  if (!isValidDocumentId(fileId)) throw new Error('invalid document id')
 }
 
-function checkMeta(docId: string, meta: KitReplicaMeta) {
-  if (!meta || typeof meta !== 'object' || meta.docId !== docId) throw new Error('document store meta names another document')
+function checkMeta(fileId: string, meta: KitReplicaMeta) {
+  if (!meta || typeof meta !== 'object' || meta.fileId !== fileId) throw new Error('document store meta names another document')
 }
 
 function isIndexPath(path: string) {
@@ -86,9 +86,9 @@ function isIndexPath(path: string) {
 }
 
 function checkIndexEntries(entries: Record<string, string>) {
-  for (const [path, docId] of Object.entries(entries)) {
+  for (const [path, fileId] of Object.entries(entries)) {
     if (!isIndexPath(path)) throw new Error('invalid document path in the document index')
-    checkDocumentId(docId)
+    checkDocumentId(fileId)
   }
 }
 
@@ -135,9 +135,9 @@ function readJson(key: string): unknown {
   }
 }
 
-function readBrowserEntry(docId: string): DocumentStorePayload | null {
-  const stored = readJson(`${browserEntryStoragePrefix}${docId}`) as Partial<DocumentStorePayload> | null
-  if (!stored || typeof stored.snapshot_base64 !== 'string' || typeof stored.version !== 'string' || stored.meta?.docId !== docId) return null
+function readBrowserEntry(fileId: string): DocumentStorePayload | null {
+  const stored = readJson(`${browserEntryStoragePrefix}${fileId}`) as Partial<DocumentStorePayload> | null
+  if (!stored || typeof stored.snapshot_base64 !== 'string' || typeof stored.version !== 'string' || stored.meta?.fileId !== fileId) return null
   return {
     meta: stored.meta,
     snapshot_base64: stored.snapshot_base64,
@@ -153,8 +153,8 @@ function readBrowserIndex(): DocumentIndex {
   }
   const entries: Record<string, string> = {}
   if (stored.entries && typeof stored.entries === 'object') {
-    for (const [path, docId] of Object.entries(stored.entries as Record<string, unknown>)) {
-      if (isIndexPath(path) && typeof docId === 'string' && isValidDocumentId(docId)) entries[path] = docId
+    for (const [path, fileId] of Object.entries(stored.entries as Record<string, unknown>)) {
+      if (isIndexPath(path) && typeof fileId === 'string' && isValidDocumentId(fileId)) entries[path] = fileId
     }
   }
   return { entries, version: stored.version }
@@ -169,15 +169,15 @@ function nextBrowserIndexVersion() {
 
 // --- API ----------------------------------------------------------------
 
-/** The stored replica of `docId`, or `null` when there is none (or it is damaged, or of an older layout). */
-export async function readDocumentStore(docId: string, options?: DocumentStoreOptions): Promise<DocumentStoreEntry | null> {
-  checkDocumentId(docId)
+/** The stored replica of `fileId`, or `null` when there is none (or it is damaged, or of an older layout). */
+export async function readDocumentStore(fileId: string, options?: DocumentStoreOptions): Promise<DocumentStoreEntry | null> {
+  checkDocumentId(fileId)
   const bridge = getDesktopBridge()
   if (bridge?.ReadDocumentStore) {
-    return toEntry(await bridge.ReadDocumentStore({ doc_id: docId, ...rootRequest(options) }))
+    return toEntry(await bridge.ReadDocumentStore({ file_id: fileId, ...rootRequest(options) }))
   }
   checkBrowserRoot(options)
-  const stored = readBrowserEntry(docId)
+  const stored = readBrowserEntry(fileId)
   try {
     return toEntry(stored)
   } catch {
@@ -186,29 +186,29 @@ export async function readDocumentStore(docId: string, options?: DocumentStoreOp
 }
 
 /**
- * Replaces the replica of `docId` whole: meta, snapshot, version, and blobs land together or not at all; with
+ * Replaces the replica of `fileId` whole: meta, snapshot, version, and blobs land together or not at all; with
  * `checkpoint`, records a checkpoint keeping this snapshot in the same step. Answers the stored version and the
  * checkpoint as a kit sees it (the browser preview keeps no checkpoints).
  */
-export async function writeDocumentStore(docId: string, entry: DocumentStoreEntry, options?: DocumentStoreWriteOptions): Promise<DocumentStoreWritten> {
-  checkDocumentId(docId)
-  checkMeta(docId, entry.meta)
-  const request: DocumentStoreWriteRequest = { doc_id: docId, meta: entry.meta, snapshot_base64: uint8ArrayToBase64(entry.snapshot), version: entry.version }
+export async function writeDocumentStore(fileId: string, entry: DocumentStoreEntry, options?: DocumentStoreWriteOptions): Promise<DocumentStoreWritten> {
+  checkDocumentId(fileId)
+  checkMeta(fileId, entry.meta)
+  const request: DocumentStoreWriteRequest = { file_id: fileId, meta: entry.meta, snapshot_base64: uint8ArrayToBase64(entry.snapshot), version: entry.version }
   if (entry.blobs) request.blobs_base64 = uint8ArrayToBase64(entry.blobs)
   if (options?.checkpoint) request.checkpoint = { ...options.checkpoint }
   const bridge = getDesktopBridge()
   if (bridge?.WriteDocumentStore) return bridge.WriteDocumentStore({ ...request, ...rootRequest(options) })
   checkBrowserRoot(options)
   const stored: DocumentStorePayload = { meta: request.meta, snapshot_base64: request.snapshot_base64, version: request.version, ...(typeof request.blobs_base64 === 'string' ? { blobs_base64: request.blobs_base64 } : {}) }
-  browserStorage().setItem(`${browserEntryStoragePrefix}${docId}`, JSON.stringify(stored))
+  browserStorage().setItem(`${browserEntryStoragePrefix}${fileId}`, JSON.stringify(stored))
   return { version: request.version }
 }
 
 /** The document's checkpoints on this device, newest first, as a kit sees them (none in the browser preview). */
-export async function readDocumentHistory(docId: string, options?: DocumentStoreOptions): Promise<KitCheckpoint[]> {
-  checkDocumentId(docId)
+export async function readDocumentHistory(fileId: string, options?: DocumentStoreOptions): Promise<KitCheckpoint[]> {
+  checkDocumentId(fileId)
   const bridge = getDesktopBridge()
-  if (bridge?.ReadDocumentHistory) return (await bridge.ReadDocumentHistory({ doc_id: docId, ...rootRequest(options) }))?.checkpoints ?? []
+  if (bridge?.ReadDocumentHistory) return (await bridge.ReadDocumentHistory({ file_id: fileId, ...rootRequest(options) }))?.checkpoints ?? []
   return []
 }
 
@@ -233,35 +233,35 @@ function kitBridge() {
   return bridge as Required<Pick<NonNullable<typeof bridge>, 'ListKitCheckpoints' | 'FindKitCheckpoint' | 'UpdateKitCheckpoint' | 'DeleteKitCheckpoint' | 'ReadKitCheckpoint' | 'ReadViewState' | 'WriteViewState'>>
 }
 
-/** One page of `docId`'s checkpoints as a kit sees them, newest first; an unknown `before` fails with `DOCUMENT_CHECKPOINT_NOT_FOUND`. */
-export async function listKitCheckpoints(docId: string, query: KitCheckpointQuery, options?: DocumentStoreOptions): Promise<{ checkpoints: KitCheckpoint[]; more: boolean }> {
-  checkDocumentId(docId)
-  const answer = await kitBridge().ListKitCheckpoints({ doc_id: docId, ...query, ...rootRequest(options) })
+/** One page of `fileId`'s checkpoints as a kit sees them, newest first; an unknown `before` fails with `DOCUMENT_CHECKPOINT_NOT_FOUND`. */
+export async function listKitCheckpoints(fileId: string, query: KitCheckpointQuery, options?: DocumentStoreOptions): Promise<{ checkpoints: KitCheckpoint[]; more: boolean }> {
+  checkDocumentId(fileId)
+  const answer = await kitBridge().ListKitCheckpoints({ file_id: fileId, ...query, ...rootRequest(options) })
   return { checkpoints: answer?.checkpoints ?? [], more: answer?.more === true }
 }
 
-/** The checkpoint `id` of `docId`, or `null`. */
-export async function findKitCheckpoint(docId: string, id: string, options?: DocumentStoreOptions): Promise<KitCheckpoint | null> {
-  checkDocumentId(docId)
-  return (await kitBridge().FindKitCheckpoint({ doc_id: docId, id, ...rootRequest(options) })) ?? null
+/** The checkpoint `id` of `fileId`, or `null`. */
+export async function findKitCheckpoint(fileId: string, id: string, options?: DocumentStoreOptions): Promise<KitCheckpoint | null> {
+  checkDocumentId(fileId)
+  return (await kitBridge().FindKitCheckpoint({ file_id: fileId, id, ...rootRequest(options) })) ?? null
 }
 
 /** Renames the kit's checkpoint `id` (an absent field is kept, an empty one removed). */
-export async function updateKitCheckpoint(docId: string, id: string, edit: { label?: string; description?: string }, options?: DocumentStoreOptions): Promise<KitCheckpoint> {
-  checkDocumentId(docId)
-  return (await kitBridge().UpdateKitCheckpoint({ doc_id: docId, id, ...edit, ...rootRequest(options) })).checkpoint
+export async function updateKitCheckpoint(fileId: string, id: string, edit: { label?: string; description?: string }, options?: DocumentStoreOptions): Promise<KitCheckpoint> {
+  checkDocumentId(fileId)
+  return (await kitBridge().UpdateKitCheckpoint({ file_id: fileId, id, ...edit, ...rootRequest(options) })).checkpoint
 }
 
 /** Deletes the kit's checkpoint `id`. */
-export async function deleteKitCheckpoint(docId: string, id: string, options?: DocumentStoreOptions): Promise<void> {
-  checkDocumentId(docId)
-  await kitBridge().DeleteKitCheckpoint({ doc_id: docId, id, ...rootRequest(options) })
+export async function deleteKitCheckpoint(fileId: string, id: string, options?: DocumentStoreOptions): Promise<void> {
+  checkDocumentId(fileId)
+  await kitBridge().DeleteKitCheckpoint({ file_id: fileId, id, ...rootRequest(options) })
 }
 
 /** The checkpoint `id`, the snapshot it keeps, and the blobs the replica named then. */
-export async function readKitCheckpoint(docId: string, id: string, options?: DocumentStoreOptions): Promise<{ checkpoint: KitCheckpoint; snapshot: Uint8Array; blobs: Uint8Array }> {
-  checkDocumentId(docId)
-  const answer = await kitBridge().ReadKitCheckpoint({ doc_id: docId, id, ...rootRequest(options) })
+export async function readKitCheckpoint(fileId: string, id: string, options?: DocumentStoreOptions): Promise<{ checkpoint: KitCheckpoint; snapshot: Uint8Array; blobs: Uint8Array }> {
+  checkDocumentId(fileId)
+  const answer = await kitBridge().ReadKitCheckpoint({ file_id: fileId, id, ...rootRequest(options) })
   return { checkpoint: answer.checkpoint, snapshot: base64ToBytes(answer.snapshot_base64 ?? ''), blobs: base64ToBytes(answer.blobs_base64 ?? '', 'blobs') }
 }
 
@@ -269,30 +269,30 @@ export async function readKitCheckpoint(docId: string, id: string, options?: Doc
 export const CURRENT_DOCUMENT_STATE = 'current'
 
 /**
- * What changed from `before` to `after`, two states of `docId` (each a checkpoint id or `CURRENT_DOCUMENT_STATE`;
+ * What changed from `before` to `after`, two states of `fileId` (each a checkpoint id or `CURRENT_DOCUMENT_STATE`;
  * `before` null: from an empty document). Only the desktop shell compares; the browser preview keeps no checkpoints.
  */
-export async function compareDocumentStates(docId: string, before: string | null, after: string, options?: DocumentStoreOptions): Promise<DocumentStateDiff> {
-  checkDocumentId(docId)
+export async function compareDocumentStates(fileId: string, before: string | null, after: string, options?: DocumentStoreOptions): Promise<DocumentStateDiff> {
+  checkDocumentId(fileId)
   const bridge = getDesktopBridge()
   if (!bridge?.CompareDocumentStates) throw new Error('comparing versions needs the desktop app')
-  const diff = await bridge.CompareDocumentStates({ doc_id: docId, before, after, ...rootRequest(options) })
+  const diff = await bridge.CompareDocumentStates({ file_id: fileId, before, after, ...rootRequest(options) })
   return { created: diff?.created ?? [], changed: diff?.changed ?? [], moved: diff?.moved ?? [], deleted: diff?.deleted ?? [], texts: diff?.texts ?? [] }
 }
 
-/** `docId`'s view state on this device (`state: null` for none or a damaged one). */
-export async function readViewState(docId: string, options?: DocumentStoreOptions): Promise<{ state: Record<string, unknown> | null; bytes?: Uint8Array }> {
-  checkDocumentId(docId)
-  const answer = await kitBridge().ReadViewState({ doc_id: docId, ...rootRequest(options) })
+/** `fileId`'s view state on this device (`state: null` for none or a damaged one). */
+export async function readViewState(fileId: string, options?: DocumentStoreOptions): Promise<{ state: Record<string, unknown> | null; bytes?: Uint8Array }> {
+  checkDocumentId(fileId)
+  const answer = await kitBridge().ReadViewState({ file_id: fileId, ...rootRequest(options) })
   const state = answer?.state && typeof answer.state === 'object' && !Array.isArray(answer.state) ? answer.state : null
   if (!state) return { state: null }
   return typeof answer.bytes_base64 === 'string' ? { state, bytes: base64ToBytes(answer.bytes_base64, 'view state bytes') } : { state }
 }
 
-/** Replaces `docId`'s view state whole; `state: null` deletes it. A larger one than the limits fails with `VIEW_STATE_TOO_LARGE`. */
-export async function writeViewState(docId: string, state: Record<string, unknown> | null, bytes?: Uint8Array, options?: DocumentStoreOptions): Promise<void> {
-  checkDocumentId(docId)
-  await kitBridge().WriteViewState({ doc_id: docId, state, ...(state && bytes ? { bytes_base64: uint8ArrayToBase64(bytes) } : {}), ...rootRequest(options) })
+/** Replaces `fileId`'s view state whole; `state: null` deletes it. A larger one than the limits fails with `VIEW_STATE_TOO_LARGE`. */
+export async function writeViewState(fileId: string, state: Record<string, unknown> | null, bytes?: Uint8Array, options?: DocumentStoreOptions): Promise<void> {
+  checkDocumentId(fileId)
+  await kitBridge().WriteViewState({ file_id: fileId, state, ...(state && bytes ? { bytes_base64: uint8ArrayToBase64(bytes) } : {}), ...rootRequest(options) })
 }
 
 /** Whether this window writes the workspace's store, or which Kition does. Without a desktop shell: writable. */
@@ -310,18 +310,18 @@ export function onDocumentStoreAccess(listener: (status: DocumentStoreStatus) =>
   return typeof stop === 'function' ? stop : () => undefined
 }
 
-export async function deleteDocumentStore(docId: string, options?: DocumentStoreOptions): Promise<void> {
-  checkDocumentId(docId)
+export async function deleteDocumentStore(fileId: string, options?: DocumentStoreOptions): Promise<void> {
+  checkDocumentId(fileId)
   const bridge = getDesktopBridge()
   if (bridge?.DeleteDocumentStore) {
-    await bridge.DeleteDocumentStore({ doc_id: docId, ...rootRequest(options) })
+    await bridge.DeleteDocumentStore({ file_id: fileId, ...rootRequest(options) })
     return
   }
   checkBrowserRoot(options)
-  browserStorage().removeItem(`${browserEntryStoragePrefix}${docId}`)
+  browserStorage().removeItem(`${browserEntryStoragePrefix}${fileId}`)
 }
 
-/** The path-to-document index with the version a later `writeDocumentIndex` must name. */
+/** The path-to-file-id index with the version a later `writeDocumentIndex` must name. */
 export async function readDocumentIndex(options?: DocumentStoreOptions): Promise<DocumentIndex> {
   const bridge = getDesktopBridge()
   if (bridge?.ReadDocumentIndex) {

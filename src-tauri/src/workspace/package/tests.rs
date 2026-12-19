@@ -84,7 +84,7 @@ fn references_come_from_the_file_and_from_its_replica() {
         "doc-1",
         Save {
             write: Write {
-                meta: &json!({ "docId": "doc-1" }),
+                meta: &json!({ "fileId": "doc-1" }),
                 snapshot: snapshot.as_bytes(),
                 version: "v1",
                 blobs: None,

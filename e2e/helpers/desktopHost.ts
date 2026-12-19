@@ -213,10 +213,10 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     }
   }
 
-  // The document replica store under `.kition/docs/`, laid out like the desktop shell's.
-  const docIdPattern = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
+  // The document replica store under `.kition/data/`, laid out like the desktop shell's.
+  const fileIdPattern = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
   const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
-  const storeDir = () => path.join(activeRoot, '.kition', 'docs')
+  const storeDir = () => path.join(activeRoot, '.kition', 'data')
   const indexFile = () => path.join(storeDir(), 'index.json')
   const isIndexPath = (value: string) => {
     try {
@@ -225,9 +225,9 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       return false
     }
   }
-  function entryDir(docId: unknown) {
-    if (typeof docId !== 'string' || !docIdPattern.test(docId)) throw new Error('invalid document id')
-    return path.join(storeDir(), docId.replace(/:/g, '%3A'))
+  function entryDir(fileId: unknown) {
+    if (typeof fileId !== 'string' || !fileIdPattern.test(fileId)) throw new Error('invalid document id')
+    return path.join(storeDir(), fileId.replace(/:/g, '%3A'))
   }
   async function readIfPresent(file: string) {
     return fs.readFile(file).catch((error: NodeJS.ErrnoException) => {
@@ -330,9 +330,9 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     if (found.origin !== 'kit') throw new Error('DOCUMENT_CHECKPOINT_READ_ONLY')
     return { history, found }
   }
-  const viewStateFile = (docId: unknown) => {
-    if (typeof docId !== 'string' || !docIdPattern.test(docId)) throw new Error('invalid document id')
-    return path.join(dataDir, 'view-state', sha256(Buffer.from(activeRoot)).slice(0, 32), `${docId.replace(/:/g, '%3A')}.bin`)
+  const viewStateFile = (fileId: unknown) => {
+    if (typeof fileId !== 'string' || !fileIdPattern.test(fileId)) throw new Error('invalid document id')
+    return path.join(dataDir, 'view-state', sha256(Buffer.from(activeRoot)).slice(0, 32), `${fileId.replace(/:/g, '%3A')}.bin`)
   }
   async function readIndex() {
     const bytes = await readIfPresent(indexFile())
@@ -344,7 +344,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       stored = {}
     }
     const entries = Object.fromEntries(Object.entries(stored.entries || {})
-      .filter(([file, docId]) => isIndexPath(file) && typeof docId === 'string' && docIdPattern.test(docId)))
+      .filter(([file, fileId]) => isIndexPath(file) && typeof fileId === 'string' && fileIdPattern.test(fileId)))
     return { entries, version: sha256(bytes) }
   }
 
@@ -434,12 +434,12 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     // `meta.json` naming them. A folder of another layout reads as none and is replaced by the next write.
     read_document_store: async ({ request }) => {
       checkRoot(request || {})
-      const dir = entryDir(request?.doc_id)
+      const dir = entryDir(request?.file_id)
       const [metaBytes, snapshot] = await Promise.all(['meta.json', 'state.bin'].map((name) => readIfPresent(path.join(dir, name))))
       if (!metaBytes || !snapshot) return null
       try {
         const stored = JSON.parse(metaBytes.toString('utf8'))
-        if (stored?.format !== 3 || stored?.state?.sha256 !== sha256(snapshot) || stored?.meta?.docId !== request?.doc_id) return null
+        if (stored?.format !== 3 || stored?.state?.sha256 !== sha256(snapshot) || stored?.meta?.fileId !== request?.file_id) return null
         const blobs = stored.blobs ? await readBlobs(dir, stored.blobs) : undefined
         if (blobs === null) return null
         return { meta: stored.meta, snapshot_base64: snapshot.toString('base64'), version: stored.version, ...(blobs ? { blobs_base64: blobs.toString('base64') } : {}) }
@@ -449,9 +449,9 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     },
     write_document_store: async ({ request }) => {
       checkRoot(request || {})
-      const dir = entryDir(request?.doc_id)
-      const meta = request?.meta as { docId?: unknown } | undefined
-      if (!meta || meta.docId !== request?.doc_id) throw new Error('document store meta names another document')
+      const dir = entryDir(request?.file_id)
+      const meta = request?.meta as { fileId?: unknown } | undefined
+      if (!meta || meta.fileId !== request?.file_id) throw new Error('document store meta names another document')
       if (typeof request?.version !== 'string') throw new Error('a document store write names the version its snapshot holds')
       if (typeof request?.snapshot_base64 !== 'string') throw new Error('a document store write carries a snapshot')
       const metaFile = path.join(dir, 'meta.json')
@@ -470,13 +470,13 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     },
     read_document_history: async ({ request }) => {
       checkRoot(request || {})
-      const history = await readHistory(entryDir(request?.doc_id))
+      const history = await readHistory(entryDir(request?.file_id))
       return { checkpoints: history.map(kitCheckpoint).reverse() }
     },
     // Kits' checkpoints and view state (src-tauri/src/workspace/docstore/checkpoints.rs, viewstate.rs).
     list_kit_checkpoints: async ({ request }) => {
       checkRoot(request || {})
-      const newest = (await readHistory(entryDir(request?.doc_id))).reverse()
+      const newest = (await readHistory(entryDir(request?.file_id))).reverse()
       let start = 0
       if (typeof request?.before === 'string' && request.before) {
         start = newest.findIndex((checkpoint) => checkpoint.id === request.before) + 1
@@ -488,12 +488,12 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     },
     find_kit_checkpoint: async ({ request }) => {
       checkRoot(request || {})
-      const found = (await readHistory(entryDir(request?.doc_id))).find((checkpoint) => checkpoint.id === request?.id)
+      const found = (await readHistory(entryDir(request?.file_id))).find((checkpoint) => checkpoint.id === request?.id)
       return found ? kitCheckpoint(found) : null
     },
     update_kit_checkpoint: async ({ request }) => {
       checkRoot(request || {})
-      const dir = entryDir(request?.doc_id)
+      const dir = entryDir(request?.file_id)
       const { history, found } = await ownCheckpoint(dir, request?.id)
       for (const key of ['label', 'description'] as const) {
         const value = request?.[key]
@@ -506,14 +506,14 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     },
     delete_kit_checkpoint: async ({ request }) => {
       checkRoot(request || {})
-      const dir = entryDir(request?.doc_id)
+      const dir = entryDir(request?.file_id)
       const { history, found } = await ownCheckpoint(dir, request?.id)
       await writeHistory(dir, history.filter((checkpoint) => checkpoint !== found))
       return null
     },
     read_kit_checkpoint: async ({ request }) => {
       checkRoot(request || {})
-      const dir = entryDir(request?.doc_id)
+      const dir = entryDir(request?.file_id)
       const found = (await readHistory(dir)).find((checkpoint) => checkpoint.id === request?.id)
       if (!found) throw new Error('DOCUMENT_CHECKPOINT_NOT_FOUND')
       const snapshot = await readIfPresent(path.join(dir, 'states', found.state))
@@ -522,7 +522,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       return { checkpoint: kitCheckpoint(found), snapshot_base64: snapshot.toString('base64'), blobs_base64: blobs.toString('base64') }
     },
     read_view_state: async ({ request }) => {
-      const bytes = await readIfPresent(viewStateFile(request?.doc_id))
+      const bytes = await readIfPresent(viewStateFile(request?.file_id))
       if (!bytes || bytes.length < 8) return { state: null }
       const length = Number(bytes.readBigUInt64LE(0))
       try {
@@ -534,7 +534,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       }
     },
     write_view_state: async ({ request }) => {
-      const file = viewStateFile(request?.doc_id)
+      const file = viewStateFile(request?.file_id)
       if (request?.state === null) {
         await fs.rm(file, { force: true })
         return null
@@ -551,7 +551,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     document_store_status: async () => host.storeStatus,
     delete_document_store: async ({ request }) => {
       checkRoot(request || {})
-      await fs.rm(entryDir(request?.doc_id), { recursive: true, force: true })
+      await fs.rm(entryDir(request?.file_id), { recursive: true, force: true })
       return null
     },
     read_document_index: async ({ request }) => {
@@ -561,9 +561,9 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     write_document_index: async ({ request }) => {
       checkRoot(request || {})
       const entries = (request?.entries || {}) as Record<string, unknown>
-      for (const [file, docId] of Object.entries(entries)) {
+      for (const [file, fileId] of Object.entries(entries)) {
         if (!isIndexPath(file)) throw new Error('invalid document path in the document index')
-        if (typeof docId !== 'string' || !docIdPattern.test(docId)) throw new Error('invalid document id')
+        if (typeof fileId !== 'string' || !fileIdPattern.test(fileId)) throw new Error('invalid document id')
       }
       if ((await readIndex()).version !== (request?.expected_version ?? null)) throw new Error('DOCUMENT_INDEX_CONFLICT')
       const bytes = Buffer.from(`${JSON.stringify({ format: 1, entries }, null, 2)}\n`)

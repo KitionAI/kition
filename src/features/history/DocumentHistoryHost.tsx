@@ -32,7 +32,8 @@ export function showDocumentHistory(path: string) {
 
 /**
  * Tells the person when this window does not write the workspace's document store (another Kition holds its lock,
- * on this computer or on another device that syncs the workspace), and when it takes the store over.
+ * on this computer or on another device that syncs the workspace, or an older Kition's store could not be moved into
+ * place), and when it takes the store over.
  */
 function useDocumentStoreNotice() {
   const { t } = useTranslation('history')
@@ -51,7 +52,13 @@ function useDocumentStoreNotice() {
       }
       readOnly = true
       const holder = status.holder
-      const description = !holder ? t('store.readOnlyUnknown') : holder.sameHost ? t('store.readOnlySame') : t('store.readOnlyOther', { host: holder.host })
+      const description = status.moveFailed
+        ? t('store.moveFailed', { reason: status.moveFailed })
+        : !holder
+          ? t('store.readOnlyUnknown')
+          : holder.sameHost
+            ? t('store.readOnlySame')
+            : t('store.readOnlyOther', { host: holder.host })
       notify.warning(t('store.readOnlyTitle'), { id: STORE_NOTICE, description, duration: Number.POSITIVE_INFINITY })
     }
     void documentStoreStatus().then(show, () => undefined)

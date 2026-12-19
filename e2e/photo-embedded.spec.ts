@@ -68,19 +68,19 @@ test('keeps a PSD’s replica across a save and a reopen, and opens a file chang
     await expect(kit.getByTestId('photo-unsaved')).toHaveCount(0, { timeout: 30_000 })
 
     // The replica sits in the document store under the file's identity, with the saved file's stamp.
-    const store = path.join(host.root, '.kition', 'docs')
+    const store = path.join(host.root, '.kition', 'data')
     const readJson = async (file: string) => JSON.parse(await fs.readFile(path.join(store, file), 'utf8').catch(() => '{}'))
     await expect.poll(async () => (await readJson('index.json')).entries?.[name] ?? null, { timeout: 15_000 }).not.toBeNull()
-    const docId = (await readJson('index.json')).entries[name] as string
-    await expect.poll(async () => (await readJson(`${docId}/meta.json`)).meta?.kit ?? null).toBe('kit.photo')
+    const fileId = (await readJson('index.json')).entries[name] as string
+    await expect.poll(async () => (await readJson(`${fileId}/meta.json`)).meta?.kit ?? null).toBe('kit.photo')
     // The replica's blobs, one content-addressed file each.
-    expect((await fs.stat(path.join(store, docId, 'blobs'))).isDirectory()).toBe(true)
+    expect((await fs.stat(path.join(store, fileId, 'blobs'))).isDirectory()).toBe(true)
     const saved = await replicaVersion(page, name)
     expect(saved).not.toBe('')
     // The manifest (store format 3) names the snapshot in state.bin by its hash, and the version it holds.
     const manifest = async () => {
-      const meta = await readJson(`${docId}/meta.json`)
-      const state = await fs.readFile(path.join(store, docId, 'state.bin')).catch(() => Buffer.alloc(0))
+      const meta = await readJson(`${fileId}/meta.json`)
+      const state = await fs.readFile(path.join(store, fileId, 'state.bin')).catch(() => Buffer.alloc(0))
       return { format: meta.format, version: Buffer.from(meta.version ?? '', 'base64').toString('hex'), stateMatches: meta.state?.sha256 === createHash('sha256').update(state).digest('hex') }
     }
     await expect.poll(manifest, { timeout: 15_000 }).toEqual({ format: 3, version: saved, stateMatches: true })

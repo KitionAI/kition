@@ -29,7 +29,7 @@
 //!
 //! Which assets: the references in the document's bytes (and, for a ZIP
 //! container, in every entry inflated: a kit's `content.json` is deflated) and
-//! in its replica's stored state (`.kition/docs/<docId>/state.bin`), whichever
+//! in its replica's stored state (`.kition/data/<fileId>/state.bin`), whichever
 //! kit wrote them.
 //! A file is a package only when it is a ZIP whose `kition.json` names this
 //! format; nothing else is ever unpacked.
@@ -133,8 +133,8 @@ pub fn referenced_assets(
     let mut found = BTreeSet::new();
     scan_document(document, &mut found);
     let index = docstore::read_index(root, locks)?;
-    if let Some(doc_id) = index.entries.get(path)
-        && let Some(entry) = docstore::read_entry(root, locks, doc_id)?
+    if let Some(file_id) = index.entries.get(path)
+        && let Some(entry) = docstore::read_entry(root, locks, file_id)?
     {
         scan(&entry.snapshot, &mut found);
     }

@@ -30,6 +30,7 @@
     "readOnlyOther": "Kition en {{host}} guarda el historial de este espacio de trabajo, así que esta ventana no registra versiones. Tus ediciones se siguen guardando en tus archivos.",
     "readOnlySame": "Otra ventana de Kition en este equipo guarda el historial de este espacio de trabajo, así que esta ventana no registra versiones. Tus ediciones se siguen guardando en tus archivos.",
     "readOnlyUnknown": "Esta ventana no puede guardar el historial de este espacio de trabajo, así que no registra versiones. Tus ediciones se siguen guardando en tus archivos.",
+    "moveFailed": "Kition no pudo mover los comentarios y el historial de versiones de este espacio de trabajo a su nueva carpeta ({{reason}}). No se eliminó nada. Hasta que se resuelva, esta ventana no registra versiones ni guarda los comentarios que no caben en tus archivos. Tus ediciones se siguen guardando en tus archivos.",
     "writable": "Esta ventana ahora guarda el historial de versiones del espacio de trabajo."
   },
   "view": {

@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::blobs::BlobRecord;
+use super::entry::{ENTRY_DAMAGED, ENTRY_OTHER_FORMAT};
 use super::{read_confined, sha256_hex};
 use crate::workspace::safety::{assert_safe, invalid, write_atomically};
 
@@ -197,18 +198,40 @@ pub fn check_version(version: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// The history for reading: one that does not read, or of another format,
+/// reads as no history.
 fn load(root: &Path, dir: &Path) -> io::Result<History> {
-    let Some(bytes) = read_confined(root, &dir.join(HISTORY_FILE))? else {
-        return Ok(History::default());
-    };
-    // A damaged history file, or one of another format, reads as no history;
-    // the next checkpoint replaces it.
-    let history: History = serde_json::from_slice(&bytes).unwrap_or_default();
-    Ok(if history.format == HISTORY_FORMAT {
-        history
-    } else {
-        History::default()
-    })
+    Ok(read_confined(root, &dir.join(HISTORY_FILE))?
+        .map(|bytes| parse(&bytes).unwrap_or_default())
+        .unwrap_or_default())
+}
+
+/// The history for a change: one that does not read, or of another format, is
+/// left as it is and the change refused (document-data plan A5), so its
+/// checkpoints are never replaced unread.
+fn load_for_write(root: &Path, dir: &Path) -> io::Result<History> {
+    match read_confined(root, &dir.join(HISTORY_FILE))? {
+        Some(bytes) => parse(&bytes),
+        None => Ok(History::default()),
+    }
+}
+
+fn parse(bytes: &[u8]) -> io::Result<History> {
+    match serde_json::from_slice::<History>(bytes) {
+        Ok(history) if history.format == HISTORY_FORMAT => Ok(history),
+        Ok(history) => Err(io::Error::other(format!(
+            "{ENTRY_OTHER_FORMAT}: the version history is of format {}; it is left as it is",
+            history.format
+        ))),
+        Err(_) => Err(io::Error::other(format!(
+            "{ENTRY_DAMAGED}: the version history does not read; it is left as it is"
+        ))),
+    }
+}
+
+/// Fails when a change would have to replace a history it cannot read.
+pub(super) fn check_writable(root: &Path, dir: &Path) -> io::Result<()> {
+    load_for_write(root, dir).map(|_| ())
 }
 
 fn save(root: &Path, dir: &Path, history: &mut History) -> io::Result<()> {
@@ -396,7 +419,7 @@ fn record_within(
     let label = check_text(input.label, MAX_TEXT)?;
     let description = check_text(input.description, MAX_DESCRIPTION)?;
     check_version(state.version)?;
-    let mut history = load(root, dir)?;
+    let mut history = load_for_write(root, dir)?;
     if let Some(last) = history.checkpoints.last_mut()
         && last.version == state.version
     {
@@ -452,7 +475,7 @@ fn kit_checkpoint(history: &History, id: &str) -> io::Result<usize> {
 
 /// Renames or redescribes the kit's checkpoint `id` and answers it.
 pub fn update(root: &Path, dir: &Path, id: &str, edit: Edit) -> io::Result<Checkpoint> {
-    let mut history = load(root, dir)?;
+    let mut history = load_for_write(root, dir)?;
     let index = kit_checkpoint(&history, id)?;
     let checkpoint = &mut history.checkpoints[index];
     if let Some(label) = edit.label {
@@ -470,7 +493,7 @@ pub fn update(root: &Path, dir: &Path, id: &str, edit: Edit) -> io::Result<Check
 
 /// Deletes the kit's checkpoint `id`.
 pub fn delete(root: &Path, dir: &Path, id: &str) -> io::Result<()> {
-    let mut history = load(root, dir)?;
+    let mut history = load_for_write(root, dir)?;
     let index = kit_checkpoint(&history, id)?;
     history.checkpoints.remove(index);
     store(root, dir, &mut history)
@@ -478,7 +501,7 @@ pub fn delete(root: &Path, dir: &Path, id: &str) -> io::Result<()> {
 
 /// The blobs the checkpoints name, so they survive a collection.
 pub fn blob_records(root: &Path, dir: &Path) -> io::Result<Vec<BlobRecord>> {
-    Ok(load(root, dir)?
+    Ok(load_for_write(root, dir)?
         .checkpoints
         .into_iter()
         .filter_map(|checkpoint| checkpoint.blobs)
@@ -573,6 +596,15 @@ mod tests {
             b"{\"format\":1,\"checkpoints\":[]}",
         ));
         assert!(ok(list(&root, &dir)).is_empty());
+        // Neither is replaced by the next checkpoint: it is left as it is.
+        assert!(
+            error_text(record(&root, &dir, input("save"), at("04")))
+                .starts_with(ENTRY_OTHER_FORMAT)
+        );
+        assert_eq!(
+            ok(std::fs::read(dir.join(HISTORY_FILE))),
+            b"{\"format\":1,\"checkpoints\":[]}".to_vec()
+        );
     }
 
     #[test]
