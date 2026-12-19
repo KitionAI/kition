@@ -21,6 +21,16 @@ function workspaceSegments(path: string) {
 const extensionOf = (path: string) => (/\.([^./]+)$/.exec(path)?.[1] ?? '').toLowerCase()
 const stemOf = (path: string) => (path.split('/').pop() ?? '').replace(/\.[^.]*$/, '').toLowerCase()
 
+/**
+ * Whether a link's name gives its file's extension: one a kit creates, or one that reads as an
+ * extension (a letter, then up to nine letters or digits), so `logo.png` names `logo.png` while
+ * `v1.2` and `Mr. Smith` are names without one.
+ */
+const namesExtension = (name: string) => {
+  const extension = extensionOf(name)
+  return /^[a-z][a-z0-9]{0,9}$/.test(extension) || creatableKits().some((kit) => kit.create.extension === extension)
+}
+
 /** Unicode code-point order (not UTF-16 code units, not the locale's collation). */
 function compareCodePoints(a: string, b: string) {
   const [pa, pb] = [Array.from(a, (c) => c.codePointAt(0) ?? 0), Array.from(b, (c) => c.codePointAt(0) ?? 0)]
@@ -35,7 +45,8 @@ function compareCodePoints(a: string, b: string) {
  * case-insensitively (a name that gives an extension matches the whole file name, extension too):
  * among several, one in the document's own folder first, then the shortest path (fewest segments),
  * then the first in Unicode code-point order of the path. A name no file has answers the path a new
- * file would take, beside the document with its extension. `null` for a link Kition cannot place in
+ * file would take beside the document (OP4 creates the target the link names): the name as it is
+ * when it gives an extension (`namesExtension`), else with the document's. `null` for a link Kition cannot place in
  * the workspace by path or name (none, a path above the root or in a hidden folder).
  */
 function resolveByPath(link: KitLinkRef, from: string, files: readonly string[]): { path: string; exists: boolean } | null {
@@ -63,7 +74,8 @@ function resolveByPath(link: KitLinkRef, from: string, files: readonly string[])
     return ra[0] - rb[0] || ra[1] - rb[1] || compareCodePoints(a, b)
   })[0]
   if (found) return { path: found, exists: true }
-  return { path: [folder, extension ? `${name}.${extension}` : name].filter(Boolean).join('/'), exists: false }
+  const file = extension && !namesExtension(name) ? `${name}.${extension}` : name
+  return { path: [folder, file].filter(Boolean).join('/'), exists: false }
 }
 
 /**

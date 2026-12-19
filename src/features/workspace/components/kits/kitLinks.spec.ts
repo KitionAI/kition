@@ -37,6 +37,14 @@ describe('resolveKitLink', () => {
     expect(resolveKitLink({ name: 'Ideas' }, 'notes/Today.md', FILES)).toEqual({ path: 'notes/Ideas.md', exists: false })
     expect(resolveKitLink({ name: 'Plan' }, 'notes/Today.md', ['.kition/Plan.md'])).toEqual({ path: 'notes/Plan.md', exists: false })
   })
+
+  it('names a missing target as the link does when it gives an extension, else with the document’s (OP4)', () => {
+    expect(resolveKitLink({ name: 'logo.png' }, 'notes/Today.md', FILES)).toEqual({ path: 'notes/logo.png', exists: false })
+    expect(resolveKitLink({ name: 'Budget.ktable' }, 'notes/Today.md', FILES)).toEqual({ path: 'notes/Budget.ktable', exists: false })
+    expect(resolveKitLink({ name: 'v1.2' }, 'notes/Today.md', FILES)).toEqual({ path: 'notes/v1.2.md', exists: false })
+    expect(resolveKitLink({ name: 'Mr. Smith' }, 'notes/Today.md', FILES)).toEqual({ path: 'notes/Mr. Smith.md', exists: false })
+    expect(resolveKitLink({ name: 'Ideas' }, 'Today.md', FILES)).toEqual({ path: 'Ideas.md', exists: false })
+  })
 })
 
 describe('resolveKitLink with a fileId (LR4: the path decides)', () => {
@@ -79,6 +87,8 @@ describe('openKitLink', () => {
     expect(reason(await openKitLink('notes/Today.md', { link: { name: 'Ideas' }, placement: 'tab' }, host).catch((error: unknown) => error))).toBe('not-found')
     expect(await openKitLink('notes/Today.md', { link: { name: 'Ideas' }, placement: 'beside', create: { kit: 'kit.note' } }, host)).toEqual({ opened: true })
     expect(host.create).toHaveBeenCalledWith('notes/Ideas.md', 'kit.note')
+    expect(await openKitLink('notes/Today.md', { link: { name: 'logo.png' }, placement: 'tab', create: {} }, host)).toEqual({ opened: true })
+    expect(host.create).toHaveBeenCalledWith('notes/logo.png', undefined)
     expect(host.opened).toEqual([{ path: 'notes/Ideas.md', view: undefined }])
     const none = opener({ create: async () => false })
     expect(reason(await openKitLink('notes/Today.md', { link: { path: 'Ideas.xyz' }, placement: 'tab', create: {} }, none).catch((error: unknown) => error))).toBe('no-kit')
