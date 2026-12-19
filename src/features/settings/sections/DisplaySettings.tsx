@@ -89,7 +89,7 @@ export function DisplaySettings() {
           title={t('display.uiDensity')}
           description={t('display.uiDensityDescription')}
           value={display.density}
-          segments={(['compact', 'normal', 'relaxed'] as const).map((value) => ({ value, label: t(`display.density.${value}`) }))}
+          segments={(['comfortable', 'compact'] as const).map((value) => ({ value, label: t(`display.density.${value}`) }))}
           onChange={(value) => setDisplay('density', value)}
           defaultValue={displayDefaults.density}
           error={store.errorOf('display.density')}
@@ -134,15 +134,6 @@ export function DisplaySettings() {
           unit="px"
           onCommit={(value) => setDisplay('codeFontSize', value)}
           error={store.errorOf('display.codeFontSize')}
-        />
-        <SegmentedRow<DesktopDisplaySettings['agentTimelineLineHeight']>
-          settingKey="display.agentTimelineLineHeight"
-          title={t('display.agentTimelineLineHeight')}
-          value={display.agentTimelineLineHeight}
-          segments={(['tight', 'normal', 'loose'] as const).map((value) => ({ value, label: t(`display.lineHeight.${value}`) }))}
-          onChange={(value) => setDisplay('agentTimelineLineHeight', value)}
-          defaultValue={displayDefaults.agentTimelineLineHeight}
-          error={store.errorOf('display.agentTimelineLineHeight')}
         />
       </SettingsGroup>
       <div className="settings-page-actions">

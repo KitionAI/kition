@@ -20,7 +20,9 @@ import { ExtensionsSettings } from '@/features/settings/sections/ExtensionsSetti
 import { FilesSettings } from '@/features/settings/sections/FilesSettings'
 import { GeneralSettings } from '@/features/settings/sections/GeneralSettings'
 import { HelpSettings } from '@/features/settings/sections/HelpSettings'
+import { NotificationsSettings } from '@/features/settings/sections/NotificationsSettings'
 import { PrivacySettings } from '@/features/settings/sections/PrivacySettings'
+import { ShortcutsSettings } from '@/features/settings/sections/ShortcutsSettings'
 import { UpdatesSettings } from '@/features/settings/sections/UpdatesSettings'
 import { SettingsShellContext, type SettingsPageTarget, type SettingsShell } from '@/features/settings/ui/settingsShell'
 import { SettingsNavigation } from '@/features/settings/ui/SettingsNavigation'
@@ -36,6 +38,8 @@ const pages: Record<SettingsSectionKey, () => JSX.Element> = {
   agents: LocalAgentsSection,
   account: AccountSettings,
   files: FilesSettings,
+  notifications: NotificationsSettings,
+  shortcuts: ShortcutsSettings,
   updates: UpdatesSettings,
   privacy: PrivacySettings,
   network: NetworkSettings,

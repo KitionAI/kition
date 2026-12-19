@@ -260,7 +260,7 @@ test('the page header with Back stays above scrolling display controls', async (
 
   const content = page.locator('.settings-page-content')
   const back = page.getByRole('button', { name: 'Back', exact: true })
-  const lastRow = page.locator('.settings-row').filter({ hasText: 'Agent timeline line height' })
+  const lastRow = page.locator('.settings-row').filter({ hasText: 'Code font size' })
 
   await expect(back).toBeVisible()
   await lastRow.scrollIntoViewIfNeeded()

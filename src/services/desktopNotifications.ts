@@ -1,73 +1,97 @@
+import i18next from 'i18next'
 import { showDesktopNotification } from '@/services/desktop'
-import type { DesktopNotificationPolicy } from '@/types/desktopSettings'
-import {
-  dispatchLifecycleHook,
-  getNotificationPolicy,
-  policyFromDTO,
-  putNotificationPolicy,
-  policyToDTO,
-  type DesktopLifecycleEvent,
-} from '@/api/desktopNotifications'
+import type { DesktopNotificationSettings } from '@/types/desktopSettings'
+import { dispatchLifecycleHook } from '@/api/desktopNotifications'
 import { resolveApiURL } from '@/services/desktop'
 import { runtimeFetch } from '@/services/runtimeAuth'
+import {
+  createDefaultDesktopNotificationSettings,
+  loadDesktopSettings,
+  subscribeDesktopSettingsUpdated,
+} from '@/services/desktopSettings'
 
-const defaultPolicy: DesktopNotificationPolicy = {
-  systemNotificationsEnabled: true,
-  onTaskCompleted: true,
-  onTaskFailed: true,
-  onUserInputNeeded: true,
-  longRunningThresholdSeconds: 0,
-}
-
-let cachedPolicy: DesktopNotificationPolicy = defaultPolicy
+let cachedSettings: DesktopNotificationSettings = createDefaultDesktopNotificationSettings()
 let loaded = false
-let loadPromise: Promise<DesktopNotificationPolicy> | null = null
+let loadPromise: Promise<DesktopNotificationSettings> | null = null
 
-export async function ensureNotificationPolicyLoaded(): Promise<DesktopNotificationPolicy> {
-  if (loaded) return cachedPolicy
+/**
+ * Reads Settings › Notifications once and follows every later save, so a change applies to the
+ * next agent event without a restart.
+ */
+export async function ensureNotificationPolicyLoaded(): Promise<DesktopNotificationSettings> {
+  if (loaded) return cachedSettings
   if (!loadPromise) {
     loadPromise = (async () => {
+      subscribeDesktopSettingsUpdated((settings) => {
+        cachedSettings = settings.notifications
+      })
       try {
-        const dto = await getNotificationPolicy()
-        cachedPolicy = policyFromDTO(dto)
+        cachedSettings = (await loadDesktopSettings()).notifications
       } catch {
-        cachedPolicy = defaultPolicy
+        cachedSettings = createDefaultDesktopNotificationSettings()
       } finally {
         loaded = true
         loadPromise = null
       }
-      return cachedPolicy
+      return cachedSettings
     })()
   }
   return loadPromise
 }
 
-// notifyFromAgentEvent inspects a live agent session event and surfaces a system
-// notification when the cached policy says so. Returns true if a notification
-// was fired (useful for tests / debug). Never throws — notification failure
-// must not propagate into the agent stream.
+/** The agent events Kition tells the person about: it finished (or failed), or it needs approval. */
+const agentEventTitles: Record<string, string> = {
+  'task.completed': 'notifications.agentFinished',
+  'task.failed': 'notifications.agentFailed',
+  'user.input_needed': 'notifications.agentNeedsApproval',
+}
+
+// notifyFromAgentEvent tells the person about a live agent event as Settings › Notifications says:
+// a system notification, a sound, both or neither. Returns true if it did either (useful for
+// tests / debug). Never throws: a failed notification must not reach the agent stream.
 export async function notifyFromAgentEvent(event: {
   event_type?: string
   label?: string
   message?: string
 }): Promise<boolean> {
   if (!event) return false
-  const policy = cachedPolicy
-  if (!policy.systemNotificationsEnabled) return false
-  const mapping: Record<string, { flag: keyof DesktopNotificationPolicy; title: string }> = {
-    'task.completed': { flag: 'onTaskCompleted', title: 'Task completed' },
-    'task.failed': { flag: 'onTaskFailed', title: 'Task failed' },
-    'user.input_needed': { flag: 'onUserInputNeeded', title: 'User input needed' },
-  }
-  const hit = mapping[event.event_type || '']
-  if (!hit) return false
-  if (!policy[hit.flag]) return false
+  const title = agentEventTitles[event.event_type || '']
+  if (!title) return false
+  const settings = cachedSettings
+  if (settings.sound) playNotificationSound()
+  if (!settings.systemNotifications) return settings.sound
   const body = event.label || event.message || ''
   try {
-    await showDesktopNotification(hit.title, body)
+    await showDesktopNotification(i18next.t(title, { ns: 'settings' }), body)
     return true
   } catch {
-    return false
+    return settings.sound
+  }
+}
+
+/** A short two-note chime, made here so no sound file ships. */
+function playNotificationSound() {
+  try {
+    const AudioContextClass = window.AudioContext ?? (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+    if (!AudioContextClass) return
+    const context = new AudioContextClass()
+    const start = context.currentTime
+    for (const [index, frequency] of [880, 1320].entries()) {
+      const oscillator = context.createOscillator()
+      const gain = context.createGain()
+      const at = start + index * 0.12
+      oscillator.type = 'sine'
+      oscillator.frequency.value = frequency
+      gain.gain.setValueAtTime(0.0001, at)
+      gain.gain.exponentialRampToValueAtTime(0.12, at + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.3)
+      oscillator.connect(gain).connect(context.destination)
+      oscillator.start(at)
+      oscillator.stop(at + 0.32)
+    }
+    window.setTimeout(() => void context.close().catch(() => undefined), 800)
+  } catch {
+    // A sound is a courtesy; no audio device is not an error.
   }
 }
 
@@ -105,4 +129,3 @@ export function dispatchOnQuit(): void {
     // best-effort
   }
 }
-

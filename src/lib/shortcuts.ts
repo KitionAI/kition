@@ -30,7 +30,22 @@ export function parseShortcut(combo: string): ParsedShortcut {
   return parsed
 }
 
-type ShortcutEvent = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'>
+type ShortcutEvent = Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey'> & { code?: string }
+
+/** The physical keys whose character Shift or Alt changes (`?` for `/`), by `KeyboardEvent.code`. */
+const KEYS_BY_CODE: Readonly<Record<string, string>> = {
+  Comma: ',', Period: '.', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']',
+  Backslash: '\\', Minus: '-', Equal: '=', Backquote: '`', Space: 'space',
+}
+
+/** The key of `event` as a combo names it, lower-case: from the key's place, so Shift+/ is `/`, not `?`. */
+function eventKey(event: ShortcutEvent): string {
+  const code = event.code ?? ''
+  if (/^Key[A-Z]$/.test(code)) return code.slice(3).toLowerCase()
+  if (/^Digit\d$/.test(code)) return code.slice(5)
+  if (KEYS_BY_CODE[code]) return KEYS_BY_CODE[code]
+  return event.key === ' ' ? 'space' : event.key.toLowerCase()
+}
 
 export function matchesShortcut(event: ShortcutEvent, combo: string | ParsedShortcut): boolean {
   const parsed = typeof combo === 'string' ? parseShortcut(combo) : combo
@@ -38,5 +53,30 @@ export function matchesShortcut(event: ShortcutEvent, combo: string | ParsedShor
   if (mod !== parsed.mod) return false
   if (event.shiftKey !== parsed.shift) return false
   if (event.altKey !== parsed.alt) return false
-  return event.key.toLowerCase() === parsed.key
+  return event.key.toLowerCase() === parsed.key || eventKey(event) === parsed.key
+}
+
+/** `parsed` written the one way combos are stored: `Mod+Alt+Shift+K`, a letter key upper-case. */
+function formatShortcut(parsed: ParsedShortcut): string {
+  const key = parsed.key.length === 1 ? parsed.key.toUpperCase() : parsed.key.replace(/^[a-z]/, (first) => first.toUpperCase())
+  return [parsed.mod ? 'Mod' : '', parsed.alt ? 'Alt' : '', parsed.shift ? 'Shift' : '', key].filter(Boolean).join('+')
+}
+
+/** `combo` written the one way combos are stored, or `null` when it names no key. */
+export function normalizeShortcut(combo: string): string | null {
+  try {
+    return formatShortcut(parseShortcut(combo))
+  } catch {
+    return null
+  }
+}
+
+const MODIFIER_KEYS = new Set(['Meta', 'Control', 'Alt', 'Shift', 'CapsLock', 'Fn', 'OS'])
+
+/** The combo `event` presses (`Mod+Shift+K`), or `null` while only modifiers are down. */
+export function shortcutFromEvent(event: ShortcutEvent): string | null {
+  if (MODIFIER_KEYS.has(event.key)) return null
+  const key = eventKey(event)
+  if (!key || key === 'dead' || key === 'unidentified') return null
+  return formatShortcut({ mod: event.metaKey || event.ctrlKey, alt: event.altKey, shift: event.shiftKey, key })
 }

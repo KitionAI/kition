@@ -18,6 +18,12 @@
     "files": {
       "label": "Files & data"
     },
+    "notifications": {
+      "label": "Notifications"
+    },
+    "shortcuts": {
+      "label": "Keyboard shortcuts"
+    },
     "updates": {
       "label": "Updates"
     },
@@ -319,7 +325,7 @@
     "uiZoom": "UI zoom",
     "uiZoomDescription": "Currently {{percent}}% (0.85 – 1.50, step 0.05). Applied immediately.",
     "uiDensity": "UI density",
-    "uiDensityDescription": "Controls list row spacing and card padding.",
+    "uiDensityDescription": "How much room the sidebar, the tabs and AI Chat give each item.",
     "reduceMotion": "Reduce motion",
     "reduceMotionDescription": "Disables all transitions and animations; suitable for motion sensitivity or low-performance scenarios.",
     "showDocumentToolbar": "Show document toolbar",
@@ -329,17 +335,80 @@
     "codeFontSystem": "System monospace (system-ui)",
     "codeFontSize": "Code font size",
     "codeFontSizeDescription": "12 – 18 px. Applies to code blocks and the terminal.",
-    "agentTimelineLineHeight": "Agent timeline line height",
     "restoreDefaults": "Restore defaults",
     "density": {
-      "compact": "Compact",
-      "normal": "Normal",
-      "relaxed": "Relaxed"
-    },
-    "lineHeight": {
-      "tight": "Tight",
-      "normal": "Normal",
-      "loose": "Loose"
+      "comfortable": "Comfortable",
+      "compact": "Compact"
+    }
+  },
+  "notificationsPage": {
+    "paneTitle": "Notifications",
+    "paneDescription": "What Kition does when an agent finishes or needs your approval, and tips.",
+    "agentsSection": "When an agent finishes or needs approval",
+    "systemNotifications": "Show a system notification",
+    "systemNotificationsDescription": "If none appears, allow notifications for Kition Desktop in your system settings.",
+    "sound": "Play a sound",
+    "soundDescription": "Plays a short chime.",
+    "tipsSection": "Tips",
+    "showTips": "Show tips",
+    "showTipsDescription": "Short tips about Kition at quiet moments, one at a time."
+  },
+  "notifications": {
+    "agentFinished": "Agent finished",
+    "agentFailed": "Agent stopped with an error",
+    "agentNeedsApproval": "Agent needs your approval"
+  },
+  "shortcuts": {
+    "paneTitle": "Keyboard shortcuts",
+    "paneDescription": "Change a shortcut by pressing its new keys. A change applies at once.",
+    "changeableSection": "Kition",
+    "changeableSectionDescription": "Inside a document editor, the editor's own shortcuts come first.",
+    "fixedSection": "Fixed",
+    "fixedSectionDescription": "Document editors and the app menu use these, so they cannot be changed.",
+    "change": "Change",
+    "recording": "Press keys…",
+    "changeLabel": "Change the shortcut for {{name}}",
+    "recordingLabel": "Press the new keys for {{name}}, or Esc to cancel",
+    "needsModifier": "{{keys}} would fire while you type. Use ⌘, Ctrl or Alt with a key, or a function key.",
+    "reserved": "{{keys}} is used for editing text or by the system. Choose other keys.",
+    "conflict": "{{keys}} is already the shortcut for {{name}}. Choose other keys.",
+    "items": {
+      "commandPalette": {
+        "title": "Command palette",
+        "description": "Find commands, settings and extensions."
+      },
+      "newDocument": {
+        "title": "New document",
+        "description": "Opens the sidebar's New menu."
+      },
+      "openWorkspace": {
+        "title": "Open workspace",
+        "description": "Choose another workspace folder."
+      },
+      "closeTab": {
+        "title": "Close tab",
+        "description": "Closes the tab in front."
+      },
+      "help": {
+        "title": "Help",
+        "description": "Opens Help & feedback."
+      },
+      "toggleFullscreen": {
+        "title": "Full screen",
+        "description": "Turns full screen on or off."
+      },
+      "reloadWindow": {
+        "title": "Reload window",
+        "description": "Reloads Kition; it asks first when a document has unsaved edits."
+      },
+      "openSettings": {
+        "title": "Settings",
+        "description": "Opens Settings. The app menu shows it too."
+      },
+      "editorCommandPalette": {
+        "title": "Command palette in a document editor",
+        "description": "A document editor keeps the usual keys for itself; these open the command palette from inside one."
+      }
     }
   },
   "about": {
@@ -586,7 +655,13 @@
       "betaChannel": "pre-release, preview, beta",
       "usageStats": "telemetry, analytics, anonymous ID, tracking",
       "proxy": "proxy, VPN, firewall, corporate network",
-      "debug": "logs, logging, verbose"
+      "debug": "logs, logging, verbose",
+      "notifications": "alert, alerts, notify, sound, approval, done, finished",
+      "systemNotifications": "alert, banner, notify, notification center",
+      "sound": "chime, beep, audio",
+      "tips": "hints, suggestions",
+      "shortcuts": "keyboard, hotkey, hotkeys, key binding, keys, keymap",
+      "density": "compact, comfortable, spacing, padding, dense"
     }
   }
 }

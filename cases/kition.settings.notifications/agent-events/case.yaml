@@ -1,0 +1,25 @@
+format: 1
+id: kition.settings.notifications/agent-events
+feature: kition.settings.notifications
+intent: >-
+  Settings › Notifications has three switches, each saved at once: a system notification when an
+  agent finishes or needs approval (on by default), a sound then (off by default), and Show tips
+  (on by default). When an agent finishes, fails or asks for approval, Kition shows the system
+  notification and plays the sound as the switches say, and a change applies to the next event
+  without a restart.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#73
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/settings/sections/NotificationsSettings.spec.tsx, src/services/desktopNotifications.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-18"
+timeout_s: 60

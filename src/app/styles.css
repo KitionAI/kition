@@ -86,6 +86,23 @@
     --code-attr: 190 78% 36%;
   }
 
+  /* Density (Settings › Appearance): how much room the sidebar, the tabs and AI Chat give each item. */
+  :root {
+    --density-row-height: 1.75rem;
+    --density-tab-padding-x: 0.5rem;
+    --density-tab-gap: 0.5rem;
+    --density-panel-padding: 1.25rem;
+    --density-panel-gap: 1rem;
+  }
+
+  :root[data-density='compact'] {
+    --density-row-height: 1.5rem;
+    --density-tab-padding-x: 0.375rem;
+    --density-tab-gap: 0.25rem;
+    --density-panel-padding: 0.875rem;
+    --density-panel-gap: 0.625rem;
+  }
+
   .dark {
     --background: 220 13% 12%;
     --foreground: 210 14% 94%;
@@ -1031,7 +1048,9 @@
   }
 
   .document-tab {
-    @apply relative flex h-8 max-w-56 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground;
+    @apply relative flex h-8 max-w-56 shrink-0 cursor-pointer items-center rounded-md text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground;
+    gap: var(--density-tab-gap);
+    padding-inline: var(--density-tab-padding-x);
   }
 
   .document-tab-list .document-tab + .document-tab::before {
@@ -1684,7 +1703,8 @@
   .document-tree-row,
   .document-tree-folder,
   .document-tree-page {
-    @apply flex h-7 w-full items-center gap-1.5 rounded-md px-2 text-xs transition-colors hover:text-foreground;
+    @apply flex w-full items-center gap-1.5 rounded-md px-2 text-xs transition-colors hover:text-foreground;
+    height: var(--density-row-height);
   }
 
   .document-tree-row:hover {
@@ -2085,9 +2105,14 @@
   }
 
   .agent-chat-messages {
-    @apply min-h-0 flex-1 space-y-4 overflow-y-auto overflow-x-hidden px-5 py-5;
+    @apply min-h-0 flex-1 overflow-y-auto overflow-x-hidden;
+    padding: var(--density-panel-padding);
     scrollbar-gutter: stable;
     overscroll-behavior: contain;
+  }
+
+  .agent-chat-messages > :not([hidden]) ~ :not([hidden]) {
+    margin-top: var(--density-panel-gap);
   }
 
   .agent-chat-messages.is-empty {
@@ -3288,7 +3313,8 @@
   }
 
   .workspace-agent-tab {
-    @apply flex h-9 max-w-[150px] shrink-0 items-center gap-0.5 self-end rounded-b-none rounded-t-lg border border-transparent pl-2.5 pr-1 text-muted-foreground transition-colors hover:text-foreground;
+    @apply flex h-9 max-w-[150px] shrink-0 items-center gap-0.5 self-end rounded-b-none rounded-t-lg border border-transparent pr-1 text-muted-foreground transition-colors hover:text-foreground;
+    padding-left: calc(var(--density-tab-padding-x) + 0.125rem);
   }
 
   .workspace-agent-tab:not(.is-active):hover {
@@ -3913,6 +3939,12 @@
 
   .settings-row-control {
     @apply flex items-center gap-2 justify-self-end;
+  }
+
+  /* A shortcut's keys on Settings › Keyboard shortcuts. */
+  .settings-shortcut-keys {
+    @apply min-w-12 rounded-md border bg-background px-2 py-1 text-center font-sans text-xs text-foreground;
+    border-color: hsl(var(--border));
   }
 
   .settings-row-reset {

@@ -1,23 +1,20 @@
 import { normalizeTranslationTargetPreference } from '@/lib/translationLanguages'
 import { deleteSecureValue, getSecureValue, setSecureValue } from '@/services/desktop'
 import type {
-  DesktopAgentTimelineLineHeight,
   DesktopCodeFontFamily,
   DesktopAgentSettings,
   DesktopDisplaySettings,
-  DesktopHook,
-  DesktopHookEvent,
   DesktopModelSettings,
-  DesktopNotificationPolicy,
+  DesktopNotificationSettings,
   DesktopProviderConfig,
   DesktopProviderDescriptor,
   DesktopProviderKind,
   DesktopSettingsState,
-  DesktopShortcut,
   DesktopThemeMode,
   DesktopUiDensity,
 } from '@/types/desktopSettings'
 import { isLikelyTextGenerationModel } from '@/services/modelCapabilities'
+import { normalizeShortcutBindings } from '@/services/appShortcuts'
 
 const SETTINGS_STORAGE_KEY = 'kition.desktop.settings.v1'
 const SETTINGS_BACKUP_STORAGE_KEY = 'kition.desktop.settings.backup.v1'
@@ -97,16 +94,7 @@ export const desktopProviderCatalog: DesktopProviderDescriptor[] = [
   },
 ]
 
-const defaultShortcuts: DesktopShortcut[] = [
-  { id: 'open_settings', label: 'Open settings', combo: 'Cmd+,', enabled: true, description: 'Open the desktop settings page.' },
-  { id: 'open_help', label: 'Open help', combo: 'Shift+/', enabled: true, description: 'View help and runtime directories.' },
-  { id: 'new_creation', label: 'New document', combo: 'Cmd+N', enabled: true, description: 'Jump to the local document library.' },
-  { id: 'toggle_fullscreen', label: 'Toggle fullscreen', combo: 'F11', enabled: true, description: 'Toggle the current window fullscreen state.' },
-  { id: 'reload_window', label: 'Reload window', combo: 'Cmd+R', enabled: true, description: 'Reload the current desktop window.' },
-]
-
-const DENSITY_VALUES: ReadonlyArray<DesktopUiDensity> = ['compact', 'normal', 'relaxed']
-const LINE_HEIGHT_VALUES: ReadonlyArray<DesktopAgentTimelineLineHeight> = ['tight', 'normal', 'loose']
+const DENSITY_VALUES: ReadonlyArray<DesktopUiDensity> = ['comfortable', 'compact']
 const CODE_FONT_FAMILY_VALUES: ReadonlyArray<DesktopCodeFontFamily> = [
   'JetBrains Mono',
   'Fira Code',
@@ -114,40 +102,22 @@ const CODE_FONT_FAMILY_VALUES: ReadonlyArray<DesktopCodeFontFamily> = [
   'Consolas',
   'system-ui',
 ]
-const HOOK_EVENT_VALUES: ReadonlyArray<DesktopHookEvent> = [
-  'session_started',
-  'task_started',
-  'task_completed',
-  'task_failed',
-  'tool_called',
-  'on_quit',
-]
-
-const AGENT_LINE_HEIGHT_MAP: Record<DesktopAgentTimelineLineHeight, string> = {
-  tight: '1.4',
-  normal: '1.55',
-  loose: '1.75',
-}
-
 export function createDefaultDesktopDisplaySettings(): DesktopDisplaySettings {
   return {
     zoomLevel: 1,
-    density: 'normal',
+    density: 'comfortable',
     codeFontFamily: 'JetBrains Mono',
     codeFontSize: 13,
     reduceMotion: false,
-    agentTimelineLineHeight: 'normal',
     showDocumentToolbar: false,
   }
 }
 
-function createDefaultDesktopNotificationPolicy(): DesktopNotificationPolicy {
+export function createDefaultDesktopNotificationSettings(): DesktopNotificationSettings {
   return {
-    systemNotificationsEnabled: true,
-    onTaskCompleted: true,
-    onTaskFailed: true,
-    onUserInputNeeded: true,
-    longRunningThresholdSeconds: 0,
+    systemNotifications: true,
+    sound: false,
+    showTips: true,
   }
 }
 
@@ -243,9 +213,8 @@ export function createDefaultDesktopSettings(): DesktopSettingsState {
     },
     display: createDefaultDesktopDisplaySettings(),
     agents: { defaultAgent: 'kition' },
-    notifications: createDefaultDesktopNotificationPolicy(),
-    hooks: [],
-    shortcuts: defaultShortcuts.map((item) => ({ ...item })),
+    notifications: createDefaultDesktopNotificationSettings(),
+    shortcuts: {},
     providers: createProviderMap(),
     models: createDefaultModelSettings(),
   }
@@ -312,12 +281,6 @@ export function normalizeDesktopSettings(input?: Partial<DesktopSettingsState>):
     }
   }
 
-  const shortcutMap = new Map((input?.shortcuts || []).map((item) => [item.id, item]))
-  const shortcuts = defaultShortcuts.map((shortcut) => ({
-    ...shortcut,
-    ...(shortcutMap.get(shortcut.id) || {}),
-  }))
-
   const requestedActiveProvider = String(input?.models?.activeProvider || '').trim()
   const activeProvider = desktopProviderCatalog.some((item) => item.kind === requestedActiveProvider)
     ? requestedActiveProvider as DesktopProviderKind
@@ -353,8 +316,7 @@ export function normalizeDesktopSettings(input?: Partial<DesktopSettingsState>):
     display: normalizeDesktopDisplay(input?.display),
     agents: { defaultAgent: normalizeDesktopAgentId(input?.agents?.defaultAgent) },
     notifications: normalizeDesktopNotifications(input?.notifications),
-    hooks: normalizeDesktopHooks(input?.hooks),
-    shortcuts,
+    shortcuts: normalizeShortcutBindings(input?.shortcuts),
     providers: providerMap,
     models: {
       ...fallback.models,
@@ -398,50 +360,17 @@ function normalizeDesktopDisplay(input?: Partial<DesktopDisplaySettings>): Deskt
       : fallback.codeFontFamily,
     codeFontSize: codeSize,
     reduceMotion: Boolean(input?.reduceMotion ?? fallback.reduceMotion),
-    agentTimelineLineHeight: LINE_HEIGHT_VALUES.includes(input?.agentTimelineLineHeight as DesktopAgentTimelineLineHeight)
-      ? (input!.agentTimelineLineHeight as DesktopAgentTimelineLineHeight)
-      : fallback.agentTimelineLineHeight,
     showDocumentToolbar: Boolean(input?.showDocumentToolbar ?? fallback.showDocumentToolbar),
   }
 }
 
-function normalizeDesktopNotifications(input?: Partial<DesktopNotificationPolicy>): DesktopNotificationPolicy {
-  const fallback = createDefaultDesktopNotificationPolicy()
-  const threshold = clamp(Math.round(Number(input?.longRunningThresholdSeconds ?? fallback.longRunningThresholdSeconds)), 0, 3600)
+function normalizeDesktopNotifications(input?: Partial<DesktopNotificationSettings>): DesktopNotificationSettings {
+  const fallback = createDefaultDesktopNotificationSettings()
   return {
-    systemNotificationsEnabled: Boolean(input?.systemNotificationsEnabled ?? fallback.systemNotificationsEnabled),
-    onTaskCompleted: Boolean(input?.onTaskCompleted ?? fallback.onTaskCompleted),
-    onTaskFailed: Boolean(input?.onTaskFailed ?? fallback.onTaskFailed),
-    onUserInputNeeded: Boolean(input?.onUserInputNeeded ?? fallback.onUserInputNeeded),
-    longRunningThresholdSeconds: threshold,
+    systemNotifications: Boolean(input?.systemNotifications ?? fallback.systemNotifications),
+    sound: Boolean(input?.sound ?? fallback.sound),
+    showTips: Boolean(input?.showTips ?? fallback.showTips),
   }
-}
-
-function normalizeDesktopHooks(input?: DesktopHook[]): DesktopHook[] {
-  if (!Array.isArray(input)) {
-    return []
-  }
-  const result: DesktopHook[] = []
-  for (const raw of input) {
-    if (!raw || typeof raw !== 'object') continue
-    const event = HOOK_EVENT_VALUES.includes(raw.event as DesktopHookEvent) ? raw.event : 'task_completed'
-    const timeout = clamp(Math.round(Number(raw.timeoutSeconds ?? 30)), 1, 300)
-    const id = String(raw.id || '').trim()
-    if (!id) continue
-    result.push({
-      id,
-      name: String(raw.name || '').slice(0, 60),
-      enabled: Boolean(raw.enabled ?? true),
-      event: event as DesktopHookEvent,
-      command: String(raw.command || '').slice(0, 1024),
-      workdir: String(raw.workdir || '').slice(0, 1024),
-      timeoutSeconds: timeout,
-      matcher: raw.matcher ? String(raw.matcher).slice(0, 256) : undefined,
-      lastRunAt: raw.lastRunAt || undefined,
-      lastExitCode: typeof raw.lastExitCode === 'number' ? raw.lastExitCode : undefined,
-    })
-  }
-  return result
 }
 
 export function applyDesktopDisplay(display: DesktopDisplaySettings) {
@@ -452,7 +381,6 @@ export function applyDesktopDisplay(display: DesktopDisplaySettings) {
   root.style.setProperty('--app-zoom', String(display.zoomLevel))
   root.style.setProperty('--app-code-font-family', display.codeFontFamily)
   root.style.setProperty('--app-code-font-size', `${display.codeFontSize}px`)
-  root.style.setProperty('--app-agent-line-height', AGENT_LINE_HEIGHT_MAP[display.agentTimelineLineHeight])
   root.dataset.density = display.density
   if (display.reduceMotion) {
     root.dataset.reduceMotion = '1'
@@ -473,21 +401,6 @@ function resolveDesktopTheme(themeMode: DesktopThemeMode) {
     return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
   }
   return themeMode
-}
-
-export function formatShortcutFromEvent(event: KeyboardEvent) {
-  const key = normalizeShortcutKey(event)
-  if (!key) {
-    return ''
-  }
-
-  const parts: string[] = []
-  if (event.metaKey) parts.push('Cmd')
-  if (event.ctrlKey) parts.push('Ctrl')
-  if (event.altKey) parts.push('Alt')
-  if (event.shiftKey) parts.push('Shift')
-  parts.push(key)
-  return parts.join('+')
 }
 
 export function subscribeDesktopSettingsUpdated(handler: (settings: DesktopSettingsState) => void) {
@@ -631,47 +544,6 @@ function beginThemeTransition(root: HTMLElement) {
       root.classList.remove('theme-transitioning')
     })
   })
-}
-
-function normalizeShortcutKey(event: KeyboardEvent) {
-  if (['Meta', 'Control', 'Alt', 'Shift'].includes(event.key)) {
-    return ''
-  }
-
-  const specialKeys: Record<string, string> = {
-    ',': ',',
-    '.': '.',
-    '/': '/',
-    '?': '/',
-    Escape: 'Esc',
-    Enter: 'Enter',
-    Tab: 'Tab',
-    ' ': 'Space',
-  }
-
-  if (specialKeys[event.key]) {
-    return specialKeys[event.key]
-  }
-
-  if (event.key.startsWith('F') && Number.isFinite(Number(event.key.slice(1)))) {
-    return event.key.toUpperCase()
-  }
-
-  if (event.code === 'Slash') {
-    return '/'
-  }
-  if (event.code === 'Comma') {
-    return ','
-  }
-  if (event.code === 'Period') {
-    return '.'
-  }
-
-  if (event.key.length === 1) {
-    return event.key.toUpperCase()
-  }
-
-  return event.key
 }
 
 function persistDesktopThemeBootstrap(themeMode: DesktopThemeMode) {

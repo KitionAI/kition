@@ -323,7 +323,8 @@ test.describe('app shell navigation', () => {
     await expect(page.getByRole('button', { name: 'Shortcuts', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'MCP', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Hooks', exact: true })).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Keyboard shortcuts', exact: true })).toBeVisible()
     await expect(page.getByText('Enable notifications', { exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: 'Account & credits', exact: true }).click()
     await expect(page.getByTestId('portal-profile-page')).toBeVisible()
@@ -428,10 +429,10 @@ test.describe('app shell navigation', () => {
     ['developer', 'Developer'],
     ['files', 'Files & data'],
     ['account', 'Account & credits'],
-    ['shortcuts', 'General'],
+    ['shortcuts', 'Keyboard shortcuts'],
     ['mcp', 'General'],
     ['hooks', 'General'],
-    ['notifications', 'General'],
+    ['notifications', 'Notifications'],
   ] as const) {
     test(`preserves the ${section} settings deep link inside the new navigation hierarchy`, async ({ page }) => {
       await page.goto(`/settings?section=${section}`)

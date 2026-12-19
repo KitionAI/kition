@@ -188,21 +188,18 @@ describe('desktopSettings display / notifications / hooks normalization', () => 
     expect(result.general.theme).toBe('auto')
     expect(result.display).toEqual({
       zoomLevel: 1,
-      density: 'normal',
+      density: 'comfortable',
       codeFontFamily: 'JetBrains Mono',
       codeFontSize: 13,
       reduceMotion: false,
-      agentTimelineLineHeight: 'normal',
       showDocumentToolbar: false,
     })
     expect(result.notifications).toEqual({
-      systemNotificationsEnabled: true,
-      onTaskCompleted: true,
-      onTaskFailed: true,
-      onUserInputNeeded: true,
-      longRunningThresholdSeconds: 0,
+      systemNotifications: true,
+      sound: false,
+      showTips: true,
     })
-    expect(result.hooks).toEqual([])
+    expect(result.shortcuts).toEqual({})
   })
 
   it('follows the system theme on fresh installs', async () => {
@@ -285,7 +282,7 @@ describe('desktopSettings display / notifications / hooks normalization', () => 
       display: { zoomLevel: 1.3 } as any,
     })
     expect(result.display.zoomLevel).toBe(1.3)
-    expect(result.display.density).toBe('normal')
+    expect(result.display.density).toBe('comfortable')
     expect(result.display.codeFontFamily).toBe('JetBrains Mono')
   })
 
@@ -298,21 +295,6 @@ describe('desktopSettings display / notifications / hooks normalization', () => 
     const tooLow = normalizeDesktopSettings({ display: { zoomLevel: 0.1, codeFontSize: 3 } as any })
     expect(tooLow.display.zoomLevel).toBe(0.85)
     expect(tooLow.display.codeFontSize).toBe(12)
-  })
-
-  it('drops malformed hook entries and clamps timeoutSeconds', async () => {
-    const { normalizeDesktopSettings } = await import('./desktopSettings')
-    const result = normalizeDesktopSettings({
-      hooks: [
-        { id: 'h1', name: 'a', enabled: true, event: 'task_completed', command: 'echo', workdir: '/tmp', timeoutSeconds: 9999 },
-        { id: '', name: 'no-id' } as any,
-        { id: 'h2', name: 'b', enabled: false, event: 'unknown', command: 'x', workdir: '', timeoutSeconds: 0 } as any,
-      ],
-    })
-    expect(result.hooks).toHaveLength(2)
-    expect(result.hooks[0].timeoutSeconds).toBe(300)
-    expect(result.hooks[1].event).toBe('task_completed') // fallback for unknown
-    expect(result.hooks[1].timeoutSeconds).toBe(1)
   })
 
   it('applyDesktopDisplay writes CSS variables and dataset', async () => {
@@ -339,7 +321,7 @@ describe('desktopSettings display / notifications / hooks normalization', () => 
     const backup = JSON.parse(localStorage.getItem('kition.desktop.settings.backup.v1') || '{}')
     expect(backup.display).toBeDefined()
     expect(backup.notifications).toBeDefined()
-    expect(Array.isArray(backup.hooks)).toBe(true)
+    expect(backup.shortcuts).toEqual({})
     expect(persisted.general.theme).toBe('light')
   })
 

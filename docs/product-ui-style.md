@@ -138,6 +138,15 @@ Acceptance rules for dark mode:
 - Large preview wrappers may use `16px` only when they frame a whole surface
 - Do not turn ordinary product buttons into pills
 
+### Density
+
+Settings › Appearance › Density has two levels, Comfortable (the default) and Compact. It sets
+`data-density` on the root, and the root's `--density-*` tokens in `src/app/styles.css` follow it.
+The sidebar's tree rows (`--density-row-height`), the tabs (`--density-tab-padding-x`,
+`--density-tab-gap`) and the AI Chat panel (`--density-panel-padding`, `--density-panel-gap`)
+read them; a new surface that should follow Density reads these tokens too, never
+`[data-density]` itself. Density changes spacing only, never type size or color.
+
 ### Elevation
 
 - Default product surfaces: no shadow, `1px` hairline border
@@ -230,6 +239,10 @@ The widget is the Note kit's (kition-note `web/`), drawn in its editor in
   the proxy password) wait for their own Save, with an inline "Saved"; leaving a page with one
   typed and not saved asks Discard or Stay. A setting that needs a restart shows the restart bar
   at the top of its page. There is no Save/Cancel bar.
+- Keyboard shortcuts: every app shortcut is in `src/services/appShortcuts.ts` (the ones a person
+  may change, with their defaults, and the fixed ones) and is bound with `useAppShortcut(id, …)`
+  from `@/features/settings/public`, never with a hard-coded combo, so Settings › Keyboard
+  shortcuts lists it and a change applies at once.
 
 ### Agent And Scenario Drawers
 

@@ -6,7 +6,7 @@ import { notify } from '@/lib/notify'
 import type { UnsavedCloseChoice, UnsavedCloseScope } from '@/features/workspace/components/UnsavedCloseDialog'
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
 import { getWorkspaceItemTitle } from '@/features/workspace/lib/workspace'
-import { useShortcut } from '@/lib/useShortcut'
+import { useAppShortcut } from '@/features/settings/public'
 import type { WorkspaceDocumentFormat } from '@/services/desktop'
 
 type UseWorkspaceTabControllersOptions = {
@@ -67,9 +67,9 @@ export function useWorkspaceTabControllers({
     if (closing.type === 'untitled') forgetUntitledDocument(closing.untitledId)
   }, [askUnsavedClose, closeWorkspaceTab, t])
 
-  // Cmd/Ctrl+W closes the active tab. Disabled without one so an empty
-  // workspace lets the key reach the desktop shell and the browser.
-  useShortcut('Mod+W', () => void handleCloseWorkspaceTabById(activeWorkspaceTabId), { enabled: Boolean(activeWorkspaceTabId) })
+  // Close tab (Cmd/Ctrl+W unless the person changed it) closes the active tab. Disabled without
+  // one so an empty workspace lets the key reach the desktop shell and the browser.
+  useAppShortcut('closeTab', () => void handleCloseWorkspaceTabById(activeWorkspaceTabId), { enabled: Boolean(activeWorkspaceTabId) })
 
   const openFileViewerTab = useCallback((path: string, format: WorkspaceDocumentFormat) => {
     const filename = String(path || '').split('/').filter(Boolean).pop() || path

@@ -16,7 +16,7 @@ import {
 import { getKitionAccountLinks, isKitionAccountSessionUsable, useKitionAccount } from '@/features/account/public'
 import { sessionAgentId, useWorkspaceAgent } from '@/features/agent/public'
 import { showDocumentHistory } from '@/features/history/public'
-import type { SettingsTarget } from '@/features/settings/public'
+import { useAppShortcut, type SettingsTarget } from '@/features/settings/public'
 import { useDesktopSettings } from '@/features/settings/hooks/useDesktopSettings'
 import { WorkspaceEditorFrame } from '@/features/workspace/components/WorkspaceEditorFrame'
 import { WorkspaceAgentChrome } from '@/features/workspace/components/WorkspaceAgentChrome'
@@ -421,14 +421,18 @@ export function WorkspaceScreen({
     onChosen: newDocumentRequest.chosen,
   })
 
+  // The sidebar's New menu, opened from a kit's File menu or with New document's shortcut.
+  const openNewMenu = () => {
+    if (chrome.sidebarCollapsed) toggleSidebarCollapsed()
+    createMenuActions.onOpenCreateMenu()
+  }
+  useAppShortcut('newDocument', openNewMenu)
+
   // A kit's File menu: the same New, Rename, Move to, Show in Finder and Delete as the sidebar's.
   const kitFileActions = useKitFileActions({
     nodes: workspaceTree.flatTreeNodes,
     moveTargets: workspaceMoveTargets,
-    newDocument: () => newDocumentRequest.request(() => {
-      if (chrome.sidebarCollapsed) toggleSidebarCollapsed()
-      createMenuActions.onOpenCreateMenu()
-    }),
+    newDocument: () => newDocumentRequest.request(openNewMenu),
     rename: renameWorkspaceNode,
     move: treeActions.moveWorkspaceNodeToFolder,
     remove: deleteDocumentNode,

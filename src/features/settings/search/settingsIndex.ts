@@ -23,8 +23,10 @@ import { generalSearch } from './general.search'
 import { helpSearch } from './help.search'
 import { modelsSearch } from './models.search'
 import { networkSearch } from './network.search'
+import { notificationsSearch } from './notifications.search'
 import { privacySearch } from './privacy.search'
 import type { SettingsPageSearch } from './searchTypes'
+import { shortcutsSearch } from './shortcuts.search'
 import { updatesSearch } from './updates.search'
 
 const pageSearches: Record<SettingsSectionKey, SettingsPageSearch> = {
@@ -34,6 +36,8 @@ const pageSearches: Record<SettingsSectionKey, SettingsPageSearch> = {
   agents: agentsSearch,
   account: accountSearch,
   files: filesSearch,
+  notifications: notificationsSearch,
+  shortcuts: shortcutsSearch,
   updates: updatesSearch,
   privacy: privacySearch,
   network: networkSearch,

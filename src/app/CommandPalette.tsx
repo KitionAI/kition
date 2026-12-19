@@ -3,9 +3,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@kition/tessera/ui'
 import { useExtensionPaletteItems } from '@/features/extensions/public'
-import { useSettingsPaletteItems, type SettingsTarget } from '@/features/settings/public'
+import { useAppShortcuts, useSettingsPaletteItems, type SettingsTarget } from '@/features/settings/public'
 import { foldSearchText } from '@/features/settings/search/settingsIndex'
 import { shortcutLabel } from '@/lib/shortcutLabel'
+import { fixedAppShortcuts } from '@/services/appShortcuts'
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -17,6 +18,7 @@ export function CommandPalette({
   onOpenSettings: (target: SettingsTarget) => void
 }) {
   const { t } = useTranslation('common')
+  const shortcuts = useAppShortcuts()
   const actions = useMemo(
     () => [
       {
@@ -28,7 +30,7 @@ export function CommandPalette({
         title: t('commandPalette.openSettings'),
         action: 'settings',
         hint: t('commandPalette.openSettingsHint'),
-        shortcut: shortcutLabel('Mod+,'),
+        shortcut: shortcutLabel(fixedAppShortcuts.openSettings),
       },
     ],
     [t],
@@ -162,7 +164,7 @@ export function CommandPalette({
             <Command className="size-3" /> {t('commandPalette.badge')}
           </span>
           <span className="text-[11px] text-muted-foreground" title={t('commandPalette.shortcuts')}>
-            ⌘K · ⌘. · {t('commandPalette.hint')}
+            {shortcutLabel(shortcuts.commandPalette)} · {shortcutLabel(fixedAppShortcuts.editorCommandPalette)} · {t('commandPalette.hint')}
           </span>
         </header>
         <div className="flex items-center gap-3 border-b px-4 py-3">

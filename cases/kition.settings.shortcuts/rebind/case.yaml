@@ -1,0 +1,27 @@
+format: 1
+id: kition.settings.shortcuts/rebind
+feature: kition.settings.shortcuts
+intent: >-
+  Settings › Keyboard shortcuts lists every shortcut of Kition: the ones the person may change
+  (Command palette, New document, Open workspace, Close tab, Help, Full screen, Reload window) and
+  the fixed ones (Settings ⌘, and the command palette from inside a document editor, ⌘.). Change
+  waits for the new keys and saves them at once; Esc cancels and no other shortcut fires meanwhile.
+  Keys another shortcut has are refused on the row, naming that shortcut; so are keys that text
+  editing or the system owns and keys without ⌘/Ctrl or Alt (a function key excepted). Reset puts
+  the default back. The new keys work at once, without a restart.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#73
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/appShortcuts.spec.ts, src/lib/shortcuts.spec.ts, src/features/settings/sections/ShortcutsSettings.spec.tsx, src/features/settings/useAppShortcut.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-18"
+timeout_s: 60

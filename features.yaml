@@ -283,7 +283,6 @@ features:
       - src/app/Shell.tsx
       - e2e/settings-desktop.spec.ts
       - e2e/settings-desktop-network.spec.ts
-    gap: The Notifications and Keyboard shortcuts pages are not built yet (KitionAI/kition#73).
     cases:
       - kition.settings.layout/page
     since: "2026-12-18"
@@ -305,6 +304,34 @@ features:
       - e2e/settings-desktop.spec.ts
     cases:
       - kition.settings.search/reachable
+    since: "2026-12-18"
+  - id: kition.settings.shortcuts
+    title: Settings lists every keyboard shortcut; a shortcut is changed by pressing its new keys, reset to its default, refused when another has it, and applies at once
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - src/services/appShortcuts.ts
+      - src/lib/shortcuts.ts
+      - src/features/settings/useAppShortcut.ts
+      - src/features/settings/sections/ShortcutsSettings.tsx
+      - src/app/Shell.tsx
+      - src/features/workspace/hooks/useWorkspaceTabControllers.ts
+      - src/features/workspace/components/WorkspaceScreen.tsx
+    cases:
+      - kition.settings.shortcuts/rebind
+    since: "2026-12-18"
+  - id: kition.settings.notifications
+    title: When an agent finishes or needs approval, Kition shows a system notification and plays a sound as Settings › Notifications says; the page also holds the Show tips switch
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - src/services/desktopNotifications.ts
+      - src/features/settings/sections/NotificationsSettings.tsx
+      - src/features/agent/hooks/useWorkspaceAgent.ts
+    cases:
+      - kition.settings.notifications/agent-events
     since: "2026-12-18"
   - id: kition.shell.theme
     title: The app follows the system's light or dark appearance until the person picks one

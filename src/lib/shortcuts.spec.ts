@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { matchesShortcut, parseShortcut } from './shortcuts'
+import { matchesShortcut, normalizeShortcut, parseShortcut, shortcutFromEvent } from './shortcuts'
 
 const press = (key: string, mods: Partial<Record<'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey', boolean>> = {}) => ({
   key,
@@ -31,5 +31,28 @@ describe('matchesShortcut', () => {
     expect(matchesShortcut(press('f', { metaKey: true }), 'Mod+Shift+F')).toBe(false)
     expect(matchesShortcut(press('F', { ctrlKey: true, shiftKey: true }), 'Mod+Shift+F')).toBe(true)
     expect(matchesShortcut(press('o', { metaKey: true, shiftKey: true, altKey: true }), 'Mod+Shift+O')).toBe(false)
+  })
+})
+
+describe('shortcutFromEvent', () => {
+  it('writes the combo a key press makes, from the key\'s place', () => {
+    expect(shortcutFromEvent({ ...press('k', { metaKey: true, shiftKey: true }), code: 'KeyK' })).toBe('Mod+Shift+K')
+    expect(shortcutFromEvent({ ...press('?', { ctrlKey: true, shiftKey: true }), code: 'Slash' })).toBe('Mod+Shift+/')
+    expect(shortcutFromEvent({ ...press('˚', { altKey: true }), code: 'KeyK' })).toBe('Alt+K')
+    expect(shortcutFromEvent({ ...press('F5'), code: 'F5' })).toBe('F5')
+    expect(shortcutFromEvent({ ...press('Shift', { shiftKey: true }), code: 'ShiftLeft' })).toBeNull()
+  })
+
+  it('matches a combo by the key\'s place when Shift or Alt changes its character', () => {
+    expect(matchesShortcut({ ...press('?', { metaKey: true, shiftKey: true }), code: 'Slash' }, 'Mod+Shift+/')).toBe(true)
+    expect(matchesShortcut({ ...press('˚', { altKey: true }), code: 'KeyK' }, 'Alt+K')).toBe(true)
+  })
+})
+
+describe('normalizeShortcut', () => {
+  it('writes modifiers in one order and the key upper-case', () => {
+    expect(normalizeShortcut('shift+mod+k')).toBe('Mod+Shift+K')
+    expect(normalizeShortcut('f11')).toBe('F11')
+    expect(normalizeShortcut('Mod+Shift')).toBeNull()
   })
 })

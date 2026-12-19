@@ -84,7 +84,8 @@ describe('DesktopSettingsPage information architecture', () => {
     expect(container.textContent).not.toContain('Shortcuts')
     expect(container.textContent).not.toContain('MCP')
     expect(container.textContent).not.toContain('Hooks')
-    expect(container.textContent).not.toContain('Notifications')
+    expect(container.textContent).toContain('Notifications')
+    expect(container.textContent).toContain('Keyboard shortcuts')
     expect(container.querySelectorAll('.settings-nav-button.is-active')).toHaveLength(1)
     for (const button of container.querySelectorAll<HTMLButtonElement>('.settings-nav-button')) {
       expect(button.type).toBe('button')

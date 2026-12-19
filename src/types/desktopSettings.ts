@@ -6,23 +6,14 @@ export type DesktopThemeMode = 'auto' | 'light' | 'dark'
 
 export type DesktopProviderKind = 'openai' | 'anthropic' | 'deepseek' | 'kimi' | 'custom' | 'kition_console'
 
-export type DesktopUiDensity = 'compact' | 'normal' | 'relaxed'
-export type DesktopAgentTimelineLineHeight = 'tight' | 'normal' | 'loose'
+/** How much room the sidebar, the tabs and the AI Chat panel give each item (`--density-*` tokens). */
+export type DesktopUiDensity = 'comfortable' | 'compact'
 export type DesktopCodeFontFamily =
   | 'JetBrains Mono'
   | 'Fira Code'
   | 'Menlo'
   | 'Consolas'
   | 'system-ui'
-
-export type DesktopHookEvent =
-  | 'session_started'
-  | 'task_started'
-  | 'task_completed'
-  | 'task_failed'
-  | 'tool_called'
-  | 'user_input_needed'
-  | 'on_quit'
 
 type CustomProviderAuthScheme = 'bearer' | 'raw' | 'x-api-key'
 type CustomProviderWireAPI = 'responses' | 'chat_completions' | 'anthropic_messages'
@@ -49,7 +40,6 @@ export interface DesktopDisplaySettings {
   codeFontFamily: DesktopCodeFontFamily
   codeFontSize: number
   reduceMotion: boolean
-  agentTimelineLineHeight: DesktopAgentTimelineLineHeight
   /** Show the document formatting toolbar above the editor. Off by default. */
   showDocumentToolbar: boolean
 }
@@ -59,34 +49,21 @@ export interface DesktopAgentSettings {
   defaultAgent: AgentAgentsAgentId
 }
 
-export interface DesktopNotificationPolicy {
-  systemNotificationsEnabled: boolean
-  onTaskCompleted: boolean
-  onTaskFailed: boolean
-  onUserInputNeeded: boolean
-  longRunningThresholdSeconds: number
+/** What Kition does when an agent finishes or needs approval, and whether tips are shown. */
+export interface DesktopNotificationSettings {
+  /** A system notification when an agent finishes or needs approval. */
+  systemNotifications: boolean
+  /** A short sound when an agent finishes or needs approval. */
+  sound: boolean
+  /** Tips at quiet moments (the proactive gate). */
+  showTips: boolean
 }
 
-export interface DesktopHook {
-  id: string
-  name: string
-  enabled: boolean
-  event: DesktopHookEvent
-  command: string
-  workdir: string
-  timeoutSeconds: number
-  matcher?: string
-  lastRunAt?: string
-  lastExitCode?: number
-}
-
-export interface DesktopShortcut {
-  id: string
-  label: string
-  combo: string
-  enabled: boolean
-  description: string
-}
+/**
+ * The shortcuts the person changed, by the id of the app shortcut (`src/services/appShortcuts.ts`):
+ * a combo written as `Mod+Shift+K`. A shortcut not named here has its default.
+ */
+export type DesktopShortcutBindings = Partial<Record<string, string>>
 
 export interface DesktopProviderConfig {
   kind: DesktopProviderKind
@@ -119,9 +96,8 @@ export interface DesktopSettingsState {
   general: DesktopGeneralSettings
   display: DesktopDisplaySettings
   agents: DesktopAgentSettings
-  notifications: DesktopNotificationPolicy
-  hooks: DesktopHook[]
-  shortcuts: DesktopShortcut[]
+  notifications: DesktopNotificationSettings
+  shortcuts: DesktopShortcutBindings
   providers: Record<DesktopProviderKind, DesktopProviderConfig>
   models: DesktopModelSettings
 }

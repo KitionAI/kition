@@ -7,7 +7,8 @@ import { ConsoleCreditsExhaustedBanner } from '@/app/ConsoleCreditsExhaustedBann
 import { setSettingsOpener, type SettingsTarget } from '@/features/settings/openSettings'
 import { appLocationPathname, leaveAppView, readAppLocation, type AppLocation } from '@/app/appLocation'
 import { useShortcut } from '@/lib/useShortcut'
-import { useGlobalShortcuts } from '@/features/settings/useGlobalShortcuts'
+import { useAppShortcut } from '@/features/settings/public'
+import { fixedAppShortcuts } from '@/services/appShortcuts'
 import { WorkspaceScreen } from '@/features/workspace/components/WorkspaceScreen'
 import { WorkspaceLauncherScreen } from '@/features/workspace/components/WorkspaceLauncherScreen'
 import { WorkspaceOpenModeDialog } from '@/features/workspace/components/WorkspaceOpenModeDialog'
@@ -15,6 +16,7 @@ import { useWorkspaceVaults } from '@/features/workspace/hooks/useWorkspaceVault
 import { getWorkspaceDisplayName } from '@/features/workspace/lib/workspacePersistence'
 import { isWebPreviewMode } from '@/lib/runtimeMode'
 import { handleDesktopChromeDoubleClick } from '@/lib/windowChrome'
+import { reloadWindow, toggleWindowFullscreen } from '@/lib/windowActions'
 import {
   getDesktopBackendStatus,
   getDesktopInfo,
@@ -433,14 +435,15 @@ export function AppShell() {
     if (action === 'settings.open') openSettings({ page: 'general' })
   }), [openSettings])
 
-  useGlobalShortcuts({
-    open_settings: () => openSettings({ page: 'general' }),
-  })
-
-  useShortcut('Mod+K', () => setCommandOpen(true))
+  // Settings › Keyboard shortcuts lists these; New document and Close tab are the workspace's.
+  useShortcut(fixedAppShortcuts.openSettings, () => openSettings({ page: 'general' }))
+  useAppShortcut('commandPalette', () => setCommandOpen(true))
   // Inside a kit editor Cmd+K is the kit's own; the kit forwards Cmd+. (KitFrame's HOST_SHORTCUTS).
-  useShortcut('Mod+.', () => setCommandOpen(true))
-  useShortcut('Mod+Shift+O', openVaultLauncherDialog)
+  useShortcut(fixedAppShortcuts.editorCommandPalette, () => setCommandOpen(true))
+  useAppShortcut('openWorkspace', openVaultLauncherDialog)
+  useAppShortcut('help', () => openSettings({ page: 'help' }))
+  useAppShortcut('toggleFullscreen', toggleWindowFullscreen)
+  useAppShortcut('reloadWindow', () => void reloadWindow())
 
   useEffect(() => {
     let mounted = true

@@ -18,6 +18,12 @@
     "files": {
       "label": "文件与数据"
     },
+    "notifications": {
+      "label": "通知"
+    },
+    "shortcuts": {
+      "label": "键盘快捷键"
+    },
     "updates": {
       "label": "更新"
     },
@@ -319,7 +325,7 @@
     "uiZoom": "界面缩放",
     "uiZoomDescription": "当前 {{percent}}%（0.85 – 1.50，步长 0.05）。立即生效。",
     "uiDensity": "界面密度",
-    "uiDensityDescription": "控制列表行间距与卡片内边距。",
+    "uiDensityDescription": "侧边栏、标签页和 AI 对话中每一项占用的空间。",
     "reduceMotion": "减弱动效",
     "reduceMotionDescription": "关闭所有过渡与动画；适合对动效敏感或低性能场景。",
     "showDocumentToolbar": "显示文档工具栏",
@@ -329,17 +335,80 @@
     "codeFontSystem": "系统等宽字体（system-ui）",
     "codeFontSize": "代码字号",
     "codeFontSizeDescription": "12 – 18 px，作用于代码块与终端。",
-    "agentTimelineLineHeight": "Agent 时间线行高",
     "restoreDefaults": "恢复默认",
     "density": {
-      "compact": "紧凑",
-      "normal": "标准",
-      "relaxed": "宽松"
-    },
-    "lineHeight": {
-      "tight": "紧凑",
-      "normal": "标准",
-      "loose": "宽松"
+      "comfortable": "舒适",
+      "compact": "紧凑"
+    }
+  },
+  "notificationsPage": {
+    "paneTitle": "通知",
+    "paneDescription": "智能体完成或需要你批准时 Kition 如何提醒你，以及小贴士。",
+    "agentsSection": "智能体完成或需要批准时",
+    "systemNotifications": "显示系统通知",
+    "systemNotificationsDescription": "如果没有出现，请在系统设置中允许 Kition Desktop 发送通知。",
+    "sound": "播放提示音",
+    "soundDescription": "播放一段简短的提示音。",
+    "tipsSection": "小贴士",
+    "showTips": "显示小贴士",
+    "showTipsDescription": "在空闲时显示关于 Kition 的简短小贴士，每次一条。"
+  },
+  "notifications": {
+    "agentFinished": "智能体已完成",
+    "agentFailed": "智能体因出错而停止",
+    "agentNeedsApproval": "智能体需要你的批准"
+  },
+  "shortcuts": {
+    "paneTitle": "键盘快捷键",
+    "paneDescription": "按下新的按键即可更改快捷键，更改立即生效。",
+    "changeableSection": "Kition",
+    "changeableSectionDescription": "在文档编辑器中，编辑器自己的快捷键优先。",
+    "fixedSection": "固定",
+    "fixedSectionDescription": "文档编辑器和应用菜单使用这些快捷键，因此无法更改。",
+    "change": "更改",
+    "recording": "请按键…",
+    "changeLabel": "更改「{{name}}」的快捷键",
+    "recordingLabel": "请按下「{{name}}」的新按键，按 Esc 取消",
+    "needsModifier": "{{keys}} 会在你打字时触发。请将 ⌘、Ctrl 或 Alt 与一个键组合，或使用功能键。",
+    "reserved": "{{keys}} 已用于文本编辑或系统。请选择其他按键。",
+    "conflict": "{{keys}} 已是「{{name}}」的快捷键。请选择其他按键。",
+    "items": {
+      "commandPalette": {
+        "title": "命令面板",
+        "description": "查找命令、设置和扩展。"
+      },
+      "newDocument": {
+        "title": "新建文档",
+        "description": "打开侧边栏的「新建」菜单。"
+      },
+      "openWorkspace": {
+        "title": "打开工作区",
+        "description": "选择另一个工作区文件夹。"
+      },
+      "closeTab": {
+        "title": "关闭标签页",
+        "description": "关闭当前的标签页。"
+      },
+      "help": {
+        "title": "帮助",
+        "description": "打开「帮助与反馈」。"
+      },
+      "toggleFullscreen": {
+        "title": "全屏",
+        "description": "打开或关闭全屏。"
+      },
+      "reloadWindow": {
+        "title": "重新加载窗口",
+        "description": "重新加载 Kition；文档有未保存的编辑时会先询问。"
+      },
+      "openSettings": {
+        "title": "设置",
+        "description": "打开设置。应用菜单中也有此项。"
+      },
+      "editorCommandPalette": {
+        "title": "文档编辑器中的命令面板",
+        "description": "文档编辑器自己使用常用按键；在编辑器中用这组按键打开命令面板。"
+      }
     }
   },
   "about": {
@@ -586,7 +655,13 @@
       "betaChannel": "预发布, 预览版, 测试版, Beta",
       "usageStats": "遥测, 统计, 分析, 匿名 ID, 跟踪",
       "proxy": "代理, VPN, 防火墙, 公司网络",
-      "debug": "日志, 记录, 详细日志"
+      "debug": "日志, 记录, 详细日志",
+      "notifications": "提醒, 通知, 提示音, 批准, 完成",
+      "systemNotifications": "系统通知, 横幅, 通知中心",
+      "sound": "声音, 提示音, 音效",
+      "tips": "提示, 建议",
+      "shortcuts": "快捷键, 热键, 按键, 键位",
+      "density": "紧凑, 舒适, 间距, 密度"
     }
   }
 }

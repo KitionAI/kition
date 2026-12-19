@@ -18,6 +18,12 @@
     "files": {
       "label": "Fichiers et données"
     },
+    "notifications": {
+      "label": "Notifications"
+    },
+    "shortcuts": {
+      "label": "Raccourcis clavier"
+    },
     "updates": {
       "label": "Mises à jour"
     },
@@ -319,7 +325,7 @@
     "uiZoom": "Zoom de l'interface",
     "uiZoomDescription": "Actuellement {{percent}} % (0,85 – 1,50, pas de 0,05). Appliqué immédiatement.",
     "uiDensity": "Densité de l'interface",
-    "uiDensityDescription": "Contrôle l'espacement des lignes de liste et le remplissage des cartes.",
+    "uiDensityDescription": "La place que la barre latérale, les onglets et la discussion IA donnent à chaque élément.",
     "reduceMotion": "Réduire les animations",
     "reduceMotionDescription": "Désactive toutes les transitions et animations ; adapté à la sensibilité au mouvement ou aux scénarios peu performants.",
     "showDocumentToolbar": "Afficher la barre d'outils du document",
@@ -329,17 +335,80 @@
     "codeFontSystem": "Monospace du système (system-ui)",
     "codeFontSize": "Taille de la police de code",
     "codeFontSizeDescription": "12 – 18 px. S'applique aux blocs de code et au terminal.",
-    "agentTimelineLineHeight": "Interligne de la chronologie de l'agent",
     "restoreDefaults": "Restaurer les valeurs par défaut",
     "density": {
-      "compact": "Compact",
-      "normal": "Normal",
-      "relaxed": "Détendu"
-    },
-    "lineHeight": {
-      "tight": "Serré",
-      "normal": "Normal",
-      "loose": "Aéré"
+      "comfortable": "Confortable",
+      "compact": "Compact"
+    }
+  },
+  "notificationsPage": {
+    "paneTitle": "Notifications",
+    "paneDescription": "Ce que fait Kition quand un agent termine ou attend votre approbation, et les astuces.",
+    "agentsSection": "Quand un agent termine ou attend une approbation",
+    "systemNotifications": "Afficher une notification système",
+    "systemNotificationsDescription": "Si rien n'apparaît, autorisez les notifications de Kition Desktop dans les réglages du système.",
+    "sound": "Jouer un son",
+    "soundDescription": "Joue un court carillon.",
+    "tipsSection": "Astuces",
+    "showTips": "Afficher les astuces",
+    "showTipsDescription": "De courtes astuces sur Kition aux moments calmes, une à la fois."
+  },
+  "notifications": {
+    "agentFinished": "L'agent a terminé",
+    "agentFailed": "L'agent s'est arrêté sur une erreur",
+    "agentNeedsApproval": "L'agent attend votre approbation"
+  },
+  "shortcuts": {
+    "paneTitle": "Raccourcis clavier",
+    "paneDescription": "Changez un raccourci en appuyant sur ses nouvelles touches. Le changement s'applique aussitôt.",
+    "changeableSection": "Kition",
+    "changeableSectionDescription": "Dans un éditeur de document, les raccourcis de l'éditeur passent en premier.",
+    "fixedSection": "Fixes",
+    "fixedSectionDescription": "Les éditeurs de document et le menu de l'application les utilisent : ils ne peuvent pas être changés.",
+    "change": "Changer",
+    "recording": "Appuyez sur les touches…",
+    "changeLabel": "Changer le raccourci de {{name}}",
+    "recordingLabel": "Appuyez sur les nouvelles touches de {{name}}, ou sur Échap pour annuler",
+    "needsModifier": "{{keys}} se déclencherait pendant la saisie. Utilisez ⌘, Ctrl ou Alt avec une touche, ou une touche de fonction.",
+    "reserved": "{{keys}} sert à l'édition de texte ou au système. Choisissez d'autres touches.",
+    "conflict": "{{keys}} est déjà le raccourci de {{name}}. Choisissez d'autres touches.",
+    "items": {
+      "commandPalette": {
+        "title": "Palette de commandes",
+        "description": "Trouvez des commandes, des réglages et des extensions."
+      },
+      "newDocument": {
+        "title": "Nouveau document",
+        "description": "Ouvre le menu Nouveau de la barre latérale."
+      },
+      "openWorkspace": {
+        "title": "Ouvrir un espace de travail",
+        "description": "Choisissez un autre dossier d'espace de travail."
+      },
+      "closeTab": {
+        "title": "Fermer l'onglet",
+        "description": "Ferme l'onglet au premier plan."
+      },
+      "help": {
+        "title": "Aide",
+        "description": "Ouvre Aide et commentaires."
+      },
+      "toggleFullscreen": {
+        "title": "Plein écran",
+        "description": "Active ou désactive le plein écran."
+      },
+      "reloadWindow": {
+        "title": "Recharger la fenêtre",
+        "description": "Recharge Kition ; demande d’abord si un document a des modifications non enregistrées."
+      },
+      "openSettings": {
+        "title": "Réglages",
+        "description": "Ouvre les réglages. Le menu de l'application l'affiche aussi."
+      },
+      "editorCommandPalette": {
+        "title": "Palette de commandes dans un éditeur de document",
+        "description": "Un éditeur de document garde les touches habituelles pour lui ; celles-ci ouvrent la palette de commandes depuis l'éditeur."
+      }
     }
   },
   "about": {
@@ -586,7 +655,13 @@
       "betaChannel": "préversion, aperçu, bêta",
       "usageStats": "télémétrie, analyse, identifiant anonyme, suivi",
       "proxy": "proxy, VPN, pare-feu, réseau d’entreprise",
-      "debug": "journaux, logs, détaillé"
+      "debug": "journaux, logs, détaillé",
+      "notifications": "alerte, alertes, notifier, son, approbation, terminé",
+      "systemNotifications": "alerte, bannière, centre de notifications",
+      "sound": "carillon, bip, audio",
+      "tips": "conseils, suggestions",
+      "shortcuts": "clavier, raccourci, touches, combinaison de touches",
+      "density": "compact, confortable, espacement, marges, dense"
     }
   }
 }
