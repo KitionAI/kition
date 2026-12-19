@@ -109,6 +109,7 @@ export function createTauriBridge(
     ReadDocumentIndex: request('read_document_index'),
     WriteDocumentIndex: request('write_document_index'),
     RecognizeDocument: request('recognize_document'),
+    DocumentPathsExist: request('document_paths_exist'),
     ReadDocumentHistory: request('read_document_history'),
     ListKitCheckpoints: request('list_kit_checkpoints'),
     FindKitCheckpoint: request('find_kit_checkpoint'),

@@ -9,6 +9,7 @@
  */
 import {
   deleteDocumentStore,
+  existingDocumentPaths,
   isDocumentIndexConflict,
   listWorkspaceDocuments,
   readDocumentIndex,
@@ -128,14 +129,26 @@ function removeEntries(entries: Record<string, string>, drop: (path: string) => 
 const branchTarget = (path: string, fromPrefix: string, toPrefix: string) => (path.startsWith(fromPrefix) ? toPrefix + path.slice(fromPrefix.length) : null)
 
 /**
- * Where the index keeps a document whose file is gone until the next prune (`pruneDocumentStore`): a path no file
- * has, so the document is not opened by path, while the index still names its id, so its KDM state and history stay in
- * the store (an entry is deleted only once no index path names it). A file restored or moved outside Kition meanwhile
- * gets it back by its content (`recognizeDocumentId`) when unchanged; otherwise it opens as a new document.
+ * Where the index keeps a document whose file is gone, `.kition/data/deleted/<fileId>/<when>` (milliseconds since the
+ * epoch), for `DELETED_KEPT_MS` after its file went (`pruneDocumentStore`): a path no file has, so the document is not
+ * opened by path, while the index still names its id, so its KDM state and history stay in the store (an entry is
+ * deleted only once no index path names it). A file restored or moved outside Kition meanwhile gets it back by its
+ * content (`recognizeDocumentId`) when unchanged; otherwise it opens as a new document. A deleted path without its time
+ * (the migration's) counts from the prune that finds it.
  */
 const DELETED_PREFIX = '.kition/data/deleted/'
-const deletedPath = (fileId: string) => `${DELETED_PREFIX}${fileId}`
+/** How long the data of a document whose file is gone is kept: by time, however often the workspace opens. */
+export const DELETED_KEPT_MS = 30 * 24 * 60 * 60 * 1000
+const deletedPath = (fileId: string, at = Date.now()) => `${DELETED_PREFIX}${fileId}/${at}`
 const isDeletedPath = (path: string) => path.startsWith(DELETED_PREFIX)
+
+/** When the file of a deleted path went, or `null` when the path does not say. */
+function deletedAt(path: string): number | null {
+  const rest = path.slice(DELETED_PREFIX.length)
+  const slash = rest.lastIndexOf('/')
+  const at = slash > 0 ? Number(rest.slice(slash + 1)) : NaN
+  return Number.isSafeInteger(at) && at > 0 ? at : null
+}
 
 /** `entries` with the keys `drop` selects moved to their deleted paths; `null` when none. */
 function buryEntries(entries: Record<string, string>, drop: (path: string) => boolean): Record<string, string> | null {
@@ -252,8 +265,8 @@ export async function renameDocumentFolder(oldFolder: string, newFolder: string,
 
 /**
  * The file at `path` (and its child pages) was deleted: their paths no longer name them. Their stored KDM states
- * are kept until the next workspace open prunes them (`pruneDocumentStore`), so a file restored meanwhile gets
- * its identity and history back.
+ * are kept for `DELETED_KEPT_MS` (`pruneDocumentStore`), so a file restored meanwhile gets its identity and history
+ * back.
  */
 export async function forgetDocument(path: string, options?: Options): Promise<void> {
   if (!path) return
@@ -261,7 +274,7 @@ export async function forgetDocument(path: string, options?: Options): Promise<v
   await updateIndex((entries) => buryEntries(entries, (entry) => entry === path || entry.startsWith(prefix)), options)
 }
 
-/** The folder was deleted: its documents' paths no longer name them; their KDM states are kept until the next prune. */
+/** The folder was deleted: its documents' paths no longer name them; their KDM states are kept for `DELETED_KEPT_MS`. */
 export async function forgetDocumentFolder(folder: string, options?: Options): Promise<void> {
   if (!folder) return
   await updateIndex((entries) => buryEntries(entries, (entry) => entry.startsWith(`${folder}/`)), options)
@@ -281,26 +294,40 @@ export async function pruneDocumentStoreOnOpen(root: string): Promise<void> {
 }
 
 /**
- * Prunes the store when a workspace opens (best effort): deletes the KDM states of documents deleted before (in
- * Kition, or outside it and not seen since the previous prune), and moves the entries of files that went away outside
- * Kition to their deleted paths, which keeps their KDM states and history until the next prune. A file renamed or
- * restored outside Kition meanwhile gets its document back by its content when it is opened before that prune
- * (`recognizeDocumentId`).
+ * Prunes the store when a workspace opens (best effort): deletes the KDM states of documents whose files went more than
+ * `DELETED_KEPT_MS` ago (in Kition, or outside it), and moves the entries of files that went away outside Kition to
+ * their deleted paths, which keeps their KDM states and history that long. A file renamed or restored outside Kition
+ * meanwhile gets its document back by its content when it is opened before then (`recognizeDocumentId`). A path the
+ * workspace's file tree does not list is gone only when the desktop shell finds nothing there either: the tree leaves
+ * out hidden files, links, and formats no kit opens, whose documents are still there.
  */
 export async function pruneDocumentStore(options?: Options): Promise<void> {
-  const existing = await listFiles(options)
+  const listed = await listFiles(options)
   // An empty listing is more likely a failure than a workspace whose every document is gone.
-  if (!existing || existing.size === 0) return
+  if (!listed || listed.size === 0) return
+  const known = new Set(Object.keys((await readDocumentIndex(storeOptions(options))).entries))
+  const unlisted = [...known].filter((path) => !isDeletedPath(path) && !listed.has(path))
+  const present = await existingDocumentPaths(unlisted, storeOptions(options))
+  const now = Date.now()
   const change = await updateIndex((entries) => {
     let changed = false
     const next: Record<string, string> = {}
     for (const [path, fileId] of Object.entries(entries)) {
       if (isDeletedPath(path)) {
-        changed = true
-      } else if (existing.has(path)) {
+        const at = deletedAt(path)
+        if (at === null) {
+          next[deletedPath(fileId, now)] = fileId
+          changed = true
+        } else if (now - at > DELETED_KEPT_MS) {
+          changed = true
+        } else {
+          next[path] = fileId
+        }
+      } else if (listed.has(path) || present?.has(path) || !known.has(path)) {
+        // Listed, there though not listed, or bound since the listing: judged at the next prune.
         next[path] = fileId
       } else {
-        next[deletedPath(fileId)] = fileId
+        next[deletedPath(fileId, now)] = fileId
         changed = true
       }
     }

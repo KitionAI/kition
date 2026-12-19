@@ -10,7 +10,7 @@
 //! When a workspace path has no index entry (`recognize`), before the
 //! renderer gives the file a new id: the entries no existing file holds (their
 //! index paths are all gone, including the deleted paths the renderer keeps
-//! until the next prune) whose recorded file has the same size and hash as
+//! for 30 days) whose recorded file has the same size and hash as
 //! this file are candidates. One → the index binds this path to it (and
 //! forgets its old paths); several → the one written last; none → the file is
 //! a new document. An entry whose path still exists is never a candidate: a
@@ -226,6 +226,39 @@ pub fn recognize_request(
     Ok(json!({ "file_id": file_id }))
 }
 
+/// Which of `paths` name something in the workspace: a file, a link, a
+/// folder, whatever the workspace's file tree leaves out (hidden names,
+/// links, formats no kit opens). A path that is not a workspace path names
+/// nothing. What prunes the index asks this before it takes a path's file for
+/// gone, so a document whose file is there never loses its data.
+pub fn existing(root: &Path, paths: &[String]) -> Vec<String> {
+    paths
+        .iter()
+        .filter(|path| {
+            is_index_path(path) && fs::symlink_metadata(join_relative(root, path)).is_ok()
+        })
+        .cloned()
+        .collect()
+}
+
+/// `{ paths, expected_root? }` to `{ existing }` (see `existing`).
+pub fn existing_request(
+    root: &Path,
+    _locks: &GuardedWrites,
+    _access: Access,
+    request: &Request,
+) -> io::Result<Value> {
+    prepare(root, request)?;
+    let Some(paths) = request.value("paths").and_then(Value::as_array) else {
+        return Err(invalid("paths must be a list"));
+    };
+    let paths: Vec<String> = paths
+        .iter()
+        .filter_map(|path| path.as_str().map(str::to_owned))
+        .collect();
+    Ok(json!({ "existing": existing(root, &paths) }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -242,6 +275,34 @@ mod tests {
         let root = dir.path().join("workspace");
         ok(fs::create_dir_all(&root));
         (dir, root)
+    }
+
+    /// Hidden files, links, and formats the file tree does not list exist;
+    /// paths outside the workspace do not.
+    #[test]
+    fn answers_the_paths_that_exist_whatever_the_tree_lists() {
+        let (_dir, root) = workspace();
+        ok(fs::create_dir_all(root.join(".notes")));
+        ok(fs::write(root.join(".notes/a.md"), b"a"));
+        ok(fs::write(root.join("data.unknownformat"), b"b"));
+        #[cfg(unix)]
+        ok(std::os::unix::fs::symlink(
+            root.join("data.unknownformat"),
+            root.join("link.md"),
+        ));
+        let paths = [
+            ".notes/a.md",
+            "data.unknownformat",
+            "gone.md",
+            "../outside.md",
+            "link.md",
+        ]
+        .map(str::to_owned);
+        let mut expected = vec![".notes/a.md".to_owned(), "data.unknownformat".to_owned()];
+        if cfg!(unix) {
+            expected.push("link.md".to_owned());
+        }
+        assert_eq!(existing(&root, &paths), expected);
     }
 
     /// Writes `content` to `path`, a KDM state for it under `file_id`, and the index entry.

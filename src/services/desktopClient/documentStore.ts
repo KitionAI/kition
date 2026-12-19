@@ -366,6 +366,18 @@ export async function writeDocumentIndex(
 }
 
 /**
+ * Which of `paths` name something in the workspace, as the desktop shell sees it: also what the workspace's file tree
+ * does not list (hidden names, links, formats no kit opens). `null`: no desktop shell to ask.
+ */
+export async function existingDocumentPaths(paths: string[], options?: DocumentStoreOptions): Promise<Set<string> | null> {
+  const bridge = getDesktopBridge()
+  if (!bridge?.DocumentPathsExist) return null
+  if (paths.length === 0) return new Set()
+  const answer = await bridge.DocumentPathsExist({ paths, ...rootRequest(options) })
+  return new Set((Array.isArray(answer?.existing) ? answer.existing : []).filter((path): path is string => typeof path === 'string'))
+}
+
+/**
  * The file id of the workspace file at `path`: the index's, or, for a path the index does not name, the id of the
  * document whose file went away with this same content (renamed or moved outside Kition), which the desktop shell then
  * binds to `path` (document-data standard section 6). `null`: a new document, or no desktop shell.

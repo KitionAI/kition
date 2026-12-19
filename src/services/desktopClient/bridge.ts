@@ -69,6 +69,8 @@ type KitionDesktopBridge = {
    * file went away and had this content (renamed or moved outside Kition), now bound to `path`; `null` for a new document.
    */
   RecognizeDocument?: (request: DocumentIndexRequest & { path: string }) => Promise<{ file_id: string | null }>
+  /** Which of `paths` name something in the workspace, also what the file tree does not list (hidden, links, other formats). */
+  DocumentPathsExist?: (request: DocumentIndexRequest & { paths: string[] }) => Promise<{ existing: string[] }>
   ReadDocumentHistory?: (request: DocumentStoreRequest) => Promise<{ checkpoints: KitCheckpoint[] }>
   /** A document's checkpoints as kits see them (Kit UI protocol section 7m), newest first. */
   ListKitCheckpoints?: (request: DocumentStoreRequest & KitCheckpointQuery) => Promise<{ checkpoints: KitCheckpoint[]; more: boolean }>

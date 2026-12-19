@@ -402,6 +402,8 @@ document_store_command!(read_document_index, docstore::read_index_request);
 document_store_command!(write_document_index, docstore::write_index_request);
 // The id of a file the index does not name yet, recognised by its content.
 document_store_command!(recognize_document, docstore::recognize::recognize_request);
+// Which index paths name something in the workspace, before a prune takes their files for gone.
+document_store_command!(document_paths_exist, docstore::recognize::existing_request);
 document_store_command!(read_document_history, docstore::read_history_request);
 // A document's checkpoints as kits see them (Kit UI protocol section 7m).
 document_store_command!(list_kit_checkpoints, docstore::checkpoints::list_request);
