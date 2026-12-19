@@ -63,7 +63,7 @@
     "startCloud": "Войти и открыть Agent",
     "agentPrompt": "Кратко изложи эту страницу приветствия и добавь ниже небольшой список первых шагов.",
     "cancelSignIn": "Отменить вход",
-    "configureModels": "Открыть AI-модели",
+    "configureModels": "Открыть «Модели и провайдеры»",
     "startLocal": "Открыть приветственное руководство",
     "cloudCreditsEmpty": "Кредиты Kition Cloud закончились. Пополните их в Kition Account.",
     "cloudUnavailable": "Kition Account временно недоступен."

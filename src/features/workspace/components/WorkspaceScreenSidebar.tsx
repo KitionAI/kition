@@ -90,12 +90,10 @@ export function WorkspaceScreenSidebar(input: WorkspaceScreenSidebarInput) {
 }
 
 export function WorkspaceScreenSidebarFooter({
-  activeItem,
   onOpenProfile,
   onOpenSettings,
   onOpenVaultLauncher,
 }: {
-  activeItem?: 'profile' | null
   onOpenProfile?: () => void
   onOpenSettings: () => void
   onOpenVaultLauncher?: () => void
@@ -132,7 +130,7 @@ export function WorkspaceScreenSidebarFooter({
           {onOpenProfile ? (
             <button
               type="button"
-              className={cn('document-agent-settings', 'document-agent-profile', showCredits && 'has-credits', activeItem === 'profile' && 'is-active')}
+              className={cn('document-agent-settings', 'document-agent-profile', showCredits && 'has-credits')}
               onClick={onOpenProfile}
               aria-label={profileLabel}
               title={profileLabel}

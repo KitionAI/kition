@@ -2,9 +2,9 @@ format: 1
 id: regressions/issue-display-settings-revert
 feature: kition.platform.release-checks
 intent: >-
-  A theme chosen in Settings > Display applies and is saved at once (the pane has no Save
-  button), so closing Settings keeps it. Rewritten with the owner on 2026-12-05, when the
-  Display pane's Save bar was removed.
+  A theme chosen in Settings > Appearance applies and is saved at once (the page has no Save
+  button), so going Back keeps it. Rewritten with the owner on 2026-12-05, when the Display
+  pane's Save bar was removed; the page was renamed Appearance with #71.
 layer: gate
 source:
   kind: probe

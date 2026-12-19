@@ -29,15 +29,15 @@ test('a workspace error toast leaves the tab strip clickable', async ({ page, ba
   await expect(tabs).toHaveCount(open - 1)
 })
 
-// A notice raised while Settings is open must not cover the pane's title or its action bar (U14):
+// A notice raised while Settings is open must not cover the page's title or its Back button (U14):
 // here the Getting Started setup fails on first run, after Settings opened from its URL.
-test('a notice raised while Settings is open leaves the pane title and action bar readable', async ({ page, baseURL }) => {
+test('a notice raised while Settings is open leaves the page title and Back button readable', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 1024, height: 768 })
   const host = await installDesktopHost(page)
   try {
     await page.route('**/onboarding/manifest.json', (route) => route.fulfill({ status: 500, body: 'unavailable' }))
     await page.goto(new URL('/settings?section=display', baseURL!).toString(), { waitUntil: 'domcontentloaded' })
-    await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
+    await expect(page.getByTestId('settings-page')).toBeVisible()
 
     const toast = page.getByRole('alert').filter({ hasText: 'Getting Started' })
     await expect(toast).toBeVisible({ timeout: 10_000 })
@@ -50,7 +50,7 @@ test('a notice raised while Settings is open leaves the pane title and action ba
       return overlaps ? `covers ${selector}` : 'clear'
     }
     await expect.poll(() => covered('.settings-pane-header')).toBe('clear')
-    await expect.poll(() => covered('.settings-action-bar')).toBe('clear')
+    await expect.poll(() => covered('.settings-back-button')).toBe('clear')
   } finally {
     await host.dispose()
   }

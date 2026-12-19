@@ -2,7 +2,7 @@ format: 1
 id: regressions/issue-about-switches
 feature: kition.platform.release-checks
 intent: >-
-  The update toggles in Settings → About (auto-check, beta channel) are the same switch control
+  The update toggles in Settings → Updates (auto-check, beta channel) are the same switch control
   as every other on/off setting, not native checkboxes.
 layer: gate
 source:

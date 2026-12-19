@@ -2,7 +2,7 @@ format: 1
 id: kition.onboarding.sample-project/import-keeps-files
 feature: kition.onboarding.sample-project
 intent: >-
-  Settings > General > Sample data lists the packs (name, summary, number of files, imported or
+  Settings > Files & data > Sample data lists the packs (name, summary, number of files, imported or
   not) before the guides, and importing a pack adds only the files that are missing from its folder:
   a file already there, whatever the case of its name, is never replaced or copied beside, and the
   pane says how many files it added and kept.

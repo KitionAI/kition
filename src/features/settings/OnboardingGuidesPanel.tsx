@@ -9,7 +9,7 @@ import {
 import { useImportOnboardingPacks, type OnboardingPackImportStatus } from './useImportOnboardingPacks'
 import { DownloadIcon as Download, FolderCheckIcon as FolderCheck, LoaderCircleIcon as Loader2, RefreshCwIcon as RefreshCw, SparklesIcon as Sparkles, XIcon as X } from '@kition/tessera/icons/react'
 import { useTranslation } from '@/i18n'
-import { SettingsPaneHeader } from './primitives'
+import { SettingsPaneHeader } from './ui/SettingsPage'
 import {
   ONBOARDING_GUIDE_MANIFEST_URL,
   fetchOnboardingManifest,
@@ -92,9 +92,9 @@ export function OnboardingGuidesPanel({ onClose }: { onClose?: () => void } = {}
 
   if (onClose) {
     return (
-      <div className="settings-modal-stage" role="presentation" onClick={onClose}>
+      <div className="settings-dialog-stage" role="presentation" onClick={onClose}>
         <section
-          className="settings-modal-window"
+          className="settings-dialog-window"
           onClick={(e) => e.stopPropagation()}
           ref={dialogRef}
           tabIndex={-1}
@@ -106,7 +106,7 @@ export function OnboardingGuidesPanel({ onClose }: { onClose?: () => void } = {}
             type="button"
             onClick={onClose}
             aria-label={t('onboardingGuides.close')}
-            className="settings-modal-close"
+            className="settings-dialog-close"
           >
             <X className="h-4 w-4" />
           </button>

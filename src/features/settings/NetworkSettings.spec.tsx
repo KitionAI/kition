@@ -105,18 +105,16 @@ describe('NetworkSettings', () => {
       noProxyInput.dispatchEvent(new Event('input', { bubbles: true }))
     })
 
-    const saveButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.trim() === 'Save',
-    ) as HTMLButtonElement
+    // A field commits on Enter (or blur) and is saved at once; the proxy takes effect after a restart.
     await act(async () => {
-      saveButton.click()
+      noProxyInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
       await Promise.resolve()
       await Promise.resolve()
     })
 
-    expect(container.querySelector('[role="dialog"]')).toBeTruthy()
+    expect(container.querySelector('[data-testid="settings-restart-bar"]')).toBeTruthy()
     const restartButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.trim() === 'Save and restart',
+      (button) => button.textContent?.trim() === 'Restart now',
     ) as HTMLButtonElement
     await act(async () => {
       restartButton.click()

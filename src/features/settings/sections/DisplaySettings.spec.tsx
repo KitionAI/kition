@@ -78,7 +78,7 @@ describe('DisplaySettings', () => {
     expect(desktopSettings.applyDesktopAppearance).toHaveBeenCalledWith('dark')
     expect(save).toHaveBeenCalledTimes(1)
     expect(save.mock.calls[0][0].general.theme).toBe('dark')
-    expect(container.querySelector('[data-testid="settings-action-bar-saved"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="settings-saved"]')).not.toBeNull()
   })
 
   it('saves a density change at once, keeping the theme chosen before', async () => {
@@ -126,6 +126,8 @@ describe('DisplaySettings', () => {
     save.mockRejectedValueOnce(new Error('disk full'))
     await act(async () => { button('Dark').click() })
     await flush()
-    expect(container.querySelector('.settings-feedback')?.textContent).toBe('disk full')
+    const themeRow = container.querySelector('[data-setting-key="general.theme"]')!
+    expect(themeRow.querySelector('.settings-row-error')?.textContent).toBe('disk full')
+    expect(button('Dark').getAttribute('aria-pressed')).toBe('false')
   })
 })

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { TriangleAlertIcon as AlertTriangle, PlusIcon as Plus, RefreshCcwIcon as RefreshCcw, SearchIcon as Search } from '@kition/tessera/icons/react'
 import { cn } from '@/lib/cn'
-import { Button, Disclosure, PasswordInput, Select, TextInput } from '@kition/tessera/ui'
+import { Button, Disclosure } from '@kition/tessera/ui'
 import {
   type KitionAccountState,
   useKitionAccount,
@@ -20,11 +20,11 @@ import { syncProviderModelCatalog } from '@/services/providerModelCatalog'
 import type { DesktopProviderKind, DesktopSettingsState } from '@/types/desktopSettings'
 import { getCurrentLocale, useTranslation } from '@/i18n'
 import { openExternalURL } from '@/services/desktop'
-import { LocalAgentsSection } from '@/features/settings/LocalAgentsSection'
-import {
-  SettingsPaneHeader, SettingsSection, SettingsRow, SettingsActionBar,
-} from './primitives'
-import { isPristine } from './dirty'
+import { SettingsGroup, SettingsPage } from './ui/SettingsPage'
+import { SettingsRow } from './ui/SettingsRow'
+import { SecretRow } from './ui/SecretRow'
+import { SelectRow, TextRow } from './ui/rows'
+import { useSettingsStore } from './ui/useSettingsStore'
 import {
   customAuthSchemeOptions,
   customWireApiOptions,
@@ -46,13 +46,19 @@ function formatSettingsDateTime(value?: string) {
   })
 }
 
+type ProviderConfig = DesktopSettingsState['providers'][DesktopProviderKind]
+
 type ProviderFieldsProps = {
   kind: DesktopProviderKind
-  provider: DesktopSettingsState['providers'][DesktopProviderKind]
-  onPatch: (patch: Partial<DesktopSettingsState['providers'][DesktopProviderKind]>) => void
+  provider: ProviderConfig
+  /** Applies one field at once (saved by the page's store); `settingKey` names its row. */
+  onPatch: (settingKey: string, patch: Partial<ProviderConfig>) => void
+  errorOf: (settingKey: string) => string | undefined
 }
 
 type ConnectionProps = ProviderFieldsProps & {
+  /** Saves the typed API key; a throw shows on its row. */
+  onSaveApiKey: (apiKey: string) => Promise<void>
   kitionAccount: KitionAccountState
   onKitionAccountConnect: () => void
   onKitionAccountCancel: () => void
@@ -63,185 +69,148 @@ function ProviderConnectionFields({
   kind,
   provider,
   onPatch,
+  errorOf,
+  onSaveApiKey,
   kitionAccount,
   onKitionAccountConnect,
   onKitionAccountCancel,
   onKitionAccountTopup,
 }: ConnectionProps) {
   const { t } = useTranslation('settings')
-  switch (kind) {
-    case 'openai':
-    case 'anthropic':
-    case 'deepseek':
-    case 'kimi':
-      return (
-        <SettingsRow title={t('models.apiKey')} description={t('models.apiKeyDescription')}>
-          <PasswordInput size="lg"
-            className="settings-input"
-            aria-label={t('models.apiKey')}
-            value={provider.apiKey ?? ''}
-            onChange={(event) => onPatch({ apiKey: event.target.value })}
-            placeholder={t(
-              kind === 'anthropic'
-                ? 'models.apiKeyPlaceholderAnthropic'
-                : kind === 'deepseek'
-                  ? 'models.apiKeyPlaceholder'
-                  : 'models.apiKeyPlaceholderOpenai',
-            )}
-          />
-        </SettingsRow>
-      )
-    case 'custom':
-      return (
-        <>
-          <SettingsRow title={t('models.baseUrl')}>
-            <TextInput size="lg"
-              className="settings-input"
-              value={provider.baseUrl ?? ''}
-              onChange={(event) => onPatch({ baseUrl: event.target.value })}
-              placeholder={t('models.baseUrlPlaceholder')}
-            />
-          </SettingsRow>
-          <SettingsRow title={t('models.apiKey')}>
-            <PasswordInput size="lg"
-              className="settings-input"
-              aria-label={t('models.apiKey')}
-              value={provider.apiKey ?? ''}
-              onChange={(event) => onPatch({ apiKey: event.target.value })}
-              placeholder={t('models.apiKeyPlaceholder')}
-            />
-          </SettingsRow>
-        </>
-      )
-    case 'kition_console':
-      return (
-        <SettingsRow title={t('models.portalSession')} description={t('models.portalSessionDescription')}>
-          <div className="flex min-w-52 flex-col items-end gap-2">
-            <span className="text-sm text-muted-foreground" data-testid="kition-account-status">
-              {kitionAccount.status === 'ready'
-                ? t('models.kitionAccountConnected')
-                : kitionAccount.status === 'credits_low'
-                  ? t('models.kitionAccountCreditsLow')
-                  : kitionAccount.status === 'credits_empty'
-                    ? t('models.kitionAccountCreditsEmpty')
-                : kitionAccount.status === 'connecting'
-                  ? t('models.kitionAccountConnecting')
-                  : kitionAccount.status === 'loading'
-                    ? t('models.kitionAccountChecking')
-                    : kitionAccount.status === 'temporary_error'
-                      ? t('models.kitionAccountUnavailable')
-                      : kitionAccount.status === 'expired'
-                        ? t('models.kitionAccountExpired')
-                      : t('models.kitionAccountSignedOut')}
-            </span>
-            {isKitionAccountUsable(kitionAccount.status) ? null : (
-              <Button
-                size="sm"
-                variant={kitionAccount.status === 'connecting' ? 'secondary' : 'primary'}
-                disabled={kitionAccount.status === 'loading'}
-                onClick={kitionAccount.status === 'credits_empty'
-                  ? onKitionAccountTopup
-                  : kitionAccount.status === 'connecting'
-                    ? onKitionAccountCancel
-                    : onKitionAccountConnect}
-                data-testid="kition-account-connect"
-              >
-                {kitionAccount.status === 'credits_empty'
-                  ? t('models.kitionAccountTopup')
-                  : kitionAccount.status === 'connecting'
-                  ? t('models.kitionAccountCancel')
+  if (kind === 'kition_console') {
+    return (
+      <SettingsRow title={t('models.portalSession')} description={t('models.portalSessionDescription')}>
+        <div className="flex min-w-52 flex-col items-end gap-2">
+          <span className="text-sm text-muted-foreground" data-testid="kition-account-status">
+            {kitionAccount.status === 'ready'
+              ? t('models.kitionAccountConnected')
+              : kitionAccount.status === 'credits_low'
+                ? t('models.kitionAccountCreditsLow')
+                : kitionAccount.status === 'credits_empty'
+                  ? t('models.kitionAccountCreditsEmpty')
+              : kitionAccount.status === 'connecting'
+                ? t('models.kitionAccountConnecting')
+                : kitionAccount.status === 'loading'
+                  ? t('models.kitionAccountChecking')
                   : kitionAccount.status === 'temporary_error'
-                    ? t('models.kitionAccountRetry')
-                    : t('models.kitionAccountSignIn')}
-              </Button>
-            )}
-          </div>
-        </SettingsRow>
-      )
+                    ? t('models.kitionAccountUnavailable')
+                    : kitionAccount.status === 'expired'
+                      ? t('models.kitionAccountExpired')
+                    : t('models.kitionAccountSignedOut')}
+          </span>
+          {isKitionAccountUsable(kitionAccount.status) ? null : (
+            <Button
+              size="sm"
+              variant={kitionAccount.status === 'connecting' ? 'secondary' : 'primary'}
+              disabled={kitionAccount.status === 'loading'}
+              onClick={kitionAccount.status === 'credits_empty'
+                ? onKitionAccountTopup
+                : kitionAccount.status === 'connecting'
+                  ? onKitionAccountCancel
+                  : onKitionAccountConnect}
+              data-testid="kition-account-connect"
+            >
+              {kitionAccount.status === 'credits_empty'
+                ? t('models.kitionAccountTopup')
+                : kitionAccount.status === 'connecting'
+                ? t('models.kitionAccountCancel')
+                : kitionAccount.status === 'temporary_error'
+                  ? t('models.kitionAccountRetry')
+                  : t('models.kitionAccountSignIn')}
+            </Button>
+          )}
+        </div>
+      </SettingsRow>
+    )
   }
-  return null
+  return (
+    <>
+      {kind === 'custom' ? (
+        <TextRow
+          settingKey="providers.baseUrl"
+          title={t('models.baseUrl')}
+          value={provider.baseUrl ?? ''}
+          placeholder={t('models.baseUrlPlaceholder')}
+          inputMode="url"
+          onCommit={(baseUrl) => onPatch('providers.baseUrl', { baseUrl: baseUrl.trim() })}
+          error={errorOf('providers.baseUrl')}
+        />
+      ) : null}
+      <SecretRow
+        settingKey="providers.apiKey"
+        title={t('models.apiKey')}
+        description={kind === 'custom' ? undefined : t('models.apiKeyDescription')}
+        stored={Boolean(provider.apiKey)}
+        placeholder={t(
+          kind === 'anthropic'
+            ? 'models.apiKeyPlaceholderAnthropic'
+            : kind === 'openai' || kind === 'kimi'
+              ? 'models.apiKeyPlaceholderOpenai'
+              : 'models.apiKeyPlaceholder',
+        )}
+        onSave={onSaveApiKey}
+      />
+    </>
+  )
 }
 
-function ProviderAdvancedFields({ kind, provider, onPatch }: ProviderFieldsProps) {
+function ProviderAdvancedFields({ kind, provider, onPatch, errorOf }: ProviderFieldsProps) {
   const { t } = useTranslation('settings')
   // `xhigh` and `max` are Claude effort levels; other wires take up to `high`.
   const reasoningOptions = customReasoningOptions.filter((option) =>
     (option.value !== 'xhigh' && option.value !== 'max')
     || kind === 'anthropic'
     || provider.wireApi === 'anthropic_messages')
-  const reasoningRow = (
-    <SettingsRow title={t('models.reasoningEffort')}>
-      <Select size="lg"
-        className="settings-select"
-        value={provider.reasoningEffort}
-        onChange={(event) => onPatch({ reasoningEffort: event.target.value as typeof provider.reasoningEffort })}
-      >
-        {reasoningOptions.map((option) => (
-          <option key={option.value} value={option.value}>{t(`models.reasoning.${option.value}`)}</option>
-        ))}
-      </Select>
-    </SettingsRow>
-  )
   return (
     <>
-      {kind === 'custom' ? (
-        <SettingsRow title={t('models.baseUrl')}>
-          <TextInput size="lg"
-            className="settings-input"
-            value={provider.baseUrl ?? ''}
-            onChange={(event) => onPatch({ baseUrl: event.target.value })}
-            placeholder={t('models.baseUrlPlaceholder')}
-          />
-        </SettingsRow>
-      ) : null}
-      <SettingsRow title={t('models.modelsEndpoint')} description={t('models.modelsEndpointDescription')}>
-        <TextInput size="lg"
-          className="settings-input"
-          value={provider.modelsPath ?? ''}
-          onChange={(event) => onPatch({ modelsPath: event.target.value })}
-          placeholder={t('models.modelsPathPlaceholder')}
-        />
-      </SettingsRow>
+      <TextRow
+        settingKey="providers.modelsPath"
+        title={t('models.modelsEndpoint')}
+        description={t('models.modelsEndpointDescription')}
+        value={provider.modelsPath ?? ''}
+        placeholder={t('models.modelsPathPlaceholder')}
+        onCommit={(modelsPath) => onPatch('providers.modelsPath', { modelsPath: modelsPath.trim() })}
+        error={errorOf('providers.modelsPath')}
+      />
       {kind === 'custom' ? (
         <>
-          <SettingsRow title={t('models.authScheme')}>
-            <Select size="lg"
-              className="settings-select"
-              value={provider.authScheme}
-              onChange={(event) => onPatch({ authScheme: event.target.value as typeof provider.authScheme })}
-            >
-              {customAuthSchemeOptions.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </Select>
-          </SettingsRow>
-          <SettingsRow title={t('models.wireApi')}>
-            <Select size="lg"
-              className="settings-select"
-              value={provider.wireApi}
-              onChange={(event) => onPatch({ wireApi: event.target.value as typeof provider.wireApi })}
-            >
-              {customWireApiOptions.map((option) => (
-                <option key={option.value} value={option.value}>{option.label}</option>
-              ))}
-            </Select>
-          </SettingsRow>
-          {reasoningRow}
+          <SelectRow<ProviderConfig['authScheme']>
+            settingKey="providers.authScheme"
+            title={t('models.authScheme')}
+            value={provider.authScheme}
+            options={customAuthSchemeOptions}
+            onChange={(authScheme) => onPatch('providers.authScheme', { authScheme })}
+            error={errorOf('providers.authScheme')}
+          />
+          <SelectRow<ProviderConfig['wireApi']>
+            settingKey="providers.wireApi"
+            title={t('models.wireApi')}
+            value={provider.wireApi}
+            options={customWireApiOptions}
+            onChange={(wireApi) => onPatch('providers.wireApi', { wireApi })}
+            error={errorOf('providers.wireApi')}
+          />
         </>
       ) : null}
-      {kind === 'anthropic' ? reasoningRow : null}
+      {kind === 'custom' || kind === 'anthropic' ? (
+        <SelectRow<ProviderConfig['reasoningEffort']>
+          settingKey="providers.reasoningEffort"
+          title={t('models.reasoningEffort')}
+          value={provider.reasoningEffort}
+          options={reasoningOptions.map((option) => ({ value: option.value, label: t(`models.reasoning.${option.value}`) }))}
+          onChange={(reasoningEffort) => onPatch('providers.reasoningEffort', { reasoningEffort })}
+          error={errorOf('providers.reasoningEffort')}
+        />
+      ) : null}
       {kind === 'kition_console' ? (
-        <SettingsRow title={t('models.webSearchVersion')}>
-          <Select size="lg"
-            className="settings-select"
-            value={provider.hostedWebSearchVersion}
-            onChange={(event) => onPatch({ hostedWebSearchVersion: event.target.value as typeof provider.hostedWebSearchVersion })}
-          >
-            {hostedWebSearchVersionOptions.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </Select>
-        </SettingsRow>
+        <SelectRow<ProviderConfig['hostedWebSearchVersion']>
+          settingKey="providers.hostedWebSearchVersion"
+          title={t('models.webSearchVersion')}
+          value={provider.hostedWebSearchVersion}
+          options={hostedWebSearchVersionOptions}
+          onChange={(hostedWebSearchVersion) => onPatch('providers.hostedWebSearchVersion', { hostedWebSearchVersion })}
+          error={errorOf('providers.hostedWebSearchVersion')}
+        />
       ) : null}
     </>
   )
@@ -312,13 +281,17 @@ function KitionCloudModelCatalog({
   )
 }
 
+/**
+ * Settings › Models & providers: the providers Kition Agent uses. Every field applies and is saved
+ * at once; an API key is a secret, saved with its own button.
+ */
 export function AiModelsPane() {
   const { t } = useTranslation('settings')
   const kitionAccount = useKitionAccount()
   const kitionAccountLinks = getKitionAccountLinks(kitionAccount.state.session)
-  const [settings, setSettings] = useState<DesktopSettingsState | null>(null)
-  const [pristineSettings, setPristineSettings] = useState<DesktopSettingsState | null>(null)
-  const [activeKind, setActiveKind] = useState<DesktopProviderKind>('kition_console')
+  const store = useSettingsStore()
+  const settings = store.settings
+  const [activeKind, setActiveKind] = useState<DesktopProviderKind | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [syncError, setSyncError] = useState<string | undefined>(undefined)
   const [cloudSyncing, setCloudSyncing] = useState(false)
@@ -329,19 +302,16 @@ export function AiModelsPane() {
   const [providerSearch, setProviderSearch] = useState('')
 
   useEffect(() => {
-    loadDesktopSettings().then((value) => {
-      setSettings(value)
-      setPristineSettings(value)
-      setActiveKind(value.models.activeProvider)
-    })
-  }, [])
+    if (!store.loading) setActiveKind((current) => current ?? settings.models.activeProvider)
+  }, [settings.models.activeProvider, store.loading])
 
   useEffect(() => {
     setSyncing(false)
     setSyncError(undefined)
   }, [activeKind])
 
-  const settingsLoaded = Boolean(settings)
+  const settingsLoaded = !store.loading
+  const adopt = store.adopt
   const accountStatus = kitionAccount.state.status
   useEffect(() => {
     if (!settingsLoaded || !isKitionAccountUsable(accountStatus)) return
@@ -356,9 +326,7 @@ export function AiModelsPane() {
         false,
       ))
       .then((persisted) => {
-        if (cancelled) return
-        setSettings(persisted)
-        setPristineSettings(persisted)
+        if (!cancelled) adopt(persisted)
       })
       .catch((error) => {
         if (!cancelled) setCloudSyncError(error instanceof Error ? error.message : t('models.unknownError'))
@@ -369,53 +337,49 @@ export function AiModelsPane() {
     return () => {
       cancelled = true
     }
-  }, [accountStatus, settingsLoaded, t])
+  }, [accountStatus, adopt, settingsLoaded, t])
 
-  if (!settings || !pristineSettings) {
-    return <div className="settings-pane"><p className="text-sm text-muted-foreground">{t('models.loading')}</p></div>
+  if (store.loading || !activeKind) {
+    return (
+      <SettingsPage title={t('models.paneTitle')} description={t('models.paneDescription')}>
+        <p className="settings-pane-loading">{t('models.loading')}</p>
+      </SettingsPage>
+    )
   }
 
-  const catalogEntry = desktopProviderCatalog.find((p) => p.kind === activeKind)!
-  const dirty = !isPristine(settings.providers, pristineSettings.providers) ||
-                !isPristine(settings.models, pristineSettings.models)
-
-  const activeProvider = settings.providers[activeKind]
+  const kind = activeKind
+  const catalogEntry = desktopProviderCatalog.find((p) => p.kind === kind)!
+  const activeProvider = settings.providers[kind]
   const providerQuery = providerSearch.trim().toLowerCase()
   const visibleProviders = providerQuery
     ? desktopProviderCatalog.filter((provider) => (
       `${provider.label} ${provider.sublabel} ${provider.descriptor}`.toLowerCase().includes(providerQuery)
     ))
     : desktopProviderCatalog
-  function updateProvider(patch: Partial<typeof activeProvider>) {
-    setSettings((current) => current && ({
+  const connected = kind === 'kition_console'
+    ? isKitionAccountAuthenticated(kitionAccount.state.status)
+    : activeProvider.enabled
+
+  function patchProvider(settingKey: string, patch: Partial<ProviderConfig>) {
+    store.apply(settingKey, (current) => ({
       ...current,
-      providers: { ...current.providers, [activeKind]: { ...current.providers[activeKind], ...patch } },
+      providers: { ...current.providers, [kind]: { ...current.providers[kind], ...patch } },
     }))
   }
 
-  const activeSettings = settings
-  const activePristine = pristineSettings
+  async function saveApiKey(apiKey: string) {
+    const current = await loadDesktopSettings()
+    adopt(await saveDesktopSettings({
+      ...current,
+      providers: { ...current.providers, [kind]: { ...current.providers[kind], apiKey } },
+    }))
+  }
 
-  async function handleSave() {
-    await saveDesktopSettings(activeSettings)
-    setPristineSettings(activeSettings)
-  }
-  function handleCancel() {
-    setSettings(activePristine)
-  }
   async function handleSync() {
-    if (!settings) return
     setSyncing(true)
     setSyncError(undefined)
     try {
-      const persisted = await syncProviderModelCatalog(
-        settings,
-        activeKind,
-        t('models.noModelsReturned'),
-        true,
-      )
-      setSettings(persisted)
-      setPristineSettings(persisted)
+      adopt(await syncProviderModelCatalog(await loadDesktopSettings(), kind, t('models.noModelsReturned'), true))
     } catch (err) {
       setSyncError(err instanceof Error ? err.message : t('models.unknownError'))
     } finally {
@@ -427,14 +391,7 @@ export function AiModelsPane() {
     setCloudSyncing(true)
     setCloudSyncError(undefined)
     try {
-      const persisted = await syncProviderModelCatalog(
-        settings,
-        'kition_console',
-        t('models.noModelsReturned'),
-        false,
-      )
-      setSettings(persisted)
-      setPristineSettings(persisted)
+      adopt(await syncProviderModelCatalog(await loadDesktopSettings(), 'kition_console', t('models.noModelsReturned'), false))
     } catch (error) {
       setCloudSyncError(error instanceof Error ? error.message : t('models.unknownError'))
     } finally {
@@ -443,29 +400,25 @@ export function AiModelsPane() {
   }
 
   async function handleDisconnect() {
-    if (!settings) return
     setDisconnecting(true)
     setDisconnectError(undefined)
     try {
-      if (activeKind === 'kition_console') {
+      if (kind === 'kition_console') {
         await kitionAccount.logout()
-        const next = await loadDesktopSettings()
-        setSettings(next)
-        setPristineSettings(next)
+        adopt(await loadDesktopSettings())
         setConfirmDisconnect(false)
         return
       }
+      const current = await loadDesktopSettings()
       const next: DesktopSettingsState = {
-        ...settings,
+        ...current,
         providers: {
-          ...settings.providers,
-          [activeKind]: { ...activeProvider, enabled: false, apiKey: '', accessToken: '', refreshToken: '' },
+          ...current.providers,
+          [kind]: { ...current.providers[kind], enabled: false, apiKey: '', accessToken: '', refreshToken: '' },
         },
       }
       // Without clearProviderSecrets a blank key falls back to the stored one.
-      const saved = await saveDesktopSettings(next, { clearProviderSecrets: [activeKind] })
-      setSettings(saved)
-      setPristineSettings(saved)
+      adopt(await saveDesktopSettings(next, { clearProviderSecrets: [kind] }))
       setConfirmDisconnect(false)
     } catch (err) {
       setDisconnectError(err instanceof Error ? err.message : t('models.unknownError'))
@@ -475,12 +428,8 @@ export function AiModelsPane() {
   }
 
   return (
-    <div className="settings-pane">
-      <SettingsPaneHeader title={t('models.paneTitle')} description={t('models.paneDescription')} />
-
-      <LocalAgentsSection />
-
-      <SettingsSection title={t('models.providersSection')}>
+    <SettingsPage title={t('models.paneTitle')} description={t('models.paneDescription')} savedAt={store.savedAt}>
+      <SettingsGroup title={t('models.providersSection')} className="settings-section--plain">
         <div className="settings-provider-layout">
           <aside className="settings-provider-rail">
             <label className="settings-provider-search">
@@ -489,23 +438,23 @@ export function AiModelsPane() {
                 type="search"
                 value={providerSearch}
                 onChange={(event) => setProviderSearch(event.target.value)}
-                placeholder="Search providers"
+                placeholder={t('models.searchProviders')}
                 aria-label={t('models.searchProviders')}
               />
             </label>
             {visibleProviders.map((provider) => {
               const current = settings.providers[provider.kind]
-              const connected = provider.kind === 'kition_console'
+              const on = provider.kind === 'kition_console'
                 ? isKitionAccountUsable(kitionAccount.state.status)
                 : current.enabled
               return (
                 <button
                   key={provider.kind}
                   type="button"
-                  className={cn('settings-provider-row', activeKind === provider.kind && 'is-active')}
+                  className={cn('settings-provider-row', kind === provider.kind && 'is-active')}
                   onClick={() => setActiveKind(provider.kind)}
                 >
-                  <span className={cn('settings-provider-dot', connected && 'is-on')} />
+                  <span className={cn('settings-provider-dot', on && 'is-on')} />
                   <span className="settings-provider-name">
                     <strong>{provider.label}</strong>
                     <em>{provider.sublabel}</em>
@@ -513,7 +462,7 @@ export function AiModelsPane() {
                 </button>
               )
             })}
-            {!visibleProviders.length ? <p className="px-3 py-4 text-sm text-muted-foreground">No providers found.</p> : null}
+            {!visibleProviders.length ? <p className="px-3 py-4 text-sm text-muted-foreground">{t('models.noProvidersFound')}</p> : null}
             <Button
               size="md"
               variant="ghost"
@@ -523,30 +472,42 @@ export function AiModelsPane() {
           </aside>
           <div className="settings-provider-editor">
             <header className="settings-provider-editor-head">
-              <h3>{catalogEntry.label}</h3>
-              <p>{catalogEntry.descriptor}</p>
+              <div>
+                <h3>{catalogEntry.label}</h3>
+                <p>{catalogEntry.descriptor}</p>
+              </div>
+              {connected ? (
+                <Button size="sm" variant="ghost" className="text-destructive" onClick={() => setConfirmDisconnect(true)}>
+                  {t('models.disconnect')}
+                </Button>
+              ) : null}
             </header>
-            <SettingsSection title={t('models.connectionSection')}>
+            <SettingsGroup title={t('models.connectionSection')}>
               <ProviderConnectionFields
-                kind={activeKind}
+                kind={kind}
                 provider={activeProvider}
-                onPatch={updateProvider}
+                onPatch={patchProvider}
+                errorOf={store.errorOf}
+                onSaveApiKey={saveApiKey}
                 kitionAccount={kitionAccount.state}
                 onKitionAccountConnect={() => void kitionAccount.ensureReady()}
                 onKitionAccountCancel={kitionAccount.cancelConnect}
                 onKitionAccountTopup={() => void openExternalURL(kitionAccountLinks.topup)}
               />
-            </SettingsSection>
-            {activeKind === 'kition_console' ? null : (
+            </SettingsGroup>
+            {kind === 'kition_console' ? null : (
               <Disclosure title={t('models.advancedSection')}>
-                <ProviderAdvancedFields
-                  kind={activeKind}
-                  provider={activeProvider}
-                  onPatch={updateProvider}
-                />
+                <SettingsGroup>
+                  <ProviderAdvancedFields
+                    kind={kind}
+                    provider={activeProvider}
+                    onPatch={patchProvider}
+                    errorOf={store.errorOf}
+                  />
+                </SettingsGroup>
               </Disclosure>
             )}
-            {activeKind === 'kition_console' ? (
+            {kind === 'kition_console' ? (
               isKitionAccountUsable(kitionAccount.state.status) ? (
                 <KitionCloudModelCatalog
                   models={activeProvider.discoveredModels || []}
@@ -567,29 +528,13 @@ export function AiModelsPane() {
                 lastSyncedAt={activeProvider.lastSyncedAt}
                 syncing={syncing}
                 error={syncError}
-                onSync={handleSync}
-                onRetry={handleSync}
+                onSync={() => void handleSync()}
+                onRetry={() => void handleSync()}
               />
             )}
           </div>
         </div>
-      </SettingsSection>
-
-      <SettingsActionBar
-        dirty={dirty}
-        onSave={handleSave}
-        onCancel={handleCancel}
-        saveLabel={t('models.saveProvider')}
-        destructive={
-          (activeKind === 'kition_console'
-            ? isKitionAccountAuthenticated(kitionAccount.state.status)
-            : activeProvider.enabled) ? (
-            <Button size="md" variant="ghost" className="text-destructive" onClick={() => setConfirmDisconnect(true)}>
-              {t('models.disconnect')}
-            </Button>
-          ) : undefined
-        }
-      />
+      </SettingsGroup>
       {confirmDisconnect ? (
         <DisconnectConfirmDialog
           providerName={catalogEntry.label}
@@ -599,6 +544,6 @@ export function AiModelsPane() {
           onConfirm={handleDisconnect}
         />
       ) : null}
-    </div>
+    </SettingsPage>
   )
 }

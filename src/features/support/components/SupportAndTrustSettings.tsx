@@ -10,12 +10,16 @@ import {
   copyTextToClipboard,
   formatSupportDiagnostics,
 } from '@/features/support/lib/supportDiagnostics'
-import { SettingsRow, SettingsSection } from '@/features/settings/primitives'
+import { SettingsGroup, SettingsRow } from '@/features/settings/public'
 import { useTranslation } from '@/i18n'
 import { openExternalURL } from '@/services/desktop'
 import type { UpdateState } from '@/services/desktopUpdates'
 
 const KITION_CONTACT_SUPPORT_URL = `${KITION_SUPPORT_URL}?subject=Kition%20Support`
+
+/** The parts a settings page shows: help (support, feedback), privacy (diagnostics, the policy), legal (the terms). */
+type SupportPart = 'help' | 'privacy' | 'legal'
+const allParts: readonly SupportPart[] = ['help', 'privacy', 'legal']
 
 export function SupportAndTrustSettings({
   appVersion,
@@ -23,7 +27,9 @@ export function SupportAndTrustSettings({
   buildIdentity,
   builtAt,
   updateState,
+  parts = allParts,
 }: {
+  parts?: readonly SupportPart[]
   appVersion: string
   appCommit: string
   buildIdentity: string
@@ -67,53 +73,61 @@ export function SupportAndTrustSettings({
 
   return (
     <>
-      <SettingsSection title={t('about.supportSection')} description={t('about.supportSectionDescription')}>
-        <SettingsRow title={t('about.contactSupport')} description={t('about.contactSupportDescription')}>
-          <Button size="md" variant="primary" onClick={() => openSupport(KITION_CONTACT_SUPPORT_URL)}>
-            <LifeBuoy className="size-4" />
-            {t('about.contactSupportAction')}
-          </Button>
-        </SettingsRow>
-        <SettingsRow title={t('about.sendFeedback')} description={t('about.sendFeedbackDescription')}>
-          <Button size="md"
-            variant="secondary"
-            onClick={openFeedback}
-            aria-expanded={feedbackOpen}
-            data-testid="open-feedback-form"
-          >
-            <MessageSquareText className="size-4" />
-            {t('about.sendFeedbackAction')}
-          </Button>
-        </SettingsRow>
-        {feedbackOpen ? (
-          <FeedbackForm
-            accessToken={account.state.session?.access_token}
-            initialEmail={account.state.session?.user_email}
-            onClose={() => setFeedbackOpen(false)}
-          />
-        ) : null}
-        <SettingsRow title={t('about.copyDiagnostics')} description={t('about.copyDiagnosticsDescription')}>
-          <Button size="md" variant="secondary" onClick={() => void copyDiagnostics()} disabled={copying} data-testid="copy-support-diagnostics">
-            <ClipboardCheck className="size-4" />
-            {copying ? t('about.copyingDiagnostics') : t('about.copyDiagnosticsAction')}
-          </Button>
-        </SettingsRow>
-        {feedback ? <div className="settings-feedback" role="status" data-testid="support-diagnostics-feedback">{feedback}</div> : null}
-      </SettingsSection>
-      <SettingsSection title={t('about.trustSection')}>
-        <SettingsRow title={t('about.privacyPolicy')} description={t('about.privacyPolicyDescription')}>
-          <Button size="md" variant="secondary" onClick={() => void openExternalURL(KITION_PRIVACY_URL)}>
-            <ShieldCheck className="size-4" />
-            {t('about.openPrivacy')}
-          </Button>
-        </SettingsRow>
-        <SettingsRow title={t('about.termsOfService')} description={t('about.termsOfServiceDescription')}>
-          <Button size="md" variant="secondary" onClick={() => void openExternalURL(KITION_TERMS_URL)}>
-            <Scale className="size-4" />
-            {t('about.openTerms')}
-          </Button>
-        </SettingsRow>
-      </SettingsSection>
+      {parts.includes('help') ? (
+        <SettingsGroup title={t('about.supportSection')}>
+          <SettingsRow title={t('about.contactSupport')} description={t('about.contactSupportDescription')}>
+            <Button size="md" variant="secondary" onClick={() => openSupport(KITION_CONTACT_SUPPORT_URL)}>
+              <LifeBuoy className="size-4" />
+              {t('about.contactSupportAction')}
+            </Button>
+          </SettingsRow>
+          <SettingsRow title={t('about.sendFeedback')} description={t('about.sendFeedbackDescription')}>
+            <Button size="md"
+              variant="secondary"
+              onClick={openFeedback}
+              aria-expanded={feedbackOpen}
+              data-testid="open-feedback-form"
+            >
+              <MessageSquareText className="size-4" />
+              {t('about.sendFeedbackAction')}
+            </Button>
+          </SettingsRow>
+          {feedbackOpen ? (
+            <FeedbackForm
+              accessToken={account.state.session?.access_token}
+              initialEmail={account.state.session?.user_email}
+              onClose={() => setFeedbackOpen(false)}
+            />
+          ) : null}
+        </SettingsGroup>
+      ) : null}
+      {parts.includes('privacy') ? (
+        <SettingsGroup title={t('privacy.dataSection')}>
+          <SettingsRow title={t('about.copyDiagnostics')} description={t('about.copyDiagnosticsDescription')}>
+            <Button size="md" variant="secondary" onClick={() => void copyDiagnostics()} disabled={copying} data-testid="copy-support-diagnostics">
+              <ClipboardCheck className="size-4" />
+              {copying ? t('about.copyingDiagnostics') : t('about.copyDiagnosticsAction')}
+            </Button>
+          </SettingsRow>
+          {feedback ? <div className="settings-feedback" role="status" data-testid="support-diagnostics-feedback">{feedback}</div> : null}
+          <SettingsRow title={t('about.privacyPolicy')} description={t('about.privacyPolicyDescription')}>
+            <Button size="md" variant="secondary" onClick={() => void openExternalURL(KITION_PRIVACY_URL)}>
+              <ShieldCheck className="size-4" />
+              {t('about.openPrivacy')}
+            </Button>
+          </SettingsRow>
+        </SettingsGroup>
+      ) : null}
+      {parts.includes('legal') ? (
+        <SettingsGroup>
+          <SettingsRow title={t('about.termsOfService')} description={t('about.termsOfServiceDescription')}>
+            <Button size="md" variant="secondary" onClick={() => void openExternalURL(KITION_TERMS_URL)}>
+              <Scale className="size-4" />
+              {t('about.openTerms')}
+            </Button>
+          </SettingsRow>
+        </SettingsGroup>
+      ) : null}
     </>
   )
 }

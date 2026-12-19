@@ -84,13 +84,13 @@ test('desktop settings manage providers and synced models', async ({ page }) => 
   await page.goto('/settings?section=models')
 
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'AI Providers' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Models & providers' })).toBeVisible()
   await expect(page.getByText('Default model', { exact: true })).toHaveCount(0)
 
   await selectOpenAIProvider(page)
   await page.getByLabel('API key').fill('desktop-test-key')
 
-  await page.getByRole('button', { name: 'Save provider', exact: true }).click()
+  await page.locator('[data-setting-key="providers.apiKey"]').getByRole('button', { name: 'Save', exact: true }).click()
 
   await page.getByRole('button', { name: 'Sync now', exact: true }).click()
   await expect(page.locator('.settings-provider-metadata')).toContainText('2')
@@ -135,7 +135,7 @@ test('desktop settings expose runtime directory actions', async ({ page }) => {
   })
   await mockDesktopBridge(page)
 
-  await page.goto('/settings?section=runtime')
+  await page.goto('/settings?section=files')
 
   await expect(page.getByRole('button', { name: 'Data' })).toBeVisible()
   const dataRuntimeCard = page.locator('.settings-row').filter({ hasText: 'Local data directory' })
@@ -158,23 +158,24 @@ test('desktop settings persist general preferences after save and reload', async
   const restoreWorkspaceSwitch = page
     .locator('.settings-row')
     .filter({ hasText: 'Restore workspace on launch' })
-    .locator('.el-switch')
+    .getByRole('switch')
 
-  await expect(restoreWorkspaceSwitch.getByRole('switch')).toHaveAttribute('aria-checked', 'true')
+  await expect(restoreWorkspaceSwitch).toHaveAttribute('aria-checked', 'true')
   await restoreWorkspaceSwitch.click()
-  await expect(restoreWorkspaceSwitch.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+  await expect(restoreWorkspaceSwitch).toHaveAttribute('aria-checked', 'false')
 
-  await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByTestId('settings-action-bar-saved')).toBeVisible()
+  // The switch saves at once: there is no Save button.
+  await expect(page.getByTestId('settings-saved')).toBeVisible()
+  await expect.poll(() => secureStore.get('kition.desktop.settings.v1') || '').toContain('"restoreWorkspaceOnLaunch":false')
 
   await page.reload()
 
   const reloadedRestoreWorkspaceSwitch = page
     .locator('.settings-row')
     .filter({ hasText: 'Restore workspace on launch' })
-    .locator('.el-switch')
+    .getByRole('switch')
 
-  await expect(reloadedRestoreWorkspaceSwitch.getByRole('switch')).toHaveAttribute('aria-checked', 'false')
+  await expect(reloadedRestoreWorkspaceSwitch).toHaveAttribute('aria-checked', 'false')
 })
 
 test('desktop settings expose and persist the Simplified Chinese locale', async ({ page }) => {
@@ -192,8 +193,7 @@ test('desktop settings expose and persist the Simplified Chinese locale', async 
   await languageSelect.selectOption('zh-CN')
   await expect(page.locator('html')).toHaveAttribute('lang', 'zh-CN')
 
-  await page.locator('.settings-action-bar-right button').last().click()
-  await expect(page.getByTestId('settings-action-bar-saved')).toBeVisible()
+  await expect(page.getByTestId('settings-saved')).toBeVisible()
   await expect.poll(() => secureStore.get('kition.desktop.settings.v1') || '').toContain('"language":"zh-CN"')
 
   await page.reload()
@@ -213,9 +213,9 @@ test('desktop settings persist a dark theme after reload', async ({ page }) => {
   await page.goto('/settings?section=display')
   await page.getByRole('button', { name: 'Dark', exact: true }).click()
 
-  // The Display pane saves each change at once: it has no Save button.
+  // The Appearance page saves each change at once: it has no Save button.
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
-  await expect(page.getByTestId('settings-action-bar-saved')).toBeVisible()
+  await expect(page.getByTestId('settings-saved')).toBeVisible()
   await expect.poll(() => secureStore.get('kition.desktop.settings.v1') || '').toContain('"theme":"dark"')
 
   await page.reload()
@@ -235,19 +235,19 @@ test('desktop settings apply dark theme across the document workspace', async ({
 
   await page.goto('/settings?section=display')
   await page.getByRole('button', { name: 'Dark', exact: true }).click()
-  await expect(page.getByTestId('settings-action-bar-saved')).toBeVisible()
+  await expect(page.getByTestId('settings-saved')).toBeVisible()
 
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect(page.locator('html')).toHaveAttribute('data-desktop-theme', 'dark')
   await expect(page.locator('html')).toHaveAttribute('data-desktop-theme-mode', 'dark')
 
-  await page.getByRole('button', { name: 'Close settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page).toHaveURL(/\/documents$/)
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect(page.getByTestId('document-editor')).toBeVisible()
 })
 
-test('settings action bar stays above scrolling display controls', async ({ page }) => {
+test('the page header with Back stays above scrolling display controls', async ({ page }) => {
   const secureStore = new Map<string, string>()
   await page.exposeFunction('__desktopWriteSecureValue', async (key: string, value: string) => {
     secureStore.set(key, value)
@@ -258,40 +258,31 @@ test('settings action bar stays above scrolling display controls', async ({ page
   await page.goto('/settings?section=display')
   await page.getByRole('button', { name: 'Dark', exact: true }).click()
 
-  const content = page.locator('.settings-modal-content')
-  const actionBar = page.locator('.settings-action-bar')
-  const lineHeightRow = page.locator('.settings-row').filter({ hasText: 'Agent timeline line height' })
-  const normalButton = lineHeightRow.getByRole('button', { name: 'Normal', exact: true })
+  const content = page.locator('.settings-page-content')
+  const back = page.getByRole('button', { name: 'Back', exact: true })
+  const lastRow = page.locator('.settings-row').filter({ hasText: 'Agent timeline line height' })
 
-  await expect(actionBar).toBeVisible()
-  await normalButton.scrollIntoViewIfNeeded()
+  await expect(back).toBeVisible()
+  await lastRow.scrollIntoViewIfNeeded()
+  await content.evaluate((element) => {
+    element.scrollTop = element.scrollHeight
+  })
+  expect(await content.evaluate((element) => element.scrollTop)).toBeGreaterThan(0)
 
-  const barBox = await actionBar.boundingBox()
-  const buttonBox = await normalButton.boundingBox()
-  expect(barBox).not.toBeNull()
-  expect(buttonBox).not.toBeNull()
-
-  const targetY = barBox!.y + barBox!.height / 2
-  await content.evaluate((element, delta) => {
-    element.scrollTop += delta
-  }, buttonBox!.y + buttonBox!.height / 2 - targetY)
-
-  const probe = await actionBar.evaluate((element) => {
-    const styles = getComputedStyle(element)
+  const probe = await back.evaluate((element) => {
     const rect = element.getBoundingClientRect()
-    const contentRect = element.closest('.settings-modal-content')?.getBoundingClientRect()
-    const topElement = document.elementFromPoint(rect.right - 24, rect.top + rect.height / 2)
+    const header = element.closest('.settings-page-topbar')
+    const styles = header ? getComputedStyle(header) : null
+    const topElement = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
     return {
-      backgroundColor: styles.backgroundColor,
-      bottomGap: contentRect ? Math.round(contentRect.bottom - rect.bottom) : Number.POSITIVE_INFINITY,
-      pointerEvents: styles.pointerEvents,
-      topmost: Boolean(topElement?.closest('.settings-action-bar')),
-      zIndex: Number(styles.zIndex),
+      top: rect.top,
+      backgroundColor: styles?.backgroundColor,
+      pointerEvents: styles?.pointerEvents,
+      topmost: Boolean(topElement && element.contains(topElement)),
     }
   })
 
-  expect(probe.zIndex).toBeGreaterThan(0)
-  expect(probe.bottomGap).toBeLessThanOrEqual(1)
+  expect(probe.top).toBeGreaterThanOrEqual(0)
   expect(probe.backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
   expect(probe.pointerEvents).not.toBe('none')
   expect(probe.topmost).toBe(true)
@@ -315,7 +306,7 @@ test('desktop settings keep a light theme chosen in Display after syncing provid
   await expect(page.locator('html')).toHaveAttribute('data-desktop-theme', 'light')
   await expect(page.locator('html')).toHaveAttribute('data-desktop-theme-mode', 'light')
 
-  await page.getByRole('button', { name: 'AI Providers' }).click()
+  await page.getByRole('button', { name: 'Models & providers' }).click()
   await expect(page.locator('html')).not.toHaveClass(/dark/)
   await expect(page.locator('html')).toHaveAttribute('data-desktop-theme', 'light')
   await expect(page.locator('html')).toHaveAttribute('data-desktop-theme-mode', 'light')
@@ -346,8 +337,8 @@ test('a theme chosen in Display stays after closing settings', async ({ page }) 
   await page.getByRole('button', { name: 'Dark' }).click()
   await expect(page.locator('html')).toHaveClass(/dark/)
 
-  // The Display pane saves each change at once: closing Settings keeps it.
-  await page.getByRole('button', { name: 'Close settings', exact: true }).click()
+  // The Appearance page saves each change at once: going Back keeps it.
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page).toHaveURL(/\/documents$/)
   await expect(page.locator('html')).toHaveClass(/dark/)
   await expect(page.locator('html')).toHaveAttribute('data-desktop-theme-mode', 'dark')
@@ -359,7 +350,7 @@ test('closing a directly opened settings route returns to the workspace', async 
 
   await page.goto('/settings?section=general')
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
-  await page.getByRole('button', { name: 'Close settings', exact: true }).click()
+  await page.getByRole('button', { name: 'Back', exact: true }).click()
   await expect(page).toHaveURL(/\/documents$/)
   await expect(page.getByTestId('document-tree')).toBeVisible()
 })

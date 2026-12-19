@@ -1,5 +1,6 @@
 import type { TranslationTargetPreference } from '@/lib/translationLanguages'
 import type { Locale } from '@/i18n/types'
+import type { AgentAgentsAgentId } from '@/api/generated/agent-agents'
 
 export type DesktopThemeMode = 'auto' | 'light' | 'dark'
 
@@ -51,6 +52,11 @@ export interface DesktopDisplaySettings {
   agentTimelineLineHeight: DesktopAgentTimelineLineHeight
   /** Show the document formatting toolbar above the editor. Off by default. */
   showDocumentToolbar: boolean
+}
+
+export interface DesktopAgentSettings {
+  /** The agent new conversations start with: Kition Agent, or one installed on this computer. */
+  defaultAgent: AgentAgentsAgentId
 }
 
 export interface DesktopNotificationPolicy {
@@ -112,6 +118,7 @@ export interface DesktopModelSettings {
 export interface DesktopSettingsState {
   general: DesktopGeneralSettings
   display: DesktopDisplaySettings
+  agents: DesktopAgentSettings
   notifications: DesktopNotificationPolicy
   hooks: DesktopHook[]
   shortcuts: DesktopShortcut[]

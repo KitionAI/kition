@@ -14,7 +14,7 @@ intent: >-
   panel shows the output, passes keys through, tells the runtime which document is open beside it,
   pastes the open document's path on request, reads
   starting, working, waiting and exited from the output, and restarts the agent after it exits.
-  Settings > AI Providers > Agents chooses the default agent among the installed ones, checks an
+  Settings > Local agents chooses the default agent among the installed ones, checks an
   agent and shows the model or version it found or why it failed, and sends a missing agent to its
   install page.
 layer: gate

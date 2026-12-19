@@ -1,37 +1,17 @@
 import type { AgentId, AgentStatus } from '@/api/agent'
 
-/** Where the agent new conversations start with is remembered. */
-const DEFAULT_AGENT_KEY = 'kition.agent.default'
-
 const KNOWN: AgentId[] = ['kition', 'codex', 'codex-terminal', 'claude', 'gemini', 'grok']
 
-/** The agent new conversations start with; Kition Agent unless the person chose another. */
-export function readDefaultAgent(): AgentId {
-  try {
-    const stored = window.localStorage.getItem(DEFAULT_AGENT_KEY)
-    return KNOWN.find((id) => id === stored) ?? 'kition'
-  } catch {
-    return 'kition'
-  }
-}
-
 /**
- * The agent a new chat starts with: the default (the agent, or API, the person chose last, here
- * or in Settings), unless that agent is no longer installed; then API. Until the list of agents
- * has loaded (only Kition Agent in it) the default stands.
+ * The agent a new chat starts with: the default (the agent, or API, the person chose last, in the
+ * composer or in Settings › Local agents, kept in the desktop settings), unless that agent is no
+ * longer installed; then API. Until the list of agents has loaded (only Kition Agent in it) the
+ * default stands.
  */
 export function newChatAgent(defaultAgent: AgentId, agents: Pick<AgentStatus, 'id' | 'installed'>[]): AgentId {
   if (defaultAgent === 'kition') return 'kition'
   if (agents.length <= 1) return defaultAgent
   return agents.some((agent) => agent.id === defaultAgent && agent.installed) ? defaultAgent : 'kition'
-}
-
-export function writeDefaultAgent(id: AgentId) {
-  try {
-    window.localStorage.setItem(DEFAULT_AGENT_KEY, id)
-  } catch {
-    // Private mode: the choice lasts for this window only.
-  }
 }
 
 /** The agent on this computer the person used last: where API → Agent goes back to. */

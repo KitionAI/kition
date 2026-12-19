@@ -4,8 +4,8 @@ import { MenuIcon as Menu, XIcon as X } from '@kition/tessera/icons/react'
 import { cn } from '@/lib/cn'
 import { ConfirmProvider, toast, Toaster, useMediaQuery } from '@kition/tessera/ui'
 import { ConsoleCreditsExhaustedBanner } from '@/app/ConsoleCreditsExhaustedBanner'
-import type { SettingsSectionKey } from '@/features/settings/DesktopSettingsPage'
-import { appLocationPathname, leaveAppView, readAppLocation, resolveSettingsSection, type AppLocation } from '@/app/appLocation'
+import { resolveSettingsSection, type SettingsSectionKey } from '@/features/settings/sections/sectionRegistry'
+import { appLocationPathname, leaveAppView, readAppLocation, type AppLocation } from '@/app/appLocation'
 import { useShortcut } from '@/lib/useShortcut'
 import { useGlobalShortcuts } from '@/features/settings/useGlobalShortcuts'
 import { WorkspaceScreen } from '@/features/workspace/components/WorkspaceScreen'
@@ -44,9 +44,6 @@ import { recordDesktopActivity } from '@/services/desktopState'
 const CommandPalette = lazy(() =>
   import('@/app/CommandPalette').then((module) => ({ default: module.CommandPalette })),
 )
-const PortalProfileDialog = lazy(() =>
-  import('@/app/PortalAccountControl').then((module) => ({ default: module.PortalProfileDialog })),
-)
 const DesktopSettingsPage = lazy(() =>
   import('@/features/settings/DesktopSettingsPage').then((module) => ({ default: module.DesktopSettingsPage })),
 )
@@ -59,7 +56,6 @@ export function AppShell() {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsSection, setSettingsSection] = useState<SettingsSectionKey>('general')
   const [commandOpen, setCommandOpen] = useState(false)
-  const [profileOpen, setProfileOpen] = useState(false)
   const [desktopPlatform, setDesktopPlatform] = useState<string | null>(null)
   const [appVersion, setAppVersion] = useState<string | undefined>(undefined)
   const [runtimeLabel, setRuntimeLabel] = useState<'local-runtime' | 'dev-runtime' | ''>('')
@@ -103,7 +99,6 @@ export function AppShell() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [sidebarDrawerOpen])
   const [launcherBusy, setLauncherBusy] = useState(false)
-  const settingsModalOpen = settingsOpen
   // No proactive surface (tips, the star prompt) over Settings, the launcher, or a first run.
   useProactiveBusy('settings', settingsOpen)
   useProactiveBusy('onboarding', onboardingOpen || launcherVariant !== null || Object.values(firstRuns).includes('running'))
@@ -331,17 +326,27 @@ export function AppShell() {
     setTopbarLeadingPortal(node)
   }, [])
 
+  // Back (or Esc) returns the keyboard to what opened Settings; the window behind is inert until then.
+  const settingsOpener = useRef<HTMLElement | null>(null)
   const openSettings = useCallback((section: SettingsSectionKey = 'general') => {
-    setProfileOpen(false)
+    if (!document.querySelector('.settings-page') && document.activeElement instanceof HTMLElement) {
+      settingsOpener.current = document.activeElement
+    }
     setSettingsSection(section)
     setSettingsOpen(true)
   }, [])
 
   useEffect(() => {
+    if (settingsOpen) return
+    const opener = settingsOpener.current
+    settingsOpener.current = null
+    if (opener?.isConnected) opener.focus()
+  }, [settingsOpen])
+
+  useEffect(() => {
     function openOnboarding() {
       if (!activeVaultPath) return
       setSettingsOpen(false)
-      setProfileOpen(false)
       setOnboardingOpen(true)
     }
     window.addEventListener('kition:onboarding:open', openOnboarding)
@@ -390,10 +395,8 @@ export function AppShell() {
     leaveAppView('settings')
   }, [])
 
-  const openProfile = useCallback(() => {
-    setSettingsOpen(false)
-    setProfileOpen(true)
-  }, [])
+  // The sidebar's profile button opens Settings › Account & credits, the one account surface.
+  const openProfile = useCallback(() => openSettings('account'), [openSettings])
 
   // The URL is the source of truth for the full-screen views. Applying a
   // parsed location keeps the four view states consistent with each other.
@@ -500,7 +503,6 @@ export function AppShell() {
       className={cn(
         'app-shell',
         'is-document-route',
-        settingsModalOpen && 'is-settings-modal-route',
         isNarrowShell && 'is-narrow',
         isTinyShell && 'is-tiny',
         sidebarDrawerOpen && 'is-sidebar-drawer-open',
@@ -508,7 +510,8 @@ export function AppShell() {
       data-desktop-platform={desktopPlatform || undefined}
       data-host-os={hostOs || undefined}
     >
-      <header className="app-topbar" onDoubleClick={handleDesktopChromeDoubleClick}>
+      {/* With Settings open the window behind it is inert: Settings is the page now. */}
+      <header className="app-topbar" onDoubleClick={handleDesktopChromeDoubleClick} inert={settingsOpen || undefined}>
         {isNarrowShell ? (
           <button
             type="button"
@@ -557,13 +560,11 @@ export function AppShell() {
         </div>
       ) : null}
 
-      <main className="app-content app-content--wide" aria-hidden={settingsModalOpen || undefined}>
+      <main className="app-content app-content--wide" aria-hidden={settingsOpen || undefined} inert={settingsOpen || undefined}>
         {showFullscreenLauncher ? null : (
           <WorkspaceScreen
             onOpenSettingsSection={openSettings}
             onOpenProfile={desktopPlatform ? openProfile : undefined}
-            onCloseProfile={() => setProfileOpen(false)}
-            profileOpen={profileOpen}
             topbarActionsPortal={topbarActionsPortal}
             topbarLeadingPortal={topbarLeadingPortal}
             desktopPlatform={Boolean(desktopPlatform)}
@@ -617,17 +618,12 @@ export function AppShell() {
           onSkip={skipOnboarding}
         />
       ) : null}
-      {settingsModalOpen ? (
+      {settingsOpen ? (
         <Suspense fallback={null}>
           <DesktopSettingsPage
             initialSection={settingsSection}
             onClose={closeSettings}
           />
-        </Suspense>
-      ) : null}
-      {profileOpen ? (
-        <Suspense fallback={null}>
-          <PortalProfileDialog onClose={() => setProfileOpen(false)} />
         </Suspense>
       ) : null}
       {commandOpen ? (

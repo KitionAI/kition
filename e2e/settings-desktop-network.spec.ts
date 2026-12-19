@@ -146,7 +146,7 @@ test('network panel: enable + fill + Test posts the live form to ProxyTest', asy
   await waitForNetworkPanel(page)
 
   // Toggle on
-  await useProxyRow(page).locator('.el-switch').click()
+  await useProxyRow(page).getByRole('switch').click()
 
   // Fill host + port (default scheme 'http' is fine)
   await page.getByPlaceholder('proxy.company.com').fill('proxy.example.com')
@@ -166,8 +166,8 @@ test('network panel: enable + fill + Test posts the live form to ProxyTest', asy
     host: 'proxy.example.com',
     port: 8080,
   })
-  // We sent the live form, not a stored copy
-  expect(calls.save.length).toBe(0)
+  // We sent the live form; the complete proxy was also saved once, as the port committed
+  expect(calls.save.length).toBe(1)
 })
 
 test('network panel: Test surfaces failure message verbatim', async ({ page }) => {
@@ -177,7 +177,7 @@ test('network panel: Test surfaces failure message verbatim', async ({ page }) =
 
   await page.goto('/settings?section=network')
   await waitForNetworkPanel(page)
-  await useProxyRow(page).locator('.el-switch').click()
+  await useProxyRow(page).getByRole('switch').click()
   await page.getByPlaceholder('proxy.company.com').fill('proxy.example.com')
   await page.getByPlaceholder('1080').fill('9999')
   await page.getByRole('button', { name: 'Test', exact: true }).click()
@@ -185,83 +185,79 @@ test('network panel: Test surfaces failure message verbatim', async ({ page }) =
   await expect(page.getByText(/connect timeout/)).toBeVisible()
 })
 
-test('network panel: Save without requiresRestart shows Saved and no restart dialog', async ({ page }) => {
+test('network panel: a complete proxy saves at once, says Saved and needs no restart', async ({ page }) => {
   await mockDesktopBridge(page, { saveRequiresRestart: false })
 
   await page.goto('/settings?section=network')
   await waitForNetworkPanel(page)
-  await useProxyRow(page).locator('.el-switch').click()
+  await useProxyRow(page).getByRole('switch').click()
   await page.getByPlaceholder('proxy.company.com').fill('proxy.example.com')
   await page.getByPlaceholder('1080').fill('8080')
+  // A field commits on Enter or blur; the proxy is complete then, so it is saved.
+  await page.getByPlaceholder('1080').press('Enter')
 
-  // The action bar's Save button appears only when there are unsaved changes.
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible()
-  // No restart dialog
-  await expect(page.getByRole('dialog', { name: /Restart background service/i })).toHaveCount(0)
+  await expect(page.getByTestId('settings-saved')).toBeVisible()
+  // No restart bar
+  await expect(page.getByTestId('settings-restart-bar')).toHaveCount(0)
 
   const calls = await page.evaluate(() => (window as any).__proxyCalls)
   expect(calls.save.length).toBe(1)
   expect(calls.restart).toBe(0)
 })
 
-test('network panel: Save with requiresRestart prompts and calls ProxyRestartBackend on confirm', async ({ page }) => {
+test('network panel: a saved change that needs a restart shows the restart bar, and Restart now restarts', async ({ page }) => {
   await mockDesktopBridge(page, { saveRequiresRestart: true })
 
   await page.goto('/settings?section=network')
   await waitForNetworkPanel(page)
-  await useProxyRow(page).locator('.el-switch').click()
+  await useProxyRow(page).getByRole('switch').click()
   await page.getByPlaceholder('proxy.company.com').fill('proxy.example.com')
   await page.getByPlaceholder('1080').fill('1080')
+  await page.getByPlaceholder('1080').press('Enter')
 
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  // "Takes effect after restart [Restart now]" at the top of the page.
+  const bar = page.getByTestId('settings-restart-bar')
+  await expect(bar).toBeVisible()
 
-  // Restart confirm dialog appears.
-  const dialog = page.getByRole('dialog', { name: /Restart background service/i })
-  await expect(dialog).toBeVisible()
-
-  await dialog.getByRole('button', { name: 'Save and restart' }).click()
+  await bar.getByRole('button', { name: 'Restart now' }).click()
 
   await expect(page.getByText('Background service restarted.')).toBeVisible()
-  await expect(dialog).toBeHidden()
+  await expect(bar).toBeHidden()
 
   const calls = await page.evaluate(() => (window as any).__proxyCalls)
   expect(calls.restart).toBe(1)
 })
 
-test('network panel: Cancel on restart dialog leaves backend untouched', async ({ page }) => {
+test('network panel: without Restart now the background service is left untouched', async ({ page }) => {
   await mockDesktopBridge(page, { saveRequiresRestart: true })
 
   await page.goto('/settings?section=network')
   await waitForNetworkPanel(page)
-  await useProxyRow(page).locator('.el-switch').click()
+  await useProxyRow(page).getByRole('switch').click()
   await page.getByPlaceholder('proxy.company.com').fill('proxy.example.com')
   await page.getByPlaceholder('1080').fill('1080')
+  await page.getByPlaceholder('1080').press('Enter')
 
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-
-  const dialog = page.getByRole('dialog', { name: /Restart background service/i })
-  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
-
-  await expect(dialog).toBeHidden()
+  await expect(page.getByTestId('settings-restart-bar')).toBeVisible()
   const calls = await page.evaluate(() => (window as any).__proxyCalls)
+  expect(calls.save.length).toBe(1)
   expect(calls.restart).toBe(0)
 })
 
-test('network panel: validation blocks Save when host is empty after enabling', async ({ page }) => {
+test('network panel: validation blocks the save when host is empty after enabling', async ({ page }) => {
   await mockDesktopBridge(page)
 
   await page.goto('/settings?section=network')
   await waitForNetworkPanel(page)
-  await useProxyRow(page).locator('.el-switch').click()
+  await useProxyRow(page).getByRole('switch').click()
   // Leave host blank; port too.
 
-  // The action bar only shows Save when dirty AND validation passes (per
-  // NetworkSettings's `dirty && !hasErrors` guard). Confirm Save isn't there.
-  await expect(page.getByRole('button', { name: 'Save', exact: true })).toHaveCount(0)
+  // An incomplete proxy is not saved; the row says what is missing.
+  await expect(page.locator('[data-setting-key="proxy.host"]')).toContainText('Host is required when proxy is enabled.')
   // Test button also stays disabled while errors are present.
   await expect(page.getByRole('button', { name: 'Test', exact: true })).toBeDisabled()
+  const calls = await page.evaluate(() => (window as any).__proxyCalls)
+  expect(calls.save.length).toBe(0)
 })
 
 test('network panel: stored password shows placeholder and Clear flips to password=""', async ({ page }) => {
@@ -284,21 +280,21 @@ test('network panel: stored password shows placeholder and Clear flips to passwo
   await expect(passwordInput).toBeVisible()
   await expect(passwordInput).toHaveAttribute('placeholder', '••••••••')
 
-  // Clear stored password affordance.
+  // Clear stored password affordance: it is saved at once.
   await page.getByRole('button', { name: 'Clear stored password' }).click()
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(page.locator('[data-setting-key="proxy.password"]').getByRole('status')).toHaveText('Saved')
 
   const calls = await page.evaluate(() => (window as any).__proxyCalls)
   expect(calls.save.length).toBe(1)
   expect(calls.save[0]).toMatchObject({ password: '' })
 })
 
-test('network panel: switching scheme to SOCKS5 propagates to Save payload', async ({ page }) => {
+test('network panel: switching scheme to SOCKS5 propagates to the saved payload', async ({ page }) => {
   await mockDesktopBridge(page)
 
   await page.goto('/settings?section=network')
   await waitForNetworkPanel(page)
-  await useProxyRow(page).locator('.el-switch').click()
+  await useProxyRow(page).getByRole('switch').click()
 
   // The Scheme picker is Tessera's Select: a native <select> (role combobox).
   await page
@@ -308,9 +304,9 @@ test('network panel: switching scheme to SOCKS5 propagates to Save payload', asy
     .selectOption({ label: 'SOCKS5' })
   await page.getByPlaceholder('proxy.company.com').fill('socks.example.com')
   await page.getByPlaceholder('1080').fill('1080')
+  await page.getByPlaceholder('1080').press('Enter')
 
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-
+  await expect.poll(() => page.evaluate(() => (window as any).__proxyCalls.save.length)).toBe(1)
   const calls = await page.evaluate(() => (window as any).__proxyCalls)
   expect(calls.save[0]).toMatchObject({ scheme: 'socks5', host: 'socks.example.com', port: 1080 })
 })

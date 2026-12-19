@@ -3,7 +3,6 @@ import { revealInKit } from '@/features/kits/public'
 import { parseKitPartPath } from '@/features/workspace/lib/kitOutlineChildren'
 
 type UseWorkspaceSidebarNavigationOptions = {
-  onCloseProfile?: () => void
   openDocument: (path: string) => Promise<void>
 }
 
@@ -12,11 +11,9 @@ type UseWorkspaceSidebarNavigationOptions = {
  * its kit); a part of a file its kit's outline lists opens the file in the kit there.
  */
 export function useWorkspaceSidebarNavigation({
-  onCloseProfile,
   openDocument,
 }: UseWorkspaceSidebarNavigationOptions) {
   const openSidebarPath = useCallback((path: string) => {
-    onCloseProfile?.()
     const part = parseKitPartPath(path)
     if (part) {
       revealInKit(part.filePath, part.view)
@@ -24,7 +21,7 @@ export function useWorkspaceSidebarNavigation({
       return
     }
     void openDocument(path)
-  }, [onCloseProfile, openDocument])
+  }, [openDocument])
 
   return { openSidebarPath }
 }

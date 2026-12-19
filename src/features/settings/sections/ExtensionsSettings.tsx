@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { LoaderCircleIcon as LoaderCircle, PuzzleIcon as Puzzle, TrashIcon as Trash2 } from '@kition/tessera/icons/react'
 import { Button, Switch, TextInput } from '@kition/tessera/ui'
 import { useExtensions, type ExtensionsApi, type InstalledExtension } from '@/features/extensions/public'
-import { SettingsPaneHeader, SettingsRow, SettingsSection } from '@/features/settings/primitives'
+import { SettingsGroup, SettingsPage } from '@/features/settings/ui/SettingsPage'
+import { SettingsRow } from '@/features/settings/ui/SettingsRow'
 import { useTranslation } from '@/i18n'
 import { networkSources, type ExtensionManifest } from '@kition/sdk/extensions'
 import { notify } from '@/lib/notify'
@@ -34,9 +35,8 @@ export function ExtensionsSettings() {
   }
 
   return (
-    <div className="settings-pane" data-testid="extensions-settings">
-      <SettingsPaneHeader title={t('extensions.paneTitle')} description={t('extensions.paneDescription')} />
-      <SettingsSection title={t('extensions.installSection')}>
+    <SettingsPage title={t('extensions.paneTitle')} description={t('extensions.paneDescription')} testId="extensions-settings">
+      <SettingsGroup title={t('extensions.installSection')}>
         <SettingsRow title={t('extensions.installTitle')} description={t('extensions.installDescription')}>
           <form
             className="flex items-center gap-2"
@@ -50,7 +50,7 @@ export function ExtensionsSettings() {
               onChange={(event) => setPath(event.target.value)}
               placeholder={t('extensions.installPlaceholder')}
               aria-label={t('extensions.installTitle')}
-              className="w-64"
+              className="settings-input"
               spellCheck={false}
               disabled={busy}
               data-testid="extensions-install-path"
@@ -61,8 +61,8 @@ export function ExtensionsSettings() {
             </Button>
           </form>
         </SettingsRow>
-      </SettingsSection>
-      <SettingsSection title={t('extensions.listSection')}>
+      </SettingsGroup>
+      <SettingsGroup title={t('extensions.listSection')}>
         {installed.length ? (
           installed.map((extension) => <ExtensionRow key={extension.id} extension={extension} api={extensions!} />)
         ) : (
@@ -70,8 +70,8 @@ export function ExtensionsSettings() {
             {ready ? t('extensions.empty') : <LoaderCircle className="size-4 animate-spin" />}
           </p>
         )}
-      </SettingsSection>
-    </div>
+      </SettingsGroup>
+    </SettingsPage>
   )
 }
 

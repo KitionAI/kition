@@ -3,23 +3,29 @@
     "general": {
       "label": "General"
     },
-    "account": {
-      "label": "Account"
+    "display": {
+      "label": "Appearance"
     },
     "models": {
-      "label": "AI Providers"
+      "label": "Models & providers"
     },
-    "display": {
-      "label": "Display"
+    "agents": {
+      "label": "Local agents"
+    },
+    "account": {
+      "label": "Account & credits"
+    },
+    "files": {
+      "label": "Files & data"
+    },
+    "updates": {
+      "label": "Updates"
+    },
+    "privacy": {
+      "label": "Privacy"
     },
     "advanced": {
       "label": "Advanced"
-    },
-    "developer": {
-      "label": "Developer"
-    },
-    "runtime": {
-      "label": "Data"
     },
     "network": {
       "label": "Network",
@@ -27,6 +33,12 @@
     },
     "extensions": {
       "label": "Extensions"
+    },
+    "developer": {
+      "label": "Developer"
+    },
+    "help": {
+      "label": "Help & feedback"
     },
     "about": {
       "label": "About"
@@ -64,9 +76,6 @@
       "testRunning": "Testing connection…",
       "testSuccess": "Proxy reachable. Latency {{ms}} ms.",
       "testFailure": "Test failed: {{message}}",
-      "saveButton": "Save",
-      "savingButton": "Saving…",
-      "savedFeedback": "Saved",
       "scopeNote": "Process-wide: applies to all integrations. Per-connection override is not available — turn this off if a single integration needs direct access.",
       "errors": {
         "hostRequired": "Host is required when proxy is enabled.",
@@ -74,10 +83,6 @@
         "schemeRequired": "Choose a proxy scheme."
       },
       "restart": {
-        "title": "Restart background service?",
-        "body": "The Kition API has to restart for the new proxy settings to take effect. Background tasks will pause for a few seconds.",
-        "confirmButton": "Save and restart",
-        "cancelButton": "Cancel",
         "restarting": "Restarting background service…",
         "restartFailed": "Restart failed: {{message}}",
         "restarted": "Background service restarted."
@@ -105,20 +110,10 @@
     "noMatches": "No matches",
     "categoriesLabel": "Settings categories"
   },
-  "actions": {
-    "save": "Save",
-    "saving": "Saving…",
-    "cancel": "Cancel",
-    "unsavedChanges": "Unsaved changes",
-    "savedJustNow": "Saved · just now",
-    "close": "Close settings",
-    "regionLabel": "Settings actions"
-  },
   "common": {
     "open": "Open",
     "saved": "Saved",
-    "saveFailed": "Failed to save settings",
-    "restoreFailed": "Failed to restore defaults"
+    "saveFailed": "Failed to save settings"
   },
   "updates": {
     "availableVersion": "Kition v{{version}} is available.",
@@ -171,7 +166,7 @@
     "privacy": "Privacy"
   },
   "models": {
-    "paneTitle": "AI Providers",
+    "paneTitle": "Models & providers",
     "paneDescription": "Connect AI providers, sync their models, and choose defaults for Kition.",
     "loading": "Loading…",
     "defaultSection": "Default",
@@ -218,7 +213,6 @@
     "modelsCount": "{{count}} models · {{when}}",
     "syncing": "Syncing…",
     "syncNow": "Sync now",
-    "saveProvider": "Save provider",
     "disconnect": "Disconnect",
     "noModelsReturned": "No usable models returned from the provider endpoint",
     "unknownError": "Unknown error",
@@ -231,23 +225,7 @@
       "max": "Max"
     },
     "searchProviders": "Search AI providers",
-    "agents": {
-      "section": "Agents",
-      "sectionDescription": "Kition Agent uses the providers below. Agents installed on this computer bring their own model and sign-in.",
-      "default": "Default agent",
-      "defaultDescription": "New conversations start with it. Switch per conversation in the composer.",
-      "kind": {
-        "builtin": "Uses the providers below",
-        "acp": "Chat",
-        "app-server": "Chat",
-        "terminal": "Terminal"
-      },
-      "notInstalled": "Not installed",
-      "install": "Install",
-      "check": "Test connection",
-      "signInTitle": "Copy the sign-in command ({{command}}) to run in a terminal",
-      "ready": "Ready · {{detail}} · {{seconds}} s"
-    }
+    "noProvidersFound": "No providers found."
   },
   "disconnectDialog": {
     "title": "Disconnect {{provider}}?",
@@ -285,27 +263,11 @@
   },
   "general": {
     "paneTitle": "General",
-    "paneDescription": "Workspace basics, launch behavior, and sample data.",
+    "paneDescription": "Language, and how Kition starts and quits.",
     "loading": "Loading desktop preferences…",
-    "privacySection": "Privacy",
-    "privacySectionDescription": "Kition Desktop does not record what you do in it. Update checks and sign-in can include an anonymous install ID, which you can turn off here.",
-    "privacyPolicy": "Privacy Policy",
-    "privacyPolicyDescription": "How Kition handles your data.",
-    "openPrivacyPolicy": "Open Privacy Policy",
-    "launchSection": "Launch",
-    "gettingStartedSection": "Getting started",
-    "gettingStarted": "First-run guide",
-    "gettingStartedDescription": "Reopen the workspace, provider, and first-action guide.",
-    "reopenGettingStarted": "Open guide",
+    "launchSection": "Launch and quit",
     "restoreWorkspaceOnLaunch": "Restore workspace on launch",
-    "confirmBeforeQuit": "Confirm before quitting",
-    "autoCheckUpdates": "Auto-check for updates",
-    "shareUsageStats": "Share anonymous usage statistics",
-    "shareUsageStatsDescription": "Update checks and sign-in include an anonymous ID for this computer, so Kition can count active installs. It cannot be traced back to your hardware.",
-    "sampleDataSection": "Sample data",
-    "sampleDataDescription": "Import the sample project, ready-made tables and guides into Getting Started.",
-    "onboardingGuides": "Sample projects and guides",
-    "onboardingGuidesDescription": "Add editable examples, table templates or a guide to Getting Started. Your existing files stay intact."
+    "confirmBeforeQuit": "Confirm before quitting"
   },
   "developer": {
     "paneTitle": "Developer",
@@ -333,8 +295,8 @@
     }
   },
   "runtime": {
-    "paneTitle": "Data",
-    "paneDescription": "Local runtime status and storage paths.",
+    "paneTitle": "Files & data",
+    "paneDescription": "Where Kition keeps its files on this computer, and sample data.",
     "loading": "Loading runtime info…",
     "empty": "Not running inside the desktop app.",
     "section": "Runtime",
@@ -342,13 +304,17 @@
     "cacheDir": "Cache directory",
     "logsDir": "Logs directory",
     "exportsDir": "Exports directory",
-    "desktopOnly": "Desktop client only"
+    "desktopOnly": "Desktop client only",
+    "sampleDataSection": "Sample data",
+    "sampleDataDescription": "Import the sample project, ready-made tables and guides into Getting Started.",
+    "onboardingGuides": "Sample projects and guides",
+    "onboardingGuidesDescription": "Add editable examples, table templates or a guide to Getting Started. Your existing files stay intact."
   },
   "display": {
-    "paneTitle": "Display",
-    "paneDescription": "Zoom, density, typography, and motion preferences.",
+    "paneTitle": "Appearance",
+    "paneDescription": "Theme, zoom, motion, and type.",
     "loading": "Loading display settings…",
-    "appearanceSection": "Appearance",
+    "appearanceSection": "Theme and layout",
     "theme": "Theme",
     "themeDescription": "Light, dark, or follow your system.",
     "uiZoom": "UI zoom",
@@ -365,8 +331,6 @@
     "codeFontSize": "Code font size",
     "codeFontSizeDescription": "12 – 18 px. Applies to code blocks and the terminal.",
     "agentTimelineLineHeight": "Agent timeline line height",
-    "saveFailed": "Failed to save display settings",
-    "restored": "Display settings restored to defaults",
     "restoreDefaults": "Restore defaults",
     "density": {
       "compact": "Compact",
@@ -381,17 +345,10 @@
   },
   "about": {
     "paneTitle": "About",
-    "paneDescription": "Build info and helpful links.",
+    "paneDescription": "Version, licenses, and source code.",
     "buildSection": "Build",
     "appName": "Kition",
     "buildInfo": "Version {{version}} · commit {{commit}} · built {{builtAt}}",
-    "updates": "Updates",
-    "autoCheck": "Auto-check",
-    "autoCheckDescription": "Automatically check for updates on launch and every 6 hours.",
-    "autoCheckAria": "Auto-check for updates",
-    "betaChannel": "Beta channel",
-    "betaChannelDescription": "Receive pre-release builds. They may contain bugs.",
-    "betaChannelAria": "Enable beta channel",
     "supportSection": "Support",
     "supportSectionDescription": "Get help or share a redacted technical summary with Kition support.",
     "contactSupport": "Contact support",
@@ -460,28 +417,6 @@
       "loadFailed": "Could not load this text.",
       "kitMissing": "This build does not include this kit's package.",
       "noKits": "No kit packages are bundled with this build."
-    },
-    "saveFailed": "Failed to save settings",
-    "update": {
-      "unsupportedDev": "Auto-update is unavailable in dev builds.",
-      "unsupported": "Auto-update is unavailable.",
-      "checking": "Checking for updates…",
-      "available": "New version v{{version}} is available.",
-      "downloading": "Downloading… {{percent}}%",
-      "downloaded": "v{{version}} downloaded. Restart to install.",
-      "upToDateChecked": "You're on the latest version. Last checked {{time}}.",
-      "upToDate": "Check for a newer release of the desktop app.",
-      "checkFailed": "Update check failed",
-      "downloadFailed": "Download failed",
-      "installFailed": "Install failed",
-      "channelFailed": "Failed to switch channel",
-      "autoCheckFailed": "Failed to update auto-check",
-      "actionChecking": "Checking…",
-      "actionDownload": "Download v{{version}}",
-      "actionDownloading": "Downloading…",
-      "actionInstall": "Restart and install",
-      "actionRetry": "Retry",
-      "actionCheck": "Check for updates"
     }
   },
   "extensions": {
@@ -510,5 +445,113 @@
       "network": "Connect to {{origin}}",
       "none": "None"
     }
+  },
+  "agents": {
+    "paneTitle": "Local agents",
+    "paneDescription": "Agents installed on this computer, and how an agent edits documents.",
+    "section": "Agents",
+    "sectionDescription": "Kition Agent uses the providers in Models & providers. Agents installed on this computer bring their own model and sign-in.",
+    "default": "Default agent",
+    "defaultDescription": "New conversations start with it. Switch per conversation in the composer.",
+    "kind": {
+      "builtin": "Uses the providers below",
+      "acp": "Chat",
+      "app-server": "Chat",
+      "terminal": "Terminal"
+    },
+    "notInstalled": "Not installed",
+    "install": "Install",
+    "check": "Test connection",
+    "signInTitle": "Copy the sign-in command ({{command}}) to run in a terminal",
+    "ready": "Ready · {{detail}} · {{seconds}} s",
+    "kitEditModeDescription": "Edit directly changes the open document; Draft first lets you review the edits, then merge or discard them."
+  },
+  "updatesPage": {
+    "paneTitle": "Updates",
+    "paneDescription": "How Kition Desktop keeps itself up to date.",
+    "version": "Version",
+    "versionValue": "Kition Desktop {{version}}",
+    "updates": "Updates",
+    "autoCheck": "Auto-check",
+    "autoCheckDescription": "Automatically check for updates on launch and every 6 hours.",
+    "autoCheckAria": "Auto-check for updates",
+    "betaChannel": "Beta channel",
+    "betaChannelDescription": "Receive pre-release builds. They may contain bugs.",
+    "betaChannelAria": "Enable beta channel",
+    "update": {
+      "unsupportedDev": "Auto-update is unavailable in dev builds.",
+      "unsupported": "Auto-update is unavailable.",
+      "checking": "Checking for updates…",
+      "available": "New version v{{version}} is available.",
+      "downloading": "Downloading… {{percent}}%",
+      "downloaded": "v{{version}} downloaded. Restart to install.",
+      "upToDateChecked": "You're on the latest version. Last checked {{time}}.",
+      "upToDate": "Check for a newer release of the desktop app.",
+      "checkFailed": "Update check failed",
+      "downloadFailed": "Download failed",
+      "installFailed": "Install failed",
+      "channelFailed": "Failed to switch channel",
+      "autoCheckFailed": "Failed to update auto-check",
+      "actionChecking": "Checking…",
+      "actionDownload": "Download v{{version}}",
+      "actionDownloading": "Downloading…",
+      "actionInstall": "Restart and install",
+      "actionRetry": "Retry",
+      "actionCheck": "Check for updates"
+    },
+    "saveFailed": "Failed to save settings"
+  },
+  "privacy": {
+    "paneTitle": "Privacy",
+    "paneDescription": "Kition Desktop does not record what you do in it. Update checks and sign-in can include an anonymous install ID, which you can turn off here.",
+    "dataSection": "Your data",
+    "shareUsageStats": "Share anonymous usage statistics",
+    "shareUsageStatsDescription": "Update checks and sign-in include an anonymous ID for this computer, so Kition can count active installs. It cannot be traced back to your hardware."
+  },
+  "help": {
+    "paneTitle": "Help & feedback",
+    "paneDescription": "Get started, ask for help, and tell us what to improve.",
+    "gettingStartedSection": "Getting started",
+    "gettingStarted": "First-run guide",
+    "gettingStartedDescription": "Reopen the workspace, provider, and first-action guide.",
+    "reopenGettingStarted": "Open guide",
+    "docs": "Documentation",
+    "docsDescription": "How Kition works, on GitHub.",
+    "openDocs": "Open documentation",
+    "communitySection": "Community",
+    "community": "Community",
+    "communityDescription": "Ask questions and share what you build on Discord and Reddit.",
+    "openDiscord": "Discord",
+    "openReddit": "Reddit"
+  },
+  "navGroups": {
+    "ai": "AI",
+    "account": "Account",
+    "app": "App"
+  },
+  "page": {
+    "back": "Back",
+    "showNavigation": "Show settings pages",
+    "hideNavigation": "Hide settings pages"
+  },
+  "leave": {
+    "title": "Discard the unsaved secret?",
+    "message": "You typed a key or password on this page and did not save it.",
+    "discard": "Discard",
+    "stay": "Stay"
+  },
+  "restart": {
+    "needed": "Takes effect after restart",
+    "now": "Restart now",
+    "restarting": "Restarting the background service…"
+  },
+  "row": {
+    "resetToDefault": "Reset {{setting}} to default",
+    "default": "Default: {{value}}"
+  },
+  "secret": {
+    "save": "Save",
+    "saving": "Saving…",
+    "clear": "Clear"
   }
 }

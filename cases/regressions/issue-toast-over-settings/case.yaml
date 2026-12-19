@@ -2,8 +2,8 @@ format: 1
 id: regressions/issue-toast-over-settings
 feature: kition.platform.release-checks
 intent: >-
-  A notice raised while Settings is open (here a failed first-run setup) shows above Settings'
-  action bar, covering neither the pane's title nor Save, at the smallest supported window.
+  A notice raised while Settings is open (here a failed first-run setup) shows at the bottom of the
+  window, covering neither the page title nor the Back button, at the smallest supported window.
 layer: gate
 source:
   kind: probe

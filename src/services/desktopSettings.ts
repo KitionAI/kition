@@ -3,6 +3,7 @@ import { deleteSecureValue, getSecureValue, setSecureValue } from '@/services/de
 import type {
   DesktopAgentTimelineLineHeight,
   DesktopCodeFontFamily,
+  DesktopAgentSettings,
   DesktopDisplaySettings,
   DesktopHook,
   DesktopHookEvent,
@@ -241,6 +242,7 @@ export function createDefaultDesktopSettings(): DesktopSettingsState {
       debug: false,
     },
     display: createDefaultDesktopDisplaySettings(),
+    agents: { defaultAgent: 'kition' },
     notifications: createDefaultDesktopNotificationPolicy(),
     hooks: [],
     shortcuts: defaultShortcuts.map((item) => ({ ...item })),
@@ -349,6 +351,7 @@ export function normalizeDesktopSettings(input?: Partial<DesktopSettingsState>):
       translationTargetLanguage: normalizeTranslationTargetPreference(input?.general?.translationTargetLanguage),
     },
     display: normalizeDesktopDisplay(input?.display),
+    agents: { defaultAgent: normalizeDesktopAgentId(input?.agents?.defaultAgent) },
     notifications: normalizeDesktopNotifications(input?.notifications),
     hooks: normalizeDesktopHooks(input?.hooks),
     shortcuts,
@@ -372,6 +375,13 @@ function clamp(value: number, min: number, max: number) {
 
 function roundTo(value: number, step: number) {
   return Math.round(value / step) * step
+}
+
+/** The agents Kition knows; a stored id it does not know starts new conversations with Kition Agent. */
+const desktopAgentIds: DesktopAgentSettings['defaultAgent'][] = ['kition', 'codex', 'codex-terminal', 'claude', 'gemini', 'grok']
+
+function normalizeDesktopAgentId(id: unknown): DesktopAgentSettings['defaultAgent'] {
+  return desktopAgentIds.find((known) => known === id) ?? 'kition'
 }
 
 function normalizeDesktopDisplay(input?: Partial<DesktopDisplaySettings>): DesktopDisplaySettings {

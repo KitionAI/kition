@@ -82,7 +82,7 @@ describe('FirstRunActivationPanel', () => {
 
   it('routes bring-your-own-key users directly to AI Providers', async () => {
     await mount()
-    expect(container.querySelector('[data-testid="first-run-configure-models"]')?.textContent).toContain('Open AI Providers')
+    expect(container.querySelector('[data-testid="first-run-configure-models"]')?.textContent).toContain('Open Models & providers')
     await click('[data-testid="first-run-configure-models"]')
 
     expect(callbacks.onConfigureModels).toHaveBeenCalledTimes(1)

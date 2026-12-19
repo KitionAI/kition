@@ -63,7 +63,7 @@
     "startCloud": "登录并打开智能体",
     "agentPrompt": "总结此欢迎页面，并在其下方写下简短的入门清单。",
     "cancelSignIn": "取消登录",
-    "configureModels": "打开 AI 模型",
+    "configureModels": "打开模型与服务商",
     "startLocal": "打开欢迎指南",
     "cloudCreditsEmpty": "Kition Cloud 积分已用完。开始前请在 Kition 账户中充值。",
     "cloudUnavailable": "Kition 账户暂时不可用。"

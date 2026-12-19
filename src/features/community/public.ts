@@ -4,3 +4,4 @@
  * (enforced by tooling/dependency-cruiser.cjs).
  */
 export { CommunityLinks } from './TopbarCommunity'
+export { COMMUNITY_LINKS } from './communityLinks'

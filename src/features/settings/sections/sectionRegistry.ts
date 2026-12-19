@@ -1,35 +1,102 @@
-import { BotIcon as Bot, CircleUserRoundIcon as CircleUserRound, CodeXmlIcon as Code2, DatabaseIcon as Database, InfoIcon as Info, MonitorIcon as Monitor, NetworkIcon as Network, PuzzleIcon as Puzzle, SettingsIcon as Settings } from '@kition/tessera/icons/react'
+import {
+  BotIcon as Bot,
+  CircleUserRoundIcon as CircleUserRound,
+  CodeXmlIcon as Code2,
+  DatabaseIcon as Database,
+  DownloadIcon as Download,
+  InfoIcon as Info,
+  LifeBuoyIcon as LifeBuoy,
+  MonitorIcon as Monitor,
+  NetworkIcon as Network,
+  PuzzleIcon as Puzzle,
+  SettingsIcon as Settings,
+  ShieldCheckIcon as ShieldCheck,
+  TerminalIcon as Terminal,
+} from '@kition/tessera/icons/react'
 
-/** The settings sections in sidebar order, with where each one's searchable copy lives. */
+/**
+ * The settings pages in navigation order: the group each one is in, and every setting (`settingKey`)
+ * its rows show. A setting has one row in all of Settings (`settingsRegistry.spec.ts` checks it);
+ * every other place that changes it links here.
+ */
 export const settingsSections = [
-  { key: 'general', icon: Settings, group: 'primary' },
-  { key: 'account', icon: CircleUserRound, group: 'primary' },
-  { key: 'models', icon: Bot, group: 'primary' },
-  { key: 'display', icon: Monitor, group: 'primary' },
-  { key: 'network', icon: Network, group: 'advanced' },
-  { key: 'extensions', icon: Puzzle, group: 'advanced' },
-  { key: 'runtime', icon: Database, group: 'advanced' },
-  { key: 'developer', icon: Code2, group: 'advanced' },
-  { key: 'about', icon: Info, group: 'primary' },
-] as const
-
-export const primarySettingsSections = settingsSections.filter((section) => section.group === 'primary')
-export const advancedSettingsSections = settingsSections.filter((section) => section.group === 'advanced')
+  {
+    key: 'general',
+    icon: Settings,
+    group: 'top',
+    settingKeys: ['general.language', 'general.translationTargetLanguage', 'general.restoreWorkspaceOnLaunch', 'general.confirmBeforeQuit'],
+  },
+  {
+    key: 'display',
+    icon: Monitor,
+    group: 'top',
+    settingKeys: [
+      'general.theme',
+      'display.zoomLevel',
+      'display.density',
+      'display.reduceMotion',
+      'display.showDocumentToolbar',
+      'display.codeFontFamily',
+      'display.codeFontSize',
+      'display.agentTimelineLineHeight',
+    ],
+  },
+  {
+    key: 'models',
+    icon: Bot,
+    group: 'ai',
+    settingKeys: [
+      'providers.apiKey',
+      'providers.baseUrl',
+      'providers.modelsPath',
+      'providers.authScheme',
+      'providers.wireApi',
+      'providers.reasoningEffort',
+      'providers.hostedWebSearchVersion',
+    ],
+  },
+  { key: 'agents', icon: Terminal, group: 'ai', settingKeys: ['agents.defaultAgent', 'agents.kitEditMode'] },
+  { key: 'account', icon: CircleUserRound, group: 'account', settingKeys: [] },
+  { key: 'files', icon: Database, group: 'app', settingKeys: [] },
+  { key: 'updates', icon: Download, group: 'app', settingKeys: ['general.autoCheckUpdates', 'general.updateBetaChannel'] },
+  { key: 'privacy', icon: ShieldCheck, group: 'app', settingKeys: ['general.shareUsageStats'] },
+  {
+    key: 'network',
+    icon: Network,
+    group: 'advanced',
+    settingKeys: ['proxy.enabled', 'proxy.scheme', 'proxy.host', 'proxy.port', 'proxy.username', 'proxy.password', 'proxy.noProxy'],
+  },
+  { key: 'extensions', icon: Puzzle, group: 'advanced', settingKeys: [] },
+  { key: 'developer', icon: Code2, group: 'advanced', settingKeys: ['general.debug'] },
+  { key: 'help', icon: LifeBuoy, group: 'help', settingKeys: [] },
+  { key: 'about', icon: Info, group: 'about', settingKeys: [] },
+] as const satisfies ReadonlyArray<{ key: string; icon: unknown; group: string; settingKeys: readonly string[] }>
 
 export type SettingsSectionKey = typeof settingsSections[number]['key']
 export type SettingsSectionDefinition = typeof settingsSections[number]
 
-// Where each section's searchable field labels/descriptions live in the i18n
-// resources. Most panes read from the same-named path under the `settings`
-// namespace, but some pull in extra subtrees (general also renders `language`).
+/** Every page outside Advanced, in order (About last). */
+export const primarySettingsSections = settingsSections.filter((section) => section.group !== 'advanced')
+export const advancedSettingsSections = settingsSections.filter((section) => section.group === 'advanced')
+
+/** The page a `/settings?section=` or `kition:settings:open` names; General for anything else. */
+export function resolveSettingsSection(section: unknown): SettingsSectionKey {
+  return settingsSections.find((item) => item.key === section)?.key ?? 'general'
+}
+
+// Where each page's searchable copy lives in the i18n resources (the `settings` namespace).
 export const settingsSectionContentSources: Record<SettingsSectionKey, Array<{ ns: string; path?: string }>> = {
   general: [{ ns: 'settings', path: 'general' }, { ns: 'settings', path: 'language' }],
-  account: [{ ns: 'settings', path: 'account' }],
-  models: [{ ns: 'settings', path: 'models' }],
   display: [{ ns: 'settings', path: 'display' }],
+  models: [{ ns: 'settings', path: 'models' }],
+  agents: [{ ns: 'settings', path: 'agents' }],
+  account: [{ ns: 'settings', path: 'account' }],
+  files: [{ ns: 'settings', path: 'runtime' }],
+  updates: [{ ns: 'settings', path: 'updatesPage' }],
+  privacy: [{ ns: 'settings', path: 'privacy' }],
   network: [{ ns: 'settings', path: 'network' }],
   extensions: [{ ns: 'settings', path: 'extensions' }],
-  runtime: [{ ns: 'settings', path: 'runtime' }],
   developer: [{ ns: 'settings', path: 'developer' }],
+  help: [{ ns: 'settings', path: 'help' }],
   about: [{ ns: 'settings', path: 'about' }],
 }

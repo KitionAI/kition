@@ -1,56 +1,102 @@
-import './settings-modal.css'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { cn } from '@/lib/cn'
-import { useDialogFocus } from '@kition/tessera/ui'
+import { Button, IconButton, useDialogFocus } from '@kition/tessera/ui'
 import { AiModelsPane } from '@/features/settings/AiModelsPane'
+import { LocalAgentsSection } from '@/features/settings/LocalAgentsSection'
 import { NetworkSettings } from '@/features/settings/NetworkSettings'
-import { SettingsSidebarHeader } from '@/features/settings/primitives'
 import { useTranslation } from '@/i18n'
-import { ChevronDownIcon as ChevronDown, SlidersHorizontalIcon as SlidersHorizontal, XIcon as X } from '@kition/tessera/icons/react'
-import { settingsSections, type SettingsSectionKey, type SettingsSectionDefinition, primarySettingsSections, advancedSettingsSections } from '@/features/settings/sections/sectionRegistry'
+import {
+  ArrowLeftIcon as ArrowLeft,
+  ChevronDownIcon as ChevronDown,
+  MenuIcon as Menu,
+  SlidersHorizontalIcon as SlidersHorizontal,
+} from '@kition/tessera/icons/react'
+import {
+  advancedSettingsSections,
+  type SettingsSectionDefinition,
+  type SettingsSectionKey,
+} from '@/features/settings/sections/sectionRegistry'
 import { buildSettingsSearchIndex, filterSettingsSections } from '@/features/settings/sections/settingsSearch'
 import { AboutSettings } from '@/features/settings/sections/AboutSettings'
 import { AccountSettings } from '@/features/settings/sections/AccountSettings'
 import { DeveloperSettings } from '@/features/settings/sections/DeveloperSettings'
 import { DisplaySettings } from '@/features/settings/sections/DisplaySettings'
-import { GeneralSettings } from '@/features/settings/sections/GeneralSettings'
-import { RuntimeSettings } from '@/features/settings/sections/RuntimeSettings'
 import { ExtensionsSettings } from '@/features/settings/sections/ExtensionsSettings'
+import { FilesSettings } from '@/features/settings/sections/FilesSettings'
+import { GeneralSettings } from '@/features/settings/sections/GeneralSettings'
+import { HelpSettings } from '@/features/settings/sections/HelpSettings'
+import { PrivacySettings } from '@/features/settings/sections/PrivacySettings'
+import { UpdatesSettings } from '@/features/settings/sections/UpdatesSettings'
+import { SettingsShellContext, type SettingsShell } from '@/features/settings/ui/settingsShell'
+import { SettingsSidebarHeader } from '@/features/settings/ui/SettingsSidebarHeader'
 
 export type { SettingsSectionKey } from '@/features/settings/sections/sectionRegistry'
 
+const pages: Record<SettingsSectionKey, () => JSX.Element> = {
+  general: GeneralSettings,
+  display: DisplaySettings,
+  models: AiModelsPane,
+  agents: LocalAgentsSection,
+  account: AccountSettings,
+  files: FilesSettings,
+  updates: UpdatesSettings,
+  privacy: PrivacySettings,
+  network: NetworkSettings,
+  extensions: ExtensionsSettings,
+  developer: DeveloperSettings,
+  help: HelpSettings,
+  about: AboutSettings,
+}
+
+/** The navigation groups with a heading, in order; the others have none. */
+const headedGroups = { ai: 'navGroups.ai', account: 'navGroups.account', app: 'navGroups.app' } as const
+
 type DesktopSettingsPageProps = {
   initialSection?: SettingsSectionKey
+  /** Back or Esc: returns to the view Settings opened from. */
   onClose?: () => void
 }
 
+/**
+ * Settings as a page over the whole window: Back (or Esc) returns to the workspace as it was. The
+ * page is a modal dialog for assistive technology and the keyboard (the window behind is inert).
+ * Below 1024px its navigation is a drawer. Every change applies at once; only a typed secret waits,
+ * and leaving with one asks first.
+ */
 export function DesktopSettingsPage({ initialSection, onClose }: DesktopSettingsPageProps = {}) {
   const dialogRef = useDialogFocus<HTMLElement>()
+  const contentRef = useRef<HTMLDivElement>(null)
   const { t, i18n } = useTranslation('settings')
   const [activeSection, setActiveSection] = useState<SettingsSectionKey>(() => initialSection || 'general')
   const [search, setSearch] = useState('')
+  const [navOpen, setNavOpen] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(() => (
     advancedSettingsSections.some((section) => section.key === initialSection)
   ))
+  const unsavedSecrets = useRef(new Set<string>())
+  const [leaving, setLeaving] = useState<null | (() => void)>(null)
   const searchIndex = useMemo(() => buildSettingsSearchIndex(t, i18n), [t, i18n, i18n.language])
   const query = search.trim().toLowerCase()
   const visible = filterSettingsSections(query, searchIndex, t('sections.advanced.label'))
   const showAdvancedGroup = visible.advanced.length > 0
-  const showAdvancedChildren = showAdvancedGroup && (advancedOpen || Boolean(query) || (
-    advancedSettingsSections.some((section) => section.key === activeSection)
-  ))
+  const showAdvancedChildren = showAdvancedGroup && (advancedOpen || Boolean(query))
   const hasVisibleSections = visible.main.length > 0 || visible.about !== undefined || visible.advanced.length > 0
 
-  useEffect(() => {
-    if (!settingsSections.some((section) => section.key === activeSection)) {
-      setActiveSection('general')
-    }
-  }, [activeSection])
+  const shell = useMemo<SettingsShell>(() => ({
+    setUnsavedSecret: (settingKey, unsaved) => {
+      if (unsaved) unsavedSecrets.current.add(settingKey)
+      else unsavedSecrets.current.delete(settingKey)
+    },
+  }), [])
+
+  /** Runs `leave` now, or after the person chooses Discard when a typed secret is not saved. */
+  const guard = useCallback((leave: () => void) => {
+    if (unsavedSecrets.current.size === 0) leave()
+    else setLeaving(() => leave)
+  }, [])
 
   useEffect(() => {
-    if (!initialSection) {
-      return
-    }
+    if (!initialSection) return
     setActiveSection((current) => (current === initialSection ? current : initialSection))
   }, [initialSection])
 
@@ -58,15 +104,38 @@ export function DesktopSettingsPage({ initialSection, onClose }: DesktopSettings
     if (advancedSettingsSections.some((section) => section.key === activeSection)) {
       setAdvancedOpen(true)
     }
+    contentRef.current?.scrollTo?.({ top: 0 })
   }, [activeSection])
 
   function switchSection(section: SettingsSectionKey) {
-    setActiveSection(section)
-    if (typeof window !== 'undefined' && window.location.pathname === '/settings') {
-      const nextURL = `${window.location.pathname}?section=${section}`
-      window.history.replaceState(window.history.state, '', nextURL)
-    }
+    setNavOpen(false)
+    if (section === activeSection) return
+    guard(() => {
+      unsavedSecrets.current.clear()
+      setActiveSection(section)
+      if (typeof window !== 'undefined' && window.location.pathname === '/settings') {
+        window.history.replaceState(window.history.state, '', `${window.location.pathname}?section=${section}`)
+      }
+    })
   }
+
+  const requestClose = useCallback(() => {
+    guard(() => onClose?.())
+  }, [guard, onClose])
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      // A dialog of a page (the sample data, a confirmation) closes itself first.
+      if (document.querySelector('.settings-dialog-stage')) return
+      event.preventDefault()
+      if (leaving) setLeaving(null)
+      else if (navOpen) setNavOpen(false)
+      else requestClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [leaving, navOpen, requestClose])
 
   function renderSectionButton(section: SettingsSectionDefinition, child = false) {
     const SectionIcon = section.icon
@@ -88,94 +157,119 @@ export function DesktopSettingsPage({ initialSection, onClose }: DesktopSettings
     )
   }
 
-  useEffect(() => {
-    if (!onClose) {
-      return
-    }
-
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        event.preventDefault()
-        onClose()
+  function renderGroup(sections: SettingsSectionDefinition[]) {
+    const items: JSX.Element[] = []
+    let group: string | null = null
+    for (const section of sections) {
+      if (section.group !== group) {
+        group = section.group
+        if (group in headedGroups) {
+          items.push(
+            <p key={`group-${group}`} className="settings-nav-group-label">
+              {t(headedGroups[group as keyof typeof headedGroups])}
+            </p>,
+          )
+        }
       }
+      items.push(renderSectionButton(section))
     }
-
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [onClose])
-
-  function handleRequestClose() {
-    onClose?.()
+    return items
   }
 
-  return (
-    <div className="settings-modal-stage" role="presentation" onClick={handleRequestClose}>
-      <section
-        className="settings-modal-window"
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-title"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <button
-          type="button"
-          className="settings-modal-close"
-          onClick={handleRequestClose}
-          aria-label={t('actions.close')}
-          title={t('actions.close')}
-        >
-          <X className="size-4" />
-        </button>
-        <div className="settings-shell">
-          <aside className="settings-sidebar-panel">
-            <h1 id="settings-title" className="sr-only">{t('sidebar.title')}</h1>
-            <SettingsSidebarHeader search={search} onSearchChange={setSearch} />
-            <nav className="settings-nav-list" aria-label={t('sidebar.categoriesLabel')}>
-              {!hasVisibleSections ? (
-                <p className="px-3 py-2 text-sm text-muted-foreground">{t('sidebar.noMatches')}</p>
-              ) : (
-                <>
-                  {visible.main.map((section) => renderSectionButton(section))}
-                  {showAdvancedGroup ? (
-                    <div className="settings-nav-advanced">
-                    <button
-                        type="button"
-                        className="settings-nav-button settings-nav-disclosure"
-                        aria-expanded={showAdvancedChildren}
-                        onClick={() => setAdvancedOpen((current) => !current)}
-                    >
-                        <SlidersHorizontal className="size-4" />
-                        <strong>{t('sections.advanced.label')}</strong>
-                        <ChevronDown className={cn('settings-nav-chevron size-4', showAdvancedChildren && 'rotate-180')} />
-                    </button>
-                      {showAdvancedChildren ? (
-                        <div className="settings-nav-children">
-                          {visible.advanced.map((section) => renderSectionButton(section, true))}
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-                  {visible.about ? renderSectionButton(visible.about) : null}
-                </>
-              )}
-            </nav>
-          </aside>
+  const Page = pages[activeSection]
+  const before = visible.main.filter((section) => section.group !== 'help')
+  const after = visible.main.filter((section) => section.group === 'help')
 
-          <div className="settings-modal-content">
-            {activeSection === 'general' ? <GeneralSettings /> : null}
-            {activeSection === 'account' ? <AccountSettings /> : null}
-            {activeSection === 'models' ? <AiModelsPane /> : null}
-            {activeSection === 'display' ? <DisplaySettings /> : null}
-            {activeSection === 'network' ? <NetworkSettings /> : null}
-            {activeSection === 'extensions' ? <ExtensionsSettings /> : null}
-            {activeSection === 'runtime' ? <RuntimeSettings /> : null}
-            {activeSection === 'developer' ? <DeveloperSettings /> : null}
-            {activeSection === 'about' ? <AboutSettings /> : null}
+  return (
+    <section
+      className="settings-page"
+      ref={dialogRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-title"
+      data-testid="settings-page"
+    >
+      <header className="settings-page-topbar">
+        <Button size="sm" variant="ghost" className="settings-back-button" onClick={requestClose}>
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          {t('page.back')}
+        </Button>
+        <IconButton
+          icon={Menu}
+          size="sm"
+          className="settings-nav-toggle"
+          label={navOpen ? t('page.hideNavigation') : t('page.showNavigation')}
+          aria-expanded={navOpen}
+          onClick={() => setNavOpen((open) => !open)}
+        />
+      </header>
+      <div className={cn('settings-shell', navOpen && 'is-nav-open')}>
+        <aside className="settings-sidebar-panel">
+          <SettingsSidebarHeader search={search} onSearchChange={setSearch} />
+          <nav className="settings-nav-list" aria-label={t('sidebar.categoriesLabel')}>
+            {!hasVisibleSections ? (
+              <p className="px-3 py-2 text-sm text-muted-foreground">{t('sidebar.noMatches')}</p>
+            ) : (
+              <>
+                {renderGroup(before)}
+                {showAdvancedGroup ? (
+                  <div className="settings-nav-advanced">
+                    <button
+                      type="button"
+                      className="settings-nav-button settings-nav-disclosure"
+                      aria-expanded={showAdvancedChildren}
+                      onClick={() => setAdvancedOpen((current) => !current)}
+                    >
+                      <SlidersHorizontal className="size-4" />
+                      <strong>{t('sections.advanced.label')}</strong>
+                      <ChevronDown className={cn('settings-nav-chevron size-4', showAdvancedChildren && 'rotate-180')} />
+                    </button>
+                    {showAdvancedChildren ? (
+                      <div className="settings-nav-children">
+                        {visible.advanced.map((section) => renderSectionButton(section, true))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
+                {after.map((section) => renderSectionButton(section))}
+                {visible.about ? renderSectionButton(visible.about) : null}
+              </>
+            )}
+          </nav>
+        </aside>
+        {navOpen ? <div className="settings-nav-backdrop" aria-hidden="true" onClick={() => setNavOpen(false)} /> : null}
+        <div className="settings-page-content" ref={contentRef}>
+          <div className="settings-page-column">
+            {leaving ? (
+              <div className="settings-leave-prompt" role="alertdialog" aria-labelledby="settings-leave-title" aria-describedby="settings-leave-message">
+                <div>
+                  <strong id="settings-leave-title">{t('leave.title')}</strong>
+                  <p id="settings-leave-message">{t('leave.message')}</p>
+                </div>
+                <div className="settings-leave-actions">
+                  <Button size="sm" variant="secondary" onClick={() => setLeaving(null)} data-dialog-initial-focus>{t('leave.stay')}</Button>
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    onClick={() => {
+                      const leave = leaving
+                      setLeaving(null)
+                      unsavedSecrets.current.clear()
+                      leave()
+                    }}
+                  >
+                    {t('leave.discard')}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+            <SettingsShellContext.Provider value={shell}>
+              <Page key={activeSection} />
+            </SettingsShellContext.Provider>
           </div>
         </div>
-      </section>
-    </div>
+      </div>
+    </section>
   )
 }

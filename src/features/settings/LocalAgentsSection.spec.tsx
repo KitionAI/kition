@@ -55,7 +55,8 @@ describe('LocalAgentsSection', () => {
       select.value = 'codex'
       select.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    expect(window.localStorage.getItem('kition.agent.default')).toBe('codex')
+    const { loadDesktopSettings } = await import('@/services/desktopSettings')
+    await vi.waitFor(async () => expect((await loadDesktopSettings()).agents.defaultAgent).toBe('codex'))
   })
 
   it('checks an agent and shows what it found, or why it failed', async () => {

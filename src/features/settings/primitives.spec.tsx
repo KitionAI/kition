@@ -2,13 +2,9 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import {
-  SettingsActionBar,
-  SettingsPaneHeader,
-  SettingsRow,
-  SettingsSection,
-  SettingsSidebarHeader,
-} from './primitives'
+import { SettingsGroup, SettingsPaneHeader } from './ui/SettingsPage'
+import { SettingsRow } from './ui/SettingsRow'
+import { SettingsSidebarHeader } from './ui/SettingsSidebarHeader'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -44,11 +40,11 @@ describe('SettingsPaneHeader', () => {
   })
 })
 
-describe('SettingsSection + SettingsRow', () => {
+describe('SettingsGroup + SettingsRow', () => {
   beforeEach(async () => { await unmount() })
 
   it('renders section title and children rows', async () => {
-    await mount(createElement(SettingsSection, { title: 'Connection' },
+    await mount(createElement(SettingsGroup, { title: 'Connection' },
       createElement(SettingsRow, { title: 'Provider name' },
         createElement('input', { 'data-testid': 'inp' }))))
     expect(container.textContent).toContain('Connection')
@@ -80,35 +76,5 @@ describe('SettingsSidebarHeader', () => {
       search: '', onSearchChange: () => {},
     }))
     expect(container.textContent).toContain('Settings')
-  })
-})
-
-describe('SettingsActionBar', () => {
-  beforeEach(async () => { await unmount() })
-
-  it('renders nothing when not dirty', async () => {
-    await mount(createElement(SettingsActionBar, {
-      dirty: false, onSave: () => {}, onCancel: () => {},
-    }))
-    expect(container.querySelector('.settings-action-bar')).toBeNull()
-  })
-
-  it('renders Cancel + Save buttons when dirty', async () => {
-    await mount(createElement(SettingsActionBar, {
-      dirty: true, onSave: () => {}, onCancel: () => {},
-    }))
-    const bar = container.querySelector('.settings-action-bar')!
-    expect(bar).not.toBeNull()
-    expect(bar.textContent).toContain('Save')
-    expect(bar.textContent).toContain('Cancel')
-    expect(bar.textContent).toContain('Unsaved changes')
-  })
-
-  it('renders destructive slot on the left when provided', async () => {
-    await mount(createElement(SettingsActionBar, {
-      dirty: true, onSave: () => {}, onCancel: () => {},
-      destructive: createElement('button', { 'data-testid': 'destroy' }, 'Disconnect'),
-    }))
-    expect(container.querySelector('[data-testid="destroy"]')).not.toBeNull()
   })
 })

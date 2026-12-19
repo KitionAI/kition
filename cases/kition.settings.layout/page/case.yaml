@@ -1,0 +1,24 @@
+format: 1
+id: kition.settings.layout/page
+feature: kition.settings.layout
+intent: >-
+  Settings is one page with one row component and one save model: every setting (settingKey) has
+  exactly one row in all of Settings, and no page has a Save or Cancel bar, since every change
+  applies at once and only a secret waits for its own Save on its row. A number commits on blur or
+  Enter and an out-of-range one is put back; a failed save shows on its row and the value rolls back.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#71
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/settings/settingsRegistry.spec.tsx, src/features/settings/ui/rows.spec.tsx, src/features/settings/sections/DisplaySettings.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-18"
+timeout_s: 60

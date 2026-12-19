@@ -1,93 +1,40 @@
-import { useEffect, useState } from 'react'
-import { createDefaultDesktopSettings, loadDesktopSettings, saveDesktopSettings } from '@/services/desktopSettings'
-import type { DesktopSettingsState } from '@/types/desktopSettings'
-import { SettingsPaneHeader, SettingsSection, SettingsRow, SettingsActionBar } from '@/features/settings/primitives'
+import { createDefaultDesktopSettings } from '@/services/desktopSettings'
 import { useTranslation } from '@/i18n'
-import { cn } from '@/lib/cn'
+import { SettingsGroup, SettingsPage } from '@/features/settings/ui/SettingsPage'
+import { SwitchRow } from '@/features/settings/ui/rows'
+import { useSettingsStore } from '@/features/settings/ui/useSettingsStore'
 
+const defaults = createDefaultDesktopSettings().general
+
+/** Settings › Advanced › Developer: debug logging. */
 export function DeveloperSettings() {
   const { t } = useTranslation('settings')
-  const [settings, setSettings] = useState<DesktopSettingsState>(createDefaultDesktopSettings())
-  const [pristine, setPristine] = useState<DesktopSettingsState>(createDefaultDesktopSettings())
-  const [loading, setLoading] = useState(true)
-  const [saving, setSaving] = useState(false)
-  const [feedback, setFeedback] = useState('')
-  const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
+  const store = useSettingsStore()
 
-  useEffect(() => {
-    let mounted = true
-    loadDesktopSettings()
-      .then((value) => {
-        if (!mounted) return
-        setSettings(value)
-        setPristine(value)
-      })
-      .finally(() => {
-        if (mounted) setLoading(false)
-      })
-    return () => {
-      mounted = false
-    }
-  }, [])
-
-  async function handleSave() {
-    setSaving(true)
-    setFeedback('')
-    try {
-      const saved = await saveDesktopSettings(settings)
-      setSettings(saved)
-      setPristine(saved)
-      setLastSavedAt(Date.now())
-    } catch (error: any) {
-      setFeedback(error?.message || t('common.saveFailed'))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  if (loading) {
+  if (store.loading) {
     return (
-      <div className="settings-pane">
-        <SettingsPaneHeader title={t('developer.paneTitle')} description={t('developer.paneDescription')} />
+      <SettingsPage title={t('developer.paneTitle')} description={t('developer.paneDescription')}>
         <div className="settings-pane-loading">{t('developer.loading')}</div>
-      </div>
+      </SettingsPage>
     )
   }
 
   return (
-    <div className="settings-pane">
-      <SettingsPaneHeader title={t('developer.paneTitle')} description={t('developer.paneDescription')} />
-      <SettingsSection title={t('developer.debugSection')}>
-        <SettingsRow title={t('developer.debugTitle')} description={t('developer.debugDescription')}>
-          <span className={cn('el-switch', settings.general.debug && 'is-checked')}>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={settings.general.debug}
-              className="settings-switch-button"
-              aria-label={t('developer.debugTitle')}
-              onClick={() => {
-                setFeedback('')
-                setSettings((current) => ({
-                  ...current,
-                  general: { ...current.general, debug: !current.general.debug },
-                }))
-              }}
-            />
-          </span>
-        </SettingsRow>
-      </SettingsSection>
-      <SettingsActionBar
-        dirty={settings.general.debug !== pristine.general.debug}
-        saving={saving}
-        onSave={() => void handleSave()}
-        onCancel={() => {
-          setSettings(pristine)
-          setFeedback('')
-        }}
-        lastSavedAt={lastSavedAt}
-      />
-      {feedback ? <div className="settings-feedback">{feedback}</div> : null}
-    </div>
+    <SettingsPage title={t('developer.paneTitle')} description={t('developer.paneDescription')} savedAt={store.savedAt}>
+      <SettingsGroup title={t('developer.debugSection')}>
+        <SwitchRow
+          settingKey="general.debug"
+          title={t('developer.debugTitle')}
+          description={t('developer.debugDescription')}
+          checked={store.settings.general.debug}
+          onCheckedChange={(checked) => store.apply(
+            'general.debug',
+            (current) => ({ ...current, general: { ...current.general, debug: checked } }),
+          )}
+          defaultChecked={defaults.debug}
+          error={store.errorOf('general.debug')}
+        />
+      </SettingsGroup>
+    </SettingsPage>
   )
 }

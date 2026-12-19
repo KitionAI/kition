@@ -63,7 +63,7 @@
     "startCloud": "Iniciar sesión y abrir Agent",
     "agentPrompt": "Resume esta página de bienvenida y escribe debajo una lista breve de primeros pasos.",
     "cancelSignIn": "Cancelar inicio de sesión",
-    "configureModels": "Abrir Modelos de IA",
+    "configureModels": "Abrir Modelos y proveedores",
     "startLocal": "Abrir guía de bienvenida",
     "cloudCreditsEmpty": "Tus créditos de Kition Cloud se agotaron. Recárgalos desde Kition Account.",
     "cloudUnavailable": "Kition Account no está disponible temporalmente."

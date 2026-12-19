@@ -5,7 +5,7 @@ import { appLocationPathname, leaveAppView, normalizeAppPathname, parseAppLocati
 describe('resolveSettingsSection', () => {
   it('answers the section a link names', () => {
     expect(resolveSettingsSection('models')).toBe('models')
-    expect(resolveSettingsSection('runtime')).toBe('runtime')
+    expect(resolveSettingsSection('files')).toBe('files')
     expect(resolveSettingsSection('developer')).toBe('developer')
   })
 

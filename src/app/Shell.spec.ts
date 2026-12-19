@@ -77,10 +77,6 @@ vi.mock('@/app/ConsoleCreditsExhaustedBanner', () => ({
   ConsoleCreditsExhaustedBanner: () => null,
 }))
 
-vi.mock('@/app/PortalAccountControl', () => ({
-  PortalProfileDialog: () => null,
-}))
-
 vi.mock('@/features/settings/DesktopSettingsPage', () => ({
   DesktopSettingsPage: () => null,
 }))

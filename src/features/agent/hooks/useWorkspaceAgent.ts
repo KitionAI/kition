@@ -80,7 +80,7 @@ import type { DesktopSettingsState } from '@/types/desktopSettings'
 import { isWebPreviewMode } from '@/lib/runtimeMode'
 import { buildAgentShellApprovalFollowup } from '@/features/agent/lib/agentShellApproval'
 import { retryWhileSessionBusy } from '@/features/agent/lib/agentSendRetry'
-import { newChatAgent, readDefaultAgent, readUsedTerminals, writeDefaultAgent, writeUsedTerminals } from '@/features/agent/lib/agentDefault'
+import { newChatAgent, readUsedTerminals, writeUsedTerminals } from '@/features/agent/lib/agentDefault'
 import { readAgentDraftsForWorkspace, writeAgentDraftForSession } from '@/features/agent/lib/agentComposerStore'
 import { agentPastedText, composeAgentMessage, type AgentPastedText } from '@/features/agent/lib/agentComposerInput'
 import {
@@ -487,6 +487,24 @@ export function useWorkspaceAgent({
     })
   }, [])
 
+  const defaultAgent = settings.agents?.defaultAgent ?? 'kition'
+
+  /** Keeps `agent` as the one new conversations start with (Settings › Local agents shows it). */
+  const rememberDefaultAgent = useCallback((agent: AgentId) => {
+    if (agent === defaultAgent) return
+    const next = structuredClone(settings)
+    next.agents = { ...next.agents, defaultAgent: agent }
+    // The switch itself does not wait for this: a failed save only leaves the old default.
+    void (async () => {
+      try {
+        const saved = await saveDesktopSettings(next)
+        onSettingsSaved?.(saved)
+      } catch {
+        // Kept for this window only.
+      }
+    })()
+  }, [defaultAgent, onSettingsSaved, settings])
+
   const handleAgentModelChange = useCallback(async (value: string) => {
     setSelectedAgentModelKey(value)
     const option = agentModelOptions.find((item) => item.key === value)
@@ -600,7 +618,7 @@ export function useWorkspaceAgent({
 
     try {
       // Kition Agent is the runtime's default, so only another agent is named.
-      const agent = options?.agent ?? newChatAgent(readDefaultAgent(), agents)
+      const agent = options?.agent ?? newChatAgent(defaultAgent, agents)
       const session = await createAgentSession(agent === 'kition' ? {} : { agent })
       agentSessionsRevisionRef.current += 1
       setAgentSessions((current) => [session, ...current.filter((item) => item.id !== session.id)])
@@ -623,7 +641,7 @@ export function useWorkspaceAgent({
       onError(requestError?.message || i18next.t('errors.createSession', { ns: 'agent' }))
       return null
     }
-  }, [agents, commitSessionView, onError, onFeedback, rootPath])
+  }, [agents, commitSessionView, defaultAgent, onError, onFeedback, rootPath])
 
   const deleteAgentChat = useCallback(async (sessionId: number) => {
     agentAbortControllers.current[sessionId]?.abort()
@@ -1112,7 +1130,7 @@ export function useWorkspaceAgent({
 
   const switchAgent = useCallback(async (sessionId: number | null, agent: AgentId) => {
     if (sessionId !== null && isAgentLocked(sessionId)) return
-    writeDefaultAgent(agent)
+    rememberDefaultAgent(agent)
     const created = await createNewAgentChat({ focusTab: true, agent })
     if (!created || sessionId === null) return
     // What the user was typing moves to the new conversation.
@@ -1123,7 +1141,7 @@ export function useWorkspaceAgent({
     }
     // An unused conversation would only clutter the history.
     if (!isAgentLocked(sessionId)) await deleteAgentChat(sessionId)
-  }, [agentDrafts, createNewAgentChat, deleteAgentChat, isAgentLocked, storeAgentDraft])
+  }, [agentDrafts, createNewAgentChat, deleteAgentChat, isAgentLocked, rememberDefaultAgent, storeAgentDraft])
 
   return {
     agents,

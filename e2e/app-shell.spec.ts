@@ -318,35 +318,35 @@ test.describe('app shell navigation', () => {
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
     await expect(page.getByTestId('document-editor')).toHaveAttribute('data-preserve-probe', 'alive')
     await expect(page.getByRole('button', { name: 'General' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Account', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Account & credits', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Advanced', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Shortcuts', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'MCP', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Hooks', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toHaveCount(0)
     await expect(page.getByText('Enable notifications', { exact: true })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Account', exact: true }).click()
+    await page.getByRole('button', { name: 'Account & credits', exact: true }).click()
     await expect(page.getByTestId('portal-profile-page')).toBeVisible()
     await page.getByRole('button', { name: 'Advanced', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Network', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Data', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Files & data', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Developer', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Shortcuts', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'MCP', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Hooks', exact: true })).toHaveCount(0)
     await expect(page.locator('.settings-nav-button.is-active')).toHaveCount(1)
-    await page.getByRole('button', { name: 'AI Providers' }).click()
+    await page.getByRole('button', { name: 'Models & providers' }).click()
     await expect(page.getByRole('searchbox', { name: 'Search AI providers' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Email Providers' })).toHaveCount(0)
     await expect(page.getByText('Adjust theme, language, and update strategy in one place')).toHaveCount(0)
-    await page.getByRole('button', { name: 'Close settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(page).toHaveURL(/\/documents$/)
     await expect(page.getByTestId('document-editor')).toBeVisible()
     await expect(page.getByTestId('document-editor')).toHaveAttribute('data-preserve-probe', 'alive')
     await expectAgentLauncher(page)
     await settingsButton.click()
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
-    await page.getByRole('button', { name: 'Close settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0)
   })
 
@@ -423,11 +423,11 @@ test.describe('app shell navigation', () => {
   })
 
   for (const [section, expected] of [
-    ['models', 'AI Providers'],
+    ['models', 'Models & providers'],
     ['general', 'General'],
     ['developer', 'Developer'],
-    ['runtime', 'Data'],
-    ['account', 'Account'],
+    ['files', 'Files & data'],
+    ['account', 'Account & credits'],
     ['shortcuts', 'General'],
     ['mcp', 'General'],
     ['hooks', 'General'],
@@ -437,7 +437,7 @@ test.describe('app shell navigation', () => {
       await page.goto(`/settings?section=${section}`)
       await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
       await expect(page.locator('.settings-nav-button.is-active')).toHaveText(expected)
-      if (section === 'runtime' || section === 'developer') {
+      if (section === 'developer') {
         await expect(page.getByRole('button', { name: 'Advanced', exact: true })).toHaveAttribute('aria-expanded', 'true')
       }
     })
@@ -448,7 +448,7 @@ test.describe('app shell navigation', () => {
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await page.setViewportSize({ width: 420, height: 720 })
 
-    const dialog = page.getByRole('dialog', { name: 'Settings' })
+    const dialog = page.getByTestId('settings-page')
     const dialogBox = await dialog.boundingBox()
     expect(dialogBox).not.toBeNull()
     expect(dialogBox!.x).toBeGreaterThanOrEqual(0)
@@ -456,16 +456,20 @@ test.describe('app shell navigation', () => {
     expect(dialogBox!.x + dialogBox!.width).toBeLessThanOrEqual(420)
     expect(dialogBox!.y + dialogBox!.height).toBeLessThanOrEqual(720)
 
-    await page.getByRole('button', { name: 'Account', exact: true }).click()
+    // Below 1024px the settings pages are in a drawer.
+    const showPages = page.getByRole('button', { name: 'Show settings pages' })
+    await showPages.click()
+    await page.getByRole('button', { name: 'Account & credits', exact: true }).click()
     await expect(page.getByTestId('portal-profile-page')).toBeVisible()
     await expect(page.locator('.settings-nav-button.is-active')).toHaveCount(1)
-    expect(await page.locator('.settings-modal-content').evaluate((element) => (
+    expect(await page.locator('.settings-page-content').evaluate((element) => (
       element.scrollWidth <= element.clientWidth + 1
     ))).toBe(true)
 
+    await showPages.click()
+    await expect(page.getByRole('button', { name: 'Files & data', exact: true })).toBeVisible()
     await page.getByRole('button', { name: 'Advanced', exact: true }).click()
     await expect(page.getByRole('button', { name: 'Network', exact: true })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Data', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Developer', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Shortcuts', exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'MCP', exact: true })).toHaveCount(0)
@@ -475,17 +479,17 @@ test.describe('app shell navigation', () => {
     await page.getByRole('button', { name: 'Developer', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Developer' })).toBeVisible()
     await expect(page.locator('.settings-nav-button.is-active')).toHaveCount(1)
-    expect(await page.locator('.settings-modal-window').evaluate((element) => (
+    expect(await page.getByTestId('settings-page').evaluate((element) => (
       element.scrollWidth <= element.clientWidth + 1
     ))).toBe(true)
   })
 
-  test('copies redacted support diagnostics from About settings', async ({ page }) => {
+  test('copies redacted support diagnostics from Privacy settings', async ({ page }) => {
     await mockSupportDiagnosticsBridge(page)
     await page.goto('/documents')
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    await page.getByRole('button', { name: 'About' }).click()
+    await page.getByRole('button', { name: 'Privacy' }).click()
     await page.getByTestId('copy-support-diagnostics').click()
 
     await expect(page.getByTestId('support-diagnostics-feedback')).toContainText('Redacted diagnostics copied')
@@ -520,7 +524,7 @@ test.describe('app shell navigation', () => {
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible()
-    await page.getByRole('button', { name: 'Close settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Back', exact: true }).click()
     await expect(page.getByRole('dialog', { name: 'Settings' })).toHaveCount(0)
 
     await openAgentPane(page)
@@ -928,7 +932,7 @@ test.describe('app shell navigation', () => {
     await expect(page.getByTestId('portal-profile-credit-summary')).toContainText('87 / 150')
     await expect(page.getByTestId('portal-profile-credit-summary')).toContainText('58%')
     await page.setViewportSize({ width: 420, height: 720 })
-    const accountDialogBox = await page.getByRole('dialog', { name: 'Account info' }).boundingBox()
+    const accountDialogBox = await page.getByTestId('settings-page').boundingBox()
     expect(accountDialogBox).not.toBeNull()
     expect(accountDialogBox!.x).toBeGreaterThanOrEqual(0)
     expect(accountDialogBox!.y).toBeGreaterThanOrEqual(0)
@@ -1102,17 +1106,20 @@ test.describe('app shell navigation', () => {
 
     await page.getByTestId('first-run-configure-models').click()
 
-    await expect(page.getByRole('heading', { name: 'AI Providers' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Models & providers' })).toBeVisible()
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), onboardingKey)).toContain('"status":"completed"')
     await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), onboardingKey)).toContain('"providerChoice":"byo"')
 
-    await page.getByRole('button', { name: 'Display', exact: true }).click()
+    // At this width the settings pages are in a drawer.
+    await page.getByRole('button', { name: 'Show settings pages' }).click()
+    await page.getByRole('button', { name: 'Appearance', exact: true }).click()
     await page.getByRole('button', { name: 'Dark', exact: true }).click()
-    // The Display pane saves each change at once (no Save bar).
-    await expect(page.getByTestId('settings-action-bar-saved')).toBeVisible()
+    // The Appearance page saves each change at once (no Save bar).
+    await expect(page.getByTestId('settings-saved')).toBeVisible()
     await expect(page.locator('html')).toHaveClass(/dark/)
 
-    await page.getByRole('button', { name: 'General', exact: true }).click()
+    await page.getByRole('button', { name: 'Show settings pages' }).click()
+    await page.getByRole('button', { name: 'Help & feedback', exact: true }).click()
     await page.getByTestId('reopen-getting-started').click()
     await expect(page.getByTestId('first-run-activation')).toBeVisible()
     const darkDialogBox = await page.getByTestId('first-run-activation').boundingBox()

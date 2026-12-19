@@ -63,8 +63,6 @@ import { isDesktopRuntime, revealWorkspaceFolder, type WorkspaceDocumentFormat }
 type WorkspaceScreenProps = {
   onOpenSettingsSection?: (section: SettingsSectionKey) => void
   onOpenProfile?: () => void
-  onCloseProfile?: () => void
-  profileOpen?: boolean
   topbarActionsPortal: HTMLElement | null
   topbarLeadingPortal: HTMLElement | null
   desktopPlatform?: boolean
@@ -81,8 +79,6 @@ type WorkspaceScreenProps = {
 export function WorkspaceScreen({
   onOpenSettingsSection,
   onOpenProfile,
-  onCloseProfile,
-  profileOpen = false,
   topbarActionsPortal,
   topbarLeadingPortal,
   desktopPlatform = false,
@@ -394,7 +390,6 @@ export function WorkspaceScreen({
   ) : null
 
   const { openSidebarPath } = useWorkspaceSidebarNavigation({
-    onCloseProfile,
     openDocument,
   })
 
@@ -422,7 +417,6 @@ export function WorkspaceScreen({
     createDocumentInside,
     openDocumentTemplateDialog,
     kitCreations,
-    onCloseProfile,
     onChosen: newDocumentRequest.chosen,
   })
 
@@ -447,7 +441,6 @@ export function WorkspaceScreen({
         tabsPortal={topbarLeadingPortal}
         chrome={chrome}
         tabs={{ workspaceTabs, activeWorkspaceTab, activeWorkspaceTabId, activateWorkspaceTab, closeTab: handleCloseWorkspaceTabById }}
-        onCloseProfile={onCloseProfile}
       />
       <WorkspaceAgentChrome portal={topbarActionsPortal} panel={agentPanel} sessions={agentSessions} activeWorkspaceTab={activeWorkspaceTab} />
       {unsavedClose.dialog}
@@ -489,7 +482,6 @@ export function WorkspaceScreen({
         sidebarFooter={
           onOpenSettingsSection ? (
             <WorkspaceScreenSidebarFooter
-              activeItem={profileOpen ? 'profile' : null}
               onOpenProfile={onOpenProfile}
               onOpenSettings={() => onOpenSettingsSection('general')}
               onOpenVaultLauncher={onOpenVaultLauncher}

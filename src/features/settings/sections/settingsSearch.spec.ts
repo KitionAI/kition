@@ -30,9 +30,9 @@ describe('settings search', () => {
 
   it('shows every section without a query and keeps About separate from the main list', () => {
     const visible = filterSettingsSections('', index, 'Advanced')
-    expect(visible.main.map((section) => section.key)).toEqual(['general', 'account', 'models', 'display'])
+    expect(visible.main.map((section) => section.key)).toEqual(['general', 'display', 'models', 'agents', 'account', 'files', 'updates', 'privacy', 'help'])
     expect(visible.about?.key).toBe('about')
-    expect(visible.advanced.map((section) => section.key)).toEqual(['network', 'extensions', 'runtime', 'developer'])
+    expect(visible.advanced.map((section) => section.key)).toEqual(['network', 'extensions', 'developer'])
   })
 
   it('filters by pane text and reveals every advanced section when the group label matches', () => {
@@ -42,7 +42,7 @@ describe('settings search', () => {
     expect(proxy.advanced.map((section) => section.key)).toEqual(['network'])
 
     const group = filterSettingsSections('qqgroup', index, 'Qqgroup')
-    expect(group.advanced.map((section) => section.key)).toEqual(['network', 'extensions', 'runtime', 'developer'])
+    expect(group.advanced.map((section) => section.key)).toEqual(['network', 'extensions', 'developer'])
     expect(group.main).toEqual([])
   })
 })

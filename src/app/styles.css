@@ -621,13 +621,6 @@
     @apply ml-1 px-2 py-0.5 text-[11px];
   }
 
-  .portal-profile-modal-stage {
-    @apply fixed inset-0 z-[100] grid place-items-center p-4;
-    background: hsl(0 0% 0% / 0.32);
-    backdrop-filter: blur(2px);
-    animation: overlay-backdrop-in 120ms cubic-bezier(0.2, 0, 0, 1);
-  }
-
   .console-credits-banner {
     @apply fixed bottom-6 right-6 z-[200] flex max-w-[420px] items-start gap-3 rounded-xl border bg-card px-4 py-3 shadow-lg;
     border-color: hsl(var(--destructive) / 0.45);
@@ -662,17 +655,6 @@
 
   .console-credits-banner__close {
     @apply grid size-7 place-items-center rounded-md text-muted-foreground transition-[background-color,color,transform] duration-fast ease-standard hover:bg-muted hover:text-foreground active:scale-95;
-  }
-
-  .portal-profile-modal-window {
-    @apply relative max-h-[calc(100vh-32px)] w-full max-w-[640px] overflow-y-auto rounded-xl border bg-card;
-    border-color: hsl(var(--border));
-    box-shadow: 0 34px 80px -34px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(0 0 0 / 0.04);
-    animation: overlay-panel-in 180ms cubic-bezier(0.2, 0, 0, 1);
-  }
-
-  .portal-profile-modal-close {
-    @apply absolute right-3 top-3 z-10 grid size-8 place-items-center rounded-md text-muted-foreground transition-[background-color,color,transform] duration-fast ease-standard hover:bg-muted hover:text-foreground active:scale-95;
   }
 
   .kition-account-panel {
@@ -3470,28 +3452,198 @@
     animation: overlay-panel-in 180ms cubic-bezier(0.2, 0, 0, 1);
   }
 
+  /* Settings: a page over the whole window (DesktopSettingsPage); docs/product-ui-style.md, Settings. */
+  .settings-page {
+    @apply fixed inset-0 z-[100] flex flex-col bg-background text-foreground outline-none;
+  }
+
+  .settings-page-topbar {
+    @apply flex h-12 shrink-0 items-center gap-2 border-b px-3;
+    background: hsl(var(--surface-soft));
+  }
+
+  .app-shell[data-desktop-platform='darwin'] .settings-page-topbar {
+    padding-left: 78px;
+    -webkit-app-region: drag;
+  }
+
+  .app-shell[data-desktop-platform='darwin'] .settings-page-topbar button {
+    -webkit-app-region: no-drag;
+  }
+
+  .settings-sidebar-header {
+    @apply mb-3 space-y-3 px-1;
+  }
+
+  .settings-sidebar-title {
+    @apply block text-[15px] font-semibold text-foreground;
+  }
+
+  .settings-nav-toggle {
+    display: none;
+  }
+
+  .settings-shell {
+    @apply relative grid min-h-0 flex-1;
+    grid-template-columns: 256px minmax(0, 1fr);
+  }
+
   .settings-sidebar-panel {
-    @apply rounded-xl border bg-card backdrop-blur;
-    box-shadow: var(--shadow-soft);
+    @apply min-h-0 overflow-auto border-r px-3 py-4;
+    background: hsl(var(--surface-soft));
+  }
+
+  .settings-sidebar-search {
+    @apply flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2 text-sm focus-within:border-ring;
+  }
+
+  .settings-sidebar-search svg {
+    @apply shrink-0 text-muted-foreground;
+  }
+
+  .settings-sidebar-search input {
+    @apply min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground;
+  }
+
+  .settings-nav-list {
+    @apply space-y-0.5;
+  }
+
+  .settings-nav-group-label {
+    @apply px-3 pb-1 pt-4 text-[11px] font-semibold uppercase text-muted-foreground;
   }
 
   .settings-nav-button {
-    @apply flex w-full flex-col items-start gap-1 rounded-xl border border-transparent bg-transparent px-4 py-4 text-left transition-colors hover:border-ring/20 hover:bg-muted/70;
+    @apply relative flex h-8 w-full items-center gap-3 rounded-md border-0 bg-transparent px-3 text-left text-sm font-medium text-foreground transition-colors hover:bg-muted/60;
+  }
+
+  .settings-nav-button svg {
+    @apply shrink-0 text-muted-foreground;
   }
 
   .settings-nav-button strong {
-    @apply text-sm font-semibold text-foreground;
-  }
-
-  .settings-nav-button span {
-    @apply text-xs leading-5 text-muted-foreground;
+    @apply min-w-0 truncate text-sm font-medium text-foreground;
   }
 
   .settings-nav-button.is-active {
-    @apply border-ring/20 bg-accent shadow-sm;
+    @apply bg-accent;
   }
 
-  /* Settings > AI Providers > Agents: each agent's check and sign-in command. */
+  .settings-nav-button.is-active strong,
+  .settings-nav-button.is-active svg {
+    color: hsl(var(--accent-foreground));
+  }
+
+  .settings-nav-button.is-active::before {
+    content: '';
+    @apply absolute bottom-1.5 left-1 top-1.5 w-[2px] rounded-full;
+    background: hsl(var(--primary));
+  }
+
+  .settings-nav-advanced {
+    @apply mt-4 space-y-0.5;
+  }
+
+  .settings-nav-advanced + .settings-nav-button {
+    @apply mt-4;
+  }
+
+  .settings-nav-disclosure {
+    @apply pr-2;
+  }
+
+  .settings-nav-chevron {
+    @apply ml-auto transition-transform;
+  }
+
+  .settings-nav-children {
+    @apply ml-5 space-y-0.5 border-l pl-2;
+    border-color: hsl(var(--border));
+  }
+
+  .settings-nav-button.is-child {
+    @apply gap-2 px-2;
+  }
+
+  .settings-nav-button.is-child strong {
+    @apply text-[13px];
+  }
+
+  .settings-nav-backdrop {
+    display: none;
+  }
+
+  .settings-page-content {
+    @apply min-h-0 overflow-auto;
+  }
+
+  /* Content column at most 720px. */
+  .settings-page-column {
+    @apply mx-auto w-full max-w-[720px] px-8 pb-16 pt-8;
+  }
+
+  .settings-leave-prompt {
+    @apply mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm;
+    background: hsl(var(--warning-background));
+    border-color: hsl(var(--warning-border));
+    color: hsl(var(--warning-foreground));
+  }
+
+  .settings-leave-prompt p {
+    @apply mt-0.5;
+  }
+
+  .settings-leave-actions {
+    @apply flex items-center gap-2;
+  }
+
+  /* "Takes effect after restart [Restart now]" at the top of a page. */
+  .settings-restart-bar {
+    @apply mb-6 flex items-center gap-3 rounded-xl border px-4 py-3 text-sm;
+    background: hsl(var(--warning-background));
+    border-color: hsl(var(--warning-border));
+    color: hsl(var(--warning-foreground));
+  }
+
+  .settings-restart-bar span {
+    @apply flex-1;
+  }
+
+  .settings-page-note {
+    @apply mb-6 rounded-lg border px-3 py-2 text-sm;
+    background: hsl(var(--success-background));
+    border-color: hsl(var(--success-border));
+    color: hsl(var(--success-foreground));
+  }
+
+  .settings-page-note.is-error {
+    background: hsl(var(--destructive-background));
+    border-color: hsl(var(--destructive-border));
+    color: hsl(var(--destructive));
+  }
+
+  .settings-page-actions {
+    @apply -mt-4 flex justify-end;
+  }
+
+  /* A dialog of a settings page (the sample data, Disconnect) over the page. */
+  .settings-dialog-stage {
+    @apply fixed inset-0 z-[110] grid place-items-center p-8;
+    background: hsl(var(--shadow-color) / 0.32);
+    animation: overlay-backdrop-in 120ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .settings-dialog-window {
+    @apply relative max-h-full w-[min(880px,100%)] overflow-auto rounded-xl border bg-card;
+    box-shadow: var(--shadow-floating);
+    animation: overlay-panel-in 180ms cubic-bezier(0.2, 0, 0, 1);
+  }
+
+  .settings-dialog-close {
+    @apply absolute right-3 top-3 z-10 grid size-7 place-items-center rounded-md text-muted-foreground transition-[background-color,color,transform] duration-fast ease-standard hover:bg-muted hover:text-foreground active:scale-95;
+  }
+
+  /* Settings › Local agents: each agent's check and sign-in command. */
   .settings-agent-actions {
     @apply flex flex-wrap items-center justify-end gap-2;
   }
@@ -3508,162 +3660,56 @@
     @apply text-destructive;
   }
 
-  .settings-provider-layout {
-    @apply grid gap-5 xl:grid-cols-[320px_minmax(0,720px)];
-    align-items: start;
-    justify-content: start;
-  }
-
-  .settings-provider-rail {
-    @apply rounded-xl border bg-card backdrop-blur;
-    box-shadow: var(--shadow-soft);
-  }
-
-  .settings-provider-editor {
-    @apply rounded-xl border bg-card backdrop-blur;
-    box-shadow: var(--shadow-soft);
-  }
-
   .settings-feedback {
-    @apply rounded-xl border border-ring/20 bg-accent/50 px-4 py-3 text-sm font-medium text-foreground;
-    width: 100%;
+    @apply mx-4 my-3 rounded-lg border border-ring/20 bg-accent/50 px-3 py-2 text-sm font-medium text-foreground;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     word-break: break-word;
   }
 
+  /* One control column: every select and text field in a row has the same width. */
   .settings-input,
-  .settings-select select {
-    @apply h-14 rounded-md border border-input bg-background px-4 text-base shadow-none;
+  .settings-select {
+    width: 240px;
+    min-width: 0;
   }
 
-  .settings-toggle-group {
-    @apply flex flex-wrap gap-2;
+  .settings-input--number {
+    width: 120px;
   }
 
-  /* The one switch: a neutral track when off, Kition purple when on, no text
-     inside (the button carries the accessible label). */
-  .el-switch {
-    @apply relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors duration-200;
-    background: hsl(var(--hairline-strong));
+  .settings-slider {
+    width: 220px;
   }
 
-  .el-switch::after {
-    content: '';
-    @apply pointer-events-none absolute left-0.5 top-0.5 size-4 rounded-full shadow-sm transition-transform duration-200;
-    background: hsl(var(--primary-foreground));
+  .settings-segmented {
+    @apply flex flex-col items-end gap-2;
   }
 
-  .el-switch.is-checked {
-    background: hsl(var(--primary));
+  .settings-secret {
+    @apply flex flex-col items-end gap-2;
   }
 
-  .el-switch.is-checked::after {
-    transform: translateX(1rem);
+  .settings-secret-actions {
+    @apply flex items-center gap-2;
   }
 
-  .el-switch:has(.settings-switch-button:disabled) {
-    @apply opacity-50;
+  .settings-secret-saved {
+    @apply inline-flex items-center gap-1 text-[12px] font-medium text-success-foreground;
   }
 
-  .settings-switch-button {
-    @apply absolute inset-0 z-10 rounded-full bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed;
+  .settings-fieldset {
+    @apply m-0 min-w-0 border-0 p-0 transition-opacity;
   }
 
-  .settings-modal-window {
-    @apply relative grid overflow-hidden rounded-xl border bg-card;
-    height: min(760px, calc(100vh - 4rem));
-    width: min(1120px, calc(100vw - 4rem));
-    box-shadow: 0 18px 48px -24px rgb(0 0 0 / 0.18), 0 0 0 1px rgb(0 0 0 / 0.04);
-    animation: overlay-panel-in 180ms cubic-bezier(0.2, 0, 0, 1);
-  }
-
-  .dark .settings-modal-window {
-    /* On dark backgrounds drop shadows disappear; an inset top highlight is
-       what reads as "lifted off the surface" instead. */
-    box-shadow:
-      inset 0 1px 0 hsl(0 0% 100% / 0.06),
-      0 26px 72px hsl(var(--shadow-color) / 0.5);
-  }
-
-  .settings-modal-close {
-    @apply absolute right-3 top-3 z-10 grid size-7 place-items-center rounded-md text-muted-foreground transition-[background-color,color,transform] duration-fast ease-standard hover:bg-muted hover:text-foreground active:scale-95;
-  }
-
-  .settings-modal-window .settings-shell {
-    @apply grid min-h-0 gap-0;
-    grid-template-columns: 256px minmax(0, 1fr);
-  }
-
-  .settings-modal-window .settings-sidebar-panel {
-    @apply min-h-0 overflow-auto border-r bg-surface-soft px-4 py-5;
-  }
-
-  .settings-nav-list {
-    @apply space-y-1;
-  }
-
-  .settings-modal-window .settings-nav-button {
-    @apply relative flex h-9 w-full flex-row items-center gap-3 rounded-md border-0 bg-transparent px-3 py-0 text-left text-sm font-medium text-foreground shadow-none transition-colors hover:bg-muted/60 disabled:cursor-default disabled:opacity-100;
-  }
-
-  .settings-modal-window .settings-nav-button svg {
-    @apply shrink-0 text-muted-foreground;
-  }
-
-  .settings-modal-window .settings-nav-button strong {
-    @apply text-sm font-medium text-foreground;
-  }
-
-  .settings-modal-window .settings-nav-button.is-active {
-    @apply bg-accent;
-  }
-
-  .settings-modal-window .settings-nav-button.is-active::before {
-    content: '';
-    @apply absolute left-1 top-1.5 bottom-1.5 w-[2px] rounded-full;
-    background: #5645d4;
-  }
-
-  .settings-nav-advanced {
-    @apply space-y-1;
-  }
-
-  .settings-modal-window .settings-nav-disclosure {
-    @apply pr-2;
-  }
-
-  .settings-modal-window .settings-nav-chevron {
-    @apply ml-auto transition-transform;
-  }
-
-  .settings-nav-children {
-    @apply ml-5 space-y-1 border-l pl-2;
-    border-color: hsl(var(--border));
-  }
-
-  .settings-modal-window .settings-nav-button.is-child {
-    @apply h-8 gap-2 px-2 text-xs;
-  }
-
-  .settings-modal-window .settings-nav-button.is-child strong {
-    @apply text-xs;
-  }
-
-  .settings-modal-content {
-    @apply min-h-0 overflow-auto bg-card pb-0 pl-5 pr-12 pt-6 md:pl-7 md:pr-14;
+  .settings-fieldset.is-off {
+    opacity: 0.5;
   }
 
   .settings-account-pane .kition-account-panel {
     @apply p-0;
   }
 
-  /* In Settings the pane header names the pane; the account's state heading sits under it. */
-  .settings-account-pane .kition-account-panel__header {
-    @apply mb-5 block pr-0;
-  }
-
-  .settings-account-pane .kition-account-panel__icon,
   .settings-account-pane .kition-account-panel__eyebrow {
     display: none;
   }
@@ -3672,67 +3718,14 @@
     @apply mt-0 text-base font-semibold leading-snug;
   }
 
-  .settings-account-pane .kition-account-panel__description {
-    @apply mt-1 leading-normal;
-  }
-
-  .settings-account-pane .kition-account-panel__content,
-  .settings-account-pane .kition-account-benefits {
-    @apply mt-0 border-t-0 pt-0;
-  }
-
-  .settings-modal-window .settings-provider-editor,
-  .settings-modal-window .settings-provider-rail {
-    @apply rounded-none border-0 bg-transparent shadow-none;
-    box-shadow: none;
-  }
-
-  .settings-modal-window .settings-provider-editor > .p-8,
-  .settings-modal-window .settings-provider-editor > [class*='p-8'],
-  .settings-modal-window .settings-provider-editor .p-8 {
-    padding: 0;
-  }
-
-  .settings-modal-window .settings-provider-editor > div,
-  .settings-modal-window .settings-provider-editor .space-y-4 {
-    @apply space-y-0;
-  }
-
-  .settings-modal-window .settings-toggle-group {
-    @apply flex-nowrap rounded-lg bg-transparent p-0;
-  }
-
-  .settings-modal-window .settings-toggle-group button {
-    @apply h-10 rounded-lg px-4 text-sm font-semibold;
-  }
-
-  .settings-modal-window .settings-input,
-  .settings-modal-window .settings-select,
-  .settings-modal-window .settings-select select {
-    @apply h-10 rounded-lg text-sm;
-  }
-
-  /* One control column: every select and text field in a settings row has the same
-     width; a narrower max-width (a port, a percentage) still applies. */
-  .settings-modal-window .settings-select,
-  .settings-modal-window .settings-input {
-    width: 240px;
-    min-width: 0;
-  }
-
-  .settings-modal-window .settings-feedback {
-    @apply my-3 rounded-lg px-3 py-2 text-sm;
-  }
-
-  .settings-modal-window .settings-provider-layout {
+  .settings-provider-layout {
     @apply grid gap-4;
-    grid-template-columns: 300px minmax(0, 640px);
+    grid-template-columns: 200px minmax(0, 1fr);
     align-items: start;
-    justify-content: start;
   }
 
-  .settings-modal-window .settings-provider-rail {
-    @apply border-r pr-4;
+  .settings-provider-rail {
+    @apply border-r pr-3;
   }
 }
 
@@ -3771,7 +3764,11 @@
 
 @layer components {
   .settings-pane-header {
-    @apply mb-6 border-b border-border/40 pb-5;
+    @apply mb-6;
+  }
+
+  .settings-pane-heading {
+    @apply flex items-center gap-3;
   }
 
   .settings-pane-header h2 {
@@ -3782,33 +3779,44 @@
     @apply mt-1 text-sm text-muted-foreground;
   }
 
+  .settings-saved {
+    @apply inline-flex items-center gap-1 rounded-md bg-success-background px-2 py-0.5 text-[12px] font-medium text-success-foreground;
+  }
+
   .settings-pane-loading,
   .settings-pane-empty {
-    @apply px-1 py-6 text-sm text-muted-foreground;
+    @apply px-4 py-4 text-sm text-muted-foreground;
   }
 
   .settings-section {
     @apply mb-8;
   }
 
+  /* The group's title sits outside its card. */
   .settings-section-head {
-    @apply mb-3;
+    @apply mb-2 px-1;
   }
 
-  .settings-section-head strong {
-    @apply text-[13px] font-semibold uppercase text-muted-foreground;
+  .settings-section-head h3 {
+    @apply text-[13px] font-semibold text-muted-foreground;
   }
 
   .settings-section-head p {
-    @apply mt-1 text-sm text-muted-foreground;
+    @apply mt-0.5 text-[13px] text-muted-foreground;
   }
 
+  /* One card per group: 12px radius, a hairline between rows, no shadow. */
   .settings-section-rows {
-    @apply divide-y divide-border/40;
+    @apply divide-y divide-border/70 rounded-xl border bg-card;
+  }
+
+  /* A group whose content draws its own cards (the providers' list and editor). */
+  .settings-section--plain > .settings-section-rows {
+    @apply divide-y-0 rounded-none border-0 bg-transparent;
   }
 
   .settings-row {
-    @apply grid items-center gap-6 py-3;
+    @apply grid items-center gap-x-6 gap-y-1 px-4 py-3;
     grid-template-columns: minmax(0, 1fr) auto;
   }
 
@@ -3820,52 +3828,28 @@
     @apply mt-0.5 text-[13px] text-muted-foreground;
   }
 
+  .settings-row-copy .settings-row-note,
+  .settings-row-copy .settings-row-reason {
+    @apply text-xs;
+  }
+
+  .settings-row.is-disabled .settings-row-copy strong {
+    @apply text-muted-foreground;
+  }
+
   .settings-row-control {
     @apply flex items-center gap-2 justify-self-end;
   }
 
-  .settings-sidebar-header {
-    @apply mb-3 space-y-3 px-1;
-  }
-
-  .settings-sidebar-title {
-    @apply block text-[11px] font-semibold uppercase text-muted-foreground;
-  }
-
-  .settings-sidebar-search {
-    @apply flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2 text-sm focus-within:border-ring;
-  }
-
-  .settings-sidebar-search svg {
+  .settings-row-reset {
     @apply text-muted-foreground;
   }
 
-  .settings-sidebar-search input {
-    @apply flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground;
-  }
-
-  .settings-action-bar {
-    @apply sticky bottom-0 left-0 right-0 z-20 -mx-8 mt-6 flex items-center justify-between gap-3 border-t bg-card px-8 py-3;
-    isolation: isolate;
-    background-color: hsl(var(--card));
-    box-shadow: 0 -8px 16px -16px rgb(0 0 0 / 0.18);
-  }
-
-  .settings-action-bar-left {
-    @apply flex items-center gap-3;
-  }
-
-  .settings-action-bar-status {
-    @apply text-[13px] text-muted-foreground;
-  }
-
-  .settings-action-bar-saved {
-    @apply inline-flex items-center gap-1 rounded-md bg-success-background px-2 py-0.5 text-[12px] font-medium text-success-foreground;
-    transition: opacity 200ms ease-out;
-  }
-
-  .settings-action-bar-right {
-    @apply flex items-center gap-2;
+  /* A failed save: the row says why, and its value is back to what is stored. */
+  .settings-row-error {
+    grid-column: 1 / -1;
+    @apply text-[13px];
+    color: hsl(var(--destructive));
   }
 
   .settings-provider-row {
@@ -3879,7 +3863,7 @@
   .settings-provider-row.is-active::before {
     content: '';
     @apply absolute left-1 top-1.5 bottom-1.5 w-[2px] rounded-full;
-    background: #5645d4;
+    background: hsl(var(--primary));
   }
 
   .settings-provider-dot {
@@ -3887,7 +3871,7 @@
   }
 
   .settings-provider-dot.is-on {
-    background: #22c55e;
+    background: hsl(var(--success-foreground));
   }
 
   .settings-provider-name strong {
@@ -3903,7 +3887,7 @@
   }
 
   .settings-provider-search {
-    @apply mb-2 flex h-9 items-center gap-2 rounded-md border border-border bg-background px-2 text-sm focus-within:border-ring;
+    @apply mb-2 flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2 text-sm focus-within:border-ring;
   }
 
   .settings-provider-search svg {
@@ -3914,12 +3898,16 @@
     @apply min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground;
   }
 
+  .settings-provider-editor {
+    @apply min-w-0;
+  }
+
   .settings-provider-editor-head {
-    @apply mb-4;
+    @apply mb-4 flex items-start justify-between gap-3;
   }
 
   .settings-provider-editor-head h3 {
-    @apply text-[20px] font-semibold text-foreground;
+    @apply text-[17px] font-semibold text-foreground;
   }
 
   .settings-provider-editor-head p {
@@ -4045,12 +4033,11 @@
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-/* With Settings open, notices sit just above its action bar, clear of the pane's title and of
-   Save; the window is min(760px, 100vh - 4rem) tall, centred. Tessera's Toaster sets its top
-   offset inline, hence the override. */
-body:has(.settings-modal-window) .kui-toasts {
+/* With Settings open, notices sit at the window's bottom, clear of the page's title and of Back.
+   Tessera's Toaster sets its top offset inline, hence the override. */
+body:has(.settings-page) .kui-toasts {
   top: auto !important;
-  bottom: calc((100vh - min(760px, 100vh - 4rem)) / 2 + 76px);
+  bottom: 24px;
 }
 
 /* The command palette's backdrop: a dim scrim without blur, like Tessera's dialogs. */
@@ -4102,66 +4089,60 @@ body:has(.settings-modal-window) .kui-toasts {
   }
 }
 
+/* Below 1024px the settings navigation is a drawer (docs/product-ui-style.md, Responsive). */
+@media (max-width: 1023px) {
+  .settings-nav-toggle {
+    display: inline-flex;
+  }
+
+  .settings-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-sidebar-panel {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    z-index: 2;
+    width: min(280px, 85vw);
+    transform: translateX(-100%);
+    visibility: hidden;
+    transition: transform 160ms cubic-bezier(0.2, 0, 0, 1), visibility 160ms;
+    box-shadow: var(--shadow-floating);
+  }
+
+  .settings-shell.is-nav-open .settings-sidebar-panel {
+    transform: none;
+    visibility: visible;
+  }
+
+  .settings-nav-backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: hsl(var(--shadow-color) / 0.2);
+  }
+
+  .settings-page-column {
+    padding: 24px 20px 48px;
+  }
+
+  .settings-provider-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .settings-provider-rail {
+    border-right: 0;
+    border-bottom: 1px solid hsl(var(--border));
+    padding-right: 0;
+    padding-bottom: 12px;
+  }
+}
+
 @media (max-width: 600px) {
-  .settings-modal-window {
-    width: calc(100vw - 16px);
-    height: calc(100dvh - 16px);
-  }
-
-  .settings-modal-window .settings-shell {
-    grid-template-columns: 144px minmax(0, 1fr);
-  }
-
-  .settings-modal-window .settings-sidebar-panel {
-    padding: 12px 8px;
-  }
-
-  .settings-sidebar-header {
-    margin-bottom: 8px;
-    padding-inline: 0;
-  }
-
-  .settings-sidebar-search {
-    gap: 4px;
-    padding-inline: 6px;
-  }
-
-  .settings-sidebar-search input {
-    min-width: 0;
-    font-size: 12px;
-  }
-
-  .settings-modal-window .settings-nav-button {
-    gap: 8px;
-    padding-inline: 8px;
-  }
-
-  .settings-modal-window .settings-nav-button strong {
-    min-width: 0;
-    overflow: hidden;
-    font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .settings-nav-children {
-    margin-left: 12px;
-    padding-left: 4px;
-  }
-
-  .settings-modal-window .settings-nav-button.is-child {
-    gap: 6px;
-    padding-inline: 6px;
-  }
-
-  .settings-modal-content {
-    padding: 16px 12px 0;
-  }
-
-  .settings-pane-header {
-    margin-bottom: 16px;
-    padding-right: 28px;
-    padding-bottom: 14px;
+  .settings-page-column {
+    padding: 16px 12px 40px;
   }
 
   .settings-pane-header h2 {
@@ -4185,49 +4166,17 @@ body:has(.settings-modal-window) .kui-toasts {
     justify-content: flex-start;
   }
 
-  .settings-modal-window .settings-toggle-group {
-    flex-wrap: wrap;
-  }
-
-  .settings-modal-window .settings-input,
-  .settings-modal-window .settings-select,
-  .settings-modal-window .settings-select select {
+  .settings-input,
+  .settings-select,
+  .settings-slider {
     width: 100%;
-    min-width: 0;
     max-width: none;
   }
 
-  .settings-action-bar {
-    margin-inline: -12px;
-    flex-wrap: wrap;
-    padding-inline: 12px;
-  }
-
-  .settings-action-bar-left,
-  .settings-action-bar-right {
-    min-width: 0;
-    flex-wrap: wrap;
-  }
-
-  .settings-modal-window .settings-provider-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .settings-modal-window .settings-provider-rail {
-    border-right: 0;
-    border-bottom: 1px solid hsl(var(--border));
-    padding-right: 0;
-    padding-bottom: 12px;
-  }
-
-  .settings-account-pane .kition-account-panel__header {
-    gap: 10px;
-    padding-right: 28px;
-  }
-
-  .settings-account-pane .kition-account-panel__icon {
-    width: 40px;
-    height: 40px;
+  .settings-segmented,
+  .settings-secret {
+    align-items: stretch;
+    width: 100%;
   }
 
   .settings-account-pane .kition-account-identity {

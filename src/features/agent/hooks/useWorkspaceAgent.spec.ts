@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   isDesktopRuntime: vi.fn(),
   listWorkspaceDocuments: vi.fn(),
   notifyFromAgentEvent: vi.fn(),
+  saveDesktopSettings: vi.fn(),
 }))
 
 vi.mock('@/api/agent', () => ({
@@ -37,6 +38,11 @@ vi.mock('@/services/portalAccount', () => ({
 vi.mock('@/services/desktop', () => ({
   isDesktopRuntime: mocks.isDesktopRuntime,
   listWorkspaceDocuments: mocks.listWorkspaceDocuments,
+}))
+
+vi.mock('@/services/desktopSettings', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/desktopSettings')>()),
+  saveDesktopSettings: mocks.saveDesktopSettings,
 }))
 
 vi.mock('@/services/desktopNotifications', () => ({
@@ -1229,7 +1235,7 @@ describe('useWorkspaceAgent with external agents', () => {
     expect(mocks.createAgentSession).toHaveBeenCalledWith({ agent: 'grok' })
     expect(mocks.deleteAgentSession).toHaveBeenCalledWith(50)
     expect(state.latest.agentDrafts[51]).toBe('half a thought')
-    expect(window.localStorage.getItem('kition.agent.default')).toBe('grok')
+    expect(mocks.saveDesktopSettings).toHaveBeenLastCalledWith(expect.objectContaining({ agents: { defaultAgent: 'grok' } }))
     await unmount()
   })
 

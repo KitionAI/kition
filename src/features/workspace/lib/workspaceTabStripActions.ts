@@ -16,7 +16,6 @@ export type WorkspaceTabStripActionsInput = {
   activeTabId: string
   closeTab: (tabId: string) => void
   activateTab: (tab: WorkspaceTab) => Promise<void> | void
-  onCloseProfile?: () => void
   sidebarCollapsed: boolean
   onToggleSidebar: () => void
 }
@@ -36,10 +35,7 @@ export function buildWorkspaceTabStripProps(input: WorkspaceTabStripActionsInput
   return {
     tabs,
     activeTabId: input.activeTabId,
-    onActivate: (tab) => {
-      input.onCloseProfile?.()
-      return input.activateTab(tab)
-    },
+    onActivate: (tab) => input.activateTab(tab),
     onClose: closeTab,
     onCloseOthers: (tabId) => closeAll(selectItemsToClose(tabs, tabId, 'others')),
     onCloseAll: () => closeAll(tabs),

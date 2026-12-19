@@ -212,13 +212,19 @@ The widget is the Note kit's (kition-note `web/`), drawn in its editor in
 
 ### Settings
 
-- Settings uses one consistent layout:
-  sidebar navigation, pane title, section blocks, row title/description,
-  right-aligned control.
-- Rows should share stable padding, divider, and feedback placement.
-- Use one pattern for loading, saved, validation, and error feedback across all
-  settings panes.
-- Settings cards should use `12px` radius and restrained border/shadow.
+- Settings is a page over the whole window (`src/features/settings/DesktopSettingsPage.tsx`):
+  Back and Esc return to the view it opened from; the navigation is on the left (a drawer below
+  1024px) and the content column is at most `720px` wide.
+- Every page is built from the components in `src/features/settings/ui/`: `SettingsPage`,
+  `SettingsGroup` (title outside the card, hairline between rows, `12px` radius) and
+  `SettingsRow` with its variants (`SwitchRow`, `SelectRow`, `SegmentedRow`, `NumberRow`,
+  `TextRow`, `SecretRow`, `NavigationRow`). Each setting has one row in all of Settings, named
+  by its `settingKey` in `sections/sectionRegistry.ts`; every other place links there.
+- One save model: a change applies and is saved at once (a field on blur or Enter); a failed save
+  shows its error on the row and the value rolls back, never as a toast. Only secrets (API keys,
+  the proxy password) wait for their own Save, with an inline "Saved"; leaving a page with one
+  typed and not saved asks Discard or Stay. A setting that needs a restart shows the restart bar
+  at the top of its page. There is no Save/Cancel bar.
 
 ### Agent And Scenario Drawers
 
@@ -261,7 +267,7 @@ The widget is the Note kit's (kition-note `web/`), drawn in its editor in
 - Popovers share the same radius, border, and shadow style.
 - Markdown table structural editing is discoverable without relying only on
   hidden hover controls.
-- Settings panes use one row and feedback pattern.
+- Settings pages use one row component and one save model.
 - Narrow viewport behavior is defined rather than accidental, and the
   workspace remains usable at 1024px.
 - Product components consume CSS variables (or matching Tailwind utilities)

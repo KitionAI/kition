@@ -61,7 +61,7 @@ afterEach(() => {
   container.remove()
 })
 
-async function renderSettings(initialSection: 'general' | 'account' | 'about' = 'general') {
+async function renderSettings(initialSection: 'general' | 'account' | 'updates' | 'about' = 'general') {
   await act(async () => {
     root = createRoot(container)
     root.render(createElement(DesktopSettingsPage, { initialSection }))
@@ -92,7 +92,7 @@ describe('DesktopSettingsPage information architecture', () => {
 
     clickButton('Advanced')
     expect(container.textContent).toContain('Network')
-    expect(container.textContent).toContain('Data')
+    expect(container.textContent).toContain('Files & data')
     expect(container.textContent).toContain('Developer')
     expect(container.textContent).not.toContain('Shortcuts')
     expect(container.textContent).not.toContain('MCP')
@@ -128,14 +128,14 @@ describe('DesktopSettingsPage information architecture', () => {
   })
 
   it('uses switches for the update toggles in About, like every other settings toggle', async () => {
-    await renderSettings('about')
+    await renderSettings('updates')
     expect(container.querySelectorAll('input[type="checkbox"]')).toHaveLength(0)
     expect(container.querySelectorAll('[role="switch"]').length).toBeGreaterThanOrEqual(2)
   })
 
   it('titles the Account pane with its navigation name, like every other pane', async () => {
     await renderSettings('account')
-    expect(container.querySelector('.settings-account-pane .settings-pane-header h2')?.textContent).toBe('Account')
+    expect(container.querySelector('.settings-account-pane .settings-pane-header h2')?.textContent).toBe('Account & credits')
   })
 
   it('shows a safe update message instead of a raw network error', async () => {
@@ -146,7 +146,7 @@ describe('DesktopSettingsPage information architecture', () => {
       phaseAtError: 'checking',
     })
 
-    await renderSettings('about')
+    await renderSettings('updates')
 
     expect(container.textContent).toContain('Network unavailable')
     expect(container.textContent).not.toContain('ERR_CONNECTION_CLOSED')
@@ -161,7 +161,7 @@ describe('DesktopSettingsPage information architecture', () => {
       bytesPerSecond: 2 * 1024 * 1024,
     })
 
-    await renderSettings('about')
+    await renderSettings('updates')
 
     const progress = container.querySelector('[role="progressbar"]')
     expect(progress?.getAttribute('aria-valuenow')).toBe('42')

@@ -13,7 +13,7 @@ export { isTerminalAgent, sessionAgentId, useWorkspaceAgent } from './hooks/useW
 export { AgentPicker } from './components/AgentPicker'
 export { emptyAgentSessionView } from './lib/agentSessionView'
 export { agentCreditsOf } from './lib/agentCredits'
-export { readDefaultAgent, writeDefaultAgent } from './lib/agentDefault'
+export { setAgentKitEditMode, useAgentKitEditMode } from './lib/agentKitEditMode'
 
 /** An agent's own command line (Claude Code, Codex), loaded with xterm.js only when a session shows it. */
 export const AgentTerminalPanel = lazy(() =>

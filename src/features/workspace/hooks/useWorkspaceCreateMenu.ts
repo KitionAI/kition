@@ -20,7 +20,6 @@ type UseWorkspaceCreateMenuOptions = {
   openDocumentTemplateDialog: (folder?: string) => void
   /** Kit items (Image, Video project), each making a file in a folder. */
   kitCreations: readonly KitCreationSource[]
-  onCloseProfile?: () => void
   /** The person chose an item of the menu (a kit's File ▸ New waits for it). */
   onChosen?: () => void
 }
@@ -38,7 +37,6 @@ export function useWorkspaceCreateMenu({
   createDocumentInside,
   openDocumentTemplateDialog,
   kitCreations,
-  onCloseProfile,
   onChosen,
 }: UseWorkspaceCreateMenuOptions) {
   return useMemo(() => ({
@@ -68,7 +66,6 @@ export function useWorkspaceCreateMenu({
       extension: kit.extension,
       onCreate: () => {
         onChosen?.()
-        onCloseProfile?.()
         closeCreateMenu()
         void kit.create(createMenuFolder)
       },
@@ -81,7 +78,6 @@ export function useWorkspaceCreateMenu({
     createMenuFolder,
     expandPrivateSection,
     onChosen,
-    onCloseProfile,
     openCreateFormatMenu,
     openDocumentTemplateDialog,
   ])

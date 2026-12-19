@@ -3,23 +3,29 @@
     "general": {
       "label": "Geral"
     },
-    "account": {
-      "label": "Conta"
+    "display": {
+      "label": "Aparência"
     },
     "models": {
-      "label": "Modelos de IA"
+      "label": "Modelos e provedores"
     },
-    "display": {
-      "label": "Exibição"
+    "agents": {
+      "label": "Agentes locais"
+    },
+    "account": {
+      "label": "Conta e créditos"
+    },
+    "files": {
+      "label": "Arquivos e dados"
+    },
+    "updates": {
+      "label": "Atualizações"
+    },
+    "privacy": {
+      "label": "Privacidade"
     },
     "advanced": {
       "label": "Avançado"
-    },
-    "developer": {
-      "label": "Desenvolvedor"
-    },
-    "runtime": {
-      "label": "Dados"
     },
     "network": {
       "label": "Rede",
@@ -27,6 +33,12 @@
     },
     "extensions": {
       "label": "Extensões"
+    },
+    "developer": {
+      "label": "Desenvolvedor"
+    },
+    "help": {
+      "label": "Ajuda e feedback"
     },
     "about": {
       "label": "Sobre"
@@ -64,9 +76,6 @@
       "testRunning": "Testando conexão…",
       "testSuccess": "Proxy acessível. Latência de {{ms}} ms.",
       "testFailure": "Falha no teste: {{message}}",
-      "saveButton": "Salvar",
-      "savingButton": "Salvando…",
-      "savedFeedback": "Salvo",
       "scopeNote": "Válido para todo o processo: aplica-se a todas as integrações. Não há substituição por conexão — desative isto se uma integração específica precisar de acesso direto.",
       "errors": {
         "hostRequired": "O host é obrigatório quando o proxy está ativado.",
@@ -74,10 +83,6 @@
         "schemeRequired": "Escolha um esquema de proxy."
       },
       "restart": {
-        "title": "Reiniciar o serviço em segundo plano?",
-        "body": "A Kition API precisa reiniciar para que as novas configurações de proxy entrem em vigor. As tarefas em segundo plano vão pausar por alguns segundos.",
-        "confirmButton": "Salvar e reiniciar",
-        "cancelButton": "Cancelar",
         "restarting": "Reiniciando o serviço em segundo plano…",
         "restartFailed": "Falha ao reiniciar: {{message}}",
         "restarted": "Serviço em segundo plano reiniciado."
@@ -105,20 +110,10 @@
     "noMatches": "Nenhum resultado",
     "categoriesLabel": "Categorias de configurações"
   },
-  "actions": {
-    "save": "Salvar",
-    "saving": "Salvando…",
-    "cancel": "Cancelar",
-    "unsavedChanges": "Alterações não salvas",
-    "savedJustNow": "Salvo · agora mesmo",
-    "close": "Fechar configurações",
-    "regionLabel": "Ações de configurações"
-  },
   "common": {
     "open": "Abrir",
     "saved": "Salvo",
-    "saveFailed": "Falha ao salvar as configurações",
-    "restoreFailed": "Falha ao restaurar os padrões"
+    "saveFailed": "Falha ao salvar as configurações"
   },
   "updates": {
     "availableVersion": "O Kition v{{version}} está disponível.",
@@ -171,7 +166,7 @@
     "privacy": "Privacidade"
   },
   "models": {
-    "paneTitle": "Modelos de IA",
+    "paneTitle": "Modelos e provedores",
     "paneDescription": "Conecte provedores e escolha o modelo padrão.",
     "loading": "Carregando…",
     "defaultSection": "Padrão",
@@ -218,7 +213,6 @@
     "modelsCount": "{{count}} modelos · {{when}}",
     "syncing": "Sincronizando…",
     "syncNow": "Sincronizar agora",
-    "saveProvider": "Salvar provedor",
     "disconnect": "Desconectar",
     "noModelsReturned": "Nenhum modelo utilizável retornado pelo endpoint do provedor",
     "unknownError": "Erro desconhecido",
@@ -231,23 +225,7 @@
       "max": "Máximo"
     },
     "searchProviders": "Buscar provedores de IA",
-    "agents": {
-      "section": "Agentes",
-      "sectionDescription": "O Kition Agent usa os provedores abaixo. Agentes instalados neste computador trazem seu próprio modelo e login.",
-      "default": "Agente padrão",
-      "defaultDescription": "Novas conversas começam com ele. Troque por conversa no compositor.",
-      "kind": {
-        "builtin": "Usa os provedores abaixo",
-        "acp": "Chat",
-        "app-server": "Chat",
-        "terminal": "Terminal"
-      },
-      "notInstalled": "Não instalado",
-      "install": "Instalar",
-      "check": "Testar conexão",
-      "signInTitle": "Copiar o comando de login ({{command}}) para executar em um terminal",
-      "ready": "Pronto · {{detail}} · {{seconds}} s"
-    }
+    "noProvidersFound": "Nenhum provedor encontrado."
   },
   "disconnectDialog": {
     "title": "Desconectar {{provider}}?",
@@ -285,27 +263,11 @@
   },
   "general": {
     "paneTitle": "Geral",
-    "paneDescription": "Noções básicas do espaço de trabalho, comportamento de inicialização e dados de amostra.",
+    "paneDescription": "Idioma, e como o Kition abre e fecha.",
     "loading": "Carregando preferências do desktop…",
-    "privacySection": "Privacidade",
-    "privacySectionDescription": "O Kition Desktop não registra o que você faz nele. As verificações de atualização e o login podem incluir um ID de instalação anônimo, que você pode desativar aqui.",
-    "privacyPolicy": "Política de privacidade",
-    "privacyPolicyDescription": "Como o Kition trata seus dados.",
-    "openPrivacyPolicy": "Abrir privacidade",
-    "launchSection": "Inicialização",
-    "gettingStartedSection": "Primeiros passos",
-    "gettingStarted": "Guia inicial",
-    "gettingStartedDescription": "Reabra o guia de workspace, provedor e primeira ação.",
-    "reopenGettingStarted": "Abrir guia",
+    "launchSection": "Abrir e fechar",
     "restoreWorkspaceOnLaunch": "Restaurar espaço de trabalho ao iniciar",
-    "confirmBeforeQuit": "Confirmar antes de sair",
-    "autoCheckUpdates": "Verificar atualizações automaticamente",
-    "shareUsageStats": "Compartilhar estatísticas de uso anônimas",
-    "shareUsageStatsDescription": "As verificações de atualização e o login incluem um ID anônimo deste computador para contar as instalações ativas. Ele não permite identificar o seu hardware.",
-    "sampleDataSection": "Dados de amostra",
-    "sampleDataDescription": "Importe o projeto de amostra, tabelas prontas e guias para Getting Started.",
-    "onboardingGuides": "Projetos de amostra e guias",
-    "onboardingGuidesDescription": "Adicione exemplos editáveis, modelos de tabelas ou um guia a Getting Started sem substituir seus arquivos."
+    "confirmBeforeQuit": "Confirmar antes de sair"
   },
   "developer": {
     "paneTitle": "Desenvolvedor",
@@ -333,8 +295,8 @@
     }
   },
   "runtime": {
-    "paneTitle": "Dados",
-    "paneDescription": "Status do runtime local e caminhos de armazenamento.",
+    "paneTitle": "Arquivos e dados",
+    "paneDescription": "Onde o Kition guarda seus arquivos neste computador, e os dados de exemplo.",
     "loading": "Carregando informações do runtime…",
     "empty": "Não está em execução dentro do app desktop.",
     "section": "Runtime",
@@ -342,13 +304,17 @@
     "cacheDir": "Diretório de cache",
     "logsDir": "Diretório de logs",
     "exportsDir": "Diretório de exportações",
-    "desktopOnly": "Somente cliente desktop"
+    "desktopOnly": "Somente cliente desktop",
+    "sampleDataSection": "Dados de amostra",
+    "sampleDataDescription": "Importe o projeto de amostra, tabelas prontas e guias para Getting Started.",
+    "onboardingGuides": "Projetos de amostra e guias",
+    "onboardingGuidesDescription": "Adicione exemplos editáveis, modelos de tabelas ou um guia a Getting Started sem substituir seus arquivos."
   },
   "display": {
-    "paneTitle": "Exibição",
-    "paneDescription": "Preferências de zoom, densidade, tipografia e movimento.",
+    "paneTitle": "Aparência",
+    "paneDescription": "Tema, zoom, movimento e tipografia.",
     "loading": "Carregando configurações de exibição…",
-    "appearanceSection": "Aparência",
+    "appearanceSection": "Tema e layout",
     "theme": "Tema",
     "themeDescription": "Claro, escuro ou seguir o sistema.",
     "uiZoom": "Zoom da interface",
@@ -365,8 +331,6 @@
     "codeFontSize": "Tamanho da fonte de código",
     "codeFontSizeDescription": "12 – 18 px. Aplica-se a blocos de código e ao terminal.",
     "agentTimelineLineHeight": "Altura da linha na timeline do agente",
-    "saveFailed": "Falha ao salvar as configurações de exibição",
-    "restored": "Configurações de exibição restauradas para os padrões",
     "restoreDefaults": "Restaurar padrões",
     "density": {
       "compact": "Compacta",
@@ -381,17 +345,10 @@
   },
   "about": {
     "paneTitle": "Sobre",
-    "paneDescription": "Informações da build e links úteis.",
+    "paneDescription": "Versão, licenças e código-fonte.",
     "buildSection": "Build",
     "appName": "Kition",
     "buildInfo": "Versão {{version}} · commit {{commit}} · compilado em {{builtAt}}",
-    "updates": "Atualizações",
-    "autoCheck": "Verificação automática",
-    "autoCheckDescription": "Verifica automaticamente atualizações ao iniciar e a cada 6 horas.",
-    "autoCheckAria": "Verificar atualizações automaticamente",
-    "betaChannel": "Canal beta",
-    "betaChannelDescription": "Receba builds de pré-lançamento. Elas podem conter bugs.",
-    "betaChannelAria": "Ativar canal beta",
     "supportSection": "Suporte",
     "supportSectionDescription": "Obtenha ajuda ou compartilhe um resumo técnico redigido com o suporte da Kition.",
     "contactSupport": "Falar com o suporte",
@@ -460,28 +417,6 @@
       "loadFailed": "Não foi possível carregar este texto.",
       "kitMissing": "Esta versão não inclui o pacote deste kit.",
       "noKits": "Esta versão não inclui pacotes de kits."
-    },
-    "saveFailed": "Falha ao salvar as configurações",
-    "update": {
-      "unsupportedDev": "A atualização automática não está disponível em builds de desenvolvimento.",
-      "unsupported": "A atualização automática não está disponível.",
-      "checking": "Verificando atualizações…",
-      "available": "A nova versão v{{version}} está disponível.",
-      "downloading": "Baixando… {{percent}}%",
-      "downloaded": "v{{version}} baixada. Reinicie para instalar.",
-      "upToDateChecked": "Você está na versão mais recente. Última verificação em {{time}}.",
-      "upToDate": "Verifique se há uma versão mais recente do app desktop.",
-      "checkFailed": "Falha na verificação de atualizações",
-      "downloadFailed": "Falha no download",
-      "installFailed": "Falha na instalação",
-      "channelFailed": "Falha ao alternar o canal",
-      "autoCheckFailed": "Falha ao atualizar a verificação automática",
-      "actionChecking": "Verificando…",
-      "actionDownload": "Baixar v{{version}}",
-      "actionDownloading": "Baixando…",
-      "actionInstall": "Reiniciar e instalar",
-      "actionRetry": "Tentar novamente",
-      "actionCheck": "Verificar atualizações"
     }
   },
   "extensions": {
@@ -510,5 +445,113 @@
       "network": "Conectar-se a {{origin}}",
       "none": "Nenhuma"
     }
+  },
+  "agents": {
+    "paneTitle": "Agentes locais",
+    "paneDescription": "Os agentes instalados neste computador, e como um agente edita documentos.",
+    "section": "Agentes",
+    "sectionDescription": "O Kition Agent usa os provedores de Modelos e provedores. Os agentes instalados neste computador trazem o próprio modelo e o próprio login.",
+    "default": "Agente padrão",
+    "defaultDescription": "Novas conversas começam com ele. Troque por conversa no compositor.",
+    "kind": {
+      "builtin": "Usa os provedores abaixo",
+      "acp": "Chat",
+      "app-server": "Chat",
+      "terminal": "Terminal"
+    },
+    "notInstalled": "Não instalado",
+    "install": "Instalar",
+    "check": "Testar conexão",
+    "signInTitle": "Copiar o comando de login ({{command}}) para executar em um terminal",
+    "ready": "Pronto · {{detail}} · {{seconds}} s",
+    "kitEditModeDescription": "Editar diretamente altera o documento aberto; Rascunho primeiro deixa você revisar as edições e depois mesclá-las ou descartá-las."
+  },
+  "updatesPage": {
+    "paneTitle": "Atualizações",
+    "paneDescription": "Como o Kition Desktop se mantém atualizado.",
+    "version": "Versão",
+    "versionValue": "Kition Desktop {{version}}",
+    "updates": "Atualizações",
+    "autoCheck": "Verificação automática",
+    "autoCheckDescription": "Verifica automaticamente atualizações ao iniciar e a cada 6 horas.",
+    "autoCheckAria": "Verificar atualizações automaticamente",
+    "betaChannel": "Canal beta",
+    "betaChannelDescription": "Receba builds de pré-lançamento. Elas podem conter bugs.",
+    "betaChannelAria": "Ativar canal beta",
+    "update": {
+      "unsupportedDev": "A atualização automática não está disponível em builds de desenvolvimento.",
+      "unsupported": "A atualização automática não está disponível.",
+      "checking": "Verificando atualizações…",
+      "available": "A nova versão v{{version}} está disponível.",
+      "downloading": "Baixando… {{percent}}%",
+      "downloaded": "v{{version}} baixada. Reinicie para instalar.",
+      "upToDateChecked": "Você está na versão mais recente. Última verificação em {{time}}.",
+      "upToDate": "Verifique se há uma versão mais recente do app desktop.",
+      "checkFailed": "Falha na verificação de atualizações",
+      "downloadFailed": "Falha no download",
+      "installFailed": "Falha na instalação",
+      "channelFailed": "Falha ao alternar o canal",
+      "autoCheckFailed": "Falha ao atualizar a verificação automática",
+      "actionChecking": "Verificando…",
+      "actionDownload": "Baixar v{{version}}",
+      "actionDownloading": "Baixando…",
+      "actionInstall": "Reiniciar e instalar",
+      "actionRetry": "Tentar novamente",
+      "actionCheck": "Verificar atualizações"
+    },
+    "saveFailed": "Falha ao salvar as configurações"
+  },
+  "privacy": {
+    "paneTitle": "Privacidade",
+    "paneDescription": "O Kition Desktop não registra o que você faz nele. As verificações de atualização e o login podem incluir um ID de instalação anônimo, que você pode desativar aqui.",
+    "dataSection": "Seus dados",
+    "shareUsageStats": "Compartilhar estatísticas de uso anônimas",
+    "shareUsageStatsDescription": "As verificações de atualização e o login incluem um ID anônimo deste computador para contar as instalações ativas. Ele não permite identificar o seu hardware."
+  },
+  "help": {
+    "paneTitle": "Ajuda e feedback",
+    "paneDescription": "Comece, peça ajuda e diga o que melhorar.",
+    "gettingStartedSection": "Primeiros passos",
+    "gettingStarted": "Guia inicial",
+    "gettingStartedDescription": "Reabra o guia de workspace, provedor e primeira ação.",
+    "reopenGettingStarted": "Abrir guia",
+    "docs": "Documentação",
+    "docsDescription": "Como o Kition funciona, no GitHub.",
+    "openDocs": "Abrir a documentação",
+    "communitySection": "Comunidade",
+    "community": "Comunidade",
+    "communityDescription": "Tire dúvidas e compartilhe o que você cria no Discord e no Reddit.",
+    "openDiscord": "Discord",
+    "openReddit": "Reddit"
+  },
+  "navGroups": {
+    "ai": "IA",
+    "account": "Conta",
+    "app": "Aplicativo"
+  },
+  "page": {
+    "back": "Voltar",
+    "showNavigation": "Mostrar as páginas de configurações",
+    "hideNavigation": "Ocultar as páginas de configurações"
+  },
+  "leave": {
+    "title": "Descartar o segredo não salvo?",
+    "message": "Você digitou uma chave ou senha nesta página e não a salvou.",
+    "discard": "Descartar",
+    "stay": "Ficar"
+  },
+  "restart": {
+    "needed": "Vale após reiniciar",
+    "now": "Reiniciar agora",
+    "restarting": "Reiniciando o serviço em segundo plano…"
+  },
+  "row": {
+    "resetToDefault": "Restaurar {{setting}} para o padrão",
+    "default": "Padrão: {{value}}"
+  },
+  "secret": {
+    "save": "Salvar",
+    "saving": "Salvando…",
+    "clear": "Limpar"
   }
 }

@@ -18,7 +18,6 @@ export type WorkspaceScreenTopbarInput = {
     activateWorkspaceTab: (tab: WorkspaceTab) => Promise<void> | void
     closeTab: (tabId: string) => void
   }
-  onCloseProfile?: () => void
 }
 
 function buildWorkspaceTopbarProps(input: WorkspaceScreenTopbarInput): TopbarProps {
@@ -30,7 +29,6 @@ function buildWorkspaceTopbarProps(input: WorkspaceScreenTopbarInput): TopbarPro
       activeTabId: tabs.activeWorkspaceTabId,
       closeTab: tabs.closeTab,
       activateTab: tabs.activateWorkspaceTab,
-      onCloseProfile: input.onCloseProfile,
       sidebarCollapsed: chrome.sidebarCollapsed,
       onToggleSidebar: chrome.toggleSidebarCollapsed,
     }),

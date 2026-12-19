@@ -3,7 +3,9 @@
  * names and what that view needs. The shell parses the URL once, applies
  * the result, and never reads `window.location` piecemeal.
  */
-import type { SettingsSectionKey } from '@/features/settings/DesktopSettingsPage'
+import { resolveSettingsSection, type SettingsSectionKey } from '@/features/settings/sections/sectionRegistry'
+
+export { resolveSettingsSection }
 
 export type AppLocation =
   | { view: 'documents' }
@@ -12,25 +14,6 @@ export type AppLocation =
 export type AppView = AppLocation['view']
 
 const DEFAULT_APP_PATHNAME = '/documents'
-
-const settingsSectionKeys: SettingsSectionKey[] = [
-  'general',
-  'account',
-  'models',
-  'display',
-  'network',
-  'extensions',
-  'runtime',
-  'developer',
-  'about',
-]
-
-export function resolveSettingsSection(section: unknown): SettingsSectionKey {
-  if (typeof section !== 'string') return 'general'
-  return settingsSectionKeys.includes(section as SettingsSectionKey)
-    ? section as SettingsSectionKey
-    : 'general'
-}
 
 /** Pathnames the shell still serves; anything else returns to the documents workspace. */
 export function normalizeAppPathname(pathname: string): string {
