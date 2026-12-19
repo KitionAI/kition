@@ -2,7 +2,7 @@
 //! never leaves a half-written document behind.
 
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 pub fn invalid(message: impl Into<String>) -> io::Error {
@@ -137,7 +137,12 @@ pub fn assert_safe(root: &Path, target: &Path, allow_missing: bool) -> io::Resul
 
 /// Writes through a temporary sibling and renames it into place, keeping the
 /// existing file's permissions.
-pub fn write_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
+pub fn write_atomically(path: &Path, mut content: &[u8]) -> io::Result<()> {
+    copy_atomically(path, &mut content)
+}
+
+/// [`write_atomically`] from a reader, so a large file is copied without being held in memory.
+pub fn copy_atomically(path: &Path, content: &mut impl Read) -> io::Result<()> {
     let directory = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(directory)?;
     let filename = path
@@ -169,7 +174,8 @@ pub fn write_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
             use std::os::unix::fs::PermissionsExt;
             file.set_permissions(fs::Permissions::from_mode(mode))?;
         }
-        file.write_all(content)?;
+        io::copy(content, &mut file)?;
+        file.flush()?;
         file.sync_all()?;
         drop(file);
         fs::rename(&temporary, path)?;

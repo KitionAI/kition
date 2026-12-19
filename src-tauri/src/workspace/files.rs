@@ -2,7 +2,7 @@
 //! saving, creating, moving, deleting, and importing files.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -13,10 +13,13 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::formats;
-use super::safety::{assert_safe, invalid, join_relative, normalize_relative, write_atomically};
+use super::safety::{
+    assert_safe, copy_atomically, invalid, join_relative, normalize_relative, write_atomically,
+};
 use crate::request::Request;
 
 pub const WORKSPACE_CHANGED: &str = "DESIGN_WORKSPACE_CHANGED";
+/// The largest file a page may send as base64 content. A file named by its path has no limit.
 const MAX_IMPORT_FILE_BYTES: u64 = 50 * 1024 * 1024;
 
 /// A path resolved against the workspace root.
@@ -600,30 +603,40 @@ pub fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
     check_expected_root(root, request)?;
     let folder = request.trimmed("folder");
     let mut requested = sanitize_imported_filename(&request.str("filename"));
-    let mut bytes = if let Some(source) = request.string("source_path") {
+    // A file on disk (Open With, a drop) is copied as it is, whatever its size; only a zip is
+    // read into memory, to see whether it is a Kition package.
+    let mut source_file = None;
+    let mut bytes = Vec::new();
+    if let Some(source) = request.string("source_path") {
         let metadata = fs::metadata(&source)?;
         if !metadata.is_file() {
             return Err(invalid("source is not a file"));
         }
-        if metadata.len() > MAX_IMPORT_FILE_BYTES {
-            return Err(invalid("file exceeds 50 MB import limit"));
+        let mut file = fs::File::open(&source)?;
+        let mut signature = Vec::with_capacity(4);
+        (&mut file).take(4).read_to_end(&mut signature)?;
+        if super::package::looks_like_zip(&signature) {
+            bytes = fs::read(&source)?;
+        } else {
+            file.seek(SeekFrom::Start(0))?;
+            source_file = Some(file);
         }
-        fs::read(&source)?
     } else if let Some(content) = request.string("base64_content") {
-        let bytes = BASE64
+        bytes = BASE64
             .decode(content.trim())
             .map_err(|error| invalid(format!("invalid base64 content: {error}")))?;
         if bytes.len() as u64 > MAX_IMPORT_FILE_BYTES {
             return Err(invalid("file exceeds 50 MB import limit"));
         }
-        bytes
     } else {
         return Err(invalid("missing source_path or base64_content"));
-    };
+    }
     // A copy someone sent (a Kition package, a text document's `.zip` included) comes in
     // unpacked: its assets into the store, its document as the file.
     let mut linked = Vec::new();
-    if let Some(unpacked) = super::package::unpack(root, &bytes)? {
+    if source_file.is_none()
+        && let Some(unpacked) = super::package::unpack(root, &bytes)?
+    {
         requested = sanitize_imported_filename(&unpacked.file_name);
         bytes = unpacked.document;
         linked = unpacked.linked;
@@ -641,7 +654,10 @@ pub fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
     let filename = unique_imported_target(&folder_resolved.absolute, &requested)?;
     let target = folder_resolved.absolute.join(&filename);
     assert_safe(root, &target, true)?;
-    write_atomically(&target, &bytes)?;
+    match source_file.as_mut() {
+        Some(file) => copy_atomically(&target, file)?,
+        None => write_atomically(&target, &bytes)?,
+    }
     let imported = join_relative_path(&folder, &filename);
     // The files a packed document links, beside it where its links name them (existing ones kept).
     super::package::write_linked(root, &imported, &linked)?;
@@ -823,6 +839,25 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn imports_a_file_on_disk_of_any_size() {
+        let (_dir, root) = workspace();
+        let outside = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let source = outside.path().join("Room.kscene");
+        let content: Vec<u8> = (0..MAX_IMPORT_FILE_BYTES + 1)
+            .map(|index| (index % 251) as u8)
+            .collect();
+        fs::write(&source, &content).unwrap_or_else(|err| panic!("{err}"));
+        let imported = import_file_path(
+            &root,
+            &request(json!({ "source_path": source, "filename": "Room.kscene" })),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(imported, "Room.kscene");
+        let copied = fs::read(root.join("Room.kscene")).unwrap_or_else(|err| panic!("{err}"));
+        assert!(copied == content);
     }
 
     #[test]
