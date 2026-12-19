@@ -402,6 +402,7 @@ pub fn run() {
             commands::set_workspace_folder,
             commands::list_vaults,
             commands::add_vault,
+            commands::add_sample_workspace,
             commands::remove_vault,
             commands::rename_vault,
             commands::set_active_vault,

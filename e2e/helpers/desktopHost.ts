@@ -28,11 +28,22 @@ export type DesktopHostOptions = {
   secureValues?: Record<string, string>
   /** Replaces the built-in answer for a command. */
   overrides?: Record<string, Handler>
+  /**
+   * Starts with no workspace open, at the workspace launcher: with the workspace folder in the
+   * recent list (`recent: true`) or with an empty list, as on a first launch.
+   */
+  launcher?: { recent: boolean }
+  /** The home folder; a temporary one inside the host's data folder when omitted. */
+  home?: string
 }
 
 export type DesktopHost = {
   root: string
   dataDir: string
+  /** The home folder `add_sample_workspace` makes `Kition Samples` in. */
+  home: string
+  /** Answers the next folder dialog (`choose_directory`) with this path, or cancels with `null`. */
+  directoryPath: string | null
   calls: Array<{ command: string; args: Args }>
   clipboard: { html: string; text: string; imageSource: string; image: { mime_type: string; base64_content: string } | null }
   /** Answers the next save dialog with this path, or cancels with `null`. */
@@ -104,11 +115,16 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
   const vaults: Array<{ path: string; name: string; added_at: string; last_opened_at: string }> = [
     { path: root, name: path.basename(root), added_at: new Date().toISOString(), last_opened_at: new Date().toISOString() },
   ]
-  let activeRoot = root
+  if (options.launcher && !options.launcher.recent) vaults.length = 0
+  let activeRoot = options.launcher ? '' : root
+  const home = options.home || path.join(dataDir, 'home')
+  await fs.mkdir(home, { recursive: true })
 
   const host: DesktopHost = {
     root,
     dataDir,
+    home,
+    directoryPath: null,
     calls: [],
     clipboard: { html: '', text: '', imageSource: '', image: null },
     saveDialogPath: null,
@@ -128,6 +144,17 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       await page.close().catch(() => {})
       await fs.rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     },
+  }
+
+  function rememberVault(vaultPath: string, name: string) {
+    const known = vaults.find((item) => item.path === vaultPath)
+    if (known) {
+      if (name) known.name = name
+      return known
+    }
+    const vault = { path: vaultPath, name: name || path.basename(vaultPath), added_at: new Date().toISOString(), last_opened_at: '' }
+    vaults.push(vault)
+    return vault
   }
 
   const resolve = (raw: unknown, allowRoot = false) => {
@@ -154,7 +181,8 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     return [...folders.sort(byName), ...files.sort(byName)].map(([, item]) => item)
   }
 
-  const list = async () => ({ root_path: activeRoot, items: await tree() })
+  // With no workspace open (the launcher) there is nothing to list.
+  const list = async () => ({ root_path: activeRoot, items: activeRoot ? await tree() : [] })
 
   async function documentResponse(relative: string, absolute: string) {
     const stats = await fs.stat(absolute)
@@ -658,12 +686,34 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       return list()
     },
     list_vaults: () => ({ vaults, active_vault_path: activeRoot }),
+    // As the desktop shell (src-tauri/src/workspace/registry.rs): `parent_path` + `name` makes a
+    // new workspace folder, refusing a name that is not a folder name and a folder that is not empty.
     add_vault: async ({ request }) => {
-      const vaultPath = String(request?.path || '') || path.join(String(request?.parent_path || ''), String(request?.name || 'Workspace'))
-      await fs.mkdir(vaultPath, { recursive: true })
-      const vault = { path: vaultPath, name: String(request?.name || '') || path.basename(vaultPath), added_at: new Date().toISOString(), last_opened_at: '' }
-      if (!vaults.some((item) => item.path === vaultPath)) vaults.push(vault)
-      return { vault, registry: { vaults, active_vault_path: activeRoot } }
+      let vaultPath = String(request?.path || '')
+      if (!vaultPath) {
+        const name = String(request?.name || '').trim()
+        if (!name || name === '.' || name === '..' || name.endsWith('.') || /[/\\<>:"|?*\u0000-\u001f]/.test(name)) {
+          throw new Error('workspace name is not a valid folder name')
+        }
+        const parent = String(request?.parent_path || '')
+        if (!(await fs.stat(parent)).isDirectory()) throw new Error('the workspace location must be a directory')
+        vaultPath = path.join(parent, name)
+        if (await exists(vaultPath)) {
+          const stats = await fs.lstat(vaultPath)
+          if (!stats.isDirectory() || (await fs.readdir(vaultPath)).length > 0) {
+            throw new Error('workspace folder already exists and is not empty')
+          }
+        } else {
+          await fs.mkdir(vaultPath)
+        }
+      }
+      return { vault: rememberVault(vaultPath, String(request?.name || '').trim()), registry: { vaults, active_vault_path: activeRoot } }
+    },
+    add_sample_workspace: async () => {
+      const samplePath = path.join(home, 'Kition Samples')
+      if (!(await exists(samplePath))) await fs.mkdir(samplePath)
+      else if (!(await fs.stat(samplePath)).isDirectory()) throw new Error('workspace folder already exists and is not empty')
+      return { vault: rememberVault(samplePath, ''), registry: { vaults, active_vault_path: activeRoot } }
     },
     remove_vault: ({ request }) => {
       const index = vaults.findIndex((item) => item.path === request?.path)
@@ -680,7 +730,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       activeRoot = String(request?.path || '').trim()
       return { list: await list(), registry: { vaults, active_vault_path: activeRoot } }
     },
-    choose_directory: () => ({ canceled: true, path: '' }),
+    choose_directory: () => (host.directoryPath === null ? { canceled: true, path: '' } : { canceled: false, path: host.directoryPath }),
     open_workspace_window: () => ({ opened: true }),
     choose_agent_analysis_directory: () => null,
     store_secure_value: ({ key, value }) => {

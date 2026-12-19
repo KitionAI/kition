@@ -1,14 +1,44 @@
 {
-  "title": "Workspace",
+  "language": "Language",
   "subtitle": "Version {{version}}",
+  "note": "No sign-in or AI setup needed to start editing.",
+  "recent": {
+    "title": "Recent workspaces"
+  },
   "actions": {
+    "label": "Start",
     "create": {
       "cancel": "Cancel"
     },
     "open": {
-      "title": "Open local workspace",
-      "description": "Use an existing folder on this machine as a workspace.",
-      "button": "Open"
+      "title": "Open folder…",
+      "description": "Use a folder on this computer as your workspace.",
+      "dialogTitle": "Open a folder as a workspace"
+    },
+    "new": {
+      "title": "New workspace…",
+      "description": "Pick a location and a name. Kition creates the folder and opens it."
+    },
+    "sample": {
+      "title": "Try the sample workspace",
+      "description": "Opens Kition Samples in your home folder, with example files to edit."
+    }
+  },
+  "create": {
+    "title": "New workspace",
+    "description": "Kition creates a folder for the workspace and opens it. Your files stay in that folder.",
+    "nameLabel": "Name",
+    "defaultName": "My workspace",
+    "locationLabel": "Location",
+    "noLocation": "No location chosen yet",
+    "chooseLocation": "Choose…",
+    "locationDialogTitle": "Choose where the new workspace goes",
+    "preview": "The folder will be {{path}}",
+    "submit": "Create workspace",
+    "errors": {
+      "invalidName": "This name can't be a folder name. Leave out / \\ : * ? \" < > | and a dot at the end.",
+      "missingLocation": "Choose a location for the workspace first.",
+      "folderTaken": "“{{name}}” is already there and isn't an empty folder. Choose another name or location."
     }
   },
   "openMode": {
@@ -34,13 +64,13 @@
     "renameTitle": "Rename workspace",
     "renamePlaceholder": "Workspace name",
     "removeConfirm": "Remove this workspace from the list? The folder on disk stays untouched.",
-    "empty": "No workspaces yet. Create or open one to get started.",
     "more": "More"
   },
   "errors": {
     "missingName": "Please enter a workspace name.",
     "switch": "Failed to switch workspace: {{message}}",
-    "newWindow": "Failed to open a new workspace window."
+    "newWindow": "Failed to open a new workspace window.",
+    "failed": "Something went wrong. Try again."
   },
   "firstRun": {
     "seedError": "Couldn't set up your Getting Started files. Try again, or keep working without them.",

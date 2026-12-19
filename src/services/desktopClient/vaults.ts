@@ -55,6 +55,23 @@ export async function addVault(request: VaultAddRequest): Promise<VaultMutationR
   return bridge.AddVault(request)
 }
 
+/**
+ * What the desktop shell says when a new workspace's folder is there and not empty, or its name is
+ * not a folder name (`src-tauri/src/workspace/registry.rs`); the launcher says it in the person's
+ * language.
+ */
+export const WORKSPACE_FOLDER_TAKEN = 'workspace folder already exists and is not empty'
+export const WORKSPACE_NAME_INVALID = 'workspace name is not a valid folder name'
+
+/** Adds the sample workspace, `Kition Samples` in the home folder, making the folder when it is missing. */
+export async function addSampleWorkspace(): Promise<VaultMutationResponse> {
+  const bridge = getDesktopBridge()
+  if (!bridge?.AddSampleWorkspace) {
+    throw new Error('the sample workspace is available in the desktop app')
+  }
+  return bridge.AddSampleWorkspace()
+}
+
 export async function removeVault(path: string): Promise<VaultListResponse> {
   const bridge = getDesktopBridge()
   if (!bridge?.RemoveVault) {

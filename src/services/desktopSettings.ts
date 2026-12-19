@@ -15,6 +15,8 @@ import type {
 } from '@/types/desktopSettings'
 import { isLikelyTextGenerationModel } from '@/services/modelCapabilities'
 import { normalizeShortcutBindings } from '@/services/appShortcuts'
+import { detectBrowserLocale } from '@/i18n/storage'
+import { DEFAULT_LOCALE } from '@/i18n/types'
 
 const SETTINGS_STORAGE_KEY = 'kition.desktop.settings.v1'
 const SETTINGS_BACKUP_STORAGE_KEY = 'kition.desktop.settings.backup.v1'
@@ -200,9 +202,9 @@ export function createDefaultDesktopSettings(): DesktopSettingsState {
     general: {
       // A fresh install follows the system's light or dark appearance; the person can pin either.
       theme: 'auto',
-      // North America is the default market. Existing on-disk preferences are preserved by
-      // loadDesktopSettings() - only fresh installs see this value.
-      language: 'en-US',
+      // A fresh install speaks the system's language when Kition has it, English otherwise.
+      // Existing on-disk preferences are preserved by loadDesktopSettings().
+      language: detectBrowserLocale() ?? DEFAULT_LOCALE,
       translationTargetLanguage: 'auto',
       restoreWorkspaceOnLaunch: true,
       confirmBeforeQuit: true,
@@ -257,6 +259,16 @@ export async function saveDesktopSettings(
   applyDesktopDisplay(hydrated.display)
   broadcastDesktopSettingsUpdated(hydrated)
   return hydrated
+}
+
+/**
+ * Saves the app language (Settings › General › Language) from outside Settings: the language
+ * picker of the first-launch screen. Every window then follows it, as from Settings.
+ */
+export async function saveDesktopLanguage(language: DesktopSettingsState['general']['language']) {
+  const current = await loadDesktopSettings()
+  if (current.general.language === language) return current
+  return saveDesktopSettings({ ...current, general: { ...current.general, language } })
 }
 
 export function normalizeDesktopSettings(input?: Partial<DesktopSettingsState>): DesktopSettingsState {

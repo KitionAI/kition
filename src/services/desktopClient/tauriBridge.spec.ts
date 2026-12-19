@@ -104,6 +104,7 @@ describe('createTauriBridge', () => {
       ChooseFilesToImport: 'choose_files_to_import',
       ChooseWorkspaceFolder: 'choose_workspace_folder',
       ListVaults: 'list_vaults',
+      AddSampleWorkspace: 'add_sample_workspace',
       DocumentStoreStatus: 'document_store_status',
       UpdatesGetState: 'updates_get_state',
       UpdatesCheck: 'updates_check',

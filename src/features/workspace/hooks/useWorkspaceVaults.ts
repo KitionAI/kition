@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  addSampleWorkspace,
   addVault as addVaultApi,
   chooseDirectory,
   listVaults,
@@ -18,6 +19,8 @@ export type UseWorkspaceVaultsResult = {
   error: string
   refresh: () => Promise<VaultListResponse>
   addVault: (request: VaultAddRequest) => Promise<VaultEntry>
+  /** Adds the sample workspace (`Kition Samples` in the home folder), making its folder when missing. */
+  addSampleVault: () => Promise<VaultEntry>
   removeVault: (path: string) => Promise<void>
   renameVault: (path: string, name: string) => Promise<VaultEntry>
   setActiveVault: (path: string) => Promise<VaultListResponse>
@@ -63,6 +66,12 @@ export function useWorkspaceVaults(): UseWorkspaceVaultsResult {
     return response.vault
   }, [])
 
+  const addSampleVault = useCallback(async () => {
+    const response = await addSampleWorkspace()
+    applyRegistry(response.registry, setVaults, setActiveVaultPath)
+    return response.vault
+  }, [])
+
   const removeVault = useCallback(async (path: string) => {
     const registry = await removeVaultApi(path)
     applyRegistry(registry, setVaults, setActiveVaultPath)
@@ -95,6 +104,7 @@ export function useWorkspaceVaults(): UseWorkspaceVaultsResult {
     error,
     refresh,
     addVault,
+    addSampleVault,
     removeVault,
     renameVault,
     setActiveVault,

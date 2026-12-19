@@ -1,0 +1,24 @@
+format: 1
+id: kition.onboarding.launcher/new-and-sample-folders
+feature: kition.onboarding.launcher
+intent: >-
+  The desktop shell creates a new workspace's folder only under a name every platform accepts and
+  refuses a folder of that name that holds anything, leaving it untouched; the sample workspace is
+  `Kition Samples` in the home folder in every language, made once and kept as it is afterwards.
+  The launcher applies the same name rule and says each refusal in the person's language.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#74
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "workspace::registry::tests" }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/lib/workspaceFolderName.spec.ts, src/features/workspace/components/WorkspaceLauncherScreen.spec.tsx, src/services/desktopClient/tauriBridge.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-18"
+timeout_s: 60

@@ -1,14 +1,44 @@
 {
-  "title": "工作区",
+  "language": "语言",
   "subtitle": "版本 {{version}}",
+  "note": "无需登录或设置 AI，即可开始编辑。",
+  "recent": {
+    "title": "最近的工作区"
+  },
   "actions": {
+    "label": "开始",
     "create": {
       "cancel": "取消"
     },
     "open": {
-      "title": "打开本地工作区",
-      "description": "将一个本地文件夹作为工作区打开。",
-      "button": "打开"
+      "title": "打开文件夹…",
+      "description": "将这台电脑上的一个文件夹作为工作区。",
+      "dialogTitle": "选择要作为工作区打开的文件夹"
+    },
+    "new": {
+      "title": "新建工作区…",
+      "description": "选择位置并命名，Kition 会创建文件夹并打开它。"
+    },
+    "sample": {
+      "title": "试用示例工作区",
+      "description": "打开主文件夹中的 Kition Samples，里面有可编辑的示例文件。"
+    }
+  },
+  "create": {
+    "title": "新建工作区",
+    "description": "Kition 会为工作区创建一个文件夹并打开它，你的文件都保存在这个文件夹中。",
+    "nameLabel": "名称",
+    "defaultName": "我的工作区",
+    "locationLabel": "位置",
+    "noLocation": "尚未选择位置",
+    "chooseLocation": "选择…",
+    "locationDialogTitle": "选择新工作区的位置",
+    "preview": "将创建文件夹：{{path}}",
+    "submit": "创建工作区",
+    "errors": {
+      "invalidName": "这个名称不能用作文件夹名。请不要使用 / \\ : * ? \" < > |，也不要以句点结尾。",
+      "missingLocation": "请先为工作区选择位置。",
+      "folderTaken": "“{{name}}”已经存在，且不是空文件夹。请换一个名称或位置。"
     }
   },
   "openMode": {
@@ -34,13 +64,13 @@
     "renameTitle": "重命名工作区",
     "renamePlaceholder": "工作区名称",
     "removeConfirm": "确定从列表中移除此工作区？磁盘上的文件夹不会被删除。",
-    "empty": "暂无工作区，新建或打开一个开始使用。",
     "more": "更多"
   },
   "errors": {
     "missingName": "请填写工作区名称。",
     "switch": "切换工作区失败：{{message}}",
-    "newWindow": "打开新的工作区窗口失败。"
+    "newWindow": "打开新的工作区窗口失败。",
+    "failed": "出了点问题，请重试。"
   },
   "firstRun": {
     "seedError": "示例文件准备失败。可以重试，或者先不用它们继续工作。",

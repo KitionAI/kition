@@ -148,6 +148,7 @@ export function createTauriBridge(
     SetWorkspaceFolder: request('set_workspace_folder'),
     ListVaults: () => command('list_vaults'),
     AddVault: request('add_vault'),
+    AddSampleWorkspace: () => command('add_sample_workspace'),
     RemoveVault: request('remove_vault'),
     RenameVault: request('rename_vault'),
     SetActiveVault: request('set_active_vault'),

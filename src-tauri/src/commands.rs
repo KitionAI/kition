@@ -775,6 +775,19 @@ pub async fn add_vault(state: State<'_, Desktop>, request: Option<Value>) -> Com
     Ok(json!({ "vault": vault, "registry": state.registry_snapshot() }))
 }
 
+/// Adds the sample workspace, `Kition Samples` in the home folder, making the folder when it is not
+/// there; the renderer then opens it, and an empty one gets the sample files as any new workspace.
+#[tauri::command]
+pub async fn add_sample_workspace(state: State<'_, Desktop>) -> CommandResult {
+    let vault = state
+        .registry
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .add_sample(&crate::env::home_dir())
+        .map_err(io_error)?;
+    Ok(json!({ "vault": vault, "registry": state.registry_snapshot() }))
+}
+
 #[tauri::command]
 pub async fn remove_vault(state: State<'_, Desktop>, request: Option<Value>) -> CommandResult {
     state

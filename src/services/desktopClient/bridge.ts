@@ -115,6 +115,7 @@ type KitionDesktopBridge = {
   SetWorkspaceFolder?: (request: WorkspaceFolderRequest) => Promise<WorkspaceDocumentListResponse>
   ListVaults?: () => Promise<VaultListResponse>
   AddVault?: (request: VaultAddRequest) => Promise<VaultMutationResponse>
+  AddSampleWorkspace?: () => Promise<VaultMutationResponse>
   RemoveVault?: (request: VaultPathRequest) => Promise<VaultListResponse>
   RenameVault?: (request: VaultRenameRequest) => Promise<VaultMutationResponse>
   SetActiveVault?: (request: VaultPathRequest) => Promise<SetActiveVaultResponse>

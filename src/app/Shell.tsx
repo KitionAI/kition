@@ -122,6 +122,7 @@ export function AppShell() {
     error: vaultsError,
     refresh: refreshVaults,
     addVault,
+    addSampleVault,
     removeVault,
     renameVault,
     setActiveVault,
@@ -259,23 +260,36 @@ export function AppShell() {
     [requestWorkspaceOpen],
   )
 
-  const handleOpenLocalVault = useCallback(async () => {
+  // Adds a workspace to the list (an existing folder, a new one, or the samples), then opens it.
+  const addAndOpenVault = useCallback(async (add: () => Promise<{ path: string } | null>) => {
     let workspacePath = ''
     setLauncherBusy(true)
     try {
-      const parent = await chooseParentDirectory()
-      if (!parent) {
-        return
-      }
-      const vault = await addVault({ path: parent })
-      workspacePath = vault.path
+      workspacePath = (await add())?.path || ''
     } finally {
       setLauncherBusy(false)
     }
     if (workspacePath) {
       await requestWorkspaceOpen(workspacePath)
     }
-  }, [addVault, chooseParentDirectory, requestWorkspaceOpen])
+  }, [requestWorkspaceOpen])
+
+  const handleOpenLocalVault = useCallback(() => addAndOpenVault(async () => {
+    const folder = await chooseParentDirectory(tLauncher('actions.open.dialogTitle'))
+    return folder ? addVault({ path: folder }) : null
+  }), [addAndOpenVault, addVault, chooseParentDirectory, tLauncher])
+
+  const handleCreateVault = useCallback(
+    (parentPath: string, name: string) => addAndOpenVault(() => addVault({ parent_path: parentPath, name })),
+    [addAndOpenVault, addVault],
+  )
+
+  const handleOpenSampleVault = useCallback(() => addAndOpenVault(addSampleVault), [addAndOpenVault, addSampleVault])
+
+  const chooseVaultLocation = useCallback(
+    () => chooseParentDirectory(tLauncher('create.locationDialogTitle')),
+    [chooseParentDirectory, tLauncher],
+  )
 
   const handleOpenWorkspaceInNewWindow = useCallback(async () => {
     if (!pendingWorkspaceOpen) {
@@ -495,6 +509,8 @@ export function AppShell() {
   }, [])
 
   const showFullscreenLauncher = launcherVariant === 'fullscreen'
+  // Settings and the workspace launcher each cover the window: what is behind them is inert.
+  const windowBehindInert = settingsOpen || launcherVariant !== null
 
   return (
     <ConfirmProvider>
@@ -509,8 +525,7 @@ export function AppShell() {
       data-desktop-platform={desktopPlatform || undefined}
       data-host-os={hostOs || undefined}
     >
-      {/* With Settings open the window behind it is inert: Settings is the page now. */}
-      <header className="app-topbar" onDoubleClick={handleDesktopChromeDoubleClick} inert={settingsOpen || undefined}>
+      <header className="app-topbar" onDoubleClick={handleDesktopChromeDoubleClick} inert={windowBehindInert || undefined}>
         {isNarrowShell ? (
           <button
             type="button"
@@ -559,7 +574,7 @@ export function AppShell() {
         </div>
       ) : null}
 
-      <main className="app-content app-content--wide" aria-hidden={settingsOpen || undefined} inert={settingsOpen || undefined}>
+      <main className="app-content app-content--wide" aria-hidden={windowBehindInert || undefined} inert={windowBehindInert || undefined}>
         {showFullscreenLauncher ? null : (
           <WorkspaceScreen
             onOpenSettings={openSettings}
@@ -583,6 +598,9 @@ export function AppShell() {
           busy={launcherBusy}
           onSelectVault={handleSelectVault}
           onOpenLocalVault={handleOpenLocalVault}
+          onCreateVault={desktopPlatform ? handleCreateVault : undefined}
+          onChooseVaultLocation={chooseVaultLocation}
+          onOpenSampleVault={desktopPlatform ? handleOpenSampleVault : undefined}
           onRenameVault={handleRenameVault}
           onRemoveVault={handleRemoveVault}
           onClose={launcherVariant === 'dialog' ? closeVaultLauncherDialog : undefined}

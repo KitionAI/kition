@@ -13,6 +13,14 @@ use super::files::iso_time;
 
 const REGISTRY_FILENAME: &str = "workspaces.json";
 
+/// The sample workspace's folder in the home folder, the same name in every language.
+pub const SAMPLE_WORKSPACE_FOLDER: &str = "Kition Samples";
+/// Why a new workspace was refused: its folder is there and holds something, or a file has its name.
+/// The renderer reads this text to say it in the person's language.
+pub const FOLDER_TAKEN: &str = "workspace folder already exists and is not empty";
+/// Why a new workspace was refused: its name cannot be a folder name on every platform.
+pub const INVALID_NAME: &str = "workspace name is not a valid folder name";
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Vault {
     pub path: String,
@@ -65,6 +73,61 @@ fn sanitize_name(name: &str, fallback: &str) -> String {
     } else {
         fallback.to_owned()
     }
+}
+
+/// A new workspace's folder name, or `INVALID_NAME`: one path segment that every platform accepts.
+fn folder_name(name: &str) -> io::Result<String> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidInput, INVALID_NAME);
+    let name = name.trim();
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.len() > 255
+        || name.ends_with('.')
+        || name.chars().any(|ch| {
+            ch.is_control() || matches!(ch, '/' | '\\' | '<' | '>' | ':' | '"' | '|' | '?' | '*')
+        })
+    {
+        return Err(invalid());
+    }
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or(name)
+        .trim()
+        .to_ascii_uppercase();
+    let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit());
+    if reserved {
+        return Err(invalid());
+    }
+    Ok(name.to_owned())
+}
+
+/// Creates `parent/name` for a new workspace. An empty folder of that name is used as it is; a
+/// folder that holds anything, or a file of that name, is refused (`FOLDER_TAKEN`) and left alone.
+fn create_workspace_folder(parent: &str, name: &str) -> io::Result<PathBuf> {
+    let folder = folder_name(name)?;
+    if !fs::metadata(parent)?.is_dir() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the workspace location must be a directory",
+        ));
+    }
+    let target = Path::new(parent).join(folder);
+    match fs::symlink_metadata(&target) {
+        Ok(metadata) if metadata.is_dir() => {
+            if fs::read_dir(&target)?.next().is_some() {
+                return Err(io::Error::new(io::ErrorKind::AlreadyExists, FOLDER_TAKEN));
+            }
+        }
+        Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, FOLDER_TAKEN)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => fs::create_dir(&target)?,
+        Err(error) => return Err(error),
+    }
+    Ok(target)
 }
 
 fn text(value: &Value, key: &str) -> Option<String> {
@@ -196,22 +259,22 @@ impl Registry {
         }
     }
 
-    /// Adds `path`, or creates `parent_path/name` and adds that.
+    /// Adds `path`, or creates the new workspace folder `parent_path/name` and adds that (an
+    /// existing folder that is not empty is refused, never written into).
     pub fn add(&mut self, path: &str, parent_path: &str, name: &str) -> io::Result<Vault> {
         self.reload();
         let mut resolved = path.trim().to_owned();
         if resolved.is_empty() {
             let parent = parent_path.trim();
-            let folder = sanitize_name(name, "");
             if parent.is_empty() {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "vault path or (parent_path + name) is required",
                 ));
             }
-            let target = Path::new(parent).join(folder);
-            fs::create_dir_all(&target)?;
-            resolved = target.to_string_lossy().into_owned();
+            resolved = create_workspace_folder(parent, name)?
+                .to_string_lossy()
+                .into_owned();
         } else if !fs::metadata(&resolved)?.is_dir() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -238,6 +301,19 @@ impl Registry {
         }
         self.save()?;
         self.find(&resolved)
+    }
+
+    /// Adds the sample workspace, `Kition Samples` in `home`, making the folder when it is not
+    /// there. A folder that is there is kept as it is, files and all; a file of that name is refused.
+    pub fn add_sample(&mut self, home: &Path) -> io::Result<Vault> {
+        let target = home.join(SAMPLE_WORKSPACE_FOLDER);
+        match fs::metadata(&target) {
+            Ok(metadata) if metadata.is_dir() => {}
+            Ok(_) => return Err(io::Error::new(io::ErrorKind::AlreadyExists, FOLDER_TAKEN)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => fs::create_dir(&target)?,
+            Err(error) => return Err(error),
+        }
+        self.add(&target.to_string_lossy(), "", "")
     }
 
     fn find(&self, path: &str) -> io::Result<Vault> {
@@ -390,6 +466,99 @@ mod tests {
             .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(listing.active_vault_path, "");
         assert_eq!(listing.vaults.len(), 1);
+    }
+
+    #[test]
+    fn creates_a_new_workspace_folder_and_never_writes_into_a_full_one() {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let parent = dir.path().to_string_lossy().into_owned();
+        let mut registry = Registry::new(&dir.path().join("data"));
+
+        let created = registry
+            .add("", &parent, "  Notes  ")
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(created.name, "Notes");
+        assert_eq!(Path::new(&created.path), dir.path().join("Notes"));
+        assert!(Path::new(&created.path).is_dir());
+
+        // An empty folder of that name is used; one that holds a file is refused and kept.
+        fs::create_dir_all(dir.path().join("Empty")).unwrap_or_else(|err| panic!("{err}"));
+        assert!(registry.add("", &parent, "Empty").is_ok());
+        let full = dir.path().join("Full");
+        fs::create_dir_all(&full).unwrap_or_else(|err| panic!("{err}"));
+        fs::write(full.join("plan.md"), "mine").unwrap_or_else(|err| panic!("{err}"));
+        let refused = registry
+            .add("", &parent, "Full")
+            .err()
+            .unwrap_or_else(|| panic!("a full folder was accepted"));
+        assert_eq!(refused.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(refused.to_string(), FOLDER_TAKEN);
+        assert_eq!(
+            fs::read_to_string(full.join("plan.md")).unwrap_or_else(|err| panic!("{err}")),
+            "mine"
+        );
+        fs::write(dir.path().join("file.txt"), "x").unwrap_or_else(|err| panic!("{err}"));
+        assert!(registry.add("", &parent, "file.txt").is_err());
+        assert!(
+            !registry
+                .list()
+                .vaults
+                .iter()
+                .any(|vault| vault.path.ends_with("Full") || vault.path.ends_with("file.txt"))
+        );
+
+        for name in [
+            "", " ", ".", "..", "a/b", "a\\b", "x:y", "dot.", "CON", "com1", "nul.txt",
+        ] {
+            let error = registry
+                .add("", &parent, name)
+                .err()
+                .unwrap_or_else(|| panic!("{name:?} was accepted"));
+            assert_eq!(error.to_string(), INVALID_NAME, "{name:?}");
+        }
+        // A missing location is not made.
+        assert!(
+            registry
+                .add("", &dir.path().join("missing").to_string_lossy(), "New")
+                .is_err()
+        );
+        assert!(!dir.path().join("missing").exists());
+    }
+
+    #[test]
+    fn adds_the_sample_workspace_and_keeps_what_is_in_it() {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let home = dir.path().join("home");
+        fs::create_dir_all(&home).unwrap_or_else(|err| panic!("{err}"));
+        let mut registry = Registry::new(&dir.path().join("data"));
+
+        let sample = registry
+            .add_sample(&home)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let folder = home.join(SAMPLE_WORKSPACE_FOLDER);
+        assert_eq!(Path::new(&sample.path), folder);
+        assert_eq!(sample.name, SAMPLE_WORKSPACE_FOLDER);
+        assert!(folder.is_dir());
+
+        // The second time the folder and its files are kept, and the list holds it once.
+        fs::write(folder.join("edited.md"), "mine").unwrap_or_else(|err| panic!("{err}"));
+        let again = registry
+            .add_sample(&home)
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(again.path, sample.path);
+        assert_eq!(
+            fs::read_to_string(folder.join("edited.md")).unwrap_or_else(|err| panic!("{err}")),
+            "mine"
+        );
+        assert_eq!(registry.list().vaults.len(), 1);
+
+        // A file in the way is refused and kept.
+        let other = dir.path().join("other");
+        fs::create_dir_all(&other).unwrap_or_else(|err| panic!("{err}"));
+        fs::write(other.join(SAMPLE_WORKSPACE_FOLDER), "file")
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert!(registry.add_sample(&other).is_err());
+        assert!(other.join(SAMPLE_WORKSPACE_FOLDER).is_file());
     }
 
     #[test]

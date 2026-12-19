@@ -1,14 +1,44 @@
 {
-  "title": "Espaço de trabalho",
+  "language": "Idioma",
   "subtitle": "Versão {{version}}",
+  "note": "Não é preciso entrar nem configurar IA para começar a editar.",
+  "recent": {
+    "title": "Espaços de trabalho recentes"
+  },
   "actions": {
+    "label": "Começar",
     "create": {
       "cancel": "Cancelar"
     },
     "open": {
-      "title": "Abrir espaço de trabalho local",
-      "description": "Use uma pasta existente nesta máquina como espaço de trabalho.",
-      "button": "Abrir"
+      "title": "Abrir pasta…",
+      "description": "Use uma pasta deste computador como espaço de trabalho.",
+      "dialogTitle": "Abrir uma pasta como espaço de trabalho"
+    },
+    "new": {
+      "title": "Novo espaço de trabalho…",
+      "description": "Escolha um local e um nome. O Kition cria a pasta e a abre."
+    },
+    "sample": {
+      "title": "Experimentar o espaço de trabalho de exemplo",
+      "description": "Abre Kition Samples na sua pasta pessoal, com arquivos de exemplo para editar."
+    }
+  },
+  "create": {
+    "title": "Novo espaço de trabalho",
+    "description": "O Kition cria uma pasta para o espaço de trabalho e a abre. Seus arquivos ficam nessa pasta.",
+    "nameLabel": "Nome",
+    "defaultName": "Meu espaço de trabalho",
+    "locationLabel": "Local",
+    "noLocation": "Nenhum local escolhido ainda",
+    "chooseLocation": "Escolher…",
+    "locationDialogTitle": "Escolha onde fica o novo espaço de trabalho",
+    "preview": "A pasta será {{path}}",
+    "submit": "Criar espaço de trabalho",
+    "errors": {
+      "invalidName": "Este nome não pode ser nome de pasta. Não use / \\ : * ? \" < > | nem um ponto no final.",
+      "missingLocation": "Escolha primeiro um local para o espaço de trabalho.",
+      "folderTaken": "“{{name}}” já existe e não é uma pasta vazia. Escolha outro nome ou local."
     }
   },
   "openMode": {
@@ -34,13 +64,13 @@
     "renameTitle": "Renomear espaço de trabalho",
     "renamePlaceholder": "Nome do espaço de trabalho",
     "removeConfirm": "Remover este espaço de trabalho da lista? A pasta no disco permanece intacta.",
-    "empty": "Nenhum espaço de trabalho ainda. Crie ou abra um para começar.",
     "more": "Mais"
   },
   "errors": {
     "missingName": "Por favor, insira um nome para o espaço de trabalho.",
     "switch": "Falha ao trocar de espaço de trabalho: {{message}}",
-    "newWindow": "Não foi possível abrir uma nova janela de workspace."
+    "newWindow": "Não foi possível abrir uma nova janela de workspace.",
+    "failed": "Algo deu errado. Tente de novo."
   },
   "firstRun": {
     "seedError": "Não foi possível preparar os arquivos iniciais. Tente novamente ou continue trabalhando sem eles.",

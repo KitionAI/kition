@@ -720,6 +720,26 @@ features:
       - kition.onboarding.sample-project/first-run-desktop
       - kition.onboarding.sample-project/import-keeps-files
     since: "2026-12-05"
+  - id: kition.onboarding.launcher
+    title: With no workspace open, the launcher opens a folder, makes a new workspace or opens the sample workspace, in the language picked there
+    dimension: [function, data-safety]
+    priority: P0
+    status: has
+    paths:
+      - src/features/workspace/components/WorkspaceLauncherScreen.tsx
+      - src/features/workspace/components/WorkspaceCreateDialog.tsx
+      - src/features/workspace/lib/workspaceFolderName.ts
+      - src/features/workspace/hooks/useWorkspaceVaults.ts
+      - src/services/desktopClient/vaults.ts
+      - src/i18n/locales/*/workspaceLauncher.json
+      - src-tauri/src/workspace/registry.rs
+      - e2e/workspace-launcher.spec.ts
+      - e2e/helpers/desktopHost.ts
+    gap: The sample workspace gets the same first-run files as any new, empty workspace (Getting Started); there is no separate sample pack.
+    cases:
+      - kition.onboarding.launcher/first-launch
+      - kition.onboarding.launcher/new-and-sample-folders
+    since: "2026-12-18"
   - id: kition.kits.host-names-no-kit
     title: Kition's own code names no kit (its id, its own extension, its engine)
     dimension: [platform]

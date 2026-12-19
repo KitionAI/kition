@@ -1,0 +1,27 @@
+format: 1
+id: kition.onboarding.launcher/first-launch
+feature: kition.onboarding.launcher
+intent: >-
+  With no workspace open, the launcher offers Open folder…, New workspace… and Try the sample
+  workspace, the quiet note that no sign-in or AI setup is needed, no recent list until there is
+  one, and a language picker that switches the screen at once and is saved as the app language.
+  New workspace… creates the named folder and opens it but never writes into a folder that has
+  files; the sample workspace opened a second time keeps every file as it is; the keyboard alone
+  makes a workspace, and nothing is cut off in an 800px window.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#74
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/workspace-launcher.spec.ts, --workers=1, --output=target/gate/workspace-launcher]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-18"
+tags: [browser]
+requires: [chromium]
+timeout_s: 60

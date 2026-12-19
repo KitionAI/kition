@@ -1,14 +1,44 @@
 {
-  "title": "Espace de travail",
+  "language": "Langue",
   "subtitle": "Version {{version}}",
+  "note": "Aucune connexion ni configuration de l’IA n’est nécessaire pour commencer à modifier.",
+  "recent": {
+    "title": "Espaces de travail récents"
+  },
   "actions": {
+    "label": "Commencer",
     "create": {
       "cancel": "Annuler"
     },
     "open": {
-      "title": "Ouvrir un espace de travail local",
-      "description": "Utilisez un dossier existant de cette machine comme espace de travail.",
-      "button": "Ouvrir"
+      "title": "Ouvrir un dossier…",
+      "description": "Utilisez un dossier de cet ordinateur comme espace de travail.",
+      "dialogTitle": "Ouvrir un dossier comme espace de travail"
+    },
+    "new": {
+      "title": "Nouvel espace de travail…",
+      "description": "Choisissez un emplacement et un nom. Kition crée le dossier et l’ouvre."
+    },
+    "sample": {
+      "title": "Essayer l’espace de travail d’exemple",
+      "description": "Ouvre Kition Samples dans votre dossier personnel, avec des fichiers d’exemple à modifier."
+    }
+  },
+  "create": {
+    "title": "Nouvel espace de travail",
+    "description": "Kition crée un dossier pour l’espace de travail et l’ouvre. Vos fichiers restent dans ce dossier.",
+    "nameLabel": "Nom",
+    "defaultName": "Mon espace de travail",
+    "locationLabel": "Emplacement",
+    "noLocation": "Aucun emplacement choisi",
+    "chooseLocation": "Choisir…",
+    "locationDialogTitle": "Choisissez où placer le nouvel espace de travail",
+    "preview": "Le dossier sera {{path}}",
+    "submit": "Créer l’espace de travail",
+    "errors": {
+      "invalidName": "Ce nom ne peut pas servir de nom de dossier. Évitez / \\ : * ? \" < > | et un point final.",
+      "missingLocation": "Choisissez d’abord un emplacement pour l’espace de travail.",
+      "folderTaken": "« {{name}} » existe déjà et n’est pas un dossier vide. Choisissez un autre nom ou un autre emplacement."
     }
   },
   "openMode": {
@@ -34,13 +64,13 @@
     "renameTitle": "Renommer l'espace de travail",
     "renamePlaceholder": "Nom de l'espace de travail",
     "removeConfirm": "Retirer cet espace de travail de la liste ? Le dossier sur le disque reste intact.",
-    "empty": "Aucun espace de travail pour l'instant. Créez-en un ou ouvrez-en un pour commencer.",
     "more": "Plus"
   },
   "errors": {
     "missingName": "Veuillez saisir un nom d'espace de travail.",
     "switch": "Échec du changement d'espace de travail : {{message}}",
-    "newWindow": "Impossible d'ouvrir une nouvelle fenêtre d'espace de travail."
+    "newWindow": "Impossible d'ouvrir une nouvelle fenêtre d'espace de travail.",
+    "failed": "Un problème est survenu. Réessayez."
   },
   "firstRun": {
     "seedError": "Impossible de préparer les fichiers de démarrage. Réessayez, ou continuez sans eux.",
