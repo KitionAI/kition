@@ -679,6 +679,27 @@ fn a_copy_carries_the_comments_only_when_they_live_in_kition() {
     assert!(entries(&drawing.bytes).contains_key("comments.json"));
 }
 
+/// A copy whose document data is damaged fails, saying why, instead of going without its
+/// comments (document-data-1218 review #25).
+#[test]
+fn a_copy_of_a_document_with_damaged_data_fails() {
+    let locks = GuardedWrites::default();
+    let (_dir, root) = workspace();
+    store_comments(&root, &locks, "Plan.md", Some(&comments_part_json("home")));
+    ok(fs::write(
+        root.join(".kition/data/doc-1/state.bin"),
+        b"not the state",
+    ));
+    let error = carried(&root, &locks, "Plan.md", b"# Plan\n")
+        .err()
+        .map(|error| error.to_string())
+        .unwrap_or_default();
+    assert!(
+        error.contains("cannot go with the copy") && error.contains(docstore::entry::ENTRY_DAMAGED),
+        "{error}"
+    );
+}
+
 /// Unpacking answers the comments part a `kition-package/2` carries, checked; one that does not
 /// read refuses the package; a `kition-package/1` (still read, never written) carries none.
 #[test]
