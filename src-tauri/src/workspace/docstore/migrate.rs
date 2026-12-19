@@ -46,7 +46,8 @@ use serde_json::{Value, json};
 use super::entry::{self, FORMAT, META_FILE};
 use super::lock::{self, LOCK_FILE, LockRecord};
 use super::{
-    GITIGNORE_FILE, INDEX_FILE, INDEX_FORMAT, STORE_DIR, read_confined, store_dir, validate_file_id,
+    GITIGNORE_FILE, INDEX_FILE, INDEX_FORMAT, INDEX_LOCK, STORE_DIR, read_confined, store_dir,
+    validate_file_id,
 };
 use crate::workspace::safety::{assert_safe, join_relative, write_atomically};
 
@@ -299,6 +300,9 @@ fn written_at(root: &Path, folder: &Path) -> io::Result<Option<SystemTime>> {
 /// Moves into `new` what it lacks of `old` (see the module).
 fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder]) -> io::Result<()> {
     let new_index_path = new.join(INDEX_FILE);
+    // Held from the first read of the store's index to its write, against
+    // another process giving a file an id meanwhile (kition-sdk's store).
+    let _index_lock = lock::FileLock::acquire(root, &new.join(INDEX_LOCK))?;
     let mut index = match read_confined(root, &new_index_path)? {
         Some(bytes) => read_index(&bytes)?,
         None => BTreeMap::new(),

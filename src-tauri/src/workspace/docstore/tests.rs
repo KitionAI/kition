@@ -413,21 +413,76 @@ fn validates_index_entries() {
             "{path} {file_id}"
         );
     }
-    // A damaged index reads as empty and can be replaced under its version.
+    // Entries that do not read are left out of an index that does.
     ok(fs::create_dir_all(root.join(".kition/data")));
     ok(fs::write(
         root.join(".kition/data/index.json"),
-        format!("{{\"entries\":{{\"ok.md\":\"{DOC}\",\"../x.md\":\"{DOC}\",\"n.md\":3}}}}"),
+        format!(
+            "{{\"format\":1,\"entries\":{{\"ok.md\":\"{DOC}\",\"../x.md\":\"{DOC}\",\"n.md\":3}}}}"
+        ),
     ));
     let index = ok(read_index(&root, &locks));
     assert_eq!(
         index.entries,
         BTreeMap::from([("ok.md".to_owned(), DOC.to_owned())])
     );
-    ok(fs::write(root.join(".kition/data/index.json"), b"garbage"));
-    let index = ok(read_index(&root, &locks));
-    assert!(index.entries.is_empty());
-    assert!(write_index(&root, &locks, W, &BTreeMap::new(), index.version.as_deref()).is_ok());
+    // An index that does not read is damage: never read as empty, never
+    // written over, whatever version a write names.
+    for damaged in [
+        &b"garbage"[..],
+        b"{\"entries\":{}}",
+        b"{\"format\":2,\"entries\":{}}",
+    ] {
+        ok(fs::write(root.join(".kition/data/index.json"), damaged));
+        assert!(error_text(read_index(&root, &locks)).starts_with(entry::ENTRY_DAMAGED));
+        let version = sha256_hex(damaged);
+        assert!(
+            error_text(write_index(
+                &root,
+                &locks,
+                W,
+                &BTreeMap::new(),
+                Some(&version)
+            ))
+            .starts_with(entry::ENTRY_DAMAGED)
+        );
+        assert_eq!(
+            ok(fs::read(root.join(".kition/data/index.json"))),
+            damaged.to_vec()
+        );
+    }
+}
+
+/// The index changes under `index.lock`, which any process takes (kition-sdk's
+/// store too): a write waits while another holds it, and leaves none behind.
+#[test]
+fn writes_the_index_under_its_lock() {
+    let (_dir, root) = workspace();
+    let locks = Arc::new(GuardedWrites::default());
+    ok(write_index(&root, &locks, W, &BTreeMap::new(), None));
+    let lock_path = root.join(".kition/data/index.lock");
+    assert!(!lock_path.exists());
+    let before = ok(read_index(&root, &locks));
+    let unchanged = ok(fs::read(root.join(".kition/data/index.json")));
+    let held = ok(lock::FileLock::acquire(&root, &lock_path));
+    let writer = std::thread::spawn({
+        let (root, locks, version) = (root.clone(), Arc::clone(&locks), before.version.clone());
+        move || {
+            let entries = BTreeMap::from([("a.md".to_owned(), DOC.to_owned())]);
+            write_index(&root, &locks, W, &entries, version.as_deref())
+        }
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    // Read from the file: the waiting writer holds this process's guard.
+    assert_eq!(
+        ok(fs::read(root.join(".kition/data/index.json"))),
+        unchanged
+    );
+    assert!(!writer.is_finished(), "the write waits for the lock");
+    drop(held);
+    assert!(writer.join().is_ok_and(|written| written.is_ok()));
+    assert_eq!(ok(read_index(&root, &locks)).entries.len(), 1);
+    assert!(!lock_path.exists());
 }
 
 #[cfg(unix)]

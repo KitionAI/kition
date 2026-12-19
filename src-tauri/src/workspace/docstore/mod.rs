@@ -6,6 +6,7 @@
 //! .kition/data/
 //!   .gitignore                 keeps the store out of the workspace's Git history
 //!   index.json                 workspace paths to file ids
+//!   index.lock                 held while the index changes, by any process (`lock::FileLock`)
 //!   store.lock                 the store's one writer (`lock`)
 //!   <fileId>/                  one document (`entry`, `blobs`, `history`)
 //! ```
@@ -61,6 +62,7 @@ pub const INDEX_CONFLICT: &str = "DOCUMENT_INDEX_CONFLICT";
 
 const STORE_DIR: &str = ".kition/data";
 const INDEX_FILE: &str = "index.json";
+const INDEX_LOCK: &str = "index.lock";
 const GITIGNORE_FILE: &str = ".gitignore";
 const GITIGNORE: &str = "*\n!.gitignore\n";
 const INDEX_FORMAT: u64 = 1;
@@ -296,35 +298,67 @@ fn is_index_path(path: &str) -> bool {
     normalize_relative(path, false).is_ok_and(|normalized| normalized == path)
 }
 
-fn parse_index(bytes: &[u8]) -> BTreeMap<String, String> {
-    let Ok(stored) = serde_json::from_slice::<Value>(bytes) else {
-        return BTreeMap::new();
-    };
+/// The error of an index that does not read: it is left as it is, neither
+/// read as empty nor written over, so its bindings are never lost (document-data
+/// plan A5); the person is told, and deleting it is the way out.
+fn index_damaged(what: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!(
+            "{}: the document index {what}; it is left as it is (delete {STORE_DIR}/{INDEX_FILE} to start a new one)",
+            entry::ENTRY_DAMAGED
+        ),
+    )
+}
+
+/// The index's entries; unreadable entries are left out. An index that does
+/// not read, or of another format, is an error (`index_damaged`).
+fn parse_index(bytes: &[u8]) -> io::Result<BTreeMap<String, String>> {
+    let stored =
+        serde_json::from_slice::<Value>(bytes).map_err(|_| index_damaged("does not read"))?;
+    if stored.get("format").and_then(Value::as_u64) != Some(INDEX_FORMAT) {
+        return Err(index_damaged("is of another format"));
+    }
     let Some(entries) = stored.get("entries").and_then(Value::as_object) else {
-        return BTreeMap::new();
+        return Err(index_damaged("has no entries"));
     };
-    entries
+    Ok(entries
         .iter()
         .filter_map(|(path, file_id)| {
             let file_id = file_id.as_str()?;
             (is_index_path(path) && validate_file_id(file_id).is_ok())
                 .then(|| (path.clone(), file_id.to_owned()))
         })
-        .collect()
+        .collect())
 }
 
 /// The index; unreadable entries are left out, and the version is the hash of
-/// the file, so a damaged index can still be replaced by a guarded write.
+/// the file. An index that does not read is an error (`index_damaged`).
 pub fn read_index(root: &Path, locks: &GuardedWrites) -> io::Result<Index> {
     let path = index_path(root);
     locks.exclusive(&path, || {
         Ok(match read_confined(root, &path)? {
             None => Index::default(),
             Some(bytes) => Index {
-                entries: parse_index(&bytes),
+                entries: parse_index(&bytes)?,
                 version: Some(sha256_hex(&bytes)),
             },
         })
+    })
+}
+
+/// Runs `work` on the index while this process (`locks`) and every other one
+/// (`index.lock`, which kition-sdk's store takes too) leave it alone.
+pub(super) fn with_index_lock<T>(
+    root: &Path,
+    locks: &GuardedWrites,
+    work: impl FnOnce(&Path) -> io::Result<T>,
+) -> io::Result<T> {
+    let path = index_path(root);
+    locks.exclusive(&path, || {
+        let dir = ensure_store(root)?;
+        let _lock = lock::FileLock::acquire(root, &dir.join(INDEX_LOCK))?;
+        work(&path)
     })
 }
 
@@ -348,14 +382,17 @@ pub fn write_index(
         serde_json::to_vec_pretty(&json!({ "format": INDEX_FORMAT, "entries": entries }))
             .map_err(io::Error::other)?;
     bytes.push(b'\n');
-    let path = index_path(root);
-    locks.exclusive(&path, || {
-        let current = read_confined(root, &path)?.map(|current| sha256_hex(&current));
-        if current.as_deref() != expected_version {
+    with_index_lock(root, locks, |path| {
+        let current = read_confined(root, path)?;
+        // Never written over: what does not read may be the only record of
+        // which file is which document.
+        if let Some(current) = &current {
+            parse_index(current)?;
+        }
+        if current.map(|current| sha256_hex(&current)).as_deref() != expected_version {
             return Err(io::Error::other(INDEX_CONFLICT));
         }
-        ensure_store(root)?;
-        write_atomically(&path, &bytes)?;
+        write_atomically(path, &bytes)?;
         Ok(sha256_hex(&bytes))
     })
 }

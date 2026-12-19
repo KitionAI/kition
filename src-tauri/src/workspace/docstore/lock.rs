@@ -408,6 +408,119 @@ pub(super) fn unclaim(root: &Path, path: &Path, me: &LockRecord) {
     }
 }
 
+/// How long a short lock may be held before another process takes it over.
+const SHORT_STALE_AFTER: Duration = Duration::from_secs(30);
+/// How long a change waits for a short lock.
+const SHORT_WAIT: Duration = Duration::from_secs(10);
+/// The error a change fails with when a short lock stays taken past `SHORT_WAIT`.
+pub const STORE_BUSY: &str = "DOCUMENT_STORE_BUSY";
+
+/// What a short lock file says about its holder, as kition-sdk's
+/// `kition-document-store` writes it, so either takes over the other's stale one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct ShortRecord {
+    pid: u32,
+    host: String,
+    /// Milliseconds since the Unix epoch.
+    taken: u64,
+    token: String,
+}
+
+/// A short lock (`index.lock`), held until dropped: not the writer lock, any
+/// process takes it for the few milliseconds a change of the index takes, so
+/// that Kition and an agent without an editor (`kition mcp`, kition-sdk's
+/// store, which takes the same file) never write over each other's change.
+/// One exists only while its change runs; a holder that died leaves one the
+/// next taker removes (its process ended, or it is older than
+/// `SHORT_STALE_AFTER`).
+#[derive(Debug)]
+pub(super) struct FileLock {
+    path: PathBuf,
+    token: String,
+}
+
+impl FileLock {
+    /// Takes the lock file `path` (its folder must exist), waiting up to
+    /// `SHORT_WAIT` for its holder; `STORE_BUSY` when it stays taken.
+    pub(super) fn acquire(root: &Path, path: &Path) -> io::Result<Self> {
+        assert_safe(root, path, true)?;
+        let record = ShortRecord {
+            pid: std::process::id(),
+            host: host_name(),
+            taken: now_ms(),
+            token: uuid::Uuid::new_v4().to_string(),
+        };
+        let bytes = serde_json::to_vec(&record).map_err(io::Error::other)?;
+        let deadline = std::time::Instant::now() + SHORT_WAIT;
+        loop {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+            {
+                Ok(mut file) => {
+                    use std::io::Write as _;
+                    if let Err(error) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+                        let _ = fs::remove_file(path);
+                        return Err(error);
+                    }
+                    return Ok(Self {
+                        path: path.to_path_buf(),
+                        token: record.token,
+                    });
+                }
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => return Err(error),
+            }
+            Self::remove_if_stale(path);
+            if std::time::Instant::now() >= deadline {
+                return Err(io::Error::other(format!(
+                    "{STORE_BUSY}: {} stays taken",
+                    path.display()
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Removes the lock file `path` when its holder is gone: its process
+    /// ended, or it is older than `SHORT_STALE_AFTER` (also a file that does
+    /// not read, by its modification time).
+    fn remove_if_stale(path: &Path) {
+        let Ok(bytes) = fs::read(path) else {
+            return;
+        };
+        let stale = match serde_json::from_slice::<ShortRecord>(&bytes) {
+            Ok(record) => {
+                (record.host == host_name() && !process_running(record.pid))
+                    || now_ms().saturating_sub(record.taken) > SHORT_STALE_AFTER.as_millis() as u64
+            }
+            // Being written by its taker, or torn: stale only when old.
+            Err(_) => fs::metadata(path)
+                .and_then(|metadata| metadata.modified())
+                .ok()
+                .and_then(|modified| modified.elapsed().ok())
+                .is_some_and(|age| age > SHORT_STALE_AFTER),
+        };
+        // Removed only when it still holds what was judged, so a lock taken meanwhile stays.
+        if stale && fs::read(path).is_ok_and(|now| now == bytes) {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+impl Drop for FileLock {
+    fn drop(&mut self) {
+        let ours = fs::read(&self.path)
+            .ok()
+            .and_then(|bytes| serde_json::from_slice::<ShortRecord>(&bytes).ok())
+            .is_some_and(|record| record.token == self.token);
+        if ours {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
 type Listener = Box<dyn Fn(Value) + Send + Sync>;
 
 /// The store lock of the active workspace, kept alive by a heartbeat thread.
