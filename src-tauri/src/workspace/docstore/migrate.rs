@@ -6,8 +6,12 @@
 //! then checks the old index and each document's manifest, then:
 //!
 //! - writes each document's id into its meta as `fileId` (the store's key: a
-//!   document's folder name is its file id), leaving everything else as it is,
-//!   and rewrites the index paths that named the old place
+//!   document's folder name is its file id) and, when the manifest records
+//!   none, the hash and size of the file the old index binds it to (`file`, so
+//!   a file renamed outside Kition is recognised, `recognize`), leaving
+//!   everything else as it is, the manifest's modification time too (it is
+//!   what a merge compares, at this run as at the next), and rewrites the
+//!   index paths that named the old place
 //!   (`.kition/docs/deleted/<id>`, where the index keeps deleted files);
 //! - renames `.kition/docs/` to `.kition/data/` in one step (same folder, same
 //!   file system) when there is no `.kition/data/` yet;
@@ -45,6 +49,7 @@ use serde_json::{Value, json};
 
 use super::entry::{self, FORMAT, META_FILE};
 use super::lock::{self, LOCK_FILE, LockRecord};
+use super::recognize;
 use super::{
     GITIGNORE_FILE, INDEX_FILE, INDEX_FORMAT, INDEX_LOCK, STORE_DIR, read_confined, store_dir,
     validate_file_id,
@@ -104,7 +109,11 @@ pub fn run(root: &Path, me: &LockRecord) -> io::Result<()> {
             recover_swaps(root, &old, &new)?;
         }
         let folders = check(root, &old)?;
-        name_file_ids(root, &old, &folders)?;
+        let old_index = match read_confined(root, &old.join(INDEX_FILE))? {
+            Some(bytes) => read_index(&bytes)?,
+            None => BTreeMap::new(),
+        };
+        name_file_ids(root, &old, &folders, &old_index)?;
         if new_exists {
             merge(root, &old, &new, &folders)
         } else {
@@ -237,9 +246,16 @@ fn move_index_paths(root: &Path, old: &Path) -> io::Result<()> {
 }
 
 /// Writes `fileId` into the meta of each format-3 manifest that names its
-/// folder's document by its older key, `docId`. A manifest of another format,
-/// or one that does not read, is left as it is (it reads as no entry).
-fn name_file_ids(root: &Path, store: &Path, folders: &[Folder]) -> io::Result<()> {
+/// folder's document by its older key, `docId`, and the file `index` binds it
+/// to into a manifest that records none (`file`). A manifest of another
+/// format, or one that does not read, is left as it is (it reads as no
+/// entry). A rewritten manifest keeps its modification time.
+fn name_file_ids(
+    root: &Path,
+    store: &Path,
+    folders: &[Folder],
+    index: &BTreeMap<String, String>,
+) -> io::Result<()> {
     let mut left = 0usize;
     for folder in folders {
         let path = store.join(&folder.name).join(META_FILE);
@@ -271,11 +287,27 @@ fn name_file_ids(root: &Path, store: &Path, folders: &[Folder]) -> io::Result<()
                 changed = true;
             }
         }
+        if let Some(object) = manifest.as_object_mut()
+            && !object.contains_key("file")
+            && let Some(file) = bound_file_of(root, index, &folder.file_id)
+        {
+            object.insert(
+                "file".into(),
+                serde_json::to_value(file).map_err(io::Error::other)?,
+            );
+            changed = true;
+        }
         if changed {
             let mut bytes = serde_json::to_vec_pretty(&manifest).map_err(io::Error::other)?;
             bytes.push(b'\n');
             assert_safe(root, &path, true)?;
             write_atomically(&path, &bytes)?;
+            if let Some(written) = folder.written {
+                fs::File::options()
+                    .write(true)
+                    .open(&path)?
+                    .set_modified(written)?;
+            }
         }
     }
     if left > 0 {
@@ -284,6 +316,22 @@ fn name_file_ids(root: &Path, store: &Path, folders: &[Folder]) -> io::Result<()
         );
     }
     Ok(())
+}
+
+/// The hash and size of the workspace file `index` binds `file_id` to (not a
+/// deleted path), as a write records them (`recognize::bound_file`); `None`
+/// when it binds none or the file does not read.
+fn bound_file_of(
+    root: &Path,
+    index: &BTreeMap<String, String>,
+    file_id: &str,
+) -> Option<recognize::BoundFile> {
+    let path = index
+        .iter()
+        .filter(|(path, id)| *id == file_id && moved_path(path).is_none())
+        .map(|(path, _)| path)
+        .next()?;
+    recognize::bound_file(root, &json!({ "path": path }), None)
 }
 
 /// When a document's manifest was last written.
@@ -345,9 +393,34 @@ fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder]) -> io::Result<
     let mut added = 0usize;
     for (path, file_id) in old_index {
         let path = moved_path(&path).unwrap_or(path);
-        if let std::collections::btree_map::Entry::Vacant(entry) = index.entry(path) {
-            entry.insert(file_id);
-            added += 1;
+        let bound = match index.get(&path) {
+            None => {
+                index.insert(path, file_id);
+                added += 1;
+                continue;
+            }
+            Some(bound) if *bound == file_id => continue,
+            Some(bound) => bound.clone(),
+        };
+        added += 1;
+        if holds_document_data(root, new, &bound)? {
+            // Both are documents: the path keeps the store's, and the older
+            // store's stays reachable, kept like a deleted file's.
+            eprintln!(
+                "document data: {path} names {bound} in {STORE_DIR}/ and {file_id} in {OLD_STORE_DIR}/; {file_id} is kept as a deleted document"
+            );
+            index.insert(deleted_path(&file_id), file_id);
+        } else {
+            // The store gave the path an id it keeps nothing under (or only
+            // drafts) since the older store was left: the path gets its
+            // document back.
+            eprintln!(
+                "document data: {path} names {bound} in {STORE_DIR}/, which holds no document data, and {file_id} in {OLD_STORE_DIR}/; {path} is {file_id} again"
+            );
+            if folder_exists(root, new, &bound)? {
+                index.insert(deleted_path(&bound), bound);
+            }
+            index.insert(path, file_id);
         }
     }
     if added > 0 {
@@ -365,6 +438,34 @@ fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder]) -> io::Result<
         );
     }
     Ok(())
+}
+
+/// Where the index keeps a document whose file is gone (`documentIndex.ts`).
+fn deleted_path(file_id: &str) -> String {
+    format!("{STORE_DIR}/deleted/{file_id}")
+}
+
+/// Whether `store` has a folder for `file_id`.
+fn folder_exists(root: &Path, store: &Path, file_id: &str) -> io::Result<bool> {
+    is_folder(root, &store.join(file_id.replace(':', "%3A")))
+}
+
+/// What a document folder may hold without holding the document's data: the
+/// drafts an agent keeps before the document is opened (kition-sdk's store).
+const DRAFTS_ONLY: [&str; 2] = ["drafts", "drafts.lock"];
+
+/// Whether `store` keeps data of `file_id`: its folder holds anything but drafts.
+fn holds_document_data(root: &Path, store: &Path, file_id: &str) -> io::Result<bool> {
+    if !folder_exists(root, store, file_id)? {
+        return Ok(false);
+    }
+    for item in fs::read_dir(store.join(file_id.replace(':', "%3A")))? {
+        let name = item?.file_name().to_string_lossy().into_owned();
+        if !DRAFTS_ONLY.contains(&name.as_str()) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether a whole entry is in `dir`: its manifest reads and names the state
@@ -666,6 +767,84 @@ mod tests {
         let index = ok(read_index(&ok(fs::read(new.join(INDEX_FILE)))));
         assert_eq!(index.len(), 2);
         assert!(!old.join(LOCK_FILE).exists());
+    }
+
+    /// The older store's copy that a merge kept out keeps losing at the next
+    /// runs: naming its file id does not make it look newer (review #3).
+    #[test]
+    fn keeps_the_same_copy_run_after_run() {
+        let (_temp, root) = workspace();
+        let old = root.join(OLD_STORE_DIR);
+        let new = store_dir(&root);
+        put_index(&old, json!({ "a.md": "d1" }));
+        put_index(&new, json!({ "a.md": "d1" }));
+        put_entry(&old, "d1", b"older");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        put_copy(&new.join("d1"), "d1", b"newer", true);
+        for run_number in 0..3 {
+            ok(run(&root, &me()));
+            assert_eq!(
+                state_in(&new.join("d1")),
+                b"newer".to_vec(),
+                "run {run_number}"
+            );
+            assert_eq!(
+                state_in(&old.join("d1")),
+                b"older".to_vec(),
+                "run {run_number}"
+            );
+            assert_eq!(meta_of(&old, "d1")["fileId"], json!("d1"));
+        }
+    }
+
+    /// A document the migration moves records the hash of the file the old
+    /// index binds it to, so a file renamed outside Kition is recognised (review #18).
+    #[test]
+    fn records_the_bound_file_of_a_moved_document() {
+        let (_temp, root) = workspace();
+        let old = root.join(OLD_STORE_DIR);
+        ok(fs::write(root.join("a.md"), b"# A\n"));
+        put_index(
+            &old,
+            json!({ "a.md": "d1", ".kition/docs/deleted/d2": "d2" }),
+        );
+        put_entry(&old, "d1", b"one");
+        put_entry(&old, "d2", b"two");
+        ok(run(&root, &me()));
+        let manifest = |folder: &str| {
+            let bytes = ok(fs::read(store_dir(&root).join(folder).join(META_FILE)));
+            serde_json::from_slice::<Value>(&bytes).unwrap_or_default()
+        };
+        let file = manifest("d1")["file"].clone();
+        assert_eq!(
+            (file["sha256"].clone(), file["size"].clone()),
+            (json!(super::super::sha256_hex(b"# A\n")), json!(4))
+        );
+        assert_eq!(manifest("d2").get("file"), None);
+    }
+
+    /// A path the store already gave another id: the older store's document
+    /// gets it back when that id keeps nothing (or only drafts), else stays
+    /// reachable as a deleted document (review #4).
+    #[test]
+    fn a_path_bound_to_a_new_id_keeps_the_older_document_reachable() {
+        let (_temp, root) = workspace();
+        let old = root.join(OLD_STORE_DIR);
+        let new = store_dir(&root);
+        put_index(&old, json!({ "a.md": "d1", "b.md": "d2" }));
+        put_index(&new, json!({ "a.md": "n1", "b.md": "n2" }));
+        put_entry(&old, "d1", b"one");
+        put_entry(&old, "d2", b"two");
+        // n1: only an agent's drafts; n2: a document.
+        ok(fs::create_dir_all(new.join("n1/drafts")));
+        put_copy(&new.join("n2"), "n2", b"n2", true);
+        ok(run(&root, &me()));
+        let index = ok(read_index(&ok(fs::read(new.join(INDEX_FILE)))));
+        assert_eq!(index.get("a.md"), Some(&"d1".to_owned()));
+        assert_eq!(index.get(".kition/data/deleted/n1"), Some(&"n1".to_owned()));
+        assert_eq!(index.get("b.md"), Some(&"n2".to_owned()));
+        assert_eq!(index.get(".kition/data/deleted/d2"), Some(&"d2".to_owned()));
+        assert_eq!(state_in(&new.join("d2")), b"two".to_vec());
     }
 
     #[test]
