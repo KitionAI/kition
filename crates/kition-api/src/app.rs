@@ -74,6 +74,7 @@ pub fn build_deps(mut config: AppConfig) -> AppResult<Deps> {
     let workspace_id = match &workspace_dir {
         Some(dir) => {
             let assets = AssetStore::new(dir, Some(&upload_dir))?;
+            merge_old_assets(&assets);
             assets.ensure_manifest()?.workspace_id
         }
         None => short_hash(""),
@@ -203,6 +204,26 @@ pub fn router(deps: &Deps) -> Router {
         ),
         kition_http::cors::CorsPolicy::new(deps.config.allowed_origins.iter().cloned()),
     )
+}
+
+/// Moves the attachments an older runtime kept in `.kition/assets/` into the workspace's object
+/// store, once (document-data plan D-2); what cannot be moved stays where it is.
+fn merge_old_assets(assets: &AssetStore) {
+    match assets.merge_old_assets() {
+        Ok(report) => {
+            if report.moved > 0 || report.removed {
+                tracing::info!(
+                    moved = report.moved,
+                    removed = report.removed,
+                    "moved .kition/assets into the workspace's object store"
+                );
+            }
+            if !report.kept.is_empty() {
+                tracing::warn!(kept = ?report.kept, "some of .kition/assets could not be moved and stays there");
+            }
+        }
+        Err(err) => tracing::warn!(error = %err, ".kition/assets could not be moved"),
+    }
 }
 
 /// A file service's answers never run as a page of the runtime's origin: `nosniff` on every file,
@@ -413,8 +434,8 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         for name in [
-            ".kition/docs/index.json",
-            ".kition/docs/d1/meta.json",
+            ".kition/data/index.json",
+            ".kition/data/d1/meta.json",
             ".git/config",
             "art/.hidden/cover.png",
             "art/.env",
@@ -443,15 +464,15 @@ mod tests {
             }
         };
         for uri in [
-            "/.kition/docs/index.json",
-            "/.kition/docs/d1/meta.json",
-            "/%2Ekition/docs/index.json",
-            "/%2ekition%2Fdocs%2Findex.json",
+            "/.kition/data/index.json",
+            "/.kition/data/d1/meta.json",
+            "/%2Ekition/data/index.json",
+            "/%2ekition%2Fdata%2Findex.json",
             "/art%2F.env",
             "/.git/config",
             "/art/.hidden/cover.png",
             "/art/.env",
-            "/art/../.kition/docs/index.json",
+            "/art/../.kition/data/index.json",
             "/.kition/",
         ] {
             assert_eq!(status("GET", uri).await, StatusCode::NOT_FOUND, "GET {uri}");
@@ -471,7 +492,7 @@ mod tests {
                 .unwrap_or_else(|err| panic!("{err}"));
             std::os::unix::fs::symlink(outside.path(), dir.path().join("art/outside"))
                 .unwrap_or_else(|err| panic!("{err}"));
-            for uri in ["/art/store/docs/index.json", "/art/outside/secret.txt"] {
+            for uri in ["/art/store/data/index.json", "/art/outside/secret.txt"] {
                 assert_eq!(status("GET", uri).await, StatusCode::NOT_FOUND, "GET {uri}");
             }
         }
@@ -496,7 +517,7 @@ mod tests {
         let root = dir.path();
         let workspace = root.join("workspace");
         for (name, bytes) in [
-            (".kition/docs/index.json", "store"),
+            (".kition/data/index.json", "store"),
             ("art/note.txt", "the note"),
             (
                 "art/page.html",
@@ -581,7 +602,7 @@ mod tests {
         let attacks: [(&str, &str, &str); 10] = [
             ("POST", "/api/v1/desktop/hooks", hook.as_str()),
             ("POST", "/api/v1/desktop/hooks/lifecycle", lifecycle),
-            ("GET", "/workspace-files/.kition/docs/index.json", ""),
+            ("GET", "/workspace-files/.kition/data/index.json", ""),
             ("GET", "/workspace-files/art/note.txt", ""),
             ("GET", "/kit-files/art/note.txt", ""),
             (
@@ -686,11 +707,11 @@ mod tests {
         let lent = gate.signed_path("/kit-files/", "/kit-files/".len(), 4_102_444_800);
         let (status, _, body) = send("GET", &format!("{lent}art/note.txt"), &[], "").await;
         assert_eq!((status, body.as_str()), (StatusCode::OK, "the note"));
-        let (status, _, _) = send("GET", &format!("{lent}.kition/docs/index.json"), &[], "").await;
+        let (status, _, _) = send("GET", &format!("{lent}.kition/data/index.json"), &[], "").await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         let stamp = lent.trim_end_matches("/kit-files/");
         for elsewhere in [
-            "/workspace-files/.kition/docs/index.json",
+            "/workspace-files/.kition/data/index.json",
             "/api/v1/desktop/hooks",
         ] {
             let (status, _, _) = send("GET", &format!("{stamp}{elsewhere}"), &[], "").await;

@@ -1,5 +1,15 @@
-//! Content-addressed workspace assets under `.kition/assets/sha256/` and the
-//! workspace manifest at `.kition/workspace.json`.
+//! The workspace's object store, `.kition/objects/sha256/` (one store for
+//! every attachment of the workspace, the layout Kition Desktop's asset store
+//! and Kition One use), and the workspace manifest at `.kition/workspace.json`.
+//!
+//! ```text
+//! .kition/objects/sha256/
+//!   <first two hex>/<hash>        the bytes, written once, never changed
+//!   <first two hex>/<hash>.json   { "mime", "size" }
+//! ```
+//!
+//! An older runtime kept attachments in `.kition/assets/sha256/<2>/<hash>.<ext>`;
+//! `AssetStore::merge_old_assets` moves them into the object store once.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -8,7 +18,15 @@ use kition_core::{AppError, AppResult};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::fsutil::{resolve_within, write_json_atomic};
+use crate::fsutil::{resolve_within, write_atomic, write_json_atomic};
+
+/// The object store, relative to the workspace.
+pub const OBJECTS_DIR: &str = ".kition/objects/sha256";
+/// Where an older runtime kept attachments.
+pub const OLD_ASSETS_DIR: &str = ".kition/assets";
+/// The type an object without a usable one is kept as.
+pub const DEFAULT_MIME: &str = "application/octet-stream";
+const MAX_MIME_LEN: usize = 255;
 
 pub const CAPABILITY: &str = "workspace_portable_storage_v1";
 pub const STORAGE_VERSION: i64 = 1;
@@ -41,6 +59,17 @@ pub struct AssetStore {
     upload_dir: Option<PathBuf>,
 }
 
+/// What `AssetStore::merge_old_assets` did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OldAssets {
+    /// Files moved into the object store (or already there).
+    pub moved: usize,
+    /// Whether `.kition/assets/` is gone.
+    pub removed: bool,
+    /// What stayed in `.kition/assets/`, and why.
+    pub kept: Vec<String>,
+}
+
 impl AssetStore {
     /// `workspace_dir` and `upload_dir` must already be absolute.
     pub fn new(workspace_dir: &Path, upload_dir: Option<&Path>) -> AppResult<Self> {
@@ -57,18 +86,20 @@ impl AssetStore {
         &self.workspace_dir
     }
 
-    /// Stores `reader` content once per SHA-256 digest.
+    /// Keeps `reader`'s bytes in the object store once per SHA-256 digest,
+    /// with their type in `<hash>.json`.
     pub fn save(
         &self,
         reader: &mut dyn Read,
         original_name: &str,
         mime_type: &str,
     ) -> AppResult<Asset> {
-        let tmp_dir = self.workspace_dir.join(".kition/assets/.tmp");
-        std::fs::create_dir_all(&tmp_dir)?;
+        let objects = self.workspace_dir.join(OBJECTS_DIR);
+        std::fs::create_dir_all(&objects)?;
         let mut temp = tempfile::Builder::new()
-            .prefix("asset-")
-            .tempfile_in(&tmp_dir)?;
+            .prefix(".asset-")
+            .suffix(".tmp")
+            .tempfile_in(&objects)?;
         let mut hasher = Sha256::new();
         let mut size: i64 = 0;
         let mut buffer = [0_u8; 64 * 1024];
@@ -84,37 +115,40 @@ impl AssetStore {
         temp.as_file().sync_all()?;
 
         let digest = hex::encode(hasher.finalize());
-        let extension = asset_extension(original_name, mime_type);
-        let workspace_path = format!(".kition/assets/sha256/{}/{digest}{extension}", &digest[..2]);
-        let absolute = self.workspace_dir.join(&workspace_path);
-        if let Some(parent) = absolute.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        match std::fs::metadata(&absolute) {
-            Ok(meta) => {
-                if i64::try_from(meta.len()).unwrap_or(-1) != size {
-                    return Err(AppError::internal(
-                        "existing workspace asset has unexpected size",
-                    ));
-                }
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                temp.persist(&absolute)
-                    .map_err(|err| AppError::from(err.error))?;
-            }
-            Err(err) => return Err(err.into()),
-        }
-
         let mut mime = mime_type.trim().to_owned();
         if mime.is_empty() {
-            mime = mime_for_extension(&extension);
+            mime = mime_for_name(original_name);
         }
+        let mime = clean_mime(&mime);
+        let workspace_path = object_path(&digest);
+        let absolute = self.workspace_dir.join(&workspace_path);
+        let present = match std::fs::symlink_metadata(&absolute) {
+            Ok(meta) => {
+                if !meta.is_file() || i64::try_from(meta.len()).unwrap_or(-1) != size {
+                    return Err(AppError::internal(
+                        "existing workspace object has unexpected size",
+                    ));
+                }
+                true
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => false,
+            Err(err) => return Err(err.into()),
+        };
+        if !present {
+            if let Some(parent) = absolute.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            temp.persist(&absolute)
+                .map_err(|err| AppError::from(err.error))?;
+        }
+        write_record(&absolute, &mime, size, !present)?;
+
         let base = Path::new(original_name.trim())
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         let name = if base.is_empty() || base == "." {
-            format!("{digest}{extension}")
+            digest.clone()
         } else {
             base
         };
@@ -158,6 +192,94 @@ impl AssetStore {
         resolve_within(&self.workspace_dir, workspace_path)
     }
 
+    /// Moves the attachments an older runtime kept in `.kition/assets/` into
+    /// the object store, checking that each file's bytes hash to its name and
+    /// keeping its type (from its extension) in `<hash>.json`. The old folder
+    /// is removed only when every file in it was moved; anything else (a file
+    /// whose bytes do not match its name, a link, an unknown file) is left
+    /// there and reported in `OldAssets::kept`.
+    pub fn merge_old_assets(&self) -> AppResult<OldAssets> {
+        let old = self.workspace_dir.join(OLD_ASSETS_DIR);
+        let mut report = OldAssets::default();
+        match std::fs::symlink_metadata(&old) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(report),
+            Err(err) => return Err(err.into()),
+            Ok(meta) if !meta.is_dir() => {
+                report
+                    .kept
+                    .push(format!("{OLD_ASSETS_DIR} is not a folder"));
+                return Ok(report);
+            }
+            Ok(_) => {}
+        }
+        for item in std::fs::read_dir(&old)? {
+            let item = item?;
+            let name = item.file_name().to_string_lossy().into_owned();
+            let kind = item.file_type()?;
+            match name.as_str() {
+                // An older runtime's unfinished uploads.
+                ".tmp" if kind.is_dir() => {}
+                "sha256" if kind.is_dir() => {
+                    for shard in std::fs::read_dir(item.path())? {
+                        let shard = shard?;
+                        if !shard.file_type()?.is_dir() {
+                            report
+                                .kept
+                                .push(format!("sha256/{}", shard.file_name().to_string_lossy()));
+                            continue;
+                        }
+                        for file in std::fs::read_dir(shard.path())? {
+                            let file = file?;
+                            let shown = format!(
+                                "sha256/{}/{}",
+                                shard.file_name().to_string_lossy(),
+                                file.file_name().to_string_lossy()
+                            );
+                            match self.move_old_asset(&file.path(), file.file_type()?) {
+                                Ok(()) => report.moved += 1,
+                                Err(reason) => report.kept.push(format!("{shown}: {reason}")),
+                            }
+                        }
+                    }
+                }
+                _ => report.kept.push(name),
+            }
+        }
+        if report.kept.is_empty() {
+            std::fs::remove_dir_all(&old)?;
+            report.removed = true;
+        }
+        Ok(report)
+    }
+
+    /// Copies one old attachment into the object store; the reason it was not.
+    fn move_old_asset(&self, path: &Path, kind: std::fs::FileType) -> Result<(), String> {
+        if !kind.is_file() {
+            return Err("not a file".into());
+        }
+        let file_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let (hash, extension) = file_name.split_at(file_name.len().min(64));
+        if !is_hash(hash) || !(extension.is_empty() || extension.starts_with('.')) {
+            return Err("not named by a SHA-256".into());
+        }
+        let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
+        if hex::encode(Sha256::digest(&bytes)) != hash {
+            return Err("its bytes do not hash to its name".into());
+        }
+        let mime = clean_mime(&mime_for_extension(extension));
+        let absolute = self.workspace_dir.join(object_path(hash));
+        let present = std::fs::symlink_metadata(&absolute)
+            .is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64);
+        if !present {
+            write_atomic(&absolute, &bytes).map_err(|err| err.to_string())?;
+        }
+        let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
+        write_record(&absolute, &mime, size, !present).map_err(|err| err.to_string())
+    }
+
     /// Reads the workspace manifest, creating it with a random 16-hex-digit
     /// workspace ID when absent.
     pub fn ensure_manifest(&self) -> AppResult<Manifest> {
@@ -195,14 +317,45 @@ fn valid_workspace_id(value: &str) -> bool {
     value.len() == 16 && value.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn valid_extension(extension: &str) -> bool {
-    let Some(body) = extension.strip_prefix('.') else {
-        return false;
-    };
-    (1..=16).contains(&body.len())
-        && body
+/// The object store path of `hash`, relative to the workspace.
+fn object_path(hash: &str) -> String {
+    format!("{OBJECTS_DIR}/{}/{hash}", &hash[..2])
+}
+
+/// Writes `<object>.json` (`{ "mime", "size" }`) when `replace` is set or it
+/// is missing.
+fn write_record(object: &Path, mime: &str, size: i64, replace: bool) -> AppResult<()> {
+    let mut name = object.file_name().unwrap_or_default().to_os_string();
+    name.push(".json");
+    let record = object.with_file_name(name);
+    if replace || std::fs::symlink_metadata(&record).is_err() {
+        write_json_atomic(&record, &serde_json::json!({ "mime": mime, "size": size }))?;
+    }
+    Ok(())
+}
+
+/// 64 lowercase hex digits.
+fn is_hash(text: &str) -> bool {
+    text.len() == 64
+        && text
             .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+/// A MIME type as the object store keeps it (as Kition Desktop's does):
+/// `type/subtype` in printable ASCII, lowercase; anything else is
+/// `application/octet-stream`.
+fn clean_mime(mime: &str) -> String {
+    let mime = mime.trim().to_ascii_lowercase();
+    let valid = !mime.is_empty()
+        && mime.len() <= MAX_MIME_LEN
+        && mime
+            .split_once('/')
+            .is_some_and(|(kind, sub)| !kind.is_empty() && !sub.is_empty())
+        && mime
+            .bytes()
+            .all(|byte| byte.is_ascii_graphic() || byte == b' ');
+    if valid { mime } else { DEFAULT_MIME.to_owned() }
 }
 
 /// Preferred extensions for common types, so the choice does not depend on
@@ -222,33 +375,13 @@ const PREFERRED_EXTENSIONS: [(&str, &str); 12] = [
     ("audio/mpeg", ".mp3"),
 ];
 
-fn asset_extension(name: &str, mime_type: &str) -> String {
+/// The type a file name's extension stands for.
+fn mime_for_name(name: &str) -> String {
     let extension = Path::new(name.trim())
         .extension()
-        .map(|ext| format!(".{}", ext.to_string_lossy().to_lowercase()))
+        .map(|ext| ext.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    if valid_extension(&extension) {
-        return extension;
-    }
-    let mime = mime_type
-        .trim()
-        .split(';')
-        .next()
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    if let Some((_, ext)) = PREFERRED_EXTENSIONS.iter().find(|(m, _)| *m == mime) {
-        return (*ext).to_owned();
-    }
-    if let Some(found) = mime_guess::get_mime_extensions_str(&mime)
-        .into_iter()
-        .flatten()
-        .map(|ext| format!(".{}", ext.to_lowercase()))
-        .find(|ext| valid_extension(ext))
-    {
-        return found;
-    }
-    ".bin".to_owned()
+    mime_for_extension(&extension)
 }
 
 fn mime_for_extension(extension: &str) -> String {
@@ -275,19 +408,27 @@ mod tests {
         (dir, store)
     }
 
-    #[test]
-    fn saves_content_addressed_assets_once() {
-        let (dir, store) = store();
-        let first = store
-            .save_bytes(b"hello", "Greeting.TXT", "")
+    fn ok<T>(result: AppResult<T>) -> T {
+        result.unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    fn record(dir: &Path, workspace_path: &str) -> serde_json::Value {
+        let bytes = std::fs::read(dir.join(format!("{workspace_path}.json")))
             .unwrap_or_else(|err| panic!("{err}"));
+        serde_json::from_slice(&bytes).unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    #[test]
+    fn saves_objects_once_with_their_type() {
+        let (dir, store) = store();
+        let first = ok(store.save_bytes(b"hello", "Greeting.TXT", ""));
         assert_eq!(
             first.sha256,
             "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
         );
         assert_eq!(
             first.workspace_path,
-            format!(".kition/assets/sha256/2c/{}.txt", first.sha256)
+            format!(".kition/objects/sha256/2c/{}", first.sha256)
         );
         assert_eq!(
             first.url,
@@ -296,22 +437,65 @@ mod tests {
         assert_eq!(first.name, "Greeting.TXT");
         assert_eq!(first.mime_type, "text/plain");
         assert_eq!(first.size_bytes, 5);
-        let second = store
-            .save_bytes(b"hello", "", "text/plain")
-            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(
+            record(dir.path(), &first.workspace_path),
+            serde_json::json!({ "mime": "text/plain", "size": 5 })
+        );
+        let second = ok(store.save_bytes(b"hello", "", "text/plain"));
         assert_eq!(second.workspace_path, first.workspace_path);
-        assert_eq!(second.name, format!("{}.txt", first.sha256));
+        assert_eq!(second.name, first.sha256);
         assert!(dir.path().join(&first.workspace_path).is_file());
+        assert!(!dir.path().join(OLD_ASSETS_DIR).exists());
     }
 
     #[test]
-    fn picks_extension_from_mime_when_name_has_none() {
-        assert_eq!(asset_extension("photo", "image/jpeg"), ".jpg");
-        assert_eq!(asset_extension("x.Png", "image/jpeg"), ".png");
+    fn guesses_the_type_from_the_name_when_none_is_given() {
+        assert_eq!(mime_for_name("x.Png"), "image/png");
+        assert_eq!(mime_for_name("photo"), "application/octet-stream");
+        assert_eq!(clean_mime(" Image/JPEG "), "image/jpeg");
+        assert_eq!(clean_mime("not a type"), DEFAULT_MIME);
+    }
+
+    #[test]
+    fn merges_old_assets_into_the_object_store() {
+        let (dir, store) = store();
+        let hash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        let old = dir.path().join(OLD_ASSETS_DIR).join("sha256/2c");
+        std::fs::create_dir_all(&old).unwrap_or_else(|err| panic!("{err}"));
+        std::fs::write(old.join(format!("{hash}.png")), b"hello")
+            .unwrap_or_else(|err| panic!("{err}"));
+        let report = ok(store.merge_old_assets());
+        assert_eq!((report.moved, report.removed), (1, true));
+        assert!(report.kept.is_empty());
+        let object = format!("{OBJECTS_DIR}/2c/{hash}");
         assert_eq!(
-            asset_extension("x.toolongextension123", "application/x-unknown-thing"),
-            ".bin"
+            std::fs::read(dir.path().join(&object)).unwrap_or_default(),
+            b"hello".to_vec()
         );
+        assert_eq!(
+            record(dir.path(), &object),
+            serde_json::json!({ "mime": "image/png", "size": 5 })
+        );
+        assert!(!dir.path().join(OLD_ASSETS_DIR).exists());
+        // Nothing left: a second run does nothing.
+        assert_eq!(ok(store.merge_old_assets()), OldAssets::default());
+    }
+
+    #[test]
+    fn keeps_old_assets_whose_bytes_do_not_match_their_name() {
+        let (dir, store) = store();
+        let hash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        let old = dir.path().join(OLD_ASSETS_DIR).join("sha256/2c");
+        std::fs::create_dir_all(&old).unwrap_or_else(|err| panic!("{err}"));
+        std::fs::write(old.join(format!("{hash}.png")), b"changed")
+            .unwrap_or_else(|err| panic!("{err}"));
+        let report = ok(store.merge_old_assets());
+        assert_eq!(
+            (report.moved, report.removed, report.kept.len()),
+            (0, false, 1)
+        );
+        assert!(old.join(format!("{hash}.png")).is_file());
+        assert!(!dir.path().join(OBJECTS_DIR).join("2c").join(hash).exists());
     }
 
     #[test]

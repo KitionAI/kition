@@ -1,6 +1,6 @@
 [package]
 name = "kition-workspace"
-description = "Workspace directory: manifest, content-addressed assets, and safe path resolution."
+description = "Workspace directory: manifest, the object store, and safe path resolution."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
