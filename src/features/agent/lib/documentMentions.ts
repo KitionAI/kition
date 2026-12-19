@@ -12,6 +12,8 @@ export type AgentMentionableDocument = {
   name: string
   title: string
   format?: WorkspaceDocumentFormat
+  /** Its size in bytes, when the workspace listing has it. */
+  size?: number
 }
 
 export type AgentMentionSegment =
@@ -207,6 +209,7 @@ export function flattenMentionableWorkspaceDocuments(
         name: entry.name,
         title: getWorkspaceItemTitle(entry.name),
         format: entry.format,
+        ...(entry.size !== undefined ? { size: entry.size } : {}),
       })
     }
   }

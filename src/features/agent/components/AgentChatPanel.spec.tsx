@@ -513,7 +513,7 @@ describe('AgentChatPanel empty-state per pane', () => {
 
   it('document pane shows document suggestions', async () => {
     await mount(
-      createElement(AgentChatPanel, makeMinimalProps({ paneContext: 'document' })),
+      createElement(AgentChatPanel, makeMinimalProps({ paneContext: 'document', currentDocumentPath: 'Notes.txt' })),
     )
     const labels = getStarterLabels()
     expect(labels).toContain('Summarize this document')
@@ -577,6 +577,7 @@ describe('AgentChatPanel empty-state per pane', () => {
           AgentChatPanel,
           makeMinimalProps({
             paneContext: pane,
+            currentDocumentPath: 'Notes.txt',
             needsModelConfig: true,
             onConfigureModel,
             onDraftChange,
@@ -605,6 +606,88 @@ describe('AgentChatPanel empty-state per pane', () => {
   })
 })
 
+describe('AgentChatPanel empty state', () => {
+  beforeEach(async () => {
+    await unmount()
+  })
+
+  const starterLabels = () => Array.from(container.querySelectorAll('.agent-chat-suggestion-card__label')).map((n) => n.textContent)
+
+  it("names the document and the agent, with the agent's badge and no brand logo", async () => {
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ currentDocumentPath: 'Plans/Report.kdoc' })))
+    expect(container.querySelector('.agent-chat-empty__title')?.textContent).toBe('Work on Report.kdoc with Kition Agent')
+    expect(container.querySelector('.agent-chat-empty__description')?.textContent).toBe('It reads this document and makes the changes you ask for.')
+    expect(container.querySelector('.agent-chat-empty .agent-monogram.is-large')?.getAttribute('data-agent')).toBe('kition')
+    expect(container.querySelector('.agent-chat-empty img:not([data-kit-icon])')).toBeNull()
+  })
+
+  it('names an agent on this computer by its name', async () => {
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ currentDocumentPath: 'Report.kdoc', externalAgentName: 'Codex', agentId: 'codex' })))
+    expect(container.querySelector('.agent-chat-empty__title')?.textContent).toBe('Work on Report.kdoc with Codex')
+    expect(container.querySelector('.agent-chat-empty .agent-monogram.is-large')?.getAttribute('data-agent')).toBe('codex')
+  })
+
+  it("offers the open document's kit's three starters, each with what it will change and the kit's icon", async () => {
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ currentDocumentPath: 'Budget.ksheet' })))
+    expect(starterLabels()).toEqual(['Add totals', 'Chart the main numbers', 'Clean up the data'])
+    const changes = Array.from(container.querySelectorAll('.agent-chat-suggestion-card__change')).map((n) => n.textContent)
+    expect(changes).toEqual(['Adds a sum below each column of numbers', 'Inserts a chart next to the data', 'Trims spaces and fixes date and number formats'])
+    expect(container.querySelectorAll('.agent-chat-suggestion-card [data-kit-icon="sheet"]')).toHaveLength(3)
+  })
+
+  it('starts an empty note from an outline and summarizes a long one', async () => {
+    const documents = (size: number) => [{ kind: 'file', path: 'Idea.md', name: 'Idea.md', title: 'Idea', format: 'markdown', size }]
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ currentDocumentPath: 'Idea.md', mentionableDocuments: documents(0) })))
+    expect(starterLabels()[0]).toBe('Start from an outline')
+    expect(starterLabels()).toHaveLength(3)
+    await render(createElement(AgentChatPanel, makeMinimalProps({ currentDocumentPath: 'Idea.md', mentionableDocuments: documents(40_000) })))
+    expect(starterLabels()[0]).toBe('Summarize this document')
+    expect(container.querySelector('.agent-chat-suggestion-card__change')?.textContent).toBe('Adds a summary section at the top')
+  })
+
+  it('offers workspace starters when no document is open', async () => {
+    await mount(createElement(AgentChatPanel, makeMinimalProps()))
+    expect(container.querySelector('.agent-chat-empty__title')?.textContent).toBe('Work in this workspace with Kition Agent')
+    expect(starterLabels()).toEqual(['What is in this workspace?', 'Write a note from my idea', 'Find where a topic is covered'])
+  })
+
+  it('fills the composer with a starter and focuses it, without sending', async () => {
+    const onDraftChange = vi.fn()
+    const onSend = vi.fn()
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ currentDocumentPath: 'Budget.ksheet', onDraftChange, onSend })))
+    const card = container.querySelector('.agent-chat-suggestion-card') as HTMLButtonElement
+    expect(card.tagName).toBe('BUTTON')
+    await act(async () => {
+      card.click()
+      await new Promise((resolve) => window.requestAnimationFrame(() => resolve(null)))
+    })
+    expect(onDraftChange).toHaveBeenCalledWith('Add totals')
+    expect(onSend).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(container.querySelector('[data-testid="agent-composer-input"]'))
+  })
+
+  it('says which agents can be used from this computer when none is installed, each name opening its install page', async () => {
+    const onInstallAgent = vi.fn()
+    const agents = [
+      { id: 'kition', name: 'Kition Agent', kind: 'builtin', installed: true },
+      { id: 'codex', name: 'Codex', kind: 'app-server', installed: false, install_url: 'https://example.test/codex' },
+      { id: 'gemini', name: 'Gemini', kind: 'acp', installed: false },
+      { id: 'grok', name: 'Grok', kind: 'acp', installed: false },
+      { id: 'claude', name: 'Claude Code', kind: 'terminal', installed: false },
+    ]
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ agents, onInstallAgent })))
+    const line = container.querySelector('[data-testid="agent-empty-local-agents"]')
+    expect(line?.textContent).toBe('Codex, Gemini, Grok, or Claude Code can also be used from this computer.')
+    const links = Array.from(line?.querySelectorAll('button') ?? [])
+    expect(links.map((link) => link.textContent)).toEqual(['Codex', 'Gemini', 'Grok', 'Claude Code'])
+    await act(async () => { links[0].click() })
+    expect(onInstallAgent).toHaveBeenCalledWith(agents[1])
+
+    await render(createElement(AgentChatPanel, makeMinimalProps({ agents: agents.map((agent) => agent.id === 'codex' ? { ...agent, installed: true } : agent), onInstallAgent })))
+    expect(container.querySelector('[data-testid="agent-empty-local-agents"]')).toBeNull()
+  })
+})
+
 describe('AgentChatPanel Kition Account readiness', () => {
   beforeEach(async () => {
     await unmount()
@@ -613,6 +696,7 @@ describe('AgentChatPanel Kition Account readiness', () => {
   it('replaces suggestions with sign-in while the hosted account is signed out', async () => {
     const onHostedAccountConnect = vi.fn()
     await mount(createElement(AgentChatPanel, makeMinimalProps({
+      currentDocumentPath: 'Notes.txt',
       draft: 'continue after sign-in',
       hostedAccountStatus: 'signed_out',
       onHostedAccountConnect,
@@ -646,6 +730,7 @@ describe('AgentChatPanel Kition Account readiness', () => {
 
   it('shows normal suggestions when the hosted account is ready', async () => {
     await mount(createElement(AgentChatPanel, makeMinimalProps({
+      currentDocumentPath: 'Notes.txt',
       hostedAccountStatus: 'ready',
     })))
 
@@ -655,6 +740,7 @@ describe('AgentChatPanel Kition Account readiness', () => {
 
   it('keeps hosted models usable while credits are low', async () => {
     await mount(createElement(AgentChatPanel, makeMinimalProps({
+      currentDocumentPath: 'Notes.txt',
       draft: 'use remaining credits',
       hostedAccountStatus: 'credits_low',
     })))

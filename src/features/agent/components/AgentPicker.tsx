@@ -17,11 +17,12 @@ const MONOGRAMS: Record<AgentId, string> = {
   grok: 'Gk',
 }
 
-export function AgentMonogram({ id, selected = false }: { id: AgentId; selected?: boolean }) {
+/** `large` is the 32 px badge that heads AI Chat's empty state. */
+export function AgentMonogram({ id, selected = false, size = 'small' }: { id: AgentId; selected?: boolean; size?: 'small' | 'large' }) {
   return (
     <span
       aria-hidden="true"
-      className={cn('agent-monogram', selected && 'is-selected')}
+      className={cn('agent-monogram', selected && 'is-selected', size === 'large' && 'is-large')}
       data-agent={id}
     >
       {MONOGRAMS[id] ?? id.slice(0, 2)}

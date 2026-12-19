@@ -7,10 +7,10 @@ import type {
   AgentShellApprovalDecision, AgentShellApprovalRequest,
 } from '@/api/agent'
 import { notify } from '@/lib/notify'
-import { KitionLogoMark } from '@/components/KitionLogoMark'
 import { AgentAiComposer } from './AgentAiComposer'
 import { AgentChangedFilesCard, AgentConversation } from './AgentConversation'
-import { AgentPanelEmptyState } from './AgentPanelChrome'
+import { AgentChatEmptyState } from './AgentChatEmptyState'
+import { agentFileName } from './agentDocumentIcon'
 import { AgentCreditsBanner } from './AgentCreditsBanner'
 import { AgentComposerQueue } from './AgentComposerQueue'
 import { compareAgentChanges } from './AgentTurnChanges'
@@ -23,7 +23,8 @@ import type { AgentChatHistory } from '../lib/agentChatHistory'
 import type { KitionAccountStatus } from '@/features/account/hooks/useKitionAccount'
 import { hostedAccountAction } from '@/features/agent/lib/hostedAccountAction'
 import type { AgentMentionableDocument } from '@/features/agent/lib/documentMentions'
-import { type AgentPaneContext, emptyStateForPane } from '@/features/agent/lib/paneEmptyState'
+import { type AgentPaneContext, type AgentEmptyStarter, agentEmptyState } from '@/features/agent/lib/paneEmptyState'
+import { agentEmptyDocument } from '@/features/agent/lib/agentEmptyDocument'
 import type { AgentModelOption } from '@/features/agent/lib/agentConfig'
 import { cn } from '@/lib/cn'
 import { Button } from '@kition/tessera/ui'
@@ -111,14 +112,9 @@ type AgentChatPanelProps = {
   externalAgentName?: string
   /** Answers an external agent's permission request. */
   onAgentPermission?: (callId: string, optionId: string) => Promise<void> | void
-  /** Active workbench pane the agent sits next to. Drives the
-   *  empty-state copy so the suggestion prompts match what the user is
-   *  actually looking at — "Summarize this document" makes no sense
-   *  when the right pane is an image gallery. Defaults
-   *  to 'document' to keep behaviour unchanged for legacy mounts. */
+  /** Active workbench pane the agent sits next to. With the open document, it picks the
+   *  empty state's starters: "Summarize this document" makes no sense next to an image gallery. */
   paneContext?: AgentPaneContext
-  /** Client-only welcome copy for surfaces that do not yet publish runtime context. */
-  emptyStateOverride?: ReturnType<typeof emptyStateForPane>
   /** Optional slot rendered after the messages list, before the composer. */
   progressCard?: ReactNode
 }
@@ -180,7 +176,6 @@ export function AgentChatPanel({
   externalAgentName = '',
   onAgentPermission,
   paneContext = 'document',
-  emptyStateOverride,
   progressCard,
 }: AgentChatPanelProps) {
   const hostedAccountBusy = hostedAccountStatus === 'loading' || hostedAccountStatus === 'connecting'
@@ -227,6 +222,7 @@ export function AgentChatPanel({
   }
 
   const { t } = useTranslation('agent')
+  const composerRef = useRef<HTMLDivElement | null>(null)
   // ↑ in an empty composer brings back the last message sent.
   const lastPrompt = pendingUserText
     || [...view.turns].reverse().find((turn) => turn.source === 'user' && turn.userText)?.userText
@@ -293,6 +289,32 @@ export function AgentChatPanel({
 
   // A branched chat opens on the conversation it carries.
   const isEmptyChat = !view.turns.length && !pendingUserText && !busy && !sendFailure && !chatHistory?.branch
+  const agentName = usesModels
+    ? agents.find((agent) => agent.id === 'kition')?.name ?? 'Kition Agent'
+    : externalAgentName
+  const emptyDocumentName = paneContext === 'gallery' || !currentDocumentPath ? '' : agentFileName(currentDocumentPath)
+  const emptyState = agentEmptyState({
+    pane: paneContext,
+    document: currentDocumentPath ? agentEmptyDocument(currentDocumentPath, mentionableDocuments, kitStarterKeys) : null,
+  }, t)
+  const localAgents = agents.filter((agent) => agent.kind !== 'builtin')
+  const missingLocalAgents = localAgents.length && localAgents.every((agent) => !agent.installed) ? localAgents : []
+
+  function kitStarterKeys(kit: string): string[] {
+    const starters = t(`emptyState.kits.${kit}`, { returnObjects: true }) as unknown
+    return starters && typeof starters === 'object' ? Object.keys(starters) : []
+  }
+
+  // A starter fills the composer and focuses it, so the message can be edited before it is sent.
+  function pickStarter(starter: AgentEmptyStarter) {
+    onDraftChange(starter.prompt)
+    window.requestAnimationFrame(() => {
+      const textarea = composerRef.current?.querySelector<HTMLTextAreaElement>('[data-testid="agent-composer-input"]')
+      if (!textarea) return
+      textarea.focus()
+      textarea.setSelectionRange(textarea.value.length, textarea.value.length)
+    })
+  }
 
   return (
     <div className={cn('agent-chat-panel', isEmptyChat && 'is-empty')}>
@@ -302,20 +324,20 @@ export function AgentChatPanel({
         data-testid="agent-chat-messages"
         onScroll={handleMessagesScroll}
       >
-        {isEmptyChat ? (() => {
-          const emptyState = emptyStateOverride ?? emptyStateForPane(paneContext, t)
-          // When no model is configured the send button is disabled, so
-          // letting users click a suggestion card just fills the composer
-          // with a prompt they can't send — they're stuck staring at
-          // text they didn't type. Swap the suggestion grid for a single
-          // "Configure a model" CTA so the empty state actually moves
-          // them toward an unblocked state.
-          return (
-          <AgentPanelEmptyState
-            icon={<KitionLogoMark className="size-10" />}
-            title="Kition"
+        {isEmptyChat ? (
+          <AgentChatEmptyState
+            agentId={usesModels ? 'kition' : agentId}
+            title={emptyDocumentName
+              ? t('emptyState.title.document', { document: emptyDocumentName, agent: agentName })
+              : t('emptyState.title.workspace', { agent: agentName })}
             description={emptyState.description}
-            actions={modelConfigMissing ? (
+            starters={emptyState.suggestions}
+            onPick={pickStarter}
+            missingLocalAgents={missingLocalAgents}
+            onInstallAgent={onInstallAgent}
+            // No model or no sign-in: a starter would fill a message that cannot be sent, so the
+            // one action that unblocks the agent takes the starters' place.
+            blocker={modelConfigMissing ? (
               <div className="agent-chat-empty-cta">
                 <Button size="md" variant="primary"
                   onClick={onConfigureModel}
@@ -338,23 +360,9 @@ export function AgentChatPanel({
                   {accountAction ? t(`emptyState.kitionAccount.${accountAction.label}`) : null}
                 </Button>
               </div>
-            ) : (
-              <div className="agent-chat-suggestion-grid">
-                {emptyState.suggestions.map((suggestion) => (
-                  <button
-                    key={suggestion.label}
-                    type="button"
-                    className="agent-chat-suggestion-card"
-                    onClick={() => onDraftChange(suggestion.prompt)}
-                  >
-                    <span>{suggestion.label}</span>
-                  </button>
-                ))}
-              </div>
-            )}
+            ) : undefined}
           />
-          )
-        })() : (
+        ) : (
           <AgentConversation
             view={view}
             pendingUserText={pendingUserText}
@@ -377,7 +385,7 @@ export function AgentChatPanel({
         )}
       </div>
       {progressCard ?? null}
-      <div className="agent-chat-composer">
+      <div className="agent-chat-composer" ref={composerRef}>
         {usesModels ? (
           <AgentCreditsBanner
             status={hostedAccountStatus}

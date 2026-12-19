@@ -55,37 +55,299 @@
       "retry": "Tentar novamente com a conta Kition",
       "topUp": "Recarregar créditos"
     },
+    "title": {
+      "document": "Trabalhe em {{document}} com {{agent}}",
+      "workspace": "Trabalhe neste espaço de trabalho com {{agent}}"
+    },
+    "startersLabel": "Formas de começar",
     "document": {
-      "description": "Peça ao agente para pesquisar, escrever ou organizar esta página.",
+      "description": "Ele lê este documento e faz as alterações que você pedir.",
       "suggestions": {
         "summarize": {
           "label": "Resumir este documento",
-          "prompt": "Resuma o documento atual em um resumo em Markdown"
+          "change": "Responde no chat; o documento continua como está"
         },
-        "launchPlan": {
-          "label": "Esboçar um plano de lançamento",
-          "prompt": "Esboce um plano de lançamento a partir desta página"
+        "proofread": {
+          "label": "Corrigir ortografia e gramática",
+          "change": "Corrige os erros no lugar e mantém a formatação"
         },
         "checklist": {
-          "label": "Criar uma lista de verificação",
-          "prompt": "Crie uma lista de verificação e salve-a como Markdown"
+          "label": "Transformar em uma checklist",
+          "change": "Salva a checklist como uma nova nota"
         }
       }
     },
     "gallery": {
-      "description": "Peça ao agente para organizar, descrever ou reaproveitar as mídias desta galeria.",
+      "description": "Ele analisa estes arquivos e pode descrevê-los, agrupá-los ou escolher entre eles.",
       "suggestions": {
         "describeEach": {
           "label": "Descrever cada item",
-          "prompt": "Descreva o que há em cada item desta galeria."
+          "change": "Responde no chat; os arquivos continuam como estão"
         },
         "groupByTopic": {
           "label": "Agrupar por tema",
-          "prompt": "Agrupe estes arquivos de mídia por tema visual."
+          "change": "Lista os grupos no chat; nada é movido"
         },
         "pickHero": {
           "label": "Escolher o destaque",
-          "prompt": "Escolha o melhor recurso de destaque para uma landing page."
+          "change": "Indica o item mais forte e explica por quê"
+        }
+      }
+    },
+    "workspace": {
+      "description": "Ele lê os arquivos deste espaço de trabalho e pode criar novos.",
+      "suggestions": {
+        "overview": {
+          "label": "O que há neste espaço de trabalho?",
+          "change": "Responde no chat; não altera nada"
+        },
+        "newNote": {
+          "label": "Escrever uma nota a partir da minha ideia",
+          "change": "Cria uma nova nota neste espaço de trabalho"
+        },
+        "find": {
+          "label": "Encontrar onde um assunto é tratado",
+          "change": "Pesquisa nos seus documentos; não altera nada"
+        }
+      }
+    },
+    "state": {
+      "outline": {
+        "label": "Começar por um roteiro",
+        "change": "Adiciona um título para cada parte, pronto para preencher"
+      },
+      "summarize": {
+        "label": "Resumir este documento",
+        "change": "Adiciona uma seção de resumo no início"
+      }
+    },
+    "localAgents": {
+      "line": "Você também pode usar neste computador: {{agents}}.",
+      "install": "Instalar {{agent}}"
+    },
+    "kits": {
+      "board": {
+        "brainstorm": {
+          "label": "Gerar ideias em notas adesivas",
+          "change": "Adiciona notas adesivas ao quadro"
+        },
+        "cluster": {
+          "label": "Agrupar as notas por tema",
+          "change": "Move as notas para grupos com nome"
+        },
+        "flowchart": {
+          "label": "Transformar as etapas em um fluxograma",
+          "change": "Adiciona formas ligadas por conectores"
+        }
+      },
+      "cad": {
+        "dimensions": {
+          "label": "Cotar o desenho",
+          "change": "Adiciona cotas em uma camada própria"
+        },
+        "layers": {
+          "label": "Organizar as entidades em camadas",
+          "change": "Move linhas, textos e cotas para camadas com nome"
+        },
+        "titleBlock": {
+          "label": "Adicionar um carimbo",
+          "change": "Adiciona um carimbo no canto inferior direito"
+        }
+      },
+      "design": {
+        "screen": {
+          "label": "Projetar uma tela de login",
+          "change": "Adiciona um novo quadro com campos e um botão"
+        },
+        "states": {
+          "label": "Adicionar estados de hover e desativado",
+          "change": "Adiciona variantes ao lado dos botões"
+        },
+        "spacing": {
+          "label": "Uniformizar os espaçamentos",
+          "change": "Coloca os elementos em uma grade de 8 px"
+        }
+      },
+      "doc": {
+        "proofread": {
+          "label": "Corrigir ortografia e gramática",
+          "change": "Corrige os erros no lugar e mantém a formatação"
+        },
+        "headings": {
+          "label": "Dar títulos claros",
+          "change": "Aplica estilos de título e adiciona um sumário"
+        },
+        "formal": {
+          "label": "Deixar o tom mais formal",
+          "change": "Reescreve os parágrafos no lugar"
+        }
+      },
+      "film": {
+        "roughCut": {
+          "label": "Fazer um primeiro corte",
+          "change": "Coloca os clipes na linha do tempo na ordem da história"
+        },
+        "titles": {
+          "label": "Adicionar títulos e legendas",
+          "change": "Adiciona clipes de texto em uma faixa acima do vídeo"
+        },
+        "pauses": {
+          "label": "Cortar as pausas longas",
+          "change": "Encurta os clipes onde nada acontece"
+        }
+      },
+      "html": {
+        "mobile": {
+          "label": "Adaptar a página para celulares",
+          "change": "Adiciona estilos responsivos à página"
+        },
+        "contact": {
+          "label": "Adicionar uma seção de contato",
+          "change": "Adiciona uma nova seção no fim da página"
+        },
+        "accessible": {
+          "label": "Corrigir problemas de acessibilidade",
+          "change": "Adiciona texto alternativo e rótulos e ordena os títulos"
+        }
+      },
+      "layout": {
+        "flyer": {
+          "label": "Diagramar um folheto de uma página",
+          "change": "Adiciona uma página com título, quadro de imagem e texto"
+        },
+        "styles": {
+          "label": "Padronizar os estilos de texto",
+          "change": "Aplica um estilo de parágrafo a cada tipo de texto"
+        },
+        "overflow": {
+          "label": "Corrigir texto que transborda da caixa",
+          "change": "Ajusta as caixas ou encadeia o texto na próxima"
+        }
+      },
+      "motion": {
+        "intro": {
+          "label": "Animar uma abertura de título",
+          "change": "Adiciona uma camada de texto com quadros-chave"
+        },
+        "easing": {
+          "label": "Suavizar a animação",
+          "change": "Muda os quadros-chave para entrada e saída suaves"
+        },
+        "loop": {
+          "label": "Fazer repetir em loop",
+          "change": "Faz o último quadro coincidir com o primeiro"
+        }
+      },
+      "note": {
+        "tidy": {
+          "label": "Arrumar os títulos e as listas",
+          "change": "Reformata títulos e listas sem mudar suas palavras"
+        },
+        "actions": {
+          "label": "Extrair as tarefas",
+          "change": "Adiciona uma lista de tarefas no fim"
+        },
+        "continue": {
+          "label": "Continuar escrevendo de onde parei",
+          "change": "Adiciona novos parágrafos depois do último"
+        }
+      },
+      "pdf": {
+        "summary": {
+          "label": "Resumir este PDF",
+          "change": "Responde no chat; o PDF continua como está"
+        },
+        "highlight": {
+          "label": "Destacar os pontos principais",
+          "change": "Adiciona destaques às páginas"
+        },
+        "comments": {
+          "label": "Comentar os trechos confusos",
+          "change": "Adiciona comentários ao lado desses trechos"
+        }
+      },
+      "photo": {
+        "colors": {
+          "label": "Clarear e equilibrar as cores",
+          "change": "Adiciona uma camada de ajuste; o original fica intacto"
+        },
+        "square": {
+          "label": "Recortar em quadrado",
+          "change": "Recorta a tela em 1:1 em volta do assunto"
+        },
+        "title": {
+          "label": "Adicionar um título",
+          "change": "Adiciona uma camada de texto por cima"
+        }
+      },
+      "scene": {
+        "lighting": {
+          "label": "Iluminar a cena",
+          "change": "Adiciona uma luz principal, uma de preenchimento e uma contraluz"
+        },
+        "camera": {
+          "label": "Enquadrar o objeto principal",
+          "change": "Adiciona uma câmera apontada para ele"
+        },
+        "ground": {
+          "label": "Adicionar um plano de chão",
+          "change": "Adiciona um chão sob os objetos"
+        }
+      },
+      "sheet": {
+        "totals": {
+          "label": "Adicionar totais",
+          "change": "Adiciona uma soma abaixo de cada coluna de números"
+        },
+        "chart": {
+          "label": "Fazer um gráfico dos números principais",
+          "change": "Insere um gráfico ao lado dos dados"
+        },
+        "cleanUp": {
+          "label": "Limpar os dados",
+          "change": "Remove espaços e corrige formatos de data e número"
+        }
+      },
+      "slide": {
+        "deck": {
+          "label": "Criar cinco slides sobre um tema",
+          "change": "Adiciona cinco slides com títulos e tópicos"
+        },
+        "notes": {
+          "label": "Escrever as anotações do apresentador",
+          "change": "Adiciona anotações a cada slide"
+        },
+        "shorten": {
+          "label": "Encurtar o texto de cada slide",
+          "change": "Reescreve os tópicos para caberem em cada slide"
+        }
+      },
+      "table": {
+        "fill": {
+          "label": "Preencher as células vazias",
+          "change": "Escreve valores nas células em branco"
+        },
+        "status": {
+          "label": "Adicionar um campo de status",
+          "change": "Adiciona um campo de seleção: A fazer, Fazendo, Feito"
+        },
+        "duplicates": {
+          "label": "Encontrar registros duplicados",
+          "change": "Lista-os no chat; não apaga nada"
+        }
+      },
+      "vector": {
+        "palette": {
+          "label": "Recolorir com uma paleta mais suave",
+          "change": "Muda as cores de preenchimento e contorno"
+        },
+        "icon": {
+          "label": "Desenhar um ícone simples",
+          "change": "Adiciona um novo grupo de formas na prancheta"
+        },
+        "align": {
+          "label": "Alinhar e distribuir as formas",
+          "change": "Move as formas para um layout uniforme"
         }
       }
     }

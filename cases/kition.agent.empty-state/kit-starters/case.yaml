@@ -1,0 +1,25 @@
+format: 1
+id: kition.agent.empty-state/kit-starters
+feature: kition.agent.empty-state
+intent: >-
+  Every kit Kition ships has three starters in AI Chat's empty state, each with its text and a line on what it will
+  change, in all six locales under the same keys. The empty state names the document and the agent ("Work on
+  <document> with <agent>") under the agent's neutral badge, offers the open kit's starters (the workspace's with no
+  document open), puts "Start from an outline" first for an empty text document and "Summarize" for a long one, and a
+  starter fills the composer and focuses it without sending; with no agent installed on this computer, one line names
+  the agents that can be, each linking to its install page.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/paneEmptyState.spec.ts, src/features/agent/components/AgentChatPanel.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-18"

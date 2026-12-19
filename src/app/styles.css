@@ -2115,32 +2115,40 @@
     margin-top: var(--density-panel-gap);
   }
 
+  /* The empty state sits at the bottom of the transcript, just above the composer. */
   .agent-chat-messages.is-empty {
-    @apply flex flex-col justify-center px-5 py-6;
+    @apply flex flex-col;
   }
 
   .agent-chat-empty {
-    @apply mx-auto flex w-full max-w-sm flex-col items-center gap-3 text-center text-sm text-muted-foreground;
+    @apply mx-auto flex w-full flex-col gap-3 pt-6 text-sm;
+    margin-top: auto;
+    max-width: var(--agent-reading-width, 48rem);
   }
 
-  .agent-chat-empty-icon {
-    @apply grid size-10 shrink-0 place-items-center;
+  .agent-chat-empty__header {
+    @apply flex items-start gap-3;
   }
 
-  .agent-chat-empty strong {
-    @apply text-base font-semibold text-foreground;
+  .agent-monogram.is-large {
+    @apply size-8 rounded-lg text-xs;
   }
 
-  .agent-chat-empty p {
-    @apply max-w-[30ch] leading-6;
+  .agent-chat-empty__copy {
+    @apply flex min-w-0 flex-col gap-0.5;
   }
 
-  .agent-chat-empty-actions {
-    @apply mt-2 w-full;
+  .agent-chat-empty__title {
+    @apply text-[15px] font-semibold leading-6 text-foreground;
+    overflow-wrap: anywhere;
+  }
+
+  .agent-chat-empty__description {
+    @apply text-[13px] leading-5 text-muted-foreground;
   }
 
   .agent-chat-empty-cta {
-    @apply flex justify-center;
+    @apply flex;
   }
 
   .agent-chat-suggestion-grid {
@@ -2148,12 +2156,34 @@
   }
 
   .agent-chat-suggestion-card {
-    @apply flex w-full items-center justify-center rounded-lg border bg-background px-3 py-2 text-center text-sm text-muted-foreground transition-colors hover:border-primary/30 hover:bg-primary/5 hover:text-foreground;
+    @apply flex w-full items-start gap-3 rounded-xl border bg-background px-3 py-2.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
     border-color: var(--document-border, hsl(var(--border)));
   }
 
-  .agent-chat-suggestion-card span {
-    @apply truncate;
+  .agent-chat-suggestion-card__icon {
+    @apply grid size-5 shrink-0 place-items-center text-muted-foreground;
+    margin-top: 0.125rem;
+  }
+
+  .agent-chat-suggestion-card__text {
+    @apply flex min-w-0 flex-1 flex-col gap-0.5;
+    overflow-wrap: anywhere;
+  }
+
+  .agent-chat-suggestion-card__label {
+    @apply text-sm font-medium leading-5 text-foreground;
+  }
+
+  .agent-chat-suggestion-card__change {
+    @apply text-xs leading-4 text-muted-foreground;
+  }
+
+  .agent-chat-empty__local {
+    @apply text-xs leading-5 text-muted-foreground;
+  }
+
+  .agent-chat-empty__local-link {
+    @apply rounded-sm text-foreground underline underline-offset-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
   }
 
   .agent-message {

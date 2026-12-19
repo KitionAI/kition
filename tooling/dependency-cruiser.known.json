@@ -375,23 +375,5 @@
       "severity": "error",
       "name": "no-feature-internals"
     }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/workspace/lib/agentPaneContext.ts",
-    "to": "src/features/agent/lib/paneEmptyState.ts",
-    "unresolvedTo": "@/features/agent/lib/paneEmptyState",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "type-only",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
   }
 ]

@@ -1,6 +1,6 @@
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
 import type { WorkspaceDocumentFormat } from '@/services/desktop'
-import type { AgentPaneContext } from '@/features/agent/lib/paneEmptyState'
+import type { AgentPaneContext } from '@/api/agent'
 
 // deriveAgentPaneContext maps a workbench tab to the agent panel's pane
 // context. Two call sites in WorkspaceScreen consume the same mapping:

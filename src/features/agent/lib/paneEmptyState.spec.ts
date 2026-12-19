@@ -6,10 +6,21 @@
 import { describe, expect, it } from 'vitest'
 
 import enUS from '@/i18n/locales/en-US/agent.json'
+import esES from '@/i18n/locales/es-ES/agent.json'
+import frFR from '@/i18n/locales/fr-FR/agent.json'
+import ptBR from '@/i18n/locales/pt-BR/agent.json'
+import ruRU from '@/i18n/locales/ru-RU/agent.json'
+import zhCN from '@/i18n/locales/zh-CN/agent.json'
+import shipped from '../../../../kits/kits.lock.json'
 
 import {
   type AgentPaneContext,
+  EMPTY_DOCUMENT_BYTES,
+  LONG_DOCUMENT_BYTES,
   PANE_SUGGESTIONS,
+  STARTER_COUNT,
+  WORKSPACE_SUGGESTIONS,
+  agentEmptyState,
   emptyStateForPane,
 } from './paneEmptyState'
 
@@ -41,9 +52,9 @@ describe('PANE_SUGGESTIONS', () => {
         const card = starterEntries[key]
         expect(card, `emptyState.${pane}.suggestions.${key} missing in en-US`).toBeDefined()
         expect(typeof card.label, `${pane}.${key}.label`).toBe('string')
-        expect(typeof card.prompt, `${pane}.${key}.prompt`).toBe('string')
+        expect(typeof card.change, `${pane}.${key}.change`).toBe('string')
         expect(card.label.length, `${pane}.${key}.label not empty`).toBeGreaterThan(0)
-        expect(card.prompt.length, `${pane}.${key}.prompt not empty`).toBeGreaterThan(0)
+        expect(card.change.length, `${pane}.${key}.change not empty`).toBeGreaterThan(0)
       }
     }
   })
@@ -90,11 +101,13 @@ describe('emptyStateForPane', () => {
       'RESOLVED:emptyState.gallery.suggestions.groupByTopic.label',
       'RESOLVED:emptyState.gallery.suggestions.pickHero.label',
     ])
-    expect(cfg.suggestions.map((s) => s.prompt)).toEqual([
-      'RESOLVED:emptyState.gallery.suggestions.describeEach.prompt',
-      'RESOLVED:emptyState.gallery.suggestions.groupByTopic.prompt',
-      'RESOLVED:emptyState.gallery.suggestions.pickHero.prompt',
+    expect(cfg.suggestions.map((s) => s.change)).toEqual([
+      'RESOLVED:emptyState.gallery.suggestions.describeEach.change',
+      'RESOLVED:emptyState.gallery.suggestions.groupByTopic.change',
+      'RESOLVED:emptyState.gallery.suggestions.pickHero.change',
     ])
+    // A starter puts its own text in the composer.
+    expect(cfg.suggestions.map((s) => s.prompt)).toEqual(cfg.suggestions.map((s) => s.label))
     expect(calls).toContain('emptyState.gallery.description')
   })
 
@@ -118,5 +131,110 @@ describe('emptyStateForPane', () => {
         .join('|'),
     )
     expect(new Set(labelSets).size).toBe(PANES.length)
+  })
+})
+
+const LOCALES = { 'en-US': enUS, 'zh-CN': zhCN, 'es-ES': esES, 'fr-FR': frFR, 'pt-BR': ptBR, 'ru-RU': ruRU } as Record<string, any>
+const KITS = Object.keys(shipped).filter((name) => /^[a-z][a-z0-9-]*$/.test(name))
+
+type Card = { label?: unknown; change?: unknown }
+
+function expectCard(card: Card | undefined, where: string) {
+  expect(card, `${where} missing`).toBeDefined()
+  for (const line of ['label', 'change'] as const) {
+    const text = card?.[line]
+    expect(typeof text, `${where}.${line}`).toBe('string')
+    expect((text as string).trim().length, `${where}.${line} empty`).toBeGreaterThan(0)
+    expect(text, `${where}.${line} leaks an i18n key`).not.toMatch(/^emptyState\./)
+  }
+}
+
+// The gate of kition.agent.empty-state: every kit Kition ships has its three starters, each with
+// its text and what it will change, in every locale, under the same keys as en-US.
+describe('kit starters', () => {
+  it('ships at least the sixteen kits', () => {
+    expect(KITS.length).toBeGreaterThanOrEqual(16)
+  })
+
+  it.each(KITS)('kit %s has three localized starters in every locale', (kit) => {
+    const keys = Object.keys(enUS.emptyState.kits[kit as keyof typeof enUS.emptyState.kits] ?? {})
+    expect(keys, `en-US emptyState.kits.${kit}`).toHaveLength(STARTER_COUNT)
+    for (const [locale, resource] of Object.entries(LOCALES)) {
+      const starters = resource.emptyState?.kits?.[kit] as Record<string, Card> | undefined
+      expect(Object.keys(starters ?? {}), `${locale} emptyState.kits.${kit} keys`).toEqual(keys)
+      for (const key of keys) expectCard(starters?.[key], `${locale} emptyState.kits.${kit}.${key}`)
+    }
+  })
+
+  it('has the workspace, pane and document-state starters, the titles and the local-agents line in every locale', () => {
+    for (const [locale, resource] of Object.entries(LOCALES)) {
+      const emptyState = resource.emptyState
+      for (const key of WORKSPACE_SUGGESTIONS) expectCard(emptyState.workspace?.suggestions?.[key], `${locale} workspace.${key}`)
+      for (const [pane, keys] of Object.entries(PANE_SUGGESTIONS)) {
+        for (const key of keys) expectCard(emptyState[pane]?.suggestions?.[key], `${locale} ${pane}.${key}`)
+      }
+      for (const key of ['outline', 'summarize']) expectCard(emptyState.state?.[key], `${locale} state.${key}`)
+      expect(emptyState.title.document, `${locale} title.document`).toMatch(/\{\{document\}\}/)
+      expect(emptyState.title.document, `${locale} title.document`).toMatch(/\{\{agent\}\}/)
+      expect(emptyState.title.workspace, `${locale} title.workspace`).toMatch(/\{\{agent\}\}/)
+      expect(emptyState.localAgents.line, `${locale} localAgents.line`).toMatch(/\{\{agents\}\}/)
+      expect(emptyState.localAgents.install, `${locale} localAgents.install`).toMatch(/\{\{agent\}\}/)
+    }
+  })
+})
+
+describe('agentEmptyState', () => {
+  const t = (key: string) => key
+  const labels = (config: ReturnType<typeof agentEmptyState>) => config.suggestions.map((each) => each.label)
+
+  it('offers the workspace starters when no document is open', () => {
+    const config = agentEmptyState({ pane: 'document', document: null }, t)
+    expect(config.description).toBe('emptyState.workspace.description')
+    expect(labels(config)).toEqual(WORKSPACE_SUGGESTIONS.map((key) => `emptyState.workspace.suggestions.${key}.label`))
+  })
+
+  it("offers the open document's kit's starters, with the kit's icon", () => {
+    const config = agentEmptyState({ pane: 'document', document: { kit: 'sheet', kitStarterKeys: ['a', 'b', 'c'], text: false } }, t)
+    expect(config.description).toBe('emptyState.document.description')
+    expect(labels(config)).toEqual(['a', 'b', 'c'].map((key) => `emptyState.kits.sheet.${key}.label`))
+    expect(config.suggestions.map((each) => each.change)).toEqual(['a', 'b', 'c'].map((key) => `emptyState.kits.sheet.${key}.change`))
+    expect(config.suggestions.every((each) => each.kit === 'sheet')).toBe(true)
+  })
+
+  it('offers the generic document starters for a document no kit opens, or a kit with no starters', () => {
+    const generic = PANE_SUGGESTIONS.document.map((key) => `emptyState.document.suggestions.${key}.label`)
+    expect(labels(agentEmptyState({ pane: 'document', document: { text: true } }, t))).toEqual(generic)
+    expect(labels(agentEmptyState({ pane: 'document', document: { kit: 'new', kitStarterKeys: [], text: false } }, t))).toEqual(generic)
+  })
+
+  it('puts "Start from an outline" first for an empty text document', () => {
+    const config = agentEmptyState({ pane: 'document', document: { kit: 'note', kitStarterKeys: ['a', 'b', 'c'], size: EMPTY_DOCUMENT_BYTES, text: true } }, t)
+    expect(labels(config)).toEqual(['emptyState.state.outline.label', 'emptyState.kits.note.a.label', 'emptyState.kits.note.b.label'])
+    expect(config.suggestions[0].kit).toBeUndefined()
+  })
+
+  it('puts "Summarize" first for a long text document', () => {
+    const config = agentEmptyState({ pane: 'document', document: { kit: 'note', kitStarterKeys: ['a', 'b', 'c'], size: LONG_DOCUMENT_BYTES, text: true } }, t)
+    expect(labels(config)).toEqual(['emptyState.state.summarize.label', 'emptyState.kits.note.a.label', 'emptyState.kits.note.b.label'])
+  })
+
+  it('adds no document-state starter in between, without a size, or for a file that is not text', () => {
+    const keys = ['a', 'b', 'c']
+    const kitLabels = keys.map((key) => `emptyState.kits.note.${key}.label`)
+    expect(labels(agentEmptyState({ pane: 'document', document: { kit: 'note', kitStarterKeys: keys, size: 2_000, text: true } }, t))).toEqual(kitLabels)
+    expect(labels(agentEmptyState({ pane: 'document', document: { kit: 'note', kitStarterKeys: keys, text: true } }, t))).toEqual(kitLabels)
+    expect(labels(agentEmptyState({ pane: 'document', document: { kit: 'note', kitStarterKeys: keys, size: 0, text: false } }, t))).toEqual(kitLabels)
+  })
+
+  it('shows the same starter once when the document state repeats a generic one', () => {
+    const translate = (key: string) => key.endsWith('summarize.label') ? 'Summarize this document' : key
+    const config = agentEmptyState({ pane: 'document', document: { size: LONG_DOCUMENT_BYTES, text: true } }, translate)
+    expect(labels(config).filter((label) => label === 'Summarize this document')).toHaveLength(1)
+    expect(config.suggestions).toHaveLength(STARTER_COUNT)
+  })
+
+  it("offers the gallery's starters next to a gallery, whatever the document", () => {
+    const config = agentEmptyState({ pane: 'gallery', document: { kit: 'note', kitStarterKeys: ['a'], text: true } }, t)
+    expect(labels(config)).toEqual(emptyStateForPane('gallery', t).suggestions.map((each) => each.label))
   })
 })

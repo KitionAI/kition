@@ -1088,3 +1088,17 @@ features:
     cases:
       - kition.agent.message-actions/actions-and-code
     since: "2026-12-18"
+  - id: kition.agent.empty-state
+    title: AI Chat before the first message names the document and the agent and offers three starters for the open kit (or the workspace), each saying what it will change; a starter fills the composer
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/agent/components/AgentChatEmptyState.tsx
+      - src/features/agent/components/AgentChatPanel.tsx
+      - src/features/agent/lib/paneEmptyState.ts
+      - src/features/agent/lib/agentEmptyDocument.ts
+      - src/i18n/locales/*/agent.json
+    cases:
+      - kition.agent.empty-state/kit-starters
+    since: "2026-12-18"

@@ -55,37 +55,299 @@
       "retry": "Reintentar con la cuenta de Kition",
       "topUp": "Recargar créditos"
     },
+    "title": {
+      "document": "Trabaja en {{document}} con {{agent}}",
+      "workspace": "Trabaja en este espacio de trabajo con {{agent}}"
+    },
+    "startersLabel": "Formas de empezar",
     "document": {
-      "description": "Pide al agente que investigue, redacte u organice esta página.",
+      "description": "Lee este documento y hace los cambios que le pidas.",
       "suggestions": {
         "summarize": {
           "label": "Resumir este documento",
-          "prompt": "Resume el documento actual en un informe breve en Markdown"
+          "change": "Responde en el chat; el documento no cambia"
         },
-        "launchPlan": {
-          "label": "Redactar un plan de lanzamiento",
-          "prompt": "Redacta un plan de lanzamiento a partir de esta página"
+        "proofread": {
+          "label": "Corregir ortografía y gramática",
+          "change": "Corrige los errores en el sitio y mantiene el formato"
         },
         "checklist": {
-          "label": "Crear una lista de tareas",
-          "prompt": "Crea una lista de tareas y guárdala en Markdown"
+          "label": "Convertirlo en una lista de comprobación",
+          "change": "Guarda la lista como una nota nueva"
         }
       }
     },
     "gallery": {
-      "description": "Pide al agente que organice, describa o reutilice el contenido multimedia de esta galería.",
+      "description": "Revisa estos archivos y puede describirlos, agruparlos o elegir entre ellos.",
       "suggestions": {
         "describeEach": {
           "label": "Describir cada elemento",
-          "prompt": "Describe qué hay en cada elemento de esta galería."
+          "change": "Responde en el chat; los archivos no cambian"
         },
         "groupByTopic": {
           "label": "Agrupar por tema",
-          "prompt": "Agrupa estos archivos multimedia por tema visual."
+          "change": "Enumera los grupos en el chat; no mueve nada"
         },
         "pickHero": {
-          "label": "Elegir el destacado",
-          "prompt": "Elige el mejor recurso destacado para una página de aterrizaje."
+          "label": "Elegir el principal",
+          "change": "Indica el elemento más fuerte y explica por qué"
+        }
+      }
+    },
+    "workspace": {
+      "description": "Lee los archivos de este espacio de trabajo y puede crear otros nuevos.",
+      "suggestions": {
+        "overview": {
+          "label": "¿Qué hay en este espacio de trabajo?",
+          "change": "Responde en el chat; no cambia nada"
+        },
+        "newNote": {
+          "label": "Escribir una nota a partir de mi idea",
+          "change": "Crea una nota nueva en este espacio de trabajo"
+        },
+        "find": {
+          "label": "Encontrar dónde se trata un tema",
+          "change": "Busca en tus documentos; no cambia nada"
+        }
+      }
+    },
+    "state": {
+      "outline": {
+        "label": "Empezar con un esquema",
+        "change": "Añade un título para cada parte, listo para completar"
+      },
+      "summarize": {
+        "label": "Resumir este documento",
+        "change": "Añade una sección de resumen al principio"
+      }
+    },
+    "localAgents": {
+      "line": "También puedes usar desde este equipo: {{agents}}.",
+      "install": "Instalar {{agent}}"
+    },
+    "kits": {
+      "board": {
+        "brainstorm": {
+          "label": "Generar ideas en notas adhesivas",
+          "change": "Añade notas adhesivas a la pizarra"
+        },
+        "cluster": {
+          "label": "Agrupar las notas por tema",
+          "change": "Mueve las notas a grupos con nombre"
+        },
+        "flowchart": {
+          "label": "Convertir los pasos en un diagrama de flujo",
+          "change": "Añade formas unidas por conectores"
+        }
+      },
+      "cad": {
+        "dimensions": {
+          "label": "Acotar el dibujo",
+          "change": "Añade cotas en su propia capa"
+        },
+        "layers": {
+          "label": "Ordenar las entidades en capas",
+          "change": "Mueve líneas, textos y cotas a capas con nombre"
+        },
+        "titleBlock": {
+          "label": "Añadir un cajetín",
+          "change": "Añade un cajetín en la esquina inferior derecha"
+        }
+      },
+      "design": {
+        "screen": {
+          "label": "Diseñar una pantalla de inicio de sesión",
+          "change": "Añade un marco nuevo con campos y un botón"
+        },
+        "states": {
+          "label": "Añadir estados de hover y desactivado",
+          "change": "Añade variantes junto a los botones"
+        },
+        "spacing": {
+          "label": "Igualar los espacios",
+          "change": "Coloca los elementos en una cuadrícula de 8 px"
+        }
+      },
+      "doc": {
+        "proofread": {
+          "label": "Corregir ortografía y gramática",
+          "change": "Corrige los errores en el sitio y mantiene el formato"
+        },
+        "headings": {
+          "label": "Darle títulos claros",
+          "change": "Aplica estilos de título y añade un índice"
+        },
+        "formal": {
+          "label": "Dar un tono más formal",
+          "change": "Reescribe los párrafos en el sitio"
+        }
+      },
+      "film": {
+        "roughCut": {
+          "label": "Hacer un premontaje",
+          "change": "Coloca los clips en la línea de tiempo en orden narrativo"
+        },
+        "titles": {
+          "label": "Añadir títulos y subtítulos",
+          "change": "Añade clips de texto en una pista sobre el vídeo"
+        },
+        "pauses": {
+          "label": "Recortar las pausas largas",
+          "change": "Acorta los clips donde no pasa nada"
+        }
+      },
+      "html": {
+        "mobile": {
+          "label": "Adaptar la página a móviles",
+          "change": "Añade estilos adaptables a la página"
+        },
+        "contact": {
+          "label": "Añadir una sección de contacto",
+          "change": "Añade una sección nueva al final de la página"
+        },
+        "accessible": {
+          "label": "Corregir problemas de accesibilidad",
+          "change": "Añade texto alternativo y etiquetas, y ordena los títulos"
+        }
+      },
+      "layout": {
+        "flyer": {
+          "label": "Maquetar un folleto de una página",
+          "change": "Añade una página con titular, marco de imagen y texto"
+        },
+        "styles": {
+          "label": "Unificar los estilos de texto",
+          "change": "Aplica un estilo de párrafo a cada tipo de texto"
+        },
+        "overflow": {
+          "label": "Arreglar el texto que desborda su marco",
+          "change": "Ajusta los marcos o enlaza el texto al siguiente"
+        }
+      },
+      "motion": {
+        "intro": {
+          "label": "Animar una entrada de título",
+          "change": "Añade una capa de texto con fotogramas clave"
+        },
+        "easing": {
+          "label": "Suavizar la animación",
+          "change": "Cambia los fotogramas clave a entrada y salida suaves"
+        },
+        "loop": {
+          "label": "Hacer que se repita en bucle",
+          "change": "Hace que el último fotograma coincida con el primero"
+        }
+      },
+      "note": {
+        "tidy": {
+          "label": "Ordenar los títulos y las listas",
+          "change": "Da formato a títulos y listas sin cambiar tus palabras"
+        },
+        "actions": {
+          "label": "Sacar las tareas pendientes",
+          "change": "Añade una lista de tareas al final"
+        },
+        "continue": {
+          "label": "Seguir escribiendo donde lo dejé",
+          "change": "Añade párrafos nuevos después del último"
+        }
+      },
+      "pdf": {
+        "summary": {
+          "label": "Resumir este PDF",
+          "change": "Responde en el chat; el PDF no cambia"
+        },
+        "highlight": {
+          "label": "Resaltar los puntos clave",
+          "change": "Añade resaltados a las páginas"
+        },
+        "comments": {
+          "label": "Comentar los pasajes poco claros",
+          "change": "Añade comentarios junto a esos pasajes"
+        }
+      },
+      "photo": {
+        "colors": {
+          "label": "Aclarar y equilibrar los colores",
+          "change": "Añade una capa de ajuste; el original no cambia"
+        },
+        "square": {
+          "label": "Recortar en cuadrado",
+          "change": "Recorta el lienzo a 1:1 alrededor del motivo"
+        },
+        "title": {
+          "label": "Añadir un título",
+          "change": "Añade una capa de texto encima"
+        }
+      },
+      "scene": {
+        "lighting": {
+          "label": "Iluminar la escena",
+          "change": "Añade una luz principal, una de relleno y un contraluz"
+        },
+        "camera": {
+          "label": "Encuadrar el objeto principal",
+          "change": "Añade una cámara que lo enfoca"
+        },
+        "ground": {
+          "label": "Añadir un plano de suelo",
+          "change": "Añade un suelo bajo los objetos"
+        }
+      },
+      "sheet": {
+        "totals": {
+          "label": "Añadir totales",
+          "change": "Añade una suma debajo de cada columna de números"
+        },
+        "chart": {
+          "label": "Hacer un gráfico de las cifras principales",
+          "change": "Inserta un gráfico junto a los datos"
+        },
+        "cleanUp": {
+          "label": "Limpiar los datos",
+          "change": "Quita espacios y corrige formatos de fecha y número"
+        }
+      },
+      "slide": {
+        "deck": {
+          "label": "Preparar cinco diapositivas sobre un tema",
+          "change": "Añade cinco diapositivas con títulos y viñetas"
+        },
+        "notes": {
+          "label": "Escribir notas del orador",
+          "change": "Añade notas a cada diapositiva"
+        },
+        "shorten": {
+          "label": "Acortar el texto de cada diapositiva",
+          "change": "Reescribe las viñetas para que quepan"
+        }
+      },
+      "table": {
+        "fill": {
+          "label": "Rellenar las celdas vacías",
+          "change": "Escribe valores en las celdas en blanco"
+        },
+        "status": {
+          "label": "Añadir un campo de estado",
+          "change": "Añade un campo de selección: Pendiente, En curso, Hecho"
+        },
+        "duplicates": {
+          "label": "Buscar registros duplicados",
+          "change": "Los enumera en el chat; no borra nada"
+        }
+      },
+      "vector": {
+        "palette": {
+          "label": "Cambiar a una paleta más suave",
+          "change": "Cambia los colores de relleno y trazo"
+        },
+        "icon": {
+          "label": "Dibujar un icono sencillo",
+          "change": "Añade un grupo nuevo de formas en la mesa de trabajo"
+        },
+        "align": {
+          "label": "Alinear y repartir las formas",
+          "change": "Mueve las formas a una disposición uniforme"
         }
       }
     }

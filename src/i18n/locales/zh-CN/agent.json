@@ -55,37 +55,299 @@
       "retry": "重试 Kition 账户",
       "topUp": "充值积分"
     },
+    "title": {
+      "document": "与 {{agent}} 一起处理 {{document}}",
+      "workspace": "与 {{agent}} 一起处理这个工作区"
+    },
+    "startersLabel": "从这里开始",
     "document": {
-      "description": "让 agent 帮你研究、撰写或整理当前页面。",
+      "description": "它会读取这份文档，并按你的要求修改。",
       "suggestions": {
         "summarize": {
-          "label": "总结当前文档",
-          "prompt": "把当前文档总结成一份 Markdown 简报"
+          "label": "总结这份文档",
+          "change": "在对话中回答，文档保持不变"
         },
-        "launchPlan": {
-          "label": "起草上线计划",
-          "prompt": "基于当前页面起草一份上线计划"
+        "proofread": {
+          "label": "修正拼写和语法",
+          "change": "直接改正错误，保留原有格式"
         },
         "checklist": {
-          "label": "生成清单",
-          "prompt": "生成一份清单并保存为 Markdown"
+          "label": "把它整理成清单",
+          "change": "把清单另存为一篇新笔记"
         }
       }
     },
     "gallery": {
-      "description": "让 agent 帮你整理、描述或复用当前画廊里的素材。",
+      "description": "它会查看这些文件，可以描述、分组或从中挑选。",
       "suggestions": {
         "describeEach": {
-          "label": "逐个描述",
-          "prompt": "描述当前画廊中每个素材的内容。"
+          "label": "逐项描述",
+          "change": "在对话中回答，文件保持不变"
         },
         "groupByTopic": {
           "label": "按主题分组",
-          "prompt": "把这些媒体文件按视觉主题分组。"
+          "change": "在对话中列出分组，不移动任何文件"
         },
         "pickHero": {
-          "label": "挑选主视觉",
-          "prompt": "从里面挑出最适合做落地页主视觉的那一份素材。"
+          "label": "挑出主打",
+          "change": "指出最好的一项并说明理由"
+        }
+      }
+    },
+    "workspace": {
+      "description": "它会读取这个工作区里的文件，也可以新建文件。",
+      "suggestions": {
+        "overview": {
+          "label": "这个工作区里有什么？",
+          "change": "在对话中回答，不做任何修改"
+        },
+        "newNote": {
+          "label": "根据我的想法写一篇笔记",
+          "change": "在这个工作区新建一篇笔记"
+        },
+        "find": {
+          "label": "找出某个主题写在哪里",
+          "change": "搜索你的文档，不做任何修改"
+        }
+      }
+    },
+    "state": {
+      "outline": {
+        "label": "从大纲开始",
+        "change": "为每个部分加一个标题，方便接着填写"
+      },
+      "summarize": {
+        "label": "总结这份文档",
+        "change": "在开头加一节摘要"
+      }
+    },
+    "localAgents": {
+      "line": "也可以使用这台电脑上的 {{agents}}。",
+      "install": "安装 {{agent}}"
+    },
+    "kits": {
+      "board": {
+        "brainstorm": {
+          "label": "用便签做头脑风暴",
+          "change": "在白板上添加便签"
+        },
+        "cluster": {
+          "label": "按主题给便签分组",
+          "change": "把便签移到带标签的分组里"
+        },
+        "flowchart": {
+          "label": "把步骤画成流程图",
+          "change": "添加图形并用连接线相连"
+        }
+      },
+      "cad": {
+        "dimensions": {
+          "label": "给图纸加尺寸标注",
+          "change": "在单独的图层上添加尺寸线"
+        },
+        "layers": {
+          "label": "把图元分到图层",
+          "change": "把线条、文字和标注移到命名图层"
+        },
+        "titleBlock": {
+          "label": "添加标题栏",
+          "change": "在右下角添加标题栏"
+        }
+      },
+      "design": {
+        "screen": {
+          "label": "设计一个登录页",
+          "change": "新建一个带输入框和按钮的画框"
+        },
+        "states": {
+          "label": "添加悬停和禁用状态",
+          "change": "在按钮旁边添加变体"
+        },
+        "spacing": {
+          "label": "统一间距",
+          "change": "把元素对齐到 8 px 间距网格"
+        }
+      },
+      "doc": {
+        "proofread": {
+          "label": "修正拼写和语法",
+          "change": "直接改正错误，保留原有格式"
+        },
+        "headings": {
+          "label": "理清标题层级",
+          "change": "应用标题样式并添加目录"
+        },
+        "formal": {
+          "label": "让语气更正式",
+          "change": "直接改写各段落"
+        }
+      },
+      "film": {
+        "roughCut": {
+          "label": "剪一个粗剪版",
+          "change": "按叙事顺序把片段放到时间线上"
+        },
+        "titles": {
+          "label": "添加标题和字幕",
+          "change": "在视频上方的轨道添加文字片段"
+        },
+        "pauses": {
+          "label": "剪掉长时间的停顿",
+          "change": "缩短没有内容的片段"
+        }
+      },
+      "html": {
+        "mobile": {
+          "label": "让页面适配手机",
+          "change": "为页面添加响应式样式"
+        },
+        "contact": {
+          "label": "添加联系方式版块",
+          "change": "在页面末尾新增一个版块"
+        },
+        "accessible": {
+          "label": "修复无障碍问题",
+          "change": "补上替代文字和标签，并理顺标题层级"
+        }
+      },
+      "layout": {
+        "flyer": {
+          "label": "排一张单页传单",
+          "change": "新增一页，含标题、图片框和正文"
+        },
+        "styles": {
+          "label": "统一文字样式",
+          "change": "每类文字使用同一个段落样式"
+        },
+        "overflow": {
+          "label": "处理溢出文本框的文字",
+          "change": "调整文本框大小，或把文字串接到下一个框"
+        }
+      },
+      "motion": {
+        "intro": {
+          "label": "做一段标题开场动画",
+          "change": "添加一个带关键帧的文字图层"
+        },
+        "easing": {
+          "label": "让动画更顺滑",
+          "change": "把关键帧改为缓入缓出"
+        },
+        "loop": {
+          "label": "让它循环播放",
+          "change": "让最后一帧与第一帧一致"
+        }
+      },
+      "note": {
+        "tidy": {
+          "label": "整理标题和列表",
+          "change": "调整标题和列表格式，保留你的措辞"
+        },
+        "actions": {
+          "label": "提取待办事项",
+          "change": "在末尾添加一个待办清单"
+        },
+        "continue": {
+          "label": "从我停下的地方接着写",
+          "change": "在最后一段之后添加新段落"
+        }
+      },
+      "pdf": {
+        "summary": {
+          "label": "总结这份 PDF",
+          "change": "在对话中回答，PDF 保持不变"
+        },
+        "highlight": {
+          "label": "高亮要点",
+          "change": "在页面上添加高亮"
+        },
+        "comments": {
+          "label": "给难懂的段落加批注",
+          "change": "在这些段落旁添加批注"
+        }
+      },
+      "photo": {
+        "colors": {
+          "label": "提亮并平衡色彩",
+          "change": "添加一个调整图层，原图保持不变"
+        },
+        "square": {
+          "label": "裁成正方形",
+          "change": "围绕主体把画布裁成 1:1"
+        },
+        "title": {
+          "label": "加一个标题",
+          "change": "在最上方添加一个文字图层"
+        }
+      },
+      "scene": {
+        "lighting": {
+          "label": "给场景打光",
+          "change": "添加主光、补光和轮廓光"
+        },
+        "camera": {
+          "label": "给主体取景",
+          "change": "添加一台对准主体的相机"
+        },
+        "ground": {
+          "label": "添加地面",
+          "change": "在物体下方添加地面"
+        }
+      },
+      "sheet": {
+        "totals": {
+          "label": "添加合计",
+          "change": "在每列数字下方添加求和"
+        },
+        "chart": {
+          "label": "为主要数据做图表",
+          "change": "在数据旁边插入图表"
+        },
+        "cleanUp": {
+          "label": "清理数据",
+          "change": "去掉多余空格，修正日期和数字格式"
+        }
+      },
+      "slide": {
+        "deck": {
+          "label": "围绕一个主题写五页幻灯片",
+          "change": "添加五页带标题和要点的幻灯片"
+        },
+        "notes": {
+          "label": "写演讲者备注",
+          "change": "为每页幻灯片添加备注"
+        },
+        "shorten": {
+          "label": "精简每页的文字",
+          "change": "改写要点，让每页都放得下"
+        }
+      },
+      "table": {
+        "fill": {
+          "label": "填写空单元格",
+          "change": "在空白单元格中写入内容"
+        },
+        "status": {
+          "label": "添加状态字段",
+          "change": "添加单选字段：待办、进行中、已完成"
+        },
+        "duplicates": {
+          "label": "查找重复记录",
+          "change": "在对话中列出，不删除任何内容"
+        }
+      },
+      "vector": {
+        "palette": {
+          "label": "换一套更柔和的配色",
+          "change": "修改填充色和描边色"
+        },
+        "icon": {
+          "label": "画一个简单的图标",
+          "change": "在画板上添加一组新图形"
+        },
+        "align": {
+          "label": "对齐并均匀分布图形",
+          "change": "把图形排成整齐的布局"
         }
       }
     }

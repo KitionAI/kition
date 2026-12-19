@@ -55,37 +55,299 @@
       "retry": "Retry Kition Account",
       "topUp": "Top up credits"
     },
+    "title": {
+      "document": "Work on {{document}} with {{agent}}",
+      "workspace": "Work in this workspace with {{agent}}"
+    },
+    "startersLabel": "Ways to start",
     "document": {
-      "description": "Ask the agent to research, write, or organize this document.",
+      "description": "It reads this document and makes the changes you ask for.",
       "suggestions": {
         "summarize": {
           "label": "Summarize this document",
-          "prompt": "Summarize the current document into a Markdown brief"
+          "change": "Answers in the chat; the document stays as it is"
         },
-        "launchPlan": {
-          "label": "Draft a launch plan",
-          "prompt": "Draft a launch plan from this document"
+        "proofread": {
+          "label": "Fix spelling and grammar",
+          "change": "Corrects mistakes in place and keeps the formatting"
         },
         "checklist": {
-          "label": "Create a checklist",
-          "prompt": "Create a checklist and save it as Markdown"
+          "label": "Turn it into a checklist",
+          "change": "Saves the checklist as a new note"
         }
       }
     },
     "gallery": {
-      "description": "Ask the agent to organise, describe, or repurpose the media in this gallery.",
+      "description": "It looks at these files and can describe, group or pick from them.",
       "suggestions": {
         "describeEach": {
           "label": "Describe each item",
-          "prompt": "Describe what is in each item in this gallery."
+          "change": "Answers in the chat; the files stay as they are"
         },
         "groupByTopic": {
           "label": "Group by topic",
-          "prompt": "Group these media files by visual topic."
+          "change": "Lists the groups in the chat; nothing is moved"
         },
         "pickHero": {
           "label": "Pick the hero",
-          "prompt": "Pick the strongest hero asset for a landing page."
+          "change": "Names the strongest item and says why"
+        }
+      }
+    },
+    "workspace": {
+      "description": "It reads the files in this workspace and can create new ones.",
+      "suggestions": {
+        "overview": {
+          "label": "What is in this workspace?",
+          "change": "Answers in the chat; changes nothing"
+        },
+        "newNote": {
+          "label": "Write a note from my idea",
+          "change": "Creates a new note in this workspace"
+        },
+        "find": {
+          "label": "Find where a topic is covered",
+          "change": "Searches your documents; changes nothing"
+        }
+      }
+    },
+    "state": {
+      "outline": {
+        "label": "Start from an outline",
+        "change": "Adds a heading for each part, ready to fill in"
+      },
+      "summarize": {
+        "label": "Summarize this document",
+        "change": "Adds a summary section at the top"
+      }
+    },
+    "localAgents": {
+      "line": "{{agents}} can also be used from this computer.",
+      "install": "Install {{agent}}"
+    },
+    "kits": {
+      "board": {
+        "brainstorm": {
+          "label": "Brainstorm ideas as sticky notes",
+          "change": "Adds sticky notes to the board"
+        },
+        "cluster": {
+          "label": "Group the notes by theme",
+          "change": "Moves the notes into labeled groups"
+        },
+        "flowchart": {
+          "label": "Turn the steps into a flowchart",
+          "change": "Adds shapes joined by connectors"
+        }
+      },
+      "cad": {
+        "dimensions": {
+          "label": "Add dimensions to the drawing",
+          "change": "Adds dimension lines on their own layer"
+        },
+        "layers": {
+          "label": "Sort the entities onto layers",
+          "change": "Moves lines, text and dimensions to named layers"
+        },
+        "titleBlock": {
+          "label": "Add a title block",
+          "change": "Adds a title block in the lower right corner"
+        }
+      },
+      "design": {
+        "screen": {
+          "label": "Design a sign-in screen",
+          "change": "Adds a new frame with fields and a button"
+        },
+        "states": {
+          "label": "Add hover and disabled states",
+          "change": "Adds variants next to the buttons"
+        },
+        "spacing": {
+          "label": "Even out the spacing",
+          "change": "Moves elements onto an 8 px spacing grid"
+        }
+      },
+      "doc": {
+        "proofread": {
+          "label": "Fix spelling and grammar",
+          "change": "Corrects mistakes in place and keeps the formatting"
+        },
+        "headings": {
+          "label": "Give it clear headings",
+          "change": "Applies heading styles and adds a table of contents"
+        },
+        "formal": {
+          "label": "Make the tone more formal",
+          "change": "Rewrites the paragraphs in place"
+        }
+      },
+      "film": {
+        "roughCut": {
+          "label": "Make a rough cut",
+          "change": "Places the clips on the timeline in story order"
+        },
+        "titles": {
+          "label": "Add titles and captions",
+          "change": "Adds text clips on a track above the video"
+        },
+        "pauses": {
+          "label": "Trim the long pauses",
+          "change": "Shortens clips where nothing happens"
+        }
+      },
+      "html": {
+        "mobile": {
+          "label": "Make the page work on phones",
+          "change": "Adds responsive styles to the page"
+        },
+        "contact": {
+          "label": "Add a contact section",
+          "change": "Adds a new section at the end of the page"
+        },
+        "accessible": {
+          "label": "Fix accessibility problems",
+          "change": "Adds alt text and labels and fixes the heading order"
+        }
+      },
+      "layout": {
+        "flyer": {
+          "label": "Lay out a one-page flyer",
+          "change": "Adds a page with a headline, a picture frame and text"
+        },
+        "styles": {
+          "label": "Make the text styles consistent",
+          "change": "Applies one paragraph style to each kind of text"
+        },
+        "overflow": {
+          "label": "Fix text that overflows its frame",
+          "change": "Resizes frames or threads the text into the next one"
+        }
+      },
+      "motion": {
+        "intro": {
+          "label": "Animate a title intro",
+          "change": "Adds a text layer with keyframes"
+        },
+        "easing": {
+          "label": "Smooth the animation",
+          "change": "Changes the keyframes to ease in and out"
+        },
+        "loop": {
+          "label": "Make it loop",
+          "change": "Makes the last frame match the first"
+        }
+      },
+      "note": {
+        "tidy": {
+          "label": "Tidy up the headings and lists",
+          "change": "Reformats headings and lists and keeps your wording"
+        },
+        "actions": {
+          "label": "Pull out the action items",
+          "change": "Adds a to-do list at the end"
+        },
+        "continue": {
+          "label": "Continue writing from where I stopped",
+          "change": "Adds new paragraphs after the last one"
+        }
+      },
+      "pdf": {
+        "summary": {
+          "label": "Summarize this PDF",
+          "change": "Answers in the chat; the PDF stays as it is"
+        },
+        "highlight": {
+          "label": "Highlight the key points",
+          "change": "Adds highlights to the pages"
+        },
+        "comments": {
+          "label": "Comment on unclear passages",
+          "change": "Adds comments beside those passages"
+        }
+      },
+      "photo": {
+        "colors": {
+          "label": "Brighten and balance the colors",
+          "change": "Adds an adjustment layer; the original stays"
+        },
+        "square": {
+          "label": "Crop to a square",
+          "change": "Crops the canvas to 1:1 around the subject"
+        },
+        "title": {
+          "label": "Add a title",
+          "change": "Adds a text layer on top"
+        }
+      },
+      "scene": {
+        "lighting": {
+          "label": "Light the scene",
+          "change": "Adds a key light, a fill light and a back light"
+        },
+        "camera": {
+          "label": "Frame the main object",
+          "change": "Adds a camera aimed at it"
+        },
+        "ground": {
+          "label": "Add a ground plane",
+          "change": "Adds a floor under the objects"
+        }
+      },
+      "sheet": {
+        "totals": {
+          "label": "Add totals",
+          "change": "Adds a sum below each column of numbers"
+        },
+        "chart": {
+          "label": "Chart the main numbers",
+          "change": "Inserts a chart next to the data"
+        },
+        "cleanUp": {
+          "label": "Clean up the data",
+          "change": "Trims spaces and fixes date and number formats"
+        }
+      },
+      "slide": {
+        "deck": {
+          "label": "Draft five slides on a topic",
+          "change": "Adds five slides with titles and bullet points"
+        },
+        "notes": {
+          "label": "Write speaker notes",
+          "change": "Adds notes under every slide"
+        },
+        "shorten": {
+          "label": "Shorten the text on each slide",
+          "change": "Rewrites the bullet points so each slide fits"
+        }
+      },
+      "table": {
+        "fill": {
+          "label": "Fill in the empty cells",
+          "change": "Writes values into the blank cells"
+        },
+        "status": {
+          "label": "Add a status field",
+          "change": "Adds a single-select field: To do, Doing, Done"
+        },
+        "duplicates": {
+          "label": "Find duplicate records",
+          "change": "Lists them in the chat; deletes nothing"
+        }
+      },
+      "vector": {
+        "palette": {
+          "label": "Recolor with a calmer palette",
+          "change": "Changes the fill and stroke colors"
+        },
+        "icon": {
+          "label": "Draw a simple icon",
+          "change": "Adds a new group of shapes on the artboard"
+        },
+        "align": {
+          "label": "Align and space the shapes evenly",
+          "change": "Moves the shapes into an even layout"
         }
       }
     }
