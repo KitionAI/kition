@@ -107,6 +107,44 @@ describe('kit KDM states in Kition', () => {
   })
 })
 
+describe('the comments part kept with the KDM state (Kit UI protocol UI-R8)', () => {
+  const comments = {
+    format: 'kition-comments/1' as const,
+    role: 'home' as const,
+    file: { sha256: 'a'.repeat(64) },
+    threads: [{ id: 'thread:t1', anchor: { page: 'p1' }, resolved: false, comments: [{ id: 'comment:c1', author: 'u1', body: 'Why?' }] }],
+  }
+  const kdmState = (n: number) => ({ snapshot: bytes(n), blobs: bytes(), fileStamp: `v${n}`, version: bytes(n) })
+
+  it('answers the part stored with the state, and deletes it with a write that has none', async () => {
+    await writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(1), comments })
+    expect((await readKitKdmState('notes/a.md', 'kit.note'))?.comments).toEqual(comments)
+    // A commenter's write carries the part like a save does.
+    const replied = { ...comments, threads: [{ ...comments.threads[0], comments: [...comments.threads[0].comments, { id: 'comment:c2', author: 'u2', body: 'Because.' }] }] }
+    await writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(2), comments: replied })
+    expect((await readKitKdmState('notes/a.md', 'kit.note'))?.comments).toEqual(replied)
+    await writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(3), comments: null })
+    const read = await readKitKdmState('notes/a.md', 'kit.note')
+    expect(read?.fileStamp).toBe('v3')
+    expect(read).not.toHaveProperty('comments')
+  })
+
+  it('refuses a part that does not check, storing nothing, and never reads a damaged one as none', async () => {
+    const { readDocumentStore } = await import('@/services/desktop')
+    await writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(1), comments })
+    const notAPart = { ...comments, format: 'kition-comments/2' } as unknown as typeof comments
+    await expect(writeKitKdmState('notes/a.md', 'kit.note', { ...kdmState(2), comments: notAPart })).rejects.toThrow(/kition-comments\/1/)
+    const read = await readKitKdmState('notes/a.md', 'kit.note')
+    expect([read?.fileStamp, read?.comments]).toEqual(['v1', comments])
+
+    const fileId = (await readDocumentIndex()).entries['notes/a.md']
+    const key = `kition.workspace.document-store.entry.v1:${fileId}`
+    const stored = JSON.parse(window.localStorage.getItem(key)!)
+    window.localStorage.setItem(key, JSON.stringify({ ...stored, comments_json: '{"format":"kition-comments/1"}' }))
+    await expect(readDocumentStore(fileId)).rejects.toThrow(/DOCUMENT_STORE_DAMAGED/)
+  })
+})
+
 describe('kit KDM state writes (Kit UI protocol UI-R6)', () => {
   it('stores the snapshot whole, as the bytes the kit wrote, with the version it carries', async () => {
     const { readDocumentStore } = await import('@/services/desktop')

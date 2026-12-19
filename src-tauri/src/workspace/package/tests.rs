@@ -88,6 +88,7 @@ fn references_come_from_the_file_and_from_its_kdm_state() {
                 snapshot: snapshot.as_bytes(),
                 version: "v1",
                 blobs: None,
+                comments: None,
             },
             checkpoint: None,
         },

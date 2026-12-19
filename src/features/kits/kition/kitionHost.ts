@@ -3,7 +3,7 @@ import { bindDocumentId } from '@/lib/documentIndex'
 import { readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocumentStore, type DocumentCheckpointInput, type KitKdmStateMeta } from '@/services/desktop'
 import { resolveKitFilesRootURL, resolveKitFileURL, resolveWorkspaceFileURL } from '@/services/workspaceFiles'
 import { stampFromHeaders, type KitHost } from '../engine/kitHost'
-import type { KitCheckpoint, StoredKdmState, WrittenKdmState } from '@kition/sdk/host'
+import type { KdmStateAndComments, KitCheckpoint, KitionComments, WrittenKdmState } from '@kition/sdk/host'
 import { saveFailureText } from './kitFailures'
 import { runtimeFetch } from '@/services/runtimeAuth'
 
@@ -68,29 +68,40 @@ function buffer(bytes: Uint8Array): ArrayBuffer {
  * The KDM state `kitId`'s editor keeps for the workspace file at `path` (Kit UI protocol capability `kdm-state`), from
  * the document store (`.kition/data/`), or `null`. The document store's index names it, so it follows the file's
  * renames and moves. It is handed over whatever the file's stamp (UI-R1): the kit opens the file with it and records a
- * file that differs as one change. The host never reads the snapshot's bytes.
+ * file that differs as one change. The host never reads the snapshot's bytes. The comments part stored with it comes
+ * along as `comments` (UI-R8); a stored part that does not read fails the read instead of being dropped.
  */
-export async function readKitKdmState(path: string, kitId: string): Promise<StoredKdmState | null> {
+export async function readKitKdmState(path: string, kitId: string): Promise<KdmStateAndComments | null> {
   const fileId = (await readDocumentIndex()).entries[path]
   if (!fileId) return null
   const entry = await readDocumentStore(fileId)
   const meta = entry?.meta
   if (!entry?.blobs || meta?.kit !== kitId || meta.fileId !== fileId || typeof meta.fileStamp !== 'string') return null
-  return { snapshot: buffer(entry.snapshot), blobs: buffer(entry.blobs), fileStamp: meta.fileStamp }
+  const kdmState: KdmStateAndComments = { snapshot: buffer(entry.snapshot), blobs: buffer(entry.blobs), fileStamp: meta.fileStamp }
+  if (entry.comments) kdmState.comments = entry.comments
+  return kdmState
 }
 
 /**
  * Stores the KDM state `kitId`'s editor saved with the workspace file at `path`, under the file's identity: the snapshot
  * whole, as opaque bytes, with `kdmState.version`, the version it holds (UI-R6), which the store compares as bytes (a
  * write at the newest checkpoint's version answers that checkpoint). `checkpoint` records the save in the history,
- * keeping this snapshot, and the answer names it as a kit sees it (`host/kdmStateWrite`).
+ * keeping this snapshot, and the answer names it as a kit sees it (`host/kdmStateWrite`). `kdmState.comments` is the
+ * comments part, committed with the state (a save's and a commenter's write alike, UI-R7, UI-R8); without it the stored
+ * part is deleted.
  */
-export async function writeKitKdmState(path: string, kitId: string, kdmState: WrittenKdmState, options: { checkpoint?: DocumentCheckpointInput } = {}): Promise<{ checkpoint?: KitCheckpoint }> {
+export async function writeKitKdmState(path: string, kitId: string, kdmState: WrittenKdmState & { comments?: KitionComments | null }, options: { checkpoint?: DocumentCheckpointInput } = {}): Promise<{ checkpoint?: KitCheckpoint }> {
   const fileId = await bindDocumentId(path, () => crypto.randomUUID())
   const meta: KitKdmStateMeta = { fileId, kit: kitId, path, fileStamp: kdmState.fileStamp }
   const written = await writeDocumentStore(
     fileId,
-    { meta, snapshot: new Uint8Array(kdmState.snapshot), version: uint8ArrayToBase64(new Uint8Array(kdmState.version)), blobs: new Uint8Array(kdmState.blobs) },
+    {
+      meta,
+      snapshot: new Uint8Array(kdmState.snapshot),
+      version: uint8ArrayToBase64(new Uint8Array(kdmState.version)),
+      blobs: new Uint8Array(kdmState.blobs),
+      comments: kdmState.comments ?? null,
+    },
     options.checkpoint ? { checkpoint: options.checkpoint } : {},
   )
   return written.checkpoint ? { checkpoint: written.checkpoint } : {}

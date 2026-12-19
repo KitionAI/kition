@@ -32,6 +32,7 @@ fn put(
             snapshot,
             version: "v",
             blobs,
+            comments: None,
         },
         checkpoint: None,
     };
@@ -194,6 +195,87 @@ fn keeps_a_kit_kdm_state_with_its_blobs() {
         )
         .is_err()
     );
+}
+
+/// The comments part travels with the KDM state (Kit UI protocol UI-R8): a
+/// write commits both, a read answers the part stored with the state, a write
+/// without one deletes it, and a part that does not check stores nothing.
+#[test]
+fn keeps_the_comments_part_with_the_kdm_state() {
+    let (_dir, root) = workspace();
+    let locks = GuardedWrites::default();
+    let request = |value: Value| Request::new(Some(value));
+    let kit_meta =
+        json!({ "fileId": DOC, "kit": "kit.note", "path": "notes/a.md", "fileStamp": "v1" });
+    let comments = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+        { "id": "thread:t1", "anchor": { "page": "p1" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Why?" }] }
+    ] })
+    .to_string();
+    let write = |snapshot: &[u8], comments: Value, checkpoint: Value| {
+        write_entry_request(
+            &root,
+            &locks,
+            W,
+            &request(json!({
+                "file_id": DOC,
+                "meta": kit_meta,
+                "snapshot_base64": BASE64.encode(snapshot),
+                "version": BASE64.encode(snapshot),
+                "blobs_base64": "",
+                "comments_json": comments,
+                "checkpoint": checkpoint,
+            })),
+        )
+    };
+    let read = || {
+        ok(read_entry_request(
+            &root,
+            &locks,
+            W,
+            &request(json!({ "file_id": DOC })),
+        ))
+    };
+    let folder = root.join(".kition/data").join(DOC);
+
+    ok(write(
+        b"one",
+        json!(comments),
+        json!({ "origin": "kit", "label": "first" }),
+    ));
+    assert_eq!(read()["comments_json"], json!(comments));
+    assert!(file_names(&folder).contains(&entry::COMMENTS_FILE.to_owned()));
+    // A checkpoint keeps the KDM state's snapshot only: the threads are in it,
+    // and restoring it writes them back with the next save's part.
+    let states = folder.join(history::STATES_DIR);
+    assert_eq!(fs::read_dir(&states).map(Iterator::count).unwrap_or(0), 1);
+
+    // A part that does not check is refused, and the stored state and part stay.
+    for bad in [
+        json!("{}"),
+        json!("not json"),
+        json!({ "format": "kition-comments/1" }),
+    ] {
+        assert!(write(b"two", bad, Value::Null).is_err());
+    }
+    assert_eq!(read()["snapshot_base64"], json!(BASE64.encode(b"one")));
+    assert_eq!(read()["comments_json"], json!(comments));
+
+    // A store this Kition does not write refuses a commenter's write too.
+    let refused = write_entry_request(
+        &root,
+        &locks,
+        Access::ReadOnly,
+        &request(
+            json!({ "file_id": DOC, "meta": kit_meta, "snapshot_base64": BASE64.encode(b"x"), "version": "eA==", "comments_json": Value::Null }),
+        ),
+    );
+    assert_eq!(error_text(refused), STORE_READ_ONLY);
+    assert_eq!(read()["comments_json"], json!(comments));
+
+    // Without a part (absent or null), the stored one is deleted.
+    ok(write(b"three", Value::Null, Value::Null));
+    assert_eq!(read().get("comments_json"), None);
+    assert!(!file_names(&folder).contains(&entry::COMMENTS_FILE.to_owned()));
 }
 
 #[test]
@@ -661,6 +743,7 @@ fn refuses_every_write_without_the_store_lock() {
             snapshot: b"t",
             version: "v",
             blobs: None,
+            comments: None,
         },
         checkpoint: None,
     };

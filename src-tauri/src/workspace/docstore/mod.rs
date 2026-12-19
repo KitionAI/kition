@@ -368,7 +368,8 @@ fn checkpoint_input(value: &Value) -> io::Result<CheckpointInput> {
 }
 
 /// `{ file_id, expected_root? }` to `null`, or `{ meta, snapshot_base64,
-/// version, blobs_base64? }`.
+/// version, blobs_base64?, comments_json? }`, `comments_json` the comments
+/// part stored with the state (UI-R8), as written.
 pub fn read_entry_request(
     root: &Path,
     locks: &GuardedWrites,
@@ -387,16 +388,27 @@ pub fn read_entry_request(
             if let Some(blobs) = entry.blobs {
                 payload["blobs_base64"] = Value::String(BASE64.encode(blobs));
             }
+            if let Some(comments) = entry.comments {
+                payload["comments_json"] =
+                    Value::String(String::from_utf8(comments).map_err(|_| {
+                        io::Error::other(format!(
+                            "{}: the comments part is not UTF-8",
+                            entry::ENTRY_DAMAGED
+                        ))
+                    })?);
+            }
             payload
         }
     })
 }
 
-/// `{ file_id, meta, snapshot_base64, version, blobs_base64?, checkpoint?: {
-/// origin, author?, label?, description? }, expected_root? }` to `{ version,
-/// checkpoint? }`, the checkpoint as a kit sees it (Kit UI protocol
-/// `host/kdmStateWrite`). `version` is the version the snapshot holds, as the
-/// writer names it (base64 of the kit's bytes); the store keeps it as it is.
+/// `{ file_id, meta, snapshot_base64, version, blobs_base64?, comments_json?,
+/// checkpoint?: { origin, author?, label?, description? }, expected_root? }`
+/// to `{ version, checkpoint? }`, the checkpoint as a kit sees it (Kit UI
+/// protocol `host/kdmStateWrite`). `version` is the version the snapshot
+/// holds, as the writer names it (base64 of the kit's bytes); the store keeps
+/// it as it is. `comments_json` is the comments part (`kition-comments/1`),
+/// committed with the state; absent or `null` deletes the stored one (UI-R8).
 pub fn write_entry_request(
     root: &Path,
     locks: &GuardedWrites,
@@ -409,6 +421,11 @@ pub fn write_entry_request(
         return Err(invalid("a document store write carries a snapshot"));
     };
     let blobs = decode(request, "blobs_base64", "blobs")?;
+    let comments = match request.value("comments_json") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(text)) => Some(text.as_bytes()),
+        Some(_) => return Err(invalid("a document store comments part is JSON text")),
+    };
     let Some(version) = request
         .value("version")
         .and_then(Value::as_str)
@@ -433,6 +450,7 @@ pub fn write_entry_request(
                 snapshot: &snapshot,
                 version: &version,
                 blobs: blobs.as_deref(),
+                comments,
             },
             checkpoint,
         },

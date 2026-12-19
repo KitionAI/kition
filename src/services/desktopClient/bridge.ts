@@ -329,6 +329,8 @@ export type DocumentStorePayload = {
   snapshot_base64: string
   version: string
   blobs_base64?: string
+  /** The comments part stored with the state (`comments.json`, `kition-comments/1`), as written. */
+  comments_json?: string
 }
 
 /** What the renderer asks to record with a KDM state write (Kit UI protocol section 7m). */
@@ -381,6 +383,8 @@ export type DocumentStoreWriteRequest = DocumentStoreRequest & {
   snapshot_base64: string
   version: string
   blobs_base64?: string
+  /** The comments part, committed with the state; absent or `null` deletes the stored one (UI-R8). */
+  comments_json?: string | null
   checkpoint?: DocumentCheckpointInput
 }
 

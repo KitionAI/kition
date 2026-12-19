@@ -6,6 +6,15 @@
 //! time, author, origin, the version that snapshot holds, and the blobs it
 //! named, so a kit can show and restore it whatever was written since.
 //!
+//! A checkpoint keeps no comments part (`comments.json`, Kit UI protocol
+//! UI-R8) of its own: the part is the engine's `comment.list` of the same KDM
+//! state, so the threads are in the snapshot. Reading a checkpoint answers its
+//! snapshot (UI-C4), the kit's `kdmState/restore` writes it over the document,
+//! threads included, and the next KDM state write commits the comments part
+//! taken from it; for a format whose comments live only here (`home`),
+//! restoring a checkpoint restores its comments that way. The stored part
+//! always belongs to the current state only.
+//!
 //! The store never reads a version: it compares the strings writers give it,
 //! so "this save is at the newest checkpoint's version" is a comparison of
 //! equal bytes (versions are opaque to the host, section 7).

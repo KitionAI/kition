@@ -3,7 +3,8 @@
  * gives each file: each document's last written snapshot (opaque bytes), the version it holds and its blobs, its
  * checkpoints on this device, and the index from workspace paths to file ids. The desktop shell keeps it on disk,
  * written by one Kition at a time (the store lock); without a desktop bridge the browser preview keeps the snapshots
- * (not the checkpoints) in localStorage.
+ * (not the checkpoints) in localStorage. The comments part (`comments.json`, Kit UI protocol UI-R8) is stored with the
+ * snapshot, in one commit.
  */
 import {
   type DocumentCheckpointInput,
@@ -17,7 +18,7 @@ import {
   type KitKdmStateMeta,
   getDesktopBridge,
 } from './bridge'
-import type { KitCheckpoint } from '@kition/sdk/protocol'
+import { parseKitionComments, type KitCheckpoint, type KitionComments } from '@kition/sdk/protocol'
 import { normalizeWorkspaceDocumentPath } from './workspaceDocuments'
 import { uint8ArrayToBase64 } from './workspaceFiles'
 
@@ -27,18 +28,24 @@ export type { DocumentCheckpointInput, DocumentObjectChange, DocumentStateDiff, 
 export const DOCUMENT_INDEX_CONFLICT = 'DOCUMENT_INDEX_CONFLICT'
 /** The error every store write fails with in a Kition that does not hold the store lock. */
 export const DOCUMENT_STORE_READ_ONLY = 'DOCUMENT_STORE_READ_ONLY'
+/** The error a read fails with when what the store holds does not read (the desktop shell's `ENTRY_DAMAGED`). */
+const DOCUMENT_STORE_DAMAGED = 'DOCUMENT_STORE_DAMAGED'
 const WORKSPACE_CHANGED = 'DESIGN_WORKSPACE_CHANGED'
 const BROWSER_WORKSPACE_ROOT = 'browser-local-workspace'
 const browserIndexStorageKey = 'kition.workspace.document-store.index.v1'
 const browserEntryStoragePrefix = 'kition.workspace.document-store.entry.v1:'
 const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9:_-]{0,127}$/
 
-/** A stored KDM state: the snapshot as the kit wrote it, the version it holds (base64), and its blob bundle. */
+/**
+ * A stored KDM state: the snapshot as the kit wrote it, the version it holds (base64), its blob bundle, and the
+ * comments part written with it (absent: the document has none).
+ */
 export type DocumentStoreEntry = {
   meta: KitKdmStateMeta
   snapshot: Uint8Array
   version: string
   blobs?: Uint8Array
+  comments?: KitionComments | null
 }
 
 /** `expectedRoot` refuses the call when the workspace has switched to another folder meanwhile. */
@@ -111,7 +118,25 @@ function toEntry(payload: DocumentStorePayload | null | undefined): DocumentStor
   if (!payload) return null
   const entry: DocumentStoreEntry = { meta: payload.meta, snapshot: base64ToBytes(payload.snapshot_base64), version: typeof payload.version === 'string' ? payload.version : '' }
   if (typeof payload.blobs_base64 === 'string') entry.blobs = base64ToBytes(payload.blobs_base64, 'blobs')
+  if (typeof payload.comments_json === 'string') entry.comments = commentsPart(payload.comments_json)
   return entry
+}
+
+/**
+ * The stored comments part, checked as the kit's host checks a written one (`parseKitionComments`). One that does not
+ * check is an error, never "no comments": it may be the only copy of the document's comments, and a kit that opened
+ * without it would save over it.
+ */
+function commentsPart(text: string): KitionComments {
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    value = null
+  }
+  const comments = parseKitionComments(value)
+  if (!comments) throw new Error(`${DOCUMENT_STORE_DAMAGED}: the stored comments part does not read`)
+  return comments
 }
 
 // --- Browser fallback ---------------------------------------------------
@@ -143,6 +168,7 @@ function readBrowserEntry(fileId: string): DocumentStorePayload | null {
     snapshot_base64: stored.snapshot_base64,
     version: stored.version,
     ...(typeof stored.blobs_base64 === 'string' ? { blobs_base64: stored.blobs_base64 } : {}),
+    ...(typeof stored.comments_json === 'string' ? { comments_json: stored.comments_json } : {}),
   }
 }
 
@@ -180,14 +206,18 @@ export async function readDocumentStore(fileId: string, options?: DocumentStoreO
   const stored = readBrowserEntry(fileId)
   try {
     return toEntry(stored)
-  } catch {
+  } catch (error) {
+    // A snapshot that is not base64 reads as none; a comments part that does not read does not (see `commentsPart`).
+    if (errorText(error).includes(DOCUMENT_STORE_DAMAGED)) throw error
     return null
   }
 }
 
 /**
- * Replaces the KDM state of `fileId` whole: meta, snapshot, version, and blobs land together or not at all; with
- * `checkpoint`, records a checkpoint keeping this snapshot in the same step. Answers the stored version and the
+ * Replaces the KDM state of `fileId` whole: meta, snapshot, version, blobs, and the comments part land together or not
+ * at all (an entry without `comments` deletes the stored part; one that does not check is refused, storing nothing);
+ * with `checkpoint`, records a checkpoint keeping this snapshot in the same step (the threads are in the snapshot: a
+ * restored checkpoint's comments are written back with the next save's part). Answers the stored version and the
  * checkpoint as a kit sees it (the browser preview keeps no checkpoints).
  */
 export async function writeDocumentStore(fileId: string, entry: DocumentStoreEntry, options?: DocumentStoreWriteOptions): Promise<DocumentStoreWritten> {
@@ -195,11 +225,22 @@ export async function writeDocumentStore(fileId: string, entry: DocumentStoreEnt
   checkMeta(fileId, entry.meta)
   const request: DocumentStoreWriteRequest = { file_id: fileId, meta: entry.meta, snapshot_base64: uint8ArrayToBase64(entry.snapshot), version: entry.version }
   if (entry.blobs) request.blobs_base64 = uint8ArrayToBase64(entry.blobs)
+  if (entry.comments != null) {
+    const comments = parseKitionComments(entry.comments)
+    if (!comments) throw new Error('the comments part is not a kition-comments/1 part')
+    request.comments_json = JSON.stringify(comments)
+  }
   if (options?.checkpoint) request.checkpoint = { ...options.checkpoint }
   const bridge = getDesktopBridge()
   if (bridge?.WriteDocumentStore) return bridge.WriteDocumentStore({ ...request, ...rootRequest(options) })
   checkBrowserRoot(options)
-  const stored: DocumentStorePayload = { meta: request.meta, snapshot_base64: request.snapshot_base64, version: request.version, ...(typeof request.blobs_base64 === 'string' ? { blobs_base64: request.blobs_base64 } : {}) }
+  const stored: DocumentStorePayload = {
+    meta: request.meta,
+    snapshot_base64: request.snapshot_base64,
+    version: request.version,
+    ...(typeof request.blobs_base64 === 'string' ? { blobs_base64: request.blobs_base64 } : {}),
+    ...(typeof request.comments_json === 'string' ? { comments_json: request.comments_json } : {}),
+  }
   browserStorage().setItem(`${browserEntryStoragePrefix}${fileId}`, JSON.stringify(stored))
   return { version: request.version }
 }

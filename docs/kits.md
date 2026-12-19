@@ -886,10 +886,17 @@ last written snapshot whole (`state.bin`, opaque bytes it never reads, with
 the version the write named) and a manifest that names it by its hash, so a
 crash reads as one of the written versions; a folder of another layout, or
 one that does not read, reads as none, is never deleted, and a write to it is
-refused, so the kit tells the person the state is not kept. Its `history.json` is the version
+refused, so the kit tells the person the state is not kept. With the snapshot it keeps the
+document's comments part (`comments.json`, `kition-comments/1`, Kit UI protocol
+UI-R8) in the same commit: a save's and a commenter's `kdmStateWrite` carry it,
+a write without one deletes it, one that does not check
+(`kition_kdm::comments_part::parse`) is refused, and `kdmStateRead` answers it.
+Its `history.json` is the version
 history on this device, each checkpoint with its own snapshot
 (`states/<sha256>`, the same bytes once), which `src/features/history/` shows
-and restores through the kit (`kdmState/restore`). The history also compares two
+and restores through the kit (`kdmState/restore`). A checkpoint keeps no
+comments part of its own: its threads are in its snapshot, and the save after a
+restore writes them back as the part. The history also compares two
 states (`docstore/compare.rs`, command `compare_document_states`: two checkpoints,
 or a checkpoint and `current`, the last saved state): a snapshot that is Kit
 Data Model state JSON is compared object by object with `kition-kdm`'s
