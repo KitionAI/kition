@@ -4,14 +4,21 @@
 //! ```text
 //! <fileId>/meta.json        the manifest: the writer's meta, the state's hash, its version, its blobs
 //! <fileId>/state.bin        the last written snapshot, opaque bytes, replaced whole
+//! <fileId>/comments.json    the comments part (`kition-comments/1`), written with the state
 //! <fileId>/blobs/<sha256>   the KDM state's blobs (see `blobs`)
 //! ```
 //!
-//! A write replaces the state whole: the manifest first names the new state as `pending`, then
-//! `state.bin` is renamed into place, then the manifest names it. So a crash at any point leaves
-//! a manifest and a state that read as one of the written versions. The store never reads the
-//! snapshot's bytes: they are the kit's (Kit UI protocol section 7), and `version` is the opaque
-//! version the writer says they hold.
+//! A write replaces the state and the comments part together, as one commit (document-data
+//! standard section 5): the new comments are first staged in `comments.json.next`, the manifest
+//! names the new state and comments as `pending`, then `state.bin` is renamed into place, then the
+//! staged comments, then the manifest names them. A read takes the state the manifest names
+//! (current or pending) with the comments of that same write, from `comments.json` or, when the
+//! write stopped between the two renames, from `comments.json.next`. So a crash at any point
+//! leaves a state and comments that read as one of the written versions, never new comments with
+//! an old state. The store never reads the snapshot's bytes: they are the kit's (Kit UI protocol
+//! section 7), and `version` is the opaque version the writer says they hold. The comments part is
+//! public JSON: a write checks it (`kition_kdm::comments_part::parse`) and refuses one that does not
+//! read.
 //!
 //! The store never deletes what it cannot read. A folder whose manifest is of another format (an
 //! older layout, or a newer Kition's) reads as no entry and is left in place; a write to it is
@@ -28,11 +35,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::blobs::{self, BlobRecord};
-use crate::safety::{assert_safe, read_confined, write_atomically};
+use crate::safety::{assert_safe, invalid, read_confined, write_atomically};
 use crate::{ENTRY_OTHER_FORMAT, check_meta, damaged, sha256_hex};
 
 pub(crate) const META_FILE: &str = "meta.json";
 pub(crate) const STATE_FILE: &str = "state.bin";
+pub(crate) const COMMENTS_FILE: &str = "comments.json";
+/// The comments of a write in flight, renamed to `comments.json` after the state.
+pub(crate) const COMMENTS_NEXT: &str = "comments.json.next";
 /// The manifest's format.
 pub const FORMAT: u64 = 3;
 
@@ -61,6 +71,9 @@ pub(crate) struct Stored {
     pub version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blobs: Option<BlobRecord>,
+    /// The comments part written with the state; none: the document has no comments part.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub comments: Option<FileRecord>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -73,14 +86,15 @@ pub(crate) struct Manifest {
     pub pending: Option<Stored>,
 }
 
-/// One stored document: the writer's meta, the snapshot, the version it holds, and its blob
-/// bundle.
+/// One stored document: the writer's meta, the snapshot, the version it holds, its blob bundle,
+/// and the comments part written with it (`comments.json`, JSON bytes as written).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     pub meta: Value,
     pub snapshot: Vec<u8>,
     pub version: String,
     pub blobs: Option<Vec<u8>>,
+    pub comments: Option<Vec<u8>>,
 }
 
 /// A state to write.
@@ -91,6 +105,9 @@ pub struct Write<'a> {
     /// The version `snapshot` holds, as the writer names it.
     pub version: &'a str,
     pub blobs: Option<&'a [u8]>,
+    /// The comments part (`kition-comments/1` JSON), written in the same commit; `None` deletes
+    /// the stored one.
+    pub comments: Option<&'a [u8]>,
 }
 
 /// What a write answers: the stored version and the blobs it names.
@@ -163,7 +180,22 @@ pub(crate) fn read(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<
         None => None,
         Some(record) => Some(blobs::load(root, dir, record)?.ok_or_else(|| damaged(format!("a blob of {file_id} is missing or damaged")))?),
     };
-    Ok(Some(Entry { meta: stored.meta, snapshot, version: stored.version, blobs }))
+    let comments = match &stored.comments {
+        None => None,
+        Some(record) => {
+            Some(read_comments(root, dir, record).ok_or_else(|| damaged(format!("the comments of {file_id} are not the ones its manifest names")))?)
+        }
+    };
+    Ok(Some(Entry { meta: stored.meta, snapshot, version: stored.version, blobs, comments }))
+}
+
+/// The comments `record` names: `comments.json`, or the staged comments of a write that stopped
+/// after renaming its state.
+fn read_comments(root: &Path, dir: &Path, record: &FileRecord) -> Option<Vec<u8>> {
+    [COMMENTS_FILE, COMMENTS_NEXT]
+        .into_iter()
+        .filter_map(|name| read_confined(root, &dir.join(name)).ok().flatten())
+        .find(|bytes| record.matches(bytes))
 }
 
 /// Writes a state (see `Write`). Callers serialise access to the entry and check the meta.
@@ -174,12 +206,27 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>) -
         Found::Other(format) => return Err(other_format(file_id, format)),
         Found::Current(manifest) => Some(*manifest),
     };
+    if let Some(comments) = input.comments {
+        kition_kdm::comments_part::parse(comments).map_err(|why| invalid(format!("the comments part of {file_id}: {why}")))?;
+    }
     fs::create_dir_all(dir)?;
     let blobs = match input.blobs {
         Some(bundle) => Some(blobs::store(root, dir, bundle)?),
         None => None,
     };
-    let next = Stored { meta: input.meta.clone(), state: FileRecord::of(input.snapshot), version: input.version.to_owned(), blobs };
+    let next_path = dir.join(COMMENTS_NEXT);
+    assert_safe(root, &next_path, true)?;
+    if let Some(comments) = input.comments {
+        // Staged before the manifest names it, so a read of the pending write finds it.
+        write_atomically(&next_path, comments)?;
+    }
+    let next = Stored {
+        meta: input.meta.clone(),
+        state: FileRecord::of(input.snapshot),
+        version: input.version.to_owned(),
+        blobs,
+        comments: input.comments.map(FileRecord::of),
+    };
     if let Some(mut manifest) = current {
         // Named before the rename, so the state is never one the manifest does not know.
         manifest.pending = Some(next.clone());
@@ -188,6 +235,17 @@ pub(crate) fn write(root: &Path, dir: &Path, file_id: &str, input: &Write<'_>) -
     let state_path = dir.join(STATE_FILE);
     assert_safe(root, &state_path, true)?;
     write_atomically(&state_path, input.snapshot)?;
+    let comments_path = dir.join(COMMENTS_FILE);
+    assert_safe(root, &comments_path, true)?;
+    if input.comments.is_some() {
+        fs::rename(&next_path, &comments_path)?;
+    } else {
+        for stale in [&comments_path, &next_path] {
+            if stale.exists() {
+                fs::remove_file(stale)?;
+            }
+        }
+    }
     let manifest = Manifest { format: FORMAT, current: next, pending: None };
     write_manifest(root, dir, &manifest)?;
     Ok(Written { version: manifest.current.version, blobs: manifest.current.blobs })
@@ -229,7 +287,7 @@ mod tests {
     }
 
     fn put(root: &Path, dir: &Path, n: u64, bytes: &[u8], version: &str) -> Written {
-        ok(write(root, dir, FILE, &Write { meta: &meta(n), snapshot: bytes, version, blobs: None }))
+        ok(write(root, dir, FILE, &Write { meta: &meta(n), snapshot: bytes, version, blobs: None, comments: None }))
     }
 
     fn names(dir: &Path) -> Vec<String> {
@@ -257,7 +315,7 @@ mod tests {
         assert_eq!(put(&root, &dir, 1, b"one", "v1").version, "v1");
         put(&root, &dir, 2, b"two", "v2");
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
-        assert_eq!((entry.meta, entry.snapshot, entry.version, entry.blobs), (meta(2), b"two".to_vec(), "v2".to_owned(), None));
+        assert_eq!((entry.meta, entry.snapshot, entry.version, entry.blobs, entry.comments), (meta(2), b"two".to_vec(), "v2".to_owned(), None, None));
         assert_eq!(names(&dir), vec![META_FILE, STATE_FILE]);
     }
 
@@ -268,7 +326,7 @@ mod tests {
         let before = ok(fs::read(dir.join(META_FILE)));
         // Step 1 done: the manifest names the pending state; the old one is still in place.
         let mut pending = manifest(&root, &dir);
-        pending.pending = Some(Stored { meta: meta(2), state: FileRecord::of(b"two"), version: "v2".into(), blobs: None });
+        pending.pending = Some(Stored { meta: meta(2), state: FileRecord::of(b"two"), version: "v2".into(), blobs: None, comments: None });
         ok(write_manifest(&root, &dir, &pending));
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
         assert_eq!((entry.snapshot, entry.version), (b"one".to_vec(), "v1".into()));
@@ -294,14 +352,14 @@ mod tests {
         ok(fs::write(dir.join("changes/2.bin"), b"c"));
         let before = names(&dir);
         assert_eq!(ok(read(&root, &dir, FILE)), None, "another format reads as no entry");
-        let refused = write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"new", version: "v", blobs: None });
+        let refused = write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"new", version: "v", blobs: None, comments: None });
         assert!(refused.err().is_some_and(|error| error.to_string().starts_with(ENTRY_OTHER_FORMAT)));
         assert_eq!(names(&dir), before, "nothing of it is deleted or replaced");
         assert_eq!(ok(fs::read(dir.join("snapshot.bin"))), b"s");
         // A newer Kition's format is left alone the same way.
         ok(fs::write(dir.join(META_FILE), json!({ "format": FORMAT + 1, "fileId": FILE }).to_string()));
         assert_eq!(ok(read(&root, &dir, FILE)), None);
-        assert!(write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"new", version: "v", blobs: None }).is_err());
+        assert!(write(&root, &dir, FILE, &Write { meta: &meta(2), snapshot: b"new", version: "v", blobs: None, comments: None }).is_err());
     }
 
     #[test]
@@ -313,18 +371,73 @@ mod tests {
         put(&root, &dir, 2, b"two", "v2");
         ok(fs::write(dir.join(META_FILE), b"{ not json"));
         assert!(is_damaged(read(&root, &dir, FILE)), "a manifest that does not read");
-        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(3), snapshot: b"x", version: "v", blobs: None })));
+        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(3), snapshot: b"x", version: "v", blobs: None, comments: None })));
         assert_eq!(ok(fs::read(dir.join(STATE_FILE))), b"two", "a damaged entry is not written over");
         let other = json!({ "format": FORMAT, "meta": { "fileId": "another" }, "state": FileRecord::of(b"two"), "version": "v2" });
         ok(fs::write(dir.join(META_FILE), other.to_string()));
         assert!(is_damaged(read(&root, &dir, FILE)), "a manifest of another file");
     }
 
+    fn comments(sha: char) -> Vec<u8> {
+        let sha: String = std::iter::repeat_n(sha, 64).collect();
+        json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": sha }, "threads": [
+            { "id": "thread:t1", "anchor": { "page": "p1" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Why?" }] }
+        ] })
+        .to_string()
+        .into_bytes()
+    }
+
+    fn put_with(root: &Path, dir: &Path, n: u64, bytes: &[u8], comments: Option<&[u8]>) {
+        ok(write(root, dir, FILE, &Write { meta: &meta(n), snapshot: bytes, version: &n.to_string(), blobs: None, comments }));
+    }
+
+    /// The comments part is written and read with its state, and a write without one deletes it.
+    #[test]
+    fn keeps_the_comments_with_the_state() {
+        let (_temp, root, dir) = setup();
+        let first = comments('a');
+        put_with(&root, &dir, 1, b"one", Some(&first));
+        let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
+        assert_eq!((entry.snapshot, entry.comments), (b"one".to_vec(), Some(first)));
+        put_with(&root, &dir, 2, b"two", None);
+        let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
+        assert_eq!(entry.comments, None);
+        assert_eq!(names(&dir), vec![META_FILE, STATE_FILE]);
+        // A part that does not read is refused, and nothing is written.
+        let refused = write(&root, &dir, FILE, &Write { meta: &meta(3), snapshot: b"three", version: "3", blobs: None, comments: Some(b"{}") });
+        assert!(refused.is_err());
+        assert_eq!(ok(read(&root, &dir, FILE)).map(|entry| entry.version), Some("2".to_owned()));
+    }
+
+    /// A write that stopped between renaming its state and its comments reads as that write whole;
+    /// one that stopped before renaming its state reads as the write before, comments included.
+    #[test]
+    fn never_reads_new_comments_with_an_old_state() {
+        let (_temp, root, dir) = setup();
+        let (old, new) = (comments('a'), comments('b'));
+        put_with(&root, &dir, 1, b"one", Some(&old));
+        let mut pending = manifest(&root, &dir);
+        pending.pending =
+            Some(Stored { meta: meta(2), state: FileRecord::of(b"two"), version: "2".into(), blobs: None, comments: Some(FileRecord::of(&new)) });
+        ok(write_manifest(&root, &dir, &pending));
+        ok(fs::write(dir.join(COMMENTS_NEXT), &new));
+        // Before the state's rename: the old write, its own comments.
+        let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
+        assert_eq!((entry.snapshot, entry.comments), (b"one".to_vec(), Some(old.clone())));
+        // After the state's rename, before the comments': the new write, the staged comments.
+        ok(fs::write(dir.join(STATE_FILE), b"two"));
+        let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
+        assert_eq!((entry.snapshot, entry.comments), (b"two".to_vec(), Some(new.clone())));
+        // Comments that are neither the staged nor the named ones are damage.
+        ok(fs::remove_file(dir.join(COMMENTS_NEXT)));
+        assert!(is_damaged(read(&root, &dir, FILE)));
+    }
+
     #[test]
     fn a_missing_blob_is_damage() {
         let (_temp, root, dir) = setup();
         let bundle = blobs::bundle(&[b"pixels"]);
-        let written = ok(write(&root, &dir, FILE, &Write { meta: &meta(1), snapshot: b"s", version: "v", blobs: Some(&bundle) }));
+        let written = ok(write(&root, &dir, FILE, &Write { meta: &meta(1), snapshot: b"s", version: "v", blobs: Some(&bundle), comments: None }));
         assert!(written.blobs.is_some());
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
         assert_eq!(entry.blobs, Some(bundle));

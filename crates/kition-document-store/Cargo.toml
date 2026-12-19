@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 hex = "0.4"
+kition-kdm = { path = "../kition-kdm" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = "0.10"

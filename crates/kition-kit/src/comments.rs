@@ -30,6 +30,7 @@ use serde_json::{Map, Value, json};
 
 use crate::KitCommand;
 use crate::kdm::comment::{self, CommentAnchor, NewComment};
+use crate::kdm::comments_part::{CommentsRole, KitionComments};
 use crate::kdm::{KdmState, ObjectId, Origin, OriginKind, Tx};
 use crate::session::{KitError, Result};
 
@@ -446,7 +447,8 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
 
 /// `comment.list { resolved?, author? }` → `{ threads }`, oldest first: each thread's `id`,
 /// `anchor` as stored, `resolved`, and its comments in order (`id`, `author`, `name?`, `body`,
-/// `created?`).
+/// `created?`, `mentions?`: the people its text mentions, `kdm.CommentMentions`, for a kit that keeps
+/// them). Its threads are what the comments part holds ([`crate::kdm::comments_part`]).
 pub fn list(kdm_state: &KdmState, params: &Value) -> Result<Value> {
     only("comment.list", params, &["resolved", "author"])?;
     let resolved = match params.get("resolved") {
@@ -474,6 +476,10 @@ pub fn list(kdm_state: &KdmState, params: &Value) -> Result<Value> {
                     // A comment whose time is not known has no `created` (left out, not null).
                     if let Some(created) = &comment.created {
                         out.insert("created".into(), json!(created));
+                    }
+                    // The people it mentions, for a kit that keeps them; left out when none.
+                    if !comment.mentions.is_empty() {
+                        out.insert("mentions".into(), json!(comment.mentions));
                     }
                     Value::Object(out)
                 })
@@ -581,7 +587,7 @@ pub fn commands(anchors: &dyn Anchors) -> Vec<KitCommand> {
         (
             "comment.list",
             "List comment threads",
-            "Lists the comment threads with their anchors, resolved state and comments, oldest first: the `thread:…` and `comment:…` ids the other comment commands take. Changes nothing.",
+            "Lists the comment threads with their anchors, resolved state and comments (with the people each mentions), oldest first: the `thread:…` and `comment:…` ids the other comment commands take. Changes nothing.",
             "{ resolved?: boolean, author?: string }".to_owned(),
             json!({
                 "resolved": { "type": "boolean", "description": "Only resolved threads (true) or only open ones (false)" },
@@ -673,6 +679,12 @@ fn output_schema(id: &str) -> Value {
         "name": { "type": "string", "description": "Their display name then" },
         "body": { "type": "string", "required": true },
         "created": { "type": "string", "description": "When it was written, ISO 8601 UTC; left out when not known" },
+        "mentions": { "type": "array", "x-khp-type": "kdm.CommentMentions", "description": "The people its text mentions, in the order they appear: each one's `person` id, `name`, and the `@Name` it covers in `body` (`start`, `length`, in UTF-16 code units); left out when it mentions nobody", "items": { "type": "object", "additionalProperties": false, "properties": {
+            "person": { "type": "string", "required": true },
+            "name": { "type": "string", "required": true },
+            "start": { "type": "integer", "required": true },
+            "length": { "type": "integer", "required": true },
+        } } },
     } });
     match id {
         "comment.list" => json!({ "type": "object", "additionalProperties": false, "properties": {
@@ -690,6 +702,169 @@ fn output_schema(id: &str) -> Value {
             "id": { "type": "string", "required": true, "description": "The new comment's id, `comment:…`" },
         } }),
         _ => json!({ "type": "object", "additionalProperties": false, "properties": {} }),
+    }
+}
+
+/// The state `before` (a KDM state's objects, [`crate::session::state`]) with its comment threads
+/// brought in line with the comments part `part` (document-data standard section 5, "以谁为准";
+/// plan decision A3), for [`crate::session::KitSession::reconcile_comments`], which writes the
+/// difference as one `system` change labelled `comments`. Nothing but `CommentThread` and `Comment`
+/// objects changes, and only in a schema that declares both (else `before` comes back as it is).
+///
+/// - [`CommentsRole::Home`] (the file's format has no place for comments): the part is
+///   authoritative. A thread or comment of the part is made under its own id (`thread:<identity>`
+///   and `comment:<identity>` name the object `<identity>`) when the state lacks it, and its
+///   fields are written where they differ (`anchor`, `resolved`, the comments in order; `author`,
+///   `name`, `body`, `created`, and `mentions` where the schema declares it); a thread or comment
+///   the part does not hold is deleted. Fields of a kit's own on these objects stay as they are.
+///   When the stored KDM state did not open (the file opened alone), this makes every thread again
+///   from the part: its anchor holds enough to find its place (standard section 5), and the kit
+///   shows one it cannot place as orphaned.
+/// - [`CommentsRole::Mirror`] (the file holds the comments): the file is authoritative, and no
+///   thread or comment is made, deleted or moved. A comment of the state with the id of a comment
+///   of the part only gets back what a file holds no place for: the `author`'s user id, where the
+///   state holds the display name the file gave (the author is empty, its `name`, or the part's
+///   `name`), and, when its body is the part's, the mentioned people's ids (all the part's mentions
+///   when the state has none; else each mention at the same place with the same name whose person
+///   is empty or its name).
+///
+/// Refuses a part whose ids name objects of other types, or are not of the shared form (a kit with
+/// its own comment ids reconciles nothing here).
+pub fn reconciled(before: &crate::session::State, schema: &crate::kdm::Schema, part: &KitionComments) -> Result<crate::session::State> {
+    let types = &schema.types;
+    let (Some(thread_def), Some(comment_def)) = (types.get(comment::COMMENT_THREAD_TYPE), types.get(comment::COMMENT_TYPE)) else {
+        return Ok(before.clone());
+    };
+    let identity = |id: &str, prefix: &str, ty: &str| -> Result<String> {
+        let identity = id
+            .strip_prefix(prefix)
+            .filter(|identity| !identity.is_empty())
+            .ok_or_else(|| invalid(format!("the comments part names {id:?}: not a `{prefix}…` id")))?;
+        match before.get(identity).and_then(|object| object.get("$type")).and_then(Value::as_str) {
+            Some(found) if found != ty => Err(invalid(format!("the comments part names {id:?}, which is a {found}, not a {ty}"))),
+            _ => Ok(identity.to_owned()),
+        }
+    };
+    let declared = |def: &crate::kdm::TypeDef, field: &str| def.fields.contains_key(field);
+    let mut after = before.clone();
+    match part.role {
+        CommentsRole::Home => {
+            after.retain(|_, object| !comment::is_comment_type(object.get("$type").and_then(Value::as_str).unwrap_or_default()));
+            for thread in &part.threads {
+                let id = identity(&thread.id, THREAD, comment::COMMENT_THREAD_TYPE)?;
+                let mut object = blank(before.get(&id), comment::COMMENT_THREAD_TYPE, thread_def);
+                object.insert("anchor".into(), thread.anchor.clone());
+                if declared(thread_def, "resolved") {
+                    object.insert("resolved".into(), Value::Bool(thread.resolved));
+                }
+                let mut items = Vec::new();
+                for written in &thread.comments {
+                    let comment_identity = identity(&written.id, COMMENT, comment::COMMENT_TYPE)?;
+                    let mut comment = blank(before.get(&comment_identity), comment::COMMENT_TYPE, comment_def);
+                    comment.insert("author".into(), json!(written.author));
+                    for (field, value) in [("name", &written.name), ("created", &written.created)] {
+                        if declared(comment_def, field) {
+                            comment.insert(field.into(), value.as_ref().map_or(Value::Null, |text| json!(text)));
+                        }
+                    }
+                    if declared(comment_def, "mentions") {
+                        comment.insert("mentions".into(), if written.mentions.is_empty() { Value::Null } else { json!(written.mentions) });
+                    }
+                    let body = comment.get("body").cloned().unwrap_or(Value::Null);
+                    match body {
+                        // A body with marks keeps them when its text is the part's.
+                        Value::Array(_) if plain_text(&body) == written.body => {}
+                        Value::Array(_) => {
+                            comment.insert("body".into(), json!([{ "insert": written.body }]));
+                        }
+                        _ => {
+                            comment.insert("body".into(), json!(written.body));
+                        }
+                    }
+                    items.push(json!(comment_identity));
+                    after.insert(comment_identity, Value::Object(comment));
+                }
+                object.insert("comments".into(), Value::Array(items));
+                after.insert(id, Value::Object(object));
+            }
+        }
+        CommentsRole::Mirror => {
+            for written in part.threads.iter().flat_map(|thread| &thread.comments) {
+                let Some(identity) = written.id.strip_prefix(COMMENT) else { continue };
+                let Some(Value::Object(comment)) = after.get_mut(identity) else { continue };
+                if comment.get("$type").and_then(Value::as_str) != Some(comment::COMMENT_TYPE) {
+                    continue;
+                }
+                let text = |comment: &Map<String, Value>, field: &str| comment.get(field).and_then(Value::as_str).unwrap_or_default().to_owned();
+                let author = text(comment, "author");
+                if !written.author.is_empty()
+                    && author != written.author
+                    && (author.is_empty() || author == text(comment, "name") || Some(author.as_str()) == written.name.as_deref())
+                {
+                    comment.insert("author".into(), json!(written.author));
+                }
+                let body = comment.get("body").map(plain_text).unwrap_or_default();
+                if !declared(comment_def, "mentions") || written.mentions.is_empty() || body != written.body {
+                    continue;
+                }
+                let held: Vec<comment::CommentMention> = comment
+                    .get("mentions")
+                    .filter(|value| !value.is_null())
+                    .and_then(|value| serde_json::from_value(value.clone()).ok())
+                    .unwrap_or_default();
+                let filled: Vec<comment::CommentMention> = if held.is_empty() {
+                    written.mentions.clone()
+                } else {
+                    held.iter()
+                        .map(|mention| {
+                            let given = written
+                                .mentions
+                                .iter()
+                                .find(|given| given.start == mention.start && given.length == mention.length && given.name == mention.name);
+                            match given {
+                                Some(given) if mention.person.is_empty() || mention.person == mention.name => {
+                                    comment::CommentMention { person: given.person.clone(), ..mention.clone() }
+                                }
+                                _ => mention.clone(),
+                            }
+                        })
+                        .collect()
+                };
+                if filled != held {
+                    comment.insert("mentions".into(), json!(filled));
+                }
+            }
+        }
+    }
+    Ok(after)
+}
+
+/// The object `existing` (cloned) or a new one of type `ty` with every field of `def` empty, as a
+/// KDM state's canonical state writes it: registers `null`, text `""`, lists `[]`, maps `{}`.
+fn blank(existing: Option<&Value>, ty: &str, def: &crate::kdm::TypeDef) -> Map<String, Value> {
+    if let Some(Value::Object(object)) = existing {
+        return object.clone();
+    }
+    let mut object = Map::new();
+    object.insert("$type".into(), json!(ty));
+    for (name, field) in &def.fields {
+        let empty = match field.kind {
+            crate::kdm::FieldKind::Text => json!(""),
+            crate::kdm::FieldKind::List | crate::kdm::FieldKind::Tree => json!([]),
+            crate::kdm::FieldKind::Map => json!({}),
+            _ => Value::Null,
+        };
+        object.insert(name.clone(), empty);
+    }
+    object
+}
+
+/// The characters of a text field as the canonical state writes it: a string, or runs (`insert`).
+fn plain_text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        Value::Array(runs) => runs.iter().filter_map(|run| run.get("insert").and_then(Value::as_str)).collect(),
+        _ => String::new(),
     }
 }
 
@@ -1056,5 +1231,128 @@ mod tests {
         assert_eq!(iso(951_782_400_000 + 3_723_000), "2000-02-29T01:02:03Z");
         assert!(is_time("2026-12-10T09:30:00Z") && is_time("2026-12-10T09:30:00.250Z"));
         assert!(!is_time("2026-12-10") && !is_time("2026-12-10T09:30:00+01:00") && !is_time("2026-12-10T09:30:00.Z"));
+    }
+
+    /// A test kit whose comments keep mentions.
+    fn mentioning() -> KdmState {
+        let mut comment: Value = serde_json::from_str(COMMENT_TYPE_JSON).unwrap();
+        comment["fields"]["mentions"] = serde_json::from_str(crate::kdm::comment::COMMENT_MENTIONS_FIELD_JSON).unwrap();
+        let text = format!(
+            r#"{{ "kdm": 1, "kit": "kit.test", "schemaVersion": 1, "root": "Doc", "types": {{ "Doc": {{ "fields": {{ "title": {{ "kind": "string" }} }} }}, "CommentThread": {COMMENT_THREAD_TYPE_DESCRIBED_JSON}, "Comment": {comment} }} }}"#
+        );
+        KdmState::create(Arc::new(Schema::parse(&text).unwrap()), DocId::new(), ActorId::random()).unwrap()
+    }
+
+    fn mention(person: &str, name: &str, start: u64, length: u64) -> crate::kdm::comment::CommentMention {
+        crate::kdm::comment::CommentMention { person: person.into(), name: name.into(), start, length }
+    }
+
+    /// Adds a thread whose first comment mentions `@Bo` as `person`, as `ann`; answers the thread's and the comment's ids.
+    fn mentioned(doc: &mut KdmState, person: &str) -> (String, String) {
+        let ann = Origin::person("person:ann");
+        let thread = run(doc, &ann, "comment.add", json!({ "anchor": { "point": { "x": 1, "y": 2 } }, "body": "@Bo right?" })).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let comment = list(doc, &json!({})).unwrap()["threads"][0]["comments"][0]["id"].as_str().unwrap().to_owned();
+        let object = ObjectId::from_string(comment.strip_prefix(COMMENT).unwrap());
+        doc.transact(&ann, |tx| comment::set_mentions(tx, &object, &[mention(person, "Bo", 0, 3)])).unwrap();
+        (thread, comment)
+    }
+
+    /// `comment.list` gives each comment's mentions (`kdm.CommentMentions`), and leaves them out
+    /// for a comment that mentions nobody (document-data-1218 phase 5A).
+    #[test]
+    fn the_list_gives_mentions() {
+        let mut doc = mentioning();
+        mentioned(&mut doc, "u_7");
+        let listed = list(&doc, &json!({})).unwrap();
+        assert_eq!(listed["threads"][0]["comments"][0]["mentions"], json!([{ "person": "u_7", "name": "Bo", "start": 0, "length": 3 }]));
+        let ann = Origin::person("person:ann");
+        let thread = listed["threads"][0]["id"].clone();
+        run(&mut doc, &ann, "comment.reply", json!({ "id": thread, "body": "Yes." })).unwrap();
+        assert!(list(&doc, &json!({})).unwrap()["threads"][0]["comments"][1].get("mentions").is_none());
+        // The list's threads are a comments part's.
+        let part = KitionComments::from_list(CommentsRole::Home, &"a".repeat(64), &list(&doc, &json!({})).unwrap()).unwrap();
+        assert_eq!(part.threads[0].comments[0].mentions, vec![mention("u_7", "Bo", 0, 3)]);
+    }
+
+    fn reconcile(doc: &mut KdmState, part: &KitionComments) {
+        let before = crate::session::state(doc).unwrap();
+        let after = reconciled(&before, doc.schema(), part).unwrap();
+        let schema = doc.schema().clone();
+        doc.transact(&Origin::system("comments"), |tx| {
+            crate::session::write_state(tx, &schema, &before, &after).map_err(|error| crate::kdm::KdmError::Engine(error.to_string()))
+        })
+        .unwrap();
+    }
+
+    fn part_of(doc: &KdmState, role: CommentsRole) -> KitionComments {
+        KitionComments::from_list(role, &"a".repeat(64), &list(doc, &json!({})).unwrap()).unwrap()
+    }
+
+    /// `home`: the part is authoritative. A thread it holds and the state lacks is made under its
+    /// own id, a changed comment is written, a thread it lacks is deleted; a state with no threads
+    /// (its snapshot did not open) gets them all back (document-data-1218 phase 5A, A3).
+    #[test]
+    fn a_home_part_makes_the_threads_its_own() {
+        let mut doc = mentioning();
+        let ann = Origin::person("person:ann");
+        let (kept, first) = mentioned(&mut doc, "u_7");
+        let gone = run(&mut doc, &ann, "comment.add", json!({ "anchor": { "point": { "x": 5, "y": 5 } }, "body": "Drop me" })).unwrap()["id"].clone();
+        let mut part = part_of(&doc, CommentsRole::Home);
+        part.threads.retain(|thread| json!(thread.id) != gone);
+        part.threads[0].resolved = true;
+        part.threads[0].comments[0].body = "@Bo really?".into();
+        let mut made = part.threads[0].clone();
+        made.id = "thread:t-new".into();
+        made.comments[0].id = "comment:c-new".into();
+        made.comments[0].mentions.clear();
+        part.threads.push(made);
+        reconcile(&mut doc, &part);
+        let listed = list(&doc, &json!({})).unwrap();
+        let ids: Vec<&str> = listed["threads"].as_array().unwrap().iter().map(|thread| thread["id"].as_str().unwrap()).collect();
+        assert_eq!(ids.len(), 2, "{listed}");
+        assert!(ids.contains(&kept.as_str()) && ids.contains(&"thread:t-new"));
+        let thread = listed["threads"].as_array().unwrap().iter().find(|thread| thread["id"] == json!(kept)).unwrap();
+        assert_eq!(
+            (thread["resolved"].clone(), thread["comments"][0]["id"].clone(), thread["comments"][0]["body"].clone()),
+            (json!(true), json!(first), json!("@Bo really?"))
+        );
+        assert_eq!(part_of(&doc, CommentsRole::Home), part, "the state now reads as the part");
+        // Again: nothing to change.
+        let before = crate::session::state(&doc).unwrap();
+        assert_eq!(reconciled(&before, doc.schema(), &part).unwrap(), before);
+        // A state that lost its threads (the snapshot did not open) gets them back from the part.
+        let mut fresh = mentioning();
+        reconcile(&mut fresh, &part);
+        assert_eq!(part_of(&fresh, CommentsRole::Home), part);
+    }
+
+    /// `mirror`: the file is authoritative. No thread or comment is made or deleted; a comment the
+    /// file gave with only a name gets its author's id back, and a mention its person's, matched by
+    /// the comment's id (document-data-1218 phase 5A, A3).
+    #[test]
+    fn a_mirror_part_only_gives_back_user_ids() {
+        let mut doc = mentioning();
+        let (_thread, first) = mentioned(&mut doc, "Bo");
+        let mut part = part_of(&doc, CommentsRole::Mirror);
+        part.threads[0].comments[0].author = "u_42".into();
+        part.threads[0].comments[0].name = Some("person:ann".into());
+        part.threads[0].comments[0].mentions = vec![mention("u_7", "Bo", 0, 3)];
+        let mut extra = part.threads[0].clone();
+        extra.id = "thread:t-extra".into();
+        extra.comments[0].id = "comment:c-extra".into();
+        part.threads.push(extra);
+        reconcile(&mut doc, &part);
+        let listed = list(&doc, &json!({})).unwrap();
+        assert_eq!(listed["threads"].as_array().unwrap().len(), 1, "a mirror makes no thread");
+        let comment = &listed["threads"][0]["comments"][0];
+        assert_eq!((comment["id"].clone(), comment["author"].clone()), (json!(first), json!("u_42")));
+        assert_eq!(comment["mentions"], json!([{ "person": "u_7", "name": "Bo", "start": 0, "length": 3 }]));
+        // A part whose ids name objects of another type is refused.
+        let mut wrong = part_of(&doc, CommentsRole::Home);
+        wrong.threads[0].comments[0].id = wrong.threads[0].id.replace(THREAD, COMMENT);
+        assert!(reconciled(&crate::session::state(&doc).unwrap(), doc.schema(), &wrong).is_err());
     }
 }

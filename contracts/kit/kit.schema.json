@@ -405,6 +405,15 @@
               },
               "description": "The objects the comment commands change besides CommentThread and Comment, by type, with the fields of theirs they change: for a kit whose comment is also an object of its content (a PDF comment is an annotation on its page). A commenter's comment command may make and delete objects of these types and change only these fields of the others (@kition/kit-editor's KitModuleManifest.commentObjects)."
             },
+            "home": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "pattern": "^\\.[a-z0-9]+$"
+              },
+              "description": "The file extensions (lowercase, with their dot) whose files have no place for comments, so the document's comments part (comments.json) is their home: on opening, the KDM state's threads are brought in line with it (@kition/kit-editor's KitModuleManifest.commentsHome). A file of any other extension holds its own comments, and the part is a mirror of it. Absent: every file is a mirror."
+            },
             "shared": {
               "type": "boolean",
               "description": "The kit's comment commands are the shared ones (kition_kit::comments): one `id` names the object a command acts on, `thread:…` or `comment:…` (`comment.edit {id, body}` with the comment's id, `comment.delete {id}` with a comment's or a thread's). The shared editor (@kition/kit-editor's useComments, through KitModuleManifest.sharedComments) then writes that form; without it, a kit's own commands, which take the thread's `id` and the comment's `comment`. Remove it with the old form once every kit has moved."

@@ -88,6 +88,12 @@ pub trait KitSessionDocument: KitDocument {
         Ok(self.session_mut().restore_state(snapshot, origin)?)
     }
 
+    /// Brings the comment threads in line with the comments part the host stored
+    /// ([`KitSession::reconcile_comments`]).
+    fn reconcile_comments(&mut self, part: &kition_kdm::comments_part::KitionComments) -> Result<Damage, String> {
+        Ok(self.session_mut().reconcile_comments(part)?)
+    }
+
     fn undo(&mut self) -> Result<(bool, Damage), String> {
         Ok(self.session_mut().undo()?)
     }
@@ -227,6 +233,15 @@ pub fn __restore_state<D: KitSessionDocument>(document: &mut D, snapshot: &[u8],
     KitSessionDocument::restore_state(document, snapshot, &origin).map(|damage| super::json(&damage))
 }
 
+/// The comments part `part` (`comments.json`'s JSON text, checked as
+/// [`kition_kdm::comments_part::parse`] checks it) reconciled into the document
+/// ([`KitSessionDocument::reconcile_comments`]); answers the damage JSON.
+#[doc(hidden)]
+pub fn __reconcile_comments<D: KitSessionDocument>(document: &mut D, part: &str) -> Result<String, String> {
+    let part = kition_kdm::comments_part::parse(part.as_bytes())?;
+    KitSessionDocument::reconcile_comments(document, &part).map(|damage| super::json(&damage))
+}
+
 /// What changed since the version `since` (a receipt, `KdmState::changes_since`):
 /// `{"changes": StateDiff}`, or `{"changes": null, "unavailable": "<why>"}` when the KDM state's log
 /// does not hold `since` (never an empty change set in its place).
@@ -262,7 +277,8 @@ pub fn __model_batch<D: KitSessionDocument>(document: &mut D, request: &str) -> 
 /// `{"done", "damage"}`; `canUndo()`, `canRedo()`; `executeAs(command, params, origin)`; the
 /// object model, `modelDescribe()` and `modelBatch(request)` (JSON text in and out); a draft's
 /// `mergeChanges(changes, origin)` and `compareChanges(changes)`; `restoreState(snapshot, origin)`;
-/// the receipt `changesSince(since)`; and `modelReply(value)`, an agent's reply in tool ids.
+/// the receipt `changesSince(since)`; `modelReply(value)`, an agent's reply in tool ids; and
+/// `reconcileComments(part)`, the comments part the host stored brought into the document.
 #[macro_export]
 macro_rules! export_kit_session {
     ($document:ident as $js_name:literal) => {
@@ -375,6 +391,11 @@ macro_rules! __export_kit_session_paste {
                 #[wasm_bindgen(js_name = modelReply)]
                 pub fn model_reply(&self, value: &str) -> Result<String, JsError> {
                     session::__model_reply(&self.0, value).map_err(error)
+                }
+
+                #[wasm_bindgen(js_name = reconcileComments)]
+                pub fn reconcile_comments(&mut self, part: &str) -> Result<String, JsError> {
+                    session::__reconcile_comments(&mut self.0, part).map_err(error)
                 }
 
                 #[wasm_bindgen(js_name = changesSince)]

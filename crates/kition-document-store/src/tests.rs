@@ -24,7 +24,7 @@ fn meta(file_id: &str, path: &str) -> Value {
 }
 
 fn save<'a>(meta: &'a Value, snapshot: &'a [u8], version: &'a str, checkpoint: Option<CheckpointInput>) -> Save<'a> {
-    Save { write: Write { meta, snapshot, version, blobs: None }, checkpoint }
+    Save { write: Write { meta, snapshot, version, blobs: None, comments: None }, checkpoint }
 }
 
 fn file_names(dir: &Path) -> Vec<String> {

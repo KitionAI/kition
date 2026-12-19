@@ -16,6 +16,7 @@ pub mod batch;
 mod changes;
 pub mod color;
 pub mod comment;
+pub mod comments_part;
 pub mod conformance;
 mod content;
 pub mod diff;

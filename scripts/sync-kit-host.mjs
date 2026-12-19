@@ -20,9 +20,9 @@ import { execFileSync } from 'node:child_process'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk at the document-data work's phases 3 and 4A (KDM state names, the document store's
-// `.kition/data/<fileId>/` with the headless drafts in it).
-const revision = '0fc03b161445b0847918eeca3b9e93385edad12a'
+// kition-sdk at the document-data work's phase 5A (the comments part, committed with the KDM state;
+// Kit UI protocol UI-R8), on phases 3 and 4A (KDM state names, the document store).
+const revision = '117d9506e75effae5b0f726e42793311e4b05d89'
 // Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
 // Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.

@@ -32,8 +32,8 @@ pub use web::NoKdmStatePort;
 #[doc(hidden)]
 pub use web::{
     __author_schema_version, __can_redo, __can_undo, __changes_since, __compare_changes, __execute_as, __export_changes, __import_changes,
-    __live_receive, __merge_changes, __model_batch, __model_describe, __model_reply, __redo, __remote_axis_moves, __restore_state, __schema_version,
-    __snapshot, __undo, __version,
+    __live_receive, __merge_changes, __model_batch, __model_describe, __model_reply, __reconcile_comments, __redo, __remote_axis_moves,
+    __restore_state, __schema_version, __snapshot, __undo, __version,
 };
 
 /// A failure of a kit session: the KDM's, or the kit's own message.
@@ -612,6 +612,22 @@ impl<M: KitModel> KitSession<M> {
         kit_result(result, kit_error)?;
         let changed = self.kdm_state.take_changed();
         self.refresh(&changed)
+    }
+
+    /// Brings the document's comment threads in line with the comments part `part`
+    /// ([`crate::comments::reconciled`]: the part wins for `home`, it only fills in user ids for
+    /// `mirror`), as one `system` change labelled `comments`, which no undo takes back. Nothing
+    /// changes when they already agree. A kit's editor calls it once the document opened, with the
+    /// part the host stored beside the KDM state (`reconcileComments`, which
+    /// [`export_kit_session!`](crate::export_kit_session) provides).
+    pub fn reconcile_comments(&mut self, part: &kition_kdm::comments_part::KitionComments) -> Result<Damage> {
+        let before = state(&self.kdm_state)?;
+        let schema = M::schema();
+        let after = crate::comments::reconciled(&before, &schema, part)?;
+        if before == after {
+            return Ok(Damage::None);
+        }
+        self.execute(&Origin::system("comments"), |_, tx| write_state(tx, &schema, &before, &after)).map(|(_, damage)| damage)
     }
 
     /// The document's state with its version ([`KdmState::snapshot`]): for the host's store,

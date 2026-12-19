@@ -12,6 +12,7 @@
 //!   <fileId>/                one document (`:` written `%3A`)
 //!     meta.json              the manifest (format 3): the writer's meta, the state's hash and version
 //!     state.bin              the KDM state's snapshot, opaque bytes
+//!     comments.json          the comments part (`kition-comments/1`), written with `state.bin`
 //!     blobs/<sha256>         the KDM state's blobs
 //!     history.json           the checkpoints (format 2)
 //!     states/<sha256>        each checkpoint's snapshot, the same bytes once
@@ -24,9 +25,9 @@
 //! needs one; it stays with the file when the file is renamed or moved (the host updates the
 //! index) and a copy gets its own.
 //!
-//! Who writes what: the process holding `store.lock` writes `meta.json`, `state.bin`, `blobs/`,
-//! `history.json` and `states/` ([`Access::Writer`]); any process may add to the index and keep a
-//! document's drafts, under the short locks `index.lock` and `drafts.lock`, so an agent without an
+//! Who writes what: the process holding `store.lock` writes `meta.json`, `state.bin`,
+//! `comments.json`, `blobs/`, `history.json` and `states/` ([`Access::Writer`]); any process may add
+//! to the index and keep a document's drafts, under the short locks `index.lock` and `drafts.lock`, so an agent without an
 //! editor works beside Kition Desktop. See [`lock`].
 //!
 //! The store holds user data (comments of files that have no place for them, version history,

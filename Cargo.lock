@@ -3045,6 +3045,7 @@ name = "kition-document-store"
 version = "0.0.0"
 dependencies = [
  "hex",
+ "kition-kdm",
  "serde",
  "serde_json",
  "sha2",
