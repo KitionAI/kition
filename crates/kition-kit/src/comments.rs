@@ -17,6 +17,17 @@
 //! - A comment is written as its caller and dated now ([`Caller`]). `author` and `created` are for
 //!   the host's own person (an import, the editor naming its person); any other caller that names
 //!   another author is refused, and Kition's agent tools close both to agents.
+//! - One permission rule, by the caller's [`Role`] (the host's permission for the person: `edit`,
+//!   `comment` or `view`; plan 2026-12-18-document-data 04 section 5): both who may edit and who may
+//!   comment write, reply, resolve and reopen; each changes the text of their own comments only; one
+//!   who may edit deletes or moves any comment or thread, one who may comment only their own (a
+//!   thread only when every comment in it is theirs); one who may only view changes nothing
+//!   (`read-only`). Refusals of someone else's comment are `invalid-params: … only its author …`.
+//! - `comment.add`, `comment.reply` and `comment.edit` take the people the text mentions
+//!   (`mentions`, `kdm.CommentMentions`: `{person, name, start, length}` in UTF-16 units of `body`),
+//!   checked (inside the body, between characters, not overlapping, covering `@` and the name) and
+//!   stored, for a kit whose `Comment` declares the field
+//!   ([`crate::kdm::comment::COMMENT_MENTIONS_FIELD_JSON`]); [`list`] gives them back.
 //!
 //! The threads are the shared `CommentThread` and `Comment` objects ([`crate::kdm::comment`]):
 //! a kit adds [`crate::kdm::comment::COMMENT_THREAD_TYPE_DESCRIBED_JSON`] and
@@ -114,6 +125,44 @@ fn names_its_place(anchor: &Value) -> bool {
         && quote::INPUT_ONLY.iter().all(|key| anchor.get(*key).is_none_or(Value::is_null))
 }
 
+/// What the caller may do with comments: the host's permission for the person the session serves
+/// (`edit`, `comment`, `view`; the Kit UI protocol's `document.readOnly` and
+/// `document.comments.canComment`, an embedding page's `identity.permissions`). An agent acting for
+/// that person has their role. [`write`] applies the one rule (module docs).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Role {
+    /// May edit the document: writes, replies, resolves; edits their own comments; deletes and
+    /// moves any comment or thread.
+    #[default]
+    Edit,
+    /// May only comment: writes, replies, resolves; edits, deletes and moves only their own comments
+    /// (a thread only when every comment in it is theirs).
+    Comment,
+    /// May only view: no comment write runs.
+    View,
+}
+
+impl Role {
+    /// The role named `edit`, `comment` or `view`; `None` for anything else.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "edit" => Some(Self::Edit),
+            "comment" => Some(Self::Comment),
+            "view" => Some(Self::View),
+            _ => None,
+        }
+    }
+
+    /// Its name: `edit`, `comment` or `view`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Edit => "edit",
+            Self::Comment => "comment",
+            Self::View => "view",
+        }
+    }
+}
+
 /// Who runs a comment command, and now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caller {
@@ -127,6 +176,9 @@ pub struct Caller {
     /// The display name of a comment written without `name`: an agent's own name, the label of
     /// its origin (`claude-code-x3k9`, the host's `originLabel`, Kit Process Protocol section 6).
     pub name: Option<String>,
+    /// What the caller may do with comments ([`Role`]): [`Role::Edit`] unless the session says
+    /// otherwise ([`Caller::with_role`], [`crate::session::KitSession::comment_caller`]).
+    pub role: Role,
 }
 
 impl Caller {
@@ -146,7 +198,14 @@ impl Caller {
             person: origin.kind == OriginKind::Person,
             now: now.into(),
             name: (origin.kind == OriginKind::Agent).then(|| origin.label.clone()).flatten().filter(|label| !label.trim().is_empty()),
+            role: Role::Edit,
         }
+    }
+
+    /// The same caller with the role `role`: what the host lets the person the session serves do.
+    pub fn with_role(mut self, role: Role) -> Self {
+        self.role = role;
+        self
     }
 }
 
@@ -216,6 +275,98 @@ fn invalid(message: impl Into<String>) -> KitError {
 
 fn not_found(message: impl Into<String>) -> KitError {
     KitError::new(format!("not-found: {}", message.into()))
+}
+
+fn read_only(message: impl Into<String>) -> KitError {
+    KitError::new(format!("read-only: {}", message.into()))
+}
+
+/// The principal written as the author of `comment` (empty when none is).
+fn author_of_comment(tx: &Tx<'_>, comment: &ObjectId) -> String {
+    tx.get(comment, "author").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// Refuses `comment` to a caller who is not its author: `does` is what they tried
+/// (`changes`, `deletes`).
+fn own(tx: &Tx<'_>, comment: &ObjectId, who: &str, does: &str) -> Result<()> {
+    let written = author_of_comment(tx, comment);
+    if written != who {
+        return Err(invalid(format!("{} is {written:?}'s: only its author {does} it; comment.reply answers it", comment_id(comment))));
+    }
+    Ok(())
+}
+
+/// Refuses `thread` to a caller who may only comment, unless every comment in it is theirs: `does`
+/// is what they tried (`deletes`, `moves`).
+fn own_thread(tx: &Tx<'_>, thread: &ObjectId, caller: &Caller, who: &str, does: &str) -> Result<()> {
+    if caller.role == Role::Edit {
+        return Ok(());
+    }
+    for comment in tx.list_items(thread, "comments")? {
+        if !tx.exists(&comment) {
+            continue;
+        }
+        let written = author_of_comment(tx, &comment);
+        if written != who {
+            return Err(invalid(format!(
+                "{} holds {}, {written:?}'s: one who may only comment {does} a thread only when its every comment is their own; only its author deletes that comment",
+                thread_id(thread),
+                comment_id(&comment)
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// `params.mentions` (`kdm.CommentMentions`), or `None` when left out.
+fn mentions_param(params: &Value) -> Result<Option<Vec<comment::CommentMention>>> {
+    match params.get("mentions") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value @ Value::Array(_)) => serde_json::from_value(value.clone()).map(Some).map_err(|error| {
+            invalid(format!("`mentions` is a list of {{person, name, start, length}} (start and length in UTF-16 units of `body`): {error}"))
+        }),
+        Some(other) => Err(invalid(format!("`mentions` is {other}: a list of {{person, name, start, length}}"))),
+    }
+}
+
+/// Why `mentions` are not the mentions of `body`, or `None`: each lies inside the body between
+/// characters, none overlaps another ([`comment::CommentMention::problem`]), and each covers `@`
+/// followed by its `name` (letter case aside, as the panel finds a typed mention).
+pub fn mentions_problem(body: &str, mentions: &[comment::CommentMention]) -> Option<String> {
+    if let Some(problem) = comment::CommentMention::problem(body, mentions) {
+        return Some(problem);
+    }
+    let units: Vec<u16> = body.encode_utf16().collect();
+    for mention in mentions {
+        let (start, stop) = (mention.start as usize, (mention.start + mention.length) as usize);
+        let covered = String::from_utf16_lossy(units.get(start..stop).unwrap_or_default());
+        if mention.name.trim().is_empty() {
+            return Some(format!("the mention of {:?} at {} has no `name`", mention.person, mention.start));
+        }
+        if covered.to_lowercase() != format!("@{}", mention.name).to_lowercase() {
+            return Some(format!(
+                "the mention of {:?} at {} covers {covered:?}, not {:?}",
+                mention.person,
+                mention.start,
+                format!("@{}", mention.name)
+            ));
+        }
+    }
+    None
+}
+
+/// Stores the people `comment`'s text mentions, checked against its body ([`mentions_problem`]);
+/// an empty list takes them out.
+fn store_mentions(tx: &mut Tx<'_>, comment: &ObjectId, mentions: &[comment::CommentMention]) -> Result<()> {
+    if let Some(problem) = mentions_problem(&tx.text(comment, "body")?, mentions) {
+        return Err(invalid(format!("`mentions`: {problem}")));
+    }
+    if mentions.is_empty() && tx.get(comment, "mentions").ok().is_none_or(|value| value.is_null()) {
+        return Ok(());
+    }
+    comment::set_mentions(tx, comment, mentions).map_err(|error| {
+        invalid(format!("`mentions`: {error} (a kit keeps mentions when its `Comment` type declares the field `mentions`, `kdm.CommentMentions`)"))
+    })
 }
 
 fn text<'a>(params: &'a Value, key: &str) -> Result<Option<&'a str>> {
@@ -376,35 +527,48 @@ fn resolved_flag(params: &Value) -> Result<bool> {
 /// Runs the comment write `command` (one of [`WRITES`]) in the transaction, as `caller`.
 pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, anchors: &dyn Anchors) -> Result<Value> {
     let failed = |error: crate::kdm::KdmError| invalid(error.to_string());
+    if caller.role == Role::View && WRITES.contains(&command) {
+        return Err(read_only(format!("{command} changes comments, and this document is open to view only")));
+    }
     match command {
         "comment.add" => {
-            only(command, params, &["anchor", "body", "name", "author", "created"])?;
+            only(command, params, &["anchor", "body", "name", "author", "created", "mentions"])?;
             let anchor = anchor_of(tx, params, anchors)?;
             let first = new_comment(params, caller)?;
-            let (thread, _) = comment::add_thread(tx, &anchor, &first).map_err(failed)?;
+            let mentions = mentions_param(params)?;
+            let (thread, written) = comment::add_thread(tx, &anchor, &first).map_err(failed)?;
+            if let Some(mentions) = mentions {
+                store_mentions(tx, &written, &mentions)?;
+            }
             Ok(json!({ "id": thread_id(&thread) }))
         }
         "comment.reply" => {
-            only(command, params, &["id", "body", "name", "author", "created"])?;
+            only(command, params, &["id", "body", "name", "author", "created", "mentions"])?;
             let thread = named(tx, params, THREAD, comment::COMMENT_THREAD_TYPE)?;
             let reply = new_comment(params, caller)?;
+            let mentions = mentions_param(params)?;
             let id = comment::reply(tx, &thread, &reply).map_err(failed)?;
+            if let Some(mentions) = mentions {
+                store_mentions(tx, &id, &mentions)?;
+            }
             Ok(json!({ "id": comment_id(&id) }))
         }
         "comment.edit" => {
-            only(command, params, &["id", "body", "author"])?;
+            only(command, params, &["id", "body", "author", "mentions"])?;
             let comment = named(tx, params, COMMENT, comment::COMMENT_TYPE)?;
             let body = body(params)?;
             let who = author(params, caller)?;
-            let written = tx.get(&comment, "author").ok().and_then(|value| value.as_str().map(str::to_owned)).unwrap_or_default();
-            if written != who {
-                return Err(invalid(format!("{} is {written:?}'s: only its author changes it; comment.reply answers it", comment_id(&comment))));
-            }
+            // Whoever may edit the document changes only their own comments' text, as does a commenter.
+            own(tx, &comment, &who, "changes")?;
+            let mentions = mentions_param(params)?;
             let length = tx.text_len(&comment, "body")?;
             if length > 0 {
                 tx.text_delete(&comment, "body", 0, length)?;
             }
             tx.text_insert(&comment, "body", 0, &body)?;
+            // The new text's mentions replace the old ones, whose places were in the old text: none
+            // when left out.
+            store_mentions(tx, &comment, &mentions.unwrap_or_default())?;
             Ok(json!({}))
         }
         "comment.resolve" => {
@@ -414,22 +578,29 @@ pub fn write(tx: &mut Tx<'_>, command: &str, params: &Value, caller: &Caller, an
             Ok(json!({}))
         }
         "comment.move" => {
-            only(command, params, &["id", "anchor"])?;
+            only(command, params, &["id", "anchor", "author"])?;
             let thread = named(tx, params, THREAD, comment::COMMENT_THREAD_TYPE)?;
+            let who = author(params, caller)?;
+            own_thread(tx, &thread, caller, &who, "moves")?;
             let anchor = anchor_of(tx, params, anchors)?;
             tx.set(&thread, "anchor", serde_json::to_value(&anchor).map_err(|error| invalid(error.to_string()))?)?;
             Ok(json!({}))
         }
         "comment.delete" => {
-            only(command, params, &["id"])?;
+            only(command, params, &["id", "author"])?;
+            let who = author(params, caller)?;
             match text(params, "id")? {
                 Some(id) if id.starts_with(COMMENT) => {
                     let comment = named(tx, params, COMMENT, comment::COMMENT_TYPE)?;
+                    if caller.role != Role::Edit {
+                        own(tx, &comment, &who, "deletes")?;
+                    }
                     let thread = thread_of(tx, &comment)?;
                     comment::delete_comment(tx, &thread, &comment).map_err(failed)?;
                 }
                 Some(id) if id.starts_with(THREAD) => {
                     let thread = named(tx, params, THREAD, comment::COMMENT_THREAD_TYPE)?;
+                    own_thread(tx, &thread, caller, &who, "deletes")?;
                     comment::delete_thread(tx, &thread).map_err(failed)?;
                 }
                 other => {
@@ -583,6 +754,15 @@ pub fn commands(anchors: &dyn Anchors) -> Vec<KitCommand> {
     let thread = || required(string("The thread's id, `thread:…` as comment.list gives it"));
     let author = || string("The principal it is written as: the caller. Only the host's own person names it");
     let created = || string("When it was written, ISO 8601 UTC: now. Only the host's own person names it");
+    let acting = || string("The principal acting: the caller. Only the host's own person names it");
+    let mentions = || {
+        json!({ "type": "array", "x-khp-type": "kdm.CommentMentions", "description": "The people `body` mentions, in the order they appear: each one's `person` id (the host's), `name`, and the `@Name` it covers in `body` (`start`, `length`, in UTF-16 code units, inside the body, not overlapping)", "items": { "type": "object", "additionalProperties": false, "properties": {
+            "person": { "type": "string", "required": true },
+            "name": { "type": "string", "required": true },
+            "start": { "type": "integer", "required": true },
+            "length": { "type": "integer", "required": true },
+        } } })
+    };
     let rows: [(&str, &str, &str, String, Value); 7] = [
         (
             "comment.list",
@@ -598,37 +778,40 @@ pub fn commands(anchors: &dyn Anchors) -> Vec<KitCommand> {
             "comment.add",
             "Add a comment",
             "Starts a comment thread at `anchor` with its first comment and answers the thread's id, `{id: \"thread:…\"}`.",
-            format!("{{ anchor: {anchor}, body: string, name?: string, author?: string, created?: string }}"),
+            format!("{{ anchor: {anchor}, body: string, name?: string, author?: string, created?: string, mentions?: CommentMentions }}"),
             json!({
                 "anchor": required(anchors.schema()),
                 "body": required(string("The comment's text")),
                 "name": string("The author's display name"),
                 "author": author(),
                 "created": created(),
+                "mentions": mentions(),
             }),
         ),
         (
             "comment.reply",
             "Reply to a comment",
             "Adds a comment at the end of the thread `id` and answers its id, `{id: \"comment:…\"}`.",
-            "{ id: string, body: string, name?: string, author?: string, created?: string }".to_owned(),
+            "{ id: string, body: string, name?: string, author?: string, created?: string, mentions?: CommentMentions }".to_owned(),
             json!({
                 "id": thread(),
                 "body": required(string("The reply's text")),
                 "name": string("The author's display name"),
                 "author": author(),
                 "created": created(),
+                "mentions": mentions(),
             }),
         ),
         (
             "comment.edit",
             "Edit a comment",
-            "Changes the text of the comment `id` (`comment:…`); only its author changes it.",
-            "{ id: string, body: string, author?: string }".to_owned(),
+            "Changes the text of the comment `id` (`comment:…`) and the people it mentions (none when `mentions` is left out); only its author changes it.",
+            "{ id: string, body: string, author?: string, mentions?: CommentMentions }".to_owned(),
             json!({
                 "id": required(string("The comment's id, `comment:…` as comment.list gives it")),
                 "body": required(string("The comment's new text")),
                 "author": author(),
+                "mentions": mentions(),
             }),
         ),
         (
@@ -644,16 +827,16 @@ pub fn commands(anchors: &dyn Anchors) -> Vec<KitCommand> {
         (
             "comment.move",
             "Move a comment thread",
-            "Anchors the thread `id` at another place.",
-            format!("{{ id: string, anchor: {anchor} }}"),
-            json!({ "id": thread(), "anchor": required(anchors.schema()) }),
+            "Anchors the thread `id` at another place. One who may only comment moves only a thread whose every comment is their own.",
+            format!("{{ id: string, anchor: {anchor}, author?: string }}"),
+            json!({ "id": thread(), "anchor": required(anchors.schema()), "author": acting() }),
         ),
         (
             "comment.delete",
             "Delete a comment",
-            "Deletes the comment `id` (`comment:…`; deleting a thread's last comment deletes the thread) or the whole thread (`thread:…`).",
-            "{ id: string }".to_owned(),
-            json!({ "id": required(string("A comment's id (`comment:…`), or a thread's (`thread:…`) to delete it whole")) }),
+            "Deletes the comment `id` (`comment:…`; deleting a thread's last comment deletes the thread) or the whole thread (`thread:…`). One who may edit the document deletes any; one who may only comment deletes their own comments, and a thread only when its every comment is their own.",
+            "{ id: string, author?: string }".to_owned(),
+            json!({ "id": required(string("A comment's id (`comment:…`), or a thread's (`thread:…`) to delete it whole")), "author": acting() }),
         ),
     ];
     rows.into_iter()
@@ -1354,5 +1537,126 @@ mod tests {
         let mut wrong = part_of(&doc, CommentsRole::Home);
         wrong.threads[0].comments[0].id = wrong.threads[0].id.replace(THREAD, COMMENT);
         assert!(reconciled(&crate::session::state(&doc).unwrap(), doc.schema(), &wrong).is_err());
+    }
+
+    fn run_as(doc: &mut KdmState, origin: &Origin, role: Role, command: &str, params: Value) -> Result<Value> {
+        let caller = Caller::at(origin, "2026-12-10T09:30:00Z").with_role(role);
+        doc.transact(origin, |tx| {
+            write(tx, command, &params, &caller, &Page).map_err(|error| crate::kdm::KdmError::InvalidValue {
+                ty: String::new(),
+                field: String::new(),
+                reason: error.to_string(),
+            })
+        })
+        .map_err(|error| KitError::new(error.to_string()))
+    }
+
+    fn id_of(answer: Result<Value>) -> String {
+        answer.unwrap()["id"].as_str().unwrap().to_owned()
+    }
+
+    /// One permission rule for every kit (document-data-1218 phase 7, plan 04 section 5): who may
+    /// edit and who may comment both write, reply, resolve and reopen, and change only their own
+    /// comments' text; who may edit deletes any comment or thread; who may comment deletes only
+    /// their own, and a thread only when every comment in it is theirs; who may view changes nothing.
+    #[test]
+    fn one_permission_rule_by_role() {
+        let mut doc = document();
+        let ann = Origin::person("person:ann");
+        let bob = Origin::person("person:bob");
+        let at = json!({ "point": { "x": 0, "y": 0 } });
+        let thread = id_of(run_as(&mut doc, &ann, Role::Comment, "comment.add", json!({ "anchor": at, "body": "Ann's" })));
+        let bobs = id_of(run_as(&mut doc, &bob, Role::Comment, "comment.reply", json!({ "id": thread, "body": "Bob's" })));
+        let anns = list(&doc, &json!({})).unwrap()["threads"][0]["comments"][0]["id"].as_str().unwrap().to_owned();
+        // Resolve and reopen: both roles.
+        run_as(&mut doc, &bob, Role::Comment, "comment.resolve", json!({ "id": thread })).unwrap();
+        run_as(&mut doc, &ann, Role::Edit, "comment.resolve", json!({ "id": thread, "resolved": false })).unwrap();
+        // Text: only its author, whatever the role.
+        for role in [Role::Edit, Role::Comment] {
+            let refused = run_as(&mut doc, &ann, role, "comment.edit", json!({ "id": bobs, "body": "Not mine" })).unwrap_err().to_string();
+            assert!(refused.starts_with("invalid-params:") && refused.contains("only its author changes it"), "{role:?}: {refused}");
+        }
+        run_as(&mut doc, &bob, Role::Comment, "comment.edit", json!({ "id": bobs, "body": "Bob's, edited" })).unwrap();
+        // A commenter deletes their own comment, not another's, and not a thread holding another's.
+        let refused = run_as(&mut doc, &bob, Role::Comment, "comment.delete", json!({ "id": anns })).unwrap_err().to_string();
+        assert!(refused.starts_with("invalid-params:") && refused.contains("only its author deletes it"), "{refused}");
+        let refused = run_as(&mut doc, &bob, Role::Comment, "comment.delete", json!({ "id": thread })).unwrap_err().to_string();
+        assert!(refused.starts_with("invalid-params:") && refused.contains("only its author"), "{refused}");
+        let refused = run_as(&mut doc, &bob, Role::Comment, "comment.move", json!({ "id": thread, "anchor": { "point": { "x": 1, "y": 1 } } }))
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("only its author"), "{refused}");
+        run_as(&mut doc, &bob, Role::Comment, "comment.delete", json!({ "id": bobs })).unwrap();
+        // Now every comment in the thread is Ann's: she deletes it whole as a commenter.
+        let second = id_of(run_as(&mut doc, &ann, Role::Comment, "comment.add", json!({ "anchor": at, "body": "Another" })));
+        run_as(&mut doc, &ann, Role::Comment, "comment.delete", json!({ "id": thread })).unwrap();
+        // One who may edit deletes another's comment and another's thread.
+        let carls =
+            id_of(run_as(&mut doc, &Origin::person("person:carl"), Role::Comment, "comment.reply", json!({ "id": second, "body": "Carl's" })));
+        run_as(&mut doc, &bob, Role::Edit, "comment.delete", json!({ "id": carls })).unwrap();
+        run_as(&mut doc, &bob, Role::Edit, "comment.move", json!({ "id": second, "anchor": { "point": { "x": 2, "y": 2 } } })).unwrap();
+        run_as(&mut doc, &bob, Role::Edit, "comment.delete", json!({ "id": second })).unwrap();
+        assert_eq!(list(&doc, &json!({})).unwrap()["threads"], json!([]));
+        // One who may only view: every write is refused as read-only, and reading still works.
+        for (command, params) in [
+            ("comment.add", json!({ "anchor": at, "body": "x" })),
+            ("comment.reply", json!({ "id": "thread:x", "body": "x" })),
+            ("comment.resolve", json!({ "id": "thread:x" })),
+            ("comment.delete", json!({ "id": "thread:x" })),
+        ] {
+            let refused = run_as(&mut doc, &ann, Role::View, command, params).unwrap_err().to_string();
+            assert!(refused.starts_with("read-only:"), "{command}: {refused}");
+        }
+        assert!(list(&doc, &json!({})).is_ok());
+        assert_eq!(Role::parse("comment"), Some(Role::Comment));
+        assert_eq!(Role::parse("owner"), None);
+        assert_eq!(Caller::at(&ann, "2026-12-10T09:30:00Z").role, Role::Edit);
+    }
+
+    /// `comment.add`, `comment.reply` and `comment.edit` take the people the text mentions, check
+    /// them (inside the body, not overlapping, covering `@` and the name) and keep them, so
+    /// `comment.list` and the comments part give them back; an edit replaces them.
+    #[test]
+    fn the_shared_commands_keep_mentions() {
+        let mut doc = mentioning();
+        let ann = Origin::person("person:ann");
+        let at = json!({ "point": { "x": 0, "y": 0 } });
+        let bo = json!({ "person": "u_7", "name": "Bo Chen", "start": 0, "length": 8 });
+        let thread = id_of(run(&mut doc, &ann, "comment.add", json!({ "anchor": at, "body": "@Bo Chen is this right?", "mentions": [bo] })));
+        let reply = id_of(run(
+            &mut doc,
+            &ann,
+            "comment.reply",
+            json!({ "id": thread, "body": "and 😀 @ada", "mentions": [{ "person": "u_9", "name": "Ada", "start": 7, "length": 4 }] }),
+        ));
+        let comments = list(&doc, &json!({})).unwrap()["threads"][0]["comments"].clone();
+        assert_eq!(comments[0]["mentions"], json!([bo]));
+        assert_eq!(comments[1]["mentions"], json!([{ "person": "u_9", "name": "Ada", "start": 7, "length": 4 }]), "UTF-16 units, any letter case");
+        for (mentions, why) in [
+            (json!([{ "person": "u_7", "name": "Bo Chen", "start": 0, "length": 40 }]), "past the body"),
+            (
+                json!([{ "person": "u_7", "name": "Bo", "start": 0, "length": 3 }, { "person": "u_8", "name": "Bo Chen", "start": 0, "length": 8 }]),
+                "covers another",
+            ),
+            (json!([{ "person": "u_7", "name": "Ada", "start": 0, "length": 8 }]), "not \"@Ada\""),
+            (json!([{ "person": "u_7", "name": "Bo Chen", "start": "0", "length": 8 }]), "a list of"),
+        ] {
+            let refused = run(&mut doc, &ann, "comment.reply", json!({ "id": thread, "body": "@Bo Chen again", "mentions": mentions }))
+                .unwrap_err()
+                .to_string();
+            assert!(refused.starts_with("invalid-params:") && refused.contains(why), "{why}: {refused}");
+        }
+        run(&mut doc, &ann, "comment.edit", json!({ "id": reply, "body": "@Bo Chen instead", "mentions": [bo] })).unwrap();
+        assert_eq!(list(&doc, &json!({})).unwrap()["threads"][0]["comments"][1]["mentions"], json!([bo]));
+        run(&mut doc, &ann, "comment.edit", json!({ "id": reply, "body": "Nobody now" })).unwrap();
+        assert!(list(&doc, &json!({})).unwrap()["threads"][0]["comments"][1].get("mentions").is_none(), "an edit without mentions takes them out");
+        // The comments part keeps them with the person ids.
+        let part = part_of(&doc, CommentsRole::Mirror);
+        assert_eq!(part.threads[0].comments[0].mentions, vec![mention("u_7", "Bo Chen", 0, 8)]);
+        // A kit whose Comment declares no `mentions` refuses them by name, and takes a comment without.
+        let mut plain = document();
+        let refused = run(&mut plain, &ann, "comment.add", json!({ "anchor": at, "body": "@Bo Chen", "mentions": [bo] })).unwrap_err().to_string();
+        assert!(refused.contains("declares the field `mentions`"), "{refused}");
+        run(&mut plain, &ann, "comment.add", json!({ "anchor": at, "body": "@Bo Chen", "mentions": [] })).unwrap();
     }
 }

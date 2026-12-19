@@ -33,7 +33,7 @@ pub use web::NoKdmStatePort;
 pub use web::{
     __author_schema_version, __can_redo, __can_undo, __changes_since, __compare_changes, __execute_as, __export_changes, __import_changes,
     __live_receive, __merge_changes, __model_batch, __model_describe, __model_reply, __reconcile_comments, __redo, __remote_axis_moves,
-    __restore_state, __schema_version, __snapshot, __undo, __version,
+    __restore_state, __schema_version, __set_comment_role, __snapshot, __undo, __version,
 };
 
 /// A failure of a kit session: the KDM's, or the kit's own message.
@@ -238,6 +238,9 @@ pub struct KitSession<M: KitModel> {
     kdm_state: KdmState,
     model: M,
     blobs: Box<dyn BlobSink + Send>,
+    /// What the person this session serves may do with comments ([`crate::comments::Role`]):
+    /// `edit` until the host says otherwise ([`KitSession::set_comment_role`]).
+    comment_role: crate::comments::Role,
 }
 
 /// The kit's repair ([`KitModel::validate`]) as a merge runs it in its transaction
@@ -276,7 +279,7 @@ impl<M: KitModel> KitSession<M> {
     fn attach(mut kdm_state: KdmState, blobs: Box<dyn BlobSink + Send>) -> Result<Self> {
         kdm_state.take_changed();
         let model = M::load(&kdm_state, blobs.as_ref())?;
-        Ok(Self { kdm_state, model, blobs })
+        Ok(Self { kdm_state, model, blobs, comment_role: crate::comments::Role::Edit })
     }
 
     /// Runs one transaction with `origin` (E12). `f` reads the view and writes the transaction;
@@ -628,6 +631,25 @@ impl<M: KitModel> KitSession<M> {
             return Ok(Damage::None);
         }
         self.execute(&Origin::system("comments"), |_, tx| write_state(tx, &schema, &before, &after)).map(|(_, damage)| damage)
+    }
+
+    /// What the person this session serves may do with comments: `edit` (the default), `comment` or
+    /// `view`, as the host's permission says (the editor sets it from `document.readOnly` and
+    /// `document.comments.canComment`, `setCommentRole`, which
+    /// [`export_kit_session!`](crate::export_kit_session) provides).
+    pub fn set_comment_role(&mut self, role: crate::comments::Role) {
+        self.comment_role = role;
+    }
+
+    /// The role [`KitSession::set_comment_role`] set.
+    pub fn comment_role(&self) -> crate::comments::Role {
+        self.comment_role
+    }
+
+    /// The caller of a shared comment command ([`crate::comments::write`]) run with `origin`, now,
+    /// with this session's comment role: what a kit passes so the one permission rule holds.
+    pub fn comment_caller(&self, origin: &Origin) -> crate::comments::Caller {
+        crate::comments::Caller::of(origin).with_role(self.comment_role)
     }
 
     /// The document's state with its version ([`KdmState::snapshot`]): for the host's store,

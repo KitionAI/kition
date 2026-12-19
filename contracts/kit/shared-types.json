@@ -856,10 +856,10 @@
           ]
         },
         "target": {
-          "description": "What the link names: a path, a name, a document id, a web address.",
+          "description": "What the link names: a path, a name, a web address; with the host's file id as a hint.",
           "members": {
-            "docId": {
-              "description": "The target document's id.",
+            "fileId": {
+              "description": "The target's file id in the host that wrote the link: a hint to follow a rename within that host; the path decides.",
               "kind": "string",
               "optional": true
             },

@@ -242,6 +242,17 @@ pub fn __reconcile_comments<D: KitSessionDocument>(document: &mut D, part: &str)
     KitSessionDocument::reconcile_comments(document, &part).map(|damage| super::json(&damage))
 }
 
+/// `setCommentRole(role)`: what the person the editor serves may do with comments, `edit`, `comment`
+/// or `view` ([`crate::comments::Role`], from the Kit UI protocol's `document.readOnly` and
+/// `document.comments.canComment`), for the shared comment commands' one permission rule
+/// ([`super::KitSession::comment_caller`]).
+#[doc(hidden)]
+pub fn __set_comment_role<D: KitSessionDocument>(document: &mut D, role: &str) -> Result<(), String> {
+    let role = crate::comments::Role::parse(role).ok_or_else(|| format!("{role:?} is not a comment role: edit, comment or view"))?;
+    document.session_mut().set_comment_role(role);
+    Ok(())
+}
+
 /// What changed since the version `since` (a receipt, `KdmState::changes_since`):
 /// `{"changes": StateDiff}`, or `{"changes": null, "unavailable": "<why>"}` when the KDM state's log
 /// does not hold `since` (never an empty change set in its place).
@@ -277,8 +288,9 @@ pub fn __model_batch<D: KitSessionDocument>(document: &mut D, request: &str) -> 
 /// `{"done", "damage"}`; `canUndo()`, `canRedo()`; `executeAs(command, params, origin)`; the
 /// object model, `modelDescribe()` and `modelBatch(request)` (JSON text in and out); a draft's
 /// `mergeChanges(changes, origin)` and `compareChanges(changes)`; `restoreState(snapshot, origin)`;
-/// the receipt `changesSince(since)`; `modelReply(value)`, an agent's reply in tool ids; and
-/// `reconcileComments(part)`, the comments part the host stored brought into the document.
+/// the receipt `changesSince(since)`; `modelReply(value)`, an agent's reply in tool ids;
+/// `reconcileComments(part)`, the comments part the host stored brought into the document; and
+/// `setCommentRole(role)`, what the person may do with comments (`edit`, `comment`, `view`).
 #[macro_export]
 macro_rules! export_kit_session {
     ($document:ident as $js_name:literal) => {
@@ -401,6 +413,11 @@ macro_rules! __export_kit_session_paste {
                 #[wasm_bindgen(js_name = changesSince)]
                 pub fn changes_since(&self, since: &[u8]) -> String {
                     session::__changes_since(&self.0, since)
+                }
+
+                #[wasm_bindgen(js_name = setCommentRole)]
+                pub fn set_comment_role(&mut self, role: &str) -> Result<(), JsError> {
+                    session::__set_comment_role(&mut self.0, role).map_err(error)
                 }
             }
 
