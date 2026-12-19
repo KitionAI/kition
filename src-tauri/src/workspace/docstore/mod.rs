@@ -15,10 +15,13 @@
 //! Where the person was in a document (its view state, section 7n) is not
 //! kept here but in the app's own data: see `super::viewstate`.
 //!
-//! The store is local to this machine, and deleting it loses only editing
-//! history, never document text: the workspace file is the document. Reads and
-//! writes of one document, and of the index, are serialised; only the Kition
-//! that holds the store lock writes.
+//! The store is local to this machine and holds user data: deleting it never
+//! loses document text (the workspace file is the document), but it loses the
+//! version history, the object ids that links and checkpoints name, and the
+//! comment threads of files whose format has no place for comments (`.md`,
+//! `.html`, `.dxf`, ...) and of people who may only comment, which live here
+//! alone. It is not a cache. Reads and writes of one document, and of the index,
+//! are serialised; only the Kition that holds the store lock writes.
 
 use std::collections::BTreeMap;
 use std::fs;
