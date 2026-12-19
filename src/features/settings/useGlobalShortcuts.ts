@@ -42,7 +42,8 @@ export function useGlobalShortcuts(handlers: Record<string, () => void>) {
     function onKeyDown(event: KeyboardEvent) {
       const combo = formatShortcutFromEvent(event)
       if (!combo) return
-      const match = enabled.find((s) => s.combo === combo)
+      // A stored `Cmd+` combo is Ctrl+ on Windows and Linux.
+      const match = enabled.find((s) => s.combo === combo || s.combo.replace(/^Cmd\+/, 'Ctrl+') === combo)
       if (!match) return
       const handler = handlersRef.current[match.id]
       if (!handler) return

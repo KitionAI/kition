@@ -107,7 +107,6 @@
   "sidebar": {
     "title": "设置",
     "searchPlaceholder": "搜索设置",
-    "noMatches": "无匹配项",
     "categoriesLabel": "设置分类"
   },
   "common": {
@@ -553,5 +552,41 @@
     "save": "保存",
     "saving": "保存中…",
     "clear": "清除"
+  },
+  "search": {
+    "results": "搜索结果",
+    "noResults": "没有与“{{query}}”匹配的设置",
+    "clear": "清除搜索",
+    "paletteItem": "设置：{{name}}",
+    "keywords": {
+      "general": "偏好, 启动, 打开, 退出, 关闭, 语言",
+      "display": "外观, 主题, 深色模式, 浅色模式, 暗色, 缩放, 字体, 动画, 动效",
+      "models": "AI, 模型, 服务商, 大模型, API 密钥, 接口地址, 凭据",
+      "agents": "智能体, 代理, 本地智能体, 终端, 命令行, 编辑方式, 草稿",
+      "account": "登录, 退出登录, 账号, 积分, 套餐, 订阅, 付费, 个人资料",
+      "files": "数据, 文件夹, 存储, 缓存, 日志, 导出, 示例数据, 位置",
+      "updates": "更新, 升级, 版本, 发布, 测试版, 检查更新",
+      "privacy": "遥测, 使用统计, 分析, 跟踪, 诊断, 匿名 ID",
+      "network": "代理, 网络, 互联网, 连接, 防火墙, SOCKS, HTTP",
+      "extensions": "扩展, 插件, 附加组件, 脚本, 安装",
+      "developer": "调试, 日志, 开发者工具",
+      "help": "帮助, 支持, 反馈, 文档, 社区, 指南, 教程",
+      "about": "版本, 许可证, 开源许可, 源代码, 构建",
+      "language": "语言, 界面语言, 区域, 翻译",
+      "translationTarget": "翻译, 目标语言",
+      "restoreWorkspace": "重新打开, 会话, 启动, 恢复",
+      "confirmBeforeQuit": "退出, 关闭, 确认, 提醒",
+      "theme": "深色模式, 浅色模式, 夜间模式, 暗色, 配色, 跟随系统",
+      "zoom": "缩放, 大小, 放大, 缩小",
+      "reduceMotion": "动画, 过渡, 动效, 无障碍",
+      "codeFont": "等宽字体, 字体, 代码",
+      "apiKey": "密钥, 令牌, Token, 凭据",
+      "reasoningEffort": "思考, 推理, 推理强度",
+      "kitEditMode": "直接编辑, 先出草稿, 审阅, 草稿",
+      "betaChannel": "预发布, 预览版, 测试版, Beta",
+      "usageStats": "遥测, 统计, 分析, 匿名 ID, 跟踪",
+      "proxy": "代理, VPN, 防火墙, 公司网络",
+      "debug": "日志, 记录, 详细日志"
+    }
   }
 }

@@ -49,7 +49,7 @@ async function runPaletteCommand(page: Page, key: string, screenshot?: string) {
 }
 
 async function installExtension(page: Page, workspacePath: string, id: string, screenshot?: string) {
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('kition:settings:open', { detail: { section: 'extensions' } })))
+  await runPaletteCommand(page, 'settings.extensions')
   await expect(page.getByTestId('extensions-settings')).toBeVisible()
   await page.getByTestId('extensions-install-path').fill(workspacePath)
   await page.getByTestId('extensions-install').click()

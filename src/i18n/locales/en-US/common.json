@@ -24,7 +24,8 @@
     "extensions": "Extensions",
     "runScript": "Run script…",
     "runScriptHint": "Run a workspace .mjs script on this document",
-    "shortcuts": "⌘K opens the palette; inside a kit editor, press ⌘."
+    "shortcuts": "⌘K opens the palette; inside a kit editor, press ⌘.",
+    "settings": "Settings"
   },
   "viewport": {
     "tooNarrow": "The viewport is too narrow. The editor may not be fully usable at this size. Consider enlarging the window to at least 480px."

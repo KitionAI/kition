@@ -10,6 +10,8 @@ import { AgentConversation } from './AgentConversation'
 vi.mock('@/features/settings/hooks/useDesktopSettings', () => ({
   useDesktopSettings: () => ({ settings: { general: { language: 'en', debug: false } } }),
 }))
+const openSettings = vi.hoisted(() => vi.fn())
+vi.mock('@/features/settings/public', async (importOriginal) => ({ ...(await importOriginal<object>()), openSettings }))
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -182,9 +184,7 @@ describe('Agent conversation', () => {
 
     it('says a network failure in a sentence, offers Retry, Copy error and the network settings, and is announced once', async () => {
       const onRetry = vi.fn()
-      const opened: unknown[] = []
-      const listen = (event: Event) => opened.push((event as CustomEvent).detail)
-      window.addEventListener('kition:settings:open', listen)
+      openSettings.mockClear()
       const writeText = vi.fn().mockResolvedValue(undefined)
       Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
       await mount({ view: failedWith('connection reset by peer'), onRetry })
@@ -205,8 +205,7 @@ describe('Agent conversation', () => {
       expect(writeText).toHaveBeenCalledExactlyOnceWith('The connection to the AI service failed.\n\nconnection reset by peer')
       expect(container.querySelector('[data-testid="agent-turn-copy-error"]')?.textContent).toBe('Copied')
       await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-turn-open-settings"]')!.click())
-      expect(opened).toEqual([{ section: 'network' }])
-      window.removeEventListener('kition:settings:open', listen)
+      expect(openSettings).toHaveBeenCalledExactlyOnceWith({ page: 'network', row: 'proxy.enabled' })
     })
 
     it('names credits, refusal, a kit command and other failures, with what already took effect', async () => {

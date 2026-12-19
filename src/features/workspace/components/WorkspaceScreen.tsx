@@ -16,7 +16,7 @@ import {
 import { getKitionAccountLinks, isKitionAccountSessionUsable, useKitionAccount } from '@/features/account/public'
 import { sessionAgentId, useWorkspaceAgent } from '@/features/agent/public'
 import { showDocumentHistory } from '@/features/history/public'
-import type { SettingsSectionKey } from '@/features/settings/DesktopSettingsPage'
+import type { SettingsTarget } from '@/features/settings/public'
 import { useDesktopSettings } from '@/features/settings/hooks/useDesktopSettings'
 import { WorkspaceEditorFrame } from '@/features/workspace/components/WorkspaceEditorFrame'
 import { WorkspaceAgentChrome } from '@/features/workspace/components/WorkspaceAgentChrome'
@@ -61,7 +61,8 @@ import { isDesktopRuntime, revealWorkspaceFolder, type WorkspaceDocumentFormat }
 
 
 type WorkspaceScreenProps = {
-  onOpenSettingsSection?: (section: SettingsSectionKey) => void
+  /** Opens Settings at a page (and a row on it). */
+  onOpenSettings?: (target: SettingsTarget) => void
   onOpenProfile?: () => void
   topbarActionsPortal: HTMLElement | null
   topbarLeadingPortal: HTMLElement | null
@@ -77,7 +78,7 @@ type WorkspaceScreenProps = {
 
 
 export function WorkspaceScreen({
-  onOpenSettingsSection,
+  onOpenSettings,
   onOpenProfile,
   topbarActionsPortal,
   topbarLeadingPortal,
@@ -352,8 +353,8 @@ export function WorkspaceScreen({
     })
 
   const openModelSettings = useMemo(
-    () => (onOpenSettingsSection ? () => onOpenSettingsSection('models') : undefined),
-    [onOpenSettingsSection],
+    () => (onOpenSettings ? () => onOpenSettings({ page: 'models', row: 'providers.apiKey' }) : undefined),
+    [onOpenSettings],
   )
   useWorkspaceErrorNotice({ error, agentNeedsModelConfig, onOpenModelSettings: openModelSettings })
 
@@ -377,7 +378,7 @@ export function WorkspaceScreen({
       documentContextPaths={activeAgentDocumentContextPaths}
       kitionAccount={kitionAccount}
       kitionAccountLinks={kitionAccountLinks}
-      onOpenSettingsSection={onOpenSettingsSection}
+      onOpenSettings={onOpenSettings}
       onAddLocalSource={() => void agentComposer.addLocalAnalysisSource()}
       onSend={(sessionId) => void agentComposer.sendMessage(sessionId)}
       onOpenDocument={(path) => void openDocument(path)}
@@ -480,10 +481,10 @@ export function WorkspaceScreen({
           />
         }
         sidebarFooter={
-          onOpenSettingsSection ? (
+          onOpenSettings ? (
             <WorkspaceScreenSidebarFooter
               onOpenProfile={onOpenProfile}
-              onOpenSettings={() => onOpenSettingsSection('general')}
+              onOpenSettings={() => onOpenSettings({ page: 'general' })}
               onOpenVaultLauncher={onOpenVaultLauncher}
             />
           ) : null

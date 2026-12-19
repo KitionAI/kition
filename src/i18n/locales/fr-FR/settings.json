@@ -107,7 +107,6 @@
   "sidebar": {
     "title": "Paramètres",
     "searchPlaceholder": "Rechercher dans les paramètres",
-    "noMatches": "Aucun résultat",
     "categoriesLabel": "Catégories de paramètres"
   },
   "common": {
@@ -553,5 +552,41 @@
     "save": "Enregistrer",
     "saving": "Enregistrement…",
     "clear": "Effacer"
+  },
+  "search": {
+    "results": "Résultats de la recherche",
+    "noResults": "Aucun paramètre ne correspond à « {{query}} »",
+    "clear": "Effacer la recherche",
+    "paletteItem": "Paramètres : {{name}}",
+    "keywords": {
+      "general": "préférences, démarrage, lancement, quitter, fermer, langue",
+      "display": "apparence, aspect, thème, mode sombre, mode clair, zoom, police, mouvement, animation",
+      "models": "IA, modèle, fournisseur, LLM, clé API, point de terminaison, URL de base, identifiants",
+      "agents": "agent, agent local, terminal, ligne de commande, mode d’édition, brouillon",
+      "account": "se connecter, se déconnecter, connexion, crédits, forfait, abonnement, facturation, profil",
+      "files": "données, dossier, stockage, cache, journaux, exports, données d’exemple, emplacement",
+      "updates": "mise à jour, mettre à niveau, version, publication, bêta, rechercher des mises à jour",
+      "privacy": "télémétrie, statistiques d’utilisation, analyse, suivi, diagnostic, identifiant anonyme",
+      "network": "proxy, internet, connexion, pare-feu, SOCKS, HTTP",
+      "extensions": "extension, module, plugin, script, installer",
+      "developer": "débogage, journaux, logs, outils de développement",
+      "help": "aide, assistance, avis, documentation, communauté, guide, tutoriel",
+      "about": "version, licence, licences, code source, build",
+      "language": "paramètres régionaux, langue de l’interface, traduction",
+      "translationTarget": "traduire, traduction, langue cible",
+      "restoreWorkspace": "rouvrir, session, démarrage, lancement",
+      "confirmBeforeQuit": "quitter, fermer, avertissement, confirmer",
+      "theme": "mode sombre, mode clair, mode nuit, jeu de couleurs, système",
+      "zoom": "échelle, taille, agrandir, réduire, loupe",
+      "reduceMotion": "animation, transitions, accessibilité",
+      "codeFont": "chasse fixe, police, code",
+      "apiKey": "clé, jeton, secret, identifiants",
+      "reasoningEffort": "réflexion, raisonnement, effort",
+      "kitEditMode": "modifier directement, brouillon d’abord, relire, en direct",
+      "betaChannel": "préversion, aperçu, bêta",
+      "usageStats": "télémétrie, analyse, identifiant anonyme, suivi",
+      "proxy": "proxy, VPN, pare-feu, réseau d’entreprise",
+      "debug": "journaux, logs, détaillé"
+    }
   }
 }

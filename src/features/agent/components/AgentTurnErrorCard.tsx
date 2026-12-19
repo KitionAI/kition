@@ -3,12 +3,21 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@kition/tessera/ui'
 import { CircleAlertIcon as CircleAlert, Clock3Icon as Clock3 } from '@kition/tessera/icons/react'
 import { cn } from '@/lib/cn'
+import { openSettings, type SettingsTarget } from '@/features/settings/public'
 import type { AgentTimelineLocale } from '../lib/agentTimeline'
 import { agentFailedAfter, type AgentSettingsSection, type AgentTurnError } from '../lib/agentTurnError'
 
-/** Opens Settings at `section` (the shell listens for `kition:settings:open`). */
+/** The row of each settings page the card opens: the proxy for a network failure, the API key for a model. */
+const SETTINGS_ROW: Record<AgentSettingsSection, SettingsTarget['row']> = {
+  network: 'proxy.enabled',
+  models: 'providers.apiKey',
+  account: undefined,
+}
+
+/** Opens Settings at `section`, at the row that helps. */
 function openAgentSettings(section: AgentSettingsSection) {
-  window.dispatchEvent(new CustomEvent('kition:settings:open', { detail: { section } }))
+  const row = SETTINGS_ROW[section]
+  openSettings(row ? { page: section, row } : { page: section })
 }
 
 const SHOWN_STEPS = 3

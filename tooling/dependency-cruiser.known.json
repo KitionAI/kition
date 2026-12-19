@@ -277,24 +277,6 @@
   {
     "type": "dependency",
     "from": "src/features/workspace/components/WorkspaceScreen.tsx",
-    "to": "src/features/settings/DesktopSettingsPage.tsx",
-    "unresolvedTo": "@/features/settings/DesktopSettingsPage",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "type-only",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/workspace/components/WorkspaceScreen.tsx",
     "to": "src/features/settings/hooks/useDesktopSettings.ts",
     "unresolvedTo": "@/features/settings/hooks/useDesktopSettings",
     "dependencyTypes": [

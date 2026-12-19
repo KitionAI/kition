@@ -4,7 +4,7 @@ import { MenuIcon as Menu, XIcon as X } from '@kition/tessera/icons/react'
 import { cn } from '@/lib/cn'
 import { ConfirmProvider, toast, Toaster, useMediaQuery } from '@kition/tessera/ui'
 import { ConsoleCreditsExhaustedBanner } from '@/app/ConsoleCreditsExhaustedBanner'
-import { resolveSettingsSection, type SettingsSectionKey } from '@/features/settings/sections/sectionRegistry'
+import { setSettingsOpener, type SettingsTarget } from '@/features/settings/openSettings'
 import { appLocationPathname, leaveAppView, readAppLocation, type AppLocation } from '@/app/appLocation'
 import { useShortcut } from '@/lib/useShortcut'
 import { useGlobalShortcuts } from '@/features/settings/useGlobalShortcuts'
@@ -20,6 +20,7 @@ import {
   getDesktopInfo,
   openWorkspaceWindow,
 } from '@/services/desktop'
+import { registerDesktopMenuHandler } from '@/services/desktopClient/runtime'
 import { restorePortalAccountSession } from '@/services/portalAccount'
 import { embeddedKitFor } from '@/features/workspace/components/kits/kitEditors'
 import { DocumentHistoryHost } from '@/features/history/public'
@@ -54,7 +55,8 @@ export function AppShell() {
   const { t } = useTranslation('common')
   const { t: tLauncher } = useTranslation('workspaceLauncher')
   const [settingsOpen, setSettingsOpen] = useState(false)
-  const [settingsSection, setSettingsSection] = useState<SettingsSectionKey>('general')
+  // Where Settings shows, and a count of the requests, so asking again while open goes there again.
+  const [settingsTarget, setSettingsTarget] = useState<SettingsTarget & { request: number }>({ page: 'general', request: 0 })
   const [commandOpen, setCommandOpen] = useState(false)
   const [desktopPlatform, setDesktopPlatform] = useState<string | null>(null)
   const [appVersion, setAppVersion] = useState<string | undefined>(undefined)
@@ -328,13 +330,16 @@ export function AppShell() {
 
   // Back (or Esc) returns the keyboard to what opened Settings; the window behind is inert until then.
   const settingsOpener = useRef<HTMLElement | null>(null)
-  const openSettings = useCallback((section: SettingsSectionKey = 'general') => {
+  const openSettings = useCallback((target: SettingsTarget) => {
     if (!document.querySelector('.settings-page') && document.activeElement instanceof HTMLElement) {
       settingsOpener.current = document.activeElement
     }
-    setSettingsSection(section)
+    setSettingsTarget((current) => ({ ...target, request: current.request + 1 }))
     setSettingsOpen(true)
   }, [])
+
+  // Every other place opens Settings through `openSettings` (`@/features/settings/public`).
+  useEffect(() => setSettingsOpener(openSettings), [openSettings])
 
   useEffect(() => {
     if (settingsOpen) return
@@ -375,7 +380,7 @@ export function AppShell() {
 
   const configureModelsOnboarding = useCallback(() => {
     completeOnboarding('byo')
-    openSettings('models')
+    openSettings({ page: 'models', row: 'providers.apiKey' })
   }, [completeOnboarding, openSettings])
 
   const startLocalOnboarding = useCallback(() => {
@@ -396,13 +401,13 @@ export function AppShell() {
   }, [])
 
   // The sidebar's profile button opens Settings › Account & credits, the one account surface.
-  const openProfile = useCallback(() => openSettings('account'), [openSettings])
+  const openProfile = useCallback(() => openSettings({ page: 'account' }), [openSettings])
 
   // The URL is the source of truth for the full-screen views. Applying a
   // parsed location keeps the four view states consistent with each other.
   const applyAppLocation = useCallback((location: AppLocation) => {
     if (location.view === 'settings') {
-      openSettings(location.section)
+      openSettings({ page: location.section, row: location.row, intent: location.intent })
     } else {
       setSettingsOpen(false)
     }
@@ -423,22 +428,13 @@ export function AppShell() {
     return () => window.removeEventListener('popstate', syncAppLocation)
   }, [applyAppLocation])
 
-  // Decoupled "open Settings" trigger so unrelated features (the agent
-  // panel "configure model" CTA, etc.) can pop the
-  // panel without having to thread the openSettings callback through
-  // their prop chain. Listens for kition:settings:open with an optional
-  // detail.section; falls back to general when omitted/invalid.
-  useEffect(() => {
-    function handler(e: Event) {
-      const detail = (e as CustomEvent).detail as { section?: unknown } | undefined
-      openSettings(resolveSettingsSection(detail?.section))
-    }
-    window.addEventListener('kition:settings:open', handler)
-    return () => window.removeEventListener('kition:settings:open', handler)
-  }, [openSettings])
+  // The macOS app menu's Settings… (⌘,).
+  useEffect(() => registerDesktopMenuHandler(({ action }) => {
+    if (action === 'settings.open') openSettings({ page: 'general' })
+  }), [openSettings])
 
   useGlobalShortcuts({
-    open_settings: () => openSettings(),
+    open_settings: () => openSettings({ page: 'general' }),
   })
 
   useShortcut('Mod+K', () => setCommandOpen(true))
@@ -563,7 +559,7 @@ export function AppShell() {
       <main className="app-content app-content--wide" aria-hidden={settingsOpen || undefined} inert={settingsOpen || undefined}>
         {showFullscreenLauncher ? null : (
           <WorkspaceScreen
-            onOpenSettingsSection={openSettings}
+            onOpenSettings={openSettings}
             onOpenProfile={desktopPlatform ? openProfile : undefined}
             topbarActionsPortal={topbarActionsPortal}
             topbarLeadingPortal={topbarLeadingPortal}
@@ -621,14 +617,17 @@ export function AppShell() {
       {settingsOpen ? (
         <Suspense fallback={null}>
           <DesktopSettingsPage
-            initialSection={settingsSection}
+            initialSection={settingsTarget.page}
+            initialRow={settingsTarget.row}
+            intent={settingsTarget.intent}
+            request={settingsTarget.request}
             onClose={closeSettings}
           />
         </Suspense>
       ) : null}
       {commandOpen ? (
         <Suspense fallback={null}>
-          <CommandPalette onClose={() => setCommandOpen(false)} onOpenSettings={() => openSettings('general')} />
+          <CommandPalette onClose={() => setCommandOpen(false)} onOpenSettings={openSettings} />
         </Suspense>
       ) : null}
       <DocumentHistoryHost kitFor={embeddedKitFor} />

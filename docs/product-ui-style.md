@@ -220,6 +220,11 @@ The widget is the Note kit's (kition-note `web/`), drawn in its editor in
   `SettingsRow` with its variants (`SwitchRow`, `SelectRow`, `SegmentedRow`, `NumberRow`,
   `TextRow`, `SecretRow`, `NavigationRow`). Each setting has one row in all of Settings, named
   by its `settingKey` in `sections/sectionRegistry.ts`; every other place links there.
+- Search and links: each page has a `search/<page>.search.ts` (title, description, keywords and
+  each row's, from the translations). A query replaces the navigation with ranked results (page
+  title, row title, description, keywords); Enter opens the page, focuses the row's control and
+  tints the row for 3 s. Every other place opens Settings with `openSettings({ page, row?, intent? })`
+  (`/settings?section=&row=` for a URL). ⌘/Ctrl+F focuses the search; Esc clears it, then closes.
 - One save model: a change applies and is saved at once (a field on blur or Enter); a failed save
   shows its error on the row and the value rolls back, never as a toast. Only secrets (API keys,
   the proxy password) wait for their own Save, with an inline "Saved"; leaving a page with one

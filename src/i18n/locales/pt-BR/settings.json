@@ -107,7 +107,6 @@
   "sidebar": {
     "title": "Configurações",
     "searchPlaceholder": "Pesquisar configurações",
-    "noMatches": "Nenhum resultado",
     "categoriesLabel": "Categorias de configurações"
   },
   "common": {
@@ -553,5 +552,41 @@
     "save": "Salvar",
     "saving": "Salvando…",
     "clear": "Limpar"
+  },
+  "search": {
+    "results": "Resultados da pesquisa",
+    "noResults": "Nenhuma configuração corresponde a “{{query}}”",
+    "clear": "Limpar pesquisa",
+    "paletteItem": "Configurações: {{name}}",
+    "keywords": {
+      "general": "preferências, inicialização, abrir, sair, fechar, idioma",
+      "display": "aparência, visual, tema, modo escuro, modo claro, zoom, fonte, movimento, animação",
+      "models": "IA, modelo, provedor, LLM, chave de API, endpoint, URL base, credenciais",
+      "agents": "agente, agente local, terminal, linha de comando, modo de edição, rascunho",
+      "account": "entrar, sair, login, créditos, plano, assinatura, cobrança, perfil",
+      "files": "dados, pasta, armazenamento, cache, logs, exportações, dados de exemplo, local",
+      "updates": "atualização, atualizar, versão, lançamento, beta, verificar atualizações",
+      "privacy": "telemetria, estatísticas de uso, análise, rastreamento, diagnóstico, ID anônimo",
+      "network": "proxy, internet, conexão, firewall, SOCKS, HTTP",
+      "extensions": "extensão, plugin, complemento, script, instalar",
+      "developer": "depuração, logs, registros, ferramentas de desenvolvedor",
+      "help": "ajuda, suporte, feedback, documentação, comunidade, guia, tutorial",
+      "about": "versão, licença, licenças, código-fonte, build",
+      "language": "localidade, idioma da interface, tradução",
+      "translationTarget": "traduzir, tradução, idioma de destino",
+      "restoreWorkspace": "reabrir, sessão, inicialização, abrir",
+      "confirmBeforeQuit": "sair, fechar, aviso, confirmar",
+      "theme": "modo escuro, modo claro, modo noturno, esquema de cores, sistema",
+      "zoom": "escala, tamanho, maior, menor, ampliar",
+      "reduceMotion": "animação, transições, acessibilidade",
+      "codeFont": "monoespaçada, tipografia, código",
+      "apiKey": "chave, token, segredo, credenciais",
+      "reasoningEffort": "pensamento, raciocínio, esforço",
+      "kitEditMode": "editar diretamente, rascunho primeiro, revisar, ao vivo",
+      "betaChannel": "pré-lançamento, prévia, beta",
+      "usageStats": "telemetria, análise, ID anônimo, rastreamento",
+      "proxy": "proxy, VPN, firewall, rede corporativa",
+      "debug": "logs, registros, detalhado"
+    }
   }
 }

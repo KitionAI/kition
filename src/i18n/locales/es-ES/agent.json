@@ -295,7 +295,8 @@
     "live": "Editar directamente",
     "draft": "Borrador primero",
     "liveHint": "El agente edita directamente los documentos de kit abiertos; puedes deshacer sus cambios.",
-    "draftHint": "El agente edita un borrador de los documentos de kit abiertos; tú lo revisas y lo fusionas o descartas."
+    "draftHint": "El agente edita un borrador de los documentos de kit abiertos; tú lo revisas y lo fusionas o descartas.",
+    "openSettings": "Modo de edición en Ajustes"
   },
   "agentPicker": {
     "choose": "Elige quién responde",

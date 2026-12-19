@@ -24,7 +24,8 @@
     "extensions": "Extensions",
     "runScript": "Exécuter un script…",
     "runScriptHint": "Exécute un script .mjs de l’espace de travail sur ce document",
-    "shortcuts": "⌘K ouvre la palette ; dans un éditeur de kit, appuyez sur ⌘."
+    "shortcuts": "⌘K ouvre la palette ; dans un éditeur de kit, appuyez sur ⌘.",
+    "settings": "Paramètres"
   },
   "viewport": {
     "tooNarrow": "La fenêtre est trop étroite. L'éditeur peut ne pas être pleinement utilisable à cette taille. Agrandissez la fenêtre à au moins 480px."

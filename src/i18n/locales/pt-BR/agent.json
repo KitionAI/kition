@@ -295,7 +295,8 @@
     "live": "Editar diretamente",
     "draft": "Rascunho primeiro",
     "liveHint": "O agente edita diretamente os documentos de kit abertos; você pode desfazer as edições.",
-    "draftHint": "O agente edita um rascunho dos documentos de kit abertos; você revisa e mescla ou descarta."
+    "draftHint": "O agente edita um rascunho dos documentos de kit abertos; você revisa e mescla ou descarta.",
+    "openSettings": "Modo de edição nas Configurações"
   },
   "agentPicker": {
     "choose": "Escolha quem responde",

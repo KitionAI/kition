@@ -107,7 +107,6 @@
   "sidebar": {
     "title": "Ajustes",
     "searchPlaceholder": "Buscar ajustes",
-    "noMatches": "Sin coincidencias",
     "categoriesLabel": "Categorías de ajustes"
   },
   "common": {
@@ -553,5 +552,41 @@
     "save": "Guardar",
     "saving": "Guardando…",
     "clear": "Borrar"
+  },
+  "search": {
+    "results": "Resultados de la búsqueda",
+    "noResults": "Ningún ajuste coincide con «{{query}}»",
+    "clear": "Borrar búsqueda",
+    "paletteItem": "Ajustes: {{name}}",
+    "keywords": {
+      "general": "preferencias, inicio, arranque, salir, cerrar, idioma",
+      "display": "apariencia, aspecto, tema, modo oscuro, modo claro, zoom, fuente, movimiento, animación",
+      "models": "IA, modelo, proveedor, LLM, clave de API, endpoint, URL base, credenciales",
+      "agents": "agente, agente local, terminal, línea de comandos, modo de edición, borrador",
+      "account": "iniciar sesión, cerrar sesión, acceso, créditos, plan, suscripción, facturación, perfil",
+      "files": "datos, carpeta, almacenamiento, caché, registros, exportaciones, datos de ejemplo, ubicación",
+      "updates": "actualización, actualizar, versión, lanzamiento, beta, buscar actualizaciones",
+      "privacy": "telemetría, estadísticas de uso, analítica, seguimiento, diagnóstico, ID anónimo",
+      "network": "proxy, internet, conexión, cortafuegos, SOCKS, HTTP",
+      "extensions": "extensión, complemento, plugin, script, instalar",
+      "developer": "depuración, registros, logs, herramientas de desarrollo",
+      "help": "ayuda, soporte, comentarios, documentación, comunidad, guía, tutorial",
+      "about": "versión, licencia, licencias, código fuente, compilación",
+      "language": "configuración regional, idioma de la interfaz, traducción",
+      "translationTarget": "traducir, traducción, idioma de destino",
+      "restoreWorkspace": "reabrir, sesión, inicio, arranque",
+      "confirmBeforeQuit": "salir, cerrar, aviso, confirmar",
+      "theme": "modo oscuro, modo claro, modo nocturno, esquema de color, sistema",
+      "zoom": "escala, tamaño, más grande, más pequeño, ampliar",
+      "reduceMotion": "animación, transiciones, accesibilidad",
+      "codeFont": "monoespaciada, tipografía, código",
+      "apiKey": "clave, token, secreto, credenciales",
+      "reasoningEffort": "pensamiento, razonamiento, esfuerzo",
+      "kitEditMode": "editar directamente, primero un borrador, revisar, en vivo",
+      "betaChannel": "versión preliminar, vista previa, beta",
+      "usageStats": "telemetría, analítica, ID anónimo, seguimiento",
+      "proxy": "proxy, VPN, cortafuegos, red corporativa",
+      "debug": "registros, logs, detallado"
+    }
   }
 }

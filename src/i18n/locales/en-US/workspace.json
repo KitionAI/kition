@@ -178,7 +178,8 @@
     "switchWorkspaceTitle": "Switch workspace (⌘⇧O)",
     "profile": "Profile",
     "settings": "Settings",
-    "profileCredits": "{{credits}} credits"
+    "profileCredits": "{{credits}} credits",
+    "settingsTitle": "Settings ({{shortcut}})"
   },
   "errors": {
     "fileTypeNotDeletable": "This file type cannot be deleted from the document library yet.",

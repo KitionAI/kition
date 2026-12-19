@@ -283,9 +283,28 @@ features:
       - src/app/Shell.tsx
       - e2e/settings-desktop.spec.ts
       - e2e/settings-desktop-network.spec.ts
-    gap: Search jumps to a page, not yet to its row (KitionAI/kition#72); the Notifications and Keyboard shortcuts pages are not built yet (KitionAI/kition#73).
+    gap: The Notifications and Keyboard shortcuts pages are not built yet (KitionAI/kition#73).
     cases:
       - kition.settings.layout/page
+    since: "2026-12-18"
+  - id: kition.settings.search
+    title: Settings search finds every page and row in all six languages and opens the row; every entry point deep-links to a row with openSettings
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/settings/search/**
+      - src/features/settings/openSettings.ts
+      - src/features/settings/ui/useRevealSettingsRow.ts
+      - src/features/settings/ui/useSettingsSearch.ts
+      - src/features/settings/ui/SettingsSearchResults.tsx
+      - src/features/settings/DesktopSettingsPage.tsx
+      - src/app/appLocation.ts
+      - src/app/CommandPalette.tsx
+      - src-tauri/src/menu.rs
+      - e2e/settings-desktop.spec.ts
+    cases:
+      - kition.settings.search/reachable
     since: "2026-12-18"
   - id: kition.shell.theme
     title: The app follows the system's light or dark appearance until the person picks one

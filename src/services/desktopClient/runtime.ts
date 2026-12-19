@@ -278,15 +278,19 @@ export async function openRuntimePath(kind: 'data' | 'cache' | 'logs' | 'exports
   await bridge.OpenRuntimePath(kind)
 }
 
-export function registerDesktopMenuHandler(handler: (payload: { action?: string; profileId?: string }) => void) {
+/** Calls `handler` with each action of the native menu; returns the undo. */
+export function registerDesktopMenuHandler(handler: (payload: { action?: string; profileId?: string }) => void): () => void {
   const bridge = getDesktopBridge()
   if (!bridge?.EventsOn) {
-    return
+    return () => {}
   }
 
-  bridge.EventsOn('desktop:menu', (payload: { action?: string; profileId?: string }) => {
+  const stop = bridge.EventsOn('desktop:menu', (payload: { action?: string; profileId?: string }) => {
     if (payload?.action) {
       handler(payload)
     }
   })
+  return () => {
+    if (typeof stop === 'function') stop()
+  }
 }

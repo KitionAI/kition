@@ -178,7 +178,8 @@
     "switchWorkspaceTitle": "切换工作区 (⌘⇧O)",
     "profile": "个人资料",
     "settings": "设置",
-    "profileCredits": "{{credits}} 积分"
+    "profileCredits": "{{credits}} 积分",
+    "settingsTitle": "设置（{{shortcut}}）"
   },
   "errors": {
     "fileTypeNotDeletable": "此类文件暂时无法从文档库中删除。",

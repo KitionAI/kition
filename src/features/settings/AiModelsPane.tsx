@@ -25,6 +25,7 @@ import { SettingsRow } from './ui/SettingsRow'
 import { SecretRow } from './ui/SecretRow'
 import { SelectRow, TextRow } from './ui/rows'
 import { useSettingsStore } from './ui/useSettingsStore'
+import { useSettingsShell } from './ui/settingsShell'
 import {
   customAuthSchemeOptions,
   customWireApiOptions,
@@ -202,19 +203,23 @@ function ProviderAdvancedFields({ kind, provider, onPatch, errorOf }: ProviderFi
           error={errorOf('providers.reasoningEffort')}
         />
       ) : null}
-      {kind === 'kition_console' ? (
-        <SelectRow<ProviderConfig['hostedWebSearchVersion']>
-          settingKey="providers.hostedWebSearchVersion"
-          title={t('models.webSearchVersion')}
-          value={provider.hostedWebSearchVersion}
-          options={hostedWebSearchVersionOptions}
-          onChange={(hostedWebSearchVersion) => onPatch('providers.hostedWebSearchVersion', { hostedWebSearchVersion })}
-          error={errorOf('providers.hostedWebSearchVersion')}
-        />
-      ) : null}
     </>
   )
 }
+
+/** Which providers show the row of a setting (the others have no such field); a row not listed is on every one. */
+const providerRowShown: Partial<Record<string, (kind: DesktopProviderKind) => boolean>> = {
+  'providers.apiKey': (kind) => kind !== 'kition_console',
+  'providers.baseUrl': (kind) => kind === 'custom',
+  'providers.modelsPath': (kind) => kind !== 'kition_console',
+  'providers.authScheme': (kind) => kind === 'custom',
+  'providers.wireApi': (kind) => kind === 'custom',
+  'providers.reasoningEffort': (kind) => kind === 'custom' || kind === 'anthropic',
+  'providers.hostedWebSearchVersion': (kind) => kind === 'kition_console',
+}
+
+/** The rows inside the provider's Advanced section, which opens when one of them is the target. */
+const advancedProviderRows = new Set(['providers.modelsPath', 'providers.authScheme', 'providers.wireApi', 'providers.reasoningEffort'])
 
 type MetadataProps = {
   count: number
@@ -300,10 +305,28 @@ export function AiModelsPane() {
   const [disconnecting, setDisconnecting] = useState(false)
   const [disconnectError, setDisconnectError] = useState<string | undefined>(undefined)
   const [providerSearch, setProviderSearch] = useState('')
+  const [advancedOpen, setAdvancedOpen] = useState(false)
+  const { target } = useSettingsShell()
 
   useEffect(() => {
     if (!store.loading) setActiveKind((current) => current ?? settings.models.activeProvider)
   }, [settings.models.activeProvider, store.loading])
+
+  // A search result or a deep link: the provider it names (`intent`), or one that has the row, and
+  // the Advanced section when the row is in it.
+  useEffect(() => {
+    if (!target || store.loading) return
+    const named = desktopProviderCatalog.find((provider) => provider.kind === target.intent)?.kind
+    const shown = target.row ? providerRowShown[target.row] : undefined
+    setActiveKind((current) => {
+      const kind = named ?? current ?? settings.models.activeProvider
+      if (!shown || shown(kind)) return kind
+      return desktopProviderCatalog.find((provider) => shown(provider.kind))?.kind ?? kind
+    })
+    if (target.row && advancedProviderRows.has(target.row)) setAdvancedOpen(true)
+    // Only a new target moves the page; the stored provider changing under it does not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [target, store.loading])
 
   useEffect(() => {
     setSyncing(false)
@@ -496,7 +519,7 @@ export function AiModelsPane() {
               />
             </SettingsGroup>
             {kind === 'kition_console' ? null : (
-              <Disclosure title={t('models.advancedSection')}>
+              <Disclosure title={t('models.advancedSection')} open={advancedOpen} onOpenChange={setAdvancedOpen}>
                 <SettingsGroup>
                   <ProviderAdvancedFields
                     kind={kind}
@@ -509,12 +532,24 @@ export function AiModelsPane() {
             )}
             {kind === 'kition_console' ? (
               isKitionAccountUsable(kitionAccount.state.status) ? (
-                <KitionCloudModelCatalog
-                  models={activeProvider.discoveredModels || []}
-                  syncing={cloudSyncing}
-                  error={cloudSyncError}
-                  onSync={() => void handleCloudSync()}
-                />
+                <>
+                  <KitionCloudModelCatalog
+                    models={activeProvider.discoveredModels || []}
+                    syncing={cloudSyncing}
+                    error={cloudSyncError}
+                    onSync={() => void handleCloudSync()}
+                  />
+                  <SettingsGroup>
+                    <SelectRow<ProviderConfig['hostedWebSearchVersion']>
+                      settingKey="providers.hostedWebSearchVersion"
+                      title={t('models.webSearchVersion')}
+                      value={activeProvider.hostedWebSearchVersion}
+                      options={hostedWebSearchVersionOptions}
+                      onChange={(hostedWebSearchVersion) => patchProvider('providers.hostedWebSearchVersion', { hostedWebSearchVersion })}
+                      error={store.errorOf('providers.hostedWebSearchVersion')}
+                    />
+                  </SettingsGroup>
+                </>
               ) : (
                 <div className="settings-provider-metadata">
                   <span>{kitionAccount.state.status === 'credits_empty'

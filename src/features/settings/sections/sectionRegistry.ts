@@ -74,14 +74,27 @@ export const settingsSections = [
 
 export type SettingsSectionKey = typeof settingsSections[number]['key']
 export type SettingsSectionDefinition = typeof settingsSections[number]
+/** A setting's row: its `settingKey`, the target of a search result and of a deep link. */
+export type SettingsRowKey = typeof settingsSections[number]['settingKeys'][number]
 
 /** Every page outside Advanced, in order (About last). */
 export const primarySettingsSections = settingsSections.filter((section) => section.group !== 'advanced')
 export const advancedSettingsSections = settingsSections.filter((section) => section.group === 'advanced')
 
-/** The page a `/settings?section=` or `kition:settings:open` names; General for anything else. */
+/** The page a `/settings?section=` names; General for anything else. */
 export function resolveSettingsSection(section: unknown): SettingsSectionKey {
   return settingsSections.find((item) => item.key === section)?.key ?? 'general'
+}
+
+/** The row `row` names when it is a setting of `page` (`/settings?section=&row=`); else none. */
+export function resolveSettingsRow(page: SettingsSectionKey, row: unknown): SettingsRowKey | undefined {
+  const keys: readonly string[] = settingsSections.find((item) => item.key === page)?.settingKeys ?? []
+  return typeof row === 'string' && keys.includes(row) ? row as SettingsRowKey : undefined
+}
+
+/** Whether `page` is in the Advanced group of the navigation. */
+export function isAdvancedSettingsSection(page: SettingsSectionKey): boolean {
+  return advancedSettingsSections.some((section) => section.key === page)
 }
 
 // Where each page's searchable copy lives in the i18n resources (the `settings` namespace).

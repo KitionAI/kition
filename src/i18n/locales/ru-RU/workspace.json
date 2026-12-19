@@ -178,7 +178,8 @@
     "switchWorkspaceTitle": "Сменить рабочую область (⌘⇧O)",
     "profile": "Профиль",
     "settings": "Настройки",
-    "profileCredits": "{{credits}} кредитов"
+    "profileCredits": "{{credits}} кредитов",
+    "settingsTitle": "Настройки ({{shortcut}})"
   },
   "errors": {
     "fileTypeNotDeletable": "Этот тип файла пока нельзя удалить из библиотеки документов.",

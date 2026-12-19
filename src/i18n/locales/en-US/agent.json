@@ -285,7 +285,8 @@
     "live": "Edit directly",
     "draft": "Draft first",
     "liveHint": "The agent edits open kit documents directly; you can undo its edits.",
-    "draftHint": "The agent edits a draft of open kit documents; you review it and merge or discard it."
+    "draftHint": "The agent edits a draft of open kit documents; you review it and merge or discard it.",
+    "openSettings": "Edit mode in Settings"
   },
   "agentPicker": {
     "choose": "Choose who answers",

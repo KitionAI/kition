@@ -178,7 +178,8 @@
     "switchWorkspaceTitle": "Trocar de espaço de trabalho (⌘⇧O)",
     "profile": "Perfil",
     "settings": "Configurações",
-    "profileCredits": "{{credits}} créditos"
+    "profileCredits": "{{credits}} créditos",
+    "settingsTitle": "Configurações ({{shortcut}})"
   },
   "errors": {
     "fileTypeNotDeletable": "Este tipo de arquivo ainda não pode ser excluído da biblioteca de documentos.",

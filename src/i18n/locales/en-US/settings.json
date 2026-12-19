@@ -107,7 +107,6 @@
   "sidebar": {
     "title": "Settings",
     "searchPlaceholder": "Search settings",
-    "noMatches": "No matches",
     "categoriesLabel": "Settings categories"
   },
   "common": {
@@ -553,5 +552,41 @@
     "save": "Save",
     "saving": "Saving…",
     "clear": "Clear"
+  },
+  "search": {
+    "results": "Search results",
+    "noResults": "No settings match “{{query}}”",
+    "clear": "Clear search",
+    "paletteItem": "Settings: {{name}}",
+    "keywords": {
+      "general": "preferences, startup, launch, quit, exit, language",
+      "display": "appearance, look, theme, dark mode, light mode, zoom, font, motion, animation",
+      "models": "AI, model, provider, LLM, API key, endpoint, base URL, credentials",
+      "agents": "agent, local agent, terminal, command line, edit mode, draft",
+      "account": "sign in, sign out, log in, login, credits, plan, subscription, billing, profile",
+      "files": "data, folder, storage, cache, logs, exports, sample data, location",
+      "updates": "update, upgrade, version, release, beta, check for updates",
+      "privacy": "telemetry, usage statistics, analytics, tracking, diagnostics, anonymous ID",
+      "network": "proxy, internet, connection, firewall, SOCKS, HTTP",
+      "extensions": "extension, plugin, add-on, script, install",
+      "developer": "debug, logs, logging, developer tools",
+      "help": "help, support, feedback, documentation, docs, community, guide, tutorial",
+      "about": "version, license, licenses, source code, build",
+      "language": "locale, interface language, translation",
+      "translationTarget": "translate, translation, target language",
+      "restoreWorkspace": "reopen, session, startup, launch",
+      "confirmBeforeQuit": "quit, exit, close, warning",
+      "theme": "dark mode, light mode, night mode, color scheme, system",
+      "zoom": "scale, size, bigger, smaller, magnify",
+      "reduceMotion": "animation, transitions, accessibility",
+      "codeFont": "monospace, typeface, code",
+      "apiKey": "key, token, secret, credentials",
+      "reasoningEffort": "thinking, reasoning, effort",
+      "kitEditMode": "edit directly, draft first, review, live",
+      "betaChannel": "pre-release, preview, beta",
+      "usageStats": "telemetry, analytics, anonymous ID, tracking",
+      "proxy": "proxy, VPN, firewall, corporate network",
+      "debug": "logs, logging, verbose"
+    }
   }
 }

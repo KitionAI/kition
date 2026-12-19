@@ -1,3 +1,4 @@
+import { openSettings } from '@/features/settings/public'
 import { loadDesktopSettings } from '@/services/desktopSettings'
 import { restorePortalAccountSession } from '@/services/portalAccount'
 import { KitRpcError } from '@kition/sdk/protocol'
@@ -29,7 +30,7 @@ export function kitionActions() {
   return {
     'settings.open': async (params: Record<string, unknown>) => {
       const section = await settingsSection(params.section)
-      window.dispatchEvent(new CustomEvent('kition:settings:open', { detail: { section } }))
+      openSettings({ page: section })
       return { done: true }
     },
   }

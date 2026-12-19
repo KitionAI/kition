@@ -1,0 +1,27 @@
+format: 1
+id: kition.settings.search/reachable
+feature: kition.settings.search
+intent: >-
+  Every settings page and every row (each settingKey of the registry) is reachable by search in all
+  six languages and by a deep link (`openSettings({ page, row })`, `/settings?section=&row=`): the
+  page opens, the row's control has the keyboard and the row is tinted for 3 s, a closed Advanced
+  group or provider section opens, and a press elsewhere first keeps the keyboard where it is.
+  Results rank page title, row title, description, keywords; Esc clears the search before it
+  closes Settings; the macOS app menu has Settings… with ⌘,.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#72
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/settings/search/settingsIndex.spec.ts, src/features/settings/settingsSearchPage.spec.tsx]
+  - cargo-test: { package: kition-app, filter: "menu::tests" }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-18"
+timeout_s: 60

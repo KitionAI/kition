@@ -4,7 +4,10 @@ use tauri::menu::{AboutMetadataBuilder, Menu, MenuEvent, MenuItemBuilder, Submen
 use tauri::{AppHandle, Emitter, Runtime};
 
 pub const MENU_EVENT: &str = "desktop:menu";
-const NAVIGATE_SETTINGS: &str = "navigate-settings";
+/// Settings in the app menu: its id (the renderer's action, `src/app/Shell.tsx`), its label and
+/// its shortcut. Windows and Linux have no app menu; the sidebar's Settings button names the same
+/// shortcut there.
+const SETTINGS: (&str, &str, &str) = ("settings.open", "Settings…", "CmdOrCtrl+,");
 const WINDOW_ACTION_PREFIX: &str = "window:";
 /// Quit and Reload drop the edits that live only in the page (a kit document's unsaved edits),
 /// so they go to the renderer, which asks first and then quits or reloads through
@@ -51,6 +54,12 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
         &SubmenuBuilder::new(app, "Kition")
             .about(Some(about))
             .separator()
+            .item(
+                &MenuItemBuilder::with_id(SETTINGS.0, SETTINGS.1)
+                    .accelerator(SETTINGS.2)
+                    .build(app)?,
+            )
+            .separator()
             .services()
             .separator()
             .hide()
@@ -84,11 +93,6 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
             .paste()
             .separator()
             .select_all()
-            .build()?,
-    )?;
-    menu.append(
-        &SubmenuBuilder::new(app, "Go")
-            .item(&MenuItemBuilder::with_id(NAVIGATE_SETTINGS, "Settings").build(app)?)
             .build()?,
     )?;
     let devtools = MenuItemBuilder::with_id("window:toggle-devtools", "Toggle Developer Tools")
@@ -133,8 +137,8 @@ fn action_for(id: &str) -> Option<MenuAction> {
     if id == "file.saveAs" {
         return Some(MenuAction::Renderer("file.saveAs"));
     }
-    if id == NAVIGATE_SETTINGS {
-        return Some(MenuAction::Renderer(NAVIGATE_SETTINGS));
+    if id == SETTINGS.0 {
+        return Some(MenuAction::Renderer(SETTINGS.0));
     }
     if id == QUIT {
         return Some(MenuAction::Renderer(QUIT));
@@ -220,5 +224,15 @@ mod tests {
             Some(MenuAction::Window("center".into()))
         );
         assert_eq!(action_for("community:other"), None);
+    }
+
+    #[test]
+    fn settings_is_in_the_app_menu_with_its_shortcut() {
+        assert_eq!(SETTINGS, ("settings.open", "Settings…", "CmdOrCtrl+,"));
+        assert_eq!(
+            action_for(SETTINGS.0),
+            Some(MenuAction::Renderer("settings.open"))
+        );
+        assert_eq!(action_for("navigate-settings"), None);
     }
 }

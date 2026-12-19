@@ -3,6 +3,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@kition/tessera/ui'
 import { useExtensionPaletteItems } from '@/features/extensions/public'
+import { useSettingsPaletteItems, type SettingsTarget } from '@/features/settings/public'
+import { foldSearchText } from '@/features/settings/search/settingsIndex'
+import { shortcutLabel } from '@/lib/shortcutLabel'
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -11,7 +14,7 @@ export function CommandPalette({
   onOpenSettings,
 }: {
   onClose: () => void
-  onOpenSettings: () => void
+  onOpenSettings: (target: SettingsTarget) => void
 }) {
   const { t } = useTranslation('common')
   const actions = useMemo(
@@ -25,16 +28,32 @@ export function CommandPalette({
         title: t('commandPalette.openSettings'),
         action: 'settings',
         hint: t('commandPalette.openSettingsHint'),
+        shortcut: shortcutLabel('Mod+,'),
       },
     ],
     [t],
   )
+  // Every settings page, and the rows people change most.
+  const settingsItems = useSettingsPaletteItems()
   // Commands of extensions for the kit document shown now, and Run script.
   const extensionItems = useExtensionPaletteItems({ runScript: t('commandPalette.runScript'), runScriptHint: t('commandPalette.runScriptHint') })
-  const items = useMemo(
+  const [query, setQuery] = useState('')
+  const allItems = useMemo(
     () => [
-      ...actions.map((item) => ({ key: item.action, title: item.title, hint: item.hint, group: 'navigation', run: () => open(item.action) })),
+      ...actions.map((item) => ({ key: item.action, title: item.title, hint: item.hint, shortcut: 'shortcut' in item ? item.shortcut : undefined, group: 'navigation', run: () => open(item.action) })),
+      ...settingsItems.map((item) => ({
+        key: item.key,
+        title: item.title,
+        hint: item.hint,
+        shortcut: undefined,
+        group: 'settings',
+        run: () => {
+          onOpenSettings(item.target)
+          onClose()
+        },
+      })),
       ...extensionItems.map((item) => ({
+        shortcut: undefined,
         ...item,
         group: 'extensions',
         run: () => {
@@ -44,15 +63,28 @@ export function CommandPalette({
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [actions, extensionItems],
+    [actions, extensionItems, settingsItems],
   )
+  // What is typed narrows the list (case and accents folded).
+  const items = useMemo(() => {
+    const tokens = foldSearchText(query.trim()).split(/\s+/).filter(Boolean)
+    if (!tokens.length) return allItems
+    return allItems.filter((item) => {
+      const text = foldSearchText(`${item.title} ${item.hint}`)
+      return tokens.every((token) => text.includes(token))
+    })
+  }, [allItems, query])
   const [cursor, setCursor] = useState(0)
   const panelRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  useEffect(() => setCursor(0), [query])
+  useEffect(() => {
+    panelRef.current?.querySelector<HTMLElement>('[data-testid="command-palette-row"][aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' })
+  }, [cursor])
 
   function open(action: string) {
     if (action === 'settings') {
-      onOpenSettings()
+      onOpenSettings({ page: 'general' })
     }
     onClose()
   }
@@ -139,14 +171,17 @@ export function CommandPalette({
             ref={inputRef}
             className="h-9 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
             placeholder={t('commandPalette.placeholder')}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            aria-label={t('commandPalette.placeholder')}
             data-testid="command-palette-input"
           />
           <Button variant="ghost" size="md" iconOnly aria-label={t('commandPalette.close')} onClick={onClose}>
             <X className="size-4" />
           </Button>
         </div>
-        <div className="p-2">
-          {(['navigation', 'extensions'] as const).map((group) => {
+        <div className="max-h-[min(60vh,480px)] overflow-y-auto p-2">
+          {(['navigation', 'settings', 'extensions'] as const).map((group) => {
             const rows = items.map((item, index) => ({ item, index })).filter(({ item }) => item.group === group)
             if (!rows.length) return null
             return (
@@ -171,7 +206,7 @@ export function CommandPalette({
                       <strong className="block text-sm">{item.title}</strong>
                       <small className="text-muted-foreground">{item.hint}</small>
                     </span>
-                    <span className="text-xs text-muted-foreground">Enter</span>
+                    {item.shortcut ? <kbd className="text-xs text-muted-foreground">{item.shortcut}</kbd> : null}
                   </button>
                 ))}
               </div>

@@ -3,13 +3,18 @@
  * names and what that view needs. The shell parses the URL once, applies
  * the result, and never reads `window.location` piecemeal.
  */
-import { resolveSettingsSection, type SettingsSectionKey } from '@/features/settings/sections/sectionRegistry'
+import {
+  resolveSettingsRow,
+  resolveSettingsSection,
+  type SettingsRowKey,
+  type SettingsSectionKey,
+} from '@/features/settings/sections/sectionRegistry'
 
 export { resolveSettingsSection }
 
 export type AppLocation =
   | { view: 'documents' }
-  | { view: 'settings'; section: SettingsSectionKey }
+  | { view: 'settings'; section: SettingsSectionKey; row?: SettingsRowKey; intent?: string }
 
 export type AppView = AppLocation['view']
 
@@ -30,7 +35,12 @@ export function normalizeAppPathname(pathname: string): string {
 export function parseAppLocation(input: { pathname: string; search: string; state: unknown }): AppLocation {
   const pathname = normalizeAppPathname(input.pathname)
   if (pathname === '/settings') {
-    return { view: 'settings', section: resolveSettingsSection(new URLSearchParams(input.search).get('section')) }
+    // `/settings?section=<page>&row=<settingKey>&intent=<…>`: a row not on that page is ignored.
+    const params = new URLSearchParams(input.search)
+    const section = resolveSettingsSection(params.get('section'))
+    const row = resolveSettingsRow(section, params.get('row'))
+    const intent = params.get('intent') || undefined
+    return { view: 'settings', section, ...(row ? { row } : {}), ...(intent ? { intent } : {}) }
   }
   return { view: 'documents' }
 }

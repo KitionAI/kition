@@ -1,7 +1,7 @@
 /**
- * The settings sidebar search: each section's haystack is its label plus
- * every translated string of its pane, and provider names from the code
- * catalogs. Filtering is pure so the sidebar rules are testable.
+ * The last tier of the settings search (`search/settingsIndex.ts`): the pages whose text mentions
+ * the query anywhere. Each section's haystack is its label plus every translated string of its
+ * pane, and provider names from the code catalogs. Filtering is pure so the rules are testable.
  */
 import type { i18n as I18n, TFunction } from 'i18next'
 
@@ -13,6 +13,7 @@ import {
   type SettingsSectionDefinition,
   type SettingsSectionKey,
 } from '@/features/settings/sections/sectionRegistry'
+import { foldSearchText } from '@/features/settings/search/settingsIndex'
 import { desktopProviderCatalog } from '@/services/desktopSettings'
 
 function collectSearchableStrings(node: unknown, out: string[]) {
@@ -40,7 +41,7 @@ export function buildSettingsSearchIndex(t: TFunction, i18n: Pick<I18n, 'languag
         parts.push(provider.label, provider.sublabel, provider.descriptor, provider.badge, provider.authLabel)
       }
     }
-    map.set(section.key, parts.join(' ').toLowerCase())
+    map.set(section.key, foldSearchText(parts.join(' ')))
   }
   return map
 }
@@ -52,13 +53,13 @@ export type VisibleSettingsSections = {
 }
 
 /**
- * Sections that match `query` (already trimmed and lower-cased). A query that
+ * Sections that match `query` (already trimmed and folded, `foldSearchText`). A query that
  * matches the Advanced group label shows every advanced section.
  */
 export function filterSettingsSections(query: string, index: SettingsSearchIndex, advancedLabel: string): VisibleSettingsSections {
   const matches = (section: SettingsSectionDefinition) => (index.get(section.key) ?? '').includes(query)
   const primary = query ? primarySettingsSections.filter(matches) : primarySettingsSections
-  const advancedLabelMatches = Boolean(query && advancedLabel.toLowerCase().includes(query))
+  const advancedLabelMatches = Boolean(query && foldSearchText(advancedLabel).includes(query))
   const advanced = query && !advancedLabelMatches ? advancedSettingsSections.filter(matches) : advancedSettingsSections
   return {
     main: primary.filter((section) => section.key !== 'about'),

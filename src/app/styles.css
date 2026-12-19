@@ -3194,7 +3194,11 @@
 
   /* How the agent writes: Edit directly or Draft first, in words. */
   .agent-ai-kit-edit-mode {
-    @apply inline-flex shrink-0 items-center;
+    @apply inline-flex shrink-0 items-center gap-0.5;
+  }
+
+  .agent-ai-kit-edit-mode-settings {
+    @apply text-muted-foreground;
   }
 
   .agent-ai-kit-edit-mode .kui-segment-text {
@@ -3509,6 +3513,48 @@
     @apply space-y-0.5;
   }
 
+  /* The search's results in place of the navigation (SettingsSearchResults). */
+  .settings-search-results {
+    @apply space-y-0.5;
+  }
+
+  .settings-search-result {
+    @apply flex w-full cursor-pointer items-start gap-3 rounded-md px-3 py-1.5 text-left;
+  }
+
+  .settings-search-result svg {
+    @apply mt-0.5 shrink-0 text-muted-foreground;
+  }
+
+  .settings-search-result.is-active {
+    @apply bg-accent;
+  }
+
+  .settings-search-result.is-active strong,
+  .settings-search-result.is-active svg {
+    color: hsl(var(--accent-foreground));
+  }
+
+  .settings-search-result-text {
+    @apply flex min-w-0 flex-col;
+  }
+
+  .settings-search-result-text strong {
+    @apply truncate text-sm font-medium text-foreground;
+  }
+
+  .settings-search-result-text small {
+    @apply truncate text-xs text-muted-foreground;
+  }
+
+  .settings-search-empty {
+    @apply flex flex-col items-start gap-2 px-3 py-2 text-sm text-muted-foreground;
+  }
+
+  .settings-search-empty p {
+    @apply break-words;
+  }
+
   .settings-nav-group-label {
     @apply px-3 pb-1 pt-4 text-[11px] font-semibold uppercase text-muted-foreground;
   }
@@ -3818,6 +3864,34 @@
   .settings-row {
     @apply grid items-center gap-x-6 gap-y-1 px-4 py-3;
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  /* The row a search result or a deep link shows: tinted for 3 s, fading out (not under reduced motion). */
+  .settings-row {
+    transition: background-color 600ms ease-out;
+  }
+
+  .settings-row:focus {
+    outline: none;
+  }
+
+  .settings-row[data-search-target='true'] {
+    background: hsl(var(--accent));
+    transition: none;
+  }
+
+  .settings-section-rows > .settings-row:first-child {
+    @apply rounded-t-xl;
+  }
+
+  .settings-section-rows > .settings-row:last-child {
+    @apply rounded-b-xl;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .settings-row {
+      transition: none;
+    }
   }
 
   .settings-row-copy strong {

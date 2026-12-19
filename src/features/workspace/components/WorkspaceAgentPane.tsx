@@ -2,6 +2,7 @@ import { lazy, Suspense, type ComponentProps } from 'react'
 
 import type { getKitionAccountLinks, useKitionAccount } from '@/features/account/public'
 import type { AgentStatus } from '@/api/agent'
+import type { SettingsTarget } from '@/features/settings/public'
 import {
   AgentPicker, agentCreditsOf, emptyAgentSessionView, isTerminalAgent, sessionAgentId,
   type useWorkspaceAgent,
@@ -29,7 +30,7 @@ export type WorkspaceAgentPaneProps = {
   /** The design editor supplies its own empty-state copy for the chat. */
   kitionAccount: ReturnType<typeof useKitionAccount>
   kitionAccountLinks: ReturnType<typeof getKitionAccountLinks>
-  onOpenSettingsSection?: (section: 'models') => void
+  onOpenSettings?: (target: SettingsTarget) => void
   onAddLocalSource: () => void
   onSend: (sessionId: number) => void
   onOpenDocument: (path: string) => void
@@ -62,7 +63,7 @@ export function WorkspaceAgentPane({
   documentContextPaths,
   kitionAccount,
   kitionAccountLinks,
-  onOpenSettingsSection,
+  onOpenSettings,
   onAddLocalSource,
   onSend,
   onOpenDocument,
@@ -129,7 +130,7 @@ export function WorkspaceAgentPane({
       onRemoveLocalSource: (sourceId: string) => agent.removeAgentLocalSource(session.id, sourceId),
       onSend: () => onSend(session.id),
       onStop: () => agent.stopAgentMessage(session.id),
-      onConfigureModel: onOpenSettingsSection ? () => onOpenSettingsSection('models') : () => {},
+      onConfigureModel: onOpenSettings ? () => onOpenSettings({ page: 'models', row: 'providers.apiKey' }) : () => {},
       onHostedAccountConnect: () => void kitionAccount.ensureReady(),
       onHostedAccountCancel: kitionAccount.cancelConnect,
       onHostedAccountBilling: () => void openExternalURL(kitionAccountLinks.topup),

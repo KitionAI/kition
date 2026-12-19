@@ -354,3 +354,56 @@ test('closing a directly opened settings route returns to the workspace', async 
   await expect(page).toHaveURL(/\/documents$/)
   await expect(page.getByTestId('document-tree')).toBeVisible()
 })
+
+test('settings search opens the row it finds, and deep links and the command palette go to rows', async ({ page }) => {
+  await mockDesktopBridge(page)
+  await page.goto('/settings?section=general')
+  const search = page.getByTestId('settings-search')
+  await expect(search).toBeFocused()
+
+  // Results replace the navigation; Enter opens the page, focuses the row's control and tints it.
+  await search.fill('reduce motion')
+  await expect(page.locator('nav.settings-nav-list')).toHaveCount(0)
+  await expect(page.getByTestId('settings-search-result').first()).toHaveAttribute('data-row', 'display.reduceMotion')
+  await search.press('Enter')
+  const motion = page.locator('[data-setting-key="display.reduceMotion"]')
+  await expect(motion).toHaveAttribute('data-search-target', 'true')
+  await expect(motion.getByRole('switch')).toBeFocused()
+  await expect(page).toHaveURL(/\/settings\?section=display&row=display\.reduceMotion$/)
+  await expect(motion).not.toHaveAttribute('data-search-target', 'true', { timeout: 6_000 })
+
+  // No match: the empty state clears the search. ⌘F / Ctrl+F comes back to it.
+  await page.keyboard.press('ControlOrMeta+f')
+  await expect(search).toBeFocused()
+  await search.fill('zzzz')
+  await expect(page.getByTestId('settings-search-empty')).toContainText('No settings match “zzzz”')
+  await page.getByRole('button', { name: 'Clear search' }).click()
+  await expect(search).toHaveValue('')
+  await expect(page.locator('nav.settings-nav-list')).toBeVisible()
+
+  // Esc clears the search first, then closes Settings.
+  await search.fill('proxy')
+  await page.keyboard.press('Escape')
+  await expect(search).toHaveValue('')
+  await expect(page.getByTestId('settings-page')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('settings-page')).toHaveCount(0)
+
+  // A deep link opens Advanced › Network at the bypass list.
+  await page.goto('/settings?section=network&row=proxy.noProxy')
+  const bypass = page.locator('[data-setting-key="proxy.noProxy"]')
+  await expect(bypass).toHaveAttribute('data-search-target', 'true')
+  await expect(page.getByRole('button', { name: 'Advanced', exact: true })).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('settings-page')).toHaveCount(0)
+
+  // The command palette lists the pages and the most used rows.
+  await page.keyboard.press('ControlOrMeta+k')
+  await expect(page.getByTestId('command-palette')).toBeVisible()
+  await expect(page.locator('[data-testid="command-palette-row"][data-command="settings.network"]')).toBeVisible()
+  await page.getByTestId('command-palette-input').fill('theme')
+  await page.locator('[data-testid="command-palette-row"][data-command="setting.general.theme"]').click()
+  await expect(page.getByTestId('command-palette')).toHaveCount(0)
+  await expect(page.locator('[data-setting-key="general.theme"]')).toHaveAttribute('data-search-target', 'true')
+  await expect(page.locator('.settings-pane-header h2')).toHaveText('Appearance')
+})

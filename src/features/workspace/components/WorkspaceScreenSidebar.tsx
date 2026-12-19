@@ -7,6 +7,7 @@ import { useKitionAccount } from '@/features/account/hooks/useKitionAccount'
 import { isKitionAccountAuthenticated } from '@/features/account/lib/accountState'
 import { UpdateBanner } from '@/features/updates/UpdateBanner'
 import { cn } from '@/lib/cn'
+import { shortcutLabel } from '@/lib/shortcutLabel'
 import type { useWorkspaceAgentChatEntryPoints } from '@/features/workspace/hooks/useWorkspaceAgentChatEntryPoints'
 import type { useWorkspaceCreateMenu } from '@/features/workspace/hooks/useWorkspaceCreateMenu'
 import type { useWorkspaceTreeActions } from '@/features/workspace/hooks/useWorkspaceTreeActions'
@@ -156,7 +157,9 @@ export function WorkspaceScreenSidebarFooter({
             className="document-agent-settings"
             onClick={onOpenSettings}
             aria-label={t('footer.settings')}
-            title={t('footer.settings')}
+            // Windows and Linux have no app menu: Settings and its shortcut are here.
+            title={t('footer.settingsTitle', { shortcut: shortcutLabel('Mod+,') })}
+            aria-keyshortcuts="Control+Comma Meta+Comma"
             data-testid="workspace-settings-nav-button"
           >
             <Settings2 className="size-4" />
