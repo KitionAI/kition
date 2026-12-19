@@ -607,8 +607,8 @@ pub fn import_file(
 }
 
 /// Copies a file into the workspace (a page's bytes, or a file a kit's picker chose outside it):
-/// its workspace path. A package's comments part becomes the imported document's
-/// (`package::receive_comments`), before the file is written.
+/// its workspace path. A package's comments part and version history become the imported
+/// document's (`package::receive_data`), before the file is written.
 fn import_file_path(
     root: &Path,
     request: &Request,
@@ -650,14 +650,16 @@ fn import_file_path(
     // A copy someone sent (a Kition package, a text document's `.zip` included) comes in
     // unpacked: its assets into the store, its document as the file.
     let mut linked = Vec::new();
-    let mut comments = None;
+    let mut received = None;
     if source_file.is_none()
         && let Some(unpacked) = super::package::unpack(root, &bytes)?
     {
         requested = sanitize_imported_filename(&unpacked.file_name);
         bytes = unpacked.document;
         linked = unpacked.linked;
-        comments = unpacked.comments.map(|part| (unpacked.kit, part));
+        if unpacked.comments.is_some() || unpacked.history.is_some() {
+            received = Some((unpacked.kit, unpacked.comments, unpacked.history));
+        }
     }
     if !formats::is_supported(&requested) {
         return Err(invalid("unsupported workspace file type"));
@@ -673,8 +675,16 @@ fn import_file_path(
     let target = folder_resolved.absolute.join(&filename);
     assert_safe(root, &target, true)?;
     let imported = join_relative_path(&folder, &filename);
-    if let Some((kit, part)) = &comments {
-        super::package::receive_comments(root, locks, access, &imported, kit, part)?;
+    if let Some((kit, comments, history)) = &received {
+        super::package::receive_data(
+            root,
+            locks,
+            access,
+            &imported,
+            kit,
+            comments.as_deref(),
+            history.as_ref(),
+        )?;
     }
     match source_file.as_mut() {
         Some(file) => copy_atomically(&target, file)?,

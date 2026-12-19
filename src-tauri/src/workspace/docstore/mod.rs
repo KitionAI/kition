@@ -257,6 +257,26 @@ pub fn delete_entry(
     })
 }
 
+/// Gives `file_id`, an entry with no history yet, the checkpoints it came with
+/// (`history::receive`); how many were kept.
+pub fn receive_history(
+    root: &Path,
+    locks: &GuardedWrites,
+    access: Access,
+    file_id: &str,
+    history: &[u8],
+    states: &BTreeMap<String, Vec<u8>>,
+) -> io::Result<usize> {
+    let dir = entry_dir(root, file_id)?;
+    access.check()?;
+    locks.exclusive(&dir, || {
+        ensure_store(root)?;
+        let kept = history::receive(root, &dir, history, states)?;
+        collect(root, &dir, file_id)?;
+        Ok(kept)
+    })
+}
+
 /// The document's checkpoints, newest first.
 pub fn read_history(
     root: &Path,

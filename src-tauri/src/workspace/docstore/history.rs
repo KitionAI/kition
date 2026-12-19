@@ -27,7 +27,7 @@
 //! than `LARGE_STATE_BYTES` records unlabelled checkpoints only at the
 //! person's saves.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -468,6 +468,63 @@ fn record_within(
     thin(&mut history.checkpoints, limits);
     store(root, dir, &mut history)?;
     Ok(Some(checkpoint))
+}
+
+/// Whether a checkpoint a document came with can be kept: its fields within
+/// the limits a recorded one keeps to, and its state in `states`, hashing to
+/// its name at its size. One that names blobs cannot: no copy carries a KDM
+/// state's blobs, so its state would not restore whole.
+fn is_receivable(checkpoint: &Checkpoint, states: &BTreeMap<String, Vec<u8>>) -> bool {
+    let within = |text: &Option<String>, limit: usize| {
+        text.as_ref()
+            .is_none_or(|text| !text.is_empty() && text.chars().count() <= limit)
+    };
+    checkpoint.blobs.is_none()
+        && !checkpoint.id.is_empty()
+        && checkpoint.id.chars().count() <= MAX_TEXT
+        && check_origin(&checkpoint.origin).is_ok()
+        && check_version(&checkpoint.version).is_ok()
+        && within(&checkpoint.author, MAX_TEXT)
+        && within(&checkpoint.label, MAX_TEXT)
+        && within(&checkpoint.description, MAX_DESCRIPTION)
+        && is_hash(&checkpoint.state)
+        && states.get(&checkpoint.state).is_some_and(|bytes| {
+            bytes.len() as u64 == checkpoint.size && sha256_hex(bytes) == checkpoint.state
+        })
+}
+
+/// Makes the checkpoints a document came with its history (a received
+/// package's `history/`, document-data standard section 7): `bytes` is the
+/// sender's `history.json`, `states` the snapshots its checkpoints keep, by
+/// hash. Only into a document with no history yet. A history that does not
+/// read is refused; a checkpoint that cannot be kept (`is_receivable`) or
+/// repeats an id is left out, the rest kept to this store's limits. Answers
+/// how many were kept.
+pub fn receive(
+    root: &Path,
+    dir: &Path,
+    bytes: &[u8],
+    states: &BTreeMap<String, Vec<u8>>,
+) -> io::Result<usize> {
+    let received = parse(bytes)?;
+    let mut history = load_for_write(root, dir)?;
+    if !history.checkpoints.is_empty() {
+        return Err(invalid("the document already has a version history"));
+    }
+    let mut ids = BTreeSet::new();
+    history.checkpoints = received
+        .checkpoints
+        .into_iter()
+        .filter(|checkpoint| is_receivable(checkpoint, states) && ids.insert(checkpoint.id.clone()))
+        .collect();
+    thin(&mut history.checkpoints, &LIMITS);
+    for checkpoint in &history.checkpoints {
+        if let Some(snapshot) = states.get(&checkpoint.state) {
+            put_state(root, dir, &checkpoint.state, snapshot)?;
+        }
+    }
+    store(root, dir, &mut history)?;
+    Ok(history.checkpoints.len())
 }
 
 /// The kit's checkpoint `id`, for a change: unknown is `CHECKPOINT_NOT_FOUND`,

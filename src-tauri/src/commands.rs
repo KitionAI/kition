@@ -510,10 +510,10 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
 }
 
 /// `{ path, expected_root? }`: when the workspace file is a Kition package (`package`), puts its
-/// assets into the asset store, gives the document a data entry holding the comments part the
-/// package carried (`package::receive_comments`), and replaces the file with the package's
-/// document, then answers `{ unpacked: true, kit, assets, added, linked, comments }`; any other
-/// file is left as it is (`{ unpacked: false }`).
+/// assets into the asset store, gives the document a data entry holding the comments part and
+/// the version history the package carried (`package::receive_data`), and replaces the file with
+/// the package's document, then answers `{ unpacked: true, kit, assets, added, linked, comments }`;
+/// any other file is left as it is (`{ unpacked: false }`).
 #[tauri::command]
 pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) -> CommandResult {
     blocking(move || {
@@ -537,10 +537,10 @@ pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) ->
             let Some(unpacked) = package::unpack(&root, &bytes)? else {
                 return not_a_package();
             };
-            // The comments before the document: when the store is another Kition's, nothing changes.
-            if let Some(comments) = &unpacked.comments {
+            // The document's data before the document: when the store is another Kition's, nothing changes.
+            if unpacked.comments.is_some() || unpacked.history.is_some() {
                 let access = docstore::Access::of(&state.store_locks.lock_for(&root));
-                package::receive_comments(&root, &state.guarded, access, &resolved.relative, &unpacked.kit, comments)?;
+                package::receive_data(&root, &state.guarded, access, &resolved.relative, &unpacked.kit, unpacked.comments.as_deref(), unpacked.history.as_ref())?;
             }
             state.mark_self_write(&resolved.absolute);
             crate::workspace::safety::write_atomically(&resolved.absolute, &unpacked.document)?;

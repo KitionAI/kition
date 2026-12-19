@@ -11,6 +11,8 @@
 //!   kition.json                { "format": "kition-package/2", "kit", "document": "document/<file>" }
 //!   document/<file>            the workspace file, byte for byte
 //!   comments.json              the comments part, when the file's format has no place for them
+//!   history/history.json       read only: a version history another host sent
+//!   history/states/<sha256>    each snapshot its checkpoints keep
 //!   objects/sha256/<hash>      each asset the document refers to
 //!   objects/sha256/<hash>.json { "mime", "size" }
 //!   linked/<n>/<file>          each workspace file the document links (a film's media)
@@ -20,9 +22,18 @@
 //! comments part (`comments.json`, `kition-comments/1`) when its role is `home` (the file's format
 //! holds no comments: `.md`, `.html`, `.dxf`, ...); a `mirror` part stays home, since the file
 //! carries the comments. Never the KDM state (the receiver rebuilds it from the file and the
-//! comments part) and, for now, no history (the standard's optional `history/`). Unpacking a
-//! package with a comments part gives the new document a data entry holding it
-//! (`receive_comments`), so its kit brings the threads back when it opens the file.
+//! comments part). Unpacking a package with a comments part gives the new document a data entry
+//! holding it (`receive_data`), so its kit brings the threads back when it opens the file.
+//!
+//! The version history (`history/`: `history.json` and the `states/<sha256>` it names) is
+//! optional in the standard, which says neither when a copy carries it nor that it must. Kition
+//! reads it and writes it never. Read: a package that carries one (another host's, or a later
+//! Kition's) gives the new document those checkpoints (`receive_data`, `docstore::receive_history`),
+//! less those naming KDM blobs, which no package carries, so their states would not restore
+//! whole. Not written: the history is the person's record of their own edits on this device
+//! (document-data standard section 1), with earlier states they may have taken out of the
+//! document on purpose, and Send a Copy shares the document as it is now; nothing in the copy may
+//! surprise the sender. A template never carries it either (D13: instantiation reads none).
 //!
 //! Kition wrote `kition-package/1` (the same layout without `comments.json`) before; such files
 //! are out there, so they are still unpacked, and only `kition-package/2` is written. The package
@@ -53,7 +64,7 @@
 //! comments live only in Kition (a `.dxf` or `.png` with a `home` comments
 //! part): then it is packed too, as `<file>.zip`, so the comments go along.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Cursor, Read, Write as _};
 use std::path::Path;
 
@@ -76,6 +87,12 @@ const FORMAT_1: &str = "kition-package/1";
 pub const MANIFEST: &str = "kition.json";
 /// The comments part's entry: at the top of the package, beside `kition.json`.
 pub const COMMENTS: &str = "comments.json";
+/// A version history's list of checkpoints (read only, see the module).
+pub const HISTORY: &str = "history/history.json";
+/// Where the snapshots of `HISTORY`'s checkpoints are, by hash.
+pub const HISTORY_STATES: &str = "history/states/";
+/// The largest `history.json` read (a full history's list is well under it).
+const MAX_HISTORY: u64 = 16 << 20;
 const ASSET_PREFIX: &[u8] = b"kition-asset:";
 const DOCUMENT_DIR: &str = "document/";
 const OBJECTS_DIR: &str = "objects/sha256/";
@@ -435,6 +452,7 @@ fn entry_name(file_name: &str) -> io::Result<String> {
 /// attachments itself, so its copy is the file, byte for byte, under its name,
 /// unless it has comments that live only in Kition (a `home` part): then it is
 /// packed as `<file>.zip`, a name no other application mistakes for the file.
+/// No copy carries the version history (see the module).
 pub fn send_copy(root: &Path, request: &PackRequest<'_>) -> io::Result<Packed> {
     if request.text || formats::is_native(request.file_name) {
         return pack(root, request);
@@ -583,8 +601,19 @@ pub struct Unpacked {
     /// (`write_linked`).
     pub linked: Vec<LinkedFile>,
     /// The comments part the package carried (checked), for the new document's data entry
-    /// (`receive_comments`).
+    /// (`receive_data`).
     pub comments: Option<Vec<u8>>,
+    /// The version history the package carried, for the new document's data entry
+    /// (`receive_data`).
+    pub history: Option<ReceivedHistory>,
+}
+
+/// A version history a package carried: the sender's `history.json` and the snapshots its
+/// checkpoints name that the package holds, each hashing to its name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReceivedHistory {
+    pub history: Vec<u8>,
+    pub states: BTreeMap<String, Vec<u8>>,
 }
 
 /// Whether `bytes` start as a ZIP does (a cheap first test before `unpack`).
@@ -645,6 +674,38 @@ fn package_comments(
     Ok(Some(bytes))
 }
 
+/// The version history a `kition-package/2` carries (`history/`), with the snapshots its
+/// checkpoints name; a snapshot missing or not hashing to its name is left out (its checkpoint
+/// then is too, `docstore::receive_history`). The history is checked when it is received.
+fn package_history(
+    archive: &mut ZipArchive<Cursor<&[u8]>>,
+    manifest: &Value,
+) -> io::Result<Option<ReceivedHistory>> {
+    if manifest.get("format").and_then(Value::as_str) != Some(FORMAT) {
+        return Ok(None);
+    }
+    let Some(history) = read_entry(archive, HISTORY, MAX_HISTORY)? else {
+        return Ok(None);
+    };
+    let named: BTreeSet<String> = serde_json::from_slice::<Value>(&history)
+        .ok()
+        .and_then(|value| value.get("checkpoints").and_then(Value::as_array).cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|checkpoint| checkpoint.get("state")?.as_str().map(str::to_owned))
+        .filter(|hash| is_hash(hash))
+        .collect();
+    let mut states = BTreeMap::new();
+    for hash in named {
+        if let Some(bytes) = read_entry(archive, &format!("{HISTORY_STATES}{hash}"), MAX_ENTRY)?
+            && sha256_hex(&bytes) == hash
+        {
+            states.insert(hash, bytes);
+        }
+    }
+    Ok(Some(ReceivedHistory { history, states }))
+}
+
 /// The document entry the manifest names: `document/<file>`, or `<file>` in a
 /// text package; one plain file name, never a path out of the package.
 fn document_entry(manifest: &Value, text: bool) -> io::Result<(String, String)> {
@@ -684,6 +745,7 @@ pub fn unpack(root: &Path, bytes: &[u8]) -> io::Result<Option<Unpacked>> {
         return Err(invalid("the package's document is missing"));
     };
     let comments = package_comments(&mut archive, &manifest)?;
+    let history = package_history(&mut archive, &manifest)?;
     // Every asset entry: `objects/sha256/<hash>` (its type in `<hash>.json`) or, in a text
     // package, `assets/<hash>.<ext>`.
     let names: Vec<String> = archive.file_names().map(str::to_owned).collect();
@@ -762,6 +824,7 @@ pub fn unpack(root: &Path, bytes: &[u8]) -> io::Result<Option<Unpacked>> {
     Ok(Some(Unpacked {
         linked,
         comments,
+        history,
         file_name,
         document,
         kit: manifest
@@ -774,25 +837,29 @@ pub fn unpack(root: &Path, bytes: &[u8]) -> io::Result<Option<Unpacked>> {
     }))
 }
 
-/// How many times `receive_comments` retries binding the path when another writer changed the
+/// How many times `receive_data` retries binding the path when another writer changed the
 /// index meanwhile.
 const INDEX_ATTEMPTS: usize = 8;
 
 /// Gives the unpacked document now at the workspace path `path` (edited by `kit`) a data entry of
-/// its own holding the comments part its package carried, and binds `path` to it in the index:
+/// its own holding the comments part and the version history its package carried, and binds
+/// `path` to it in the index:
 /// a new file id, since it is a new document (a binding `path` had is replaced). The entry has no
 /// KDM state yet: its snapshot and blobs are empty and its `fileStamp` names no file, so the kit
 /// opens the file alone and then brings the threads in from the part (Kit UI protocol UI-R8:
 /// for a `home` part the part wins, and every thread is made again from it); its first save
-/// writes the real state. Answers the file id. Fails with `DOCUMENT_STORE_READ_ONLY`, writing
-/// nothing, when another Kition writes the store: call it before the document is written.
-pub fn receive_comments(
+/// writes the real state. The history is optional: one that cannot be kept is left out, and
+/// said, not a reason to refuse the document. Answers the file id. Fails with
+/// `DOCUMENT_STORE_READ_ONLY`, writing nothing, when another Kition writes the store: call it
+/// before the document is written.
+pub fn receive_data(
     root: &Path,
     locks: &GuardedWrites,
     access: Access,
     path: &str,
     kit: &str,
-    comments: &[u8],
+    comments: Option<&[u8]>,
+    history: Option<&ReceivedHistory>,
 ) -> io::Result<String> {
     let file_id = uuid::Uuid::new_v4().to_string();
     let meta = json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": "" });
@@ -808,11 +875,28 @@ pub fn receive_comments(
                 snapshot: &[],
                 version: "",
                 blobs: Some(&[]),
-                comments: Some(comments),
+                comments,
             },
             checkpoint: None,
         },
     )?;
+    if let Some(history) = history {
+        match docstore::receive_history(
+            root,
+            locks,
+            access,
+            &file_id,
+            &history.history,
+            &history.states,
+        ) {
+            Ok(kept) => eprintln!("document data: {path} came with {kept} checkpoints"),
+            Err(error) => {
+                eprintln!(
+                    "document data: the version history {path} came with is left out: {error}"
+                );
+            }
+        }
+    }
     for _ in 0..INDEX_ATTEMPTS {
         let index = docstore::read_index(root, locks)?;
         let mut entries = index.entries;

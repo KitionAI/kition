@@ -297,6 +297,7 @@ fn unpacking_puts_the_assets_into_the_store_and_answers_the_document() {
             added: 1,
             linked: Vec::new(),
             comments: None,
+            history: None,
         }
     );
     assert_eq!(
@@ -721,13 +722,14 @@ fn received_comments_get_a_data_entry_of_their_own() {
     let home = comments_part_json("home");
     store_comments(&root, &locks, "Plan.md", None);
     assert!(
-        receive_comments(
+        receive_data(
             &root,
             &locks,
             Access::ReadOnly,
             "Plan.md",
             "kit.note",
-            home.as_bytes()
+            Some(home.as_bytes()),
+            None,
         )
         .is_err()
     );
@@ -739,13 +741,14 @@ fn received_comments_get_a_data_entry_of_their_own() {
         Some("doc-1"),
         "a store this Kition does not write is left as it is"
     );
-    let file_id = ok(receive_comments(
+    let file_id = ok(receive_data(
         &root,
         &locks,
         Access::Writer,
         "Plan.md",
         "kit.note",
-        home.as_bytes(),
+        Some(home.as_bytes()),
+        None,
     ));
     assert_ne!(file_id, "doc-1");
     assert_eq!(
@@ -763,4 +766,102 @@ fn received_comments_get_a_data_entry_of_their_own() {
     );
     assert!(entry.snapshot.is_empty());
     assert_eq!(entry.blobs, Some(Vec::new()));
+}
+
+/// A package's `history/` (document-data standard section 7, read only): unpacking answers it with
+/// the snapshots its checkpoints name, and receiving gives the new document those checkpoints,
+/// less one whose snapshot is missing or does not hash to its name and one naming KDM blobs (no
+/// package carries them); a `kition-package/1` carries none.
+#[test]
+fn a_received_version_history_becomes_the_new_document_s() {
+    let (_dir, root) = workspace();
+    let locks = GuardedWrites::default();
+    let (kept, damaged, missing) = (b"kept state".as_slice(), b"damaged".as_slice(), b"missing");
+    let checkpoint = |id: &str, state: &[u8], extra: Value| {
+        let mut value = json!({
+            "id": id, "time": 1, "origin": "save", "label": "Sent", "version": format!("v-{id}"),
+            "state": sha256_hex(state), "size": state.len(),
+        });
+        if let (Some(value), Some(extra)) = (value.as_object_mut(), extra.as_object()) {
+            value.extend(extra.clone());
+        }
+        value
+    };
+    let history = json!({ "format": 2, "checkpoints": [
+        checkpoint("c1", kept, json!({})),
+        checkpoint("c2", damaged, json!({})),
+        checkpoint("c3", missing, json!({})),
+        checkpoint("c4", kept, json!({ "blobs": { "sha256": sha256_hex(b"b"), "size": 1 } })),
+    ] })
+    .to_string();
+    let package = |format: &str| {
+        zip_of(&[
+            (
+                "kition.json",
+                json!({ "format": format, "kit": "kit.note", "document": "document/Plan.md" })
+                    .to_string()
+                    .as_bytes(),
+            ),
+            ("document/Plan.md", b"# Plan\n"),
+            (HISTORY, history.as_bytes()),
+            (&format!("{HISTORY_STATES}{}", sha256_hex(kept)), kept),
+            (
+                &format!("{HISTORY_STATES}{}", sha256_hex(damaged)),
+                b"not it",
+            ),
+        ])
+    };
+    let older =
+        ok(unpack(&root, &package("kition-package/1"))).unwrap_or_else(|| panic!("a package"));
+    assert_eq!(older.history, None);
+    let unpacked = ok(unpack(&root, &package(FORMAT))).unwrap_or_else(|| panic!("a package"));
+    let received = unpacked
+        .history
+        .clone()
+        .unwrap_or_else(|| panic!("a history"));
+    assert_eq!(received.history, history.as_bytes());
+    assert_eq!(
+        received.states,
+        BTreeMap::from([(sha256_hex(kept), kept.to_vec())])
+    );
+    let file_id = ok(receive_data(
+        &root,
+        &locks,
+        Access::Writer,
+        "Plan.md",
+        "kit.note",
+        None,
+        unpacked.history.as_ref(),
+    ));
+    let checkpoints = ok(docstore::read_history(&root, &locks, &file_id));
+    assert_eq!(
+        checkpoints
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect::<Vec<_>>(),
+        ["c1"]
+    );
+    let dir = root.join(".kition/data").join(&file_id);
+    assert_eq!(
+        ok(docstore::history::read_state(&root, &dir, &checkpoints[0])),
+        Some(kept.to_vec())
+    );
+    let entry =
+        ok(docstore::read_entry(&root, &locks, &file_id)).unwrap_or_else(|| panic!("an entry"));
+    assert_eq!(entry.comments, None);
+    // A history that does not read is left out; the document is received all the same.
+    let broken = ReceivedHistory {
+        history: b"garbage".to_vec(),
+        states: BTreeMap::new(),
+    };
+    let other = ok(receive_data(
+        &root,
+        &locks,
+        Access::Writer,
+        "Other.md",
+        "kit.note",
+        None,
+        Some(&broken),
+    ));
+    assert!(ok(docstore::read_history(&root, &locks, &other)).is_empty());
 }
