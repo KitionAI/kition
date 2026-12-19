@@ -1,12 +1,11 @@
 //! `/desktop`: launch verification, Kition Cloud sign-in, provider model
-//! discovery, notification preferences, and user shell hooks.
+//! discovery, and user shell hooks.
 
 mod body;
 pub mod bootstrap;
 pub mod discover;
 pub mod hooks;
 pub mod instance;
-pub mod notifications;
 pub mod portal;
 
 use std::path::PathBuf;
@@ -86,10 +85,6 @@ pub fn router(state: DesktopState) -> Router {
         )
         .route("/desktop/portal/logout", post(portal_logout))
         .route("/desktop/providers/discover-models", post(discover_models))
-        .route(
-            "/desktop/notifications",
-            get(get_notifications).put(put_notifications),
-        )
         .route("/desktop/hooks", get(list_hooks))
         .route("/desktop/hooks/lifecycle", post(dispatch_lifecycle_hook))
         .with_state(state)
@@ -423,30 +418,6 @@ async fn discover_models(
         "models": models,
         "fetched_at": now_millis(),
     })))
-}
-
-async fn get_notifications(
-    State(state): State<DesktopState>,
-    user: CurrentUser,
-) -> AppResult<Response> {
-    let user_id = user.user.id;
-    Ok(ok(blocking(&state, move |conn| {
-        notifications::read(conn, user_id)
-    })
-    .await?))
-}
-
-async fn put_notifications(
-    State(state): State<DesktopState>,
-    user: CurrentUser,
-    body: Bytes,
-) -> AppResult<Response> {
-    let policy: notifications::Policy = decode(&body, "Invalid request body format")?;
-    let user_id = user.user.id;
-    Ok(ok(blocking(&state, move |conn| {
-        notifications::write(conn, user_id, policy)
-    })
-    .await?))
 }
 
 /// The user's hooks, read-only: what the runner would fire.

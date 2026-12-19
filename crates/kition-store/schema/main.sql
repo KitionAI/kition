@@ -64,4 +64,3 @@ CREATE TABLE `desktop_hooks` (`id` integer PRIMARY KEY AUTOINCREMENT,`user_id` i
 CREATE INDEX `idx_desktop_hooks_deleted_at` ON `desktop_hooks`(`deleted_at`);
 CREATE INDEX `idx_desktop_hooks_enabled` ON `desktop_hooks`(`enabled`);
 CREATE INDEX `idx_desktop_hook_user_event` ON `desktop_hooks`(`user_id`,`event`);
-CREATE TABLE `desktop_notification_policies` (`user_id` integer PRIMARY KEY AUTOINCREMENT,`system_notifications_enabled` numeric NOT NULL DEFAULT true,`on_task_completed` numeric NOT NULL DEFAULT true,`on_task_failed` numeric NOT NULL DEFAULT true,`on_user_input_needed` numeric NOT NULL DEFAULT true,`long_running_threshold_seconds` integer NOT NULL DEFAULT 0,`created_at` integer,`updated_at` integer);

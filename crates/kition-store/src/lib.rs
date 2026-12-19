@@ -185,13 +185,13 @@ mod tests {
         });
         let conn = db.conn().unwrap_or_else(|err| panic!("{err}"));
         conn.execute(
-            "INSERT INTO desktop_notification_policies (user_id) VALUES (1)",
+            "INSERT INTO desktop_hooks (user_id, name, event, command) VALUES (1, 'a', 'task_completed', 'echo')",
             [],
         )
         .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(
             seen.lock().map(|v| v.clone()).unwrap_or_default(),
-            vec!["desktop_notification_policies".to_owned()]
+            vec!["desktop_hooks".to_owned()]
         );
     }
 }
