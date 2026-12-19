@@ -271,8 +271,13 @@ impl AssetStore {
         }
         let mime = clean_mime(&mime_for_extension(extension));
         let absolute = self.workspace_dir.join(object_path(hash));
+        // An object already there counts only when its bytes are the ones named: one of the
+        // same length but other bytes (a torn or changed copy) is replaced, as the old one
+        // is deleted once all are moved.
         let present = std::fs::symlink_metadata(&absolute)
-            .is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64);
+            .is_ok_and(|meta| meta.is_file() && meta.len() == bytes.len() as u64)
+            && std::fs::read(&absolute)
+                .is_ok_and(|object| hex::encode(Sha256::digest(&object)) == hash);
         if !present {
             write_atomic(&absolute, &bytes).map_err(|err| err.to_string())?;
         }
@@ -479,6 +484,25 @@ mod tests {
         assert!(!dir.path().join(OLD_ASSETS_DIR).exists());
         // Nothing left: a second run does nothing.
         assert_eq!(ok(store.merge_old_assets()), OldAssets::default());
+    }
+
+    #[test]
+    fn replaces_an_object_of_the_same_length_but_other_bytes() {
+        let (dir, store) = store();
+        let hash = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+        let old = dir.path().join(OLD_ASSETS_DIR).join("sha256/2c");
+        std::fs::create_dir_all(&old).unwrap_or_else(|err| panic!("{err}"));
+        std::fs::write(old.join(hash), b"hello").unwrap_or_else(|err| panic!("{err}"));
+        let object = dir.path().join(OBJECTS_DIR).join("2c").join(hash);
+        std::fs::create_dir_all(object.parent().unwrap_or(dir.path()))
+            .unwrap_or_else(|err| panic!("{err}"));
+        std::fs::write(&object, b"HELLO").unwrap_or_else(|err| panic!("{err}"));
+        let report = ok(store.merge_old_assets());
+        assert_eq!((report.moved, report.removed), (1, true));
+        assert_eq!(
+            std::fs::read(&object).unwrap_or_default(),
+            b"hello".to_vec()
+        );
     }
 
     #[test]
