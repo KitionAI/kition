@@ -485,6 +485,7 @@
         "mention": "Referenciar un documento",
         "slash": "Comandos"
       }
-    }
+    },
+    "configure": "Configurar"
   }
 }

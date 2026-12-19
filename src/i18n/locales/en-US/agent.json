@@ -475,6 +475,7 @@
         "mention": "Reference a document",
         "slash": "Commands"
       }
-    }
+    },
+    "configure": "Configure"
   }
 }

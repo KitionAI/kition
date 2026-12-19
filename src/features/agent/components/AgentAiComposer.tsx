@@ -569,6 +569,12 @@ export function AgentAiComposer({
           onModelChange={onModelChange}
           onConfigureModel={onConfigureModel}
         />
+        {/* With no model set up, sending is off: Configure opens the model settings in one click. */}
+        {needsModelConfig ? (
+          <button type="button" className="agent-ai-configure" onClick={onConfigureModel} data-testid="agent-composer-configure">
+            {t('composer.configure')}
+          </button>
+        ) : null}
         {showAccountInline ? accountButton : null}
         {overflowShown ? (
           <AgentComposerOverflow writeMode={writeModeShown} open={overflowOpen} onOpenChange={setOverflowOpen}>

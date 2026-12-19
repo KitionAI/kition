@@ -485,6 +485,7 @@
         "mention": "Citer un document",
         "slash": "Commandes"
       }
-    }
+    },
+    "configure": "Configurer"
   }
 }
