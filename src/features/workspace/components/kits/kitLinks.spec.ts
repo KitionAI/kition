@@ -89,7 +89,7 @@ describe('openKitLink', () => {
     expect(host.create).toHaveBeenCalledWith('notes/Ideas.md', 'kit.note')
     expect(await openKitLink('notes/Today.md', { link: { name: 'logo.png' }, placement: 'tab', create: {} }, host)).toEqual({ opened: true })
     expect(host.create).toHaveBeenCalledWith('notes/logo.png', undefined)
-    expect(host.opened).toEqual([{ path: 'notes/Ideas.md', view: undefined }])
+    expect(host.opened).toEqual([{ path: 'notes/Ideas.md', view: undefined }, { path: 'notes/logo.png', view: undefined }])
     const none = opener({ create: async () => false })
     expect(reason(await openKitLink('notes/Today.md', { link: { path: 'Ideas.xyz' }, placement: 'tab', create: {} }, none).catch((error: unknown) => error))).toBe('no-kit')
     expect(reason(await openKitLink('notes/Today.md', { link: { fileId: 'd1' }, placement: 'tab' }, host).catch((error: unknown) => error))).toBe('not-found')
