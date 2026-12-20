@@ -846,5 +846,11 @@
     "notNow": "Не сейчас",
     "changeLater": "Это можно изменить в любой момент: {{settings}}.",
     "settingsPath": "Настройки › ИИ"
+  },
+  "conversation": {
+    "label": "Разговор",
+    "you": "Вы",
+    "agent": "Агент",
+    "replied": "Ответ от {{agent}}: {{reply}}"
   }
 }

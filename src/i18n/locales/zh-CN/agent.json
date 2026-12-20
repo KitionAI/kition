@@ -792,5 +792,11 @@
     "notNow": "以后再说",
     "changeLater": "你可以随时在{{settings}}中更改。",
     "settingsPath": "设置 › AI"
+  },
+  "conversation": {
+    "label": "对话",
+    "you": "你",
+    "agent": "智能体",
+    "replied": "{{agent}} 已回复：{{reply}}"
   }
 }

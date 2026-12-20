@@ -1231,6 +1231,23 @@ features:
     cases:
       - kition.agent.empty-state/kit-starters
     since: "2026-12-18"
+  - id: kition.agent.accessibility
+    title: AI Chat works with a keyboard and a screen reader; the conversation is a log whose messages name their author, a reply that finishes is announced once (politely) while the streaming text and the timers are not, the pane's edge moves 16px on ← and →, and the history keeps Tab inside it and gives the focus back when it closes
+    dimension: [function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/agent/components/AgentChatPanel.tsx
+      - src/features/agent/components/AgentConversation.tsx
+      - src/features/agent/components/AgentTurnLog.tsx
+      - src/features/agent/hooks/useAgentReplyAnnouncement.ts
+      - src/features/agent/lib/agentReplyAnnouncement.ts
+      - src/features/workspace/components/WorkspaceLayout.tsx
+      - src/features/workspace/components/WorkspaceAgentHistory.tsx
+      - src/features/workspace/hooks/useWorkspaceChrome.ts
+    cases:
+      - kition.agent.accessibility/log-announce-keyboard
+    since: "2026-12-20"
   - id: kition.agent.chat-history
     title: AI Chat's history searches the chats' titles and messages with the match highlighted, lists pinned chats first with each chat's agent, title, document and time, and renames, pins and deletes a chat (Undo for 5 s); a chat takes its title from its first message, the tab menu offers only items that run, and a long chat scrolled up shows "New messages" and Jump to latest
     dimension: [ai, function]

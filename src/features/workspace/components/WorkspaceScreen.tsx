@@ -133,6 +133,7 @@ export function WorkspaceScreen({
     effectiveSidebarWidth,
     handleAgentSidebarResize,
     handleWorkspaceSidebarResize,
+    resizeAgentSidebarBy,
     setSidebarSectionsExpanded,
     sidebarSectionsExpanded,
     toggleSidebarCollapsed,
@@ -489,6 +490,7 @@ export function WorkspaceScreen({
         rightPaneWidth={workspaceRightPane ? agentSidebarWidth : undefined}
         onResizeSidebar={handleWorkspaceSidebarResize}
         onResizeRightPane={handleAgentSidebarResize}
+        onResizeRightPaneBy={resizeAgentSidebarBy}
         sidebar={
           <WorkspaceScreenSidebar
             tree={workspaceTree}

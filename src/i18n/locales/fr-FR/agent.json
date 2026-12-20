@@ -820,5 +820,11 @@
     "notNow": "Plus tard",
     "changeLater": "Vous pouvez modifier ce choix à tout moment dans {{settings}}.",
     "settingsPath": "Paramètres › IA"
+  },
+  "conversation": {
+    "label": "Conversation",
+    "you": "Vous",
+    "agent": "Agent",
+    "replied": "{{agent}} a répondu : {{reply}}"
   }
 }

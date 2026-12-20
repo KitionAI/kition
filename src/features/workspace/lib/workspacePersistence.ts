@@ -21,8 +21,9 @@ const workspaceSidebarDefaultWidth = 276
 const workspaceSidebarMinWidth = 220
 const workspaceSidebarMaxWidth = 480
 const agentSidebarDefaultWidth = 408
-const agentSidebarMinWidth = 340
-const agentSidebarMaxWidth = 720
+/** AI Chat's width range, in px; the resizer reports it to assistive technology. */
+export const agentSidebarMinWidth = 340
+export const agentSidebarMaxWidth = 720
 
 export function getDefaultWorkspaceTreeMetadata(): WorkspaceTreeMetadata {
   return { icons: {}, order: {}, collapsed: [], expandedFolders: [] }

@@ -1,7 +1,11 @@
-import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 import { handleDesktopChromeDoubleClick } from '@/lib/windowChrome'
+import { agentSidebarMaxWidth, agentSidebarMinWidth } from '@/features/workspace/lib/workspacePersistence'
+
+/** How far one press of ← or → moves the right pane's edge. */
+const RESIZE_STEP = 16
 
 export function WorkspaceLayout({
   sidebar,
@@ -13,6 +17,7 @@ export function WorkspaceLayout({
   editor,
   onResizeSidebar,
   onResizeRightPane,
+  onResizeRightPaneBy,
 }: {
   sidebar: ReactNode
   sidebarFooter?: ReactNode
@@ -22,7 +27,9 @@ export function WorkspaceLayout({
   editorClassName?: string
   editor: ReactNode
   onResizeSidebar: (event: ReactPointerEvent<HTMLButtonElement>) => void
-  onResizeRightPane?: (event: ReactPointerEvent<HTMLButtonElement>) => void
+  onResizeRightPane?: (event: ReactPointerEvent<HTMLElement>) => void
+  /** The keyboard's resize: the right pane `delta` px wider (negative: narrower). */
+  onResizeRightPaneBy?: (delta: number) => void
 }) {
   const { t } = useTranslation('workspace')
   return (
@@ -65,13 +72,25 @@ export function WorkspaceLayout({
       </section>
       {rightPane ? <div className="document-right-pane">{rightPane}</div> : null}
       {rightPane && onResizeRightPane && rightPaneWidth ? (
-        <button
-          type="button"
+        <div
+          role="separator"
+          tabIndex={0}
           className="document-right-pane-resizer"
           onPointerDown={onResizeRightPane}
+          onKeyDown={(event: ReactKeyboardEvent<HTMLElement>) => {
+            // The pane is on the right: ← moves its edge left, so it grows.
+            const delta = event.key === 'ArrowLeft' ? RESIZE_STEP : event.key === 'ArrowRight' ? -RESIZE_STEP : 0
+            if (!delta || !onResizeRightPaneBy) return
+            event.preventDefault()
+            onResizeRightPaneBy(delta)
+          }}
           aria-label={t('layout.resizeChat')}
           aria-orientation="vertical"
+          aria-valuemin={agentSidebarMinWidth}
+          aria-valuemax={agentSidebarMaxWidth}
+          aria-valuenow={rightPaneWidth}
           data-window-drag-exclude="true"
+          data-testid="workspace-agent-resizer"
         />
       ) : null}
     </div>

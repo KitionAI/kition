@@ -1,7 +1,7 @@
 import { BotIcon as Bot, PencilIcon as Pencil, PinIcon as Pin, PinOffIcon as PinOff, TrashIcon as Trash } from '@kition/tessera/icons/react'
 import {
   Command, CommandGroup, CommandInput, CommandItem, CommandList, IconButton, Popover, PopoverAnchor, PopoverContent,
-  RenameField,
+  RenameField, useDialogFocus,
 } from '@kition/tessera/ui'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +14,21 @@ import { getCurrentLocale } from '@/i18n'
 import { toEpochMs } from '@/lib/timestamps'
 import type { ApiTimestamp } from '@/types'
 import { cn } from '@/lib/cn'
+
+/**
+ * Keeps Tab and Shift+Tab inside the open history (Tessera's dialog focus) and, when it closes,
+ * gives the focus back to the control that had it as it opened (the History button). That control
+ * is read as the history first draws, before its search field takes the focus.
+ */
+function HistoryFocusTrap({ children }: { children: ReactNode }) {
+  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null))
+  const trap = useDialogFocus<HTMLDivElement>({
+    returnFocus: () => {
+      if (opener?.isConnected && opener !== document.body) opener.focus()
+    },
+  })
+  return <div ref={trap} className="contents">{children}</div>
+}
 
 /** What the history reads and does with the chats (`useAgentChatIndex`). */
 export type AgentChatHistoryModel = Pick<
@@ -157,100 +172,102 @@ export function WorkspaceAgentHistory({
             if (renaming) event.preventDefault()
           }}
         >
-          <Command shouldFilter={false} loop label={t('agentTabs.agentHistory')}>
-            <CommandInput
-              ref={inputRef}
-              value={query}
-              onValueChange={setQuery}
-              placeholder={t('agentTabs.searchChats')}
-              aria-label={t('agentTabs.searchChats')}
-              autoFocus
-            />
-            <CommandList className="workspace-agent-history-list">
-              {groups.length ? groups.map((group) => (
-                <CommandGroup key={group.key} heading={group.label}>
-                  {group.items.map(({ session, title, pinned, match }) => {
-                    const document = (session.active_document_path || '').split('/').pop() || ''
-                    const isRenaming = renaming?.id === session.id
-                    return (
-                      <CommandItem
-                        key={session.id}
-                        value={String(session.id)}
-                        onSelect={() => { if (!isRenaming) onSelectSession(session) }}
-                        className={cn('workspace-agent-sidebar-history-item', activeSessionId === session.id && 'is-active')}
-                        data-testid="agent-history-row"
-                      >
-                        <AgentMonogram id={sessionAgentId(session)} />
-                        <span className="workspace-agent-history-text">
-                          <span className="workspace-agent-history-heading">
-                            {isRenaming ? (
-                              <RenameField
-                                value={renaming.text}
-                                label={t('agentTabs.renameLabel')}
-                                onChange={(text) => setRenaming({ id: session.id, text })}
-                                onDone={(commit) => finishRename(commit)}
-                                check={(text) => text.trim().length > 0}
-                                maxLength={120}
-                                testId="agent-history-rename"
-                              />
-                            ) : (
-                              <strong className="workspace-agent-history-title">
-                                {match?.title ? <Highlighted value={match.title} /> : title || untitled}
-                              </strong>
-                            )}
-                            <small>{formatRelativeWorkspaceTime(session.updated_at, locale)}</small>
-                          </span>
-                          {document ? <span className="workspace-agent-history-document">{document}</span> : null}
-                          {match?.snippet ? (
-                            <span className="workspace-agent-history-snippet" data-testid="agent-history-snippet">
-                              <Highlighted value={match.snippet} />
+          <HistoryFocusTrap>
+            <Command shouldFilter={false} loop label={t('agentTabs.agentHistory')}>
+              <CommandInput
+                ref={inputRef}
+                value={query}
+                onValueChange={setQuery}
+                placeholder={t('agentTabs.searchChats')}
+                aria-label={t('agentTabs.searchChats')}
+                autoFocus
+              />
+              <CommandList className="workspace-agent-history-list">
+                {groups.length ? groups.map((group) => (
+                  <CommandGroup key={group.key} heading={group.label}>
+                    {group.items.map(({ session, title, pinned, match }) => {
+                      const document = (session.active_document_path || '').split('/').pop() || ''
+                      const isRenaming = renaming?.id === session.id
+                      return (
+                        <CommandItem
+                          key={session.id}
+                          value={String(session.id)}
+                          onSelect={() => { if (!isRenaming) onSelectSession(session) }}
+                          className={cn('workspace-agent-sidebar-history-item', activeSessionId === session.id && 'is-active')}
+                          data-testid="agent-history-row"
+                        >
+                          <AgentMonogram id={sessionAgentId(session)} />
+                          <span className="workspace-agent-history-text">
+                            <span className="workspace-agent-history-heading">
+                              {isRenaming ? (
+                                <RenameField
+                                  value={renaming.text}
+                                  label={t('agentTabs.renameLabel')}
+                                  onChange={(text) => setRenaming({ id: session.id, text })}
+                                  onDone={(commit) => finishRename(commit)}
+                                  check={(text) => text.trim().length > 0}
+                                  maxLength={120}
+                                  testId="agent-history-rename"
+                                />
+                              ) : (
+                                <strong className="workspace-agent-history-title">
+                                  {match?.title ? <Highlighted value={match.title} /> : title || untitled}
+                                </strong>
+                              )}
+                              <small>{formatRelativeWorkspaceTime(session.updated_at, locale)}</small>
                             </span>
-                          ) : null}
-                        </span>
-                        {isRenaming ? null : (
-                          <span className="workspace-agent-history-actions">
-                            <IconButton
-                              icon={pinned ? PinOff : Pin}
-                              label={pinned ? t('agentTabs.unpinChat') : t('agentTabs.pinChat')}
-                              pressed={pinned}
-                              size="2xs"
-                              iconSize={14}
-                              onClick={(event) => act(event, () => chats.togglePin(session.id))}
-                              onKeyDown={keepKey}
-                              data-testid="agent-history-pin"
-                            />
-                            <IconButton
-                              icon={Pencil}
-                              label={t('agentTabs.renameChat')}
-                              size="2xs"
-                              iconSize={14}
-                              onClick={(event) => act(event, () => setRenaming({ id: session.id, text: title }))}
-                              onKeyDown={keepKey}
-                              data-testid="agent-history-rename-button"
-                            />
-                            <IconButton
-                              icon={Trash}
-                              label={t('agentTabs.deleteChat')}
-                              size="2xs"
-                              iconSize={14}
-                              onClick={(event) => act(event, () => chats.remove(session))}
-                              onKeyDown={keepKey}
-                              data-testid="agent-history-delete"
-                            />
+                            {document ? <span className="workspace-agent-history-document">{document}</span> : null}
+                            {match?.snippet ? (
+                              <span className="workspace-agent-history-snippet" data-testid="agent-history-snippet">
+                                <Highlighted value={match.snippet} />
+                              </span>
+                            ) : null}
                           </span>
-                        )}
-                      </CommandItem>
-                    )
-                  })}
-                </CommandGroup>
-              )) : (
-                <div className="workspace-agent-sidebar-empty">
-                  <Bot className="size-5" />
-                  <span>{sessions.length ? t('agentTabs.noMatchingChats') : t('agentTabs.noChatsYet')}</span>
-                </div>
-              )}
-            </CommandList>
-          </Command>
+                          {isRenaming ? null : (
+                            <span className="workspace-agent-history-actions">
+                              <IconButton
+                                icon={pinned ? PinOff : Pin}
+                                label={pinned ? t('agentTabs.unpinChat') : t('agentTabs.pinChat')}
+                                pressed={pinned}
+                                size="2xs"
+                                iconSize={14}
+                                onClick={(event) => act(event, () => chats.togglePin(session.id))}
+                                onKeyDown={keepKey}
+                                data-testid="agent-history-pin"
+                              />
+                              <IconButton
+                                icon={Pencil}
+                                label={t('agentTabs.renameChat')}
+                                size="2xs"
+                                iconSize={14}
+                                onClick={(event) => act(event, () => setRenaming({ id: session.id, text: title }))}
+                                onKeyDown={keepKey}
+                                data-testid="agent-history-rename-button"
+                              />
+                              <IconButton
+                                icon={Trash}
+                                label={t('agentTabs.deleteChat')}
+                                size="2xs"
+                                iconSize={14}
+                                onClick={(event) => act(event, () => chats.remove(session))}
+                                onKeyDown={keepKey}
+                                data-testid="agent-history-delete"
+                              />
+                            </span>
+                          )}
+                        </CommandItem>
+                      )
+                    })}
+                  </CommandGroup>
+                )) : (
+                  <div className="workspace-agent-sidebar-empty">
+                    <Bot className="size-5" />
+                    <span>{sessions.length ? t('agentTabs.noMatchingChats') : t('agentTabs.noChatsYet')}</span>
+                  </div>
+                )}
+              </CommandList>
+            </Command>
+          </HistoryFocusTrap>
         </PopoverContent>
       ) : null}
     </Popover>

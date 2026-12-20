@@ -15,6 +15,7 @@ import { agentFileName } from './agentDocumentIcon'
 import { AgentCreditsBanner } from './AgentCreditsBanner'
 import { AgentComposerQueue } from './AgentComposerQueue'
 import { compareAgentChanges } from './AgentTurnChanges'
+import { useAgentReplyAnnouncement } from '../hooks/useAgentReplyAnnouncement'
 import { agentTurnChanges } from '../lib/agentTurnChanges'
 import type { AgentQueuedMessage } from '../lib/agentMessageQueue'
 import type { AgentPastedText } from '../lib/agentComposerInput'
@@ -348,6 +349,8 @@ export function AgentChatPanel({
     pane: paneContext,
     document: currentDocumentPath ? agentEmptyDocument(currentDocumentPath, mentionableDocuments, kitStarterKeys) : null,
   }, t)
+  // A reply that finishes while the chat is open is announced once; the log itself stays quiet.
+  const replyAnnouncement = useAgentReplyAnnouncement(view.turns, agentName)
   const localAgents = agents.filter((agent) => agent.kind !== 'builtin')
   // No model or no sign-in: the AI choice, when it is asked, offers every way to set AI up.
   const showsAiChoice = Boolean(aiChoice) && (modelConfigMissing || hostedAccountBlocked)
@@ -374,6 +377,9 @@ export function AgentChatPanel({
       <div
         ref={messagesContainerRef}
         className={cn('agent-chat-messages', isEmptyChat && 'is-empty')}
+        role="log"
+        aria-live="off"
+        aria-label={t('conversation.label')}
         data-testid="agent-chat-messages"
         onScroll={handleMessagesScroll}
       >
@@ -437,6 +443,7 @@ export function AgentChatPanel({
             onEditMessage={onEditMessage}
             onBranch={onBranch}
             newContentFrom={newContentFrom}
+            replyAuthor={agentName}
           />
         )}
         {unseenBelow && !isEmptyChat ? (
@@ -448,6 +455,7 @@ export function AgentChatPanel({
           </div>
         ) : null}
       </div>
+      <div className="sr-only" role="status" data-testid="agent-reply-announcer">{replyAnnouncement}</div>
       {progressCard ?? null}
       <div className="agent-chat-composer" ref={composerRef}>
         {usesModels ? (

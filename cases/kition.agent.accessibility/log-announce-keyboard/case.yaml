@@ -1,0 +1,25 @@
+format: 1
+id: kition.agent.accessibility/log-announce-keyboard
+feature: kition.agent.accessibility
+intent: >-
+  A screen reader hears AI Chat's conversation as a log whose messages name their author ("You", the agent's name), and
+  hears a reply once, politely, when it finishes while the chat is open; neither the streaming text, the turn's ticking
+  time nor the replies already in a chat it opens are announced. The pane's edge is a focusable separator that reports
+  its width and range and moves 16px on ← and →, and the history of chats keeps Tab and Shift+Tab inside it and gives
+  the focus back to the History button when it closes.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: KitionAI/kition#89
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentChatPanel.accessibility.spec.tsx, src/features/agent/lib/agentReplyAnnouncement.spec.ts, src/features/workspace/components/WorkspaceLayout.spec.tsx, src/features/workspace/components/WorkspaceAgentHistory.focus.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-20"
