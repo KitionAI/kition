@@ -1,0 +1,29 @@
+format: 1
+id: kition.onboarding.checklist/milestones-and-hide
+feature: kition.onboarding.checklist
+intent: >-
+  Each Getting Started item is checked off only by the real thing, and stays checked: opening a
+  file (and a document of a second kit), the person's own edit saved, a command run from the
+  palette, the agent's change kept (a draft merged, its edit saved) or undone (Undo this turn, a
+  draft discarded), and a document's history shown; an agent's own save checks off nothing. The
+  workspace home lists what is left with Hide checklist, Settings › Help & feedback shows it again,
+  Help › Getting Started shows the progress, and Help › Reopen Onboarding returns to the launcher
+  without resetting a milestone. Only the AI item needs a model.
+layer: gate
+source:
+  kind: synthetic
+  from: KitionAI/kition#76
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopStateChecklist.spec.ts, src/features/checklist/, src/features/workspace/lib/checklistDestinations.spec.ts, src/features/workspace/hooks/useWorkspaceFileOpener.spec.tsx, src/features/kits/kition/kitSaveChecklist.spec.ts, src/features/kits/kition/agentDraftChecklist.spec.tsx, src/features/agent/components/agentChangeChecklist.spec.tsx, src/features/history/historyChecklist.spec.tsx, src/features/settings/sections/HelpSettings.spec.tsx, src/app/CommandPalette.spec.tsx, src/app/ShellChecklist.spec.ts]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, src/services/desktopClient/tauriBridge.spec.ts, -t, Getting Started]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, getting_started_rows_go_to_the_renderer]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-20"

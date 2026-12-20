@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { recordChecklistItem } from '@/services/desktopState'
 import { discardHeadlessDraft, openHeadlessDraftReview, useHeadlessDraft } from './headlessDrafts'
 import { mountedKitDocument } from './kitConnections'
 import { kitDraft, useKitDraft } from './kitDrafts'
@@ -44,9 +45,8 @@ export function useAgentDraftReviewRequest(path: string): number {
 /** Discards the agent's draft of `path` as the person asked: the one in its open editor, else the kept one. */
 export async function discardAgentDraft(path: string): Promise<void> {
   const open = mountedKitDocument(path)
-  if (open && kitDraft(path).state !== 'none') {
-    await open.connection.draft.discard()
-    return
-  }
-  await discardHeadlessDraft(path)
+  if (open && kitDraft(path).state !== 'none') await open.connection.draft.discard()
+  else await discardHeadlessDraft(path)
+  // The person undid the agent's change (Getting Started, kept on this computer only).
+  void recordChecklistItem('agentChange')
 }

@@ -42,7 +42,8 @@ import { firstRunFolders } from '@/features/onboarding/onboardingPacks'
 import { ExtensionDialogs, startInstalledExtensions } from '@/features/extensions/public'
 import { CommunityLinks } from '@/features/community/public'
 import { useProactiveBusy } from '@/features/proactive/public'
-import { recordDesktopActivity, watchDesktopState } from '@/services/desktopState'
+import { onChecklistGo, useChecklistHelpMenu } from '@/features/checklist/public'
+import { recordDesktopActivity, setChecklistHidden, watchDesktopState } from '@/services/desktopState'
 
 const CommandPalette = lazy(() =>
   import('@/app/CommandPalette').then((module) => ({ default: module.CommandPalette })),
@@ -446,10 +447,28 @@ export function AppShell() {
     return () => window.removeEventListener('popstate', syncAppLocation)
   }, [applyAppLocation])
 
-  // The macOS app menu's Settings… (⌘,).
+  // Help › Reopen Onboarding: back to the launcher's sample entry, and the checklist on the
+  // workspace's home again; what the person did stays checked off.
+  const reopenOnboarding = useCallback(() => {
+    void setChecklistHidden(false)
+    closeSettings()
+    openVaultLauncherDialog()
+  }, [closeSettings, openVaultLauncherDialog])
+
+  // The macOS app menu's Settings… (⌘,), and the Help menu's Getting Started rows.
   useEffect(() => registerDesktopMenuHandler(({ action }) => {
     if (action === 'settings.open') openSettings({ page: 'general' })
-  }), [openSettings])
+    if (action === 'help.gettingStarted') openSettings({ page: 'help' })
+    if (action === 'help.reopenOnboarding') reopenOnboarding()
+  }), [openSettings, reopenOnboarding])
+  useChecklistHelpMenu()
+
+  // A checklist item picked in Settings leaves it; the command palette's item opens the palette
+  // (the workspace takes the others, `useChecklistDestinations`).
+  useEffect(() => onChecklistGo((item) => {
+    closeSettings()
+    if (item === 'commandPalette') setCommandOpen(true)
+  }), [closeSettings])
 
   // Settings › Keyboard shortcuts lists these; New document and Close tab are the workspace's.
   useShortcut(fixedAppShortcuts.openSettings, () => openSettings({ page: 'general' }))

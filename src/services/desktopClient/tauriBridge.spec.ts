@@ -258,3 +258,12 @@ describe('isWindowDragTarget', () => {
     expect(isWindowDragTarget(null)).toBe(false)
   })
 })
+
+describe('the Help menu', () => {
+  it("names the Getting Started rows through set_help_menu, in the renderer's words", async () => {
+    const call = vi.fn().mockResolvedValue(undefined)
+    const bridge = createTauriBridge(globals, call)
+    await bridge.SetHelpMenu({ gettingStarted: 'Getting Started (2 of 6)', reopenOnboarding: 'Reopen Onboarding…' })
+    expect(call).toHaveBeenCalledWith('set_help_menu', { gettingStartedLabel: 'Getting Started (2 of 6)', reopenOnboardingLabel: 'Reopen Onboarding…' })
+  })
+})

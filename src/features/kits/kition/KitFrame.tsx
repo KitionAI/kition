@@ -42,7 +42,8 @@ import { forgetKitLinks, kitLinkPaths, setKitLinks } from './kitLinks'
 import { kitionExportReveal, kitionFilesOption } from './kitionFiles'
 import { kitExports, openInPlace, type KitExports } from './kitExports'
 import { useWorkspacePicker, type WorkspacePickRequest } from './WorkspaceFilePicker'
-import { recordSavedEdit } from '@/services/desktopState'
+import { recordChecklistItem, recordSavedEdit } from '@/services/desktopState'
+import { agentSaveCounter, checklistItemOfSave } from './kitSaveChecklist'
 import { noteProactiveInput } from '@/features/proactive/public'
 
 /** An embedded kit UI in Kition: its package under `public/kits/<dir>/`. */
@@ -273,15 +274,20 @@ function ownReader(made: UntitledKitDocument | null): (path: string) => Promise<
  * `host/read`, `host/stamp`, `host/describe`, and `host/write` for the frame of `path`: a document a kit made
  * (`made`) reads from memory, has no stamp, and asks where at its first save.
  */
-function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved }: { saveAs: ReturnType<typeof kitSaveAs>; exports: Pick<KitExports, 'add'>; path: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'describe'> {
+function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved, saving }: { saveAs: ReturnType<typeof kitSaveAs>; exports: Pick<KitExports, 'add'>; path: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string; saving: () => Parameters<typeof checklistItemOfSave>[0] }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'describe'> {
   return {
     read: (params) => readForKit(path, params, ownReader(made)),
     stamp: (params) => stampForKit(path, params, Boolean(made)),
     describe: (params) => describeForKit(path, params, Boolean(made)),
     write: async (params) => {
+      const before = params.mode === 'save' ? saving() : null
       const written = await writeFile(params)
-      // A successful save counts as a saved edit (kept on this computer only).
-      if (params.mode === 'save') void recordSavedEdit()
+      // A successful save counts as a saved edit, and may check off a Getting Started item (kept on this computer only).
+      if (before) {
+        void recordSavedEdit()
+        const item = checklistItemOfSave(before)
+        if (item) void recordChecklistItem(item)
+      }
       return written
     },
   }
@@ -444,6 +450,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
     let state = { dirty: false, revision: 0 }
     // Who made the last edit: a save after an agent's edits is the agent's checkpoint in the history.
     let lastBy: 'agent' | 'person' = 'person'
+    // The saves the agent asked for that are running (Getting Started counts only the person's).
+    const agentSaves = agentSaveCounter()
     let withdraw: (() => void) | null = null
     // The workspace as the kit's file storage (KitFiles 1.0), for a kit whose manifest asks for files.
     let files: Awaited<ReturnType<typeof kitionFilesOption>> = null
@@ -495,7 +503,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
                   ...kitFileServices(detached ? undefined : latest.current.fileActions, () => latest.current.fileActions),
                   ...kitAssetServices({ readOnly, sendCopy: detached ? undefined : kitSendCopy({ path, kitId: kit.kitId, t: () => latest.current.t, links: () => kitLinkPaths(path), beforePacking: async () => { if (state.dirty && mounted) await mounted.save() } }) }),
                 },
-            ...fileHandlers({ path, made, readOnly, exports, saveAs, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved') }),
+            ...fileHandlers({ path, made, readOnly, exports, saveAs, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved'), saving: () => ({ dirty: state.dirty, lastBy, agentSaving: agentSaves.running() }) }),
             pick: async ({ accept }) => ({ path: await pickWorkspaceFile(path, accept) }),
             // Files the kit links where they are (`links/pick`): not for a preview or a read-only
             // document, whose kit cannot store the link (UI-N4).
@@ -565,8 +573,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           // The agent's drafts (Kit UI protocol section 7d): it may ask for review or take one back.
           draft: mounted.capabilities.includes('draft') ? { ready: () => mounted!.draft.ready(), reopen: () => mounted!.draft.reopen() } : undefined,
           model: bridgeModel(mounted, kit.kitId),
-          save: readOnly ? undefined : async () => (await mounted!.save()).saved,
-          beforeAgentWrite: readOnly ? undefined : () => checkpointBeforeAgentWrite(path, editor, () => editor.save()),
+          save: readOnly ? undefined : () => agentSaves.run(async () => (await mounted!.save()).saved),
+          beforeAgentWrite: readOnly ? undefined : () => agentSaves.run(() => checkpointBeforeAgentWrite(path, editor, () => editor.save())),
           // Diagnostics (KHP A21): only from a kit that lists `check`, so an older one is refused, not "fine".
           check: mounted.capabilities.includes('check') ? (options) => mounted!.check(options) : undefined,
         })

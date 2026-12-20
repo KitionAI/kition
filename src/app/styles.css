@@ -1330,6 +1330,77 @@
     @apply mt-0.5 line-clamp-2 text-xs leading-4 text-muted-foreground;
   }
 
+  /* The Getting Started checklist on the workspace's home: the items still to do. */
+  .getting-started-checklist {
+    @apply mt-6 rounded-xl border border-border bg-card px-4 py-3.5;
+  }
+
+  .getting-started-checklist__head {
+    @apply flex items-center justify-between gap-3;
+  }
+
+  .getting-started-checklist__heading {
+    @apply flex min-w-0 items-baseline gap-2;
+  }
+
+  .getting-started-checklist__heading h2 {
+    @apply text-[15px] font-semibold text-foreground;
+  }
+
+  .getting-started-checklist__count {
+    @apply text-xs text-muted-foreground;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .getting-started-checklist__bar {
+    @apply mt-2.5 h-1 overflow-hidden rounded-full bg-secondary;
+  }
+
+  .getting-started-checklist__bar span {
+    @apply block h-full rounded-full bg-primary transition-[width] duration-300;
+  }
+
+  .getting-started-checklist__items {
+    @apply mt-2 flex flex-col;
+  }
+
+  .getting-started-checklist__item {
+    @apply flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left outline-none transition-colors duration-150 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring;
+  }
+
+  .getting-started-checklist__mark {
+    @apply size-4 shrink-0 text-subtle-foreground;
+  }
+
+  .getting-started-checklist__copy {
+    @apply flex min-w-0 flex-1 flex-col;
+  }
+
+  .getting-started-checklist__copy strong {
+    @apply text-[13px] font-medium text-foreground;
+  }
+
+  .getting-started-checklist__copy span {
+    @apply text-xs leading-4 text-muted-foreground;
+  }
+
+  .getting-started-checklist__go {
+    @apply size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-150;
+  }
+
+  .getting-started-checklist__item:hover .getting-started-checklist__go,
+  .getting-started-checklist__item:focus-visible .getting-started-checklist__go {
+    @apply opacity-100;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .getting-started-checklist__bar span,
+    .getting-started-checklist__item,
+    .getting-started-checklist__go {
+      transition: none;
+    }
+  }
+
   /* A narrow editor column (a small window, or the agent's pane open): two columns. */
   @container (max-width: 680px) {
     .workspace-empty-state__groups {
@@ -4158,6 +4229,12 @@
 
   .settings-row-reset {
     @apply text-muted-foreground;
+  }
+
+  /* A Getting Started item done, on Settings › Help & feedback. */
+  .settings-checklist-done {
+    @apply flex h-9 items-center gap-1.5 text-[13px] font-medium;
+    color: hsl(var(--success-foreground));
   }
 
   /* A failed save: the row says why, and its value is back to what is stored. */

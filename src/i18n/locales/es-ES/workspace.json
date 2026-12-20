@@ -451,5 +451,41 @@
     "discord": "Únete a Discord",
     "reddit": "Kition en Reddit",
     "sponsor": "Patrocina Kition"
+  },
+  "checklist": {
+    "title": "Primeros pasos",
+    "progress": "{{done}} de {{total}} hechos",
+    "hide": "Ocultar lista",
+    "menu": {
+      "gettingStarted": "Primeros pasos",
+      "progress": "Primeros pasos ({{done}} de {{total}})",
+      "reopenOnboarding": "Volver a abrir la bienvenida…"
+    },
+    "items": {
+      "openFile": {
+        "title": "Abre un archivo",
+        "description": "Abre cualquier documento de este espacio de trabajo."
+      },
+      "editAndSave": {
+        "title": "Edita y guarda un documento",
+        "description": "Cambia algo en un documento y guárdalo."
+      },
+      "commandPalette": {
+        "title": "Usa la paleta de comandos",
+        "description": "Ejecuta un comando desde la paleta de comandos."
+      },
+      "agentChange": {
+        "title": "Deja que la IA cambie algo",
+        "description": "Pide una edición en AI Chat y luego consérvala o deshazla."
+      },
+      "history": {
+        "title": "Mira el historial de un documento",
+        "description": "Abre el historial de versiones de un documento para ver sus versiones anteriores."
+      },
+      "secondKind": {
+        "title": "Abre otro tipo de documento",
+        "description": "Abre otro tipo de archivo, como una tabla después de una nota."
+      }
+    }
   }
 }

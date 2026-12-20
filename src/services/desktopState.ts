@@ -20,6 +20,13 @@ const STATE_STORAGE_KEY = 'kition.desktop.state.v1'
 
 export type DesktopOnboardingOutcome = 'completed' | 'dismissed'
 
+/**
+ * The Getting Started checklist's items, in the order it lists them: each is checked off when the
+ * person does the real thing. The checklist itself is `src/features/checklist/`.
+ */
+export const CHECKLIST_ITEMS = ['openFile', 'editAndSave', 'commandPalette', 'agentChange', 'history', 'secondKind'] as const
+export type ChecklistItem = typeof CHECKLIST_ITEMS[number]
+
 export type DesktopUsageState = {
   /** When Kition first ran on this computer (ISO 8601). */
   firstLaunchAt: string | null
@@ -39,6 +46,13 @@ export type DesktopUsageState = {
     outcome: DesktopOnboardingOutcome | null
     /** Each checklist item done, by its id: when it was done (ISO 8601). */
     checklist: Record<string, string>
+    /**
+     * The kinds of document opened (the name of the kit that opened each), kept until a second
+     * kind checks off `secondKind`; absent before the first.
+     */
+    openedKinds?: string[]
+    /** When the person hid the checklist from the workspace's home (ISO 8601); absent while it shows. */
+    checklistHiddenAt?: string
   }
   starPrompt: {
     /** Asked and answered for good: it never shows again. */
@@ -61,7 +75,7 @@ export type DesktopUsageState = {
  * What changed the state, for subscribers that react to a value moment. `refresh`: another window
  * changed it, and this one read it again.
  */
-export type DesktopStateCause = 'activity' | 'save' | 'agentTask' | 'update' | 'refresh'
+export type DesktopStateCause = 'activity' | 'save' | 'agentTask' | 'checklist' | 'update' | 'refresh'
 
 type Listener = (state: DesktopUsageState, cause: DesktopStateCause) => void
 
@@ -106,6 +120,10 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
   const checklist = Object.fromEntries(
     Object.entries(record(onboarding.checklist)).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
   )
+  const openedKinds = Array.isArray(onboarding.openedKinds)
+    ? Array.from(new Set(onboarding.openedKinds.filter((kind): kind is string => typeof kind === 'string' && kind.trim() !== '')))
+    : []
+  const checklistHiddenAt = text(onboarding.checklistHiddenAt)
   const threshold = typeof starPrompt.nextThreshold === 'number' && Number.isFinite(starPrompt.nextThreshold) && starPrompt.nextThreshold > 0
     ? starPrompt.nextThreshold
     : empty.starPrompt.nextThreshold
@@ -120,6 +138,8 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
       closedAt: text(onboarding.closedAt),
       outcome,
       checklist,
+      ...(openedKinds.length ? { openedKinds } : {}),
+      ...(checklistHiddenAt ? { checklistHiddenAt } : {}),
     },
     starPrompt: {
       completed: starPrompt.completed === true,
@@ -152,6 +172,33 @@ export function withActivity(state: DesktopUsageState, now: Date, timeZone?: str
     activeDays: newDay ? state.activeDays + 1 : state.activeDays,
     lastActiveDay: newDay ? today : state.lastActiveDay,
   }
+}
+
+/** The state with checklist item `item` done at `now`; an item done before keeps its first time. */
+export function withChecklistItem(state: DesktopUsageState, item: ChecklistItem, now: Date): DesktopUsageState {
+  if (state.onboarding.checklist[item]) return state
+  return { ...state, onboarding: { ...state.onboarding, checklist: { ...state.onboarding.checklist, [item]: now.toISOString() } } }
+}
+
+/**
+ * The state after a document of `kind` (the name of the kit that opened it) was opened: `openFile`
+ * is done, and a kind other than the first checks off `secondKind`, after which the kinds are no
+ * longer kept. A file no kit opens (`kind` null) counts only as an opened file.
+ */
+export function withOpenedDocument(state: DesktopUsageState, kind: string | null, now: Date): DesktopUsageState {
+  const opened = withChecklistItem(state, 'openFile', now)
+  if (!kind || opened.onboarding.checklist.secondKind) return opened
+  const kinds = opened.onboarding.openedKinds ?? []
+  if (kinds.includes(kind)) return opened
+  if (kinds.length === 0) return { ...opened, onboarding: { ...opened.onboarding, openedKinds: [kind] } }
+  const { openedKinds: _done, ...onboarding } = withChecklistItem(opened, 'secondKind', now).onboarding
+  return { ...opened, onboarding }
+}
+
+/** The state with the checklist hidden from the workspace's home at `now`, or shown again (`null`). */
+export function withChecklistHidden(state: DesktopUsageState, hiddenAt: Date | null): DesktopUsageState {
+  const { checklistHiddenAt: _hidden, ...onboarding } = state.onboarding
+  return { ...state, onboarding: hiddenAt ? { ...onboarding, checklistHiddenAt: hiddenAt.toISOString() } : onboarding }
 }
 
 /** The stored state and its revision, which a change names (compare-and-swap). */
@@ -415,4 +462,26 @@ export function recordAgentTaskDone(now = new Date()) {
     const active = withActivity(state, now)
     return { ...active, agentTasksDone: active.agentTasksDone + 1 }
   }, 'agentTask'))
+}
+
+/** Changes the state only when `change` changes what was last read: a done item is not written again. */
+function changeIfNeeded(change: (state: DesktopUsageState) => DesktopUsageState, cause: DesktopStateCause) {
+  const known = cached?.state
+  if (known && change(known) === known) return Promise.resolve(known)
+  return quietly(updateDesktopState((state) => change(state), cause))
+}
+
+/** The person did what checklist item `item` asks (kept on this computer only). */
+export function recordChecklistItem(item: ChecklistItem, now = new Date()) {
+  return changeIfNeeded((state) => withChecklistItem(state, item, now), 'checklist')
+}
+
+/** The person opened a document of `kind` (the name of the kit that opened it; `null` for none). */
+export function recordOpenedDocument(kind: string | null, now = new Date()) {
+  return changeIfNeeded((state) => withOpenedDocument(state, kind, now), 'checklist')
+}
+
+/** Hides the checklist from the workspace's home, or shows it there again; its items stay as they are. */
+export function setChecklistHidden(hidden: boolean, now = new Date()) {
+  return quietly(updateDesktopState((state) => withChecklistHidden(state, hidden ? now : null), 'checklist'))
 }

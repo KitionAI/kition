@@ -664,4 +664,20 @@ describe('KitCommon host', () => {
       await session.end()
     }
   })
+
+  it("checks off Getting Started's \"edit and save\" for the person's saved edit, and the AI item for the agent's edit the person saved", async () => {
+    window.localStorage.removeItem('kition.desktop.state.v1')
+    const checklist = () => JSON.parse(window.localStorage.getItem('kition.desktop.state.v1') ?? '{}').onboarding?.checklist ?? {}
+    await mount()
+    const changed = lastHandlers().changed as unknown as (next: { dirty: boolean; revision: number; by: 'agent' | 'person' }) => void
+    // A save with nothing unsaved checks nothing off.
+    await opened[0].write({ path: PATH, bytes: encode('same'), mode: 'save' })
+    changed({ dirty: true, revision: 1, by: 'person' })
+    await opened[0].write({ path: PATH, bytes: encode('mine'), mode: 'save' })
+    await vi.waitFor(() => expect(checklist()).toHaveProperty('editAndSave'))
+    expect(checklist()).not.toHaveProperty('agentChange')
+    changed({ dirty: true, revision: 2, by: 'agent' })
+    await opened[0].write({ path: PATH, bytes: encode('agent'), mode: 'save' })
+    await vi.waitFor(() => expect(checklist()).toHaveProperty('agentChange'))
+  })
 })

@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { EmbeddedKit } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import { documentStoreStatus, onDocumentStoreAccess, type DocumentStoreStatus } from '@/services/desktop'
+import { recordChecklistItem } from '@/services/desktopState'
 import { DocumentHistoryDialog } from './DocumentHistoryDialog'
 import { historyDocumentFor } from './historyDocuments'
 import type { HistoryRange } from './historyModel'
@@ -82,7 +83,10 @@ export function DocumentHistoryHost({ kitFor }: { kitFor: (kitId: string) => Emb
     const open = (event: Event) => {
       const detail = (event as CustomEvent<{ path?: string; range?: HistoryRange }>).detail
       seq += 1
-      if (detail?.path) setShown({ path: detail.path, ...(detail.range ? { range: detail.range } : {}), seq })
+      if (!detail?.path) return
+      setShown({ path: detail.path, ...(detail.range ? { range: detail.range } : {}), seq })
+      // The person looked at a document's history (Getting Started, kept on this computer only).
+      void recordChecklistItem('history')
     }
     window.addEventListener(OPEN_EVENT, open)
     return () => window.removeEventListener(OPEN_EVENT, open)

@@ -23,6 +23,11 @@ const COMMUNITY: [(&str, &str, &str); 4] = [
     ("community:github", "Star Kition on GitHub", "github"),
     ("community:sponsor", "Sponsor Kition", "sponsor"),
 ];
+/// Getting Started in the Help menu: the checklist (its label shows the progress, which the
+/// renderer sets with `set_help_menu`), and Reopen Onboarding, which goes back to the launcher's
+/// sample entry and shows the checklist again (`src/app/Shell.tsx`).
+const GETTING_STARTED: (&str, &str) = ("help.gettingStarted", "Getting Started");
+const REOPEN_ONBOARDING: (&str, &str) = ("help.reopenOnboarding", "Reopen Onboarding…");
 const COMMUNITY_ADDRESSES: &str = include_str!("../../src/features/community/community-links.json");
 
 /// The address `community-links.json` gives for `key`.
@@ -109,7 +114,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
             .item(&minimize.build(app)?)
             .build()?,
     )?;
-    let mut help = SubmenuBuilder::with_id(app, "help", "Help");
+    let mut help = SubmenuBuilder::with_id(app, "help", "Help")
+        .item(&MenuItemBuilder::with_id(GETTING_STARTED.0, GETTING_STARTED.1).build(app)?)
+        .item(&MenuItemBuilder::with_id(REOPEN_ONBOARDING.0, REOPEN_ONBOARDING.1).build(app)?)
+        .separator();
     for (id, label, _) in COMMUNITY {
         help = help.item(&MenuItemBuilder::with_id(id, label).build(app)?);
     }
@@ -139,6 +147,12 @@ fn action_for(id: &str) -> Option<MenuAction> {
     }
     if id == SETTINGS.0 {
         return Some(MenuAction::Renderer(SETTINGS.0));
+    }
+    if id == GETTING_STARTED.0 {
+        return Some(MenuAction::Renderer(GETTING_STARTED.0));
+    }
+    if id == REOPEN_ONBOARDING.0 {
+        return Some(MenuAction::Renderer(REOPEN_ONBOARDING.0));
     }
     if id == QUIT {
         return Some(MenuAction::Renderer(QUIT));
@@ -173,6 +187,33 @@ pub fn set_save_as_enabled(
             .map_err(|error| error.to_string())?;
         row.set_enabled(enabled)
             .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// The Help menu's Getting Started rows in the renderer's language, Getting Started with the
+/// checklist's progress ("Getting Started (2 of 6)").
+#[tauri::command]
+pub fn set_help_menu(
+    app: AppHandle,
+    getting_started_label: String,
+    reopen_onboarding_label: String,
+) -> Result<(), String> {
+    let Some(help) = app.menu().and_then(|menu| menu.get("help")) else {
+        return Ok(());
+    };
+    let Some(submenu) = help.as_submenu() else {
+        return Ok(());
+    };
+    for (id, label) in [
+        (GETTING_STARTED.0, getting_started_label),
+        (REOPEN_ONBOARDING.0, reopen_onboarding_label),
+    ] {
+        if let Some(item) = submenu.get(id)
+            && let Some(row) = item.as_menuitem()
+        {
+            row.set_text(label).map_err(|error| error.to_string())?;
+        }
     }
     Ok(())
 }
@@ -234,5 +275,17 @@ mod tests {
             Some(MenuAction::Renderer("settings.open"))
         );
         assert_eq!(action_for("navigate-settings"), None);
+    }
+
+    #[test]
+    fn getting_started_rows_go_to_the_renderer() {
+        assert_eq!(
+            action_for("help.gettingStarted"),
+            Some(MenuAction::Renderer("help.gettingStarted"))
+        );
+        assert_eq!(
+            action_for("help.reopenOnboarding"),
+            Some(MenuAction::Renderer("help.reopenOnboarding"))
+        );
     }
 }

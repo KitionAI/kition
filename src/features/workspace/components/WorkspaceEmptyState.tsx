@@ -1,4 +1,5 @@
 import { ArrowRightIcon as ArrowRight, LayoutTemplateIcon as LayoutTemplate, SparklesIcon as Sparkles } from '@kition/tessera/icons/react'
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { KitIcon } from '@/components/KitIcon'
@@ -12,10 +13,13 @@ type WorkspaceEmptyStateProps = {
   /** A note from a template (the template dialog). */
   onCreateDocument: () => void
   onOpenAgent: () => void
+  /** The Getting Started checklist, under the agent (it shows nothing once done or hidden). */
+  checklist?: ReactNode
 }
 
 /**
- * The workspace's home while no tab is open: what Kition is, the agent, and a tile for every kit
+ * The workspace's home while no tab is open: what Kition is, the agent, the Getting Started
+ * checklist, and a tile for every kit
  * that makes new files, in the create menu's groups and order (`kits/menu.json`, the order
  * `kitCreations` comes in).
  */
@@ -23,6 +27,7 @@ export function WorkspaceEmptyState({
   kitCreations,
   onCreateDocument,
   onOpenAgent,
+  checklist,
 }: WorkspaceEmptyStateProps) {
   const { t } = useTranslation('workspace')
 
@@ -52,6 +57,8 @@ export function WorkspaceEmptyState({
             <ArrowRight aria-hidden="true" />
           </span>
         </button>
+
+        {checklist}
 
         {groups.length ? (
           <div className="workspace-empty-state__create">

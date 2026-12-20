@@ -278,6 +278,13 @@ export async function openRuntimePath(kind: 'data' | 'cache' | 'logs' | 'exports
   await bridge.OpenRuntimePath(kind)
 }
 
+/** Names the Help menu's Getting Started rows (the desktop app's menu bar); nothing elsewhere. */
+export async function setHelpMenuLabels(labels: { gettingStarted: string; reopenOnboarding: string }) {
+  const bridge = getDesktopBridge()
+  if (!bridge?.SetHelpMenu) return
+  await bridge.SetHelpMenu(labels)
+}
+
 /** Calls `handler` with each action of the native menu; returns the undo. */
 export function registerDesktopMenuHandler(handler: (payload: { action?: string; profileId?: string }) => void): () => void {
   const bridge = getDesktopBridge()

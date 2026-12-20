@@ -451,5 +451,41 @@
     "discord": "加入 Discord 社区",
     "reddit": "Reddit 社区",
     "sponsor": "赞助 Kition"
+  },
+  "checklist": {
+    "title": "入门",
+    "progress": "已完成 {{done}}/{{total}}",
+    "hide": "隐藏清单",
+    "menu": {
+      "gettingStarted": "入门",
+      "progress": "入门（{{done}}/{{total}}）",
+      "reopenOnboarding": "重新打开新手引导…"
+    },
+    "items": {
+      "openFile": {
+        "title": "打开一个文件",
+        "description": "打开此工作区中的任意文档。"
+      },
+      "editAndSave": {
+        "title": "编辑并保存文档",
+        "description": "在文档中改点内容，然后保存。"
+      },
+      "commandPalette": {
+        "title": "使用命令面板",
+        "description": "从命令面板运行一条命令。"
+      },
+      "agentChange": {
+        "title": "让 AI 修改内容",
+        "description": "请 AI 对话做一处修改，然后保留或撤销。"
+      },
+      "history": {
+        "title": "查看文档的历史",
+        "description": "打开文档的版本历史，查看之前的版本。"
+      },
+      "secondKind": {
+        "title": "打开另一种文档",
+        "description": "打开另一种类型的文件，比如在笔记之后打开表格。"
+      }
+    }
   }
 }

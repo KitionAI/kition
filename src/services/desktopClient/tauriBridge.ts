@@ -64,6 +64,8 @@ export function createTauriBridge(
     documentStoreAccessEvent: DESKTOP_DOCUMENT_STORE_ACCESS_EVENT,
     SetSaveAsEnabled: setSaveAsEnabled,
     RefreshFileMenu: () => setSaveAsEnabled(saveAsEnabled),
+    SetHelpMenu: ({ gettingStarted, reopenOnboarding }: { gettingStarted: string; reopenOnboarding: string }) =>
+      command<void>('set_help_menu', { gettingStartedLabel: String(gettingStarted ?? ''), reopenOnboardingLabel: String(reopenOnboarding ?? '') }),
     LocalDisplayName: () => command<string>('local_display_name'),
     DesktopInfo: () => command('desktop_info'),
     BackendStatus: () => command('backend_status'),

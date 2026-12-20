@@ -590,7 +590,12 @@
     "community": "Community",
     "communityDescription": "Ask questions and share what you build on Discord and Reddit.",
     "openDiscord": "Discord",
-    "openReddit": "Reddit"
+    "openReddit": "Reddit",
+    "checklistSection": "Checklist: {{done}} of {{total}} done",
+    "checklistDone": "Done",
+    "checklistGo": "Show me",
+    "checklistOnHome": "Show on the workspace home",
+    "checklistOnHomeDescription": "List what is left on the workspace's home while no document is open. What you did stays checked off."
   },
   "navGroups": {
     "ai": "AI",
@@ -639,7 +644,7 @@
       "network": "proxy, internet, connection, firewall, SOCKS, HTTP",
       "extensions": "extension, plugin, add-on, script, install",
       "developer": "debug, logs, logging, developer tools",
-      "help": "help, support, feedback, documentation, docs, community, guide, tutorial",
+      "help": "help, support, feedback, documentation, docs, community, guide, tutorial, checklist",
       "about": "version, license, licenses, source code, build",
       "language": "locale, interface language, translation",
       "translationTarget": "translate, translation, target language",

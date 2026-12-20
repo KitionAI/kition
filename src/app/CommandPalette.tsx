@@ -7,8 +7,15 @@ import { useAppShortcuts, useSettingsPaletteItems, type SettingsTarget } from '@
 import { foldSearchText } from '@/features/settings/search/settingsIndex'
 import { shortcutLabel } from '@/lib/shortcutLabel'
 import { fixedAppShortcuts } from '@/services/appShortcuts'
+import { recordChecklistItem } from '@/services/desktopState'
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+
+/** Runs a palette item; running any checks off the Getting Started item (kept on this computer only). */
+function runItem(item: { run: () => void }) {
+  void recordChecklistItem('commandPalette')
+  item.run()
+}
 
 export function CommandPalette({
   onClose,
@@ -140,7 +147,7 @@ export function CommandPalette({
       }
       if (event.key === 'Enter') {
         event.preventDefault()
-        items[cursor]?.run()
+        if (items[cursor]) runItem(items[cursor])
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -202,7 +209,7 @@ export function CommandPalette({
                       (index === cursor ? ' bg-muted' : '')
                     }
                     onMouseEnter={() => setCursor(index)}
-                    onClick={() => item.run()}
+                    onClick={() => runItem(item)}
                   >
                     <span>
                       <strong className="block text-sm">{item.title}</strong>

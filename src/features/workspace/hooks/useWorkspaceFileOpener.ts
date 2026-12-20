@@ -4,6 +4,8 @@ import { flushSync } from 'react-dom'
 import { noteWorkspaceFiles, pruneDocumentStoreOnOpen } from '@/lib/documentIndex'
 import { inferWorkspaceItemFormat } from '@/features/workspace/lib/workspace'
 import { writeLastActiveDocumentPath } from '@/features/workspace/lib/workspacePersistence'
+import { recordOpenedDocument } from '@/services/desktopState'
+import { kitForWorkspaceFormat } from '@/services/workspaceFormats'
 import {
   listWorkspaceDocuments,
   subscribeWorkspaceDocumentExternalChanges,
@@ -57,6 +59,9 @@ export function useWorkspaceFileOpener({
       setActiveResourcePath(path)
     })
     onOpenFileViewerTab(path, format)
+    // The person opened a file: the checklist's first item, and its kind (the kit that opens it)
+    // for "a second kind of document" (kept on this computer only).
+    void recordOpenedDocument(kitForWorkspaceFormat(format, { views: true })?.name ?? null)
     return Promise.resolve()
   }
 

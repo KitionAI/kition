@@ -345,6 +345,7 @@ pub fn run() {
             commands::submit_feedback,
             commands::save_pdf_file,
             menu::set_save_as_enabled,
+            menu::set_help_menu,
             commands::local_display_name,
             commands::print_pdf,
             printing::list_printers,
