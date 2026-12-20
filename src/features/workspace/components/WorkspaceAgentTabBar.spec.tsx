@@ -5,6 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AgentSession } from '@/api/agent'
 import { WorkspaceAgentTabBar } from './WorkspaceAgentTabBar'
 
+// The history's command list keeps the selected row in view; jsdom has no layout.
+Element.prototype.scrollIntoView = vi.fn()
+
 let container: HTMLDivElement
 let portal: HTMLDivElement
 let root: Root | null = null
@@ -137,7 +140,78 @@ describe('WorkspaceAgentTabBar', () => {
     })
 
     expect(portal.querySelector('[role="tab"]')).toBeNull()
-    expect(portal.querySelector('.workspace-agent-sidebar-history-item')?.textContent)
+    // The history is Tessera's popover, drawn at the end of the page.
+    expect(document.querySelector('.workspace-agent-sidebar-history-item')?.textContent)
       .toContain('Retained chat')
+  })
+
+  it('names a tab by its title, and an untitled chat in the interface language', () => {
+    const titled: AgentSession = { id: 11, user_id: 1, title: 'New chat', created_at: 1, updated_at: 1 }
+    const untitled: AgentSession = { id: 12, user_id: 1, title: 'New chat', created_at: 1, updated_at: 1 }
+    act(() => {
+      root = createRoot(container)
+      root.render(createElement(WorkspaceAgentTabBar, {
+        portal,
+        open: true,
+        activeSessionId: 11,
+        sessions: [titled, untitled],
+        openSessions: [titled, untitled],
+        historyOpen: false,
+        onToggleOpen: vi.fn(),
+        onCreateSession: vi.fn(),
+        onCloseSession: vi.fn(),
+        onSelectSession: vi.fn(),
+        onToggleHistory: vi.fn(),
+        chats: {
+          titleOf: (session: AgentSession) => (session.id === 11 ? 'Summarize the budget' : ''),
+          isPinned: () => false,
+          contentOf: () => '',
+        },
+      }))
+    })
+
+    const tabs = Array.from(portal.querySelectorAll('[role="tab"]')).map((tab) => tab.textContent)
+    expect(tabs).toEqual(['Summarize the budget', 'New chat'])
+    expect(portal.textContent).not.toMatch(/Chat #/)
+  })
+
+  it('offers only the tab menu items that can run', () => {
+    const sessions: AgentSession[] = [
+      { id: 21, user_id: 1, title: 'One', created_at: 1, updated_at: 1 },
+      { id: 22, user_id: 1, title: 'Two', created_at: 1, updated_at: 1 },
+    ]
+    act(() => {
+      root = createRoot(container)
+      root.render(createElement(WorkspaceAgentTabBar, {
+        portal,
+        open: true,
+        activeSessionId: 21,
+        sessions,
+        openSessions: sessions,
+        historyOpen: false,
+        onToggleOpen: vi.fn(),
+        onCreateSession: vi.fn(),
+        onCloseSession: vi.fn(),
+        onCloseOtherSessions: vi.fn(),
+        onCloseAllSessions: vi.fn(),
+        onCloseLeftSessions: vi.fn(),
+        onCloseRightSessions: vi.fn(),
+        onCopySessionRef: vi.fn(),
+        onSelectSession: vi.fn(),
+        onToggleHistory: vi.fn(),
+      }))
+    })
+
+    const tab = portal.querySelector('.workspace-agent-tab')!
+    act(() => {
+      tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))
+    })
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)
+    expect(items.some((label) => /Close unmodified|Close read-only/.test(label ?? ''))).toBe(false)
+    expect(items).toHaveLength(6)
+    expect(items[0]).toMatch(/^Close/)
+    expect(items.slice(1)).toEqual([
+      'Close other tabs', 'Close all tabs', 'Close tabs to the left', 'Close tabs to the right', 'Copy path/reference',
+    ])
   })
 })

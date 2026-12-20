@@ -1,38 +1,17 @@
-import type { ApiTimestamp } from '@/types'
-import { toEpochMs } from '@/lib/timestamps'
-import { BotIcon as Bot, ChevronsRightIcon as ChevronsRight, RotateCcwClockIcon as History, PlusIcon as Plus, SearchIcon as Search, SparklesIcon as Sparkles, XIcon as X } from '@kition/tessera/icons/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronsRightIcon as ChevronsRight, RotateCcwClockIcon as History, PlusIcon as Plus, SparklesIcon as Sparkles, XIcon as X } from '@kition/tessera/icons/react'
+import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import type { AgentSession } from '@/api/agent'
+import { WorkspaceAgentHistory, type AgentChatHistoryModel } from '@/features/workspace/components/WorkspaceAgentHistory'
 import { WorkspaceTabContextMenu, type WorkspaceTabContextMenuItem } from '@/features/workspace/components/WorkspaceTabContextMenu'
-import { formatWorkspaceTime } from '@/features/workspace/lib/workspace'
 import { cn } from '@/lib/cn'
 
-type SessionHistoryGroupKey = 'today' | 'week' | 'older'
-
-const sessionHistoryGroupOrder: SessionHistoryGroupKey[] = ['today', 'week', 'older']
-const sessionHistoryGroupLabelKeys: Record<SessionHistoryGroupKey, string> = {
-  today: 'agentTabs.history.today',
-  week: 'agentTabs.history.week',
-  older: 'agentTabs.history.older',
-}
-
-function getSessionHistoryGroup(value: ApiTimestamp): SessionHistoryGroupKey {
-  const now = new Date()
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const weekStart = new Date(today)
-  weekStart.setDate(weekStart.getDate() - 7)
-
-  const date = new Date(toEpochMs(value))
-  const targetDay = new Date(date.getFullYear(), date.getMonth(), date.getDate())
-  if (targetDay.getTime() >= today.getTime()) {
-    return 'today'
-  }
-  if (targetDay.getTime() >= weekStart.getTime()) {
-    return 'week'
-  }
-  return 'older'
+/** The history of chats that keeps nothing of its own: the runtime's titles, no pins, no search of messages. */
+const plainChats: AgentChatHistoryModel = {
+  titleOf: (session) => session.title,
+  isPinned: () => false,
+  contentOf: () => '',
 }
 
 export function WorkspaceAgentTabBar({
@@ -53,6 +32,7 @@ export function WorkspaceAgentTabBar({
   onCopySessionRef,
   onSelectSession,
   onToggleHistory,
+  chats = plainChats,
 }: {
   portal: HTMLElement | null
   open: boolean
@@ -72,43 +52,13 @@ export function WorkspaceAgentTabBar({
   onCopySessionRef?: (session: AgentSession) => void
   onSelectSession: (session: AgentSession) => void
   onToggleHistory: () => void
+  /** Titles, pins, the search of messages, Rename and Delete of the chats (`useAgentChatIndex`). */
+  chats?: AgentChatHistoryModel
 }) {
-  const [historyQuery, setHistoryQuery] = useState('')
   const { t } = useTranslation('workspace')
   const [contextMenu, setContextMenu] = useState<{ sessionId: number; x: number; y: number } | null>(null)
-  const popoverRef = useRef<HTMLDivElement | null>(null)
-  const historyButtonRef = useRef<HTMLButtonElement | null>(null)
   const tabsCleanupRef = useRef<(() => void) | null>(null)
-  const deferredHistoryQuery = useMemo(() => historyQuery.trim().toLowerCase(), [historyQuery])
-
-  const filteredSessions = useMemo(() => {
-    if (!deferredHistoryQuery) {
-      return sessions
-    }
-    return sessions.filter((session) =>
-      (session.title || t('agentTabs.chat')).toLowerCase().includes(deferredHistoryQuery),
-    )
-  }, [deferredHistoryQuery, sessions])
-
-  const groupedSessions = useMemo(() => {
-    const groups = new Map<SessionHistoryGroupKey, AgentSession[]>()
-    for (const session of filteredSessions) {
-      const key = getSessionHistoryGroup(session.updated_at)
-      const existing = groups.get(key)
-      if (existing) {
-        existing.push(session)
-      } else {
-        groups.set(key, [session])
-      }
-    }
-    return sessionHistoryGroupOrder
-      .map((key) => ({
-        key,
-        label: t(sessionHistoryGroupLabelKeys[key]),
-        items: groups.get(key) || [],
-      }))
-      .filter((group) => group.items.length > 0)
-  }, [filteredSessions])
+  const tabTitle = (session: AgentSession) => chats.titleOf(session) || t('agentTabs.newChatTitle')
 
   const tabsRef = (node: HTMLDivElement | null) => {
     tabsCleanupRef.current?.()
@@ -131,37 +81,6 @@ export function WorkspaceAgentTabBar({
     node.addEventListener('wheel', handleWheel, { passive: false })
     tabsCleanupRef.current = () => node.removeEventListener('wheel', handleWheel)
   }
-
-  useEffect(() => {
-    if (!historyOpen) {
-      setHistoryQuery('')
-      return
-    }
-
-    function handlePointerDown(event: PointerEvent) {
-      const target = event.target as Node | null
-      if (
-        target &&
-        (popoverRef.current?.contains(target) || historyButtonRef.current?.contains(target))
-      ) {
-        return
-      }
-      onToggleHistory()
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        onToggleHistory()
-      }
-    }
-
-    window.addEventListener('pointerdown', handlePointerDown, true)
-    window.addEventListener('keydown', handleKeyDown)
-    return () => {
-      window.removeEventListener('pointerdown', handlePointerDown, true)
-      window.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [historyOpen, onToggleHistory])
 
   if (!portal) {
     return null
@@ -201,11 +120,6 @@ export function WorkspaceAgentTabBar({
         onSelect: () => onCloseAllSessions?.(),
       },
       {
-        key: 'close-unmodified',
-        label: t('tabs.closeUnmodified'),
-        disabled: true,
-      },
-      {
         key: 'close-left',
         label: t('tabs.closeLeft'),
         disabled: !hasLeft || !onCloseLeftSessions,
@@ -216,11 +130,6 @@ export function WorkspaceAgentTabBar({
         label: t('tabs.closeRight'),
         disabled: !hasRight || !onCloseRightSessions,
         onSelect: () => onCloseRightSessions?.(session),
-      },
-      {
-        key: 'close-readonly',
-        label: t('tabs.closeReadOnly'),
-        disabled: true,
       },
       { key: 'sep', label: '', separator: true },
       {
@@ -267,10 +176,10 @@ export function WorkspaceAgentTabBar({
                 role="tab"
                 aria-selected={activeSessionId === session.id}
                 className="workspace-agent-tab-label"
-                title={session.title || t('agentTabs.newChatTitle')}
+                title={tabTitle(session)}
                 onClick={() => onSelectSession(session)}
               >
-                {session.title || t('agentTabs.newChatTitle')}
+                {tabTitle(session)}
               </button>
               <button
                 type="button"
@@ -300,16 +209,26 @@ export function WorkspaceAgentTabBar({
         >
           <Plus className="size-4" />
         </button>
-        <button
-          type="button"
-          ref={historyButtonRef}
-          className={cn('workspace-agent-sidebar-icon', historyOpen && 'is-active')}
-          onClick={onToggleHistory}
-          title={t('agentTabs.viewHistory')}
-          aria-label={t('agentTabs.viewHistory')}
-        >
-          <History className="size-4" />
-        </button>
+        <WorkspaceAgentHistory
+          open={historyOpen}
+          onOpenChange={(next) => { if (next !== historyOpen) onToggleHistory() }}
+          sessions={sessions}
+          activeSessionId={activeSessionId}
+          chats={chats}
+          onSelectSession={onSelectSession}
+          anchor={(
+            <button
+              type="button"
+              className={cn('workspace-agent-sidebar-icon', historyOpen && 'is-active')}
+              onClick={onToggleHistory}
+              title={t('agentTabs.viewHistory')}
+              aria-label={t('agentTabs.viewHistory')}
+              aria-expanded={historyOpen}
+            >
+              <History className="size-4" />
+            </button>
+          )}
+        />
         <button
           type="button"
           className="workspace-agent-sidebar-icon"
@@ -322,61 +241,6 @@ export function WorkspaceAgentTabBar({
         </button>
       </div>
 
-      {historyOpen ? (
-        <div
-          ref={popoverRef}
-          className="workspace-agent-sidebar-history-popover"
-          role="dialog"
-          aria-label={t('agentTabs.agentHistory')}
-        >
-          <div className="workspace-agent-sidebar-history-search">
-            <Search className="size-4" />
-            <input
-              type="search"
-              value={historyQuery}
-              onChange={(event) => setHistoryQuery(event.target.value)}
-              placeholder={t('agentTabs.searchChats')}
-              autoFocus
-            />
-          </div>
-
-          <div className="workspace-agent-sidebar-history-list">
-            {groupedSessions.length ? (
-              groupedSessions.map((group) => (
-                <div key={group.key} className="workspace-agent-sidebar-history-group">
-                  <div className="workspace-agent-sidebar-history-label">{group.label}</div>
-                  <div className="workspace-agent-sidebar-history-group-items">
-                    {group.items.map((session) => (
-                      <button
-                        key={session.id}
-                        type="button"
-                        className={cn(
-                          'workspace-agent-sidebar-history-item',
-                          activeSessionId === session.id && 'is-active',
-                        )}
-                        onClick={() => onSelectSession(session)}
-                      >
-                        <strong>{session.title || t('agentTabs.chat')}</strong>
-                        <small>{formatWorkspaceTime(session.updated_at)}</small>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))
-            ) : sessions.length ? (
-              <div className="workspace-agent-sidebar-empty">
-                <Bot className="size-5" />
-                <span>{t('agentTabs.noMatchingChats')}</span>
-              </div>
-            ) : (
-              <div className="workspace-agent-sidebar-empty">
-                <Bot className="size-5" />
-                <span>{t('agentTabs.noChatsYet')}</span>
-              </div>
-            )}
-          </div>
-        </div>
-      ) : null}
       {contextMenu ? (
         <WorkspaceTabContextMenu
           position={{ x: contextMenu.x, y: contextMenu.y }}

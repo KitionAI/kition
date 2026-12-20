@@ -1,0 +1,23 @@
+format: 1
+id: kition.agent.chat-history/new-messages
+feature: kition.agent.chat-history
+intent: >-
+  A long chat the person has scrolled up in stays where it is when new content arrives: a "New messages" divider
+  marks the first turn they have not seen and a "Jump to latest" button, held at the bottom of the transcript, takes
+  them to the latest content and goes away there. At the bottom the chat follows new content as before and shows
+  neither.
+layer: gate
+dimension: function
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentChatPanel.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-20"

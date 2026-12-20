@@ -29,6 +29,7 @@ import {
   applyStatus,
   emptyAgentSessionView,
   markInterrupted,
+  SESSION_EVENTS_PAGE,
   type AgentSessionView,
   type AgentTurnView,
 } from '@/features/agent/lib/agentSessionView'
@@ -147,13 +148,6 @@ type UseWorkspaceAgentOptions = {
     | undefined
     | Promise<WorkspaceAgentTurnContext | null | undefined>
 }
-
-/**
- * One page of `GET /session-events` at most; a shorter page is the end of the
- * log. The contract states it as the page's `maxItems` (generated types carry
- * no value) and the runtime as `EVENT_PAGE_LIMIT` in `kition-agent`'s `log.rs`.
- */
-const SESSION_EVENTS_PAGE = 500
 
 /** Kition Agent, listed before the runtime reports the installed agents. */
 const KITION_AGENT: AgentStatus = { id: 'kition', name: 'Kition Agent', kind: 'builtin', installed: true }
@@ -769,6 +763,7 @@ export function useWorkspaceAgent({
     }
   }, [agents, commitSessionView, defaultAgent, onError, onFeedback, storeAgentDocumentContext])
 
+  /** Deletes a chat in the runtime and forgets what this computer kept of it; false when the runtime refused. */
   const deleteAgentChat = useCallback(async (sessionId: number) => {
     agentAbortControllers.current[sessionId]?.abort()
     delete agentAbortControllers.current[sessionId]
@@ -778,7 +773,7 @@ export function useWorkspaceAgent({
       await deleteAgentSession(sessionId)
     } catch (requestError: any) {
       onError(requestError?.message || i18next.t('errors.deleteSession', { ns: 'agent' }))
-      return
+      return false
     }
 
     agentSessionsRevisionRef.current += 1
@@ -811,6 +806,7 @@ export function useWorkspaceAgent({
     writeAgentDocumentContextsForSession(rootPath, sessionId, undefined)
     agentSendInFlightSessions.current.delete(sessionId)
     markSessionBusy(sessionId, false)
+    return true
   }, [clearResyncTimers, dropSessionView, markSessionBusy, onError, rootPath, setQueueHeld, storeChatHistory])
 
   const markAgentModifiedDocuments = useCallback((paths: string[], sessionId: number) => {

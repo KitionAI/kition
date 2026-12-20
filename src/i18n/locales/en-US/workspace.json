@@ -124,11 +124,11 @@
   },
   "agentTabs": {
     "history": {
+      "pinned": "Pinned",
       "today": "Today",
       "week": "Previous 7 days",
       "older": "Older"
     },
-    "chat": "Chat",
     "newChatTitle": "New chat",
     "openChat": "Open AI Chat",
     "collapseChat": "Collapse AI Chat",
@@ -140,7 +140,12 @@
     "searchChats": "Search chats...",
     "noMatchingChats": "No matching chats.",
     "noChatsYet": "No chats yet. Start a new one.",
-    "reference": "Chat #{{id}}"
+    "reference": "Chat #{{id}}",
+    "pinChat": "Pin",
+    "unpinChat": "Unpin",
+    "renameChat": "Rename",
+    "deleteChat": "Delete",
+    "renameLabel": "Chat name"
   },
   "agentSidebar": {
     "empty": "Start a new chat, or open an existing one from history."

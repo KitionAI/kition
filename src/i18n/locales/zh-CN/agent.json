@@ -749,5 +749,12 @@
   "markdown": {
     "code": "代码",
     "copyCode": "复制代码"
+  },
+  "chatHistory": {
+    "untitled": "新对话",
+    "deleted": "已删除“{{title}}”",
+    "undo": "撤销",
+    "newMessages": "新消息",
+    "jumpToLatest": "跳到最新"
   }
 }

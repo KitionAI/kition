@@ -112,8 +112,11 @@ export function AgentConversation({
   onRegenerate,
   onEditMessage,
   onBranch,
+  newMessagesFromTurn = null,
 }: {
   view: AgentSessionView
+  /** The first turn that came in while the person was scrolled up: a "New messages" divider goes before it. */
+  newMessagesFromTurn?: number | null
   /** The chat's replaced turns and the conversation it was branched from. */
   history?: AgentChatHistory
   /** Regenerate: sends turn `turn`'s message again in place of that turn and those after it. */
@@ -148,7 +151,7 @@ export function AgentConversation({
 }) {
   // Renders again on a change of language. The language is the one the window shows: i18next's
   // resolvedLanguage stays en-US for a session that started in another language.
-  useTranslation('agent')
+  const { t } = useTranslation('agent')
   const locale = resolveAgentTimelineLocale(getCurrentLocale())
   const shellApprovalRequest = approvalRequestOf(view)
   const agentQuestion = pendingAgentQuestionOf(view)
@@ -188,6 +191,11 @@ export function AgentConversation({
         )
         return (
           <Fragment key={`turn-${turn.turn}`}>
+            {newMessagesFromTurn === turn.turn ? (
+              <div className="agent-chat-new-divider" role="separator" data-testid="agent-chat-new-messages">
+                <span>{t('chatHistory.newMessages')}</span>
+              </div>
+            ) : null}
             {fromUser && editingTurn === turn.turn && onEditMessage ? (
               <AgentMessageEditor
                 initial={turn.userText}

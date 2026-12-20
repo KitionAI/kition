@@ -124,11 +124,11 @@
   },
   "agentTabs": {
     "history": {
+      "pinned": "已固定",
       "today": "今天",
       "week": "过去 7 天",
       "older": "更早"
     },
-    "chat": "对话",
     "newChatTitle": "新对话",
     "openChat": "打开 AI 对话",
     "collapseChat": "收起 AI 对话",
@@ -140,7 +140,12 @@
     "searchChats": "搜索对话…",
     "noMatchingChats": "没有匹配的对话。",
     "noChatsYet": "还没有对话，开始一个新的吧。",
-    "reference": "对话 #{{id}}"
+    "reference": "对话 #{{id}}",
+    "pinChat": "固定",
+    "unpinChat": "取消固定",
+    "renameChat": "重命名",
+    "deleteChat": "删除",
+    "renameLabel": "对话名称"
   },
   "agentSidebar": {
     "empty": "开始新对话，或从历史中打开已有对话。"

@@ -1,0 +1,159 @@
+/**
+ * What AI Chat keeps about each chat on this computer, for its history: the chat's title (taken from its first message,
+ * or the one the person gave it) and whether it is pinned. The runtime names a chat only after its first reply and has
+ * no rename, so both live here, by workspace, in this browser profile's storage. Also the pure parts of the history's
+ * search: a chat's searchable text and the part of a title or a message that matches.
+ */
+import type { AgentSession } from '@/api/agent'
+import type { AgentSessionView } from './agentSessionView'
+
+const storageKey = 'kition.agent.chat-index.v1'
+
+/** The title the runtime gives a chat it has not named yet (`kition-agent`, `create_session`). */
+const RUNTIME_UNTITLED = 'New chat'
+/** The longest title taken from a first message; a longer message is cut at a word, with an ellipsis. */
+const TITLE_LIMIT = 48
+/** How much of a message shows on each side of a match. */
+const SNIPPET_CONTEXT = 32
+
+export type AgentChatIndexEntry = { title?: string; pinned?: boolean }
+
+type Stored = Record<string, Record<string, AgentChatIndexEntry>>
+
+function readStored(): Stored {
+  if (typeof window === 'undefined') return {}
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(storageKey) || '{}')
+    return parsed && typeof parsed === 'object' ? parsed as Stored : {}
+  } catch {
+    return {}
+  }
+}
+
+function validEntry(value: unknown): AgentChatIndexEntry | null {
+  if (!value || typeof value !== 'object') return null
+  const { title, pinned } = value as AgentChatIndexEntry
+  const entry: AgentChatIndexEntry = {}
+  if (typeof title === 'string' && title.trim()) entry.title = title.trim()
+  if (pinned === true) entry.pinned = true
+  return entry.title || entry.pinned ? entry : null
+}
+
+/** The titles and pins of a workspace's chats, by session id. */
+export function readAgentChatIndexForWorkspace(rootPath: string): Record<number, AgentChatIndexEntry> {
+  const workspaceKey = String(rootPath || '').trim()
+  if (!workspaceKey) return {}
+  const entries: Record<number, AgentChatIndexEntry> = {}
+  for (const [sessionId, value] of Object.entries(readStored()[workspaceKey] || {})) {
+    const id = Number(sessionId)
+    const entry = validEntry(value)
+    if (Number.isFinite(id) && id > 0 && entry) entries[id] = entry
+  }
+  return entries
+}
+
+/** Keeps one chat's title and pin; an empty entry (or `undefined`, for a deleted chat) is forgotten. */
+export function writeAgentChatIndexEntry(rootPath: string, sessionId: number, entry: AgentChatIndexEntry | undefined) {
+  const workspaceKey = String(rootPath || '').trim()
+  if (typeof window === 'undefined' || !workspaceKey || !Number.isFinite(sessionId) || sessionId <= 0) return
+  const stored = readStored()
+  const entries = { ...(stored[workspaceKey] || {}) }
+  const valid = entry ? validEntry(entry) : null
+  if (valid) entries[String(sessionId)] = valid
+  else delete entries[String(sessionId)]
+  if (Object.keys(entries).length) stored[workspaceKey] = entries
+  else delete stored[workspaceKey]
+  try {
+    window.localStorage.setItem(storageKey, JSON.stringify(stored))
+  } catch {
+    // Without storage a title lasts until the app closes.
+  }
+}
+
+/**
+ * A chat's title from its first message, without asking a model: the message's first line, with a referenced
+ * document as its file name and Markdown marks left out, cut at a word near 48 characters.
+ */
+export function agentChatTitleFromMessage(message: string): string {
+  const line = message
+    .replace(/@\{([^}\n]+)\}/g, (_, path: string) => path.trim().split('/').pop() || '')
+    .split('\n')
+    .map((each) => each
+      .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '')
+      .replace(/[`*_~]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim())
+    .find(Boolean) || ''
+  const characters = Array.from(line)
+  if (characters.length <= TITLE_LIMIT) return line
+  // One character more, so a word that ends at the limit is kept whole.
+  const cut = characters.slice(0, TITLE_LIMIT + 1).join('')
+  const space = cut.lastIndexOf(' ')
+  const kept = space >= TITLE_LIMIT * 0.6 ? cut.slice(0, space) : characters.slice(0, TITLE_LIMIT).join('')
+  return `${kept.trimEnd()}…`
+}
+
+/** A chat's title: the one kept here, else the runtime's once it has named the chat; empty for an untitled chat. */
+export function agentChatTitle(session: Pick<AgentSession, 'title'>, entry: AgentChatIndexEntry | undefined): string {
+  const own = entry?.title?.trim()
+  if (own) return own
+  const runtime = (session.title || '').trim()
+  return runtime === RUNTIME_UNTITLED ? '' : runtime
+}
+
+/** The first message the person sent in a chat, as the chat shows it. */
+export function agentChatFirstMessage(view: AgentSessionView | undefined): string {
+  return view?.turns.find((turn) => turn.source === 'user' && turn.userText.trim())?.userText ?? ''
+}
+
+/** What a chat's search reads: the person's messages and the agent's replies, oldest first. */
+export function agentChatText(view: AgentSessionView): string {
+  return view.turns
+    .flatMap((turn) => [turn.source === 'user' ? turn.userText : '', turn.reply || turn.partialReply || ''])
+    .map((text) => text.trim())
+    .filter(Boolean)
+    .join('\n')
+}
+
+/** A text with its matching part apart, to draw the match highlighted. */
+export type AgentChatHighlight = { before: string; match: string; after: string }
+
+/** How a chat matches a search: in its title, or in a message (with the words around the match). */
+export type AgentChatMatch = { title: AgentChatHighlight | null; snippet: AgentChatHighlight | null }
+
+function findIn(text: string, query: string): [number, number] | null {
+  const lower = text.toLowerCase()
+  const index = lower.indexOf(query)
+  if (index < 0) return null
+  // A letter whose lower case has another length (rare) would shift the range: highlight from the match on.
+  return lower.length === text.length ? [index, index + query.length] : [0, text.length]
+}
+
+/** Whether a chat matches `query`, ignoring case, in its title or else in its messages; null when it does not. */
+export function matchAgentChat(title: string, content: string, query: string): AgentChatMatch | null {
+  const needle = query.trim().replace(/\s+/g, ' ').toLowerCase()
+  if (!needle) return { title: null, snippet: null }
+  const inTitle = findIn(title, needle)
+  if (inTitle) {
+    return { title: { before: title.slice(0, inTitle[0]), match: title.slice(...inTitle), after: title.slice(inTitle[1]) }, snippet: null }
+  }
+  const flat = content.replace(/\s+/g, ' ')
+  const inContent = findIn(flat, needle)
+  if (!inContent) return null
+  const [start, end] = inContent
+  // About 32 characters on each side, cut between words where there is a space to cut at.
+  let from = Math.max(0, start - SNIPPET_CONTEXT)
+  let to = Math.min(flat.length, end + SNIPPET_CONTEXT)
+  const firstSpace = flat.slice(from, start).indexOf(' ')
+  if (from > 0 && firstSpace >= 0) from += firstSpace + 1
+  const lastSpace = flat.slice(end, to).lastIndexOf(' ')
+  if (to < flat.length && lastSpace > 0) to = end + lastSpace
+  return {
+    title: null,
+    snippet: {
+      before: `${from > 0 ? '…' : ''}${flat.slice(from, start).trimStart()}`,
+      match: flat.slice(start, end),
+      after: `${flat.slice(end, to).trimEnd()}${to < flat.length ? '…' : ''}`,
+    },
+  }
+}

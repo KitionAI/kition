@@ -1201,6 +1201,25 @@ features:
     cases:
       - kition.agent.empty-state/kit-starters
     since: "2026-12-18"
+  - id: kition.agent.chat-history
+    title: AI Chat's history searches the chats' titles and messages with the match highlighted, lists pinned chats first with each chat's agent, title, document and time, and renames, pins and deletes a chat (Undo for 5 s); a chat takes its title from its first message, the tab menu offers only items that run, and a long chat scrolled up shows "New messages" and Jump to latest
+    dimension: [ai, function]
+    priority: P1
+    status: has
+    paths:
+      - src/features/agent/lib/agentChatIndex.ts
+      - src/features/agent/hooks/useAgentChatIndex.ts
+      - src/features/agent/components/AgentChatPanel.tsx
+      - src/features/agent/components/AgentConversation.tsx
+      - src/features/workspace/components/WorkspaceAgentHistory.tsx
+      - src/features/workspace/components/WorkspaceAgentTabBar.tsx
+      - src/features/workspace/components/WorkspaceAgentChrome.tsx
+      - src/features/workspace/components/WorkspaceScreen.tsx
+    gap: "The runtime has no rename, so a chat's title from its first message, a rename and a pin are kept on this computer, per workspace; another computer shows the runtime's title."
+    cases:
+      - kition.agent.chat-history/search-rename-delete
+      - kition.agent.chat-history/new-messages
+    since: "2026-12-20"
   - id: kition.onboarding.checklist
     title: The Getting Started checklist checks off six milestones when the person does each one, shows on the workspace home (hideable), in Settings › Help & feedback and in the Help menu, and each item takes the person where it is done
     dimension: [function, data-safety]

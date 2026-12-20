@@ -1,0 +1,29 @@
+format: 1
+id: kition.agent.chat-history/search-rename-delete
+feature: kition.agent.chat-history
+intent: >-
+  AI Chat's history (Tessera's popover and command list, a dialog named "Agent history") finds a chat by its title or
+  by the words of its messages, ignoring case, with the match highlighted and, for a match in a message, the words
+  around it; chats whose log is not read yet are read once a search starts. Pinned chats come first, then by day, and
+  each row shows the agent, the title, the document the chat was about and the time. Rename edits the title in the
+  row (Enter keeps it, Esc ends the rename and leaves the history open); Delete hides the chat at once and deletes it
+  in the runtime only after 5 s, unless Undo in its notice brings it back, or at once when the workspace closes; a chat
+  the runtime could not delete comes back. A new chat takes its title from its first message as soon as it is sent,
+  trimmed here with no model call (first line, a document by its file name, no Markdown marks, cut at a word near 48
+  characters), and an untitled chat shows "New chat" in the interface language, never "Chat #id". The chat tab menu
+  offers only items that can run (no Close unmodified, no Close read-only).
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentChatIndex.spec.ts, src/features/agent/hooks/useAgentChatIndex.spec.ts, src/features/workspace/components/WorkspaceAgentHistory.spec.tsx, src/features/workspace/components/WorkspaceAgentTabBar.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-20"

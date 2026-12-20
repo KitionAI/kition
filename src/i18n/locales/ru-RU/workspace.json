@@ -128,11 +128,11 @@
   },
   "agentTabs": {
     "history": {
+      "pinned": "Закреплённые",
       "today": "Сегодня",
       "week": "Предыдущие 7 дней",
       "older": "Ранее"
     },
-    "chat": "Чат",
     "newChatTitle": "Новый чат",
     "openChat": "Открыть чат с ИИ",
     "collapseChat": "Свернуть чат с ИИ",
@@ -144,7 +144,12 @@
     "searchChats": "Поиск чатов...",
     "noMatchingChats": "Нет подходящих чатов.",
     "noChatsYet": "Пока нет чатов. Начните новый.",
-    "reference": "Чат № {{id}}"
+    "reference": "Чат № {{id}}",
+    "pinChat": "Закрепить",
+    "unpinChat": "Открепить",
+    "renameChat": "Переименовать",
+    "deleteChat": "Удалить",
+    "renameLabel": "Название чата"
   },
   "agentSidebar": {
     "empty": "Начните новый чат или откройте существующий из истории."

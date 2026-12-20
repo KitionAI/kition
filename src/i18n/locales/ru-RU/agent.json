@@ -803,5 +803,12 @@
   "markdown": {
     "code": "Код",
     "copyCode": "Копировать код"
+  },
+  "chatHistory": {
+    "untitled": "Новый чат",
+    "deleted": "Чат «{{title}}» удалён",
+    "undo": "Отменить",
+    "newMessages": "Новые сообщения",
+    "jumpToLatest": "К последним"
   }
 }

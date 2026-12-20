@@ -1,5 +1,5 @@
 import type { AgentSessionView } from '../lib/agentSessionView'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
@@ -28,6 +28,7 @@ import { agentEmptyDocument } from '@/features/agent/lib/agentEmptyDocument'
 import type { AgentModelOption } from '@/features/agent/lib/agentConfig'
 import { cn } from '@/lib/cn'
 import { Button } from '@kition/tessera/ui'
+import { ArrowDownIcon as ArrowDown } from '@kition/tessera/icons/react'
 
 type AgentChatPanelProps = {
   session: AgentSession
@@ -197,19 +198,30 @@ export function AgentChatPanel({
   const messagesContainerRef = useRef<HTMLDivElement | null>(null)
   const followLatestRef = useRef(true)
   const previousPendingUserTextRef = useRef('')
+  // Scrolled up: how tall the conversation was and how many turns it had when the person left the latest content.
+  const leftLatestRef = useRef({ height: 0, turns: 0 })
+  // Content came in below while scrolled up: Jump to latest shows, and a divider marks the first turn not seen.
+  const [unseenBelow, setUnseenBelow] = useState(false)
+  const [newMessagesFromTurn, setNewMessagesFromTurn] = useState<number | null>(null)
 
   useEffect(() => {
     // A new message of the user's always scrolls back to the latest content.
     if (pendingUserText && pendingUserText !== previousPendingUserTextRef.current) {
       followLatestRef.current = true
+      setNewMessagesFromTurn(null)
     }
     previousPendingUserTextRef.current = pendingUserText
 
-    if (!followLatestRef.current) {
-      return
-    }
     const container = messagesContainerRef.current
     if (!container) {
+      return
+    }
+    if (!followLatestRef.current) {
+      if (container.scrollHeight > leftLatestRef.current.height) {
+        setUnseenBelow(true)
+        const firstNew = view.turns[leftLatestRef.current.turns]
+        if (firstNew) setNewMessagesFromTurn((current) => current ?? firstNew.turn)
+      }
       return
     }
     container.scrollTop = container.scrollHeight
@@ -221,7 +233,22 @@ export function AgentChatPanel({
       return
     }
     const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight
-    followLatestRef.current = distanceFromBottom <= 48
+    const following = distanceFromBottom <= 48
+    if (!following && followLatestRef.current) {
+      leftLatestRef.current = { height: container.scrollHeight, turns: view.turns.length }
+    }
+    followLatestRef.current = following
+    if (following) setUnseenBelow(false)
+  }
+
+  function jumpToLatest() {
+    const container = messagesContainerRef.current
+    if (!container) {
+      return
+    }
+    followLatestRef.current = true
+    setUnseenBelow(false)
+    container.scrollTop = container.scrollHeight
   }
 
   const { t } = useTranslation('agent')
@@ -384,8 +411,17 @@ export function AgentChatPanel({
             onRegenerate={onRegenerate}
             onEditMessage={onEditMessage}
             onBranch={onBranch}
+            newMessagesFromTurn={newMessagesFromTurn}
           />
         )}
+        {unseenBelow && !isEmptyChat ? (
+          <div className="agent-chat-jump">
+            <Button size="sm" variant="secondary" onClick={jumpToLatest} data-testid="agent-chat-jump-latest">
+              <ArrowDown className="size-3.5" aria-hidden="true" />
+              {t('chatHistory.jumpToLatest')}
+            </Button>
+          </div>
+        ) : null}
       </div>
       {progressCard ?? null}
       <div className="agent-chat-composer" ref={composerRef}>
