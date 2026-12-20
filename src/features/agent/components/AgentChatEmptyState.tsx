@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Empty } from '@kition/tessera/ui'
 import {
   BookOpenIcon, FilePlusCornerIcon, GroupIcon, ListChecksIcon, ListTreeIcon, ScanSearchIcon, ScrollTextIcon,
   SearchIcon, SparklesIcon, SpellCheckIcon, StarIcon, type IconComponent,
@@ -76,8 +77,8 @@ type AgentChatEmptyStateProps = {
 
 /**
  * AI Chat before the first message, at the bottom of the transcript just above the composer: the
- * agent's badge, "Work on <document> with <agent>", what it can do, and three starters. A starter
- * fills the composer; it never sends.
+ * agent's badge, "Work on <document> with <agent>", what it can do, and three starters, drawn by
+ * Tessera's `Empty`. A starter fills the composer; it never sends.
  */
 export function AgentChatEmptyState({
   agentId, title, description, starters, onPick, blocker, missingLocalAgents = [], onInstallAgent,
@@ -85,33 +86,33 @@ export function AgentChatEmptyState({
   const { t } = useTranslation('agent')
   return (
     <section className="agent-chat-empty" aria-label={title} data-testid="agent-empty-state">
-      <header className="agent-chat-empty__header">
-        <AgentMonogram id={agentId} size="large" />
-        <div className="agent-chat-empty__copy">
-          <h2 className="agent-chat-empty__title">{title}</h2>
-          <p className="agent-chat-empty__description">{description}</p>
-        </div>
-      </header>
-      {blocker ?? (
-        <div className="agent-chat-suggestion-grid" role="list" aria-label={t('emptyState.startersLabel')}>
-          {starters.map((starter) => (
-            <div role="listitem" key={starter.key}>
-              <button
-                type="button"
-                className="agent-chat-suggestion-card"
-                data-testid="agent-empty-starter"
-                onClick={() => onPick(starter)}
-              >
-                <span className="agent-chat-suggestion-card__icon" aria-hidden="true"><StarterIcon starter={starter} /></span>
-                <span className="agent-chat-suggestion-card__text">
-                  <span className="agent-chat-suggestion-card__label">{starter.label}</span>
-                  <span className="agent-chat-suggestion-card__change">{starter.change}</span>
-                </span>
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      <Empty
+        className="agent-chat-empty__body"
+        image={<AgentMonogram id={agentId} size="large" />}
+        title={<h2 className="agent-chat-empty__title">{title}</h2>}
+        description={<p className="agent-chat-empty__description">{description}</p>}
+      >
+        {blocker ?? (
+          <div className="agent-chat-suggestion-grid" role="list" aria-label={t('emptyState.startersLabel')}>
+            {starters.map((starter) => (
+              <div role="listitem" key={starter.key}>
+                <button
+                  type="button"
+                  className="agent-chat-suggestion-card"
+                  data-testid="agent-empty-starter"
+                  onClick={() => onPick(starter)}
+                >
+                  <span className="agent-chat-suggestion-card__icon" aria-hidden="true"><StarterIcon starter={starter} /></span>
+                  <span className="agent-chat-suggestion-card__text">
+                    <span className="agent-chat-suggestion-card__label">{starter.label}</span>
+                    <span className="agent-chat-suggestion-card__change">{starter.change}</span>
+                  </span>
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </Empty>
       {missingLocalAgents.length && onInstallAgent ? (
         <LocalAgentsLine agents={missingLocalAgents} onInstall={onInstallAgent} />
       ) : null}

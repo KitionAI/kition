@@ -138,16 +138,14 @@ export function WorkspaceAgentTabBar({
   if (!open) {
     if (!showOpenButton) return null
     return createPortal(
-      <button
-        type="button"
-        className="workspace-agent-sidebar-icon ml-auto"
+      <IconButton
+        icon={Sparkles}
+        size="sm"
+        className="ml-auto"
         onClick={onToggleOpen}
-        title={t('agentTabs.openChat')}
-        aria-label={t('agentTabs.openChat')}
+        label={t('agentTabs.openChat')}
         data-testid="workspace-agent-open"
-      >
-        <Sparkles className="size-4" />
-      </button>,
+      />,
       portal,
     )
   }
@@ -194,15 +192,7 @@ export function WorkspaceAgentTabBar({
         )}
       </div>
       <div className="workspace-agent-topbar-actions">
-        <button
-          type="button"
-          className="workspace-agent-sidebar-icon"
-          onClick={onCreateSession}
-          title={t('agentTabs.newChat')}
-          aria-label={t('agentTabs.newChat')}
-        >
-          <Plus className="size-4" />
-        </button>
+        <IconButton icon={Plus} size="sm" onClick={onCreateSession} label={t('agentTabs.newChat')} />
         <WorkspaceAgentHistory
           open={historyOpen}
           onOpenChange={(next) => { if (next !== historyOpen) onToggleHistory() }}
@@ -218,19 +208,17 @@ export function WorkspaceAgentTabBar({
               pressed={historyOpen}
               onClick={onToggleHistory}
               aria-expanded={historyOpen}
+              aria-haspopup="dialog"
             />
           )}
         />
-        <button
-          type="button"
-          className="workspace-agent-sidebar-icon"
+        <IconButton
+          icon={ChevronsRight}
+          size="sm"
           onClick={onToggleOpen}
-          title={t('agentTabs.collapseChat')}
-          aria-label={t('agentTabs.collapseChat')}
+          label={t('agentTabs.collapseChat')}
           data-testid="workspace-agent-collapse"
-        >
-          <ChevronsRight className="size-4" />
-        </button>
+        />
       </div>
 
       {contextMenu ? (

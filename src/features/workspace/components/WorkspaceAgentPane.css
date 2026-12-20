@@ -69,14 +69,6 @@
   @apply opacity-100;
 }
 
-.workspace-agent-sidebar-icon {
-  @apply inline-grid size-8 place-items-center rounded-md text-muted-foreground transition-[background-color,color,transform] duration-fast ease-standard hover:bg-muted hover:text-foreground active:scale-95;
-}
-
-.workspace-agent-sidebar-icon.is-active {
-  @apply bg-muted text-foreground;
-}
-
 /* AI Chat's history: Tessera's popover and command list, rows with the agent, title, document and time. */
 .workspace-agent-history-popover {
   @apply p-0;

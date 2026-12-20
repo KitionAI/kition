@@ -279,7 +279,7 @@ describe('the footer', () => {
       const overflow = footer.querySelector<HTMLButtonElement>('[data-testid="agent-composer-overflow"]')!
       expect(overflow.getAttribute('aria-label')).toBe('More options')
       expect(Array.from(footer.children).map((child) => child.className.split(' ')[0])).toEqual([
-        'agent-context-add', 'agent-ai-model-picker', 'agent-composer-tool', 'agent-ai-send',
+        'kui-menu-button', 'agent-ai-model-picker', 'agent-composer-tool', 'agent-ai-send',
       ])
       await act(async () => overflow.click())
       const menu = document.querySelector('[data-testid="agent-composer-overflow-menu"]')!

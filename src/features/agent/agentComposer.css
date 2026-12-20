@@ -67,10 +67,6 @@
   @apply mb-1 flex items-center justify-between gap-2 text-foreground;
 }
 
-.agent-composer-help__close {
-  @apply inline-flex size-6 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring;
-}
-
 .agent-composer-help__keys {
   @apply grid gap-1;
 }
