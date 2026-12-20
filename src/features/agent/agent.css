@@ -1,0 +1,788 @@
+/*
+ * AI Chat's panel: the transcript, the empty state, each turn's line and failure, the messages and
+ * their actions. With agentContent.css and agentComposer.css, imported in that order by the
+ * feature's entry (public.ts). Tokens only (docs/product-ui-style.md).
+ */
+
+.agent-chat-panel {
+  @apply flex h-full min-h-0 flex-col bg-background;
+}
+
+.agent-chat-header {
+  @apply flex h-16 shrink-0 items-center justify-between border-b px-5;
+  border-bottom-color: var(--document-border, hsl(var(--border)));
+}
+
+.agent-chat-header h2 {
+  @apply truncate text-base font-semibold;
+}
+
+.agent-chat-header p {
+  @apply mt-1 text-xs text-muted-foreground;
+}
+
+.agent-chat-header-actions {
+  @apply flex min-w-0 items-center gap-2;
+}
+
+/* One reading width for the turns and the composer. */
+.agent-chat-panel {
+  --agent-reading-width: 48rem;
+}
+
+.agent-chat-messages {
+  @apply min-h-0 flex-1 overflow-y-auto overflow-x-hidden;
+  padding: var(--density-panel-padding);
+  /* Its scrolling inside the locked shell: src/app/styles.css. */
+}
+
+.agent-chat-messages > :not([hidden]) ~ :not([hidden]) {
+  margin-top: var(--density-panel-gap);
+}
+
+/* The empty state sits at the bottom of the transcript, just above the composer. */
+.agent-chat-messages.is-empty {
+  @apply flex flex-col;
+}
+
+/* Scrolled up while content comes in: Tessera's divider before the first content not seen (a turn, or the next
+   paragraph of a reply), and Jump to latest held at the bottom of the transcript. */
+.agent-chat-new-divider {
+  @apply mx-auto w-full;
+  max-width: var(--agent-reading-width, 48rem);
+}
+
+.agent-chat-new-divider > .kui-divider {
+  @apply my-0 text-xs font-medium text-accent-foreground;
+}
+
+.agent-message .agent-chat-new-divider {
+  @apply my-2;
+}
+
+.agent-chat-messages > .agent-chat-jump:not([hidden]) {
+  @apply pointer-events-none sticky z-10 flex h-0 justify-center;
+  bottom: 0.5rem;
+  margin-top: 0;
+}
+
+.agent-chat-jump > * {
+  @apply pointer-events-auto -translate-y-full shadow-[var(--shadow-soft)];
+}
+
+.agent-chat-empty {
+  @apply mx-auto flex w-full flex-col gap-3 pt-6 text-sm;
+  margin-top: auto;
+  max-width: var(--agent-reading-width, 48rem);
+}
+
+.agent-chat-empty__header {
+  @apply flex items-start gap-3;
+}
+
+.agent-monogram.is-large {
+  @apply size-8 rounded-lg text-xs;
+}
+
+.agent-chat-empty__copy {
+  @apply flex min-w-0 flex-col gap-0.5;
+}
+
+.agent-chat-empty__title {
+  @apply text-[15px] font-semibold leading-6 text-foreground;
+  overflow-wrap: anywhere;
+}
+
+.agent-chat-empty__description {
+  @apply text-[13px] leading-5 text-muted-foreground;
+}
+
+.agent-chat-empty-cta {
+  @apply flex;
+}
+
+.agent-chat-suggestion-grid {
+  @apply grid gap-2;
+}
+
+.agent-chat-suggestion-card {
+  @apply flex w-full items-start gap-3 rounded-xl border bg-background px-3 py-2.5 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+  border-color: var(--document-border, hsl(var(--border)));
+}
+
+.agent-chat-suggestion-card__icon {
+  @apply grid size-5 shrink-0 place-items-center text-muted-foreground;
+  margin-top: 0.125rem;
+}
+
+.agent-chat-suggestion-card__text {
+  @apply flex min-w-0 flex-1 flex-col gap-0.5;
+  overflow-wrap: anywhere;
+}
+
+.agent-chat-suggestion-card__label {
+  @apply text-sm font-medium leading-5 text-foreground;
+}
+
+.agent-chat-suggestion-card__change {
+  @apply text-xs leading-4 text-muted-foreground;
+}
+
+/* "Choose how to use AI": the first time AI Chat opens with no AI set up, in the starters' place. */
+.agent-ai-choice {
+  @apply flex flex-col gap-3;
+}
+
+.agent-ai-choice__intro {
+  @apply flex flex-col gap-0.5;
+}
+
+.agent-ai-choice__title {
+  @apply text-sm font-semibold leading-5 text-foreground;
+}
+
+.agent-ai-choice__description {
+  @apply text-xs leading-5 text-muted-foreground;
+  overflow-wrap: anywhere;
+}
+
+.agent-ai-choice__options {
+  @apply m-0 grid list-none gap-2 p-0;
+}
+
+.agent-ai-choice__option {
+  @apply flex items-start gap-3 rounded-xl border bg-background px-3 py-2.5;
+  border-color: var(--document-border, hsl(var(--border)));
+}
+
+.agent-ai-choice__icon {
+  @apply grid size-8 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground;
+}
+
+.agent-ai-choice__icon.is-primary {
+  @apply bg-accent text-accent-foreground;
+}
+
+.agent-ai-choice__icon svg {
+  @apply size-4;
+}
+
+.agent-ai-choice__copy {
+  @apply flex min-w-0 flex-1 flex-col items-start gap-0.5;
+  overflow-wrap: anywhere;
+}
+
+.agent-ai-choice__name {
+  @apply text-sm font-medium leading-5 text-foreground;
+}
+
+.agent-ai-choice__note {
+  @apply text-xs leading-4 text-muted-foreground;
+}
+
+.agent-ai-choice__action {
+  @apply mt-2;
+}
+
+.agent-ai-choice__agents {
+  @apply m-0 mt-2 flex w-full list-none flex-col gap-1 p-0;
+}
+
+.agent-ai-choice__agent {
+  @apply flex min-h-8 w-full items-center gap-2;
+}
+
+.agent-ai-choice__agent-name {
+  @apply min-w-0 flex-1 truncate text-[13px] text-foreground;
+}
+
+.agent-ai-choice__status {
+  @apply shrink-0 text-xs text-muted-foreground;
+}
+
+.agent-ai-choice__status.is-installed {
+  @apply text-success-foreground;
+}
+
+.agent-ai-choice__error {
+  @apply rounded-lg border px-3 py-2 text-xs leading-5 text-destructive;
+  background: hsl(var(--destructive-background));
+  border-color: hsl(var(--destructive-border));
+}
+
+.agent-ai-choice__footer {
+  @apply flex flex-wrap items-center justify-between gap-x-3 gap-y-1;
+}
+
+.agent-ai-choice__later {
+  @apply min-w-0 flex-1 text-xs leading-5 text-muted-foreground;
+}
+
+.agent-ai-choice__link {
+  @apply rounded-sm text-foreground underline underline-offset-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+}
+
+.agent-chat-empty__local {
+  @apply text-xs leading-5 text-muted-foreground;
+}
+
+.agent-chat-empty__local-link {
+  @apply rounded-sm text-foreground underline underline-offset-2 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+}
+
+.agent-message {
+  @apply mx-auto;
+  max-width: var(--agent-reading-width, 48rem);
+}
+
+.agent-message.is-user {
+  @apply flex flex-col items-end;
+}
+
+.agent-message-content {
+  @apply max-w-full min-w-0 break-words text-foreground;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* User bubble: the secondary surface with a hairline; the accent stays for actions. */
+.agent-message.is-user .agent-message-content {
+  @apply max-w-[85%] rounded-xl border px-3.5 py-2 text-foreground;
+  background: hsl(var(--secondary));
+  border-color: hsl(var(--border));
+}
+
+.agent-message.is-streaming .agent-message-content {
+  @apply text-foreground;
+}
+
+.agent-message.is-streaming .agent-message-content::after {
+  content: '';
+  @apply ml-1 inline-block h-4 w-0.5 translate-y-0.5 rounded-full bg-foreground/60 align-baseline;
+  animation: agent-caret-blink 1s steps(2, start) infinite;
+}
+
+@keyframes agent-caret-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.agent-inline-activity {
+  @apply mx-auto space-y-1.5 text-sm;
+  width: 100%;
+  max-width: var(--agent-reading-width, 48rem);
+  min-width: 0;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.plan-card {
+  @apply rounded-xl border bg-card px-3 py-2.5;
+  border-color: var(--document-border, hsl(var(--border)));
+}
+
+.plan-card-header {
+  @apply flex items-baseline justify-between gap-3;
+}
+
+.plan-card-title {
+  @apply text-[12px] font-semibold uppercase tracking-[0.08em] text-muted-foreground;
+}
+
+.plan-card-summary {
+  @apply text-[11px] leading-5 text-muted-foreground;
+}
+
+.plan-card-explanation {
+  @apply mt-1 text-xs leading-5 text-muted-foreground;
+}
+
+.plan-card-steps {
+  @apply mt-2 flex list-none flex-col gap-1 p-0;
+}
+
+.plan-card-step {
+  @apply flex items-start gap-2 text-[13px] leading-5 text-foreground;
+}
+
+.plan-card-step.is-completed {
+  @apply text-subtle-foreground line-through;
+}
+
+.plan-card-step.is-in-progress {
+  @apply font-medium text-foreground;
+}
+
+.plan-card-step.is-pending {
+  @apply text-muted-foreground;
+}
+
+.plan-card-step-text {
+  @apply min-w-0 flex-1;
+}
+
+/*
+ * A turn's activity: one summary line (13px) that opens to one line per step (12-13px).
+ * Three tones: the object a step acted on in --foreground, verbs and finished lines in
+ * --muted-foreground, failures in --destructive. Every icon sits in one 14px slot.
+ */
+.agent-run-log {
+  @apply min-w-0 space-y-0.5;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.agent-turn-summary.kui-disclosure {
+  border: 0;
+}
+
+.agent-turn-summary-trigger.kui-disclosure-trigger,
+.agent-turn-summary-trigger.is-static {
+  @apply flex w-full min-w-0 items-start justify-start gap-1 rounded-md px-1 py-1 text-left font-normal text-muted-foreground;
+  font-size: 13px;
+}
+
+.agent-turn-summary-trigger.kui-disclosure-trigger {
+  @apply transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30;
+}
+
+/* The chevron follows the sentence ("· 18s ›"). */
+.agent-turn-summary-trigger > .kui-disclosure-chevron {
+  order: 2;
+  flex: none;
+  margin-top: 3px;
+}
+
+.agent-turn-summary-trigger > span {
+  @apply min-w-0;
+}
+
+.agent-turn-summary-text {
+  @apply flex min-w-0 items-start gap-1.5;
+}
+
+.agent-turn-summary-text > .agent-turn-icon {
+  margin-top: 3px;
+}
+
+/* The sentence wraps in a narrow panel rather than losing its end. */
+.agent-turn-sentence {
+  @apply min-w-0 break-words;
+}
+
+.agent-turn-icon {
+  @apply grid shrink-0 place-items-center text-muted-foreground;
+  width: 14px;
+  height: 14px;
+}
+
+.agent-run-log.is-running .agent-turn-summary-trigger {
+  @apply text-foreground;
+}
+
+.agent-turn-meta {
+  @apply whitespace-nowrap tabular-nums text-muted-foreground;
+}
+
+.agent-turn-failed {
+  @apply whitespace-nowrap text-destructive;
+}
+
+.agent-run-log.is-failed .agent-turn-summary-text > .agent-turn-icon,
+.agent-run-log-item.is-failed .agent-turn-icon,
+.agent-turn-outcome.is-failed .agent-turn-icon {
+  @apply text-destructive;
+}
+
+.agent-turn-pulse {
+  @apply block size-1.5 rounded-full bg-foreground/70;
+  animation: agent-turn-pulse 1.6s ease-in-out infinite;
+}
+
+/* Ends at full strength, so a reduced-motion run (one iteration) leaves it plainly visible. */
+@keyframes agent-turn-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.45;
+  }
+}
+
+.agent-turn-summary .kui-disclosure-body {
+  @apply p-0;
+}
+
+.agent-run-steps {
+  @apply m-0 flex list-none flex-col p-0;
+}
+
+.agent-run-log-item {
+  @apply min-w-0 rounded-md;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 26px;
+}
+
+.agent-run-log-item.is-expanded {
+  @apply bg-muted/60;
+  content-visibility: visible;
+}
+
+.agent-run-log-row {
+  @apply flex w-full min-w-0 items-center gap-1.5 rounded-md py-1 pr-1 text-left transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30;
+  padding-left: 22px;
+  font-size: 12.5px;
+}
+
+.agent-run-log-verb {
+  @apply shrink-0 text-muted-foreground;
+}
+
+.agent-run-log-object {
+  @apply min-w-0 truncate text-foreground;
+  flex: 0 1 auto;
+  max-width: 60%;
+}
+
+.agent-run-log-meta {
+  @apply min-w-0 flex-1 truncate text-muted-foreground;
+}
+
+.agent-run-log-meta::before {
+  content: '· ';
+}
+
+/* A failure reads in full: its line wraps instead of cutting the message. */
+.agent-run-log-item.is-failed .agent-run-log-row {
+  @apply flex-wrap;
+}
+
+.agent-run-log-item.is-failed .agent-run-log-meta {
+  @apply basis-full whitespace-normal break-words text-destructive;
+  padding-left: 20px;
+}
+
+.agent-run-log-item.is-failed .agent-run-log-meta::before {
+  content: none;
+}
+
+.agent-run-log-detail {
+  @apply mb-1 mr-1 space-y-2 rounded-md border bg-background px-3 py-2;
+  margin-left: 42px;
+  border-color: var(--document-border, hsl(var(--border)));
+  font-size: 12px;
+}
+
+.agent-step-section h4 {
+  @apply mb-0.5 text-xs font-medium text-muted-foreground;
+}
+
+.agent-step-args {
+  @apply m-0 grid gap-0.5;
+}
+
+.agent-step-args > div {
+  @apply flex min-w-0 gap-2;
+}
+
+.agent-step-args dt {
+  @apply shrink-0 text-muted-foreground;
+}
+
+.agent-step-args dd {
+  @apply m-0 min-w-0 break-words text-foreground;
+}
+
+.agent-step-text {
+  @apply m-0 whitespace-pre-wrap break-words text-foreground;
+  overflow-wrap: anywhere;
+}
+
+.agent-step-more {
+  @apply mt-0.5 h-auto px-0;
+}
+
+.agent-step-raw.kui-disclosure {
+  border: 0;
+}
+
+.agent-step-raw .kui-disclosure-trigger {
+  @apply py-0.5 text-xs font-normal text-muted-foreground;
+}
+
+.agent-step-raw .kui-disclosure-body {
+  @apply p-0;
+}
+
+.agent-step-raw pre {
+  @apply m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted px-2.5 py-2 font-mono text-[11px] leading-5 text-foreground;
+}
+
+.agent-turn-outcome {
+  @apply flex min-w-0 items-start gap-1.5 px-1 py-0.5 text-muted-foreground;
+}
+
+.agent-turn-outcome .agent-turn-icon {
+  margin-top: 3px;
+}
+
+.agent-turn-outcome strong {
+  @apply font-medium text-foreground;
+}
+
+.agent-turn-outcome.is-failed strong {
+  @apply text-destructive;
+}
+
+.agent-turn-outcome-detail {
+  @apply block break-words text-muted-foreground;
+}
+
+.agent-turn-outcome-action {
+  @apply -my-0.5 ml-auto shrink-0;
+}
+
+/* A retry the running turn waits for, on its line: muted, its seconds in tabular figures. */
+.agent-turn-retry {
+  @apply whitespace-nowrap tabular-nums text-muted-foreground;
+}
+
+/*
+ * The error card inside a failed turn: a 12px card with a hairline, the cause in the destructive tone (an
+ * interrupted turn in the warning tone), what took effect and what did not, the actions, and how long it ran.
+ */
+.agent-turn-error {
+  @apply mt-1 flex min-w-0 flex-col gap-1.5 rounded-xl border px-3 py-2.5;
+  border-color: hsl(var(--destructive-border));
+  background: hsl(var(--destructive-background) / 0.55);
+}
+
+.agent-turn-error.is-interrupted {
+  border-color: hsl(var(--warning-border));
+  background: hsl(var(--warning-background) / 0.55);
+}
+
+.agent-turn-error-head {
+  @apply flex min-w-0 items-start gap-1.5;
+}
+
+.agent-turn-error-head .agent-turn-icon {
+  @apply text-destructive;
+  margin-top: 3px;
+}
+
+.agent-turn-error.is-interrupted .agent-turn-error-head .agent-turn-icon {
+  color: hsl(var(--warning-foreground));
+}
+
+.agent-turn-error-title {
+  @apply m-0 break-words font-medium text-foreground;
+}
+
+.agent-turn-error-text,
+.agent-turn-error-detail {
+  @apply m-0 break-words text-secondary-foreground;
+}
+
+.agent-turn-error-detail {
+  font-size: 12px;
+}
+
+.agent-turn-error-effects {
+  @apply m-0 flex list-none flex-col gap-0.5 p-0 text-secondary-foreground;
+  padding-left: 20px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.agent-turn-error-actions {
+  @apply flex flex-wrap items-center gap-1;
+  padding-left: 14px;
+}
+
+.agent-turn-error-footer {
+  @apply m-0 tabular-nums text-muted-foreground;
+  padding-left: 20px;
+  font-size: 12px;
+}
+
+/* Above the composer: the credits banner (Tessera Alert) and the one quiet low-balance hint. */
+.agent-credits-banner-actions {
+  @apply flex flex-wrap items-center gap-1;
+}
+
+.agent-credits-hint {
+  @apply flex min-w-0 items-center gap-1 rounded-lg border bg-surface-soft px-3 py-1.5 text-muted-foreground;
+  font-size: 12px;
+}
+
+.agent-mode__balance {
+  @apply ml-1 tabular-nums text-muted-foreground;
+  font-weight: 400;
+}
+
+.agent-tool-image-strip {
+  @apply mt-3 grid grid-cols-3 gap-2 sm:grid-cols-6;
+}
+
+.agent-tool-image-thumb {
+  @apply relative block aspect-[4/3] overflow-hidden rounded-md border bg-muted;
+  border-color: var(--document-border, hsl(var(--border)));
+}
+
+.agent-tool-image-thumb img {
+  @apply size-full object-cover;
+}
+
+.agent-tool-image-thumb span {
+  @apply absolute inset-x-0 bottom-0 truncate bg-background/85 px-1.5 py-1 text-[10px] font-medium text-muted-foreground;
+}
+
+.agent-message-content h1 {
+  @apply mb-3 text-2xl font-semibold leading-tight;
+}
+
+.agent-message-content h2 {
+  @apply mb-2 mt-5 text-lg font-semibold leading-tight;
+}
+
+.agent-message-content ul,
+.agent-message-content ol {
+  @apply my-3 pl-5;
+}
+
+.agent-message-content ul {
+  @apply list-disc;
+}
+
+.agent-message-content ol {
+  @apply list-decimal;
+}
+
+.agent-message-content table {
+  @apply my-3 block w-full max-w-full overflow-x-auto border-collapse text-xs;
+}
+
+.agent-message-content th,
+.agent-message-content td {
+  @apply border px-2.5 py-1.5 text-left align-top leading-5;
+  border-color: var(--document-border, hsl(var(--border)));
+  overflow-wrap: anywhere;
+}
+
+.agent-message-content th {
+  @apply bg-muted/50 font-medium text-foreground;
+}
+
+.agent-message-content pre {
+  @apply my-3 max-w-full overflow-x-auto rounded-md bg-muted p-3 text-xs leading-5;
+}
+
+.agent-message-content code {
+  @apply rounded bg-muted px-1 py-0.5 font-mono text-[12px];
+}
+
+.agent-message-content pre code {
+  @apply bg-transparent p-0;
+}
+
+.agent-message-content a {
+  @apply text-primary underline underline-offset-2;
+  overflow-wrap: anywhere;
+}
+
+.agent-message-content img {
+  @apply my-3 max-w-full rounded-md;
+}
+
+.agent-message-content p:has(> img:only-child) {
+  @apply text-center;
+}
+
+.agent-message-content p:has(> img:only-child) > img {
+  @apply mx-auto block;
+}
+
+/* A message's actions: always on the latest turn, on hover or keyboard focus on older ones. */
+.agent-message-actions {
+  @apply mt-0.5 flex items-center gap-0.5 text-muted-foreground opacity-0 transition-opacity;
+}
+
+.agent-message.is-latest .agent-message-actions,
+.agent-message:hover .agent-message-actions,
+.agent-message:focus-within .agent-message-actions {
+  @apply opacity-100;
+}
+
+/* No hover-only control in a narrow window or on a touch screen. */
+@media (max-width: 1023px), (hover: none) {
+  .agent-message-actions {
+    @apply opacity-100;
+  }
+}
+
+.agent-message-actions .kui-icon-button[data-copied='true'] {
+  color: hsl(var(--success-foreground));
+}
+
+.agent-message-editor {
+  @apply flex w-full max-w-[85%] flex-col gap-1.5;
+}
+
+.agent-message-editor-input {
+  @apply min-h-[4.5rem] w-full text-sm;
+}
+
+.agent-message-editor-note {
+  @apply text-xs text-muted-foreground;
+}
+
+.agent-message-editor-buttons {
+  @apply flex justify-end gap-1.5;
+}
+
+/* Turns a later message replaced, and the conversation a branched chat carries: folded where they were. */
+.agent-replaced,
+.agent-branch-origin {
+  @apply mx-auto rounded-xl border bg-card;
+  max-width: var(--agent-reading-width, 48rem);
+  border-color: var(--document-border, hsl(var(--border)));
+}
+
+.agent-replaced-head {
+  @apply flex cursor-pointer list-none items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40;
+}
+
+.agent-replaced-head::-webkit-details-marker {
+  display: none;
+}
+
+.agent-replaced-head::marker {
+  content: '';
+}
+
+.agent-replaced-chevron {
+  @apply transition-transform;
+}
+
+.agent-replaced[open] .agent-replaced-chevron,
+.agent-branch-origin[open] .agent-replaced-chevron {
+  transform: rotate(90deg);
+}
+
+.agent-replaced-body {
+  @apply flex flex-col gap-3 border-t px-3 py-3 opacity-80;
+  border-top-color: var(--document-border, hsl(var(--border)));
+}
+
+.agent-replaced-body > .agent-message {
+  @apply w-full min-w-0;
+}
+
+.agent-branch-origin-note {
+  @apply px-3 pb-2 text-xs text-muted-foreground;
+}

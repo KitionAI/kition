@@ -1,4 +1,8 @@
 import { lazy } from 'react'
+// AI Chat's styles, in this order: the panel, what a reply holds, the composer.
+import './agent.css'
+import './agentContent.css'
+import './agentComposer.css'
 
 /**
  * Public entry of the agent feature for other features. Import from here,

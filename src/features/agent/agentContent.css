@@ -1,0 +1,257 @@
+/* What a reply holds: fenced code blocks, wide tables, and the changes card under a turn. */
+
+/* A fenced code block: its language and Copy above the code. */
+.agent-code-block {
+  @apply my-3 max-w-full overflow-hidden rounded-lg border;
+  background: hsl(var(--code-bg));
+  border-color: hsl(var(--code-border));
+}
+
+.agent-code-block-head {
+  @apply flex items-center justify-between gap-2 border-b py-0.5 pl-3 pr-1 text-xs text-muted-foreground;
+  border-bottom-color: hsl(var(--code-border));
+}
+
+.agent-code-block-language {
+  @apply min-w-0 truncate font-mono;
+}
+
+.agent-message-content .agent-code-block pre {
+  @apply my-0 rounded-none bg-transparent;
+  color: hsl(var(--code-text));
+}
+
+.agent-code-block .hljs-keyword,
+.agent-code-block .hljs-selector-tag,
+.agent-code-block .hljs-doctag,
+.agent-code-block .hljs-type,
+.agent-code-block .hljs-name {
+  color: hsl(var(--code-keyword));
+}
+
+.agent-code-block .hljs-string,
+.agent-code-block .hljs-regexp,
+.agent-code-block .hljs-addition,
+.agent-code-block .hljs-template-tag {
+  color: hsl(var(--code-string));
+}
+
+.agent-code-block .hljs-comment,
+.agent-code-block .hljs-quote,
+.agent-code-block .hljs-meta {
+  color: hsl(var(--code-comment));
+}
+
+.agent-code-block .hljs-comment {
+  font-style: italic;
+}
+
+.agent-code-block .hljs-number,
+.agent-code-block .hljs-literal,
+.agent-code-block .hljs-symbol,
+.agent-code-block .hljs-bullet {
+  color: hsl(var(--code-number));
+}
+
+.agent-code-block .hljs-title,
+.agent-code-block .hljs-section,
+.agent-code-block .hljs-built_in {
+  color: hsl(var(--code-function));
+}
+
+.agent-code-block .hljs-attr,
+.agent-code-block .hljs-attribute,
+.agent-code-block .hljs-property,
+.agent-code-block .hljs-variable,
+.agent-code-block .hljs-selector-class,
+.agent-code-block .hljs-selector-id {
+  color: hsl(var(--code-attr));
+}
+
+.agent-code-block .hljs-deletion {
+  color: hsl(var(--destructive));
+}
+
+/* A wide table scrolls on its own; a long cell still wraps. */
+.agent-table-scroll {
+  @apply my-3 max-w-full overflow-x-auto;
+}
+
+.agent-message-content .agent-table-scroll table {
+  @apply my-0 table;
+  min-width: 100%;
+  max-width: none;
+  width: max-content;
+}
+
+.agent-message-content .agent-table-scroll :is(th, td) {
+  max-width: 24rem;
+  overflow-wrap: normal;
+}
+
+.agent-artifacts {
+  @apply mx-auto max-w-3xl space-y-2;
+}
+
+.agent-artifacts.is-inline {
+  @apply mx-0 max-w-none space-y-1.5;
+}
+
+.agent-artifact {
+  @apply flex w-full items-center gap-2 rounded-md border bg-card px-3 py-2 text-left text-sm text-muted-foreground transition-colors hover:border-ring/40 hover:text-foreground;
+}
+
+.agent-artifact.is-modified {
+  @apply text-foreground;
+  border-color: hsl(var(--success-border));
+  background: hsl(var(--success-background) / 0.5);
+}
+
+/* The changes card under a turn: one row per document it changed, with Locate, Compare and Undo. */
+.agent-turn-changes {
+  @apply rounded-xl border bg-card;
+  border-color: var(--document-border, hsl(var(--border)));
+}
+
+.agent-turn-changes-list {
+  @apply flex flex-col;
+}
+
+.agent-turn-change {
+  @apply flex min-w-0 flex-col gap-0.5 px-3 py-2;
+}
+
+.agent-turn-change + .agent-turn-change {
+  @apply border-t;
+  border-top-color: var(--document-border, hsl(var(--border)));
+}
+
+.agent-turn-change-head {
+  @apply flex min-w-0 items-center gap-2;
+  font-size: 13px;
+}
+
+.agent-turn-change-icon {
+  @apply shrink-0;
+}
+
+.agent-turn-change-name {
+  @apply min-w-0 truncate font-medium text-foreground;
+}
+
+.agent-turn-change-scope {
+  @apply ml-auto shrink-0 text-muted-foreground;
+  font-size: 12px;
+}
+
+.agent-turn-change-summary {
+  @apply min-w-0 break-words text-secondary-foreground;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.agent-turn-change-note {
+  @apply text-muted-foreground;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.agent-turn-change-actions {
+  @apply -ml-1.5 mt-0.5 flex flex-wrap items-center gap-1;
+}
+
+.agent-artifact span {
+  @apply min-w-0 truncate;
+}
+
+.agent-chat-composer {
+  @apply sticky z-10 flex shrink-0 flex-col gap-2 bg-background/95 px-4 pt-2 backdrop-blur;
+  bottom: 0.75rem;
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+}
+
+.agent-chat-composer > *,
+.agent-chat-composer > .agent-ai-composer.is-compact {
+  @apply mx-auto w-full;
+  max-width: var(--agent-reading-width, 48rem);
+}
+
+.agent-ai-composer {
+  @apply relative w-full max-w-4xl rounded-xl border bg-card p-3 text-left;
+  border-color: hsl(var(--border));
+  box-shadow: var(--shadow-soft);
+}
+
+.agent-ai-composer.is-compact {
+  @apply max-w-none p-2.5 shadow-none;
+  border-color: var(--document-border, hsl(var(--border)));
+}
+
+.agent-changed-files {
+  @apply pointer-events-auto relative z-[1] overflow-hidden rounded-xl border bg-card;
+  border-color: var(--document-border, hsl(var(--border)));
+}
+
+.agent-changed-files-head {
+  @apply flex cursor-pointer list-none items-center gap-1.5 border-b px-3 py-2 text-xs font-medium text-muted-foreground outline-none transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/35;
+  border-bottom-color: var(--document-border, hsl(var(--border)));
+}
+
+.agent-changed-files-head::-webkit-details-marker {
+  display: none;
+}
+
+.agent-changed-files-head::marker {
+  content: '';
+}
+
+.agent-changed-files:not([open]) .agent-changed-files-head {
+  border-bottom-color: transparent;
+}
+
+.agent-changed-files-chevron {
+  @apply transition-transform;
+}
+
+.agent-changed-files[open] .agent-changed-files-chevron {
+  transform: rotate(90deg);
+}
+
+.agent-changed-files-list {
+  @apply flex flex-col;
+}
+
+.agent-changed-file {
+  @apply pointer-events-auto relative flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left text-sm text-foreground outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/35;
+}
+
+.agent-changed-file-name {
+  @apply min-w-0 flex-1 truncate;
+}
+
+.agent-changed-file-action {
+  @apply inline-flex h-6 shrink-0 items-center rounded-lg border border-primary/20 bg-primary/5 px-2 text-xs font-medium text-primary transition-colors;
+}
+
+.agent-changed-file:hover .agent-changed-file-action {
+  @apply border-primary/30 bg-primary/10;
+}
+
+.agent-ai-composer > textarea.agent-ai-draft {
+  @apply block min-h-24 w-full resize-none rounded-none border-0 bg-transparent px-2 pb-3 pt-2 text-sm leading-6 shadow-none outline-none focus-visible:ring-0;
+  max-height: 240px;
+  scrollbar-width: thin;
+}
+
+.agent-ai-composer.is-compact > textarea.agent-ai-draft {
+  min-height: 72px;
+}
+
+.agent-ai-composer.has-context > textarea.agent-ai-draft {
+  min-height: 72px;
+  padding-top: 4px;
+}
+
+.agent-ai-composer.is-compact.has-context > textarea.agent-ai-draft {
+  min-height: 48px;
+}
