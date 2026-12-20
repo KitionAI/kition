@@ -493,5 +493,11 @@
         "description": "Ouvrez un autre type de fichier, par exemple un tableau après une note."
       }
     }
+  },
+  "starPrompt": {
+    "title": "Kition vous plaît ?",
+    "body": "Kition est open source. S’il vous a aidé aujourd’hui, une étoile sur GitHub aide d’autres personnes à le découvrir.",
+    "star": "Mettre une étoile sur GitHub",
+    "later": "Plus tard"
   }
 }

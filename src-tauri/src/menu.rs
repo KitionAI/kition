@@ -31,6 +31,9 @@ const COMMUNITY: [(&str, &str, &str); 4] = [
 const GETTING_STARTED: (&str, &str) = ("help.gettingStarted", "Getting Started");
 const REOPEN_ONBOARDING: (&str, &str) = ("help.reopenOnboarding", "Reopen Onboarding…");
 const COMMUNITY_ADDRESSES: &str = include_str!("../../src/features/community/community-links.json");
+/// The renderer action sent after "Star Kition on GitHub" opened the page: the renderer's star
+/// prompt (`src/features/starPrompt/`) takes it as an answer and never asks again.
+const STARRED_ON_GITHUB: (&str, &str) = ("community:github", "community.github");
 
 /// The address `community-links.json` gives for `key`.
 fn community_address(key: &str) -> Option<String> {
@@ -193,6 +196,15 @@ pub fn take_menu_action() -> Option<String> {
         .map(str::to_owned)
 }
 
+/// The renderer action that follows a Help row once its page opened in the browser, if any.
+pub fn renderer_follow_up(event: &MenuEvent) -> Option<&'static str> {
+    follow_up_for(event.id().as_ref())
+}
+
+fn follow_up_for(id: &str) -> Option<&'static str> {
+    (id == STARRED_ON_GITHUB.0).then_some(STARRED_ON_GITHUB.1)
+}
+
 pub fn emit_renderer_action<R: Runtime>(app: &AppHandle<R>, action: &str) {
     let _ = app.emit(MENU_EVENT, serde_json::json!({ "action": action }));
 }
@@ -294,6 +306,24 @@ mod tests {
             Some(MenuAction::Window("center".into()))
         );
         assert_eq!(action_for("community:other"), None);
+    }
+
+    #[test]
+    fn star_on_github_also_answers_the_star_prompt() {
+        assert!(
+            COMMUNITY
+                .iter()
+                .any(|(id, _, key)| *id == STARRED_ON_GITHUB.0 && *key == "github")
+        );
+        assert_eq!(follow_up_for("community:github"), Some("community.github"));
+        for id in [
+            "community:discord",
+            "community:reddit",
+            "community:sponsor",
+            "settings.open",
+        ] {
+            assert_eq!(follow_up_for(id), None, "{id}");
+        }
     }
 
     #[test]

@@ -43,6 +43,7 @@ import { ExtensionDialogs, startInstalledExtensions } from '@/features/extension
 import { CommunityLinks } from '@/features/community/public'
 import { useProactiveBusy } from '@/features/proactive/public'
 import { onChecklistGo, useChecklistHelpMenu } from '@/features/checklist/public'
+import { StarPrompt } from '@/features/starPrompt/public'
 import { recordDesktopActivity, setChecklistHidden, watchDesktopState } from '@/services/desktopState'
 
 const CommandPalette = lazy(() =>
@@ -682,6 +683,7 @@ export function AppShell() {
       <DocumentHistoryHost kitFor={embeddedKitFor} />
       <ExtensionDialogs />
       <ConsoleCreditsExhaustedBanner />
+      <StarPrompt appVersion={__APP_VERSION__} />
       {/* Below the tab strip: a toast must never cover the tab chrome (docs/design.md). */}
       <Toaster offset={TOAST_TOP_OFFSET} />
     </div>

@@ -69,6 +69,11 @@ export type DesktopUsageState = {
   }
   /** The app version whose "what's new" the person has seen. */
   whatsNewSeenVersion: string | null
+  /**
+   * The app version that ran last on this computer, stored at each launch: another version at a
+   * launch means this is the first session after an update. Absent before the first such launch.
+   */
+  lastRunVersion?: string
 }
 
 /**
@@ -127,6 +132,7 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
   const threshold = typeof starPrompt.nextThreshold === 'number' && Number.isFinite(starPrompt.nextThreshold) && starPrompt.nextThreshold > 0
     ? starPrompt.nextThreshold
     : empty.starPrompt.nextThreshold
+  const lastRunVersion = text(stored.lastRunVersion)
   return {
     firstLaunchAt: text(stored.firstLaunchAt),
     activeDays: count(stored.activeDays),
@@ -149,6 +155,7 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
     },
     tips: { seen: Array.isArray(tips.seen) ? Array.from(new Set(tips.seen.filter((id): id is string => typeof id === 'string'))) : [] },
     whatsNewSeenVersion: text(stored.whatsNewSeenVersion),
+    ...(lastRunVersion ? { lastRunVersion } : {}),
   }
 }
 
@@ -518,4 +525,30 @@ export function recordOpenedKind(kind: string | null, now = new Date()) {
  */
 export function setChecklistHidden(hidden: boolean, now = new Date()) {
   return updateDesktopState((state) => withChecklistHidden(state, hidden ? now : null), 'checklist')
+}
+
+let launch: { version: string; afterUpdate: Promise<boolean> } | null = null
+
+/**
+ * Whether this session (this load of the window's page) is the first after an update: another
+ * version ran last on this computer. The first call stores `version` as the one that ran last; later
+ * calls in the same session answer the same. A first launch, or a stored state without a version,
+ * is not an update. A state that cannot be read or written answers `true`, so nothing proactive
+ * counts on it.
+ */
+export function firstSessionAfterUpdate(version: string): Promise<boolean> {
+  if (launch?.version === version) return launch.afterUpdate
+  let previous: string | undefined
+  const afterUpdate = updateDesktopState((state) => {
+    previous = state.lastRunVersion
+    return { ...state, lastRunVersion: version }
+  }).then(
+    () => previous !== undefined && previous !== version,
+    (error: unknown) => {
+      console.warn('[desktop-state] could not store the app version', error)
+      return true
+    },
+  )
+  launch = { version, afterUpdate }
+  return afterUpdate
 }

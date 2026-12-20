@@ -457,6 +457,23 @@
     @apply outline-none ring-2 ring-ring;
   }
 
+  /* The star prompt's "Star on GitHub" (src/features/starPrompt/StarPrompt.tsx): the card's primary
+     button in the warning tint, a star's colour, not the brand purple of the app's own actions. */
+  .star-prompt .kui-button[data-variant='primary'] {
+    border-color: hsl(var(--warning-border));
+    background: hsl(var(--warning-background));
+    color: hsl(var(--warning-foreground));
+  }
+
+  .star-prompt .kui-button[data-variant='primary']:hover:not(:disabled) {
+    background: hsl(var(--warning-background));
+    filter: brightness(0.96);
+  }
+
+  .star-prompt .kui-button[data-variant='primary'] > svg {
+    color: hsl(var(--warning));
+  }
+
   .app-topbar-chat {
     @apply -mr-6 flex h-full shrink-0 items-center gap-2 pl-3 pr-2;
     width: var(--workspace-agent-sidebar-width, auto);

@@ -83,11 +83,14 @@ fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
                 eprintln!("{error}");
             }
         }
-        Some(menu::MenuAction::External(url)) => {
-            if let Err(error) = app.opener().open_url(url, None::<&str>) {
-                eprintln!("{error}");
+        Some(menu::MenuAction::External(url)) => match app.opener().open_url(url, None::<&str>) {
+            Ok(()) => {
+                if let Some(action) = menu::renderer_follow_up(&event) {
+                    menu::emit_renderer_action(app, action);
+                }
             }
-        }
+            Err(error) => eprintln!("{error}"),
+        },
         None => {}
     }
 }

@@ -172,3 +172,41 @@ describe('the stored state in the web preview', () => {
     expect(await service.loadDesktopState()).toEqual(service.emptyDesktopState())
   })
 })
+
+describe('the first session after an update', () => {
+  it('stores the version that runs, once a session, and answers whether another one ran last', async () => {
+    const { file, bridge } = fileBridge({ savedEdits: 4 })
+    window.kitionDesktop = bridge as never
+    let service = await freshService()
+    // A state without a version (a first launch, or one before this field) is no update.
+    expect(await service.firstSessionAfterUpdate('0.2.5')).toBe(false)
+    expect(file.state).toMatchObject({ savedEdits: 4, lastRunVersion: '0.2.5' })
+    expect(await service.firstSessionAfterUpdate('0.2.5')).toBe(false)
+    expect(bridge.WriteDesktopState).toHaveBeenCalledTimes(1)
+
+    service = await freshService()
+    expect(await service.firstSessionAfterUpdate('0.2.5')).toBe(false)
+    service = await freshService()
+    expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(true)
+    // The whole session stays the first after the update.
+    expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(true)
+    expect(file.state).toMatchObject({ lastRunVersion: '0.2.6' })
+    service = await freshService()
+    expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(false)
+  })
+
+  it('counts as after an update when the state cannot be stored', async () => {
+    const { bridge } = fileBridge(null)
+    bridge.WriteDesktopState.mockRejectedValueOnce(new Error('disk full'))
+    window.kitionDesktop = bridge as never
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const service = await freshService()
+    expect(await service.firstSessionAfterUpdate('0.2.5')).toBe(true)
+  })
+
+  it('keeps a stored version and drops a broken one', () => {
+    expect(normalizeDesktopState({ lastRunVersion: '0.2.5' }).lastRunVersion).toBe('0.2.5')
+    expect(normalizeDesktopState({ lastRunVersion: 5 })).toEqual(emptyDesktopState())
+    expect(normalizeDesktopState({ lastRunVersion: ' ' })).toEqual(emptyDesktopState())
+  })
+})
