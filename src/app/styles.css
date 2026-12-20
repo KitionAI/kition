@@ -2258,7 +2258,7 @@
       grid-template-columns:
         var(--app-sidebar-width, 260px)
         minmax(0, 1fr)
-        minmax(320px, var(--workspace-agent-sidebar-width, 408px));
+        minmax(340px, var(--workspace-agent-sidebar-width, 408px));
     }
   }
 
@@ -2281,10 +2281,6 @@
 
     .document-editor-panel {
       @apply min-h-[520px] border-t;
-    }
-
-    .document-workspace.has-right-pane {
-      grid-template-columns: minmax(0, 1fr);
     }
 
     .document-workspace.has-right-pane .document-editor-panel {

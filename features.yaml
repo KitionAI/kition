@@ -1248,6 +1248,19 @@ features:
     cases:
       - kition.agent.accessibility/log-announce-keyboard
     since: "2026-12-20"
+  - id: kition.agent.layout
+    title: AI Chat fits narrow windows (its column never overflows the window at 1280px and below; below 1024px it slides over the editor from the right as a drawer, the whole window at 340px) and takes every colour from the theme's tokens, so dark mode is a token swap; no file of the agent feature is over 800 lines
+    dimension: [function, platform]
+    priority: P1
+    status: has
+    paths:
+      - src/features/agent/**/*.css
+      - src/features/workspace/components/WorkspaceAgentPane.css
+      - src/features/workspace/lib/workspacePersistence.ts
+      - src/app/styles.css
+    cases:
+      - kition.agent.layout/narrow-and-tokens
+    since: "2026-12-20"
   - id: kition.agent.chat-history
     title: AI Chat's history searches the chats' titles and messages with the match highlighted, lists pinned chats first with each chat's agent, title, document and time, and renames, pins and deletes a chat (Undo for 5 s); a chat takes its title from its first message, the tab menu offers only items that run, and a long chat scrolled up shows "New messages" and Jump to latest
     dimension: [ai, function]
