@@ -186,7 +186,8 @@ export async function readDocumentStore(fileId: string, options?: DocumentStoreO
 
 /**
  * The comments part stored for `fileId`, read without its KDM state (document-data standard D5): for a document whose
- * stored state does not read (`DOCUMENT_STORE_DAMAGED`), so a kit opens it from the file and these comments. `null` for
+ * stored state does not read (`DOCUMENT_STORE_DAMAGED`), so a kit opens it from the file and these comments, or one
+ * that has a comments part stored alone and no state (`readDocumentStore` answers `null`). `null` for
  * none; a part that does not read fails. The browser preview's session data has no such damage: `null`.
  */
 export async function readDocumentComments(fileId: string, options?: DocumentStoreOptions): Promise<KitionComments | null> {

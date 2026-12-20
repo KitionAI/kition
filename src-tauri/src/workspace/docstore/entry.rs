@@ -108,7 +108,11 @@ impl FileRecord {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(super) struct Stored {
     pub meta: Value,
-    pub state: FileRecord,
+    /// `state.bin`; none: a comments part stored alone, before any state
+    /// (standard D5, as kition-sdk's store writes it for a document made from
+    /// a template whose comments were kept).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<FileRecord>,
     pub version: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blobs: Option<BlobRecord>,
@@ -200,22 +204,34 @@ fn damaged(file_id: &str, what: &str) -> io::Error {
     ))
 }
 
-/// The state in `dir` and what of `manifest` names it: the current state, or
-/// the pending one of a write that stopped after its rename (`true`).
+/// Whether `record` names `snapshot`: the same bytes, or no state named and
+/// none there (a comments part stored alone).
+fn names_state(record: Option<&FileRecord>, snapshot: Option<&[u8]>) -> bool {
+    match (record, snapshot) {
+        (Some(record), Some(bytes)) => record.matches(bytes),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+/// The state in `dir` (none for a comments part stored alone) and what of
+/// `manifest` names it: the current state, or the pending one of a write that
+/// stopped after its rename (`true`).
 fn state_in_place(
     root: &Path,
     dir: &Path,
     file_id: &str,
     manifest: &Manifest,
-) -> io::Result<(Vec<u8>, bool)> {
-    let Some(snapshot) = read_confined(root, &dir.join(STATE_FILE))? else {
-        return Err(damaged(file_id, "the state is missing"));
-    };
+) -> io::Result<(Option<Vec<u8>>, bool)> {
+    let snapshot = read_confined(root, &dir.join(STATE_FILE))?;
     let pending = manifest
         .pending
         .as_ref()
-        .filter(|pending| pending.state.matches(&snapshot));
-    match (manifest.current.state.matches(&snapshot), pending) {
+        .filter(|pending| names_state(pending.state.as_ref(), snapshot.as_deref()));
+    match (
+        names_state(manifest.current.state.as_ref(), snapshot.as_deref()),
+        pending,
+    ) {
         // A write of the same state (a commenter's): the pending one once its
         // comments are in place.
         (true, Some(pending)) => {
@@ -227,6 +243,7 @@ fn state_in_place(
         }
         (true, None) => Ok((snapshot, false)),
         (false, Some(_)) => Ok((snapshot, true)),
+        (false, None) if snapshot.is_none() => Err(damaged(file_id, "the state is missing")),
         (false, None) => Err(damaged(
             file_id,
             "the state is not the one the manifest names",
@@ -234,8 +251,9 @@ fn state_in_place(
     }
 }
 
-/// Reads the entry in `dir`: `None` when there is none or it is of another
-/// layout; `ENTRY_DAMAGED` when its manifest does not read, or its state,
+/// Reads the entry in `dir`: `None` when there is none, it is of another
+/// layout, or it is a comments part stored alone (which `read_comments_only`
+/// reads); `ENTRY_DAMAGED` when its manifest does not read, or its state,
 /// blobs, or comments are missing or not the ones its manifest names. Callers
 /// serialise access to the entry.
 pub(super) fn read(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<Entry>> {
@@ -265,6 +283,9 @@ pub(super) fn read(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<
                 damaged(file_id, "the comments are not the ones the manifest names")
             })?),
         };
+    let Some(snapshot) = snapshot else {
+        return Ok(None);
+    };
     Ok(Some(Entry {
         meta: stored.meta,
         snapshot,
@@ -556,7 +577,7 @@ pub(super) fn write(
     }
     let next = Stored {
         meta: input.meta.clone(),
-        state: FileRecord::of(input.snapshot),
+        state: Some(FileRecord::of(input.snapshot)),
         version: input.version.to_owned(),
         blobs,
         comments: input.comments.map(FileRecord::of),
@@ -701,7 +722,7 @@ mod tests {
             ok(read_manifest(&root, &dir, DOC)).unwrap_or_else(|| panic!("no manifest"));
         manifest.pending = Some(Stored {
             meta: meta(2),
-            state: FileRecord::of(b"two"),
+            state: Some(FileRecord::of(b"two")),
             version: "v2".into(),
             blobs: None,
             comments: None,
@@ -931,6 +952,28 @@ mod tests {
         );
     }
 
+    /// A comments part stored alone, as kition-sdk's store writes it (a
+    /// manifest naming the part and no state, standard D5): no entry, its
+    /// comments read, and the first state write takes the folder over.
+    #[test]
+    fn a_comments_part_stored_alone_reads_and_a_state_write_takes_it_over() {
+        let (_temp, root, dir) = setup();
+        let part = comments('a');
+        ok(fs::create_dir_all(&dir));
+        ok(fs::write(dir.join(COMMENTS_FILE), &part));
+        let manifest = json!({ "format": FORMAT, "meta": meta(1), "version": "", "comments": FileRecord::of(&part) });
+        ok(fs::write(dir.join(META_FILE), manifest.to_string()));
+        assert_eq!(ok(read(&root, &dir, DOC)), None, "no state: no entry");
+        assert_eq!(ok(read_comments_only(&root, &dir, DOC)), Some(part.clone()));
+        // Its comments missing is damage, as for a state's.
+        ok(fs::rename(dir.join(COMMENTS_FILE), dir.join("moved")));
+        assert!(is_damaged(read(&root, &dir, DOC)));
+        ok(fs::rename(dir.join("moved"), dir.join(COMMENTS_FILE)));
+        put_with(&root, &dir, 2, b"two", Some(&part));
+        let entry = ok(read(&root, &dir, DOC)).unwrap_or_else(|| panic!("no entry"));
+        assert_eq!((entry.snapshot, entry.comments), (b"two".to_vec(), Some(part)));
+    }
+
     /// A save into a folder with no manifest keeps the state and comments it
     /// finds there aside, each time in a new folder, instead of writing over
     /// them.
@@ -1027,7 +1070,7 @@ mod tests {
             ok(read_manifest(&root, &dir, DOC)).unwrap_or_else(|| panic!("no manifest"));
         pending.pending = Some(Stored {
             meta: meta(2),
-            state: FileRecord::of(b"two"),
+            state: Some(FileRecord::of(b"two")),
             version: "2".into(),
             blobs: None,
             comments: Some(FileRecord::of(&new)),
@@ -1071,7 +1114,7 @@ mod tests {
             ok(read_manifest(&root, &dir, DOC)).unwrap_or_else(|| panic!("no manifest"));
         manifest.pending = Some(Stored {
             meta: meta(2),
-            state: FileRecord::of(b"two"),
+            state: Some(FileRecord::of(b"two")),
             version: "2".into(),
             blobs: None,
             comments: Some(FileRecord::of(&b)),
@@ -1092,7 +1135,7 @@ mod tests {
         let mut stopped = settled;
         stopped.pending = Some(Stored {
             meta: meta(3),
-            state: FileRecord::of(b"three"),
+            state: Some(FileRecord::of(b"three")),
             version: "3".into(),
             blobs: None,
             comments: Some(FileRecord::of(&c)),
@@ -1126,7 +1169,7 @@ mod tests {
             ok(read_manifest(&root, &dir, DOC)).unwrap_or_else(|| panic!("no manifest"));
         manifest.pending = Some(Stored {
             meta: meta(2),
-            state: FileRecord::of(b"one"),
+            state: Some(FileRecord::of(b"one")),
             version: "2".into(),
             blobs: None,
             comments: Some(FileRecord::of(&b)),

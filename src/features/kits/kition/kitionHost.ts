@@ -96,12 +96,23 @@ export async function readKitKdmState(path: string, kitId: string): Promise<KitK
     console.warn(`[kition] the stored KDM state of ${path} does not read; it opens from the file with its comments`, error)
     return { comments }
   }
-  if (!entry) return null
+  // No KDM state stored, but maybe a comments part stored alone (standard D5: a document made from a template whose
+  // comments were kept).
+  if (!entry) {
+    const comments = await readDocumentComments(fileId)
+    return comments ? { comments } : null
+  }
   const meta = entry.meta
   if (!entry.blobs || meta?.kit !== kitId || meta.fileId !== fileId || typeof meta.fileStamp !== 'string') return entry.comments ? { comments: entry.comments } : null
   const kdmState: KdmStateAndComments = { snapshot: buffer(entry.snapshot), blobs: buffer(entry.blobs), fileStamp: meta.fileStamp }
   if (entry.comments) kdmState.comments = entry.comments
   return kdmState
+}
+
+/** The comments part stored for `fileId`: with its KDM state, or alone when no state is stored; `null` for none. */
+async function storedComments(fileId: string): Promise<KitionComments | null> {
+  const entry = await readDocumentStore(fileId)
+  return entry ? (entry.comments ?? null) : readDocumentComments(fileId)
 }
 
 /**
@@ -115,7 +126,7 @@ export async function readKitKdmState(path: string, kitId: string): Promise<KitK
 export async function writeKitKdmState(path: string, kitId: string, kdmState: WrittenKdmState & { comments?: KitionComments | null }, options: { checkpoint?: DocumentCheckpointInput } = {}): Promise<{ checkpoint?: KitCheckpoint }> {
   const fileId = await bindDocumentId(path, () => crypto.randomUUID())
   const meta: KitKdmStateMeta = { fileId, kit: kitId, path, fileStamp: kdmState.fileStamp }
-  const comments = kdmState.comments !== undefined ? kdmState.comments : ((await readDocumentStore(fileId))?.comments ?? null)
+  const comments = kdmState.comments !== undefined ? kdmState.comments : await storedComments(fileId)
   const written = await writeDocumentStore(
     fileId,
     {

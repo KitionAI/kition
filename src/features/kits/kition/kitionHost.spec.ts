@@ -198,6 +198,28 @@ describe('the comments part kept with the KDM state (Kit UI protocol UI-R8)', ()
       delete (window as { kitionDesktop?: unknown }).kitionDesktop
     }
   })
+
+  it('hands over a comments part stored alone when no KDM state is stored (standard D5), and keeps it on the first state write that leaves it out', async () => {
+    const ReadDocumentComments = vi.fn(async () => ({ comments_json: JSON.stringify(comments) as string | null }))
+    const WriteDocumentStore = vi.fn(async (_request: Record<string, unknown>) => ({ version: '' }))
+    window.kitionDesktop = {
+      ReadDocumentIndex: async () => ({ entries: { 'notes/a.md': 'doc-1' }, version: 'i1' }),
+      ReadDocumentStore: async () => null,
+      ReadDocumentComments,
+      WriteDocumentStore,
+    } as unknown as typeof window.kitionDesktop
+    try {
+      await expect(readKitKdmState('notes/a.md', 'kit.note')).resolves.toEqual({ comments })
+      expect(ReadDocumentComments).toHaveBeenCalledWith({ file_id: 'doc-1' })
+      await writeKitKdmState('notes/a.md', 'kit.note', kdmState(1))
+      expect(JSON.parse(String(WriteDocumentStore.mock.calls[0]?.[0].comments_json))).toEqual(comments)
+      // Neither a state nor a part: nothing to hand over.
+      ReadDocumentComments.mockResolvedValueOnce({ comments_json: null })
+      await expect(readKitKdmState('notes/a.md', 'kit.note')).resolves.toBeNull()
+    } finally {
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
 })
 
 describe('files renamed or moved outside Kition', () => {
