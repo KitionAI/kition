@@ -259,12 +259,19 @@ describe('isWindowDragTarget', () => {
   })
 })
 
-describe('the Help menu', () => {
-  it("names the Getting Started rows through set_help_menu, in the renderer's words", async () => {
+describe('the menu bar', () => {
+  it("names the menu's rows through set_menu_labels, in the renderer's words", async () => {
     const call = vi.fn().mockResolvedValue(undefined)
     const bridge = createTauriBridge(globals, call)
-    await bridge.SetHelpMenu({ gettingStarted: 'Getting Started (2 of 6)', reopenOnboarding: 'Reopen Onboarding…' })
-    expect(call).toHaveBeenCalledWith('set_help_menu', { gettingStartedLabel: 'Getting Started (2 of 6)', reopenOnboardingLabel: 'Reopen Onboarding…' })
+    await bridge.SetMenuLabels({ 'help.gettingStarted': 'Getting Started (2 of 6)', 'help.reopenOnboarding': 'Reopen Onboarding…' })
+    expect(call).toHaveBeenCalledWith('set_menu_labels', { labels: { 'help.gettingStarted': 'Getting Started (2 of 6)', 'help.reopenOnboarding': 'Reopen Onboarding…' } })
+  })
+
+  it('turns Save As on and off, which the menu names with the other rows', async () => {
+    const call = vi.fn().mockResolvedValue(undefined)
+    const bridge = createTauriBridge(globals, call)
+    await bridge.SetSaveAsEnabled(true)
+    expect(call).toHaveBeenCalledWith('set_save_as_enabled', { enabled: true })
   })
 
   it('takes the Getting Started row chosen while no window was open through take_menu_action', async () => {

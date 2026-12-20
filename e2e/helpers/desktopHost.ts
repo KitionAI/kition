@@ -361,6 +361,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
   const handlers: Record<string, Handler> = {
     local_display_name: () => 'River Lee',
     set_save_as_enabled: () => null,
+    set_menu_labels: () => null,
     desktop_info: () => ({
       is_desktop: true,
       platform,

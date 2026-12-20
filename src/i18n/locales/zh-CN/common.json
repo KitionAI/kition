@@ -71,5 +71,41 @@
   },
   "notice": {
     "technicalDetails": "技术详情"
+  },
+  "nativeMenu": {
+    "app": {
+      "about": "关于 Kition Desktop",
+      "aboutComments": "文档、数据表格和 AI 智能体，都在一个工作区里。",
+      "settings": "设置…",
+      "services": "服务",
+      "hide": "隐藏 Kition Desktop",
+      "hideOthers": "隐藏其他",
+      "showAll": "全部显示",
+      "quit": "退出 Kition Desktop"
+    },
+    "file": {
+      "title": "文件",
+      "saveAs": "另存为…"
+    },
+    "edit": {
+      "title": "编辑",
+      "undo": "撤销",
+      "redo": "重做",
+      "cut": "剪切",
+      "copy": "拷贝",
+      "paste": "粘贴",
+      "selectAll": "全选"
+    },
+    "window": {
+      "title": "窗口",
+      "center": "窗口居中",
+      "fullScreen": "切换全屏",
+      "reload": "重新载入当前页面",
+      "developerTools": "切换开发者工具",
+      "minimize": "最小化"
+    },
+    "help": {
+      "title": "帮助"
+    }
   }
 }

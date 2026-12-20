@@ -71,5 +71,41 @@
   },
   "notice": {
     "technicalDetails": "Технические подробности"
+  },
+  "nativeMenu": {
+    "app": {
+      "about": "О программе Kition Desktop",
+      "aboutComments": "Документы, таблицы данных и ИИ-агенты в одном рабочем пространстве.",
+      "settings": "Настройки…",
+      "services": "Службы",
+      "hide": "Скрыть Kition Desktop",
+      "hideOthers": "Скрыть остальные",
+      "showAll": "Показать все",
+      "quit": "Завершить Kition Desktop"
+    },
+    "file": {
+      "title": "Файл",
+      "saveAs": "Сохранить как…"
+    },
+    "edit": {
+      "title": "Правка",
+      "undo": "Отменить",
+      "redo": "Повторить",
+      "cut": "Вырезать",
+      "copy": "Скопировать",
+      "paste": "Вставить",
+      "selectAll": "Выбрать все"
+    },
+    "window": {
+      "title": "Окно",
+      "center": "Окно по центру",
+      "fullScreen": "Полноэкранный режим",
+      "reload": "Перезагрузить страницу",
+      "developerTools": "Инструменты разработчика",
+      "minimize": "Свернуть"
+    },
+    "help": {
+      "title": "Справка"
+    }
   }
 }

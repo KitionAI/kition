@@ -71,5 +71,41 @@
   },
   "notice": {
     "technicalDetails": "Detalles técnicos"
+  },
+  "nativeMenu": {
+    "app": {
+      "about": "Acerca de Kition Desktop",
+      "aboutComments": "Documentos, tablas de datos y agentes de IA en un solo espacio de trabajo.",
+      "settings": "Ajustes…",
+      "services": "Servicios",
+      "hide": "Ocultar Kition Desktop",
+      "hideOthers": "Ocultar otros",
+      "showAll": "Mostrar todo",
+      "quit": "Salir de Kition Desktop"
+    },
+    "file": {
+      "title": "Archivo",
+      "saveAs": "Guardar como…"
+    },
+    "edit": {
+      "title": "Edición",
+      "undo": "Deshacer",
+      "redo": "Rehacer",
+      "cut": "Cortar",
+      "copy": "Copiar",
+      "paste": "Pegar",
+      "selectAll": "Seleccionar todo"
+    },
+    "window": {
+      "title": "Ventana",
+      "center": "Centrar ventana",
+      "fullScreen": "Activar o desactivar pantalla completa",
+      "reload": "Volver a cargar la página",
+      "developerTools": "Mostrar u ocultar herramientas de desarrollo",
+      "minimize": "Minimizar"
+    },
+    "help": {
+      "title": "Ayuda"
+    }
   }
 }

@@ -21,8 +21,8 @@ type KitionDesktopBridge = {
   shell?: string
   backendOrigin?: string
   SetSaveAsEnabled?: (enabled: boolean) => Promise<void>
-  /** The Help menu's Getting Started rows in the renderer's language (macOS has the menu bar). */
-  SetHelpMenu?: (labels: { gettingStarted: string; reopenOnboarding: string }) => Promise<void>
+  /** Names the menu bar's rows in the renderer's language, by row id (`nativeMenu.ts`; macOS has the menu bar). */
+  SetMenuLabels?: (labels: Record<string, string>) => Promise<void>
   /** The Help row chosen while no window was open (macOS), once: the window opened for it. */
   TakeMenuAction?: () => Promise<string | null>
   LocalDisplayName?: () => Promise<string>
