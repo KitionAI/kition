@@ -69,7 +69,11 @@ pub fn under(command: &str, params: &Map<String, Value>) -> Value {
 }
 
 pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>, origin: &Origin) -> Result<Edited, String> {
-    let target = ObjectId::from_string(params["target"].as_str().ok_or("target must be a string")?);
+    // Another command (a host's `comment.list` after a save) is unknown here, never a crash.
+    if !matches!(command, "comment.reply" | "comment.resolve" | "comment.delete" | "comment.edit") {
+        return Err(format!("unknown command `{command}`"));
+    }
+    let target = ObjectId::from_string(params.get("target").and_then(Value::as_str).ok_or("target must be a string")?);
     kdm_state
         .transact(origin, |tx| match command {
             "comment.reply" => comment::reply(

@@ -358,10 +358,13 @@ impl DocumentStore {
     /// files the same way, from the same manifest field (document-data standard section 6).
     pub fn recognize(&self, path: &str) -> io::Result<Option<String>> {
         let path = normalize_relative(path)?;
-        if let Some(file_id) = self.read_index()?.entries.remove(&path) {
+        let mut entries = self.read_index()?.entries;
+        if let Some(file_id) = entries.remove(&path) {
             return Ok(Some(file_id));
         }
-        if recognize::workspace_file(&self.root, &path).is_none() {
+        // No document has an id yet, so none can be recognised: reading writes nothing (an open in
+        // a workspace without document data does not create `.kition/data/`).
+        if entries.is_empty() || recognize::workspace_file(&self.root, &path).is_none() {
             return Ok(None);
         }
         self.with_index(|index| self.bind(index, &path, false))

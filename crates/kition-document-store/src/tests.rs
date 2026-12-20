@@ -347,6 +347,15 @@ fn the_recorded_hash_is_kept_while_the_file_keeps_its_stamp() {
 }
 
 #[test]
+fn recognising_a_file_in_a_workspace_without_document_data_writes_nothing() {
+    let (_dir, root) = workspace();
+    ok(fs::write(root.join("a.md"), b"hello"));
+    let store = DocumentStore::new(&root);
+    assert_eq!(ok(store.recognize("a.md")), None);
+    assert_eq!(file_names(&root), vec!["a.md".to_owned()], "opening a file creates no .kition folder");
+}
+
+#[test]
 fn recognises_a_file_renamed_outside_kition() {
     let (_dir, root) = workspace();
     let store = DocumentStore::new(&root);

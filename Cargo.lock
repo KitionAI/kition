@@ -3196,6 +3196,7 @@ dependencies = [
  "kition-kit-host",
  "kition-kit-process-protocol",
  "kition-office-core",
+ "kition-package",
  "rand 0.9.5",
  "serde",
  "serde_json",

@@ -84,7 +84,8 @@ pub trait Anchors {
     /// resolves such an anchor to `{ ids, field, range, quote, page? }` and gives that to
     /// [`Anchors::check`]. `None`, the default: the kit has no text to quote, and that form is
     /// refused with the forms the kit takes ([`Anchors::notation`]); an anchor that names its place
-    /// by `ids` and has no `prefix`, `suffix` or `occurrence` is the kit's own (its `quote` the
+    /// by a member of its own (`ids`, a page's point, …) and has no `prefix`, `suffix` or
+    /// `occurrence` is the kit's own (its `quote` the
     /// stored words of the place) and goes to [`Anchors::check`]. A kit that gives its text
     /// adds the form's members to its schema ([`quote::with_quote`]) and notation
     /// ([`quote::NOTATION`]).
@@ -104,7 +105,8 @@ fn anchor_of(tx: &Tx<'_>, params: &Value, anchors: &dyn Anchors) -> Result<Comme
         return anchors.check(tx, value);
     }
     let Some(segments) = anchors.segments(tx)? else {
-        // A kit without text: an anchor that names its place by `ids` and has none of the members
+        // A kit without text: an anchor that names its place by a member of its own (`ids`, a
+        // page's point) and has none of the members
         // only this form reads is the kit's own, whose `quote` is the stored words of its place
         // (CM-C3; a table's cell quoted without a range); the kit's check reads it.
         if names_its_place(value) {
@@ -120,11 +122,17 @@ fn anchor_of(tx: &Tx<'_>, params: &Value, anchors: &dyn Anchors) -> Result<Comme
     anchors.check(tx, &found.value())
 }
 
-/// Whether `anchor` names its place by `ids` (at least one) and has none of
-/// [`quote::INPUT_ONLY`]: the anchor of a kit without text, not the quoted-text form.
+/// Whether `anchor` names its place by a member of its own beside its `quote` (`ids`, at least
+/// one; a page and a point; any member the kit's anchor has but `quote` and `label`) and has none
+/// of [`quote::INPUT_ONLY`]: the anchor of a kit without text, not the quoted-text form.
 fn names_its_place(anchor: &Value) -> bool {
-    anchor.get("ids").and_then(Value::as_array).is_some_and(|ids| !ids.is_empty())
-        && quote::INPUT_ONLY.iter().all(|key| anchor.get(*key).is_none_or(Value::is_null))
+    let Some(members) = anchor.as_object() else { return false };
+    let place = |(key, value): (&String, &Value)| match key.as_str() {
+        "quote" | "label" => false,
+        "ids" => value.as_array().is_some_and(|ids| !ids.is_empty()),
+        _ => !value.is_null(),
+    };
+    members.iter().any(place) && quote::INPUT_ONLY.iter().all(|key| anchor.get(*key).is_none_or(Value::is_null))
 }
 
 /// What the caller may do with comments: the host's permission for the person the session serves
@@ -1294,6 +1302,19 @@ mod tests {
             (Ok(value), None) => Ok(value),
             (Err(error), None) => Err(KitError::new(error.to_string())),
         }
+    }
+
+    /// A kit without text takes its own anchor beside a `quote` when the anchor names its place
+    /// by a member of its own: `ids`, or a page's point (html's `{ page, point, quote, label }`);
+    /// a quote with only a label, or with the quoted-text form's members, is not the kit's own.
+    #[test]
+    fn an_anchor_names_its_place_by_ids_or_by_a_member_of_its_own() {
+        assert!(names_its_place(&json!({ "ids": ["a"], "quote": "Total" })));
+        assert!(names_its_place(&json!({ "page": "index.html", "point": [10, 20], "quote": "Welcome", "label": "h1" })));
+        assert!(!names_its_place(&json!({ "ids": [], "quote": "Total" })));
+        assert!(!names_its_place(&json!({ "quote": "Total", "label": "A1" })));
+        assert!(!names_its_place(&json!({ "page": "index.html", "quote": "Welcome", "prefix": "Say " })));
+        assert!(!names_its_place(&json!("Total")));
     }
 
     /// Every id is `thread:…` or `comment:…` in reads, parameters and answers; a creating command
