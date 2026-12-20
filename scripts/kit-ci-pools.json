@@ -3,6 +3,8 @@
     { "repo": "KitionCIFirst/kit-runner" },
     { "repo": "KitionCISecond/kit-runner" },
     { "repo": "KitionCIThird/kit-runner" },
-    { "repo": "KitionCIForth/kit-runner" }
+    { "repo": "KitionCIForth/kit-runner" },
+    { "repo": "KitionCIFifth/kit-runner" },
+    { "repo": "KitionCISixth/kit-runner" }
   ]
 }
