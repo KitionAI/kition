@@ -124,7 +124,8 @@
     "agentHistory": "Agent 历史",
     "searchChats": "搜索对话…",
     "noMatchingChats": "没有匹配的对话。",
-    "noChatsYet": "还没有对话，开始一个新的吧。"
+    "noChatsYet": "还没有对话，开始一个新的吧。",
+    "reference": "对话 #{{id}}"
   },
   "agentSidebar": {
     "empty": "开始新对话，或从历史中打开已有对话。"
@@ -158,7 +159,8 @@
     "renameDescription": "为“{{name}}”输入新名称。",
     "rename": "重命名",
     "moveTitle": "将“{{name}}”移动到",
-    "cancel": "取消"
+    "cancel": "取消",
+    "untitledNote": "未命名笔记"
   },
   "media": {
     "images": "图片",
@@ -188,7 +190,24 @@
     "createDocumentFailed": "创建文档失败",
     "browserDevModeOpenDirectory": "你正在浏览器开发模式下运行，无法打开原生目录。请通过 pnpm dev 启动桌面应用后重试。",
     "browserDevModePickDirectory": "你正在浏览器开发模式下运行，无法选择原生目录。请通过 pnpm dev 启动桌面应用后重试。",
-    "browserDevModeSwitchDirectory": "你正在浏览器开发模式下运行，无法切换原生目录。"
+    "browserDevModeSwitchDirectory": "你正在浏览器开发模式下运行，无法切换原生目录。",
+    "createFolderFailed": "创建文件夹失败",
+    "importFilesFailed": "导入文件失败",
+    "loadLibraryFailed": "加载本地文档库失败",
+    "openFolderFailed": "打开文件夹失败",
+    "openFolderFailedReason": "打开文件夹失败：{{reason}}",
+    "switchFolderFailed": "切换文件夹失败",
+    "loadWorkspacesFailed": "加载工作区列表失败",
+    "folderIntoItself": "文件夹不能移动到它自己的子文件夹中。",
+    "itemIntoItself": "项目不能移动到它自己的子文件夹中。",
+    "pageIntoChild": "页面不能移动到它自己的子页面中。",
+    "duplicatePageFailed": "创建副本失败",
+    "trashDocumentFailed": "将文档移到废纸篓失败",
+    "trashFolderFailed": "将文件夹移到废纸篓失败",
+    "moveFolderFailed": "移动文件夹失败",
+    "movePageFailed": "移动页面失败",
+    "renameFailed": "重命名失败",
+    "analysisFolderFailed": "选择分析文件夹失败"
   },
   "feedback": {
     "refreshed": "已刷新工作区",
@@ -444,7 +463,13 @@
         "title": "产品开发泳道",
         "description": "明确交接的产品、设计、工程和发布所有权。"
       }
-    }
+    },
+    "title": "模板中心",
+    "description": "选择一个模板或空白文档，新建一篇 Markdown 文档。",
+    "hint": "选择一种清晰的写作结构，创建后可以再调整。",
+    "searchResults": "“{{query}}”的搜索结果",
+    "searchPlaceholder": "搜索模板",
+    "use": "使用"
   },
   "community": {
     "github": "在 GitHub 上点 Star",

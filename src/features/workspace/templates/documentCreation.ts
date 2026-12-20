@@ -1,3 +1,4 @@
+import i18next from 'i18next'
 import {
   createWorkspaceDocument,
   writeWorkspaceDocument,
@@ -20,7 +21,7 @@ export async function createDocumentWorkspaceEntry({
   preset?: DocumentCreationPreset
 }): Promise<WorkspaceDocument> {
   const created = await createWorkspaceDocument({
-    title: preset?.title || 'Untitled note',
+    title: preset?.title || i18next.t('documentDialog.untitledNote', { ns: 'workspace' }),
     folder,
     format: 'markdown',
   })

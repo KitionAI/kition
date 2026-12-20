@@ -230,7 +230,21 @@
       "max": "最高"
     },
     "searchProviders": "搜索 AI 提供方",
-    "noProvidersFound": "未找到服务商。"
+    "noProvidersFound": "未找到服务商。",
+    "authSchemes": {
+      "bearer": "Bearer",
+      "raw": "原样（Raw）",
+      "x-api-key": "X-API-Key"
+    },
+    "wireApis": {
+      "responses": "OpenAI Responses（智能体）",
+      "chat_completions": "OpenAI Chat Completions（智能体）",
+      "anthropic_messages": "Anthropic Messages（智能体）"
+    },
+    "webSearchVersions": {
+      "20250305": "web_search_20250305（旧版）",
+      "20260209": "web_search_20260209（最新）"
+    }
   },
   "disconnectDialog": {
     "title": "断开 {{provider}}？",

@@ -197,8 +197,8 @@ function KitDraftReviewSheet({
   )
 }
 
-/** How a merged draft is recorded: the agent's edit, on behalf of the person in this window (A11). */
-const DRAFT_MERGE_ORIGIN: DraftOrigin = { kind: 'agent', principal: 'user:local', label: "Merged the agent's draft" }
+/** How a merged draft is recorded: the agent's edit, on behalf of the person in this window (A11), named in their language. */
+const draftMergeOrigin = (label: string): DraftOrigin => ({ kind: 'agent', principal: 'user:local', label })
 
 /**
  * The agent's draft of the kit document open in `connection`: the banner above the kit, and the
@@ -223,7 +223,7 @@ export function KitDraftControls({ connection, kitId, path, active }: { connecti
   const merge = useCallback(async () => {
     if (!connection) return
     try {
-      await connection.draft.merge(DRAFT_MERGE_ORIGIN, await kitSchema(kitId))
+      await connection.draft.merge(draftMergeOrigin(t('kitEditor.draft.merged')), await kitSchema(kitId))
       // The person kept the agent's change (Getting Started, kept on this computer only).
       void recordChecklistItem('agentChange')
       setReviewing(false)

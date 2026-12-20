@@ -107,5 +107,9 @@
     "help": {
       "title": "帮助"
     }
+  },
+  "shell": {
+    "openSidebar": "打开侧边栏",
+    "closeSidebar": "关闭侧边栏"
   }
 }

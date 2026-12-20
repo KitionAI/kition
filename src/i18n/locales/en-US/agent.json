@@ -675,7 +675,9 @@
     "loadMessages": "Could not load this chat.",
     "createSession": "Could not start a new chat.",
     "deleteSession": "Could not delete the chat.",
-    "permissionGone": "The agent is no longer waiting for this answer."
+    "permissionGone": "The agent is no longer waiting for this answer.",
+    "documentNotSaved": "Current document could not be saved. The agent request was not sent.",
+    "documentNotPrepared": "Current document could not be prepared for the agent."
   },
   "composer": {
     "placeholder": "Ask anything, @ to reference a document, / for commands",
@@ -739,7 +741,8 @@
         "slash": "Commands"
       }
     },
-    "configure": "Configure"
+    "configure": "Configure",
+    "removeReference": "Remove {{name}}"
   },
   "messageActions": {
     "replyActions": "Reply actions",

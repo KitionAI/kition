@@ -6,6 +6,8 @@ import { getWorkspaceItemIcon, getWorkspaceItemIconColorClass, type WorkspaceTab
 import { canShowDocumentHistory, requestDocumentHistory } from '@/features/history/public'
 import { KitDraftTabMark } from '@/features/kits/public'
 import { cn } from '@/lib/cn'
+import { shortcutLabel } from '@/lib/shortcutLabel'
+import { useAppShortcuts } from '@/features/settings/public'
 
 /** The workspace file a tab edits (kit documents), for its version history. */
 function documentTabPath(tab: WorkspaceTab): string | null {
@@ -50,6 +52,7 @@ export function WorkspaceTabStrip({
   const [contextMenu, setContextMenu] = useState<{ tabId: string; x: number; y: number } | null>(null)
   const { t } = useTranslation('workspace')
   const { t: tHistory } = useTranslation('history')
+  const shortcuts = useAppShortcuts()
   const barRef = useRef<HTMLDivElement | null>(null)
   const navRef = useRef<HTMLDivElement | null>(null)
   const measureTabRefs = useRef(new Map<string, HTMLDivElement>())
@@ -203,7 +206,7 @@ export function WorkspaceTabStrip({
       {
         key: 'close',
         label: t('tabs.close'),
-        shortcut: '⌘W',
+        shortcut: shortcutLabel(shortcuts.closeTab),
         onSelect: () => onClose(tabId),
       },
       {

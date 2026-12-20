@@ -34,10 +34,7 @@ import {
 } from './providerOptions'
 import { DisconnectConfirmDialog } from './DisconnectConfirmDialog'
 
-function formatSettingsDateTime(value?: string) {
-  if (!value) {
-    return 'Not synced yet'
-  }
+function formatSettingsDateTime(value: string) {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) {
     return value
@@ -159,7 +156,7 @@ function ProviderAdvancedFields({ kind, provider, onPatch, errorOf }: ProviderFi
   const { t } = useTranslation('settings')
   // `xhigh` and `max` are Claude effort levels; other wires take up to `high`.
   const reasoningOptions = customReasoningOptions.filter((option) =>
-    (option.value !== 'xhigh' && option.value !== 'max')
+    (option !== 'xhigh' && option !== 'max')
     || kind === 'anthropic'
     || provider.wireApi === 'anthropic_messages')
   return (
@@ -179,7 +176,7 @@ function ProviderAdvancedFields({ kind, provider, onPatch, errorOf }: ProviderFi
             settingKey="providers.authScheme"
             title={t('models.authScheme')}
             value={provider.authScheme}
-            options={customAuthSchemeOptions}
+            options={customAuthSchemeOptions.map((value) => ({ value, label: t(`models.authSchemes.${value}`) }))}
             onChange={(authScheme) => onPatch('providers.authScheme', { authScheme })}
             error={errorOf('providers.authScheme')}
           />
@@ -187,7 +184,7 @@ function ProviderAdvancedFields({ kind, provider, onPatch, errorOf }: ProviderFi
             settingKey="providers.wireApi"
             title={t('models.wireApi')}
             value={provider.wireApi}
-            options={customWireApiOptions}
+            options={customWireApiOptions.map((value) => ({ value, label: t(`models.wireApis.${value}`) }))}
             onChange={(wireApi) => onPatch('providers.wireApi', { wireApi })}
             error={errorOf('providers.wireApi')}
           />
@@ -198,7 +195,7 @@ function ProviderAdvancedFields({ kind, provider, onPatch, errorOf }: ProviderFi
           settingKey="providers.reasoningEffort"
           title={t('models.reasoningEffort')}
           value={provider.reasoningEffort}
-          options={reasoningOptions.map((option) => ({ value: option.value, label: t(`models.reasoning.${option.value}`) }))}
+          options={reasoningOptions.map((value) => ({ value, label: t(`models.reasoning.${value}`) }))}
           onChange={(reasoningEffort) => onPatch('providers.reasoningEffort', { reasoningEffort })}
           error={errorOf('providers.reasoningEffort')}
         />
@@ -544,7 +541,7 @@ export function AiModelsPane() {
                       settingKey="providers.hostedWebSearchVersion"
                       title={t('models.webSearchVersion')}
                       value={activeProvider.hostedWebSearchVersion}
-                      options={hostedWebSearchVersionOptions}
+                      options={hostedWebSearchVersionOptions.map((value) => ({ value, label: t(`models.webSearchVersions.${value}`) }))}
                       onChange={(hostedWebSearchVersion) => patchProvider('providers.hostedWebSearchVersion', { hostedWebSearchVersion })}
                       error={store.errorOf('providers.hostedWebSearchVersion')}
                     />

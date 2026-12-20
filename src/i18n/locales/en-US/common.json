@@ -107,5 +107,9 @@
     "help": {
       "title": "Help"
     }
+  },
+  "shell": {
+    "openSidebar": "Open sidebar",
+    "closeSidebar": "Close sidebar"
   }
 }

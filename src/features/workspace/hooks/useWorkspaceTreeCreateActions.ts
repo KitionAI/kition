@@ -68,7 +68,7 @@ export function useWorkspaceTreeCreateActions({
   ])
 
   const createFolder = useCallback(async (folderOverride?: string, name?: string) => {
-    const defaultName = 'Untitled folder'
+    const defaultName = t('folderDialog.placeholder')
     const nextName = String(name || '').trim() || defaultName
     setSaving(true)
     setError('')
@@ -86,7 +86,7 @@ export function useWorkspaceTreeCreateActions({
       await refreshWorkspaceDocuments(activeDocumentPath || undefined, { silent: true, treeOnly: true })
       return true
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to create folder')
+      setError(requestError?.message || t('errors.createFolderFailed'))
       return false
     } finally {
       setSaving(false)
@@ -154,7 +154,7 @@ export function useWorkspaceTreeCreateActions({
       }
       return importedPaths
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to import files')
+      setError(requestError?.message || t('errors.importFilesFailed'))
       return importedPaths
     } finally {
       setSaving(false)

@@ -170,7 +170,7 @@ export function useWorkspaceTreeNodeActions({
       setFeedback(isFolder ? 'Folder moved to Trash' : 'Document moved to Trash')
       return true
     } catch (requestError: any) {
-      setError(requestError?.message || (isFolder ? 'Failed to move folder to Trash' : 'Failed to move document to Trash'))
+      setError(requestError?.message || (isFolder ? t('errors.trashFolderFailed') : t('errors.trashDocumentFailed')))
       return false
     } finally {
       setSaving(false)
@@ -263,7 +263,7 @@ export function useWorkspaceTreeNodeActions({
 
     if (draggedNode.type === 'folder') {
       if (destinationFolder === draggedNode.path || destinationFolder.startsWith(`${draggedNode.path}/`)) {
-        setError('A folder cannot be moved into its own subfolder.')
+        setError(t('errors.folderIntoItself'))
         return
       }
 
@@ -291,7 +291,7 @@ export function useWorkspaceTreeNodeActions({
         )
         setFeedback(`Moved folder "${draggedNode.title}"`)
       } catch (requestError: any) {
-        setError(requestError?.message || 'Failed to move folder')
+        setError(requestError?.message || t('errors.moveFolderFailed'))
       } finally {
         setSaving(false)
       }
@@ -300,7 +300,7 @@ export function useWorkspaceTreeNodeActions({
 
     const draggedChildFolder = getChildFolderPathForNode(draggedNode)
     if (destinationFolder === draggedChildFolder || destinationFolder.startsWith(`${draggedChildFolder}/`)) {
-      setError('A page cannot be moved into its own child page.')
+      setError(t('errors.pageIntoChild'))
       return
     }
 
@@ -323,7 +323,7 @@ export function useWorkspaceTreeNodeActions({
       setFeedback(position === 'inside' ? `Moved under ${targetNode.title}` : `Moved "${draggedNode.title}"`)
       await refreshWorkspaceDocuments(movedDocument.path)
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to move page')
+      setError(requestError?.message || t('errors.movePageFailed'))
     } finally {
       setSaving(false)
     }
@@ -374,7 +374,7 @@ export function useWorkspaceTreeNodeActions({
       setFeedback(`Duplicated "${node.title}"`)
       await refreshWorkspaceDocuments(created.path)
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to duplicate page')
+      setError(requestError?.message || t('errors.duplicatePageFailed'))
     } finally {
       setSaving(false)
     }
@@ -433,7 +433,7 @@ export function useWorkspaceTreeNodeActions({
       await refreshWorkspaceDocuments(moved.path)
       return moved.path
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to rename')
+      setError(requestError?.message || t('errors.renameFailed'))
       return null
     } finally {
       setSaving(false)
@@ -467,7 +467,7 @@ export function useWorkspaceTreeNodeActions({
       return false
     }
     if (destinationFolder === node.path || destinationFolder.startsWith(`${node.path}/`)) {
-      setError('A node cannot be moved into its own subfolder.')
+      setError(t('errors.itemIntoItself'))
       return false
     }
     if (holdsUnsavedKitEdits(node)) {
@@ -500,7 +500,7 @@ export function useWorkspaceTreeNodeActions({
         setFeedback(targetNode ? `Moved folder "${node.title}" to ${targetNode.title}` : `Moved folder "${node.title}" to root`)
         return true
       } catch (requestError: any) {
-        setError(requestError?.message || 'Failed to move folder')
+        setError(requestError?.message || t('errors.moveFolderFailed'))
         return false
       } finally {
         setSaving(false)
@@ -509,7 +509,7 @@ export function useWorkspaceTreeNodeActions({
 
     const draggedChildFolder = getChildFolderPathForNode(node)
     if (destinationFolder === draggedChildFolder || destinationFolder.startsWith(`${draggedChildFolder}/`)) {
-      setError('A page cannot be moved into its own child page.')
+      setError(t('errors.pageIntoChild'))
       return false
     }
 
@@ -531,7 +531,7 @@ export function useWorkspaceTreeNodeActions({
       await refreshWorkspaceDocuments(moved.path)
       return true
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to move page')
+      setError(requestError?.message || t('errors.movePageFailed'))
       return false
     } finally {
       setSaving(false)

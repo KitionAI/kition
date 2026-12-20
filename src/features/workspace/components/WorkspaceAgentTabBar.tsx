@@ -8,6 +8,8 @@ import type { AgentSession } from '@/api/agent'
 import { WorkspaceTabContextMenu, type WorkspaceTabContextMenuItem } from '@/features/workspace/components/WorkspaceTabContextMenu'
 import { formatWorkspaceTime } from '@/features/workspace/lib/workspace'
 import { cn } from '@/lib/cn'
+import { shortcutLabel } from '@/lib/shortcutLabel'
+import { useAppShortcuts } from '@/features/settings/public'
 
 type SessionHistoryGroupKey = 'today' | 'week' | 'older'
 
@@ -75,6 +77,7 @@ export function WorkspaceAgentTabBar({
 }) {
   const [historyQuery, setHistoryQuery] = useState('')
   const { t } = useTranslation('workspace')
+  const shortcuts = useAppShortcuts()
   const [contextMenu, setContextMenu] = useState<{ sessionId: number; x: number; y: number } | null>(null)
   const popoverRef = useRef<HTMLDivElement | null>(null)
   const historyButtonRef = useRef<HTMLButtonElement | null>(null)
@@ -186,7 +189,7 @@ export function WorkspaceAgentTabBar({
       {
         key: 'close',
         label: t('tabs.close'),
-        shortcut: '⌘W',
+        shortcut: shortcutLabel(shortcuts.closeTab),
         onSelect: () => onCloseSession(session),
       },
       {

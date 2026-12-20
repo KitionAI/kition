@@ -107,5 +107,9 @@
     "help": {
       "title": "Aide"
     }
+  },
+  "shell": {
+    "openSidebar": "Ouvrir la barre latérale",
+    "closeSidebar": "Fermer la barre latérale"
   }
 }

@@ -124,7 +124,8 @@
     "agentHistory": "Historique de l'agent",
     "searchChats": "Rechercher des discussions…",
     "noMatchingChats": "Aucune discussion correspondante.",
-    "noChatsYet": "Aucune discussion pour l'instant. Commencez-en une."
+    "noChatsYet": "Aucune discussion pour l'instant. Commencez-en une.",
+    "reference": "Discussion n° {{id}}"
   },
   "agentSidebar": {
     "empty": "Commencez une nouvelle discussion ou ouvrez-en une existante depuis l'historique."
@@ -158,7 +159,8 @@
     "renameDescription": "Saisissez un nouveau nom pour « {{name}} ».",
     "rename": "Renommer",
     "moveTitle": "Déplacer « {{name}} » vers",
-    "cancel": "Annuler"
+    "cancel": "Annuler",
+    "untitledNote": "Note sans titre"
   },
   "media": {
     "images": "Images",
@@ -188,7 +190,24 @@
     "createDocumentFailed": "Échec de la création du document",
     "browserDevModeOpenDirectory": "Vous exécutez le mode développement dans le navigateur et ne pouvez pas ouvrir de répertoires natifs. Lancez l'application de bureau via pnpm dev et réessayez.",
     "browserDevModePickDirectory": "Vous exécutez le mode développement dans le navigateur et ne pouvez pas choisir de répertoire natif. Lancez l'application de bureau via pnpm dev et réessayez.",
-    "browserDevModeSwitchDirectory": "Vous exécutez le mode développement dans le navigateur et ne pouvez pas changer de répertoire natif."
+    "browserDevModeSwitchDirectory": "Vous exécutez le mode développement dans le navigateur et ne pouvez pas changer de répertoire natif.",
+    "createFolderFailed": "Échec de la création du dossier",
+    "importFilesFailed": "Échec de l’importation des fichiers",
+    "loadLibraryFailed": "Échec du chargement de la bibliothèque locale de documents",
+    "openFolderFailed": "Échec de l’ouverture du dossier",
+    "openFolderFailedReason": "Échec de l’ouverture du dossier : {{reason}}",
+    "switchFolderFailed": "Échec du changement de dossier",
+    "loadWorkspacesFailed": "Échec du chargement de la liste des espaces de travail",
+    "folderIntoItself": "Un dossier ne peut pas être déplacé dans l’un de ses sous-dossiers.",
+    "itemIntoItself": "Un élément ne peut pas être déplacé dans l’un de ses sous-dossiers.",
+    "pageIntoChild": "Une page ne peut pas être déplacée dans l’une de ses sous-pages.",
+    "duplicatePageFailed": "Échec de la duplication de la page",
+    "trashDocumentFailed": "Échec du placement du document dans la corbeille",
+    "trashFolderFailed": "Échec du placement du dossier dans la corbeille",
+    "moveFolderFailed": "Échec du déplacement du dossier",
+    "movePageFailed": "Échec du déplacement de la page",
+    "renameFailed": "Échec du renommage",
+    "analysisFolderFailed": "Échec de la sélection d’un dossier d’analyse"
   },
   "feedback": {
     "refreshed": "Espace de travail actualisé",
@@ -444,7 +463,13 @@
         "title": "Couloirs du développement produit",
         "description": "Clarifiez qui porte le produit, le design, l'ingénierie et le lancement à chaque passage de relais."
       }
-    }
+    },
+    "title": "Centre de modèles",
+    "description": "Choisissez un modèle ou un document vierge pour créer un document Markdown.",
+    "hint": "Choisissez une structure de rédaction et adaptez-la après la création.",
+    "searchResults": "Résultats pour « {{query}} »",
+    "searchPlaceholder": "Rechercher des modèles",
+    "use": "Utiliser"
   },
   "community": {
     "github": "Mettre une étoile à Kition sur GitHub",
