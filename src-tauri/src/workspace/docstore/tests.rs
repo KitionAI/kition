@@ -393,7 +393,7 @@ fn guards_index_writes_by_version() {
     // Another writer changes the file: the version moves with it.
     ok(fs::write(
         root.join(".kition/data/index.json"),
-        b"{\"entries\":{}}",
+        b"{\"format\":1,\"entries\":{}}",
     ));
     assert_eq!(
         error_text(write_index(&root, &locks, W, &entries, Some(&second))),
