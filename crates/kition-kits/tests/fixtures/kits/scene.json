@@ -470,6 +470,7 @@
       "uv.stitch": "nothing yet: not part of an agent's set in this round (UV editing)",
       "uv.pin": "nothing yet: not part of an agent's set in this round (UV editing)",
       "uv.unpin": "nothing yet: not part of an agent's set in this round (UV editing)",
+      "animation.inspectMotion": "sample mesh contact and intersections through the Scene command catalogue",
       "animation.insertKey": "animation.setKey {id, property, frame, value} and animation.deleteKey {id, property, frame?}",
       "animation.clear": "animation.setKey {id, property, frame, value} and animation.deleteKey {id, property, frame?}",
       "animation.setInterpolation": "animation.setKey {id, property, frame, value} and animation.deleteKey {id, property, frame?}",
@@ -600,7 +601,8 @@
       "model.liveExport",
       "model.liveReceive",
       "model.liveAccept",
-      "file.identity"
+      "file.identity",
+      "template.instantiate"
     ]
   },
   "model": {

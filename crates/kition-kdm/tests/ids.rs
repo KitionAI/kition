@@ -118,3 +118,29 @@ fn origin_kinds_have_stable_names() {
     }
     assert_eq!(Origin::person("user:1").encode(), r#"["person","user:1",null]"#);
 }
+
+#[test]
+fn derived_ids_are_stable_compact_uuid_v8_values_named_by_kind_and_key() {
+    let guid = "{5D8E7B1A-1C2B-4C3D-8E9F-0A1B2C3D4E5F}";
+    // Fixed values: the derivation never changes, or every file read again renames its objects.
+    assert_eq!(ObjectId::derived("CommentThread", guid).as_str(), "3p9YbIAGfulQlfsa2NUu9q");
+    assert_eq!(ObjectId::derived("Comment", guid).as_str(), "1BvpsKYejYdut5egjr8dNW");
+    assert_eq!(ObjectId::derived("Comment", "1A2B3C4D").as_str(), "0c4m6zpjFA0SlI4DbAnrPI");
+    // The same kind and key, the same id; another kind or key, another id.
+    assert_eq!(ObjectId::derived("Comment", guid), ObjectId::derived("Comment", guid));
+    assert_ne!(ObjectId::derived("Comment", guid), ObjectId::derived("CommentThread", guid));
+    assert_ne!(ObjectId::derived("Comment", "a"), ObjectId::derived("Comment", "b"));
+    // The kind's length is hashed, so the boundary between kind and key cannot move.
+    assert_ne!(ObjectId::derived("ab", "c"), ObjectId::derived("a", "bc"));
+    for (kind, key) in [("CommentThread", guid), ("Comment", ""), ("", ""), ("Page", "1")] {
+        let id = ObjectId::derived(kind, key);
+        let text = id.to_string();
+        assert_eq!(text.len(), 22, "{text}");
+        assert!(text.chars().all(|c| DIGITS.contains(c)), "{text}");
+        let value = id.to_u128().unwrap_or_default();
+        assert_eq!(uuid::Uuid::from_u128(value).get_version_num(), 8, "{text}");
+        assert_eq!(uuid::Uuid::from_u128(value).get_variant(), uuid::Variant::RFC4122, "{text}");
+        assert!(ObjectId::is_minted_form(&text), "{text}");
+        assert_eq!(ObjectId::from_string(text.clone()), id);
+    }
+}

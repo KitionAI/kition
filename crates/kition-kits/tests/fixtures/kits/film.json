@@ -5,7 +5,6 @@
   "common": "1.0",
   "commonOwn": [
     { "command": "file.exportFrame", "reason": "Captures one Source or Program monitor frame at a chosen bit depth and can import the still into the project." },
-    { "command": "file.exportGraphicsTemplate", "reason": "Packages the graphic and its editable controls as a reusable motion graphics template." },
     { "command": "file.exportSelectionProject", "reason": "Creates an editable Film project from selected Project panel items and their dependencies." }
   ],
   "commonExempt": [
@@ -13,7 +12,7 @@
   ],
   "id": "kit.film",
   "name": "Film",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -294,7 +293,7 @@
         "params: string"
       ],
       "returns": "string",
-      "description": "Runs a dialog's command with params (JSON) on a scratch copy of the document that shares its project and decoded media (in a media pool of its own), and answers the command's result as JSON. The copy writes no history step, journal entry, file, or replica change, and sends no event; the document is unchanged. The copy stays open for the other preview extras until previewEnd or the next previewBegin, which starts again from the document. Only the commands dialogs run on OK preview; those that write outside the project (Update Metadata, Create Proxies, exports, render previews, saves, and files written to a chosen path or the data directory) are refused with \"previews as a summary\", and a failing command leaves no preview open."
+      "description": "Runs a dialog's command with params (JSON) on a scratch copy of the document that shares its project and decoded media (in a media pool of its own), and answers the command's result as JSON. The copy writes no history step, journal entry, file, or KDM state change, and sends no event; the document is unchanged. The copy stays open for the other preview extras until previewEnd or the next previewBegin, which starts again from the document. Only the commands dialogs run on OK preview; those that write outside the project (Update Metadata, Create Proxies, exports, render previews, saves, and files written to a chosen path or the data directory) are refused with \"previews as a summary\", and a failing command leaves no preview open."
     },
     "previewBeginSteps": {
       "params": [
@@ -383,7 +382,7 @@
         "budgetMs: u32"
       ],
       "returns": "string",
-      "description": "Advances the document's background jobs for up to budgetMs (1 to 1000) and applies what finished, as upstream's frame loop does: in WebAssembly, where the host has no threads, Scene Edit Detection runs a step at a time and its result lands here as one history step, recorded in the replica. Answers JSON {pending, revision, job}: whether work is left, the engine's revision, and the newest unfinished job as job.list shows it (id, label, progress, etaSeconds, done, total, status), or null. The editor calls it each animation frame while work is left."
+      "description": "Advances the document's background jobs for up to budgetMs (1 to 1000) and applies what finished, as upstream's frame loop does: in WebAssembly, where the host has no threads, Scene Edit Detection runs a step at a time and its result lands here as one history step, recorded in the KDM state. Answers JSON {pending, revision, job}: whether work is left, the engine's revision, and the newest unfinished job as job.list shows it (id, label, progress, etaSeconds, done, total, status), or null. The editor calls it each animation frame while work is left."
     },
     "exportCancel": {
       "params": [
@@ -415,7 +414,7 @@
         "expected: f64"
       ],
       "returns": "string",
-      "description": "Sets the user preferences from stored ones (a JSON object, as prefsValue's values), read as a preferences file is read (migrated, repaired against the schema, clamped), without running a command: no journal entry, history step, or new revision, and the replica is unchanged; an open preview keeps its own copy. Only while prefsVersion is still expected (the revision the editor merged from): a command that changed a preference since is never overwritten. Answers JSON {loaded, version, values}: whether it loaded, and the preferences and their revision as the engine holds them after. JSON that is not an object is an error."
+      "description": "Sets the user preferences from stored ones (a JSON object, as prefsValue's values), read as a preferences file is read (migrated, repaired against the schema, clamped), without running a command: no journal entry, history step, or new revision, and the KDM state is unchanged; an open preview keeps its own copy. Only while prefsVersion is still expected (the revision the editor merged from): a command that changed a preference since is never overwritten. Answers JSON {loaded, version, values}: whether it loaded, and the preferences and their revision as the engine holds them after. JSON that is not an object is an error."
     },
     "viewState": {
       "params": [],
@@ -427,7 +426,7 @@
         "json: string"
       ],
       "returns": "bool",
-      "description": "Puts back a view viewState answered, when the preference Restore open sequences when opening projects is on, without running a command: no journal entry, history step, or new revision, and the replica is unchanged. Nothing in it is trusted: JSON of another v or that cannot be read is ignored, sequences the project lacks are left out and numbers are brought into range. Answers whether it was put back."
+      "description": "Puts back a view viewState answered, when the preference Restore open sequences when opening projects is on, without running a command: no journal entry, history step, or new revision, and the KDM state is unchanged. Nothing in it is trusted: JSON of another v or that cannot be read is ignored, sequences the project lacks are left out and numbers are brought into range. Answers whether it was put back."
     }
   },
   "ui": {
@@ -511,7 +510,6 @@
       "file.save": "nothing: the host opens, saves and closes projects (film_create makes one, film_run saves after each call); file.import {path} brings media in",
       "file.saveAs": "nothing: the host opens, saves and closes projects (film_create makes one, film_run saves after each call); file.import {path} brings media in",
       "file.saveCopy": "film_export for a finished file. This editor operation is unavailable to agents",
-      "file.saveAsTemplate": "nothing: the host opens, saves and closes projects (film_create makes one, film_run saves after each call); file.import {path} brings media in",
       "file.saveAll": "nothing: the host opens, saves and closes projects (film_create makes one, film_run saves after each call); file.import {path} brings media in",
       "file.revert": "nothing: the host opens, saves and closes projects (film_create makes one, film_run saves after each call); file.import {path} brings media in",
       "file.recover": "nothing: the host opens, saves and closes projects (film_create makes one, film_run saves after each call); file.import {path} brings media in",
@@ -807,15 +805,14 @@
       "graphics.selectPreviousLayer": "nothing: the selection and track targets are the editor's; name the objects by id in the command (`id`, `ids`, `track`)",
       "graphics.resetAllParameters": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
       "graphics.resetDuration": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
-      "graphics.template.list": "film_inspect (the project as items and sequences, in the agent's words) or film_query",
-      "graphics.template.apply": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
-      "graphics.template.export": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
-      "file.exportGraphicsTemplate": "film_export for a finished file. This editor operation is unavailable to agents",
-      "graphics.template.install": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
-      "graphics.template.remove": "nothing: installed title templates are the person's",
-      "graphics.template.set": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
-      "graphics.template.controls": "film_inspect (the project as items and sequences, in the agent's words) or film_query",
-      "graphics.template.thumbnail": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
+      "graphics.preset.list": "film_inspect (the project as items and sequences, in the agent's words) or film_query",
+      "graphics.preset.apply": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
+      "graphics.preset.export": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
+      "graphics.preset.install": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
+      "graphics.preset.delete": "nothing: installed graphics presets are the person's",
+      "graphics.preset.set": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
+      "graphics.preset.controls": "film_inspect (the project as items and sequences, in the agent's words) or film_query",
+      "graphics.preset.thumbnail": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
       "graphics.setRoll": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
       "graphics.setResponsiveTime": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
       "graphics.pin": "graphics.set {id, layers} (the title's whole list of layers); graphics.add {track, start, duration, layers} for a new title",
@@ -1048,8 +1045,6 @@
       "project.searchBins": "nothing: the Project panel's bins, views and items are the person's; film_inspect lists the items, file.import {path} brings media in",
       "project.editSearchBin": "nothing: the Project panel's bins, views and items are the person's; film_inspect lists the items, file.import {path} brings media in",
       "project.deleteSearchBin": "nothing: the Project panel's bins, views and items are the person's; film_inspect lists the items, file.import {path} brings media in",
-      "file.templates": "film_inspect (the project as items and sequences, in the agent's words) or film_query",
-      "file.newProjectFromTemplate": "nothing: the host opens, saves and closes projects (film_create makes one, film_run saves after each call); file.import {path} brings media in",
       "help.systemReport": "film_inspect (the project as items and sequences, in the agent's words) or film_query",
       "comment.move": "comment.resolve {id} on the thread, then comment.add {anchor, body} at the new place",
       "comment.delete": "comment.resolve {id}: a thread dealt with is resolved, not deleted"
@@ -1076,6 +1071,7 @@
       "view.describe",
       "file.check",
       "file.identity",
+      "template.instantiate",
       "model.open",
       "model.import",
       "model.export",

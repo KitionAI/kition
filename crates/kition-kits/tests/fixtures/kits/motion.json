@@ -10,12 +10,12 @@
     { "command": "comp.saveFrameAsPsd", "reason": "Writes a layered still with editable composition layers, blend modes and a merged preview." },
     { "command": "comp.saveFrameAsExr", "reason": "Writes a layered still with linear RGBA channels for every visible layer and the composite." },
     { "command": "file.exportTimeline", "reason": "Writes an editable interchange timeline with nesting and prerender choices." },
-    { "command": "templateProps.exportTemplate", "reason": "Packages a reusable composition template with its controls and dependent footage." }
+    { "command": "control.exportPreset", "reason": "Packages a reusable composition as a graphic preset with its controls and dependent footage." }
   ],
   "level": "basic",
   "id": "kit.motion",
   "name": "Motion",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -208,8 +208,7 @@
       "shape.*": "nothing: a person's tool, not offered to an agent",
       "shortcut.*": "nothing: the person's editor (views, windows, preferences, help)",
       "storage.*": "nothing: the person's editor (views, windows, preferences, help)",
-      "template.*": "nothing: the person's editor (views, windows, preferences, help)",
-      "templateProps.*": "nothing: a person's tool, not offered to an agent",
+      "control.*": "nothing: a person's tool, not offered to an agent",
       "time.*": "nothing: the current time is the person's; give the command its own time in seconds",
       "warp.*": "nothing: a person's tool, not offered to an agent",
       "window.*": "nothing: the person's editor (views, windows, preferences, help)",
@@ -600,7 +599,7 @@
       "keyframe.rpfCameraImport": "prop.set {id, property, keys: [{time, value, easing?}]}: a property's whole keyframe list, times in seconds",
       "keyframe.applyEase": "prop.set {id, property, keys: [{time, value, easing?}]}: a property's whole keyframe list, times in seconds",
       "effect.editDropdown": "effect.apply {id, effect: {kind, …settings}}, effect.move {id, before?}, edit.delete {ids} for an effect; its settings with prop.set on effects/#n/<setting>",
-      "comp.openInGraphicsTemplates": "nothing: the person's editor (views, windows, preferences, help)",
+      "comp.openInControls": "nothing: the person's editor (views, windows, preferences, help)",
       "file.addProxy": "motion_create, motion_run (it saves), motion_export",
       "file.setProxy": "motion_create, motion_run (it saves), motion_export",
       "file.setProxyNone": "motion_create, motion_run (it saves), motion_export",
@@ -624,8 +623,7 @@
       "layer.nudge": "layer.set {ids, name?, blend?, parent?, trackMatte?, start?, duration?, sourceIn?, stretch?, switches?}",
       "layer.align": "layer.set {ids, name?, blend?, parent?, trackMatte?, start?, duration?, sourceIn?, stretch?, switches?}",
       "layer.distribute": "layer.set {ids, name?, blend?, parent?, trackMatte?, start?, duration?, sourceIn?, stretch?, switches?}",
-      "layer.newContentAwareFill": "layer.add {comp, kind, before?, name?, start?, duration?, …}: kind solid, adjustment, null, text, shape, item, camera or light",
-      "file.newFromTemplate": "motion_create, motion_run (it saves), motion_export"
+      "layer.newContentAwareFill": "layer.add {comp, kind, before?, name?, start?, duration?, …}: kind solid, adjustment, null, text, shape, item, camera or light"
     },
     "describe": {
       "noun": "motion graphics project",
@@ -696,6 +694,7 @@
       "view.describe",
       "file.check",
       "file.identity",
+      "template.instantiate",
       "model.open",
       "model.import",
       "model.export",

@@ -39,6 +39,8 @@
 //! data aside in `<fileId>.format-<n>/` and writes anew (a state and comments no manifest names, in
 //! `<fileId>.unlisted/`); damaged data is not written over. The comments part reads without the
 //! state ([`DocumentStore::read_comments`], standard D5).
+//!
+//! The workspace's attachment store, `.kition/objects/sha256/`, is [`ObjectStore`].
 
 #![forbid(unsafe_code)]
 
@@ -46,6 +48,7 @@ mod blobs;
 mod entry;
 mod history;
 pub mod lock;
+pub mod objects;
 mod recognize;
 mod safety;
 
@@ -65,6 +68,7 @@ pub use history::{
     MAX_LABELLED_CHECKPOINTS, Page,
 };
 pub use lock::{FileLock, STORE_BUSY, STORE_READ_ONLY, StoreLock};
+pub use objects::ObjectStore;
 pub use recognize::{BoundFile, file_stamp};
 pub use safety::normalize_relative;
 
@@ -456,6 +460,25 @@ impl DocumentStore {
             };
             self.collect(&dir, file_id)?;
             Ok(Saved { written, checkpoint })
+        })
+    }
+
+    /// Writes `file_id`'s comments part alone, as the store's writer, for a document that has no
+    /// state yet (standard D5): a new document of a format whose files hold no comments, made from a
+    /// template whose comments were kept, before any editor saved a state for it. [`read_entry`]
+    /// answers no entry for it and [`read_comments`] its part; the first state write keeps it unless
+    /// it gives its own. A document that has a state refuses it (its comments go with the state).
+    ///
+    /// [`read_entry`]: DocumentStore::read_entry
+    /// [`read_comments`]: DocumentStore::read_comments
+    pub fn write_comments(&self, access: Access, file_id: &str, meta: &Value, comments: &[u8]) -> io::Result<()> {
+        let dir = self.entry_dir(file_id)?;
+        check_meta(file_id, meta)?;
+        access.check()?;
+        self.guards.exclusive(&dir, || {
+            ensure_store(&self.root)?;
+            entry::set_aside(&self.root, &dir, file_id)?;
+            entry::write_comments(&self.root, &dir, file_id, meta, comments)
         })
     }
 

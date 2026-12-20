@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.photo",
   "name": "Photo",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "common": "1.0",
@@ -161,7 +161,7 @@
     "layerObjectIds": {
       "params": [],
       "returns": "string",
-      "description": "Each layer's KDM object id by its local layer id, as JSON {\"<layer>\": \"<objectId>\"}: the same on every replica of the document, so a lease on layer:<objectId> names the same layer to everyone (Kit UI protocol section 7b). Empty before the document has made a replica."
+      "description": "Each layer's KDM object id by its local layer id, as JSON {\"<layer>\": \"<objectId>\"}: the same in every KDM state of the document, so a lease on layer:<objectId> names the same layer to everyone (Kit UI protocol section 7b). Empty before the document has made its KDM state."
     }
   },
   "ui": {
@@ -611,6 +611,7 @@
       "view.describe",
       "file.check",
       "file.identity",
+      "template.instantiate",
       "model.open",
       "model.import",
       "model.export",

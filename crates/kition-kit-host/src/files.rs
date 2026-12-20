@@ -1254,7 +1254,7 @@ fn display_name(path: &Path) -> String {
 }
 
 /// The host's version stamp of a file: its modification time and size.
-fn version_of(metadata: &std::fs::Metadata) -> String {
+pub fn version_of(metadata: &std::fs::Metadata) -> String {
     let modified = metadata.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).map_or(0, |since| since.as_nanos());
     format!("\"{modified}-{}\"", metadata.len())
 }

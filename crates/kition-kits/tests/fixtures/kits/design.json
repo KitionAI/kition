@@ -99,9 +99,11 @@
       "arrange.roundToPixels": "arrange.align {ids, edge: left|center|right|top|middle|bottom} / arrange.distribute {ids, axis, spacing?}",
       "arrange.spacing": "arrange.align {ids, edge: left|center|right|top|middle|bottom} / arrange.distribute {ids, axis, spacing?}",
       "arrange.tidy": "arrange.align {ids, edge: left|center|right|top|middle|bottom} / arrange.distribute {ids, axis, spacing?}",
+      "board.addPreset": "nothing: a design has no board items",
       "board.connector": "nothing: a design has no board items",
       "board.ink": "nothing: a design has no board items",
       "board.label": "nothing: a design has no board items",
+      "board.listPresets": "nothing: a design has no board items",
       "board.nextSticky": "nothing: a design has no board items",
       "board.reattach": "nothing: a design has no board items",
       "board.setColor": "nothing: a design has no board items",
@@ -111,8 +113,6 @@
       "board.sticky": "nothing: a design has no board items",
       "board.table": "nothing: a design has no board items",
       "board.tableEdit": "nothing: a design has no board items",
-      "board.template": "nothing: a design has no board items",
-      "board.templates": "nothing: a design has no board items",
       "board.timer": "nothing: a design has no board items",
       "board.timerState": "nothing: a design has no board items",
       "board.vote": "nothing: a design has no board items",
@@ -577,7 +577,8 @@
       "model.save",
       "model.describe",
       "model.batch",
-      "file.identity"
+      "file.identity",
+      "template.instantiate"
     ]
   },
   "model": {

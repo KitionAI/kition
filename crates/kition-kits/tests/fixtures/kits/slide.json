@@ -32,6 +32,24 @@
       ],
       "mime": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
       "role": "edit"
+    },
+    {
+      "id": "potx",
+      "extensions": [
+        "potx"
+      ],
+      "mime": "application/vnd.openxmlformats-officedocument.presentationml.template",
+      "role": "edit",
+      "instantiatesAs": "pptx"
+    },
+    {
+      "id": "potm",
+      "extensions": [
+        "potm"
+      ],
+      "mime": "application/vnd.ms-powerpoint.template.macroEnabled.12",
+      "role": "view",
+      "instantiatesAs": "pptx"
     }
   ],
   "creates": [
@@ -346,7 +364,8 @@
       "model.save",
       "model.describe",
       "model.batch",
-      "file.identity"
+      "file.identity",
+      "template.instantiate"
     ]
   },
   "model": {

@@ -1730,7 +1730,10 @@ impl KitManager {
     /// workspace file `path` made from the workspace file `template` by `kit` (by default the kit
     /// that opens the template), with a `create` handle (it never replaces a file) and a `read`
     /// handle on the template and on `assets`. The kit writes the document, or a package of it with
-    /// the attachments it refers to; the answer is the kit's.
+    /// the attachments it refers to; the service then settles it into the workspace
+    /// ([`crate::template_store::settle`]): the objects go to `.kition/objects/`, one the store
+    /// holds is neither copied nor missing, the file is the plain document, and a kept comments part
+    /// of a format whose files hold none is its comments part in the document data.
     pub async fn instantiate(
         &self,
         caller: Caller,
@@ -1790,7 +1793,10 @@ impl KitManager {
             comments: request.comments,
             assets,
         };
-        running.call::<methods::TemplateInstantiate>(caller, &params).await.map_err(|error| KitError::from_client(kit, error))
+        let made = running.call::<methods::TemplateInstantiate>(caller, &params).await.map_err(|error| KitError::from_client(kit, error))?;
+        let workspace = self.workspace()?.to_path_buf();
+        let target = self.resolve(&target)?;
+        crate::template_store::settle(&workspace, &target, self.store_lock().map(|lock| lock.as_ref()), made).map_err(KitError::Unavailable)
     }
 
     /// The document's file read again, its unsaved edits dropped: how a conflict is resolved in

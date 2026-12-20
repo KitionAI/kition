@@ -34,6 +34,24 @@
       "role": "edit"
     },
     {
+      "id": "dotx",
+      "extensions": [
+        "dotx"
+      ],
+      "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+      "role": "edit",
+      "instantiatesAs": "docx"
+    },
+    {
+      "id": "dotm",
+      "extensions": [
+        "dotm"
+      ],
+      "mime": "application/vnd.ms-word.template.macroEnabled.12",
+      "role": "edit",
+      "instantiatesAs": "docx"
+    },
+    {
       "id": "html",
       "extensions": ["html", "htm"],
       "mime": "text/html",
@@ -362,6 +380,7 @@
       "view.describe",
       "file.check",
       "file.identity",
+      "template.instantiate",
       "model.open",
       "model.import",
       "model.export",

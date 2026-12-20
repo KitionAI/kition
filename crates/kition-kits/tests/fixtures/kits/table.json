@@ -64,7 +64,7 @@
     "takeImported": {
       "params": [],
       "returns": "string",
-      "description": "The TableChanges of replica changes imported since the last call, as a JSON array of table/changed params."
+      "description": "The TableChanges of KDM state changes imported since the last call, as a JSON array of table/changed params."
     },
     "gridOpen": {
       "params": [
@@ -363,6 +363,7 @@
       "view.describe",
       "file.check",
       "file.identity",
+      "template.instantiate",
       "model.open",
       "model.import",
       "model.export",

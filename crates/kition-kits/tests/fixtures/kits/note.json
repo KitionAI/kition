@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.note",
   "name": "Note",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -147,8 +147,8 @@
       "mathBlock.insert": "section.insert {id, position, markdown} with the $$ block in markdown",
       "callout.insert": "section.insert {id, position, markdown} with the > [!note] block in markdown",
       "footnote.insert": "text.replace {start, end, text} (positions from text.find) with [^1] written in text and its definition",
-      "date.insert": "template.expand {markdown: \"{{date}}\"}, then text.replace {start, end, text}",
-      "timestamp.insert": "template.expand {markdown: \"{{date}} {{time}}\"}, then text.replace {start, end, text}",
+      "date.insert": "text.expandVariables {markdown: \"{{date}}\"}, then text.replace {start, end, text}",
+      "timestamp.insert": "text.expandVariables {markdown: \"{{date}} {{time}}\"}, then text.replace {start, end, text}",
       "codeBlock.insert": "section.insert {id, position, markdown} with the fenced block in markdown",
       "rule.insert": "section.insert {id, position, markdown: \"---\"}",
       "file.inspect": "the note_inspect tool {path}: the outline, tasks, tables, properties and links with their ids",
@@ -199,7 +199,7 @@
       "noun": "note",
       "fileTypes": "Markdown (.md)",
       "reports": "its sections, tasks, tables, properties and links with the ids the commands take, and its comment threads in short",
-      "covers": "text, sections, tasks, tables, properties, links, comments and templates, each object named by the id note_inspect lists; `text.replace` writes text",
+      "covers": "text, sections, tasks, tables, properties, links, comments and variables, each object named by the id note_inspect lists; `text.replace` writes text",
       "queries": "`table`, `property`, or `comment`",
       "example": "text.replace"
     }
@@ -211,6 +211,7 @@
       "view.describe",
       "file.check",
       "file.identity",
+      "template.instantiate",
       "model.open",
       "model.import",
       "model.export",
@@ -236,7 +237,8 @@
   "collaboration": {
     "leases": ["note", "thread:{objectId}"],
     "comments": {
-      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"]
+      "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"],
+      "home": [".md", ".markdown"]
     }
   },
   "objectModel": {

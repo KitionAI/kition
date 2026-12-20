@@ -15,7 +15,7 @@
   ],
   "id": "kit.vector",
   "name": "Vector",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -365,7 +365,6 @@
       "file.getInfo": "vector_inspect: it reads every object's id, kind, frame, fills, strokes, d and text",
       "file.json": "vector_inspect: it reads every object's id, kind, frame, fills, strokes, d and text",
       "file.new": "vector_create makes a drawing, vector_run saves it, vector_export writes another format",
-      "file.newFromTemplate": "vector_create makes a drawing, vector_run saves it, vector_export writes another format",
       "file.newPresets": "vector_create makes a drawing, vector_run saves it, vector_export writes another format",
       "file.newPresets.delete": "vector_create makes a drawing, vector_run saves it, vector_export writes another format",
       "file.newPresets.save": "vector_create makes a drawing, vector_run saves it, vector_export writes another format",
@@ -386,7 +385,6 @@
       "file.revert": "vector_create makes a drawing, vector_run saves it, vector_export writes another format",
       "file.save": "vector_create makes a drawing, vector_run saves it, vector_export writes another format",
       "file.saveAs": "vector_create makes a drawing, vector_run saves it, vector_export writes another format",
-      "file.saveAsTemplate": "vector_create makes a drawing, vector_run saves it, vector_export writes another format",
       "file.saveCopy": "vector_create makes a drawing, vector_run saves it, vector_export writes another format",
       "file.serialize": "vector_export {path, format}",
       "file.setUnits": "vector_create makes a drawing, vector_run saves it, vector_export writes another format",
@@ -451,7 +449,7 @@
       "layer.setCurrent": "ids in the command itself: an agent has no selection; name the objects by their `shape:…` ids, as vector_inspect reads them",
       "layer.showAll": "object.setProps {ids, hidden?, locked?} or layer.setProps {ids, hidden?, locked?}",
       "layer.target": "ids in the command itself: an agent has no selection; name the objects by their `shape:…` ids, as vector_inspect reads them",
-      "layer.template": "object.setProps {ids, hidden?, locked?} or layer.setProps {ids, hidden?, locked?}",
+      "layer.toggleTracing": "object.setProps {ids, hidden?, locked?} or layer.setProps {ids, hidden?, locked?}",
       "layer.unlockAll": "object.setProps {ids, hidden?, locked?} or layer.setProps {ids, hidden?, locked?}",
       "library.add": "nothing: a person's setup; an agent's commands use fixed defaults, whatever the preferences",
       "library.addGroup": "nothing: a person's setup; an agent's commands use fixed defaults, whatever the preferences",
@@ -920,6 +918,7 @@
       "view.describe",
       "file.check",
       "file.identity",
+      "template.instantiate",
       "model.open",
       "model.import",
       "model.export",
@@ -940,7 +939,8 @@
     "serverValidation": false,
     "comments": {
       "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"],
-      "shared": true
+      "shared": true,
+      "home": [".svg"]
     }
   },
   "objectModel": {

@@ -17,13 +17,14 @@
 //!
 //! A text document's package (`"assets": "assets/"` in `kition.json`) holds the document at the
 //! top, its attachments as `assets/<hash>.<extension>` and its links to them in that form; reading
-//! it turns them back into `kition-asset:<hash>`.
+//! it turns every such link back into `kition-asset:<hash>`, also one whose entry is missing
+//! ([`relink_text_assets`]).
 //!
 //! - [`unpack`] recognises a package (TA6: the ZIP signature and a `kition.json` whose `format` is
 //!   `kition-package/1` or `kition-package/2`) and reads it within bounds: no entry outside the
 //!   package's own names, a cap on each entry and on the whole. An object is kept only when its
 //!   bytes hash to its name (TA2); a `comments.json` that does not read refuses the package, since
-//!   it may be the only copy of the comments.
+//!   it may be the only copy of the comments. [`unpack_objects`] reads only a package's objects.
 //! - [`scan_document`] lists the `kition-asset:` hashes a document refers to (TA1), in its bytes
 //!   and in every deflated entry of a ZIP container.
 //! - [`held_objects`] lists the attachments a ZIP document carries inside itself (`assets/<hash>`).
@@ -149,11 +150,18 @@ pub fn unpack(bytes: &[u8]) -> Result<Option<Package>, String> {
     unpack_with(bytes, true)
 }
 
-/// [`unpack`], reading the comments part only when `comments` is true. Without it a package's
-/// `comments.json` is not read at all, so one that does not read refuses nothing, and
-/// [`Package::comments`] is `None`: what `template.instantiate` does with `comments: "drop"`
-/// (`KitTemplates 1.0` TI5).
-pub fn unpack_with(bytes: &[u8], comments: bool) -> Result<Option<Package>, String> {
+/// A package opened: its archive, its manifest read and checked, and what it read so far.
+struct Opened<'a> {
+    archive: ZipArchive<Cursor<&'a [u8]>>,
+    manifest: Value,
+    format: String,
+    /// A text document's package (`"assets": "assets/"`).
+    text: bool,
+    total: u64,
+}
+
+/// The package `bytes` hold, its manifest checked (TA6), or `Ok(None)` for any other file.
+fn open(bytes: &[u8]) -> Result<Option<Opened<'_>>, String> {
     if !looks_like_zip(bytes) {
         return Ok(None);
     }
@@ -169,6 +177,15 @@ pub fn unpack_with(bytes: &[u8], comments: bool) -> Result<Option<Package>, Stri
         return Err(format!("the package's {MANIFEST} names the format {format:?}, not {FORMAT_1} or {FORMAT}"));
     }
     let text = manifest.get("assets").and_then(Value::as_str) == Some(TEXT_ASSETS_DIR);
+    Ok(Some(Opened { archive, manifest, format, text, total }))
+}
+
+/// [`unpack`], reading the comments part only when `comments` is true. Without it a package's
+/// `comments.json` is not read at all, so one that does not read refuses nothing, and
+/// [`Package::comments`] is `None`: what `template.instantiate` does with `comments: "drop"`
+/// (`KitTemplates 1.0` TI5).
+pub fn unpack_with(bytes: &[u8], comments: bool) -> Result<Option<Package>, String> {
+    let Some(Opened { mut archive, manifest, format, text, mut total }) = open(bytes)? else { return Ok(None) };
     let named = manifest.get("document").and_then(Value::as_str).unwrap_or_default();
     let file_name = if text { Some(named) } else { named.strip_prefix(DOCUMENT_DIR) };
     let file_name = file_name.filter(|name| is_file_name(name)).ok_or("the package names no document")?.to_owned();
@@ -184,6 +201,29 @@ pub fn unpack_with(bytes: &[u8], comments: bool) -> Result<Option<Package>, Stri
     } else {
         None
     };
+    let objects = read_objects(&mut archive, text, &mut total, text.then_some(&mut document))?;
+    if text {
+        // A link whose attachment the package does not hold is turned back too, so the reference
+        // is found and reported missing (TA4) rather than left as a dead relative link.
+        document = relink_text_assets(&document);
+    }
+    let kit = manifest.get("kit").and_then(Value::as_str).unwrap_or_default().to_owned();
+    Ok(Some(Package { format, kit, file_name, document, comments, objects }))
+}
+
+/// The objects of the package `bytes` hold, and nothing else of it: its document and its comments
+/// part are not read, so neither refuses it. `Ok(None)` for a file that is no package; an error for
+/// one that claims to be and cannot be read as one (its manifest, a damaged object entry, a bound).
+/// What `template.instantiate` reads of its `assets` package (`KitTemplates 1.0` section 7).
+pub fn unpack_objects(bytes: &[u8]) -> Result<Option<Objects>, String> {
+    let Some(Opened { mut archive, text, mut total, .. }) = open(bytes)? else { return Ok(None) };
+    read_objects(&mut archive, text, &mut total, None).map(Some)
+}
+
+/// Every object of an opened package that hashes to its name (TA2): `objects/sha256/<hash>` and,
+/// in a text package, `assets/<hash>.<extension>`, whose links in `document`, when given, become
+/// `kition-asset:<hash>`.
+fn read_objects(archive: &mut ZipArchive<Cursor<&[u8]>>, text: bool, total: &mut u64, mut document: Option<&mut Vec<u8>>) -> Result<Objects, String> {
     let mut names = Vec::new();
     for index in 0..archive.len() {
         let entry = archive.by_index_raw(index).map_err(|error| format!("the package's entry {index} does not read: {error}"))?;
@@ -207,10 +247,10 @@ pub fn unpack_with(bytes: &[u8], comments: bool) -> Result<Option<Package>, Stri
         } else {
             continue;
         };
-        let Some(data) = read_entry(&mut archive, name, MAX_ENTRY, &mut total)? else { continue };
-        if let Some(extension) = &extension {
+        let Some(data) = read_entry(archive, name, MAX_ENTRY, total)? else { continue };
+        if let (Some(extension), Some(document)) = (&extension, document.as_deref_mut()) {
             let link = format!("{TEXT_ASSETS_DIR}{hash}.{extension}");
-            document = replace_all(&document, link.as_bytes(), format!("{ASSET_REF_PREFIX}{hash}").as_bytes());
+            *document = replace_all(document, link.as_bytes(), format!("{ASSET_REF_PREFIX}{hash}").as_bytes());
         }
         // TA2: bytes that do not hash to their name are not kept; the attachment is missing.
         if sha256_hex(&data) != hash {
@@ -218,15 +258,50 @@ pub fn unpack_with(bytes: &[u8], comments: bool) -> Result<Option<Package>, Stri
         }
         let mime = match &extension {
             Some(extension) => mime_for_extension(extension).to_owned(),
-            None => read_entry(&mut archive, &format!("{name}.json"), MAX_MANIFEST, &mut total)?
+            None => read_entry(archive, &format!("{name}.json"), MAX_MANIFEST, total)?
                 .and_then(|raw| serde_json::from_slice::<Value>(&raw).ok())
                 .and_then(|record| record.get("mime").and_then(Value::as_str).map(clean_mime))
                 .unwrap_or_else(|| DEFAULT_MIME.to_owned()),
         };
         objects.insert(hash, Object { bytes: data, mime });
     }
-    let kit = manifest.get("kit").and_then(Value::as_str).unwrap_or_default().to_owned();
-    Ok(Some(Package { format, kit, file_name, document, comments, objects }))
+    Ok(objects)
+}
+
+/// A text package's document with every link `assets/<hash>.<extension>` written back as
+/// `kition-asset:<hash>` (TA7), whether or not the package holds the entry: a link starts where no
+/// name character (`A-Z a-z 0-9 . _ - / \`) comes before it, names a hash of 64 lower-case
+/// hexadecimal digits, and has an extension of letters and digits. A link to a missing entry thus
+/// becomes a reference the instantiation reports missing (TA4).
+pub fn relink_text_assets(document: &[u8]) -> Vec<u8> {
+    let dir = TEXT_ASSETS_DIR.as_bytes();
+    let name_byte = |byte: u8| byte.is_ascii_alphanumeric() || b"._-/\\".contains(&byte);
+    let mut out = Vec::with_capacity(document.len());
+    let (mut at, mut kept) = (0, 0);
+    while let Some(offset) = find(&document[at..], dir) {
+        let start = at + offset;
+        let hash_start = start + dir.len();
+        let hash_end = hash_start + 64;
+        let boundary = start == 0 || !name_byte(document[start - 1]);
+        if boundary
+            && let Some(hash) = document.get(hash_start..hash_end)
+            && std::str::from_utf8(hash).is_ok_and(is_asset_hash)
+            && document.get(hash_end) == Some(&b'.')
+        {
+            let extension = document[hash_end + 1..].iter().take_while(|byte| byte.is_ascii_alphanumeric()).count();
+            if extension > 0 {
+                out.extend_from_slice(&document[kept..start]);
+                out.extend_from_slice(ASSET_REF_PREFIX.as_bytes());
+                out.extend_from_slice(hash);
+                kept = hash_end + 1 + extension;
+                at = kept;
+                continue;
+            }
+        }
+        at = hash_start;
+    }
+    out.extend_from_slice(&document[kept..]);
+    out
 }
 
 /// A media type as a package records it, or [`DEFAULT_MIME`] for one that is not `type/subtype`.

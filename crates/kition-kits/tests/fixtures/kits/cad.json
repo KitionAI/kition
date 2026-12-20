@@ -11,7 +11,7 @@
   ],
   "id": "kit.cad",
   "name": "CAD",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -407,6 +407,7 @@
       "view.describe",
       "file.check",
       "file.identity",
+      "template.instantiate",
       "model.open",
       "model.import",
       "model.export",
@@ -444,7 +445,10 @@
         "comment.move",
         "comment.delete"
       ],
-      "shared": true
+      "shared": true,
+      "home": [
+        ".dxf"
+      ]
     }
   },
   "objectModel": {

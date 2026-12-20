@@ -453,3 +453,31 @@ fn keeps_an_entry_of_an_older_layout_aside_and_saves_anew() {
     assert!(store.write_entry(W, FILE, save(&new, b"fourth", "v4", None)).err().is_some_and(|error| is_damaged(&error)));
     assert_eq!(ok(fs::read(folder.join("meta.json"))), b"{ not json".to_vec());
 }
+
+#[test]
+fn keeps_a_comments_part_alone_until_a_state_is_written() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("new.md"));
+    let meta = meta(&id, "new.md");
+    let part = br#"{"format":"kition-comments/1","role":"home","file":{"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},"threads":[]}"#;
+    assert!(store.write_comments(Access::ReadOnly, &id, &meta, part).is_err(), "only the writer writes it");
+    assert!(store.write_comments(W, &id, &meta, b"{}").is_err(), "a part that does not read is refused");
+    ok(store.write_comments(W, &id, &meta, part));
+    // Readable without a state (standard D5), and no state is made up for it.
+    assert_eq!(ok(store.read_comments(&id)).as_deref(), Some(part.as_slice()));
+    assert_eq!(ok(store.read_entry(&id)), None);
+    let folder = root.join(DATA_DIR).join(&id);
+    assert_eq!(file_names(&folder), vec!["comments.json", "meta.json"]);
+    // Written again, alone, it is replaced.
+    let other = br#"{"format":"kition-comments/1","role":"home","file":{"sha256":"1111111111111111111111111111111111111111111111111111111111111111"},"threads":[]}"#.to_vec();
+    ok(store.write_comments(W, &id, &meta, &other));
+    assert_eq!(ok(store.read_comments(&id)), Some(other.clone()));
+    // The first state write takes the part it gives, and from then the part goes with the state.
+    let write = Write { meta: &meta, snapshot: b"state", version: "v1", blobs: None, comments: Some(&other) };
+    ok(store.write_entry(W, &id, Save { write, checkpoint: None }));
+    let entry = ok(store.read_entry(&id)).unwrap_or_else(|| panic!("an entry"));
+    assert_eq!((entry.snapshot.as_slice(), entry.comments), (b"state".as_slice(), Some(other.clone())));
+    assert!(store.write_comments(W, &id, &meta, part).is_err(), "a document with a state writes its comments with it");
+    assert_eq!(ok(store.read_comments(&id)), Some(other));
+}

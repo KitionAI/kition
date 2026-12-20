@@ -267,6 +267,53 @@ async fn a_host_makes_a_document_from_a_template() {
     assert!(!workspace.join("one.example").exists() && !workspace.join("two.example").exists());
 }
 
+/// `template.new` settles the new document into the workspace (KitTemplates 1.0 TA2, TA4, TA7;
+/// kit-assets 9.4): the attachments the kit packed go to `.kition/objects/`, one the store held
+/// already is neither copied nor missing, and the new file is the plain document.
+#[tokio::test]
+async fn template_new_puts_the_attachments_into_the_workspace_store() {
+    let Some(mock) = mock_binary() else {
+        eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
+        return;
+    };
+    use kition_package::{Object, PackRequest, pack};
+    let hash = |bytes: &[u8]| {
+        use sha2::Digest;
+        hex::encode(sha2::Sha256::digest(bytes))
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = std::fs::canonicalize(dir.path()).unwrap().join("work");
+    std::fs::create_dir_all(workspace.join("templates")).unwrap();
+    let (logo, photo, absent) = (hash(b"logo"), hash(b"photo"), "e".repeat(64));
+    let stored = |hash: &str| workspace.join(".kition/objects/sha256").join(&hash[..2]).join(hash);
+    // The workspace holds the photo already.
+    std::fs::create_dir_all(stored(&photo).parent().unwrap()).unwrap();
+    std::fs::write(stored(&photo), b"photo").unwrap();
+    let body = format!("Head kition-asset:{logo} kition-asset:{photo} kition-asset:{absent}");
+    let object = |bytes: &[u8]| Object { bytes: bytes.to_vec(), mime: "image/png".into() };
+    let (logo_object, photo_object) = (object(b"logo"), object(b"photo"));
+    let template = pack(&PackRequest {
+        kit: "kit.example",
+        file_name: "head.mocktpl",
+        document: body.as_bytes(),
+        comments: None,
+        objects: vec![(&logo, &logo_object), (&photo, &photo_object)],
+    })
+    .unwrap();
+    std::fs::write(workspace.join("templates/head.mocktpl"), template).unwrap();
+    let mut service = Service::start(&workspace, &kits_dir_with(dir.path(), &mock, "KITION_KIT_MOCK_TEMPLATES=1"));
+    service.call("kits.initialize", json!({ "client": { "name": "test", "version": "0" } })).await.unwrap();
+    let made =
+        service.call("template.new", json!({ "template": "templates/head.mocktpl", "path": "letter.example", "kit": "kit.example" })).await.unwrap();
+    check("templateNewResult", &made);
+    let assets =
+        |what: &str| made["assets"][what].as_array().unwrap().iter().map(|asset| asset["asset"].as_str().unwrap().to_owned()).collect::<Vec<_>>();
+    assert_eq!(assets("copied"), vec![format!("kition-asset:{logo}")], "the photo the store held is not copied: {made}");
+    assert_eq!(assets("missing"), vec![format!("kition-asset:{absent}")], "{made}");
+    assert_eq!(std::fs::read_to_string(workspace.join("letter.example")).unwrap(), body, "the plain document");
+    assert_eq!(std::fs::read(stored(&logo)).unwrap(), b"logo", "the logo is put into the store");
+}
+
 /// `template.new` for a kit that does not list the feature `template.instantiate` (host rule H19):
 /// the service does not send the request and answers `template_unsupported` under its own code;
 /// nothing is written.

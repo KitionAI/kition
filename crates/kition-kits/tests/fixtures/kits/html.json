@@ -3,7 +3,7 @@
   "level": "basic",
   "id": "kit.html",
   "name": "HTML",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "capabilities": [
@@ -30,7 +30,8 @@
     "serverValidation": false,
     "comments": {
       "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"],
-      "shared": true
+      "shared": true,
+      "home": [".html", ".htm"]
     }
   },
   "objectModel": {
@@ -158,7 +159,8 @@
       "model.save",
       "model.describe",
       "model.batch",
-      "file.identity"
+      "file.identity",
+      "template.instantiate"
     ]
   }
 }

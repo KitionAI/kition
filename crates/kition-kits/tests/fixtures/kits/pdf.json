@@ -5,7 +5,7 @@
   "common": "1.0",
   "id": "kit.pdf",
   "name": "PDF",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "engine": {
@@ -132,7 +132,6 @@
       "bookmark.setPage#path": "`id`, the bookmark's id as bookmark.list gives it",
       "bookmark.move#path": "`id`, the bookmark's id as bookmark.list gives it",
       "bookmark.delete#path": "`ids`, the bookmarks' ids as bookmark.list gives them",
-      "form.reset#fields": "`ids`, the fields' ids as form.listFields gives them (\"field:…\")",
       "form.setProps#field": "`ids`, the fields' ids as form.listFields gives them (\"field:…\")",
       "form.setProps#fields": "`ids`, the fields' ids as form.listFields gives them (\"field:…\")",
       "form.setProps#flags": "each flag as a boolean of its own (`required`, `readOnly`, `multiline`, `comb`, ...), as form.listFields reads them",
@@ -170,6 +169,7 @@
       "view.describe",
       "file.check",
       "file.identity",
+      "template.instantiate",
       "model.open",
       "model.import",
       "model.export",
@@ -213,7 +213,31 @@
       "page",
       "*"
     ],
-    "serverValidation": false
+    "serverValidation": false,
+    "comments": {
+      "commands": [
+        "comment.add",
+        "comment.reply",
+        "comment.edit",
+        "comment.resolve",
+        "comment.delete",
+        "comment.move"
+      ],
+      "objects": {
+        "Pdf": [
+          "overlay",
+          "comments"
+        ],
+        "Page": [
+          "annotations"
+        ],
+        "Annotation": [
+          "body",
+          "modified",
+          "frame"
+        ]
+      }
+    }
   },
   "objectModel": {
     "namespace": "Pdf"

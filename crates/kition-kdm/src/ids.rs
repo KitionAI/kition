@@ -188,6 +188,17 @@ fn is_v7(value: u128) -> bool {
     (value >> 76) & 0xF == 7 && (value >> 62) & 0b11 == 0b10
 }
 
+/// Whether a 128-bit value has the version (8) and variant (RFC 9562) bits of a UUID v8, as every
+/// id [`ObjectId::derived`] makes has.
+fn is_v8(value: u128) -> bool {
+    (value >> 76) & 0xF == 8 && (value >> 62) & 0b11 == 0b10
+}
+
+/// The text hashed for a derived id ([`ObjectId::derived`]): a fixed tag, the length of `kind`
+/// (8 bytes, big-endian), `kind`, then `key`. The length keeps `("ab", "c")` and `("a", "bc")`
+/// apart. Changing any of it renames every derived id in every file, so it never changes.
+const DERIVED_TAG: &[u8] = b"kition-kdm derived object id\0";
+
 impl IdText {
     fn of(text: &str) -> Option<Self> {
         let bytes = text.as_bytes();
@@ -214,6 +225,31 @@ impl ObjectId {
     /// (`0-9`, `A-Z`, `a-z`, in that order), most significant first, left-padded with `0`.
     pub fn from_u128(value: u128) -> Self {
         Self(IdText::Compact(compact_text(value)))
+    }
+
+    /// The id of an object named by content it was read from, so that the same file read again
+    /// names the object the same: a comment thread by the id the file format gives it, say.
+    /// `kind` is the object's type (`"CommentThread"`), `key` the name in the file. The value is the
+    /// first 128 bits of the SHA-256 of `kind` and `key` ([`DERIVED_TAG`]) with the version (8)
+    /// and variant bits of a UUID v8 (RFC 9562, section 5.8 and appendix B.2: a name-based UUID of
+    /// SHA-256), written in the compact form ([`ObjectId::from_u128`]): 22 base-62 digits, like
+    /// any id [`ObjectId::new`] mints. The same `kind` and `key` always give the same id, on every
+    /// machine and in every build (a reproducible build too); another `kind` or `key` gives
+    /// another id. A caller whose id is already taken in the document (a file that names two
+    /// objects alike) mints one with [`ObjectId::new`] instead.
+    pub fn derived(kind: &str, key: &str) -> Self {
+        use sha2::{Digest as _, Sha256};
+        let mut digest = Sha256::new();
+        digest.update(DERIVED_TAG);
+        digest.update((kind.len() as u64).to_be_bytes());
+        digest.update(kind.as_bytes());
+        digest.update(key.as_bytes());
+        let hash = digest.finalize();
+        let mut first = [0_u8; 16];
+        first.copy_from_slice(hash.get(..16).unwrap_or(&[0; 16]));
+        let value = u128::from_be_bytes(first);
+        let value = (value & !(0xF_u128 << 76) & !(0b11_u128 << 62)) | (8_u128 << 76) | (0b10_u128 << 62);
+        Self::from_u128(value)
     }
 
     pub fn from_string(id: impl Into<String>) -> Self {
@@ -246,11 +282,12 @@ impl ObjectId {
         None
     }
 
-    /// Whether `text` has the form of an id the KDM mints: the compact form of a UUID v7, or (as
-    /// it minted ids before 2026-12-17) a UUID in lowercase hyphenated form.
+    /// Whether `text` has the form of an id the KDM mints: the compact form of a UUID v7
+    /// ([`ObjectId::new`]) or of a UUID v8 ([`ObjectId::derived`]), or (as it minted ids before
+    /// 2026-12-17) a UUID in lowercase hyphenated form.
     pub fn is_minted_form(text: &str) -> bool {
         let bytes = text.as_bytes();
-        compact_value(bytes).is_some_and(is_v7) || is_lower_uuid(bytes)
+        compact_value(bytes).is_some_and(|value| is_v7(value) || is_v8(value)) || is_lower_uuid(bytes)
     }
 
     pub fn as_str(&self) -> &str {

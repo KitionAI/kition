@@ -113,6 +113,54 @@ fn a_text_package_turns_its_links_back_into_references() {
 }
 
 #[test]
+fn a_text_package_turns_every_link_back_even_one_whose_entry_is_missing() {
+    let (hash, object) = picture();
+    let absent = "e".repeat(64);
+    let body = format!(
+        "![a](assets/{hash}.png) ![gone](assets/{absent}.jpg) <img src=\"assets/{absent}.webp\"> x/assets/{absent}.png myassets/{absent}.png assets/{absent}. assets/{}.png",
+        "E".repeat(64)
+    );
+    let text = zip_of(&[
+        (MANIFEST, br#"{ "format": "kition-package/2", "kit": "kit.note", "document": "a.md", "assets": "assets/" }"#),
+        ("a.md", body.as_bytes()),
+        (&format!("assets/{hash}.png"), &object.bytes),
+    ]);
+    let read = unpack(&text).unwrap().unwrap();
+    let expected = format!(
+        "![a](kition-asset:{hash}) ![gone](kition-asset:{absent}) <img src=\"kition-asset:{absent}\"> x/assets/{absent}.png myassets/{absent}.png assets/{absent}. assets/{}.png",
+        "E".repeat(64)
+    );
+    assert_eq!(
+        String::from_utf8(read.document.clone()).unwrap(),
+        expected,
+        "a link inside another path, without an extension or with upper-case digits is no link"
+    );
+    assert_eq!(read.objects.keys().collect::<Vec<_>>(), vec![&hash]);
+    // The link with no entry is a reference no source holds: reported missing (TA4), never fatal.
+    let composed = compose("kit.note", "new.md", read.document, None, &[&read.objects]).unwrap();
+    assert_eq!(composed.missing, vec![kition_kdm::asset::AssetRef::new(&absent, DEFAULT_MIME)]);
+    assert_eq!(composed.copied.len(), 1);
+    // A document package's text is not a text package: its links stay as they are.
+    assert_eq!(relink_text_assets(b"assets/x.png"), b"assets/x.png");
+}
+
+#[test]
+fn only_the_objects_of_a_package_are_read_when_asked_for() {
+    let (hash, object) = picture();
+    let damaged = zip_of(&[
+        (MANIFEST, br#"{ "format": "kition-package/2", "kit": "kit.note", "document": "document/a.md" }"#),
+        ("comments.json", b"not a comments part"),
+        (&format!("objects/sha256/{hash}"), &object.bytes),
+        (&format!("objects/sha256/{hash}.json"), br#"{ "mime": "image/png", "size": 12 }"#),
+    ]);
+    assert!(unpack(&damaged).is_err(), "unpack reads the comments part and refuses it");
+    let objects = unpack_objects(&damaged).unwrap().expect("a package");
+    assert_eq!(objects.get(&hash), Some(&object), "neither the comments part nor the missing document refuses the objects");
+    assert_eq!(unpack_objects(b"plain text").unwrap(), None);
+    assert!(unpack_objects(&zip_of(&[(MANIFEST, br#"{ "format": "kition-package/9" }"#)])).is_err());
+}
+
+#[test]
 fn scanning_finds_references_in_bytes_and_in_deflated_entries() {
     let (hash, _) = picture();
     let other = "b".repeat(64);

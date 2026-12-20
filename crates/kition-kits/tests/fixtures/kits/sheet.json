@@ -4,7 +4,7 @@
   "level": "basic",
   "id": "kit.sheet",
   "name": "Sheet",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "license": "Apache-2.0",
   "distribution": "plugin",
   "common": "1.0",
@@ -44,11 +44,20 @@
     {
       "id": "xltx",
       "extensions": [
-        "xltx",
-        "xltm"
+        "xltx"
       ],
       "mime": "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
-      "role": "view"
+      "role": "edit",
+      "instantiatesAs": "xlsx"
+    },
+    {
+      "id": "xltm",
+      "extensions": [
+        "xltm"
+      ],
+      "mime": "application/vnd.ms-excel.template.macroEnabled.12",
+      "role": "view",
+      "instantiatesAs": "xlsx"
     },
     {
       "id": "xls",
@@ -336,7 +345,7 @@
       "file.close": "nothing: the server opens and closes workbooks itself",
       "editor.viewport": "nothing: the editor's view",
       "editor.wording": "nothing: the editor's language",
-      "editor.prepareReplica": "nothing: the editor's preparation",
+      "editor.prepareKdmState": "nothing: the editor's preparation",
       "editor.scheme": "nothing: the editor's colour scheme",
       "editor.formula": "range.setValues {range, values}",
       "editor.cycleReference": "range.setValues {range, values} with the reference written as wanted",
@@ -372,6 +381,7 @@
       "view.describe",
       "file.check",
       "file.identity",
+      "template.instantiate",
       "model.open",
       "model.import",
       "model.export",

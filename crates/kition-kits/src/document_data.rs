@@ -111,10 +111,14 @@ pub(crate) async fn bring_in(kits: &KitManager, kit: &KitDefinition, running: &R
     }
 }
 
-/// The comments part stored for `path` (`None`: no id, no entry, no part).
+/// The comments part stored for `path`: the one written with its state, or one stored alone
+/// before any state (standard D5); `None`: no id, no part.
 fn stored_comments(store: &DocumentStore, path: &str) -> std::io::Result<Option<Vec<u8>>> {
     let Some(file_id) = store.recognize(path)? else { return Ok(None) };
-    Ok(store.read_entry(&file_id)?.and_then(|entry| entry.comments))
+    match store.read_entry(&file_id)? {
+        Some(entry) => Ok(entry.comments),
+        None => store.read_comments(&file_id),
+    }
 }
 
 /// The comments part stored for `path`, read without its state (`None`: none reads).
@@ -202,8 +206,9 @@ fn decoded(answer: &Value) -> Option<(Vec<u8>, Vec<u8>, String)> {
 
 /// Writes `part` for `path`: over the stored state (kept as it is, with its `fileStamp`: the file
 /// changed since, so an editor that opens it takes the file), or with the headless state when none
-/// is stored (its `fileStamp` the saved file's `stamp`: the state is the file's). Nothing when
-/// neither is there, or the stored part is this one and the entry is bound to the file as it is;
+/// is stored (its `fileStamp` the saved file's `stamp`: the state is the file's), or alone when
+/// neither is there (standard D5). Nothing when the stored part is this one and the entry is bound
+/// to the file as it is;
 /// a part that is the stored one still rewrites the entry when the file changed, so the store
 /// recognises the file by its content now.
 fn write(
@@ -234,7 +239,10 @@ fn write(
             Some((snapshot, blobs, version)) => {
                 (json!({ "fileId": file_id, "kit": kit.id, "path": path, "fileStamp": stamp }), snapshot, Some(blobs), version)
             }
-            None => return Ok(()),
+            None => {
+                let meta = json!({ "fileId": file_id, "kit": kit.id, "path": path, "fileStamp": stamp });
+                return store.write_comments(access, &file_id, &meta, &bytes);
+            }
         },
     };
     let write = Write { meta: &meta, snapshot: &snapshot, version: &version, blobs: blobs.as_deref(), comments: Some(&bytes) };
@@ -284,7 +292,8 @@ mod tests {
     }
 
     /// With no stored state, the part goes with the headless document's KDM state; over a stored
-    /// state, only the comments change and the state is kept; without either, nothing is written.
+    /// state, only the comments change and the state is kept; without either, the part is stored
+    /// alone (standard D5) and no state is made up.
     #[test]
     fn keeps_the_part_with_the_state_stored_or_the_headless_one() {
         let temp = ok(tempfile::tempdir());
@@ -294,7 +303,8 @@ mod tests {
         let store = DocumentStore::new(&root);
         let first = part(CommentsRole::Home, "First");
         ok(write(&store, Access::Writer, kit(), "b.memo", &first, "\"4-1\"", None));
-        assert_eq!(ok(store.file_id("b.memo")).and_then(|file_id| ok(store.read_entry(&file_id))), None, "no state: nothing written");
+        assert_eq!(ok(store.file_id("b.memo")).and_then(|file_id| ok(store.read_entry(&file_id))), None, "no state: none made up");
+        assert_eq!(ok(store.file_id("b.memo")).and_then(|file_id| ok(store.read_comments(&file_id))), Some(first.to_json()), "the part alone");
         ok(write(&store, Access::Writer, kit(), "a.memo", &first, "\"4-1\"", Some((b"headless".to_vec(), Vec::new(), "AQ==".to_owned()))));
         let written = entry(&store, "a.memo");
         assert_eq!((written.snapshot.as_slice(), written.comments), (b"headless".as_slice(), Some(first.to_json())));

@@ -1548,7 +1548,7 @@ impl Kit {
         let extra = match &params.assets {
             Some(handle) => {
                 let (bytes, _) = self.read_bytes(handle)?;
-                kition_package::unpack(&bytes).map_err(invalid)?.ok_or_else(|| invalid("`assets` names no package".to_owned()))?.objects
+                kition_package::unpack_objects(&bytes).map_err(invalid)?.ok_or_else(|| invalid("`assets` names no package".to_owned()))?
             }
             None => kition_package::Objects::new(),
         };
