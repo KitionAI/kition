@@ -8,23 +8,6 @@
   @apply flex h-full min-h-0 flex-col bg-background;
 }
 
-.agent-chat-header {
-  @apply flex h-16 shrink-0 items-center justify-between border-b px-5;
-  border-bottom-color: var(--document-border, hsl(var(--border)));
-}
-
-.agent-chat-header h2 {
-  @apply truncate text-base font-semibold;
-}
-
-.agent-chat-header p {
-  @apply mt-1 text-xs text-muted-foreground;
-}
-
-.agent-chat-header-actions {
-  @apply flex min-w-0 items-center gap-2;
-}
-
 /* One reading width for the turns and the composer. */
 .agent-chat-panel {
   --agent-reading-width: 48rem;

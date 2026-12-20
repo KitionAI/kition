@@ -781,8 +781,7 @@
         "slash": "Команды"
       }
     },
-    "configure": "Настроить",
-    "removeReference": "Убрать {{name}}"
+    "configure": "Настроить"
   },
   "messageActions": {
     "replyActions": "Действия с ответом",

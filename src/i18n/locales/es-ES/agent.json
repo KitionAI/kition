@@ -759,8 +759,7 @@
         "slash": "Comandos"
       }
     },
-    "configure": "Configurar",
-    "removeReference": "Quitar {{name}}"
+    "configure": "Configurar"
   },
   "messageActions": {
     "replyActions": "Acciones de la respuesta",

@@ -71,7 +71,6 @@ type AgentChatPanelProps = {
   /** The documents added to the chat on purpose (the composer's `attachedDocumentPaths`). */
   attachedDocumentPaths: string[]
   localSources?: AgentLocalSource[]
-  formatTime: (value?: string | null) => string
   onDraftChange: (value: string) => void
   onAddLocalSource?: () => void
   onAddDocumentContext?: (path: string) => void

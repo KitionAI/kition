@@ -8,7 +8,8 @@ import { kitCatalog, kitEditingExtension, type KitCatalogEntry } from '@/lib/kit
 import { lastKnownAt } from './agentTimeline'
 import type { AgentRunLogItem } from './agentTimelineTypes'
 import type { AgentTurnView } from './agentSessionView'
-import { DEFAULT_AGENT_TIMELINE_LOCALE, getAgentTimelineDict, getAgentToolDisplayName, type AgentTimelineLocale } from './agentTimelineI18n'
+import { agentTimelineText, getAgentToolDisplayName } from './agentTimelineI18n'
+import { DEFAULT_LOCALE, type Locale } from '@/i18n/types'
 
 type AgentStepVerb =
   | 'read' | 'list' | 'view' | 'search' | 'searchWeb' | 'open' | 'save' | 'write' | 'edit' | 'copy'
@@ -149,7 +150,7 @@ function externalPaths(input: Fields): string[] {
 }
 
 /** How a call of an agent on this computer reads (`agent_<kind>` with `{ title, input }`); its title when its input names nothing. */
-function externalStep(verb: AgentStepVerb, category: AgentStepCategory, argumentsValue: Fields, locale: AgentTimelineLocale): AgentToolStep {
+function externalStep(verb: AgentStepVerb, category: AgentStepCategory, argumentsValue: Fields, locale: Locale): AgentToolStep {
   const input = fields(argumentsValue.input)
   const title = clip(text(argumentsValue.title), 80)
   const step: AgentToolStep = { verb, category, object: '', commands: [], keys: [] }
@@ -205,7 +206,7 @@ function kitTool(name: string, input: Fields): { kit: string; verb: AgentStepVer
   return { kit: found.kit.title, verb, category }
 }
 
-function quoted(value: string, locale: AgentTimelineLocale) {
+function quoted(value: string, locale: Locale) {
   return value ? i18next.getFixedT(locale, 'agent')('timeline.steps.quoted', { text: clip(value, 80) }) : ''
 }
 
@@ -234,7 +235,7 @@ export function describeAgentToolStep(
   toolName: string,
   argumentsValue: unknown,
   outputValue: unknown,
-  locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE,
+  locale: Locale = DEFAULT_LOCALE,
 ): AgentToolStep {
   const call = agentToolCall(toolName, argumentsValue)
   const external = EXTERNAL_TOOLS[call.name]
@@ -296,12 +297,12 @@ export function describeAgentToolStep(
 }
 
 /** A step's verb: past once it ran, present while it runs. */
-export function agentStepVerb(verb: AgentStepVerb, running: boolean, locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE) {
+export function agentStepVerb(verb: AgentStepVerb, running: boolean, locale: Locale = DEFAULT_LOCALE) {
   return i18next.getFixedT(locale, 'agent')(`timeline.steps.${running ? 'running' : 'done'}.${verb}`)
 }
 
 /** `ms` as people read a length of time: `18s`, `2m 5s`, `1h 3m`, in the locale's units. */
-export function formatAgentDuration(ms: number, locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE) {
+export function formatAgentDuration(ms: number, locale: Locale = DEFAULT_LOCALE) {
   const unit = (value: number, name: 'second' | 'minute' | 'hour') =>
     new Intl.NumberFormat(locale, { style: 'unit', unit: name, unitDisplay: 'narrow' }).format(value)
   const seconds = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000))
@@ -350,11 +351,11 @@ function pendingRetry(turn: AgentTurnView): AgentTurnRetry | null {
 
 type Part = { category: AgentStepCategory; kit?: string; calls: number; keys: Set<string>; commands: number }
 
-function capitalized(value: string, locale: AgentTimelineLocale) {
+function capitalized(value: string, locale: Locale) {
   return value ? value.charAt(0).toLocaleUpperCase(locale) + value.slice(1) : value
 }
 
-function partText(part: Part, locale: AgentTimelineLocale) {
+function partText(part: Part, locale: Locale) {
   const t = i18next.getFixedT(locale, 'agent')
   if (part.category === 'kit') return t('timeline.summary.parts.kit', { count: part.commands, kit: part.kit })
   const count = part.keys.size ? part.keys.size : part.calls
@@ -362,7 +363,7 @@ function partText(part: Part, locale: AgentTimelineLocale) {
 }
 
 /** What the turn did, counted by kind of step and kit, in the order the kinds first appear; not capitalized. */
-function doneSentence(steps: AgentRunLogItem[], locale: AgentTimelineLocale): string {
+function doneSentence(steps: AgentRunLogItem[], locale: Locale): string {
   const parts = new Map<string, Part>()
   for (const item of steps) {
     if (item.kind !== 'tool' || !item.toolName) continue
@@ -381,8 +382,8 @@ function doneSentence(steps: AgentRunLogItem[], locale: AgentTimelineLocale): st
 }
 
 /** What the running turn is doing: its running step in the present tense, else thinking. */
-function runningSentence(items: AgentRunLogItem[], locale: AgentTimelineLocale): string {
-  const dict = getAgentTimelineDict(locale)
+function runningSentence(items: AgentRunLogItem[], locale: Locale): string {
+  const timeline = agentTimelineText(locale)
   const running = items.filter((item) => item.status === 'running' && !isRetryItem(item)).at(-1)
   if (running?.kind === 'tool' && running.toolName) {
     const step = describeAgentToolStep(running.toolName, running.payload?.input, running.payload?.output, locale)
@@ -390,7 +391,7 @@ function runningSentence(items: AgentRunLogItem[], locale: AgentTimelineLocale):
     return `${step.object ? `${verb} ${step.object}` : verb}…`
   }
   if (running?.kind === 'event' || running?.kind === 'final') return running.title
-  return dict.activity.thinking
+  return timeline('activity.thinking')
 }
 
 function stateOf(turn: AgentTurnView, busy: boolean): AgentTurnState {
@@ -412,7 +413,7 @@ function stateOf(turn: AgentTurnView, busy: boolean): AgentTurnState {
  * The line of a finished turn: what it did, else how long it thought; an agent on this computer is named
  * ("Codex looked at 2 files"), Kition Agent is not.
  */
-function finishedLabel(sentence: string, duration: string, agent: string, locale: AgentTimelineLocale) {
+function finishedLabel(sentence: string, duration: string, agent: string, locale: Locale) {
   const t = i18next.getFixedT(locale, 'agent')
   if (!agent) return sentence ? capitalized(sentence, locale) : t('timeline.summary.thoughtFor', { duration })
   return sentence
@@ -429,13 +430,13 @@ export function buildAgentTurnSummary({
   turn,
   items,
   busy,
-  locale = DEFAULT_AGENT_TIMELINE_LOCALE,
+  locale = DEFAULT_LOCALE,
   agent = '',
 }: {
   turn: AgentTurnView
   items: AgentRunLogItem[]
   busy: boolean
-  locale?: AgentTimelineLocale
+  locale?: Locale
   /** The name of the agent on this computer that answered ("Codex looked at 2 files"); empty for Kition Agent. */
   agent?: string
 }): AgentTurnSummary {

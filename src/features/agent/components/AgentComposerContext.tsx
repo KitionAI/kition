@@ -5,7 +5,15 @@ import { kitIconComponent } from '@/components/KitIcon'
 import { kitOwningWorkspacePath } from '@/services/workspaceFormats'
 import type { AgentLocalSource } from '@/api/agent'
 import type { AgentPastedText } from '../lib/agentComposerInput'
-import type { AgentDocumentReference } from './AgentDocumentReferences'
+
+/** A document the composer's message refers to: attached, current, or a pasted image. */
+type AgentDocumentReference = {
+  path: string
+  kind?: 'file' | 'folder'
+  current?: boolean
+  /** What the chip says instead of the file name ("Image 1" for a pasted image). */
+  label?: string
+}
 
 export function AgentComposerContext({ documents, sources, pasted = [], disabled = false, onOpenPath, onRemoveDocument, onRemoveSource, onRemovePasted }: {
   documents: AgentDocumentReference[]

@@ -7,9 +7,9 @@
 import i18next from 'i18next'
 import type { AgentTurnView } from './agentSessionView'
 import { formatAgentErrorSummary } from './agentTimeline'
-import { DEFAULT_AGENT_TIMELINE_LOCALE, type AgentTimelineLocale } from './agentTimelineI18n'
 import type { AgentDocumentChanges } from './agentTurnChanges'
 import { agentKitToolOf, agentStepVerb, describeAgentToolStep, formatAgentDuration } from './agentTurnSummary'
+import { DEFAULT_LOCALE, type Locale } from '@/i18n/types'
 
 /** The settings sections an error card links to (the keys of Settings' sections). */
 export type AgentSettingsSection = 'network' | 'models' | 'account'
@@ -88,13 +88,13 @@ export function agentErrorCause({ message, retryCodes = [], kitFailed = false }:
   return 'other'
 }
 
-function stepText(run: AgentTurnView['toolRuns'][number], locale: AgentTimelineLocale) {
+function stepText(run: AgentTurnView['toolRuns'][number], locale: Locale) {
   const step = describeAgentToolStep(run.name, run.arguments, run.output, locale)
   const verb = agentStepVerb(step.verb, true, locale)
   return step.object ? `${verb} ${step.object}` : verb
 }
 
-function sentenceOf(cause: AgentErrorCause, locale: AgentTimelineLocale, kit = '') {
+function sentenceOf(cause: AgentErrorCause, locale: Locale, kit = '') {
   const t = i18next.getFixedT(locale, 'agent')
   if (cause === 'stepLimit') return t('timeline.event.stepLimit')
   if (cause === 'kit' && !kit) return t('turnError.cause.other')
@@ -109,7 +109,7 @@ function fileName(path: string) {
  * The documents a turn already changed: those of the changes card, the files it delivered, and the files its completed
  * writing steps name, each once.
  */
-function keptPaths(turn: AgentTurnView, changes: AgentDocumentChanges[], locale: AgentTimelineLocale) {
+function keptPaths(turn: AgentTurnView, changes: AgentDocumentChanges[], locale: Locale) {
   const paths = new Set(changes.map((each) => each.path))
   for (const file of turn.deliverables) paths.add(file.path)
   for (const run of turn.toolRuns) {
@@ -121,7 +121,7 @@ function keptPaths(turn: AgentTurnView, changes: AgentDocumentChanges[], locale:
 }
 
 /** The detail under the sentence: the error shortened, unless it is empty or the sentence already is it. */
-function detailOf(raw: string, sentence: string, locale: AgentTimelineLocale) {
+function detailOf(raw: string, sentence: string, locale: Locale) {
   if (!raw.trim()) return ''
   const detail = formatAgentErrorSummary(raw, locale)
   return detail === sentence ? '' : detail
@@ -136,12 +136,12 @@ export function agentTurnError({
   turn,
   changes,
   failure = null,
-  locale = DEFAULT_AGENT_TIMELINE_LOCALE,
+  locale = DEFAULT_LOCALE,
 }: {
   turn: AgentTurnView
   changes: AgentDocumentChanges[]
   failure?: AgentSendFailure | null
-  locale?: AgentTimelineLocale
+  locale?: Locale
 }): AgentTurnError | null {
   const reason = turn.end?.reason
   const ownFailure = failure && failure.turn === turn.turn && !turn.end ? failure : null
@@ -178,7 +178,7 @@ export function agentTurnError({
 }
 
 /** The error card of a send that failed before its turn started. */
-export function agentSendError(failure: AgentSendFailure, locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE): AgentTurnError {
+export function agentSendError(failure: AgentSendFailure, locale: Locale = DEFAULT_LOCALE): AgentTurnError {
   const cause = failure.interrupted ? 'network' : failure.cause ?? agentErrorCause({ message: failure.message })
   const sentence = failure.interrupted
     ? i18next.getFixedT(locale, 'agent')('timeline.activity.interruptedDetail')
@@ -197,6 +197,6 @@ export function agentSendError(failure: AgentSendFailure, locale: AgentTimelineL
 }
 
 /** "Failed after 1m 3s". */
-export function agentFailedAfter(error: Pick<AgentTurnError, 'tookMs'>, locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE) {
+export function agentFailedAfter(error: Pick<AgentTurnError, 'tookMs'>, locale: Locale = DEFAULT_LOCALE) {
   return i18next.getFixedT(locale, 'agent')('turnError.failedAfter', { duration: formatAgentDuration(error.tookMs, locale) })
 }

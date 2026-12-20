@@ -733,8 +733,7 @@
         "slash": "命令"
       }
     },
-    "configure": "配置",
-    "removeReference": "移除 {{name}}"
+    "configure": "配置"
   },
   "messageActions": {
     "replyActions": "回复操作",

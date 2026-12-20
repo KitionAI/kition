@@ -24,16 +24,14 @@ import { useDesktopSettings } from '@/features/settings/hooks/useDesktopSettings
 import { stripAgentDocumentMentions } from '../lib/documentMentions'
 import { cn } from '@/lib/cn'
 import { resolveAgentImageURL, resolveAgentImageWorkspacePath } from '@/services/workspaceFiles'
-import {
-  buildAgentRunLogItems, extractAgentToolImageResults, resolveAgentTimelineLocale,
-  type AgentToolImageResult,
-} from '../lib/agentTimeline'
+import { buildAgentRunLogItems, extractAgentToolImageResults, type AgentToolImageResult } from '../lib/agentTimeline'
 import { buildAgentTurnSummary } from '../lib/agentTurnSummary'
 import { agentSendError, agentTurnError, type AgentSendFailure } from '../lib/agentTurnError'
 import { AgentTurnErrorCard } from './AgentTurnErrorCard'
 import { AgentMessageEditor, AgentReplyActions, AgentUserMessageActions } from './AgentMessageActions'
 import { agentConversationParts, type AgentChatHistory, type AgentTranscriptMessage } from '../lib/agentChatHistory'
 import type { AgentNewContentAnchor } from '../lib/agentNewContent'
+import { resolveLocale } from '@/i18n/types'
 
 const IMAGE_PATH = /\.(?:png|jpe?g|webp|gif|avif)$/i
 
@@ -154,7 +152,7 @@ export function AgentConversation({
   // Renders again on a change of language. The language is the one the window shows: i18next's
   // resolvedLanguage stays en-US for a session that started in another language.
   useTranslation('agent')
-  const locale = resolveAgentTimelineLocale(getCurrentLocale())
+  const locale = resolveLocale(getCurrentLocale())
   const shellApprovalRequest = approvalRequestOf(view)
   const agentQuestion = pendingAgentQuestionOf(view)
   const lastTurn = view.turns.at(-1)
@@ -336,7 +334,7 @@ function AgentInlineActivity({
 }) {
   const { settings } = useDesktopSettings()
   const { t } = useTranslation('agent')
-  const locale = resolveAgentTimelineLocale(getCurrentLocale())
+  const locale = resolveLocale(getCurrentLocale())
   const runLogItems = buildAgentRunLogItems({
     turn,
     live,

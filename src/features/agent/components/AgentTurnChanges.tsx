@@ -9,8 +9,8 @@ import { notify } from '@/lib/notify'
 import { recordChecklistItem } from '@/services/desktopState'
 import { agentChangesScope, agentChangesSummary, agentLocateView, type AgentDocumentChanges } from '../lib/agentTurnChanges'
 import { agentTurnCheckpoints, decideAgentTurnUndo, type AgentTurnUndo } from '../lib/agentTurnUndo'
-import type { AgentTimelineLocale } from '../lib/agentTimeline'
 import { agentDocumentIcon, agentFileName } from './agentDocumentIcon'
+import type { Locale } from '@/i18n/types'
 
 /** Opens `path` and shows its changes there: the changed object and part when the receipts name them. */
 export function locateAgentChanges(changes: Pick<AgentDocumentChanges, 'path'> & Partial<AgentDocumentChanges>, open: (path: string) => void) {
@@ -62,7 +62,7 @@ type Outcome = 'undone' | 'discarded' | Extract<AgentTurnUndo, { reason: string 
 
 function DocumentChanges({ changes, locale, onOpen }: {
   changes: AgentDocumentChanges
-  locale: AgentTimelineLocale
+  locale: Locale
   onOpen: (path: string) => void
 }) {
   const { t } = useTranslation('agent')
@@ -173,7 +173,7 @@ function DocumentChanges({ changes, locale, onOpen }: {
  */
 export function AgentTurnChanges({ changes, locale, onOpen, label }: {
   changes: AgentDocumentChanges[]
-  locale: AgentTimelineLocale
+  locale: Locale
   onOpen: (path: string) => void
   /** The card's name for assistive technology; "Changes in this turn" by default. */
   label?: string

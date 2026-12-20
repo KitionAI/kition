@@ -16,9 +16,9 @@ import {
 } from '@/api/agentTerminal'
 import { agentTerminalStatus, TERMINAL_QUIET_MS, type AgentTerminalStatus } from '../lib/agentTerminalStatus'
 import { agentTerminalTheme, watchAgentTerminalTheme } from '../lib/agentTerminalTheme'
-import { resolveAgentTimelineLocale } from '../lib/agentTimelineI18n'
 import type { AgentDocumentChanges } from '../lib/agentTurnChanges'
 import { AgentMonogram } from './AgentPicker'
+import { resolveLocale } from '@/i18n/types'
 
 /** The changes card, loaded only when a session that changed documents ends. */
 const AgentTurnChanges = lazy(() => import('./AgentTurnChanges').then((module) => ({ default: module.AgentTurnChanges })))
@@ -240,7 +240,7 @@ export function AgentTerminalPanel({
         <Suspense fallback={null}>
           <AgentTurnChanges
             changes={shownChanges}
-            locale={resolveAgentTimelineLocale(i18n.resolvedLanguage)}
+            locale={resolveLocale(i18n.resolvedLanguage)}
             onOpen={onOpenDocument}
             label={t('terminal.changes', { agent: agentName })}
           />
