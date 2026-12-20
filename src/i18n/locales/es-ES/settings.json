@@ -132,7 +132,11 @@
     "errorNetwork": "Red no disponible, se reintentará automáticamente",
     "errorVerification": "El archivo de actualización no pasó la verificación. Reinstala desde Releases.",
     "errorDisk": "No hay suficiente espacio en disco para descargar la actualización.",
-    "errorRateLimit": "Se alcanzó el límite de peticiones de GitHub. Se reintentará más tarde."
+    "errorRateLimit": "Se alcanzó el límite de peticiones de GitHub. Se reintentará más tarde.",
+    "pillDownloading": "Descargando {{percent}} %",
+    "pillRestart": "Reiniciar para actualizar",
+    "pillFailed": "Error al actualizar",
+    "pillRetry": "Reintentar"
   },
   "account": {
     "eyebrow": "Cuenta de Kition",
@@ -461,9 +465,7 @@
     "feedbackSubmit": "Enviar comentarios",
     "feedbackSubmitting": "Enviando…",
     "feedbackSuccessTitle": "Comentarios enviados",
-    "feedbackSuccessDescription": "Gracias. El equipo de Kition ya puede ver tus comentarios.",
     "feedbackTicketId": "ID del ticket: {{ticketId}}",
-    "feedbackDone": "Listo",
     "feedbackSubmitFailed": "No se pudieron enviar los comentarios. Comprueba la conexión e inténtalo de nuevo.",
     "copyDiagnostics": "Diagnóstico de soporte",
     "copyDiagnosticsDescription": "Copia estados de la aplicación y del runtime sin documentos, prompts, rutas, claves, tokens ni registros.",
@@ -512,7 +514,17 @@
       "loadFailed": "No se pudo cargar este texto.",
       "kitMissing": "Esta compilación no incluye el paquete de este kit.",
       "noKits": "Esta compilación no incluye paquetes de kits."
-    }
+    },
+    "feedbackScreenshotsLabel": "Capturas de pantalla (opcional)",
+    "feedbackScreenshotsHint": "Pega o suelta aquí hasta {{max}} imágenes, de {{size}} como máximo cada una.",
+    "feedbackScreenshotsTextOnly": "Por ahora el servicio de comentarios solo admite texto: las capturas no se envían con el informe.",
+    "feedbackScreenshotRemove": "Quitar {{name}}",
+    "feedbackScreenshotTooLarge": "{{name}} supera {{size}} y no se añadió.",
+    "feedbackScreenshotNotImage": "{{name}} no es una imagen y no se añadió.",
+    "feedbackScreenshotTooMany": "{{max}} capturas como máximo: {{name}} no se añadió.",
+    "feedbackDraftKept": "Tu borrador se queda en este ordenador hasta que lo envíes.",
+    "feedbackNotAttachedOne": "La captura no se adjuntó: el servicio de comentarios solo admite texto.",
+    "feedbackNotAttachedMany": "Las {{count}} capturas no se adjuntaron: el servicio de comentarios solo admite texto."
   },
   "extensions": {
     "paneTitle": "Extensiones",
@@ -622,7 +634,10 @@
     "checklistDone": "Hecho",
     "checklistGo": "Llévame",
     "checklistOnHome": "Mostrar en el inicio del espacio de trabajo",
-    "checklistOnHomeDescription": "Muestra lo que falta en el inicio del espacio de trabajo cuando no hay ningún documento abierto. Lo que hiciste sigue marcado."
+    "checklistOnHomeDescription": "Muestra lo que falta en el inicio del espacio de trabajo cuando no hay ningún documento abierto. Lo que hiciste sigue marcado.",
+    "changelog": "Registro de cambios",
+    "changelogDescription": "Qué cambió cada versión, en GitHub.",
+    "openChangelog": "Abrir el registro de cambios"
   },
   "navGroups": {
     "ai": "IA",

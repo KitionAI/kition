@@ -132,7 +132,11 @@
     "errorNetwork": "Réseau indisponible, nouvelle tentative automatique",
     "errorVerification": "Échec de la vérification du fichier de mise à jour. Réinstallez depuis Releases.",
     "errorDisk": "Espace disque insuffisant pour télécharger la mise à jour.",
-    "errorRateLimit": "Limite de débit GitHub atteinte. Nouvelle tentative ultérieure."
+    "errorRateLimit": "Limite de débit GitHub atteinte. Nouvelle tentative ultérieure.",
+    "pillDownloading": "Téléchargement {{percent}} %",
+    "pillRestart": "Redémarrer pour mettre à jour",
+    "pillFailed": "Échec de la mise à jour",
+    "pillRetry": "Réessayer"
   },
   "account": {
     "eyebrow": "Compte Kition",
@@ -461,9 +465,7 @@
     "feedbackSubmit": "Envoyer l’avis",
     "feedbackSubmitting": "Envoi…",
     "feedbackSuccessTitle": "Avis envoyé",
-    "feedbackSuccessDescription": "Merci. L’équipe Kition peut maintenant consulter votre avis.",
     "feedbackTicketId": "ID du ticket : {{ticketId}}",
-    "feedbackDone": "Terminé",
     "feedbackSubmitFailed": "Impossible d’envoyer l’avis. Vérifiez votre connexion et réessayez.",
     "copyDiagnostics": "Diagnostic d’assistance",
     "copyDiagnosticsDescription": "Copiez l’état de l’application et du runtime sans documents, prompts, chemins, clés, jetons ni journaux.",
@@ -512,7 +514,17 @@
       "loadFailed": "Impossible de charger ce texte.",
       "kitMissing": "Cette version n'inclut pas le paquet de ce kit.",
       "noKits": "Cette version n'inclut aucun paquet de kit."
-    }
+    },
+    "feedbackScreenshotsLabel": "Captures d’écran (facultatif)",
+    "feedbackScreenshotsHint": "Collez ou déposez ici jusqu’à {{max}} images, {{size}} chacune au plus.",
+    "feedbackScreenshotsTextOnly": "Le service d’avis n’accepte que du texte pour l’instant : les captures ne sont pas envoyées avec l’avis.",
+    "feedbackScreenshotRemove": "Retirer {{name}}",
+    "feedbackScreenshotTooLarge": "{{name}} dépasse {{size}} et n’a pas été ajoutée.",
+    "feedbackScreenshotNotImage": "{{name}} n’est pas une image et n’a pas été ajouté.",
+    "feedbackScreenshotTooMany": "{{max}} captures au plus : {{name}} n’a pas été ajoutée.",
+    "feedbackDraftKept": "Votre brouillon reste sur cet ordinateur jusqu’à son envoi.",
+    "feedbackNotAttachedOne": "La capture n’a pas été jointe : le service d’avis n’accepte que du texte.",
+    "feedbackNotAttachedMany": "Les {{count}} captures n’ont pas été jointes : le service d’avis n’accepte que du texte."
   },
   "extensions": {
     "paneTitle": "Extensions",
@@ -622,7 +634,10 @@
     "checklistDone": "Fait",
     "checklistGo": "M’y emmener",
     "checklistOnHome": "Afficher sur l’accueil de l’espace de travail",
-    "checklistOnHomeDescription": "Affiche ce qu’il reste à faire sur l’accueil de l’espace de travail quand aucun document n’est ouvert. Ce que vous avez fait reste coché."
+    "checklistOnHomeDescription": "Affiche ce qu’il reste à faire sur l’accueil de l’espace de travail quand aucun document n’est ouvert. Ce que vous avez fait reste coché.",
+    "changelog": "Notes de version",
+    "changelogDescription": "Ce que chaque version a changé, sur GitHub.",
+    "openChangelog": "Ouvrir les notes de version"
   },
   "navGroups": {
     "ai": "IA",

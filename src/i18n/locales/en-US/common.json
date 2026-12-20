@@ -25,7 +25,21 @@
     "runScript": "Run script…",
     "runScriptHint": "Run a workspace .mjs script on this document",
     "shortcuts": "⌘K opens the palette; inside a kit editor, press ⌘.",
-    "settings": "Settings"
+    "settings": "Settings",
+    "help": "Help",
+    "sendFeedback": "Send feedback",
+    "sendFeedbackHint": "Tell the Kition team what works and what gets in your way",
+    "keyboardShortcuts": "Keyboard shortcuts",
+    "keyboardShortcutsHint": "See every shortcut and change it",
+    "checkForUpdates": "Check for updates",
+    "checkForUpdatesHint": "Look for a newer Kition now",
+    "newWorkspace": "New workspace",
+    "newWorkspaceHint": "Make a workspace folder or open another one",
+    "documentation": "Documentation",
+    "documentationHint": "How Kition works, on GitHub",
+    "changelog": "Changelog",
+    "changelogHint": "What each release of Kition changed, on GitHub",
+    "checklistItem": "Getting Started: {{name}}"
   },
   "viewport": {
     "tooNarrow": "The viewport is too narrow. The editor may not be fully usable at this size. Consider enlarging the window to at least 480px."
@@ -106,7 +120,12 @@
       "minimize": "Minimize"
     },
     "help": {
-      "title": "Help"
+      "title": "Help",
+      "keyboardShortcuts": "Keyboard Shortcuts",
+      "sendFeedback": "Send Feedback…",
+      "documentation": "Documentation",
+      "changelog": "Changelog",
+      "checkForUpdates": "Check for Updates…"
     }
   },
   "shell": {

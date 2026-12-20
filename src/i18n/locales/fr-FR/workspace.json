@@ -55,6 +55,13 @@
       "motion": "Graphismes animés",
       "cad": "Dessins et plans 2D",
       "scene": "Scènes et modèles 3D"
+    },
+    "recent": {
+      "title": "Fichiers récents"
+    },
+    "shortcuts": {
+      "title": "Raccourcis clavier",
+      "change": "Modifier les raccourcis"
     }
   },
   "sidebar": {

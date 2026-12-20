@@ -25,7 +25,21 @@
     "runScript": "运行脚本…",
     "runScriptHint": "对此文档运行工作区中的 .mjs 脚本",
     "shortcuts": "⌘K 打开命令面板；在套件编辑器中请按 ⌘.",
-    "settings": "设置"
+    "settings": "设置",
+    "help": "帮助",
+    "sendFeedback": "发送反馈",
+    "sendFeedbackHint": "告诉 Kition 团队哪些好用、哪些碍事",
+    "keyboardShortcuts": "键盘快捷键",
+    "keyboardShortcutsHint": "查看并修改每个快捷键",
+    "checkForUpdates": "检查更新",
+    "checkForUpdatesHint": "立即查找新版 Kition",
+    "newWorkspace": "新建工作区",
+    "newWorkspaceHint": "新建工作区文件夹，或打开另一个",
+    "documentation": "文档",
+    "documentationHint": "Kition 的工作方式，见 GitHub",
+    "changelog": "更新日志",
+    "changelogHint": "每个 Kition 版本改了什么，见 GitHub",
+    "checklistItem": "入门：{{name}}"
   },
   "viewport": {
     "tooNarrow": "视口过窄，编辑器在此尺寸下可能无法完整使用，建议放大窗口至 480px 以上。"
@@ -106,7 +120,12 @@
       "minimize": "最小化"
     },
     "help": {
-      "title": "帮助"
+      "title": "帮助",
+      "keyboardShortcuts": "键盘快捷键",
+      "sendFeedback": "发送反馈…",
+      "documentation": "文档",
+      "changelog": "更新日志",
+      "checkForUpdates": "检查更新…"
     }
   },
   "shell": {

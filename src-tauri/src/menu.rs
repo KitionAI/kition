@@ -29,11 +29,23 @@ const COMMUNITY: [(&str, &str, &str); 4] = [
     ("community:github", "Star Kition on GitHub", "github"),
     ("community:sponsor", "Sponsor Kition", "sponsor"),
 ];
-/// Getting Started in the Help menu: the checklist (its label shows the progress, which the
-/// renderer sets with `set_menu_labels`), and Reopen Onboarding, which goes back to the launcher's
-/// sample entry and shows the checklist again (`src/app/Shell.tsx`).
-const GETTING_STARTED: (&str, &str) = ("help.gettingStarted", "Getting Started");
-const REOPEN_ONBOARDING: (&str, &str) = ("help.reopenOnboarding", "Reopen Onboarding…");
+/// The Help menu's rows above the community, in order, each with its English label. Every one goes
+/// to the renderer (`src/app/Shell.tsx`, `src/features/support/helpActions.ts`), which also offers
+/// each in the command palette, so Windows and Linux, which have no menu bar, reach them too:
+/// Getting Started (the checklist; its label shows the progress, which the renderer sets with
+/// `set_menu_labels`), Keyboard Shortcuts (Settings › Keyboard shortcuts), Send Feedback (the
+/// feedback dialog), Reopen Onboarding (back to the launcher's sample entry, the checklist shown
+/// again), Documentation and Changelog (Kition's repository, in the system's browser).
+const HELP: [(&str, &str); 6] = [
+    ("help.gettingStarted", "Getting Started"),
+    ("help.keyboardShortcuts", "Keyboard Shortcuts"),
+    ("help.sendFeedback", "Send Feedback…"),
+    ("help.reopenOnboarding", "Reopen Onboarding…"),
+    ("help.documentation", "Documentation"),
+    ("help.changelog", "Changelog"),
+];
+/// The Help menu's last row, below the community: checks for an update and shows Settings › Updates.
+const CHECK_FOR_UPDATES: (&str, &str) = ("help.checkForUpdates", "Check for Updates…");
 const COMMUNITY_ADDRESSES: &str = include_str!("../../src/features/community/community-links.json");
 /// The renderer action sent after "Star Kition on GitHub" opened the page: the renderer's star
 /// prompt (`src/features/starPrompt/`) takes it as an answer and never asks again.
@@ -44,7 +56,7 @@ const STARRED_ON_GITHUB: (&str, &str) = ("community:github", "community.github")
 /// the language changes, through `set_menu_labels` (`src/services/desktopClient/nativeMenu.ts`
 /// lists the same ids). The rows macOS makes (About, Services, Hide, Undo, ...) have an id of
 /// their own, which `MenuRows` keeps.
-const ROWS: [(&str, &str); 26] = [
+const ROWS: [(&str, &str); 24] = [
     (ABOUT, "About Kition Desktop"),
     (
         ABOUT_CREDITS,
@@ -75,8 +87,6 @@ const ROWS: [(&str, &str); 26] = [
     ("window:toggle-devtools", "Toggle Developer Tools"),
     ("window:minimise", "Minimize"),
     ("help", "Help"),
-    (GETTING_STARTED.0, GETTING_STARTED.1),
-    (REOPEN_ONBOARDING.0, REOPEN_ONBOARDING.1),
 ];
 /// The About row, and the two lines of the About panel: the line under the name (the panel's
 /// credits, the field macOS shows) and the copyright. The panel is made with the row, so a new
@@ -87,11 +97,25 @@ const ABOUT_COPYRIGHT: &str = "app.aboutCopyright";
 /// The app menu, whose first row is About.
 const APP_MENU: &str = "app";
 
-/// Every row the renderer names, with its English label: `ROWS`, Settings and the community rows.
+/// Every row the renderer names, with its English label: `ROWS`, Settings, the Help rows and the
+/// community rows.
 fn menu_rows() -> impl Iterator<Item = (&'static str, &'static str)> {
     ROWS.into_iter()
         .chain([(SETTINGS.0, SETTINGS.1)])
+        .chain(HELP)
+        .chain([CHECK_FOR_UPDATES])
         .chain(COMMUNITY.iter().map(|(id, label, _)| (*id, *label)))
+}
+
+/// The Help menu from top to bottom, a separator as `None`: Kition's help, then the community (its
+/// four rows unchanged), then Check for Updates.
+fn help_menu() -> Vec<Option<&'static str>> {
+    HELP.iter()
+        .map(|(id, _)| Some(*id))
+        .chain([None])
+        .chain(COMMUNITY.iter().map(|(id, _, _)| Some(*id)))
+        .chain([None, Some(CHECK_FOR_UPDATES.0)])
+        .collect()
 }
 
 /// The English label of row `id`.
@@ -298,12 +322,12 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
         window = window.item(&MenuItemBuilder::with_id(row, row_label(row)).build(app)?);
     }
     menu.append(&window.item(&devtools).item(&minimize.build(app)?).build()?)?;
-    let mut help = SubmenuBuilder::with_id(app, "help", row_label("help"))
-        .item(&MenuItemBuilder::with_id(GETTING_STARTED.0, GETTING_STARTED.1).build(app)?)
-        .item(&MenuItemBuilder::with_id(REOPEN_ONBOARDING.0, REOPEN_ONBOARDING.1).build(app)?)
-        .separator();
-    for (id, label, _) in COMMUNITY {
-        help = help.item(&MenuItemBuilder::with_id(id, label).build(app)?);
+    let mut help = SubmenuBuilder::with_id(app, "help", row_label("help"));
+    for row in help_menu() {
+        help = match row {
+            Some(id) => help.item(&MenuItemBuilder::with_id(id, row_label(id)).build(app)?),
+            None => help.separator(),
+        };
     }
     menu.append(&help.build()?)?;
     app.manage(MenuRows {
@@ -336,11 +360,12 @@ fn action_for(id: &str) -> Option<MenuAction> {
     if id == SETTINGS.0 {
         return Some(MenuAction::Renderer(SETTINGS.0));
     }
-    if id == GETTING_STARTED.0 {
-        return Some(MenuAction::Renderer(GETTING_STARTED.0));
-    }
-    if id == REOPEN_ONBOARDING.0 {
-        return Some(MenuAction::Renderer(REOPEN_ONBOARDING.0));
+    if let Some((row, _)) = HELP
+        .iter()
+        .chain([&CHECK_FOR_UPDATES])
+        .find(|(row, _)| *row == id)
+    {
+        return Some(MenuAction::Renderer(row));
     }
     if id == QUIT {
         return Some(MenuAction::Renderer(QUIT));
@@ -848,6 +873,42 @@ mod tests {
             known_labels(&labels),
             [("edit", "编辑"), ("help.gettingStarted", "入门（2/6）")]
         );
+    }
+
+    #[test]
+    fn help_menu_lists_help_then_the_community_then_updates() {
+        let labels: Vec<_> = help_menu()
+            .into_iter()
+            .map(|row| row.map_or("---", row_label))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Getting Started",
+                "Keyboard Shortcuts",
+                "Send Feedback…",
+                "Reopen Onboarding…",
+                "Documentation",
+                "Changelog",
+                "---",
+                "Join the Discord",
+                "Kition on Reddit",
+                "Star Kition on GitHub",
+                "Sponsor Kition",
+                "---",
+                "Check for Updates…",
+            ]
+        );
+        for id in [
+            "help.keyboardShortcuts",
+            "help.sendFeedback",
+            "help.documentation",
+            "help.changelog",
+            "help.checkForUpdates",
+        ] {
+            assert_eq!(action_for(id), Some(MenuAction::Renderer(id)), "{id}");
+        }
+        assert_eq!(action_for("help.other"), None);
     }
 
     #[test]

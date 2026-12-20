@@ -25,7 +25,21 @@
     "runScript": "Exécuter un script…",
     "runScriptHint": "Exécute un script .mjs de l’espace de travail sur ce document",
     "shortcuts": "⌘K ouvre la palette ; dans un éditeur de kit, appuyez sur ⌘.",
-    "settings": "Paramètres"
+    "settings": "Paramètres",
+    "help": "Aide",
+    "sendFeedback": "Envoyer un avis",
+    "sendFeedbackHint": "Dites à l’équipe Kition ce qui marche et ce qui vous gêne",
+    "keyboardShortcuts": "Raccourcis clavier",
+    "keyboardShortcutsHint": "Voir chaque raccourci et le modifier",
+    "checkForUpdates": "Rechercher des mises à jour",
+    "checkForUpdatesHint": "Chercher maintenant une version plus récente de Kition",
+    "newWorkspace": "Nouvel espace de travail",
+    "newWorkspaceHint": "Créer un dossier d’espace de travail ou en ouvrir un autre",
+    "documentation": "Documentation",
+    "documentationHint": "Le fonctionnement de Kition, sur GitHub",
+    "changelog": "Notes de version",
+    "changelogHint": "Ce que chaque version de Kition a changé, sur GitHub",
+    "checklistItem": "Bien démarrer : {{name}}"
   },
   "viewport": {
     "tooNarrow": "La fenêtre est trop étroite. L'éditeur peut ne pas être pleinement utilisable à cette taille. Agrandissez la fenêtre à au moins 480px."
@@ -106,7 +120,12 @@
       "minimize": "Placer dans le Dock"
     },
     "help": {
-      "title": "Aide"
+      "title": "Aide",
+      "keyboardShortcuts": "Raccourcis clavier",
+      "sendFeedback": "Envoyer un avis…",
+      "documentation": "Documentation",
+      "changelog": "Notes de version",
+      "checkForUpdates": "Rechercher des mises à jour…"
     }
   },
   "shell": {

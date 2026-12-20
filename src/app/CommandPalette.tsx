@@ -2,12 +2,14 @@ import { CommandIcon as Command, XIcon as X } from '@kition/tessera/icons/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@kition/tessera/ui'
+import type { ChecklistProgress } from '@/features/checklist/public'
 import { useExtensionPaletteItems } from '@/features/extensions/public'
 import { useAppShortcuts, useSettingsPaletteItems, type SettingsTarget } from '@/features/settings/public'
 import { foldSearchText } from '@/features/settings/search/settingsIndex'
 import { shortcutLabel } from '@/lib/shortcutLabel'
 import { fixedAppShortcuts } from '@/services/appShortcuts'
 import { recordChecklistItem } from '@/services/desktopState'
+import { settingsPageShortcuts, usePaletteHelpItems, usePaletteNavigationItems } from './commandPaletteItems'
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -20,28 +22,23 @@ function runItem(item: { run: () => void }) {
 export function CommandPalette({
   onClose,
   onOpenSettings,
+  checklist = null,
+  onNewWorkspace,
 }: {
   onClose: () => void
   onOpenSettings: (target: SettingsTarget) => void
+  /** The Getting Started checklist: each item still to do is a command that goes where it is done. */
+  checklist?: ChecklistProgress | null
+  /** New workspace: the workspace launcher, where a workspace folder is made or opened. */
+  onNewWorkspace?: () => void
 }) {
   const { t } = useTranslation('common')
+  // The person's own bindings (Settings › Keyboard shortcuts), shown on the commands they run.
   const shortcuts = useAppShortcuts()
-  const actions = useMemo(
-    () => [
-      {
-        title: t('commandPalette.backToWorkspace'),
-        action: 'workspace',
-        hint: t('commandPalette.backToWorkspaceHint'),
-      },
-      {
-        title: t('commandPalette.openSettings'),
-        action: 'settings',
-        hint: t('commandPalette.openSettingsHint'),
-        shortcut: shortcutLabel(fixedAppShortcuts.openSettings),
-      },
-    ],
-    [t],
-  )
+  const actions = usePaletteNavigationItems(shortcuts, onNewWorkspace)
+  const helpItems = usePaletteHelpItems(checklist, onOpenSettings)
+  // Settings pages that have a shortcut of their own show it.
+  const settingsShortcuts = settingsPageShortcuts(shortcuts)
   // Every settings page, and the rows people change most.
   const settingsItems = useSettingsPaletteItems()
   // Commands of extensions for the kit document shown now, and Run script.
@@ -49,12 +46,20 @@ export function CommandPalette({
   const [query, setQuery] = useState('')
   const allItems = useMemo(
     () => [
-      ...actions.map((item) => ({ key: item.action, title: item.title, hint: item.hint, shortcut: 'shortcut' in item ? item.shortcut : undefined, group: 'navigation', run: () => open(item.action) })),
+      ...actions.map((item) => ({ key: item.action, title: item.title, hint: item.hint, shortcut: item.shortcut, group: 'navigation', run: () => open(item.action) })),
+      ...helpItems.map((item) => ({
+        ...item,
+        group: 'help',
+        run: () => {
+          onClose()
+          item.run()
+        },
+      })),
       ...settingsItems.map((item) => ({
         key: item.key,
         title: item.title,
         hint: item.hint,
-        shortcut: undefined,
+        shortcut: settingsShortcuts[item.key],
         group: 'settings',
         run: () => {
           onOpenSettings(item.target)
@@ -72,7 +77,7 @@ export function CommandPalette({
       })),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [actions, extensionItems, settingsItems],
+    [actions, helpItems, extensionItems, settingsItems, shortcuts.help],
   )
   // What is typed narrows the list (case and accents folded).
   const items = useMemo(() => {
@@ -95,6 +100,7 @@ export function CommandPalette({
     if (action === 'settings') {
       onOpenSettings({ page: 'general' })
     }
+    if (action === 'newWorkspace') onNewWorkspace?.()
     onClose()
   }
 
@@ -190,7 +196,7 @@ export function CommandPalette({
           </Button>
         </div>
         <div className="max-h-[min(60vh,480px)] overflow-y-auto p-2">
-          {(['navigation', 'settings', 'extensions'] as const).map((group) => {
+          {(['navigation', 'help', 'settings', 'extensions'] as const).map((group) => {
             const rows = items.map((item, index) => ({ item, index })).filter(({ item }) => item.group === group)
             if (!rows.length) return null
             return (

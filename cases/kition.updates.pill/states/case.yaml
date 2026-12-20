@@ -1,0 +1,25 @@
+format: 1
+id: kition.updates.pill/states
+feature: kition.updates.pill
+intent: >-
+  The update pill above the sidebar's footer row shows a new version with Download, its release
+  notes and Later (which hides that version until a newer one comes), then "Downloading 42%" with
+  the progress along its edge, then "Restart to update"; a failed download or install reads
+  "Update failed · Retry", and Retry checks again and downloads, or installs again. A failed
+  background check never shows in the workspace.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#79
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/updates/]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-20"
+timeout_s: 60

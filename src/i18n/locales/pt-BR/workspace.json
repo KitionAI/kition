@@ -55,6 +55,13 @@
       "motion": "Gráficos animados",
       "cad": "Desenhos e plantas 2D",
       "scene": "Cenas e modelos 3D"
+    },
+    "recent": {
+      "title": "Arquivos recentes"
+    },
+    "shortcuts": {
+      "title": "Atalhos de teclado",
+      "change": "Alterar atalhos"
     }
   },
   "sidebar": {

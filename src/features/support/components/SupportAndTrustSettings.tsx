@@ -4,7 +4,7 @@ import { ClipboardCheckIcon as ClipboardCheck, LifeBuoyIcon as LifeBuoy, Message
 import { Button } from '@kition/tessera/ui'
 import { useKitionAccount } from '@/features/account/hooks/useKitionAccount'
 import { KITION_PRIVACY_URL, KITION_SUPPORT_URL, KITION_TERMS_URL } from '@/features/account/lib/accountLinks'
-import { FeedbackForm } from '@/features/support/components/FeedbackForm'
+import { openFeedbackDialog } from '@/features/support/feedbackDialog'
 import {
   collectSupportDiagnostics,
   copyTextToClipboard,
@@ -40,7 +40,6 @@ export function SupportAndTrustSettings({
   const account = useKitionAccount()
   const [copying, setCopying] = useState(false)
   const [feedback, setFeedback] = useState('')
-  const [feedbackOpen, setFeedbackOpen] = useState(false)
 
   async function copyDiagnostics() {
     setCopying(true)
@@ -67,10 +66,6 @@ export function SupportAndTrustSettings({
     void openExternalURL(url)
   }
 
-  function openFeedback() {
-    setFeedbackOpen(true)
-  }
-
   return (
     <>
       {parts.includes('help') ? (
@@ -84,21 +79,14 @@ export function SupportAndTrustSettings({
           <SettingsRow title={t('about.sendFeedback')} description={t('about.sendFeedbackDescription')}>
             <Button size="md"
               variant="secondary"
-              onClick={openFeedback}
-              aria-expanded={feedbackOpen}
+              onClick={openFeedbackDialog}
+              aria-haspopup="dialog"
               data-testid="open-feedback-form"
             >
               <MessageSquareText className="size-4" />
               {t('about.sendFeedbackAction')}
             </Button>
           </SettingsRow>
-          {feedbackOpen ? (
-            <FeedbackForm
-              accessToken={account.state.session?.access_token}
-              initialEmail={account.state.session?.user_email}
-              onClose={() => setFeedbackOpen(false)}
-            />
-          ) : null}
         </SettingsGroup>
       ) : null}
       {parts.includes('privacy') ? (

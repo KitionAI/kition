@@ -30,6 +30,7 @@ import { useWorkspaceChrome } from '@/features/workspace/hooks/useWorkspaceChrom
 import { useWorkspaceEditorPanels } from '@/features/workspace/hooks/useWorkspaceEditorPanels'
 import { useDesktopFileOpens } from '@/features/workspace/hooks/useDesktopFileOpens'
 import { useWorkspaceFileOpener } from '@/features/workspace/hooks/useWorkspaceFileOpener'
+import { recentWorkspaceFiles } from '@/features/workspace/lib/recentFiles'
 import { useRuntimeOpenRequests } from '@/features/workspace/hooks/useRuntimeOpenRequests'
 import { makeKitDocument } from '@/features/workspace/components/kits/kitLinks'
 import { useWorkspaceTreeActions } from '@/features/workspace/hooks/useWorkspaceTreeActions'
@@ -154,6 +155,7 @@ export function WorkspaceScreen({
     setActiveResourcePath,
     applyWorkspaceDocument,
     openDocument,
+    recentPaths,
   } = useWorkspaceFileOpener({
     files,
     rootPath,
@@ -515,6 +517,8 @@ export function WorkspaceScreen({
               kitCreations,
               kitFileActions: kitFileActions.actionsFor,
               preparing,
+              recentFiles: recentWorkspaceFiles(recentPaths, files),
+              onOpenRecentFile: (path) => void openDocument(path),
             }}
           />
         )}

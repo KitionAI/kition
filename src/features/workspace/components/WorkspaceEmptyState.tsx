@@ -15,19 +15,25 @@ type WorkspaceEmptyStateProps = {
   onOpenAgent: () => void
   /** The Getting Started checklist, under the agent (it shows nothing once done or hidden). */
   checklist?: ReactNode
+  /** The files opened last, under the agent (nothing when there are none). */
+  recent?: ReactNode
+  /** Three of the person's keyboard shortcuts, at the bottom. */
+  shortcuts?: ReactNode
 }
 
 /**
- * The workspace's home while no tab is open: what Kition is, the agent, the Getting Started
- * checklist, and a tile for every kit
+ * The workspace's home while no tab is open: what Kition is, the agent, the recent files, the
+ * Getting Started checklist, a tile for every kit
  * that makes new files, in the create menu's groups and order (`kits/menu.json`, the order
- * `kitCreations` comes in).
+ * `kitCreations` comes in), and three keyboard shortcuts.
  */
 export function WorkspaceEmptyState({
   kitCreations,
   onCreateDocument,
   onOpenAgent,
   checklist,
+  recent,
+  shortcuts,
 }: WorkspaceEmptyStateProps) {
   const { t } = useTranslation('workspace')
 
@@ -57,6 +63,8 @@ export function WorkspaceEmptyState({
             <ArrowRight aria-hidden="true" />
           </span>
         </button>
+
+        {recent}
 
         {checklist}
 
@@ -104,6 +112,8 @@ export function WorkspaceEmptyState({
             </div>
           </div>
         ) : null}
+
+        {shortcuts}
       </div>
     </section>
   )

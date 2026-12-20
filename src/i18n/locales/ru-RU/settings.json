@@ -132,7 +132,11 @@
     "errorNetwork": "Сеть недоступна, повтор будет выполнен автоматически",
     "errorVerification": "Не удалось проверить файл обновления. Переустановите из раздела Releases.",
     "errorDisk": "Недостаточно места на диске для загрузки обновления.",
-    "errorRateLimit": "Достигнут лимит запросов GitHub. Повтор будет позже."
+    "errorRateLimit": "Достигнут лимит запросов GitHub. Повтор будет позже.",
+    "pillDownloading": "Загрузка {{percent}}%",
+    "pillRestart": "Перезапустить для обновления",
+    "pillFailed": "Не удалось обновить",
+    "pillRetry": "Повторить"
   },
   "account": {
     "eyebrow": "Аккаунт Kition",
@@ -467,9 +471,7 @@
     "feedbackSubmit": "Отправить отзыв",
     "feedbackSubmitting": "Отправка…",
     "feedbackSuccessTitle": "Отзыв отправлен",
-    "feedbackSuccessDescription": "Спасибо. Команда Kition уже может увидеть ваш отзыв.",
     "feedbackTicketId": "ID обращения: {{ticketId}}",
-    "feedbackDone": "Готово",
     "feedbackSubmitFailed": "Не удалось отправить отзыв. Проверьте подключение и повторите попытку.",
     "copyDiagnostics": "Диагностика для поддержки",
     "copyDiagnosticsDescription": "Скопировать состояния приложения и runtime без документов, запросов, путей, ключей, токенов и журналов.",
@@ -518,7 +520,17 @@
       "loadFailed": "Не удалось загрузить этот текст.",
       "kitMissing": "Эта сборка не содержит пакет этого кита.",
       "noKits": "Эта сборка не содержит пакетов китов."
-    }
+    },
+    "feedbackScreenshotsLabel": "Снимки экрана (необязательно)",
+    "feedbackScreenshotsHint": "Вставьте или перетащите сюда до {{max}} изображений, не больше {{size}} каждое.",
+    "feedbackScreenshotsTextOnly": "Сервис отзывов пока принимает только текст: снимки не отправляются вместе с отзывом.",
+    "feedbackScreenshotRemove": "Убрать {{name}}",
+    "feedbackScreenshotTooLarge": "{{name}} больше {{size}} и не добавлен.",
+    "feedbackScreenshotNotImage": "{{name}} — не изображение, он не добавлен.",
+    "feedbackScreenshotTooMany": "Не больше {{max}} снимков: {{name}} не добавлен.",
+    "feedbackDraftKept": "Черновик хранится на этом компьютере, пока вы его не отправите.",
+    "feedbackNotAttachedOne": "Снимок не приложен: сервис отзывов принимает только текст.",
+    "feedbackNotAttachedMany": "Снимки ({{count}}) не приложены: сервис отзывов принимает только текст."
   },
   "extensions": {
     "paneTitle": "Расширения",
@@ -628,7 +640,10 @@
     "checklistDone": "Готово",
     "checklistGo": "Показать",
     "checklistOnHome": "Показывать на главной рабочей области",
-    "checklistOnHomeDescription": "Показывает, что осталось сделать, на главной рабочей области, когда ни один документ не открыт. Сделанное остаётся отмеченным."
+    "checklistOnHomeDescription": "Показывает, что осталось сделать, на главной рабочей области, когда ни один документ не открыт. Сделанное остаётся отмеченным.",
+    "changelog": "Список изменений",
+    "changelogDescription": "Что изменилось в каждой версии, на GitHub.",
+    "openChangelog": "Открыть список изменений"
   },
   "navGroups": {
     "ai": "ИИ",

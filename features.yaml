@@ -1235,3 +1235,57 @@ features:
     cases:
       - kition.onboarding.checklist/milestones-and-hide
     since: "2026-12-20"
+  - id: kition.shell.help-menu
+    title: The Help menu lists Getting Started, Keyboard Shortcuts, Send Feedback, Reopen Onboarding, Documentation and Changelog, then the community's four rows, then Check for Updates; the command palette offers each of them (with the person's own shortcut where one exists) and New workspace, so Windows and Linux reach them without a menu bar
+    dimension: [function]
+    priority: P2
+    status: has
+    paths:
+      - src-tauri/src/menu.rs
+      - src/services/desktopClient/nativeMenu.ts
+      - src/features/support/helpActions.ts
+      - src/features/settings/sections/HelpSettings.tsx
+      - src/app/CommandPalette.tsx
+      - src/app/Shell.tsx
+    gap: "New workspace opens the workspace launcher, where a workspace folder is made or opened; it does not open the launcher's New workspace form by itself."
+    cases:
+      - kition.shell.help-menu/rows-and-palette
+    since: "2026-12-20"
+  - id: kition.support.feedback
+    title: Send feedback opens one dialog from the Help menu, Settings › Help & feedback and the command palette; screenshots are pasted or dropped into it, the draft stays on this computer until it is sent, a failed send keeps the dialog and says why, and a toast says exactly what was sent
+    dimension: [function, data-safety]
+    priority: P2
+    status: partial
+    paths:
+      - src/features/support/**
+      - src/lib/useDelayedFlag.ts
+    gap: "The feedback service (POST /api/issue-reports of the Kition console) takes the text and the email only, in a body of at most 4 KB, so no screenshot is sent: the dialog says so once one is added and the toast names each one left out."
+    cases:
+      - kition.support.feedback/dialog
+    since: "2026-12-20"
+  - id: kition.updates.pill
+    title: An update shows as one pill above the sidebar's footer row, Download v1.2.3 (with its release notes, and Later, which hides that version until a newer one), Downloading 42%, Restart to update, or Update failed · Retry; a failed background check stays in Settings › Updates
+    dimension: [function]
+    priority: P2
+    status: has
+    paths:
+      - src/features/updates/**
+      - src/features/workspace/components/WorkspaceScreenSidebar.tsx
+    cases:
+      - kition.updates.pill/states
+    since: "2026-12-20"
+  - id: kition.workspace.home
+    title: The workspace's home, while no tab is open, lists the files opened last that are still in the workspace, the Getting Started checklist, and three keyboard shortcuts with the keys the person has now
+    dimension: [function]
+    priority: P2
+    status: has
+    paths:
+      - src/features/workspace/lib/recentFiles.ts
+      - src/features/workspace/hooks/useWorkspaceFileOpener.ts
+      - src/features/workspace/components/WorkspaceEmptyState.tsx
+      - src/features/workspace/components/WorkspaceRecentFiles.tsx
+      - src/features/workspace/components/WorkspaceShortcutHints.tsx
+      - src/features/workspace/components/WorkspaceEditorContent.tsx
+    cases:
+      - kition.workspace.home/recent-and-shortcuts
+    since: "2026-12-20"

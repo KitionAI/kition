@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { noteWorkspaceFiles, pruneDocumentStoreOnOpen } from '@/lib/documentIndex'
 import { inferWorkspaceItemFormat } from '@/features/workspace/lib/workspace'
+import { readRecentFiles, rememberRecentFile } from '@/features/workspace/lib/recentFiles'
 import { writeLastActiveDocumentPath } from '@/features/workspace/lib/workspacePersistence'
 import { recordOpenedOnceShown } from '@/features/workspace/lib/checklistOpens'
 import {
@@ -68,6 +69,10 @@ export function useWorkspaceFileOpener({
       waiting.clear()
     }
   }, [rootPath])
+  /** The files opened last in this workspace, newest first (the workspace's home lists them). */
+  const [recentPaths, setRecentPaths] = useState<string[]>(() => readRecentFiles(rootPath))
+  useEffect(() => setRecentPaths(readRecentFiles(rootPath)), [rootPath])
+  const remember = (path: string) => setRecentPaths(rememberRecentFile(rootPath, path))
 
   /**
    * Shows a file read or made elsewhere (a new file, the last one open at startup) in its tab. Only
@@ -76,6 +81,7 @@ export function useWorkspaceFileOpener({
   function applyWorkspaceDocument(document: WorkspaceDocument, { by }: { by?: 'person' } = {}) {
     const format = document.format || inferWorkspaceItemFormat(document.path)
     writeLastActiveDocumentPath(document.path)
+    remember(document.path)
     setActiveResourcePath(document.path)
     onOpenFileViewerTab(document.path, format)
     countOpen(document.path, format, by)
@@ -91,6 +97,7 @@ export function useWorkspaceFileOpener({
     onFeedback('')
     const format = files.find((item) => item.path === path)?.format || inferWorkspaceItemFormat(path)
     writeLastActiveDocumentPath(path)
+    remember(path)
     flushSync(() => {
       setActiveResourcePath(path)
     })
@@ -117,5 +124,5 @@ export function useWorkspaceFileOpener({
     noteWorkspaceFiles(rootPath, files)
   }, [rootPath, files])
 
-  return { activeResourcePath, setActiveResourcePath, applyWorkspaceDocument, openDocument }
+  return { activeResourcePath, setActiveResourcePath, applyWorkspaceDocument, openDocument, recentPaths }
 }
