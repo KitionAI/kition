@@ -1,0 +1,177 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { emptyDesktopState, type DesktopUsageState } from '@/services/desktopState'
+
+const opened = vi.hoisted(() => ({ urls: [] as string[] }))
+
+vi.mock('@/services/desktop', () => ({
+  openExternalURL: async (url: string) => {
+    opened.urls.push(url)
+  },
+}))
+
+Object.assign(globalThis, {
+  IS_REACT_ACT_ENVIRONMENT: true,
+  __APP_VERSION__: 'test',
+  __APP_COMMIT__: 'test',
+  __APP_BUILD_IDENTITY__: 'test',
+  __APP_BUILD_AT__: '2026-12-18T00:00:00.000Z',
+})
+
+const STORAGE_KEY = 'kition.desktop.state.v1'
+const VERSION = '0.2.6'
+const BUNDLED = readFileSync(resolve(__dirname, `../../../public/whats-new/${VERSION}.json`), 'utf8')
+const HIGHLIGHTS = (JSON.parse(BUNDLED) as { highlights: Record<string, string[]> }).highlights['en-US']
+
+type Modules = {
+  tips: typeof import('./public')
+  proactive: typeof import('@/features/proactive/public')
+  whatsNew: typeof import('./WhatsNew')
+}
+
+let modules: Modules
+let root: Root | null = null
+let fetched: string[] = []
+
+/** A person who first ran Kition before this session, last on `lastRunVersion`. */
+function returning(overrides: Partial<DesktopUsageState> = {}): DesktopUsageState {
+  return { ...emptyDesktopState(), firstLaunchAt: new Date(performance.timeOrigin - 3 * 24 * 3600_000).toISOString(), lastRunVersion: '0.2.5', ...overrides }
+}
+
+function seed(state: DesktopUsageState) {
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+}
+
+function stored(): DesktopUsageState {
+  return JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null')
+}
+
+async function flush() {
+  for (let round = 0; round < 8; round += 1) await act(async () => { await Promise.resolve() })
+}
+
+/** Mounts the card as the shell does, in a new session of app `version`. */
+async function mount(version = VERSION) {
+  vi.resetModules()
+  modules = {
+    tips: await import('./public'),
+    proactive: await import('@/features/proactive/public'),
+    whatsNew: await import('./WhatsNew'),
+  }
+  root = createRoot(document.body.appendChild(document.createElement('div')))
+  await act(async () => root!.render(createElement(modules.tips.WhatsNew, { appVersion: version })))
+  await flush()
+}
+
+/** The person types, then stops: the moment turns busy, then quiet again. */
+async function typeThenPause() {
+  modules.proactive.noteProactiveInput()
+  await act(async () => { vi.advanceTimersByTime(modules.whatsNew.QUIET_SAMPLE_MS) })
+  await act(async () => { vi.advanceTimersByTime(2000) })
+  await flush()
+}
+
+function card() {
+  return document.querySelector<HTMLElement>('[data-testid="whats-new"]')
+}
+
+async function unmount() {
+  if (root) await act(async () => root!.unmount())
+  root = null
+  document.body.innerHTML = ''
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+  vi.setSystemTime(performance.timeOrigin + 60_000)
+  window.localStorage.clear()
+  opened.urls = []
+  fetched = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = String(input)
+    fetched.push(url)
+    return url === `/whats-new/${VERSION}.json` ? new Response(BUNDLED) : new Response('not found', { status: 404 })
+  })
+})
+
+afterEach(async () => {
+  await unmount()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('what\'s new', () => {
+  it('shows after an update at the second quiet moment, with three highlights and the changelog', async () => {
+    seed(returning())
+    await mount()
+    // The first quiet moment (the session's start) is the person's own.
+    await act(async () => { vi.advanceTimersByTime(5000) })
+    expect(card()).toBeNull()
+
+    await typeThenPause()
+    const shown = card()
+    expect(shown).not.toBeNull()
+    expect(shown?.dataset.placement).toBe('bottom-end')
+    expect(shown?.textContent).toContain(`What's new in Kition ${VERSION}`)
+    expect([...shown!.querySelectorAll('li')].map((item) => item.textContent)).toEqual(HIGHLIGHTS)
+    expect(HIGHLIGHTS).toHaveLength(3)
+    expect(stored().whatsNewSeenVersion).toBe(VERSION)
+    expect(fetched).toEqual([`/whats-new/${VERSION}.json`])
+
+    act(() => document.querySelector<HTMLButtonElement>('[data-testid="whats-new-primary"]')!.click())
+    await flush()
+    expect(card()).toBeNull()
+    expect(opened.urls).toEqual([`https://github.com/KitionAI/kition/releases/tag/v${VERSION}`])
+  })
+
+  it('shows once per version', async () => {
+    seed(returning({ whatsNewSeenVersion: VERSION }))
+    await mount()
+    await typeThenPause()
+    await typeThenPause()
+    expect(card()).toBeNull()
+  })
+
+  it('shows only in the first session after the update', async () => {
+    seed(returning({ lastRunVersion: VERSION }))
+    await mount()
+    await typeThenPause()
+    expect(card()).toBeNull()
+    expect(fetched).toEqual([])
+  })
+
+  it('never shows in the person\'s first session', async () => {
+    seed({ ...emptyDesktopState(), lastRunVersion: '0.2.5' })
+    await mount()
+    await typeThenPause()
+    expect(card()).toBeNull()
+    expect(stored().whatsNewSeenVersion).toBeNull()
+  })
+
+  it('shows nothing for a version without bundled highlights', async () => {
+    seed(returning())
+    await mount('0.2.99')
+    await typeThenPause()
+    expect(card()).toBeNull()
+    expect(stored().whatsNewSeenVersion).toBeNull()
+  })
+
+  it('closes with Escape and stays closed', async () => {
+    seed(returning())
+    await mount()
+    await typeThenPause()
+    expect(card()).not.toBeNull()
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(card()).toBeNull()
+    await unmount()
+    await mount()
+    await typeThenPause()
+    expect(card()).toBeNull()
+    expect(opened.urls).toEqual([])
+  })
+})

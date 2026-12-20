@@ -66,6 +66,11 @@ export type DesktopUsageState = {
   tips: {
     /** The ids of the tips shown. */
     seen: string[]
+    /**
+     * The features a tip is about that the person has used (`commandPalette`, `history`): a tip
+     * about one of them is skipped. Absent until the first is used.
+     */
+    featuresUsed?: string[]
   }
   /** The app version whose "what's new" the person has seen. */
   whatsNewSeenVersion: string | null
@@ -115,6 +120,11 @@ function text(value: unknown) {
   return typeof value === 'string' && value.trim() ? value : null
 }
 
+/** A stored list of names, each once. */
+function names(value: unknown) {
+  return Array.isArray(value) ? Array.from(new Set(value.filter((name): name is string => typeof name === 'string'))) : []
+}
+
 function day(value: unknown) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null
 }
@@ -139,6 +149,7 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
     : empty.starPrompt.nextThreshold
   const lastRunVersion = text(stored.lastRunVersion)
   const updatedInSession = text(stored.updatedInSession)
+  const featuresUsed = names(tips.featuresUsed)
   return {
     firstLaunchAt: text(stored.firstLaunchAt),
     activeDays: count(stored.activeDays),
@@ -159,7 +170,7 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
       deferredUntil: text(starPrompt.deferredUntil),
       askedCount: count(starPrompt.askedCount),
     },
-    tips: { seen: Array.isArray(tips.seen) ? Array.from(new Set(tips.seen.filter((id): id is string => typeof id === 'string'))) : [] },
+    tips: { seen: names(tips.seen), ...(featuresUsed.length ? { featuresUsed } : {}) },
     whatsNewSeenVersion: text(stored.whatsNewSeenVersion),
     ...(lastRunVersion ? { lastRunVersion } : {}),
     ...(updatedInSession ? { updatedInSession } : {}),
@@ -532,6 +543,18 @@ export function recordOpenedKind(kind: string | null, now = new Date()) {
  */
 export function setChecklistHidden(hidden: boolean, now = new Date()) {
   return updateDesktopState((state) => withChecklistHidden(state, hidden ? now : null), 'checklist')
+}
+
+/**
+ * The person used a feature a tip is about (`commandPalette`, `history`): the tips about it are
+ * skipped from now on. Stored once; a feature already stored changes nothing.
+ */
+export function recordFeatureUsed(feature: string) {
+  if (cached?.state.tips.featuresUsed?.includes(feature)) return Promise.resolve(cached.state)
+  return quietly(updateDesktopState((state) => {
+    const used = state.tips.featuresUsed ?? []
+    return used.includes(feature) ? state : { ...state, tips: { ...state.tips, featuresUsed: [...used, feature] } }
+  }))
 }
 
 /**

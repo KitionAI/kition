@@ -343,3 +343,35 @@ describe('the app session', () => {
     expect(window.sessionStorage.length).toBe(0)
   })
 })
+
+describe('the features a tip is about', () => {
+  it('stores each used feature once, and keeps the list only when it has one', async () => {
+    const { file, bridge } = fileBridge({ tips: { seen: ['aiHistory'] } })
+    window.kitionDesktop = bridge as never
+    const service = await freshService()
+    await service.recordFeatureUsed('history')
+    await service.recordFeatureUsed('history')
+    await service.recordFeatureUsed('commandPalette')
+    expect(file.state).toMatchObject({ tips: { seen: ['aiHistory'], featuresUsed: ['history', 'commandPalette'] } })
+    expect(bridge.WriteDesktopState).toHaveBeenCalledTimes(2)
+
+    expect(normalizeDesktopState({ tips: { seen: [], featuresUsed: ['history', 'history', 3] } }).tips).toEqual({ seen: [], featuresUsed: ['history'] })
+    expect(normalizeDesktopState({ tips: { seen: [], featuresUsed: [] } })).toEqual(emptyDesktopState())
+  })
+})
+
+describe('the first session', () => {
+  it('is the session in which Kition first ran, or one before any run', async () => {
+    const { inFirstSession } = await freshService()
+    const start = Date.parse('2026-12-20T09:00:00.000Z')
+    const state = (firstLaunchAt: string | null) => ({ ...emptyDesktopState(), firstLaunchAt })
+    expect(inFirstSession(state(null), start)).toBe(true)
+    expect(inFirstSession(state('2026-12-20T09:00:00.000Z'), start)).toBe(true)
+    expect(inFirstSession(state('2026-12-20T09:05:00.000Z'), start)).toBe(true)
+    expect(inFirstSession(state('soon'), start)).toBe(true)
+    expect(inFirstSession(state('2026-12-20T08:59:59.999Z'), start)).toBe(false)
+    // Without a start, the session is this page's load.
+    expect(inFirstSession(state(new Date(performance.timeOrigin - 1).toISOString()))).toBe(false)
+    expect(inFirstSession(state(new Date(performance.timeOrigin + 1).toISOString()))).toBe(true)
+  })
+})

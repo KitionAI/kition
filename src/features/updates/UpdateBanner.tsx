@@ -4,9 +4,8 @@ import { Button } from '@kition/tessera/ui'
 import { openExternalURL } from '@/services/desktop'
 import { downloadUpdate, installUpdate } from '@/services/desktopUpdates'
 import { dismissVersion, isVersionDismissed } from './dismissedVersion'
+import { releaseNotesURL } from './releaseNotes'
 import { useUpdateState } from './useUpdateState'
-
-const RELEASES_BASE = 'https://github.com/KitionAI/kition/releases/tag'
 
 function formatBytes(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB'
@@ -51,7 +50,7 @@ export function UpdateBanner() {
             {t('updates.download')}
           </Button>
           {version ? (
-            <Button variant="ghost" size="sm" onClick={() => void openExternalURL(`${RELEASES_BASE}/v${version}`)}>
+            <Button variant="ghost" size="sm" onClick={() => void openExternalURL(releaseNotesURL(version))}>
               {t('updates.viewReleaseNotes')}
             </Button>
           ) : null}

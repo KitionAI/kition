@@ -45,6 +45,7 @@ import { useWorkspacePicker, type WorkspacePickRequest } from './WorkspaceFilePi
 import { recordSavedEdit } from '@/services/desktopState'
 import { agentSaveWrites, checklistItemOfSave } from './kitSaveChecklist'
 import { noteProactiveInput } from '@/features/proactive/public'
+import { noteDocumentSaved, noteTipMoment } from '@/features/tips/public'
 
 /** An embedded kit UI in Kition: its package under `public/kits/<dir>/`. */
 export type EmbeddedKit = { kitId: string; dir: string; entry?: string }
@@ -284,7 +285,10 @@ function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved, s
       const written = await writeFile(params)
       // A successful save counts as a saved edit, and may check off a Getting Started item, in one
       // change (kept on this computer only; the window waits for it before it closes).
-      if (before) void recordSavedEdit(new Date(), checklistItemOfSave(before))
+      if (before) {
+        void recordSavedEdit(new Date(), checklistItemOfSave(before))
+        noteDocumentSaved(written.path)
+      }
       return written
     },
   }
@@ -525,6 +529,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
               lastBy = agentEdit ? 'agent' : 'person'
               // Typing in the kit's frame reaches no key listener of this window.
               if (!agentEdit) noteProactiveInput()
+              // The tip waits behind the running agent (the proactive gate), so it follows the edit's end.
+              else if (!detached) noteTipMoment('aiEditDone')
               if (!detached) reportBridgeChange({ path, revision: next.revision, by: agentEdit ? 'agent' : 'person' })
             },
             notify: showKitNotice,
@@ -633,6 +639,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
     if (!active || !connection || preview) return
     connection.focus()
     if (!untitledId) markKitDocumentShown(path)
+    noteTipMoment('editorOpened')
   }, [active, connection, path, preview, untitledId])
 
   return (

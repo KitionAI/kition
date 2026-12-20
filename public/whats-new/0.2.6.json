@@ -1,0 +1,36 @@
+{
+  "$comment": "The highlights of \"what's new\" for this version, shown once after an update (src/features/tips/WhatsNew.tsx). At most three per language, plain words; a language not listed shows English.",
+  "version": "0.2.6",
+  "highlights": {
+    "en-US": [
+      "Spanish, French, Russian and Brazilian Portuguese now show the whole interface in your language.",
+      "Agents you run on this computer can make and open documents in Kition, and open a closed document themselves instead of asking you.",
+      "Documents open in the background keep answering agents, so their work no longer stalls."
+    ],
+    "zh-CN": [
+      "西班牙语、法语、俄语和巴西葡萄牙语的界面现已全部翻译。",
+      "你在这台电脑上运行的智能体可以在 Kition 中新建和打开文档；遇到未打开的文档，它会自己打开，不再询问你。",
+      "在后台打开的文档也会持续响应智能体，它们的工作不再卡住。"
+    ],
+    "es-ES": [
+      "El español, el francés, el ruso y el portugués de Brasil muestran ya toda la interfaz en tu idioma.",
+      "Los agentes que ejecutas en este ordenador pueden crear y abrir documentos en Kition, y abren por sí mismos un documento cerrado en lugar de preguntarte.",
+      "Los documentos abiertos en segundo plano siguen respondiendo a los agentes, así que su trabajo ya no se detiene."
+    ],
+    "fr-FR": [
+      "L'espagnol, le français, le russe et le portugais du Brésil affichent désormais toute l'interface dans votre langue.",
+      "Les agents que vous lancez sur cet ordinateur peuvent créer et ouvrir des documents dans Kition, et ouvrent eux-mêmes un document fermé au lieu de vous le demander.",
+      "Les documents ouverts en arrière-plan continuent de répondre aux agents : leur travail ne se bloque plus."
+    ],
+    "pt-BR": [
+      "Espanhol, francês, russo e português do Brasil agora mostram toda a interface no seu idioma.",
+      "Os agentes que você executa neste computador podem criar e abrir documentos no Kition, e abrem sozinhos um documento fechado em vez de perguntar a você.",
+      "Documentos abertos em segundo plano continuam respondendo aos agentes, então o trabalho deles não trava mais."
+    ],
+    "ru-RU": [
+      "Интерфейс на испанском, французском, русском и бразильском португальском теперь полностью переведён.",
+      "Агенты, которые вы запускаете на этом компьютере, могут создавать и открывать документы в Kition, а закрытый документ открывают сами, не спрашивая вас.",
+      "Документы, открытые в фоне, продолжают отвечать агентам, поэтому их работа больше не останавливается."
+    ]
+  }
+}
