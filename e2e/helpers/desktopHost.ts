@@ -442,7 +442,8 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
         if (stored?.format !== 3 || stored?.state?.sha256 !== sha256(snapshot) || stored?.meta?.fileId !== request?.file_id) return null
         const blobs = stored.blobs ? await readBlobs(dir, stored.blobs) : undefined
         if (blobs === null) return null
-        return { meta: stored.meta, snapshot_base64: snapshot.toString('base64'), version: stored.version, ...(blobs ? { blobs_base64: blobs.toString('base64') } : {}) }
+        const comments = await readIfPresent(path.join(dir, 'comments.json'))
+        return { meta: stored.meta, snapshot_base64: snapshot.toString('base64'), version: stored.version, ...(blobs ? { blobs_base64: blobs.toString('base64') } : {}), ...(comments ? { comments_json: comments.toString('utf8') } : {}) }
       } catch {
         return null
       }
@@ -464,9 +465,18 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       await fs.writeFile(path.join(dir, 'state.bin'), snapshot)
       const next = { format: 3, meta, state: { sha256: sha256(snapshot), size: snapshot.length }, version: request.version, ...(blobs ? { blobs } : {}) }
       await fs.writeFile(metaFile, `${JSON.stringify(next, null, 2)}\n`)
+      // The comments part (`comments.json`): a string writes it, null deletes it, none keeps the stored one.
+      if (typeof request.comments_json === 'string') await fs.writeFile(path.join(dir, 'comments.json'), request.comments_json)
+      else if (request.comments_json === null) await fs.rm(path.join(dir, 'comments.json'), { force: true })
       const written: Record<string, unknown> = { version: request.version }
       if (request.checkpoint) written.checkpoint = kitCheckpoint(await recordCheckpoint(dir, request.checkpoint as Record<string, unknown>, { snapshot, version: request.version, blobs }))
       return written
+    },
+    // The comments part alone (docstore `read_comments_request`): `{ comments_json }`, null when none is stored.
+    read_document_comments: async ({ request }) => {
+      checkRoot(request || {})
+      const bytes = await readIfPresent(path.join(entryDir(request?.file_id), 'comments.json'))
+      return { comments_json: bytes ? bytes.toString('utf8') : null }
     },
     read_document_history: async ({ request }) => {
       checkRoot(request || {})
