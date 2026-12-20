@@ -1,6 +1,7 @@
 /**
  * Collects the per-platform build artifacts into one folder, checks that the
- * release is complete, and writes the updater manifest next to them.
+ * release is complete, writes the updater manifest next to them, and copies each
+ * installer under its name without the version (for `releases/latest/download/...`).
  *
  * Usage: node src-tauri/scripts/stage-release-assets.mjs --artifacts <downloaded>
  *   --out <folder> --version <x.y.z> --tag <vX.Y.Z> --repository <owner/repo>
@@ -59,6 +60,32 @@ export async function stageReleaseAssets({ artifacts, out, version, tag, reposit
   return [...seen, 'latest.json'].sort()
 }
 
+/**
+ * The installer's name without the version (`Kition-1.2.3-macos-arm64.dmg` -> `Kition-macos-arm64.dmg`),
+ * or null for a file that is not an installer (update archives, signatures, latest.json).
+ */
+export function latestInstallerName(name, version) {
+  const prefix = `Kition-${version}-`
+  if (!name.startsWith(prefix) || !/(\.dmg|-setup\.exe|\.AppImage)$/.test(name)) return null
+  return `Kition-${name.slice(prefix.length)}`
+}
+
+/**
+ * Copies each staged installer under its name without the version, so that
+ * `releases/latest/download/Kition-macos-arm64.dmg` always downloads the latest release (the site's
+ * download buttons link there). Returns the names written.
+ */
+export async function stageLatestInstallers({ out, version }) {
+  const written = []
+  for (const name of (await fs.readdir(out)).sort()) {
+    const alias = latestInstallerName(name, version)
+    if (!alias) continue
+    await fs.copyFile(path.join(out, name), path.join(out, alias))
+    written.push(alias)
+  }
+  return written
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const args = parseArgs(process.argv.slice(2))
@@ -66,6 +93,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (!args[required]) throw new Error(`missing --${required}`)
     }
     const staged = await stageReleaseAssets({ ...args, targets: parseTargets(args.targets) })
+    staged.push(...(await stageLatestInstallers({ out: args.out, version: args.version })))
     for (const name of staged) console.log(`[stage-release-assets] ${name}`)
   } catch (error) {
     console.error(`[stage-release-assets] ${error?.message ?? error}`)
