@@ -1,6 +1,23 @@
-import type { AgentId, AgentStatus } from '@/api/agent'
+import type { AgentId, AgentSession, AgentStatus } from '@/api/agent'
 
 const KNOWN: AgentId[] = ['kition', 'codex', 'codex-terminal', 'claude', 'gemini', 'grok']
+
+/** Kition Agent, listed before the runtime reports the installed agents. */
+export const KITION_AGENT: AgentStatus = { id: 'kition', name: 'Kition Agent', kind: 'builtin', installed: true }
+
+/** Agents that run in their own terminal, known before the runtime lists them. */
+const TERMINAL_AGENTS: AgentId[] = ['claude', 'codex-terminal']
+
+/** Whether the agent runs in its own terminal rather than the chat. */
+export function isTerminalAgent(id: AgentId, agents: AgentStatus[] = []) {
+  const listed = agents.find((agent) => agent.id === id)
+  return listed ? listed.kind === 'terminal' : TERMINAL_AGENTS.includes(id)
+}
+
+/** The agent answering a session; sessions from before agents answer with Kition Agent. */
+export function sessionAgentId(session: Pick<AgentSession, 'agent'> | null | undefined): AgentId {
+  return session?.agent || 'kition'
+}
 
 /**
  * The agent a new chat starts with: the default (the agent, or API, the person chose last, in the

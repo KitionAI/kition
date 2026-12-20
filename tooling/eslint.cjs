@@ -98,7 +98,6 @@ module.exports = {
       // Size baseline (files already over the max-lines ceiling on 2026-09-27). Only remove entries; never add.
       files: [
         'src/app/Shell.tsx',
-        'src/features/agent/hooks/useWorkspaceAgent.ts',
         'src/features/agent/lib/agentTimeline.ts',
         'src/features/workspace/components/WorkspaceTree.tsx',
         'src/services/desktop.ts',
@@ -111,7 +110,6 @@ module.exports = {
         'src/app/Shell.tsx',
         'src/features/agent/components/AgentAiComposer.tsx',
         'src/features/agent/components/AgentChatPanel.tsx',
-        'src/features/agent/hooks/useWorkspaceAgent.ts',
         'src/features/workspace/templates/documentTemplates.ts',
         'src/features/workspace/templates/extendedDocumentTemplates.ts',
         'src/features/emailProviders/EmailProvidersPane.tsx',
