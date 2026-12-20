@@ -290,7 +290,7 @@ function partText(part: Part, locale: AgentTimelineLocale) {
   return t(`timeline.summary.parts.${part.category}`, { count })
 }
 
-/** What the turn did, counted by kind of step and kit, in the order the kinds first appear. */
+/** What the turn did, counted by kind of step and kit, in the order the kinds first appear; not capitalized. */
 function doneSentence(steps: AgentRunLogItem[], locale: AgentTimelineLocale): string {
   const parts = new Map<string, Part>()
   for (const item of steps) {
@@ -306,7 +306,7 @@ function doneSentence(steps: AgentRunLogItem[], locale: AgentTimelineLocale): st
   }
   if (!parts.size) return ''
   const list = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' })
-  return capitalized(list.format([...parts.values()].map((part) => partText(part, locale))), locale)
+  return list.format([...parts.values()].map((part) => partText(part, locale)))
 }
 
 /** What the running turn is doing: its running step in the present tense, else thinking. */
@@ -338,6 +338,18 @@ function stateOf(turn: AgentTurnView, busy: boolean): AgentTurnState {
 }
 
 /**
+ * The line of a finished turn: what it did, else how long it thought; an agent on this computer is named
+ * ("Codex looked at 2 files"), Kition Agent is not.
+ */
+function finishedLabel(sentence: string, duration: string, agent: string, locale: AgentTimelineLocale) {
+  const t = i18next.getFixedT(locale, 'agent')
+  if (!agent) return sentence ? capitalized(sentence, locale) : t('timeline.summary.thoughtFor', { duration })
+  return sentence
+    ? t('timeline.summary.byAgent', { agent, sentence })
+    : t('timeline.summary.agentThoughtFor', { agent, duration })
+}
+
+/**
  * The summary line of one turn, from its run log (`buildAgentRunLogItems`): the sentence, the
  * failures, the time it took, the steps it opens to, an outcome that needs to stay in view, and the
  * retry the running turn waits for.
@@ -347,11 +359,14 @@ export function buildAgentTurnSummary({
   items,
   busy,
   locale = DEFAULT_AGENT_TIMELINE_LOCALE,
+  agent = '',
 }: {
   turn: AgentTurnView
   items: AgentRunLogItem[]
   busy: boolean
   locale?: AgentTimelineLocale
+  /** The name of the agent on this computer that answered ("Codex looked at 2 files"); empty for Kition Agent. */
+  agent?: string
 }): AgentTurnSummary {
   const steps = items.filter((item) => item.key !== 'outcome' && item.kind !== 'model' && item.kind !== 'final' && !isRetryItem(item))
   const outcome = items.find((item) => item.key === 'outcome' && item.status !== 'completed') ?? null
@@ -359,9 +374,9 @@ export function buildAgentTurnSummary({
   const endedAt = state === 'running' ? undefined : turn.end?.at ?? lastKnownAt(turn)
   const failed = steps.filter((item) => item.kind === 'tool' && item.status === 'failed').length
   const sentence = state === 'running' ? runningSentence(items, locale) : doneSentence(steps, locale)
-  const label = sentence || i18next.getFixedT(locale, 'agent')('timeline.summary.thoughtFor', {
-    duration: formatAgentDuration((endedAt ?? turn.startedAt) - turn.startedAt, locale),
-  })
+  const label = state === 'running'
+    ? sentence
+    : finishedLabel(sentence, formatAgentDuration((endedAt ?? turn.startedAt) - turn.startedAt, locale), agent.trim(), locale)
   return {
     state, label, timed: !sentence, failed, startedAt: turn.startedAt,
     ...(endedAt === undefined ? {} : { endedAt }), steps, outcome,

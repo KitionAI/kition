@@ -3367,6 +3367,16 @@
     @apply mt-1 flex min-w-0 items-center gap-1;
   }
 
+  /* Under the agent control: "Switching to Codex starts a new chat", then Start and Cancel. */
+  .agent-switch-confirm {
+    @apply mt-2 flex min-w-0 flex-wrap items-center gap-1.5 border-t pt-2 text-xs text-muted-foreground;
+    border-top-color: var(--document-border, hsl(var(--border)));
+  }
+
+  .agent-switch-confirm__text {
+    @apply min-w-0 flex-1;
+  }
+
   /* The agent and model menu sits beside +, always in sight (the way to the agents on this computer);
      what follows it (Configure a model, …, send) goes to the right. */
   .agent-ai-model-picker {
@@ -3528,13 +3538,22 @@
     @apply no-underline;
   }
 
-  /* An agent's own command line in the sidebar (Claude Code, Codex). */
+  /*
+   * An agent's own command line in the sidebar (Claude Code, Codex), framed as the chat: the same padding and reading
+   * width, the agent named as the composer's agent control names it, and the terminal in a card like the composer's,
+   * its tools along the bottom as the composer's footer.
+   */
   .agent-terminal {
-    @apply flex h-full min-h-0 min-w-[320px] flex-col bg-background;
+    @apply flex h-full min-h-0 min-w-[320px] flex-col gap-2 bg-background px-4 pb-3 pt-2;
+  }
+
+  .agent-terminal > * {
+    @apply mx-auto w-full;
+    max-width: var(--agent-reading-width, 48rem);
   }
 
   .agent-terminal__bar {
-    @apply flex h-10 shrink-0 items-center gap-2 border-b border-border px-3 text-sm;
+    @apply flex h-8 shrink-0 items-center gap-1.5 text-xs;
   }
 
   .agent-terminal__name {
@@ -3562,20 +3581,26 @@
     @apply ml-0;
   }
 
+  .agent-terminal__frame {
+    @apply flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card;
+    border-color: var(--document-border, hsl(var(--border)));
+  }
+
+  .agent-terminal__screen {
+    @apply min-h-0 flex-1 overflow-hidden px-2 pt-2;
+  }
+
   .agent-terminal__tools {
-    @apply flex shrink-0 items-center gap-1 border-b border-border px-2 py-1;
+    @apply flex shrink-0 items-center gap-1 border-t px-1.5 py-1;
+    border-top-color: var(--document-border, hsl(var(--border)));
   }
 
   .agent-terminal__tools button {
     @apply inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50;
   }
 
-  .agent-terminal__screen {
-    @apply min-h-0 flex-1 overflow-hidden px-2 py-1;
-  }
-
   .agent-terminal__ended {
-    @apply shrink-0 border-t border-border px-3 py-2 text-xs text-muted-foreground;
+    @apply shrink-0 text-xs text-muted-foreground;
   }
 
   .agent-picker__hint {

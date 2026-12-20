@@ -1,0 +1,29 @@
+format: 1
+id: kition.agent.local-agents/on-par-with-kition-agent
+feature: kition.agent.local-agents
+intent: >-
+  An agent on this computer reads as Kition Agent does. Its picker names it beside its neutral letter
+  badge, and a finished turn's line names it ("Codex looked at 1 file", "Codex thought for 3s"), in
+  the person's language, while Kition Agent's line names no agent. Switching agents when the chat
+  has something in it (a typed message, a pasted text or a local source) first shows a line under
+  the agent control, "Switching to Codex starts a new chat" with Start and Cancel; Start (focused)
+  starts the new chat, Cancel and Esc keep the chat, and an empty chat switches at once. The write
+  mode is offered for Kition Agent only, read from how Kition talks to each agent. The terminal view
+  is framed as the chat (the agent named above a card, the terminal in it, its tools under it),
+  takes the new colors when the person switches between light and dark while it runs, and once the
+  session ends shows the same changes card as a turn, built from the kit calls in the session's log,
+  after reading the log again.
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentPicker.spec.tsx, src/features/agent/lib/agentTurnSummary.spec.ts, src/features/agent/components/AgentConversation.spec.tsx, src/features/agent/components/AgentChatComposer.spec.tsx, src/features/agent/lib/agentCapabilities.spec.ts, src/features/agent/lib/agentTerminalTheme.spec.ts, src/features/agent/components/AgentTerminalSession.spec.tsx, src/features/agent/lib/agentTurnChanges.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-20"

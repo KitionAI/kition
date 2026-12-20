@@ -2,7 +2,7 @@ import { CopyIcon as Copy, FileTextIcon as FileText, RotateCcwIcon as RotateCcw,
 import { FitAddon } from '@xterm/addon-fit'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentId } from '@/api/agent'
 import {
@@ -14,26 +14,13 @@ import {
   terminalBytes,
 } from '@/api/agentTerminal'
 import { agentTerminalStatus, TERMINAL_QUIET_MS, type AgentTerminalStatus } from '../lib/agentTerminalStatus'
+import { agentTerminalTheme, watchAgentTerminalTheme } from '../lib/agentTerminalTheme'
+import { resolveAgentTimelineLocale } from '../lib/agentTimelineI18n'
+import type { AgentDocumentChanges } from '../lib/agentTurnChanges'
 import { AgentMonogram } from './AgentPicker'
 
-/** A CSS color variable as `rgb(...)`, which xterm's theme understands. */
-function cssColor(variable: string, fallback: string) {
-  const probe = document.createElement('span')
-  probe.style.color = `hsl(var(${variable}))`
-  document.body.appendChild(probe)
-  const color = getComputedStyle(probe).color
-  probe.remove()
-  return color || fallback
-}
-
-function terminalTheme() {
-  return {
-    background: cssColor('--background', '#ffffff'),
-    foreground: cssColor('--foreground', '#1a1a1a'),
-    cursor: cssColor('--foreground', '#1a1a1a'),
-    selectionBackground: cssColor('--accent', '#f1effb'),
-  }
-}
+/** The changes card, loaded only when a session that changed documents ends. */
+const AgentTurnChanges = lazy(() => import('./AgentTurnChanges').then((module) => ({ default: module.AgentTurnChanges })))
 
 type AgentTerminalPanelProps = {
   sessionId: number
@@ -46,13 +33,25 @@ type AgentTerminalPanelProps = {
   onError?: (message: string) => void
   /** The person typed into the terminal: the conversation is in use. */
   onUsed?: () => void
+  /**
+   * What the session changed, document by document, from the kit receipts of its MCP calls as the session's log
+   * holds them; shown as the changes card once the session ends.
+   */
+  changes?: AgentDocumentChanges[]
+  /** Opens a changed document (Locate, Compare, Undo). */
+  onOpenDocument?: (path: string) => void
+  /** The agent exited: the session's log is read again for what it changed. */
+  onEnded?: () => void
 }
 
 /**
- * An agent's own command line (Claude Code, Codex) in the sidebar. The
- * person types in it directly; Kition only shows the output, passes the
- * keys through, and offers to paste the open document's path. Approvals
- * stay in the terminal: Kition never answers them.
+ * An agent's own command line (Claude Code, Codex) in the sidebar, framed as
+ * the chat is: the agent's name over a card, here the terminal with its tools
+ * under it. The person types in it directly; Kition only shows the output,
+ * passes the keys through, and offers to paste the open document's path.
+ * Approvals stay in the terminal: Kition never answers them. Its colors follow
+ * a switch between light and dark, and once the session ends the changes card
+ * shows what it changed.
  */
 export function AgentTerminalPanel({
   sessionId,
@@ -62,8 +61,11 @@ export function AgentTerminalPanel({
   currentDocumentPath = '',
   onError,
   onUsed,
+  changes = [],
+  onOpenDocument,
+  onEnded,
 }: AgentTerminalPanelProps) {
-  const { t } = useTranslation('agent')
+  const { t, i18n } = useTranslation('agent')
   const hostRef = useRef<HTMLDivElement | null>(null)
   const termRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -75,18 +77,27 @@ export function AgentTerminalPanel({
   const status: AgentTerminalStatus = agentTerminalStatus({ lastOutputAt: lastOutputRef.current, exited, now })
   const onUsedRef = useRef(onUsed)
   onUsedRef.current = onUsed
+  const onEndedRef = useRef(onEnded)
+  onEndedRef.current = onEnded
+
+  useEffect(() => {
+    if (exited) onEndedRef.current?.()
+  }, [exited])
 
   // The terminal itself: one per session.
   useEffect(() => {
     const host = hostRef.current
     if (!host) return undefined
+    const theme = agentTerminalTheme()
     const term = new Terminal({
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
       fontSize: 12,
       cursorBlink: true,
       scrollback: 5000,
-      theme: terminalTheme(),
+      theme,
     })
+    // Light or dark, switched while the terminal runs: it redraws in the new colors.
+    const stopTheme = watchAgentTerminalTheme(theme, (next) => { term.options.theme = next })
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(host)
@@ -116,6 +127,7 @@ export function AgentTerminalPanel({
     })
     observer.observe(host)
     return () => {
+      stopTheme()
       observer.disconnect()
       window.clearTimeout(resizeTimer)
       typed.dispose()
@@ -197,6 +209,9 @@ export function AgentTerminalPanel({
     if (selection) void navigator.clipboard?.writeText(selection)
   }
 
+  // The card waits for the end of the session, as a turn's waits for the end of the turn.
+  const shownChanges = exited ? changes : []
+
   return (
     <div className="agent-terminal" data-testid="agent-terminal" data-agent={agentId}>
       <div className="agent-terminal__bar">
@@ -208,38 +223,50 @@ export function AgentTerminalPanel({
         <span className="agent-terminal__spacer" />
         {agentPicker}
       </div>
-      <div className="agent-terminal__tools">
-        <button
-          type="button"
-          disabled={!currentDocumentPath || exited}
-          title={currentDocumentPath ? t('terminal.pasteDocumentTitle', { path: currentDocumentPath }) : undefined}
-          onClick={() => termRef.current?.paste(currentDocumentPath)}
-        >
-          <FileText className="size-3.5" />
-          {t('terminal.pasteDocument')}
-        </button>
-        <button type="button" onClick={copy}>
-          <Copy className="size-3.5" />
-          {t('terminal.copy')}
-        </button>
-        {exited ? (
-          <button type="button" onClick={() => void restart()} data-testid="agent-terminal-restart">
-            <RotateCcw className="size-3.5" />
-            {t('terminal.restart')}
-          </button>
-        ) : (
+      <div className="agent-terminal__frame">
+        <div ref={hostRef} className="agent-terminal__screen" />
+        <div className="agent-terminal__tools">
           <button
             type="button"
-            title={t('terminal.stopTitle')}
-            onClick={() => void sendAgentTerminalInput(sessionId, '\u0003').catch(() => undefined)}
+            disabled={!currentDocumentPath || exited}
+            title={currentDocumentPath ? t('terminal.pasteDocumentTitle', { path: currentDocumentPath }) : undefined}
+            onClick={() => termRef.current?.paste(currentDocumentPath)}
           >
-            <Square className="size-3.5" />
-            {t('terminal.stop')}
+            <FileText className="size-3.5" />
+            {t('terminal.pasteDocument')}
           </button>
-        )}
+          <button type="button" onClick={copy}>
+            <Copy className="size-3.5" />
+            {t('terminal.copy')}
+          </button>
+          {exited ? (
+            <button type="button" onClick={() => void restart()} data-testid="agent-terminal-restart">
+              <RotateCcw className="size-3.5" />
+              {t('terminal.restart')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              title={t('terminal.stopTitle')}
+              onClick={() => void sendAgentTerminalInput(sessionId, '\u0003').catch(() => undefined)}
+            >
+              <Square className="size-3.5" />
+              {t('terminal.stop')}
+            </button>
+          )}
+        </div>
       </div>
-      <div ref={hostRef} className="agent-terminal__screen" />
       {exited ? <p className="agent-terminal__ended">{t('terminal.ended')}</p> : null}
+      {shownChanges.length > 0 && onOpenDocument ? (
+        <Suspense fallback={null}>
+          <AgentTurnChanges
+            changes={shownChanges}
+            locale={resolveAgentTimelineLocale(i18n.resolvedLanguage)}
+            onOpen={onOpenDocument}
+            label={t('terminal.changes', { agent: agentName })}
+          />
+        </Suspense>
+      ) : null}
     </div>
   )
 }

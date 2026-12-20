@@ -135,7 +135,7 @@ export function AgentConversation({
   onContinue?: () => void
   /** Opens the top-up page, for a turn that ran out of credits. */
   onTopUp?: () => void
-  /** The external agent answering the session, named on its permission requests. */
+  /** The external agent answering the session, named on its permission requests and on each turn's line. */
   agentName?: string
   /** Answers an external agent's permission request. */
   onAgentPermission?: (callId: string, optionId: string) => Promise<void> | void
@@ -242,6 +242,7 @@ export function AgentConversation({
               onLocatePath={onLocatePath}
               shellApprovalRequest={isActiveTurn ? shellApprovalRequest : null}
               onShellApprovalDecision={isActiveTurn ? onShellApprovalDecision : undefined}
+              agentName={agentName}
             />
             {turn.reply ? (
               <AgentMessageBubble
@@ -300,6 +301,7 @@ function AgentInlineActivity({
   turn,
   live,
   busy,
+  agentName,
   onOpenArtifact,
   changes,
   onLocatePath,
@@ -314,6 +316,8 @@ function AgentInlineActivity({
   turn: AgentTurnView
   live: AgentLiveAttempt | null
   busy: boolean
+  /** The agent on this computer that answered, named on the turn's line; empty for Kition Agent. */
+  agentName: string
   /** The session's latest turn, with nothing running: it offers Retry and Continue. */
   latest: boolean
   sendFailure: AgentSendFailure | null
@@ -340,7 +344,7 @@ function AgentInlineActivity({
     debug: settings.general.debug,
     locale,
   })
-  const summary = buildAgentTurnSummary({ turn, items: runLogItems, busy, locale })
+  const summary = buildAgentTurnSummary({ turn, items: runLogItems, busy, locale, agent: agentName })
   const error = busy ? null : agentTurnError({ turn, changes, failure: sendFailure, locale })
   const retryText = turn.source === 'user' ? turn.userText : ''
   // A turn that only answered still says how long it thought; a turn with nothing to show has no line.

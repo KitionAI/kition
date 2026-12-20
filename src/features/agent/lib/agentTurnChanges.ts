@@ -181,6 +181,14 @@ export function agentTurnChanges(turn: AgentTurnView): AgentDocumentChanges[] {
   return agentDocumentChanges(turn.toolRuns)
 }
 
+/**
+ * What a whole session changed, document by document: an agent's terminal session, whose card shows once it ends.
+ * Its MCP calls reach the card only as tool runs in the session's log.
+ */
+export function agentSessionChanges(turns: readonly AgentTurnView[]): AgentDocumentChanges[] {
+  return agentDocumentChanges(turns.flatMap((turn) => turn.toolRuns))
+}
+
 /** The documents every turn of a session changed, each once, in the order each was first changed. */
 export function agentSessionChangedPaths(turns: readonly AgentTurnView[]): string[] {
   const paths: string[] = []

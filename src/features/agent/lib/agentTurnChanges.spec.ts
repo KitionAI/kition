@@ -5,7 +5,7 @@ import { setCurrentLocale } from '@/i18n'
 import { installKitCatalog, type KitManifest } from '@/lib/kitCatalog'
 import { applySessionEvent, emptyAgentSessionView, type AgentTurnView } from './agentSessionView'
 import {
-  agentChangesScope, agentChangesSummary, agentLocateView, agentSessionChangedPaths, agentTurnChanges,
+  agentChangesScope, agentChangesSummary, agentLocateView, agentSessionChangedPaths, agentSessionChanges, agentTurnChanges,
 } from './agentTurnChanges'
 
 type Body = { type: string } & Record<string, unknown>
@@ -107,6 +107,21 @@ describe('agentTurnChanges', () => {
       ...ran('k3', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.c' }] }),
     ])
     expect(agentSessionChangedPaths(turns)).toEqual(['A.kink', 'B.kink'])
+  })
+
+  it('gathers a whole session into one card, a document once with every turn\'s commands', () => {
+    const turns = turnsOf([
+      ...ran('k1', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.b' }] }, { completed: [{ command: 'a.b', summary: 'Added a title' }] }),
+      { type: 'turn/end', turn: 1, reason: 'completed' },
+      { type: 'turn/start', turn: 2 },
+      ...ran('k2', 'ink_create', { path: 'B.kink' }, { path: 'B.kink' }),
+      ...ran('k3', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.c' }] }),
+    ])
+    const changes = agentSessionChanges(turns)
+    expect(changes.map((each) => each.path)).toEqual(['A.kink', 'B.kink'])
+    expect(changes[0]).toMatchObject({ commands: ['a.b', 'a.c'], summaries: ['Added a title'], mode: 'live' })
+    expect(changes[1]).toMatchObject({ created: true })
+    expect(agentSessionChanges([])).toEqual([])
   })
 })
 

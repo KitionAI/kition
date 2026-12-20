@@ -1412,9 +1412,15 @@ export function useWorkspaceAgent({
     if (!isAgentLocked(sessionId)) await deleteAgentChat(sessionId)
   }, [agentDrafts, createNewAgentChat, deleteAgentChat, isAgentLocked, rememberDefaultAgent, storeAgentDraft])
 
+  /** Reads a session's log again: a terminal session's, once the agent exits, for the changes card. */
+  const reloadAgentSessionEvents = useCallback((sessionId: number) => {
+    void syncSessionEvents(sessionId).catch(() => undefined)
+  }, [syncSessionEvents])
+
   return {
     agents,
     answerAgentPermission,
+    reloadAgentSessionEvents,
     reportError: onError,
     switchAgent,
     isAgentLocked,

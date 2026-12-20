@@ -15,11 +15,13 @@ import type { AgentId, AgentLocalSource, AgentStatus } from '@/api/agent'
 import { AgentContextAddMenu } from '@/features/agent/components/AgentContextAddMenu'
 import { AgentComposerContext } from '@/features/agent/components/AgentComposerContext'
 import { AgentModelControl } from '@/features/agent/components/AgentModelControl'
+import { AgentSwitchConfirm } from '@/features/agent/components/AgentSwitchConfirm'
 import { AgentComposerHelp, AgentComposerOverflow, AgentSlashMenu, useNarrowComposer } from '@/features/agent/components/AgentComposerMenus'
 import { agentDocumentIcon } from '@/features/agent/components/agentDocumentIcon'
 import type { KitionAccountStatus } from '@/features/account/hooks/useKitionAccount'
 import { hostedAccountAction } from '@/features/agent/lib/hostedAccountAction'
 import type { AgentModelOption } from '@/features/agent/lib/agentConfig'
+import { agentTakesWriteMode } from '@/features/agent/lib/agentCapabilities'
 import { setAgentKitEditMode, useAgentKitEditMode } from '@/features/agent/lib/agentKitEditMode'
 import { readRecentAgentMentions, rememberRecentAgentMention } from '@/features/agent/lib/agentComposerStore'
 import {
@@ -147,7 +149,7 @@ export function AgentAiComposer({
   // With the credits used up, the banner above the composer offers the top-up.
   const accountAction = hostedAccountStatus === 'credits_empty' ? null : hostedAccountAction(hostedAccountStatus)
   // An agent on this computer edits documents live only.
-  const writeModeShown = !external
+  const writeModeShown = agentTakesWriteMode(agentId, agents)
   const editMode = useAgentKitEditMode()
   const [rootElement, setRootElement] = useState<HTMLDivElement | null>(null)
   const narrow = useNarrowComposer(rootElement)
@@ -165,6 +167,17 @@ export function AgentAiComposer({
   const mentionListRef = useRef<SuggestionListHandle | null>(null)
   const visibleDraft = stripAgentDocumentMentions(draft)
   const hasContext = documentContextPaths.length > 0 || localSources.length > 0 || pastedTexts.length > 0
+  // Another agent starts a new chat: what the person put in this one (beyond the open document, which follows
+  // them) makes the switch wait for Start or Cancel on a line under the control.
+  const [pendingAgent, setPendingAgent] = useState<AgentId | null>(null)
+  const hasContent = draft.trim().length > 0 || localSources.length > 0 || pastedTexts.length > 0
+  const requestAgentChange = onAgentChange ? (id: AgentId) => {
+    if (id === agentId) return
+    if (hasContent) setPendingAgent(id)
+    else onAgentChange(id)
+  } : undefined
+  const pendingAgentName = pendingAgent ? agents.find((agent) => agent.id === pendingAgent)?.name ?? pendingAgent : ''
+  useEffect(() => { setPendingAgent(null) }, [agentId, agentLocked, busy])
   useEffect(() => {
     const textarea = textareaRef.current
     if (!textarea) return
@@ -572,7 +585,7 @@ export function AgentAiComposer({
           kitionCredits={kitionCredits}
           open={modelMenuOpen}
           onOpenChange={setModelMenuOpen}
-          onAgentChange={onAgentChange}
+          onAgentChange={requestAgentChange}
           onInstallAgent={onInstallAgent}
           onModelChange={onModelChange}
           onConfigureModel={onConfigureModel}
@@ -612,6 +625,19 @@ export function AgentAiComposer({
           {busy ? <Square className="size-3.5 fill-current" aria-hidden="true" /> : <ArrowUp className="size-4" aria-hidden="true" />}
         </button>
       </div>
+      {pendingAgent && onAgentChange ? (
+        <AgentSwitchConfirm
+          agent={pendingAgentName}
+          onStart={() => {
+            setPendingAgent(null)
+            onAgentChange(pendingAgent)
+          }}
+          onCancel={() => {
+            setPendingAgent(null)
+            textareaRef.current?.focus()
+          }}
+        />
+      ) : null}
     </div>
   )
 }

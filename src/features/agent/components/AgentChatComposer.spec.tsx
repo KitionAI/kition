@@ -300,6 +300,67 @@ describe('the footer', () => {
   })
 })
 
+describe('switching agents', () => {
+  beforeEach(() => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} })
+  })
+  afterEach(() => { vi.unstubAllGlobals() })
+
+  const pick = async (testId: string) => {
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-model-control-trigger"]')!.click())
+    await act(async () => document.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!.click())
+  }
+  const confirmLine = () => container.querySelector('[data-testid="agent-switch-confirm"]')
+
+  it('switches at once while the chat is empty', async () => {
+    const onAgentChange = vi.fn()
+    await mount(createElement(AgentChatPanel, props({ agents, onAgentChange })))
+    await pick('agent-model-control-agent-codex')
+    expect(onAgentChange).toHaveBeenCalledWith('codex')
+    expect(confirmLine()).toBeNull()
+  })
+
+  it('asks under the control first when the chat has content, and starts the new chat only on Start', async () => {
+    const onAgentChange = vi.fn()
+    await mount(createElement(AgentChatPanel, props({ agents, onAgentChange, draft: 'half a thought' })))
+    await pick('agent-model-control-agent-codex')
+    expect(onAgentChange).not.toHaveBeenCalled()
+    expect(confirmLine()?.textContent).toContain('Switching to Codex starts a new chat')
+    expect(confirmLine()?.getAttribute('role')).toBe('group')
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('agent-switch-start')
+    // The line sits under the footer, not in it.
+    expect(container.querySelector('.agent-ai-footer [data-testid="agent-switch-confirm"]')).toBeNull()
+
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-switch-cancel"]')!.click())
+    expect(confirmLine()).toBeNull()
+    expect(onAgentChange).not.toHaveBeenCalled()
+
+    await pick('agent-model-control-agent-codex')
+    await act(async () => {
+      confirmLine()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+    })
+    expect(confirmLine()).toBeNull()
+    expect(onAgentChange).not.toHaveBeenCalled()
+
+    await pick('agent-model-control-agent-codex')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-switch-start"]')!.click())
+    expect(onAgentChange).toHaveBeenCalledWith('codex')
+    expect(confirmLine()).toBeNull()
+  })
+
+  it('asks before going back to Kition Agent from an agent on this computer with a pasted text', async () => {
+    const onAgentChange = vi.fn()
+    await mount(createElement(AgentChatPanel, props({
+      agents, agentId: 'codex', externalAgentName: 'Codex', onAgentChange,
+      pastedTexts: [{ id: 'p1', text: 'x'.repeat(3000) }],
+    })))
+    await pick('agent-model-control-model')
+    expect(confirmLine()?.textContent).toContain('Switching to Kition Agent starts a new chat')
+    expect(onAgentChange).not.toHaveBeenCalled()
+  })
+})
+
 describe('paste and references', () => {
   it('makes a long pasted text a chip and leaves a short one in the box', async () => {
     const onPasteText = vi.fn()

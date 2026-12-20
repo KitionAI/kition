@@ -466,6 +466,8 @@
     "mcpActionTemplate": "MCP {{server}}: {{tool}}",
     "summary": {
       "thoughtFor": "Pensou por {{duration}}",
+      "agentThoughtFor": "{{agent}} pensou por {{duration}}",
+      "byAgent": "{{agent}} {{sentence}}",
       "failed_one": "{{count}} falhou",
       "failed_many": "{{count}} falharam",
       "failed_other": "{{count}} falharam",
@@ -571,7 +573,10 @@
     "apiHint": "Kition Agent com seus provedores e modelos de API",
     "agentHint": "Um agente instalado neste computador",
     "chooseAgent": "Escolher um agente",
-    "lockedHint": "Esta conversa fica com o agente dela. Abra um novo chat para usar outro."
+    "lockedHint": "Esta conversa fica com o agente dela. Abra um novo chat para usar outro.",
+    "switchConfirm": "Mudar para {{agent}} inicia um novo chat",
+    "switchStart": "Iniciar",
+    "switchCancel": "Cancelar"
   },
   "permission": {
     "eyebrow": "{{agent}} pede permissão"
@@ -590,7 +595,8 @@
     "stopTitle": "Enviar Ctrl-C",
     "restart": "Reiniciar",
     "restartFailed": "Não foi possível reiniciar o terminal.",
-    "ended": "A sessão terminou. Reinicie ou escolha outro agente."
+    "ended": "A sessão terminou. Reinicie ou escolha outro agente.",
+    "changes": "O que {{agent}} alterou nesta sessão"
   },
   "turnChanges": {
     "title": "Alterações neste turno",

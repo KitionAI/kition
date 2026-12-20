@@ -167,6 +167,18 @@ describe('Agent conversation', () => {
     expect(detail.querySelector('pre')?.textContent).toContain('"path": "Docs/Part 9.md"')
   })
 
+  it('names the agent on this computer that did a turn on its line', async () => {
+    const read: Body[] = [
+      { type: 'tool/call', callId: 'r1', name: 'document_read', arguments: { path: 'Docs/Brief.md' } },
+      { type: 'tool/result', callId: 'r1', name: 'document_read', isError: false, content: [],
+        value: { name: 'document_read', summary: 'Read', output: { path: 'Docs/Brief.md' } } },
+    ]
+    await mount({ view: viewOf(read), agentName: 'Codex' })
+    expect(container.querySelector('.agent-turn-label')?.textContent).toBe('Codex looked at 1 file')
+    await mount({ view: viewOf(read) })
+    expect(container.querySelector('.agent-turn-label')?.textContent).toBe('Looked at 1 file')
+  })
+
   it('shows one streaming signal: the line in the present tense and the caret in the reply', async () => {
     const view = { ...viewOf([], false), running: true, live: { attemptId: 'a', turn: 1, step: 1, text: 'Drafting', toolArgs: {} } }
     await mount({ view, busy: true })

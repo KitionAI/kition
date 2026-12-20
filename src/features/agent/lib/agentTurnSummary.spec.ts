@@ -126,11 +126,28 @@ describe('buildAgentTurnSummary', () => {
     expect(summaryOf(turnOf([step(1), retry(1, 1000), end('failed')])).retry).toBeNull()
   })
 
+  it('names an agent on this computer on a finished turn\'s line, and Kition Agent never', () => {
+    const named = (turn: AgentTurnView, busy = false) => buildAgentTurnSummary({
+      turn, items: buildAgentRunLogItems({ turn, busy, locale: 'en-US' }), busy, locale: 'en-US', agent: 'Codex',
+    })
+    expect(named(tenSteps).label).toBe('Codex looked at 2 files, ran 6 Ink commands, searched once, and changed 2 files')
+    const answered = turnOf([step(1), { type: 'assistant/message', content: 'Hi.', stopReason: 'stop', model: 'm' }, end('completed')])
+    expect(named(answered).label).toBe('Codex thought for 3s')
+    expect(named(answered).timed).toBe(true)
+    // While it runs, the line says what it does now.
+    expect(named(turnOf([step(1), call('k1', 'ink_run', { path: 'Decks/Launch.kink', steps: [] })]), true).label).toBe('Editing Launch.kink…')
+    expect(buildAgentTurnSummary({
+      turn: tenSteps, items: buildAgentRunLogItems({ turn: tenSteps, busy: false, locale: 'en-US' }), busy: false, locale: 'en-US', agent: '',
+    }).label).toBe('Looked at 2 files, ran 6 Ink commands, searched once, and changed 2 files')
+  })
+
   it('reads in the person\'s language', async () => {
     await setCurrentLocale('zh-CN')
     const turn = turnOf([step(1), ...ran('r1', 'document_read', { path: 'a.md' }), ...ran('r2', 'document_read', { path: 'b.md' }), end('completed')])
     const zh = buildAgentTurnSummary({ turn, items: buildAgentRunLogItems({ turn, busy: false, locale: 'zh-CN' }), busy: false, locale: 'zh-CN' })
     expect(zh.label).toBe('查看了 2 个文件')
+    const zhNamed = buildAgentTurnSummary({ turn, items: buildAgentRunLogItems({ turn, busy: false, locale: 'zh-CN' }), busy: false, locale: 'zh-CN', agent: 'Codex' })
+    expect(zhNamed.label).toBe('Codex 查看了 2 个文件')
     expect(formatAgentDuration(125_000, 'en-US')).toBe('2m 5s')
   })
 })
