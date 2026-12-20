@@ -134,7 +134,7 @@ export function writeAgentDocumentContextsForSession(
   window.localStorage.setItem(agentDocumentContextsStorageKey, JSON.stringify(stored))
 }
 
-export function normalizeAgentDocumentContextPaths(paths: unknown) {
+function normalizeAgentDocumentContextPaths(paths: unknown) {
   if (!Array.isArray(paths)) {
     return []
   }
