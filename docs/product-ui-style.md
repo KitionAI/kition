@@ -268,12 +268,30 @@ The widget is the Note kit's (kition-note `web/`), drawn in its editor in
   Generate, primary CTA in dialogs) must remain reachable without horizontal
   scrolling.
 - Below **480px** the product is explicitly out of scope for editing —
-  render a "please use a larger window" hint for editor surfaces rather than
+  render a "use a larger window" hint for editor surfaces rather than
   shipping a broken layout. Read-only
   surfaces (document viewer, settings about page) should still work.
 - Hover-only affordances are not allowed below 1024px: any control that uses
   a hover-reveal pattern on desktop must also be reachable via tap, long-press
   or a permanent control on narrower viewports.
+
+## Interaction Rules
+
+Every surface follows these, so the app behaves the same everywhere.
+
+- **Feedback timing.** An action that ends within 100 ms shows nothing extra: its result is the
+  feedback. One that ends within 1 s disables its control and shows nothing else. One that may
+  take longer (a network call, an export) shows a spinner, and every loading indicator appears
+  only once the action has run 200 ms, so a quick one never flashes it (`useDelayedFlag` in
+  `src/lib/useDelayedFlag.ts`).
+- **Esc unwinds one layer at a time.** Esc closes the topmost layer only: a menu or popover before
+  the dialog under it, a dialog before the page, a search field's text before Settings itself. It
+  never closes two layers at once, and it never discards typed work without asking.
+- **The focus ring is for the keyboard.** Use `:focus-visible` (`focus-visible:ring-*`), not
+  `:focus`: a ring shows when the keyboard moved the focus, never after a click.
+- **Cancel and dismiss are ghost buttons.** Cancel, Close, Later and Not now use the ghost variant;
+  only the action the dialog is for is a filled (primary) button.
+- **Plain copy.** Text says what is or what to do. It does not say "please", "simply" or "just".
 
 ## Acceptance Checklist
 
@@ -292,3 +310,5 @@ The widget is the Note kit's (kition-note `web/`), drawn in its editor in
 - Product components consume CSS variables (or matching Tailwind utilities)
   rather than hardcoded hex; dark mode renders correctly without any
   per-component color overrides.
+- Loading indicators, Esc, focus rings, dismiss buttons and copy follow the
+  Interaction Rules.
