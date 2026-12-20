@@ -1,26 +1,83 @@
-const agentDocumentContextsStorageKey = 'kition.agent.document-contexts.v1'
+const agentDocumentContextsStorageKey = 'kition.agent.document-contexts.v2'
 
-export type AgentDocumentContextPaths = string[]
+/**
+ * The documents one chat is about, apart from the document open in the editor.
+ *
+ * - `attached`: documents the person added to the chat on purpose (`+`, `@`, "Add to chat", a chat started
+ *   from a file). They stay whatever tab is active.
+ * - `dismissed`: documents the person took out of the chat while they were the open one. The open document
+ *   joins the chat by itself unless it is dismissed here.
+ *
+ * The open document itself is never stored: it follows the active tab and goes away when no document is open.
+ */
+export type AgentDocumentContext = {
+  attached: string[]
+  dismissed: string[]
+}
 
 type StoredAgentDocumentContexts = Record<string, Record<string, unknown>>
 
+const emptyContext: AgentDocumentContext = { attached: [], dismissed: [] }
+
+/** The chat's documents: the open document first (unless dismissed), then the attached ones. */
 export function resolveAgentDocumentContextPaths(
-  contexts: Record<number, AgentDocumentContextPaths>,
+  contexts: Record<number, AgentDocumentContext>,
   sessionId: number,
-  automaticPath: string,
+  activePath: string,
 ) {
-  if (!Object.prototype.hasOwnProperty.call(contexts, sessionId)) {
-    return normalizeAgentDocumentContextPaths([automaticPath])
-  }
-  return normalizeAgentDocumentContextPaths(contexts[sessionId])
+  const context = contexts[sessionId] ?? emptyContext
+  const active = String(activePath || '').trim()
+  const automatic = active && !context.dismissed.includes(active) ? [active] : []
+  return normalizeAgentDocumentContextPaths([...automatic, ...context.attached])
 }
 
 export function resolveAgentDocumentContextPath(
-  contexts: Record<number, AgentDocumentContextPaths>,
+  contexts: Record<number, AgentDocumentContext>,
   sessionId: number,
-  automaticPath: string,
+  activePath: string,
 ) {
-  return resolveAgentDocumentContextPaths(contexts, sessionId, automaticPath)[0] || ''
+  return resolveAgentDocumentContextPaths(contexts, sessionId, activePath)[0] || ''
+}
+
+/** Whether the person took the open document out of this chat. */
+export function isAgentDocumentDismissed(
+  contexts: Record<number, AgentDocumentContext>,
+  sessionId: number,
+  activePath: string,
+) {
+  const active = String(activePath || '').trim()
+  return Boolean(active) && Boolean(contexts[sessionId]?.dismissed.includes(active))
+}
+
+/** A context of documents added on purpose, for a new chat. */
+export function agentDocumentContextOf(paths: unknown): AgentDocumentContext {
+  return { attached: normalizeAgentDocumentContextPaths(paths), dismissed: [] }
+}
+
+/** Adds a document on purpose; one dismissed before comes back. */
+export function attachAgentDocumentContext(context: AgentDocumentContext | undefined, path: string): AgentDocumentContext {
+  const current = context ?? emptyContext
+  return {
+    attached: normalizeAgentDocumentContextPaths([...current.attached, path]),
+    dismissed: current.dismissed.filter((candidate) => candidate !== path),
+  }
+}
+
+/**
+ * Takes a document out of the chat. The open document is dismissed as well, so that it does not come back by
+ * itself; `activePath` is the open document (when it is not given, the path is dismissed too).
+ */
+export function detachAgentDocumentContext(
+  context: AgentDocumentContext | undefined,
+  path: string,
+  activePath?: string,
+): AgentDocumentContext {
+  const current = context ?? emptyContext
+  const dismiss = activePath === undefined || String(activePath).trim() === path
+  return {
+    attached: current.attached.filter((candidate) => candidate !== path),
+    dismissed: dismiss ? normalizeAgentDocumentContextPaths([...current.dismissed, path]) : current.dismissed,
+  }
 }
 
 export function readAgentDocumentContextsForWorkspace(rootPath: string) {
@@ -29,21 +86,19 @@ export function readAgentDocumentContextsForWorkspace(rootPath: string) {
     return {}
   }
   const stored = readStoredAgentDocumentContexts()[workspaceKey] || {}
-  const result: Record<number, AgentDocumentContextPaths> = {}
+  const result: Record<number, AgentDocumentContext> = {}
   for (const [sessionId, context] of Object.entries(stored)) {
     const normalizedSessionId = Number(sessionId)
     if (!Number.isFinite(normalizedSessionId) || normalizedSessionId <= 0) {
       continue
     }
-    if (context === null) {
-      result[normalizedSessionId] = []
+    if (!context || typeof context !== 'object' || Array.isArray(context)) {
       continue
     }
-    const paths = normalizeAgentDocumentContextPaths(
-      Array.isArray(context) ? context : [context],
-    )
-    if (paths.length || Array.isArray(context)) {
-      result[normalizedSessionId] = paths
+    const { attached, dismissed } = context as Partial<Record<keyof AgentDocumentContext, unknown>>
+    result[normalizedSessionId] = {
+      attached: normalizeAgentDocumentContextPaths(attached),
+      dismissed: normalizeAgentDocumentContextPaths(dismissed),
     }
   }
   return result
@@ -52,7 +107,7 @@ export function readAgentDocumentContextsForWorkspace(rootPath: string) {
 export function writeAgentDocumentContextsForSession(
   rootPath: string,
   sessionId: number,
-  paths: AgentDocumentContextPaths | undefined,
+  context: AgentDocumentContext | undefined,
 ) {
   if (typeof window === 'undefined') {
     return
@@ -63,10 +118,13 @@ export function writeAgentDocumentContextsForSession(
   }
   const stored = readStoredAgentDocumentContexts()
   const workspaceContexts = { ...(stored[workspaceKey] || {}) }
-  if (paths === undefined) {
+  if (context === undefined || (!context.attached.length && !context.dismissed.length)) {
     delete workspaceContexts[String(sessionId)]
   } else {
-    workspaceContexts[String(sessionId)] = normalizeAgentDocumentContextPaths(paths)
+    workspaceContexts[String(sessionId)] = {
+      attached: normalizeAgentDocumentContextPaths(context.attached),
+      dismissed: normalizeAgentDocumentContextPaths(context.dismissed),
+    }
   }
   if (Object.keys(workspaceContexts).length) {
     stored[workspaceKey] = workspaceContexts

@@ -48,12 +48,15 @@ import { inferWorkspaceItemFormat } from '@/services/workspaceFormats'
 import { recordAgentTaskDone } from '@/services/desktopState'
 import { useProactiveBusy } from '@/features/proactive/public'
 import {
-  normalizeAgentDocumentContextPaths,
+  agentDocumentContextOf,
+  attachAgentDocumentContext,
+  detachAgentDocumentContext,
+  isAgentDocumentDismissed,
   readAgentDocumentContextsForWorkspace,
   resolveAgentDocumentContextPath,
   resolveAgentDocumentContextPaths,
   writeAgentDocumentContextsForSession,
-  type AgentDocumentContextPaths,
+  type AgentDocumentContext,
 } from '@/features/agent/lib/agentDocumentContexts'
 import {
   readAgentLocalSourcesForWorkspace,
@@ -251,9 +254,9 @@ export function useWorkspaceAgent({
     : liveMentionableDocuments
   const [agentLocalSources, setAgentLocalSources] = useState<Record<number, AgentLocalSource[]>>({})
   const [agentDocumentContexts, setAgentDocumentContexts] = useState<
-    Record<number, AgentDocumentContextPaths>
+    Record<number, AgentDocumentContext>
   >({})
-  const agentDocumentContextsRef = useRef<Record<number, AgentDocumentContextPaths>>({})
+  const agentDocumentContextsRef = useRef<Record<number, AgentDocumentContext>>({})
   const agentAbortControllers = useRef<Record<number, AbortController>>({})
   const agentSendInFlightSessions = useRef<Set<number>>(new Set())
   // The delayed log read after Stop, per session; cleared when the session
@@ -414,38 +417,39 @@ export function useWorkspaceAgent({
     })
   }, [])
 
-  const addAgentDocumentContext = useCallback((
-    sessionId: number,
-    path: string,
-    automaticPath = '',
-  ) => {
+  const storeAgentDocumentContext = useCallback((sessionId: number, context: AgentDocumentContext) => {
+    const next = { ...agentDocumentContextsRef.current, [sessionId]: context }
+    agentDocumentContextsRef.current = next
+    setAgentDocumentContexts(next)
+    writeAgentDocumentContextsForSession(rootPath, sessionId, context)
+  }, [rootPath])
+
+  /** Adds a document to the chat on purpose: it stays whatever document is open. */
+  const addAgentDocumentContext = useCallback((sessionId: number, path: string) => {
     const normalizedPath = String(path || '').trim()
     if (!normalizedPath) {
       return
     }
-    const existing = Object.prototype.hasOwnProperty.call(
-      agentDocumentContextsRef.current,
+    storeAgentDocumentContext(
       sessionId,
+      attachAgentDocumentContext(agentDocumentContextsRef.current[sessionId], normalizedPath),
     )
-      ? agentDocumentContextsRef.current[sessionId] || []
-      : normalizeAgentDocumentContextPaths([automaticPath])
-    const nextPaths = normalizeAgentDocumentContextPaths([...existing, normalizedPath])
-    const next = { ...agentDocumentContextsRef.current, [sessionId]: nextPaths }
-    agentDocumentContextsRef.current = next
-    setAgentDocumentContexts(next)
-    writeAgentDocumentContextsForSession(rootPath, sessionId, nextPaths)
-  }, [rootPath])
+  }, [storeAgentDocumentContext])
 
-  const removeAgentDocumentContext = useCallback((sessionId: number, path: string) => {
+  /**
+   * Takes a document out of the chat. `activePath` is the document open in the editor: taken out, it does not
+   * come back by itself while it is open (when it is not given, `path` is taken to be the open document).
+   */
+  const removeAgentDocumentContext = useCallback((sessionId: number, path: string, activePath?: string) => {
     const normalizedPath = String(path || '').trim()
-    const nextPaths = (agentDocumentContextsRef.current[sessionId] || []).filter(
-      (candidate) => candidate !== normalizedPath,
+    if (!normalizedPath) {
+      return
+    }
+    storeAgentDocumentContext(
+      sessionId,
+      detachAgentDocumentContext(agentDocumentContextsRef.current[sessionId], normalizedPath, activePath),
     )
-    const next = { ...agentDocumentContextsRef.current, [sessionId]: nextPaths }
-    agentDocumentContextsRef.current = next
-    setAgentDocumentContexts(next)
-    writeAgentDocumentContextsForSession(rootPath, sessionId, nextPaths)
-  }, [rootPath])
+  }, [storeAgentDocumentContext])
 
   const resolveAgentDocumentContext = useCallback((sessionId: number, automaticPath: string) => (
     resolveAgentDocumentContextPath(agentDocumentContexts, sessionId, automaticPath)
@@ -633,7 +637,10 @@ export function useWorkspaceAgent({
 
   const createNewAgentChat = useCallback(async (options?: {
     focusTab?: boolean
+    /** Documents the chat is about on purpose. */
     documentPaths?: string[]
+    /** The documents of the chat it branches from. */
+    documentContext?: AgentDocumentContext
     agent?: AgentId
   }) => {
     onError('')
@@ -646,15 +653,9 @@ export function useWorkspaceAgent({
       agentSessionsRevisionRef.current += 1
       setAgentSessions((current) => [session, ...current.filter((item) => item.id !== session.id)])
       commitSessionView(session.id, emptyAgentSessionView())
-      const initialDocumentPaths = normalizeAgentDocumentContextPaths(options?.documentPaths || [])
-      if (initialDocumentPaths.length) {
-        const next = {
-          ...agentDocumentContextsRef.current,
-          [session.id]: initialDocumentPaths,
-        }
-        agentDocumentContextsRef.current = next
-        setAgentDocumentContexts(next)
-        writeAgentDocumentContextsForSession(rootPath, session.id, initialDocumentPaths)
+      const initialContext = options?.documentContext ?? agentDocumentContextOf(options?.documentPaths)
+      if (initialContext.attached.length || initialContext.dismissed.length) {
+        storeAgentDocumentContext(session.id, initialContext)
       }
       if (options?.focusTab) {
         setPendingFocusedSessionId(session.id)
@@ -664,7 +665,7 @@ export function useWorkspaceAgent({
       onError(requestError?.message || i18next.t('errors.createSession', { ns: 'agent' }))
       return null
     }
-  }, [agents, commitSessionView, defaultAgent, onError, onFeedback, rootPath])
+  }, [agents, commitSessionView, defaultAgent, onError, onFeedback, storeAgentDocumentContext])
 
   const deleteAgentChat = useCallback(async (sessionId: number) => {
     agentAbortControllers.current[sessionId]?.abort()
@@ -769,8 +770,10 @@ export function useWorkspaceAgent({
     agentSendInFlightSessions.current.add(sessionId)
     if (shownContent) agentLastSentRef.current[sessionId] = shownContent
 
+    // The open document the person took out of this chat is not saved for the turn.
+    const openDocumentPath = String((await getTurnContext?.())?.activeDocumentPath || '')
     const documentPrepared = await prepareAgentDocumentForTurn({
-      prepare: agentDocumentContextsRef.current[sessionId]?.length === 0
+      prepare: isAgentDocumentDismissed(agentDocumentContextsRef.current, sessionId, openDocumentPath)
         ? undefined
         : prepareActiveDocument,
       onError,
@@ -1118,7 +1121,7 @@ export function useWorkspaceAgent({
     const created = await createNewAgentChat({
       focusTab: true,
       agent: sessionAgentId(source),
-      documentPaths: agentDocumentContextsRef.current[sessionId] || [],
+      documentContext: agentDocumentContextsRef.current[sessionId],
     })
     if (!created) return null
     storeChatHistory(created.id, { replaced: [], branch: { title: source?.title || '', transcript } })

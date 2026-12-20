@@ -251,7 +251,6 @@ export function WorkspaceScreen({
     openAgentSession,
     pendingFocusedSessionId,
     clearPendingFocusedSessionId,
-    activeWorkspaceDocumentPath,
     agentSidebarWidth,
   })
   const {
@@ -339,7 +338,6 @@ export function WorkspaceScreen({
     agentDrafts,
     setAgentDraft,
     addAgentDocumentContext,
-    activeWorkspaceDocumentPath,
     openDocument,
   })
 
