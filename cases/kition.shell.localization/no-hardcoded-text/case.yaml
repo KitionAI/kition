@@ -1,0 +1,26 @@
+format: 1
+id: kition.shell.localization/no-hardcoded-text
+feature: kition.shell.localization
+intent: >-
+  No English text is written into src/app or src/features where a person reads or hears it
+  (between tags, in aria-label, title, placeholder, alt and label, in a menu row's label or
+  shortcut, in a toast or an error the workspace shows, or as words a component returns): all of
+  it is in the locale files of the six languages. The check fails on a new such string, and on a
+  string tooling/i18n-raw-strings.baseline.json still lists after it was moved, so the list of
+  exceptions only shrinks.
+layer: gate
+source:
+  kind: synthetic
+  from: scripts/check-i18n-raw-strings.mjs, scripts/check-i18n-raw-strings.spec.ts
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, scripts/check-i18n-raw-strings.mjs]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, scripts/check-i18n-raw-strings.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-20"

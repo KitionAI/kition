@@ -1,0 +1,24 @@
+format: 1
+id: kition.shell.localization/native-menu
+feature: kition.shell.localization
+intent: >-
+  The macOS menu bar speaks the interface language: once the window's language is loaded, and
+  again each time it changes, the renderer names every row of the menu (the app menu, File, Edit,
+  Window and Help, the rows macOS makes and the About panel's line) through set_menu_labels, with
+  Getting Started carrying the checklist's progress; every row has a label in each of the six
+  locales, and the menu is built with the same English labels before the renderer speaks.
+layer: gate
+source:
+  kind: synthetic
+  from: src-tauri/src/menu.rs, src/services/desktopClient/nativeMenu.spec.ts, src/services/desktopClient/tauriBridge.spec.ts
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "menu::tests" }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopClient/nativeMenu.spec.ts, src/services/desktopClient/tauriBridge.spec.ts, src/features/checklist/GettingStartedChecklist.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-20"
