@@ -2,10 +2,11 @@ format: 1
 id: kition.agent.layout/panel-fits-window
 feature: kition.agent.layout
 intent: >-
-  In a browser at 1280px, 1000px and 340px wide, with AI Chat open, the window does not scroll sideways; the pane stays
-  inside the window (a column at 1280px, a drawer from the right edge as wide as it is set and at most the window
-  below 1024px); Send and + take a press at their middle, with nothing drawn over them (the narrow-window notice
-  included); and the + menu opens inside the window, takes presses, and gives the focus back to + on Escape.
+  In a browser at 1280px, 1000px and 768px wide (the narrowest width at which docs/product-ui-style.md requires Send
+  to stay reachable without scrolling sideways), with AI Chat open, the window does not scroll sideways; the pane
+  stays inside the window (a column at least 340px wide at 1280px, a drawer from the right edge as wide as it is set
+  below 1024px); Send and + take a press at their middle, with nothing drawn over them; and the + menu opens inside
+  the window, takes presses, and gives the focus back to + on Escape.
 layer: gate
 dimension: platform
 source:

@@ -33,13 +33,16 @@ async function openChat(page: Page, width: number) {
   return panel
 }
 
+// The window sizes docs/product-ui-style.md ("Responsive And Small Windows") names: the desktop layout, the right drawer
+// over the content (768–1023px), and 768px, the narrowest width at which Send must stay reachable without scrolling
+// sideways (below 480px editing is out of scope). The chat column's own 340px minimum is checked at 1280px.
 const sizes = [
   { width: 1280, drawer: false },
   { width: 1000, drawer: true },
-  { width: 340, drawer: true },
+  { width: 768, drawer: true },
 ]
 
-test.describe('AI Chat in a wide, a narrow and a phone-sized window', () => {
+test.describe('AI Chat in a wide window, a narrow one and the narrowest supported one', () => {
   for (const { width, drawer } of sizes) {
     test(`${width}px: the window does not scroll sideways, the pane fits, and Send and + take presses`, async ({ page }) => {
       const panel = await openChat(page, width)
