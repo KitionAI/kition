@@ -150,7 +150,9 @@ export function useAgentSending({
     }
     markSessionBusy(sessionId, true)
     try {
-      await streamTurn(sessionId, { content, external, runtimeModel, followup, turn, failSend, switched, ended })
+      // Stop before the message went out: it is back in the composer, as a send that did not go out.
+      const outcome = await streamTurn(sessionId, { content, external, runtimeModel, followup, turn, failSend, switched, ended })
+      if (outcome === 'stopped') rollbackPendingSend()
     } finally {
       if (!switched()) {
         agentSendInFlightSessions.current.delete(sessionId)

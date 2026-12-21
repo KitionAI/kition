@@ -69,6 +69,7 @@ export function useWorkspaceAgent({
     syncSessionEvents: receipts.syncSessionEvents,
     initialDocumentContext: documents.initialDocumentContext,
     startDocumentContexts: documents.startDocumentContexts,
+    keepDocumentContextsFor: documents.keepDocumentContextsFor,
   })
   const sending = useAgentSending({
     workspace,
@@ -87,7 +88,7 @@ export function useWorkspaceAgent({
   const { agentDrafts, resetComposerDrafts, forgetComposerDrafts, storeAgentDraft } = composer
   const {
     agents, agentSessions, resetChats, forgetChat, refreshAgentSessions, loadAgents, createNewAgentChat, chatHistoryOf,
-    storeChatHistory, isAgentLocked,
+    isAgentLocked,
   } = chats
   const { abortSending, keepSending, resetSending, forgetSending } = sending
 
@@ -163,24 +164,23 @@ export function useWorkspaceAgent({
   /**
    * Branch into a new chat from turn `turn`: a new chat with the same agent and documents, carrying the
    * conversation up to that turn. A session cannot be copied, so the conversation goes to the agent as context with
-   * the new chat's messages.
+   * the new chat's messages. The new chat is created with its conversation, so a workspace left meanwhile keeps both
+   * and the one shown now gets neither.
    */
   const branchAgentChat = useCallback(async (sessionId: number, turn: number) => {
     const view = viewOf(sessionId)
     if (!view) return null
     const source = agentSessions.find((item) => item.id === sessionId)
     const transcript = agentTranscriptUpTo(view, chatHistoryOf(sessionId), turn)
-    const created = await createNewAgentChat({
+    // The title the history shows for the chat: the person's rename, or the one from its first message.
+    const title = source ? agentChatTitle(source, readAgentChatIndexForWorkspace(workspace.root)[sessionId]) : ''
+    return createNewAgentChat({
       focusTab: true,
       agent: sessionAgentId(source),
       documentContext: documentContextsOf(sessionId),
+      history: { replaced: [], branch: { title, transcript } },
     })
-    if (!created) return null
-    // The title the history shows for the chat: the person's rename, or the one from its first message.
-    const title = source ? agentChatTitle(source, readAgentChatIndexForWorkspace(workspace.root)[sessionId]) : ''
-    storeChatHistory(created.id, { replaced: [], branch: { title, transcript } })
-    return created
-  }, [agentSessions, chatHistoryOf, createNewAgentChat, documentContextsOf, storeChatHistory, viewOf, workspace])
+  }, [agentSessions, chatHistoryOf, createNewAgentChat, documentContextsOf, viewOf, workspace])
 
   const followups = useAgentFollowups({ chats, receipts, sending })
 

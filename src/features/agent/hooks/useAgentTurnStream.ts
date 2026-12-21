@@ -47,6 +47,9 @@ export type AgentSendingOptions = {
   composer: ReturnType<typeof useAgentComposerDrafts>
 }
 
+/** How a send ended: its message went out, Stop came before it did, or the send ended before (`streamTurn`). */
+type AgentTurnOutcome = 'sent' | 'stopped' | 'ended'
+
 /** One turn on its way: the message, who answers, and how a failure is shown. */
 export type AgentTurnRequest = {
   content: string
@@ -78,16 +81,32 @@ export function useAgentTurnStream({
   const { setQueueHeld } = composer
   const agentAbortControllers = useRef<Record<number, AbortController>>({})
 
-  const streamTurn = useCallback(async (sessionId: number, request: AgentTurnRequest) => {
+  /**
+   * Sends the turn and follows it to its end. `'stopped'` when Stop came before the message went out, and
+   * `'ended'` when the send ended before then (another workspace, the chat deleted): the message is not sent.
+   * Stop is taken from the start: the turn's controller is registered before the log is read.
+   */
+  const streamTurn = useCallback(async (sessionId: number, request: AgentTurnRequest): Promise<AgentTurnOutcome> => {
     const { content, external, runtimeModel, followup, turn: snapshot, failSend, switched, ended } = request
-    // Catch up with the log first, so live events continue from its end.
-    await syncSessionEvents(sessionId).catch(() => undefined)
-    if (ended()) return
-    const turnsBefore = viewOf(sessionId)?.turns.length ?? 0
-
     const abortController = new AbortController()
     agentAbortControllers.current[sessionId] = abortController
+    const release = () => {
+      if (agentAbortControllers.current[sessionId] === abortController) delete agentAbortControllers.current[sessionId]
+    }
+    // Catch up with the log first, so live events continue from its end.
+    await syncSessionEvents(sessionId).catch(() => undefined)
+    if (ended()) {
+      release()
+      return 'ended'
+    }
+    if (abortController.signal.aborted) {
+      release()
+      setPendingUserText(sessionId, '')
+      return 'stopped'
+    }
+    const turnsBefore = viewOf(sessionId)?.turns.length ?? 0
     let documentsChanged = false
+    let outcome: AgentTurnOutcome = 'sent'
 
     const runEffect = (effect: AgentEffect) => {
       switch (effect.type) {
@@ -107,7 +126,10 @@ export function useAgentTurnStream({
     try {
       const turnContext = snapshot.context
       const turn = await turnDocuments({ content, external, turn: snapshot }, ended)
-      if (!turn) return
+      if (!turn) {
+        outcome = 'ended'
+        return outcome
+      }
       // A branched chat carries the conversation it came from; a replacing message says what it replaced.
       const promptContext = [
         agentChatPromptContext({
@@ -119,6 +141,11 @@ export function useAgentTurnStream({
         turn.promptContext,
       ].filter(Boolean).join('\n\n')
 
+      // Stop while the turn's context was read: nothing goes out.
+      if (abortController.signal.aborted) {
+        outcome = 'stopped'
+        return outcome
+      }
       await retryWhileSessionBusy(() => streamAgentMessage({
         sessionId,
         content,
@@ -171,11 +198,12 @@ export function useAgentTurnStream({
       }
     } finally {
       if (!switched()) {
-        delete agentAbortControllers.current[sessionId]
+        release()
         setPendingUserText(sessionId, '')
-        await syncSessionEvents(sessionId).catch(() => undefined)
+        if (outcome !== 'stopped') await syncSessionEvents(sessionId).catch(() => undefined)
       }
     }
+    return outcome
   }, [
     agentLocalSources,
     chatHistoryOf,

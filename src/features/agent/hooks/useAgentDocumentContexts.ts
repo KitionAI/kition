@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from 'react'
-import type { AgentLocalSource, AgentPaneContext, AgentTaskMode } from '@/api/agent'
+import type { AgentPaneContext, AgentTaskMode } from '@/api/agent'
 import {
   buildAgentDocumentMentionPromptContext,
   buildExternalAgentPromptContext,
@@ -23,10 +23,6 @@ import {
   writeAgentDocumentContextsForSession,
   type AgentDocumentContext,
 } from '@/features/agent/lib/agentDocumentContexts'
-import {
-  readAgentLocalSourcesForWorkspace,
-  writeAgentLocalSourcesForSession,
-} from '@/features/agent/lib/agentLocalSources'
 import { buildAgentDocumentEditingPromptContext } from '@/features/agent/lib/agentDocumentEditing'
 import { withoutSession } from '@/features/agent/lib/agentSessionRecords'
 import { inferWorkspaceItemFormat } from '@/services/workspaceFormats'
@@ -35,6 +31,7 @@ import {
   type WorkspaceDocumentFormat,
   type WorkspaceDocumentTreeItem,
 } from '@/services/desktop'
+import { useAgentLocalSources } from './useAgentLocalSources'
 import type { AgentWorkspace } from './useAgentWorkspace'
 
 /** What the workspace tells a turn about the open tab. */
@@ -163,10 +160,10 @@ export function useAgentDocumentContexts({ workspace, rootPath, workspaceTreeIte
   // The workspace's documents now, so a chat's documents compare their paths as the composer resolves them.
   const mentionableDocumentsRef = useRef(mentionableDocuments)
   mentionableDocumentsRef.current = mentionableDocuments
-  const [agentLocalSources, setAgentLocalSources] = useState<Record<number, AgentLocalSource[]>>({})
-  // The local folders as last rendered: a switch of agent reads them once its new chat exists.
-  const agentLocalSourcesRef = useRef(agentLocalSources)
-  agentLocalSourcesRef.current = agentLocalSources
+  const {
+    agentLocalSources, addAgentLocalSource, removeAgentLocalSource, holdsLocalSources, moveLocalSources, resetLocalSources,
+    forgetLocalSources,
+  } = useAgentLocalSources({ workspace, rootPath })
   const [agentDocumentContexts, setAgentDocumentContexts] = useState<Record<number, AgentDocumentContext>>({})
   const agentDocumentContextsRef = useRef<Record<number, AgentDocumentContext>>({})
   // The document open in the editor, as `followAgentOpenDocument` last heard it; undefined until then.
@@ -239,6 +236,15 @@ export function useAgentDocumentContexts({ workspace, rootPath, workspaceTreeIte
     if (context.attached.length || context.dismissed.length) storeAgentDocumentContext(sessionId, context)
   }, [storeAgentDocumentContext])
 
+  /** A chat created for a workspace left meanwhile: its documents are kept for that workspace, on this computer only. */
+  const keepDocumentContextsFor = useCallback((root: string, sessionId: number, options?: {
+    documentPaths?: string[]
+    documentContext?: AgentDocumentContext
+  }) => {
+    const context = options?.documentContext ?? agentDocumentContextOf(options?.documentPaths)
+    if (context.attached.length || context.dismissed.length) writeAgentDocumentContextsForSession(root, sessionId, context)
+  }, [])
+
   /** The chat's documents: those attached and those taken out; `undefined` while it only follows the open document. */
   const documentContextsOf = useCallback((sessionId: number): AgentDocumentContext | undefined => (
     agentDocumentContextsRef.current[sessionId]
@@ -276,29 +282,6 @@ export function useAgentDocumentContexts({ workspace, rootPath, workspaceTreeIte
     return { context, activeDocumentPath, documentContextPaths }
   }, [getTurnContext])
 
-  const addAgentLocalSource = useCallback((sessionId: number, source: AgentLocalSource) => {
-    setAgentLocalSources((current) => {
-      const existing = current[sessionId] || []
-      if (existing.some((item) => item.root_path === source.root_path)) {
-        return current
-      }
-      const nextSources = [...existing, source].slice(0, 8)
-      writeAgentLocalSourcesForSession(rootPath, sessionId, nextSources)
-      return { ...current, [sessionId]: nextSources }
-    })
-  }, [rootPath])
-
-  const removeAgentLocalSource = useCallback((sessionId: number, sourceId: string) => {
-    setAgentLocalSources((current) => {
-      const nextSources = (current[sessionId] || []).filter((item) => item.id !== sourceId)
-      if (nextSources.length === (current[sessionId] || []).length) {
-        return current
-      }
-      writeAgentLocalSourcesForSession(rootPath, sessionId, nextSources)
-      return nextSources.length ? { ...current, [sessionId]: nextSources } : withoutSession(current, sessionId)
-    })
-  }, [rootPath])
-
   const refreshMentionableDocuments = useCallback(async () => {
     try {
       const response = await listWorkspaceDocuments()
@@ -331,42 +314,33 @@ export function useAgentDocumentContexts({ workspace, rootPath, workspaceTreeIte
   /** Another workspace: its chats' documents and folders, as this computer kept them. */
   const resetDocumentContexts = useCallback((root: string) => {
     setFallbackMentionableDocuments([])
-    setAgentLocalSources(readAgentLocalSourcesForWorkspace(root))
+    resetLocalSources(root)
     const nextDocumentContexts = readAgentDocumentContextsForWorkspace(root)
     agentDocumentContextsRef.current = nextDocumentContexts
     setAgentDocumentContexts(nextDocumentContexts)
-  }, [])
+  }, [resetLocalSources])
 
   /** Whether a chat holds a local folder or a document attached on purpose, read as it is now. */
-  const holdsDocuments = useCallback((sessionId: number) => Boolean(
-    agentLocalSourcesRef.current[sessionId]?.length || agentDocumentContextsRef.current[sessionId]?.attached.length,
-  ), [])
+  const holdsDocuments = useCallback((sessionId: number) => (
+    holdsLocalSources(sessionId) || Boolean(agentDocumentContextsRef.current[sessionId]?.attached.length)
+  ), [holdsLocalSources])
 
   /** A switch of agent: the chat's local folders as they are now go to another chat, which gets its documents too. */
   const moveDocumentContexts = useCallback((from: number, to: number) => {
-    const sources = agentLocalSourcesRef.current[from] || []
-    if (sources.length) {
-      writeAgentLocalSourcesForSession(workspace.root, to, sources)
-      writeAgentLocalSourcesForSession(workspace.root, from, [])
-      setAgentLocalSources((current) => {
-        const next = { ...current, [to]: sources }
-        delete next[from]
-        return next
-      })
-    }
+    moveLocalSources(from, to)
     const documents = agentDocumentContextsRef.current[from]
     if (documents) storeAgentDocumentContext(to, documents)
-  }, [storeAgentDocumentContext, workspace])
+  }, [moveLocalSources, storeAgentDocumentContext])
 
   /** A deleted chat: its documents and folders go from this window (`forgetAgentChat` forgets what was stored). */
   const forgetDocumentContexts = useCallback((sessionId: number) => {
-    setAgentLocalSources((current) => withoutSession(current, sessionId))
+    forgetLocalSources(sessionId)
     setAgentDocumentContexts((current) => {
       const next = withoutSession(current, sessionId)
       agentDocumentContextsRef.current = next
       return next
     })
-  }, [])
+  }, [forgetLocalSources])
 
   return {
     mentionableDocuments,
@@ -377,6 +351,7 @@ export function useAgentDocumentContexts({ workspace, rootPath, workspaceTreeIte
     followAgentOpenDocument,
     initialDocumentContext,
     startDocumentContexts,
+    keepDocumentContextsFor,
     documentContextsOf,
     isOpenDocumentDismissed,
     resolveAgentDocumentContext,

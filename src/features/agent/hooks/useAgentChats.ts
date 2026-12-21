@@ -30,7 +30,7 @@ type AgentChatDocuments = {
  */
 export function useAgentChats({
   workspace, settings, onError, onFeedback, onSettingsSaved, agentSessionViews, agentBusySessions, viewOf,
-  commitSessionView, syncSessionEvents, initialDocumentContext, startDocumentContexts,
+  commitSessionView, syncSessionEvents, initialDocumentContext, startDocumentContexts, keepDocumentContextsFor,
 }: {
   workspace: AgentWorkspace
   settings: DesktopSettingsState
@@ -44,6 +44,7 @@ export function useAgentChats({
   syncSessionEvents: (sessionId: number) => Promise<void>
   initialDocumentContext: (documents?: AgentChatDocuments) => AgentDocumentContext
   startDocumentContexts: (sessionId: number, context: AgentDocumentContext) => void
+  keepDocumentContextsFor: (root: string, sessionId: number, documents?: AgentChatDocuments) => void
 }) {
   const [agentSessions, setAgentSessions] = useState<AgentSession[]>([])
   const agentSessionsRevisionRef = useRef(0)
@@ -146,27 +147,36 @@ export function useAgentChats({
   }, [onError, syncSessionEvents, viewOf])
 
   /**
-   * Creates a chat that starts with its documents (`documentPaths`, or a branch's `documentContext`). A workspace
-   * left while the runtime created it gets nothing of it: the answer is then `null`, as for a refusal.
+   * Creates a chat that starts with its documents (`documentPaths`, or a branch's `documentContext`) and, for a
+   * branch, the conversation it came from (`history`). A workspace left while the runtime created it keeps what the
+   * chat starts with, on this computer, and the one shown now is not touched: the answer is then `null`, as for a
+   * refusal.
    */
   const createNewAgentChat = useCallback(async (options?: AgentChatDocuments & {
     focusTab?: boolean
     agent?: AgentId
+    history?: AgentChatHistory
   }) => {
     onError('')
     onFeedback('')
     const generation = workspace.generation
+    const root = workspace.root
 
     try {
       // Kition Agent is the runtime's default, so only another agent is named.
       const agent = options?.agent ?? newChatAgent(defaultAgent, agents)
       const session = await createAgentSession(agent === 'kition' ? {} : { agent })
       // Made for the workspace before a switch: it is that workspace's chat, not this one's.
-      if (workspace.generation !== generation) return null
+      if (workspace.generation !== generation) {
+        keepDocumentContextsFor(root, session.id, options)
+        if (options?.history) writeAgentChatHistoryForSession(root, session.id, options.history)
+        return null
+      }
       agentSessionsRevisionRef.current += 1
       setAgentSessions((current) => [session, ...current.filter((item) => item.id !== session.id)])
       commitSessionView(session.id, emptyAgentSessionView())
       startDocumentContexts(session.id, initialDocumentContext(options))
+      if (options?.history) storeChatHistory(session.id, options.history)
       if (options?.focusTab) {
         setPendingFocusedSessionId(session.id)
       }
@@ -176,7 +186,10 @@ export function useAgentChats({
       onError(requestError?.message || i18next.t('errors.createSession', { ns: 'agent' }))
       return null
     }
-  }, [agents, commitSessionView, defaultAgent, initialDocumentContext, onError, onFeedback, startDocumentContexts, workspace])
+  }, [
+    agents, commitSessionView, defaultAgent, initialDocumentContext, keepDocumentContextsFor, onError, onFeedback,
+    startDocumentContexts, storeChatHistory, workspace,
+  ])
 
   /** Marks a terminal session as in use once the person types into it. */
   const markTerminalUsed = useCallback((sessionId: number) => {

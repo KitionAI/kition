@@ -1,0 +1,25 @@
+format: 1
+id: kition.agent.composer-queue/late-answers
+feature: kition.agent.composer-queue
+intent: >-
+  An answer that comes after the person moved on changes only what it belongs to. A chat created or branched in a
+  workspace the person has left stays with that workspace (its branched conversation and documents are kept for it on
+  this computer) and never shows in, or is stored under, the workspace open now. Stop pressed while a send still reads
+  the chat's log ends that send before its message goes out: nothing reaches the agent, no error card shows, the
+  message is back in the composer, and the next send goes out as usual.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: KitionAI/kition#89
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/hooks/useWorkspaceAgent.races.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-21"

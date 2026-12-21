@@ -225,6 +225,7 @@ features:
       - src/features/agent/components/AgentPicker.tsx
       - src/features/agent/components/AgentPermissionCard.tsx
       - src/features/agent/hooks/useWorkspaceAgent.ts
+      - src/features/agent/hooks/useAgent*.ts
       - crates/kition-agent/src/external/guide.rs
       - src/features/workspace/hooks/useRuntimeOpenRequests.ts
       - src/features/agent/lib/documentMentions.ts
@@ -335,6 +336,7 @@ features:
       - src/services/desktopNotifications.ts
       - src/features/settings/sections/NotificationsSettings.tsx
       - src/features/agent/hooks/useWorkspaceAgent.ts
+      - src/features/agent/hooks/useAgent*.ts
     cases:
       - kition.settings.notifications/agent-events
     since: "2026-12-18"
@@ -1166,6 +1168,7 @@ features:
       - src/features/agent/components/AgentChatPanel.tsx
       - src/features/agent/components/AgentPicker.tsx
       - src/features/agent/hooks/useWorkspaceAgent.ts
+      - src/features/agent/hooks/useAgent*.ts
     cases:
       - kition.agent.turn-errors/error-card
     since: "2026-12-18"
@@ -1188,11 +1191,13 @@ features:
       - src/features/agent/lib/agentComposerStore.ts
       - src/features/agent/lib/agentDocumentContexts.ts
       - src/features/agent/hooks/useWorkspaceAgent.ts
+      - src/features/agent/hooks/useAgent*.ts
       - src/features/workspace/components/WorkspaceAgentPane.tsx
     gap: "No agent runtime takes a message during a turn, so ⌘↩ puts the message first in the queue and it is sent when the turn ends. No context-usage ring: the runtime logs each model call's token counts but not the model's context window, so there is nothing to measure them against."
     cases:
       - kition.agent.composer-queue/type-while-running
       - regressions/issue-90
+      - kition.agent.composer-queue/late-answers
     since: "2026-12-18"
   - id: kition.agent.message-actions
     title: AI Chat replies have Copy, Regenerate and Branch, the person's messages Copy and Edit; Markdown renders as React components with code blocks that show their language, copy and highlight in view, tables that scroll and diagrams drawn in view
@@ -1209,6 +1214,7 @@ features:
       - src/features/agent/lib/agentChatHistory.ts
       - src/features/agent/lib/agentCodeHighlight.ts
       - src/features/agent/hooks/useWorkspaceAgent.ts
+      - src/features/agent/hooks/useAgent*.ts
       - src/features/workspace/components/WorkspaceAgentPane.tsx
       - src/lib/markdown/htmlToReact.ts
       - src/lib/markdown/markdownRenderer.ts
