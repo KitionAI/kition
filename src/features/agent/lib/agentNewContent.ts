@@ -37,19 +37,20 @@ export function agentNewContentAnchor(view: AgentSessionView, mark: AgentContent
 }
 
 /**
- * Where the part of `text` not seen starts, `seen` characters having been seen: 0 when nothing was, else the start of
- * the first paragraph after them (outside a code block, with text after it); null while there is none yet.
+ * Which of a reply's top-level Markdown blocks (`splitMarkdownBlocks` of `text`) is the first the person has not seen,
+ * `seen` characters of it having been seen: 0 when nothing was, else the first block that starts after them; null
+ * while there is none yet. A block is the parser's (a paragraph, a list, a code block however it is marked), so the
+ * divider before it never cuts one.
  */
-export function agentUnseenTextStart(text: string, seen: number): number | null {
+export function agentUnseenBlock(text: string, blocks: string[], seen: number): number | null {
+  if (!blocks.length) return null
   if (seen <= 0) return 0
-  const breaks = /\n[ \t]*\n\s*/g
-  breaks.lastIndex = Math.max(0, seen - 2)
-  for (let found = breaks.exec(text); found; found = breaks.exec(text)) {
-    const start = found.index + found[0].length
-    if (start < seen) continue
-    if (start >= text.length) return null
-    // A blank line inside a fenced code block is not a paragraph's end.
-    if ((text.slice(0, start).match(/^\s*(?:```|~~~)/gm)?.length ?? 0) % 2 === 0) return start
+  let from = 0
+  for (let index = 0; index < blocks.length; index += 1) {
+    const start = text.indexOf(blocks[index], from)
+    if (start < 0) return null
+    if (start >= seen) return index
+    from = start + blocks[index].length
   }
   return null
 }

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   cancelAgentTurn: vi.fn(),
+  createAgentSession: vi.fn(),
   deleteAgentSession: vi.fn(),
   listAgents: vi.fn(),
   listAgentSessionEvents: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock('@/api/agent', () => ({
   answerAgentApproval: vi.fn(),
   cancelAgentTurn: mocks.cancelAgentTurn,
   listAgents: mocks.listAgents,
-  createAgentSession: vi.fn(),
+  createAgentSession: mocks.createAgentSession,
   deleteAgentSession: mocks.deleteAgentSession,
   listAgentSessionEvents: mocks.listAgentSessionEvents,
   listAgentSessions: mocks.listAgentSessions,
@@ -66,6 +67,19 @@ const settings = {
   },
 } as any
 
+/** Kition Agent on a Kition account: each send waits for the account first. */
+const hostedSettings = {
+  providers: {
+    kition_console: { enabled: true, label: 'Kition Cloud', baseUrl: '', apiKey: '', discoveredModels: ['gpt-5.5'] },
+  },
+  models: {
+    activeProvider: 'kition_console',
+    selectedModelByProvider: { kition_console: 'gpt-5.5' },
+    preferredChatModel: '',
+    preferredWritingModel: '',
+  },
+} as any
+
 function chat(id: number, title: string): AgentSession {
   return { id, user_id: 1, title, agent: 'kition', created_at: 1, updated_at: 1 }
 }
@@ -100,13 +114,16 @@ let container: HTMLDivElement
 let root: Root
 const latest: { current: Mounted | null } = { current: null }
 
+type HarnessOptions = { settings?: unknown; ensureHostedAccountReady?: () => Promise<boolean> }
+
 /** The agent and its chats' history of one workspace, as the workspace screen puts them together. */
-function Harness({ rootPath }: { rootPath: string }) {
-  const agent = useWorkspaceAgent({ settings, rootPath, onError: vi.fn(), onFeedback: vi.fn() } as any)
+function Harness({ rootPath, options }: { rootPath: string; options: HarnessOptions }) {
+  const agent = useWorkspaceAgent({ settings, rootPath, onError: vi.fn(), onFeedback: vi.fn(), ...options } as any)
   const chats = useAgentChatIndex({
     rootPath,
     sessions: agent.agentSessions,
     views: agent.agentSessionViews,
+    histories: agent.agentChatHistories,
     pendingUserText: agent.agentPendingUserText,
     deleteChat: agent.deleteAgentChat,
     suspendChat: agent.suspendAgentChat,
@@ -115,9 +132,9 @@ function Harness({ rootPath }: { rootPath: string }) {
   return null
 }
 
-async function show(rootPath: string) {
+async function show(rootPath: string, options: HarnessOptions = {}) {
   await act(async () => {
-    root.render(createElement(Harness, { rootPath }))
+    root.render(createElement(Harness, { rootPath, options }))
     await flushAsyncWork()
   })
   return latest as { current: Mounted }
@@ -226,5 +243,101 @@ describe('AI Chat history across workspaces', () => {
       turns[1].finish()
       await flushAsyncWork()
     })
+  })
+
+  it('ends a send waiting for the account when its chat is deleted: no draft comes back, nothing is held', async () => {
+    let ready: (value: boolean) => void = () => undefined
+    const ensureHostedAccountReady = vi.fn(() => new Promise<boolean>((resolve) => {
+      ready = resolve
+    }))
+    mocks.listAgentSessions.mockResolvedValue({ items: [chat(7, 'Outline')] })
+    const ws = await show('/ws', { settings: hostedSettings, ensureHostedAccountReady })
+    await act(async () => ws.current.agent.setAgentDraft(7, 'Write the outline'))
+    await act(async () => {
+      ws.current.agent.sendAiComposerMessage(7)
+      await flushAsyncWork()
+    })
+    expect(ensureHostedAccountReady).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      await ws.current.agent.deleteAgentChat(7)
+    })
+    // The sign-in is cancelled after the delete.
+    await act(async () => {
+      ready(false)
+      await flushAsyncWork()
+    })
+    expect(readAgentDraftsForWorkspace('/ws')).toEqual({})
+    expect(ws.current.agent.agentDrafts[7]).toBeUndefined()
+    expect(ws.current.agent.agentQueueHeld.has(7)).toBe(false)
+    expect(mocks.streamAgentMessage).not.toHaveBeenCalled()
+  })
+
+  it('lets the queue of a chat whose delete the runtime refused go on: stopping its turn for the delete held nothing', async () => {
+    const turns = openTurns()
+    mocks.listAgentSessions.mockResolvedValue({ items: [chat(7, 'Outline')] })
+    mocks.deleteAgentSession.mockRejectedValue(new Error('The runtime is busy'))
+    const ws = await show('/ws')
+    await act(async () => ws.current.agent.setAgentDraft(7, 'Write the outline'))
+    await act(async () => {
+      ws.current.agent.sendAiComposerMessage(7)
+      await flushAsyncWork()
+    })
+    await act(async () => ws.current.agent.setAgentDraft(7, 'Then add a summary'))
+    await act(async () => ws.current.agent.queueAgentDraft(7))
+
+    let deleted: boolean | null = null
+    await act(async () => {
+      deleted = await ws.current.agent.deleteAgentChat(7)
+      await flushAsyncWork()
+    })
+    expect(deleted).toBe(false)
+    expect(ws.current.agent.agentQueueHeld.has(7)).toBe(false)
+    expect(turns.map((turn) => turn.content)).toEqual(['Write the outline', 'Then add a summary'])
+    await act(async () => {
+      turns[1].finish()
+      await flushAsyncWork()
+    })
+  })
+
+  it('deletes a chat when this computer cannot store that it forgot it', async () => {
+    mocks.listAgentSessions.mockResolvedValue({ items: [chat(7, 'Outline'), chat(8, 'Notes')] })
+    const ws = await show('/ws')
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError')
+    })
+    try {
+      let deleted: boolean | null = null
+      await act(async () => {
+        deleted = await ws.current.agent.deleteAgentChat(7)
+      })
+      expect(deleted).toBe(true)
+      expect(ws.current.agent.agentSessions.map((each) => each.id)).toEqual([8])
+    } finally {
+      full.mockRestore()
+    }
+  })
+
+  it('branches a renamed chat under the title the history shows', async () => {
+    mocks.listAgentSessions.mockResolvedValue({ items: [chat(7, 'Runtime title')] })
+    mocks.listAgentSessionEvents.mockResolvedValue({
+      items: [
+        { seq: 0, at: 1, type: 'turn/start', turn: 1 },
+        { seq: 1, at: 2, type: 'step/start', turn: 1, step: 1 },
+        { seq: 2, at: 3, type: 'user/message', content: [{ type: 'text', text: 'Plan the budget' }], source: { kind: 'user' } },
+      ],
+    })
+    mocks.createAgentSession.mockResolvedValue(chat(9, 'New chat'))
+    const ws = await show('/ws')
+    act(() => ws.current.chats.rename(7, 'Budget review'))
+    await act(async () => {
+      await ws.current.agent.openAgentSession(ws.current.agent.agentSessions[0])
+      await flushAsyncWork()
+    })
+    await act(async () => {
+      await ws.current.agent.branchAgentChat(7, 1)
+      await flushAsyncWork()
+    })
+    expect(ws.current.agent.agentChatHistories[9]?.branch?.title).toBe('Budget review')
   })
 })

@@ -2,6 +2,7 @@ import i18next from 'i18next'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { listAgentSessionEvents, type AgentSession } from '@/api/agent'
 import { deleteAgentChatOfWorkspace } from '@/features/agent/lib/agentChatDelete'
+import type { AgentChatHistory } from '@/features/agent/lib/agentChatHistory'
 import {
   agentChatFirstMessage,
   agentChatText,
@@ -32,6 +33,8 @@ type UseAgentChatIndexOptions = {
   sessions: AgentSession[]
   /** The chats whose log is read, by session id. */
   views: Record<number, AgentSessionView>
+  /** The chats' replaced turns and the conversations they were branched from, by session id. */
+  histories: Record<number, AgentChatHistory>
   /** The message each chat just sent, until its turn is logged. */
   pendingUserText: Record<number, string>
   /** Deletes a chat of the workspace shown in the runtime; false when it could not. */
@@ -40,7 +43,7 @@ type UseAgentChatIndexOptions = {
   suspendChat: (sessionId: number, suspended: boolean) => void
 }
 
-/** A chat's log, read page by page until `stopped`, as the text its search reads; null once stopped. */
+/** A chat's log, read page by page until `stopped`, as the text its search reads (without its branch); null once stopped. */
 async function readChatText(sessionId: number, stopped: () => boolean) {
   let view = emptyAgentSessionView()
   for (;;) {
@@ -68,7 +71,7 @@ const deleteNoticeId = (sessionId: number) => `agent-chat-delete-${sessionId}`
  * at once, its queued messages wait, and it is deleted in the runtime only after `AGENT_CHAT_UNDO_MS`, unless Undo in
  * its notice brings it back. A delete still waiting runs at once when its workspace is left or the window leaves.
  */
-export function useAgentChatIndex({ rootPath, sessions, views, pendingUserText, deleteChat, suspendChat }: UseAgentChatIndexOptions) {
+export function useAgentChatIndex({ rootPath, sessions, views, histories, pendingUserText, deleteChat, suspendChat }: UseAgentChatIndexOptions) {
   const [entries, setEntries] = useState<Record<number, AgentChatIndexEntry>>(() => readAgentChatIndexForWorkspace(rootPath))
   const entriesRef = useRef(entries)
   const rootRef = useRef(rootPath)
@@ -223,13 +226,16 @@ export function useAgentChatIndex({ rootPath, sessions, views, pendingUserText, 
   /**
    * Reads the logs of the chats not read here yet (or changed since), a few at a time, so the search finds their
    * messages; a chat in `failed` is not read again, and one whose read fails is added to it. Answers the function that
-   * stops reading. Its identity changes with the chats, so a search reads the chats listed now.
+   * stops reading: no other log is read, and the logs being read are kept once read, so a search started again (the
+   * history opened again, the chats listed again) finds them without reading them twice. Its identity changes with the
+   * chats, so a search reads the chats listed now. Another workspace drops what was being read.
    */
   const loadContent = useCallback((failed: Set<number>) => {
     const root = rootRef.current
     const reading = readingRef.current
     let stopped = false
     const isStopped = () => stopped || rootRef.current !== root
+    const left = () => rootRef.current !== root
     const queue = sessions.filter((session) => !viewsRef.current[session.id]
       && readTextsRef.current[session.id]?.stamp !== String(session.updated_at)
       && !reading.has(session.id)
@@ -238,9 +244,9 @@ export function useAgentChatIndex({ rootPath, sessions, views, pendingUserText, 
       for (let session = queue.shift(); session && !isStopped(); session = queue.shift()) {
         const stamp = String(session.updated_at)
         reading.add(session.id)
-        const text = await readChatText(session.id, isStopped).catch(() => undefined)
+        const text = await readChatText(session.id, left).catch(() => undefined)
         reading.delete(session.id)
-        if (text === null || rootRef.current !== root) return
+        if (text === null || left()) return
         if (text === undefined) {
           failed.add(session.id)
           continue
@@ -264,10 +270,10 @@ export function useAgentChatIndex({ rootPath, sessions, views, pendingUserText, 
     [entries, provisional],
   )
   const isPinned = useCallback((sessionId: number) => Boolean(entries[sessionId]?.pinned), [entries])
-  const contentOf = useCallback(
-    (sessionId: number) => (views[sessionId] ? agentChatText(views[sessionId]) : readTexts[sessionId]?.text ?? ''),
-    [readTexts, views],
-  )
+  const contentOf = useCallback((sessionId: number) => {
+    if (views[sessionId]) return agentChatText(views[sessionId], histories[sessionId])
+    return [agentChatText(undefined, histories[sessionId]), readTexts[sessionId]?.text ?? ''].filter(Boolean).join('\n')
+  }, [histories, readTexts, views])
 
   return {
     sessions: visibleSessions,

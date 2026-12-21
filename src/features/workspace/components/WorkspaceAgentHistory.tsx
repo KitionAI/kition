@@ -127,8 +127,11 @@ export function WorkspaceAgentHistory({
   }
 
   // Enter or Space on a row's action runs that action (its click), not the row's Open the history list takes them for.
-  const keepKey = (event: KeyboardEvent) => {
-    if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
+  const keepKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.stopPropagation()
+    event.preventDefault()
+    event.currentTarget.click()
   }
 
   const finishRename = (commit: boolean) => {

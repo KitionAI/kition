@@ -33,7 +33,7 @@ import { agentSendError, agentTurnError, type AgentSendFailure } from '../lib/ag
 import { AgentTurnErrorCard } from './AgentTurnErrorCard'
 import { AgentMessageEditor, AgentReplyActions, AgentUserMessageActions } from './AgentMessageActions'
 import { agentConversationParts, type AgentChatHistory, type AgentTranscriptMessage } from '../lib/agentChatHistory'
-import { agentUnseenTextStart, type AgentNewContentAnchor } from '../lib/agentNewContent'
+import type { AgentNewContentAnchor } from '../lib/agentNewContent'
 
 const IMAGE_PATH = /\.(?:png|jpe?g|webp|gif|avif)$/i
 
@@ -431,7 +431,7 @@ function AgentNewMessagesDivider() {
 }
 
 /**
- * A reply's Markdown, with the "New messages" divider before its first paragraph not seen when `unseenFrom` (the
+ * A reply's Markdown, with the "New messages" divider before its first block not seen when `unseenFrom` (the
  * characters seen) says where; before the whole reply when none of it was seen.
  */
 function AgentReplyContent({
@@ -445,30 +445,14 @@ function AgentReplyContent({
   onOpenPath?: (path: string) => void
   streaming?: boolean
 }) {
-  const start = unseenFrom === null ? null : agentUnseenTextStart(content, unseenFrom)
-  const markdown = (text: string, last: boolean) => (
+  return (
     <InteractiveAgentMarkdown
       className="agent-message-content"
-      content={text}
+      content={content}
       onOpenPath={onOpenPath}
-      streaming={streaming && last}
+      streaming={streaming}
+      unseen={unseenFrom === null ? null : { seen: unseenFrom, divider: <AgentNewMessagesDivider /> }}
     />
-  )
-  if (start === null) return markdown(content, true)
-  if (start === 0) {
-    return (
-      <>
-        <AgentNewMessagesDivider />
-        {markdown(content, true)}
-      </>
-    )
-  }
-  return (
-    <>
-      {markdown(content.slice(0, start).trimEnd(), false)}
-      <AgentNewMessagesDivider />
-      {markdown(content.slice(start), true)}
-    </>
   )
 }
 

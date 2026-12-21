@@ -1049,6 +1049,32 @@ describe('AgentChatPanel new messages while scrolled up', () => {
     expect(dividers()[0].previousElementSibling?.textContent).toContain('Third one.')
   })
 
+  it('puts the divider between whole Markdown blocks: an indented code block after it stays a code block', async () => {
+    const asked = viewOf('How do I test it?')
+    const first = 'Run this:'
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ view: streaming(asked, first), busy: true })))
+    const messages = container.querySelector<HTMLElement>('[data-testid="agent-chat-messages"]')!
+    let height = 640
+    Object.defineProperty(messages, 'scrollHeight', { configurable: true, get: () => height })
+    Object.defineProperty(messages, 'clientHeight', { configurable: true, value: 320 })
+    messages.scrollTop = 80
+    await act(async () => {
+      messages.dispatchEvent(new Event('scroll', { bubbles: true }))
+    })
+
+    height = 960
+    await render(createElement(AgentChatPanel, makeMinimalProps({
+      view: streaming(asked, `${first}\n\n    pnpm test\n\nThen check the output.`),
+      busy: true,
+    })))
+    const divider = container.querySelector('[data-testid="agent-chat-new-messages"]')
+    expect(divider?.previousElementSibling?.textContent?.trim()).toBe(first)
+    const code = divider?.nextElementSibling
+    expect(code?.getAttribute('data-testid')).toBe('agent-code-block')
+    expect(code?.textContent).toContain('pnpm test')
+    expect(container.querySelector('.agent-message.is-streaming')?.textContent).toContain('Then check the output.')
+  })
+
   it('marks a reply that started after the person scrolled up as new from its start', async () => {
     const asked = viewOf('Explain the plan')
     await mount(createElement(AgentChatPanel, makeMinimalProps({ view: asked, busy: true })))

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://kition.ai/contracts/runtime/agent-sessions.schema.json",
+  "title": "Kition Agent Sessions",
+  "description": "The caller's agent sessions in the workspace the runtime serves, in the runtime envelope. GET /agent/sessions[?include=<id>,<id>...] answers a `page`: the latest 100 sessions of the workspace by updated_at, newest first (sessions that predate workspace scoping, with no workspace, among them), then the sessions `include` names that are not among those, however old (the chats pinned in AI Chat's history). `include` takes comma-separated session ids, at most 100 per request (a caller with more sends several requests and merges the pages by id); an id that is not a number, unknown, deleted, another user's, of no workspace or of another workspace adds nothing. DELETE /agent/sessions/{id} deletes the caller's session, stops its agent and answers `deleted`; another user's or an unknown session answers 404. POST /agent/sessions creates one (agent-agents.schema.json).",
+  "$ref": "#/$defs/page",
+  "$defs": {
+    "session": {
+      "type": "object",
+      "required": ["id", "user_id", "title", "created_at", "updated_at"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "user_id": { "type": "integer" },
+        "title": { "type": "string" },
+        "workspace_root": { "type": "string", "description": "The workspace the session belongs to; empty for a session that predates workspace scoping." },
+        "active_document_path": { "type": "string" },
+        "model_id": { "type": "string" },
+        "agent": { "$ref": "agent-agents.schema.json#/$defs/agentId" },
+        "created_at": { "type": ["string", "integer"] },
+        "updated_at": { "type": ["string", "integer"] }
+      }
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/session" }
+        }
+      }
+    },
+    "deleted": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deleted"],
+      "properties": {
+        "deleted": { "const": true }
+      }
+    }
+  }
+}

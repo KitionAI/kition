@@ -1,6 +1,7 @@
 import { ChevronsRightIcon as ChevronsRight, RotateCcwClockIcon as History, PlusIcon as Plus, SparklesIcon as Sparkles, XIcon as X } from '@kition/tessera/icons/react'
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { IconButton } from '@kition/tessera/ui'
 import { useTranslation } from 'react-i18next'
 import type { AgentSession } from '@/api/agent'
 import { WorkspaceAgentHistory, type AgentChatHistoryModel } from '@/features/workspace/components/WorkspaceAgentHistory'
@@ -210,16 +211,14 @@ export function WorkspaceAgentTabBar({
           chats={chats}
           onSelectSession={onSelectSession}
           anchor={(
-            <button
-              type="button"
-              className={cn('workspace-agent-sidebar-icon', historyOpen && 'is-active')}
+            <IconButton
+              icon={History}
+              label={t('agentTabs.viewHistory')}
+              size="sm"
+              pressed={historyOpen}
               onClick={onToggleHistory}
-              title={t('agentTabs.viewHistory')}
-              aria-label={t('agentTabs.viewHistory')}
               aria-expanded={historyOpen}
-            >
-              <History className="size-4" />
-            </button>
+            />
           )}
         />
         <button

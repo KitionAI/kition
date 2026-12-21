@@ -89,6 +89,7 @@ function render(props: Partial<Options> = {}) {
     rootPath: '/ws',
     sessions: [],
     views: {},
+    histories: {},
     pendingUserText: {},
     deleteChat: vi.fn(async () => true),
     suspendChat: vi.fn(),
@@ -130,6 +131,15 @@ describe('useAgentChatIndex titles', () => {
     // Later messages and the runtime's own title after the reply do not replace it.
     render({ sessions: [session(5, 'Board summary')], views: { 5: viewWith('Summarize @{Docs/Q3 plan.kdoc} for the board') }, pendingUserText: { 5: 'And shorter' } })
     expect(index.titleOf(chat)).toBe('Summarize Q3 plan.kdoc for the board')
+  })
+
+  it('titles a chat of an agent on this computer from the message, not the context Kition logged before it', () => {
+    const chat = session(4)
+    render({ sessions: [chat], pendingUserText: { 4: 'Summarize this' } })
+    expect(index.titleOf(chat)).toBe('Summarize this')
+    render({ sessions: [chat], views: { 4: viewWith('<kition-context>\nOpen document: Docs/Plan.md\n</kition-context>\n\nSummarize this') } })
+    expect(index.titleOf(chat)).toBe('Summarize this')
+    expect(readAgentChatIndexForWorkspace('/ws')).toEqual({ 4: { title: 'Summarize this' } })
   })
 
   it('keeps the title shown before the runtime named the chat', () => {
@@ -184,10 +194,12 @@ describe('useAgentChatIndex delete with undo', () => {
     expect(index.sessions.map((each) => each.id)).toEqual([1])
     expect(index.deletingCount).toBe(1)
     expect(options.suspendChat).toHaveBeenCalledWith(2, true)
-    expect(mocks.info).toHaveBeenCalledWith('Deleted “Drop me”', expect.objectContaining({ duration: AGENT_CHAT_UNDO_MS }))
+    // Five seconds, as the issue asks, whatever the constant says.
+    expect(AGENT_CHAT_UNDO_MS).toBe(5000)
+    expect(mocks.info).toHaveBeenCalledWith('Deleted “Drop me”', expect.objectContaining({ duration: 5000 }))
     expect(options.deleteChat).not.toHaveBeenCalled()
 
-    act(() => vi.advanceTimersByTime(AGENT_CHAT_UNDO_MS - 1))
+    act(() => vi.advanceTimersByTime(4999))
     expect(options.deleteChat).not.toHaveBeenCalled()
     await act(async () => {
       vi.advanceTimersByTime(1)
@@ -343,17 +355,59 @@ describe('useAgentChatIndex search text', () => {
       reads.get(2)!.resolve(logWith('Second chat'))
       await settle()
     })
-    // Stopped: what was being read is dropped and nothing more starts.
+    // Stopped: nothing more starts, and what was being read is kept.
     expect([...reads.keys()]).toEqual([1, 2, 3, 4, 5])
-    expect(index.contentOf(2)).toBe('')
+    expect(index.contentOf(2)).toBe('Second chat')
 
-    reads.clear()
+    const before = new Set(reads.keys())
     await act(async () => {
       index.loadContent(failed)
       await settle()
     })
-    expect([...reads.keys()]).not.toContain(1)
-    expect([...reads.keys()]).toContain(2)
+    const started = [...reads.keys()].filter((id) => !before.has(id))
+    // Not the failed one, not the one read, not those still being read: only the one never started.
+    expect(started).toEqual([6])
+  })
+
+  it('keeps the logs a stopped search was reading for the search started again, which finds them', async () => {
+    const reads = readsByHand()
+    render({ sessions: [session(1, 'Chat 1'), session(2, 'Chat 2')] })
+    let stop: () => void = () => undefined
+    await act(async () => {
+      stop = index.loadContent(new Set())
+      await settle()
+    })
+    expect([...reads.keys()]).toEqual([1, 2])
+
+    // The history closed and opened again while both were read.
+    stop()
+    await act(async () => {
+      index.loadContent(new Set())
+      await settle()
+    })
+    expect(mocks.listAgentSessionEvents).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      reads.get(1)!.resolve(logWith('The invoice of March'))
+      reads.get(2)!.resolve(logWith('The trip to Lyon'))
+      await settle()
+    })
+    expect(index.contentOf(1)).toBe('The invoice of March')
+    expect(index.contentOf(2)).toBe('The trip to Lyon')
+  })
+
+  it('searches the conversation a branched chat carries, and a message without the context Kition put before it', () => {
+    const branched = viewWith('<kition-context>\nOpen document: Plan.md\n</kition-context>\n\nSummarize this', 'Done.')
+    render({
+      sessions: [session(1), session(2, 'Not loaded')],
+      views: { 1: branched },
+      histories: {
+        1: { replaced: [], branch: { title: 'Plan', transcript: [{ role: 'user', text: 'Plan the launch' }] } },
+        2: { replaced: [], branch: { title: 'Trip', transcript: [{ role: 'assistant', text: 'Booked the train.' }] } },
+      },
+    })
+    expect(index.contentOf(1)).toBe('Plan the launch\nSummarize this\nDone.')
+    expect(index.contentOf(2)).toBe('Booked the train.')
   })
 
   it('reads the chats of the workspace shown, whatever another workspace was still reading', async () => {

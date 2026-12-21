@@ -42,32 +42,26 @@ pub fn find_session(conn: &Connection, id: i64, user_id: i64) -> AppResult<Optio
     Ok(rows.into_iter().next())
 }
 
-/// The user's sessions in `root`, plus sessions that predate workspace
-/// scoping: the condition and its parameters (`?1`, and `?2` for a root).
-fn workspace_sessions(user_id: i64, root: &str) -> (String, Vec<SqlValue>) {
-    if root.is_empty() {
+/// The user's latest sessions in `root`, plus sessions that predate
+/// workspace scoping.
+pub fn list_sessions(conn: &Connection, user_id: i64, root: &str) -> AppResult<Vec<AgentSession>> {
+    let (condition, params) = if root.is_empty() {
         (
-            "user_id = ?1 AND deleted_at IS NULL".to_owned(),
+            "user_id = ?1 AND deleted_at IS NULL",
             vec![SqlValue::Integer(user_id)],
         )
     } else {
         (
-            "user_id = ?1 AND deleted_at IS NULL AND (workspace_root = ?2 OR workspace_root = '' OR workspace_root IS NULL)".to_owned(),
+            "user_id = ?1 AND deleted_at IS NULL AND (workspace_root = ?2 OR workspace_root = '' OR workspace_root IS NULL)",
             vec![SqlValue::Integer(user_id), SqlValue::Text(root.to_owned())],
         )
-    }
+    };
+    rows::select(conn, condition, &params, "updated_at DESC LIMIT 100").map_err(db_error)
 }
 
-/// The user's latest sessions in `root`, plus sessions that predate
-/// workspace scoping.
-pub fn list_sessions(conn: &Connection, user_id: i64, root: &str) -> AppResult<Vec<AgentSession>> {
-    let (condition, params) = workspace_sessions(user_id, root);
-    rows::select(conn, &condition, &params, "updated_at DESC LIMIT 100").map_err(db_error)
-}
-
-/// The sessions `ids` of the user in `root` (as `list_sessions` scopes
-/// them), however old: a chat pinned in the history stays listed after a
-/// hundred newer ones.
+/// The sessions `ids` of the user in exactly `root`, however old: a chat
+/// pinned in the history stays listed after a hundred newer ones. A session
+/// of no workspace, or of another one, is not among them.
 pub fn sessions_by_id(
     conn: &Connection,
     user_id: i64,
@@ -77,7 +71,8 @@ pub fn sessions_by_id(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    let (mut condition, mut params) = workspace_sessions(user_id, root);
+    let mut condition = "user_id = ?1 AND deleted_at IS NULL AND workspace_root = ?2".to_owned();
+    let mut params = vec![SqlValue::Integer(user_id), SqlValue::Text(root.to_owned())];
     let first = params.len() + 1;
     let placeholders = (first..first + ids.len())
         .map(|index| format!("?{index}"))
@@ -192,6 +187,7 @@ mod tests {
         let oldest = add("/ws", 1);
         let ids: Vec<i64> = (0..100).map(|step| add("/ws", 10 + step)).collect();
         let elsewhere = add("/other", 5);
+        let unscoped = add("", 4);
         let gone = add("/ws", 2);
         delete_session(&conn, gone).unwrap_or_else(|err| panic!("{err}"));
 
@@ -199,15 +195,20 @@ mod tests {
         assert_eq!(latest.len(), 100);
         assert!(latest.iter().all(|session| session.id != oldest));
 
-        let found: Vec<i64> = sessions_by_id(&conn, 1, "/ws", &[oldest, elsewhere, gone, ids[0]])
-            .unwrap_or_default()
-            .into_iter()
-            .map(|session| session.id)
-            .collect();
+        let found: Vec<i64> = sessions_by_id(
+            &conn,
+            1,
+            "/ws",
+            &[oldest, elsewhere, unscoped, gone, ids[0]],
+        )
+        .unwrap_or_default()
+        .into_iter()
+        .map(|session| session.id)
+        .collect();
         assert_eq!(
             found,
             vec![ids[0], oldest],
-            "newest first; no other workspace, no deleted session"
+            "newest first; no other workspace, no session of none, no deleted session"
         );
         assert!(
             sessions_by_id(&conn, 2, "/ws", &[oldest])

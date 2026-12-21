@@ -11,13 +11,25 @@ import { writeAgentDraftForSession } from './agentComposerStore'
 import { writeAgentDocumentContextsForSession } from './agentDocumentContexts'
 import { writeAgentLocalSourcesForSession } from './agentLocalSources'
 
-/** Forgets what this computer kept of a deleted chat of the workspace `rootPath`. */
+/**
+ * Forgets what this computer kept of a deleted chat of the workspace `rootPath`. Each part is forgotten on its own: a
+ * store that fails (full, or not there) leaves only its own part behind, and the delete goes on.
+ */
 export function forgetAgentChat(rootPath: string, sessionId: number) {
-  writeAgentDraftForSession(rootPath, sessionId, '')
-  writeAgentChatHistoryForSession(rootPath, sessionId, undefined)
-  writeAgentLocalSourcesForSession(rootPath, sessionId, [])
-  writeAgentDocumentContextsForSession(rootPath, sessionId, undefined)
-  writeAgentChatIndexEntry(rootPath, sessionId, undefined)
+  const parts = [
+    () => writeAgentDraftForSession(rootPath, sessionId, ''),
+    () => writeAgentChatHistoryForSession(rootPath, sessionId, undefined),
+    () => writeAgentLocalSourcesForSession(rootPath, sessionId, []),
+    () => writeAgentDocumentContextsForSession(rootPath, sessionId, undefined),
+    () => writeAgentChatIndexEntry(rootPath, sessionId, undefined),
+  ]
+  for (const forget of parts) {
+    try {
+      forget()
+    } catch (error) {
+      console.warn('[agent] could not forget part of a deleted chat', error)
+    }
+  }
 }
 
 /** Deletes a chat of the workspace `rootPath` in the runtime and forgets it here; false when the runtime refused. */

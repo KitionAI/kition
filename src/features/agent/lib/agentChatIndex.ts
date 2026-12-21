@@ -5,6 +5,7 @@
  * search: a chat's searchable text and the part of a title or a message that matches.
  */
 import type { AgentSession } from '@/api/agent'
+import type { AgentChatHistory } from './agentChatHistory'
 import type { AgentSessionView } from './agentSessionView'
 
 const storageKey = 'kition.agent.chat-index.v1'
@@ -122,15 +123,32 @@ export function agentChatTitle(session: Pick<AgentSession, 'title'>, entry: Agen
   return runtime === RUNTIME_UNTITLED ? '' : runtime
 }
 
-/** The first message the person sent in a chat, as the chat shows it. */
-export function agentChatFirstMessage(view: AgentSessionView | undefined): string {
-  return view?.turns.find((turn) => turn.source === 'user' && turn.userText.trim())?.userText ?? ''
+/**
+ * A logged message of the person's without what Kition put before it for an agent on this computer: the
+ * `<kition-context>` block the runtime logs with the message (`external_prompt` in `kition-agent`'s `session.rs`).
+ */
+function personsText(userText: string) {
+  return userText.replace(/^<kition-context>\n[\s\S]*?\n<\/kition-context>\n\n/, '')
 }
 
-/** What a chat's search reads: the person's messages and the agent's replies, oldest first. */
-export function agentChatText(view: AgentSessionView): string {
-  return view.turns
-    .flatMap((turn) => [turn.source === 'user' ? turn.userText : '', turn.reply || turn.partialReply || ''])
+/** The first message the person sent in a chat, as they wrote it. */
+export function agentChatFirstMessage(view: AgentSessionView | undefined): string {
+  for (const turn of view?.turns ?? []) {
+    const text = turn.source === 'user' ? personsText(turn.userText) : ''
+    if (text.trim()) return text
+  }
+  return ''
+}
+
+/**
+ * What a chat's search reads, as the chat shows it, oldest first: the conversation it was branched from, then the
+ * person's messages and the agent's replies.
+ */
+export function agentChatText(view: AgentSessionView | undefined, history?: AgentChatHistory): string {
+  return [
+    ...(history?.branch?.transcript ?? []).map((message) => message.text),
+    ...(view?.turns ?? []).flatMap((turn) => [turn.source === 'user' ? personsText(turn.userText) : '', turn.reply || turn.partialReply || '']),
+  ]
     .map((text) => text.trim())
     .filter(Boolean)
     .join('\n')

@@ -216,6 +216,7 @@ export function WorkspaceScreen({
     rootPath,
     sessions: agentSessions,
     views: agentSessionViews,
+    histories: workspaceAgent.agentChatHistories,
     pendingUserText: workspaceAgent.agentPendingUserText,
     deleteChat: workspaceAgent.deleteAgentChat,
     suspendChat: workspaceAgent.suspendAgentChat,

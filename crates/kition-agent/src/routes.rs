@@ -118,7 +118,8 @@ async fn skills(State(state): State<AgentState>, _user: CurrentUser) -> Response
     ok(json!({ "items": catalog::public_skills(&catalog::skills(state.agent.workspace().root())) }))
 }
 
-/// The most sessions `include` names.
+/// The most sessions one request's `include` names; a client with more
+/// sends several requests (`contracts/runtime/agent-sessions.schema.json`).
 const MAX_INCLUDED_SESSIONS: usize = 100;
 
 #[derive(Debug, Default, Deserialize)]

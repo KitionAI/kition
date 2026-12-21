@@ -186,12 +186,28 @@ describe('WorkspaceAgentHistory', () => {
   it('runs a focused row action on Enter or Space instead of opening the chat', () => {
     const model = chats()
     const props = render({ chats: model })
-    for (const label of ['Pin', 'Rename', 'Delete']) {
-      const action = rows()[1].querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
-      act(() => action.focus())
-      press(action, 'Enter')
-      press(action, ' ')
+    const action = (label: string) => {
+      const button = rows()[1].querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+      act(() => button.focus())
+      return button
     }
+    press(action('Pin'), 'Enter')
+    expect(model.togglePin).toHaveBeenCalledTimes(1)
+    press(action('Pin'), ' ')
+    expect(model.togglePin).toHaveBeenCalledTimes(2)
+    expect(model.togglePin).toHaveBeenLastCalledWith(1)
+    press(action('Delete'), 'Enter')
+    expect(model.remove).toHaveBeenCalledTimes(1)
+    expect(model.remove).toHaveBeenCalledWith(sessions[0])
+    press(action('Delete'), ' ')
+    expect(model.remove).toHaveBeenCalledTimes(2)
+    press(action('Rename'), ' ')
+    expect(document.querySelector('[data-testid="agent-history-rename"]')).not.toBeNull()
+    press(document.querySelector('[data-testid="agent-history-rename"]')!, 'Escape')
+    press(action('Rename'), 'Enter')
+    expect(document.querySelector('[data-testid="agent-history-rename"]')).not.toBeNull()
+    press(document.querySelector('[data-testid="agent-history-rename"]')!, 'Escape')
+    expect(model.rename).not.toHaveBeenCalled()
     expect(props.onSelectSession).not.toHaveBeenCalled()
     // Enter on the row itself still opens it.
     press(popover()!.querySelector('input')!, 'Enter')

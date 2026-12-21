@@ -22,7 +22,7 @@ type UseWorkspaceAgentPanelOptions = {
   followAgentOpenDocument: WorkspaceAgent['followAgentOpenDocument']
   agentSidebarWidth: number
   /** How many chats are hidden while their delete waits for Undo (`useAgentChatIndex`): no first chat replaces them. */
-  deletingChats: number
+  deletingChats?: number
 }
 
 function without(set: Set<number>, id: number) {
@@ -50,7 +50,7 @@ export function useWorkspaceAgentPanel({
   activeDocumentPath,
   followAgentOpenDocument,
   agentSidebarWidth,
-  deletingChats,
+  deletingChats = 0,
 }: UseWorkspaceAgentPanelOptions) {
   const [open, setOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -91,20 +91,21 @@ export function useWorkspaceAgentPanel({
     void refreshAgentSessions()
   }, [refreshAgentSessions, open])
 
-  // Opening the panel on a workspace with no chats starts one, once per open. A workspace emptied by a delete is not
-  // one that had none: Undo would bring the chat back beside a new one.
-  const autoCreatedChatRef = useRef(false)
+  // Opening the panel on a workspace with no chats starts one, once per open and workspace. A workspace emptied by a
+  // delete is not one that had none: Undo would bring the chat back beside a new one. The workspace the panel did
+  // this for: another one shown while the panel stays open gets its own first chat.
+  const autoCreatedChatRootRef = useRef<string | null>(null)
   useEffect(() => {
     if (!open) {
-      autoCreatedChatRef.current = false
+      autoCreatedChatRootRef.current = null
       return
     }
-    if (deletingChats > 0) autoCreatedChatRef.current = true
-    if (activeSession || agentSessions.length > 0 || autoCreatedChatRef.current) return
-    autoCreatedChatRef.current = true
+    if (deletingChats > 0) autoCreatedChatRootRef.current = rootPath
+    if (activeSession || agentSessions.length > 0 || autoCreatedChatRootRef.current === rootPath) return
+    autoCreatedChatRootRef.current = rootPath
     // The open document joins the chat by itself and follows the active tab; it is not attached.
     void startChat({ focusTab: true })
-  }, [open, activeSession, agentSessions.length, startChat, deletingChats])
+  }, [open, activeSession, agentSessions.length, startChat, deletingChats, rootPath])
 
   useEffect(() => {
     const root = document.documentElement

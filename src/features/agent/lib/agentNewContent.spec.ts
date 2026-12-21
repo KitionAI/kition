@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { agentContentMark, agentNewContentAnchor, agentUnseenTextStart } from './agentNewContent'
+import { splitMarkdownBlocks } from '@/lib/markdown/markdownRenderer'
+import { agentContentMark, agentNewContentAnchor, agentUnseenBlock } from './agentNewContent'
 import { emptyAgentSessionView, type AgentSessionView, type AgentTurnView } from './agentSessionView'
 
 function turn(number: number, reply = ''): AgentTurnView {
@@ -18,18 +19,28 @@ function view(turns: AgentTurnView[], live: { step: number; text: string } | nul
   }
 }
 
-describe('agentUnseenTextStart', () => {
-  it('starts at the first paragraph after what was seen, or before all of it when nothing was', () => {
-    expect(agentUnseenTextStart('One.\n\nTwo.', 0)).toBe(0)
-    expect(agentUnseenTextStart('One.\n\nTwo.', 4)).toBe(6)
-    expect(agentUnseenTextStart('One.\n\nTwo.', 6)).toBe(6)
-    expect(agentUnseenTextStart('One.\n\nTwo is long', 8)).toBeNull()
-    expect(agentUnseenTextStart('One.\n\n', 4)).toBeNull()
+describe('agentUnseenBlock', () => {
+  const at = (text: string, seen: number) => agentUnseenBlock(text, splitMarkdownBlocks(text), seen)
+
+  it('starts at the first block after what was seen, or at the first when nothing was', () => {
+    expect(at('One.\n\nTwo.', 0)).toBe(0)
+    expect(at('One.\n\nTwo.', 4)).toBe(1)
+    expect(at('One.\n\nTwo.', 6)).toBe(1)
+    expect(at('One.\n\nTwo is long', 8)).toBeNull()
+    expect(at('One.\n\n', 4)).toBeNull()
+    expect(at('', 0)).toBeNull()
   })
 
   it('does not cut a code block at a blank line inside it', () => {
     const text = 'Run this:\n\n```\nfirst\n\nsecond\n```\n\nThen check.'
-    expect(agentUnseenTextStart(text, 'Run this:\n\n```\nfi'.length)).toBe(text.indexOf('Then check.'))
+    const blocks = splitMarkdownBlocks(text)
+    expect(blocks[at(text, 'Run this:\n\n```\nfi'.length)!]).toBe('Then check.')
+  })
+
+  it('starts an indented code block with its indent, so it stays code', () => {
+    const text = 'Run this:\n\n    pnpm test\n\nThen check.'
+    const blocks = splitMarkdownBlocks(text)
+    expect(blocks[at(text, 'Run this:'.length)!]).toMatch(/^ {4}pnpm test/)
   })
 })
 

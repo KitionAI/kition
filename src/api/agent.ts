@@ -4,6 +4,7 @@ import { readAgentMessageStream, type AgentStreamNotification } from './agentStr
 import type { RuntimeWritingModel } from '@/types'
 import type { AgentSessionEventsPage } from './generated/agent-session-events'
 import type { AgentAgentsApprovalAnswer, AgentAgentsCheck, AgentAgentsPage, AgentAgentsAgentId as AgentId } from './generated/agent-agents'
+import type { AgentSessionsDeleted } from './generated/agent-sessions'
 import type {
   AgentCapabilities,
   AgentExecutionMode,
@@ -20,11 +21,31 @@ import { runtimeFetch } from '@/services/runtimeAuth'
 
 export type * from './agentTypes'
 
-/** The workspace's latest 100 chats, then those of `include` that are older (the chats pinned in the history). */
-export async function listAgentSessions(include: number[] = []) {
-  return request.get<{ items: AgentSession[] }>('/v1/agent/sessions', {
-    params: include.length ? { include: include.join(',') } : {},
-  })
+/** The most sessions one request's `include` names (agent-sessions.schema.json). */
+const INCLUDE_PER_REQUEST = 100
+
+/**
+ * The workspace's latest 100 chats, then those of `include` that are older (the chats pinned in the history), each
+ * once: more than 100 ids are asked for in several requests (agent-sessions.schema.json).
+ */
+export async function listAgentSessions(include: number[] = []): Promise<{ items: AgentSession[] }> {
+  const batches: number[][] = []
+  for (let from = 0; from < include.length; from += INCLUDE_PER_REQUEST) {
+    batches.push(include.slice(from, from + INCLUDE_PER_REQUEST))
+  }
+  const pages = await Promise.all((batches.length ? batches : [[]]).map((ids) => request.get<{ items: AgentSession[] }>(
+    '/v1/agent/sessions',
+    { params: ids.length ? { include: ids.join(',') } : {} },
+  )))
+  if (pages.length === 1) return pages[0]
+  const listed = new Set<number>()
+  return {
+    items: pages.flatMap((page) => page.items || []).filter((session) => {
+      if (listed.has(session.id)) return false
+      listed.add(session.id)
+      return true
+    }),
+  }
 }
 
 export async function createAgentSession(input: { title?: string; active_document_path?: string; agent?: AgentId } = {}) {
@@ -65,7 +86,7 @@ export async function listAgentSessionEvents(sessionId: number, after = -1) {
 }
 
 export async function deleteAgentSession(sessionId: number) {
-  return request.delete<{ deleted: boolean }>(`/v1/agent/sessions/${sessionId}`)
+  return request.delete<AgentSessionsDeleted>(`/v1/agent/sessions/${sessionId}`)
 }
 
 type McpServerConfig = {
