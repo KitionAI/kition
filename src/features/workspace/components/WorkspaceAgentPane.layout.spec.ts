@@ -13,6 +13,7 @@ import { agentSidebarMinWidth } from '@/features/workspace/lib/workspacePersiste
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8')
 const app = read('src/app/styles.css')
 const pane = read('src/features/workspace/components/WorkspaceAgentPane.css')
+const composer = read('src/features/agent/agentComposer.css')
 
 /** The declarations of the rule for `selector` inside the `@media (max-width: 1023px)` blocks of `css`. */
 function narrowRule(css: string, selector: string) {
@@ -56,5 +57,11 @@ describe('AI Chat in a narrow window', () => {
     expect(topbar).toContain('max-width: calc(100% - 2.5rem);')
     expect(topbar).toContain('margin-right: 0;')
     expect(narrowRule(pane, '.app-shell.is-narrow .document-right-pane-resizer')).toContain('display: none;')
+  })
+
+  it('names only the model in a narrow composer, with the rule beside the container it asks about', () => {
+    expect(composer).toMatch(/\.agent-ai-composer \{\s*container-type: inline-size;\s*\}\s*@container \(max-width: 26rem\) \{\s*\.agent-model-control__agent\.is-muted,/)
+    // The app's stylesheet asks no container about AI Chat's controls.
+    expect(app).not.toMatch(/agent-model-control/)
   })
 })

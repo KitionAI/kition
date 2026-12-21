@@ -103,14 +103,15 @@ export function InteractiveAgentMarkdown({
   }
 
   return (
-    // The document chips are buttons; the article only routes their clicks.
-    <article className={className} onClick={handleClick}>
+    // The document chips are buttons; this box only routes their clicks. A div, not an article: the message around
+    // it is the conversation's article, named by its author.
+    <div className={className} onClick={handleClick}>
       {blocks.map((source, index) => (
         <Fragment key={index}>
           {index === unseenAt ? unseen?.divider : null}
           <MarkdownBlock source={source} chips={Boolean(onOpenPath)} streaming={streaming} />
         </Fragment>
       ))}
-    </article>
+    </div>
   )
 }

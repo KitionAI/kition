@@ -191,6 +191,13 @@ textarea.agent-composer-queue__edit {
   container-type: inline-size;
 }
 
+@container (max-width: 26rem) {
+  .agent-model-control__agent.is-muted,
+  .agent-model-control__agent.is-muted + .agent-model-control__dot {
+    display: none;
+  }
+}
+
 .agent-model-control__model {
   @apply truncate;
   min-width: 2.5rem;

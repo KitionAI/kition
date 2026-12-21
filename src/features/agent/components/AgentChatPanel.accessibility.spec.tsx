@@ -109,6 +109,13 @@ describe('AgentChatPanel for assistive technology', () => {
     ])
   })
 
+  it('has no article inside a message: the reply\'s text is not a second landmark', async () => {
+    await show({ view: viewOf(answered) })
+    const log = container.querySelector('[data-testid="agent-chat-messages"]')!
+    expect(log.querySelectorAll('article, [role="article"]')).toHaveLength(2)
+    expect(log.querySelector('[role="article"] article, [role="article"] [role="article"], article article')).toBeNull()
+  })
+
   it('names Kition Agent on its replies', async () => {
     await show({ view: viewOf(answered) })
     expect(container.querySelector('.agent-message.is-assistant')?.getAttribute('aria-label')).toBe('Kition Agent')

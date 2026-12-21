@@ -2234,13 +2234,6 @@
     @apply mx-auto h-auto max-w-full;
   }
 
-  @container (max-width: 26rem) {
-    .agent-model-control__agent.is-muted,
-    .agent-model-control__agent.is-muted + .agent-model-control__dot {
-      display: none;
-    }
-  }
-
   .document-emoji-popover {
     @apply absolute left-0 top-7 z-30 w-[210px] rounded-md border bg-popover p-2 text-popover-foreground shadow-floating;
   }
