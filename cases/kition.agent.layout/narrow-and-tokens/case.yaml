@@ -5,7 +5,8 @@ intent: >-
   AI Chat's column asks for no more than the pane's least width (340px) at any window size, so the window never
   overflows at 1280px and below, and the pane fills its column without a width of its own. Below 1024px the pane slides
   over the editor from the right as a drawer, at most as wide as the window (the whole window at 340px), its tab bar
-  kept inside the topbar and its drag edge hidden. Every colour in the agent feature comes from a theme token (no hex,
+  kept inside the topbar and its drag edge hidden. The composer's + menu draws into the chat panel, outside the
+  composer's blurred backdrop, so it opens beside + in every engine. Every colour in the agent feature comes from a theme token (no hex,
   rgb, hsl or Tailwind palette colour), so dark mode is a token swap, and none of its files is over 800 lines.
 layer: gate
 dimension: function
@@ -16,7 +17,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceAgentPane.layout.spec.ts, src/features/agent/agentSources.spec.ts]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceAgentPane.layout.spec.ts, src/features/agent/agentSources.spec.ts, src/features/agent/components/AgentContextAddMenu.layer.spec.tsx]
 expected:
   - actual: out:exec
     compare: exit
