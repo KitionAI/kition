@@ -1,6 +1,8 @@
 /**
  * The history of chats keeps the keyboard while it is open: Tab and Shift+Tab go round its own
- * controls, and closing it gives the focus back to the History button.
+ * controls, closing it gives the focus back to the History button (also when a press opened it and
+ * left the focus elsewhere, as WebKit does), and a Pin or Delete that moves or removes the focused
+ * row leaves the focus on that chat's button or in the search field.
  */
 import { act, createElement, useState } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -93,4 +95,67 @@ describe('WorkspaceAgentHistory focus', () => {
     expect(popover()).toBeNull()
     expect(document.activeElement).toBe(button())
   })
+
+  it('gives the focus back to the History button a press opened it with, though the press left the focus elsewhere', () => {
+    act(() => root!.render(createElement(History)))
+    const composer = document.createElement('textarea')
+    container.appendChild(composer)
+    composer.focus()
+    // WebKit: a pressed button takes no focus, so the message box keeps it while the press opens the history.
+    act(() => {
+      button().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }))
+      button().click()
+    })
+    expect(popover()).not.toBeNull()
+    expect(document.activeElement).toBe(popover()!.querySelector('input'))
+    key('Escape')
+    expect(popover()).toBeNull()
+    expect(document.activeElement).toBe(button())
+  })
+
+  it('keeps the focus on a chat whose Pin moved its row, and in the search field when Delete took the row out', () => {
+    act(() => root!.render(createElement(LiveHistory)))
+    act(() => { button().focus(); button().click() })
+    const row = (id: number) => popover()!.querySelector<HTMLElement>(`[data-session-id="${id}"]`)
+
+    const pin = row(2)!.querySelector<HTMLButtonElement>('[data-testid="agent-history-pin"]')!
+    act(() => { pin.focus(); pin.click() })
+    // The row moved into Pinned and was drawn again; the focus is on its Pin (now Unpin).
+    const pinnedAgain = row(2)!.querySelector<HTMLButtonElement>('[data-testid="agent-history-pin"]')!
+    expect(pinnedAgain).not.toBe(pin)
+    expect(document.activeElement).toBe(pinnedAgain)
+    expect(pinnedAgain.getAttribute('aria-label')).toBe('Unpin')
+
+    const remove = row(2)!.querySelector<HTMLButtonElement>('[data-testid="agent-history-delete"]')!
+    act(() => { remove.focus(); remove.click() })
+    expect(row(2)).toBeNull()
+    expect(document.activeElement).toBe(popover()!.querySelector('input'))
+    expect(popover()!.contains(document.activeElement)).toBe(true)
+  })
 })
+
+/** A history whose Pin and Delete change what it shows, as useAgentChatIndex does. */
+function LiveHistory() {
+  const [open, setOpen] = useState(false)
+  const [shown, setShown] = useState(sessions)
+  const [pinned, setPinned] = useState<Set<number>>(() => new Set())
+  return createElement(WorkspaceAgentHistory, {
+    open,
+    onOpenChange: setOpen,
+    anchor: createElement('button', { type: 'button', 'data-testid': 'history-button', onClick: () => setOpen((was) => !was) }, 'History'),
+    sessions: shown,
+    activeSessionId: 1,
+    chats: {
+      ...chats,
+      isPinned: (id: number) => pinned.has(id),
+      togglePin: (id: number) => setPinned((current) => {
+        const next = new Set(current)
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next
+      }),
+      remove: (session: AgentSession) => setShown((current) => current.filter((each) => each.id !== session.id)),
+    },
+    onSelectSession: vi.fn(),
+  })
+}
