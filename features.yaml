@@ -1003,10 +1003,12 @@ features:
     paths:
       - src/services/desktopState.ts
       - src/services/desktopState.spec.ts
+      - src/services/desktopState.sync.spec.ts
       - src/features/proactive/**
       - src-tauri/src/desktop_state.rs
     cases:
       - kition.proactive.gate/state-and-gate
+      - kition.proactive.gate/atomic-across-windows
     since: "2026-12-18"
   - id: kition.agent.turn-summary
     title: AI Chat shows each turn as one summary line that opens to every step, with one streaming signal

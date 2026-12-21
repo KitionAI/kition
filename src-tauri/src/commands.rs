@@ -174,23 +174,27 @@ pub async fn bootstrap_status(state: State<'_, Desktop>) -> CommandResult {
     state.bootstrap.status().map_err(io_error)
 }
 
-/// `{ state }`: the install-level usage state, `null` before the first write.
+/// `{ state, revision }`: the install-level usage state, `null` before the
+/// first write, and the revision a change names.
 #[tauri::command]
 pub async fn read_desktop_state(state: State<'_, Desktop>) -> CommandResult {
     let data_dir = state.shared_data_dir.clone();
     blocking(move || desktop_state::read(&data_dir)).await
 }
 
-/// Replaces the install-level usage state with the request's `state` object.
+/// Stores the request's `state` object when the stored usage state is still at
+/// `expected_revision`; answers `{ written, state, revision }` (on a lost
+/// swap, what is stored now).
 #[tauri::command]
-pub async fn write_desktop_state(
+pub async fn update_desktop_state(
     state: State<'_, Desktop>,
     request: Option<Value>,
-) -> CommandResult<()> {
+) -> CommandResult {
     let data_dir = state.shared_data_dir.clone();
     let request = req(request);
+    let expected_revision = request.value("expected_revision").and_then(Value::as_u64);
     let next = request.value("state").cloned();
-    blocking(move || desktop_state::write(&data_dir, next.as_ref())).await
+    blocking(move || desktop_state::update(&data_dir, expected_revision, next.as_ref())).await
 }
 
 #[tauri::command]

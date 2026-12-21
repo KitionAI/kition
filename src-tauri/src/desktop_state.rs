@@ -2,83 +2,321 @@
 //! data folder): how long and how much Kition has been used on this computer,
 //! and what the proactive surfaces have shown. Plain JSON, local only; the
 //! renderer owns its fields and this file only keeps one JSON object.
+//!
+//! Every workspace window is its own process, and all of them share this
+//! file. A change is therefore a compare-and-swap: the object holds its
+//! `revision`, and [`update`] stores the renderer's next state only while the
+//! stored revision is still the one the renderer changed. Under an in-process
+//! mutex and an exclusive lock on `kition.desktop.state.v1.lock` (the
+//! operating system's file lock, which it releases when the holder dies), it
+//! reads the file again, compares and writes atomically (a temporary file,
+//! then a rename). A renderer that loses gets the stored state back, applies
+//! its change to it and tries again.
 
-use std::fs;
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::workspace::safety::write_atomically;
 
 const STATE_FILE: &str = "kition.desktop.state.v1.json";
+const LOCK_FILE: &str = "kition.desktop.state.v1.lock";
+/// The stored object's member that holds its revision. The renderer neither
+/// reads nor writes it: it gets the revision beside the state.
+const REVISION: &str = "revision";
+/// How long a change waits for another process's change to end.
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+
+/// One change at a time in this process; the file lock orders the processes.
+static CHANGES: Mutex<()> = Mutex::new(());
 
 fn state_file(data_dir: &Path) -> PathBuf {
     data_dir.join(STATE_FILE)
 }
 
-/// `{ state }`: the stored object, or `null` when there is no file yet or it
-/// does not hold a JSON object (the renderer then starts from a fresh state).
-pub fn read(data_dir: &Path) -> io::Result<Value> {
+/// The stored state without its revision (`Null` when there is no file or it
+/// does not hold a JSON object), and the revision (0 when it has none).
+fn load(data_dir: &Path) -> io::Result<(Value, u64)> {
     let raw = match fs::read_to_string(state_file(data_dir)) {
         Ok(raw) => raw,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(json!({ "state": null }));
-        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Value::Null, 0)),
         Err(error) => return Err(error),
     };
-    let state = serde_json::from_str::<Value>(&raw)
-        .ok()
-        .filter(Value::is_object)
-        .unwrap_or(Value::Null);
-    Ok(json!({ "state": state }))
+    let Ok(Value::Object(mut state)) = serde_json::from_str::<Value>(&raw) else {
+        return Ok((Value::Null, 0));
+    };
+    let revision = state
+        .remove(REVISION)
+        .and_then(|revision| revision.as_u64())
+        .unwrap_or(0);
+    Ok((Value::Object(state), revision))
 }
 
-/// Replaces the stored object with the request's `state`, which must be an object.
-pub fn write(data_dir: &Path, state: Option<&Value>) -> io::Result<()> {
-    let Some(state) = state.filter(|value| value.is_object()) else {
+/// `{ state, revision }`: the stored object, or `null` when there is no file
+/// yet or it does not hold a JSON object (the renderer then starts from a
+/// fresh state), and the revision an [`update`] must name.
+pub fn read(data_dir: &Path) -> io::Result<Value> {
+    let (state, revision) = load(data_dir)?;
+    Ok(json!({ "state": state, "revision": revision }))
+}
+
+/// Takes the exclusive lock on the lock file, waiting up to `wait` for the
+/// process that holds it. The lock ends when the file is closed.
+fn lock(data_dir: &Path, wait: Duration) -> io::Result<File> {
+    fs::create_dir_all(data_dir)?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(data_dir.join(LOCK_FILE))?;
+    let deadline = Instant::now() + wait;
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(TryLockError::WouldBlock) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::WouldBlock,
+                    "the desktop state stays locked by another Kition window",
+                ));
+            }
+            Err(TryLockError::Error(error)) => return Err(error),
+        }
+    }
+}
+
+/// The compare-and-swap under the file lock only (the in-process mutex is
+/// [`update`]'s).
+fn swap(data_dir: &Path, expected_revision: u64, next: &Map<String, Value>) -> io::Result<Value> {
+    let _lock = lock(data_dir, LOCK_WAIT)?;
+    let (current, revision) = load(data_dir)?;
+    if revision != expected_revision {
+        return Ok(json!({ "written": false, "state": current, "revision": revision }));
+    }
+    let revision = revision.saturating_add(1);
+    let mut stored = next.clone();
+    stored.remove(REVISION);
+    let state = Value::Object(stored.clone());
+    stored.insert(REVISION.to_owned(), json!(revision));
+    let payload = serde_json::to_string_pretty(&stored).map_err(io::Error::other)?;
+    write_atomically(&state_file(data_dir), format!("{payload}\n").as_bytes())?;
+    Ok(json!({ "written": true, "state": state, "revision": revision }))
+}
+
+/// Stores `next` (which must be an object) when the stored revision is still
+/// `expected_revision`: `{ written: true, state, revision }` with the new
+/// revision. Otherwise nothing is written, and the answer is `{ written:
+/// false, state, revision }` with what is stored now.
+pub fn update(
+    data_dir: &Path,
+    expected_revision: Option<u64>,
+    next: Option<&Value>,
+) -> io::Result<Value> {
+    let Some(expected_revision) = expected_revision else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a desktop state change names the revision it changed",
+        ));
+    };
+    let Some(Value::Object(next)) = next else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "the desktop state must be a JSON object",
         ));
     };
-    let payload = serde_json::to_string_pretty(state).map_err(io::Error::other)?;
-    write_atomically(&state_file(data_dir), format!("{payload}\n").as_bytes())
+    let _change = CHANGES.lock().unwrap_or_else(PoisonError::into_inner);
+    swap(data_dir, expected_revision, next)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn temp() -> tempfile::TempDir {
+        tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    fn read_ok(dir: &Path) -> Value {
+        read(dir).unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    fn update_ok(dir: &Path, expected: u64, next: &Value) -> Value {
+        update(dir, Some(expected), Some(next)).unwrap_or_else(|err| panic!("{err}"))
+    }
+
     #[test]
     fn reads_null_without_a_file_and_back_what_was_written() {
-        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-        let missing = read(dir.path()).unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(missing, json!({ "state": null }));
+        let dir = temp();
+        assert_eq!(read_ok(dir.path()), json!({ "state": null, "revision": 0 }));
 
         let state = json!({ "savedEdits": 3, "tips": { "seen": ["kit-commands"] } });
-        write(dir.path(), Some(&state)).unwrap_or_else(|err| panic!("{err}"));
-        let stored = read(dir.path()).unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(stored, json!({ "state": state }));
+        let answer = update_ok(dir.path(), 0, &state);
+        assert_eq!(
+            answer,
+            json!({ "written": true, "state": state, "revision": 1 })
+        );
+        assert_eq!(
+            read_ok(dir.path()),
+            json!({ "state": state, "revision": 1 })
+        );
         assert!(dir.path().join(STATE_FILE).is_file());
+        // The revision is kept in the stored object itself.
+        let raw = fs::read_to_string(dir.path().join(STATE_FILE)).unwrap_or_default();
+        let stored: Value = serde_json::from_str(&raw).unwrap_or_default();
+        assert_eq!(stored[REVISION], json!(1));
+    }
+
+    #[test]
+    fn writes_only_over_the_revision_it_changed() {
+        let dir = temp();
+        update_ok(dir.path(), 0, &json!({ "savedEdits": 1 }));
+        update_ok(dir.path(), 1, &json!({ "savedEdits": 2 }));
+
+        // A window that changed revision 1 lost to the one that wrote 2.
+        let lost = update_ok(dir.path(), 1, &json!({ "savedEdits": 7 }));
+        assert_eq!(
+            lost,
+            json!({ "written": false, "state": { "savedEdits": 2 }, "revision": 2 })
+        );
+        assert_eq!(
+            read_ok(dir.path()),
+            json!({ "state": { "savedEdits": 2 }, "revision": 2 })
+        );
+
+        // Again on what is stored now, it wins.
+        let won = update_ok(dir.path(), 2, &json!({ "savedEdits": 3 }));
+        assert_eq!(won["written"], json!(true));
+        assert_eq!(won["revision"], json!(3));
+    }
+
+    #[test]
+    fn a_revision_the_renderer_sends_in_the_state_does_not_count() {
+        let dir = temp();
+        let answer = update_ok(dir.path(), 0, &json!({ "savedEdits": 1, "revision": 40 }));
+        assert_eq!(
+            answer,
+            json!({ "written": true, "state": { "savedEdits": 1 }, "revision": 1 })
+        );
+    }
+
+    #[test]
+    fn a_file_without_a_revision_is_at_revision_zero() {
+        let dir = temp();
+        fs::write(dir.path().join(STATE_FILE), r#"{ "savedEdits": 4 }"#)
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(
+            read_ok(dir.path()),
+            json!({ "state": { "savedEdits": 4 }, "revision": 0 })
+        );
+        let stale = update_ok(dir.path(), 3, &json!({ "savedEdits": 9 }));
+        assert_eq!(stale["written"], json!(false));
+        let won = update_ok(dir.path(), 0, &json!({ "savedEdits": 5 }));
+        assert_eq!(won["revision"], json!(1));
     }
 
     #[test]
     fn reads_null_from_a_file_that_is_not_an_object() {
-        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let dir = temp();
         fs::write(dir.path().join(STATE_FILE), "[1, 2").unwrap_or_else(|err| panic!("{err}"));
-        let broken = read(dir.path()).unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(broken, json!({ "state": null }));
+        let broken = read_ok(dir.path());
+        assert_eq!(broken, json!({ "state": null, "revision": 0 }));
         fs::write(dir.path().join(STATE_FILE), "[1, 2]").unwrap_or_else(|err| panic!("{err}"));
-        let array = read(dir.path()).unwrap_or_else(|err| panic!("{err}"));
-        assert_eq!(array, json!({ "state": null }));
+        let array = read_ok(dir.path());
+        assert_eq!(array, json!({ "state": null, "revision": 0 }));
+    }
+
+    #[test]
+    fn writes_over_a_file_that_is_not_an_object_at_revision_zero() {
+        let dir = temp();
+        fs::write(dir.path().join(STATE_FILE), "[1, 2").unwrap_or_else(|err| panic!("{err}"));
+        let stale = update_ok(dir.path(), 1, &json!({ "savedEdits": 9 }));
+        assert_eq!(
+            stale,
+            json!({ "written": false, "state": null, "revision": 0 })
+        );
+        let answer = update_ok(dir.path(), 0, &json!({ "savedEdits": 1 }));
+        assert_eq!(answer["written"], json!(true));
+        assert_eq!(
+            read_ok(dir.path()),
+            json!({ "state": { "savedEdits": 1 }, "revision": 1 })
+        );
     }
 
     #[test]
     fn refuses_a_state_that_is_not_an_object() {
-        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
-        assert!(write(dir.path(), None).is_err());
-        assert!(write(dir.path(), Some(&json!([1]))).is_err());
+        let dir = temp();
+        assert!(update(dir.path(), Some(0), None).is_err());
+        assert!(update(dir.path(), Some(0), Some(&json!([1]))).is_err());
         assert!(!dir.path().join(STATE_FILE).exists());
+    }
+
+    #[test]
+    fn refuses_a_change_that_names_no_revision() {
+        let dir = temp();
+        assert!(update(dir.path(), None, Some(&json!({}))).is_err());
+        assert!(!dir.path().join(STATE_FILE).exists());
+    }
+
+    #[test]
+    fn a_held_file_lock_holds_a_change_back() {
+        let dir = temp();
+        let held = lock(dir.path(), LOCK_WAIT).unwrap_or_else(|err| panic!("{err}"));
+        let busy = lock(dir.path(), Duration::from_millis(30));
+        assert_eq!(
+            busy.map(|_| ()).map_err(|error| error.kind()),
+            Err(io::ErrorKind::WouldBlock)
+        );
+        drop(held);
+        assert!(lock(dir.path(), Duration::from_millis(30)).is_ok());
+    }
+
+    /// Two writers that each retry a lost swap, as two windows do, through
+    /// the file lock alone (not the in-process mutex): no change is lost.
+    #[test]
+    fn concurrent_writers_lose_no_change() {
+        const CHANGES_EACH: u64 = 40;
+        let dir = temp();
+        let writers: Vec<_> = (0..2)
+            .map(|writer| {
+                let path = dir.path().to_path_buf();
+                std::thread::spawn(move || {
+                    let key = format!("writer{writer}");
+                    for _ in 0..CHANGES_EACH {
+                        let mut current = read(&path).unwrap_or_else(|err| panic!("{err}"));
+                        loop {
+                            let mut next =
+                                current["state"].as_object().cloned().unwrap_or_default();
+                            let count = next.get("count").and_then(Value::as_u64).unwrap_or(0);
+                            let mine = next.get(&key).and_then(Value::as_u64).unwrap_or(0);
+                            next.insert("count".to_owned(), json!(count + 1));
+                            next.insert(key.clone(), json!(mine + 1));
+                            let expected = current["revision"].as_u64().unwrap_or(0);
+                            let answer =
+                                swap(&path, expected, &next).unwrap_or_else(|err| panic!("{err}"));
+                            if answer["written"] == json!(true) {
+                                break;
+                            }
+                            current = answer;
+                        }
+                    }
+                })
+            })
+            .collect();
+        for writer in writers {
+            writer
+                .join()
+                .unwrap_or_else(|_| panic!("a writer panicked"));
+        }
+        let stored = read_ok(dir.path());
+        assert_eq!(stored["revision"], json!(2 * CHANGES_EACH));
+        assert_eq!(stored["state"]["count"], json!(2 * CHANGES_EACH));
+        assert_eq!(stored["state"]["writer0"], json!(CHANGES_EACH));
+        assert_eq!(stored["state"]["writer1"], json!(CHANGES_EACH));
     }
 }

@@ -90,7 +90,7 @@ describe('createTauriBridge', () => {
       SignDigest: 'sign_digest',
       ReadKitPolicy: 'read_kit_policy',
       ScanImages: 'scan_images',
-      WriteDesktopState: 'write_desktop_state',
+      UpdateDesktopState: 'update_desktop_state',
     } as const
     const plainCommands = {
       DesktopInfo: 'desktop_info',

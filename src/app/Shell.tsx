@@ -42,7 +42,7 @@ import { firstRunFolders } from '@/features/onboarding/onboardingPacks'
 import { ExtensionDialogs, startInstalledExtensions } from '@/features/extensions/public'
 import { CommunityLinks } from '@/features/community/public'
 import { useProactiveBusy } from '@/features/proactive/public'
-import { recordDesktopActivity } from '@/services/desktopState'
+import { recordDesktopActivity, watchDesktopState } from '@/services/desktopState'
 
 const CommandPalette = lazy(() =>
   import('@/app/CommandPalette').then((module) => ({ default: module.CommandPalette })),
@@ -84,8 +84,10 @@ export function AppShell() {
   }, [])
 
   // A launch is activity: it sets the first launch and counts the day (kept on this computer only).
+  // The usage state is read again when this window comes back, as another window may have changed it.
   useEffect(() => {
     void recordDesktopActivity()
+    return watchDesktopState()
   }, [])
 
   useEffect(() => {

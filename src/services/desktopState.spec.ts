@@ -9,11 +9,15 @@ async function freshService(): Promise<Service> {
 }
 
 function fileBridge(initial: Record<string, unknown> | null) {
-  const file = { state: initial }
+  const file = { state: initial, revision: 0 }
+  const copy = () => (file.state === null ? null : structuredClone(file.state))
   const bridge = {
-    ReadDesktopState: vi.fn(async () => ({ state: file.state === null ? null : structuredClone(file.state) })),
-    WriteDesktopState: vi.fn(async ({ state }: { state: Record<string, unknown> }) => {
+    ReadDesktopState: vi.fn(async () => ({ state: copy(), revision: file.revision })),
+    UpdateDesktopState: vi.fn(async ({ expected_revision, state }: { expected_revision: number; state: Record<string, unknown> }) => {
+      if (expected_revision !== file.revision) return { written: false, state: copy(), revision: file.revision }
       file.state = structuredClone(state)
+      file.revision += 1
+      return { written: true, state: copy(), revision: file.revision }
     }),
   }
   return { file, bridge }
@@ -134,7 +138,7 @@ describe('the stored state in the desktop app', () => {
 
   it('keeps going after a failed write', async () => {
     const { file, bridge } = fileBridge(null)
-    bridge.WriteDesktopState.mockRejectedValueOnce(new Error('disk full'))
+    bridge.UpdateDesktopState.mockRejectedValueOnce(new Error('disk full'))
     window.kitionDesktop = bridge as never
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const service = await freshService()

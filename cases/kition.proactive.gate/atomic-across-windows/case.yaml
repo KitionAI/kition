@@ -1,0 +1,26 @@
+format: 1
+id: kition.proactive.gate/atomic-across-windows
+feature: kition.proactive.gate
+intent: >-
+  Every Kition window shares one usage state, and no window's change is lost to another's. A change
+  is a compare-and-swap on the state's revision, under a lock across processes: two windows that
+  change it at once both keep their change, a change is applied again to what the other window
+  stored, and a claim that declines writes nothing, so of two windows claiming the same tip or
+  prompt only one wins. A missing or broken file starts at revision 0. A window reads the state
+  again when it gets the focus, becomes visible, or another tab of the web preview stores it.
+layer: gate
+source:
+  kind: synthetic
+  from: KitionAI/kition#69
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopState.sync.spec.ts]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, desktop_state]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-20"

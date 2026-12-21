@@ -341,7 +341,7 @@ pub fn run() {
             commands::bootstrap_create_attestation,
             commands::bootstrap_status,
             commands::read_desktop_state,
-            commands::write_desktop_state,
+            commands::update_desktop_state,
             commands::submit_feedback,
             commands::save_pdf_file,
             menu::set_save_as_enabled,

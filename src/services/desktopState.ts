@@ -4,6 +4,13 @@
  * shown. The desktop shell keeps it as plain JSON in the app data folder
  * (`kition.desktop.state.v1.json`); the web preview keeps it in localStorage. It stays on this
  * computer: nothing here is sent anywhere, whatever the usage-statistics setting says.
+ *
+ * Every Kition window (each workspace window is its own process) shares the one state, so a change
+ * is a compare-and-swap on the state's revision: `updateDesktopState` and `claimDesktopState` read
+ * the stored state, apply a pure change to it and store the result only if no other window stored
+ * in between; otherwise they apply the change again to what that window stored. A window learns of
+ * another's changes when it reads again: on focus, when it becomes visible, through the `storage`
+ * event in the web preview (`watchDesktopState`), before each change, and on `refreshDesktopState`.
  */
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
 
@@ -48,8 +55,11 @@ export type DesktopUsageState = {
   whatsNewSeenVersion: string | null
 }
 
-/** What changed the state, for subscribers that react to a value moment. */
-export type DesktopStateCause = 'activity' | 'save' | 'agentTask' | 'update'
+/**
+ * What changed the state, for subscribers that react to a value moment. `refresh`: another window
+ * changed it, and this one read it again.
+ */
+export type DesktopStateCause = 'activity' | 'save' | 'agentTask' | 'update' | 'refresh'
 
 type Listener = (state: DesktopUsageState, cause: DesktopStateCause) => void
 
@@ -142,69 +152,188 @@ export function withActivity(state: DesktopUsageState, now: Date, timeZone?: str
   }
 }
 
-async function readStored(): Promise<unknown> {
-  const bridge = getDesktopBridge()
-  if (bridge?.ReadDesktopState) return (await bridge.ReadDesktopState())?.state ?? null
-  if (typeof window === 'undefined' || !window.localStorage) return null
+/** The stored state and its revision, which a change names (compare-and-swap). */
+type Stored = { state: DesktopUsageState; revision: number }
+
+/** How many times a change is tried, each time on what another window stored first, before it fails. */
+const MAX_ATTEMPTS = 8
+
+function stored(raw: unknown, revision: unknown): Stored {
+  return { state: normalizeDesktopState(raw), revision: count(revision) }
+}
+
+function readLocal(): Stored {
   try {
     const raw = window.localStorage.getItem(STATE_STORAGE_KEY)
-    return raw ? JSON.parse(raw) : null
+    const parsed: unknown = raw ? JSON.parse(raw) : null
+    return stored(parsed, record(parsed).revision)
   } catch {
-    return null
+    return stored(null, 0)
   }
 }
 
-async function writeStored(state: DesktopUsageState) {
+function hasLocalStorage() {
+  return typeof window !== 'undefined' && Boolean(window.localStorage)
+}
+
+async function readStored(): Promise<Stored> {
   const bridge = getDesktopBridge()
-  if (bridge?.WriteDesktopState) {
-    await bridge.WriteDesktopState({ state })
-    return
+  if (bridge?.ReadDesktopState) {
+    const answer = await bridge.ReadDesktopState()
+    return stored(answer?.state, answer?.revision)
   }
-  if (typeof window === 'undefined' || !window.localStorage) return
-  window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(state))
-}
-
-let cached: DesktopUsageState | null = null
-let queue: Promise<unknown> = Promise.resolve()
-const listeners = new Set<Listener>()
-
-/** The state as last read or written, or `null` before the first `loadDesktopState`. */
-export function desktopStateSnapshot(): DesktopUsageState | null {
-  return cached
-}
-
-/** The stored state, read once and then kept in memory. */
-export async function loadDesktopState(): Promise<DesktopUsageState> {
-  if (cached) return cached
-  const loaded = normalizeDesktopState(await readStored())
-  cached ??= loaded
-  return cached
+  return hasLocalStorage() ? readLocal() : stored(null, 0)
 }
 
 /**
- * Changes the state and stores it. Changes run one at a time, each on the stored state read again,
- * so another window's counts are kept.
+ * Stores `next` if the stored revision is still `expected`; otherwise answers what is stored now.
+ * The web preview runs the same swap on localStorage: one read and one write in a single task, so
+ * nothing of this page runs between them.
+ */
+async function swapStored(expected: number, next: DesktopUsageState): Promise<{ written: boolean; stored: Stored }> {
+  const bridge = getDesktopBridge()
+  if (bridge?.UpdateDesktopState) {
+    const answer = await bridge.UpdateDesktopState({ expected_revision: expected, state: next })
+    return { written: answer?.written === true, stored: stored(answer?.state, answer?.revision) }
+  }
+  if (!hasLocalStorage()) return { written: true, stored: { state: next, revision: expected + 1 } }
+  const current = readLocal()
+  if (current.revision !== expected) return { written: false, stored: current }
+  const revision = expected + 1
+  window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({ ...next, revision }))
+  return { written: true, stored: { state: next, revision } }
+}
+
+let cached: Stored | null = null
+let queue: Promise<unknown> = Promise.resolve()
+const listeners = new Set<Listener>()
+
+function notify(state: DesktopUsageState, cause: DesktopStateCause) {
+  listeners.forEach((listener) => listener(state, cause))
+}
+
+/** Keeps a state read again; subscribers hear of it (`refresh`) when another window changed it. */
+function learn(fresh: Stored) {
+  const known = cached
+  cached = fresh
+  if (known && known.revision !== fresh.revision) notify(fresh.state, 'refresh')
+}
+
+/** Runs reads again and changes one at a time in this window. */
+function serially<T>(work: () => Promise<T>): Promise<T> {
+  const run = queue.then(work)
+  queue = run.catch(() => undefined)
+  return run
+}
+
+/**
+ * Applies `change` to the stored state and stores its answer with a compare-and-swap, applying it
+ * again to what another window stored first; `null` from `change` stores nothing.
+ */
+async function swapIn(
+  change: (state: DesktopUsageState) => DesktopUsageState | null,
+  cause: DesktopStateCause,
+): Promise<DesktopUsageState | null> {
+  let current = await readStored()
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    const proposed = change(current.state)
+    if (proposed === null) {
+      learn(current)
+      return null
+    }
+    const answer = await swapStored(current.revision, normalizeDesktopState(proposed))
+    if (answer.written) {
+      cached = answer.stored
+      notify(answer.stored.state, cause)
+      return answer.stored.state
+    }
+    current = answer.stored
+  }
+  learn(current)
+  throw new Error(`the desktop state kept changing in another window (${MAX_ATTEMPTS} attempts)`)
+}
+
+/** The state as last read or written, or `null` before the first `loadDesktopState`. */
+export function desktopStateSnapshot(): DesktopUsageState | null {
+  return cached?.state ?? null
+}
+
+/** The stored state, read once and then kept in memory (read again by `refreshDesktopState`). */
+export async function loadDesktopState(): Promise<DesktopUsageState> {
+  if (cached) return cached.state
+  const loaded = await readStored()
+  cached ??= loaded
+  return cached.state
+}
+
+/**
+ * Reads the stored state again, so this window sees what another one stored; subscribers hear of a
+ * change with the cause `refresh`. Before a proactive surface decides from `desktopStateSnapshot`.
+ */
+export function refreshDesktopState(): Promise<DesktopUsageState> {
+  return serially(async () => {
+    learn(await readStored())
+    return (cached ?? stored(null, 0)).state
+  })
+}
+
+/**
+ * Changes the state and stores it. `change` must be pure: it may run more than once, each time on
+ * the stored state read again, until no other window stored in between (another window's counts
+ * are kept). Changes in this window run one at a time; it fails after repeated conflicts.
  */
 export function updateDesktopState(
   change: (state: DesktopUsageState) => DesktopUsageState,
   cause: DesktopStateCause = 'update',
 ): Promise<DesktopUsageState> {
-  const run = queue.then(async () => {
-    const current = normalizeDesktopState(await readStored())
-    const next = normalizeDesktopState(change(current))
-    await writeStored(next)
-    cached = next
-    listeners.forEach((listener) => listener(next, cause))
-    return next
-  })
-  queue = run.catch(() => undefined)
-  return run
+  // `change` never declines, so a change that ends without an error was stored.
+  return serially(async () => (await swapIn(change, cause)) as DesktopUsageState)
+}
+
+/**
+ * Changes the state only when `claim` answers a next state for the state stored now; `null`
+ * declines and stores nothing. Answers whether this window's change was stored. `claim` must be
+ * pure: it runs again on what another window stored first, so of two windows claiming the same
+ * thing (a tip, a prompt) only one gets `true`. For what shows once: the window that claimed it
+ * shows it.
+ */
+export function claimDesktopState(
+  claim: (state: DesktopUsageState) => DesktopUsageState | null,
+  cause: DesktopStateCause = 'update',
+): Promise<boolean> {
+  return serially(async () => (await swapIn(claim, cause)) !== null)
 }
 
 /** Calls `listener` after each stored change; answers the function that stops it. */
 export function subscribeDesktopState(listener: Listener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
+}
+
+/**
+ * Reads the state again whenever another window may have changed it: when this window gets the
+ * focus or becomes visible, and on the `storage` event of another tab (web preview). Answers the
+ * function that stops it.
+ */
+export function watchDesktopState(): () => void {
+  if (typeof window === 'undefined') return () => undefined
+  const refresh = () => {
+    refreshDesktopState().catch((error: unknown) => console.warn('[desktop-state] could not read the usage state', error))
+  }
+  const onVisibility = () => {
+    if (document.visibilityState === 'visible') refresh()
+  }
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === STATE_STORAGE_KEY || event.key === null) refresh()
+  }
+  window.addEventListener('focus', refresh)
+  document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('storage', onStorage)
+  return () => {
+    window.removeEventListener('focus', refresh)
+    document.removeEventListener('visibilitychange', onVisibility)
+    window.removeEventListener('storage', onStorage)
+  }
 }
 
 function quietly(change: Promise<DesktopUsageState>) {
