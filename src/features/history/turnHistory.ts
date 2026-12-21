@@ -4,14 +4,17 @@
  * of the person's, which Undo in the document takes back.
  */
 import { mountedKitDocument } from '@/features/kits/public'
-import { readDocumentHistory, readDocumentIndex, uint8ArrayToBase64 } from '@/services/desktop'
+import { readDocumentHistory, readDocumentIndex, uint8ArrayToBase64, type DocumentStoreOptions } from '@/services/desktop'
 import { historyDocumentFor } from './historyDocuments'
 import { previewOf, type HistoryEntry } from './historyModel'
 
-/** This device's checkpoints of the workspace file `path`, newest first; none when the store has none of it. */
-export async function documentCheckpoints(path: string): Promise<HistoryEntry[]> {
-  const storeId = (await readDocumentIndex()).entries[path]
-  return storeId ? readDocumentHistory(storeId) : []
+/**
+ * This device's checkpoints of the workspace file `path`, newest first; none when the store has none of it.
+ * `expectedRoot` fails the read when the workspace is another folder by then.
+ */
+export async function documentCheckpoints(path: string, options: DocumentStoreOptions = {}): Promise<HistoryEntry[]> {
+  const storeId = (await readDocumentIndex(options)).entries[path]
+  return storeId ? readDocumentHistory(storeId, options) : []
 }
 
 /** The version of the document open at `path` now (its KDM state's, as checkpoints name it); `null` when none. */

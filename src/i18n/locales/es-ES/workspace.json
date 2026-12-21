@@ -507,8 +507,8 @@
       "body": "Pulsa {{shortcut}} en cualquier editor para abrir la paleta de comandos de Kition: ejecuta comandos y ve directamente a los ajustes."
     },
     "aiHistory": {
-      "title": "Los cambios de la IA se pueden deshacer",
-      "body": "Cada cambio de la IA se puede deshacer y comparar en el Historial de versiones."
+      "title": "Este cambio de la IA se puede deshacer",
+      "body": "El Historial de versiones guarda las versiones de antes de este cambio de la IA: compáralas o vuelve a una de ellas."
     },
     "officeVersions": {
       "title": "Tu archivo conserva su formato",

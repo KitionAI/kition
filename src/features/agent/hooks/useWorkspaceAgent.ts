@@ -195,16 +195,19 @@ function turnEnd(notification: AgentStreamNotification) {
 
 /**
  * Tells the proactive surfaces that a turn of this session ended: `keptVersions` when it ended
- * cleanly and Version history keeps the versions before and after its changes (read from the
- * turn's own tool runs, so each session and turn answers for itself).
+ * cleanly and Version history can put back every change it made (read from the turn's own tool
+ * runs, so each session and turn answers for itself). The versions are read in the turn's
+ * workspace (`expectedRoot`), and the answer is dropped when the workspace switched meanwhile
+ * (`current`).
  */
-function noteTurnEnded(clean: boolean, turn: AgentTurnView | undefined) {
+function noteTurnEnded(clean: boolean, turn: AgentTurnView | undefined, workspace: { expectedRoot: string; current: () => boolean }) {
   if (!clean || !turn) {
     noteProactiveMoment({ type: 'agentTurnEnded', clean, keptVersions: false })
     return
   }
-  void agentTurnKeptVersions(turn).catch(() => false).then((keptVersions) => {
-    noteProactiveMoment({ type: 'agentTurnEnded', clean, keptVersions })
+  const options = workspace.expectedRoot ? { expectedRoot: workspace.expectedRoot } : {}
+  void agentTurnKeptVersions(turn, options).catch(() => false).then((keptVersions) => {
+    if (workspace.current()) noteProactiveMoment({ type: 'agentTurnEnded', clean, keptVersions })
   })
 }
 
@@ -228,6 +231,8 @@ export function useWorkspaceAgent({
 }: UseWorkspaceAgentOptions) {
   const [agentSessions, setAgentSessions] = useState<AgentSession[]>([])
   const agentSessionsRevisionRef = useRef(0)
+  /** Counts the workspace switches: an answer read for the workspace before one is dropped. */
+  const workspaceGenerationRef = useRef(0)
   // Each session's view, reduced from its session events and live stream.
   // The ref is the source of truth so notifications reduce in arrival order
   // outside React's updaters; state mirrors it for rendering.
@@ -1001,7 +1006,10 @@ export function useWorkspaceAgent({
       step.effects.forEach(runEffect)
       const desktopNotification = step.view.cursor > before.cursor ? notificationOf(notification) : null
       if (step.view.cursor > before.cursor && cleanTurnEnd(notification)) void recordAgentTaskDone()
-      if (step.view.cursor > before.cursor && turnEnd(notification)) noteTurnEnded(cleanTurnEnd(notification), step.view.turns.at(-1))
+      if (step.view.cursor > before.cursor && turnEnd(notification)) {
+        const generation = workspaceGenerationRef.current
+        noteTurnEnded(cleanTurnEnd(notification), step.view.turns.at(-1), { expectedRoot: lastLoadedRootPathRef.current ?? '', current: () => workspaceGenerationRef.current === generation })
+      }
       if (desktopNotification) void notifyFromAgentEvent(desktopNotification)
     }
 

@@ -12,10 +12,8 @@ import { emptyDesktopState, type DesktopUsageState } from '@/services/desktopSta
 vi.mock('@/services/desktopNotifications', () => ({
   refreshNotificationPolicy: async () => ({ systemNotifications: true, sound: true, showTips: true }),
 }))
-vi.mock('@/features/history/public', () => ({ canShowDocumentHistory: () => false }))
 vi.mock('@/services/desktop', () => ({
   openExternalURL: vi.fn(async () => true),
-  documentStoreStatus: async () => ({ writable: false }),
 }))
 vi.mock('@/services/desktopClient/runtime', () => ({ registerDesktopMenuHandler: () => () => undefined }))
 
@@ -94,10 +92,10 @@ async function editorOpened() {
   await flush()
 }
 
-/** A note saved: a value moment for the star prompt, no tip moment. */
+/** A note saved with a checkpoint: a value moment for the star prompt, no tip moment (not an office file). */
 async function save() {
   await act(async () => { await modules.state.recordSavedEdit() })
-  act(() => modules.proactive.noteProactiveMoment({ type: 'documentSaved', path: 'Plan.md' }))
+  act(() => modules.proactive.noteProactiveMoment({ type: 'documentCheckpointSaved', path: 'Plan.md' }))
   await flush()
 }
 

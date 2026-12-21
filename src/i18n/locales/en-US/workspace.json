@@ -507,8 +507,8 @@
       "body": "Press {{shortcut}} in any editor to open Kition's command palette: run commands and jump to settings."
     },
     "aiHistory": {
-      "title": "AI changes can be undone",
-      "body": "Every AI change can be undone and compared in Version history."
+      "title": "This AI change can be undone",
+      "body": "Version history keeps the versions from before this AI change: compare them, or go back to one."
     },
     "officeVersions": {
       "title": "Your file keeps its format",

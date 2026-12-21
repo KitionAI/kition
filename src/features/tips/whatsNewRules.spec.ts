@@ -6,6 +6,8 @@ import { emptyDesktopState, type DesktopUsageState } from '@/services/desktopSta
 import { compareVersions, createQuietMomentCounter, loadWhatsNew, WHATS_NEW_QUIET_MOMENT, whatsNewDue, whatsNewHighlights, whatsNewUnseen, withWhatsNewSeen } from './whatsNewRules'
 
 const SESSION_START = Date.parse('2026-12-20T09:00:00.000Z')
+/** An update confirmed from a version before every version these tests run. */
+const UPDATED = { from: '0.1.0' }
 /** The versions `.github/workflows/prepare-release.yml` releases. */
 const RELEASE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$/
 const WHATS_NEW_DIR = resolve(__dirname, '../../../public/whats-new')
@@ -16,22 +18,36 @@ function returning(overrides: Partial<DesktopUsageState> = {}): DesktopUsageStat
 
 describe('when "what\'s new" is due', () => {
   it('shows in the first session after an update', () => {
-    expect(whatsNewDue(returning(), '0.2.7', true, SESSION_START)).toBe(true)
-    expect(whatsNewDue(returning(), '0.2.7', false, SESSION_START)).toBe(false)
+    expect(whatsNewDue(returning(), '0.2.7', UPDATED, SESSION_START)).toBe(true)
+    // The update that brought the version field: the version before it is not known.
+    expect(whatsNewDue(returning(), '0.2.7', { from: null }, SESSION_START)).toBe(true)
+    // No positive evidence of an update (none, or the state could not be read or stored).
+    expect(whatsNewDue(returning(), '0.2.7', null, SESSION_START)).toBe(false)
+  })
+
+  it('shows only after an update to a later version: going back from a release without a card to an older one with one shows nothing', () => {
+    // 0.2.8 ran (no card, so 0.2.6 is still the one seen); back to 0.2.7.
+    const seenOlder = returning({ whatsNewSeenVersion: '0.2.6' })
+    expect(whatsNewDue(seenOlder, '0.2.7', { from: '0.2.8' }, SESSION_START)).toBe(false)
+    expect(whatsNewDue(seenOlder, '0.2.7', { from: '0.2.7-rc.1' }, SESSION_START)).toBe(true)
+    expect(whatsNewDue(returning(), '0.2.7', { from: '0.2.7+build.2' }, SESSION_START)).toBe(false)
+    // A development build compares by name alone.
+    expect(whatsNewDue(returning(), 'dev', { from: '0.2.7' }, SESSION_START)).toBe(true)
+    expect(whatsNewDue(returning(), 'dev', { from: 'dev' }, SESSION_START)).toBe(false)
   })
 
   it('shows once per version', () => {
     const seen = withWhatsNewSeen(returning(), '0.2.7')
     expect(seen.whatsNewSeenVersion).toBe('0.2.7')
-    expect(whatsNewDue(seen, '0.2.7', true, SESSION_START)).toBe(false)
-    expect(whatsNewDue(seen, '0.2.8', true, SESSION_START)).toBe(true)
+    expect(whatsNewDue(seen, '0.2.7', UPDATED, SESSION_START)).toBe(false)
+    expect(whatsNewDue(seen, '0.2.8', UPDATED, SESSION_START)).toBe(true)
   })
 
   it('shows only for a version later than the one seen last', () => {
     const seen = withWhatsNewSeen(returning(), '0.2.8')
-    expect(whatsNewDue(seen, '0.2.7', true, SESSION_START)).toBe(false)
-    expect(whatsNewDue(seen, '0.2.8-rc.1', true, SESSION_START)).toBe(false)
-    expect(whatsNewDue(seen, '0.2.10', true, SESSION_START)).toBe(true)
+    expect(whatsNewDue(seen, '0.2.7', UPDATED, SESSION_START)).toBe(false)
+    expect(whatsNewDue(seen, '0.2.8-rc.1', UPDATED, SESSION_START)).toBe(false)
+    expect(whatsNewDue(seen, '0.2.10', UPDATED, SESSION_START)).toBe(true)
     expect(whatsNewUnseen('0.3.0', null)).toBe(true)
     // A seen value that is no version counts as none; a development build shows when it is another.
     expect(whatsNewUnseen('0.3.0', 'unknown')).toBe(true)
@@ -50,8 +66,8 @@ describe('when "what\'s new" is due', () => {
   })
 
   it('never shows in the person\'s first session', () => {
-    expect(whatsNewDue(returning({ firstLaunchAt: null }), '0.2.7', true, SESSION_START)).toBe(false)
-    expect(whatsNewDue(returning({ firstLaunchAt: new Date(SESSION_START + 1).toISOString() }), '0.2.7', true, SESSION_START)).toBe(false)
+    expect(whatsNewDue(returning({ firstLaunchAt: null }), '0.2.7', UPDATED, SESSION_START)).toBe(false)
+    expect(whatsNewDue(returning({ firstLaunchAt: new Date(SESSION_START + 1).toISOString() }), '0.2.7', UPDATED, SESSION_START)).toBe(false)
   })
 
   it('asks at the session\'s second quiet moment', () => {

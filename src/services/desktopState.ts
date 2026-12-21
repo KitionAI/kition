@@ -71,8 +71,11 @@ export type DesktopUsageState = {
      * about one of them is skipped. Absent until the first is used.
      */
     featuresUsed?: string[]
-    /** The app session (`appSession`) in which the last tip showed: one tip a session. */
-    shownInSession?: string
+    /**
+     * The app sessions (`appSession`) in which a tip showed, the latest last (at most
+     * `TIP_SESSIONS_KEPT`): one tip a session, also in a window of an older run still open.
+     */
+    shownInSessions?: string[]
   }
   /** The app version whose "what's new" the person has seen. */
   whatsNewSeenVersion: string | null
@@ -86,7 +89,15 @@ export type DesktopUsageState = {
    * other windows and reloads are the first session after the update too. Absent otherwise.
    */
   updatedInSession?: string
+  /**
+   * The app version that ran last before `updatedInSession`'s update: an update to a later version
+   * is an upgrade. Absent when the state stored none (written by a version before `lastRunVersion`).
+   */
+  updatedFromVersion?: string
 }
+
+/** How many of the latest sessions in which a tip showed are kept (`tips.shownInSessions`). */
+export const TIP_SESSIONS_KEPT = 16
 
 /**
  * What changed the state, for subscribers that react to a value moment. `refresh`: another window
@@ -152,7 +163,8 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
   const lastRunVersion = text(stored.lastRunVersion)
   const updatedInSession = text(stored.updatedInSession)
   const featuresUsed = names(tips.featuresUsed)
-  const shownInSession = text(tips.shownInSession)
+  const shownInSessions = names(tips.shownInSessions).slice(-TIP_SESSIONS_KEPT)
+  const updatedFromVersion = text(stored.updatedFromVersion)
   return {
     firstLaunchAt: text(stored.firstLaunchAt),
     activeDays: count(stored.activeDays),
@@ -173,10 +185,11 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
       deferredUntil: text(starPrompt.deferredUntil),
       askedCount: count(starPrompt.askedCount),
     },
-    tips: { seen: names(tips.seen), ...(featuresUsed.length ? { featuresUsed } : {}), ...(shownInSession ? { shownInSession } : {}) },
+    tips: { seen: names(tips.seen), ...(featuresUsed.length ? { featuresUsed } : {}), ...(shownInSessions.length ? { shownInSessions } : {}) },
     whatsNewSeenVersion: text(stored.whatsNewSeenVersion),
     ...(lastRunVersion ? { lastRunVersion } : {}),
     ...(updatedInSession ? { updatedInSession } : {}),
+    ...(updatedFromVersion ? { updatedFromVersion } : {}),
   }
 }
 
@@ -641,34 +654,73 @@ function usedBefore(state: DesktopUsageState, sessionStart: number): boolean {
   return !inFirstSession(state, sessionStart) || state.savedEdits > 0 || state.agentTasksDone > 0
 }
 
-let launch: { version: string; afterUpdate: Promise<boolean> } | null = null
+/** What this page's launch read and stored (`launchRecord`). */
+type LaunchRecord = {
+  /** This session is the first after an update. */
+  afterUpdate: boolean
+  /** The version that ran before the update; `null` when none is known or it was no update. */
+  from: string | null
+}
+
+let launch: { version: string; record: Promise<LaunchRecord> } | null = null
 
 /**
- * Whether this session (this run of the app, `appSession`) is the first after an update: another
- * version ran last on this computer. The first call of a page stores `version` as the one that ran
- * last, and, when another version ran last, the session as the update's (`updatedInSession`). That
- * session stays stored for the version, so every window and reload of the updated run answers the
- * same, even one still open after a later run of the same version began. A first launch is not an
- * update. A state used before this run that stores no version is: it was written by a version
- * before this field, so this run is the first of the version that brought it. When the app session
- * or the state cannot be read or written, it answers `true`, so nothing proactive counts on it.
+ * The first call of a page stores `version` as the one that ran last and, when another version ran
+ * last, the session as the update's (`updatedInSession`) with the version it updated from
+ * (`updatedFromVersion`). Both stay stored for the version, so every window and reload of the
+ * updated run reads the same, even one still open after a later run of the same version began. A
+ * first launch is not an update. A state used before this run that stores no version is: it was
+ * written by a version before this field, so this run is the first of the version that brought it.
+ * It rejects when the app session or the state cannot be read or written.
  */
-export function firstSessionAfterUpdate(version: string): Promise<boolean> {
-  if (launch?.version === version) return launch.afterUpdate
-  const afterUpdate = appSession().then(async ({ id, startedAt }) => {
-    let answer = false
+function launchRecord(version: string): Promise<LaunchRecord> {
+  if (launch?.version === version) return launch.record
+  const record = appSession().then(async ({ id, startedAt }) => {
+    let answer: LaunchRecord = { afterUpdate: false, from: null }
     await updateDesktopState((state) => {
       const previous = state.lastRunVersion
       const updated = previous === undefined ? usedBefore(state, startedAt) : previous !== version
-      answer = updated || state.updatedInSession === id
+      const ours = updated || state.updatedInSession === id
+      const from = updated ? previous : ours ? state.updatedFromVersion : undefined
+      answer = { afterUpdate: ours, from: from ?? null }
       // The update's session is kept until the next update; stored normalized, an absent one is dropped.
-      return { ...state, lastRunVersion: version, updatedInSession: updated ? id : state.updatedInSession }
+      return {
+        ...state,
+        lastRunVersion: version,
+        updatedInSession: updated ? id : state.updatedInSession,
+        updatedFromVersion: updated ? previous : state.updatedFromVersion,
+      }
     })
     return answer
-  }).catch((error: unknown) => {
-    console.warn('[desktop-state] could not read the app session or store the app version', error)
-    return true
   })
-  launch = { version, afterUpdate }
-  return afterUpdate
+  launch = { version, record }
+  return record
+}
+
+/**
+ * Whether this session (this run of the app, `appSession`) is the first after an update: another
+ * version ran last on this computer (`launchRecord`). When the app session or the state cannot be
+ * read or written, it answers `true`, so nothing proactive counts on it.
+ */
+export function firstSessionAfterUpdate(version: string): Promise<boolean> {
+  return launchRecord(version).then(
+    ({ afterUpdate }) => afterUpdate,
+    (error: unknown) => {
+      console.warn('[desktop-state] could not read the app session or store the app version', error)
+      return true
+    },
+  )
+}
+
+/**
+ * The update this session is the first after, when there is positive evidence of one: `from` is the
+ * version that ran before it (`null` when the state stored none). `null` when this session is no
+ * such session, or when the app session or the state cannot be read or written: something that
+ * shows only after an update shows nothing on a failure.
+ */
+export function confirmedUpdate(version: string): Promise<{ from: string | null } | null> {
+  return launchRecord(version).then(
+    ({ afterUpdate, from }) => (afterUpdate ? { from } : null),
+    () => null,
+  )
 }

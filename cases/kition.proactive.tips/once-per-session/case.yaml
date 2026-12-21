@@ -3,18 +3,23 @@ id: kition.proactive.tips/once-per-session
 feature: kition.proactive.tips
 intent: >-
   A tip follows its moment as a card at the window's bottom right, through the proactive gate at a
-  quiet moment: any editor opened; the clean end of an agent turn whose changes Version history
-  keeps (the versions before and after it, read from that turn's own tool runs, so no session or
-  turn counts another's edit, and a patch's dry run is no edit); an office file saved, told by its
-  extension, when that document keeps versions. A moment that comes while another is checked waits
-  its turn, and a tip is withdrawn when its moment passes before a quiet moment comes. The usage
-  state and Show tips are read again before each decision, and the tip is stored as shown before it
-  shows and shows only if that store won, so of two windows one shows it; a tip stored while the
-  moment turned busy shows at the next quiet moment. Each tip shows once, at most four ever and one
-  per session (one run of the app: every window and reload of it), none in the person's first
-  session, none about a feature already used (the command palette, Version history), and one shown
-  closes when that feature is used; Settings › Notifications › Show tips off, in any window, shows
-  none and closes one shown. What it decides on stays on this computer.
+  quiet moment: any editor opened; the clean end of an agent turn after which Version history can
+  put back every change it made (each document it changed was saved live by its own writes, never
+  a read, a draft or a file it made, and keeps the version before the turn and the one it left,
+  with nothing since; read from that turn's own tool runs in its own workspace, so no session, turn
+  or workspace counts another's edit, and a patch's dry run is no edit); a person's save of an
+  office file that its version history recorded as a checkpoint of that document. A moment keeps
+  its 30 s from when it came; one that comes while another is checked or asked for waits its turn,
+  one entry a moment, and a tip is withdrawn when its moment passes before a quiet moment comes.
+  The usage state and Show tips are read again before each decision and right before the card
+  shows, and the tip is stored as shown before it shows and shows only if that store won, so of two
+  windows one shows it; a tip stored while the moment turned busy shows at the next quiet moment,
+  and one stored that never shows is given back. Each tip shows once, at most four ever and one per
+  session (one run of the app: every window and reload of it, and a window of an older run still
+  open), none in the person's first session, none about a feature already used (the command
+  palette, Version history), and one shown closes when that feature is used; Settings ›
+  Notifications › Show tips off, in any window, shows none and closes one shown. A tip and the star
+  prompt show one at a time. What it decides on stays on this computer.
 layer: gate
 source:
   kind: synthetic
@@ -23,7 +28,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/tips/tipRules.spec.ts, src/features/tips/Tips.spec.tsx, src/services/desktopState.spec.ts, src/features/agent/lib/agentEventEffects.spec.ts, src/features/agent/hooks/useWorkspaceAgent.spec.ts, src/features/kits/kition/KitFrame.spec.tsx]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/tips/tipRules.spec.ts, src/features/tips/Tips.spec.tsx, src/features/tips/TipsAndStarPrompt.spec.tsx, src/services/desktopState.spec.ts, src/features/agent/lib/agentTurnVersions.spec.ts, src/features/agent/lib/agentEventEffects.spec.ts, src/features/agent/hooks/useWorkspaceAgent.spec.ts, src/features/kits/kition/KitFrame.spec.tsx]
 expected:
   - actual: out:exec
     compare: exit

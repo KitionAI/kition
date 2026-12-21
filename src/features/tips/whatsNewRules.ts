@@ -1,6 +1,6 @@
 /**
  * When Kition shows "what's new", decided on this computer alone: in the first session (one run of
- * the app, `appSession`) after an update, never in the person's first session, once per version
+ * the app, `appSession`) after an update to a later version, never in the person's first session, once per version
  * and only for a version later than the one seen last, at the window's second quiet moment. The
  * highlights are bundled with the app: each release that wants a card adds
  * `public/whats-new/<version>.json` (its version, and exactly three short highlights in each of the
@@ -65,17 +65,30 @@ export function whatsNewUnseen(version: string, seen: string | null): boolean {
 }
 
 /**
- * Whether "what's new" of `version` is due: this session is the first after an update
- * (`firstSessionAfterUpdate`), not the person's first session, and `version` is later than the
- * version whose card was seen last.
+ * Whether "what's new" of `version` is due: this session is the first after an update to it
+ * (`update`, from `confirmedUpdate`: `null` without positive evidence of one, a failure to read or
+ * store the state included), an update to a later version than the one that ran before (going back
+ * to an older version shows nothing, whatever was seen), not the person's first session, and
+ * `version` is later than the version whose card was seen last.
  */
-export function whatsNewDue(state: DesktopUsageState, version: string, afterUpdate: boolean, sessionStart: number): boolean {
-  return afterUpdate && whatsNewUnseen(version, state.whatsNewSeenVersion) && !inFirstSession(state, sessionStart)
+export function whatsNewDue(state: DesktopUsageState, version: string, update: { from: string | null } | null, sessionStart: number): boolean {
+  if (!update || inFirstSession(state, sessionStart)) return false
+  // A version that ran before and is not earlier: no upgrade (a development build compares by name alone).
+  if (update.from !== null && (compareVersions(version, update.from) ?? (version === update.from ? 0 : 1)) <= 0) return false
+  return whatsNewUnseen(version, state.whatsNewSeenVersion)
 }
 
 /** The state after the card of `version` was shown: it never shows again for that version or an older one. */
 export function withWhatsNewSeen(state: DesktopUsageState, version: string): DesktopUsageState {
   return { ...state, whatsNewSeenVersion: version }
+}
+
+/**
+ * The state after the card of `version`, stored as seen over `previous`, never showed: `previous`
+ * is the one seen again. `null` (nothing to store) when another version is stored as seen since.
+ */
+export function withWhatsNewGivenBack(state: DesktopUsageState, version: string, previous: string | null): DesktopUsageState | null {
+  return state.whatsNewSeenVersion === version ? { ...state, whatsNewSeenVersion: previous } : null
 }
 
 /**

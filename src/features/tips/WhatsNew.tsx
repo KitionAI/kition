@@ -5,7 +5,7 @@ import { isQuietMoment, requestReservedProactiveSurface, type ProactiveSurfaceHa
 import { releaseNotesURL } from '@/features/updates/public'
 import { getCurrentLocale, useTranslation } from '@/i18n'
 import { openExternalURL } from '@/services/desktop'
-import { appSession, claimDesktopState, firstSessionAfterUpdate, refreshDesktopState } from '@/services/desktopState'
+import { appSession, claimDesktopState, confirmedUpdate, refreshDesktopState } from '@/services/desktopState'
 import {
   createQuietMomentCounter,
   loadWhatsNew,
@@ -13,6 +13,7 @@ import {
   whatsNewDue,
   whatsNewHighlights,
   whatsNewUnseen,
+  withWhatsNewGivenBack,
   withWhatsNewSeen,
 } from './whatsNewRules'
 
@@ -22,13 +23,15 @@ const SURFACE_ID = 'whats-new'
 export const QUIET_SAMPLE_MS = 500
 
 /**
- * "What's new": in the first session after an update (one run of the app; never the person's first
- * session), at the window's second quiet moment, through the proactive gate, a card in the
- * window's bottom-right corner shows the version's highlights (bundled, in the language shown when
- * it renders) and "Read the changelog". It shows once per version, and only for a version later
- * than the one seen last: the version is stored as seen, on the state read again, before the card
- * shows, and the card shows only if this window stored it, so another window or a reload of the
- * run shows it no second time.
+ * "What's new": in the first session after an update to a later version (one run of the app; never
+ * the person's first session; only on positive evidence of the update, `confirmedUpdate`), at the
+ * window's second quiet moment, through the proactive gate, a card in the window's bottom-right
+ * corner shows the version's highlights (bundled, in the language shown when it renders) and "Read
+ * the changelog". It shows once per version, and only for a version later than the one seen last:
+ * the version is stored as seen, on the state read again, before the card shows, and the card
+ * shows only if this window stored it, so another window or a reload of the run shows it no second
+ * time. Right before it shows, the state is read again; a card stored as seen that never shows (the
+ * window closed first, or the state moved on) is given back.
  */
 export function WhatsNew({ appVersion }: { appVersion: string }) {
   const { t } = useTranslation('workspace')
@@ -47,18 +50,56 @@ export function WhatsNew({ appVersion }: { appVersion: string }) {
     const quietMoments = createQuietMomentCounter()
     let bundled: unknown = null
     let reached = false
+    /** The seen version this window stored over, while its card has not shown: given back if it never does. */
+    let claimed: { previous: string | null } | null = null
+
+    const giveBack = () => {
+      const mine = claimed
+      claimed = null
+      if (!mine) return
+      claimDesktopState((state) => withWhatsNewGivenBack(state, appVersion, mine.previous)).catch((error: unknown) => {
+        console.warn('[whats-new] could not give back a card that never showed', error)
+      })
+    }
+
+    // Read again; stored only if still unseen: the window (or reload) that stores it shows it.
+    const reserve = async () => {
+      await refreshDesktopState()
+      let previous: string | null = null
+      const stored = await claimDesktopState((state) => {
+        if (!whatsNewUnseen(appVersion, state.whatsNewSeenVersion)) return null
+        previous = state.whatsNewSeenVersion
+        return withWhatsNewSeen(state, appVersion)
+      })
+      if (!stored) return false
+      claimed = { previous }
+      if (!live) giveBack()
+      return live
+    }
+
+    // At a quiet moment after the reservation: read again, and show only if the version is still the one seen.
+    const display = async (shown: unknown) => {
+      const latest = await refreshDesktopState().catch((error: unknown) => {
+        console.warn('[whats-new] could not read the usage state before showing', error)
+        return null
+      })
+      if (!live) return
+      if (latest?.whatsNewSeenVersion !== appVersion) {
+        giveBack()
+        release()
+        return
+      }
+      claimed = null
+      setFile(shown)
+    }
 
     const ask = () => {
       if (!live || !bundled || handle.current) return
       const shown = bundled
       handle.current = requestReservedProactiveSurface(SURFACE_ID, {
-        // Read again; stored only if still unseen: the window (or reload) that stores it shows it.
-        reserve: async () => {
-          await refreshDesktopState()
-          return claimDesktopState((state) => (whatsNewUnseen(appVersion, state.whatsNewSeenVersion) ? withWhatsNewSeen(state, appVersion) : null))
-        },
+        reserve,
         show: () => {
-          if (live) setFile(shown)
+          void display(shown)
         },
         decline: () => {
           if (live) release()
@@ -79,9 +120,9 @@ export function WhatsNew({ appVersion }: { appVersion: string }) {
     sample()
 
     void (async () => {
-      const afterUpdate = await firstSessionAfterUpdate(appVersion)
+      const update = await confirmedUpdate(appVersion)
       const [state, session] = await Promise.all([refreshDesktopState(), appSession()])
-      if (!live || !whatsNewDue(state, appVersion, afterUpdate, session.startedAt)) {
+      if (!live || !whatsNewDue(state, appVersion, update, session.startedAt)) {
         clearTimeout(sampler)
         return
       }
@@ -96,6 +137,7 @@ export function WhatsNew({ appVersion }: { appVersion: string }) {
     return () => {
       live = false
       clearTimeout(sampler)
+      giveBack()
       handle.current?.release()
       handle.current = null
     }

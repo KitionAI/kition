@@ -4,14 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDefaultDesktopSettings } from '@/services/desktopSettings'
 import { emptyDesktopState, type DesktopUsageState } from '@/services/desktopState'
 
-/** Settings › Notifications as stored (any window may change them), and the documents that keep versions. */
+/** Settings › Notifications as stored (any window may change them). */
 const policy = vi.hoisted(() => ({ showTips: true }))
-const history = vi.hoisted(() => ({ versioned: new Set<string>() }))
 
 vi.mock('@/services/desktopNotifications', () => ({
   refreshNotificationPolicy: async () => ({ systemNotifications: true, sound: true, showTips: policy.showTips }),
 }))
-vi.mock('@/features/history/public', () => ({ canShowDocumentHistory: (path: string) => history.versioned.has(path) }))
 
 Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true,
@@ -64,6 +62,8 @@ function shellStore(initial: DesktopUsageState) {
     return { written: true, state: structuredClone(file.state), revision: file.revision }
   }
   const bridge = {
+    // One run of the app for every window.
+    DesktopSession: vi.fn(async () => ({ id: 'run-1', startedAt: Math.floor(performance.timeOrigin) })),
     ReadDesktopState: vi.fn(async () => ({ state: structuredClone(file.state), revision: file.revision })),
     UpdateDesktopState: vi.fn(async (request: { expected_revision: number; state: DesktopUsageState }) => {
       if (held) {
@@ -120,7 +120,7 @@ async function mount() {
 async function moment(name: 'editorOpened' | 'aiEditDone' | 'officeFileSaved') {
   act(() => {
     if (name === 'editorOpened') modules.proactive.noteProactiveMoment({ type: 'editorOpened' })
-    else if (name === 'officeFileSaved') modules.proactive.noteProactiveMoment({ type: 'documentSaved', path: 'reports/Q4.xlsx' })
+    else if (name === 'officeFileSaved') modules.proactive.noteProactiveMoment({ type: 'documentCheckpointSaved', path: 'reports/Q4.xlsx' })
     else modules.proactive.noteProactiveMoment({ type: 'agentTurnEnded', clean: true, keptVersions: true })
   })
   await flush()
@@ -148,7 +148,6 @@ beforeEach(() => {
   window.localStorage.clear()
   window.sessionStorage.clear()
   policy.showTips = true
-  history.versioned = new Set(['reports/Q4.xlsx', 'reports/Q4.docx'])
 })
 
 afterEach(async () => {
@@ -195,7 +194,7 @@ describe('tips', () => {
     await quit()
     await mount()
     await moment('aiEditDone')
-    expect(card()?.textContent).toContain('Every AI change can be undone and compared in Version history.')
+    expect(card()?.textContent).toContain('Version history keeps the versions from before this AI change: compare them, or go back to one.')
     expect(stored().tips.seen).toEqual(['editorCommands', 'aiHistory'])
   })
 
@@ -204,7 +203,7 @@ describe('tips', () => {
     await mount()
     await moment('editorOpened')
     expect(card()).not.toBeNull()
-    expect(stored().tips.shownInSession).toEqual(expect.any(String))
+    expect(stored().tips.shownInSessions).toEqual([expect.any(String)])
 
     // Reload: the run goes on.
     await unmount()
@@ -220,7 +219,7 @@ describe('tips', () => {
     await mount()
     act(() => modules.proactive.noteProactiveMoment({ type: 'agentTurnEnded', clean: true, keptVersions: true }))
     await flush()
-    expect(card()?.textContent).toContain('Every AI change can be undone and compared in Version history.')
+    expect(card()?.textContent).toContain('Version history keeps the versions from before this AI change: compare them, or go back to one.')
     expect(stored().tips.seen).toEqual(['aiHistory'])
   })
 
@@ -264,28 +263,14 @@ describe('tips', () => {
     expect(card()).toBeNull()
   })
 
-  it('follows only the save of an office file that keeps versions', async () => {
+  it('follows the save of an office file its version history recorded, not another file\'s', async () => {
     seed(returning())
     await mount()
-    // A new document, or a file from outside the workspace: no history to point to.
-    history.versioned = new Set()
-    act(() => modules.proactive.noteProactiveMoment({ type: 'documentSaved', path: 'Untitled.docx' }))
+    act(() => modules.proactive.noteProactiveMoment({ type: 'documentCheckpointSaved', path: 'notes/plan.md' }))
     await flush()
     expect(card()).toBeNull()
     expect(stored().tips.seen).toEqual([])
-    history.versioned = new Set(['reports/Q4.docx'])
-    act(() => modules.proactive.noteProactiveMoment({ type: 'documentSaved', path: 'reports/Q4.docx' }))
-    await flush()
-    expect(card()?.textContent).toContain('The file keeps its format; Kition also keeps versions you can go back to.')
-  })
-
-  it('follows an office file\'s save, not another file\'s', async () => {
-    seed(returning())
-    await mount()
-    act(() => modules.proactive.noteProactiveMoment({ type: 'documentSaved', path: 'notes/plan.md' }))
-    await flush()
-    expect(card()).toBeNull()
-    act(() => modules.proactive.noteProactiveMoment({ type: 'documentSaved', path: 'reports/Q4.docx' }))
+    act(() => modules.proactive.noteProactiveMoment({ type: 'documentCheckpointSaved', path: 'reports/Q4.docx' }))
     await flush()
     expect(card()?.textContent).toContain('The file keeps its format; Kition also keeps versions you can go back to.')
   })
@@ -359,17 +344,56 @@ describe('tips', () => {
   })
 
   it('checks a moment that came while another was checked, rather than dropping it', async () => {
-    seed(returning())
-    history.versioned = new Set()
+    seed(returning({ tips: { seen: [], featuresUsed: ['history'] } }))
     await mount()
     act(() => {
-      // An office file without versions: its check finds no tip...
-      modules.proactive.noteProactiveMoment({ type: 'documentSaved', path: 'Untitled.docx' })
+      // An AI edit: its tip is about Version history, already used, so its check finds none...
+      modules.proactive.noteProactiveMoment({ type: 'agentTurnEnded', clean: true, keptVersions: true })
       // ...and an editor opens while it runs.
       modules.proactive.noteProactiveMoment({ type: 'editorOpened' })
     })
     await flush()
     expect(card()?.textContent).toContain('Commands from any editor')
+  })
+
+  it('keeps a moment that came while another tip waited, and checks it when that tip goes', async () => {
+    seed(returning())
+    await mount()
+    // An editor opens while the person types: its tip waits for a quiet moment.
+    modules.proactive.noteProactiveInput()
+    await moment('editorOpened')
+    // An office file is saved meanwhile, then the command palette is used: the editor tip goes.
+    await moment('officeFileSaved')
+    await act(async () => { await modules.state.recordFeatureUsed('commandPalette') })
+    await flush()
+    await act(async () => { vi.advanceTimersByTime(2000) })
+    await flush()
+    expect(card()?.textContent).toContain('The file keeps its format; Kition also keeps versions you can go back to.')
+    expect(stored().tips.seen).toEqual(['officeVersions'])
+  })
+
+  it('keeps a moment\'s 30 s from when it came, also when it is checked late', async () => {
+    seed(returning())
+    await mount()
+    modules.proactive.noteProactiveInput()
+    await moment('editorOpened')
+    await moment('officeFileSaved')
+    // The person types for 20 s, then the editor tip goes; the office file's moment is checked then.
+    for (let ms = 0; ms < 20_000; ms += 1000) {
+      modules.proactive.noteProactiveInput()
+      await act(async () => { vi.advanceTimersByTime(1000) })
+    }
+    await act(async () => { await modules.state.recordFeatureUsed('commandPalette') })
+    await flush()
+    // Typing goes on past the save's 30 s: its tip never shows, and nothing is stored for it.
+    for (let ms = 0; ms < 11_000; ms += 1000) {
+      modules.proactive.noteProactiveInput()
+      await act(async () => { vi.advanceTimersByTime(1000) })
+    }
+    await act(async () => { vi.advanceTimersByTime(5000) })
+    await flush()
+    expect(card()).toBeNull()
+    expect(stored().tips.seen).toEqual([])
   })
 
   it('keeps a stored tip until the moment is quiet again, when it turned busy while the tip was stored', async () => {
@@ -390,6 +414,45 @@ describe('tips', () => {
     expect(card()).not.toBeNull()
   })
 
+  it('reads Show tips again right before a stored tip shows, and gives the tip back when it was turned off meanwhile', async () => {
+    const { file, pauseUpdates } = shellStore(returning())
+    await mount()
+    const resume = pauseUpdates()
+    await moment('editorOpened')
+    // A dialog opens while the tip is stored: it waits for the next quiet moment.
+    const dialog = document.body.appendChild(document.createElement('div'))
+    dialog.setAttribute('aria-modal', 'true')
+    resume()
+    await flush()
+    expect(file.state.tips.seen).toEqual(['editorCommands'])
+    // Another window turns tips off (no event reaches this one), then the dialog closes.
+    policy.showTips = false
+    dialog.remove()
+    await act(async () => { vi.advanceTimersByTime(600) })
+    await flush()
+    expect(card()).toBeNull()
+    expect(file.state.tips).toEqual({ seen: [] })
+  })
+
+  it('gives back a stored tip that never showed within its moment\'s 30 s', async () => {
+    const { file, pauseUpdates } = shellStore(returning())
+    await mount()
+    const resume = pauseUpdates()
+    await moment('editorOpened')
+    const dialog = document.body.appendChild(document.createElement('div'))
+    dialog.setAttribute('aria-modal', 'true')
+    resume()
+    await flush()
+    expect(file.state.tips.seen).toEqual(['editorCommands'])
+    await act(async () => { vi.advanceTimersByTime(modules.rules.TIP_MOMENT_WINDOW_MS) })
+    await flush()
+    dialog.remove()
+    await act(async () => { vi.advanceTimersByTime(600) })
+    await flush()
+    expect(card()).toBeNull()
+    expect(file.state.tips).toEqual({ seen: [] })
+  })
+
   it('withdraws a waiting tip when another window’s tip of this run is read', async () => {
     const { file } = shellStore(returning())
     await mount()
@@ -397,7 +460,7 @@ describe('tips', () => {
     await moment('editorOpened')
     // Another window of this run shows its tip; this one reads it when it gets the focus back.
     const session = await modules.state.appSession()
-    file.state = { ...file.state, tips: { seen: ['officeVersions'], shownInSession: session.id } }
+    file.state = { ...file.state, tips: { seen: ['officeVersions'], shownInSessions: [session.id] } }
     file.revision += 1
     await act(async () => { await modules.state.refreshDesktopState() })
     // Even if the stored state allowed it again, the request is gone.

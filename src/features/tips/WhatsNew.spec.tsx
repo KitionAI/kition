@@ -239,6 +239,79 @@ describe('what\'s new', () => {
     expect(stored().whatsNewSeenVersion).toBe(VERSION)
   })
 
+  it('shows nothing after going back from a later version, even one whose card never showed', async () => {
+    // 9.5.0 ran last (it had no card, so 9.4.0 is still the one seen); 9.4.1 runs again.
+    seed(returning({ lastRunVersion: '9.5.0', whatsNewSeenVersion: '9.4.0' }))
+    await mount()
+    await typeThenPause()
+    await typeThenPause()
+    expect(card()).toBeNull()
+    expect(stored().whatsNewSeenVersion).toBe('9.4.0')
+  })
+
+  it('shows nothing when this run could not store the version that runs: no proof of an update', async () => {
+    // The same version ran last; storing it at this launch fails once, and the reads after it work.
+    seed(returning({ lastRunVersion: VERSION }))
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const setItem = Storage.prototype.setItem
+    let failed = false
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === STORAGE_KEY && !failed) {
+        failed = true
+        throw new Error('quota exceeded')
+      }
+      setItem.call(this, key, value)
+    })
+    await mount()
+    await typeThenPause()
+    await typeThenPause()
+    expect(failed).toBe(true)
+    expect(card()).toBeNull()
+    expect(fetched).toEqual([])
+  })
+
+  it('of two windows of the updated run reaching their second quiet moment together, one shows it', async () => {
+    seed(returning())
+    await mount()
+    const windowOne = { root, proactive: modules.proactive }
+    // A second window of the same run, open at the same time.
+    vi.resetModules()
+    const windowTwo = { tips: await import('./public'), proactive: await import('@/features/proactive/public') }
+    const second = createRoot(document.body.appendChild(document.createElement('div')))
+    await act(async () => second.render(createElement(windowTwo.tips.WhatsNew, { appVersion: VERSION })))
+    await flush()
+    expect(card()).toBeNull()
+    // Both turn busy, then quiet, at once.
+    windowOne.proactive.noteProactiveInput()
+    windowTwo.proactive.noteProactiveInput()
+    await act(async () => { vi.advanceTimersByTime(modules.whatsNew.QUIET_SAMPLE_MS) })
+    await act(async () => { vi.advanceTimersByTime(2000) })
+    await flush()
+    await flush()
+    expect(document.querySelectorAll('[data-testid="whats-new"]')).toHaveLength(1)
+    expect(stored().whatsNewSeenVersion).toBe(VERSION)
+    await act(async () => second.unmount())
+  })
+
+  it('gives the version back when the window closes before its card, stored as seen, could show', async () => {
+    seed(returning({ whatsNewSeenVersion: '9.4.0' }))
+    await mount()
+    modules.proactive.noteProactiveInput()
+    await act(async () => { vi.advanceTimersByTime(modules.whatsNew.QUIET_SAMPLE_MS) })
+    // The second quiet moment: the card is stored as seen, and a dialog opens before it shows.
+    const dialog = document.body.appendChild(document.createElement('div'))
+    await act(async () => {
+      vi.advanceTimersByTime(2000)
+      dialog.setAttribute('aria-modal', 'true')
+    })
+    await flush()
+    expect(stored().whatsNewSeenVersion).toBe(VERSION)
+    expect(card()).toBeNull()
+    await unmount()
+    await flush()
+    expect(stored().whatsNewSeenVersion).toBe('9.4.0')
+  })
+
   it('shows the highlights of the language shown now', async () => {
     seed(returning())
     await mount()

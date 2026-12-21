@@ -271,10 +271,34 @@ function ownReader(made: UntitledKitDocument | null): (path: string) => Promise<
 }
 
 /**
+ * Which saves keep versions: `saved` is told of each save (the kit writes the file first), and the
+ * KDM state write that follows it (`write`) answers whether the version history recorded it as a
+ * checkpoint of the document saved (`target`, a Save As destination included). A person's save
+ * recorded so is told to the proactive surfaces; a file saved outside the workspace, a commenter's
+ * write, the agent's save, or the browser preview (no history) is not.
+ */
+function checkpointedSaves(write: NonNullable<KitHostHandlers['kdmStateWrite']>, target: () => string, by: () => 'agent' | 'person') {
+  let savedAt: string | null = null
+  return {
+    saved: (path: string) => {
+      savedAt = path
+    },
+    kdmStateWrite: async (params: Parameters<typeof write>[0]) => {
+      const saved = savedAt
+      savedAt = null
+      const document = target()
+      const written = await write(params)
+      if (saved === document && typeof written === 'object' && written.checkpoint && by() === 'person') noteProactiveMoment({ type: 'documentCheckpointSaved', path: saved })
+      return written
+    },
+  }
+}
+
+/**
  * `host/read`, `host/stamp`, `host/describe`, and `host/write` for the frame of `path`: a document a kit made
  * (`made`) reads from memory, has no stamp, and asks where at its first save.
  */
-function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved, saving }: { saveAs: ReturnType<typeof kitSaveAs>; exports: Pick<KitExports, 'add'>; path: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string; saving: () => Parameters<typeof checklistItemOfSave>[0] }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'describe'> {
+function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved, saving, saved }: { saveAs: ReturnType<typeof kitSaveAs>; exports: Pick<KitExports, 'add'>; path: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string; saving: () => Parameters<typeof checklistItemOfSave>[0]; saved: (path: string) => void }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'describe'> {
   return {
     read: (params) => readForKit(path, params, ownReader(made)),
     stamp: (params) => stampForKit(path, params, Boolean(made)),
@@ -286,7 +310,7 @@ function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved, s
       // change (kept on this computer only; the window waits for it before it closes).
       if (before) {
         void recordSavedEdit(new Date(), checklistItemOfSave(before))
-        noteProactiveMoment({ type: 'documentSaved', path: written.path })
+        saved(written.path)
       }
       return written
     },
@@ -464,6 +488,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
     const saveAs = kitSaveAs({ path, untitledId, pick: picker.pick, revision: () => state.revision })
     const exports = kitExports({ kitId: kit.kitId, revision: () => state.revision })
     const revealExport = preview ? undefined : kitionExportReveal(exports.paths)
+    const history = kitHistoryHandlers({ path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath, saveDestination: () => saveAs.destination()?.path })
+    const saves = checkpointedSaves(history.kdmStateWrite, () => saveAs.destination()?.path ?? path, () => lastBy)
     const start = async () => {
       try {
         if (untitledId && !made) throw new Error(latest.current.t('kitEditor.untitledGone'))
@@ -503,7 +529,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
                   ...kitFileServices(detached ? undefined : latest.current.fileActions, () => latest.current.fileActions),
                   ...kitAssetServices({ readOnly, sendCopy: detached ? undefined : kitSendCopy({ path, kitId: kit.kitId, t: () => latest.current.t, links: () => kitLinkPaths(path), beforePacking: async () => { if (state.dirty && mounted) await mounted.save() } }) }),
                 },
-            ...fileHandlers({ path, made, readOnly, exports, saveAs, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved'), saving: () => ({ dirty: state.dirty, lastBy, agentSaving: agentSaves.claimWrite() }) }),
+            ...fileHandlers({ path, made, readOnly, exports, saveAs, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved'), saving: () => ({ dirty: state.dirty, lastBy, agentSaving: agentSaves.claimWrite() }), saved: saves.saved }),
             pick: async ({ accept }) => ({ path: await pickWorkspaceFile(path, accept) }),
             // Files the kit links where they are (`links/pick`): not for a preview or a read-only
             // document, whose kit cannot store the link (UI-N4).
@@ -516,10 +542,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
               fromPreview = null
               return kdmState ?? readKitKdmState(checked, kit.kitId)
             },
-            ...kitHistoryHandlers({
-              path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath,
-              saveDestination: () => saveAs.destination()?.path,
-            }),
+            ...history,
+            kdmStateWrite: saves.kdmStateWrite,
             openAgent: !detached && latest.current.onOpenAgent ? () => latest.current.onOpenAgent?.() : undefined,
             ...(preview ? {} : linkHandlers(latest, detached ? undefined : { path, exports })),
             changed: (next) => {
