@@ -1219,7 +1219,8 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   kition-sdk's `main`, `tools/vocabulary-known.json`: a stored field, command parameter or read
   output that breaks the kits' one vocabulary and is not known fails it; Node only, normally
   over before the test jobs start; rules that compare kits run in kition-sdk's nightly
-  vocabulary workflow), and the test jobs. The
+  vocabulary workflow; the job also runs kition-sdk's `tools/check-kit-deps.mjs`, which fails when
+  a manifest or lock of the kit names a crate or package of another kit), and the test jobs. The
   checkout (`.github/actions/kit-checkout`) puts kition-sdk, kition-tessera and kition-fonts
   next to the kit, as the kits' scripts expect (Cargo reads kition-sdk through git; the editor's
   `@kition/*` packages come from npm through the kit's lockfile). The test jobs set
