@@ -155,3 +155,16 @@ describe('AgentAiComposer document mentions', () => {
     expect(onKeyDown).toHaveBeenCalledOnce()
   })
 })
+
+describe('AgentAiComposer without a model', () => {
+  it('offers Configure once: the agent and model control names no model beside it', async () => {
+    await mount(makeProps({ needsModelConfig: true }))
+
+    const configure = container.querySelector<HTMLButtonElement>('[data-testid="agent-composer-configure"]')
+    expect(configure?.textContent).toBe('Configure')
+    const trigger = container.querySelector<HTMLButtonElement>('[data-testid="agent-model-control-trigger"]')
+    expect(trigger).not.toBeNull()
+    expect(trigger?.textContent).not.toContain('Set up a model')
+    expect(trigger?.title).toContain('Set up a model')
+  })
+})

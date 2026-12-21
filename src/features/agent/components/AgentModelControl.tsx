@@ -54,8 +54,11 @@ export function AgentModelControl({
   const selectedModel = modelOptions.find((option) => option.key === selectedModelKey) ?? modelOptions[0]
   const balance = !external && kitionCredits !== undefined ? formatAgentCredits(kitionCredits, i18n.resolvedLanguage) : ''
   const agentName = external ? selectedAgent?.name ?? agentId : kitionAgentName
-  const modelName = external ? '' : needsModelConfig ? t('composer.setUpModel') : modelLabel(selectedModel)
-  const title = [agentName, modelName, balance ? t('credits.balanceLabel', { balance }) : ''].filter(Boolean).join(' · ')
+  // With no model set up the trigger names no model: the Configure button beside it says so, and
+  // "Set up a model" squeezed next to it left one letter in a narrow composer.
+  const modelName = external || needsModelConfig ? '' : modelLabel(selectedModel)
+  const title = [agentName, needsModelConfig && !external ? t('composer.setUpModel') : modelName, balance ? t('credits.balanceLabel', { balance }) : '']
+    .filter(Boolean).join(' · ')
   // Kition Agent's models are offered unless the conversation stays with an agent on this computer.
   const showModels = !(locked && external)
   const showAgents = localAgents.length > 0 && !(locked && !external)
