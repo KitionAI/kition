@@ -361,7 +361,7 @@ describe('the features a tip is about', () => {
 })
 
 describe('the first session', () => {
-  it('is the session in which Kition first ran, or one before any run', async () => {
+  it('is the run of the app in which Kition first ran, or one before any run', async () => {
     const { inFirstSession } = await freshService()
     const start = Date.parse('2026-12-20T09:00:00.000Z')
     const state = (firstLaunchAt: string | null) => ({ ...emptyDesktopState(), firstLaunchAt })
@@ -370,8 +370,25 @@ describe('the first session', () => {
     expect(inFirstSession(state('2026-12-20T09:05:00.000Z'), start)).toBe(true)
     expect(inFirstSession(state('soon'), start)).toBe(true)
     expect(inFirstSession(state('2026-12-20T08:59:59.999Z'), start)).toBe(false)
-    // Without a start, the session is this page's load.
-    expect(inFirstSession(state(new Date(performance.timeOrigin - 1).toISOString()))).toBe(false)
-    expect(inFirstSession(state(new Date(performance.timeOrigin + 1).toISOString()))).toBe(true)
+  })
+})
+
+describe('the tip of a session', () => {
+  it('keeps the session in which the last tip showed and drops a broken one', () => {
+    expect(normalizeDesktopState({ tips: { seen: ['aiHistory'], shownInSession: '1000-1' } }).tips).toEqual({ seen: ['aiHistory'], shownInSession: '1000-1' })
+    expect(normalizeDesktopState({ tips: { seen: [], shownInSession: 4 } })).toEqual(emptyDesktopState())
+  })
+})
+
+describe('claiming the state', () => {
+  it('stores a change only when the state read again still allows it', async () => {
+    const { file, bridge } = fileBridge({ whatsNewSeenVersion: null })
+    window.kitionDesktop = bridge as never
+    const service = await freshService()
+    const claim = (state: ReturnType<Service['emptyDesktopState']>) => (state.whatsNewSeenVersion === '0.2.8' ? null : { ...state, whatsNewSeenVersion: '0.2.8' })
+    expect(await service.claimDesktopState(claim)).toBe(true)
+    expect(file.state).toMatchObject({ whatsNewSeenVersion: '0.2.8' })
+    // Another window stored it first.
+    expect(await service.claimDesktopState(claim)).toBe(false)
   })
 })

@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { SUPPORTED_LOCALES } from '@/i18n'
@@ -67,17 +67,21 @@ describe('the bundled highlights', () => {
     })).toBeNull()
   })
 
+  // Each release that wants a card adds its own file; a release without one shows no card, so no
+  // file at all is fine. A file that is there must be complete.
   it('has three highlights in each of the six languages in every bundled file', () => {
-    const files = readdirSync(WHATS_NEW_DIR).filter((name) => name.endsWith('.json'))
-    expect(files.length).toBeGreaterThan(0)
+    const files = existsSync(WHATS_NEW_DIR) ? readdirSync(WHATS_NEW_DIR).filter((name) => name.endsWith('.json')) : []
     for (const name of files) {
       const version = name.replace(/\.json$/, '')
+      expect(version, name).toMatch(/^\d+\.\d+\.\d+$/)
       const parsed = JSON.parse(readFileSync(resolve(WHATS_NEW_DIR, name), 'utf8')) as { version: string; highlights: Record<string, string[]> }
-      expect(parsed.version).toBe(version)
-      expect(Object.keys(parsed.highlights).sort()).toEqual([...SUPPORTED_LOCALES].sort())
+      expect(parsed.version, name).toBe(version)
+      expect(Object.keys(parsed.highlights).sort(), name).toEqual([...SUPPORTED_LOCALES].sort())
       for (const locale of SUPPORTED_LOCALES) {
-        expect(parsed.highlights[locale], `${name} ${locale}`).toHaveLength(3)
-        expect(whatsNewHighlights(parsed, version, locale)).toEqual(parsed.highlights[locale])
+        const lines = parsed.highlights[locale]
+        expect(lines, `${name} ${locale}`).toHaveLength(3)
+        expect(lines.every((line) => typeof line === 'string' && line.trim() !== ''), `${name} ${locale}`).toBe(true)
+        expect(whatsNewHighlights(parsed, version, locale)).toEqual(lines)
       }
     }
   })

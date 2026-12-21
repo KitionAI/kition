@@ -6,6 +6,7 @@
 import { proactiveGate, type ProactiveSurfaceHandle } from './proactiveGate'
 
 export type { ProactiveSurfaceHandle } from './proactiveGate'
+export { noteProactiveMoment, subscribeProactiveMoments, type ProactiveMoment } from './proactiveMoments'
 export { useProactiveBusy } from './useProactiveBusy'
 
 /** Whether now is a quiet moment: no modal, Settings and onboarding closed, no agent running, no typing for 1.2 s. */

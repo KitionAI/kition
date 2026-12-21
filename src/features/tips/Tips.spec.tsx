@@ -47,7 +47,7 @@ async function flush() {
   for (let round = 0; round < 6; round += 1) await act(async () => { await Promise.resolve() })
 }
 
-/** Mounts the tips as the shell does, in a new session (fresh modules: one tip per session, one gate per page). */
+/** Mounts the tips as the shell does, in a new page (fresh modules: one gate per page) of the same run. */
 async function mount() {
   vi.resetModules()
   modules = {
@@ -61,8 +61,16 @@ async function mount() {
   await flush()
 }
 
-async function moment(name: Parameters<Modules['tips']['noteTipMoment']>[0]) {
-  act(() => modules.tips.noteTipMoment(name))
+/** A moment a tip follows, as the place it happens tells it. */
+async function moment(name: 'editorOpened' | 'aiEditDone' | 'officeFileSaved') {
+  act(() => {
+    if (name === 'editorOpened') modules.proactive.noteProactiveMoment({ type: 'editorOpened' })
+    else if (name === 'officeFileSaved') modules.proactive.noteProactiveMoment({ type: 'documentSaved', path: 'reports/Q4.xlsx' })
+    else {
+      modules.proactive.noteProactiveMoment({ type: 'agentDocumentEdit' })
+      modules.proactive.noteProactiveMoment({ type: 'agentTurnEnded', clean: true, editedDocuments: false })
+    }
+  })
   await flush()
 }
 
@@ -76,10 +84,17 @@ async function unmount() {
   document.body.innerHTML = ''
 }
 
+/** Quits the app: the next mount is a new run (the web preview keeps the run in sessionStorage). */
+async function quit() {
+  await unmount()
+  window.sessionStorage.clear()
+}
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
   vi.setSystemTime(performance.timeOrigin + 60_000)
   window.localStorage.clear()
+  window.sessionStorage.clear()
   policy.showTips = true
 })
 
@@ -105,7 +120,7 @@ describe('tips', () => {
     expect(card()).toBeNull()
 
     // A later session: this tip never shows again.
-    await unmount()
+    await quit()
     await mount()
     await moment('editorOpened')
     expect(card()).toBeNull()
@@ -123,11 +138,59 @@ describe('tips', () => {
     expect(stored().tips.seen).toEqual(['editorCommands'])
 
     // The next session shows the next tip.
-    await unmount()
+    await quit()
     await mount()
     await moment('aiEditDone')
     expect(card()?.textContent).toContain('Every AI change can be undone and compared in Version history.')
     expect(stored().tips.seen).toEqual(['editorCommands', 'aiHistory'])
+  })
+
+  it('shows no second tip in a reload, or another window, of the same run', async () => {
+    seed(returning())
+    await mount()
+    await moment('editorOpened')
+    expect(card()).not.toBeNull()
+    expect(stored().tips.shownInSession).toEqual(expect.any(String))
+
+    // Reload: the run goes on.
+    await unmount()
+    await mount()
+    await moment('aiEditDone')
+    await moment('officeFileSaved')
+    expect(card()).toBeNull()
+    expect(stored().tips.seen).toEqual(['editorCommands'])
+  })
+
+  it('shows the AI-edit tip when the agent turn that edited a document ends cleanly', async () => {
+    seed(returning())
+    await mount()
+    // An agent edits an open document; the turn is still running.
+    act(() => modules.proactive.noteProactiveMoment({ type: 'agentDocumentEdit' }))
+    await flush()
+    expect(card()).toBeNull()
+    act(() => modules.proactive.noteProactiveMoment({ type: 'agentTurnEnded', clean: true, editedDocuments: false }))
+    await flush()
+    expect(card()?.textContent).toContain('Every AI change can be undone and compared in Version history.')
+    expect(stored().tips.seen).toEqual(['aiHistory'])
+  })
+
+  it('shows no AI-edit tip after a turn that edited nothing, or one that failed', async () => {
+    seed(returning())
+    await mount()
+    act(() => modules.proactive.noteProactiveMoment({ type: 'agentTurnEnded', clean: true, editedDocuments: false }))
+    await flush()
+    expect(card()).toBeNull()
+    // A failed turn that wrote a document, then one that edited nothing: no tip either.
+    act(() => modules.proactive.noteProactiveMoment({ type: 'agentDocumentEdit' }))
+    act(() => modules.proactive.noteProactiveMoment({ type: 'agentTurnEnded', clean: false, editedDocuments: true }))
+    await flush()
+    act(() => modules.proactive.noteProactiveMoment({ type: 'agentTurnEnded', clean: true, editedDocuments: false }))
+    await flush()
+    expect(card()).toBeNull()
+    // A turn whose tools wrote a document and ended cleanly.
+    act(() => modules.proactive.noteProactiveMoment({ type: 'agentTurnEnded', clean: true, editedDocuments: true }))
+    await flush()
+    expect(card()).not.toBeNull()
   })
 
   it('shows none in the first session', async () => {
@@ -161,10 +224,10 @@ describe('tips', () => {
   it('follows an office file\'s save, not another file\'s', async () => {
     seed(returning())
     await mount()
-    act(() => modules.tips.noteDocumentSaved('notes/plan.md'))
+    act(() => modules.proactive.noteProactiveMoment({ type: 'documentSaved', path: 'notes/plan.md' }))
     await flush()
     expect(card()).toBeNull()
-    act(() => modules.tips.noteDocumentSaved('reports/Q4.docx'))
+    act(() => modules.proactive.noteProactiveMoment({ type: 'documentSaved', path: 'reports/Q4.docx' }))
     await flush()
     expect(card()?.textContent).toContain('The file keeps its format; Kition also keeps versions you can go back to.')
   })
@@ -198,6 +261,7 @@ describe('tips', () => {
     await unmount()
 
     // Another session, where the person types on until the moment has passed: no tip.
+    await quit()
     seed(returning())
     await mount()
     modules.proactive.noteProactiveInput()

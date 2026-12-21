@@ -3,7 +3,8 @@ import { emptyDesktopState, type DesktopUsageState } from '@/services/desktopSta
 import { isOfficeFile, TIP_RULES, tipDue, TIPS, withTipSeen, type TipContext } from './tipRules'
 
 const SESSION_START = Date.parse('2026-12-20T09:00:00.000Z')
-const ON: TipContext = { showTips: true, shownThisSession: 0, sessionStart: SESSION_START }
+const SESSION = { id: `${SESSION_START}-1`, startedAt: SESSION_START }
+const ON: TipContext = { showTips: true, session: SESSION }
 
 /** A person who first ran Kition before this session, with `overrides`. */
 function returning(overrides: Partial<DesktopUsageState> = {}): DesktopUsageState {
@@ -12,7 +13,7 @@ function returning(overrides: Partial<DesktopUsageState> = {}): DesktopUsageStat
 
 describe('when a tip is due', () => {
   it('shows the tip that follows each moment', () => {
-    expect(TIP_RULES).toEqual({ maxTips: 4, perSession: 1 })
+    expect(TIP_RULES).toEqual({ maxTips: 4 })
     expect(tipDue('editorOpened', returning(), ON)?.id).toBe('editorCommands')
     expect(tipDue('aiEditDone', returning(), ON)?.id).toBe('aiHistory')
     expect(tipDue('officeFileSaved', returning(), ON)?.id).toBe('officeVersions')
@@ -20,9 +21,9 @@ describe('when a tip is due', () => {
   })
 
   it('shows each tip once', () => {
-    const seen = withTipSeen(returning(), 'editorCommands')
-    expect(seen.tips.seen).toEqual(['editorCommands'])
-    expect(withTipSeen(seen, 'editorCommands').tips.seen).toEqual(['editorCommands'])
+    const seen = withTipSeen(returning(), 'editorCommands', 'an-earlier-run')
+    expect(seen.tips).toEqual({ seen: ['editorCommands'], shownInSession: 'an-earlier-run' })
+    expect(withTipSeen(seen, 'editorCommands', 'an-earlier-run').tips.seen).toEqual(['editorCommands'])
     expect(tipDue('editorOpened', seen, ON)).toBeNull()
     expect(tipDue('aiEditDone', seen, ON)?.id).toBe('aiHistory')
   })
@@ -37,8 +38,10 @@ describe('when a tip is due', () => {
     expect(tipDue('editorOpened', history, ON)?.id).toBe('editorCommands')
   })
 
-  it('shows at most one tip per session', () => {
-    expect(tipDue('aiEditDone', returning(), { ...ON, shownThisSession: 1 })).toBeNull()
+  it('shows at most one tip per session (one run of the app)', () => {
+    const shown = withTipSeen(returning(), 'editorCommands', SESSION.id)
+    expect(tipDue('aiEditDone', shown, ON)).toBeNull()
+    expect(tipDue('aiEditDone', shown, { ...ON, session: { id: 'the-next-run', startedAt: SESSION_START + 3_600_000 } })?.id).toBe('aiHistory')
   })
 
   it('shows at most four tips ever', () => {

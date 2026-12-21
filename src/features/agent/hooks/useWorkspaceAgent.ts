@@ -47,7 +47,7 @@ import {
 import { resolveAgentDocumentTarget } from '@/features/agent/lib/agentDocumentTargeting'
 import { inferWorkspaceItemFormat } from '@/services/workspaceFormats'
 import { recordAgentTaskDone } from '@/services/desktopState'
-import { useProactiveBusy } from '@/features/proactive/public'
+import { noteProactiveMoment, useProactiveBusy } from '@/features/proactive/public'
 import {
   agentDocumentContextOf,
   attachAgentDocumentContext,
@@ -187,6 +187,10 @@ function notificationOf(notification: AgentStreamNotification) {
 }
 
 /** Whether a session event ends a turn without an error. */
+function turnEnd(notification: AgentStreamNotification) {
+  return notification.method === 'session.event' && notification.params.event.type === 'turn/end'
+}
+
 function cleanTurnEnd(notification: AgentStreamNotification) {
   return notification.method === 'session.event' && notification.params.event.type === 'turn/end' && notification.params.event.reason === 'completed'
 }
@@ -980,6 +984,7 @@ export function useWorkspaceAgent({
       step.effects.forEach(runEffect)
       const desktopNotification = step.view.cursor > before.cursor ? notificationOf(notification) : null
       if (step.view.cursor > before.cursor && cleanTurnEnd(notification)) void recordAgentTaskDone()
+      if (step.view.cursor > before.cursor && turnEnd(notification)) noteProactiveMoment({ type: 'agentTurnEnded', clean: cleanTurnEnd(notification), editedDocuments: documentsChanged })
       if (desktopNotification) void notifyFromAgentEvent(desktopNotification)
     }
 

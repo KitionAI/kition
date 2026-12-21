@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -22,9 +20,14 @@ Object.assign(globalThis, {
 })
 
 const STORAGE_KEY = 'kition.desktop.state.v1'
-const VERSION = '0.2.6'
-const BUNDLED = readFileSync(resolve(__dirname, `../../../public/whats-new/${VERSION}.json`), 'utf8')
-const HIGHLIGHTS = (JSON.parse(BUNDLED) as { highlights: Record<string, string[]> }).highlights['en-US']
+// A version of its own and an inline file: the spec never reads the bundled files, which change
+// with each release (whatsNewRules.spec.ts checks those).
+const VERSION = '9.4.1'
+const HIGHLIGHTS = ['The first highlight.', 'The second highlight.', 'The third highlight.']
+const BUNDLED = JSON.stringify({
+  version: VERSION,
+  highlights: { 'en-US': HIGHLIGHTS, 'fr-FR': ['Le premier.', 'Le deuxième.', 'Le troisième.'] },
+})
 
 type Modules = {
   tips: typeof import('./public')
@@ -88,6 +91,8 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
   vi.setSystemTime(performance.timeOrigin + 60_000)
   window.localStorage.clear()
+  // A new run of the app (the web preview keeps the run in sessionStorage).
+  window.sessionStorage.clear()
   opened.urls = []
   fetched = []
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -117,7 +122,6 @@ describe('what\'s new', () => {
     expect(shown?.dataset.placement).toBe('bottom-end')
     expect(shown?.textContent).toContain(`What's new in Kition ${VERSION}`)
     expect([...shown!.querySelectorAll('li')].map((item) => item.textContent)).toEqual(HIGHLIGHTS)
-    expect(HIGHLIGHTS).toHaveLength(3)
     expect(stored().whatsNewSeenVersion).toBe(VERSION)
     expect(fetched).toEqual([`/whats-new/${VERSION}.json`])
 
@@ -125,6 +129,45 @@ describe('what\'s new', () => {
     await flush()
     expect(card()).toBeNull()
     expect(opened.urls).toEqual([`https://github.com/KitionAI/kition/releases/tag/v${VERSION}`])
+  })
+
+  it('shows once in the run: another window, or a reload, of the updated run does not show it again', async () => {
+    seed(returning())
+    await mount()
+    await typeThenPause()
+    expect(card()).not.toBeNull()
+    // A second window of the same run reaches its own second quiet moment.
+    const first = root
+    root = createRoot(document.body.appendChild(document.createElement('div')))
+    const second = root
+    vi.resetModules()
+    const windowTwo = { tips: await import('./public'), proactive: await import('@/features/proactive/public') }
+    await act(async () => second.render(createElement(windowTwo.tips.WhatsNew, { appVersion: VERSION })))
+    await flush()
+    windowTwo.proactive.noteProactiveInput()
+    await act(async () => { vi.advanceTimersByTime(3_000) })
+    await flush()
+    expect(document.querySelectorAll('[data-testid="whats-new"]')).toHaveLength(1)
+    await act(async () => second.unmount())
+    root = first
+
+    // A reload of the first window.
+    await unmount()
+    await mount()
+    await typeThenPause()
+    expect(card()).toBeNull()
+    expect(fetched.filter((url) => url === `/whats-new/${VERSION}.json`)).toHaveLength(1)
+  })
+
+  it('shows in a reload of the updated run when it has not shown yet', async () => {
+    seed(returning())
+    await mount()
+    expect(stored().lastRunVersion).toBe(VERSION)
+    // Reloaded before its second quiet moment: the run is still the first after the update.
+    await unmount()
+    await mount()
+    await typeThenPause()
+    expect(card()).not.toBeNull()
   })
 
   it('shows once per version', async () => {

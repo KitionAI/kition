@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SparklesIcon } from '@kition/tessera/icons/react'
-import { NoticeCard } from '@/components/NoticeCard'
+import { NoticeCard } from '@kition/tessera/ui'
 import { isQuietMoment, requestProactiveSurface, type ProactiveSurfaceHandle } from '@/features/proactive/public'
 import { releaseNotesURL } from '@/features/updates/public'
 import { getCurrentLocale, useTranslation } from '@/i18n'
 import { openExternalURL } from '@/services/desktop'
-import { desktopStateSnapshot, firstSessionAfterUpdate, loadDesktopState, updateDesktopState } from '@/services/desktopState'
+import { appSession, claimDesktopState, firstSessionAfterUpdate, loadDesktopState } from '@/services/desktopState'
 import { createQuietMomentCounter, loadWhatsNew, WHATS_NEW_QUIET_MOMENT, whatsNewDue, withWhatsNewSeen } from './whatsNewRules'
 
 const SURFACE_ID = 'whats-new'
@@ -14,10 +14,11 @@ const SURFACE_ID = 'whats-new'
 export const QUIET_SAMPLE_MS = 500
 
 /**
- * "What's new": in the first session after an update (never the person's first session), at the
- * session's second quiet moment, through the proactive gate, a card in the window's bottom-right
- * corner shows the version's highlights (bundled, in the person's language) and "Read the
- * changelog". It shows once per version.
+ * "What's new": in the first session after an update (one run of the app; never the person's first
+ * session), at the window's second quiet moment, through the proactive gate, a card in the
+ * window's bottom-right corner shows the version's highlights (bundled, in the person's language)
+ * and "Read the changelog". It shows once per version: the version is stored as seen before the
+ * card shows, so another window, or a reload, of the run shows it no second time.
  */
 export function WhatsNew({ appVersion }: { appVersion: string }) {
   const { t } = useTranslation('workspace')
@@ -40,21 +41,24 @@ export function WhatsNew({ appVersion }: { appVersion: string }) {
     const ask = () => {
       if (!live || !lines || handle.current) return
       const shown = lines
-      handle.current = requestProactiveSurface(SURFACE_ID, () => {
-        const latest = desktopStateSnapshot()
-        if (live && latest && latest.whatsNewSeenVersion !== appVersion) {
-          setHighlights(shown)
-          void updateDesktopState((state) => withWhatsNewSeen(state, appVersion)).catch((error: unknown) => console.warn('[whats-new] could not store the version as seen', error))
-          return
-        }
-        // The gate shows a surface as it is asked for: give the place up once the handle is kept.
-        queueMicrotask(() => {
-          if (live) release()
-        })
+      const mine = requestProactiveSurface(SURFACE_ID, () => {
+        // Stored first, on the state read again: the window (or reload) that stores it shows it.
+        claimDesktopState((state) => (state.whatsNewSeenVersion !== appVersion ? withWhatsNewSeen(state, appVersion) : null)).then(
+          (claimed) => {
+            if (!live || handle.current !== mine) return
+            if (claimed) setHighlights(shown)
+            else release()
+          },
+          (error: unknown) => {
+            console.warn('[whats-new] could not store the version as seen', error)
+            if (live && handle.current === mine) release()
+          },
+        )
       })
+      handle.current = mine
     }
 
-    // Counted from the session's start, while the due check reads the state and the file.
+    // Counted from the window's start, while the due check reads the state and the file.
     const sample = () => {
       if (!live) return
       if (quietMoments(isQuietMoment()) >= WHATS_NEW_QUIET_MOMENT) {
@@ -68,8 +72,8 @@ export function WhatsNew({ appVersion }: { appVersion: string }) {
 
     void (async () => {
       const afterUpdate = await firstSessionAfterUpdate(appVersion)
-      const state = await loadDesktopState()
-      if (!live || !whatsNewDue(state, appVersion, afterUpdate)) {
+      const [state, session] = await Promise.all([loadDesktopState(), appSession()])
+      if (!live || !whatsNewDue(state, appVersion, afterUpdate, session.startedAt)) {
         clearTimeout(sampler)
         return
       }

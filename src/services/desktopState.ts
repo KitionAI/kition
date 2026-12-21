@@ -71,6 +71,8 @@ export type DesktopUsageState = {
      * about one of them is skipped. Absent until the first is used.
      */
     featuresUsed?: string[]
+    /** The app session (`appSession`) in which the last tip showed: one tip a session. */
+    shownInSession?: string
   }
   /** The app version whose "what's new" the person has seen. */
   whatsNewSeenVersion: string | null
@@ -150,6 +152,7 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
   const lastRunVersion = text(stored.lastRunVersion)
   const updatedInSession = text(stored.updatedInSession)
   const featuresUsed = names(tips.featuresUsed)
+  const shownInSession = text(tips.shownInSession)
   return {
     firstLaunchAt: text(stored.firstLaunchAt),
     activeDays: count(stored.activeDays),
@@ -170,7 +173,7 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
       deferredUntil: text(starPrompt.deferredUntil),
       askedCount: count(starPrompt.askedCount),
     },
-    tips: { seen: names(tips.seen), ...(featuresUsed.length ? { featuresUsed } : {}) },
+    tips: { seen: names(tips.seen), ...(featuresUsed.length ? { featuresUsed } : {}), ...(shownInSession ? { shownInSession } : {}) },
     whatsNewSeenVersion: text(stored.whatsNewSeenVersion),
     ...(lastRunVersion ? { lastRunVersion } : {}),
     ...(updatedInSession ? { updatedInSession } : {}),

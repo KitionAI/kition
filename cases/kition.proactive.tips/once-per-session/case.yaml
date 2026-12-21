@@ -2,13 +2,14 @@ format: 1
 id: kition.proactive.tips/once-per-session
 feature: kition.proactive.tips
 intent: >-
-  A tip follows its moment (any editor opened, an AI edit in a document, an office file saved,
-  told by its extension) as a card at the window's bottom right, through the proactive gate at a
-  quiet moment, and is withdrawn when its moment passes before one comes. Each tip shows once,
-  at most four ever and one per session, none in the person's first session, none about a
-  feature already used (the command palette, Version history), and one shown closes when that
-  feature is used; Settings › Notifications › Show tips off shows none and closes one shown.
-  What it decides on stays on this computer.
+  A tip follows its moment (any editor opened, the clean end of an agent turn that edited a
+  document, an office file saved, told by its extension) as a card at the window's bottom right,
+  through the proactive gate at a quiet moment, and is withdrawn when its moment passes before
+  one comes. Each tip shows once, at most four ever and one per session (one run of the app:
+  every window and reload of it), none in the person's first session, none about a feature
+  already used (the command palette, Version history), and one shown closes when that feature is
+  used; Settings › Notifications › Show tips off shows none and closes one shown. What it decides
+  on stays on this computer.
 layer: gate
 source:
   kind: synthetic

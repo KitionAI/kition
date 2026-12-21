@@ -2,12 +2,14 @@ format: 1
 id: kition.proactive.whats-new/after-update
 feature: kition.proactive.whats-new
 intent: >-
-  In the first session after an update, and never in the person's first session, "what's new"
-  waits for the session's second quiet moment, then shows a card at the window's bottom right
-  with the version's highlights from the bundled `public/whats-new/<version>.json` (three in each
-  of the six languages, English for a language a file lacks) and Read the changelog, which opens
-  the version's release notes in the system's browser. It shows once per version; a version
-  without a bundled file shows nothing.
+  In the first session after an update (one run of the app: every window and reload of it), and
+  never in the person's first session, "what's new" waits for the window's second quiet moment,
+  then shows a card at the window's bottom right with the version's highlights from the bundled
+  `public/whats-new/<version>.json` (English for a language a file lacks) and Read the changelog,
+  which opens the version's release notes in the system's browser. It shows once per version,
+  stored before it shows, so another window or a reload of the run does not show it again; a
+  version without a bundled file shows nothing, and every bundled file has exactly three
+  highlights in each of the six languages.
 layer: gate
 source:
   kind: synthetic

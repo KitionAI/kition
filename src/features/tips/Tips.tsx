@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { LightbulbIcon } from '@kition/tessera/icons/react'
-import { NoticeCard } from '@/components/NoticeCard'
-import { requestProactiveSurface, type ProactiveSurfaceHandle } from '@/features/proactive/public'
+import { NoticeCard } from '@kition/tessera/ui'
+import { requestProactiveSurface, subscribeProactiveMoments, type ProactiveSurfaceHandle } from '@/features/proactive/public'
 import { useTranslation } from '@/i18n'
 import { shortcutLabel } from '@/lib/shortcutLabel'
 import { fixedAppShortcuts } from '@/services/appShortcuts'
 import { ensureNotificationPolicyLoaded } from '@/services/desktopNotifications'
 import { subscribeDesktopSettingsUpdated } from '@/services/desktopSettings'
-import { desktopStateSnapshot, loadDesktopState, subscribeDesktopState, updateDesktopState } from '@/services/desktopState'
-import { subscribeTipMoments } from './tipMoments'
+import { appSession, claimDesktopState, loadDesktopState, subscribeDesktopState } from '@/services/desktopState'
+import { createTipMomentTracker } from './tipMoments'
 import { tipDue, withTipSeen, type Tip, type TipMoment } from './tipRules'
 
 const SURFACE_ID = 'tip'
@@ -16,14 +16,12 @@ const SURFACE_ID = 'tip'
 /** How long after its moment a tip may still show: never minutes later, out of context. */
 export const TIP_MOMENT_WINDOW_MS = 30_000
 
-/** Tips shown in this session (this load of the window's page). */
-let shownThisSession = 0
-
 /**
  * Contextual tips: right after their moment (an editor opened, an AI edit, an office file saved),
  * at a quiet moment through the proactive gate, a card in the window's bottom-right corner shows
- * one short tip, as `tipDue` allows. Settings › Notifications › Show tips turns them off, and a
- * tip shown closes when the person uses the feature it is about.
+ * one short tip, as `tipDue` allows. The tip is stored as shown before it shows, so another window
+ * or a reload of this run shows no second one. Settings › Notifications › Show tips turns them
+ * off, and a tip shown closes when the person uses the feature it is about.
  */
 export function Tips() {
   const { t } = useTranslation('workspace')
@@ -67,29 +65,34 @@ export function Tips() {
     }
 
     const ask = async (moment: TipMoment) => {
-      const [state, policy] = await Promise.all([loadDesktopState(), ensureNotificationPolicyLoaded()])
+      const [state, policy, session] = await Promise.all([loadDesktopState(), ensureNotificationPolicyLoaded(), appSession()])
       showTips = policy.showTips
-      const tip = tipDue(moment, state, { showTips, shownThisSession })
+      const tip = tipDue(moment, state, { showTips, session })
       if (!live || !tip || handle.current) return
       asked.current = tip
-      handle.current = requestProactiveSurface(`${SURFACE_ID}:${tip.id}`, () => {
-        const latest = desktopStateSnapshot()
-        if (live && latest && tipDue(moment, latest, { showTips, shownThisSession })?.id === tip.id) {
-          shownThisSession += 1
-          setShown(tip.id)
-          void updateDesktopState((next) => withTipSeen(next, tip.id)).catch((error: unknown) => console.warn('[tips] could not store the tip as shown', error))
-          return
-        }
-        // The gate shows a surface as it is asked for: give the place up once the handle is kept.
-        queueMicrotask(() => {
-          if (live) release()
-        })
+      const mine = requestProactiveSurface(`${SURFACE_ID}:${tip.id}`, () => {
+        // Stored first, on the state read again: the window (or reload) that stores it shows it.
+        claimDesktopState((latest) => (tipDue(moment, latest, { showTips, session })?.id === tip.id ? withTipSeen(latest, tip.id, session.id) : null)).then(
+          (claimed) => {
+            if (!live || handle.current !== mine) return
+            if (claimed) setShown(tip.id)
+            else release()
+          },
+          (error: unknown) => {
+            console.warn('[tips] could not store the tip as shown', error)
+            if (live && handle.current === mine) release()
+          },
+        )
       })
+      handle.current = mine
       waitForQuiet()
     }
 
-    const stopMoments = subscribeTipMoments((moment) => {
-      // The same moment again (another edit of the agent's turn) keeps a waiting tip in context.
+    const tipMoment = createTipMomentTracker()
+    const stopMoments = subscribeProactiveMoments((happened) => {
+      const moment = tipMoment(happened)
+      if (!moment) return
+      // The same moment again (another save of an office file) keeps a waiting tip in context.
       if (handle.current && !handle.current.shown && asked.current?.moment === moment) waitForQuiet()
       if (asking || handle.current) return
       asking = true

@@ -1,9 +1,10 @@
 /**
  * When Kition shows a tip, decided on this computer alone from the install-level usage state
- * (`src/services/desktopState.ts`): each tip once, at most four ever and one per session, none in
- * the person's first session, and none about a feature the person already used.
+ * (`src/services/desktopState.ts`): each tip once, at most four ever and one per session (one run
+ * of the app, `appSession`: every window and reload of it), none in the person's first session,
+ * and none about a feature the person already used.
  */
-import { inFirstSession, type DesktopUsageState } from '@/services/desktopState'
+import { inFirstSession, type AppSession, type DesktopUsageState } from '@/services/desktopState'
 import { inferWorkspaceItemFormat } from '@/services/workspaceFormats'
 
 /** What happened that a tip may follow. */
@@ -29,34 +30,31 @@ export const TIPS: readonly Tip[] = [
 export const TIP_RULES = {
   /** Tips shown on this computer, ever. */
   maxTips: 4,
-  /** Tips shown in one session. */
-  perSession: 1,
 } as const
 
 /** What a tip depends on besides the stored state. */
 export type TipContext = {
   /** Settings › Notifications › Show tips. */
   showTips: boolean
-  /** Tips shown in this session (this load of the window's page). */
-  shownThisSession: number
-  /** When this session began (the page's load); the state's first launch at or after it is the first session. */
-  sessionStart?: number
+  /** This run of the app: one tip in it (`tips.shownInSession`), none if it is the person's first. */
+  session: AppSession
 }
 
 /**
- * The tip that follows `moment` now, if one is due: tips on, not the first session, fewer than
- * one tip this session and four ever, the tip not shown before, and its feature not used yet.
+ * The tip that follows `moment` now, if one is due: tips on, not the first session, no tip yet in
+ * this session and fewer than four ever, the tip not shown before, and its feature not used yet.
  */
 export function tipDue(moment: TipMoment, state: DesktopUsageState, context: TipContext): Tip | null {
-  if (!context.showTips || context.shownThisSession >= TIP_RULES.perSession) return null
-  if (state.tips.seen.length >= TIP_RULES.maxTips || inFirstSession(state, context.sessionStart)) return null
+  if (!context.showTips || state.tips.shownInSession === context.session.id) return null
+  if (state.tips.seen.length >= TIP_RULES.maxTips || inFirstSession(state, context.session.startedAt)) return null
   const used = state.tips.featuresUsed ?? []
   return TIPS.find((tip) => tip.moment === moment && !state.tips.seen.includes(tip.id) && !used.includes(tip.feature)) ?? null
 }
 
-/** The state after `tipId` was shown: it never shows again. */
-export function withTipSeen(state: DesktopUsageState, tipId: string): DesktopUsageState {
-  return state.tips.seen.includes(tipId) ? state : { ...state, tips: { ...state.tips, seen: [...state.tips.seen, tipId] } }
+/** The state after `tipId` was shown in session `sessionId`: it never shows again, and no other tip shows in that session. */
+export function withTipSeen(state: DesktopUsageState, tipId: string, sessionId: string): DesktopUsageState {
+  const seen = state.tips.seen.includes(tipId) ? state.tips.seen : [...state.tips.seen, tipId]
+  return { ...state, tips: { ...state.tips, seen, shownInSession: sessionId } }
 }
 
 /** The formats Kition knows itself that are office documents. */

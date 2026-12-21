@@ -1,21 +1,28 @@
+import type { ProactiveMoment } from '@/features/proactive/public'
 import { isOfficeFile, type TipMoment } from './tipRules'
 
-type Listener = (moment: TipMoment) => void
-
-const listeners = new Set<Listener>()
-
-/** Tells the tips that `moment` happened now (an editor opened, an AI edit, an office file saved). */
-export function noteTipMoment(moment: TipMoment): void {
-  listeners.forEach((listener) => listener(moment))
-}
-
-/** A document was saved at `path`: an office file's save is a tip's moment. */
-export function noteDocumentSaved(path: string): void {
-  if (isOfficeFile(path)) noteTipMoment('officeFileSaved')
-}
-
-/** Calls `listener` at each moment; answers the function that stops it. */
-export function subscribeTipMoments(listener: Listener): () => void {
-  listeners.add(listener)
-  return () => listeners.delete(listener)
+/**
+ * Follows the proactive moments (`subscribeProactiveMoments`) and answers the tip moment each one
+ * is, if any: an editor opened; an office file's save; and the clean end of an agent turn that
+ * changed a document (its tools wrote one, or a kit reported an agent's change since the last turn
+ * ended), when the agent is done and the gate no longer held by it.
+ */
+export function createTipMomentTracker(): (moment: ProactiveMoment) => TipMoment | null {
+  let agentEditedDocument = false
+  return (moment) => {
+    switch (moment.type) {
+      case 'editorOpened':
+        return 'editorOpened'
+      case 'documentSaved':
+        return isOfficeFile(moment.path) ? 'officeFileSaved' : null
+      case 'agentDocumentEdit':
+        agentEditedDocument = true
+        return null
+      case 'agentTurnEnded': {
+        const edited = agentEditedDocument || moment.editedDocuments
+        agentEditedDocument = false
+        return moment.clean && edited ? 'aiEditDone' : null
+      }
+    }
+  }
 }

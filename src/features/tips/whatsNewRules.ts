@@ -1,7 +1,10 @@
 /**
- * When Kition shows "what's new", decided on this computer alone: in the first session after an
- * update, never in the person's first session, once per version, at the session's second quiet
- * moment. The highlights are bundled with the app (`public/whats-new/<version>.json`).
+ * When Kition shows "what's new", decided on this computer alone: in the first session (one run of
+ * the app, `appSession`) after an update, never in the person's first session, once per version,
+ * at the window's second quiet moment. The highlights are bundled with the app: each release that
+ * wants a card adds `public/whats-new/<version>.json` (its version, and exactly three short
+ * highlights in each of the six languages; `whatsNewRules.spec.ts` checks every file). A release
+ * without a file shows no card.
  */
 import { readBundledAssetText } from '@/lib/bundledAssets'
 import { inFirstSession, type DesktopUsageState } from '@/services/desktopState'
@@ -20,7 +23,7 @@ const FALLBACK_LOCALE = 'en-US'
  * (`firstSessionAfterUpdate`), not the person's first session, and the version's card was not
  * shown before.
  */
-export function whatsNewDue(state: DesktopUsageState, version: string, afterUpdate: boolean, sessionStart?: number): boolean {
+export function whatsNewDue(state: DesktopUsageState, version: string, afterUpdate: boolean, sessionStart: number): boolean {
   return afterUpdate && state.whatsNewSeenVersion !== version && !inFirstSession(state, sessionStart)
 }
 
