@@ -11,6 +11,12 @@ import type { AgentLocalSource } from '@/types/agentLocalSource'
  */
 export type DesktopFileOpen = { path: string } | { external: string; name: string } | { name: string; error: string }
 
+/** The stored usage state (`null` before the first write) and the revision a change names. */
+export type DesktopStateRead = { state: Record<string, unknown> | null; revision: number }
+
+/** A change's answer: stored (`written`, with the new revision) or lost to another window's change (what is stored now). */
+export type DesktopStateUpdate = DesktopStateRead & { written: boolean }
+
 type KitionDesktopBridge = {
   shell?: string
   backendOrigin?: string
@@ -26,10 +32,13 @@ type KitionDesktopBridge = {
   BootstrapInitialize?: () => Promise<BootstrapInitializeResult>
   BootstrapCreateAttestation?: (request: BootstrapAttestationRequest) => Promise<BootstrapAttestationResult>
   BootstrapStatus?: () => Promise<BootstrapStatus>
-  /** The install-level usage state (`src/services/desktopState.ts`), `null` before the first write. */
-  ReadDesktopState?: () => Promise<{ state: Record<string, unknown> | null }>
-  /** Replaces the install-level usage state; local only, never sent anywhere. */
-  WriteDesktopState?: (request: { state: Record<string, unknown> }) => Promise<void>
+  /** The install-level usage state (`src/services/desktopState.ts`), `null` before the first write, and its revision. */
+  ReadDesktopState?: () => Promise<DesktopStateRead>
+  /**
+   * Stores the install-level usage state when it is still at `expected_revision` (compare-and-swap
+   * across every Kition window); otherwise answers what is stored now. Local only, never sent anywhere.
+   */
+  UpdateDesktopState?: (request: { expected_revision: number; state: Record<string, unknown> }) => Promise<DesktopStateUpdate>
   SavePdfFile?: (request: SavePdfFileRequest) => Promise<string>
   CopyImage?: (request: { url: string }) => Promise<boolean>
   /** The image files the person copied in the file manager, read from the system clipboard. */

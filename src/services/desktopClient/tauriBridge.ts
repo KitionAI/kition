@@ -78,7 +78,7 @@ export function createTauriBridge(
     BootstrapCreateAttestation: () => command('bootstrap_create_attestation'),
     BootstrapStatus: () => command('bootstrap_status'),
     ReadDesktopState: () => command('read_desktop_state'),
-    WriteDesktopState: request('write_desktop_state'),
+    UpdateDesktopState: request('update_desktop_state'),
     SavePdfFile: request('save_pdf_file'),
     CopyImage: request('copy_image'),
     CopiedImageFiles: () => command('copied_image_files'),
