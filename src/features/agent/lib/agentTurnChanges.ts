@@ -10,6 +10,7 @@ import { modifiedPaths } from './agentEventEffects'
 import type { AgentToolRun, AgentTurnView } from './agentSessionView'
 import { agentKitToolOf, agentToolCall } from './agentTurnSummary'
 import { DEFAULT_AGENT_TIMELINE_LOCALE, type AgentTimelineLocale } from './agentTimelineI18n'
+import type { AgentWriteSpan } from './agentTurnUndo'
 
 type Fields = Record<string, unknown>
 
@@ -58,6 +59,11 @@ export type AgentDocumentChanges = {
   /** When the first and last write of the document started and ended (ms since the epoch). */
   firstAt: number
   lastAt: number
+  /**
+   * When each write of the document ran, for a whole session's changes (`agentSessionChanges`): its Undo matches
+   * the document's checkpoints to these, not to the span from the first to the last.
+   */
+  writes?: AgentWriteSpan[]
 }
 
 const RECEIPT_LISTS = ['created', 'changed', 'moved', 'deleted'] as const
@@ -143,13 +149,17 @@ function addKitWrite(changes: Draft, action: string, input: Fields, output: Fiel
   }
 }
 
-/** The documents `runs` changed, in the order each was first written, with what changed in each. */
-function agentDocumentChanges(runs: readonly AgentToolRun[]): AgentDocumentChanges[] {
+/**
+ * The documents `runs` changed, in the order each was first written, with what changed in each; with `spans`, when
+ * each write of each document ran.
+ */
+function agentDocumentChanges(runs: readonly AgentToolRun[], { spans = false } = {}): AgentDocumentChanges[] {
   const byPath = new Map<string, Draft>()
   const changesOf = (path: string, run: AgentToolRun) => {
     const known = byPath.get(path) ?? emptyChanges(path, run.startedAt)
     known.firstAt = Math.min(known.firstAt, run.startedAt)
     known.lastAt = Math.max(known.lastAt, run.endedAt ?? run.startedAt)
+    if (spans) known.writes = [...(known.writes ?? []), { from: run.startedAt, to: run.endedAt ?? run.startedAt }]
     byPath.set(path, known)
     return known
   }
@@ -158,6 +168,17 @@ function agentDocumentChanges(runs: readonly AgentToolRun[]): AgentDocumentChang
     // A kit tool an agent on this computer called through Kition's MCP server reads as the kit's (`agentToolCall`).
     const call = agentToolCall(run.name, run.arguments)
     const kitTool = agentKitToolOf(call.name, call.input)
+    if (kitTool?.action === 'export') {
+      // An export makes new files: the paths it wrote (another free name when the one asked for was taken).
+      for (const file of list(fields(run.output).files)) {
+        const path = text(fields(file).path)
+        if (!path) continue
+        const changes = changesOf(path, run)
+        changes.live = true
+        changes.created = true
+      }
+      continue
+    }
     if (kitTool) {
       if (!['run', 'batch', 'create'].includes(kitTool.action)) continue
       const input = call.input
@@ -185,10 +206,11 @@ export function agentTurnChanges(turn: AgentTurnView): AgentDocumentChanges[] {
 
 /**
  * What a whole session changed, document by document: an agent's terminal session, whose card shows once it ends.
- * Its MCP calls reach the card only as tool runs in the session's log.
+ * Its MCP calls reach the card only as tool runs in the session's log. Each document keeps when each of its writes
+ * ran, so Undo takes back only this session's (`agentTurnCheckpoints`).
  */
 export function agentSessionChanges(turns: readonly AgentTurnView[]): AgentDocumentChanges[] {
-  return agentDocumentChanges(turns.flatMap((turn) => turn.toolRuns))
+  return agentDocumentChanges(turns.flatMap((turn) => turn.toolRuns), { spans: true })
 }
 
 /** The documents every turn of a session changed, each once, in the order each was first changed. */

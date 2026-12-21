@@ -555,6 +555,7 @@
     "chooseAgent": "选择助手",
     "lockedHint": "这个对话固定使用这个助手。要换助手，请新建对话。",
     "switchConfirm": "切换到 {{agent}} 会开始新的对话",
+    "switchConfirmKeep": "切换到 {{agent}} 会开始新的对话；当前对话连同你的消息保留在历史记录中",
     "switchStart": "开始",
     "switchCancel": "取消"
   },
@@ -605,6 +606,7 @@
       "discarded": "已丢弃草稿，文档保持原样。",
       "person-edits": "AI 修改之后你又编辑了此文档，请改用对比。",
       "later-turn": "AI 之后又修改了此文档，请改用对比。",
+      "other-agent": "另一个助手在本次会话的修改之间改动了此文档，请改用对比。",
       "no-checkpoint": "没有保留本轮之前的版本，因此无法在此撤销。",
       "not-open": "无法打开此文档，因此无法在此撤销本轮。"
     },

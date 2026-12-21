@@ -27,7 +27,7 @@ async function openedForHistory(path: string, open: (path: string) => void) {
 
 /** The turn's checkpoints of `changes.path` and what Undo does with them. */
 async function undoDecision(changes: AgentDocumentChanges) {
-  const checkpoints = agentTurnCheckpoints(await documentCheckpoints(changes.path), changes.firstAt, changes.lastAt)
+  const checkpoints = agentTurnCheckpoints(await documentCheckpoints(changes.path), changes.firstAt, changes.lastAt, changes.writes)
   const version = await currentDocumentVersion(changes.path).catch(() => null)
   return { checkpoints, decision: decideAgentTurnUndo({ mode: changes.mode, checkpoints, version }) }
 }

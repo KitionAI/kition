@@ -70,24 +70,38 @@ async function flushAsyncWork() {
 async function mountHook(onError = vi.fn()) {
   const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
   const latest: { current: any } = { current: null }
-  function Harness() {
-    latest.current = useWorkspaceAgent({ settings, rootPath: ROOT, onError, onFeedback: vi.fn() } as any)
+  function Harness({ rootPath }: { rootPath: string }) {
+    latest.current = useWorkspaceAgent({ settings, rootPath, onError, onFeedback: vi.fn() } as any)
     return null
   }
   const container = document.createElement('div')
   document.body.appendChild(container)
   const root = createRoot(container)
   await act(async () => {
-    root.render(createElement(Harness))
+    root.render(createElement(Harness, { rootPath: ROOT }))
     await flushAsyncWork()
   })
   return {
     latest,
+    /** Opens another workspace in the window. */
+    openWorkspace: async (rootPath: string) => {
+      await act(async () => {
+        root.render(createElement(Harness, { rootPath }))
+        await flushAsyncWork()
+      })
+    },
     unmount: async () => {
       await act(async () => root.unmount())
       container.remove()
     },
   }
+}
+
+/** A promise and the function that settles it. */
+function deferred<T>() {
+  let resolve: (value: T) => void = () => {}
+  const promise = new Promise<T>((settle) => { resolve = settle })
+  return { promise, resolve }
 }
 
 /** Creates chat `id` with Kition Agent, as the sidebar does. */
@@ -125,7 +139,7 @@ describe('useWorkspaceAgent switching agents', () => {
       latest.current.setAgentDraft(1, 'Summarize the brief')
       latest.current.addAgentPastedText(1, 'x'.repeat(3000))
       latest.current.addAgentLocalSource(1, source)
-      latest.current.addAgentDocumentContext(1, 'Brief.md', 'Open.md')
+      latest.current.addAgentDocumentContext(1, 'Brief.md')
     })
 
     await switchToCodex(latest, 1, 2)
@@ -134,7 +148,7 @@ describe('useWorkspaceAgent switching agents', () => {
     expect(latest.current.agentDrafts[2]).toBe('Summarize the brief')
     expect(latest.current.agentPastedTexts[2]).toEqual([expect.objectContaining({ text: 'x'.repeat(3000) })])
     expect(latest.current.agentLocalSources[2]).toEqual([source])
-    expect(latest.current.agentDocumentContexts[2]).toEqual(['Open.md', 'Brief.md'])
+    expect(latest.current.resolveAgentDocumentContexts(2, 'Open.md')).toEqual(['Open.md', 'Brief.md'])
     expect(mocks.deleteAgentSession).toHaveBeenCalledWith(1)
     expect(latest.current.agentDrafts[1]).toBeUndefined()
     expect(latest.current.agentPastedTexts[1]).toBeUndefined()
@@ -190,6 +204,134 @@ describe('useWorkspaceAgent switching agents', () => {
     await switchToCodex(latest, 9, 10)
     expect(mocks.listAgentSessionEvents).toHaveBeenLastCalledWith(9, -1)
     expect(mocks.deleteAgentSession).toHaveBeenCalledWith(9)
+    await unmount()
+  })
+
+  it('moves what the composer holds once the new chat exists, not what it held when Start was pressed', async () => {
+    const { latest, unmount } = await mountHook()
+    await newChat(latest, 1)
+    await act(async () => { latest.current.setAgentDraft(1, 'Summarize') })
+    const creating = deferred<unknown>()
+    mocks.createAgentSession.mockImplementationOnce(() => creating.promise)
+    let switched: Promise<void> = Promise.resolve()
+    await act(async () => { switched = latest.current.switchAgent(1, 'codex') })
+
+    // The person goes on typing and attaches a source while the new chat is made.
+    const source = { id: 's1', label: 'Research', root_path: '/Users/me/Research', access: 'read' as const }
+    await act(async () => {
+      latest.current.setAgentDraft(1, 'Summarize the brief in three lines')
+      latest.current.addAgentLocalSource(1, source)
+      latest.current.addAgentDocumentContext(1, 'Brief.md')
+    })
+    await act(async () => {
+      creating.resolve(chat(2, 'codex'))
+      await switched
+      await flushAsyncWork()
+    })
+
+    expect(latest.current.agentDrafts[2]).toBe('Summarize the brief in three lines')
+    expect(latest.current.agentLocalSources[2]).toEqual([source])
+    expect(latest.current.resolveAgentDocumentContexts(2, '')).toEqual(['Brief.md'])
+    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(1)
+    await unmount()
+  })
+
+  it('keeps a document taken out of the chat out of the new chat', async () => {
+    const { latest, unmount } = await mountHook()
+    await newChat(latest, 1)
+    await act(async () => {
+      latest.current.followAgentOpenDocument('Secret.md')
+      latest.current.removeAgentDocumentContext(1, 'Secret.md', 'Secret.md')
+    })
+    expect(latest.current.resolveAgentDocumentContexts(1, 'Secret.md')).toEqual([])
+
+    await switchToCodex(latest, 1, 2)
+
+    expect(latest.current.resolveAgentDocumentContexts(2, 'Secret.md')).toEqual([])
+    await unmount()
+  })
+
+  it('reads a log it holds again before deleting: a turn added since keeps the chat', async () => {
+    const { latest, unmount } = await mountHook()
+    await act(async () => {
+      await latest.current.openAgentSession(chat(5))
+      await flushAsyncWork()
+    })
+    expect(latest.current.agentSessionViews[5].turns).toEqual([])
+
+    // Another window sends a message in chat 5 after it was read here.
+    mocks.listAgentSessionEvents.mockResolvedValueOnce({ items: [{ seq: 0, at: 1, type: 'turn/start', turn: 1 }] })
+    await switchToCodex(latest, 5, 6)
+
+    expect(mocks.deleteAgentSession).not.toHaveBeenCalled()
+    expect(latest.current.agentSessionViews[5].turns).toHaveLength(1)
+    await unmount()
+  })
+
+  it('keeps a chat whose composer holds something when the agent runs in a terminal, with what it holds', async () => {
+    const { latest, unmount } = await mountHook()
+    await newChat(latest, 1)
+    await act(async () => {
+      latest.current.setAgentDraft(1, 'A long message')
+      latest.current.addAgentPastedText(1, 'x'.repeat(3000))
+    })
+    mocks.createAgentSession.mockResolvedValueOnce(chat(2, 'claude'))
+    await act(async () => {
+      await latest.current.switchAgent(1, 'claude')
+      await flushAsyncWork()
+    })
+
+    expect(mocks.createAgentSession).toHaveBeenLastCalledWith({ agent: 'claude' })
+    expect(mocks.deleteAgentSession).not.toHaveBeenCalled()
+    expect(latest.current.agentDrafts[1]).toBe('A long message')
+    expect(latest.current.agentPastedTexts[1]).toHaveLength(1)
+    expect(latest.current.agentDrafts[2]).toBeUndefined()
+
+    // An empty chat goes as before.
+    await newChat(latest, 3)
+    mocks.createAgentSession.mockResolvedValueOnce(chat(4, 'claude'))
+    await act(async () => {
+      await latest.current.switchAgent(3, 'claude')
+      await flushAsyncWork()
+    })
+    expect(mocks.deleteAgentSession).toHaveBeenCalledWith(3)
+    await unmount()
+  })
+
+  it('ends a switch when the workspace changes meanwhile: nothing moves into the new workspace, nothing is deleted', async () => {
+    const { latest, openWorkspace, unmount } = await mountHook()
+    await newChat(latest, 1)
+    await act(async () => { latest.current.setAgentDraft(1, 'For the first workspace') })
+
+    // While the new chat is made.
+    const creating = deferred<unknown>()
+    mocks.createAgentSession.mockImplementationOnce(() => creating.promise)
+    let switched: Promise<void> = Promise.resolve()
+    await act(async () => { switched = latest.current.switchAgent(1, 'codex') })
+    await openWorkspace('/test/other')
+    await act(async () => {
+      creating.resolve(chat(2, 'codex'))
+      await switched
+      await flushAsyncWork()
+    })
+    expect(latest.current.agentDrafts[2]).toBeUndefined()
+    const { readAgentDraftsForWorkspace } = await import('../lib/agentComposerStore')
+    expect(readAgentDraftsForWorkspace('/test/other')).toEqual({})
+    expect(readAgentDraftsForWorkspace(ROOT)[1]).toBe('For the first workspace')
+
+    // While the old chat's log is read.
+    await openWorkspace(ROOT)
+    const reading = deferred<unknown>()
+    mocks.listAgentSessionEvents.mockImplementationOnce(() => reading.promise)
+    mocks.createAgentSession.mockResolvedValueOnce(chat(10, 'codex'))
+    await act(async () => { switched = latest.current.switchAgent(9, 'codex') })
+    await openWorkspace('/test/other')
+    await act(async () => {
+      reading.resolve({ items: [] })
+      await switched
+      await flushAsyncWork()
+    })
+    expect(mocks.deleteAgentSession).not.toHaveBeenCalled()
     await unmount()
   })
 })

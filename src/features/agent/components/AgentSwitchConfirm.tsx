@@ -31,9 +31,11 @@ export function useAgentSwitchConfirm({ agentId, agents, locked, busy, hasConten
     onAgentChange(id)
     confirmed?.()
   }
+  const picked = agents.find((agent) => agent.id === pending?.agent)
   const line = pending ? (
     <AgentSwitchConfirm
-      agent={agents.find((agent) => agent.id === pending.agent)?.name ?? pending.agent}
+      agent={picked?.name ?? pending.agent}
+      keeps={picked?.kind === 'terminal'}
       onStart={() => {
         setPending(null)
         onAgentChange(pending.agent)
@@ -52,9 +54,11 @@ export function useAgentSwitchConfirm({ agentId, agents, locked, busy, hasConten
  * The line under the agent control when the chat has something in it: switching to `agent` starts a new chat, so
  * the person says Start or Cancel first. Start takes the focus; Esc cancels.
  */
-function AgentSwitchConfirm({ agent, onStart, onCancel }: {
+function AgentSwitchConfirm({ agent, keeps, onStart, onCancel }: {
   /** The name of the agent switched to. */
   agent: string
+  /** The agent runs in a terminal, which takes no composer: this chat stays in the history with what it holds. */
+  keeps: boolean
   onStart: () => void
   onCancel: () => void
 }) {
@@ -79,7 +83,7 @@ function AgentSwitchConfirm({ agent, onStart, onCancel }: {
         onCancel()
       }}
     >
-      <span id={textId} className="agent-switch-confirm__text">{t('agentPicker.switchConfirm', { agent })}</span>
+      <span id={textId} className="agent-switch-confirm__text">{t(keeps ? 'agentPicker.switchConfirmKeep' : 'agentPicker.switchConfirm', { agent })}</span>
       <Button ref={startRef} size="2xs" variant="primary" onClick={onStart} data-testid="agent-switch-start">
         {t('agentPicker.switchStart')}
       </Button>

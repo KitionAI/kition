@@ -565,6 +565,7 @@
     "chooseAgent": "Choose an agent",
     "lockedHint": "This conversation stays with its agent. Start a new chat to use another.",
     "switchConfirm": "Switching to {{agent}} starts a new chat",
+    "switchConfirmKeep": "Switching to {{agent}} starts a new chat; this one stays in the history with your message",
     "switchStart": "Start",
     "switchCancel": "Cancel"
   },
@@ -616,6 +617,7 @@
       "discarded": "Draft discarded. The document is as it was.",
       "person-edits": "You edited this document after the AI; compare instead.",
       "later-turn": "The AI changed this document again later; compare instead.",
+      "other-agent": "Another agent changed this document between this session's edits; compare instead.",
       "no-checkpoint": "No version from before this turn was kept, so it cannot be undone here.",
       "not-open": "This document could not be opened, so this turn cannot be undone here."
     },

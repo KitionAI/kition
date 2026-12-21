@@ -1419,9 +1419,28 @@ export function useWorkspaceAgent({
       && !isAgentLockedRef.current(sessionId)
   }, [])
 
-  /** Moves what a chat's composer holds (its message, pasted texts and local sources) to another chat. */
+  // What the composers hold as last rendered: a switch reads them once its new chat exists, not when it was asked.
+  const agentDraftsRef = useRef(agentDrafts)
+  agentDraftsRef.current = agentDrafts
+  const agentPastedTextsRef = useRef(agentPastedTexts)
+  agentPastedTextsRef.current = agentPastedTexts
+  const agentLocalSourcesRef = useRef(agentLocalSources)
+  agentLocalSourcesRef.current = agentLocalSources
+
+  /** Whether a chat's composer holds something: a typed message, a pasted text, a local source or an attached document. */
+  const composerHolds = useCallback((sessionId: number) => Boolean(
+    agentDraftsRef.current[sessionId]?.trim()
+      || agentPastedTextsRef.current[sessionId]?.length
+      || agentLocalSourcesRef.current[sessionId]?.length
+      || agentDocumentContextsRef.current[sessionId]?.attached.length,
+  ), [])
+
+  /**
+   * Moves what a chat's composer holds now (its message, pasted texts and local sources) to another chat, and gives
+   * it the chat's documents: those attached and those taken out.
+   */
   const moveComposer = useCallback((from: number, to: number) => {
-    const draft = agentDrafts[from] || ''
+    const draft = agentDraftsRef.current[from] || ''
     if (draft.trim()) {
       storeAgentDraft(to, draft)
       storeAgentDraft(from, '')
@@ -1432,40 +1451,45 @@ export function useWorkspaceAgent({
       delete next[from]
       return next
     })
-    const sources = agentLocalSources[from] || []
+    const sources = agentLocalSourcesRef.current[from] || []
     if (sources.length) {
-      writeAgentLocalSourcesForSession(rootPath, to, sources)
-      writeAgentLocalSourcesForSession(rootPath, from, [])
+      writeAgentLocalSourcesForSession(agentDraftsRootRef.current, to, sources)
+      writeAgentLocalSourcesForSession(agentDraftsRootRef.current, from, [])
       setAgentLocalSources((current) => {
         const next = { ...current, [to]: sources }
         delete next[from]
         return next
       })
     }
-  }, [agentDrafts, agentLocalSources, rootPath, storeAgentDraft])
+    const documents = agentDocumentContextsRef.current[from]
+    if (documents) storeAgentDocumentContext(to, documents)
+  }, [storeAgentDocumentContext, storeAgentDraft])
 
   /**
    * Starts a conversation with another agent and makes it the default for new ones. An external agent keeps its
-   * context in its own process, so a conversation never changes agent. What the old chat's composer holds and the
-   * documents attached to it go to the new one. The old chat's log is then read to the end (joining a read under way,
-   * or starting one when it was never read), and the chat is deleted only when that read found it unused
-   * (`isUnusedChat`): a chat whose log holds a turn, could not be read or carries a branched conversation stays.
+   * context in its own process, so a conversation never changes agent.
+   *
+   * Once the new chat exists, what the old chat's composer holds then and its documents go to it. An agent in a
+   * terminal takes no composer, so a chat whose composer holds something stays as it is, in the history. The old
+   * chat's log is then read to its end again (after any read under way: another window may have added a turn since),
+   * and the chat is deleted only when that read found it unused (`isUnusedChat`). A workspace left meanwhile ends the
+   * switch where it is.
    */
   const switchAgent = useCallback(async (sessionId: number | null, agent: AgentId) => {
     if (sessionId !== null && isAgentLocked(sessionId)) return
+    const generation = workspaceGenerationRef.current
+    const left = () => workspaceGenerationRef.current !== generation
     rememberDefaultAgent(agent)
-    const attached = sessionId !== null && Object.prototype.hasOwnProperty.call(agentDocumentContextsRef.current, sessionId)
-      ? agentDocumentContextsRef.current[sessionId]
-      : undefined
-    const created = await createNewAgentChat({ focusTab: true, agent, documentPaths: attached })
-    if (!created || sessionId === null) return
+    const created = await createNewAgentChat({ focusTab: true, agent })
+    if (!created || sessionId === null || left()) return
+    if (isTerminalAgent(agent, agents) && composerHolds(sessionId)) return
     moveComposer(sessionId, created.id)
-    const reading = agentSessionSyncs.current.get(sessionId)
-      ?? (agentSessionViewsRef.current[sessionId] ? null : syncSessionEvents(sessionId))
-    await reading?.catch(() => undefined)
+    await agentSessionSyncs.current.get(sessionId)?.catch(() => undefined)
+    if (left()) return
+    await syncSessionEvents(sessionId).catch(() => undefined)
     // An unused conversation would only clutter the history.
-    if (isUnusedChat(sessionId)) await deleteAgentChat(sessionId)
-  }, [createNewAgentChat, deleteAgentChat, isAgentLocked, isUnusedChat, moveComposer, rememberDefaultAgent, syncSessionEvents])
+    if (!left() && isUnusedChat(sessionId)) await deleteAgentChat(sessionId)
+  }, [agents, composerHolds, createNewAgentChat, deleteAgentChat, isAgentLocked, isUnusedChat, moveComposer, rememberDefaultAgent, syncSessionEvents])
 
   /**
    * Reads a session's log again, after any read already under way (which may have started before what is read for):

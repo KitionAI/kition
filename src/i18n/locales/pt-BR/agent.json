@@ -575,6 +575,7 @@
     "chooseAgent": "Escolher um agente",
     "lockedHint": "Esta conversa fica com o agente dela. Abra um novo chat para usar outro.",
     "switchConfirm": "Mudar para {{agent}} inicia um novo chat",
+    "switchConfirmKeep": "Mudar para {{agent}} inicia um novo chat; este fica no histórico com sua mensagem",
     "switchStart": "Iniciar",
     "switchCancel": "Cancelar"
   },
@@ -626,6 +627,7 @@
       "discarded": "Rascunho descartado. O documento está como estava.",
       "person-edits": "Você editou este documento depois da IA; compare em vez disso.",
       "later-turn": "A IA alterou este documento de novo depois; compare em vez disso.",
+      "other-agent": "Outro agente alterou este documento entre as edições desta sessão; compare em vez disso.",
       "no-checkpoint": "Nenhuma versão de antes deste turno foi guardada, então ele não pode ser desfeito aqui.",
       "not-open": "Não foi possível abrir este documento, então este turno não pode ser desfeito aqui."
     },

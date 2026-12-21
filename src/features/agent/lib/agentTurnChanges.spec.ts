@@ -124,6 +124,29 @@ describe('agentTurnChanges', () => {
     expect(agentSessionChanges([])).toEqual([])
   })
 
+  it('keeps when each write of a document ran for a whole session, so its Undo is matched to them', () => {
+    const turns = turnsOf([
+      ...ran('k1', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.b' }] }),
+      { type: 'turn/end', turn: 1, reason: 'completed' },
+      { type: 'turn/start', turn: 2 },
+      ...ran('k2', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.c' }] }),
+    ])
+    const [changes] = agentSessionChanges(turns)
+    const runs = turns.flatMap((turn) => turn.toolRuns)
+    expect(changes.writes).toEqual(runs.map((run) => ({ from: run.startedAt, to: run.endedAt })))
+    expect(agentTurnChanges(turns[0])[0].writes).toBeUndefined()
+  })
+
+  it('shows the files an export wrote as made, under the name it wrote them', () => {
+    const turn = turnOf([
+      ...ran('e1', 'ink_export', { path: 'A.kink', format: 'pdf', to: 'A.pdf' }, {
+        files: [{ path: 'A (2).pdf', version: 'abc', created: true }], format: 'pdf', bytes: 10, live: false, draft: false,
+      }),
+    ])
+    expect(agentTurnChanges(turn)).toEqual([expect.objectContaining({ path: 'A (2).pdf', created: true, mode: 'live' })])
+    expect(agentSessionChanges([turn]).map((each) => each.path)).toEqual(['A (2).pdf'])
+  })
+
   it('reads a kit write an agent on this computer made through Kition\'s MCP server as the kit\'s', () => {
     // As `external/codex.rs` logs an MCP tool item: `agent_mcp`, titled `<server> · <tool>`, the tool's arguments as
     // `input`, its answer's text as the output.

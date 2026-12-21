@@ -389,6 +389,15 @@ describe('switching agents', () => {
     expect(branched).not.toHaveBeenCalled()
   })
 
+  it('says the chat stays in the history when the agent runs in a terminal', async () => {
+    const onAgentChange = vi.fn()
+    const withClaude = [...agents, { id: 'claude', name: 'Claude Code', kind: 'terminal', installed: true } as AgentStatus]
+    await mount(createElement(AgentChatPanel, props({ agents: withClaude, onAgentChange, draft: 'half a thought' })))
+    await pick('agent-model-control-agent-claude')
+    expect(confirmLine()?.textContent).toContain('Switching to Claude Code starts a new chat; this one stays in the history with your message')
+    expect(onAgentChange).not.toHaveBeenCalled()
+  })
+
   it('leaves the model and the remembered agent as they were on Cancel, and sets them on Start', async () => {
     window.localStorage.removeItem('kition.agent.lastLocal')
     const onAgentChange = vi.fn()

@@ -38,6 +38,26 @@ describe('agentTurnCheckpoints', () => {
   })
 })
 
+describe('agentTurnCheckpoints over a whole session\'s writes', () => {
+  // A terminal session wrote at 12 000 and, restarted, at 19 500; another agent saved the document in between.
+  const writes = [{ from: 11_900, to: 12_000 }, { from: 19_400, to: 19_500 }]
+  const another = at(16_000, 'agent', 'v2b')
+
+  it('takes back only the session\'s own writes, and sees another agent\'s checkpoint between them', () => {
+    expect(agentTurnCheckpoints(newestFirst(saved, beforeWrite, firstRun, lastRun), FROM, TO, writes))
+      .toEqual({ before: beforeWrite, after: lastRun, later: 'none' })
+    expect(agentTurnCheckpoints(newestFirst(saved, beforeWrite, firstRun, another, lastRun), FROM, TO, writes))
+      .toEqual({ before: beforeWrite, after: lastRun, later: 'other-agent' })
+    // Without the spans, the span from the first write to the last takes the other agent's checkpoint as the turn's.
+    expect(agentTurnCheckpoints(newestFirst(saved, beforeWrite, firstRun, another, lastRun), FROM, TO).later).toBe('none')
+  })
+
+  it('offers Compare only when another agent changed the document between the session\'s writes', () => {
+    expect(decideAgentTurnUndo({ mode: 'live', checkpoints: { before: beforeWrite, after: lastRun, later: 'other-agent' }, version: 'v3' }))
+      .toEqual({ action: 'compare-only', reason: 'other-agent' })
+  })
+})
+
 describe('decideAgentTurnUndo', () => {
   const clean = { before: beforeWrite, after: lastRun, later: 'none' as const }
 

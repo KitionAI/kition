@@ -11,14 +11,19 @@ intent: >-
   conversation) first shows a line under the agent control, "Switching to Codex starts a new chat"
   with Start and Cancel; Start (focused) starts the new chat and only then remembers the agent or
   chooses Kition Agent's model, Cancel and Esc keep the chat and change neither, and an empty chat
-  switches at once. Start moves the composer's message, pasted texts, local sources and attached
-  documents to the new chat and deletes the old one only when its log was read to the end with no
-  turn and it carries no branched conversation. The write mode is offered for Kition Agent only,
-  read from how Kition talks to each agent. The terminal view is framed as the chat (the agent named
+  switches at once. Once the new chat exists, Start moves what the composer holds then (message,
+  pasted texts, local sources) and the chat's documents (attached, and those taken out) to it, reads
+  the old chat's log to its end again and deletes the old chat only when that read found no turn and
+  it carries no branched conversation; a switch to an agent in a terminal keeps a chat whose
+  composer holds something in the history with what it holds, and says so on the line, and a
+  workspace left meanwhile ends the switch. The write mode is offered for Kition Agent only, read
+  from how Kition talks to each agent. The terminal view is framed as the chat (the agent named
   above a card, the terminal in it, its tools under it), takes the new colors when the person
-  switches between light and dark while it runs, and once the session ends reads the session's log
-  again (after any read under way) and shows the same changes card as a turn, built from the kit
-  writes the runtime logged for the session.
+  switches between light and dark while it runs, and once the session ends the workspace's agent
+  pane reads the session's log again (after any read under way) and shows the same changes card as
+  a turn, built from the kit writes and exports the runtime logged for the session; its Undo
+  matches checkpoints to each write and offers Compare only when another agent's checkpoint lies
+  between them.
 layer: gate
 dimension: ai
 source:
@@ -27,7 +32,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentPicker.spec.tsx, src/features/agent/lib/agentTurnSummary.spec.ts, src/features/agent/components/AgentConversation.spec.tsx, src/features/agent/components/AgentChatComposer.spec.tsx, src/features/agent/lib/agentCapabilities.spec.ts, src/features/agent/lib/agentTerminalTheme.spec.ts, src/features/agent/components/AgentTerminalSession.spec.tsx, src/features/agent/lib/agentTurnChanges.spec.ts, src/features/agent/hooks/useWorkspaceAgent.switch.spec.ts]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentPicker.spec.tsx, src/features/agent/lib/agentTurnSummary.spec.ts, src/features/agent/components/AgentConversation.spec.tsx, src/features/agent/components/AgentChatComposer.spec.tsx, src/features/agent/lib/agentCapabilities.spec.ts, src/features/agent/lib/agentTerminalTheme.spec.ts, src/features/agent/components/AgentTerminalSession.spec.tsx, src/features/agent/lib/agentTurnChanges.spec.ts, src/features/agent/lib/agentTurnUndo.spec.ts, src/features/agent/hooks/useWorkspaceAgent.switch.spec.ts, src/features/workspace/components/WorkspaceAgentPane.terminal.spec.tsx]
 expected:
   - actual: out:exec
     compare: exit
