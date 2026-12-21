@@ -167,7 +167,8 @@ describe('the star prompt', () => {
 
     expect(vi.mocked(openExternalURL).mock.calls).toEqual([[REPOSITORY]])
     expect(card()).toBeNull()
-    expect(stored().starPrompt).toMatchObject({ completed: true, askedCount: 0 })
+    // The ask counted when the card showed; the star ends the prompt.
+    expect(stored().starPrompt).toMatchObject({ completed: true, askedCount: 1 })
 
     vi.setSystemTime(now + 400 * DAY)
     for (let saves = 0; saves < 3; saves += 1) await save()
@@ -179,24 +180,126 @@ describe('the star prompt', () => {
     ['Later', () => click('star-prompt-secondary')],
     ['×', () => click('star-prompt-close')],
     ['Escape', () => pressEscape()],
-  ])('%s doubles the thresholds, waits 14 days and counts one ask', async (_way, putOff) => {
+  ])('%s closes the card; the ask, counted as it showed, doubled the thresholds and waits 14 days', async (_way, putOff) => {
     seed(used())
     await mount()
     await save()
     expect(card()).not.toBeNull()
+    const asked = {
+      completed: false,
+      nextThreshold: 2,
+      deferredUntil: new Date(now + 14 * DAY).toISOString(),
+      askedCount: 1,
+    }
+    expect(stored().starPrompt).toEqual(asked)
     putOff()
     await flush()
 
     expect(card()).toBeNull()
     expect(openExternalURL).not.toHaveBeenCalled()
+    expect(stored().starPrompt).toEqual(asked)
+    await save()
+    expect(card()).toBeNull()
+  })
+
+  it('counts a card the person ignores and quits on: it waits 14 days and twice the use', async () => {
+    seed(used())
+    await mount()
+    await save()
+    expect(card()).not.toBeNull()
+    // Quit with the card open: no answer at all.
+    await act(async () => root!.unmount())
+    root = null
     expect(stored().starPrompt).toEqual({
       completed: false,
       nextThreshold: 2,
       deferredUntil: new Date(now + 14 * DAY).toISOString(),
       askedCount: 1,
     })
+
+    // The next run: nothing in the cooldown, nor after it below the doubled use.
+    await mount()
+    seed({ ...stored(), savedEdits: 1_000 })
     await save()
     expect(card()).toBeNull()
+    vi.setSystemTime(now + 15 * DAY)
+    seed({ ...stored(), savedEdits: 38 })
+    await save()
+    expect(card()).toBeNull()
+    await save()
+    expect(card()).not.toBeNull()
+    expect(stored().starPrompt).toMatchObject({ askedCount: 2, nextThreshold: 4 })
+  })
+
+  it('never asks again after three cards, answered or ignored', async () => {
+    seed(used({ savedEdits: 10_000 }))
+    for (let ask = 1; ask <= 3; ask += 1) {
+      await mount()
+      await save()
+      expect(card()).not.toBeNull()
+      await act(async () => root!.unmount())
+      root = null
+      vi.setSystemTime(Date.now() + 15 * DAY)
+    }
+    expect(stored().starPrompt).toMatchObject({ askedCount: 3, nextThreshold: 8, completed: false })
+    await mount()
+    vi.setSystemTime(Date.now() + 365 * DAY)
+    await save()
+    expect(card()).toBeNull()
+  })
+
+  it('does not ask again for a save that was on its way when Later was pressed', async () => {
+    const file: { state: unknown } = { state: used() }
+    let release: (() => void) | null = null
+    window.kitionDesktop = {
+      ReadDesktopState: async () => ({ state: structuredClone(file.state) }),
+      WriteDesktopState: async ({ state }: { state: DesktopUsageState }) => {
+        // The second save (the 21st) is still being stored when the card shows.
+        if (state.savedEdits === 21 && state.starPrompt.askedCount === 0) await new Promise<void>((resolve) => { release = resolve })
+        file.state = structuredClone(state)
+      },
+    } as never
+    try {
+      await mount()
+      let second: Promise<unknown> = Promise.resolve()
+      await act(async () => {
+        const first = recordSavedEdit()
+        second = recordSavedEdit()
+        await first
+      })
+      await flush()
+      expect(card()).not.toBeNull()
+      expect(release).not.toBeNull()
+      click('star-prompt-secondary')
+      await flush()
+      expect(card()).toBeNull()
+
+      // The second save lands after Later, with a state read before the ask was stored.
+      await act(async () => {
+        release!()
+        await second
+      })
+      await flush()
+      act(() => { vi.advanceTimersByTime(5_000) })
+      expect(card()).toBeNull()
+      expect((file.state as DesktopUsageState).starPrompt).toMatchObject({ askedCount: 1, nextThreshold: 2 })
+    } finally {
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
+
+  it('does not end the prompt when the page could not open', async () => {
+    vi.mocked(openExternalURL).mockRejectedValueOnce(new Error('no browser'))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    seed(used())
+    await mount()
+    await save()
+    click('star-prompt-primary')
+    await flush()
+    expect(card()).toBeNull()
+    expect(stored().starPrompt).toMatchObject({ completed: false, askedCount: 1 })
+    expect(warn).toHaveBeenCalledWith('[star-prompt] could not open the page', expect.any(Error))
+    warn.mockRestore()
   })
 
   it('leaves Escape to whatever took it first, and to an input method', async () => {
@@ -210,10 +313,11 @@ describe('the star prompt', () => {
     pressEscape({ isComposing: true })
     await flush()
     expect(card()).not.toBeNull()
-    expect(stored().starPrompt.askedCount).toBe(0)
+    // Counted as it showed, and nothing more.
+    expect(stored().starPrompt.askedCount).toBe(1)
   })
 
-  it('stops for good after the third put-off', async () => {
+  it('stops for good after the third ask', async () => {
     seed(used({ savedEdits: 10_000 }))
     await mount()
     for (let ask = 1; ask <= 3; ask += 1) {

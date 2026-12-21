@@ -357,6 +357,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     return target
   }
 
+  const appSession = { id: `${Date.now()}-e2e`, startedAt: Date.now() }
   const handlers: Record<string, Handler> = {
     local_display_name: () => 'River Lee',
     set_save_as_enabled: () => null,
@@ -774,6 +775,8 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     proxy_save: ({ payload }) => ({ state: { ...(payload as object), hasPassword: false }, requiresRestart: false }),
     proxy_test: () => ({ ok: false, message: 'host or port not set' }),
     proxy_restart_backend: () => ({ ok: true }),
+    // One run of the app for the host's life: reloads stay in it (src-tauri/src/desktop_state.rs).
+    desktop_session: () => appSession,
     ...options.overrides,
   }
 

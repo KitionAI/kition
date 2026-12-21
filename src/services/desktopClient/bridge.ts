@@ -43,6 +43,8 @@ type KitionDesktopBridge = {
    * across every Kition window); otherwise answers what is stored now. Local only, never sent anywhere.
    */
   UpdateDesktopState?: (request: { expected_revision: number; state: Record<string, unknown> }) => Promise<DesktopStateUpdate>
+  /** This run of the app (`src/services/desktopState.ts` `appSession`): one id for every window and reload until it quits. */
+  DesktopSession?: () => Promise<{ id: string; startedAt: number }>
   SavePdfFile?: (request: SavePdfFileRequest) => Promise<string>
   CopyImage?: (request: { url: string }) => Promise<boolean>
   /** The image files the person copied in the file manager, read from the system clipboard. */

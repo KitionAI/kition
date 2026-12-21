@@ -74,6 +74,11 @@ export type DesktopUsageState = {
    * launch means this is the first session after an update. Absent before the first such launch.
    */
   lastRunVersion?: string
+  /**
+   * The app session (`appSession`) in which `lastRunVersion` first ran after another version: its
+   * other windows and reloads are the first session after the update too. Absent otherwise.
+   */
+  updatedInSession?: string
 }
 
 /**
@@ -133,6 +138,7 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
     ? starPrompt.nextThreshold
     : empty.starPrompt.nextThreshold
   const lastRunVersion = text(stored.lastRunVersion)
+  const updatedInSession = text(stored.updatedInSession)
   return {
     firstLaunchAt: text(stored.firstLaunchAt),
     activeDays: count(stored.activeDays),
@@ -156,6 +162,7 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
     tips: { seen: Array.isArray(tips.seen) ? Array.from(new Set(tips.seen.filter((id): id is string => typeof id === 'string'))) : [] },
     whatsNewSeenVersion: text(stored.whatsNewSeenVersion),
     ...(lastRunVersion ? { lastRunVersion } : {}),
+    ...(updatedInSession ? { updatedInSession } : {}),
   }
 }
 
@@ -527,28 +534,87 @@ export function setChecklistHidden(hidden: boolean, now = new Date()) {
   return updateDesktopState((state) => withChecklistHidden(state, hidden ? now : null), 'checklist')
 }
 
+/**
+ * One run of Kition: from the start of the app's first process until it quits. Every window and
+ * every reload of a window in that run share it (a workspace window's process inherits it), so a
+ * "session" rule holds for the run, not for one page load.
+ */
+export type AppSession = {
+  /** Unique to this run. */
+  id: string
+  /** When the run began (ms since the epoch). */
+  startedAt: number
+}
+
+const SESSION_STORAGE_KEY = 'kition.desktop.session.v1'
+
+function appSessionFrom(value: unknown): AppSession | null {
+  const stored = record(value)
+  return typeof stored.id === 'string' && stored.id.trim() && typeof stored.startedAt === 'number' && Number.isFinite(stored.startedAt)
+    ? { id: stored.id, startedAt: stored.startedAt }
+    : null
+}
+
+/** The web preview's session: this tab's, kept in sessionStorage so a reload stays in it. */
+function tabSession(): AppSession {
+  const startedAt = Math.floor(typeof performance === 'undefined' ? Date.now() : performance.timeOrigin)
+  const fresh = { id: `${startedAt}-${Math.random().toString(36).slice(2, 10)}`, startedAt }
+  try {
+    const kept = appSessionFrom(JSON.parse(window.sessionStorage.getItem(SESSION_STORAGE_KEY) ?? 'null'))
+    if (kept) return kept
+    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(fresh))
+  } catch {
+    // No sessionStorage: the session is this page's load.
+  }
+  return fresh
+}
+
+let session: Promise<AppSession> | null = null
+
+/**
+ * This run of Kition: the desktop shell answers it (one per run of the app); the web preview, or a
+ * shell that cannot answer, keeps one per tab in sessionStorage.
+ */
+export function appSession(): Promise<AppSession> {
+  session ??= (async () => {
+    const bridge = getDesktopBridge()
+    if (bridge?.DesktopSession) {
+      try {
+        const answered = appSessionFrom(await bridge.DesktopSession())
+        if (answered) return answered
+      } catch (error) {
+        console.warn('[desktop-state] could not read the app session', error)
+      }
+    }
+    return tabSession()
+  })()
+  return session
+}
+
 let launch: { version: string; afterUpdate: Promise<boolean> } | null = null
 
 /**
- * Whether this session (this load of the window's page) is the first after an update: another
- * version ran last on this computer. The first call stores `version` as the one that ran last; later
- * calls in the same session answer the same. A first launch, or a stored state without a version,
- * is not an update. A state that cannot be read or written answers `true`, so nothing proactive
- * counts on it.
+ * Whether this session (this run of the app, `appSession`) is the first after an update: another
+ * version ran last on this computer. The first call of a page stores `version` as the one that ran
+ * last, and the session as the update's (`updatedInSession`), so every window and reload of the
+ * same run answers the same. A first launch, or a stored state without a version, is not an
+ * update. A state that cannot be read or written answers `true`, so nothing proactive counts on it.
  */
 export function firstSessionAfterUpdate(version: string): Promise<boolean> {
   if (launch?.version === version) return launch.afterUpdate
-  let previous: string | undefined
-  const afterUpdate = updateDesktopState((state) => {
-    previous = state.lastRunVersion
-    return { ...state, lastRunVersion: version }
-  }).then(
-    () => previous !== undefined && previous !== version,
-    (error: unknown) => {
-      console.warn('[desktop-state] could not store the app version', error)
-      return true
-    },
-  )
+  const afterUpdate = appSession().then(async ({ id }) => {
+    let answer = false
+    await updateDesktopState((state) => {
+      const previous = state.lastRunVersion
+      answer = (previous !== undefined && previous !== version) || (previous === version && state.updatedInSession === id)
+      // Stored normalized: an absent `updatedInSession` is dropped.
+      return { ...state, lastRunVersion: version, updatedInSession: answer ? id : undefined }
+    })
+    return answer
+  }).catch((error: unknown) => {
+    console.warn('[desktop-state] could not store the app version', error)
+    return true
+  })
   launch = { version, afterUpdate }
   return afterUpdate
 }

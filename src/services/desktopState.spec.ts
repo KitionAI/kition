@@ -174,9 +174,21 @@ describe('the stored state in the web preview', () => {
 })
 
 describe('the first session after an update', () => {
-  it('stores the version that runs, once a session, and answers whether another one ran last', async () => {
-    const { file, bridge } = fileBridge({ savedEdits: 4 })
-    window.kitionDesktop = bridge as never
+  beforeEach(() => {
+    window.sessionStorage.clear()
+  })
+
+  /** The file bridge of a desktop shell whose app session (one run of the app) is `run.id`. */
+  function shell(initial: Record<string, unknown> | null) {
+    const run = { id: '1000-1', startedAt: 1000 }
+    const { file, bridge } = fileBridge(initial)
+    const withSession = { ...bridge, DesktopSession: vi.fn(async () => ({ ...run })) }
+    window.kitionDesktop = withSession as never
+    return { file, bridge: withSession, run }
+  }
+
+  it('stores the version that runs, once a page, and answers whether another one ran last', async () => {
+    const { file, bridge, run } = shell({ savedEdits: 4 })
     let service = await freshService()
     // A state without a version (a first launch, or one before this field) is no update.
     expect(await service.firstSessionAfterUpdate('0.2.5')).toBe(false)
@@ -184,29 +196,82 @@ describe('the first session after an update', () => {
     expect(await service.firstSessionAfterUpdate('0.2.5')).toBe(false)
     expect(bridge.WriteDesktopState).toHaveBeenCalledTimes(1)
 
+    run.id = '2000-2'
     service = await freshService()
     expect(await service.firstSessionAfterUpdate('0.2.5')).toBe(false)
+    run.id = '3000-3'
     service = await freshService()
     expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(true)
-    // The whole session stays the first after the update.
+    // The whole page stays the first after the update.
     expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(true)
+    expect(file.state).toMatchObject({ lastRunVersion: '0.2.6', updatedInSession: '3000-3' })
+    run.id = '4000-4'
+    service = await freshService()
+    expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(false)
     expect(file.state).toMatchObject({ lastRunVersion: '0.2.6' })
+    expect(file.state).not.toHaveProperty('updatedInSession')
+  })
+
+  it('is one run of the app: a reload or another window of the updated run is still the first after the update', async () => {
+    const { file, run } = shell({ lastRunVersion: '0.2.5' })
+    run.id = '5000-5'
+    let service = await freshService()
+    expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(true)
+    // A reload, or a second window, of the same run.
+    service = await freshService()
+    expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(true)
+    service = await freshService()
+    expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(true)
+    expect(file.state).toMatchObject({ lastRunVersion: '0.2.6', updatedInSession: '5000-5' })
+    // The next run is not.
+    run.id = '6000-6'
     service = await freshService()
     expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(false)
   })
 
   it('counts as after an update when the state cannot be stored', async () => {
-    const { bridge } = fileBridge(null)
+    const { bridge } = shell(null)
     bridge.WriteDesktopState.mockRejectedValueOnce(new Error('disk full'))
-    window.kitionDesktop = bridge as never
     vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const service = await freshService()
     expect(await service.firstSessionAfterUpdate('0.2.5')).toBe(true)
   })
 
-  it('keeps a stored version and drops a broken one', () => {
+  it('keeps a stored version and session and drops broken ones', () => {
     expect(normalizeDesktopState({ lastRunVersion: '0.2.5' }).lastRunVersion).toBe('0.2.5')
-    expect(normalizeDesktopState({ lastRunVersion: 5 })).toEqual(emptyDesktopState())
-    expect(normalizeDesktopState({ lastRunVersion: ' ' })).toEqual(emptyDesktopState())
+    expect(normalizeDesktopState({ updatedInSession: '1000-1' }).updatedInSession).toBe('1000-1')
+    expect(normalizeDesktopState({ lastRunVersion: 5, updatedInSession: 7 })).toEqual(emptyDesktopState())
+    expect(normalizeDesktopState({ lastRunVersion: ' ', updatedInSession: '' })).toEqual(emptyDesktopState())
+  })
+})
+
+describe('the app session', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear()
+  })
+
+  it('is the desktop shell’s run of the app', async () => {
+    window.kitionDesktop = { DesktopSession: vi.fn(async () => ({ id: '1766-42', startedAt: 1766 })) } as never
+    const service = await freshService()
+    expect(await service.appSession()).toEqual({ id: '1766-42', startedAt: 1766 })
+  })
+
+  it('is kept per tab in the web preview, or when the shell cannot answer', async () => {
+    let service = await freshService()
+    const first = await service.appSession()
+    expect(first.id).toMatch(/^\d+-\w+$/)
+    expect(first.startedAt).toBe(Math.floor(performance.timeOrigin))
+    // A reload of the tab keeps it.
+    service = await freshService()
+    expect(await service.appSession()).toEqual(first)
+
+    window.sessionStorage.clear()
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    window.kitionDesktop = { DesktopSession: vi.fn(async () => { throw new Error('command desktop_session not found') }) } as never
+    service = await freshService()
+    const fallback = await service.appSession()
+    expect(fallback.id).not.toBe(first.id)
+    service = await freshService()
+    expect(await service.appSession()).toEqual(fallback)
   })
 })

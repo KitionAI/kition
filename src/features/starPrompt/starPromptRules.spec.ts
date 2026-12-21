@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyDesktopState, type DesktopUsageState } from '@/services/desktopState'
-import { isValueMoment, starPromptDue, STAR_PROMPT_RULES, withStarPromptPutOff, withStarPromptStarred } from './starPromptRules'
+import { isValueMoment, starPromptDue, STAR_PROMPT_RULES, withStarPromptAsked, withStarPromptStarred } from './starPromptRules'
 
 const NOW = new Date('2026-12-20T10:00:00.000Z')
 const DAY = 24 * 60 * 60 * 1000
@@ -53,9 +53,9 @@ describe('when the star prompt is due', () => {
   })
 })
 
-describe('Later, × or Escape', () => {
-  it('doubles the thresholds, waits 14 days and counts the ask', () => {
-    const once = withStarPromptPutOff(used(), NOW)
+describe('each ask (the card shown)', () => {
+  it('doubles the thresholds, waits 14 days and counts one ask', () => {
+    const once = withStarPromptAsked(used(), NOW)
     expect(once.starPrompt).toEqual({
       completed: false,
       nextThreshold: 2,
@@ -72,12 +72,12 @@ describe('Later, × or Escape', () => {
     expect(starPromptDue({ ...once, savedEdits: 0, agentTasksDone: 6 }, after)).toBe(true)
   })
 
-  it('stops asking after the third put-off', () => {
+  it('stops asking after the third ask', () => {
     let state = used({ savedEdits: 1_000_000, agentTasksDone: 1_000_000 })
     let now = NOW
     for (let ask = 1; ask <= 3; ask += 1) {
       expect(starPromptDue(state, now)).toBe(true)
-      state = withStarPromptPutOff(state, now)
+      state = withStarPromptAsked(state, now)
       now = new Date(now.getTime() + 15 * DAY)
     }
     expect(state.starPrompt).toMatchObject({ askedCount: 3, nextThreshold: 8, completed: false })

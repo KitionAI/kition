@@ -89,7 +89,8 @@ test('asks for a star once after real use, opens GitHub through the system brows
     await typeAndSave(page, again, 'Then grow.', ' Again.')
     await page.waitForTimeout(3_000)
     await expect(card).toHaveCount(0)
-    expect((await readState()).starPrompt).toMatchObject({ completed: true, askedCount: 0 })
+    // The ask counted when the card showed; the star ended the prompt.
+    expect((await readState()).starPrompt).toMatchObject({ completed: true, askedCount: 1 })
     expect(host.calls.filter((call) => call.command === 'open_external_url')).toHaveLength(1)
 
     expect(requests.filter(leavesTheComputer)).toEqual([])

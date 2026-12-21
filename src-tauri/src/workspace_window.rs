@@ -98,6 +98,11 @@ pub fn open(workspace_path: &str, shared_data_dir: &Path) -> std::io::Result<u16
         .args(launch_args(&profile, &normalized))
         .env("KITION_DESKTOP_API_PORT", port.to_string())
         .env("KITION_DESKTOP_SHARED_DATA_DIR", shared_data_dir)
+        // One app session for every window of this run (`desktop_state::session`).
+        .env(
+            crate::desktop_state::SESSION_ENV,
+            &crate::desktop_state::session().id,
+        )
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

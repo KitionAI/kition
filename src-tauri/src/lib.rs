@@ -291,6 +291,8 @@ fn init_logging(log_file: &std::path::Path) {
 }
 
 pub fn run() {
+    // The app session begins with the process (or is the opener's, for a workspace window).
+    desktop_state::session();
     let args: Vec<String> = std::env::args().collect();
     let workspace_request = workspace_window::read_request(&args);
     let env = match DesktopEnv::resolve(&args) {
@@ -352,6 +354,7 @@ pub fn run() {
             commands::bootstrap_status,
             commands::read_desktop_state,
             commands::update_desktop_state,
+            commands::desktop_session,
             commands::submit_feedback,
             commands::save_pdf_file,
             menu::set_save_as_enabled,

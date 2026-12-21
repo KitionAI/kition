@@ -182,6 +182,12 @@ pub async fn read_desktop_state(state: State<'_, Desktop>) -> CommandResult {
     blocking(move || desktop_state::read(&data_dir)).await
 }
 
+/// `{ id, startedAt }`: this run of the app, shared by all its windows.
+#[tauri::command]
+pub async fn desktop_session() -> CommandResult {
+    Ok(desktop_state::session_json())
+}
+
 /// Stores the request's `state` object when the stored usage state is still at
 /// `expected_revision`; answers `{ written, state, revision }` (on a lost
 /// swap, what is stored now).

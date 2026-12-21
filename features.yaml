@@ -1018,10 +1018,9 @@ features:
     status: has
     paths:
       - src/features/starPrompt/**
-      - src/components/NoticeCard.tsx
-      - src/components/NoticeCard.spec.tsx
       - src/features/settings/sections/AboutSettings.tsx
       - src/services/desktopState.ts
+      - src-tauri/src/desktop_state.rs
       - src-tauri/src/menu.rs
       - src-tauri/src/lib.rs
       - e2e/star-prompt.spec.ts

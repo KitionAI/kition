@@ -1,11 +1,13 @@
 /**
  * When Kition asks for a GitHub star, decided on this computer alone from the install-level usage
  * state (`src/services/desktopState.ts`): Kition cannot know whether the person starred, so a
- * "Star on GitHub" answers the prompt for good, and a put-off makes the next ask wait longer.
+ * "Star on GitHub" answers the prompt for good. Every ask counts the moment the card shows, so a
+ * card that is ignored (and the app quit) is put off like one closed with Later: the next ask waits
+ * 14 days and twice the use, and after three asks there is none.
  */
 import type { DesktopStateCause, DesktopUsageState } from '@/services/desktopState'
 
-const DAY_MS = 24 * 60 * 60 * 1000
+export const DAY_MS = 24 * 60 * 60 * 1000
 
 export const STAR_PROMPT_RULES = {
   /** Days since the first launch before the first ask. */
@@ -16,9 +18,9 @@ export const STAR_PROMPT_RULES = {
   savedEdits: 20,
   /** Agent tasks finished without an error, times `nextThreshold`, that count as real use. */
   agentTasks: 3,
-  /** Days a put-off waits before the next ask. */
+  /** Days after an ask before the next one. */
   cooldownDays: 14,
-  /** Put-offs after which Kition never asks again. */
+  /** Asks (cards shown) after which Kition never asks again. */
   maxAsks: 3,
 } as const
 
@@ -27,15 +29,15 @@ export function isValueMoment(cause: DesktopStateCause): boolean {
   return cause === 'save' || cause === 'agentTask'
 }
 
-/** Whether the prompt is answered for good: starred, or put off `maxAsks` times. */
-export function starPromptClosedForGood(state: DesktopUsageState): boolean {
+/** Whether the prompt is over for good: starred, or asked `maxAsks` times. */
+function starPromptClosedForGood(state: DesktopUsageState): boolean {
   return state.starPrompt.completed || state.starPrompt.askedCount >= STAR_PROMPT_RULES.maxAsks
 }
 
 /**
  * Whether the usage in `state` earns an ask at `now`: not answered for good, out of its cooldown,
  * 7 days since the first launch with 5 active days, and 20 saved edits or 3 clean agent tasks,
- * each times the threshold factor that every put-off doubles.
+ * each times the threshold factor that every ask doubles.
  */
 export function starPromptDue(state: DesktopUsageState, now: Date): boolean {
   if (starPromptClosedForGood(state)) return false
@@ -57,8 +59,11 @@ export function withStarPromptStarred(state: DesktopUsageState): DesktopUsageSta
   return { ...state, starPrompt: { ...state.starPrompt, completed: true } }
 }
 
-/** The state after Later, × or Escape at `now`: the thresholds double, 14 days of cooldown, one ask more. */
-export function withStarPromptPutOff(state: DesktopUsageState, now: Date): DesktopUsageState {
+/**
+ * The state after the card showed at `now`: one ask more, 14 days of cooldown, and the thresholds
+ * double. Later, × and Escape then only close the card; an ignored card counts the same.
+ */
+export function withStarPromptAsked(state: DesktopUsageState, now: Date): DesktopUsageState {
   return {
     ...state,
     starPrompt: {
