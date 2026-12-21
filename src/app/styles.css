@@ -1364,8 +1364,9 @@
     @apply mt-2 flex flex-col;
   }
 
+  /* A Tessera ghost button laid out as a two-line row. */
   .getting-started-checklist__item {
-    @apply flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left outline-none transition-colors duration-150 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring;
+    @apply flex h-auto w-full items-center justify-start gap-3 whitespace-normal rounded-lg px-2 py-2 text-left font-normal;
   }
 
   .getting-started-checklist__mark {

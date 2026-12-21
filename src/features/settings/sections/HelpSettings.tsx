@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { CircleCheckIcon as CircleCheck } from '@kition/tessera/icons/react'
 import { useChecklistProgress, useGoToChecklistItem } from '@/features/checklist/public'
 import { COMMUNITY_LINKS } from '@/features/community/public'
@@ -10,6 +11,7 @@ import { Button } from '@kition/tessera/ui'
 import { SettingsGroup, SettingsPage } from '@/features/settings/ui/SettingsPage'
 import { SettingsRow } from '@/features/settings/ui/SettingsRow'
 import { NavigationRow, SwitchRow } from '@/features/settings/ui/rows'
+import { leaveSettings } from '@/features/settings/openSettings'
 import { KITION_REPOSITORY_URL } from './AboutSettings'
 
 const communityURL = (id: 'discord' | 'reddit') => COMMUNITY_LINKS.find((link) => link.id === id)?.url ?? ''
@@ -23,6 +25,8 @@ function GettingStartedChecklistGroup() {
   const { t: tWorkspace } = useTranslation('workspace')
   const progress = useChecklistProgress()
   const goTo = useGoToChecklistItem()
+  // The last change of "Show on the workspace home" was not stored: the row says so.
+  const [failed, setFailed] = useState(false)
   if (!progress) return null
   return (
     <SettingsGroup title={t('help.checklistSection', { done: progress.done, total: progress.total })}>
@@ -44,15 +48,24 @@ function GettingStartedChecklistGroup() {
           title={tWorkspace(`checklist.items.${item.id}.title`)}
           description={tWorkspace(`checklist.items.${item.id}.description`)}
           actionLabel={t('help.checklistGo')}
-          onClick={() => goTo(item.id)}
+          // Leaves Settings as Back does: asks first when a typed secret is not saved.
+          onClick={() => leaveSettings(() => goTo(item.id))}
           testId={`help-checklist-go-${item.id}`}
         />
       ))}
       <SwitchRow
+        settingKey="help.checklistOnHome"
         title={t('help.checklistOnHome')}
         description={t('help.checklistOnHomeDescription')}
         checked={!progress.hidden}
-        onCheckedChange={(shown) => void setChecklistHidden(!shown)}
+        onCheckedChange={(shown) => {
+          setFailed(false)
+          setChecklistHidden(!shown).catch((error: unknown) => {
+            console.warn('[checklist] could not store whether the home shows the checklist', error)
+            setFailed(true)
+          })
+        }}
+        error={failed ? t('common.saveFailed') : undefined}
         testId="help-checklist-on-home"
       />
     </SettingsGroup>

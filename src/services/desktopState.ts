@@ -412,6 +412,20 @@ export function claimDesktopState(
   return serially(async () => typeof (await swapIn(claim, cause)) !== 'string')
 }
 
+/**
+ * Waits until the changes this window started are stored (or failed), at most `timeoutMs`: before
+ * the window closes or Kition quits, so that a milestone recorded just before is not lost.
+ */
+export function whenDesktopStateStored(timeoutMs = 3000): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs)
+    void queue.then(() => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+}
+
 /** Calls `listener` after each stored change; answers the function that stops it. */
 export function subscribeDesktopState(listener: Listener): () => void {
   listeners.add(listener)
@@ -456,11 +470,15 @@ export function recordDesktopActivity(now = new Date()) {
   return quietly(updateDesktopState((state) => withActivity(state, now), 'activity'))
 }
 
-/** A document saved successfully (also activity). */
-export function recordSavedEdit(now = new Date()) {
+/**
+ * A document saved successfully (also activity), and the checklist item `item` that save checks off,
+ * if any: one change, so that quitting right after the save keeps both or neither.
+ */
+export function recordSavedEdit(now = new Date(), item: ChecklistItem | null = null) {
   return quietly(updateDesktopState((state) => {
     const active = withActivity(state, now)
-    return { ...active, savedEdits: active.savedEdits + 1 }
+    const saved = { ...active, savedEdits: active.savedEdits + 1 }
+    return item ? withChecklistItem(saved, item, now) : saved
   }, 'save'))
 }
 
@@ -494,7 +512,10 @@ export function recordOpenedKind(kind: string | null, now = new Date()) {
   return changeIfNeeded((state) => withOpenedKind(state, kind, now), 'checklist')
 }
 
-/** Hides the checklist from the workspace's home, or shows it there again; its items stay as they are. */
+/**
+ * Hides the checklist from the workspace's home, or shows it there again; its items stay as they
+ * are. Rejects when the state could not be stored, so that the switch can say so.
+ */
 export function setChecklistHidden(hidden: boolean, now = new Date()) {
-  return quietly(updateDesktopState((state) => withChecklistHidden(state, hidden ? now : null), 'checklist'))
+  return updateDesktopState((state) => withChecklistHidden(state, hidden ? now : null), 'checklist')
 }

@@ -18,10 +18,19 @@ type UntitledEditor = { save: () => Promise<boolean>; dirty: () => boolean }
 /** How each open untitled document's editor saves it, as the person asked before closing its tab. */
 const savers = new Map<string, UntitledEditor>()
 
-/** The editor of untitled document `id` saves it with `save` and has edits not saved when `dirty`; answers its withdrawal. */
+/** Who waits for the editor of an untitled document to open (`whenUntitledDocumentOpens`), by its id. */
+const openWaiters = new Map<string, Set<() => void>>()
+
+/**
+ * The editor of untitled document `id` opened it, and saves it with `save` and has edits not saved
+ * when `dirty`; answers its withdrawal.
+ */
 export function registerUntitledSave(id: string, save: () => Promise<boolean>, dirty: () => boolean = () => true) {
   const editor = { save, dirty }
   savers.set(id, editor)
+  const waiting = openWaiters.get(id)
+  openWaiters.delete(id)
+  waiting?.forEach((opened) => opened())
   return () => {
     if (savers.get(id) === editor) savers.delete(id)
   }
@@ -70,11 +79,35 @@ export function openUntitledDocument({ bytes, name }: { bytes: Uint8Array; name:
  * of its own: `token` reads and saves it, `bytes` are the file as it was read. Nothing is copied
  * into the workspace, and the tab has no history, document store or agent. A file no kit of this
  * build opens shows in the read-only Viewer. A file whose tab is open already shows that tab.
+ * Answers the tab's untitled document id and the file's format.
  */
 export function openExternalDocument({ token, name, bytes }: { token: string; name: string; bytes: ArrayBuffer }) {
   const id = `external-${token}`
   if (!documents.has(id)) documents.set(id, { id, name, format: inferWorkspaceItemFormat(name), bytes, external: token })
-  window.dispatchEvent(new CustomEvent(UNTITLED_OPEN_EVENT, { detail: { id, name, format: documents.get(id)!.format } }))
+  const { format } = documents.get(id)!
+  window.dispatchEvent(new CustomEvent(UNTITLED_OPEN_EVENT, { detail: { id, name, format } }))
+  return { id, format }
+}
+
+/**
+ * Whether the editor of untitled document `id` opens it within `timeoutMs`: at once when it is open,
+ * `false` when it did not open in time (its kit could not open the file).
+ */
+export function whenUntitledDocumentOpens(id: string, timeoutMs = 10_000): Promise<boolean> {
+  if (savers.has(id)) return Promise.resolve(true)
+  return new Promise((resolve) => {
+    const opened = () => {
+      window.clearTimeout(timer)
+      resolve(true)
+    }
+    const timer = window.setTimeout(() => {
+      openWaiters.get(id)?.delete(opened)
+      resolve(false)
+    }, timeoutMs)
+    const waiting = openWaiters.get(id) ?? new Set()
+    waiting.add(opened)
+    openWaiters.set(id, waiting)
+  })
 }
 
 /** Saves the file from outside the workspace that `document` opened, in its place. */

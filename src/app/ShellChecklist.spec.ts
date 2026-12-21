@@ -5,10 +5,15 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const mocks = vi.hoisted(() => ({
-  WorkspaceLauncherScreen: vi.fn((_props: { variant: string }) => null),
+  WorkspaceLauncherScreen: vi.fn((_props: { variant: string; onOpenSampleVault?: () => Promise<void> }) => null),
   DesktopSettingsPage: vi.fn((_props: { initialSection: string }) => null),
   CommandPalette: vi.fn(() => null),
 }))
+/**
+ * Settings with a typed API key not saved: leaving waits for the person's Discard (`discard`). Off
+ * (`hold` false), Settings lets the person leave at once.
+ */
+const unsaved = vi.hoisted(() => ({ hold: false, leaves: [] as Array<() => void>, discard() { this.leaves.splice(0).forEach((leave) => leave()) } }))
 
 vi.mock('@/features/onboarding/maybeSeedOnboardingPack', () => ({ maybeSeedOnboardingPack: vi.fn(async () => '') }))
 vi.mock('@/services/portalAccount', () => ({ restorePortalAccountSession: vi.fn(async () => null) }))
@@ -37,18 +42,36 @@ vi.mock('@/features/workspace/hooks/useWorkspaceVaults', () => ({
 }))
 vi.mock('@/app/CommandPalette', () => ({ CommandPalette: mocks.CommandPalette }))
 vi.mock('@/app/ConsoleCreditsExhaustedBanner', () => ({ ConsoleCreditsExhaustedBanner: () => null }))
-vi.mock('@/features/settings/DesktopSettingsPage', () => ({ DesktopSettingsPage: mocks.DesktopSettingsPage }))
-vi.mock('@/features/workspace/components/WorkspaceScreen', () => ({ WorkspaceScreen: () => null }))
+vi.mock('@/features/settings/DesktopSettingsPage', async () => {
+  const { useEffect } = await import('react')
+  const { setSettingsLeaveGuard } = await import('@/features/settings/openSettings')
+  return {
+    DesktopSettingsPage: (props: { initialSection: string }) => {
+      mocks.DesktopSettingsPage(props)
+      useEffect(() => setSettingsLeaveGuard((leave) => (unsaved.hold ? void unsaved.leaves.push(leave) : leave())), [])
+      return null
+    },
+  }
+})
+// The workspace's home: the checklist as the workspace shows it.
+vi.mock('@/features/workspace/components/WorkspaceScreen', async () => {
+  const { createElement } = await import('react')
+  const { GettingStartedChecklist } = await import('@/features/checklist/public')
+  return { WorkspaceScreen: () => createElement(GettingStartedChecklist) }
+})
 vi.mock('@/features/workspace/components/WorkspaceLauncherScreen', () => ({ WorkspaceLauncherScreen: mocks.WorkspaceLauncherScreen }))
 vi.mock('@/features/workspace/components/WorkspaceOpenModeDialog', () => ({ WorkspaceOpenModeDialog: () => null }))
 
 const STORAGE_KEY = 'kition.desktop.state.v1'
 let AppShell: typeof import('./Shell').AppShell
 let goToChecklistItem: typeof import('@/features/checklist/public').goToChecklistItem
+let openSettingsAt: (page: 'models') => void
 
 beforeAll(async () => {
   AppShell = (await import('./Shell')).AppShell
   goToChecklistItem = (await import('@/features/checklist/public')).goToChecklistItem
+  const { openSettings } = await import('@/features/settings/public')
+  openSettingsAt = (page) => openSettings({ page })
 })
 
 let container: HTMLDivElement
@@ -72,6 +95,8 @@ beforeEach(async () => {
     SetHelpMenu,
   } as never
   vi.clearAllMocks()
+  unsaved.hold = false
+  unsaved.leaves.length = 0
   container = document.createElement('div')
   document.body.appendChild(container)
   await act(async () => {
@@ -101,11 +126,52 @@ describe('Getting Started in the window', () => {
   })
 
   it("goes back to the launcher's sample entry and shows the checklist again from Help › Reopen Onboarding, keeping what is done", async () => {
+    const homeChecklist = () => container.querySelector('[data-testid="getting-started-checklist"]')
+    expect(homeChecklist()).toBeNull()
     await act(async () => menu({ action: 'help.reopenOnboarding' }))
     await settle()
-    expect(lastProps<{ variant: string }>(mocks.WorkspaceLauncherScreen)?.variant).toBe('dialog')
+    const launcher = lastProps<{ variant: string; onOpenSampleVault?: () => Promise<void> }>(mocks.WorkspaceLauncherScreen)
+    expect(launcher?.variant).toBe('dialog')
+    // The launcher offers its sample workspace.
+    expect(launcher?.onOpenSampleVault).toEqual(expect.any(Function))
     await vi.waitFor(() => expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!).onboarding.checklistHiddenAt).toBeUndefined())
     expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!).onboarding.checklist).toEqual({ openFile: '2026-12-20T09:00:00.000Z' })
+    // The workspace's home shows the checklist again, with what is done checked off.
+    await vi.waitFor(() => expect(homeChecklist()).not.toBeNull())
+    expect(homeChecklist()?.textContent).toContain('1 of 6 done')
+    expect(homeChecklist()?.querySelector('[data-testid="getting-started-item-openFile"]')).toBeNull()
+  })
+
+  it('asks before Help › Reopen Onboarding or Getting Started leaves Settings with a typed secret not saved', async () => {
+    await act(async () => openSettingsAt('models'))
+    await settle()
+    unsaved.hold = true
+    await act(async () => menu({ action: 'help.reopenOnboarding' }))
+    await act(async () => menu({ action: 'help.gettingStarted' }))
+    await settle()
+    // Nothing happened yet: Settings is still on its page, and the launcher is closed.
+    expect(lastProps<{ initialSection: string }>(mocks.DesktopSettingsPage)?.initialSection).toBe('models')
+    expect(mocks.WorkspaceLauncherScreen).not.toHaveBeenCalled()
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!).onboarding.checklistHiddenAt).toEqual(expect.any(String))
+    // Discard: each goes on.
+    await act(async () => unsaved.discard())
+    await settle()
+    expect(lastProps<{ variant: string }>(mocks.WorkspaceLauncherScreen)?.variant).toBe('dialog')
+    expect(lastProps<{ initialSection: string }>(mocks.DesktopSettingsPage)?.initialSection).toBe('help')
+  })
+
+  it("asks before the checklist's command palette item leaves Settings with a typed secret not saved", async () => {
+    await act(async () => openSettingsAt('models'))
+    await settle()
+    unsaved.hold = true
+    await act(async () => goToChecklistItem('commandPalette'))
+    await settle()
+    expect(container.ownerDocument.querySelector('main[inert]')).not.toBeNull()
+    expect(mocks.CommandPalette).not.toHaveBeenCalled()
+    await act(async () => unsaved.discard())
+    await settle()
+    expect(container.ownerDocument.querySelector('main[inert]')).toBeNull()
+    expect(mocks.CommandPalette).toHaveBeenCalled()
   })
 
   it('leaves Settings and opens the command palette for the checklist\'s command palette item', async () => {

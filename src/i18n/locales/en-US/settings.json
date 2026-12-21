@@ -645,6 +645,7 @@
       "extensions": "extension, plugin, add-on, script, install",
       "developer": "debug, logs, logging, developer tools",
       "help": "help, support, feedback, documentation, docs, community, guide, tutorial, checklist",
+      "checklistOnHome": "getting started, checklist, onboarding, home, hide checklist",
       "about": "version, license, licenses, source code, build",
       "language": "locale, interface language, translation",
       "translationTarget": "translate, translation, target language",

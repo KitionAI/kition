@@ -26,3 +26,24 @@ export function setSettingsOpener(next: (target: SettingsTarget) => void): () =>
     if (opener === next) opener = null
   }
 }
+
+let leaveGuard: ((leave: () => void) => void) | null = null
+
+/**
+ * Leaves the Settings page that is open, then runs `leave`: at once when nothing would be lost, or
+ * after the person chose Discard when a secret they typed is not saved (Stay runs nothing). Runs
+ * `leave` at once while Settings is closed. Every programmatic way out of Settings comes through
+ * here (a Help menu row, a checklist item), like Back and Esc.
+ */
+export function leaveSettings(leave: () => void) {
+  if (leaveGuard) leaveGuard(leave)
+  else leave()
+}
+
+/** The open Settings page says how it lets the person leave; returns the undo. */
+export function setSettingsLeaveGuard(next: (leave: () => void) => void): () => void {
+  leaveGuard = next
+  return () => {
+    if (leaveGuard === next) leaveGuard = null
+  }
+}

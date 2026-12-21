@@ -4,8 +4,8 @@ import { flushSync } from 'react-dom'
 import { noteWorkspaceFiles, pruneDocumentStoreOnOpen } from '@/lib/documentIndex'
 import { inferWorkspaceItemFormat } from '@/features/workspace/lib/workspace'
 import { writeLastActiveDocumentPath } from '@/features/workspace/lib/workspacePersistence'
-import { recordOpenedDocument } from '@/services/desktopState'
-import { kitForWorkspaceFormat } from '@/services/workspaceFormats'
+import { recordOpenedOnceShown } from '@/features/workspace/lib/checklistOpens'
+import { whenKitDocumentMounted } from '@/features/kits/public'
 import {
   listWorkspaceDocuments,
   subscribeWorkspaceDocumentExternalChanges,
@@ -16,14 +16,6 @@ import {
 
 /** Who opens a document: the person, or an agent working in the workspace. */
 export type DocumentOpener = 'person' | 'agent'
-
-/**
- * The person opened or made a document of `format`: Getting Started's "open a file", and its kind
- * (the kit that opens it) for "a second kind of document" (kept on this computer only).
- */
-function recordOpened(format: WorkspaceDocumentFormat) {
-  void recordOpenedDocument(kitForWorkspaceFormat(format, { views: true })?.name ?? null)
-}
 
 type UseWorkspaceFileOpenerOptions = {
   files: WorkspaceDocumentTreeItem[]
@@ -60,7 +52,7 @@ export function useWorkspaceFileOpener({
     writeLastActiveDocumentPath(document.path)
     setActiveResourcePath(document.path)
     onOpenFileViewerTab(document.path, format)
-    if (by === 'person') recordOpened(format)
+    if (by === 'person') recordOpenedOnceShown(format, (wait) => whenKitDocumentMounted(document.path, wait))
     return Promise.resolve()
   }
 
@@ -77,7 +69,7 @@ export function useWorkspaceFileOpener({
       setActiveResourcePath(path)
     })
     onOpenFileViewerTab(path, format)
-    if (by === 'person') recordOpened(format)
+    if (by === 'person') recordOpenedOnceShown(format, (wait) => whenKitDocumentMounted(path, wait))
     return Promise.resolve()
   }
 

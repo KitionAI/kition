@@ -1137,6 +1137,8 @@ features:
       - src/features/workspace/lib/checklistDestinations.ts
       - src/features/workspace/hooks/useChecklistDestinations.ts
       - src/features/workspace/hooks/useWorkspaceFileOpener.ts
+      - src/features/workspace/hooks/useDesktopFileOpens.ts
+      - src/features/workspace/lib/checklistOpens.ts
       - src/features/workspace/hooks/useRuntimeOpenRequests.ts
       - src/features/workspace/hooks/useWorkspaceTreeCreateActions.ts
       - src/features/workspace/components/WorkspaceEmptyState.tsx
@@ -1149,6 +1151,8 @@ features:
       - src/features/agent/components/AgentTurnChanges.tsx
       - src/features/history/DocumentHistoryHost.tsx
       - src/features/settings/sections/HelpSettings.tsx
+      - src/features/settings/openSettings.ts
+      - src/services/desktopLeave.ts
       - src/app/CommandPalette.tsx
       - src/app/Shell.tsx
       - src-tauri/src/menu.rs

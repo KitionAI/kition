@@ -12,26 +12,38 @@ export function checklistItemOfSave({ dirty, lastBy, agentSaving }: {
   dirty: boolean
   /** Who made the last edit. */
   lastBy: 'agent' | 'person'
-  /** The agent asked for this save (a run or a batch that saves, or the checkpoint before its write). */
+  /** This write is the agent's save (a run or a batch that saves, or the checkpoint before its write). */
   agentSaving: boolean
 }): ChecklistItem | null {
   if (agentSaving || !dirty || lastBy !== 'person') return null
   return 'editAndSave'
 }
 
-/** Counts the saves the agent asked for while they run, so a write can tell them from the person's. */
-export function agentSaveCounter() {
-  let running = 0
+/**
+ * The saves the agent asked for, so that each write of the document can be told the agent's or the
+ * person's. Each such save owns one write: the first write of the document after it began that no
+ * earlier agent save took. Any other write is the person's, also one made while the agent's save
+ * runs (their own save meanwhile), so only what the agent saved counts as the agent's.
+ */
+export function agentSaveWrites() {
+  const running: Array<{ wrote: boolean }> = []
   return {
-    running: () => running > 0,
-    /** Runs `save`, counted as the agent's while it runs when `byAgent` (the default). */
+    /** A write of the document begins: whether it is an agent's save (it takes that save's one write). */
+    claimWrite(): boolean {
+      const save = running.find((each) => !each.wrote)
+      if (!save) return false
+      save.wrote = true
+      return true
+    },
+    /** Runs `save`, whose write is the agent's, when `byAgent` (the default). */
     async run<T>(save: () => Promise<T>, byAgent = true): Promise<T> {
       if (!byAgent) return save()
-      running += 1
+      const own = { wrote: false }
+      running.push(own)
       try {
         return await save()
       } finally {
-        running -= 1
+        running.splice(running.indexOf(own), 1)
       }
     },
   }

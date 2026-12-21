@@ -1,6 +1,6 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const opened = vi.hoisted(() => [] as Array<string | null>)
 vi.mock('@/services/desktopState', () => ({ recordOpenedDocument: (kind: string | null) => void opened.push(kind) }))
@@ -10,6 +10,11 @@ vi.mock('@/services/desktop', () => ({
 }))
 vi.mock('@/lib/documentIndex', () => ({ noteWorkspaceFiles: () => undefined, pruneDocumentStoreOnOpen: async () => undefined }))
 vi.mock('@/features/workspace/lib/workspacePersistence', () => ({ writeLastActiveDocumentPath: () => undefined }))
+// The documents whose editor opens; any other ends in the cover that says it could not open.
+const editorOpens = vi.hoisted(() => new Set<string>())
+vi.mock('@/features/kits/public', () => ({
+  whenKitDocumentMounted: async (path: string) => (editorOpens.has(path) ? { path } : null),
+}))
 // Two kits: one edits `ink` files, one only views `scan` files; no kit opens `binary`.
 vi.mock('@/services/workspaceFormats', () => ({
   inferWorkspaceItemFormat: () => 'binary',
@@ -51,6 +56,11 @@ async function mountOpener() {
   return { opener: () => latest.opener!, tabs }
 }
 
+beforeEach(() => {
+  editorOpens.clear()
+  editorOpens.add('Plan.kink')
+})
+
 afterEach(async () => {
   await act(async () => root?.unmount())
   root = null
@@ -59,13 +69,22 @@ afterEach(async () => {
 })
 
 describe('opening a file and Getting Started', () => {
-  it('records each file the person opens with the kit that opens it, for "open a file" and "a second kind"', async () => {
+  it('records each file the person opens with the kit that edits it, for "open a file" and "a second kind"', async () => {
     const { opener, tabs } = await mountOpener()
     await act(async () => opener().openDocument('Plan.kink'))
     await act(async () => opener().openDocument('Receipt.scan'))
     await act(async () => opener().openDocument('Archive.zip'))
     expect(tabs).toEqual(['Plan.kink', 'Receipt.scan', 'Archive.zip'])
-    expect(opened).toEqual(['ink', 'scanner', null])
+    // The read-only Viewer shows a file a kit only views: an opened file, of no kind.
+    expect(opened).toEqual(['ink', null, null])
+  })
+
+  it('records a kit document only once its editor opened it, not one that could not be opened', async () => {
+    const { opener, tabs } = await mountOpener()
+    editorOpens.clear()
+    await act(async () => opener().openDocument('Plan.kink'))
+    expect(tabs).toEqual(['Plan.kink'])
+    expect(opened).toEqual([])
   })
 
   it('records nothing for a file shown without the person opening it (the last one open at launch)', async () => {

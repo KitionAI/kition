@@ -645,6 +645,7 @@
       "extensions": "extensão, plugin, complemento, script, instalar",
       "developer": "depuração, logs, registros, ferramentas de desenvolvedor",
       "help": "ajuda, suporte, feedback, documentação, comunidade, guia, tutorial, lista",
+      "checklistOnHome": "primeiros passos, lista de verificação, introdução, início, ocultar lista",
       "about": "versão, licença, licenças, código-fonte, build",
       "language": "localidade, idioma da interface, tradução",
       "translationTarget": "traduzir, tradução, idioma de destino",

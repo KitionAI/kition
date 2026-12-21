@@ -3,14 +3,16 @@ import { useTranslation } from 'react-i18next'
 import { onChecklistGo } from '@/features/checklist/public'
 import { canShowDocumentHistory, requestDocumentHistory } from '@/features/history/public'
 import { whenKitDocumentMounted } from '@/features/kits/public'
-import { fetchOnboardingManifest, onboardingPackFolder } from '@/features/onboarding/public'
-import { checklistDestination, type ChecklistDocument } from '@/features/workspace/lib/checklistDestinations'
+import { fetchOnboardingManifest } from '@/features/onboarding/public'
+import { checklistDestination, checklistSamplePaths, type ChecklistDocument } from '@/features/workspace/lib/checklistDestinations'
 import { inferWorkspaceItemFormat, type WorkspaceTreeNode } from '@/features/workspace/lib/workspace'
 import { notify } from '@/lib/notify'
-import { desktopStateSnapshot, recordOpenedKind, type ChecklistItem } from '@/services/desktopState'
+import { desktopStateSnapshot, recordOpenedKind, refreshDesktopState, type ChecklistItem } from '@/services/desktopState'
 import { kitForWorkspaceFormat } from '@/services/workspaceFormats'
 
 type UseChecklistDestinationsOptions = {
+  /** The workspace's root: a way there that began in another workspace is dropped. */
+  rootPath: string
   /** The workspace tree, flat. */
   nodes: readonly WorkspaceTreeNode[]
   activePath: string
@@ -22,61 +24,72 @@ type UseChecklistDestinationsOptions = {
 
 type Destinations = UseChecklistDestinationsOptions & { t: (key: string) => string }
 
-/** The workspace's documents a kit opens, each with that kit's name. */
+/**
+ * The workspace's documents a kit edits, each with that kit's name. A format a kit only views (it
+ * opens in the read-only Viewer) is not offered: the person could not edit and save it there.
+ */
 function checklistDocuments(nodes: readonly WorkspaceTreeNode[]): ChecklistDocument[] {
   return nodes.flatMap((node) => {
     if (node.type !== 'file' || node.virtual) return []
-    const kind = kitForWorkspaceFormat(node.format ?? inferWorkspaceItemFormat(node.path), { views: true })?.name
+    const kind = kitForWorkspaceFormat(node.format ?? inferWorkspaceItemFormat(node.path))?.name
     return kind ? [{ path: node.path, kind }] : []
   })
 }
 
 /** The documents a first run adds (the welcome note, then the first-run packs' files), as workspace paths. */
 async function sampleDocuments(): Promise<string[]> {
-  const manifest = await fetchOnboardingManifest().catch(() => null)
-  if (!manifest) return []
-  const welcomeFolder = manifest.welcome.folder === undefined ? manifest.folder : manifest.welcome.folder.trim()
-  const welcome = welcomeFolder ? `${welcomeFolder}/${manifest.welcome.filename}` : manifest.welcome.filename
-  const packs = manifest.packs
-    .filter((pack) => pack.firstRun)
-    .flatMap((pack) => pack.files.map((file) => `${onboardingPackFolder(manifest, pack)}/${file.filename}`))
-  return [welcome, ...packs]
+  return checklistSamplePaths(await fetchOnboardingManifest().catch(() => null))
 }
 
 /**
- * Shows the history of `path` once its editor is open (the history reads the open document);
- * false when it has none (its kit keeps no version history, or its editor did not open in time).
+ * Shows the history of `path` once its editor is open (the history reads the open document):
+ * false when it has none (its kit keeps no version history, or its editor did not open in time),
+ * `null` when the person left the workspace meanwhile.
  */
-async function showHistoryOf(path: string): Promise<boolean> {
+async function showHistoryOf(path: string, current: () => Destinations | null): Promise<boolean | null> {
   if (!canShowDocumentHistory(path)) await whenKitDocumentMounted(path)
+  if (!current()) return null
   if (!canShowDocumentHistory(path)) return false
   requestDocumentHistory(path)
   return true
 }
 
-/** Takes the person where `item` is done in this workspace. */
-async function goTo(item: ChecklistItem, { nodes, activePath, openDocument, openAgent, openNewMenu, t }: Destinations) {
-  const documents = checklistDocuments(nodes)
+/**
+ * Takes the person where `item` is done in this workspace. `current` answers the workspace as it is
+ * now, or `null` once it is no longer the one the person picked the item in (another workspace
+ * opened, or it closed): every step after a wait asks again, and stops there.
+ */
+async function goTo(item: ChecklistItem, current: () => Destinations | null) {
+  // The kinds another window recorded count too.
+  const [samples, state] = await Promise.all([sampleDocuments(), refreshDesktopState().catch(() => desktopStateSnapshot())])
+  const at = current()
+  if (!at) return
+  const documents = checklistDocuments(at.nodes)
   const destination = checklistDestination(item, {
     documents,
-    samples: await sampleDocuments(),
-    activePath,
-    openedKinds: desktopStateSnapshot()?.onboarding.openedKinds ?? [],
+    samples,
+    activePath: at.activePath,
+    openedKinds: state?.onboarding.openedKinds ?? [],
     withHistory: documents.filter((document) => canShowDocumentHistory(document.path)).map((document) => document.path),
   })
   if (destination === null) return
+  // The document in front is a kind the person has, also when it was not recorded as opened (the
+  // file open at launch), so that the document of another kind opened now, or made from the New
+  // menu, checks the item off.
+  const inFront = documents.find((document) => document.path === at.activePath)
+  if (item === 'secondKind' && inFront) await recordOpenedKind(inFront.kind)
+  const ready = current()
+  if (!ready) return
   if (destination === 'newMenu') {
-    openNewMenu()
+    ready.openNewMenu()
     return
   }
-  // The document in front is a kind the person has, also when it was not recorded as opened (the
-  // file open at launch), so that the document of another kind opened now checks the item off.
-  const inFront = documents.find((document) => document.path === activePath)
-  if (item === 'secondKind' && inFront) await recordOpenedKind(inFront.kind)
-  if (destination.path) await openDocument(destination.path)
-  if (destination.then === 'agent') openAgent(destination.path)
-  if (destination.then === 'history' && destination.path && !(await showHistoryOf(destination.path))) {
-    notify.info(t('checklist.notices.noHistory'), { description: t('checklist.notices.noHistoryHint') })
+  if (destination.path) await ready.openDocument(destination.path)
+  const opened = current()
+  if (!opened) return
+  if (destination.then === 'agent') opened.openAgent(destination.path)
+  if (destination.then === 'history' && destination.path && (await showHistoryOf(destination.path, current)) === false) {
+    notify.info(opened.t('checklist.notices.noHistory'), { description: opened.t('checklist.notices.noHistoryHint') })
   }
 }
 
@@ -90,9 +103,17 @@ export function useChecklistDestinations(options: UseChecklistDestinationsOption
   const { t } = useTranslation('workspace')
   const latest = useRef<Destinations>({ ...options, t })
   latest.current = { ...options, t }
-  useEffect(() => onChecklistGo((item) => {
-    if (item === 'commandPalette') return false
-    void goTo(item, latest.current)
-    return true
-  }), [])
+  useEffect(() => {
+    let live = true
+    const stop = onChecklistGo((item) => {
+      if (item === 'commandPalette') return false
+      const root = latest.current.rootPath
+      void goTo(item, () => (live && latest.current.rootPath === root ? latest.current : null))
+      return true
+    })
+    return () => {
+      live = false
+      stop()
+    }
+  }, [])
 }

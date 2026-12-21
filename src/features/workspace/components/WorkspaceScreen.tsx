@@ -426,6 +426,7 @@ export function WorkspaceScreen({
 
   // Each Getting Started item on the checklist takes the person where it is done.
   useChecklistDestinations({
+    rootPath,
     nodes: workspaceTree.flatTreeNodes,
     activePath: activeWorkspaceDocumentPath,
     openDocument,

@@ -127,4 +127,68 @@ describe('recording the checklist', () => {
       delete (window as { kitionDesktop?: unknown }).kitionDesktop
     }
   })
+
+  it("stores a save and the item it checks off in one change, and the window waits for it before it leaves", async () => {
+    const file: { state: Record<string, unknown> | null; revision: number } = { state: null, revision: 0 }
+    let stored = () => {}
+    const UpdateDesktopState = vi.fn(async ({ expected_revision, state }: { expected_revision: number; state: Record<string, unknown> }) => {
+      // The disk is slow: the write ends when the test says so.
+      await new Promise<void>((resolve) => { stored = resolve })
+      const written = expected_revision === file.revision
+      if (written) Object.assign(file, { state: structuredClone(state), revision: file.revision + 1 })
+      return { written, state: file.state, revision: file.revision }
+    })
+    window.kitionDesktop = { ReadDesktopState: vi.fn(async () => ({ state: file.state, revision: file.revision })), UpdateDesktopState } as never
+    try {
+      const service = await freshService()
+      const { mayLeaveDesktop } = await import('./desktopLeave')
+      void service.recordSavedEdit(at(1), 'editAndSave')
+      let left = false
+      const leaving = mayLeaveDesktop('quit').then((may) => {
+        left = may
+      })
+      await vi.waitFor(() => expect(UpdateDesktopState).toHaveBeenCalledTimes(1))
+      expect(left).toBe(false)
+      stored()
+      await leaving
+      expect(left).toBe(true)
+      expect(UpdateDesktopState).toHaveBeenCalledTimes(1)
+      expect(file.state).toMatchObject({ savedEdits: 1, onboarding: { checklist: { editAndSave: at(1).toISOString() } } })
+    } finally {
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
+
+  it('lets the window leave after a while when the state cannot be stored in time', async () => {
+    window.kitionDesktop = {
+      ReadDesktopState: vi.fn(async () => ({ state: null, revision: 0 })),
+      UpdateDesktopState: vi.fn(() => new Promise(() => {})),
+    } as never
+    vi.useFakeTimers()
+    try {
+      const service = await freshService()
+      void service.recordSavedEdit(at(1))
+      const waited = service.whenDesktopStateStored(3000)
+      await vi.advanceTimersByTimeAsync(3000)
+      await expect(waited).resolves.toBeUndefined()
+    } finally {
+      vi.useRealTimers()
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
+
+  it('rejects when hiding the checklist could not be stored, so that the switch can say so', async () => {
+    window.kitionDesktop = {
+      ReadDesktopState: vi.fn(async () => ({ state: null, revision: 0 })),
+      UpdateDesktopState: vi.fn(async () => {
+        throw new Error('disk full')
+      }),
+    } as never
+    try {
+      const service = await freshService()
+      await expect(service.setChecklistHidden(true, at(1))).rejects.toThrow('disk full')
+    } finally {
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
 })

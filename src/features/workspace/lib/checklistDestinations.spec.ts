@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checklistDestination, type ChecklistDestinationContext } from './checklistDestinations'
+import { checklistDestination, checklistSamplePaths, type ChecklistDestinationContext } from './checklistDestinations'
 
 const WELCOME = 'Getting Started/Welcome.md'
 const SAMPLE = 'Getting Started/Examples/Plan.kink'
@@ -52,5 +52,33 @@ describe('where a Getting Started item takes the person', () => {
 
   it('leaves the command palette to the window', () => {
     expect(checklistDestination('commandPalette', workspace)).toBeNull()
+  })
+})
+
+describe('the samples a first run adds, read from the onboarding manifest', () => {
+  const manifest = {
+    folder: 'Getting Started',
+    welcome: { filename: 'Welcome.md' },
+    packs: [
+      { folder: 'Examples', firstRun: true, files: [{ filename: 'Plan.kink' }, { filename: 'Budget.kgrid' }] },
+      { folder: 'More', files: [{ filename: 'Later.kink' }] },
+    ],
+  }
+
+  it('names the welcome note, then the files of the first-run packs', () => {
+    expect(checklistSamplePaths(manifest)).toEqual([
+      'Getting Started/Welcome.md',
+      'Getting Started/Examples/Plan.kink',
+      'Getting Started/Examples/Budget.kgrid',
+    ])
+    expect(checklistSamplePaths({ ...manifest, welcome: { filename: 'Welcome.md', folder: ' ' }, packs: [] })).toEqual(['Welcome.md'])
+  })
+
+  it('names nothing for a manifest that is missing or broken, and skips each broken part', () => {
+    for (const broken of [null, undefined, 'manifest', [], {}, { welcome: null, packs: null }, { welcome: { filename: 7 }, packs: [7, { firstRun: true }] }]) {
+      expect(checklistSamplePaths(broken), JSON.stringify(broken)).toEqual([])
+    }
+    expect(checklistSamplePaths({ ...manifest, welcome: { filename: 'Welcome.md', folder: 3 }, packs: [{ folder: 'Examples', firstRun: true, files: [null, { filename: '' }, { filename: 'Plan.kink' }] }] }))
+      .toEqual(['Getting Started/Examples/Plan.kink'])
   })
 })

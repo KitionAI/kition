@@ -42,8 +42,8 @@ import { forgetKitLinks, kitLinkPaths, setKitLinks } from './kitLinks'
 import { kitionExportReveal, kitionFilesOption } from './kitionFiles'
 import { kitExports, openInPlace, type KitExports } from './kitExports'
 import { useWorkspacePicker, type WorkspacePickRequest } from './WorkspaceFilePicker'
-import { recordChecklistItem, recordSavedEdit } from '@/services/desktopState'
-import { agentSaveCounter, checklistItemOfSave } from './kitSaveChecklist'
+import { recordSavedEdit } from '@/services/desktopState'
+import { agentSaveWrites, checklistItemOfSave } from './kitSaveChecklist'
 import { noteProactiveInput } from '@/features/proactive/public'
 
 /** An embedded kit UI in Kition: its package under `public/kits/<dir>/`. */
@@ -282,12 +282,9 @@ function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved, s
     write: async (params) => {
       const before = params.mode === 'save' ? saving() : null
       const written = await writeFile(params)
-      // A successful save counts as a saved edit, and may check off a Getting Started item (kept on this computer only).
-      if (before) {
-        void recordSavedEdit()
-        const item = checklistItemOfSave(before)
-        if (item) void recordChecklistItem(item)
-      }
+      // A successful save counts as a saved edit, and may check off a Getting Started item, in one
+      // change (kept on this computer only; the window waits for it before it closes).
+      if (before) void recordSavedEdit(new Date(), checklistItemOfSave(before))
       return written
     },
   }
@@ -450,8 +447,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
     let state = { dirty: false, revision: 0 }
     // Who made the last edit: a save after an agent's edits is the agent's checkpoint in the history.
     let lastBy: 'agent' | 'person' = 'person'
-    // The saves the agent asked for that are running (Getting Started counts only the person's).
-    const agentSaves = agentSaveCounter()
+    // The saves the agent asked for, each owning its one write (Getting Started counts only the person's).
+    const agentSaves = agentSaveWrites()
     let withdraw: (() => void) | null = null
     // The workspace as the kit's file storage (KitFiles 1.0), for a kit whose manifest asks for files.
     let files: Awaited<ReturnType<typeof kitionFilesOption>> = null
@@ -503,7 +500,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
                   ...kitFileServices(detached ? undefined : latest.current.fileActions, () => latest.current.fileActions),
                   ...kitAssetServices({ readOnly, sendCopy: detached ? undefined : kitSendCopy({ path, kitId: kit.kitId, t: () => latest.current.t, links: () => kitLinkPaths(path), beforePacking: async () => { if (state.dirty && mounted) await mounted.save() } }) }),
                 },
-            ...fileHandlers({ path, made, readOnly, exports, saveAs, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved'), saving: () => ({ dirty: state.dirty, lastBy, agentSaving: agentSaves.running() }) }),
+            ...fileHandlers({ path, made, readOnly, exports, saveAs, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved'), saving: () => ({ dirty: state.dirty, lastBy, agentSaving: agentSaves.claimWrite() }) }),
             pick: async ({ accept }) => ({ path: await pickWorkspaceFile(path, accept) }),
             // Files the kit links where they are (`links/pick`): not for a preview or a read-only
             // document, whose kit cannot store the link (UI-N4).

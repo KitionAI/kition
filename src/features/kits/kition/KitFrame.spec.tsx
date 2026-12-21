@@ -140,7 +140,7 @@ vi.mock('./kitBridge', () => ({
 const checkedOff = vi.hoisted(() => [] as string[])
 vi.mock('@/services/desktopState', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/desktopState')>()),
-  recordChecklistItem: async (item: string) => void checkedOff.push(item),
+  recordSavedEdit: async (_now?: Date, item?: string | null) => void (item && checkedOff.push(item)),
 }))
 vi.mock('./kitTestBridge', () => ({ registerKitTestFrame: () => () => undefined }))
 vi.mock('./pickWorkspaceFile', async (original) => ({ ...(await original<typeof import('./pickWorkspaceFile')>()), pickWorkspaceFile: async () => null }))
@@ -739,6 +739,26 @@ describe('KitFrame and Getting Started', () => {
     }
     await editor().run([{ command: 'text.setSize' }], true)
     expect(checkedOff).toEqual([])
+  })
+
+  it("counts the person's save made while an agent's save runs, once the agent's save has written", async () => {
+    await mount()
+    let finish = () => {}
+    kitDoes.run = async (kit, save) => {
+      changed()({ dirty: true, revision: 2, by: 'agent' })
+      if (save) await (kit as Opened).write({ path: PATH, bytes: encode('agent'), mode: 'save' })
+      changed()({ dirty: false, revision: 3, by: 'agent' })
+      await new Promise<void>((resolve) => { finish = resolve })
+      return { completed: [], saved: save }
+    }
+    const running = editor().run([{ command: 'text.setSize' }], true)
+    await settle()
+    // The person edits and saves while the agent's run has not ended.
+    changed()({ dirty: true, revision: 4, by: 'person' })
+    await opened[0].write({ path: PATH, bytes: encode('mine'), mode: 'save' })
+    finish()
+    await running
+    expect(checkedOff).toEqual(['editAndSave'])
   })
 
   it("counts the person's Save in the close and quit dialogs as theirs, and an agent's batch that saves as the agent's", async () => {

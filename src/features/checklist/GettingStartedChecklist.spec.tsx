@@ -86,6 +86,17 @@ describe('the Getting Started checklist on the workspace home', () => {
     expect(card()?.textContent).toContain('1 of 6 done')
   })
 
+  it("checks off what the person did in another window once this one reads the state again", async () => {
+    const { checklist, state } = await load(done(['openFile']))
+    await render(createElement(checklist.GettingStartedChecklist))
+    expect(itemIds()).toContain('history')
+    // Another window stores its milestone (the web preview's store, a newer revision).
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...done(['openFile', 'history']), revision: 5 }))
+    await act(async () => void (await state.refreshDesktopState()))
+    expect(itemIds()).not.toContain('history')
+    expect(card()?.textContent).toContain('2 of 6 done')
+  })
+
   it('hides with Hide checklist, and shows again with what was done kept', async () => {
     const { checklist, state } = await load(done(['openFile']))
     await render(createElement(checklist.GettingStartedChecklist))

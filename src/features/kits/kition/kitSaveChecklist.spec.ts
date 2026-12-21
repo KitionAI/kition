@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentSaveCounter, checklistItemOfSave } from './kitSaveChecklist'
+import { agentSaveWrites, checklistItemOfSave } from './kitSaveChecklist'
 
 describe('the Getting Started item a save checks off', () => {
   it("is \"edit and save\" for the person's own edit", () => {
@@ -16,27 +16,38 @@ describe('the Getting Started item a save checks off', () => {
     expect(checklistItemOfSave({ dirty: false, lastBy: 'person', agentSaving: false })).toBeNull()
   })
 
-  it("tells the agent's saves while they run, also when one fails", async () => {
-    const saves = agentSaveCounter()
-    expect(saves.running()).toBe(false)
-    let during = false
+  it("takes the one write of each of the agent's saves while it runs, also when one fails", async () => {
+    const saves = agentSaveWrites()
+    expect(saves.claimWrite()).toBe(false)
+    let during: boolean[] = []
     await expect(saves.run(async () => {
-      during = saves.running()
+      during = [saves.claimWrite(), saves.claimWrite()]
       return 'saved'
     })).resolves.toBe('saved')
-    expect(during).toBe(true)
-    expect(saves.running()).toBe(false)
+    // The save's own write is the agent's; a second write while it runs (the person's save) is not.
+    expect(during).toEqual([true, false])
+    expect(saves.claimWrite()).toBe(false)
     await expect(saves.run(async () => {
       throw new Error('refused')
     })).rejects.toThrow('refused')
-    expect(saves.running()).toBe(false)
+    expect(saves.claimWrite()).toBe(false)
+  })
+
+  it('gives each of two agent saves running at once its own write', async () => {
+    const saves = agentSaveWrites()
+    let release = () => {}
+    const first = saves.run(() => new Promise<void>((resolve) => { release = resolve }))
+    const writes = await saves.run(async () => [saves.claimWrite(), saves.claimWrite(), saves.claimWrite()])
+    release()
+    await first
+    expect(writes).toEqual([true, true, false])
   })
 
   it("does not count a save that is not the agent's", async () => {
-    const saves = agentSaveCounter()
+    const saves = agentSaveWrites()
     let during = true
     await saves.run(async () => {
-      during = saves.running()
+      during = saves.claimWrite()
     }, false)
     expect(during).toBe(false)
   })

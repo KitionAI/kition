@@ -4,7 +4,7 @@ import { MenuIcon as Menu, XIcon as X } from '@kition/tessera/icons/react'
 import { cn } from '@/lib/cn'
 import { ConfirmProvider, toast, Toaster, useMediaQuery } from '@kition/tessera/ui'
 import { ConsoleCreditsExhaustedBanner } from '@/app/ConsoleCreditsExhaustedBanner'
-import { setSettingsOpener, type SettingsTarget } from '@/features/settings/openSettings'
+import { leaveSettings, setSettingsOpener, type SettingsTarget } from '@/features/settings/openSettings'
 import { appLocationPathname, leaveAppView, readAppLocation, type AppLocation } from '@/app/appLocation'
 import { useShortcut } from '@/lib/useShortcut'
 import { useAppShortcut } from '@/features/settings/public'
@@ -448,28 +448,33 @@ export function AppShell() {
   }, [applyAppLocation])
 
   // Help › Reopen Onboarding: back to the launcher's sample entry, and the checklist on the
-  // workspace's home again; what the person did stays checked off.
+  // workspace's home again; what the person did stays checked off. Settings, when open, is left as
+  // Back leaves it (asking first when a typed secret is not saved).
   const reopenOnboarding = useCallback(() => {
-    void setChecklistHidden(false)
-    closeSettings()
-    openVaultLauncherDialog()
+    leaveSettings(() => {
+      setChecklistHidden(false).catch((error: unknown) => console.warn('[checklist] could not show the checklist again', error))
+      closeSettings()
+      openVaultLauncherDialog()
+    })
   }, [closeSettings, openVaultLauncherDialog])
 
   // The macOS app menu's Settings… (⌘,), and the Help menu's Getting Started rows.
   useEffect(() => registerDesktopMenuHandler(({ action }) => {
     if (action === 'settings.open') openSettings({ page: 'general' })
-    if (action === 'help.gettingStarted') openSettings({ page: 'help' })
+    if (action === 'help.gettingStarted') leaveSettings(() => openSettings({ page: 'help' }))
     if (action === 'help.reopenOnboarding') reopenOnboarding()
   }), [openSettings, reopenOnboarding])
   useChecklistHelpMenu()
 
-  // A checklist item picked in Settings leaves it; the command palette's item opens the palette
-  // (the workspace takes the others, `useChecklistDestinations`).
+  // A checklist item picked in Settings leaves it (Help & feedback asked first, `leaveSettings`);
+  // the command palette's item opens the palette (the workspace takes the others,
+  // `useChecklistDestinations`).
   useEffect(() => onChecklistGo((item) => {
-    closeSettings()
-    if (item !== 'commandPalette') return false
-    setCommandOpen(true)
-    return true
+    leaveSettings(() => {
+      closeSettings()
+      if (item === 'commandPalette') setCommandOpen(true)
+    })
+    return item === 'commandPalette'
   }), [closeSettings])
 
   // Settings › Keyboard shortcuts lists these; New document and Close tab are the workspace's.

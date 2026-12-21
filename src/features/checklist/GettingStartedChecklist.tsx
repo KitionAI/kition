@@ -18,6 +18,10 @@ export function GettingStartedChecklist() {
   const goTo = useGoToChecklistItem()
   const headingId = useId()
   if (!showsChecklistOnHome(progress)) return null
+  // A hide that was not stored leaves the card where it is, so the person sees it did not work.
+  const hide = () => {
+    setChecklistHidden(true).catch((error: unknown) => console.warn('[checklist] could not hide the checklist', error))
+  }
   const { done, total, remaining } = progress
   return (
     <section className="getting-started-checklist" aria-labelledby={headingId} data-testid="getting-started-checklist">
@@ -26,7 +30,7 @@ export function GettingStartedChecklist() {
           <h2 id={headingId}>{t('checklist.title')}</h2>
           <span className="getting-started-checklist__count">{t('checklist.progress', { done, total })}</span>
         </div>
-        <Button size="sm" variant="ghost" onClick={() => void setChecklistHidden(true)} data-testid="getting-started-checklist-hide">
+        <Button size="sm" variant="ghost" onClick={hide} data-testid="getting-started-checklist-hide">
           {t('checklist.hide')}
         </Button>
       </header>
@@ -44,8 +48,8 @@ export function GettingStartedChecklist() {
       <ul className="getting-started-checklist__items">
         {remaining.map((item) => (
           <li key={item.id}>
-            <button
-              type="button"
+            <Button
+              variant="ghost"
               className="getting-started-checklist__item"
               onClick={() => goTo(item.id)}
               data-testid={`getting-started-item-${item.id}`}
@@ -56,7 +60,7 @@ export function GettingStartedChecklist() {
                 <span>{t(`checklist.items.${item.id}.description`)}</span>
               </span>
               <ArrowRight className="getting-started-checklist__go" aria-hidden="true" />
-            </button>
+            </Button>
           </li>
         ))}
       </ul>

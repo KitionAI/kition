@@ -3,14 +3,18 @@ id: kition.onboarding.checklist/milestones-and-hide
 feature: kition.onboarding.checklist
 intent: >-
   Each Getting Started item is checked off only by the person doing the real thing, and stays
-  checked: opening or making a file (and one of a second kit; the document in front counts as a
-  kind), the person's own edit saved (also with Save in the close and quit dialogs), a command run
+  checked, also when several windows record at once: opening or making a file once its editor
+  opened it (also from Finder or Explorer; one of a second kit; the document in front counts as a
+  kind), the person's own edit saved (also with Save in the close and quit dialogs, and while an
+  agent's save runs; the save and its item are one change, stored before the window leaves), a command run
   from the palette, the agent's change kept (a draft merged) or undone (Undo this turn, a draft
   discarded), and a document's history shown. No save checks off the AI item, and nothing an agent
   does checks anything off: its runs and batches that save, its checkpoint save, the kit's autosave
   of its edit, the files it opens or makes. Each item takes the person where it is done (a
-  document whose history shows for the history item), and says so when it cannot (no workspace
-  open, a document without history). The workspace home lists what is left with Hide checklist,
+  document a kit edits, a document whose history shows for the history item, nothing once
+  another workspace opened), and says so when it cannot (no workspace open, a document without
+  history). Leaving Settings for an item or a Help menu row asks first when a typed secret is not
+  saved. The workspace home lists what is left with Hide checklist,
   Settings › Help & feedback shows it again, Help › Getting Started shows the progress, and Help ›
   Reopen Onboarding returns to the launcher without resetting a milestone. Only the AI item needs a
   model.
@@ -22,7 +26,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopStateChecklist.spec.ts, src/features/checklist/, src/features/workspace/lib/checklistDestinations.spec.ts, src/features/workspace/hooks/useWorkspaceFileOpener.spec.tsx, src/features/workspace/hooks/useChecklistDestinations.spec.tsx, src/features/workspace/hooks/useRuntimeOpenRequests.spec.tsx, src/features/workspace/hooks/useWorkspaceTreeCreateActions.spec.tsx, src/features/kits/kition/kitBridge.spec.ts, src/features/kits/kition/kitSaveChecklist.spec.ts, src/features/kits/kition/agentDraftChecklist.spec.tsx, src/features/agent/components/agentChangeChecklist.spec.tsx, src/features/history/historyChecklist.spec.tsx, src/features/settings/sections/HelpSettings.spec.tsx, src/app/CommandPalette.spec.tsx, src/app/ShellChecklist.spec.ts]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopStateChecklist.spec.ts, src/features/checklist/, src/features/workspace/lib/checklistDestinations.spec.ts, src/features/workspace/hooks/useWorkspaceFileOpener.spec.tsx, src/features/workspace/hooks/useChecklistDestinations.spec.tsx, src/features/workspace/hooks/useRuntimeOpenRequests.spec.tsx, src/features/workspace/hooks/useWorkspaceTreeCreateActions.spec.tsx, src/features/kits/kition/kitBridge.spec.ts, src/features/kits/kition/kitSaveChecklist.spec.ts, src/features/kits/kition/agentDraftChecklist.spec.tsx, src/features/agent/components/agentChangeChecklist.spec.tsx, src/features/history/historyChecklist.spec.tsx, src/features/settings/sections/HelpSettings.spec.tsx, src/features/settings/leaveSettings.spec.tsx, src/features/workspace/hooks/useDesktopFileOpensChecklist.spec.tsx, src/features/kits/kition/untitledOpens.spec.ts, src/app/CommandPalette.spec.tsx, src/app/ShellChecklist.spec.ts]
   - exec:
       cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, src/services/desktopClient/tauriBridge.spec.ts, -t, Getting Started]
   - exec:

@@ -1,3 +1,4 @@
+import { onboardingPackFolder } from '@/features/onboarding/public'
 import type { ChecklistItem } from '@/services/desktopState'
 
 /** A workspace file a kit opens, and that kit's name (the kind of document). */
@@ -64,4 +65,33 @@ export function checklistDestination(item: ChecklistItem, context: ChecklistDest
     case 'commandPalette':
       return null
   }
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+const filename = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null)
+
+/**
+ * The documents a first run adds, as workspace paths: the welcome note, then the files of the
+ * first-run packs. Read from the onboarding manifest as it is, so that a broken or missing part
+ * names nothing (the checklist then offers the workspace's own documents).
+ */
+export function checklistSamplePaths(manifest: unknown): string[] {
+  if (!isRecord(manifest)) return []
+  const folder = typeof manifest.folder === 'string' ? manifest.folder : ''
+  const paths: string[] = []
+  const welcome = isRecord(manifest.welcome) ? manifest.welcome : null
+  const welcomeName = filename(welcome?.filename)
+  if (welcome && welcomeName) {
+    const welcomeFolder = welcome.folder === undefined ? folder : typeof welcome.folder === 'string' ? welcome.folder.trim() : null
+    if (welcomeFolder !== null) paths.push(welcomeFolder ? `${welcomeFolder}/${welcomeName}` : welcomeName)
+  }
+  for (const pack of Array.isArray(manifest.packs) ? manifest.packs : []) {
+    const packFolder = isRecord(pack) && pack.firstRun === true ? filename(pack.folder) : null
+    if (!packFolder || !isRecord(pack) || !Array.isArray(pack.files)) continue
+    for (const file of pack.files) {
+      const name = isRecord(file) ? filename(file.filename) : null
+      if (name) paths.push(`${onboardingPackFolder({ folder }, { folder: packFolder })}/${name}`)
+    }
+  }
+  return paths
 }
