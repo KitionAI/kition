@@ -25,33 +25,12 @@ const byTestId = <T extends HTMLElement>(id: string) => document.querySelector<T
 const buttonNamed = (label: string) =>
   Array.from(document.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent?.trim() === label || button.getAttribute('aria-label') === label)
 
-function image(name: string, size = 1024, type = 'image/png') {
-  const file = new File(['png'], name, { type })
-  Object.defineProperty(file, 'size', { value: size })
-  return file
-}
-
 async function type(value: string) {
   const textarea = byTestId<HTMLTextAreaElement>('feedback-message')!
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(textarea, value)
     textarea.dispatchEvent(new Event('input', { bubbles: true }))
   })
-}
-
-async function paste(files: File[]) {
-  const event = new Event('paste', { bubbles: true, cancelable: true })
-  Object.defineProperty(event, 'clipboardData', { value: { files, items: [], types: ['Files'] } })
-  await act(async () => byTestId('feedback-message')!.dispatchEvent(event))
-}
-
-async function drop(files: File[]) {
-  const target = byTestId('feedback-screenshots')!
-  for (const name of ['dragover', 'drop']) {
-    const event = new Event(name, { bubbles: true, cancelable: true })
-    Object.defineProperty(event, 'dataTransfer', { value: { files, items: [], types: ['Files'] } })
-    await act(async () => target.dispatchEvent(event))
-  }
 }
 
 async function show() {
@@ -115,52 +94,34 @@ describe('the feedback dialog', () => {
     expect(byTestId<HTMLTextAreaElement>('feedback-message')?.value).toBe(MESSAGE)
   })
 
-  it('takes pasted and dropped screenshots, refuses what is not an image or too large, and holds three at most', async () => {
+  it('takes no screenshots: the feedback service takes text only', async () => {
     await show()
-    await paste([image('one.png')])
-    await vi.waitFor(() => expect(document.querySelectorAll('[data-testid="feedback-screenshot"]')).toHaveLength(1))
-    expect(byTestId('feedback-screenshots-text-only')?.textContent).toContain('screenshots are not sent')
-    await drop([image('notes.txt', 10, 'text/plain'), image('huge.png', 6 * 1024 * 1024), image('two.png'), image('three.png'), image('four.png')])
-    await vi.waitFor(() => expect(document.querySelectorAll('[data-testid="feedback-screenshot"]')).toHaveLength(3))
-    const refused = byTestId('feedback-screenshots-refused')?.textContent ?? ''
-    expect(refused).toContain('notes.txt is not an image')
-    expect(refused).toContain('huge.png is larger than 5 MB')
-    expect(refused).toContain('four.png was not added')
-    await act(async () => buttonNamed('Remove one.png')?.click())
-    expect(document.querySelectorAll('[data-testid="feedback-screenshot"]')).toHaveLength(2)
+    expect(byTestId('feedback-screenshots')).toBeNull()
+    const pasted = new Event('paste', { bubbles: true, cancelable: true })
+    Object.defineProperty(pasted, 'clipboardData', { value: { files: [new File(['png'], 'shot.png', { type: 'image/png' })], items: [], types: ['Files', 'text/plain'] } })
+    await act(async () => byTestId('feedback-message')!.dispatchEvent(pasted))
+    expect(pasted.defaultPrevented).toBe(false)
   })
 
-  it('sends the text and the email only, then closes, forgets the draft and says what happened in a toast', async () => {
+  it('sends the text and the email only, then closes, forgets the draft and names the ticket in a toast', async () => {
     await show()
     await type(MESSAGE)
-    await paste([image('shot.png')])
-    await vi.waitFor(() => expect(document.querySelectorAll('[data-testid="feedback-screenshot"]')).toHaveLength(1))
     await submit()
     expect(submitFeedbackReport).toHaveBeenCalledWith({ description: MESSAGE, contact_email: 'ada@example.com', access_token: 'token-1' })
-    expect(notify.success).toHaveBeenCalledWith('Feedback sent', {
-      description: 'The screenshot was not attached: the feedback service takes text only. Ticket ID: ticket-7',
-    })
+    expect(notify.success).toHaveBeenCalledWith('Feedback sent', { description: 'Ticket ID: ticket-7' })
     expect(dialog()).toBeNull()
     expect(window.localStorage.getItem('kition:feedback:draft')).toBeNull()
     await show()
     expect(byTestId<HTMLTextAreaElement>('feedback-message')?.value).toBe('')
-    expect(document.querySelectorAll('[data-testid="feedback-screenshot"]')).toHaveLength(0)
   })
 
-  it('names the ticket alone when no screenshot was left out', async () => {
-    await show()
-    await type(MESSAGE)
-    await submit()
-    expect(notify.success).toHaveBeenCalledWith('Feedback sent', { description: 'Ticket ID: ticket-7' })
-  })
-
-  it('keeps the dialog and the draft when sending fails, and says why on the dialog', async () => {
-    submitFeedbackReport.mockRejectedValueOnce(new Error('offline'))
+  it('keeps the dialog and the draft when sending fails, and says what happened on the dialog', async () => {
+    submitFeedbackReport.mockRejectedValueOnce(new Error('status 400: invalid JSON body'))
     await show()
     await type(MESSAGE)
     await submit()
     expect(dialog()).not.toBeNull()
-    expect(document.querySelector('[role="alert"]')?.textContent).toContain('Could not send feedback')
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The feedback service refused the report (HTTP 400: invalid JSON body).')
     expect(notify.success).not.toHaveBeenCalled()
     expect(JSON.parse(window.localStorage.getItem('kition:feedback:draft')!).message).toBe(MESSAGE)
   })
@@ -187,7 +148,44 @@ describe('the feedback dialog', () => {
     await type(MESSAGE)
     await submit()
     await act(async () => closeFeedbackDialog())
-    await act(async () => fail(new Error('offline')))
-    expect(notify.error).toHaveBeenCalledWith('Could not send feedback. Check your connection and try again.')
+    await act(async () => fail(new Error('timeout: operation timed out')))
+    expect(notify.error).toHaveBeenCalledWith('Feedback not sent', {
+      description: 'The feedback service did not answer within 15 seconds. Send again in a moment. Your draft is kept.',
+    })
+  })
+
+  it('sends one report at a time: reopened during a send, Submit stays disabled and the send closes it', async () => {
+    let finish: (value: unknown) => void = () => undefined
+    submitFeedbackReport.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    await show()
+    await type(MESSAGE)
+    await submit()
+    await act(async () => buttonNamed('Cancel')?.click())
+    expect(dialog()).toBeNull()
+    await show()
+    const send = byTestId<HTMLButtonElement>('feedback-submit')!
+    expect(send.disabled).toBe(true)
+    await submit()
+    expect(submitFeedbackReport).toHaveBeenCalledOnce()
+    await act(async () => finish({ ticket_id: 'ticket-9', accepted_at: '' }))
+    expect(dialog()).toBeNull()
+    expect(window.localStorage.getItem('kition:feedback:draft')).toBeNull()
+    expect(notify.success).toHaveBeenCalledWith('Feedback sent', { description: 'Ticket ID: ticket-9' })
+  })
+
+  it('keeps the dialog and the draft when the draft changed while it was sent', async () => {
+    let finish: (value: unknown) => void = () => undefined
+    submitFeedbackReport.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    await show()
+    await type(MESSAGE)
+    await submit()
+    // Another window of Kition shares the draft and changed it meanwhile.
+    const changed = { message: `${MESSAGE} It also happens on small sheets.`, email: 'ada@example.com' }
+    window.localStorage.setItem('kition:feedback:draft', JSON.stringify(changed))
+    await act(async () => finish({ ticket_id: 'ticket-10', accepted_at: '' }))
+    expect(dialog()).not.toBeNull()
+    expect(JSON.parse(window.localStorage.getItem('kition:feedback:draft')!)).toEqual(changed)
+    expect(notify.success).toHaveBeenCalledWith('Feedback sent', { description: 'Ticket ID: ticket-10' })
+    expect(byTestId<HTMLButtonElement>('feedback-submit')!.disabled).toBe(false)
   })
 })

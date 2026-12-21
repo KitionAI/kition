@@ -3,12 +3,14 @@ id: kition.support.feedback/dialog
 feature: kition.support.feedback
 intent: >-
   One feedback dialog serves Help › Send Feedback, Settings › Help & feedback and the command
-  palette. Screenshots are pasted or dropped into it (images only, 5 MB and three at most, each one
-  refused named with the reason); the message and the email stay on this computer until they are
-  sent, also after the window reloads. Submit is disabled at once while sending and shows its
-  spinner only after 200 ms; a failed send keeps the dialog and the draft and says why; a sent one
-  closes, forgets the draft, and its toast names the ticket and each screenshot that did not go
-  with it, because the feedback service takes text only.
+  palette. The message and the email stay on this computer until they are sent, also after the
+  window reloads. Submit is disabled at once while sending, also when the dialog is closed and
+  opened again during the send, so one report goes once, and shows its spinner only after 200 ms.
+  The report carries the members and types the feedback service reads (its timestamp in Unix
+  milliseconds). A failed send keeps the dialog and the draft and says what happened (offline, no
+  answer in time, not reached, or the status the service answered); a sent one closes and forgets
+  the draft if it is still the one that went, and its toast names the ticket. It takes no
+  screenshots, because the feedback service takes text only.
 layer: gate
 source:
   kind: issue
@@ -16,8 +18,9 @@ source:
   license: owned
 input: []
 steps:
+  - cargo-test: { package: kition-app, filter: "feedback::tests" }
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/support/]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/support/, src/services/desktopClient/runtimeFeedback.spec.ts]
 expected:
   - actual: out:exec
     compare: exit

@@ -286,7 +286,8 @@ impl UpdateManager {
         }
     }
 
-    /// Installs the downloaded update. The caller restarts the app.
+    /// Installs the downloaded update. The caller restarts the app. A failed install keeps the
+    /// download, so that Retry installs it again (the phase stays `downloaded`).
     pub async fn install(&self) -> Result<(), String> {
         if self.phase() != "downloaded" {
             return Err("no downloaded update".into());
@@ -297,13 +298,9 @@ impl UpdateManager {
             .await
             .clone()
             .ok_or("no downloaded update")?;
-        let bytes = self
-            .bytes
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take()
-            .ok_or("no downloaded update")?;
-        update.install(bytes).map_err(|error| error.to_string())
+        install_kept(&self.bytes, |bytes| {
+            update.install(bytes).map_err(|error| error.to_string())
+        })
     }
 
     /// Checks shortly after launch and then every six hours.
@@ -328,9 +325,43 @@ impl UpdateManager {
     }
 }
 
+/// Runs `install` on the downloaded bytes in `bytes`, and lets them go only once it succeeded.
+fn install_kept(
+    bytes: &Mutex<Option<Vec<u8>>>,
+    install: impl FnOnce(&[u8]) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut kept = bytes.lock().unwrap_or_else(PoisonError::into_inner);
+    let downloaded = kept.as_deref().ok_or("no downloaded update")?;
+    install(downloaded)?;
+    *kept = None;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_install_keeps_the_download_for_retry() {
+        let bytes = Mutex::new(Some(vec![1, 2, 3]));
+        assert_eq!(
+            install_kept(&bytes, |_| Err("the installer was refused".into())),
+            Err("the installer was refused".to_owned())
+        );
+        let mut seen = Vec::new();
+        assert_eq!(
+            install_kept(&bytes, |downloaded| {
+                seen = downloaded.to_vec();
+                Ok(())
+            }),
+            Ok(())
+        );
+        assert_eq!(seen, [1, 2, 3]);
+        assert_eq!(
+            install_kept(&bytes, |_| Ok(())),
+            Err("no downloaded update".to_owned())
+        );
+    }
 
     #[test]
     fn classifies_errors() {

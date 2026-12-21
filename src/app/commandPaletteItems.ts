@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { goToChecklistItem, type ChecklistProgress } from '@/features/checklist/public'
+import { useGoToChecklistItem, type ChecklistProgress } from '@/features/checklist/public'
 import type { SettingsTarget } from '@/features/settings/public'
 import { openFeedbackDialog, runHelpAction } from '@/features/support/public'
 import { shortcutLabel } from '@/lib/shortcutLabel'
@@ -47,6 +47,7 @@ export function usePaletteHelpItems(
 ): HelpPaletteItem[] {
   const { t } = useTranslation('common')
   const { t: tWorkspace } = useTranslation('workspace')
+  const goToChecklistItem = useGoToChecklistItem()
   return useMemo(() => {
     const item = (key: string, name: string, run: () => void): HelpPaletteItem =>
       ({ key, title: t(`commandPalette.${name}`), hint: t(`commandPalette.${name}Hint`), shortcut: undefined, run })
@@ -64,5 +65,5 @@ export function usePaletteHelpItems(
         run: () => goToChecklistItem(each.id),
       })),
     ]
-  }, [t, tWorkspace, checklist, onOpenSettings])
+  }, [t, tWorkspace, checklist, onOpenSettings, goToChecklistItem])
 }

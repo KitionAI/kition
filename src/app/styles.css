@@ -4416,8 +4416,8 @@
 }
 
 /* The update pill above the sidebar's footer row (src/features/updates/UpdateBanner.tsx): one line,
-   28px high, its text and small actions on a soft tint; the download's progress is a hairline along
-   its bottom edge. */
+   28px high, its text and small Tessera buttons on a soft tint; the download's progress is a
+   hairline along its bottom edge. */
 .kition-update-pill {
   position: relative;
   display: flex;
@@ -4445,53 +4445,12 @@
   background: hsl(var(--destructive-background));
   color: hsl(var(--destructive));
 }
-.kition-update-pill__main,
-.kition-update-pill__icon,
-.kition-update-pill__action {
-  display: inline-flex;
-  height: 22px;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border-radius: 9999px;
-  color: inherit;
-  font-weight: 600;
-}
+/* Its buttons are Tessera's (ghost, link); the pill only lays them out: the main one takes the
+   line, its label shortens with an ellipsis. */
 .kition-update-pill__main {
   min-width: 0;
   flex: 1 1 auto;
   justify-content: flex-start;
-  padding-inline: 6px;
-}
-.kition-update-pill__icon {
-  width: 22px;
-}
-.kition-update-pill__action {
-  padding-inline: 6px;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-.kition-update-pill__main svg,
-.kition-update-pill__icon svg {
-  width: 14px;
-  height: 14px;
-  flex: none;
-}
-.kition-update-pill__main:hover:not(:disabled),
-.kition-update-pill__icon:hover,
-.kition-update-pill__action:hover:not(:disabled) {
-  background: hsl(var(--foreground) / 0.06);
-}
-.kition-update-pill__main:focus-visible,
-.kition-update-pill__icon:focus-visible,
-.kition-update-pill__action:focus-visible {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: -2px;
-}
-.kition-update-pill__main:disabled,
-.kition-update-pill__action:disabled {
-  color: hsl(var(--muted-foreground));
 }
 .kition-update-pill__text {
   padding-inline: 6px;
@@ -4527,44 +4486,6 @@
   height: 100%;
   background: hsl(var(--primary));
   transition: width 250ms linear;
-}
-/* The feedback dialog (src/features/support/components/FeedbackDialog.tsx): where screenshots are
-   pasted or dropped, and their thumbnails. */
-.feedback-dialog__drop {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  border: 1px dashed hsl(var(--hairline-strong));
-  border-radius: 8px;
-  color: hsl(var(--muted-foreground));
-  font-size: 12px;
-  line-height: 1.4;
-}
-.feedback-dialog__drop[data-dragging] {
-  border-color: hsl(var(--ring));
-  background: hsl(var(--accent));
-  color: hsl(var(--accent-foreground));
-}
-.feedback-dialog__shot {
-  position: relative;
-  width: 72px;
-  height: 56px;
-  overflow: hidden;
-  border: 1px solid hsl(var(--border));
-  border-radius: 8px;
-  background: hsl(var(--muted));
-}
-.feedback-dialog__shot > img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.feedback-dialog__shot > button {
-  position: absolute;
-  top: 2px;
-  right: 2px;
-  background: hsl(var(--background) / 0.9);
 }
 
 /* === Overlay animations === */

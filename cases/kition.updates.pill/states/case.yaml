@@ -5,8 +5,10 @@ intent: >-
   The update pill above the sidebar's footer row shows a new version with Download, its release
   notes and Later (which hides that version until a newer one comes), then "Downloading 42%" with
   the progress along its edge, then "Restart to update"; a failed download or install reads
-  "Update failed · Retry", and Retry checks again and downloads, or installs again. A failed
-  background check never shows in the workspace.
+  "Update failed · Retry", and Retry checks again and downloads, or installs again. A Retry whose
+  check fails (still offline) keeps the failed pill; a failed install keeps the download, so Retry
+  installs it, and the window's runtime starts again. A failed background check never shows in the
+  workspace.
 layer: gate
 source:
   kind: issue
@@ -14,6 +16,7 @@ source:
   license: owned
 input: []
 steps:
+  - cargo-test: { package: kition-app, filter: "updates::tests" }
   - exec:
       cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/updates/]
 expected:

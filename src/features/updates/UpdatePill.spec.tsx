@@ -89,6 +89,53 @@ describe('the update pill above the sidebar footer', () => {
     expect(updates.downloadUpdate).toHaveBeenCalledOnce()
   })
 
+  it('keeps "Update failed · Retry" when a Retry started while still offline fails its check', async () => {
+    const offline = { phase: 'error', message: 'offline', errorKind: 'network', phaseAtError: 'checking' }
+    useUpdateState.mockReturnValue({ phase: 'error', message: 'reset', errorKind: 'network', phaseAtError: 'downloading' })
+    updates.checkForUpdates.mockImplementation(async () => {
+      // The updater reports the failed check to every window, as the shell does.
+      useUpdateState.mockReturnValue(offline)
+      return offline
+    })
+    await mount()
+    await click(/Retry/)
+    expect(updates.checkForUpdates).toHaveBeenCalledOnce()
+    expect(updates.downloadUpdate).not.toHaveBeenCalled()
+    expect(pill()?.dataset.phase).toBe('failed')
+    expect(pill()?.querySelector('[title]')?.getAttribute('title')).toBe('Network unavailable, will retry automatically')
+    expect(button(/Retry/)?.disabled).toBe(false)
+    await click(/Retry/)
+    expect(updates.checkForUpdates).toHaveBeenCalledTimes(2)
+    expect(pill()?.dataset.phase).toBe('failed')
+  })
+
+  it('leaves the pill once a Retry finds the update again and downloads it', async () => {
+    useUpdateState.mockReturnValue({ phase: 'error', message: 'reset', errorKind: 'network', phaseAtError: 'downloading' })
+    updates.checkForUpdates.mockImplementation(async () => {
+      useUpdateState.mockReturnValue({ phase: 'available', version: '1.0.1' })
+      return { phase: 'available', version: '1.0.1' }
+    })
+    updates.downloadUpdate.mockImplementation(async () => {
+      useUpdateState.mockReturnValue({ phase: 'downloading', percent: 5, transferred: 5, total: 100, bytesPerSecond: 1 })
+    })
+    await mount()
+    await click(/Retry/)
+    await act(async () => root?.render(createElement(UpdateBanner)))
+    expect(pill()?.dataset.phase).toBe('downloading')
+  })
+
+  it('offers Retry again after a second failed install', async () => {
+    updates.installUpdate.mockRejectedValue(new Error('denied'))
+    useUpdateState.mockReturnValue({ phase: 'downloaded', version: '1.0.1' })
+    await mount()
+    await click(/Restart to update/)
+    await click(/Retry/)
+    expect(pill()?.dataset.phase).toBe('failed')
+    expect(pill()?.querySelector('[title]')?.getAttribute('title')).toBe('Install failed')
+    await click(/Retry/)
+    expect(updates.installUpdate).toHaveBeenCalledTimes(3)
+  })
+
   it('stays hidden for a version the person put off with Later, and shows a newer one', async () => {
     useUpdateState.mockReturnValue({ phase: 'available', version: '1.0.1' })
     await mount()

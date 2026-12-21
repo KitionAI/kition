@@ -1252,14 +1252,15 @@ features:
       - kition.shell.help-menu/rows-and-palette
     since: "2026-12-20"
   - id: kition.support.feedback
-    title: Send feedback opens one dialog from the Help menu, Settings › Help & feedback and the command palette; screenshots are pasted or dropped into it, the draft stays on this computer until it is sent, a failed send keeps the dialog and says why, and a toast says exactly what was sent
+    title: Send feedback opens one dialog from the Help menu, Settings › Help & feedback and the command palette; the draft stays on this computer until it is sent, one report is sent at a time, a failed send keeps the dialog and says what happened, and a toast names the ticket
     dimension: [function, data-safety]
     priority: P2
     status: partial
     paths:
       - src/features/support/**
       - src/lib/useDelayedFlag.ts
-    gap: "The feedback service (POST /api/issue-reports of the Kition console) takes the text and the email only, in a body of at most 4 KB, so no screenshot is sent: the dialog says so once one is added and the toast names each one left out."
+      - src-tauri/src/feedback.rs
+    gap: "Screenshots (asked for in #79) are not offered: the feedback service (POST /api/issue-reports of the Kition console) takes the text and the email only, in a body of at most 4 KB, with no attachment field. The dialog takes screenshots once the console accepts them."
     cases:
       - kition.support.feedback/dialog
     since: "2026-12-20"
@@ -1270,6 +1271,7 @@ features:
     status: has
     paths:
       - src/features/updates/**
+      - src-tauri/src/updates.rs
       - src/features/workspace/components/WorkspaceScreenSidebar.tsx
     cases:
       - kition.updates.pill/states

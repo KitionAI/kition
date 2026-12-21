@@ -240,6 +240,8 @@ export async function submitFeedbackReport(request: FeedbackReportSubmissionRequ
   if (accessToken) {
     headers.authorization = `Bearer ${accessToken}`
   }
+  // A failure starts with what happened, as the desktop shell's does (src-tauri/src/feedback.rs):
+  // `network: …`, or `status <code>: <the service's reason>`.
   const response = await fetch(`https://kition.ai${path}`, {
     method: 'POST',
     headers,
@@ -252,16 +254,19 @@ export async function submitFeedbackReport(request: FeedbackReportSubmissionRequ
       errorMessage: '',
       description: request.description,
       contactEmail: request.contact_email || '',
-      timestamp: new Date().toISOString(),
+      // Unix milliseconds: the service reads an int64 and refuses anything else.
+      timestamp: Date.now(),
       via: 'web',
     }),
+  }).catch((error: unknown) => {
+    throw new Error(`network: ${error instanceof Error ? error.message : String(error)}`)
   })
   const body = await response.json().catch(() => ({})) as {
-    data?: { ticketId?: string; accepted_at?: string }
+    data?: { ticketId?: string; accepted_at?: string | number }
     error?: string
   }
   if (!response.ok) {
-    throw new Error(body.error || `feedback submission failed (${response.status})`)
+    throw new Error(`status ${response.status}: ${String(body.error ?? '').trim()}`)
   }
   const ticketId = String(body.data?.ticketId || '').trim()
   if (!ticketId) {
@@ -269,7 +274,10 @@ export async function submitFeedbackReport(request: FeedbackReportSubmissionRequ
   }
   return {
     ticket_id: ticketId,
-    accepted_at: String(body.data?.accepted_at || ''),
+    // The service answers Unix milliseconds; the renderer takes an ISO time.
+    accepted_at: typeof body.data?.accepted_at === 'number'
+      ? new Date(body.data.accepted_at).toISOString()
+      : String(body.data?.accepted_at || ''),
   }
 }
 

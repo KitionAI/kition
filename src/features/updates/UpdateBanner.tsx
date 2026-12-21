@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Button } from '@kition/tessera/ui'
 import { DownloadIcon as Download, FileTextIcon as FileText, RotateCwIcon as RotateCw, XIcon as X } from '@kition/tessera/icons/react'
 import { openExternalURL } from '@/services/desktop'
 import { checkForUpdates, downloadUpdate, installUpdate, type UpdateState } from '@/services/desktopUpdates'
@@ -17,24 +18,24 @@ function failureReason(t: (key: string) => string, state: Extract<UpdateState, {
   return t('updatesPage.update.downloadFailed')
 }
 
-/** Checks again (the updater lets go of an update whose download failed), then downloads it. */
-async function retryDownload() {
-  const next = await checkForUpdates()
-  if (next.phase === 'available') await downloadUpdate()
-}
-
 /**
  * The update pill above the sidebar's footer row: a new version (Download, its release notes, or
  * Later, which hides that version until a newer one comes), "Downloading 42%", "Restart to update",
  * or "Update failed · Retry" when the download or the install failed. A failed background check
- * stays out of the workspace (Settings › Updates shows it).
+ * stays out of the workspace (Settings › Updates shows it); a check the person started with Retry
+ * that fails (still offline) keeps the failed pill, so Retry stays at hand.
  */
 export function UpdateBanner() {
   const { t } = useTranslation('settings')
   const state = useUpdateState()
   const [dismissed, setDismissed] = useState<string | null>(null)
   const [installFailed, setInstallFailed] = useState(false)
+  /** A download retry the person started: running, or failed before it could download again. */
+  const [retry, setRetry] = useState<'none' | 'running' | 'failed'>('none')
   const [busy, setBusy] = useState(false)
+
+  // The retry is over once the updater moves on (an update to download, a download, up to date).
+  if (retry !== 'none' && state.phase !== 'checking' && state.phase !== 'error') setRetry('none')
 
   async function run(action: () => Promise<void>, onFail?: () => void) {
     setBusy(true)
@@ -47,37 +48,51 @@ export function UpdateBanner() {
     }
   }
 
+  /** Checks again (the updater lets go of an update whose download failed), then downloads it. */
+  async function retryDownload() {
+    setRetry('running')
+    const next = await checkForUpdates()
+    if (next.phase !== 'available') {
+      if (next.phase === 'error') setRetry('failed')
+      return
+    }
+    await downloadUpdate()
+  }
+
   if (state.phase === 'available') {
     const version = state.version
     if (isVersionDismissed(version) || (version && dismissed === version)) return null
     return (
       <div className="kition-update-pill kition-update-banner--info" role="status" data-testid="update-pill" data-phase="available">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="2xs"
           className="kition-update-pill__main"
           title={version ? t('updates.availableVersion', { version }) : t('updates.availableGeneric')}
           disabled={busy}
           onClick={() => void run(downloadUpdate)}
         >
-          <Download aria-hidden="true" />
+          <Download size={14} aria-hidden="true" />
           <span className="kition-update-banner__label">
             {version ? t('updatesPage.update.actionDownload', { version }) : t('updates.download')}
           </span>
-        </button>
+        </Button>
         {version ? (
-          <button
-            type="button"
-            className="kition-update-pill__icon"
+          <Button
+            variant="ghost"
+            size="2xs"
+            iconOnly
             title={t('updates.viewReleaseNotes')}
             onClick={() => void openExternalURL(releaseNotesURL(version))}
           >
-            <FileText aria-hidden="true" />
+            <FileText size={14} aria-hidden="true" />
             <span className="sr-only">{t('updates.viewReleaseNotes')}</span>
-          </button>
+          </Button>
         ) : null}
-        <button
-          type="button"
-          className="kition-update-pill__icon"
+        <Button
+          variant="ghost"
+          size="2xs"
+          iconOnly
           title={t('updates.later')}
           onClick={() => {
             if (!version) return
@@ -85,9 +100,9 @@ export function UpdateBanner() {
             setDismissed(version)
           }}
         >
-          <X aria-hidden="true" />
+          <X size={14} aria-hidden="true" />
           <span className="sr-only">{t('updates.later')}</span>
-        </button>
+        </Button>
       </div>
     )
   }
@@ -110,38 +125,40 @@ export function UpdateBanner() {
   if (state.phase === 'downloaded' && !installFailed) {
     return (
       <div className="kition-update-pill kition-update-banner--success" role="status" data-testid="update-pill" data-phase="downloaded">
-        <button
-          type="button"
+        <Button
+          variant="ghost"
+          size="2xs"
           className="kition-update-pill__main"
           title={state.version ? t('updates.readyToInstall', { version: state.version }) : undefined}
           disabled={busy}
           onClick={() => void run(installUpdate, () => setInstallFailed(true))}
         >
-          <RotateCw aria-hidden="true" />
+          <RotateCw size={14} aria-hidden="true" />
           <span className="kition-update-banner__label">{t('updates.pillRestart')}</span>
-        </button>
+        </Button>
       </div>
     )
   }
 
   const downloadFailed = state.phase === 'error' && state.phaseAtError === 'downloading'
-  if (downloadFailed || (state.phase === 'downloaded' && installFailed)) {
+  const retryShown = retry !== 'none' && (state.phase === 'checking' || state.phase === 'error')
+  if (downloadFailed || retryShown || (state.phase === 'downloaded' && installFailed)) {
+    const reason = state.phase === 'error'
+      ? failureReason(t, state)
+      : state.phase === 'downloaded' ? t('updatesPage.update.installFailed') : t('updatesPage.update.downloadFailed')
     return (
       <div className="kition-update-pill kition-update-banner--failed" role="status" data-testid="update-pill" data-phase="failed">
-        <span
-          className="kition-update-pill__text kition-update-banner__label"
-          title={downloadFailed ? failureReason(t, state) : t('updatesPage.update.installFailed')}
-        >
+        <span className="kition-update-pill__text kition-update-banner__label" title={reason}>
           {t('updates.pillFailed')}
         </span>
         <span className="kition-update-pill__separator" aria-hidden="true" />
-        <button
-          type="button"
-          className="kition-update-pill__action"
-          disabled={busy}
+        <Button
+          variant="link"
+          size="2xs"
+          disabled={busy || retry === 'running'}
           onClick={() => {
-            if (downloadFailed) {
-              void run(retryDownload)
+            if (state.phase !== 'downloaded') {
+              void run(retryDownload, () => setRetry('failed'))
               return
             }
             setInstallFailed(false)
@@ -149,7 +166,7 @@ export function UpdateBanner() {
           }}
         >
           {t('updates.pillRetry')}
-        </button>
+        </Button>
       </div>
     )
   }

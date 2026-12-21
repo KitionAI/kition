@@ -1,7 +1,11 @@
 //! Sends in-app feedback to the Kition portal. A signed-in report whose
 //! token was rejected is retried anonymously.
+//!
+//! A failure starts with what happened, so the dialog can say it in plain words:
+//! `timeout: …` (no answer within 15 s), `network: …` (the service could not be
+//! reached) or `status <code>: <the service's reason>`.
 
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use url::Url;
@@ -26,8 +30,18 @@ fn normalize_portal_url(value: &str) -> Result<String, String> {
     Ok(url.to_string().trim_end_matches('/').to_owned())
 }
 
-/// The report payload, or the validation error the form shows.
-pub fn build_payload(request: &Request) -> Result<(String, Value), String> {
+/// `time` as Unix milliseconds, the feedback service's `timestamp` (0 before 1970: "missing").
+fn unix_millis(time: SystemTime) -> i64 {
+    time.duration_since(UNIX_EPOCH)
+        .map(|since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+/// The report payload, or the validation error the form shows. Its members and their types are the
+/// feedback service's (`submitRequest` of kition-console's `internal/issuereports`): strings,
+/// `schema_version` a number and `timestamp` Unix milliseconds, which it reads as an int64 and
+/// answers "invalid JSON body" to anything else.
+pub fn build_payload(request: &Request, now: SystemTime) -> Result<(String, Value), String> {
     let description = request.trimmed("description");
     let length = description.chars().count();
     if !(MIN_LENGTH..=MAX_LENGTH).contains(&length) {
@@ -50,7 +64,7 @@ pub fn build_payload(request: &Request) -> Result<(String, Value), String> {
             "errorMessage": "",
             "description": description,
             "contactEmail": contact_email,
-            "timestamp": iso_time(SystemTime::now()),
+            "timestamp": unix_millis(now),
             "via": "desktop",
         }),
     ))
@@ -74,7 +88,13 @@ async fn post(
     if !token.is_empty() {
         builder = builder.bearer_auth(token);
     }
-    let response = builder.send().await.map_err(|error| error.to_string())?;
+    let response = builder.send().await.map_err(|error| {
+        if error.is_timeout() {
+            format!("timeout: {error}")
+        } else {
+            format!("network: {error}")
+        }
+    })?;
     let status = response.status();
     let body = response
         .json::<Value>()
@@ -91,20 +111,24 @@ pub async fn submit(
     request: &Request,
 ) -> Result<Value, String> {
     let base_url = normalize_portal_url(portal_base_url)?;
-    let (token, payload) = build_payload(request)?;
+    let (token, payload) = build_payload(request, SystemTime::now())?;
     let mut result = post(client, &base_url, &payload, &token).await?;
     if !token.is_empty() && result.0 == reqwest::StatusCode::UNAUTHORIZED {
         result = post(client, &base_url, &payload, "").await?;
     }
     let (status, body) = result;
+    read_answer(status, body)
+}
+
+/// The ticket of the service's answer, or why there is none.
+fn read_answer(status: reqwest::StatusCode, body: Value) -> Result<Value, String> {
     if !status.is_success() {
-        return Err(body
+        let reason = body
             .get("error")
             .and_then(Value::as_str)
             .map(str::trim)
-            .filter(|message| !message.is_empty())
-            .map(str::to_owned)
-            .unwrap_or_else(|| format!("feedback submission failed ({})", status.as_u16())));
+            .unwrap_or_default();
+        return Err(format!("status {}: {reason}", status.as_u16()));
     }
     let data = match body.get("data") {
         Some(data) if data.is_object() => data.clone(),
@@ -118,10 +142,17 @@ pub async fn submit(
     if ticket.is_empty() {
         return Err("feedback service returned an invalid response".into());
     }
-    Ok(json!({
-        "ticket_id": ticket,
-        "accepted_at": data.get("accepted_at").and_then(Value::as_str).unwrap_or_default(),
-    }))
+    // The service answers `accepted_at` in Unix milliseconds; the renderer takes an ISO time.
+    let accepted_at = match data.get("accepted_at") {
+        Some(Value::Number(millis)) => millis
+            .as_u64()
+            .filter(|millis| *millis > 0)
+            .map(|millis| iso_time(UNIX_EPOCH + Duration::from_millis(millis)))
+            .unwrap_or_default(),
+        Some(Value::String(time)) => time.trim().to_owned(),
+        _ => String::new(),
+    };
+    Ok(json!({ "ticket_id": ticket, "accepted_at": accepted_at }))
 }
 
 #[cfg(test)]
@@ -132,7 +163,7 @@ mod tests {
     fn validates_reports() {
         let short = Request::new(Some(json!({ "description": "too short" })));
         assert_eq!(
-            build_payload(&short).err().as_deref(),
+            build_payload(&short, SystemTime::now()).err().as_deref(),
             Some("feedback must be 10-500 characters")
         );
         let ok = Request::new(Some(json!({
@@ -140,13 +171,87 @@ mod tests {
             "contact_email": "a@b.c",
             "access_token": " t ",
         })));
-        let (token, payload) = build_payload(&ok).unwrap_or_else(|err| panic!("{err}"));
+        let (token, payload) =
+            build_payload(&ok, SystemTime::now()).unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(token, "t");
         assert_eq!(
             payload["description"],
             json!("The export button does nothing.")
         );
         assert_eq!(payload["via"], json!("desktop"));
+    }
+
+    #[test]
+    fn sends_the_members_and_types_the_feedback_service_reads() {
+        let now = UNIX_EPOCH + Duration::from_millis(1_766_225_000_123);
+        let request = Request::new(Some(json!({
+            "description": "The export button does nothing.",
+            "contact_email": "a@b.c",
+        })));
+        let (_, payload) = build_payload(&request, now).unwrap_or_else(|err| panic!("{err}"));
+        // `timestamp` is Unix milliseconds as a JSON integer (the service's int64), not a string.
+        assert_eq!(payload["timestamp"], json!(1_766_225_000_123_i64));
+        assert!(payload["timestamp"].is_i64());
+        // Every member of the service's `submitRequest`, each of its type, and no other.
+        let Some(members) = payload.as_object() else {
+            panic!("the payload is not an object");
+        };
+        let mut names: Vec<_> = members.keys().map(String::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            [
+                "contactEmail",
+                "description",
+                "errorCode",
+                "errorMessage",
+                "requestId",
+                "runtimeMode",
+                "schema_version",
+                "taskId",
+                "timestamp",
+                "via",
+            ]
+        );
+        for (name, value) in members {
+            match name.as_str() {
+                "schema_version" | "timestamp" => assert!(value.is_i64(), "{name} is {value}"),
+                _ => assert!(value.is_string(), "{name} is {value}"),
+            }
+        }
+        assert_eq!(payload["schema_version"], json!(1));
+    }
+
+    #[test]
+    fn a_clock_before_1970_sends_no_timestamp() {
+        assert_eq!(unix_millis(UNIX_EPOCH - Duration::from_secs(1)), 0);
+    }
+
+    #[test]
+    fn reads_the_ticket_and_the_time_the_service_accepted_it() {
+        let answer = read_answer(
+            reqwest::StatusCode::OK,
+            json!({ "data": { "ticketId": " T-1 ", "schema_version": 1, "accepted_at": 1_766_225_000_123_u64 } }),
+        );
+        assert_eq!(
+            answer,
+            Ok(json!({ "ticket_id": "T-1", "accepted_at": "2025-12-20T10:03:20.123Z" }))
+        );
+        assert_eq!(
+            read_answer(
+                reqwest::StatusCode::BAD_REQUEST,
+                json!({ "error": "invalid JSON body" })
+            ),
+            Err("status 400: invalid JSON body".to_owned())
+        );
+        assert_eq!(
+            read_answer(reqwest::StatusCode::BAD_GATEWAY, json!({})),
+            Err("status 502: ".to_owned())
+        );
+        assert_eq!(
+            read_answer(reqwest::StatusCode::OK, json!({ "data": {} })),
+            Err("feedback service returned an invalid response".to_owned())
+        );
     }
 
     #[test]

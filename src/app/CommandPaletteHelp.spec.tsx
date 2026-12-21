@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/services/desktopState', () => ({ recordChecklistItem: mocks.recordChecklistItem }))
 vi.mock('@/features/extensions/public', () => ({ useExtensionPaletteItems: () => [] }))
 vi.mock('@/features/support/public', () => ({ openFeedbackDialog: mocks.openFeedbackDialog, runHelpAction: mocks.runHelpAction }))
-vi.mock('@/features/checklist/public', () => ({ goToChecklistItem: mocks.goToChecklistItem }))
+vi.mock('@/features/checklist/public', () => ({ useGoToChecklistItem: () => mocks.goToChecklistItem }))
 // The person moved two shortcuts away from their defaults.
 vi.mock('@/features/settings/public', () => ({
   useAppShortcuts: () => ({ commandPalette: 'Mod+K', newDocument: 'Mod+N', openWorkspace: 'Mod+Alt+W', help: 'Mod+Shift+H' }),
