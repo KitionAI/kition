@@ -85,11 +85,10 @@ export function DocumentHistoryHost({ kitFor }: { kitFor: (kitId: string) => Emb
       seq += 1
       if (!detail?.path) return
       setShown({ path: detail.path, ...(detail.range ? { range: detail.range } : {}), seq })
-      // The person looked at a document's history (Getting Started, kept on this computer only).
-      void recordChecklistItem('history')
     }
     window.addEventListener(OPEN_EVENT, open)
     return () => window.removeEventListener(OPEN_EVENT, open)
   }, [])
-  return shown ? <DocumentHistoryDialog key={`${shown.path}:${shown.seq}`} path={shown.path} range={shown.range} kitFor={kitFor} onClose={() => setShown(null)} /> : null
+  // The person looked at a document's history once it was read (Getting Started, kept on this computer only).
+  return shown ? <DocumentHistoryDialog key={`${shown.path}:${shown.seq}`} path={shown.path} range={shown.range} kitFor={kitFor} onClose={() => setShown(null)} onLoaded={() => void recordChecklistItem('history')} /> : null
 }

@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 /** The documents whose version history shows (open in an editor that keeps one). */
-const history = vi.hoisted(() => ({ shows: new Set<string>(), requested: [] as string[], mountedLater: new Set<string>() }))
+const history = vi.hoisted(() => ({ shows: new Set<string>(), requested: [] as string[], mountedLater: new Set<string>(), mounted: new Set<string>() }))
 vi.mock('@/features/history/public', () => ({
   canShowDocumentHistory: (path: string) => history.shows.has(path),
   requestDocumentHistory: (path: string) => void history.requested.push(path),
@@ -12,6 +12,8 @@ vi.mock('@/features/history/public', () => ({
 // is set); any other never opens in time.
 const mounting = vi.hoisted(() => ({ wait: null as Promise<void> | null }))
 vi.mock('@/features/kits/public', () => ({
+  // The documents whose editor opened them (not a tab that says it could not open).
+  mountedKitDocument: (path: string) => (history.mounted.has(path) ? { path } : null),
   whenKitDocumentMounted: async (path: string) => {
     if (mounting.wait) await mounting.wait
     if (!history.mountedLater.has(path)) return null
@@ -89,6 +91,7 @@ beforeEach(() => {
   history.shows.clear()
   history.mountedLater.clear()
   history.requested.length = 0
+  history.mounted.clear()
   state.openedKinds = []
   mounting.wait = null
   onboarding.manifest = null
@@ -134,9 +137,16 @@ describe("where the workspace takes the person for a Getting Started item", () =
   })
 
   it('counts the kind of the document in front before it opens one of another kind', async () => {
+    history.mounted.add(NOTE)
     await mount({ activePath: NOTE })
     await pick('secondKind')
     expect(calls).toEqual(['kind ink', `open ${TABLE}`])
+  })
+
+  it('does not count the kind of the document in front when its editor could not open it', async () => {
+    await mount({ activePath: NOTE })
+    await pick('secondKind')
+    expect(calls).not.toContain('kind ink')
   })
 
   it('opens AI Chat with the document, and the New menu in a workspace with no document', async () => {
@@ -152,6 +162,7 @@ describe("where the workspace takes the person for a Getting Started item", () =
 
   it('counts the kind in front before it opens the New menu, when every document is of a kind already opened', async () => {
     state.openedKinds = ['grid']
+    history.mounted.add(NOTE)
     await mount({ activePath: NOTE })
     await pick('secondKind')
     expect(calls).toEqual(['kind ink', 'new menu'])

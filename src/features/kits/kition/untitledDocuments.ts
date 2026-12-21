@@ -19,7 +19,14 @@ type UntitledEditor = { save: () => Promise<boolean>; dirty: () => boolean }
 const savers = new Map<string, UntitledEditor>()
 
 /** Who waits for the editor of an untitled document to open (`whenUntitledDocumentOpens`), by its id. */
-const openWaiters = new Map<string, Set<() => void>>()
+const openWaiters = new Map<string, Set<(opened: boolean) => void>>()
+
+/** Ends every wait for the editor of untitled document `id`: it opened, or its tab closed first. */
+function settleOpenWaits(id: string, opened: boolean) {
+  const waiting = openWaiters.get(id)
+  openWaiters.delete(id)
+  waiting?.forEach((settle) => settle(opened))
+}
 
 /**
  * The editor of untitled document `id` opened it, and saves it with `save` and has edits not saved
@@ -28,9 +35,7 @@ const openWaiters = new Map<string, Set<() => void>>()
 export function registerUntitledSave(id: string, save: () => Promise<boolean>, dirty: () => boolean = () => true) {
   const editor = { save, dirty }
   savers.set(id, editor)
-  const waiting = openWaiters.get(id)
-  openWaiters.delete(id)
-  waiting?.forEach((opened) => opened())
+  settleOpenWaits(id, true)
   return () => {
     if (savers.get(id) === editor) savers.delete(id)
   }
@@ -91,21 +96,23 @@ export function openExternalDocument({ token, name, bytes }: { token: string; na
 
 /**
  * Whether the editor of untitled document `id` opens it within `timeoutMs`: at once when it is open,
- * `false` when it did not open in time (its kit could not open the file).
+ * `false` when it did not open in time (its kit could not open the file) or its tab closed first.
  */
 export function whenUntitledDocumentOpens(id: string, timeoutMs = 10_000): Promise<boolean> {
   if (savers.has(id)) return Promise.resolve(true)
   return new Promise((resolve) => {
-    const opened = () => {
+    const settle = (opened: boolean) => {
       window.clearTimeout(timer)
-      resolve(true)
+      resolve(opened)
     }
     const timer = window.setTimeout(() => {
-      openWaiters.get(id)?.delete(opened)
+      const waiting = openWaiters.get(id)
+      waiting?.delete(settle)
+      if (waiting?.size === 0) openWaiters.delete(id)
       resolve(false)
     }, timeoutMs)
     const waiting = openWaiters.get(id) ?? new Set()
-    waiting.add(opened)
+    waiting.add(settle)
     openWaiters.set(id, waiting)
   })
 }
@@ -121,6 +128,7 @@ export function forgetUntitledDocument(id: string) {
   const external = documents.get(id)?.external
   documents.delete(id)
   savers.delete(id)
+  settleOpenWaits(id, false)
   if (external) void getDesktopBridge()?.ForgetExternalFile?.(external).catch(() => {})
 }
 

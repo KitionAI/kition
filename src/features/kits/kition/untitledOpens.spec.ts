@@ -20,4 +20,14 @@ describe('waiting for the editor of an untitled document', () => {
     registerUntitledSave('external-b', async () => true)()
     forgetUntitledDocument('external-b')
   })
+
+  it('answers false at once when the tab closes before its editor opened the file', async () => {
+    vi.useFakeTimers()
+    const waiting = whenUntitledDocumentOpens('external-c', 60_000)
+    forgetUntitledDocument('external-c')
+    await expect(waiting).resolves.toBe(false)
+    // An editor that opens later does not answer the wait that ended.
+    registerUntitledSave('external-c', async () => true)()
+    forgetUntitledDocument('external-c')
+  })
 })

@@ -10,6 +10,12 @@ const editorOpens = vi.hoisted(() => new Set<string>())
 vi.mock('@/features/kits/public', () => ({
   openExternalDocument: ({ token, name }: { token: string; name: string }) => ({ id: `external-${token}`, format: name.split('.').pop() }),
   whenUntitledDocumentOpens: async (id: string) => editorOpens.has(id),
+  whenKitDocumentMounted: async () => null,
+}))
+/** The external files the read-only Viewer showed; any other could not be read. */
+const viewerShows = vi.hoisted(() => new Set<string>())
+vi.mock('@/features/workspace/lib/viewerShown', () => ({
+  whenViewerShown: async (source: { untitledId?: string }) => viewerShows.has(source.untitledId ?? ''),
 }))
 vi.mock('@/lib/notify', () => ({ notify: { info: vi.fn(), error: vi.fn() } }))
 const opened = vi.hoisted(() => [] as Array<string | null>)
@@ -20,12 +26,14 @@ vi.mock('@/services/workspaceFormats', () => ({ kitForWorkspaceFormat: (format: 
 afterEach(() => {
   delete window.kitionDesktop
   editorOpens.clear()
+  viewerShows.clear()
   opened.length = 0
 })
 
 describe('a file opened from Finder or Explorer, outside the workspace, and Getting Started', () => {
-  it('counts as the person\'s open once its editor opened it, and not when it could not be opened', async () => {
+  it('counts as the person\'s open once its editor or the Viewer shows it, and not when it could not be opened', async () => {
     editorOpens.add('external-good')
+    viewerShows.add('external-text')
     window.kitionDesktop = {
       ListenForFileOpens: async (listener: () => void) => {
         queueMicrotask(listener)
@@ -35,6 +43,7 @@ describe('a file opened from Finder or Explorer, outside the workspace, and Gett
         { external: 'good', name: 'Plan.ink' },
         { external: 'broken', name: 'Gone.ink' },
         { external: 'text', name: 'Notes.txt' },
+        { external: 'unreadable', name: 'Lost.txt' },
       ]).mockResolvedValue([]),
       ReadExternalFile: async () => new ArrayBuffer(0),
     } as never
@@ -45,7 +54,8 @@ describe('a file opened from Finder or Explorer, outside the workspace, and Gett
     const root = createRoot(document.createElement('div'))
     await act(async () => root.render(<Surface />))
     await vi.waitFor(() => expect(opened).toHaveLength(2))
-    // The editor of `Plan.ink` opened it; `Gone.ink` never opened; the Viewer shows `Notes.txt`.
+    // The editor of `Plan.ink` opened it; `Gone.ink` never opened; the Viewer shows `Notes.txt`, not `Lost.txt`.
+    await new Promise((resolve) => setTimeout(resolve, 0))
     expect([...opened].sort()).toEqual(['ink', null].sort())
     await act(async () => root.unmount())
   })

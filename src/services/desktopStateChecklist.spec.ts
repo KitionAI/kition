@@ -159,6 +159,42 @@ describe('recording the checklist', () => {
     }
   })
 
+  it('keeps the window from being edited while it stores the usage state, after the guard answered', async () => {
+    const file: { state: Record<string, unknown> | null; revision: number } = { state: null, revision: 0 }
+    let stored = () => {}
+    const UpdateDesktopState = vi.fn(async ({ state }: { state: Record<string, unknown> }) => {
+      // The disk is slow: the write ends when the test says so.
+      await new Promise<void>((resolve) => { stored = resolve })
+      Object.assign(file, { state: structuredClone(state), revision: file.revision + 1 })
+      return { written: true, state: file.state, revision: file.revision }
+    })
+    window.kitionDesktop = { ReadDesktopState: vi.fn(async () => ({ state: file.state, revision: file.revision })), UpdateDesktopState } as never
+    const service = await freshService()
+    const { mayLeaveDesktop, setDesktopLeaveGuard } = await import('./desktopLeave')
+    // Nothing is unsaved when the guard looks.
+    const guard = vi.fn(async () => true)
+    const withdraw = setDesktopLeaveGuard(guard)
+    try {
+      void service.recordSavedEdit(at(1), 'editAndSave')
+      let left: boolean | null = null
+      const leaving = mayLeaveDesktop('reload').then((may) => {
+        left = may
+      })
+      await vi.waitFor(() => expect(UpdateDesktopState).toHaveBeenCalledTimes(1))
+      await vi.waitFor(() => expect(guard).toHaveBeenCalledTimes(1))
+      // The guard answered and the window waits for the state: no editor takes an edit meanwhile.
+      expect(document.body.hasAttribute('inert')).toBe(true)
+      expect(left).toBeNull()
+      stored()
+      await leaving
+      expect(left).toBe(true)
+      expect(document.body.hasAttribute('inert')).toBe(false)
+    } finally {
+      withdraw()
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
+
   it('lets the window leave after a while when the state cannot be stored in time', async () => {
     window.kitionDesktop = {
       ReadDesktopState: vi.fn(async () => ({ state: null, revision: 0 })),

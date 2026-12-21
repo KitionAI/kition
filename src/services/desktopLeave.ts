@@ -21,22 +21,35 @@ export function setDesktopLeaveGuard(next: DesktopLeaveGuard) {
   }
 }
 
+/** The guard's answer; a guard that fails keeps the window (the edits are worth more). */
+async function ask(leave: DesktopLeave) {
+  if (!guard) return true
+  try {
+    return await guard(leave)
+  } catch (error) {
+    console.warn('[desktop] could not ask before leaving; staying', error)
+    return false
+  }
+}
+
 /**
  * Whether the window may leave now; a guard that fails keeps it (the edits are worth more). Before
- * it leaves, the usage state this window was storing is stored (a save just made, a milestone).
+ * it leaves, the usage state this window was storing is stored (a save just made, also one the
+ * person chose in the guard's question, a milestone), at most a few seconds. Nothing in the window
+ * can be edited during that wait (the page is inert), so no edit is made after the guard answered.
  */
 export async function mayLeaveDesktop(leave: DesktopLeave) {
-  let may = true
-  if (guard) {
-    try {
-      may = await guard(leave)
-    } catch (error) {
-      console.warn('[desktop] could not ask before leaving; staying', error)
-      may = false
-    }
+  if (!(await ask(leave))) return false
+  const page = typeof document === 'undefined' ? null : document.body
+  const inertBefore = page?.hasAttribute('inert') ?? true
+  page?.setAttribute('inert', '')
+  try {
+    await whenDesktopStateStored()
+  } finally {
+    // Back as it was, in case the window does not leave after all (its close or quit failed).
+    if (!inertBefore) page?.removeAttribute('inert')
   }
-  if (may) await whenDesktopStateStored()
-  return may
+  return true
 }
 
 /** The menu actions the shell sends the renderer for leaving (`src-tauri/src/menu.rs`). */

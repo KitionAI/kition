@@ -1,11 +1,10 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { noteWorkspaceFiles, pruneDocumentStoreOnOpen } from '@/lib/documentIndex'
 import { inferWorkspaceItemFormat } from '@/features/workspace/lib/workspace'
 import { writeLastActiveDocumentPath } from '@/features/workspace/lib/workspacePersistence'
 import { recordOpenedOnceShown } from '@/features/workspace/lib/checklistOpens'
-import { whenKitDocumentMounted } from '@/features/kits/public'
 import {
   listWorkspaceDocuments,
   subscribeWorkspaceDocumentExternalChanges,
@@ -42,6 +41,33 @@ export function useWorkspaceFileOpener({
 }: UseWorkspaceFileOpenerOptions) {
   /** The file the tree shows as selected. */
   const [activeResourcePath, setActiveResourcePath] = useState('')
+  /** The person's opens still waiting for their editor or Viewer to show the file (Getting Started), by path. */
+  const waitingOpens = useRef(new Map<string, AbortController>())
+
+  /**
+   * Counts the open of `path` for Getting Started once it shows, when the person opened it. The open
+   * before of the same path stops waiting: the latest open decides (an agent's or the one at launch
+   * counts for nothing).
+   */
+  function countOpen(path: string, format: WorkspaceDocumentFormat, by: DocumentOpener | undefined) {
+    waitingOpens.current.get(path)?.abort()
+    waitingOpens.current.delete(path)
+    if (by !== 'person') return
+    const waiting = new AbortController()
+    waitingOpens.current.set(path, waiting)
+    void recordOpenedOnceShown(format, { path }, waiting.signal).then(() => {
+      if (waitingOpens.current.get(path) === waiting) waitingOpens.current.delete(path)
+    })
+  }
+
+  // A wait begun in this workspace ends with it: the same path in another workspace is another file.
+  useEffect(() => {
+    const waiting = waitingOpens.current
+    return () => {
+      waiting.forEach((each) => each.abort())
+      waiting.clear()
+    }
+  }, [rootPath])
 
   /**
    * Shows a file read or made elsewhere (a new file, the last one open at startup) in its tab. Only
@@ -52,7 +78,7 @@ export function useWorkspaceFileOpener({
     writeLastActiveDocumentPath(document.path)
     setActiveResourcePath(document.path)
     onOpenFileViewerTab(document.path, format)
-    if (by === 'person') recordOpenedOnceShown(format, (wait) => whenKitDocumentMounted(document.path, wait))
+    countOpen(document.path, format, by)
     return Promise.resolve()
   }
 
@@ -69,7 +95,7 @@ export function useWorkspaceFileOpener({
       setActiveResourcePath(path)
     })
     onOpenFileViewerTab(path, format)
-    if (by === 'person') recordOpenedOnceShown(format, (wait) => whenKitDocumentMounted(path, wait))
+    countOpen(path, format, by)
     return Promise.resolve()
   }
 

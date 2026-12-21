@@ -572,7 +572,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           draft: mounted.capabilities.includes('draft') ? { ready: () => mounted!.draft.ready(), reopen: () => mounted!.draft.reopen() } : undefined,
           model: bridgeModel(mounted, kit.kitId),
           save: readOnly ? undefined : (by) => agentSaves.run(async () => (await mounted!.save()).saved, by === 'agent'),
-          beforeAgentWrite: readOnly ? undefined : () => agentSaves.run(() => checkpointBeforeAgentWrite(path, editor, () => editor.save())),
+          // The checkpoint's save is the agent's only once it saves (not while it looks up the newest checkpoint).
+          beforeAgentWrite: readOnly ? undefined : () => checkpointBeforeAgentWrite(path, editor, () => agentSaves.run(() => editor.save())),
           // Diagnostics (KHP A21): only from a kit that lists `check`, so an older one is refused, not "fine".
           check: mounted.capabilities.includes('check') ? (options) => mounted!.check(options) : undefined,
         })

@@ -266,4 +266,11 @@ describe('the Help menu', () => {
     await bridge.SetHelpMenu({ gettingStarted: 'Getting Started (2 of 6)', reopenOnboarding: 'Reopen Onboarding…' })
     expect(call).toHaveBeenCalledWith('set_help_menu', { gettingStartedLabel: 'Getting Started (2 of 6)', reopenOnboardingLabel: 'Reopen Onboarding…' })
   })
+
+  it('takes the Getting Started row chosen while no window was open through take_menu_action', async () => {
+    const call = vi.fn().mockResolvedValue('help.reopenOnboarding')
+    const bridge = createTauriBridge(globals, call)
+    await expect(bridge.TakeMenuAction()).resolves.toBe('help.reopenOnboarding')
+    expect(call).toHaveBeenCalledWith('take_menu_action', undefined)
+  })
 })

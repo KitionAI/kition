@@ -94,22 +94,26 @@ export function activeKitDocument(): MountedKitDocument | null {
 
 /**
  * The kit editor of `path` once it is open in this window: at once when it is, else when it mounts; `null` when it
- * has not after `timeoutMs` (the file opened in another kind of tab, or its kit failed).
+ * has not after `timeoutMs` (the file opened in another kind of tab, or its kit failed), or once `signal` aborts (the
+ * one who waits no longer wants it: the workspace changed, or the document was opened again).
  */
-export function whenKitDocumentMounted(path: string, timeoutMs = 10_000): Promise<MountedKitDocument | null> {
+export function whenKitDocumentMounted(path: string, timeoutMs = 10_000, signal?: AbortSignal): Promise<MountedKitDocument | null> {
   const open = mounted.get(path)
   if (open) return Promise.resolve(open)
+  if (signal?.aborted) return Promise.resolve(null)
   return new Promise((resolve) => {
     let stop = () => {}
-    const timer = window.setTimeout(() => {
-      stop()
-      resolve(null)
-    }, timeoutMs)
-    stop = followKitConnections((document) => {
-      if (document.path !== path) return
+    const end = (document: MountedKitDocument | null) => {
       window.clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
       queueMicrotask(() => stop())
       resolve(document)
+    }
+    const abort = () => end(null)
+    const timer = window.setTimeout(abort, timeoutMs)
+    signal?.addEventListener('abort', abort, { once: true })
+    stop = followKitConnections((document) => {
+      if (document.path === path) end(document)
     })
   })
 }

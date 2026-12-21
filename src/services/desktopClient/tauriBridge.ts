@@ -66,6 +66,7 @@ export function createTauriBridge(
     RefreshFileMenu: () => setSaveAsEnabled(saveAsEnabled),
     SetHelpMenu: ({ gettingStarted, reopenOnboarding }: { gettingStarted: string; reopenOnboarding: string }) =>
       command<void>('set_help_menu', { gettingStartedLabel: String(gettingStarted ?? ''), reopenOnboardingLabel: String(reopenOnboarding ?? '') }),
+    TakeMenuAction: () => command<string | null>('take_menu_action'),
     LocalDisplayName: () => command<string>('local_display_name'),
     DesktopInfo: () => command('desktop_info'),
     BackendStatus: () => command('backend_status'),

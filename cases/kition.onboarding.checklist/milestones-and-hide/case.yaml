@@ -4,11 +4,14 @@ feature: kition.onboarding.checklist
 intent: >-
   Each Getting Started item is checked off only by the person doing the real thing, and stays
   checked, also when several windows record at once: opening or making a file once its editor
-  opened it (also from Finder or Explorer; one of a second kit; the document in front counts as a
-  kind), the person's own edit saved (also with Save in the close and quit dialogs, and while an
-  agent's save runs; the save and its item are one change, stored before the window leaves), a command run
-  from the palette, the agent's change kept (a draft merged) or undone (Undo this turn, a draft
-  discarded), and a document's history shown. No save checks off the AI item, and nothing an agent
+  opened it or the read-only Viewer showed it, in the workspace it was opened in and by the latest
+  open of it (also from Finder or Explorer; one of a second kit; the document in front counts as a
+  kind once its editor opened it), the person's own edit saved (also with Save in the close and
+  quit dialogs, while an agent's save runs, and while the checkpoint before an agent's write looks
+  for the newest checkpoint; the save and its item are one change, stored before the window leaves,
+  and nothing in the window can be edited during that wait), a command run from the palette,
+  the agent's change kept (a draft merged) or undone (Undo this turn, a draft discarded), and a
+  document's history shown once it was read. No save checks off the AI item, and nothing an agent
   does checks anything off: its runs and batches that save, its checkpoint save, the kit's autosave
   of its edit, the files it opens or makes. Each item takes the person where it is done (a
   document a kit edits, a document whose history shows for the history item, nothing once
@@ -16,7 +19,8 @@ intent: >-
   history). Leaving Settings for an item or a Help menu row asks first when a typed secret is not
   saved. The workspace home lists what is left with Hide checklist,
   Settings › Help & feedback shows it again, Help › Getting Started shows the progress, and Help ›
-  Reopen Onboarding returns to the launcher without resetting a milestone. Only the AI item needs a
+  Reopen Onboarding returns to the launcher without resetting a milestone; with no window open,
+  either row opens the window and then does what it says. Only the AI item needs a
   model.
 layer: gate
 source:
@@ -26,11 +30,11 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopStateChecklist.spec.ts, src/features/checklist/, src/features/workspace/lib/checklistDestinations.spec.ts, src/features/workspace/hooks/useWorkspaceFileOpener.spec.tsx, src/features/workspace/hooks/useChecklistDestinations.spec.tsx, src/features/workspace/hooks/useRuntimeOpenRequests.spec.tsx, src/features/workspace/hooks/useWorkspaceTreeCreateActions.spec.tsx, src/features/kits/kition/kitBridge.spec.ts, src/features/kits/kition/kitSaveChecklist.spec.ts, src/features/kits/kition/agentDraftChecklist.spec.tsx, src/features/agent/components/agentChangeChecklist.spec.tsx, src/features/history/historyChecklist.spec.tsx, src/features/settings/sections/HelpSettings.spec.tsx, src/features/settings/leaveSettings.spec.tsx, src/features/workspace/hooks/useDesktopFileOpensChecklist.spec.tsx, src/features/kits/kition/untitledOpens.spec.ts, src/app/CommandPalette.spec.tsx, src/app/ShellChecklist.spec.ts]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopStateChecklist.spec.ts, src/features/checklist/, src/features/workspace/lib/checklistDestinations.spec.ts, src/features/workspace/hooks/useWorkspaceFileOpener.spec.tsx, src/features/workspace/hooks/useChecklistDestinations.spec.tsx, src/features/workspace/hooks/useRuntimeOpenRequests.spec.tsx, src/features/workspace/hooks/useWorkspaceTreeCreateActions.spec.tsx, src/features/kits/kition/kitBridge.spec.ts, src/features/kits/kition/kitSaveChecklist.spec.ts, src/features/kits/kition/agentDraftChecklist.spec.tsx, src/features/agent/components/agentChangeChecklist.spec.tsx, src/features/history/historyChecklist.spec.tsx, src/features/settings/sections/HelpSettings.spec.tsx, src/features/settings/leaveSettings.spec.tsx, src/features/workspace/hooks/useDesktopFileOpensChecklist.spec.tsx, src/features/kits/kition/untitledOpens.spec.ts, src/features/workspace/components/viewerShownChecklist.spec.tsx, src/services/desktopClient/menuActions.spec.ts, src/app/CommandPalette.spec.tsx, src/app/ShellChecklist.spec.ts]
   - exec:
       cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, src/services/desktopClient/tauriBridge.spec.ts, -t, Getting Started]
   - exec:
-      cmd: [cargo, test, -p, kition-app, --lib, getting_started_rows_go_to_the_renderer]
+      cmd: [cargo, test, -p, kition-app, --lib, getting_started_rows]
 expected:
   - actual: out:exec
     compare: exit

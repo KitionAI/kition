@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { openExternalDocument, whenUntitledDocumentOpens } from '@/features/kits/public'
+import { openExternalDocument } from '@/features/kits/public'
 import { recordOpenedOnceShown } from '@/features/workspace/lib/checklistOpens'
 import { notify } from '@/lib/notify'
 import { getDesktopBridge, type DesktopFileOpen } from '@/services/desktop'
@@ -26,8 +26,8 @@ export function useDesktopFileOpens(root: string, openDocument: (path: string) =
         const read = bridge?.ReadExternalFile
         if (!read) throw new Error('this build cannot read files outside the workspace')
         const { id, format } = openExternalDocument({ token: file.external, name: file.name, bytes: await read(file.external) })
-        // The person opened it (Getting Started), once its editor opened it.
-        recordOpenedOnceShown(format, (wait) => whenUntitledDocumentOpens(id, wait))
+        // The person opened it (Getting Started), once its editor or the Viewer shows it.
+        void recordOpenedOnceShown(format, { untitledId: id })
       } catch (error) {
         void bridge?.ForgetExternalFile?.(file.external).catch(() => {})
         notify.error(t('kitEditor.openFailedTitle', { name: file.name }), { description: error instanceof Error ? error.message : String(error) })

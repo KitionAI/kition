@@ -5,7 +5,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const mocks = vi.hoisted(() => ({
-  WorkspaceLauncherScreen: vi.fn((_props: { variant: string; onOpenSampleVault?: () => Promise<void> }) => null),
+  WorkspaceLauncherScreen: vi.fn((_props: { variant?: string; onOpenSampleVault?: () => Promise<void> }) => undefined),
+  addSampleVault: vi.fn(async () => null),
   DesktopSettingsPage: vi.fn((_props: { initialSection: string }) => null),
   CommandPalette: vi.fn(() => null),
 }))
@@ -34,7 +35,7 @@ vi.mock('@/features/workspace/hooks/useWorkspaceVaults', () => ({
     refresh: vi.fn(),
     chooseParentDirectory: vi.fn(),
     addVault: vi.fn(),
-    addSampleVault: vi.fn(),
+    addSampleVault: mocks.addSampleVault,
     removeVault: vi.fn(),
     renameVault: vi.fn(),
     setActiveVault: vi.fn(),
@@ -53,13 +54,33 @@ vi.mock('@/features/settings/DesktopSettingsPage', async () => {
     },
   }
 })
-// The workspace's home: the checklist as the workspace shows it.
+// The workspace with no tab open: its real home (the empty state with the checklist in it).
 vi.mock('@/features/workspace/components/WorkspaceScreen', async () => {
   const { createElement } = await import('react')
-  const { GettingStartedChecklist } = await import('@/features/checklist/public')
-  return { WorkspaceScreen: () => createElement(GettingStartedChecklist) }
+  const { WorkspaceEditorContent } = await import('@/features/workspace/components/WorkspaceEditorContent')
+  return {
+    WorkspaceScreen: () => createElement(WorkspaceEditorContent, {
+      activeWorkspaceTab: undefined,
+      activeWorkspaceTabId: '',
+      galleryPanelProps: null,
+      kitCreations: [],
+      onCreateDocument: () => undefined,
+      onOpenAgent: () => undefined,
+      workspaceTabs: [],
+    }),
+  }
 })
-vi.mock('@/features/workspace/components/WorkspaceLauncherScreen', () => ({ WorkspaceLauncherScreen: mocks.WorkspaceLauncherScreen }))
+// The real launcher, whose props each test can read.
+vi.mock('@/features/workspace/components/WorkspaceLauncherScreen', async (importOriginal) => {
+  const { createElement } = await import('react')
+  const { WorkspaceLauncherScreen } = await importOriginal<typeof import('@/features/workspace/components/WorkspaceLauncherScreen')>()
+  return {
+    WorkspaceLauncherScreen: (props: Parameters<typeof WorkspaceLauncherScreen>[0]) => {
+      mocks.WorkspaceLauncherScreen(props)
+      return createElement(WorkspaceLauncherScreen, props)
+    },
+  }
+})
 vi.mock('@/features/workspace/components/WorkspaceOpenModeDialog', () => ({ WorkspaceOpenModeDialog: () => null }))
 
 const STORAGE_KEY = 'kition.desktop.state.v1'
@@ -132,8 +153,12 @@ describe('Getting Started in the window', () => {
     await settle()
     const launcher = lastProps<{ variant: string; onOpenSampleVault?: () => Promise<void> }>(mocks.WorkspaceLauncherScreen)
     expect(launcher?.variant).toBe('dialog')
-    // The launcher offers its sample workspace.
-    expect(launcher?.onOpenSampleVault).toEqual(expect.any(Function))
+    // The launcher offers its sample workspace, and its button adds it.
+    const sample = document.body.querySelector<HTMLButtonElement>('[data-testid="workspace-launcher-sample"]')
+    expect(sample).not.toBeNull()
+    await act(async () => sample!.click())
+    await settle()
+    expect(mocks.addSampleVault).toHaveBeenCalledTimes(1)
     await vi.waitFor(() => expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!).onboarding.checklistHiddenAt).toBeUndefined())
     expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY)!).onboarding.checklist).toEqual({ openFile: '2026-12-20T09:00:00.000Z' })
     // The workspace's home shows the checklist again, with what is done checked off.

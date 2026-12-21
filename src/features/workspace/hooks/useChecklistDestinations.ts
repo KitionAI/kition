@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { onChecklistGo } from '@/features/checklist/public'
 import { canShowDocumentHistory, requestDocumentHistory } from '@/features/history/public'
-import { whenKitDocumentMounted } from '@/features/kits/public'
+import { mountedKitDocument, whenKitDocumentMounted } from '@/features/kits/public'
 import { fetchOnboardingManifest } from '@/features/onboarding/public'
 import { checklistDestination, checklistSamplePaths, type ChecklistDocument } from '@/features/workspace/lib/checklistDestinations'
 import { inferWorkspaceItemFormat, type WorkspaceTreeNode } from '@/features/workspace/lib/workspace'
@@ -75,9 +75,9 @@ async function goTo(item: ChecklistItem, current: () => Destinations | null) {
   if (destination === null) return
   // The document in front is a kind the person has, also when it was not recorded as opened (the
   // file open at launch), so that the document of another kind opened now, or made from the New
-  // menu, checks the item off.
+  // menu, checks the item off. Only when its editor opened it: not one its tab says could not open.
   const inFront = documents.find((document) => document.path === at.activePath)
-  if (item === 'secondKind' && inFront) await recordOpenedKind(inFront.kind)
+  if (item === 'secondKind' && inFront && mountedKitDocument(inFront.path)) await recordOpenedKind(inFront.kind)
   const ready = current()
   if (!ready) return
   if (destination === 'newMenu') {

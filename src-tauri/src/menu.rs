@@ -1,5 +1,7 @@
 //! The native application menu.
 
+use std::sync::Mutex;
+
 use tauri::menu::{AboutMetadataBuilder, Menu, MenuEvent, MenuItemBuilder, SubmenuBuilder};
 use tauri::{AppHandle, Emitter, Runtime};
 
@@ -164,6 +166,33 @@ fn action_for(id: &str) -> Option<MenuAction> {
         .map(|action| MenuAction::Window(action.to_owned()))
 }
 
+/// A Help row chosen while no window was open (macOS keeps running without one): the window
+/// opened for it takes it once its page runs (`take_menu_action`), as an event sent before then
+/// reaches no page.
+static WAITING_ACTION: Mutex<Option<&'static str>> = Mutex::new(None);
+
+/// Whether `action` opens the window when none is open, and reaches its page once it runs.
+pub fn opens_window(action: &str) -> bool {
+    action == GETTING_STARTED.0 || action == REOPEN_ONBOARDING.0
+}
+
+/// Keeps `action` for the window about to open; a later one replaces it.
+pub fn wait_for_window(action: &'static str) {
+    if let Ok(mut waiting) = WAITING_ACTION.lock() {
+        *waiting = Some(action);
+    }
+}
+
+/// The Help row chosen before this window's page ran, once (`wait_for_window`).
+#[tauri::command]
+pub fn take_menu_action() -> Option<String> {
+    WAITING_ACTION
+        .lock()
+        .ok()
+        .and_then(|mut waiting| waiting.take())
+        .map(str::to_owned)
+}
+
 pub fn emit_renderer_action<R: Runtime>(app: &AppHandle<R>, action: &str) {
     let _ = app.emit(MENU_EVENT, serde_json::json!({ "action": action }));
 }
@@ -275,6 +304,17 @@ mod tests {
             Some(MenuAction::Renderer("settings.open"))
         );
         assert_eq!(action_for("navigate-settings"), None);
+    }
+
+    #[test]
+    fn getting_started_rows_chosen_with_no_window_wait_for_the_page_once() {
+        assert!(opens_window("help.gettingStarted"));
+        assert!(opens_window("help.reopenOnboarding"));
+        assert!(!opens_window("quit"));
+        wait_for_window(GETTING_STARTED.0);
+        wait_for_window(REOPEN_ONBOARDING.0);
+        assert_eq!(take_menu_action().as_deref(), Some("help.reopenOnboarding"));
+        assert_eq!(take_menu_action(), None);
     }
 
     #[test]
