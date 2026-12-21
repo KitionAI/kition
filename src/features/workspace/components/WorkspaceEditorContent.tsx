@@ -4,6 +4,9 @@ import { useTranslation } from 'react-i18next'
 import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import { PaneErrorTrigger } from '@/features/workspace/testing/paneErrorTrigger'
 import { WorkspaceEmptyState } from '@/features/workspace/components/WorkspaceEmptyState'
+import { WorkspaceRecentFiles } from '@/features/workspace/components/WorkspaceRecentFiles'
+import { WorkspaceShortcutHints } from '@/features/workspace/components/WorkspaceShortcutHints'
+import type { RecentFile } from '@/features/workspace/lib/recentFiles'
 import { GettingStartedChecklist } from '@/features/checklist/public'
 import type { KitCreationItem } from '@/features/workspace/hooks/useKitCreations'
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
@@ -73,6 +76,9 @@ type WorkspaceEditorContentProps = {
   kitFileActions?: (path: string) => KitFileActions
   /** The workspace's first-run setup is still running: its empty home (and its create buttons) waits for it. */
   preparing?: boolean
+  /** The empty home's recent files, and how one opens. */
+  recentFiles?: readonly RecentFile[]
+  onOpenRecentFile?: (path: string) => void
   workspaceTabs: WorkspaceTab[]
 }
 
@@ -85,6 +91,8 @@ export function WorkspaceEditorContent({
   onOpenAgent,
   kitFileActions,
   preparing = false,
+  recentFiles = [],
+  onOpenRecentFile,
   workspaceTabs,
 }: WorkspaceEditorContentProps) {
   return (
@@ -93,6 +101,8 @@ export function WorkspaceEditorContent({
       {!activeWorkspaceTab && !preparing ? (
         <WorkspaceEmptyState
           checklist={<GettingStartedChecklist />}
+          recent={onOpenRecentFile ? <WorkspaceRecentFiles files={recentFiles} onOpen={onOpenRecentFile} /> : null}
+          shortcuts={<WorkspaceShortcutHints />}
           kitCreations={kitCreations}
           onCreateDocument={onCreateDocument}
           onOpenAgent={onOpenAgent}

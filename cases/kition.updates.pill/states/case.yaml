@@ -1,0 +1,34 @@
+format: 1
+id: kition.updates.pill/states
+feature: kition.updates.pill
+intent: >-
+  The update pill above the sidebar's footer row shows a new version with Download, its release
+  notes and Later (which hides that version until a newer one comes), then "Downloading 42%" with
+  the progress along its edge, then "Restart to update"; a failed download or install reads
+  "Update failed · Retry", and Retry checks again and downloads, or installs again. A Retry whose
+  check fails (still offline) keeps the failed pill; a failed install keeps the download, so Retry
+  installs it, and the window's runtime starts again. A Retry that meets a check already running
+  goes on with that check: it downloads the update that check finds, or keeps the failed pill when
+  it fails. Installing restarts Kition, so it asks first, as quitting does, when open editors hold
+  unsaved edits (a document a kit made and never saved too), and installs nothing when the person
+  stays; the document-schema notice then installs the kept download without downloading again. An
+  install that failed
+  from Settings › Updates shows on the pill too, and one from the pill in Settings. A failed
+  background check never shows in the workspace.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#79
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-app, filter: "updates::tests" }
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/updates/, src/services/desktopUpdates.install.spec.ts, src/features/workspace/hooks/useUnsavedLeaveGuard.spec.tsx, src/components/DocumentSchemaBanner.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-20"
+timeout_s: 60

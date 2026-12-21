@@ -1,6 +1,9 @@
-import { act, createElement } from 'react'
+import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// The window's toaster, as Shell.tsx mounts it: the outcome of a send is a toast.
+// eslint-disable-next-line no-restricted-imports
+import { Toaster } from '@kition/tessera/ui'
 
 const accountMock = vi.hoisted(() => ({
   current: { state: { status: 'credits_low' } },
@@ -25,6 +28,8 @@ vi.mock('@/features/support/lib/supportDiagnostics', () => ({
 
 vi.mock('@/services/desktop', () => ({ openExternalURL, submitFeedbackReport }))
 
+import { closeFeedbackDialog } from '../feedbackDialog'
+import { FeedbackDialogHost } from './FeedbackDialog'
 import { SupportAndTrustSettings } from './SupportAndTrustSettings'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -40,8 +45,10 @@ const props = {
 let container: HTMLDivElement
 let root: Root | null = null
 
+// Send feedback opens the window's feedback dialog, which shows over the page (outside `container`),
+// and its outcome in a toast of the window's toaster.
 function button(label: string) {
-  return Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.includes(label)) as HTMLButtonElement
+  return Array.from(document.body.querySelectorAll('button')).find((item) => item.textContent?.includes(label)) as HTMLButtonElement
 }
 
 async function mount() {
@@ -49,7 +56,7 @@ async function mount() {
   document.body.appendChild(container)
   await act(async () => {
     root = createRoot(container)
-    root.render(createElement(SupportAndTrustSettings, props))
+    root.render(createElement(Fragment, null, createElement(SupportAndTrustSettings, props), createElement(FeedbackDialogHost), createElement(Toaster)))
     await Promise.resolve()
   })
 }
@@ -67,6 +74,8 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  await act(async () => closeFeedbackDialog())
+  window.localStorage.clear()
   await act(async () => root?.unmount())
   root = null
   container?.remove()
@@ -88,7 +97,7 @@ describe('SupportAndTrustSettings', () => {
       ['https://kition.ai/privacy'],
       ['https://kition.ai/terms'],
     ])
-    expect(container.querySelector('[data-testid="feedback-form"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="feedback-form"]')).not.toBeNull()
   })
 
   it('submits feedback through the Console issue-report bridge', async () => {
@@ -97,7 +106,7 @@ describe('SupportAndTrustSettings', () => {
     await act(async () => {
       button('Send feedback').click()
     })
-    const textarea = container.querySelector('[data-testid="feedback-message"]') as HTMLTextAreaElement
+    const textarea = document.querySelector('[data-testid="feedback-message"]') as HTMLTextAreaElement
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set
       setter?.call(textarea, 'Please make feedback available directly in the app.')
@@ -113,7 +122,7 @@ describe('SupportAndTrustSettings', () => {
       contact_email: '',
       access_token: undefined,
     })
-    expect(container.textContent).toContain('Ticket ID: ticket-123')
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Ticket ID: ticket-123'))
   })
 
   it('passes account and update categories into a redacted diagnostics copy', async () => {

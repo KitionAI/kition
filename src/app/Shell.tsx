@@ -17,6 +17,7 @@ import { getWorkspaceDisplayName } from '@/features/workspace/lib/workspacePersi
 import { isWebPreviewMode } from '@/lib/runtimeMode'
 import { handleDesktopChromeDoubleClick } from '@/lib/windowChrome'
 import { reloadWindow, toggleWindowFullscreen } from '@/lib/windowActions'
+import { mayLeaveDesktop } from '@/services/desktopLeave'
 import {
   getDesktopBackendStatus,
   getDesktopInfo,
@@ -41,6 +42,8 @@ import { ONBOARDING_WELCOME_PATH } from '@/features/onboarding/onboardingManifes
 import { firstRunFolders } from '@/features/onboarding/onboardingPacks'
 import { ExtensionDialogs, startInstalledExtensions } from '@/features/extensions/public'
 import { CommunityLinks } from '@/features/community/public'
+import { FeedbackDialogHost } from '@/features/support/components/FeedbackDialog'
+import { runHelpAction } from '@/features/support/helpActions'
 import { useProactiveBusy } from '@/features/proactive/public'
 import { onChecklistGo, useChecklistHelpMenu } from '@/features/checklist/public'
 import { StarPrompt } from '@/features/starPrompt/public'
@@ -240,6 +243,9 @@ export function AppShell() {
   }, [activeVaultPath, vaultsLoaded])
 
   const openWorkspaceInCurrentWindow = useCallback(async (path: string) => {
+    // Another workspace in this window closes the open tabs: their unsaved edits are asked about
+    // first, as a reload does (the launcher, the palette's New workspace and its shortcut lead here).
+    if (path !== activeVaultPath && !(await mayLeaveDesktop('reload'))) return
     setLauncherBusy(true)
     setWorkspaceOpenError('')
     try {
@@ -250,7 +256,7 @@ export function AppShell() {
     } finally {
       setLauncherBusy(false)
     }
-  }, [setActiveVault, notifyWorkspaceReload])
+  }, [activeVaultPath, setActiveVault, notifyWorkspaceReload])
 
   const requestWorkspaceOpen = useCallback(async (path: string) => {
     if (launcherVariant === 'dialog' && activeVaultPath && desktopPlatform) {
@@ -465,13 +471,23 @@ export function AppShell() {
     })
   }, [closeSettings, openVaultLauncherDialog])
 
-  // The macOS app menu's Settings… (⌘,), and the Help menu's Getting Started rows.
+  // A row of the Help menu, from the menu or the command palette: the Getting Started rows here,
+  // the others (shortcuts, feedback, documentation, changelog, updates, community) through
+  // `runHelpAction`.
+  const runHelpMenuRow = useCallback((action: string) => {
+    if (action === 'help.gettingStarted') leaveSettings(() => openSettings({ page: 'help' }))
+    else if (action === 'help.reopenOnboarding') reopenOnboarding()
+    else runHelpAction(action)
+  }, [openSettings, reopenOnboarding])
+
+  // The macOS app menu's Settings… (⌘,), and the Help menu.
   useEffect(() => registerDesktopMenuHandler(({ action }) => {
     if (action === 'settings.open') openSettings({ page: 'general' })
-    if (action === 'help.gettingStarted') leaveSettings(() => openSettings({ page: 'help' }))
-    if (action === 'help.reopenOnboarding') reopenOnboarding()
-  }), [openSettings, reopenOnboarding])
-  useChecklistHelpMenu()
+    else if (action) runHelpMenuRow(action)
+  }), [openSettings, runHelpMenuRow])
+  // The command palette opens Settings over a Settings page as Back leaves it.
+  const openSettingsFromPalette = useCallback((target: SettingsTarget) => leaveSettings(() => openSettings(target)), [openSettings])
+  const checklist = useChecklistHelpMenu()
 
   // A checklist item picked in Settings leaves it (Help & feedback asked first, `leaveSettings`);
   // the command palette's item opens the palette (the workspace takes the others,
@@ -683,11 +699,18 @@ export function AppShell() {
       ) : null}
       {commandOpen ? (
         <Suspense fallback={null}>
-          <CommandPalette onClose={() => setCommandOpen(false)} onOpenSettings={openSettings} />
+          <CommandPalette
+            onClose={() => setCommandOpen(false)}
+            onOpenSettings={openSettingsFromPalette}
+            onHelpAction={runHelpMenuRow}
+            checklist={checklist}
+            onNewWorkspace={openVaultLauncherDialog}
+          />
         </Suspense>
       ) : null}
       <DocumentHistoryHost kitFor={embeddedKitFor} />
       <ExtensionDialogs />
+      <FeedbackDialogHost />
       <ConsoleCreditsExhaustedBanner />
       <StarPrompt appVersion={__APP_VERSION__} />
       <Tips />

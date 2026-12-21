@@ -132,7 +132,11 @@
     "errorNetwork": "Réseau indisponible, nouvelle tentative automatique",
     "errorVerification": "Échec de la vérification du fichier de mise à jour. Réinstallez depuis Releases.",
     "errorDisk": "Espace disque insuffisant pour télécharger la mise à jour.",
-    "errorRateLimit": "Limite de débit GitHub atteinte. Nouvelle tentative ultérieure."
+    "errorRateLimit": "Limite de débit GitHub atteinte. Nouvelle tentative ultérieure.",
+    "pillDownloading": "Téléchargement {{percent}} %",
+    "pillRestart": "Redémarrer pour mettre à jour",
+    "pillFailed": "Échec de la mise à jour",
+    "pillRetry": "Réessayer"
   },
   "account": {
     "eyebrow": "Compte Kition",
@@ -461,10 +465,7 @@
     "feedbackSubmit": "Envoyer l’avis",
     "feedbackSubmitting": "Envoi…",
     "feedbackSuccessTitle": "Avis envoyé",
-    "feedbackSuccessDescription": "Merci. L’équipe Kition peut maintenant consulter votre avis.",
     "feedbackTicketId": "ID du ticket : {{ticketId}}",
-    "feedbackDone": "Terminé",
-    "feedbackSubmitFailed": "Impossible d’envoyer l’avis. Vérifiez votre connexion et réessayez.",
     "copyDiagnostics": "Diagnostic d’assistance",
     "copyDiagnosticsDescription": "Copiez l’état de l’application et du runtime sans documents, prompts, chemins, clés, jetons ni journaux.",
     "copyingDiagnostics": "Copie…",
@@ -512,7 +513,20 @@
       "loadFailed": "Impossible de charger ce texte.",
       "kitMissing": "Cette version n'inclut pas le paquet de ce kit.",
       "noKits": "Cette version n'inclut aucun paquet de kit."
-    }
+    },
+    "feedbackDraftKept": "Votre brouillon reste sur cet ordinateur jusqu’à son envoi.",
+    "feedbackDraftNotKept": "Cet ordinateur n’a pas pu garder votre brouillon : il ne dure que tant que Kition est ouvert.",
+    "feedbackNotSent": "Commentaires non envoyés",
+    "feedbackFailedOffline": "Cet ordinateur est hors ligne. Connectez-vous à Internet, puis renvoyez. Votre brouillon est conservé.",
+    "feedbackFailedTimeout": "Le service de commentaires n'a pas répondu en 15 secondes. Renvoyez dans un instant. Votre brouillon est conservé.",
+    "feedbackFailedUnreachable": "Kition n'a pas pu joindre le service de commentaires. Vérifiez la connexion ou le proxy dans Paramètres › Réseau, puis renvoyez. Votre brouillon est conservé.",
+    "feedbackFailedInvalid": "Le service de commentaires a répondu sans ticket : le rapport n'est peut-être pas arrivé. Renvoyez plus tard. Votre brouillon est conservé.",
+    "feedbackFailedTooMany": "Trop de rapports ont été envoyés depuis cet ordinateur. Attendez quelques minutes, puis renvoyez. Votre brouillon est conservé.",
+    "feedbackFailedServer": "Le service de commentaires rencontre un problème (HTTP {{status}}). Renvoyez plus tard. Votre brouillon est conservé.",
+    "feedbackFailedRefused": "Le service de commentaires a refusé le rapport (HTTP {{status}} : {{reason}}).",
+    "feedbackFailedRefusedNoReason": "Le service de commentaires a refusé le rapport (HTTP {{status}}).",
+    "feedbackFailedOther": "Les commentaires n'ont pas été envoyés : {{reason}}",
+    "feedbackFailedUnknown": "Les commentaires n'ont pas été envoyés, sans raison indiquée. Votre brouillon est conservé."
   },
   "extensions": {
     "paneTitle": "Extensions",
@@ -622,7 +636,10 @@
     "checklistDone": "Fait",
     "checklistGo": "M’y emmener",
     "checklistOnHome": "Afficher sur l’accueil de l’espace de travail",
-    "checklistOnHomeDescription": "Affiche ce qu’il reste à faire sur l’accueil de l’espace de travail quand aucun document n’est ouvert. Ce que vous avez fait reste coché."
+    "checklistOnHomeDescription": "Affiche ce qu’il reste à faire sur l’accueil de l’espace de travail quand aucun document n’est ouvert. Ce que vous avez fait reste coché.",
+    "changelog": "Notes de version",
+    "changelogDescription": "Ce que chaque version a changé, sur GitHub.",
+    "openChangelog": "Ouvrir les notes de version"
   },
   "navGroups": {
     "ai": "IA",

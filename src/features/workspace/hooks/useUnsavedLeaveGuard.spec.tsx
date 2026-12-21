@@ -1,0 +1,81 @@
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { forgetUntitledDocument, openUntitledDocument, registerUntitledSave, UNTITLED_OPEN_EVENT } from '@/features/kits/kition/untitledDocuments'
+import type { UnsavedCloseChoice } from '@/features/workspace/components/UnsavedCloseDialog'
+import { installUpdate } from '@/services/desktopUpdates'
+import { useUnsavedLeaveGuard } from './useUnsavedLeaveGuard'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+const UpdatesInstall = vi.fn(async () => undefined)
+let root: Root | null = null
+let container: HTMLDivElement | null = null
+const opened: string[] = []
+
+afterEach(async () => {
+  await act(async () => root?.unmount())
+  root = null
+  container?.remove()
+  opened.splice(0).forEach(forgetUntitledDocument)
+  delete (globalThis as { kitionDesktop?: unknown }).kitionDesktop
+  UpdatesInstall.mockClear()
+})
+
+async function guard(choice: UnsavedCloseChoice) {
+  const ask = vi.fn(async () => choice)
+  function Probe() {
+    useUnsavedLeaveGuard(ask)
+    return null
+  }
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  await act(async () => {
+    root = createRoot(container!)
+    root.render(createElement(Probe))
+  })
+  return ask
+}
+
+/** A document a kit made, open in a tab of its own and never saved. */
+function openKitMadeDocument(name: string) {
+  const ids: string[] = []
+  const heard = (event: Event) => ids.push((event as CustomEvent<{ id: string }>).detail.id)
+  window.addEventListener(UNTITLED_OPEN_EVENT, heard)
+  try {
+    expect(openUntitledDocument({ bytes: new TextEncoder().encode('%PDF-1.7'), name })).toBe(true)
+  } finally {
+    window.removeEventListener(UNTITLED_OPEN_EVENT, heard)
+  }
+  opened.push(...ids)
+  return ids[0]!
+}
+
+describe('restarting into an update with documents not saved', () => {
+  it('asks about a document a kit made and never saved, and installs nothing when the person stays', async () => {
+    Object.assign(globalThis, { kitionDesktop: { UpdatesInstall } })
+    openKitMadeDocument('Report, pages 2-3.pdf')
+    const ask = await guard('cancel')
+    await expect(installUpdate()).resolves.toBe('stayed')
+    expect(ask).toHaveBeenCalledWith({ kind: 'window', names: ['Report, pages 2-3'] })
+    expect(UpdatesInstall).not.toHaveBeenCalled()
+  })
+
+  it('saves it when the person chooses Save, and installs only once it was saved', async () => {
+    Object.assign(globalThis, { kitionDesktop: { UpdatesInstall } })
+    const id = openKitMadeDocument('Report.pdf')
+    const save = vi.fn(async () => false)
+    const stop = registerUntitledSave(id, save)
+    try {
+      await guard('save')
+      await expect(installUpdate()).resolves.toBe('stayed')
+      expect(save).toHaveBeenCalledOnce()
+      expect(UpdatesInstall).not.toHaveBeenCalled()
+      save.mockResolvedValue(true)
+      await expect(installUpdate()).resolves.toBe('installed')
+      expect(UpdatesInstall).toHaveBeenCalledOnce()
+    } finally {
+      stop()
+    }
+  })
+})

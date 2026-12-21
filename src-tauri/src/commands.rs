@@ -914,7 +914,13 @@ pub async fn updates_install(
     updates: State<'_, UpdateManager>,
 ) -> CommandResult<()> {
     state.supervisor.stop().await;
-    updates.install().await?;
+    if let Err(error) = updates.install().await {
+        // The app stays: bring its runtime back, so the window keeps working and Retry can install.
+        if let Err(restart) = state.supervisor.start().await {
+            tracing::error!(error = %restart, "runtime failed to restart after a failed update install");
+        }
+        return Err(error);
+    }
     app.restart();
 }
 

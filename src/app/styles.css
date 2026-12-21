@@ -1347,6 +1347,53 @@
     @apply mt-0.5 line-clamp-2 text-xs leading-4 text-muted-foreground;
   }
 
+  /* The workspace home's recent files (the ones opened last, newest first). */
+  .workspace-empty-state__recent {
+    @apply mt-6;
+  }
+
+  .workspace-empty-state__recent h2 {
+    @apply mb-2 text-[15px] font-semibold text-foreground;
+  }
+
+  .workspace-empty-state__recent ul {
+    @apply grid gap-1;
+  }
+
+  /* A Tessera ghost button: only its layout in the list. */
+  .workspace-empty-state__recent-file {
+    @apply w-full min-w-0 justify-start gap-2.5 text-left;
+  }
+
+  .workspace-empty-state__recent-file svg {
+    @apply size-4 shrink-0 text-muted-foreground;
+  }
+
+  .workspace-empty-state__recent-name {
+    @apply truncate font-medium text-foreground;
+  }
+
+  .workspace-empty-state__recent-folder {
+    @apply min-w-0 truncate text-xs text-subtle-foreground;
+  }
+
+  /* Three of the person's keyboard shortcuts, under the kit tiles, and the way to change them. */
+  .workspace-empty-state__shortcuts {
+    @apply mt-10 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-muted-foreground;
+  }
+
+  .workspace-empty-state__shortcuts dl {
+    @apply flex flex-wrap items-center justify-center gap-x-6 gap-y-2;
+  }
+
+  .workspace-empty-state__shortcuts dl > div {
+    @apply flex items-center gap-2;
+  }
+
+  .workspace-empty-state__shortcuts kbd {
+    @apply rounded-md border border-border bg-secondary px-1.5 py-0.5 font-sans text-[11px] text-secondary-foreground;
+  }
+
   /* The Getting Started checklist on the workspace's home: the items still to do. */
   .getting-started-checklist {
     @apply mt-6 rounded-xl border border-border bg-card px-4 py-3.5;
@@ -1924,7 +1971,7 @@
     @apply grid;
   }
 
-  .workspace-sidebar-footer > .kition-update-banner {
+  .workspace-sidebar-footer > .kition-update-pill {
     @apply mx-2.5 my-2;
   }
 
@@ -4365,71 +4412,77 @@
   }
 }
 
-.kition-update-banner {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
+/* The update pill above the sidebar's footer row (src/features/updates/UpdateBanner.tsx): one line,
+   28px high, its text and small Tessera buttons on a soft tint; the download's progress is a
+   hairline along its bottom edge. */
+.kition-update-pill {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  height: 28px;
+  align-items: center;
+  gap: 2px;
+  padding-inline: 4px;
+  overflow: hidden;
   box-sizing: border-box;
   border: 1px solid hsl(var(--border));
-  border-radius: 12px;
-  background: hsl(var(--accent) / 0.58);
+  border-radius: 9999px;
+  background: hsl(var(--accent));
   color: hsl(var(--accent-foreground));
-  box-shadow: var(--shadow-soft);
   font-size: 12px;
-  line-height: 1.35;
+  line-height: 1;
 }
 .kition-update-banner--success {
   border-color: hsl(var(--success-border));
   background: hsl(var(--success-background));
   color: hsl(var(--success-foreground));
 }
+.kition-update-banner--failed {
+  border-color: hsl(var(--destructive-border));
+  background: hsl(var(--destructive-background));
+  color: hsl(var(--destructive));
+}
+/* Its buttons are Tessera's (ghost, link); the pill only lays them out: the main one takes the
+   line, its label shortens with an ellipsis. */
+.kition-update-pill__main {
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: flex-start;
+}
+.kition-update-pill__text {
+  padding-inline: 6px;
+}
 .kition-update-banner__label {
   min-width: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.kition-update-banner__download-row {
-  display: flex;
-  min-width: 0;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-.kition-update-banner__progress {
-  width: 100%;
-  height: 4px;
-  background: hsl(var(--foreground) / 0.1);
-  border-radius: 9999px;
   overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.kition-update-banner__progress > span {
-  display: block;
-  height: 100%;
-  background: hsl(var(--primary));
-  border-radius: inherit;
-  transition: width 250ms linear;
+.kition-update-pill__separator::before {
+  content: '\00b7';
 }
 .kition-update-banner__meta {
+  margin-inline-start: auto;
+  padding-inline-end: 6px;
   flex: none;
   color: hsl(var(--muted-foreground));
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.kition-update-banner__actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
+.kition-update-banner__progress {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2px;
+  background: hsl(var(--foreground) / 0.08);
 }
-.kition-update-banner__actions > button,
-.kition-update-banner > .kition-update-banner__primary {
-  min-width: 0;
-  height: 28px;
-  padding-inline: 8px;
-  font-size: 12px;
-}
-.kition-update-banner__actions > .kition-update-banner__primary {
-  grid-column: 1 / -1;
+.kition-update-banner__progress > span {
+  display: block;
+  height: 100%;
+  background: hsl(var(--primary));
+  transition: width 250ms linear;
 }
 
 /* === Overlay animations === */

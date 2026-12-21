@@ -31,7 +31,11 @@ export function DocumentSchemaBanner({ path, kitName, kitVersion }: { path: stri
   const install = async () => {
     setBusy(true)
     try {
-      await downloadUpdate()
+      // A download kept from a try the person cancelled installs as it is: the updater holds it.
+      if (update?.phase !== 'downloaded') {
+        await downloadUpdate()
+        setUpdate({ phase: 'downloaded', version: update?.phase === 'available' ? update.version : undefined })
+      }
       await installUpdate()
     } catch (error) {
       setUpdate({ phase: 'error', message: error instanceof Error ? error.message : String(error), errorKind: 'other', phaseAtError: 'downloading' })
@@ -40,7 +44,7 @@ export function DocumentSchemaBanner({ path, kitName, kitVersion }: { path: stri
     }
   }
   const outcome =
-    update?.phase === 'available'
+    update?.phase === 'available' || update?.phase === 'downloaded'
       ? t('documentSchema.updateAvailable', { version: update.version ?? '' })
       : update?.phase === 'up-to-date'
         ? t('documentSchema.upToDate', { kit: kitName })
@@ -63,7 +67,7 @@ export function DocumentSchemaBanner({ path, kitName, kitVersion }: { path: stri
         </span>
       </div>
       <div className="document-revision-toolbar__actions">
-        {update?.phase === 'available' ? (
+        {update?.phase === 'available' || update?.phase === 'downloaded' ? (
           <Button variant="primary" size="sm" type="button" disabled={busy} onClick={() => void install()} data-testid="document-schema-install">
             {busy ? <Loader2 className="animate-spin" /> : <Download />}
             {t('documentSchema.install')}

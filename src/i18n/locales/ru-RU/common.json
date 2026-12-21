@@ -25,7 +25,27 @@
     "runScript": "Запустить скрипт…",
     "runScriptHint": "Запустить скрипт .mjs из рабочего пространства для этого документа",
     "shortcuts": "⌘K открывает палитру; в редакторе кита нажмите ⌘.",
-    "settings": "Настройки"
+    "settings": "Настройки",
+    "help": "Справка",
+    "sendFeedback": "Отправить отзыв",
+    "sendFeedbackHint": "Расскажите команде Kition, что работает и что мешает",
+    "keyboardShortcuts": "Сочетания клавиш",
+    "keyboardShortcutsHint": "Все сочетания клавиш и их настройка",
+    "checkForUpdates": "Проверить обновления",
+    "checkForUpdatesHint": "Найти более новую версию Kition сейчас",
+    "newWorkspace": "Новое рабочее пространство",
+    "newWorkspaceHint": "Создать папку рабочего пространства или открыть другую",
+    "documentation": "Документация",
+    "documentationHint": "Как устроен Kition, на GitHub",
+    "changelog": "Список изменений",
+    "changelogHint": "Что изменилось в каждой версии Kition, на GitHub",
+    "gettingStartedHint": "С чего начать: пункты отмечаются по мере выполнения",
+    "reopenOnboardingHint": "Вернуться к примеру рабочего пространства, с чек-листом на главной",
+    "discordHint": "Общайтесь с теми, кто пользуется Kition и создаёт его",
+    "redditHint": "Читайте и публикуйте в сабреддите Kition",
+    "githubHint": "Репозиторий Kition в вашем браузере",
+    "sponsorHint": "Поддержите тех, кто создаёт Kition",
+    "checklistItem": "Начало работы: {{name}}"
   },
   "viewport": {
     "tooNarrow": "Окно слишком узкое. Редактор может быть не полностью доступен при таком размере. Увеличьте окно минимум до 480px."
@@ -106,7 +126,12 @@
       "minimize": "Свернуть"
     },
     "help": {
-      "title": "Справка"
+      "title": "Справка",
+      "keyboardShortcuts": "Сочетания клавиш",
+      "sendFeedback": "Отправить отзыв…",
+      "documentation": "Документация",
+      "changelog": "Список изменений",
+      "checkForUpdates": "Проверить обновления…"
     }
   },
   "shell": {

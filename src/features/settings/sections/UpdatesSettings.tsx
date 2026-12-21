@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import type { TFunction } from 'i18next'
 import { Button } from '@kition/tessera/ui'
-import { checkForUpdates, downloadUpdate, installUpdate, setAutoCheckUpdates, setBetaChannel, type UpdateState } from '@/services/desktopUpdates'
-import { UpdateDownloadProgress, useUpdateState } from '@/features/updates/public'
+import { checkForUpdates, downloadUpdate, setAutoCheckUpdates, setBetaChannel, type UpdateState } from '@/services/desktopUpdates'
+import { installDownloadedUpdate, UpdateDownloadProgress, useUpdateInstallFailed, useUpdateState } from '@/features/updates/public'
 import { createDefaultDesktopSettings } from '@/services/desktopSettings'
 import { useTranslation } from '@/i18n'
 import { SettingsGroup, SettingsPage } from '@/features/settings/ui/SettingsPage'
@@ -21,6 +21,8 @@ export function UpdatesSettings() {
   const [lastCheckedAt, setLastCheckedAt] = useState<Date | null>(null)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | undefined>(undefined)
+  // An install that failed from the update pill shows here too.
+  const installFailed = useUpdateInstallFailed() && updateState.phase === 'downloaded'
 
   async function run(action: () => Promise<unknown>, failed: string, onDone?: () => void) {
     setBusy(true)
@@ -45,13 +47,13 @@ export function UpdatesSettings() {
         <SettingsRow
           title={t('updatesPage.updates')}
           description={renderUpdateDescription(t, updateState, lastCheckedAt)}
-          error={actionError}
+          error={actionError ?? (installFailed ? t('updatesPage.update.installFailed') : undefined)}
         >
           {renderUpdateAction(t, updateState, {
             busy,
             onCheck: () => void run(checkForUpdates, t('updatesPage.update.checkFailed'), () => setLastCheckedAt(new Date())),
             onDownload: () => void run(downloadUpdate, t('updatesPage.update.downloadFailed')),
-            onInstall: () => void run(installUpdate, t('updatesPage.update.installFailed')),
+            onInstall: () => void run(installDownloadedUpdate, t('updatesPage.update.installFailed')),
           })}
         </SettingsRow>
       </SettingsGroup>

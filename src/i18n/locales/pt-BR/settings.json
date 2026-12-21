@@ -132,7 +132,11 @@
     "errorNetwork": "Rede indisponível, tentará novamente automaticamente",
     "errorVerification": "A verificação do arquivo de atualização falhou. Reinstale a partir dos Releases.",
     "errorDisk": "Espaço em disco insuficiente para baixar a atualização.",
-    "errorRateLimit": "Limite de taxa do GitHub atingido. Tentará novamente mais tarde."
+    "errorRateLimit": "Limite de taxa do GitHub atingido. Tentará novamente mais tarde.",
+    "pillDownloading": "Baixando {{percent}}%",
+    "pillRestart": "Reiniciar para atualizar",
+    "pillFailed": "Falha na atualização",
+    "pillRetry": "Tentar novamente"
   },
   "account": {
     "eyebrow": "Conta Kition",
@@ -461,10 +465,7 @@
     "feedbackSubmit": "Enviar feedback",
     "feedbackSubmitting": "Enviando…",
     "feedbackSuccessTitle": "Feedback enviado",
-    "feedbackSuccessDescription": "Obrigado. A equipe da Kition já pode consultar seu feedback.",
     "feedbackTicketId": "ID do chamado: {{ticketId}}",
-    "feedbackDone": "Concluir",
-    "feedbackSubmitFailed": "Não foi possível enviar o feedback. Verifique a conexão e tente novamente.",
     "copyDiagnostics": "Diagnóstico de suporte",
     "copyDiagnosticsDescription": "Copie estados do app e do runtime sem documentos, prompts, caminhos, chaves, tokens ou logs.",
     "copyingDiagnostics": "Copiando…",
@@ -512,7 +513,20 @@
       "loadFailed": "Não foi possível carregar este texto.",
       "kitMissing": "Esta versão não inclui o pacote deste kit.",
       "noKits": "Esta versão não inclui pacotes de kits."
-    }
+    },
+    "feedbackDraftKept": "Seu rascunho fica neste computador até você enviá-lo.",
+    "feedbackDraftNotKept": "Este computador não conseguiu guardar seu rascunho: ele só dura enquanto o Kition estiver aberto.",
+    "feedbackNotSent": "Feedback não enviado",
+    "feedbackFailedOffline": "Este computador está offline. Conecte-se à internet e envie de novo. Seu rascunho foi mantido.",
+    "feedbackFailedTimeout": "O serviço de feedback não respondeu em 15 segundos. Envie de novo em instantes. Seu rascunho foi mantido.",
+    "feedbackFailedUnreachable": "O Kition não conseguiu acessar o serviço de feedback. Verifique a conexão ou o proxy em Configurações › Rede e envie de novo. Seu rascunho foi mantido.",
+    "feedbackFailedInvalid": "O serviço de feedback respondeu sem um ticket, então o relatório pode não ter chegado. Envie de novo mais tarde. Seu rascunho foi mantido.",
+    "feedbackFailedTooMany": "Foram enviados relatórios demais deste computador. Aguarde alguns minutos e envie de novo. Seu rascunho foi mantido.",
+    "feedbackFailedServer": "O serviço de feedback está com um problema (HTTP {{status}}). Envie de novo mais tarde. Seu rascunho foi mantido.",
+    "feedbackFailedRefused": "O serviço de feedback recusou o relatório (HTTP {{status}}: {{reason}}).",
+    "feedbackFailedRefusedNoReason": "O serviço de feedback recusou o relatório (HTTP {{status}}).",
+    "feedbackFailedOther": "O feedback não foi enviado: {{reason}}",
+    "feedbackFailedUnknown": "O feedback não foi enviado e nenhum motivo foi informado. Seu rascunho foi mantido."
   },
   "extensions": {
     "paneTitle": "Extensões",
@@ -622,7 +636,10 @@
     "checklistDone": "Feito",
     "checklistGo": "Mostrar",
     "checklistOnHome": "Mostrar no início do workspace",
-    "checklistOnHomeDescription": "Lista o que falta no início do workspace quando nenhum documento está aberto. O que você fez continua marcado."
+    "checklistOnHomeDescription": "Lista o que falta no início do workspace quando nenhum documento está aberto. O que você fez continua marcado.",
+    "changelog": "Registro de alterações",
+    "changelogDescription": "O que cada versão mudou, no GitHub.",
+    "openChangelog": "Abrir o registro de alterações"
   },
   "navGroups": {
     "ai": "IA",

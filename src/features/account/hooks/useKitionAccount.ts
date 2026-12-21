@@ -16,6 +16,7 @@ import {
   PORTAL_ACCOUNT_SESSION_CHANGED_EVENT,
   restorePortalAccountSession,
 } from '@/services/portalAccount'
+import { announceKitionSignOut } from '../lib/signOut'
 
 export type { KitionAccountStatus } from '@/features/account/lib/accountState'
 
@@ -244,6 +245,7 @@ async function logout() {
   } finally {
     const version = ++stateRequestVersion
     publishIfCurrent(version, { status: 'signed_out', session: null, failure: null })
+    announceKitionSignOut(session?.user_id ?? null)
   }
 }
 

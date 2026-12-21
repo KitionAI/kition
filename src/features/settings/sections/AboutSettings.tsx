@@ -18,7 +18,7 @@ function formatBuildTime(value: string) {
   return date.toLocaleString(getCurrentLocale(), { hour12: false })
 }
 
-export const KITION_REPOSITORY_URL = 'https://github.com/KitionAI/kition'
+const KITION_REPOSITORY_URL = 'https://github.com/KitionAI/kition'
 
 /** Settings › About: the version and build, the licence, the open-source licences, and the source code. */
 export function AboutSettings() {

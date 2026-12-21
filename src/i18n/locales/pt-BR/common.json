@@ -25,7 +25,27 @@
     "runScript": "Executar script…",
     "runScriptHint": "Executa um script .mjs do espaço de trabalho neste documento",
     "shortcuts": "⌘K abre a paleta; dentro de um editor de kit, pressione ⌘.",
-    "settings": "Configurações"
+    "settings": "Configurações",
+    "help": "Ajuda",
+    "sendFeedback": "Enviar feedback",
+    "sendFeedbackHint": "Conte à equipe do Kition o que funciona e o que atrapalha",
+    "keyboardShortcuts": "Atalhos de teclado",
+    "keyboardShortcutsHint": "Ver cada atalho e alterá-lo",
+    "checkForUpdates": "Verificar atualizações",
+    "checkForUpdatesHint": "Procurar agora uma versão mais nova do Kition",
+    "newWorkspace": "Novo espaço de trabalho",
+    "newWorkspaceHint": "Criar uma pasta de espaço de trabalho ou abrir outra",
+    "documentation": "Documentação",
+    "documentationHint": "Como o Kition funciona, no GitHub",
+    "changelog": "Registro de alterações",
+    "changelogHint": "O que cada versão do Kition mudou, no GitHub",
+    "gettingStartedHint": "As primeiras coisas para experimentar, marcadas conforme você faz",
+    "reopenOnboardingHint": "Volte ao espaço de trabalho de exemplo, com os primeiros passos na página inicial",
+    "discordHint": "Converse com quem usa e faz o Kition",
+    "redditHint": "Leia e publique no subreddit do Kition",
+    "githubHint": "O repositório do Kition, no seu navegador",
+    "sponsorHint": "Apoie quem faz o Kition",
+    "checklistItem": "Primeiros passos: {{name}}"
   },
   "viewport": {
     "tooNarrow": "A janela é muito estreita. O editor pode não ser totalmente utilizável neste tamanho. Amplie a janela para pelo menos 480px."
@@ -106,7 +126,12 @@
       "minimize": "Minimizar"
     },
     "help": {
-      "title": "Ajuda"
+      "title": "Ajuda",
+      "keyboardShortcuts": "Atalhos de teclado",
+      "sendFeedback": "Enviar feedback…",
+      "documentation": "Documentação",
+      "changelog": "Registro de alterações",
+      "checkForUpdates": "Verificar atualizações…"
     }
   },
   "shell": {

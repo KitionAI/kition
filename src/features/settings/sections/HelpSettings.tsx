@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { CircleCheckIcon as CircleCheck } from '@kition/tessera/icons/react'
 import { useChecklistProgress, useGoToChecklistItem } from '@/features/checklist/public'
 import { COMMUNITY_LINKS } from '@/features/community/public'
-import { SupportAndTrustSettings } from '@/features/support/public'
+import { KITION_CHANGELOG_URL, KITION_DOCUMENTATION_URL, SupportAndTrustSettings } from '@/features/support/public'
 import { useUpdateState } from '@/features/updates/public'
 import { openExternalURL } from '@/services/desktop'
 import { setChecklistHidden } from '@/services/desktopState'
@@ -12,7 +12,6 @@ import { SettingsGroup, SettingsPage } from '@/features/settings/ui/SettingsPage
 import { SettingsRow } from '@/features/settings/ui/SettingsRow'
 import { NavigationRow, SwitchRow } from '@/features/settings/ui/rows'
 import { leaveSettings } from '@/features/settings/openSettings'
-import { KITION_REPOSITORY_URL } from './AboutSettings'
 
 const communityURL = (id: 'discord' | 'reddit') => COMMUNITY_LINKS.find((link) => link.id === id)?.url ?? ''
 
@@ -72,7 +71,7 @@ function GettingStartedChecklistGroup() {
   )
 }
 
-/** Settings › Help & feedback: Getting Started again, support and feedback, the documentation, the community. */
+/** Settings › Help & feedback: Getting Started again, the documentation and changelog, support and feedback, the community. */
 export function HelpSettings() {
   const { t } = useTranslation('settings')
   const updateState = useUpdateState()
@@ -90,7 +89,14 @@ export function HelpSettings() {
           title={t('help.docs')}
           description={t('help.docsDescription')}
           actionLabel={t('help.openDocs')}
-          onClick={() => void openExternalURL(`${KITION_REPOSITORY_URL}#readme`)}
+          onClick={() => void openExternalURL(KITION_DOCUMENTATION_URL)}
+        />
+        <NavigationRow
+          title={t('help.changelog')}
+          description={t('help.changelogDescription')}
+          actionLabel={t('help.openChangelog')}
+          onClick={() => void openExternalURL(KITION_CHANGELOG_URL)}
+          testId="help-open-changelog"
         />
       </SettingsGroup>
       <GettingStartedChecklistGroup />

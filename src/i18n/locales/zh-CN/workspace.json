@@ -55,6 +55,13 @@
       "motion": "动态图形",
       "cad": "2D 图纸和平面图",
       "scene": "3D 场景和模型"
+    },
+    "recent": {
+      "title": "最近的文件"
+    },
+    "shortcuts": {
+      "title": "键盘快捷键",
+      "change": "修改快捷键"
     }
   },
   "sidebar": {

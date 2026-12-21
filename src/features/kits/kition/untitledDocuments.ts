@@ -58,6 +58,11 @@ export function untitledHasEdits(id: string) {
   return savers.get(id)?.dirty() ?? false
 }
 
+/** The documents open in a tab of their own whose closing would lose something (`untitledHasEdits`). */
+export function untitledDocumentsWithEdits() {
+  return [...documents.values()].filter((document) => untitledHasEdits(document.id))
+}
+
 /** The kit-made document `id` while its tab is open, else `null`. */
 export function untitledDocument(id: string) {
   return documents.get(id) ?? null

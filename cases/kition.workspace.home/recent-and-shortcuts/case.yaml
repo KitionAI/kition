@@ -1,0 +1,25 @@
+format: 1
+id: kition.workspace.home/recent-and-shortcuts
+feature: kition.workspace.home
+intent: >-
+  While no tab is open, the workspace's home lists the files opened last in that workspace (newest
+  first, the ones still there, kept on this computer across restarts; a document read while the
+  window switches workspaces counts for the workspace it was read from) and opens the one picked; the
+  Getting Started checklist follows, and three keyboard shortcuts (Command palette, New document,
+  Open workspace) show the keys the person has now, with a link to Settings › Keyboard shortcuts.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#79
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/lib/recentFiles.spec.ts, src/features/workspace/hooks/useWorkspaceFileOpener.recent.spec.tsx, src/features/workspace/components/WorkspaceHome.spec.tsx, src/features/workspace/components/WorkspaceEmptyState.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-20"
+timeout_s: 60

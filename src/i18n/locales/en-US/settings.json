@@ -132,7 +132,11 @@
     "errorNetwork": "Network unavailable, will retry automatically",
     "errorVerification": "Update file failed verification. Reinstall from Releases.",
     "errorDisk": "Not enough disk space to download the update.",
-    "errorRateLimit": "GitHub rate limit reached. Will retry later."
+    "errorRateLimit": "GitHub rate limit reached. Will retry later.",
+    "pillDownloading": "Downloading {{percent}}%",
+    "pillRestart": "Restart to update",
+    "pillFailed": "Update failed",
+    "pillRetry": "Retry"
   },
   "account": {
     "eyebrow": "Kition Account",
@@ -461,10 +465,7 @@
     "feedbackSubmit": "Submit feedback",
     "feedbackSubmitting": "Submitting…",
     "feedbackSuccessTitle": "Feedback sent",
-    "feedbackSuccessDescription": "Thanks — your feedback is now available to the Kition team.",
     "feedbackTicketId": "Ticket ID: {{ticketId}}",
-    "feedbackDone": "Done",
-    "feedbackSubmitFailed": "Could not send feedback. Check your connection and try again.",
     "copyDiagnostics": "Support diagnostics",
     "copyDiagnosticsDescription": "Copy app and runtime states without documents, prompts, paths, keys, tokens, or logs.",
     "copyingDiagnostics": "Copying…",
@@ -512,7 +513,20 @@
       "loadFailed": "Could not load this text.",
       "kitMissing": "This build does not include this kit's package.",
       "noKits": "No kit packages are bundled with this build."
-    }
+    },
+    "feedbackDraftKept": "Your draft stays on this computer until you send it.",
+    "feedbackDraftNotKept": "This computer could not keep your draft: it lasts only while Kition is open.",
+    "feedbackNotSent": "Feedback not sent",
+    "feedbackFailedOffline": "This computer is offline. Connect to the internet, then send again. Your draft is kept.",
+    "feedbackFailedTimeout": "The feedback service did not answer within 15 seconds. Send again in a moment. Your draft is kept.",
+    "feedbackFailedUnreachable": "Kition could not reach the feedback service. Check the connection or the proxy in Settings › Network, then send again. Your draft is kept.",
+    "feedbackFailedInvalid": "The feedback service answered without a ticket, so the report may not have arrived. Send again later. Your draft is kept.",
+    "feedbackFailedTooMany": "Too many reports were sent from this computer. Wait a few minutes, then send again. Your draft is kept.",
+    "feedbackFailedServer": "The feedback service has a problem (HTTP {{status}}). Send again later. Your draft is kept.",
+    "feedbackFailedRefused": "The feedback service refused the report (HTTP {{status}}: {{reason}}).",
+    "feedbackFailedRefusedNoReason": "The feedback service refused the report (HTTP {{status}}).",
+    "feedbackFailedOther": "The feedback was not sent: {{reason}}",
+    "feedbackFailedUnknown": "The feedback was not sent, and no reason was given. Your draft is kept."
   },
   "extensions": {
     "paneTitle": "Extensions",
@@ -622,7 +636,10 @@
     "checklistDone": "Done",
     "checklistGo": "Show me",
     "checklistOnHome": "Show on the workspace home",
-    "checklistOnHomeDescription": "List what is left on the workspace's home while no document is open. What you did stays checked off."
+    "checklistOnHomeDescription": "List what is left on the workspace's home while no document is open. What you did stays checked off.",
+    "changelog": "Changelog",
+    "changelogDescription": "What each release changed, on GitHub.",
+    "openChangelog": "Open changelog"
   },
   "navGroups": {
     "ai": "AI",

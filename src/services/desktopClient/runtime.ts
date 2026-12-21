@@ -228,6 +228,22 @@ export async function openExternalURL(url: string): Promise<boolean> {
   return true
 }
 
+/** How long a feedback send waits for the service, as the desktop shell does (src-tauri/src/feedback.rs). */
+const FEEDBACK_TIMEOUT_MS = 15_000
+/** The latest time a `Date` holds: a later `accepted_at` is no time. */
+const LATEST_MILLIS = 8_640_000_000_000_000
+
+function timedOut() {
+  return new Error(`timeout: no answer within ${FEEDBACK_TIMEOUT_MS / 1000} s`)
+}
+
+/** The service's `accepted_at`, whole Unix milliseconds, as an ISO time; '' when it is not such a time. */
+function acceptedTime(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= LATEST_MILLIS
+    ? new Date(value).toISOString()
+    : ''
+}
+
 export async function submitFeedbackReport(request: FeedbackReportSubmissionRequest) {
   const bridge = getDesktopBridge()
   if (bridge?.SubmitFeedback) {
@@ -240,8 +256,14 @@ export async function submitFeedbackReport(request: FeedbackReportSubmissionRequ
   if (accessToken) {
     headers.authorization = `Bearer ${accessToken}`
   }
+  // A failure starts with what happened, as the desktop shell's does (src-tauri/src/feedback.rs):
+  // `timeout: …` (no answer within 15 s), `network: …`, `status <code>: <the service's reason>`, or
+  // `invalid: …` (a success without a ticket).
+  const deadline = new AbortController()
+  const timer = setTimeout(() => deadline.abort(), FEEDBACK_TIMEOUT_MS)
   const response = await fetch(`https://kition.ai${path}`, {
     method: 'POST',
+    signal: deadline.signal,
     headers,
     body: JSON.stringify({
       schema_version: 1,
@@ -252,24 +274,32 @@ export async function submitFeedbackReport(request: FeedbackReportSubmissionRequ
       errorMessage: '',
       description: request.description,
       contactEmail: request.contact_email || '',
-      timestamp: new Date().toISOString(),
+      // Unix milliseconds: the service reads an int64 and refuses anything else.
+      timestamp: Date.now(),
       via: 'web',
     }),
+  }).catch((error: unknown) => {
+    clearTimeout(timer)
+    throw deadline.signal.aborted ? timedOut() : new Error(`network: ${error instanceof Error ? error.message : String(error)}`)
   })
-  const body = await response.json().catch(() => ({})) as {
-    data?: { ticketId?: string; accepted_at?: string }
+  const body = await response.json().catch(() => {
+    if (deadline.signal.aborted) throw timedOut()
+    return {}
+  }).finally(() => clearTimeout(timer)) as {
+    data?: { ticketId?: string; accepted_at?: unknown }
     error?: string
   }
   if (!response.ok) {
-    throw new Error(body.error || `feedback submission failed (${response.status})`)
+    throw new Error(`status ${response.status}: ${String(body.error ?? '').trim()}`)
   }
   const ticketId = String(body.data?.ticketId || '').trim()
   if (!ticketId) {
-    throw new Error('feedback service returned an invalid response')
+    throw new Error('invalid: the feedback service answered without a ticket')
   }
   return {
     ticket_id: ticketId,
-    accepted_at: String(body.data?.accepted_at || ''),
+    // The service answers Unix milliseconds; the renderer takes an ISO time.
+    accepted_at: acceptedTime(body.data?.accepted_at),
   }
 }
 

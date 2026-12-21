@@ -1,8 +1,9 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { noteWorkspaceFiles, pruneDocumentStoreOnOpen } from '@/lib/documentIndex'
 import { inferWorkspaceItemFormat } from '@/features/workspace/lib/workspace'
+import { readRecentFiles, rememberRecentFile } from '@/features/workspace/lib/recentFiles'
 import { writeLastActiveDocumentPath } from '@/features/workspace/lib/workspacePersistence'
 import { recordOpenedOnceShown } from '@/features/workspace/lib/checklistOpens'
 import {
@@ -68,14 +69,29 @@ export function useWorkspaceFileOpener({
       waiting.clear()
     }
   }, [rootPath])
+  /** The files opened last in this workspace, newest first (the workspace's home lists them). */
+  const [recentPaths, setRecentPaths] = useState<string[]>(() => readRecentFiles(rootPath))
+  // The workspace open now, also for a call that began before the workspace changed.
+  const rootRef = useRef(rootPath)
+  useLayoutEffect(() => {
+    rootRef.current = rootPath
+    setRecentPaths(readRecentFiles(rootPath))
+  }, [rootPath])
+  /** Puts `path` first among workspace `root`'s recent files; the list shown is the open workspace's. */
+  const remember = (root: string, path: string) => {
+    const next = rememberRecentFile(root, path)
+    if (root === rootRef.current) setRecentPaths(next)
+  }
 
   /**
    * Shows a file read or made elsewhere (a new file, the last one open at startup) in its tab. Only
-   * a document the person just made (`by: 'person'`, a new note) counts for Getting Started.
+   * a document the person just made (`by: 'person'`, a new note) counts for Getting Started. `root`
+   * is the workspace it was read from, when the caller knows it.
    */
-  function applyWorkspaceDocument(document: WorkspaceDocument, { by }: { by?: 'person' } = {}) {
+  function applyWorkspaceDocument(document: WorkspaceDocument, { by, root = rootRef.current }: { by?: 'person'; root?: string } = {}) {
     const format = document.format || inferWorkspaceItemFormat(document.path)
     writeLastActiveDocumentPath(document.path)
+    remember(root, document.path)
     setActiveResourcePath(document.path)
     onOpenFileViewerTab(document.path, format)
     countOpen(document.path, format, by)
@@ -91,6 +107,7 @@ export function useWorkspaceFileOpener({
     onFeedback('')
     const format = files.find((item) => item.path === path)?.format || inferWorkspaceItemFormat(path)
     writeLastActiveDocumentPath(path)
+    remember(rootRef.current, path)
     flushSync(() => {
       setActiveResourcePath(path)
     })
@@ -117,5 +134,5 @@ export function useWorkspaceFileOpener({
     noteWorkspaceFiles(rootPath, files)
   }, [rootPath, files])
 
-  return { activeResourcePath, setActiveResourcePath, applyWorkspaceDocument, openDocument }
+  return { activeResourcePath, setActiveResourcePath, applyWorkspaceDocument, openDocument, recentPaths }
 }

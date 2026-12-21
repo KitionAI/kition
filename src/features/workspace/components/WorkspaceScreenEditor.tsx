@@ -22,6 +22,9 @@ export type WorkspaceScreenEditorInput = {
   kitFileActions?: WorkspaceEditorContentProps['kitFileActions']
   /** The workspace's first-run setup is still running (Shell). */
   preparing?: boolean
+  /** The files opened last that are still in the workspace, for its home. */
+  recentFiles?: WorkspaceEditorContentProps['recentFiles']
+  onOpenRecentFile?: WorkspaceEditorContentProps['onOpenRecentFile']
 }
 
 export function buildWorkspaceEditorContentProps(input: WorkspaceScreenEditorInput): WorkspaceEditorContentProps {
@@ -42,6 +45,8 @@ export function buildWorkspaceEditorContentProps(input: WorkspaceScreenEditorInp
     },
     kitFileActions: input.kitFileActions,
     preparing: input.preparing,
+    recentFiles: input.recentFiles,
+    onOpenRecentFile: input.onOpenRecentFile,
     workspaceTabs: input.workspaceTabs,
   }
 }

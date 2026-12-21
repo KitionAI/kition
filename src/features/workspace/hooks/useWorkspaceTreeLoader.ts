@@ -56,6 +56,9 @@ export function useWorkspaceTreeLoader({
   // The workspace root the last document-opening list was applied for; a different root (or the
   // first list) is the workspace opening, which may restore a document into the empty place.
   const openedRootRef = useRef<string | null>(null)
+  // The workspace root of the last list of any kind (a tree-only refresh too): a document read for
+  // another root belongs to a workspace no longer shown.
+  const listedRootRef = useRef<string | null>(null)
   const {
     rootPath,
     setLoading,
@@ -71,6 +74,7 @@ export function useWorkspaceTreeLoader({
   ) => {
     setTreeItems(response.items || [])
     setRootPath(response.root_path || '')
+    listedRootRef.current = response.root_path || ''
 
     if (response.root_path) {
       setRecentWorkspacePaths(rememberRecentWorkspacePath(response.root_path))
@@ -105,11 +109,18 @@ export function useWorkspaceTreeLoader({
     const nextDocument = await readWorkspaceDocument(nextPath)
     // Background onboarding must not replace a document selected during the read.
     if (options?.onlyWhenEmpty && activeDocumentPathRef.current) return
-    void applyWorkspaceDocument(nextDocument)
+    // Another workspace was listed during the read (also by a tree-only refresh): this document
+    // belongs to the one before.
+    if (listedRootRef.current !== listedRoot) return
+    // A list that switched the workspace says which one the document is from: the window may not
+    // show the switch yet. Otherwise the window shows the listed root already, the opener's default.
+    if (listedRoot !== rootPath) void applyWorkspaceDocument(nextDocument, { root: listedRoot })
+    else void applyWorkspaceDocument(nextDocument)
   }, [
     activeDocumentPath,
     applyWorkspaceDocument,
     clearActiveDocumentSession,
+    rootPath,
     setRecentWorkspacePaths,
     setRootPath,
     setTreeItems,
