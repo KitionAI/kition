@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const recorded = vi.hoisted(() => [] as string[])
-vi.mock('@/services/desktopState', () => ({ recordChecklistItem: (item: string) => void recorded.push(item) }))
+vi.mock('@/services/desktopState', () => ({ recordChecklistItem: (item: string) => void recorded.push(item), recordFeatureUsed: () => Promise.resolve() }))
 // The document store: the document's id, and its history (which a test may fail to read).
 const desktop = vi.hoisted(() => ({ readDocumentIndex: vi.fn(), readDocumentHistory: vi.fn(), readKitCheckpoint: vi.fn(), compareDocumentStates: vi.fn() }))
 vi.mock('@/services/desktop', () => ({

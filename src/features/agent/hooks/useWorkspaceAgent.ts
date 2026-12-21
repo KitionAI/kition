@@ -231,8 +231,6 @@ export function useWorkspaceAgent({
 }: UseWorkspaceAgentOptions) {
   const [agentSessions, setAgentSessions] = useState<AgentSession[]>([])
   const agentSessionsRevisionRef = useRef(0)
-  /** Counts the workspace switches: an answer read for the workspace before one is dropped. */
-  const workspaceGenerationRef = useRef(0)
   // Each session's view, reduced from its session events and live stream.
   // The ref is the source of truth so notifications reduce in arrival order
   // outside React's updaters; state mirrors it for rendering.
