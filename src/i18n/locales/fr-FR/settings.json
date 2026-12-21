@@ -520,6 +520,7 @@
     "feedbackFailedOffline": "Cet ordinateur est hors ligne. Connectez-vous à Internet, puis renvoyez. Votre brouillon est conservé.",
     "feedbackFailedTimeout": "Le service de commentaires n'a pas répondu en 15 secondes. Renvoyez dans un instant. Votre brouillon est conservé.",
     "feedbackFailedUnreachable": "Kition n'a pas pu joindre le service de commentaires. Vérifiez la connexion ou le proxy dans Paramètres › Réseau, puis renvoyez. Votre brouillon est conservé.",
+    "feedbackFailedInvalid": "Le service de commentaires a répondu sans ticket : le rapport n'est peut-être pas arrivé. Renvoyez plus tard. Votre brouillon est conservé.",
     "feedbackFailedTooMany": "Trop de rapports ont été envoyés depuis cet ordinateur. Attendez quelques minutes, puis renvoyez. Votre brouillon est conservé.",
     "feedbackFailedServer": "Le service de commentaires rencontre un problème (HTTP {{status}}). Renvoyez plus tard. Votre brouillon est conservé.",
     "feedbackFailedRefused": "Le service de commentaires a refusé le rapport (HTTP {{status}} : {{reason}}).",

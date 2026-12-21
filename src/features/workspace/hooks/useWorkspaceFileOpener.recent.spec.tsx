@@ -79,9 +79,9 @@ async function mountWorkspace() {
   return latest
 }
 
-async function reload(preferredPath: string) {
+async function reload(preferredPath: string, options: { treeOnly?: boolean } = {}) {
   await act(async () => {
-    window.dispatchEvent(new CustomEvent('kition:workspace-reload', { detail: { preferredPath } }))
+    window.dispatchEvent(new CustomEvent('kition:workspace-reload', { detail: { preferredPath, ...options } }))
   })
 }
 
@@ -142,5 +142,20 @@ describe('the recent files of a workspace', () => {
     expect(readRecentFiles('/w/b')).toEqual([])
     expect(readRecentFiles('/w/c')).toEqual(['Draft.md'])
     expect(workspace.opener?.recentPaths).toEqual(['Draft.md'])
+  })
+
+  it('drops a read that ends after a tree-only refresh listed another workspace', async () => {
+    const workspace = await mountWorkspace()
+    const slow = deferred<WorkspaceDocument>()
+    desktop.read.mockReturnValueOnce(slow.promise)
+    desktop.list.mockResolvedValueOnce(listing('/w/b', ['Notes.md']))
+    await reload('Notes.md')
+    desktop.list.mockResolvedValueOnce(listing('/w/c', ['Draft.md']))
+    await reload('', { treeOnly: true })
+    expect(workspace.rootPath).toBe('/w/c')
+    await act(async () => slow.resolve({ path: 'Notes.md', name: 'Notes', content: '' } as WorkspaceDocument))
+    expect(readRecentFiles('/w/b')).toEqual([])
+    expect(readRecentFiles('/w/c')).toEqual([])
+    expect(workspace.opener?.recentPaths).toEqual([])
   })
 })

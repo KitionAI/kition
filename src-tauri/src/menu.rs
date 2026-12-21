@@ -37,13 +37,15 @@ const COMMUNITY: [(&str, &str, &str); 4] = [
 /// feedback dialog), Reopen Onboarding (back to the launcher's sample entry, the checklist shown
 /// again), Documentation and Changelog (Kition's repository, in the system's browser).
 const HELP: [(&str, &str); 6] = [
-    ("help.gettingStarted", "Getting Started"),
+    GETTING_STARTED,
     ("help.keyboardShortcuts", "Keyboard Shortcuts"),
     ("help.sendFeedback", "Send Feedback…"),
-    ("help.reopenOnboarding", "Reopen Onboarding…"),
+    REOPEN_ONBOARDING,
     ("help.documentation", "Documentation"),
     ("help.changelog", "Changelog"),
 ];
+const GETTING_STARTED: (&str, &str) = ("help.gettingStarted", "Getting Started");
+const REOPEN_ONBOARDING: (&str, &str) = ("help.reopenOnboarding", "Reopen Onboarding…");
 /// The Help menu's last row, below the community: checks for an update and shows Settings › Updates.
 const CHECK_FOR_UPDATES: (&str, &str) = ("help.checkForUpdates", "Check for Updates…");
 const COMMUNITY_ADDRESSES: &str = include_str!("../../src/features/community/community-links.json");
@@ -382,9 +384,12 @@ fn action_for(id: &str) -> Option<MenuAction> {
 /// reaches no page.
 static WAITING_ACTION: Mutex<Option<&'static str>> = Mutex::new(None);
 
-/// Whether `action` opens the window when none is open, and reaches its page once it runs.
+/// Whether `action` opens the window when none is open, and reaches its page once it runs: every
+/// row of the Help menu but the community's (those open their address without a window).
 pub fn opens_window(action: &str) -> bool {
-    action == GETTING_STARTED.0 || action == REOPEN_ONBOARDING.0
+    HELP.iter()
+        .chain([&CHECK_FOR_UPDATES])
+        .any(|(row, _)| *row == action)
 }
 
 /// Keeps `action` for the window about to open; a later one replaces it.
@@ -825,6 +830,23 @@ mod tests {
             Some(MenuAction::Renderer("settings.open"))
         );
         assert_eq!(action_for("navigate-settings"), None);
+    }
+
+    #[test]
+    fn every_help_row_but_the_community_opens_the_window() {
+        for row in [
+            "help.keyboardShortcuts",
+            "help.sendFeedback",
+            "help.documentation",
+            "help.changelog",
+            "help.checkForUpdates",
+        ] {
+            assert!(opens_window(row), "{row}");
+        }
+        for (row, _, _) in COMMUNITY {
+            assert!(!opens_window(row), "{row}");
+        }
+        assert!(!opens_window(SETTINGS.0));
     }
 
     #[test]

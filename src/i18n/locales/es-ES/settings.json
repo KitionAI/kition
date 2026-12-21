@@ -520,6 +520,7 @@
     "feedbackFailedOffline": "Este equipo no tiene conexión. Conéctate a internet y vuelve a enviarlo. Tu borrador se conserva.",
     "feedbackFailedTimeout": "El servicio de comentarios no respondió en 15 segundos. Vuelve a enviarlo en un momento. Tu borrador se conserva.",
     "feedbackFailedUnreachable": "Kition no pudo conectar con el servicio de comentarios. Revisa la conexión o el proxy en Ajustes › Red y vuelve a enviarlo. Tu borrador se conserva.",
+    "feedbackFailedInvalid": "El servicio de comentarios respondió sin un ticket, así que puede que el informe no haya llegado. Vuelve a enviarlo más tarde. Tu borrador se conserva.",
     "feedbackFailedTooMany": "Se enviaron demasiados informes desde este equipo. Espera unos minutos y vuelve a enviarlo. Tu borrador se conserva.",
     "feedbackFailedServer": "El servicio de comentarios tiene un problema (HTTP {{status}}). Vuelve a enviarlo más tarde. Tu borrador se conserva.",
     "feedbackFailedRefused": "El servicio de comentarios rechazó el informe (HTTP {{status}}: {{reason}}).",

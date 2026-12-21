@@ -3,13 +3,15 @@ type Translate = (key: string, options?: Record<string, unknown>) => string
 /**
  * Why a report was not sent, in plain words. The desktop shell and the web path start a failure
  * with what happened (`src-tauri/src/feedback.rs`, `submitFeedbackReport`): `timeout: …`,
- * `network: …` or `status <code>: <the service's reason>`; anything else is named as it came.
+ * `network: …`, `status <code>: <the service's reason>` or `invalid: …` (a success without a
+ * ticket); anything else is named as it came.
  */
 export function describeFeedbackFailure(t: Translate, error: unknown, online = typeof navigator === 'undefined' || navigator.onLine): string {
   const message = (error instanceof Error ? error.message : String(error ?? '')).trim()
   if (!online) return t('about.feedbackFailedOffline')
   if (message.startsWith('timeout:')) return t('about.feedbackFailedTimeout')
   if (message.startsWith('network:')) return t('about.feedbackFailedUnreachable')
+  if (message.startsWith('invalid:')) return t('about.feedbackFailedInvalid')
   const status = /^status (\d{3}):\s*(.*)$/s.exec(message)
   if (status) {
     const code = Number(status[1])

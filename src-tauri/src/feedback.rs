@@ -90,21 +90,25 @@ async fn post(
     if !token.is_empty() {
         builder = builder.bearer_auth(token);
     }
-    let response = builder.send().await.map_err(|error| {
-        if error.is_timeout() {
-            format!("timeout: {error}")
-        } else {
-            format!("network: {error}")
-        }
-    })?;
+    let response = builder.send().await.map_err(failed)?;
     let status = response.status();
-    let body = response
-        .json::<Value>()
-        .await
+    // The body may still time out or break off after the headers came: that is no answer, not an
+    // invalid one.
+    let bytes = response.bytes().await.map_err(failed)?;
+    let body = serde_json::from_slice::<Value>(&bytes)
         .ok()
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}));
     Ok((status, body))
+}
+
+/// A send that got no whole answer: `timeout: …` when the service took too long, else `network: …`.
+fn failed(error: reqwest::Error) -> String {
+    if error.is_timeout() {
+        format!("timeout: {error}")
+    } else {
+        format!("network: {error}")
+    }
 }
 
 pub async fn submit(
@@ -121,6 +125,9 @@ pub async fn submit(
     let (status, body) = result;
     read_answer(status, body)
 }
+
+/// A successful answer without a ticket. It starts with `invalid:`, as the renderer names it.
+const INVALID_ANSWER: &str = "invalid: the feedback service answered without a ticket";
 
 /// The ticket of the service's answer, or why there is none.
 fn read_answer(status: reqwest::StatusCode, body: Value) -> Result<Value, String> {
@@ -142,7 +149,7 @@ fn read_answer(status: reqwest::StatusCode, body: Value) -> Result<Value, String
         .map(str::trim)
         .unwrap_or_default();
     if ticket.is_empty() {
-        return Err("feedback service returned an invalid response".into());
+        return Err(INVALID_ANSWER.into());
     }
     Ok(json!({ "ticket_id": ticket, "accepted_at": accepted_time(data.get("accepted_at")) }))
 }
@@ -254,8 +261,44 @@ mod tests {
         );
         assert_eq!(
             read_answer(reqwest::StatusCode::OK, json!({ "data": {} })),
-            Err("feedback service returned an invalid response".to_owned())
+            Err(INVALID_ANSWER.to_owned())
         );
+        assert!(INVALID_ANSWER.starts_with("invalid: "));
+    }
+
+    #[tokio::test]
+    async fn an_answer_broken_off_after_its_headers_is_no_answer_not_an_invalid_one() {
+        let listener =
+            std::net::TcpListener::bind("127.0.0.1:0").unwrap_or_else(|err| panic!("{err}"));
+        let address = listener.local_addr().unwrap_or_else(|err| panic!("{err}"));
+        let service = std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut stream, _) = listener.accept().unwrap_or_else(|err| panic!("{err}"));
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            while !request.ends_with(b"\r\n\r\n{}") {
+                let read = stream
+                    .read(&mut chunk)
+                    .unwrap_or_else(|err| panic!("{err}"));
+                assert!(read > 0, "the request ended early");
+                request.extend_from_slice(&chunk[..read]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 100\r\n\r\n{\"data\":")
+                .unwrap_or_else(|err| panic!("{err}"));
+        });
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap_or_else(|err| panic!("{err}"));
+        let error = post(&client, &format!("http://{address}"), &json!({}), "")
+            .await
+            .err()
+            .unwrap_or_default();
+        service
+            .join()
+            .unwrap_or_else(|_| panic!("the service failed"));
+        assert!(error.starts_with("network: "), "{error}");
     }
 
     #[test]

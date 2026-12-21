@@ -5,10 +5,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const mocks = vi.hoisted(() => ({
-  WorkspaceLauncherScreen: vi.fn((_props: { variant: string }) => null),
+  WorkspaceLauncherScreen: vi.fn((_props: { variant: string; onSelectVault: (path: string) => Promise<void> }) => null),
   DesktopSettingsPage: vi.fn((_props: { initialSection: string }) => null),
   CommandPalette: vi.fn((_props: { onNewWorkspace?: () => void; checklist?: unknown }) => null),
   openExternalURL: vi.fn(async () => undefined),
+  WorkspaceOpenModeDialog: vi.fn((_props: { open: boolean; onOpenCurrent: () => void }) => null),
+  setActiveVault: vi.fn(async () => undefined),
 }))
 
 vi.mock('@/features/onboarding/maybeSeedOnboardingPack', () => ({ maybeSeedOnboardingPack: vi.fn(async () => '') }))
@@ -35,7 +37,7 @@ vi.mock('@/features/workspace/hooks/useWorkspaceVaults', () => ({
     addSampleVault: vi.fn(),
     removeVault: vi.fn(),
     renameVault: vi.fn(),
-    setActiveVault: vi.fn(),
+    setActiveVault: mocks.setActiveVault,
   }),
 }))
 vi.mock('@/app/CommandPalette', () => ({ CommandPalette: mocks.CommandPalette }))
@@ -43,7 +45,9 @@ vi.mock('@/app/ConsoleCreditsExhaustedBanner', () => ({ ConsoleCreditsExhaustedB
 vi.mock('@/features/settings/DesktopSettingsPage', () => ({ DesktopSettingsPage: mocks.DesktopSettingsPage }))
 vi.mock('@/features/workspace/components/WorkspaceScreen', () => ({ WorkspaceScreen: () => null }))
 vi.mock('@/features/workspace/components/WorkspaceLauncherScreen', () => ({ WorkspaceLauncherScreen: mocks.WorkspaceLauncherScreen }))
-vi.mock('@/features/workspace/components/WorkspaceOpenModeDialog', () => ({ WorkspaceOpenModeDialog: () => null }))
+vi.mock('@/features/workspace/components/WorkspaceOpenModeDialog', () => ({ WorkspaceOpenModeDialog: mocks.WorkspaceOpenModeDialog }))
+
+import { setDesktopLeaveGuard } from '@/services/desktopLeave'
 
 let AppShell: typeof import('./Shell').AppShell
 
@@ -139,5 +143,33 @@ describe('the Help menu in the window', () => {
     await act(async () => props?.onNewWorkspace?.())
     await settle()
     expect(lastProps<{ variant: string }>(mocks.WorkspaceLauncherScreen)?.variant).toBe('dialog')
+  })
+
+  it("asks about unsaved edits before New workspace's launcher opens another workspace in this window", async () => {
+    const guard = vi.fn(async () => false)
+    const stop = setDesktopLeaveGuard(guard)
+    try {
+      await act(async () => menu({ action: 'help.gettingStarted' }))
+      await settle()
+      const { goToChecklistItem } = await import('@/features/checklist/public')
+      await act(async () => goToChecklistItem('commandPalette'))
+      await settle()
+      await act(async () => lastProps<{ onNewWorkspace?: () => void }>(mocks.CommandPalette)?.onNewWorkspace?.())
+      await settle()
+      await act(async () => lastProps<{ onSelectVault: (path: string) => Promise<void> }>(mocks.WorkspaceLauncherScreen)?.onSelectVault('/tmp/other-vault'))
+      await settle()
+      expect(lastProps<{ open: boolean }>(mocks.WorkspaceOpenModeDialog)?.open).toBe(true)
+      await act(async () => lastProps<{ onOpenCurrent: () => void }>(mocks.WorkspaceOpenModeDialog)?.onOpenCurrent())
+      await settle()
+      expect(guard).toHaveBeenCalledOnce()
+      expect(mocks.setActiveVault).not.toHaveBeenCalled()
+
+      guard.mockResolvedValue(true)
+      await act(async () => lastProps<{ onOpenCurrent: () => void }>(mocks.WorkspaceOpenModeDialog)?.onOpenCurrent())
+      await settle()
+      expect(mocks.setActiveVault).toHaveBeenCalledWith('/tmp/other-vault')
+    } finally {
+      stop()
+    }
   })
 })

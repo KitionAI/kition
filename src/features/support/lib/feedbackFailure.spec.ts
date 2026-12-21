@@ -18,8 +18,12 @@ describe('describeFeedbackFailure', () => {
     expect(describeIt('status 413: ')).toBe('about.feedbackFailedRefusedNoReason {"status":413}')
   })
 
+  it('says the service answered without a ticket', () => {
+    expect(describeIt('invalid: the feedback service answered without a ticket')).toBe('about.feedbackFailedInvalid')
+  })
+
   it('names any other failure as it came, and says when none was given', () => {
-    expect(describeIt('feedback service returned an invalid response')).toBe('about.feedbackFailedOther {"reason":"feedback service returned an invalid response"}')
+    expect(describeIt('no feedback route in this build')).toBe('about.feedbackFailedOther {"reason":"no feedback route in this build"}')
     expect(describeFeedbackFailure(t, undefined)).toBe('about.feedbackFailedUnknown')
   })
 })

@@ -14,11 +14,14 @@ function report(next: boolean) {
   for (const listener of listeners) listener()
 }
 
-/** Installs the downloaded update (asking first when open editors hold unsaved edits) and publishes whether it failed. */
+/**
+ * Installs the downloaded update (asking first when open editors hold unsaved edits) and publishes
+ * whether it failed; answers `stayed` when the person kept their edits.
+ */
 export async function installDownloadedUpdate() {
   report(false)
   try {
-    await installUpdate()
+    return await installUpdate()
   } catch (error) {
     report(true)
     throw error

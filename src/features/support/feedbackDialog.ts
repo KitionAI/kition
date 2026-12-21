@@ -47,6 +47,8 @@ let state: FeedbackDialogState = {
   failure: '',
 }
 let loaded = false
+/** Counts the changes of owner: a send's outcome is for the owner it was sent as, while they are still the one shown. */
+let ownerTurn = 0
 const listeners = new Set<() => void>()
 
 function set(next: Partial<FeedbackDialogState>) {
@@ -86,6 +88,7 @@ export function closeFeedbackDialog() {
 export function setFeedbackOwner(owner: FeedbackDraftOwner) {
   if (loaded && owner === state.owner) return
   loaded = true
+  ownerTurn += 1
   set({ owner, draft: loadFeedbackDraft(owner), draftKept: true, failure: '' })
 }
 
@@ -108,8 +111,11 @@ export function useFeedbackDialog(): FeedbackDialogState {
 /**
  * Sends `report` of the owner shown now through `deliver`, unless that owner's report is already on
  * its way. Sent: a toast names the ticket, and the draft is forgotten and the dialog closes only if
- * the owner's draft is still the one that went (another window may have changed it meanwhile).
- * Failed: the open dialog of the same owner says why (`describe`); otherwise a toast does.
+ * the owner's draft is still the one that went. The draft compared is the one stored at that
+ * moment, not this window's copy: another window may have changed it, and its storage event may
+ * come later. Failed: the open dialog of the same owner says why (`describe`); otherwise a toast
+ * does. Once the owner changed (the person signed out, another signed in), the outcome is not
+ * shown: it is not the next person's.
  */
 export async function sendFeedback(
   report: FeedbackReport,
@@ -117,6 +123,7 @@ export async function sendFeedback(
   describe: (error: unknown) => string,
 ): Promise<void> {
   const owner = state.owner
+  const turn = ownerTurn
   if (state.sending[owner]) return
   set({ sending: { ...state.sending, [owner]: report }, failure: '' })
   const done = () => {
@@ -128,16 +135,19 @@ export async function sendFeedback(
   try {
     const result = await deliver()
     const shown = owner === state.owner
-    const draft = shown ? state.draft : loadFeedbackDraft(owner)
-    const unchanged = sameDraft(draft, report.draft)
+    // The stored draft is the latest of every window's, unless this computer refused this window's.
+    const latest = shown && !state.draftKept ? state.draft : loadFeedbackDraft(owner)
+    const unchanged = sameDraft(latest, report.draft) && (!shown || sameDraft(state.draft, report.draft))
     if (unchanged) storeFeedbackDraft(owner, EMPTY_FEEDBACK_DRAFT)
     set(unchanged && shown
       ? { sending: done(), draft: EMPTY_FEEDBACK_DRAFT, draftKept: true, open: false, failure: '' }
       : { sending: done() })
-    notify.success(t('about.feedbackSuccessTitle'), { description: t('about.feedbackTicketId', { ticketId: result.ticket_id }) })
+    if (turn === ownerTurn) notify.success(t('about.feedbackSuccessTitle'), { description: t('about.feedbackTicketId', { ticketId: result.ticket_id }) })
   } catch (error) {
     const reason = describe(error)
-    if (state.open && owner === state.owner) {
+    if (turn !== ownerTurn) {
+      set({ sending: done() })
+    } else if (state.open) {
       set({ sending: done(), failure: reason })
     } else {
       set({ sending: done() })

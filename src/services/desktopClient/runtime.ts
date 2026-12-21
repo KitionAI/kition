@@ -257,7 +257,8 @@ export async function submitFeedbackReport(request: FeedbackReportSubmissionRequ
     headers.authorization = `Bearer ${accessToken}`
   }
   // A failure starts with what happened, as the desktop shell's does (src-tauri/src/feedback.rs):
-  // `timeout: …` (no answer within 15 s), `network: …`, or `status <code>: <the service's reason>`.
+  // `timeout: …` (no answer within 15 s), `network: …`, `status <code>: <the service's reason>`, or
+  // `invalid: …` (a success without a ticket).
   const deadline = new AbortController()
   const timer = setTimeout(() => deadline.abort(), FEEDBACK_TIMEOUT_MS)
   const response = await fetch(`https://kition.ai${path}`, {
@@ -293,7 +294,7 @@ export async function submitFeedbackReport(request: FeedbackReportSubmissionRequ
   }
   const ticketId = String(body.data?.ticketId || '').trim()
   if (!ticketId) {
-    throw new Error('feedback service returned an invalid response')
+    throw new Error('invalid: the feedback service answered without a ticket')
   }
   return {
     ticket_id: ticketId,

@@ -213,6 +213,45 @@ describe('the feedback dialog', () => {
     expect(byTestId<HTMLButtonElement>('feedback-submit')!.disabled).toBe(false)
   })
 
+  it('keeps a newer draft another window stored while the report was sent, before its storage event arrives', async () => {
+    let finish: (value: unknown) => void = () => undefined
+    submitFeedbackReport.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    await show()
+    await type(MESSAGE)
+    await submit()
+    const changed = { message: `${MESSAGE} It also happens on small sheets.`, email: 'ada@example.com' }
+    window.localStorage.setItem(ADA_DRAFT, JSON.stringify(changed))
+    await act(async () => finish({ ticket_id: 'ticket-12', accepted_at: '' }))
+    expect(stored()).toEqual(changed)
+    expect(dialog()).not.toBeNull()
+    await act(async () => window.dispatchEvent(new StorageEvent('storage', { key: ADA_DRAFT, newValue: JSON.stringify(changed) })))
+    expect(byTestId<HTMLTextAreaElement>('feedback-message')?.value).toBe(changed.message)
+  })
+
+  it("shows no outcome of a person's send to the next one, also when the dialog was closed", async () => {
+    let finish: (value: unknown) => void = () => undefined
+    let fail: (error: Error) => void = () => undefined
+    submitFeedbackReport.mockReturnValueOnce(new Promise((resolve) => { finish = resolve }))
+    await show()
+    await type(MESSAGE)
+    await submit()
+    await act(async () => closeFeedbackDialog())
+    await signIn({ status: 'signed_out', session: null })
+    await act(async () => announceKitionSignOut(7))
+    await signIn({ status: 'ready', session: { access_token: 'token-2', user_id: 8, user_email: 'bo@example.com' } })
+    await act(async () => finish({ ticket_id: 'ticket-13', accepted_at: '' }))
+    expect(notify.success).not.toHaveBeenCalled()
+
+    submitFeedbackReport.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
+    await show()
+    await type('Bo writes about the chart colours.')
+    await submit()
+    await act(async () => closeFeedbackDialog())
+    await signIn(ADA)
+    await act(async () => fail(new Error('timeout: operation timed out')))
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
   it("never shows a person's draft to the next one: each account and the window without one have their own", async () => {
     await show()
     await type(MESSAGE)

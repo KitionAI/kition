@@ -49,11 +49,14 @@ export async function downloadUpdate(): Promise<void> {
 /**
  * Installs the downloaded update; a successful install restarts Kition. Restarting drops the
  * unsaved edits of open editors as quitting does, so it asks first through the same guard
- * (`mayLeaveDesktop('quit')`) and installs nothing when the person stays.
+ * (`mayLeaveDesktop('quit')`) and installs nothing when the person stays. Answers `installed`, or
+ * `stayed` when the person kept their edits: nothing was installed and the updater keeps the
+ * download for the next try (its phase stays `downloaded`).
  */
-export async function installUpdate(): Promise<void> {
-  if (!(await mayLeaveDesktop('quit'))) return
+export async function installUpdate(): Promise<'installed' | 'stayed'> {
+  if (!(await mayLeaveDesktop('quit'))) return 'stayed'
   await bridge()?.UpdatesInstall?.()
+  return 'installed'
 }
 
 export async function setBetaChannel(enabled: boolean): Promise<void> {

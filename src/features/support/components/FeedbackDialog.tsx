@@ -28,16 +28,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation('settings')
   const account = useKitionAccount()
   const session = account.state.session
-  const status = account.state.status
   const { owner, draft, draftKept, sending, failure } = useFeedbackDialog()
-  // The account signed in now; the window's own draft once no account is signed in. While the
-  // account is still being read, the draft shown stays.
-  const accountOwner = session
-    ? feedbackDraftOwner(session.user_id)
-    : status === 'signed_out' || status === 'expired' ? 'anonymous' : owner
-  useLayoutEffect(() => {
-    setFeedbackOwner(accountOwner)
-  }, [accountOwner])
   const email = draft.email ?? session?.user_email ?? ''
   const submitting = Boolean(sending[owner])
   const showSpinner = useDelayedFlag(submitting, SPINNER_DELAY_MS)
@@ -123,13 +114,39 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * The one feedback dialog of the window, shown while `openFeedbackDialog` asks for it. A person who
- * signs out leaves no draft behind for the next one.
+ * Makes the feedback store's owner the account signed in now; the window's own draft once no
+ * account is signed in. While the account is still being read, the owner stays.
+ */
+function FeedbackOwner() {
+  const { owner } = useFeedbackDialog()
+  const account = useKitionAccount()
+  const session = account.state.session
+  const status = account.state.status
+  const accountOwner = session
+    ? feedbackDraftOwner(session.user_id)
+    : status === 'signed_out' || status === 'expired' ? 'anonymous' : owner
+  useLayoutEffect(() => {
+    setFeedbackOwner(accountOwner)
+  }, [accountOwner])
+  return null
+}
+
+/**
+ * The one feedback dialog of the window, shown while `openFeedbackDialog` asks for it. It follows
+ * the account while the dialog shows and while a send is on its way, also with the dialog closed,
+ * so that a send's outcome never reaches the next person. A person who signs out leaves no draft
+ * behind for the next one.
  */
 export function FeedbackDialogHost() {
-  const { open } = useFeedbackDialog()
+  const { open, sending } = useFeedbackDialog()
   useEffect(() => onKitionSignOut((userId) => {
     if (userId !== null) forgetFeedbackDraft(feedbackDraftOwner(userId))
   }), [])
-  return open ? <FeedbackDialog onClose={closeFeedbackDialog} /> : null
+  const following = open || Object.keys(sending).length > 0
+  return (
+    <>
+      {following ? <FeedbackOwner /> : null}
+      {open ? <FeedbackDialog onClose={closeFeedbackDialog} /> : null}
+    </>
+  )
 }

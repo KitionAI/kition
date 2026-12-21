@@ -17,6 +17,7 @@ import { getWorkspaceDisplayName } from '@/features/workspace/lib/workspacePersi
 import { isWebPreviewMode } from '@/lib/runtimeMode'
 import { handleDesktopChromeDoubleClick } from '@/lib/windowChrome'
 import { reloadWindow, toggleWindowFullscreen } from '@/lib/windowActions'
+import { mayLeaveDesktop } from '@/services/desktopLeave'
 import {
   getDesktopBackendStatus,
   getDesktopInfo,
@@ -242,6 +243,9 @@ export function AppShell() {
   }, [activeVaultPath, vaultsLoaded])
 
   const openWorkspaceInCurrentWindow = useCallback(async (path: string) => {
+    // Another workspace in this window closes the open tabs: their unsaved edits are asked about
+    // first, as a reload does (the launcher, the palette's New workspace and its shortcut lead here).
+    if (path !== activeVaultPath && !(await mayLeaveDesktop('reload'))) return
     setLauncherBusy(true)
     setWorkspaceOpenError('')
     try {
@@ -252,7 +256,7 @@ export function AppShell() {
     } finally {
       setLauncherBusy(false)
     }
-  }, [setActiveVault, notifyWorkspaceReload])
+  }, [activeVaultPath, setActiveVault, notifyWorkspaceReload])
 
   const requestWorkspaceOpen = useCallback(async (path: string) => {
     if (launcherVariant === 'dialog' && activeVaultPath && desktopPlatform) {

@@ -25,6 +25,8 @@ describe('feedback without the desktop shell', () => {
     await expect(submitFeedbackReport({ description: 'The export button does nothing.' })).rejects.toThrow('status 400: invalid JSON body')
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')))
     await expect(submitFeedbackReport({ description: 'The export button does nothing.' })).rejects.toThrow('network: Failed to fetch')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: {} }), { status: 200 })))
+    await expect(submitFeedbackReport({ description: 'The export button does nothing.' })).rejects.toThrow(/^invalid: /)
   })
 })
 

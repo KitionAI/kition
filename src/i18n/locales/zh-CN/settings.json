@@ -520,6 +520,7 @@
     "feedbackFailedOffline": "这台电脑没有联网。连上网络后再发送。草稿已保留。",
     "feedbackFailedTimeout": "反馈服务在 15 秒内没有响应。请稍后再发送。草稿已保留。",
     "feedbackFailedUnreachable": "Kition 无法连接反馈服务。检查网络连接或“设置 › 网络”中的代理，然后再发送。草稿已保留。",
+    "feedbackFailedInvalid": "反馈服务的回复中没有工单号，报告可能没有送达。稍后再发送。草稿已保留。",
     "feedbackFailedTooMany": "这台电脑发送的报告太多。等几分钟后再发送。草稿已保留。",
     "feedbackFailedServer": "反馈服务出现问题（HTTP {{status}}）。请稍后再发送。草稿已保留。",
     "feedbackFailedRefused": "反馈服务拒绝了这份报告（HTTP {{status}}：{{reason}}）。",

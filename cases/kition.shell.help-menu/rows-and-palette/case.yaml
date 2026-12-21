@@ -10,7 +10,9 @@ intent: >-
   The command palette offers every row of the menu (Windows and Linux have no menu bar), run as the
   menu runs it, then the Getting Started items still to do and New workspace, each with the
   shortcut the person has for it now. A row that shows a Settings page leaves the page open now as
-  Back does, asking first when a typed secret is not saved.
+  Back does, asking first when a typed secret is not saved. A Help row (not a community one) chosen
+  while no window is open opens the window, whose page then runs it once. A workspace opened in
+  this window from New workspace's launcher asks first when open editors hold unsaved edits.
 layer: gate
 source:
   kind: issue

@@ -520,6 +520,7 @@
     "feedbackFailedOffline": "Este computador está offline. Conecte-se à internet e envie de novo. Seu rascunho foi mantido.",
     "feedbackFailedTimeout": "O serviço de feedback não respondeu em 15 segundos. Envie de novo em instantes. Seu rascunho foi mantido.",
     "feedbackFailedUnreachable": "O Kition não conseguiu acessar o serviço de feedback. Verifique a conexão ou o proxy em Configurações › Rede e envie de novo. Seu rascunho foi mantido.",
+    "feedbackFailedInvalid": "O serviço de feedback respondeu sem um ticket, então o relatório pode não ter chegado. Envie de novo mais tarde. Seu rascunho foi mantido.",
     "feedbackFailedTooMany": "Foram enviados relatórios demais deste computador. Aguarde alguns minutos e envie de novo. Seu rascunho foi mantido.",
     "feedbackFailedServer": "O serviço de feedback está com um problema (HTTP {{status}}). Envie de novo mais tarde. Seu rascunho foi mantido.",
     "feedbackFailedRefused": "O serviço de feedback recusou o relatório (HTTP {{status}}: {{reason}}).",

@@ -60,6 +60,21 @@ describe('DocumentSchemaBanner', () => {
     expect(updates.installUpdate).toHaveBeenCalledTimes(1)
   })
 
+  it('installs the kept download again, without downloading, after the person stayed to keep their edits', async () => {
+    updates.checkForUpdates.mockResolvedValueOnce({ phase: 'available', version: '0.2.0' })
+    updates.downloadUpdate.mockClear()
+    updates.installUpdate.mockClear()
+    updates.installUpdate.mockResolvedValueOnce('stayed' as never)
+    await render()
+    await act(async () => setDocumentSchemaNotice('Slide.kslide', { kit: 'kit.slide', needs: 4, reads: 3 }))
+    await act(async () => container!.querySelector<HTMLButtonElement>('[data-testid="document-schema-check"]')!.click())
+    await act(async () => container!.querySelector<HTMLButtonElement>('[data-testid="document-schema-install"]')!.click())
+    expect(container!.querySelector('[data-testid="document-schema-update-outcome"]')?.textContent).toBe('Kition 0.2.0 is available.')
+    await act(async () => container!.querySelector<HTMLButtonElement>('[data-testid="document-schema-install"]')!.click())
+    expect(updates.downloadUpdate).toHaveBeenCalledTimes(1)
+    expect(updates.installUpdate).toHaveBeenCalledTimes(2)
+  })
+
   it('says to update Kition where it cannot update itself', async () => {
     updates.checkForUpdates.mockResolvedValueOnce({ phase: 'unsupported', reason: 'web preview' })
     await render()

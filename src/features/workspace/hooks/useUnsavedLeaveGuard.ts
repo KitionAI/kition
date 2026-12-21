@@ -1,15 +1,17 @@
 import { useEffect } from 'react'
 
 import { useTranslation } from 'react-i18next'
-import { openFilesWithUnsavedEdits, runAllBeforeClose, saveOpenEditor } from '@/features/kits/public'
+import { openFilesWithUnsavedEdits, runAllBeforeClose, saveOpenEditor, saveUntitledDocument, untitledDocumentsWithEdits } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import type { UnsavedCloseChoice, UnsavedCloseScope } from '@/features/workspace/components/UnsavedCloseDialog'
 import { getWorkspaceItemTitle } from '@/features/workspace/lib/workspace'
 import { setDesktopLeaveGuard } from '@/services/desktopLeave'
 
 /**
- * Asks before the desktop window closes, quits, or reloads while kit documents have unsaved edits:
- * Save saves every one and leaves only when all saved, Don't save leaves, Cancel stays. Unless the
+ * Asks before the desktop window closes, quits, or reloads while kit documents have unsaved edits
+ * (workspace files, and documents in a tab of their own: one a kit made, never saved, or a file
+ * from outside the workspace with edits): Save saves every one (the first save of a kit-made one
+ * asks where) and leaves only when all saved, Don't save leaves, Cancel stays. Unless the
  * person dropped the edits, the commands kits asked to run before their documents close run first
  * (host action `document.beforeClose`); a failure keeps the window once and says why.
  */
@@ -20,11 +22,15 @@ export function useUnsavedLeaveGuard(askUnsavedClose: (scope: UnsavedCloseScope)
       setDesktopLeaveGuard(async () => {
         const failed = (message: string) => notify.error(t('kitEditor.beforeCloseFailed'), { description: message })
         const paths = openFilesWithUnsavedEdits()
-        if (!paths.length) return runAllBeforeClose(failed)
-        const choice = await askUnsavedClose({ kind: 'window', names: paths.map((path) => getWorkspaceItemTitle(path.split('/').pop() ?? path)) })
+        const untitled = untitledDocumentsWithEdits()
+        if (!paths.length && !untitled.length) return runAllBeforeClose(failed)
+        const names = [...paths.map((path) => path.split('/').pop() ?? path), ...untitled.map((document) => document.name)]
+        const choice = await askUnsavedClose({ kind: 'window', names: names.map((name) => getWorkspaceItemTitle(name)) })
         if (choice === 'cancel') return false
         if (choice === 'discard') return true
         const saved = await Promise.all(paths.map((path) => saveOpenEditor(path).catch(() => false)))
+        // One at a time: the first save of each kit-made document asks where.
+        for (const document of untitled) saved.push(await saveUntitledDocument(document.id))
         return saved.every((done) => done === true) && (await runAllBeforeClose(failed))
       }),
     [askUnsavedClose, t],

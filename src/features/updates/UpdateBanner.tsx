@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@kition/tessera/ui'
 import { DownloadIcon as Download, FileTextIcon as FileText, RotateCwIcon as RotateCw, XIcon as X } from '@kition/tessera/icons/react'
@@ -32,16 +32,31 @@ export function UpdateBanner() {
   const [dismissed, setDismissed] = useState<string | null>(null)
   // An install that failed here or in Settings › Updates.
   const installFailed = useUpdateInstallFailed()
-  /** A download retry the person started: running, or failed before it could download again. */
-  const [retry, setRetry] = useState<'none' | 'running' | 'failed'>('none')
+  /**
+   * A download retry the person started: running, waiting for a check that was already running
+   * (its end comes as the updater's next state), or failed before it could download again.
+   */
+  const [retry, setRetry] = useState<'none' | 'running' | 'waiting' | 'failed'>('none')
   const [busy, setBusy] = useState(false)
+  // The check a retry waited for found the update: the retry goes on and downloads it.
+  const resumeDownload = retry === 'waiting' && state.phase === 'available'
 
-  // The retry is over once the updater moves on (an update to download, a download, up to date),
-  // or failed when the check it waits for (its own, or one that was already running) ends in an error.
-  if (retry !== 'none' && state.phase !== 'checking' && state.phase !== 'error') setRetry('none')
-  else if (retry === 'running' && !busy && state.phase === 'error') setRetry('failed')
+  // The retry is over once the updater moves on (a download, up to date, an update a retry that
+  // did not wait for a check leaves to the person), or failed when the check it waits for (its own,
+  // or one that was already running) ends in an error.
+  if ((retry === 'waiting' || (retry === 'running' && !busy)) && state.phase === 'error') setRetry('failed')
+  else if (retry !== 'none' && !resumeDownload && state.phase !== 'checking' && state.phase !== 'error') setRetry('none')
 
-  async function run(action: () => Promise<void>, onFail?: () => void) {
+  useEffect(() => {
+    if (!resumeDownload) return
+    setRetry('running')
+    setBusy(true)
+    downloadUpdate()
+      .catch(() => setRetry('failed'))
+      .finally(() => setBusy(false))
+  }, [resumeDownload])
+
+  async function run(action: () => Promise<unknown>, onFail?: () => void) {
     setBusy(true)
     try {
       await action()
@@ -61,8 +76,8 @@ export function UpdateBanner() {
       return
     }
     // `checking`: a check was already running; its end comes as the updater's next state.
-    if (next.phase === 'error') setRetry('failed')
-    else if (next.phase !== 'checking') setRetry('none')
+    if (next.phase === 'checking') setRetry('waiting')
+    else setRetry(next.phase === 'error' ? 'failed' : 'none')
   }
 
   if (state.phase === 'available') {
@@ -161,7 +176,7 @@ export function UpdateBanner() {
         <Button
           variant="link"
           size="2xs"
-          disabled={busy || retry === 'running'}
+          disabled={busy || retry === 'running' || retry === 'waiting'}
           onClick={() => {
             if (state.phase !== 'downloaded') {
               void run(retryDownload, () => setRetry('failed'))

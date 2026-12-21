@@ -520,6 +520,7 @@
     "feedbackFailedOffline": "This computer is offline. Connect to the internet, then send again. Your draft is kept.",
     "feedbackFailedTimeout": "The feedback service did not answer within 15 seconds. Send again in a moment. Your draft is kept.",
     "feedbackFailedUnreachable": "Kition could not reach the feedback service. Check the connection or the proxy in Settings › Network, then send again. Your draft is kept.",
+    "feedbackFailedInvalid": "The feedback service answered without a ticket, so the report may not have arrived. Send again later. Your draft is kept.",
     "feedbackFailedTooMany": "Too many reports were sent from this computer. Wait a few minutes, then send again. Your draft is kept.",
     "feedbackFailedServer": "The feedback service has a problem (HTTP {{status}}). Send again later. Your draft is kept.",
     "feedbackFailedRefused": "The feedback service refused the report (HTTP {{status}}: {{reason}}).",

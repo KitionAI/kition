@@ -7,6 +7,8 @@ const updates = vi.hoisted(() => ({
   checkForUpdates: vi.fn(),
   downloadUpdate: vi.fn(),
   installUpdate: vi.fn(),
+  setAutoCheckUpdates: vi.fn(),
+  setBetaChannel: vi.fn(),
 }))
 
 vi.mock('./useUpdateState', () => ({ useUpdateState }))
@@ -15,8 +17,10 @@ vi.mock('@/services/desktop', () => ({ openExternalURL: vi.fn() }))
 
 import { UpdateBanner } from './UpdateBanner'
 import { installDownloadedUpdate } from './installFailure'
+import { UpdatesSettings } from '@/features/settings/sections/UpdatesSettings'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+Object.assign(globalThis, { __APP_VERSION__: 'test' })
 
 let container: HTMLDivElement
 let root: Root | null = null
@@ -24,12 +28,12 @@ let root: Root | null = null
 const pill = () => container.querySelector<HTMLElement>('[data-testid="update-pill"]')
 const button = (label: RegExp) => Array.from(container.querySelectorAll('button')).find((each) => label.test(each.textContent ?? ''))
 
-async function mount() {
+async function mount(view: () => ReturnType<typeof createElement> = () => createElement(UpdateBanner)) {
   container = document.createElement('div')
   document.body.appendChild(container)
   await act(async () => {
     root = createRoot(container)
-    root.render(createElement(UpdateBanner))
+    root.render(view())
   })
 }
 
@@ -158,14 +162,27 @@ describe('the update pill above the sidebar footer', () => {
     expect(updates.downloadUpdate).not.toHaveBeenCalled()
   })
 
+  it('goes on with a Retry that met a check already running when that check finds the update', async () => {
+    useUpdateState.mockReturnValue({ phase: 'error', message: 'reset', errorKind: 'network', phaseAtError: 'downloading' })
+    updates.checkForUpdates.mockImplementation(async () => {
+      useUpdateState.mockReturnValue({ phase: 'checking' })
+      return { phase: 'checking' }
+    })
+    await mount()
+    await click(/Retry/)
+    expect(updates.downloadUpdate).not.toHaveBeenCalled()
+    useUpdateState.mockReturnValue({ phase: 'available', version: '1.0.1' })
+    await act(async () => root?.render(createElement(UpdateBanner)))
+    expect(updates.downloadUpdate).toHaveBeenCalledOnce()
+  })
+
   it('shows an install that failed in Settings › Updates, and Retry installs again', async () => {
     useUpdateState.mockReturnValue({ phase: 'downloaded', version: '1.0.1' })
-    await mount()
+    await mount(() => createElement('div', null, createElement(UpdateBanner), createElement(UpdatesSettings)))
     expect(pill()?.dataset.phase).toBe('downloaded')
     updates.installUpdate.mockRejectedValueOnce(new Error('denied'))
-    await act(async () => {
-      await installDownloadedUpdate().catch(() => undefined)
-    })
+    await click(/Restart and install/)
+    expect(updates.installUpdate).toHaveBeenCalledOnce()
     expect(pill()?.dataset.phase).toBe('failed')
     await click(/Retry/)
     expect(updates.installUpdate).toHaveBeenCalledTimes(2)
