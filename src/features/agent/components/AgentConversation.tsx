@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { getCurrentLocale } from '@/i18n'
 import { ChevronRightIcon as ChevronRight, FileTextIcon as FileText } from '@kition/tessera/icons/react'
 import { Fragment, useState, type ReactNode } from 'react'
 import type { AgentShellApprovalDecision, AgentShellApprovalRequest } from '@/api/agent'
@@ -145,8 +146,10 @@ export function AgentConversation({
     decision: AgentShellApprovalDecision,
   ) => void
 }) {
-  const { i18n } = useTranslation('agent')
-  const locale = resolveAgentTimelineLocale(i18n.resolvedLanguage)
+  // Renders again on a change of language. The language is the one the window shows: i18next's
+  // resolvedLanguage stays en-US for a session that started in another language.
+  useTranslation('agent')
+  const locale = resolveAgentTimelineLocale(getCurrentLocale())
   const shellApprovalRequest = approvalRequestOf(view)
   const agentQuestion = pendingAgentQuestionOf(view)
   const lastTurn = view.turns.at(-1)
@@ -318,8 +321,8 @@ function AgentInlineActivity({
   ) => void
 }) {
   const { settings } = useDesktopSettings()
-  const { t, i18n } = useTranslation('agent')
-  const locale = resolveAgentTimelineLocale(i18n.resolvedLanguage || settings.general.language)
+  const { t } = useTranslation('agent')
+  const locale = resolveAgentTimelineLocale(getCurrentLocale())
   const runLogItems = buildAgentRunLogItems({
     turn,
     live,

@@ -174,7 +174,8 @@
       "restoreFailed": "Não foi possível restaurar a Conta Kition. Tente novamente.",
       "signInFailed": "Falha ao entrar na Conta Kition. Tente novamente.",
       "signInExpired": "O login na Conta Kition expirou antes de terminar. Comece de novo.",
-      "expired": "Sua sessão do Kition expirou. Entre novamente para continuar."
+      "expired": "Sua sessão do Kition expirou. Entre novamente para continuar.",
+      "notReady": "O Kition ainda está iniciando. Tente novamente em instantes."
     }
   },
   "models": {

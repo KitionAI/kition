@@ -96,6 +96,25 @@ describe('useKitionAccount failures', () => {
     }
   })
 
+  it('names a failure again in the language the person switches to', async () => {
+    mocks.restorePortalAccountSession.mockRejectedValue(failure('expired', 'Your Kition sign-in has expired. Sign in again to continue.'))
+    const ref = await renderAccountHook()
+    expect(ref.current?.state.errorMessage).toBe('Votre connexion à Kition a expiré. Reconnectez-vous pour continuer.')
+    await act(async () => {
+      await setCurrentLocale('en-US')
+    })
+    expect(ref.current?.state.errorMessage).toBe('Your Kition sign-in has expired. Sign in again to continue.')
+  })
+
+  it('says that Kition is still starting when the runtime is not ready, not the runtime client\'s English', async () => {
+    mocks.connectPortalAccount.mockRejectedValue(failure('backend_not_ready', 'Desktop backend is not ready yet, please retry shortly'))
+    const ref = await renderAccountHook()
+    await act(async () => {
+      await ref.current?.connect()
+    })
+    expect(ref.current?.state.errorMessage).toBe('Kition est encore en train de démarrer. Réessayez dans un instant.')
+  })
+
   it('keeps the message of an error the account service did not name', async () => {
     mocks.restorePortalAccountSession.mockRejectedValue(new Error('Service unavailable'))
     const ref = await renderAccountHook()

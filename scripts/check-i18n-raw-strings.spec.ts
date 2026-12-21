@@ -51,6 +51,17 @@ describe('check-i18n-raw-strings', () => {
     ].join('\n'))).toEqual(['1:Failed.', '2:Copied', '3:failed', '4:Delete this file?', '5:Discard changes?', '6:Move it to the Trash?', '6:Move', '7:Save As'])
   })
 
+  it('finds the options of a confirmation or a toast even when they look like a key, and the errors any error setter shows', () => {
+    expect(found('src/features/a/h.ts', [
+      "await confirm({ message: 'delete', confirmLabel: 'cancel', variant: 'danger' })",
+      "notify.error(error, { description: 'retry', id: 'save-error' })",
+      "setAgentError('Failed to connect')",
+      "props.onSaveError(saving ? 'busy' : 'Could not save')",
+      "setError(t('errors.failed'))",
+      "setAgentError(null)",
+    ].join('\n'))).toEqual(['1:delete', '1:cancel', '2:retry', '3:Failed to connect', '4:busy', '4:Could not save'])
+  })
+
   it('finds one word a component passes on as text, and amounts with a unit', () => {
     expect(found('src/features/a/E.tsx', [
       "const label = busy ? 'Stop' : 'Send'",

@@ -206,7 +206,8 @@ export function WorkspaceTabStrip({
       {
         key: 'close',
         label: t('tabs.close'),
-        shortcut: shortcutLabel(shortcuts.closeTab),
+        // The shortcut closes the tab in front, so only that tab's menu shows it.
+        shortcut: tabId === activeTabId ? shortcutLabel(shortcuts.closeTab) : undefined,
         onSelect: () => onClose(tabId),
       },
       {

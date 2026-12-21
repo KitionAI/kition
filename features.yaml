@@ -376,7 +376,7 @@ features:
       - src/services/desktopClient/nativeMenu.ts
       - src/services/desktopClient/tauriBridge.ts
       - src/features/checklist/useChecklistHelpMenu.ts
-    gap: "The welcome document (public/onboarding/welcome.md) is English only. The rows macOS adds to the menu bar by itself (Start Dictation, Emoji & Symbols, Enter Full Screen) follow the system's language, not Kition's. The check reads src/app and src/features only, and finds text where a person reads it (between tags, visible attributes and members, toasts, words a component returns), not every string a module hands on."
+    gap: "The welcome document (public/onboarding/welcome.md) is English only. The rows macOS adds to the menu bar by itself (Start Dictation, Emoji & Symbols, Enter Full Screen) follow the system's language, not Kition's. The check reads src/app and src/features only, and finds text where a person reads it (between tags, visible attributes and members, toasts, words a component returns), not every string a module hands on. No test reads the labels back from the native macOS menu (it needs a running app); the Rust tests name a stand-in menu with the ids the real one has."
     cases:
       - kition.shell.localization/no-hardcoded-text
       - kition.shell.localization/native-menu

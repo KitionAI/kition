@@ -141,12 +141,31 @@ impl AboutRow {
 }
 
 impl MenuRows {
+    /// The id of the live row `row`: the one macOS gave a row it makes, else the row id.
     fn menu_id(&self, row: &str) -> MenuId {
         self.ids
             .lock()
             .ok()
             .and_then(|ids| ids.get(row).cloned())
             .unwrap_or_else(|| MenuId::new(row))
+    }
+
+    /// What the About row shows now.
+    fn about(&self) -> AboutRow {
+        self.about
+            .lock()
+            .map(|about| about.clone())
+            .unwrap_or_default()
+    }
+
+    /// The About row `id` that now shows `about`, in place of the old one.
+    fn record_about(&self, id: MenuId, about: AboutRow) {
+        if let Ok(mut ids) = self.ids.lock() {
+            ids.insert(ABOUT, id);
+        }
+        if let Ok(mut shown) = self.about.lock() {
+            *shown = about;
+        }
     }
 }
 
@@ -400,22 +419,29 @@ fn known_labels(labels: &HashMap<String, String>) -> Vec<(&'static str, &str)> {
     known
 }
 
-/// What naming the menu changes: a row's text, and the About row, which is made again.
+/// The live rows of a menu, by the id each has in it.
 trait MenuText {
-    fn set_text(&mut self, row: &'static str, label: &str) -> Result<(), String>;
-    fn about(&self) -> AboutRow;
-    fn replace_about(&mut self, about: AboutRow) -> Result<(), String>;
+    /// Sets the text of the row `id`.
+    fn set_text(&mut self, id: &MenuId, label: &str) -> Result<(), String>;
+    /// Puts a new About row showing `about` in place of the row `old`, and gives its id (`None`
+    /// when the menu has no app menu).
+    fn replace_about(&mut self, old: &MenuId, about: &AboutRow) -> Result<Option<MenuId>, String>;
 }
 
 /// Names the rows of `menu` after `labels` (a row id to its label; rows it leaves out keep
-/// theirs), the About row and its panel's lines included.
-fn apply_labels(menu: &mut impl MenuText, labels: &HashMap<String, String>) -> Result<(), String> {
+/// theirs), each row by the id it has in the menu (`rows`), the About row and its panel's lines
+/// included.
+fn apply_labels(
+    menu: &mut impl MenuText,
+    rows: &MenuRows,
+    labels: &HashMap<String, String>,
+) -> Result<(), String> {
     let known = known_labels(labels);
     for (row, text) in &known {
         if [ABOUT, ABOUT_CREDITS, ABOUT_COPYRIGHT].contains(row) {
             continue;
         }
-        menu.set_text(row, text)?;
+        menu.set_text(&rows.menu_id(row), text)?;
     }
     let label = |row: &str| {
         known
@@ -423,37 +449,30 @@ fn apply_labels(menu: &mut impl MenuText, labels: &HashMap<String, String>) -> R
             .find(|(id, _)| *id == row)
             .map(|(_, label)| *label)
     };
-    if let Some(about) = menu.about().after(label) {
-        menu.replace_about(about)?;
+    if let Some(about) = rows.about().after(label)
+        && let Some(id) = menu.replace_about(&rows.menu_id(ABOUT), &about)?
+    {
+        rows.record_about(id, about);
     }
     Ok(())
 }
 
-/// The menu bar of the app, with the ids macOS gave its rows.
+/// The menu bar of the app.
 struct AppMenu<'a, R: Runtime> {
     app: &'a AppHandle<R>,
     menu: Menu<R>,
-    rows: &'a MenuRows,
 }
 
 impl<R: Runtime> MenuText for AppMenu<'_, R> {
-    fn set_text(&mut self, row: &'static str, label: &str) -> Result<(), String> {
-        match find_row(&self.menu, &self.rows.menu_id(row)) {
+    fn set_text(&mut self, id: &MenuId, label: &str) -> Result<(), String> {
+        match find_row(&self.menu, id) {
             Some(item) => set_row_text(&item, label).map_err(|error| error.to_string()),
             None => Ok(()),
         }
     }
 
-    fn about(&self) -> AboutRow {
-        self.rows
-            .about
-            .lock()
-            .map(|about| about.clone())
-            .unwrap_or_default()
-    }
-
-    fn replace_about(&mut self, about: AboutRow) -> Result<(), String> {
-        replace_about(self.app, &self.menu, self.rows, about).map_err(|error| error.to_string())
+    fn replace_about(&mut self, old: &MenuId, about: &AboutRow) -> Result<Option<MenuId>, String> {
+        replace_about(self.app, &self.menu, old, about).map_err(|error| error.to_string())
     }
 }
 
@@ -468,14 +487,7 @@ pub fn set_menu_labels(app: AppHandle, labels: HashMap<String, String>) -> Resul
     let Some(rows) = app.try_state::<MenuRows>() else {
         return Ok(());
     };
-    apply_labels(
-        &mut AppMenu {
-            app: &app,
-            menu,
-            rows: rows.inner(),
-        },
-        &labels,
-    )
+    apply_labels(&mut AppMenu { app: &app, menu }, rows.inner(), &labels)
 }
 
 /// The row `id` of `menu`: a submenu of the bar, or a row of one.
@@ -500,82 +512,120 @@ fn set_row_text<R: Runtime>(item: &MenuItemKind<R>, label: &str) -> tauri::Resul
     }
 }
 
-/// A new About row in place of the old one: the About panel takes its line from the row.
+/// A new About row in place of the row `old`: the About panel takes its line from the row.
 fn replace_about<R: Runtime>(
     app: &AppHandle<R>,
     menu: &Menu<R>,
-    rows: &MenuRows,
-    about: AboutRow,
-) -> tauri::Result<()> {
+    old: &MenuId,
+    about: &AboutRow,
+) -> tauri::Result<Option<MenuId>> {
     let Some(app_menu) = menu.get(APP_MENU) else {
-        return Ok(());
+        return Ok(None);
     };
     let Some(app_menu) = app_menu.as_submenu() else {
-        return Ok(());
+        return Ok(None);
     };
-    let row =
-        PredefinedMenuItem::about(app, Some(&about.label), Some(about_metadata(app, &about)))?;
-    if let Some(MenuItemKind::Predefined(old)) = app_menu.get(&rows.menu_id(ABOUT)) {
+    let row = PredefinedMenuItem::about(app, Some(&about.label), Some(about_metadata(app, about)))?;
+    if let Some(MenuItemKind::Predefined(old)) = app_menu.get(old) {
         app_menu.remove(&old)?;
     }
     app_menu.insert(&row, 0)?;
-    if let Ok(mut ids) = rows.ids.lock() {
-        ids.insert(ABOUT, row.id().clone());
-    }
-    if let Ok(mut shown) = rows.about.lock() {
-        *shown = about;
-    }
-    Ok(())
+    Ok(Some(row.id().clone()))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The menu as `build` makes it, each row's text readable: what `apply_labels` names.
+    /// The rows `build` gets from macOS (`system_row`): each has an id macOS gave it, not its row id.
+    const SYSTEM_ROWS: [&str; 11] = [
+        ABOUT,
+        "app.services",
+        "app.hide",
+        "app.hideOthers",
+        "app.showAll",
+        "edit.undo",
+        "edit.redo",
+        "edit.cut",
+        "edit.copy",
+        "edit.paste",
+        "edit.selectAll",
+    ];
+
+    /// The menu as `build` makes it: its live rows by the id each has in the menu, each row's
+    /// text readable. What `apply_labels` names.
     struct BuiltMenu {
-        text: HashMap<&'static str, String>,
+        text: HashMap<MenuId, String>,
+        /// The id macOS gave each row it makes, as this menu knows it.
+        native: HashMap<&'static str, MenuId>,
+        about_id: MenuId,
         about: AboutRow,
         about_made: usize,
     }
 
     impl BuiltMenu {
-        fn new() -> BuiltMenu {
-            BuiltMenu {
+        /// The menu, and the `MenuRows` `build` keeps for it.
+        fn new() -> (BuiltMenu, MenuRows) {
+            let native: HashMap<_, _> = SYSTEM_ROWS
+                .iter()
+                .enumerate()
+                .map(|(n, row)| (*row, MenuId::new(format!("macos-{n}"))))
+                .collect();
+            let id = |row: &str| native.get(row).cloned().unwrap_or_else(|| MenuId::new(row));
+            let menu = BuiltMenu {
                 text: menu_rows()
                     .filter(|(row, _)| ![ABOUT, ABOUT_CREDITS, ABOUT_COPYRIGHT].contains(row))
-                    .map(|(row, label)| (row, label.to_owned()))
+                    .map(|(row, label)| (id(row), label.to_owned()))
                     .collect(),
+                about_id: id(ABOUT),
                 about: AboutRow::english(),
                 about_made: 0,
-            }
+                native: native.clone(),
+            };
+            let rows = MenuRows {
+                ids: Mutex::new(native),
+                about: Mutex::new(AboutRow::english()),
+            };
+            (menu, rows)
         }
 
+        /// The text of row `row`, read from the live row by the id this menu gave it.
         fn read(&self, row: &str) -> &str {
             match row {
                 ABOUT => &self.about.label,
                 ABOUT_CREDITS => &self.about.credits,
                 ABOUT_COPYRIGHT => &self.about.copyright,
-                _ => self.text.get(row).map_or("", String::as_str),
+                _ => {
+                    let id = self
+                        .native
+                        .get(row)
+                        .cloned()
+                        .unwrap_or_else(|| MenuId::new(row));
+                    self.text.get(&id).map_or("", String::as_str)
+                }
             }
         }
     }
 
     impl MenuText for BuiltMenu {
-        fn set_text(&mut self, row: &'static str, label: &str) -> Result<(), String> {
-            let text = self.text.get_mut(row).ok_or(format!("no row {row}"))?;
+        fn set_text(&mut self, id: &MenuId, label: &str) -> Result<(), String> {
+            let text = self.text.get_mut(id).ok_or(format!("no row {id:?}"))?;
             *text = label.to_owned();
             Ok(())
         }
 
-        fn about(&self) -> AboutRow {
-            self.about.clone()
-        }
-
-        fn replace_about(&mut self, about: AboutRow) -> Result<(), String> {
-            self.about = about;
+        fn replace_about(
+            &mut self,
+            old: &MenuId,
+            about: &AboutRow,
+        ) -> Result<Option<MenuId>, String> {
+            if *old != self.about_id {
+                return Err(format!("no About row {old:?}"));
+            }
             self.about_made += 1;
-            Ok(())
+            self.about_id = MenuId::new(format!("about-{}", self.about_made));
+            self.about = about.clone();
+            Ok(Some(self.about_id.clone()))
         }
     }
 
@@ -587,17 +637,23 @@ mod tests {
 
     #[test]
     fn naming_the_menu_gives_each_row_its_own_label() -> Result<(), String> {
-        let mut menu = BuiltMenu::new();
+        let (mut menu, rows) = BuiltMenu::new();
         let named: Vec<_> = menu_rows()
             .map(|(row, _)| (row, format!("{row} in another language")))
             .collect();
-        apply_labels(&mut menu, &labels(&named))?;
+        // The rows macOS makes are found by the ids it gave them (`edit.cut` is `macos-7`).
+        apply_labels(&mut menu, &rows, &labels(&named))?;
         for (row, label) in &named {
             assert_eq!(menu.read(row), label, "row {row}");
         }
         assert_eq!(menu.about_made, 1);
+        assert_eq!(
+            rows.menu_id(ABOUT),
+            menu.about_id,
+            "the new About row's id is kept"
+        );
 
-        apply_labels(&mut menu, &labels(&named))?;
+        apply_labels(&mut menu, &rows, &labels(&named))?;
         assert_eq!(
             menu.about_made, 1,
             "the About row is made again only on a change"
@@ -605,6 +661,7 @@ mod tests {
 
         apply_labels(
             &mut menu,
+            &rows,
             &labels(&[
                 ("edit", "编辑".to_owned()),
                 (ABOUT_COPYRIGHT, "版权所有".to_owned()),
@@ -625,8 +682,8 @@ mod tests {
 
     #[test]
     fn rows_left_out_keep_their_english_label() -> Result<(), String> {
-        let mut menu = BuiltMenu::new();
-        apply_labels(&mut menu, &labels(&[("file", "Fichier".to_owned())]))?;
+        let (mut menu, rows) = BuiltMenu::new();
+        apply_labels(&mut menu, &rows, &labels(&[("file", "Fichier".to_owned())]))?;
         assert_eq!(menu.read("file"), "Fichier");
         assert_eq!(menu.read("file.saveAs"), "Save As…");
         assert_eq!(menu.read(ABOUT_CREDITS), row_label(ABOUT_CREDITS));

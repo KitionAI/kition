@@ -174,7 +174,8 @@
       "restoreFailed": "No se pudo restaurar la Cuenta de Kition. Inténtalo de nuevo.",
       "signInFailed": "No se pudo iniciar sesión en la Cuenta de Kition. Inténtalo de nuevo.",
       "signInExpired": "El inicio de sesión en la Cuenta de Kition caducó antes de terminar. Empieza de nuevo.",
-      "expired": "Tu sesión de Kition ha caducado. Vuelve a iniciar sesión para continuar."
+      "expired": "Tu sesión de Kition ha caducado. Vuelve a iniciar sesión para continuar.",
+      "notReady": "Kition todavía se está iniciando. Vuelve a intentarlo en un momento."
     }
   },
   "models": {

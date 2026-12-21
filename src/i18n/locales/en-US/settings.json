@@ -174,7 +174,8 @@
       "restoreFailed": "Kition Account could not be restored. Try again.",
       "signInFailed": "Kition Account sign-in failed. Try again.",
       "signInExpired": "Kition Account sign-in expired before it finished. Start again.",
-      "expired": "Your Kition sign-in has expired. Sign in again to continue."
+      "expired": "Your Kition sign-in has expired. Sign in again to continue.",
+      "notReady": "Kition is still starting. Try again in a moment."
     }
   },
   "models": {

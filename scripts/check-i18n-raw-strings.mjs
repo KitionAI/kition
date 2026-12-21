@@ -10,8 +10,10 @@
  *   (`aria-label={open ? 'Close' : 'Open'}`);
  * - a string in a visible object member (`label: 'Close'`, `shortcut: '⌘W'`, `purpose: 'Save As'`);
  * - a string passed to `notify` / `notify.*` / `toast*` (the toasts), `confirm` / `alert`
- *   (`window.confirm` too), or an error setter the workspace shows as a toast, and the states of
- *   a toast's options (`notify.promise(p, { loading: 'Loading...', success: 'Saved.' })`);
+ *   (`window.confirm` too), or an error's setter or handler (`setError`, `setAgentError`,
+ *   `onError`), and the visible members and states of their options
+ *   (`confirm({ message: 'delete', confirmLabel: 'cancel' })`,
+ *   `notify.promise(p, { loading: 'Loading...', success: 'Saved.' })`);
  * - an amount with a unit (`'0 KB'`, `` `${size} MB` ``) outside calls and comparisons;
  * - in a component file (`.tsx`), any other string that reads as words, one capitalized word too
  *   (`return 'Not synced yet'`, `busy ? 'Stop' : 'Send'`), also a template with values
@@ -217,18 +219,21 @@ function stateStrings(node, out) {
   return visibleStrings(node, out)
 }
 
-/** Calls whose first argument a person reads: a toast, a confirmation, or an error the workspace shows as one. */
-const SHOWN_BY = new Set(['notify', 'alert', 'confirm', 'setError', 'onError', 'setActionError'])
+/** Calls whose first argument a person reads: a toast, a confirmation, or an error the window shows. */
+const SHOWN_BY = new Set(['notify', 'alert', 'confirm'])
 const isToast = (name) => /^toast($|[A-Z])/.test(name)
+/** An error's setter or handler, whose error is shown: `setError`, `setAgentError`, `onError`, `onSaveError`. */
+const isErrorSetter = (name) => /^(set|on)([A-Z]\w*)?Error$/.test(name)
+const showsArgument = (name) => SHOWN_BY.has(name) || isToast(name) || isErrorSetter(name)
 
 function showsItsArgument(node) {
   const callee = node.expression
-  if (ts.isIdentifier(callee)) return SHOWN_BY.has(callee.text) || isToast(callee.text)
+  if (ts.isIdentifier(callee)) return showsArgument(callee.text)
   if (!ts.isPropertyAccessExpression(callee)) return false
   // `notify.error(...)`, `toast.success(...)`
   if (ts.isIdentifier(callee.expression) && (callee.expression.text === 'notify' || isToast(callee.expression.text))) return true
   // `window.confirm(...)`, `props.setError(...)`
-  return SHOWN_BY.has(callee.name.text) && callee.name.text !== 'notify'
+  return showsArgument(callee.name.text) && callee.name.text !== 'notify'
 }
 
 /** Every hardcoded visible string of one source file, as `{ line, text }`. */
@@ -260,14 +265,20 @@ export function findRawStrings(file, source) {
     } else if (ts.isCallExpression(node) && showsItsArgument(node)) {
       for (const argument of node.arguments.slice(0, 1)) {
         for (const { node: at, text } of visibleStrings(argument, [])) add(at, text, true)
-        // `confirm({ message: 'Delete?' })`: its members are found by the member rule.
       }
-      // `notify.promise(p, { loading: 'Loading...', success: 'Saved.', error: 'Failed.' })`.
+      // The options a person reads, shown as they are, also a word that looks like a key:
+      // `confirm({ message: 'delete', confirmLabel: 'cancel' })`, `notify.error(e, { description: 'retry' })`,
+      // and a toast promise's states (`notify.promise(p, { loading: 'Loading...', success: 'Saved.' })`).
       for (const argument of node.arguments) {
         if (!ts.isObjectLiteralExpression(argument)) continue
         for (const member of argument.properties) {
-          if (!ts.isPropertyAssignment(member) || !TOAST_STATES.has(memberName(member.name))) continue
-          for (const { node: at, text } of stateStrings(member.initializer, [])) add(at, text, true)
+          if (!ts.isPropertyAssignment(member)) continue
+          const name = memberName(member.name)
+          if (isVisibleMember(name)) {
+            for (const { node: at, text } of visibleStrings(member.initializer, [])) add(at, text, true)
+          } else if (TOAST_STATES.has(name)) {
+            for (const { node: at, text } of stateStrings(member.initializer, [])) add(at, text, true)
+          }
         }
       }
     } else if (ts.isJsxExpression(node) && node.parent && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
