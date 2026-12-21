@@ -777,5 +777,12 @@
   "markdown": {
     "code": "Código",
     "copyCode": "Copiar código"
+  },
+  "chatHistory": {
+    "untitled": "Novo chat",
+    "deleted": "“{{title}}” excluído",
+    "undo": "Desfazer",
+    "newMessages": "Novas mensagens",
+    "jumpToLatest": "Ir para o mais recente"
   }
 }

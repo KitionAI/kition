@@ -2256,6 +2256,31 @@
     @apply flex flex-col;
   }
 
+  /* Scrolled up while content comes in: Tessera's divider before the first content not seen (a turn, or the next
+     paragraph of a reply), and Jump to latest held at the bottom of the transcript. */
+  .agent-chat-new-divider {
+    @apply mx-auto w-full;
+    max-width: var(--agent-reading-width, 48rem);
+  }
+
+  .agent-chat-new-divider > .kui-divider {
+    @apply my-0 text-xs font-medium text-accent-foreground;
+  }
+
+  .agent-message .agent-chat-new-divider {
+    @apply my-2;
+  }
+
+  .agent-chat-messages > .agent-chat-jump:not([hidden]) {
+    @apply pointer-events-none sticky z-10 flex h-0 justify-center;
+    bottom: 0.5rem;
+    margin-top: 0;
+  }
+
+  .agent-chat-jump > * {
+    @apply pointer-events-auto -translate-y-full shadow-[var(--shadow-soft)];
+  }
+
   .agent-chat-empty {
     @apply mx-auto flex w-full flex-col gap-3 pt-6 text-sm;
     margin-top: auto;
@@ -3696,50 +3721,76 @@
     @apply bg-muted text-foreground;
   }
 
-  .workspace-agent-sidebar-history-popover {
-    @apply absolute right-12 top-[calc(100%+0.4rem)] z-50 flex w-[320px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-floating;
-    border-color: var(--document-border, hsl(var(--border)));
+  /* AI Chat's history: Tessera's popover and command list, rows with the agent, title, document and time. */
+  .workspace-agent-history-popover {
+    @apply p-0;
+    width: 360px;
   }
 
-  .workspace-agent-sidebar-history-search {
-    @apply flex items-center gap-2 border-b px-3 py-2.5 text-muted-foreground;
-    border-bottom-color: var(--document-border, hsl(var(--border)));
-  }
-
-  .workspace-agent-sidebar-history-search input {
-    @apply h-8 min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground/70;
-  }
-
-  .workspace-agent-sidebar-history-list {
-    @apply grid max-h-80 gap-2 overflow-auto px-1.5 py-1.5;
-  }
-
-  .workspace-agent-sidebar-history-group {
-    @apply grid gap-0.5;
-  }
-
-  .workspace-agent-sidebar-history-label {
-    @apply px-2 pb-0.5 pt-1 text-xs font-medium text-muted-foreground;
-  }
-
-  .workspace-agent-sidebar-history-group-items {
-    @apply grid gap-px;
+  .workspace-agent-history-list {
+    @apply max-h-96;
   }
 
   .workspace-agent-sidebar-history-item {
-    @apply flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted;
+    @apply h-auto items-start gap-2 py-1.5 text-left;
   }
 
   .workspace-agent-sidebar-history-item.is-active {
     @apply bg-muted;
   }
 
-  .workspace-agent-sidebar-history-item strong {
+  .workspace-agent-sidebar-history-item .agent-monogram {
+    @apply mt-0.5 shrink-0;
+  }
+
+  .workspace-agent-history-text {
+    @apply grid min-w-0 flex-1 gap-0.5;
+  }
+
+  .workspace-agent-history-heading {
+    @apply flex min-w-0 items-center gap-2;
+  }
+
+  .workspace-agent-history-title {
     @apply min-w-0 flex-1 truncate text-sm font-normal text-foreground;
   }
 
-  .workspace-agent-sidebar-history-item small {
+  .workspace-agent-history-heading small {
     @apply shrink-0 text-xs text-muted-foreground;
+  }
+
+  .workspace-agent-history-heading .kui-rename {
+    @apply h-7 min-w-0 flex-1 rounded-lg border bg-background px-2 text-sm text-foreground;
+    border-color: hsl(var(--hairline-strong));
+  }
+
+  .workspace-agent-history-document {
+    @apply truncate text-xs text-muted-foreground;
+  }
+
+  .workspace-agent-history-snippet {
+    @apply line-clamp-2 text-xs text-secondary-foreground;
+  }
+
+  .workspace-agent-history-mark {
+    @apply rounded-sm bg-accent px-px text-accent-foreground;
+  }
+
+  .workspace-agent-history-actions {
+    @apply flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity;
+  }
+
+  .workspace-agent-sidebar-history-item:hover .workspace-agent-history-actions,
+  .workspace-agent-sidebar-history-item[data-selected='true'] .workspace-agent-history-actions,
+  .workspace-agent-history-actions:focus-within {
+    @apply opacity-100;
+  }
+
+  /* No hover-only controls on a narrow window. */
+  @media (max-width: 1023px) {
+    .workspace-agent-history-actions {
+      @apply opacity-100;
+    }
   }
 
   .workspace-agent-sidebar-body {

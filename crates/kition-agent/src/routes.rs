@@ -118,12 +118,45 @@ async fn skills(State(state): State<AgentState>, _user: CurrentUser) -> Response
     ok(json!({ "items": catalog::public_skills(&catalog::skills(state.agent.workspace().root())) }))
 }
 
-async fn list_sessions(State(state): State<AgentState>, user: CurrentUser) -> AppResult<Response> {
+/// The most sessions one request's `include` names; a client with more
+/// sends several requests (`contracts/runtime/agent-sessions.schema.json`).
+const MAX_INCLUDED_SESSIONS: usize = 100;
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct SessionsQuery {
+    /// Sessions listed however old, as comma-separated ids: the chats pinned
+    /// in the history.
+    include: String,
+}
+
+/// The workspace's latest 100 sessions, then those `include` names that are
+/// older.
+async fn list_sessions(
+    State(state): State<AgentState>,
+    user: CurrentUser,
+    Query(query): Query<SessionsQuery>,
+) -> AppResult<Response> {
     let root = state.agent.workspace().root_text();
     let user_id = user.id;
+    let include: Vec<i64> = query
+        .include
+        .split(',')
+        .filter_map(|id| id.trim().parse().ok())
+        .filter(|id| *id > 0)
+        .take(MAX_INCLUDED_SESSIONS)
+        .collect();
     let items = state
         .agent
-        .with_db(move |conn| store::list_sessions(conn, user_id, &root))
+        .with_db(move |conn| {
+            let mut items = store::list_sessions(conn, user_id, &root)?;
+            let older: Vec<i64> = include
+                .into_iter()
+                .filter(|id| items.iter().all(|session| session.id != *id))
+                .collect();
+            items.extend(store::sessions_by_id(conn, user_id, &root, &older)?);
+            Ok(items)
+        })
         .await
         .map_err(|_| AppError::internal("Failed to load agent sessions"))?;
     Ok(ok(json!({ "items": items })))

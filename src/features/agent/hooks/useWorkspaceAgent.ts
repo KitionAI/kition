@@ -29,6 +29,7 @@ import {
   applyStatus,
   emptyAgentSessionView,
   markInterrupted,
+  SESSION_EVENTS_PAGE,
   type AgentSessionView,
   type AgentTurnView,
 } from '@/features/agent/lib/agentSessionView'
@@ -89,6 +90,8 @@ import { buildAgentShellApprovalFollowup } from '@/features/agent/lib/agentShell
 import { retryWhileSessionBusy } from '@/features/agent/lib/agentSendRetry'
 import { newChatAgent, readUsedTerminals, writeUsedTerminals } from '@/features/agent/lib/agentDefault'
 import { readAgentDraftsForWorkspace, writeAgentDraftForSession } from '@/features/agent/lib/agentComposerStore'
+import { forgetAgentChat } from '@/features/agent/lib/agentChatDelete'
+import { agentChatTitle, pinnedAgentChatIds, readAgentChatIndexForWorkspace } from '@/features/agent/lib/agentChatIndex'
 import {
   agentChatPromptContext,
   agentTranscriptUpTo,
@@ -148,15 +151,11 @@ type UseWorkspaceAgentOptions = {
     | Promise<WorkspaceAgentTurnContext | null | undefined>
 }
 
-/**
- * One page of `GET /session-events` at most; a shorter page is the end of the
- * log. The contract states it as the page's `maxItems` (generated types carry
- * no value) and the runtime as `EVENT_PAGE_LIMIT` in `kition-agent`'s `log.rs`.
- */
-const SESSION_EVENTS_PAGE = 500
-
 /** Kition Agent, listed before the runtime reports the installed agents. */
 const KITION_AGENT: AgentStatus = { id: 'kition', name: 'Kition Agent', kind: 'builtin', installed: true }
+
+/** Why a chat's turn was stopped when the chat was deleted: its send ends without holding the queue or failing. */
+const CHAT_DELETED = new DOMException('The chat was deleted', 'AbortError')
 
 /** Agents that run in their own terminal, known before the runtime lists them. */
 const TERMINAL_AGENTS: AgentId[] = ['claude', 'codex-terminal']
@@ -246,6 +245,8 @@ export function useWorkspaceAgent({
   const [agentQueues, setAgentQueues] = useState<Record<number, QueuedMessage[]>>({})
   // Chats whose queue waits for the person: their last turn was stopped or failed.
   const [agentQueueHeld, setAgentQueueHeld] = useState<Set<number>>(() => new Set())
+  // Chats deleted from the history whose Undo has not passed: their queue sends nothing.
+  const [agentSuspendedChats, setAgentSuspendedChats] = useState<Set<number>>(() => new Set())
   // The workspace the drafts belong to, read with them so a write never lands in another workspace.
   const agentDraftsRootRef = useRef('')
   // The latest send of each session that failed before its turn ended in the log; the panel shows it as an error card.
@@ -304,6 +305,8 @@ export function useWorkspaceAgent({
   // One more each time the workspace changes: what an await brings back after a switch belongs to the
   // workspace before it, and is dropped.
   const workspaceGenerationRef = useRef(0)
+  // The chats of this workspace being deleted, or deleted: a send of one that waits (the account, the log) ends.
+  const agentDeletedChatsRef = useRef<Set<number>>(new Set())
   const agentAbortControllers = useRef<Record<number, AbortController>>({})
   const agentSendInFlightSessions = useRef<Set<number>>(new Set())
   // The delayed log read after Stop, per session; cleared when the session
@@ -424,6 +427,17 @@ export function useWorkspaceAgent({
     )
     return { context, activeDocumentPath, documentContextPaths }
   }, [getTurnContext])
+
+  /** Holds a chat's queued messages while its delete waits for Undo (`true`), and lets them go again (`false`). */
+  const suspendAgentChat = useCallback((sessionId: number, suspended: boolean) => {
+    setAgentSuspendedChats((current) => {
+      if (suspended === current.has(sessionId)) return current
+      const next = new Set(current)
+      if (suspended) next.add(sessionId)
+      else next.delete(sessionId)
+      return next
+    })
+  }, [])
 
   const updateAgentQueue = useCallback((sessionId: number, change: (queue: QueuedMessage[]) => QueuedMessage[]) => {
     setAgentQueues((current) => {
@@ -640,7 +654,8 @@ export function useWorkspaceAgent({
   ) => {
     const revisionAtStart = agentSessionsRevisionRef.current
     try {
-      const response = await listAgentSessions()
+      // The chats pinned in the history are listed however old they are.
+      const response = await listAgentSessions(pinnedAgentChatIds(agentDraftsRootRef.current))
       if (agentSessionsRevisionRef.current !== revisionAtStart) {
         return
       }
@@ -678,6 +693,7 @@ export function useWorkspaceAgent({
     }
     agentAbortControllers.current = {}
     agentSendInFlightSessions.current.clear()
+    agentDeletedChatsRef.current = new Set()
     clearResyncTimers()
 
     setAgentSessions([])
@@ -694,6 +710,7 @@ export function useWorkspaceAgent({
     setAgentPastedTexts({})
     setAgentQueues({})
     setAgentQueueHeld(new Set())
+    setAgentSuspendedChats(new Set())
     setAgentModifiedDocumentPaths(new Set())
     setAgentBusySessions(new Set())
     setPendingFocusedSessionId(null)
@@ -769,17 +786,29 @@ export function useWorkspaceAgent({
     }
   }, [agents, commitSessionView, defaultAgent, onError, onFeedback, storeAgentDocumentContext])
 
+  /**
+   * Deletes a chat in the runtime and forgets what this computer kept of it; false when the runtime refused. A
+   * workspace left while the runtime deleted keeps the state of the one shown now as it is.
+   */
   const deleteAgentChat = useCallback(async (sessionId: number) => {
-    agentAbortControllers.current[sessionId]?.abort()
+    const root = agentDraftsRootRef.current
+    agentDeletedChatsRef.current.add(sessionId)
+    agentAbortControllers.current[sessionId]?.abort(CHAT_DELETED)
     delete agentAbortControllers.current[sessionId]
     clearResyncTimers(sessionId)
 
     try {
       await deleteAgentSession(sessionId)
     } catch (requestError: any) {
-      onError(requestError?.message || i18next.t('errors.deleteSession', { ns: 'agent' }))
-      return
+      if (agentDraftsRootRef.current === root) {
+        // The runtime kept the chat: its sends go on, and its queue is as it was (a stopped turn does not hold it).
+        agentDeletedChatsRef.current.delete(sessionId)
+        onError(requestError?.message || i18next.t('errors.deleteSession', { ns: 'agent' }))
+      }
+      return false
     }
+    forgetAgentChat(root, sessionId)
+    if (agentDraftsRootRef.current !== root) return true
 
     agentSessionsRevisionRef.current += 1
     setAgentSessions((current) => current.filter((item) => item.id !== sessionId))
@@ -796,22 +825,22 @@ export function useWorkspaceAgent({
     setAgentSendFailures(dropSession)
     delete agentLastSentRef.current[sessionId]
     setAgentDrafts(dropSession)
-    writeAgentDraftForSession(agentDraftsRootRef.current, sessionId, '')
     setAgentPastedTexts(dropSession)
     setAgentQueues(dropSession)
     setQueueHeld(sessionId, false)
-    storeChatHistory(sessionId, undefined)
+    suspendAgentChat(sessionId, false)
+    agentChatHistoriesRef.current = dropSession(agentChatHistoriesRef.current)
+    setAgentChatHistories(agentChatHistoriesRef.current)
     setAgentLocalSources(dropSession)
     setAgentDocumentContexts((current) => {
       const next = dropSession(current)
       agentDocumentContextsRef.current = next
       return next
     })
-    writeAgentLocalSourcesForSession(rootPath, sessionId, [])
-    writeAgentDocumentContextsForSession(rootPath, sessionId, undefined)
     agentSendInFlightSessions.current.delete(sessionId)
     markSessionBusy(sessionId, false)
-  }, [clearResyncTimers, dropSessionView, markSessionBusy, onError, rootPath, setQueueHeld, storeChatHistory])
+    return true
+  }, [clearResyncTimers, dropSessionView, markSessionBusy, onError, setQueueHeld, suspendAgentChat])
 
   const markAgentModifiedDocuments = useCallback((paths: string[], sessionId: number) => {
     setAgentModifiedDocumentPaths((current) => {
@@ -877,6 +906,18 @@ export function useWorkspaceAgent({
     // it would resolve or store belongs to the workspace before.
     const generation = workspaceGenerationRef.current
     const switched = () => workspaceGenerationRef.current !== generation
+    // A delete of the chat during an await ends the send too, with nothing of it kept: no draft back in the
+    // composer, no hold on the queue. The chat's state is let go here, as the runtime may refuse the delete.
+    const ended = () => {
+      if (switched()) return true
+      if (!agentDeletedChatsRef.current.has(sessionId)) return false
+      agentSendInFlightSessions.current.delete(sessionId)
+      setPendingUserText(sessionId, '')
+      markSessionBusy(sessionId, false)
+      return true
+    }
+    // The workspace the send's draft belongs to, so a draft put back never lands in another one.
+    const draftsRoot = agentDraftsRootRef.current
 
     // What the turn is about is taken once, when Send is pressed: the open document and the chat's documents
     // then. A tab that becomes active while the turn gets ready (the account check, the log sync) is not it.
@@ -884,13 +925,13 @@ export function useWorkspaceAgent({
     try {
       turn = followup?.turn ?? await takeAgentTurn(sessionId)
     } catch (error) {
-      if (switched()) return
+      if (ended()) return
       agentSendInFlightSessions.current.delete(sessionId)
       setQueueHeld(sessionId, true)
       onError((error instanceof Error && error.message) || i18next.t('turnError.cause.other', { ns: 'agent' }))
       return
     }
-    if (switched()) return
+    if (ended()) return
     const {
       context: turnContext,
       activeDocumentPath: automaticActiveDocumentPath,
@@ -908,7 +949,7 @@ export function useWorkspaceAgent({
         : prepareActiveDocument,
       onError,
     })
-    if (switched()) return
+    if (ended()) return
     if (!documentPrepared) {
       agentSendInFlightSessions.current.delete(sessionId)
       setQueueHeld(sessionId, true)
@@ -928,7 +969,7 @@ export function useWorkspaceAgent({
       if (fromComposer) {
         setAgentDrafts((current) => {
           if (current[sessionId]?.trim()) return current
-          writeAgentDraftForSession(agentDraftsRootRef.current, sessionId, typedDraft)
+          writeAgentDraftForSession(draftsRoot, sessionId, typedDraft)
           return { ...current, [sessionId]: typedDraft }
         })
         if (pastedTexts.length) {
@@ -941,7 +982,7 @@ export function useWorkspaceAgent({
       try {
         if (ensureHostedAccountReady) {
           const ready = await ensureHostedAccountReady()
-          if (switched()) return
+          if (ended()) return
           if (!ready) {
             agentSendInFlightSessions.current.delete(sessionId)
             rollbackPendingSend()
@@ -952,7 +993,7 @@ export function useWorkspaceAgent({
           await ensurePortalAccountSessionRestored()
         }
       } catch (error) {
-        if (switched()) return
+        if (ended()) return
         agentSendInFlightSessions.current.delete(sessionId)
         rollbackPendingSend()
         setQueueHeld(sessionId, true)
@@ -968,7 +1009,7 @@ export function useWorkspaceAgent({
     markSessionBusy(sessionId, true)
     // Catch up with the log first, so live events continue from its end.
     await syncSessionEvents(sessionId).catch(() => undefined)
-    if (switched()) return
+    if (ended()) return
     const turnsBefore = agentSessionViewsRef.current[sessionId]?.turns.length ?? 0
 
     const abortController = new AbortController()
@@ -1026,7 +1067,7 @@ export function useWorkspaceAgent({
         } catch {
           availableMentionableDocuments = []
         }
-        if (switched()) return
+        if (ended()) return
       }
       const documentsByPath = new Map(
         availableMentionableDocuments.map((document) => [document.path, document]),
@@ -1133,6 +1174,8 @@ export function useWorkspaceAgent({
         : applyStatus(view, 'idle'))
       // The turn this send opened, when the log has it and it has not ended.
       const openedTurn = view.turns.length > turnsBefore && !view.turns.at(-1)?.end ? view.turns.at(-1)!.turn : null
+      // A turn its chat's delete stopped shows no error and leaves the queue as it was: the runtime may refuse the delete.
+      if (abortController.signal.reason === CHAT_DELETED) return
       // The queue waits for the person after a stopped, interrupted or failed turn.
       setQueueHeld(sessionId, true)
       if (canceled) {
@@ -1185,7 +1228,7 @@ export function useWorkspaceAgent({
     storeAgentDraft,
   ])
 
-  // Each time a chat's turn ends, its queue sends the next message, unless it is held.
+  // Each time a chat's turn ends, its queue sends the next message, unless it is held or its chat is being deleted.
   useEffect(() => {
     for (const [key, queue] of Object.entries(agentQueues)) {
       const sessionId = Number(key)
@@ -1193,13 +1236,14 @@ export function useWorkspaceAgent({
       if (
         !next
         || agentQueueHeld.has(sessionId)
+        || agentSuspendedChats.has(sessionId)
         || agentBusySessions.has(sessionId)
         || agentSendInFlightSessions.current.has(sessionId)
       ) continue
       updateAgentQueue(sessionId, (current) => removeQueuedAgentMessage(current, next.id))
       void sendAgentMessage(sessionId, { content: next.text, turn: next.turn })
     }
-  }, [agentBusySessions, agentQueueHeld, agentQueues, sendAgentMessage, updateAgentQueue])
+  }, [agentBusySessions, agentQueueHeld, agentQueues, agentSuspendedChats, sendAgentMessage, updateAgentQueue])
 
   /** Sends a queued message now, while its chat's agent is not working, and lets the rest of the queue follow. */
   const sendQueuedAgentDraft = useCallback((sessionId: number, id: string) => {
@@ -1258,7 +1302,9 @@ export function useWorkspaceAgent({
       documentContext: agentDocumentContextsRef.current[sessionId],
     })
     if (!created) return null
-    storeChatHistory(created.id, { replaced: [], branch: { title: source?.title || '', transcript } })
+    // The title the history shows for the chat: the person's rename, or the one from its first message.
+    const title = source ? agentChatTitle(source, readAgentChatIndexForWorkspace(agentDraftsRootRef.current)[sessionId]) : ''
+    storeChatHistory(created.id, { replaced: [], branch: { title, transcript } })
     return created
   }, [agentSessions, createNewAgentChat, storeChatHistory])
 
@@ -1404,6 +1450,7 @@ export function useWorkspaceAgent({
     addAgentLocalSource,
     clearModifiedDocumentPath,
     deleteAgentChat,
+    suspendAgentChat,
     handleAgentModelChange,
     openAgentSession,
     pendingFocusedSessionId,

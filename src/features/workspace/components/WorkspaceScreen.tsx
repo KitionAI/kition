@@ -14,7 +14,7 @@ import {
   buildPrivateSectionTreeNodes,
 } from '@/features/workspace/lib/workspaceTree'
 import { getKitionAccountLinks, isKitionAccountSessionUsable, useKitionAccount } from '@/features/account/public'
-import { sessionAgentId, useWorkspaceAgent } from '@/features/agent/public'
+import { sessionAgentId, useAgentChatIndex, useWorkspaceAgent } from '@/features/agent/public'
 import { showDocumentHistory } from '@/features/history/public'
 import { useAppShortcut, type SettingsTarget } from '@/features/settings/public'
 import { useDesktopSettings } from '@/features/settings/hooks/useDesktopSettings'
@@ -211,6 +211,16 @@ export function WorkspaceScreen({
     setAgentModifiedDocumentPaths,
     stopAgentMessage,
   } = workspaceAgent
+  // A chat deleted from the history is hidden at once and deleted after its Undo has passed.
+  const agentChats = useAgentChatIndex({
+    rootPath,
+    sessions: agentSessions,
+    views: agentSessionViews,
+    histories: workspaceAgent.agentChatHistories,
+    pendingUserText: workspaceAgent.agentPendingUserText,
+    deleteChat: workspaceAgent.deleteAgentChat,
+    suspendChat: workspaceAgent.suspendAgentChat,
+  })
   agentDocumentStateRef.current = {
     clearModifiedPath: clearModifiedDocumentPath,
     modifiedPaths: agentModifiedDocumentPaths,
@@ -250,7 +260,8 @@ export function WorkspaceScreen({
   const activeWorkspaceDocumentPath = resolveAgentActiveDocument(activeWorkspaceTab).path
   const agentPanel = useWorkspaceAgentPanel({
     rootPath,
-    agentSessions,
+    agentSessions: agentChats.sessions,
+    deletingChats: agentChats.deletingCount,
     refreshAgentSessions,
     createNewAgentChat,
     openAgentSession,
@@ -459,7 +470,7 @@ export function WorkspaceScreen({
         chrome={chrome}
         tabs={{ workspaceTabs, activeWorkspaceTab, activeWorkspaceTabId, activateWorkspaceTab, closeTab: handleCloseWorkspaceTabById }}
       />
-      <WorkspaceAgentChrome portal={topbarActionsPortal} panel={agentPanel} sessions={agentSessions} activeWorkspaceTab={activeWorkspaceTab} />
+      <WorkspaceAgentChrome portal={topbarActionsPortal} panel={agentPanel} sessions={agentChats.sessions} activeWorkspaceTab={activeWorkspaceTab} chats={agentChats} />
       {unsavedClose.dialog}
       <WorkspaceDialogs
         saving={saving}

@@ -1,4 +1,4 @@
-import { memo, useMemo, type MouseEvent } from 'react'
+import { Fragment, memo, useMemo, type MouseEvent, type ReactNode } from 'react'
 
 import { htmlToReactNodes, type HtmlElementOverride } from '@/lib/markdown/htmlToReact'
 import { markdownToHtml, markdownToInteractiveHtml, splitMarkdownBlocks, type WorkspacePathChips } from '@/lib/markdown/markdownRenderer'
@@ -6,6 +6,7 @@ import { mermaidPlaceholderSource } from '@/lib/markdown/mermaid'
 import { resolveBundledAssetURL } from '@/lib/bundledAssets'
 import { kitOwningWorkspacePath } from '@/services/workspaceFormats'
 import { AgentCodeBlock, AgentMermaidBlock } from './AgentMarkdownBlocks'
+import { agentUnseenBlock } from '../lib/agentNewContent'
 
 /** A kit's file in a message is a document chip with the kit's icon. */
 const DOCUMENT_CHIPS: WorkspacePathChips = {
@@ -72,14 +73,18 @@ export function InteractiveAgentMarkdown({
   className,
   onOpenPath,
   streaming = false,
+  unseen = null,
 }: {
   content: string
   className: string
   onOpenPath?: (path: string) => void
   /** The reply is still being written: code is not highlighted and diagrams are not drawn yet. */
   streaming?: boolean
+  /** A divider drawn before the first block not seen, `seen` characters having been seen (`agentUnseenBlock`). */
+  unseen?: { seen: number; divider: ReactNode } | null
 }) {
   const blocks = useMemo(() => splitMarkdownBlocks(content), [content])
+  const unseenAt = unseen ? agentUnseenBlock(content, blocks, unseen.seen) : null
 
   function handleClick(event: MouseEvent<HTMLElement>) {
     if (!onOpenPath) {
@@ -101,7 +106,10 @@ export function InteractiveAgentMarkdown({
     // The document chips are buttons; the article only routes their clicks.
     <article className={className} onClick={handleClick}>
       {blocks.map((source, index) => (
-        <MarkdownBlock key={index} source={source} chips={Boolean(onOpenPath)} streaming={streaming} />
+        <Fragment key={index}>
+          {index === unseenAt ? unseen?.divider : null}
+          <MarkdownBlock source={source} chips={Boolean(onOpenPath)} streaming={streaming} />
+        </Fragment>
       ))}
     </article>
   )

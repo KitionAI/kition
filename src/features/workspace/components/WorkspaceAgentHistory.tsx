@@ -1,0 +1,258 @@
+import { BotIcon as Bot, PencilIcon as Pencil, PinIcon as Pin, PinOffIcon as PinOff, TrashIcon as Trash } from '@kition/tessera/icons/react'
+import {
+  Command, CommandGroup, CommandInput, CommandItem, CommandList, IconButton, Popover, PopoverAnchor, PopoverContent,
+  RenameField,
+} from '@kition/tessera/ui'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { AgentSession } from '@/api/agent'
+import {
+  AgentMonogram, matchAgentChat, sessionAgentId, type AgentChatHighlight, type AgentChatIndex, type AgentChatMatch,
+} from '@/features/agent/public'
+import { formatRelativeWorkspaceTime } from '@/features/workspace/lib/workspace'
+import { getCurrentLocale } from '@/i18n'
+import { toEpochMs } from '@/lib/timestamps'
+import type { ApiTimestamp } from '@/types'
+import { cn } from '@/lib/cn'
+
+/** What the history reads and does with the chats (`useAgentChatIndex`). */
+export type AgentChatHistoryModel = Pick<
+  AgentChatIndex, 'titleOf' | 'isPinned' | 'contentOf' | 'rename' | 'togglePin' | 'remove' | 'loadContent'
+>
+
+type GroupKey = 'pinned' | 'today' | 'week' | 'older'
+
+const groupOrder: GroupKey[] = ['pinned', 'today', 'week', 'older']
+const groupLabelKeys: Record<GroupKey, string> = {
+  pinned: 'agentTabs.history.pinned',
+  today: 'agentTabs.history.today',
+  week: 'agentTabs.history.week',
+  older: 'agentTabs.history.older',
+}
+
+function timeGroup(value: ApiTimestamp): GroupKey {
+  const now = new Date()
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const weekStart = new Date(today)
+  weekStart.setDate(weekStart.getDate() - 7)
+  const date = new Date(toEpochMs(value))
+  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate())
+  if (day.getTime() >= today.getTime()) return 'today'
+  if (day.getTime() >= weekStart.getTime()) return 'week'
+  return 'older'
+}
+
+function Highlighted({ value }: { value: AgentChatHighlight }) {
+  return (
+    <>
+      {value.before}
+      <mark className="workspace-agent-history-mark">{value.match}</mark>
+      {value.after}
+    </>
+  )
+}
+
+type HistoryRow = { session: AgentSession; title: string; pinned: boolean; match: AgentChatMatch | null }
+
+/**
+ * AI Chat's history, beside the topbar's history button: a search over the chats' titles and messages (the match
+ * highlighted, with the words around it when it is in a message), the pinned chats first and then by day, and on
+ * each row the agent, the title, the document the chat was about and when it was last used, with Pin, Rename and
+ * Delete. Enter or a click opens the chat; Esc ends a rename first, then closes the history.
+ */
+export function WorkspaceAgentHistory({
+  open,
+  onOpenChange,
+  anchor,
+  sessions,
+  activeSessionId,
+  chats,
+  onSelectSession,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** The history button the popover opens beside. */
+  anchor: ReactNode
+  sessions: AgentSession[]
+  activeSessionId: number | null
+  chats: AgentChatHistoryModel
+  onSelectSession: (session: AgentSession) => void
+}) {
+  const { t } = useTranslation('workspace')
+  const [query, setQuery] = useState('')
+  const [renaming, setRenaming] = useState<{ id: number; text: string } | null>(null)
+  const inputRef = useRef<HTMLInputElement | null>(null)
+  // The chats whose log could not be read: not read again while the history stays open.
+  const failedReadsRef = useRef(new Set<number>())
+  const searching = query.trim().length > 0
+  const untitled = t('agentTabs.newChatTitle')
+  const locale = getCurrentLocale()
+  const { loadContent } = chats
+
+  useEffect(() => {
+    if (open) return
+    setQuery('')
+    setRenaming(null)
+    failedReadsRef.current = new Set()
+  }, [open])
+
+  // The messages of chats not read yet are read once a search starts, and no more once the history closes.
+  useEffect(() => {
+    if (open && searching) return loadContent(failedReadsRef.current)
+  }, [loadContent, open, searching])
+
+  const groups = useMemo(() => {
+    const rows: HistoryRow[] = []
+    for (const session of sessions) {
+      const title = chats.titleOf(session)
+      const match = searching ? matchAgentChat(title || untitled, chats.contentOf(session.id), query) : null
+      if (searching && !match) continue
+      rows.push({ session, title, pinned: chats.isPinned(session.id), match })
+    }
+    const byGroup = new Map<GroupKey, HistoryRow[]>()
+    for (const row of rows) {
+      const key = row.pinned ? 'pinned' : timeGroup(row.session.updated_at)
+      byGroup.set(key, [...(byGroup.get(key) ?? []), row])
+    }
+    return groupOrder.flatMap((key) => {
+      const items = byGroup.get(key)
+      return items?.length ? [{ key, label: t(groupLabelKeys[key]), items }] : []
+    })
+  }, [chats, query, searching, sessions, t, untitled])
+
+  const act = (event: MouseEvent, run: () => void) => {
+    event.preventDefault()
+    event.stopPropagation()
+    run()
+  }
+
+  // Enter or Space on a row's action runs that action (its click), not the row's Open the history list takes them for.
+  const keepKey = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.stopPropagation()
+    event.preventDefault()
+    event.currentTarget.click()
+  }
+
+  const finishRename = (commit: boolean) => {
+    if (commit && renaming) chats.rename(renaming.id, renaming.text)
+    setRenaming(null)
+    window.requestAnimationFrame(() => inputRef.current?.focus())
+  }
+
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverAnchor asChild>{anchor}</PopoverAnchor>
+      {open ? (
+        <PopoverContent
+          align="end"
+          sideOffset={6}
+          collisionPadding={12}
+          anchorInside
+          className="workspace-agent-history-popover"
+          aria-label={t('agentTabs.agentHistory')}
+          data-testid="agent-history"
+          onEscapeKeyDown={(event) => {
+            // The rename field takes this Esc; the next one closes the history.
+            if (renaming) event.preventDefault()
+          }}
+        >
+          <Command shouldFilter={false} loop label={t('agentTabs.agentHistory')}>
+            <CommandInput
+              ref={inputRef}
+              value={query}
+              onValueChange={setQuery}
+              placeholder={t('agentTabs.searchChats')}
+              aria-label={t('agentTabs.searchChats')}
+              autoFocus
+            />
+            <CommandList className="workspace-agent-history-list">
+              {groups.length ? groups.map((group) => (
+                <CommandGroup key={group.key} heading={group.label}>
+                  {group.items.map(({ session, title, pinned, match }) => {
+                    const document = (session.active_document_path || '').split('/').pop() || ''
+                    const isRenaming = renaming?.id === session.id
+                    return (
+                      <CommandItem
+                        key={session.id}
+                        value={String(session.id)}
+                        onSelect={() => { if (!isRenaming) onSelectSession(session) }}
+                        className={cn('workspace-agent-sidebar-history-item', activeSessionId === session.id && 'is-active')}
+                        data-testid="agent-history-row"
+                      >
+                        <AgentMonogram id={sessionAgentId(session)} />
+                        <span className="workspace-agent-history-text">
+                          <span className="workspace-agent-history-heading">
+                            {isRenaming ? (
+                              <RenameField
+                                value={renaming.text}
+                                label={t('agentTabs.renameLabel')}
+                                onChange={(text) => setRenaming({ id: session.id, text })}
+                                onDone={(commit) => finishRename(commit)}
+                                check={(text) => text.trim().length > 0}
+                                maxLength={120}
+                                testId="agent-history-rename"
+                              />
+                            ) : (
+                              <strong className="workspace-agent-history-title">
+                                {match?.title ? <Highlighted value={match.title} /> : title || untitled}
+                              </strong>
+                            )}
+                            <small>{formatRelativeWorkspaceTime(session.updated_at, locale)}</small>
+                          </span>
+                          {document ? <span className="workspace-agent-history-document">{document}</span> : null}
+                          {match?.snippet ? (
+                            <span className="workspace-agent-history-snippet" data-testid="agent-history-snippet">
+                              <Highlighted value={match.snippet} />
+                            </span>
+                          ) : null}
+                        </span>
+                        {isRenaming ? null : (
+                          <span className="workspace-agent-history-actions">
+                            <IconButton
+                              icon={pinned ? PinOff : Pin}
+                              label={pinned ? t('agentTabs.unpinChat') : t('agentTabs.pinChat')}
+                              pressed={pinned}
+                              size="2xs"
+                              iconSize={14}
+                              onClick={(event) => act(event, () => chats.togglePin(session.id))}
+                              onKeyDown={keepKey}
+                              data-testid="agent-history-pin"
+                            />
+                            <IconButton
+                              icon={Pencil}
+                              label={t('agentTabs.renameChat')}
+                              size="2xs"
+                              iconSize={14}
+                              onClick={(event) => act(event, () => setRenaming({ id: session.id, text: title }))}
+                              onKeyDown={keepKey}
+                              data-testid="agent-history-rename-button"
+                            />
+                            <IconButton
+                              icon={Trash}
+                              label={t('agentTabs.deleteChat')}
+                              size="2xs"
+                              iconSize={14}
+                              onClick={(event) => act(event, () => chats.remove(session))}
+                              onKeyDown={keepKey}
+                              data-testid="agent-history-delete"
+                            />
+                          </span>
+                        )}
+                      </CommandItem>
+                    )
+                  })}
+                </CommandGroup>
+              )) : (
+                <div className="workspace-agent-sidebar-empty">
+                  <Bot className="size-5" />
+                  <span>{sessions.length ? t('agentTabs.noMatchingChats') : t('agentTabs.noChatsYet')}</span>
+                </div>
+              )}
+            </CommandList>
+          </Command>
+        </PopoverContent>
+      ) : null}
+    </Popover>
+  )
+}

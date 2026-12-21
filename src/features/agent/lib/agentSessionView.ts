@@ -106,6 +106,13 @@ export type AgentSessionView = {
   running: boolean
 }
 
+/**
+ * One page of `GET /session-events` at most; a shorter page is the end of the
+ * log. The contract states it as the page's `maxItems` (generated types carry
+ * no value) and the runtime as `EVENT_PAGE_LIMIT` in `kition-agent`'s `log.rs`.
+ */
+export const SESSION_EVENTS_PAGE = 500
+
 export function emptyAgentSessionView(): AgentSessionView {
   return { cursor: -1, turns: [], live: null, running: false }
 }

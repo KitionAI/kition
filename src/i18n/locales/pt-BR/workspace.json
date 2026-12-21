@@ -124,11 +124,11 @@
   },
   "agentTabs": {
     "history": {
+      "pinned": "Fixados",
       "today": "Hoje",
       "week": "Últimos 7 dias",
       "older": "Mais antigos"
     },
-    "chat": "Chat",
     "newChatTitle": "Novo chat",
     "openChat": "Abrir Chat de IA",
     "collapseChat": "Recolher Chat de IA",
@@ -140,7 +140,12 @@
     "searchChats": "Pesquisar chats...",
     "noMatchingChats": "Nenhum chat correspondente.",
     "noChatsYet": "Nenhum chat ainda. Inicie um novo.",
-    "reference": "Chat nº {{id}}"
+    "reference": "Chat nº {{id}}",
+    "pinChat": "Fixar",
+    "unpinChat": "Desafixar",
+    "renameChat": "Renomear",
+    "deleteChat": "Excluir",
+    "renameLabel": "Nome do chat"
   },
   "agentSidebar": {
     "empty": "Inicie um novo chat ou abra um existente a partir do histórico."

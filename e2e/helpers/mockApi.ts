@@ -140,13 +140,25 @@ export async function mockLocalWorkspaceApi(page: Page, options: MockLocalWorksp
       })
     }
 
+    // As the runtime lists them (agent-sessions.schema.json): the latest 100, then the older ones `include` names.
     if (method === 'GET' && path === '/api/v1/agent/sessions') {
+      const latest = agentSessions.slice(0, 100)
+      const include = (url.searchParams.get('include') || '').split(',').map(Number).filter((id) => id > 0).slice(0, 100)
+      const older = agentSessions.slice(100).filter((session) => include.includes(session.id))
       return fulfill(route, {
         code: 200,
         data: {
-          items: agentSessions,
+          items: [...latest, ...older],
         },
       })
+    }
+
+    const agentSessionMatch = path.match(/^\/api\/v1\/agent\/sessions\/(\d+)$/)
+    if (method === 'DELETE' && agentSessionMatch) {
+      const index = agentSessions.findIndex((session) => session.id === Number(agentSessionMatch[1]))
+      if (index < 0) return fulfill(route, { code: 404, message: 'Agent session not found' }, 404)
+      agentSessions.splice(index, 1)
+      return fulfill(route, { code: 200, data: { deleted: true } })
     }
 
     if (method === 'POST' && path === '/api/v1/agent/sessions') {

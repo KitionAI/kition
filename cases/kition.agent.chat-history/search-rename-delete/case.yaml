@@ -1,0 +1,36 @@
+format: 1
+id: kition.agent.chat-history/search-rename-delete
+feature: kition.agent.chat-history
+intent: >-
+  AI Chat's history (Tessera's popover and command list, a dialog named "Agent history") finds a chat by its title or
+  by the words of its messages, ignoring case, with the match highlighted and, for a match in a message, the words
+  around it; once a search starts the logs of the chats not read yet are read, four at a time, for the workspace shown
+  only, and no more once the history closes. Pinned chats come first, then by day, and stay listed however old they
+  are (the runtime lists the pinned chats past its latest 100); each row shows the agent, the title, the document the
+  chat was about and the time in the interface language. Pin, Rename and Delete are Tessera icon buttons that Enter or
+  Space runs without opening the chat. Rename edits the title in the row (it starts empty for an untitled chat; Enter
+  keeps a name, Esc ends the rename and leaves the history open); Delete hides the chat at once and holds its queued
+  messages, and deletes it in the runtime only after 5 s, unless Undo in its notice brings it back with its queue; a
+  delete still waiting runs at once, in its own workspace, when another workspace opens or the workspace closes, and
+  before the window closes, quits or reloads; a chat the runtime could not delete comes back. A new chat shows a title
+  from its first message as soon as it is sent and keeps it once the turn is logged, trimmed here with no model call
+  (first line, a document by its file name, no Markdown marks while names such as q3_sales.xlsx keep theirs, cut at a
+  word near 48 characters); an untitled chat shows "New chat" in the interface language, never "Chat #id". The chat
+  tab menu offers only items that can run (no Close unmodified, no Close read-only).
+layer: gate
+dimension: ai
+source:
+  kind: synthetic
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentChatIndex.spec.ts, src/features/agent/hooks/useAgentChatIndex.spec.ts, src/features/agent/hooks/useAgentChatIndex.workspace.spec.ts, src/features/workspace/components/WorkspaceAgentHistory.spec.tsx, src/features/workspace/components/WorkspaceAgentTabBar.spec.tsx, src/services/desktopLeave.spec.ts]
+  - cargo-test: { package: kition-agent, filter: "store::tests::sessions_by_id_reach_past_the_latest_hundred_in_the_workspace_only" }
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: "the_session_list_includes_named_sessions_past_the_latest_hundred" }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-20"

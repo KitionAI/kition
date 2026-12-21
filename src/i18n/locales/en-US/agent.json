@@ -767,5 +767,12 @@
   "markdown": {
     "code": "Code",
     "copyCode": "Copy code"
+  },
+  "chatHistory": {
+    "untitled": "New chat",
+    "deleted": "Deleted “{{title}}”",
+    "undo": "Undo",
+    "newMessages": "New messages",
+    "jumpToLatest": "Jump to latest"
   }
 }

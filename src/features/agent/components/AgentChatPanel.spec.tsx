@@ -957,3 +957,157 @@ describe('AgentChatPanel document references', () => {
     expect(userMessage.querySelector('.agent-document-reference')).toBeNull()
   })
 })
+
+describe('AgentChatPanel new messages while scrolled up', () => {
+  beforeEach(async () => {
+    await unmount()
+  })
+
+  function withSecondTurn(view: ReturnType<typeof viewOf>, text: string) {
+    return { ...view, turns: [...view.turns, { ...view.turns[0], turn: 2, userText: text }] }
+  }
+
+  it('marks the first turn not seen with a divider and offers Jump to latest, which goes to the latest content and clears both', async () => {
+    const first = viewOf('Read the document')
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ view: first })))
+    const messages = container.querySelector<HTMLElement>('[data-testid="agent-chat-messages"]')!
+    let height = 640
+    Object.defineProperty(messages, 'scrollHeight', { configurable: true, get: () => height })
+    Object.defineProperty(messages, 'clientHeight', { configurable: true, value: 320 })
+    messages.scrollTop = 80
+    await act(async () => {
+      messages.dispatchEvent(new Event('scroll', { bubbles: true }))
+    })
+    expect(container.querySelector('[data-testid="agent-chat-jump-latest"]')).toBeNull()
+
+    height = 960
+    await render(createElement(AgentChatPanel, makeMinimalProps({ view: withSecondTurn(first, 'And the summary?') })))
+
+    expect(messages.scrollTop).toBe(80)
+    const divider = container.querySelector('[data-testid="agent-chat-new-messages"]')
+    expect(divider?.textContent).toBe('New messages')
+    expect(divider?.nextElementSibling?.textContent).toContain('And the summary?')
+    const jump = container.querySelector<HTMLButtonElement>('[data-testid="agent-chat-jump-latest"]')
+    expect(jump?.textContent).toBe('Jump to latest')
+
+    await act(async () => {
+      jump!.click()
+    })
+    expect(messages.scrollTop).toBe(960)
+    expect(container.querySelector('[data-testid="agent-chat-jump-latest"]')).toBeNull()
+    expect(container.querySelector('[data-testid="agent-chat-new-messages"]')).toBeNull()
+  })
+
+  function streaming(view: ReturnType<typeof viewOf>, text: string) {
+    return { ...view, running: true, live: { attemptId: 'attempt-1', turn: 1, step: 1, text, toolArgs: {} } }
+  }
+
+  it('marks the first paragraph not seen of a reply that streams on, and moves it on after each return to the bottom', async () => {
+    const asked = viewOf('Explain the plan')
+    const first = 'First paragraph.'
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ view: streaming(asked, first), busy: true })))
+    const messages = container.querySelector<HTMLElement>('[data-testid="agent-chat-messages"]')!
+    let height = 640
+    Object.defineProperty(messages, 'scrollHeight', { configurable: true, get: () => height })
+    Object.defineProperty(messages, 'clientHeight', { configurable: true, value: 320 })
+    const scrollTo = async (top: number) => {
+      messages.scrollTop = top
+      await act(async () => {
+        messages.dispatchEvent(new Event('scroll', { bubbles: true }))
+      })
+    }
+    const dividers = () => container.querySelectorAll('[data-testid="agent-chat-new-messages"]')
+    await scrollTo(80)
+
+    // Chunks of the same reply come in below: the divider goes before its first paragraph not seen.
+    height = 800
+    await render(createElement(AgentChatPanel, makeMinimalProps({ view: streaming(asked, `${first}\n\nSecond para`), busy: true })))
+    height = 960
+    await render(createElement(AgentChatPanel, makeMinimalProps({ view: streaming(asked, `${first}\n\nSecond paragraph.\n\nThird one.`), busy: true })))
+    expect(messages.scrollTop).toBe(80)
+    expect(dividers()).toHaveLength(1)
+    const divider = dividers()[0]
+    expect(divider.closest('.agent-message')?.classList.contains('is-streaming')).toBe(true)
+    expect(divider.previousElementSibling?.textContent?.trim()).toBe(first)
+    expect(divider.nextElementSibling?.textContent).toContain('Second paragraph.')
+    expect(container.querySelector('[data-testid="agent-chat-jump-latest"]')).not.toBeNull()
+
+    // Scrolled back to the bottom: all seen, so neither shows.
+    await scrollTo(640)
+    expect(dividers()).toHaveLength(0)
+    expect(container.querySelector('[data-testid="agent-chat-jump-latest"]')).toBeNull()
+
+    // Up again, and more comes: the divider is now before what came after this second visit.
+    await scrollTo(100)
+    height = 1280
+    await render(createElement(AgentChatPanel, makeMinimalProps({
+      view: streaming(asked, `${first}\n\nSecond paragraph.\n\nThird one.\n\nFourth, the newest.`),
+      busy: true,
+    })))
+    expect(dividers()).toHaveLength(1)
+    expect(dividers()[0].nextElementSibling?.textContent).toContain('Fourth, the newest.')
+    expect(dividers()[0].previousElementSibling?.textContent).toContain('Third one.')
+  })
+
+  it('puts the divider between whole Markdown blocks: an indented code block after it stays a code block', async () => {
+    const asked = viewOf('How do I test it?')
+    const first = 'Run this:'
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ view: streaming(asked, first), busy: true })))
+    const messages = container.querySelector<HTMLElement>('[data-testid="agent-chat-messages"]')!
+    let height = 640
+    Object.defineProperty(messages, 'scrollHeight', { configurable: true, get: () => height })
+    Object.defineProperty(messages, 'clientHeight', { configurable: true, value: 320 })
+    messages.scrollTop = 80
+    await act(async () => {
+      messages.dispatchEvent(new Event('scroll', { bubbles: true }))
+    })
+
+    height = 960
+    await render(createElement(AgentChatPanel, makeMinimalProps({
+      view: streaming(asked, `${first}\n\n    pnpm test\n\nThen check the output.`),
+      busy: true,
+    })))
+    const divider = container.querySelector('[data-testid="agent-chat-new-messages"]')
+    expect(divider?.previousElementSibling?.textContent?.trim()).toBe(first)
+    const code = divider?.nextElementSibling
+    expect(code?.getAttribute('data-testid')).toBe('agent-code-block')
+    expect(code?.textContent).toContain('pnpm test')
+    expect(container.querySelector('.agent-message.is-streaming')?.textContent).toContain('Then check the output.')
+  })
+
+  it('marks a reply that started after the person scrolled up as new from its start', async () => {
+    const asked = viewOf('Explain the plan')
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ view: asked, busy: true })))
+    const messages = container.querySelector<HTMLElement>('[data-testid="agent-chat-messages"]')!
+    let height = 640
+    Object.defineProperty(messages, 'scrollHeight', { configurable: true, get: () => height })
+    Object.defineProperty(messages, 'clientHeight', { configurable: true, value: 320 })
+    messages.scrollTop = 80
+    await act(async () => {
+      messages.dispatchEvent(new Event('scroll', { bubbles: true }))
+    })
+
+    height = 800
+    await render(createElement(AgentChatPanel, makeMinimalProps({ view: streaming(asked, 'The plan has three parts.'), busy: true })))
+    const divider = container.querySelector('[data-testid="agent-chat-new-messages"]')
+    expect(divider?.nextElementSibling?.textContent?.trim()).toBe('The plan has three parts.')
+    expect(divider?.previousElementSibling).toBeNull()
+  })
+
+  it('shows neither while the conversation stays at the bottom', async () => {
+    const first = viewOf('Read the document')
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ view: first })))
+    const messages = container.querySelector<HTMLElement>('[data-testid="agent-chat-messages"]')!
+    let height = 640
+    Object.defineProperty(messages, 'scrollHeight', { configurable: true, get: () => height })
+    Object.defineProperty(messages, 'clientHeight', { configurable: true, value: 320 })
+    messages.scrollTop = 320
+
+    height = 960
+    await render(createElement(AgentChatPanel, makeMinimalProps({ view: withSecondTurn(first, 'And the summary?') })))
+
+    expect(messages.scrollTop).toBe(960)
+    expect(container.querySelector('[data-testid="agent-chat-new-messages"]')).toBeNull()
+    expect(container.querySelector('[data-testid="agent-chat-jump-latest"]')).toBeNull()
+  })
+})

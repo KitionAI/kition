@@ -32,6 +32,17 @@ const galleryTab = { id: 'gallery:image', type: 'gallery', kind: 'image', title:
 
 const sessions = [{ id: 1, title: 'One' }, { id: 2, title: '' }, { id: 3, title: 'Three' }] as AgentSession[]
 
+/** The chats' titles, pins and search, as `useAgentChatIndex` gives them: the runtime's titles, nothing pinned. */
+const chats = {
+  titleOf: (session: Pick<AgentSession, 'title'>) => session.title,
+  isPinned: () => false,
+  contentOf: () => '',
+  rename: vi.fn(),
+  togglePin: vi.fn(),
+  remove: vi.fn(),
+  loadContent: vi.fn(() => () => undefined),
+}
+
 function buildPanel(overrides: Partial<WorkspaceAgentPanelState> = {}): WorkspaceAgentPanelState {
   return {
     open: true,
@@ -71,7 +82,7 @@ describe('WorkspaceAgentChrome', () => {
   it('routes close scopes through the panel while the pane is open', async () => {
     const panel = buildPanel()
     await act(async () => {
-      root!.render(createElement(WorkspaceAgentChrome, { portal: null, panel, sessions }))
+      root!.render(createElement(WorkspaceAgentChrome, { portal: null, panel, sessions, chats }))
     })
     const props = lastTabBarProps as {
       onCloseOtherSessions: (session: AgentSession) => void
@@ -94,7 +105,7 @@ describe('WorkspaceAgentChrome', () => {
   it('tells the tab bar when the pane is closed', async () => {
     const panel = buildPanel({ open: false, activeSession: null })
     await act(async () => {
-      root!.render(createElement(WorkspaceAgentChrome, { portal: null, panel, sessions }))
+      root!.render(createElement(WorkspaceAgentChrome, { portal: null, panel, sessions, chats }))
     })
     expect(lastTabBarProps.open).toBe(false)
     expect(lastTabBarProps.onToggleOpen).toBe(panel.toggle)
@@ -105,7 +116,7 @@ describe('WorkspaceAgentChrome', () => {
   it('hides Open AI Chat once the kit editor in front is open, and shows it again when it closes', async () => {
     const panel = buildPanel({ open: false, activeSession: null })
     await act(async () => {
-      root!.render(createElement(WorkspaceAgentChrome, { portal: null, panel, sessions, activeWorkspaceTab: kitTab }))
+      root!.render(createElement(WorkspaceAgentChrome, { portal: null, panel, sessions, activeWorkspaceTab: kitTab, chats }))
     })
     // Still opening: the kit shows no Ask Agent yet.
     expect(lastTabBarProps.showOpenButton).toBe(true)

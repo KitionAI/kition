@@ -124,11 +124,11 @@
   },
   "agentTabs": {
     "history": {
+      "pinned": "Épinglées",
       "today": "Aujourd'hui",
       "week": "7 derniers jours",
       "older": "Plus ancien"
     },
-    "chat": "Discussion",
     "newChatTitle": "Nouvelle discussion",
     "openChat": "Ouvrir la discussion IA",
     "collapseChat": "Réduire la discussion IA",
@@ -140,7 +140,12 @@
     "searchChats": "Rechercher des discussions…",
     "noMatchingChats": "Aucune discussion correspondante.",
     "noChatsYet": "Aucune discussion pour l'instant. Commencez-en une.",
-    "reference": "Discussion n° {{id}}"
+    "reference": "Discussion n° {{id}}",
+    "pinChat": "Épingler",
+    "unpinChat": "Désépingler",
+    "renameChat": "Renommer",
+    "deleteChat": "Supprimer",
+    "renameLabel": "Nom de la discussion"
   },
   "agentSidebar": {
     "empty": "Commencez une nouvelle discussion ou ouvrez-en une existante depuis l'historique."

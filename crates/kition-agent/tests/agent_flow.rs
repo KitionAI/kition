@@ -1957,6 +1957,52 @@ async fn a_session_keeps_the_agent_it_was_created_for() {
 }
 
 #[tokio::test]
+async fn the_session_list_includes_named_sessions_past_the_latest_hundred() {
+    let Fixture { app, .. } = app();
+    let mut created = Vec::new();
+    for _ in 0..101 {
+        let (status, bytes) = call(&app, "POST", "/agent/sessions", json!({})).await;
+        assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
+        created.push(data(&bytes)["id"].as_i64().unwrap_or_default());
+    }
+    let listed = |bytes: &[u8]| -> Vec<i64> {
+        data(bytes)["items"]
+            .as_array()
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item["id"].as_i64())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (status, bytes) = call(&app, "GET", "/agent/sessions", Value::Null).await;
+    assert_eq!(status, 200);
+    let latest = listed(&bytes);
+    assert_eq!(latest.len(), 100);
+    let left_out: Vec<i64> = created
+        .iter()
+        .copied()
+        .filter(|id| !latest.contains(id))
+        .collect();
+    assert_eq!(left_out.len(), 1);
+
+    let uri = format!(
+        "/agent/sessions?include={},{},999999,x",
+        left_out[0], latest[0]
+    );
+    let (status, bytes) = call(&app, "GET", &uri, Value::Null).await;
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&bytes));
+    let with_pinned = listed(&bytes);
+    assert_eq!(
+        with_pinned.len(),
+        101,
+        "each session once; an unknown id adds nothing"
+    );
+    assert_eq!(with_pinned.last(), Some(&left_out[0]));
+}
+
+#[tokio::test]
 async fn an_answer_nothing_waits_for_is_refused() {
     let Fixture { app, .. } = app();
     let (_, bytes) = call(

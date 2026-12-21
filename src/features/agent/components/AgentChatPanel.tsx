@@ -1,5 +1,5 @@
 import type { AgentSessionView } from '../lib/agentSessionView'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
@@ -25,9 +25,16 @@ import { hostedAccountAction } from '@/features/agent/lib/hostedAccountAction'
 import type { AgentMentionableDocument } from '@/features/agent/lib/documentMentions'
 import { type AgentPaneContext, type AgentEmptyStarter, agentEmptyState } from '@/features/agent/lib/paneEmptyState'
 import { agentEmptyDocument } from '@/features/agent/lib/agentEmptyDocument'
+import {
+  agentContentMark,
+  agentNewContentAnchor,
+  type AgentContentMark,
+  type AgentNewContentAnchor,
+} from '@/features/agent/lib/agentNewContent'
 import type { AgentModelOption } from '@/features/agent/lib/agentConfig'
 import { cn } from '@/lib/cn'
 import { Button } from '@kition/tessera/ui'
+import { ArrowDownIcon as ArrowDown } from '@kition/tessera/icons/react'
 
 type AgentChatPanelProps = {
   session: AgentSession
@@ -197,19 +204,31 @@ export function AgentChatPanel({
   const messagesContainerRef = useRef<HTMLDivElement | null>(null)
   const followLatestRef = useRef(true)
   const previousPendingUserTextRef = useRef('')
+  // Scrolled up: how tall the conversation was and what it showed when the person left the latest content.
+  const leftLatestRef = useRef<{ height: number; mark: AgentContentMark }>({ height: 0, mark: { turns: 0, step: null, textLength: 0 } })
+  // Content came in below while scrolled up: Jump to latest shows, and a divider marks the first content not seen.
+  const [unseenBelow, setUnseenBelow] = useState(false)
+  const [newContentFrom, setNewContentFrom] = useState<AgentNewContentAnchor | null>(null)
 
   useEffect(() => {
     // A new message of the user's always scrolls back to the latest content.
     if (pendingUserText && pendingUserText !== previousPendingUserTextRef.current) {
       followLatestRef.current = true
+      setUnseenBelow(false)
+      setNewContentFrom(null)
     }
     previousPendingUserTextRef.current = pendingUserText
 
-    if (!followLatestRef.current) {
-      return
-    }
     const container = messagesContainerRef.current
     if (!container) {
+      return
+    }
+    if (!followLatestRef.current) {
+      if (container.scrollHeight > leftLatestRef.current.height) {
+        setUnseenBelow(true)
+        // The first content not seen stays where it was found while more comes in below it.
+        setNewContentFrom((current) => current ?? agentNewContentAnchor(view, leftLatestRef.current.mark))
+      }
       return
     }
     container.scrollTop = container.scrollHeight
@@ -221,7 +240,27 @@ export function AgentChatPanel({
       return
     }
     const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight
-    followLatestRef.current = distanceFromBottom <= 48
+    const following = distanceFromBottom <= 48
+    if (!following && followLatestRef.current) {
+      leftLatestRef.current = { height: container.scrollHeight, mark: agentContentMark(view) }
+    }
+    followLatestRef.current = following
+    // Back at the latest content: everything has been seen.
+    if (following) {
+      setUnseenBelow(false)
+      setNewContentFrom(null)
+    }
+  }
+
+  function jumpToLatest() {
+    const container = messagesContainerRef.current
+    if (!container) {
+      return
+    }
+    followLatestRef.current = true
+    setUnseenBelow(false)
+    setNewContentFrom(null)
+    container.scrollTop = container.scrollHeight
   }
 
   const { t } = useTranslation('agent')
@@ -384,8 +423,17 @@ export function AgentChatPanel({
             onRegenerate={onRegenerate}
             onEditMessage={onEditMessage}
             onBranch={onBranch}
+            newContentFrom={newContentFrom}
           />
         )}
+        {unseenBelow && !isEmptyChat ? (
+          <div className="agent-chat-jump">
+            <Button size="sm" variant="secondary" onClick={jumpToLatest} data-testid="agent-chat-jump-latest">
+              <ArrowDown className="size-3.5" aria-hidden="true" />
+              {t('chatHistory.jumpToLatest')}
+            </Button>
+          </div>
+        ) : null}
       </div>
       {progressCard ?? null}
       <div className="agent-chat-composer" ref={composerRef}>

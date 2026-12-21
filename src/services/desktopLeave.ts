@@ -12,6 +12,10 @@ export type DesktopLeave = 'close' | 'quit' | 'reload'
 export type DesktopLeaveGuard = (leave: DesktopLeave) => Promise<boolean>
 
 let guard: DesktopLeaveGuard | null = null
+const leaveTasks = new Set<() => Promise<unknown>>()
+
+/** The longest the window waits for a task before it leaves anyway. */
+const LEAVE_TASK_TIMEOUT_MS = 3000
 
 /** Registers the guard asked before the window leaves; answers its withdrawal. */
 export function setDesktopLeaveGuard(next: DesktopLeaveGuard) {
@@ -33,10 +37,35 @@ async function ask(leave: DesktopLeave) {
 }
 
 /**
+ * Registers work to finish once the window is leaving (after the guard let it), such as a chat's
+ * delete that waits for its Undo; answers its withdrawal. The window waits up to 3 s for each.
+ */
+export function onDesktopLeave(task: () => Promise<unknown>) {
+  leaveTasks.add(task)
+  return () => {
+    leaveTasks.delete(task)
+  }
+}
+
+function runLeaveTask(task: () => Promise<unknown>) {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, LEAVE_TASK_TIMEOUT_MS)
+    void Promise.resolve()
+      .then(task)
+      .catch((error: unknown) => console.warn('[desktop] a task before leaving failed', error))
+      .finally(() => {
+        clearTimeout(timer)
+        resolve()
+      })
+  })
+}
+
+/**
  * Whether the window may leave now; a guard that fails keeps it (the edits are worth more). Before
  * it leaves, the usage state this window was storing is stored (a save just made, also one the
- * person chose in the guard's question, a milestone), at most a few seconds. Nothing in the window
- * can be edited during that wait (the page is inert), so no edit is made after the guard answered.
+ * person chose in the guard's question, a milestone) and the tasks registered with
+ * `onDesktopLeave` finish, at most a few seconds. Nothing in the window can be edited during that
+ * wait (the page is inert), so no edit is made after the guard answered.
  */
 export async function mayLeaveDesktop(leave: DesktopLeave) {
   if (!(await ask(leave))) return false
@@ -44,7 +73,7 @@ export async function mayLeaveDesktop(leave: DesktopLeave) {
   const inertBefore = page?.hasAttribute('inert') ?? true
   page?.setAttribute('inert', '')
   try {
-    await whenDesktopStateStored()
+    await Promise.all([whenDesktopStateStored(), ...Array.from(leaveTasks, runLeaveTask)])
   } finally {
     // Back as it was, in case the window does not leave after all (its close or quit failed).
     if (!inertBefore) page?.removeAttribute('inert')
