@@ -4,9 +4,10 @@ feature: kition.shell.localization
 intent: >-
   The macOS menu bar speaks the interface language: once the window's language is loaded, and
   again each time it changes, the renderer names every row of the menu (the app menu, File, Edit,
-  Window and Help, the rows macOS makes and the About panel's line) through set_menu_labels, with
-  Getting Started carrying the checklist's progress; every row has a label in each of the six
-  locales, and the menu is built with the same English labels before the renderer speaks.
+  Window and Help, the rows macOS makes and the About panel's credits and copyright) through
+  set_menu_labels, with Getting Started carrying the checklist's progress kept across a change of
+  language; each row gets its own label; every row has a label in each of the six locales, and the
+  menu is built with the renderer's English labels before the renderer speaks.
 layer: gate
 source:
   kind: synthetic

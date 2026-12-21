@@ -1,6 +1,7 @@
 /**
  * Workspace roots: choosing and revealing folders, the vault registry, and opening workspace windows.
  */
+import i18next from 'i18next'
 import type { AgentLocalSource } from '@/types/agentLocalSource'
 import { type ChooseDirectoryResponse, type OpenWorkspaceWindowResponse, type SetActiveVaultResponse, type VaultAddRequest, type VaultListResponse, type VaultMutationResponse, getDesktopBridge } from './bridge'
 import { normalizeWorkspaceDocumentPath } from './workspaceDocuments'
@@ -116,10 +117,11 @@ export async function openWorkspaceWindow(path: string): Promise<OpenWorkspaceWi
   return bridge.OpenWorkspaceWindow({ path: normalizedPath })
 }
 
+/** Asks the person for a folder the Agent may read; outside the desktop app it fails with the reason in the interface language. */
 export async function chooseAgentAnalysisDirectory(suggestedPath = ''): Promise<AgentLocalSource | null> {
   const bridge = getDesktopBridge()
   if (!bridge?.ChooseAgentAnalysisDirectory) {
-    throw new Error('local analysis folders are available in the desktop app')
+    throw new Error(i18next.t('errors.analysisFolderDesktopOnly', { ns: 'workspace' }))
   }
   return bridge.ChooseAgentAnalysisDirectory({ suggested_path: suggestedPath })
 }

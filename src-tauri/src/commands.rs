@@ -737,7 +737,13 @@ pub async fn choose_agent_analysis_directory(
     state: State<'_, Desktop>,
     request: Option<Value>,
 ) -> CommandResult {
-    let suggested = req(request).trimmed("suggested_path");
+    let request = req(request);
+    let suggested = request.trimmed("suggested_path");
+    // The renderer's words for the dialog's title, in the interface language.
+    let title = match request.trimmed("title") {
+        title if title.is_empty() => "Choose a read-only analysis folder".to_owned(),
+        title => title,
+    };
     let default_path = (!suggested.is_empty() && !suggested.contains('\0'))
         .then(|| {
             let candidate = Path::new(&suggested);
@@ -750,10 +756,7 @@ pub async fn choose_agent_analysis_directory(
         })
         .filter(|candidate| candidate.is_dir());
     let (sender, receiver) = oneshot::channel();
-    let mut builder = app
-        .dialog()
-        .file()
-        .set_title("Choose a read-only analysis folder");
+    let mut builder = app.dialog().file().set_title(title);
     if let Some(directory) = &default_path {
         builder = builder.set_directory(directory);
     }

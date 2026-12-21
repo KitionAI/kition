@@ -217,6 +217,7 @@
     "movePageFailed": "No se pudo mover la página",
     "renameFailed": "No se pudo cambiar el nombre",
     "analysisFolderFailed": "No se pudo seleccionar una carpeta de análisis",
+    "analysisFolderDesktopOnly": "Las carpetas de análisis locales están disponibles en la aplicación de escritorio.",
     "readFileFailed": "No se pudo leer «{{name}}»"
   },
   "feedback": {
@@ -557,11 +558,18 @@
   "kitHost": {
     "saveNewDocument": "Guardar el documento nuevo",
     "saveAs": "Guardar como",
+    "saveAsSameFormat": "Elige un archivo del espacio de trabajo con el mismo formato.",
+    "saveAsTooLarge": "El documento es demasiado grande para guardarlo.",
+    "saveAsDestinationUnsaved": "El archivo elegido está abierto con cambios sin guardar. Guárdalo o ciérralo primero.",
+    "saveAsNotSaved": "El editor no pudo guardar el documento.",
     "chooseFile": "Elige un archivo",
     "chooseFilesForPdf": "Elige los archivos para convertir en PDF",
     "notSigned": "La persona no firmó.",
     "beforeClose": "Antes de cerrar",
     "beforeCloseTimedOut": "El documento tardó demasiado en prepararse para cerrarse.",
     "beforeCloseNotRun": "El documento no pudo ejecutar su paso antes de cerrarse."
+  },
+  "analysisFolderDialog": {
+    "title": "Elige una carpeta de análisis de solo lectura"
   }
 }

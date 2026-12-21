@@ -10,10 +10,12 @@
  *   (`aria-label={open ? 'Close' : 'Open'}`);
  * - a string in a visible object member (`label: 'Close'`, `shortcut: '⌘W'`, `purpose: 'Save As'`);
  * - a string passed to `notify` / `notify.*` / `toast*` (the toasts), `confirm` / `alert`
- *   (`window.confirm` too), or an error setter the workspace shows as a toast;
+ *   (`window.confirm` too), or an error setter the workspace shows as a toast, and the states of
+ *   a toast's options (`notify.promise(p, { loading: 'Loading...', success: 'Saved.' })`);
  * - an amount with a unit (`'0 KB'`, `` `${size} MB` ``) outside calls and comparisons;
  * - in a component file (`.tsx`), any other string that reads as words, one capitalized word too
- *   (`return 'Not synced yet'`, `busy ? 'Stop' : 'Send'`), outside calls and comparisons.
+ *   (`return 'Not synced yet'`, `busy ? 'Stop' : 'Send'`), also a template with values
+ *   (`` session.title || `Chat #${session.id}` ``), outside calls and comparisons.
  * Text between tags, in a visible attribute or passed to a toast or a confirmation counts even when
  * it looks like an identifier or a key (`Loading...`, `cancel`): a person reads it as it is. Elsewhere a
  * string passed to a call (a translation key such as `t('composer.send')`) is not text.
@@ -77,6 +79,9 @@ const CODE_WORDS = new Set([
   'PageDown', 'PageUp', 'Space', 'Tab', 'Alt', 'Control', 'Meta', 'Shift',
   'Error', 'Infinity', 'NaN',
 ])
+
+/** A template's words: a capitalized word of three letters or more, or two words (`Chat #`, `of ${total} rows`). */
+const TEMPLATE_WORDS = /(^|[^\p{L}\p{N}_$.-])(\p{Lu}\p{Ll}{2,}|\p{L}{2,} \p{L}{2,})/u
 
 /** An amount and its unit (`0 KB`, `12 MB/s`, `3 ms`): the unit's name is text in each language. */
 const AMOUNT = /^[-+]?[\d.,]+ ?(B|KB|kB|MB|GB|TB|bytes?|ms|sec|secs|min|mins|hr|hrs)(\/s)?$/
@@ -186,6 +191,32 @@ function memberName(name) {
   return undefined
 }
 
+/** Whether a template with values reads as words (`Chat #${id}`), not a key, a path or a class list. */
+function isTemplateText(node) {
+  const literal = textOf(node).join('')
+  // A part of an address (`${url}?subject=Kition%20Support`): no space, and a character of a URL.
+  if (!/\s/.test(literal) && /[?=&%/]/.test(literal)) return false
+  const text = textOf(node).join(' ').replace(/\s+/g, ' ').trim()
+  return TEMPLATE_WORDS.test(text) && isVisibleText(text) && isVisibleText(textOf(node).join('{}'))
+}
+
+/** The states of a toast's options a person reads (`notify.promise(p, { loading, success, error })`). */
+const TOAST_STATES = new Set(['loading', 'success', 'error', 'info', 'warning'])
+
+/** The strings of a toast option's value, also those a function returns (`success: (n) => `Saved ${n}``). */
+function stateStrings(node, out) {
+  if (node && (ts.isArrowFunction(node) || ts.isFunctionExpression(node))) {
+    if (!ts.isBlock(node.body)) return visibleStrings(node.body, out)
+    const visitReturns = (child) => {
+      if (ts.isReturnStatement(child)) visibleStrings(child.expression, out)
+      else if (!ts.isFunctionLike(child)) ts.forEachChild(child, visitReturns)
+    }
+    ts.forEachChild(node.body, visitReturns)
+    return out
+  }
+  return visibleStrings(node, out)
+}
+
 /** Calls whose first argument a person reads: a toast, a confirmation, or an error the workspace shows as one. */
 const SHOWN_BY = new Set(['notify', 'alert', 'confirm', 'setError', 'onError', 'setActionError'])
 const isToast = (name) => /^toast($|[A-Z])/.test(name)
@@ -231,6 +262,14 @@ export function findRawStrings(file, source) {
         for (const { node: at, text } of visibleStrings(argument, [])) add(at, text, true)
         // `confirm({ message: 'Delete?' })`: its members are found by the member rule.
       }
+      // `notify.promise(p, { loading: 'Loading...', success: 'Saved.', error: 'Failed.' })`.
+      for (const argument of node.arguments) {
+        if (!ts.isObjectLiteralExpression(argument)) continue
+        for (const member of argument.properties) {
+          if (!ts.isPropertyAssignment(member) || !TOAST_STATES.has(memberName(member.name))) continue
+          for (const { node: at, text } of stateStrings(member.initializer, [])) add(at, text, true)
+        }
+      }
     } else if (ts.isJsxExpression(node) && node.parent && (ts.isJsxElement(node.parent) || ts.isJsxFragment(node.parent))) {
       // `{busy ? 'Stop' : 'Send'}` between tags.
       for (const { node: at, text } of visibleStrings(node.expression, [])) add(at, text, true)
@@ -238,6 +277,8 @@ export function findRawStrings(file, source) {
       add(node, ts.isTemplateExpression(node) ? templateShape(node) : node.text, true)
     } else if (component && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) && WORDS.test(node.text) && !CODE_WORDS.has(node.text) && !isValue(node)) {
       add(node, node.text)
+    } else if (component && ts.isTemplateExpression(node) && isTemplateText(node) && !isValue(node)) {
+      add(node, textOf(node).join(' '))
     }
     ts.forEachChild(node, visit)
   }

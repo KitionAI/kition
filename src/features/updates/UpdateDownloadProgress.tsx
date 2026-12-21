@@ -15,8 +15,8 @@ type UpdateDownloadProgressProps = {
 }
 
 export function UpdateDownloadProgress({ state, label }: UpdateDownloadProgressProps) {
-  const { i18n } = useTranslation()
-  const locale = i18n.resolvedLanguage
+  // Renders again when the interface language changes; the sizes read it from `getCurrentLocale`.
+  useTranslation()
   const percent = clampPercent(state.percent)
   const roundedPercent = Math.round(percent)
 
@@ -36,8 +36,8 @@ export function UpdateDownloadProgress({ state, label }: UpdateDownloadProgressP
         />
       </div>
       <div className="flex items-center justify-between gap-3 text-xs tabular-nums text-muted-foreground">
-        <span>{formatUpdateBytes(state.transferred, locale)} / {formatUpdateBytes(state.total, locale)}</span>
-        <span>{formatUpdateRate(state.bytesPerSecond, locale)}</span>
+        <span>{formatUpdateBytes(state.transferred)} / {formatUpdateBytes(state.total)}</span>
+        <span>{formatUpdateRate(state.bytesPerSecond)}</span>
       </div>
     </div>
   )

@@ -66,6 +66,22 @@ describe('check-i18n-raw-strings', () => {
     ].join('\n'))).toEqual(['1:Not synced yet', '2:Search templates'])
   })
 
+  it('finds words in a template with values a component returns or shows', () => {
+    expect(found('src/features/a/F.tsx', [
+      'function reference(session) { return session.title || `Chat #${session.id}` }',
+      'const summary = `${done} of ${total} rows`',
+      'export const F = ({ name }) => <span>{`Hello ${name}`}</span>',
+    ].join('\n'))).toEqual(['1:Chat #', '2:of rows', '3:Hello'])
+  })
+
+  it('finds the states of a toast promise, also those a function returns', () => {
+    expect(found('src/features/a/g.ts', [
+      "notify.promise(p, { loading: 'Loading...', success: 'Saved.', error: 'Failed.' })",
+      "toast.promise(p, { loading: 'Saving', success: (n) => `Saved ${n} files`, error: (e) => { return 'Could not save' } })",
+      "notify.success(t('saved'), { id: 'save-toast', duration: 4000 })",
+    ].join('\n'))).toEqual(['1:Loading...', '1:Saved.', '1:Failed.', '2:Saving', '2:Saved files', '2:Could not save'])
+  })
+
   it('leaves alone keys, values, class lists, names and words a call takes', () => {
     expect(found('src/features/a/B.tsx', [
       "export const B = ({ mode, kind }) => (",
@@ -81,6 +97,10 @@ describe('check-i18n-raw-strings', () => {
       "if (event.key === 'Enter' || ['Escape', 'Tab'].includes(event.key)) close()",
       "const badge = { codex: 'Cx', grok: 'Gk' }",
       "const width = `${size}px`",
+      "const contact = `${SUPPORT_URL}?subject=Kition%20Support`",
+      "const classes = `flex ${open ? 'gap-2' : ''}`",
+      "const key = `agentTabs.${kind}`",
+      "const path = `${root}/${name}.md`",
     ].join('\n'))).toEqual([])
   })
 

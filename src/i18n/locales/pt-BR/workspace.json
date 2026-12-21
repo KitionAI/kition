@@ -217,6 +217,7 @@
     "movePageFailed": "Falha ao mover a página",
     "renameFailed": "Falha ao renomear",
     "analysisFolderFailed": "Falha ao selecionar uma pasta de análise",
+    "analysisFolderDesktopOnly": "Pastas de análise locais estão disponíveis no aplicativo para desktop.",
     "readFileFailed": "Falha ao ler \"{{name}}\""
   },
   "feedback": {
@@ -557,11 +558,18 @@
   "kitHost": {
     "saveNewDocument": "Salvar o novo documento",
     "saveAs": "Salvar como",
+    "saveAsSameFormat": "Escolha um arquivo do espaço de trabalho no mesmo formato.",
+    "saveAsTooLarge": "O documento é grande demais para ser salvo.",
+    "saveAsDestinationUnsaved": "O arquivo escolhido está aberto com alterações não salvas. Salve-o ou feche-o primeiro.",
+    "saveAsNotSaved": "O editor não conseguiu salvar o documento.",
     "chooseFile": "Escolha um arquivo",
     "chooseFilesForPdf": "Escolha os arquivos para converter em PDF",
     "notSigned": "A pessoa não assinou.",
     "beforeClose": "Antes de fechar",
     "beforeCloseTimedOut": "O documento demorou demais para se preparar para fechar.",
     "beforeCloseNotRun": "O documento não conseguiu executar sua etapa antes de fechar."
+  },
+  "analysisFolderDialog": {
+    "title": "Escolha uma pasta de análise somente leitura"
   }
 }

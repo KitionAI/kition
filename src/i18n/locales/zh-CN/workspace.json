@@ -217,6 +217,7 @@
     "movePageFailed": "移动页面失败",
     "renameFailed": "重命名失败",
     "analysisFolderFailed": "选择分析文件夹失败",
+    "analysisFolderDesktopOnly": "本地分析文件夹仅在桌面应用中可用。",
     "readFileFailed": "读取“{{name}}”失败"
   },
   "feedback": {
@@ -557,11 +558,18 @@
   "kitHost": {
     "saveNewDocument": "保存新文档",
     "saveAs": "另存为",
+    "saveAsSameFormat": "请选择工作区中格式相同的文件。",
+    "saveAsTooLarge": "文档太大，无法保存。",
+    "saveAsDestinationUnsaved": "所选文件已打开且有未保存的修改。请先保存或关闭它。",
+    "saveAsNotSaved": "编辑器无法保存该文档。",
     "chooseFile": "选择一个文件",
     "chooseFilesForPdf": "选择要转换为 PDF 的文件",
     "notSigned": "对方没有签名。",
     "beforeClose": "关闭前",
     "beforeCloseTimedOut": "文档准备关闭用时过长。",
     "beforeCloseNotRun": "文档没能在关闭前完成它的步骤。"
+  },
+  "analysisFolderDialog": {
+    "title": "选择一个只读的分析文件夹"
   }
 }

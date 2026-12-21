@@ -46,13 +46,35 @@ function readyState(session: PortalAccountSession): KitionAccountState {
   }
 }
 
+function failureCode(error: unknown) {
+  return error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
+}
+
 function isExpiredRestoreError(error: unknown) {
-  return Boolean(
-    error &&
-    typeof error === 'object' &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 'expired',
-  )
+  return failureCode(error) === 'expired'
+}
+
+type AccountErrorKey = 'syncFailed' | 'restoreFailed' | 'signInFailed' | 'signInExpired' | 'expired'
+
+/** The text of each failure the account service names by its code (`PortalAccountRestoreFailure`, `PortalAccountConnectFailure`). */
+const FAILURE_TEXT: Record<string, AccountErrorKey> = {
+  expired: 'expired',
+  temporary_failure: 'restoreFailed',
+  sign_in_failed: 'signInFailed',
+  sign_in_expired: 'signInExpired',
+  sign_in_invalid: 'signInFailed',
+}
+
+/**
+ * What the account panel says about `error`, in the interface language: a failure of the account
+ * service by its code (its message is the service's English), any other error by its message,
+ * else `fallback`.
+ */
+function failureText(error: unknown, fallback: AccountErrorKey) {
+  const code = failureCode(error)
+  const key = typeof code === 'string' ? FAILURE_TEXT[code] : undefined
+  if (!key && error instanceof Error && error.message) return error.message
+  return i18next.t(`account.errors.${key ?? fallback}`, { ns: 'settings' })
 }
 
 function publish(next: KitionAccountState) {
@@ -84,9 +106,7 @@ async function syncStoredSession() {
     publishIfCurrent(version, {
       status: 'temporary_error',
       session: accountState.session,
-      errorMessage: error instanceof Error
-        ? error.message
-        : i18next.t('account.errors.syncFailed', { ns: 'settings' }),
+      errorMessage: failureText(error, 'syncFailed'),
     })
     return null
   }
@@ -109,14 +129,12 @@ async function restore() {
       ? {
           status: 'expired',
           session: null,
-          errorMessage: error instanceof Error ? error.message : i18next.t('account.errors.expired', { ns: 'settings' }),
+          errorMessage: failureText(error, 'expired'),
         }
       : {
           status: 'temporary_error',
           session: storedSession,
-          errorMessage: error instanceof Error
-            ? error.message
-            : i18next.t('account.errors.restoreFailed', { ns: 'settings' }),
+          errorMessage: failureText(error, 'restoreFailed'),
         }
     publishIfCurrent(failureVersion, next)
     return null
@@ -147,9 +165,7 @@ async function connect() {
       publishIfCurrent(failureVersion, {
         status: 'temporary_error',
         session: null,
-        errorMessage: error instanceof Error
-          ? error.message
-          : i18next.t('account.errors.signInFailed', { ns: 'settings' }),
+        errorMessage: failureText(error, 'signInFailed'),
       })
       return null
     })
@@ -180,7 +196,7 @@ async function ensureReady() {
       const next: KitionAccountState = {
         status: 'expired',
         session: null,
-        errorMessage: error instanceof Error ? error.message : i18next.t('account.errors.expired', { ns: 'settings' }),
+        errorMessage: failureText(error, 'expired'),
       }
       publishIfCurrent(failureVersion, next)
       return null
@@ -188,9 +204,7 @@ async function ensureReady() {
     const next: KitionAccountState = {
       status: 'temporary_error',
       session: storedSession,
-      errorMessage: error instanceof Error
-        ? error.message
-        : i18next.t('account.errors.restoreFailed', { ns: 'settings' }),
+      errorMessage: failureText(error, 'restoreFailed'),
     }
     publishIfCurrent(failureVersion, next)
     return null

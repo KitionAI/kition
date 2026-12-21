@@ -75,7 +75,8 @@
   "nativeMenu": {
     "app": {
       "about": "О программе Kition Desktop",
-      "aboutComments": "Документы, таблицы данных и ИИ-агенты в одном рабочем пространстве.",
+      "aboutCredits": "Документы, таблицы данных и ИИ-агенты в одном рабочем пространстве.",
+      "aboutCopyright": "© 2026 авторы Kition. Распространяется по лицензии Apache License 2.0.",
       "settings": "Настройки…",
       "services": "Службы",
       "hide": "Скрыть Kition Desktop",

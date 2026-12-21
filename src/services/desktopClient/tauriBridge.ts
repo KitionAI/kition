@@ -4,7 +4,7 @@
  * the same bridge contract it always has.
  */
 import { getI18nInstance, i18nReady } from '@/i18n'
-import type { DesktopFileOpen } from './bridge'
+import type { AgentAnalysisDirectoryRequest, DesktopFileOpen } from './bridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -152,7 +152,10 @@ export function createTauriBridge(
     SetActiveVault: request('set_active_vault'),
     ChooseDirectory: request('choose_directory'),
     OpenWorkspaceWindow: request('open_workspace_window'),
-    ChooseAgentAnalysisDirectory: request('choose_agent_analysis_directory'),
+    // The system dialog's title in the interface language.
+    ChooseAgentAnalysisDirectory: (payload?: AgentAnalysisDirectoryRequest) => request('choose_agent_analysis_directory')(
+      payload ? { ...payload, title: getI18nInstance().t('analysisFolderDialog.title', { ns: 'workspace' }) } : payload,
+    ),
     StoreSecureValue: (key: string, value: string) =>
       command<void>('store_secure_value', { key: String(key ?? ''), value: String(value ?? '') }),
     ReadSecureValue: (key: string) => command<string>('read_secure_value', { key: String(key ?? '') }),

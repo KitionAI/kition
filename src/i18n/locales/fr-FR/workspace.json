@@ -217,6 +217,7 @@
     "movePageFailed": "Échec du déplacement de la page",
     "renameFailed": "Échec du renommage",
     "analysisFolderFailed": "Échec de la sélection d’un dossier d’analyse",
+    "analysisFolderDesktopOnly": "Les dossiers d'analyse locaux sont disponibles dans l'application de bureau.",
     "readFileFailed": "Échec de la lecture de « {{name}} »"
   },
   "feedback": {
@@ -557,11 +558,18 @@
   "kitHost": {
     "saveNewDocument": "Enregistrer le nouveau document",
     "saveAs": "Enregistrer sous",
+    "saveAsSameFormat": "Choisissez un fichier de l'espace de travail au même format.",
+    "saveAsTooLarge": "Le document est trop volumineux pour être enregistré.",
+    "saveAsDestinationUnsaved": "Le fichier choisi est ouvert avec des modifications non enregistrées. Enregistrez-le ou fermez-le d'abord.",
+    "saveAsNotSaved": "L'éditeur n'a pas pu enregistrer le document.",
     "chooseFile": "Choisissez un fichier",
     "chooseFilesForPdf": "Choisissez les fichiers à convertir en PDF",
     "notSigned": "La personne n'a pas signé.",
     "beforeClose": "Avant la fermeture",
     "beforeCloseTimedOut": "Le document a mis trop de temps à se préparer à la fermeture.",
     "beforeCloseNotRun": "Le document n'a pas pu exécuter son étape avant la fermeture."
+  },
+  "analysisFolderDialog": {
+    "title": "Choisir un dossier d'analyse en lecture seule"
   }
 }

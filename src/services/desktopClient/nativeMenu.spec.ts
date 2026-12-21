@@ -1,10 +1,14 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import i18next from 'i18next'
+import { invoke } from '@tauri-apps/api/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { i18nReady, setCurrentLocale } from '@/i18n'
 import { SUPPORTED_LOCALES, SUPPORTED_NAMESPACES } from '@/i18n/types'
 import { NATIVE_MENU_ROWS, nativeMenuLabels, setNativeMenuChecklist } from './nativeMenu'
 import { nameNativeMenu } from './runtime'
+import { installTauriBridge } from './tauriBridge'
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn().mockResolvedValue(undefined) }))
+vi.mock('@tauri-apps/api/window', () => ({ getCurrentWindow: () => ({ onCloseRequested: vi.fn().mockResolvedValue(() => undefined) }) }))
 
 const localeFiles = import.meta.glob<Record<string, unknown>>('../../i18n/locales/*/*.json', { eager: true, import: 'default' })
 
@@ -21,9 +25,12 @@ async function translator(locale: string) {
   return (key: string, options?: Record<string, unknown>) => instance.t(key, options) as string
 }
 
-afterEach(() => {
+afterEach(async () => {
   setNativeMenuChecklist(null)
   delete (window as { kitionDesktop?: unknown }).kitionDesktop
+  delete window.__KITION_DESKTOP__
+  await setCurrentLocale('en-US')
+  window.localStorage.clear()
 })
 
 describe('the native menu bar', () => {
@@ -48,13 +55,26 @@ describe('the native menu bar', () => {
     expect(nativeMenuLabels(await translator('fr-FR'))['file.saveAs']).toBe('Enregistrer sous…')
   })
 
-  it('in English, names the rows as the menu is built', async () => {
-    const menu = readFileSync(resolve(process.cwd(), 'src-tauri/src/menu.rs'), 'utf8')
-    const labels = nativeMenuLabels(await translator('en-US'))
-    for (const [row, label] of Object.entries(labels)) {
-      expect(menu, `menu.rs has no row ${row}`).toContain(`"${row}"`)
-      expect(menu, `menu.rs names ${row} otherwise`).toContain(`"${label}"`)
-    }
+  it('names the menu once the window starts, and again in the new language with the progress kept', async () => {
+    window.__KITION_DESKTOP__ = { shell: 'tauri', backendOrigin: 'http://127.0.0.1:18101', platform: 'darwin' }
+    installTauriBridge()
+    await i18nReady
+    const named = () => vi.mocked(invoke).mock.calls
+      .filter(([command]) => command === 'set_menu_labels')
+      .map(([, args]) => (args as { labels: Record<string, string> }).labels)
+    await vi.waitFor(() => expect(named()).toHaveLength(1))
+    expect(named()[0]).toEqual(nativeMenuLabels(await translator('en-US'), null))
+
+    await nameNativeMenu({ done: 2, total: 6 })
+    expect(named().at(-1)?.['help.gettingStarted']).toBe('Getting Started (2 of 6)')
+
+    const before = named().length
+    await setCurrentLocale('fr-FR')
+    await vi.waitFor(() => expect(named().length).toBeGreaterThan(before))
+    const french = nativeMenuLabels(await translator('fr-FR'), { done: 2, total: 6 })
+    expect(named().at(-1)).toEqual(french)
+    expect(french['help.gettingStarted']).not.toBe(nativeMenuLabels(await translator('fr-FR'), null)['help.gettingStarted'])
+    expect(french['file.saveAs']).toBe('Enregistrer sous…')
   })
 
   it("shows the checklist's progress on Getting Started until it is done", async () => {

@@ -7,7 +7,8 @@
 /** Each row of the native menu (its id in `src-tauri/src/menu.rs`) and the text that names it, as `namespace:key`. */
 export const NATIVE_MENU_ROWS = {
   'app.about': 'common:nativeMenu.app.about',
-  'app.aboutComments': 'common:nativeMenu.app.aboutComments',
+  'app.aboutCredits': 'common:nativeMenu.app.aboutCredits',
+  'app.aboutCopyright': 'common:nativeMenu.app.aboutCopyright',
   'settings.open': 'common:nativeMenu.app.settings',
   'app.services': 'common:nativeMenu.app.services',
   'app.hide': 'common:nativeMenu.app.hide',

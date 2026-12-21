@@ -173,7 +173,8 @@
       "syncFailed": "Le Compte Kition n'a pas pu être synchronisé. Réessayez.",
       "restoreFailed": "Le Compte Kition n'a pas pu être restauré. Réessayez.",
       "signInFailed": "La connexion au Compte Kition a échoué. Réessayez.",
-      "expired": "Votre connexion à Kition a expiré."
+      "signInExpired": "La connexion au Compte Kition a expiré avant d'aboutir. Recommencez.",
+      "expired": "Votre connexion à Kition a expiré. Reconnectez-vous pour continuer."
     }
   },
   "models": {

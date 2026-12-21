@@ -9,7 +9,7 @@ import { releaseNotesURL } from './releaseNotes'
 import { useUpdateState } from './useUpdateState'
 
 export function UpdateBanner() {
-  const { t, i18n } = useTranslation('settings')
+  const { t } = useTranslation('settings')
   const state = useUpdateState()
   const [tick, setTick] = useState(0)
 
@@ -66,7 +66,7 @@ export function UpdateBanner() {
             {t('updates.downloadingProgress', { percent: Math.round(s.percent) })}
           </span>
           <span className="kition-update-banner__meta">
-            {formatUpdateBytes(s.transferred, i18n.resolvedLanguage)} / {formatUpdateBytes(s.total, i18n.resolvedLanguage)}
+            {formatUpdateBytes(s.transferred)} / {formatUpdateBytes(s.total)}
           </span>
         </div>
         <span className="kition-update-banner__progress">

@@ -75,7 +75,8 @@
   "nativeMenu": {
     "app": {
       "about": "关于 Kition Desktop",
-      "aboutComments": "文档、数据表格和 AI 智能体，都在一个工作区里。",
+      "aboutCredits": "文档、数据表格和 AI 智能体，都在一个工作区里。",
+      "aboutCopyright": "版权所有 © 2026 Kition 作者。依据 Apache License 2.0 授权。",
       "settings": "设置…",
       "services": "服务",
       "hide": "隐藏 Kition Desktop",

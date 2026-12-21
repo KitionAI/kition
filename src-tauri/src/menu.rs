@@ -44,11 +44,15 @@ const STARRED_ON_GITHUB: (&str, &str) = ("community:github", "community.github")
 /// the language changes, through `set_menu_labels` (`src/services/desktopClient/nativeMenu.ts`
 /// lists the same ids). The rows macOS makes (About, Services, Hide, Undo, ...) have an id of
 /// their own, which `MenuRows` keeps.
-const ROWS: [(&str, &str); 25] = [
+const ROWS: [(&str, &str); 26] = [
     (ABOUT, "About Kition Desktop"),
     (
-        ABOUT_COMMENTS,
+        ABOUT_CREDITS,
         "Documents, data tables, and AI agents in one workspace.",
+    ),
+    (
+        ABOUT_COPYRIGHT,
+        "Copyright \u{a9} 2026 the Kition authors. Licensed under the Apache License 2.0.",
     ),
     ("app.services", "Services"),
     ("app.hide", "Hide Kition Desktop"),
@@ -74,10 +78,12 @@ const ROWS: [(&str, &str); 25] = [
     (GETTING_STARTED.0, GETTING_STARTED.1),
     (REOPEN_ONBOARDING.0, REOPEN_ONBOARDING.1),
 ];
-/// The About row, and the line under the name in the About panel (the panel is made with the
-/// row, so a new line means a new row).
+/// The About row, and the two lines of the About panel: the line under the name (the panel's
+/// credits, the field macOS shows) and the copyright. The panel is made with the row, so a new
+/// line means a new row.
 const ABOUT: &str = "app.about";
-const ABOUT_COMMENTS: &str = "app.aboutComments";
+const ABOUT_CREDITS: &str = "app.aboutCredits";
+const ABOUT_COPYRIGHT: &str = "app.aboutCopyright";
 /// The app menu, whose first row is About.
 const APP_MENU: &str = "app";
 
@@ -103,20 +109,32 @@ struct MenuRows {
     about: Mutex<AboutRow>,
 }
 
-/// The About row's label and the About panel's line.
+/// The About row's label and the About panel's two lines.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct AboutRow {
     label: String,
-    comments: String,
+    credits: String,
+    copyright: String,
 }
 
 impl AboutRow {
-    /// The row after `label` and `comments` (each kept when not given), or `None` when the row
-    /// already shows them: the row is made again only when its label or its line changes.
-    fn after(&self, label: Option<&str>, comments: Option<&str>) -> Option<AboutRow> {
+    /// The row in English, as `build` makes it.
+    fn english() -> AboutRow {
+        AboutRow {
+            label: row_label(ABOUT).to_owned(),
+            credits: row_label(ABOUT_CREDITS).to_owned(),
+            copyright: row_label(ABOUT_COPYRIGHT).to_owned(),
+        }
+    }
+
+    /// The row after `label` (the row's id to its label; a row it leaves out keeps its text), or
+    /// `None` when the row already shows it: the row is made again only when its label or one of
+    /// its lines changes.
+    fn after<'a>(&self, label: impl Fn(&str) -> Option<&'a str>) -> Option<AboutRow> {
         let next = AboutRow {
-            label: label.unwrap_or(&self.label).to_owned(),
-            comments: comments.unwrap_or(&self.comments).to_owned(),
+            label: label(ABOUT).unwrap_or(&self.label).to_owned(),
+            credits: label(ABOUT_CREDITS).unwrap_or(&self.credits).to_owned(),
+            copyright: label(ABOUT_COPYRIGHT).unwrap_or(&self.copyright).to_owned(),
         };
         (next != *self).then_some(next)
     }
@@ -143,14 +161,13 @@ fn system_row<R: Runtime>(
     Ok(item)
 }
 
-fn about_metadata<R: Runtime>(app: &AppHandle<R>, comments: &str) -> AboutMetadata<'static> {
+/// The About panel of `about`. macOS shows the copyright and the credits; it has no comments.
+fn about_metadata<R: Runtime>(app: &AppHandle<R>, about: &AboutRow) -> AboutMetadata<'static> {
     AboutMetadataBuilder::new()
         .name(Some("Kition Desktop"))
         .version(Some(app.package_info().version.to_string()))
-        .copyright(Some(
-            "Copyright \u{a9} 2026 the Kition authors. Licensed under the Apache License 2.0.",
-        ))
-        .comments(Some(comments.to_owned()))
+        .copyright(Some(about.copyright.clone()))
+        .credits(Some(about.credits.clone()))
         .build()
 }
 
@@ -177,7 +194,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
         PredefinedMenuItem::about(
             app,
             text(ABOUT),
-            Some(about_metadata(app, row_label(ABOUT_COMMENTS))),
+            Some(about_metadata(app, &AboutRow::english())),
         ),
     )?;
     let services = system_row(
@@ -272,10 +289,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
     menu.append(&help.build()?)?;
     app.manage(MenuRows {
         ids: Mutex::new(rows),
-        about: Mutex::new(AboutRow {
-            label: row_label(ABOUT).to_owned(),
-            comments: row_label(ABOUT_COMMENTS).to_owned(),
-        }),
+        about: Mutex::new(AboutRow::english()),
     });
     Ok(Some(menu))
 }
@@ -386,6 +400,63 @@ fn known_labels(labels: &HashMap<String, String>) -> Vec<(&'static str, &str)> {
     known
 }
 
+/// What naming the menu changes: a row's text, and the About row, which is made again.
+trait MenuText {
+    fn set_text(&mut self, row: &'static str, label: &str) -> Result<(), String>;
+    fn about(&self) -> AboutRow;
+    fn replace_about(&mut self, about: AboutRow) -> Result<(), String>;
+}
+
+/// Names the rows of `menu` after `labels` (a row id to its label; rows it leaves out keep
+/// theirs), the About row and its panel's lines included.
+fn apply_labels(menu: &mut impl MenuText, labels: &HashMap<String, String>) -> Result<(), String> {
+    let known = known_labels(labels);
+    for (row, text) in &known {
+        if [ABOUT, ABOUT_CREDITS, ABOUT_COPYRIGHT].contains(row) {
+            continue;
+        }
+        menu.set_text(row, text)?;
+    }
+    let label = |row: &str| {
+        known
+            .iter()
+            .find(|(id, _)| *id == row)
+            .map(|(_, label)| *label)
+    };
+    if let Some(about) = menu.about().after(label) {
+        menu.replace_about(about)?;
+    }
+    Ok(())
+}
+
+/// The menu bar of the app, with the ids macOS gave its rows.
+struct AppMenu<'a, R: Runtime> {
+    app: &'a AppHandle<R>,
+    menu: Menu<R>,
+    rows: &'a MenuRows,
+}
+
+impl<R: Runtime> MenuText for AppMenu<'_, R> {
+    fn set_text(&mut self, row: &'static str, label: &str) -> Result<(), String> {
+        match find_row(&self.menu, &self.rows.menu_id(row)) {
+            Some(item) => set_row_text(&item, label).map_err(|error| error.to_string()),
+            None => Ok(()),
+        }
+    }
+
+    fn about(&self) -> AboutRow {
+        self.rows
+            .about
+            .lock()
+            .map(|about| about.clone())
+            .unwrap_or_default()
+    }
+
+    fn replace_about(&mut self, about: AboutRow) -> Result<(), String> {
+        replace_about(self.app, &self.menu, self.rows, about).map_err(|error| error.to_string())
+    }
+}
+
 /// Names the rows of the menu in the renderer's language: `labels` maps a row id (`ROWS`,
 /// Settings, the community rows) to its label; rows it leaves out keep theirs. Getting Started
 /// carries the checklist's progress ("Getting Started (2 of 6)").
@@ -397,30 +468,14 @@ pub fn set_menu_labels(app: AppHandle, labels: HashMap<String, String>) -> Resul
     let Some(rows) = app.try_state::<MenuRows>() else {
         return Ok(());
     };
-    let known = known_labels(&labels);
-    let label = |row: &str| {
-        known
-            .iter()
-            .find(|(id, _)| *id == row)
-            .map(|(_, label)| *label)
-    };
-    for (row, text) in &known {
-        if *row == ABOUT || *row == ABOUT_COMMENTS {
-            continue;
-        }
-        if let Some(item) = find_row(&menu, &rows.menu_id(row)) {
-            set_row_text(&item, text).map_err(|error| error.to_string())?;
-        }
-    }
-    let shown = rows
-        .about
-        .lock()
-        .map(|about| about.clone())
-        .unwrap_or_default();
-    if let Some(about) = shown.after(label(ABOUT), label(ABOUT_COMMENTS)) {
-        replace_about(&app, &menu, &rows, about).map_err(|error| error.to_string())?;
-    }
-    Ok(())
+    apply_labels(
+        &mut AppMenu {
+            app: &app,
+            menu,
+            rows: rows.inner(),
+        },
+        &labels,
+    )
 }
 
 /// The row `id` of `menu`: a submenu of the bar, or a row of one.
@@ -458,11 +513,8 @@ fn replace_about<R: Runtime>(
     let Some(app_menu) = app_menu.as_submenu() else {
         return Ok(());
     };
-    let row = PredefinedMenuItem::about(
-        app,
-        Some(&about.label),
-        Some(about_metadata(app, &about.comments)),
-    )?;
+    let row =
+        PredefinedMenuItem::about(app, Some(&about.label), Some(about_metadata(app, &about)))?;
     if let Some(MenuItemKind::Predefined(old)) = app_menu.get(&rows.menu_id(ABOUT)) {
         app_menu.remove(&old)?;
     }
@@ -480,28 +532,144 @@ fn replace_about<R: Runtime>(
 mod tests {
     use super::*;
 
+    /// The menu as `build` makes it, each row's text readable: what `apply_labels` names.
+    struct BuiltMenu {
+        text: HashMap<&'static str, String>,
+        about: AboutRow,
+        about_made: usize,
+    }
+
+    impl BuiltMenu {
+        fn new() -> BuiltMenu {
+            BuiltMenu {
+                text: menu_rows()
+                    .filter(|(row, _)| ![ABOUT, ABOUT_CREDITS, ABOUT_COPYRIGHT].contains(row))
+                    .map(|(row, label)| (row, label.to_owned()))
+                    .collect(),
+                about: AboutRow::english(),
+                about_made: 0,
+            }
+        }
+
+        fn read(&self, row: &str) -> &str {
+            match row {
+                ABOUT => &self.about.label,
+                ABOUT_CREDITS => &self.about.credits,
+                ABOUT_COPYRIGHT => &self.about.copyright,
+                _ => self.text.get(row).map_or("", String::as_str),
+            }
+        }
+    }
+
+    impl MenuText for BuiltMenu {
+        fn set_text(&mut self, row: &'static str, label: &str) -> Result<(), String> {
+            let text = self.text.get_mut(row).ok_or(format!("no row {row}"))?;
+            *text = label.to_owned();
+            Ok(())
+        }
+
+        fn about(&self) -> AboutRow {
+            self.about.clone()
+        }
+
+        fn replace_about(&mut self, about: AboutRow) -> Result<(), String> {
+            self.about = about;
+            self.about_made += 1;
+            Ok(())
+        }
+    }
+
+    fn labels(rows: &[(&str, String)]) -> HashMap<String, String> {
+        rows.iter()
+            .map(|(row, label)| ((*row).to_owned(), label.clone()))
+            .collect()
+    }
+
     #[test]
-    fn the_about_row_is_made_again_only_when_its_label_or_line_changes() {
-        let shown = AboutRow {
-            label: "About Kition".to_owned(),
-            comments: "Line".to_owned(),
+    fn naming_the_menu_gives_each_row_its_own_label() -> Result<(), String> {
+        let mut menu = BuiltMenu::new();
+        let named: Vec<_> = menu_rows()
+            .map(|(row, _)| (row, format!("{row} in another language")))
+            .collect();
+        apply_labels(&mut menu, &labels(&named))?;
+        for (row, label) in &named {
+            assert_eq!(menu.read(row), label, "row {row}");
+        }
+        assert_eq!(menu.about_made, 1);
+
+        apply_labels(&mut menu, &labels(&named))?;
+        assert_eq!(
+            menu.about_made, 1,
+            "the About row is made again only on a change"
+        );
+
+        apply_labels(
+            &mut menu,
+            &labels(&[
+                ("edit", "编辑".to_owned()),
+                (ABOUT_COPYRIGHT, "版权所有".to_owned()),
+                ("window:center", "  ".to_owned()),
+                ("not.a.row", "Nope".to_owned()),
+            ]),
+        )?;
+        assert_eq!(menu.read("edit"), "编辑");
+        assert_eq!(menu.read(ABOUT_COPYRIGHT), "版权所有");
+        assert_eq!(menu.read(ABOUT), "app.about in another language");
+        assert_eq!(
+            menu.read("window:center"),
+            "window:center in another language"
+        );
+        assert_eq!(menu.about_made, 2);
+        Ok(())
+    }
+
+    #[test]
+    fn rows_left_out_keep_their_english_label() -> Result<(), String> {
+        let mut menu = BuiltMenu::new();
+        apply_labels(&mut menu, &labels(&[("file", "Fichier".to_owned())]))?;
+        assert_eq!(menu.read("file"), "Fichier");
+        assert_eq!(menu.read("file.saveAs"), "Save As…");
+        assert_eq!(menu.read(ABOUT_CREDITS), row_label(ABOUT_CREDITS));
+        assert_eq!(menu.about_made, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn the_renderers_english_is_the_menus_english() {
+        let renderer = include_str!("../../src/services/desktopClient/nativeMenu.ts");
+        let locale = |namespace: &str| -> serde_json::Value {
+            let text = match namespace {
+                "common" => include_str!("../../src/i18n/locales/en-US/common.json"),
+                "workspace" => include_str!("../../src/i18n/locales/en-US/workspace.json"),
+                other => panic!("nativeMenu.ts reads the namespace {other}"),
+            };
+            serde_json::from_str(text).unwrap_or_default()
         };
-        assert_eq!(shown.after(None, None), None);
-        assert_eq!(shown.after(Some("About Kition"), Some("Line")), None);
-        assert_eq!(
-            shown.after(Some("关于 Kition"), None),
-            Some(AboutRow {
-                label: "关于 Kition".to_owned(),
-                comments: "Line".to_owned(),
-            })
-        );
-        assert_eq!(
-            shown.after(None, Some("Ligne")),
-            Some(AboutRow {
-                label: "About Kition".to_owned(),
-                comments: "Ligne".to_owned(),
-            })
-        );
+        let mut named = 0;
+        for line in renderer.lines() {
+            let parts: Vec<_> = line.trim().split('\'').collect();
+            let [_, row, separator, key, _] = parts.as_slice() else {
+                continue;
+            };
+            if separator.trim() != ":" {
+                continue;
+            }
+            let Some((namespace, key)) = key.split_once(':') else {
+                continue;
+            };
+            let english = key
+                .split('.')
+                .fold(&locale(namespace), |value, part| &value[part])
+                .as_str()
+                .map(str::to_owned);
+            assert_eq!(
+                english.as_deref(),
+                Some(row_label(row)),
+                "row {row}: the renderer's {namespace}:{key} and menu.rs differ"
+            );
+            named += 1;
+        }
+        assert_eq!(named, menu_rows().count());
     }
 
     #[test]

@@ -217,6 +217,7 @@
     "movePageFailed": "Failed to move page",
     "renameFailed": "Failed to rename",
     "analysisFolderFailed": "Failed to select an analysis folder",
+    "analysisFolderDesktopOnly": "Local analysis folders are available in the desktop app.",
     "readFileFailed": "Failed to read \"{{name}}\""
   },
   "feedback": {
@@ -557,11 +558,18 @@
   "kitHost": {
     "saveNewDocument": "Save the new document",
     "saveAs": "Save As",
+    "saveAsSameFormat": "Choose a workspace file of the same format.",
+    "saveAsTooLarge": "The document is too large to save.",
+    "saveAsDestinationUnsaved": "The chosen file is open with unsaved edits. Save or close it first.",
+    "saveAsNotSaved": "The editor could not save the document.",
     "chooseFile": "Choose a file",
     "chooseFilesForPdf": "Choose files to make PDFs of",
     "notSigned": "The person did not sign.",
     "beforeClose": "Before close",
     "beforeCloseTimedOut": "The document took too long to get ready to close.",
     "beforeCloseNotRun": "The document could not run its step before closing."
+  },
+  "analysisFolderDialog": {
+    "title": "Choose a read-only analysis folder"
   }
 }

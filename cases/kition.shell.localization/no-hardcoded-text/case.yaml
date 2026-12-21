@@ -10,18 +10,19 @@ intent: >-
   between tags, in a visible attribute or in a toast counts even when it looks like a key or an
   identifier ("Loading...", "cancel"). The check fails on a new such string, and on a string
   tooling/i18n-raw-strings.baseline.json still lists after it was moved, so the list of exceptions
-  only shrinks.
+  only shrinks. Sizes and speeds are written in the units of the language the window shows, also
+  after a start in a language other than English.
 layer: gate
 source:
   kind: synthetic
-  from: scripts/check-i18n-raw-strings.mjs, scripts/check-i18n-raw-strings.spec.ts
+  from: scripts/check-i18n-raw-strings.mjs, scripts/check-i18n-raw-strings.spec.ts, src/features/updates/formatUpdateBytes.spec.ts
   license: owned
 input: []
 steps:
   - exec:
       cmd: [node, scripts/check-i18n-raw-strings.mjs]
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, scripts/check-i18n-raw-strings.spec.ts]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, scripts/check-i18n-raw-strings.spec.ts, src/features/updates/formatUpdateBytes.spec.ts, src/features/updates/UpdateDownloadProgress.spec.tsx]
 expected:
   - actual: out:exec
     compare: exit

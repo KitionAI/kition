@@ -75,7 +75,8 @@
   "nativeMenu": {
     "app": {
       "about": "About Kition Desktop",
-      "aboutComments": "Documents, data tables, and AI agents in one workspace.",
+      "aboutCredits": "Documents, data tables, and AI agents in one workspace.",
+      "aboutCopyright": "Copyright © 2026 the Kition authors. Licensed under the Apache License 2.0.",
       "settings": "Settings…",
       "services": "Services",
       "hide": "Hide Kition Desktop",

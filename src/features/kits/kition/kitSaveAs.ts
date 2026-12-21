@@ -21,6 +21,11 @@ type SaveAsDocument = {
 
 const fileLimit = 2 ** 31 // PUT /kits/files
 
+/** Why a Save As failed, in the interface language: the File menu's Save As shows it as a toast. */
+function failure(key: 'saveAsSameFormat' | 'saveAsTooLarge' | 'saveAsDestinationUnsaved' | 'saveAsNotSaved') {
+  return i18next.t(`kitHost.${key}`, { ns: 'workspace' })
+}
+
 /** A single editor's Save As. A kit can hand over its bytes through the service. From the native
  * menu, document/save asks the running kit to serialize its own format, including unsaved edits. */
 export function kitSaveAs({ path, untitledId, pick, revision }: SaveAsDocument) {
@@ -40,10 +45,10 @@ export function kitSaveAs({ path, untitledId, pick, revision }: SaveAsDocument) 
         workspaceOnly: true, confirmReplacement: (selected) => { replacement = selected },
       })
       if (!target) return { path: null }
-      if (!visiblePath(target) || (extension && extensionOf(target) !== extension)) throw new KitRpcError(-32000, 'choose a workspace file of the same format', { reason: 'not-allowed' })
+      if (!visiblePath(target) || (extension && extensionOf(target) !== extension)) throw new KitRpcError(-32000, failure('saveAsSameFormat'), { reason: 'not-allowed' })
       const write = async (bytes: ArrayBuffer) => {
-        if (bytes.byteLength > fileLimit) throw new KitRpcError(-32602, 'the document exceeds the host file limit')
-        if (target !== path && openWithUnsavedEdits(target)) throw new KitRpcError(-32000, 'the destination has unsaved edits', { reason: 'not-allowed' })
+        if (bytes.byteLength > fileLimit) throw new KitRpcError(-32602, failure('saveAsTooLarge'))
+        if (target !== path && openWithUnsavedEdits(target)) throw new KitRpcError(-32000, failure('saveAsDestinationUnsaved'), { reason: 'not-allowed' })
         try {
           await writeKitFile(target, new Uint8Array(bytes), replacement === target ? { document: target } : {})
         } catch (error) {
@@ -68,7 +73,7 @@ export function kitSaveAs({ path, untitledId, pick, revision }: SaveAsDocument) 
 
   return {
     service: ({ name, format, bytes }: KitServiceParams<'file.saveAs'>['params']) => {
-      if (bytes.byteLength > fileLimit) throw new KitRpcError(-32602, 'the document exceeds the host file limit')
+      if (bytes.byteLength > fileLimit) throw new KitRpcError(-32602, failure('saveAsTooLarge'))
       return choose(name || path, format?.toLowerCase() || extensionOf(path), (target) => target.write(bytes))
     },
     menu: (connection: KitConnection) => choose(path, extensionOf(path), async (target) => {
@@ -76,7 +81,7 @@ export function kitSaveAs({ path, untitledId, pick, revision }: SaveAsDocument) 
       destination = { path: target.path, write: async (bytes) => { await target.write(bytes); written = true } }
       try {
         await connection.save()
-        if (!written) throw new KitRpcError(-32000, 'the editor could not save the document', { reason: 'failed' })
+        if (!written) throw new KitRpcError(-32000, failure('saveAsNotSaved'), { reason: 'failed' })
       } finally {
         destination = null
       }

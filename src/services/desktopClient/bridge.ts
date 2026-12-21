@@ -320,6 +320,8 @@ export type OpenWorkspaceWindowResponse = {
 
 export type AgentAnalysisDirectoryRequest = {
   suggested_path?: string
+  /** The system dialog's title in the interface language (the desktop bridge adds it). */
+  title?: string
 }
 
 export type WorkspaceDocumentWriteRequest = {

@@ -173,7 +173,8 @@
       "syncFailed": "No se pudo sincronizar la Cuenta de Kition. Inténtalo de nuevo.",
       "restoreFailed": "No se pudo restaurar la Cuenta de Kition. Inténtalo de nuevo.",
       "signInFailed": "No se pudo iniciar sesión en la Cuenta de Kition. Inténtalo de nuevo.",
-      "expired": "Tu sesión de Kition ha caducado."
+      "signInExpired": "El inicio de sesión en la Cuenta de Kition caducó antes de terminar. Empieza de nuevo.",
+      "expired": "Tu sesión de Kition ha caducado. Vuelve a iniciar sesión para continuar."
     }
   },
   "models": {

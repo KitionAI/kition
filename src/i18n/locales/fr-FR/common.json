@@ -75,7 +75,8 @@
   "nativeMenu": {
     "app": {
       "about": "À propos de Kition Desktop",
-      "aboutComments": "Documents, tableaux de données et agents IA dans un seul espace de travail.",
+      "aboutCredits": "Documents, tableaux de données et agents IA dans un seul espace de travail.",
+      "aboutCopyright": "Copyright © 2026 les auteurs de Kition. Sous licence Apache License 2.0.",
       "settings": "Paramètres…",
       "services": "Services",
       "hide": "Masquer Kition Desktop",
