@@ -138,35 +138,35 @@
   },
   "film": {
     "scope": "@kition",
-    "version": "0.2.6",
-    "commit": "d2e45ea51796b8fbdee42759c4f51692e302a6d5",
-    "sdkCommit": "8004dc958f9344c8d2928e1bd0425e80013d4d9a",
+    "version": "0.2.7",
+    "commit": "24dc186a4beed8804e46f7dcc4b8b601116f524a",
+    "sdkCommit": "c38234a08bff7ad2d6d493abf8beac3f2a2036ab",
     "tesseraCommit": "c831f68f696431a9b9fd5670f71a8f34ca0e254c",
     "fontsCommit": "e134229b231747a5814de1e705c5f533d34500f1",
     "editor": {
-      "integrity": "sha512-ppmtJl8OO2kOKb2DQlF7jkgFckz+TbgDcvbLcIDZrCZREsnQEXWgB12OK7ghAKUaw7BuHPkXHHdGuYMoerMWww==",
-      "size": 12570867
+      "integrity": "sha512-J0B+7dWWAWDDCF9cj2JmWtQMnFYuxAZkkAbvd0RCDXcu83V+NmLCwyaCIo5tPGHi8b08i4ihMLRZbCRaDLzcuA==",
+      "size": 12571554
     },
     "platforms": {
       "darwin-arm64": {
-        "integrity": "sha512-PZU+Z5rIu+t/0psZElA7ZGCAHMVbEmFhEDc8DcQea08pY8p95c6DUg0bqiMxYB9tLJWtJWlbCjTQj/vFaIvdqA==",
-        "size": 16427982
+        "integrity": "sha512-jWG9IILHTJl8umqghFFsU+67jLyKq1NF93i1FsXhCNGcOqsIJBWsXJF7TfkP++IizlLFnRBUNnvIX1mscafuuA==",
+        "size": 16429797
       },
       "darwin-x64": {
-        "integrity": "sha512-znnzdyGBBMAhaDpx31M5dwtXuh8jva3Ym9ROaHgfasbOPtJSD0TUa/uVo6BsWEac4l4YnEHGj2cmSbdw2gDAbA==",
-        "size": 17338693
+        "integrity": "sha512-XlyWe3uCXc8Xlv9PWBWFluAS1byDqHediAvO9oNrywsQQ9ISUYtO0LXKqX8BO+1U1jKloGAdC5V72aQuDow1HA==",
+        "size": 17343598
       },
       "linux-arm64": {
-        "integrity": "sha512-PddMWpmmjPFjPViRKSVNHSEOmq54Rbqn9PjKjl0jUHa8kiRReVIzfxlGPb4YoaJPPlH+RPr+z7enuz77iZTATg==",
-        "size": 15850707
+        "integrity": "sha512-lglEEo5QKZMlGeTdwQCEHZjSfHn3e+kBdoRZkJ5sy51toPnCbfbZiv+RxZ9Rwa2GyeYwVHRi/P4Q1oH9j7cvmQ==",
+        "size": 15855820
       },
       "linux-x64": {
-        "integrity": "sha512-6AdcADAtiHkj56cTP1jXe/bK+Jn0MnGZM9tDZzgPDBZRidLs/x3rQU2rTwvtpUqnVYh0brNtCiotLuc8S4xGZA==",
-        "size": 16862817
+        "integrity": "sha512-gYM0ZOXuz7MY3RT3hkZtJTwB5Ps6v9oi30H9bZf6ekA0eJeJ9oOZvK2caSbkQArUkCfpcklLCkmaLtQT+W7S1w==",
+        "size": 16867227
       },
       "win32-x64": {
-        "integrity": "sha512-409KbBj0hEhDJ6ypdvgnTunV5+mn0LFjvG1Ad+hrtSKBCbvCIKtTRNRZDliy+gM7p+5PeqdriGWk/n7CBpMEFg==",
-        "size": 17794832
+        "integrity": "sha512-RlmcMvjBBn4WcZuMRMsba5SsnibGuRAX5bj7QNz65O+/OqM9OVCegIsZzUj9AsHpcmztlZai/gf6vQzXQ9+Y/w==",
+        "size": 17801563
       }
     }
   },
@@ -206,69 +206,69 @@
   },
   "layout": {
     "scope": "@kition",
-    "version": "0.2.8",
-    "commit": "0779db35d5b88ef2c7f69ec6459bca7ee31571ac",
-    "sdkCommit": "8004dc958f9344c8d2928e1bd0425e80013d4d9a",
+    "version": "0.2.9",
+    "commit": "6c72fcde94ed39895523f27abe80ab48e6cedf18",
+    "sdkCommit": "c38234a08bff7ad2d6d493abf8beac3f2a2036ab",
     "tesseraCommit": "c831f68f696431a9b9fd5670f71a8f34ca0e254c",
     "fontsCommit": "e134229b231747a5814de1e705c5f533d34500f1",
     "editor": {
-      "integrity": "sha512-+D/e/ckLAefAkgVSgftpODZtJ7SxLu/xUb4OvaPhWIiW/aPkeRfdCw43PzxO4xlumJJwWLrxxOzb0saJ8GjGNQ==",
-      "size": 18192081
+      "integrity": "sha512-33479WWVtyPzhFg7Ajlne/bny7x8TLfRxZjwIoTODH27QXwfFvy+VbRoWAONZCmFOw4lbDk8rh+hAT82EoeCwQ==",
+      "size": 18243532
     },
     "platforms": {
       "darwin-arm64": {
-        "integrity": "sha512-vBrnofzzEDqxV0GTeC72X9jNYl2l9i5Kac1OvqZad+yr6TtzLJ9r76k9UD46ue6810xo0QLy5K/UJTIOSW1+Lg==",
-        "size": 56572144
+        "integrity": "sha512-tLyGWg56+4faKZsbPeQHLTSSQWe7brMrtuhiRvb1y7ApuXQ8PCH2ZErzonfz35Jbibh5WXbXCd7XMzDoLe437w==",
+        "size": 56600198
       },
       "darwin-x64": {
-        "integrity": "sha512-MAC0KxhUYYgI+9MZZYEWu+k1NPmmXj84FY4Xl9ZBY/PmFh/8FsiqiNID1JvMJf00Kl36CY0/cIc5jvapJrK9yg==",
-        "size": 57438545
+        "integrity": "sha512-KPp9aS+oyfjAZhSWye7C7E4fJNqqnU6vtcA/26YOv7PvN/c+S1R6fRUZAaQCAaE0FWLjtX5Qx4YIKQmc95p4uQ==",
+        "size": 57476655
       },
       "linux-arm64": {
-        "integrity": "sha512-C5uM2c4/Sw5XqXdkBhKt6s9WIYiHap9CR2nxQ6wAIaW3zFhTQBHCgG1CSFnlIbeiPjdPLNDRvEjmkle85/MfwA==",
-        "size": 54590816
+        "integrity": "sha512-RJHoHW6yQO4aO4AuzvcFXYD5QWk9kUnr6HgOfWcZrsPy3oJexzw4X4r0Sc6rX86FsJadrC8S7lnzw3S9PRCPwQ==",
+        "size": 54630962
       },
       "linux-x64": {
-        "integrity": "sha512-4vCO04NExz0f/+MLkiHMJ3GaW+2lS1+Btft5X1PwKkEDFHfuwAGqq4fiK47mnvoTU62A62uyFyySSnaOFvpbHw==",
-        "size": 56207869
+        "integrity": "sha512-MCiHkpIbJBOvfncjegk2zmkmVmtZAFeYidTfPShd02EK/5Nvz8i+cykxHW6ie38flHje6wIcA2melcadJ8gEGA==",
+        "size": 56249980
       },
       "win32-x64": {
-        "integrity": "sha512-yhuaUs/sUsSjWUkOTamF1DgJiYYTQLfw87bJezKovzHhfcfBEu3pT0ZecNw72QNxOsy6KpFemRA4gTJgpbCmHw==",
-        "size": 56383479
+        "integrity": "sha512-BQ2u8F51FpouI3CehhWnTj2y3fDNaf8cQcDvvHwQoEMS4Q2H14vS35BWKJ7V4BB7N0g5KZBQLqODMg94vobbrw==",
+        "size": 56398347
       }
     }
   },
   "motion": {
     "scope": "@kition",
-    "version": "0.2.6",
-    "commit": "c968b6f2ab490f27071b45e683e90a7fe26d819d",
-    "sdkCommit": "f06564da8095733c65d9aa13a87d4eb6515727ae",
+    "version": "0.2.7",
+    "commit": "ff6f251b9698a8152bd4b5c5460bd05f525b20ee",
+    "sdkCommit": "c38234a08bff7ad2d6d493abf8beac3f2a2036ab",
     "tesseraCommit": "c831f68f696431a9b9fd5670f71a8f34ca0e254c",
     "fontsCommit": "e134229b231747a5814de1e705c5f533d34500f1",
     "editor": {
-      "integrity": "sha512-epYYgotDQnjofBpFhxbUy4kUeKH2PJXmWNin19Ylzoucbj9VAWdhkWYoynMXgCoyvRuyzdmIKfWEAtTSjU+ilQ==",
-      "size": 22765180
+      "integrity": "sha512-/wyLGfVuN/B7flqfePqwyY97IZ1VVpy7Wml5U2Awf61ZZxCslnkkjvVvyStqJnJMMGOo0Z+N7tcVj7yDwBtLkQ==",
+      "size": 22765509
     },
     "platforms": {
       "darwin-arm64": {
-        "integrity": "sha512-7HEtOVVaojVdrftNST0YFgIqH6NDwhewb61cDI0vWWi7GJDpNWtx54iaB7O3obmFuuwbFsm+xc0allrBNC+1KA==",
-        "size": 32097006
+        "integrity": "sha512-yLH/LikNBid5kyHVMKHhpVJcKNqoNEt8rl5SVB0LJiGNPmU0dRoO594L3FY7GLkz/qxc3Q1SWniwOl1quJiCWQ==",
+        "size": 32097846
       },
       "darwin-x64": {
-        "integrity": "sha512-FytOZZ+UZnRYLGkBTKSQLYOJ9pWfZHcnfK1wUWEzStmOWGnzTKBai6eDIrCAq+/UVspN+IyZOYXFQyGjzTWtJQ==",
-        "size": 33395673
+        "integrity": "sha512-dTrfb/KE+QfMQe8b3YiyhEbQqVWrqgDzVzidZWYsSqfyLyQng4b5QPCTBdW5A/wFA+b4ZcHFrW336jucIbxnUw==",
+        "size": 33397226
       },
       "linux-arm64": {
-        "integrity": "sha512-fHjpos1HsFF5QQzR9WcQq7usl6vW6XXbA9qx2z+V8OUN5SW/w0mdSD8GO33ybzE7dNpkCDi7UsDjIc1l7eiC3g==",
-        "size": 30843119
+        "integrity": "sha512-kJeMWLtuh1oY2sp3aPxVOydZKmFXKy9L76VL1MzjgMGQ1t9JqAeWK34o5K/2HnMGmCCrhfh5Am8zZ8smcszH0g==",
+        "size": 30843781
       },
       "linux-x64": {
-        "integrity": "sha512-PfNsaUJd/BF9rqZS0kMjMnXZ6NUB8OjOnq7rI8fDPfM1DoNB36z44lLTudTPDfyLLhVE/xdDXJdpHDcQFNBLWw==",
-        "size": 32430700
+        "integrity": "sha512-Qqk70+hN4PZ2gFbbIQtulFtRDhPfXxPRJsoFZG1nAdPV9BIA5RKwTavmgPI93IQIeK412vg9TKaC+HxpAcyCuA==",
+        "size": 32430898
       },
       "win32-x64": {
-        "integrity": "sha512-S2LRnG9zKvQbHIkXX5I8pp05k6lZ1BODbaL2W7M5rz8QZsHQR5QpRgHyVL9q0Tyq/1QhM1naikgR+zqT98IAMQ==",
-        "size": 34236464
+        "integrity": "sha512-q6Aw8LVKM7kOO/GWcrjpmWmeezUo7UQ+Fz3AT2/OxnuBsA61z1FLz/Uf292HmiDoCG4RKgwGSbXOw3yK55qyqA==",
+        "size": 34238192
       }
     }
   },
