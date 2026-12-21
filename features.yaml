@@ -1266,6 +1266,7 @@ features:
       - src/features/agent/components/AgentContextAddMenu.tsx
       - src/features/agent/components/agentMenuLayer.ts
       - src/features/workspace/components/WorkspaceAgentPane.css
+      - src/features/workspace/components/WorkspaceAgent*.tsx
       - src/features/workspace/lib/workspacePersistence.ts
       - src/app/styles.css
     cases:
