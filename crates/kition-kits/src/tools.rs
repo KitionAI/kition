@@ -5931,7 +5931,10 @@ mod tests {
             std::fs::create_dir_all(dir).unwrap_or_else(|error| panic!("{error}"));
         }
         std::fs::write(outside.join("o.png"), b"x").unwrap_or_else(|error| panic!("{error}"));
+        #[cfg(unix)]
         std::os::unix::fs::symlink(&outside, workspace.join("link")).unwrap_or_else(|error| panic!("{error}"));
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_dir(&outside, workspace.join("link")).unwrap_or_else(|error| panic!("{error}"));
         let workspace = std::fs::canonicalize(&workspace).unwrap_or_else(|error| panic!("{error}"));
         let kits = KitManager::new(Some(workspace.clone()), Vec::new());
         let picture = context::Acts::of(
