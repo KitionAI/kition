@@ -1019,6 +1019,7 @@ features:
     paths:
       - src/features/starPrompt/**
       - src/features/settings/sections/AboutSettings.tsx
+      - src/features/settings/sections/AboutSettings.spec.tsx
       - src/services/desktopState.ts
       - src-tauri/src/desktop_state.rs
       - src-tauri/src/menu.rs

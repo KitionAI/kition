@@ -120,6 +120,45 @@ export function createProactiveGate(environment: ProactiveGateEnvironment) {
     return entry.handle
   }
 
+  /**
+   * Asks to show a surface that must be reserved first: stored as shown on the state every window
+   * shares, so that no other window shows it too. At the next quiet moment the gate gives it the
+   * place, as `requestSurface` does; then `reserve` runs. Only when it answers `true` does `show`
+   * run, and only once the moment is still quiet (otherwise at the next quiet one, keeping the
+   * place and the reservation). When it answers `false` or fails, the place is given up and
+   * `decline` runs. A surface released meanwhile neither shows nor declines.
+   */
+  function requestReservedSurface(
+    id: string,
+    surface: { reserve: () => Promise<boolean>; show: () => void; decline: () => void },
+  ): ProactiveSurfaceHandle {
+    let handle: ProactiveSurfaceHandle | null = null
+    const held = () => handle?.shown === true
+    const showWhenQuiet = () => {
+      if (!held()) return
+      if (!isQuietMoment()) {
+        environment.schedule(showWhenQuiet, Math.max(RETRY_MS, typingFor()))
+        return
+      }
+      surface.show()
+    }
+    const decline = () => {
+      if (!held()) return
+      handle?.release()
+      surface.decline()
+    }
+    handle = requestSurface(id, () => {
+      surface.reserve().then(
+        (reserved) => (reserved ? showWhenQuiet() : decline()),
+        (error: unknown) => {
+          console.warn(`[proactive] surface ${id} could not be reserved`, error)
+          decline()
+        },
+      )
+    })
+    return handle
+  }
+
   /** Marks the moment busy for `reason` until the answered function is called (once). */
   function markBusy(reason: ProactiveBusyReason): () => void {
     busy[reason] += 1
@@ -142,7 +181,7 @@ export function createProactiveGate(environment: ProactiveGateEnvironment) {
     return active?.handle.id ?? null
   }
 
-  return { isQuietMoment, requestSurface, markBusy, noteInput, shownSurface }
+  return { isQuietMoment, requestSurface, requestReservedSurface, markBusy, noteInput, shownSurface }
 }
 
 export type ProactiveGate = ReturnType<typeof createProactiveGate>

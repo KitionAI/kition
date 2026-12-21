@@ -4,14 +4,19 @@ feature: kition.proactive.star-prompt
 intent: >-
   Kition asks for a GitHub star only after real use (7 days since the first launch, 5 active days,
   and 20 saved edits or 3 clean agent tasks, times a factor every ask doubles), right after a save
-  or a clean agent task, at a quiet moment through the proactive gate, and never in the first
-  session (one run of the app, every window and reload of it) after an update. The card sits at
-  the window's bottom right in every language. Each ask counts when the card shows: 14 days before
-  the next, twice the use, and none after three, whether the card was closed with Later, × or
-  Escape or ignored. Star on GitHub opens https://github.com/KitionAI/kition in the system's
-  browser and, once it opened, ends the prompt for good, as do Settings › About's Star on GitHub
-  (which then says thanks) and the Help menu's "Star Kition on GitHub". Everything it decides on
-  stays on this computer: no request leaves it.
+  or a clean agent task (each one keeps a waiting ask in context for 30 s more), at a quiet moment
+  through the proactive gate, and never in the first session (one run of the app, every window and
+  reload of it) after an update, which includes the first run of an install used before it stored
+  its version; on the desktop, a run whose session the shell cannot tell counts as one. The card
+  sits at the window's bottom right in every language. Each ask is stored, on the state read again,
+  before the card shows, and the card shows only if that store won: of two windows one asks, and a
+  window that reads another's ask or answer withdraws its request or closes its card. Each ask
+  counts: 14 days before the next, twice the use, and none after three, whether the card was
+  closed with Later, × or Escape or ignored. Star on GitHub opens
+  https://github.com/KitionAI/kition in the system's browser and, once the opener confirms it
+  opened, ends the prompt for good, as do Settings › About's Star on GitHub (which then says
+  thanks) and the Help menu's "Star Kition on GitHub", whose answer the shell stores itself, with
+  no window open too. Everything it decides on stays on this computer: no request leaves it.
 layer: gate
 source:
   kind: synthetic
@@ -20,8 +25,9 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/starPrompt/, src/services/desktopState.spec.ts]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/starPrompt/, src/services/desktopState.spec.ts, src/features/settings/sections/AboutSettings.spec.tsx, src/features/proactive/proactiveGate.spec.ts, src/services/desktop.spec.ts]
   - cargo-test: { package: kition-app, filter: "menu::tests::star_on_github_also_answers_the_star_prompt" }
+  - cargo-test: { package: kition-app, filter: "desktop_state::tests::the_help_menu_answer" }
   - cargo-test: { package: kition-app, filter: "desktop_state::tests::a_session_id_carries_its_start" }
   - exec:
       cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/star-prompt.spec.ts, --workers=1, --output=target/gate/star-prompt]

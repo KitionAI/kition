@@ -149,6 +149,44 @@ pub fn update(
     swap(data_dir, expected_revision, next)
 }
 
+/// How many times [`complete_star_prompt`] stores its change, each time on
+/// what another process stored first, before it gives up.
+const STAR_ATTEMPTS: usize = 8;
+
+/// Answers the renderer's star prompt for good (`starPrompt.completed`), for
+/// the Help menu's "Star Kition on GitHub", which may run with no window
+/// open: the same compare-and-swap as a renderer's change, applied again to
+/// what another window stored first. Answers whether it stored anything (an
+/// answered prompt is left as it is).
+pub fn complete_star_prompt(data_dir: &Path) -> io::Result<bool> {
+    let _change = CHANGES.lock().unwrap_or_else(PoisonError::into_inner);
+    for _ in 0..STAR_ATTEMPTS {
+        let (current, revision) = load(data_dir)?;
+        let mut state = match current {
+            Value::Object(state) => state,
+            _ => Map::new(),
+        };
+        let prompt = state
+            .entry("starPrompt")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !prompt.is_object() {
+            *prompt = Value::Object(Map::new());
+        }
+        if prompt.get("completed") == Some(&Value::Bool(true)) {
+            return Ok(false);
+        }
+        if let Value::Object(prompt) = prompt {
+            prompt.insert("completed".to_owned(), Value::Bool(true));
+        }
+        if swap(data_dir, revision, &state)?["written"] == json!(true) {
+            return Ok(true);
+        }
+    }
+    Err(io::Error::other(
+        "the desktop state kept changing in another Kition window",
+    ))
+}
+
 /// The environment variable through which a workspace window's process
 /// (`workspace_window.rs`) joins the app session of the process that opened it.
 pub const SESSION_ENV: &str = "KITION_DESKTOP_SESSION";
@@ -362,6 +400,70 @@ mod tests {
         assert_eq!(
             won,
             json!({ "written": true, "state": { "savedEdits": 5 }, "revision": 1 })
+        );
+    }
+
+    #[test]
+    fn the_help_menu_answers_the_star_prompt_in_the_stored_state() {
+        let dir = temp();
+        // No state yet (no window ever ran): the answer is the whole state.
+        assert_eq!(complete_star_prompt(dir.path()).ok(), Some(true));
+        assert_eq!(
+            read_ok(dir.path()),
+            json!({ "state": { "starPrompt": { "completed": true } }, "revision": 1 })
+        );
+        // Answered already: nothing is stored again.
+        assert_eq!(complete_star_prompt(dir.path()).ok(), Some(false));
+        assert_eq!(read_ok(dir.path())["revision"], json!(1));
+
+        // A window's state keeps every other field and the prompt's counts.
+        let state = json!({
+            "savedEdits": 21,
+            "starPrompt": { "completed": false, "askedCount": 1, "nextThreshold": 2 },
+        });
+        let other = temp();
+        update_ok(other.path(), 0, &state);
+        assert_eq!(complete_star_prompt(other.path()).ok(), Some(true));
+        assert_eq!(
+            read_ok(other.path()),
+            json!({
+                "state": {
+                    "savedEdits": 21,
+                    "starPrompt": { "completed": true, "askedCount": 1, "nextThreshold": 2 },
+                },
+                "revision": 2,
+            })
+        );
+
+        // A broken prompt member is replaced.
+        let broken = temp();
+        update_ok(broken.path(), 0, &json!({ "starPrompt": 3 }));
+        assert_eq!(complete_star_prompt(broken.path()).ok(), Some(true));
+        assert_eq!(
+            read_ok(broken.path())["state"],
+            json!({ "starPrompt": { "completed": true } })
+        );
+    }
+
+    #[test]
+    fn the_help_menu_answer_waits_for_another_process_and_keeps_its_change() {
+        let dir = temp();
+        update_ok(dir.path(), 0, &json!({ "savedEdits": 1 }));
+        let held = lock(dir.path(), LOCK_WAIT).unwrap_or_else(|err| panic!("{err}"));
+        let path = dir.path().to_owned();
+        let answer = std::thread::spawn(move || complete_star_prompt(&path).ok());
+        std::thread::sleep(Duration::from_millis(50));
+        // Another process stores its change (revision 2) while it holds the lock.
+        let written = write_atomically(
+            &state_file(dir.path()),
+            br#"{ "savedEdits": 2, "revision": 2 }"#,
+        );
+        assert!(written.is_ok());
+        drop(held);
+        assert_eq!(answer.join().ok().flatten(), Some(true));
+        assert_eq!(
+            read_ok(dir.path()),
+            json!({ "state": { "savedEdits": 2, "starPrompt": { "completed": true } }, "revision": 3 })
         );
     }
 

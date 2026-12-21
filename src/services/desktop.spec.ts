@@ -458,3 +458,27 @@ describe('desktop service helpers', () => {
   })
 
 })
+
+describe('openExternalURL', () => {
+  afterEach(() => {
+    (window as typeof window & { kitionDesktop?: unknown }).kitionDesktop = undefined
+    vi.restoreAllMocks()
+  })
+
+  it('answers whether the page opened: the shell’s opener, or a tab the browser did not block', async () => {
+    const { openExternalURL } = await loadDesktopModule()
+    const tab = { opener: window as unknown } as Window
+    const open = vi.spyOn(window, 'open').mockReturnValueOnce(tab).mockReturnValueOnce(null)
+    expect(await openExternalURL('https://github.com/KitionAI/kition')).toBe(true)
+    expect(open).toHaveBeenCalledWith('https://github.com/KitionAI/kition', '_blank')
+    // The new tab gets no way back to this page.
+    expect(tab.opener).toBeNull()
+    // A blocked pop-up.
+    expect(await openExternalURL('https://github.com/KitionAI/kition')).toBe(false)
+
+    const shell = vi.fn(async () => undefined)
+    ;(window as typeof window & { kitionDesktop?: unknown }).kitionDesktop = { OpenExternalURL: shell }
+    expect(await openExternalURL('https://github.com/KitionAI/kition')).toBe(true)
+    expect(shell).toHaveBeenCalledWith('https://github.com/KitionAI/kition')
+  })
+})

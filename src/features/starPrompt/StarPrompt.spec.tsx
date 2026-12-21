@@ -4,20 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const menu = vi.hoisted(() => ({ handlers: new Set<(payload: { action?: string }) => void>() }))
 
-vi.mock('@/services/desktop', () => ({ openExternalURL: vi.fn(async () => undefined) }))
+vi.mock('@/services/desktop', () => ({ openExternalURL: vi.fn(async () => true) }))
 vi.mock('@/services/desktopClient/runtime', () => ({
   registerDesktopMenuHandler: (handler: (payload: { action?: string }) => void) => {
     menu.handlers.add(handler)
     return () => menu.handlers.delete(handler)
   },
 }))
-vi.mock('@/features/support/public', () => ({ SupportAndTrustSettings: () => null }))
-vi.mock('@/features/updates/public', () => ({ useUpdateState: () => ({ phase: 'unsupported' }) }))
 
-import { AboutSettings } from '@/features/settings/sections/AboutSettings'
 import { openExternalURL } from '@/services/desktop'
-import { emptyDesktopState, recordAgentTaskDone, recordDesktopActivity, recordSavedEdit, type DesktopUsageState } from '@/services/desktopState'
-import { TYPING_QUIET_MS } from '@/features/proactive/proactiveGate'
+import {
+  emptyDesktopState,
+  recordAgentTaskDone,
+  recordDesktopActivity,
+  recordSavedEdit,
+  refreshDesktopState,
+  type DesktopUsageState,
+} from '@/services/desktopState'
 import { StarPrompt, VALUE_MOMENT_WINDOW_MS } from './StarPrompt'
 
 Object.assign(globalThis, {
@@ -31,6 +34,8 @@ Object.assign(globalThis, {
 const STORAGE_KEY = 'kition.desktop.state.v1'
 const DAY = 24 * 60 * 60 * 1000
 const REPOSITORY = 'https://github.com/KitionAI/kition'
+/** The gate's time without typing before a quiet moment (1.2 s). */
+const TYPING_QUIET_MS = 1200
 
 // Each test starts later than the one before, so the proactive gate (one per page, as in the app)
 // never sees a key pressed in an earlier test as recent.
@@ -39,7 +44,10 @@ let version = 0
 let root: Root | null = null
 let container: HTMLElement | null = null
 
-/** Eight days of real use, one save short of the 20 saves (or past them, with `overrides`). */
+/**
+ * Eight days of real use, one save short of the 20 saves (or past them, with `overrides`), by the
+ * version that runs (no update).
+ */
 function used(overrides: Partial<DesktopUsageState> = {}): DesktopUsageState {
   return {
     ...emptyDesktopState(),
@@ -47,16 +55,50 @@ function used(overrides: Partial<DesktopUsageState> = {}): DesktopUsageState {
     activeDays: 6,
     lastActiveDay: '2026-12-01',
     savedEdits: 19,
+    lastRunVersion: `0.2.${version}`,
     ...overrides,
   }
 }
 
+/** Stores `state` as another window would: at the next revision. */
 function seed(state: DesktopUsageState) {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+  const revision = Number(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? '{}')?.revision ?? 0)
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, revision: revision + 1 }))
 }
 
 function stored(): DesktopUsageState {
-  return JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null')
+  const { revision: _revision, ...state } = JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null')
+  return state
+}
+
+/** A desktop shell that keeps the state as the shell does (a compare-and-swap on its revision). */
+function shellStore(initial: DesktopUsageState) {
+  const file = { state: structuredClone(initial) as DesktopUsageState, revision: 1 }
+  const bridge = {
+    ReadDesktopState: vi.fn(async () => ({ state: structuredClone(file.state), revision: file.revision })),
+    UpdateDesktopState: vi.fn(async ({ expected_revision, state }: { expected_revision: number; state: DesktopUsageState }) => {
+      if (expected_revision === file.revision) {
+        file.state = structuredClone(state)
+        file.revision += 1
+        return { written: true, state: structuredClone(file.state), revision: file.revision }
+      }
+      return { written: false, state: structuredClone(file.state), revision: file.revision }
+    }),
+  }
+  /** Another window stores its change. */
+  const otherWindow = (change: (state: DesktopUsageState) => DesktopUsageState) => {
+    file.state = change(structuredClone(file.state))
+    file.revision += 1
+  }
+  window.kitionDesktop = bridge as never
+  return { file, bridge, otherWindow }
+}
+
+/** A modal dialog: the moment is not quiet while it is open. */
+function openModal() {
+  const dialog = document.body.appendChild(document.createElement('div'))
+  dialog.setAttribute('aria-modal', 'true')
+  return dialog
 }
 
 async function flush() {
@@ -106,6 +148,8 @@ afterEach(async () => {
   root = null
   container = null
   document.body.innerHTML = ''
+  delete (window as { kitionDesktop?: unknown }).kitionDesktop
+  vi.mocked(openExternalURL).mockClear()
   vi.useRealTimers()
 })
 
@@ -170,9 +214,13 @@ describe('the star prompt', () => {
     // The ask counted when the card showed; the star ends the prompt.
     expect(stored().starPrompt).toMatchObject({ completed: true, askedCount: 1 })
 
+    // Past the cooldown, with far more than twice the use: only the answer keeps it away.
     vi.setSystemTime(now + 400 * DAY)
+    seed({ ...stored(), savedEdits: 10_000, agentTasksDone: 1_000 })
     for (let saves = 0; saves < 3; saves += 1) await save()
+    act(() => { vi.advanceTimersByTime(5_000) })
     expect(card()).toBeNull()
+    expect(stored().starPrompt.askedCount).toBe(1)
     expect(fetcher).not.toHaveBeenCalled()
   })
 
@@ -248,44 +296,41 @@ describe('the star prompt', () => {
     expect(card()).toBeNull()
   })
 
-  it('does not ask again for a save that was on its way when Later was pressed', async () => {
-    const file: { state: unknown } = { state: used() }
-    let release: (() => void) | null = null
-    window.kitionDesktop = {
-      ReadDesktopState: async () => ({ state: structuredClone(file.state) }),
-      WriteDesktopState: async ({ state }: { state: DesktopUsageState }) => {
-        // The second save (the 21st) is still being stored when the card shows.
-        if (state.savedEdits === 21 && state.starPrompt.askedCount === 0) await new Promise<void>((resolve) => { release = resolve })
-        file.state = structuredClone(state)
-      },
-    } as never
-    try {
-      await mount()
-      let second: Promise<unknown> = Promise.resolve()
-      await act(async () => {
-        const first = recordSavedEdit()
-        second = recordSavedEdit()
-        await first
-      })
-      await flush()
-      expect(card()).not.toBeNull()
-      expect(release).not.toBeNull()
-      click('star-prompt-secondary')
-      await flush()
-      expect(card()).toBeNull()
+  it('does not show a second card for a save that was on its way when Later was pressed', async () => {
+    const { file } = shellStore(used())
+    await mount()
+    await act(async () => {
+      await Promise.all([recordSavedEdit(), recordSavedEdit()])
+    })
+    await flush()
+    expect(card()).not.toBeNull()
+    click('star-prompt-secondary')
+    await flush()
+    await save()
+    act(() => { vi.advanceTimersByTime(5_000) })
+    await flush()
+    expect(card()).toBeNull()
+    expect(file.state.starPrompt).toMatchObject({ askedCount: 1, nextThreshold: 2 })
+    expect(file.state.savedEdits).toBe(22)
+  })
 
-      // The second save lands after Later, with a state read before the ask was stored.
-      await act(async () => {
-        release!()
-        await second
-      })
-      await flush()
-      act(() => { vi.advanceTimersByTime(5_000) })
-      expect(card()).toBeNull()
-      expect((file.state as DesktopUsageState).starPrompt).toMatchObject({ askedCount: 1, nextThreshold: 2 })
-    } finally {
-      delete (window as { kitionDesktop?: unknown }).kitionDesktop
-    }
+  it('shows the card only once the ask is stored: a store that fails shows nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { bridge, file } = shellStore(used())
+    bridge.UpdateDesktopState.mockImplementation(async ({ state }) => {
+      if (state.starPrompt.askedCount > 0) throw new Error('disk full')
+      file.state = structuredClone(state)
+      file.revision += 1
+      return { written: true, state: structuredClone(file.state), revision: file.revision }
+    })
+    await mount()
+    await save()
+    act(() => { vi.advanceTimersByTime(5_000) })
+    await flush()
+    expect(card()).toBeNull()
+    expect(file.state.starPrompt.askedCount).toBe(0)
+    expect(warn).toHaveBeenCalledWith('[proactive] surface star-prompt could not be reserved', expect.any(Error))
+    warn.mockRestore()
   })
 
   it('does not end the prompt when the page could not open', async () => {
@@ -334,41 +379,43 @@ describe('the star prompt', () => {
   })
 
   it('takes the Help menu’s Star Kition on GitHub as an answer, and the card goes', async () => {
-    seed(used())
+    const { file, otherWindow } = shellStore(used())
     await mount()
     await save()
     expect(card()).not.toBeNull()
+    // The shell stored the answer itself, then told this window.
+    otherWindow((state) => ({ ...state, starPrompt: { ...state.starPrompt, completed: true } }))
+    const answered = file.revision
+    await act(async () => {
+      for (const handler of menu.handlers) handler({ action: 'community.github' })
+    })
+    await flush()
+    expect(card()).toBeNull()
+    // Read, not stored a second time; the menu opened the page itself.
+    expect(file.revision).toBe(answered)
+    expect(openExternalURL).not.toHaveBeenCalled()
+
+    // Past the cooldown, with far more than twice the use: only the answer keeps it away.
+    vi.setSystemTime(now + 400 * DAY)
+    otherWindow((state) => ({ ...state, savedEdits: 10_000 }))
+    await save()
+    act(() => { vi.advanceTimersByTime(5_000) })
+    await flush()
+    expect(card()).toBeNull()
+    expect(file.state.starPrompt).toMatchObject({ completed: true, askedCount: 1 })
+  })
+
+  it('stores the Help menu’s answer when the shell could not', async () => {
+    seed(used())
+    await mount()
     await act(async () => {
       for (const handler of menu.handlers) handler({ action: 'community.github' })
     })
     await flush()
     expect(stored().starPrompt.completed).toBe(true)
-    expect(card()).toBeNull()
-    // The menu opened the page itself.
-    expect(openExternalURL).not.toHaveBeenCalled()
+    seed({ ...stored(), savedEdits: 10_000 })
     await save()
     expect(card()).toBeNull()
-  })
-
-  it('takes Settings › About’s Star on GitHub as an answer, which then says thanks', async () => {
-    seed(used({ savedEdits: 0 }))
-    await mount()
-    const about = document.body.appendChild(document.createElement('div'))
-    const aboutRoot = createRoot(about)
-    await act(async () => aboutRoot.render(createElement(AboutSettings)))
-    await flush()
-    const button = about.querySelector<HTMLButtonElement>('[data-testid="about-star-on-github"]')
-    expect(button?.textContent).toBe('Star on GitHub')
-    await act(async () => button?.click())
-    await flush()
-
-    expect(vi.mocked(openExternalURL).mock.calls).toEqual([[REPOSITORY]])
-    expect(button?.textContent).toBe('Thanks ★')
-    expect(stored().starPrompt.completed).toBe(true)
-    seed({ ...stored(), savedEdits: 100 })
-    await save()
-    expect(card()).toBeNull()
-    await act(async () => aboutRoot.unmount())
   })
 })
 
@@ -376,8 +423,7 @@ describe('when the star prompt shows', () => {
   it('waits for a quiet moment: no modal dialog, no typing', async () => {
     seed(used())
     await mount()
-    const dialog = document.body.appendChild(document.createElement('div'))
-    dialog.setAttribute('aria-modal', 'true')
+    const dialog = openModal()
     await save()
     expect(card()).toBeNull()
     act(() => { vi.advanceTimersByTime(2_000) })
@@ -388,14 +434,15 @@ describe('when the star prompt shows', () => {
     act(() => { vi.advanceTimersByTime(TYPING_QUIET_MS - 100) })
     expect(card()).toBeNull()
     act(() => { vi.advanceTimersByTime(600) })
+    // The gate gave it the place; the ask is stored, then the card shows.
+    await flush()
     expect(card()).not.toBeNull()
   })
 
   it('asks right after the value moment or not at all', async () => {
     seed(used())
     await mount()
-    const dialog = document.body.appendChild(document.createElement('div'))
-    dialog.setAttribute('aria-modal', 'true')
+    const dialog = openModal()
     await save()
     act(() => { vi.advanceTimersByTime(VALUE_MOMENT_WINDOW_MS) })
     dialog.remove()
@@ -415,5 +462,92 @@ describe('when the star prompt shows', () => {
     act(() => { vi.advanceTimersByTime(5_000) })
     expect(card()).toBeNull()
     expect(stored().lastRunVersion).toBe('0.2.0-update')
+  })
+})
+
+describe('the star prompt and other windows', () => {
+  it('does not show when another window asked before this one stored its ask', async () => {
+    const { file, otherWindow } = shellStore(used())
+    await mount()
+    const dialog = openModal()
+    await save()
+    // Another window showed its card meanwhile; this one learns it only when it reads again.
+    otherWindow((state) => ({
+      ...state,
+      starPrompt: { ...state.starPrompt, askedCount: 1, nextThreshold: 2, deferredUntil: new Date(now + 14 * DAY).toISOString() },
+    }))
+    dialog.remove()
+    act(() => { vi.advanceTimersByTime(1_000) })
+    await flush()
+    expect(card()).toBeNull()
+    expect(file.state.starPrompt.askedCount).toBe(1)
+  })
+
+  it('withdraws a request still waiting when another window’s ask is read', async () => {
+    const { otherWindow } = shellStore(used())
+    await mount()
+    const dialog = openModal()
+    await save()
+    otherWindow((state) => ({
+      ...state,
+      starPrompt: { ...state.starPrompt, askedCount: 1, nextThreshold: 2, deferredUntil: new Date(now + 14 * DAY).toISOString() },
+    }))
+    // This window gets the focus back (`watchDesktopState`), and reads the state again.
+    await act(async () => { await refreshDesktopState() })
+    // Taken out of the gate: once the moment is quiet, nothing shows.
+    otherWindow((state) => ({ ...state, starPrompt: { ...state.starPrompt, askedCount: 0, deferredUntil: null, nextThreshold: 1 } }))
+    dialog.remove()
+    act(() => { vi.advanceTimersByTime(1_000) })
+    await flush()
+    expect(card()).toBeNull()
+  })
+
+  it('closes its card when another window’s answer is read', async () => {
+    const { otherWindow } = shellStore(used())
+    await mount()
+    await save()
+    expect(card()).not.toBeNull()
+    otherWindow((state) => ({ ...state, starPrompt: { ...state.starPrompt, completed: true } }))
+    await act(async () => { await refreshDesktopState() })
+    await flush()
+    expect(card()).toBeNull()
+  })
+
+  it('of two windows asking at once, one shows the card', async () => {
+    const { file, bridge, otherWindow } = shellStore(used())
+    const update = bridge.UpdateDesktopState.getMockImplementation()!
+    // The other window stores its ask between this window's read and its store.
+    let first = true
+    bridge.UpdateDesktopState.mockImplementation(async (request) => {
+      if (first && request.state.starPrompt.askedCount === 1) {
+        first = false
+        otherWindow((state) => ({
+          ...state,
+          starPrompt: { ...state.starPrompt, askedCount: 1, nextThreshold: 2, deferredUntil: new Date(now + 14 * DAY).toISOString() },
+        }))
+      }
+      return update(request)
+    })
+    await mount()
+    await save()
+    act(() => { vi.advanceTimersByTime(1_000) })
+    await flush()
+    expect(card()).toBeNull()
+    expect(file.state.starPrompt).toMatchObject({ askedCount: 1, nextThreshold: 2 })
+  })
+
+  it('keeps a waiting request in context while value moments go on', async () => {
+    shellStore(used())
+    await mount()
+    const dialog = openModal()
+    await save()
+    act(() => { vi.advanceTimersByTime(VALUE_MOMENT_WINDOW_MS - 10_000) })
+    await save()
+    act(() => { vi.advanceTimersByTime(VALUE_MOMENT_WINDOW_MS - 10_000) })
+    // 40 s after the first save, 20 s after the second: still in context.
+    dialog.remove()
+    act(() => { vi.advanceTimersByTime(1_000) })
+    await flush()
+    expect(card()).not.toBeNull()
   })
 })

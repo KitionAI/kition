@@ -195,19 +195,28 @@ export async function getDesktopBootstrapStatus() {
   return bridge.BootstrapStatus()
 }
 
-export async function openExternalURL(url: string) {
+/**
+ * Opens `url` in the system's browser (the desktop) or a new tab (the web preview). Answers whether
+ * the page is known to have opened: `false` when the browser blocked the new tab.
+ */
+export async function openExternalURL(url: string): Promise<boolean> {
   const bridge = getDesktopBridge()
   if (bridge?.OpenExternalURL) {
     await bridge.OpenExternalURL(url)
-    return
+    return true
   }
 
   if (bridge?.BrowserOpenURL) {
     bridge.BrowserOpenURL(url)
-    return
+    return true
   }
 
-  window.open(url, '_blank', 'noopener,noreferrer')
+  // Without `noopener` in the features, which would make `window.open` answer `null` even when the
+  // tab opened; the opener is cut by hand instead.
+  const opened = window.open(url, '_blank')
+  if (!opened) return false
+  opened.opener = null
+  return true
 }
 
 export async function submitFeedbackReport(request: FeedbackReportSubmissionRequest) {

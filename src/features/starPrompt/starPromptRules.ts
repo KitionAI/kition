@@ -7,7 +7,7 @@
  */
 import type { DesktopStateCause, DesktopUsageState } from '@/services/desktopState'
 
-export const DAY_MS = 24 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
 
 export const STAR_PROMPT_RULES = {
   /** Days since the first launch before the first ask. */

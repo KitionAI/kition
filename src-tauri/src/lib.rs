@@ -62,6 +62,20 @@ fn on_second_instance(app: &AppHandle, argv: Vec<String>) {
     open_files::receive(app, open_files::arguments(&argv));
 }
 
+/// "Star Kition on GitHub" opened the page: the shell stores the star
+/// prompt's answer itself (no window may be open to do it), then tells the
+/// windows of this process, which read it again.
+fn answer_star_prompt(app: &AppHandle, action: &'static str) {
+    let app = app.clone();
+    let data_dir = app.state::<Desktop>().shared_data_dir.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = desktop_state::complete_star_prompt(&data_dir) {
+            eprintln!("{error}");
+        }
+        menu::emit_renderer_action(&app, action);
+    });
+}
+
 fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
     match menu::action(&event) {
         // Quit with no window open has no page to ask: it quits at once.
@@ -86,7 +100,7 @@ fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
         Some(menu::MenuAction::External(url)) => match app.opener().open_url(url, None::<&str>) {
             Ok(()) => {
                 if let Some(action) = menu::renderer_follow_up(&event) {
-                    menu::emit_renderer_action(app, action);
+                    answer_star_prompt(app, action);
                 }
             }
             Err(error) => eprintln!("{error}"),

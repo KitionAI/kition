@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { emptyDesktopState, type DesktopUsageState } from '@/services/desktopState'
+import { emptyDesktopState, type DesktopStateCause, type DesktopUsageState } from '@/services/desktopState'
 import { isValueMoment, starPromptDue, STAR_PROMPT_RULES, withStarPromptAsked, withStarPromptStarred } from './starPromptRules'
 
 const NOW = new Date('2026-12-20T10:00:00.000Z')
@@ -48,8 +48,9 @@ describe('when the star prompt is due', () => {
     expect(starPromptDue({ ...asked, starPrompt: { ...asked.starPrompt, askedCount: 2 } }, NOW)).toBe(true)
   })
 
-  it('counts only saves and clean agent tasks as value moments', () => {
-    expect(['activity', 'save', 'agentTask', 'update'].filter((cause) => isValueMoment(cause as never))).toEqual(['save', 'agentTask'])
+  it('counts only saves and clean agent tasks as value moments, never another window’s change read again', () => {
+    const causes: DesktopStateCause[] = ['activity', 'save', 'agentTask', 'update', 'refresh']
+    expect(causes.filter(isValueMoment)).toEqual(['save', 'agentTask'])
   })
 })
 

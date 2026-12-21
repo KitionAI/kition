@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { COMMUNITY_LINKS } from '@/features/community/public'
 import { openExternalURL } from '@/services/desktop'
-import { loadDesktopState, subscribeDesktopState, updateDesktopState, type DesktopUsageState } from '@/services/desktopState'
-import { withStarPromptAsked, withStarPromptStarred } from './starPromptRules'
+import { claimDesktopState, loadDesktopState, subscribeDesktopState } from '@/services/desktopState'
+import { withStarPromptStarred } from './starPromptRules'
 
 /** Kition's repository, from `community-links.json` (the address the Help menu's row opens too). */
 const GITHUB_URL = COMMUNITY_LINKS.find((link) => link.id === 'github')?.url ?? ''
@@ -13,33 +13,34 @@ const GITHUB_URL = COMMUNITY_LINKS.find((link) => link.id === 'github')?.url ?? 
  */
 export const HELP_MENU_STARRED_ACTION = 'community.github'
 
-function store(change: (state: DesktopUsageState) => DesktopUsageState, what: string) {
-  return updateDesktopState(change).then(
-    () => undefined,
-    (error: unknown) => console.warn(`[star-prompt] could not store ${what}`, error),
-  )
-}
-
-/** Answers the star prompt for good: it never shows again (the Help menu's row, or after the page opened). */
+/**
+ * Answers the star prompt for good: it never shows again (after the page opened from the card or
+ * Settings › About). The Help menu's row stores the answer in the shell itself, since no window may
+ * be open; its renderer action then lands here, which reads that answer (`refresh`) and stores it
+ * only if it is not stored yet.
+ */
 export function completeStarPrompt(): Promise<void> {
-  return store(withStarPromptStarred, 'the answer')
-}
-
-/** The card showed: the ask counts now, whatever the person does with it (`withStarPromptAsked`). */
-export function recordStarPromptAsked(now = new Date()): Promise<void> {
-  return store((state) => withStarPromptAsked(state, now), 'the ask')
+  return claimDesktopState((state) => (state.starPrompt.completed ? null : withStarPromptStarred(state))).then(
+    () => undefined,
+    (error: unknown) => console.warn('[star-prompt] could not store the answer', error),
+  )
 }
 
 /**
  * Opens Kition's GitHub page in the system's browser (never in the app, and nothing is asked of
- * the site) and, once it opened, answers the star prompt for good. A page that did not open
- * answers nothing.
+ * the site) and, once the opener confirmed it opened, answers the star prompt for good. A page that
+ * did not open (no browser, a blocked pop-up in the web preview) answers nothing.
  */
 export async function starKitionOnGitHub(): Promise<void> {
+  let opened = false
   try {
-    await openExternalURL(GITHUB_URL)
+    opened = await openExternalURL(GITHUB_URL)
   } catch (error) {
     console.warn('[star-prompt] could not open the page', error)
+    return
+  }
+  if (!opened) {
+    console.warn('[star-prompt] the page did not open')
     return
   }
   await completeStarPrompt()
