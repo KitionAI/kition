@@ -76,10 +76,21 @@ vi.mock('@kition/sdk/host', async (importOriginal) => ({
         themes.push(theme)
       },
       focus: () => undefined,
-      ai: {},
+      ai: { run: (_steps: unknown, save: boolean) => kitDoes.run(kit, save) },
+      save: () => kitDoes.save(kit),
     }
   }),
 }))
+
+/** What the fake kit does when the agent runs steps on it, or when Kition asks it to save. */
+const kitDoes = vi.hoisted(() => {
+  const save = async (kit: { write: (params: { path: string; bytes: ArrayBuffer; mode: 'save' }) => Promise<unknown> }) => {
+    await kit.write({ path: 'Shared/Poster.test', bytes: new ArrayBuffer(0), mode: 'save' })
+    return { saved: true }
+  }
+  const run = async (_kit: unknown, _save: boolean) => ({ completed: [], saved: false })
+  return { defaults: { save, run }, save, run }
+})
 
 /** The workspace files that exist (`stamp` answers null for any other path). */
 const existing = new Set(['Shared/Poster.test', 'Shared/Poster.mp4'])
@@ -115,7 +126,22 @@ vi.mock('./kitionHost', () => ({
 
 const writes: Array<{ path: string; document?: string }> = []
 vi.mock('@/api/kits', () => ({ notifyKitFileChanged: () => undefined, writeKitFile: vi.fn(async (path: string, _bytes: Uint8Array, options?: { document?: string }) => void writes.push({ path, ...options })) }))
-vi.mock('./kitBridge', () => ({ openWithUnsavedEdits: () => false, registerBridgeEditor: () => () => undefined, reportBridgeChange: () => undefined }))
+/** The editors KitFrame offered the agent's bridge, oldest first. */
+const bridgeEditors = vi.hoisted(() => [] as Array<{ save?: (by: 'agent' | 'person') => Promise<boolean>; run: (steps: Array<{ command: string }>, save: boolean) => Promise<unknown> }>)
+vi.mock('./kitBridge', () => ({
+  openWithUnsavedEdits: () => false,
+  registerBridgeEditor: (editor: (typeof bridgeEditors)[number]) => {
+    bridgeEditors.push(editor)
+    return () => undefined
+  },
+  reportBridgeChange: () => undefined,
+}))
+/** The Getting Started items checked off, in order. */
+const checkedOff = vi.hoisted(() => [] as string[])
+vi.mock('@/services/desktopState', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/desktopState')>()),
+  recordChecklistItem: async (item: string) => void checkedOff.push(item),
+}))
 vi.mock('./kitTestBridge', () => ({ registerKitTestFrame: () => () => undefined }))
 vi.mock('./pickWorkspaceFile', async (original) => ({ ...(await original<typeof import('./pickWorkspaceFile')>()), pickWorkspaceFile: async () => null }))
 
@@ -664,20 +690,63 @@ describe('KitCommon host', () => {
       await session.end()
     }
   })
+})
 
-  it("checks off Getting Started's \"edit and save\" for the person's saved edit, and the AI item for the agent's edit the person saved", async () => {
-    window.localStorage.removeItem('kition.desktop.state.v1')
-    const checklist = () => JSON.parse(window.localStorage.getItem('kition.desktop.state.v1') ?? '{}').onboarding?.checklist ?? {}
+describe('KitFrame and Getting Started', () => {
+  type Changed = (next: { dirty: boolean; revision: number; by: 'agent' | 'person' }) => void
+  const changed = () => lastHandlers().changed as unknown as Changed
+  const editor = () => bridgeEditors.at(-1)!
+
+  beforeEach(() => {
+    checkedOff.length = 0
+    bridgeEditors.length = 0
+    kitDoes.run = kitDoes.defaults.run
+    kitDoes.save = kitDoes.defaults.save
+  })
+
+  it('checks off "edit and save" when the person\'s edit is saved, and nothing for a save with nothing unsaved', async () => {
     await mount()
-    const changed = lastHandlers().changed as unknown as (next: { dirty: boolean; revision: number; by: 'agent' | 'person' }) => void
-    // A save with nothing unsaved checks nothing off.
     await opened[0].write({ path: PATH, bytes: encode('same'), mode: 'save' })
-    changed({ dirty: true, revision: 1, by: 'person' })
+    expect(checkedOff).toEqual([])
+    changed()({ dirty: true, revision: 1, by: 'person' })
     await opened[0].write({ path: PATH, bytes: encode('mine'), mode: 'save' })
-    await vi.waitFor(() => expect(checklist()).toHaveProperty('editAndSave'))
-    expect(checklist()).not.toHaveProperty('agentChange')
-    changed({ dirty: true, revision: 2, by: 'agent' })
+    expect(checkedOff).toEqual(['editAndSave'])
+  })
+
+  it("checks off nothing when the kit's autosave saves the agent's edit", async () => {
+    await mount()
+    changed()({ dirty: true, revision: 1, by: 'agent' })
     await opened[0].write({ path: PATH, bytes: encode('agent'), mode: 'save' })
-    await vi.waitFor(() => expect(checklist()).toHaveProperty('agentChange'))
+    expect(checkedOff).toEqual([])
+  })
+
+  it("checks off nothing for an agent's run that saves, also when the kit reports its edit only after the save", async () => {
+    await mount()
+    kitDoes.run = async (kit, save) => {
+      changed()({ dirty: true, revision: 2, by: 'agent' })
+      if (save) await (kit as Opened).write({ path: PATH, bytes: encode('agent'), mode: 'save' })
+      return { completed: [], saved: save }
+    }
+    await editor().run([{ command: 'text.setSize' }], true)
+    expect(checkedOff).toEqual([])
+
+    // The person's unsaved edit, saved by the agent's run before the kit tells of the agent's edit.
+    changed()({ dirty: true, revision: 3, by: 'person' })
+    kitDoes.run = async (kit, save) => {
+      if (save) await (kit as Opened).write({ path: PATH, bytes: encode('both'), mode: 'save' })
+      changed()({ dirty: false, revision: 4, by: 'agent' })
+      return { completed: [], saved: save }
+    }
+    await editor().run([{ command: 'text.setSize' }], true)
+    expect(checkedOff).toEqual([])
+  })
+
+  it("counts the person's Save in the close and quit dialogs as theirs, and an agent's batch that saves as the agent's", async () => {
+    await mount()
+    changed()({ dirty: true, revision: 1, by: 'person' })
+    await expect(editor().save!('agent')).resolves.toBe(true)
+    expect(checkedOff).toEqual([])
+    await expect(editor().save!('person')).resolves.toBe(true)
+    expect(checkedOff).toEqual(['editAndSave'])
   })
 })

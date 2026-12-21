@@ -13,6 +13,7 @@ const workspace: ChecklistDestinationContext = {
   samples: [WELCOME, 'Getting Started/Examples/Gone.kink', SAMPLE],
   activePath: '',
   openedKinds: [],
+  withHistory: [],
 }
 
 describe('where a Getting Started item takes the person', () => {
@@ -27,6 +28,12 @@ describe('where a Getting Started item takes the person', () => {
     expect(checklistDestination('editAndSave', active)).toEqual({ path: 'Data/Budget.kgrid' })
     expect(checklistDestination('history', active)).toEqual({ path: 'Data/Budget.kgrid', then: 'history' })
     expect(checklistDestination('agentChange', active)).toEqual({ path: 'Data/Budget.kgrid', then: 'agent' })
+  })
+
+  it("shows the history of a document whose history shows now, the one in front first", () => {
+    expect(checklistDestination('history', { ...workspace, withHistory: ['Data/Budget.kgrid'] })).toEqual({ path: 'Data/Budget.kgrid', then: 'history' })
+    expect(checklistDestination('history', { ...workspace, activePath: SAMPLE, withHistory: ['Data/Budget.kgrid', SAMPLE] })).toEqual({ path: SAMPLE, then: 'history' })
+    expect(checklistDestination('history', { ...workspace, activePath: SAMPLE, withHistory: ['Data/Budget.kgrid'] })).toEqual({ path: 'Data/Budget.kgrid', then: 'history' })
   })
 
   it('opens a document of a kind the person has not opened yet for the second kind', () => {

@@ -67,7 +67,10 @@ describe('the Getting Started checklist on the workspace home', () => {
     const { checklist } = await load(null)
     await render(createElement(checklist.GettingStartedChecklist))
     const asked: string[] = []
-    const stop = checklist.onChecklistGo((item) => asked.push(item))
+    const stop = checklist.onChecklistGo((item) => {
+      asked.push(item)
+      return true
+    })
     await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="getting-started-item-commandPalette"]')?.click())
     await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="getting-started-item-history"]')?.click())
     stop()

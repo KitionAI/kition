@@ -181,18 +181,26 @@ export function withChecklistItem(state: DesktopUsageState, item: ChecklistItem,
 }
 
 /**
+ * The state after the person had a document of `kind` (the name of the kit that opens it) in front
+ * of them: a kind other than the first checks off `secondKind`, after which the kinds are no longer
+ * kept. `openFile` is not touched (the document in front when they look for a second kind).
+ */
+export function withOpenedKind(state: DesktopUsageState, kind: string | null, now: Date): DesktopUsageState {
+  if (!kind || state.onboarding.checklist.secondKind) return state
+  const kinds = state.onboarding.openedKinds ?? []
+  if (kinds.includes(kind)) return state
+  if (kinds.length === 0) return { ...state, onboarding: { ...state.onboarding, openedKinds: [kind] } }
+  const { openedKinds: _done, ...onboarding } = withChecklistItem(state, 'secondKind', now).onboarding
+  return { ...state, onboarding }
+}
+
+/**
  * The state after a document of `kind` (the name of the kit that opened it) was opened: `openFile`
- * is done, and a kind other than the first checks off `secondKind`, after which the kinds are no
- * longer kept. A file no kit opens (`kind` null) counts only as an opened file.
+ * is done, and its kind counts for `secondKind` (`withOpenedKind`). A file no kit opens (`kind`
+ * null) counts only as an opened file.
  */
 export function withOpenedDocument(state: DesktopUsageState, kind: string | null, now: Date): DesktopUsageState {
-  const opened = withChecklistItem(state, 'openFile', now)
-  if (!kind || opened.onboarding.checklist.secondKind) return opened
-  const kinds = opened.onboarding.openedKinds ?? []
-  if (kinds.includes(kind)) return opened
-  if (kinds.length === 0) return { ...opened, onboarding: { ...opened.onboarding, openedKinds: [kind] } }
-  const { openedKinds: _done, ...onboarding } = withChecklistItem(opened, 'secondKind', now).onboarding
-  return { ...opened, onboarding }
+  return withOpenedKind(withChecklistItem(state, 'openFile', now), kind, now)
 }
 
 /** The state with the checklist hidden from the workspace's home at `now`, or shown again (`null`). */
@@ -479,6 +487,11 @@ export function recordChecklistItem(item: ChecklistItem, now = new Date()) {
 /** The person opened a document of `kind` (the name of the kit that opened it; `null` for none). */
 export function recordOpenedDocument(kind: string | null, now = new Date()) {
   return changeIfNeeded((state) => withOpenedDocument(state, kind, now), 'checklist')
+}
+
+/** The person has a document of `kind` in front of them (not an open: "open a file" is not checked off). */
+export function recordOpenedKind(kind: string | null, now = new Date()) {
+  return changeIfNeeded((state) => withOpenedKind(state, kind, now), 'checklist')
 }
 
 /** Hides the checklist from the workspace's home, or shows it there again; its items stay as they are. */

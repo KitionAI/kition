@@ -4,7 +4,7 @@ import { ArrowRightIcon as ArrowRight, CircleIcon as Circle } from '@kition/tess
 import { Button } from '@kition/tessera/ui'
 import { setChecklistHidden } from '@/services/desktopState'
 import { showsChecklistOnHome } from './checklistModel'
-import { goToChecklistItem } from './checklistNavigation'
+import { useGoToChecklistItem } from './checklistNavigation'
 import { useChecklistProgress } from './useChecklistProgress'
 
 /**
@@ -15,6 +15,7 @@ import { useChecklistProgress } from './useChecklistProgress'
 export function GettingStartedChecklist() {
   const { t } = useTranslation('workspace')
   const progress = useChecklistProgress()
+  const goTo = useGoToChecklistItem()
   const headingId = useId()
   if (!showsChecklistOnHome(progress)) return null
   const { done, total, remaining } = progress
@@ -46,7 +47,7 @@ export function GettingStartedChecklist() {
             <button
               type="button"
               className="getting-started-checklist__item"
-              onClick={() => goToChecklistItem(item.id)}
+              onClick={() => goTo(item.id)}
               data-testid={`getting-started-item-${item.id}`}
             >
               <Circle className="getting-started-checklist__mark" aria-hidden="true" />

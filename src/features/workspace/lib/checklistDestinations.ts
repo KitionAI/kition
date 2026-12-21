@@ -24,6 +24,8 @@ export type ChecklistDestinationContext = {
   activePath: string
   /** The kinds of document the person opened so far. */
   openedKinds: readonly string[]
+  /** The documents whose version history shows now (open in an editor that keeps one). */
+  withHistory: readonly string[]
 }
 
 /** The samples first (those in the workspace), then every other document in the tree's order. */
@@ -44,8 +46,13 @@ export function checklistDestination(item: ChecklistItem, context: ChecklistDest
     case 'openFile':
     case 'editAndSave':
       return practice ? { path: practice.path } : 'newMenu'
-    case 'history':
-      return practice ? { path: practice.path, then: 'history' } : 'newMenu'
+    case 'history': {
+      // A document whose history shows now, the one in front first; else the one to practise on.
+      const shows = new Set(context.withHistory)
+      const shown = active && shows.has(active.path) ? active : documents.find((document) => shows.has(document.path))
+      const target = shown ?? practice
+      return target ? { path: target.path, then: 'history' } : 'newMenu'
+    }
     case 'agentChange':
       return practice ? { path: practice.path, then: 'agent' } : { path: null, then: 'agent' }
     case 'secondKind': {

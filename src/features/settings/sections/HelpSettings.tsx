@@ -1,5 +1,5 @@
 import { CircleCheckIcon as CircleCheck } from '@kition/tessera/icons/react'
-import { goToChecklistItem, useChecklistProgress } from '@/features/checklist/public'
+import { useChecklistProgress, useGoToChecklistItem } from '@/features/checklist/public'
 import { COMMUNITY_LINKS } from '@/features/community/public'
 import { SupportAndTrustSettings } from '@/features/support/public'
 import { useUpdateState } from '@/features/updates/public'
@@ -22,6 +22,7 @@ function GettingStartedChecklistGroup() {
   const { t } = useTranslation('settings')
   const { t: tWorkspace } = useTranslation('workspace')
   const progress = useChecklistProgress()
+  const goTo = useGoToChecklistItem()
   if (!progress) return null
   return (
     <SettingsGroup title={t('help.checklistSection', { done: progress.done, total: progress.total })}>
@@ -43,7 +44,7 @@ function GettingStartedChecklistGroup() {
           title={tWorkspace(`checklist.items.${item.id}.title`)}
           description={tWorkspace(`checklist.items.${item.id}.description`)}
           actionLabel={t('help.checklistGo')}
-          onClick={() => goToChecklistItem(item.id)}
+          onClick={() => goTo(item.id)}
           testId={`help-checklist-go-${item.id}`}
         />
       ))}

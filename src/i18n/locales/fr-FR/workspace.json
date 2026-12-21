@@ -456,6 +456,12 @@
     "title": "Bien démarrer",
     "progress": "{{done}} sur {{total}} faits",
     "hide": "Masquer la liste",
+    "notices": {
+      "noWorkspace": "Ouvrez d’abord un espace de travail",
+      "noWorkspaceHint": "Bien démarrer se fait dans un espace de travail. Ouvrez-en un ou créez-en un, puis choisissez à nouveau l’étape.",
+      "noHistory": "Ce document n’a pas d’historique des versions",
+      "noHistoryHint": "Son éditeur ne garde pas de versions, ou il ne s’est pas ouvert à temps. Ouvrez un autre document et choisissez à nouveau l’étape."
+    },
     "menu": {
       "gettingStarted": "Bien démarrer",
       "progress": "Bien démarrer ({{done}} sur {{total}})",

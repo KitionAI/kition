@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { agentSaveCounter, checklistItemOfSave } from './kitSaveChecklist'
 
 describe('the Getting Started item a save checks off', () => {
-  it("is \"edit and save\" for the person's own edit, and the agent's change kept for the agent's edit the person saved", () => {
+  it("is \"edit and save\" for the person's own edit", () => {
     expect(checklistItemOfSave({ dirty: true, lastBy: 'person', agentSaving: false })).toBe('editAndSave')
-    expect(checklistItemOfSave({ dirty: true, lastBy: 'agent', agentSaving: false })).toBe('agentChange')
+  })
+
+  it("is nothing for the agent's edit saved, whoever saves it (the kit's autosave, the person): only the person's decision checks off the AI item", () => {
+    expect(checklistItemOfSave({ dirty: true, lastBy: 'agent', agentSaving: false })).toBeNull()
   })
 
   it('is nothing for a save the agent asked for, or one with nothing unsaved', () => {
@@ -27,5 +30,14 @@ describe('the Getting Started item a save checks off', () => {
       throw new Error('refused')
     })).rejects.toThrow('refused')
     expect(saves.running()).toBe(false)
+  })
+
+  it("does not count a save that is not the agent's", async () => {
+    const saves = agentSaveCounter()
+    let during = true
+    await saves.run(async () => {
+      during = saves.running()
+    }, false)
+    expect(during).toBe(false)
   })
 })

@@ -6,6 +6,8 @@ vi.mock('@/features/support/public', () => ({ SupportAndTrustSettings: () => nul
 vi.mock('@/features/updates/public', () => ({ useUpdateState: () => null }))
 vi.mock('@/features/settings/sections/OpenSourceLicenses', () => ({ OpenSourceLicenses: () => null }))
 vi.mock('@/services/desktop', () => ({ openExternalURL: vi.fn() }))
+const notices = vi.hoisted(() => [] as string[])
+vi.mock('@/lib/notify', () => ({ notify: { info: (title: string) => void notices.push(title) } }))
 
 import { onChecklistGo } from '@/features/checklist/public'
 import { HelpSettings } from './HelpSettings'
@@ -50,10 +52,20 @@ describe('Settings › Help & feedback: the Getting Started checklist', () => {
 
   it('takes the person where an item is done', async () => {
     const asked: string[] = []
-    const stop = onChecklistGo((item) => asked.push(item))
+    const stop = onChecklistGo((item) => {
+      asked.push(item)
+      return true
+    })
     await act(async () => byTestId('help-checklist-go-commandPalette')?.click())
     stop()
     expect(asked).toEqual(['commandPalette'])
+    expect(notices).toEqual([])
+  })
+
+  it('says to open a workspace first when no workspace is open to take the person there', async () => {
+    notices.length = 0
+    await act(async () => byTestId('help-checklist-go-history')?.click())
+    expect(notices).toEqual(['Open a workspace first'])
   })
 
   it('hides the checklist from the workspace home and shows it again, keeping what is done', async () => {

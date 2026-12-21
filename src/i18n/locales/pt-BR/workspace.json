@@ -456,6 +456,12 @@
     "title": "Primeiros passos",
     "progress": "{{done}} de {{total}} feitos",
     "hide": "Ocultar lista",
+    "notices": {
+      "noWorkspace": "Abra um workspace primeiro",
+      "noWorkspaceHint": "Os Primeiros passos acontecem em um workspace. Abra ou crie um e escolha a etapa de novo.",
+      "noHistory": "Este documento não tem histórico de versões",
+      "noHistoryHint": "O editor dele não guarda versões, ou não abriu a tempo. Abra outro documento e escolha a etapa de novo."
+    },
     "menu": {
       "gettingStarted": "Primeiros passos",
       "progress": "Primeiros passos ({{done}} de {{total}})",

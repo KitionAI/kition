@@ -58,3 +58,23 @@ it('leaves the bridge stream closed while no chat uses an agent on this computer
   expect(opened).toHaveLength(before)
   await act(async () => root.unmount())
 })
+
+it("opens the file as the agent's, never as the person's (Getting Started does not count it)", async () => {
+  const opens: Array<[string, unknown]> = []
+  function Surface() {
+    useRuntimeOpenRequests({
+      enabled: true,
+      makeDocument: async () => true,
+      openDocument: async (path, options) => { opens.push([path, options]) },
+      refreshTree: async () => {},
+    })
+    return null
+  }
+  const root = createRoot(document.createElement('div'))
+  await act(async () => root.render(<Surface />))
+  const channel = opened.at(-1)
+  await channel?.handle('workspace/openDocument', { path: 'Talks/Astra.pptx' })
+  await channel?.handle('workspace/newDocument', { path: 'Talks/New.pptx' })
+  expect(opens).toEqual([['Talks/Astra.pptx', { by: 'agent' }], ['Talks/New.pptx', { by: 'agent' }]])
+  await act(async () => root.unmount())
+})

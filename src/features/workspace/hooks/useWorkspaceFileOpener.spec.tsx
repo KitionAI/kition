@@ -68,10 +68,25 @@ describe('opening a file and Getting Started', () => {
     expect(opened).toEqual(['ink', 'scanner', null])
   })
 
-  it('records nothing for a file shown without the person opening it (the last one open, a new file)', async () => {
+  it('records nothing for a file shown without the person opening it (the last one open at launch)', async () => {
     const { opener, tabs } = await mountOpener()
     await act(async () => opener().applyWorkspaceDocument({ path: 'Plan.kink', format: 'ink' } as never))
     expect(tabs).toEqual(['Plan.kink'])
     expect(opened).toEqual([])
+  })
+
+  it('records nothing for a file an agent opens or makes', async () => {
+    const { opener, tabs } = await mountOpener()
+    await act(async () => opener().openDocument('Plan.kink', { by: 'agent' }))
+    await act(async () => opener().openDocument('Receipt.scan', { by: 'agent' }))
+    expect(tabs).toEqual(['Plan.kink', 'Receipt.scan'])
+    expect(opened).toEqual([])
+  })
+
+  it('records a document the person made, like one they opened', async () => {
+    const { opener, tabs } = await mountOpener()
+    await act(async () => opener().applyWorkspaceDocument({ path: 'Plan.kink', format: 'ink' } as never, { by: 'person' }))
+    expect(tabs).toEqual(['Plan.kink'])
+    expect(opened).toEqual(['ink'])
   })
 })

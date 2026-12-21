@@ -467,7 +467,9 @@ export function AppShell() {
   // (the workspace takes the others, `useChecklistDestinations`).
   useEffect(() => onChecklistGo((item) => {
     closeSettings()
-    if (item === 'commandPalette') setCommandOpen(true)
+    if (item !== 'commandPalette') return false
+    setCommandOpen(true)
+    return true
   }), [closeSettings])
 
   // Settings › Keyboard shortcuts lists these; New document and Close tab are the workspace's.

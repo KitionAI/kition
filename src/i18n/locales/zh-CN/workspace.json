@@ -456,6 +456,12 @@
     "title": "入门",
     "progress": "已完成 {{done}}/{{total}}",
     "hide": "隐藏清单",
+    "notices": {
+      "noWorkspace": "请先打开一个工作区",
+      "noWorkspaceHint": "入门的各项操作在工作区中进行。打开或新建一个工作区，然后再选择这一步。",
+      "noHistory": "此文档没有版本历史",
+      "noHistoryHint": "它的编辑器不保存版本，或未能及时打开。请打开另一个文档，然后再选择这一步。"
+    },
     "menu": {
       "gettingStarted": "入门",
       "progress": "入门（{{done}}/{{total}}）",

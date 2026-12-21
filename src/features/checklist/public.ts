@@ -5,7 +5,7 @@
  * in the Help menu. Import from here, never from internal modules (enforced by
  * tooling/dependency-cruiser.cjs).
  */
-export { goToChecklistItem, onChecklistGo } from './checklistNavigation'
+export { goToChecklistItem, onChecklistGo, useGoToChecklistItem } from './checklistNavigation'
 export { GettingStartedChecklist } from './GettingStartedChecklist'
 export { useChecklistHelpMenu } from './useChecklistHelpMenu'
 export { useChecklistProgress } from './useChecklistProgress'

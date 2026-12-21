@@ -1137,9 +1137,12 @@ features:
       - src/features/workspace/lib/checklistDestinations.ts
       - src/features/workspace/hooks/useChecklistDestinations.ts
       - src/features/workspace/hooks/useWorkspaceFileOpener.ts
+      - src/features/workspace/hooks/useRuntimeOpenRequests.ts
+      - src/features/workspace/hooks/useWorkspaceTreeCreateActions.ts
       - src/features/workspace/components/WorkspaceEmptyState.tsx
       - src/features/kits/kition/kitSaveChecklist.ts
       - src/features/kits/kition/KitFrame.tsx
+      - src/features/kits/kition/kitBridge.ts
       - src/features/kits/kition/KitDraftReview.tsx
       - src/features/kits/kition/HeadlessDraftReview.tsx
       - src/features/kits/kition/agentDrafts.ts

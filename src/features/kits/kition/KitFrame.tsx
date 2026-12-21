@@ -568,12 +568,13 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           dirty: () => state.dirty,
           inspect: async (options) => agentInspect(await mounted!.ai.inspect(options), await editorState) as never,
           commands: async (query) => (await mounted!.ai.commands(query)) as never,
-          run: async (steps, save, options) => (await mounted!.ai.run(steps, save, options)) as never,
+          // A run that saves is the agent's save, whenever the kit reports its edits.
+          run: async (steps, save, options) => (await agentSaves.run(() => mounted!.ai.run(steps, save, options), save)) as never,
           preview: async (maxSize, options) => (await mounted!.ai.preview(maxSize, options)).png,
           // The agent's drafts (Kit UI protocol section 7d): it may ask for review or take one back.
           draft: mounted.capabilities.includes('draft') ? { ready: () => mounted!.draft.ready(), reopen: () => mounted!.draft.reopen() } : undefined,
           model: bridgeModel(mounted, kit.kitId),
-          save: readOnly ? undefined : () => agentSaves.run(async () => (await mounted!.save()).saved),
+          save: readOnly ? undefined : (by) => agentSaves.run(async () => (await mounted!.save()).saved, by === 'agent'),
           beforeAgentWrite: readOnly ? undefined : () => agentSaves.run(() => checkpointBeforeAgentWrite(path, editor, () => editor.save())),
           // Diagnostics (KHP A21): only from a kit that lists `check`, so an older one is refused, not "fine".
           check: mounted.capabilities.includes('check') ? (options) => mounted!.check(options) : undefined,

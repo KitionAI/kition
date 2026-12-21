@@ -14,6 +14,17 @@ import {
   type WorkspaceDocumentTreeItem,
 } from '@/services/desktop'
 
+/** Who opens a document: the person, or an agent working in the workspace. */
+export type DocumentOpener = 'person' | 'agent'
+
+/**
+ * The person opened or made a document of `format`: Getting Started's "open a file", and its kind
+ * (the kit that opens it) for "a second kind of document" (kept on this computer only).
+ */
+function recordOpened(format: WorkspaceDocumentFormat) {
+  void recordOpenedDocument(kitForWorkspaceFormat(format, { views: true })?.name ?? null)
+}
+
 type UseWorkspaceFileOpenerOptions = {
   files: WorkspaceDocumentTreeItem[]
   /** The workspace root; empty until the workspace is listed. */
@@ -40,17 +51,24 @@ export function useWorkspaceFileOpener({
   /** The file the tree shows as selected. */
   const [activeResourcePath, setActiveResourcePath] = useState('')
 
-  /** Shows a file read or made elsewhere (a new file, the last one open at startup) in its tab. */
-  function applyWorkspaceDocument(document: WorkspaceDocument) {
+  /**
+   * Shows a file read or made elsewhere (a new file, the last one open at startup) in its tab. Only
+   * a document the person just made (`by: 'person'`, a new note) counts for Getting Started.
+   */
+  function applyWorkspaceDocument(document: WorkspaceDocument, { by }: { by?: 'person' } = {}) {
     const format = document.format || inferWorkspaceItemFormat(document.path)
     writeLastActiveDocumentPath(document.path)
     setActiveResourcePath(document.path)
     onOpenFileViewerTab(document.path, format)
+    if (by === 'person') recordOpened(format)
     return Promise.resolve()
   }
 
-  /** Opens a file in its tab: the kit's editor, or the Viewer for a file no kit edits. */
-  function openDocument(path: string) {
+  /**
+   * Opens a file in its tab: the kit's editor, or the Viewer for a file no kit edits. `by` says who
+   * asked: the person (the default), or an agent, whose opens never count for Getting Started.
+   */
+  function openDocument(path: string, { by = 'person' }: { by?: DocumentOpener } = {}) {
     onError('')
     onFeedback('')
     const format = files.find((item) => item.path === path)?.format || inferWorkspaceItemFormat(path)
@@ -59,9 +77,7 @@ export function useWorkspaceFileOpener({
       setActiveResourcePath(path)
     })
     onOpenFileViewerTab(path, format)
-    // The person opened a file: the checklist's first item, and its kind (the kit that opens it)
-    // for "a second kind of document" (kept on this computer only).
-    void recordOpenedDocument(kitForWorkspaceFormat(format, { views: true })?.name ?? null)
+    if (by === 'person') recordOpened(format)
     return Promise.resolve()
   }
 

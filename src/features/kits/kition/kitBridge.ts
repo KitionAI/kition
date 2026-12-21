@@ -42,8 +42,12 @@ export type BridgeEditor = {
     batch: (request: ModelBatchRequest, options?: DraftOption) => Promise<Record<string, unknown>>
     onDraft: boolean
   }
-  /** Saves the document (`document/save`); answers whether it is saved. */
-  save?: () => Promise<boolean>
+  /**
+   * Saves the document (`document/save`); answers whether it is saved. `by` says who asked: the
+   * agent (a batch that saves) or the person (Save in the unsaved-close and quit dialogs), so that
+   * only the person's save counts as theirs (Getting Started's "edit and save").
+   */
+  save?: (by: 'agent' | 'person') => Promise<boolean>
   /**
    * Runs before an agent's write that saves the document (not a draft's): records the document as it is now in
    * the version history when no checkpoint holds it, the "before" of the agent's turn.
@@ -132,7 +136,7 @@ async function handle(method: string, params: Record<string, unknown>) {
           const answer: Record<string, unknown> = { ...(await model.batch({ origin: args.origin, ops, load }, onDraft)) }
           delete answer.version
           const writes = ops.length > 0
-          const saved = writes && !onDraft.draft && args.save === true && editor.save ? await editor.save() : false
+          const saved = writes && !onDraft.draft && args.save === true && editor.save ? await editor.save('agent') : false
           return { ...answer, saved }
         }
         case 'check': {
@@ -188,7 +192,7 @@ export function openFilesWithUnsavedEdits() {
  */
 export async function saveOpenEditor(path: string) {
   const editor = editors.get(normalize(path))
-  return editor?.save ? editor.save() : null
+  return editor?.save ? editor.save('person') : null
 }
 
 /** Tells the agent a live document changed (A8 `kit.changed`), and who changed it. */

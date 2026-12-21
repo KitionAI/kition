@@ -117,4 +117,12 @@ describe('Getting Started in the window', () => {
     expect(mocks.CommandPalette).toHaveBeenCalled()
     expect(container.ownerDocument.querySelector('main[inert]')).toBeNull()
   })
+
+  it('takes only the command palette item itself, so that the others need a workspace to take them (else a notice)', async () => {
+    let taken: boolean[] = []
+    await act(async () => {
+      taken = [goToChecklistItem('commandPalette'), goToChecklistItem('history')]
+    })
+    expect(taken).toEqual([true, false])
+  })
 })

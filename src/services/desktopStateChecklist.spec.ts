@@ -6,6 +6,7 @@ import {
   withChecklistHidden,
   withChecklistItem,
   withOpenedDocument,
+  withOpenedKind,
 } from './desktopState'
 
 const STORAGE_KEY = 'kition.desktop.state.v1'
@@ -47,6 +48,15 @@ describe('the Getting Started checklist in the usage state', () => {
     // Once done, the kinds are no longer kept, and nothing else changes.
     expect(state.onboarding.openedKinds).toBeUndefined()
     expect(withOpenedDocument(state, 'paper', at(5))).toBe(state)
+  })
+
+  it('counts the kind of the document in front toward "a second kind" without checking off "open a file"', () => {
+    const inFront = withOpenedKind(emptyDesktopState(), 'paper', at(1))
+    expect(inFront.onboarding.checklist).toEqual({})
+    expect(inFront.onboarding.openedKinds).toEqual(['paper'])
+    expect(withOpenedKind(inFront, null, at(2))).toBe(inFront)
+    const second = withOpenedDocument(inFront, 'grid', at(3))
+    expect(second.onboarding.checklist).toEqual({ openFile: at(3).toISOString(), secondKind: at(3).toISOString() })
   })
 
   it('hides the checklist and shows it again without touching what is done', () => {
