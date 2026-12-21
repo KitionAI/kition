@@ -971,7 +971,10 @@ mod tests {
         ok(fs::rename(dir.join("moved"), dir.join(COMMENTS_FILE)));
         put_with(&root, &dir, 2, b"two", Some(&part));
         let entry = ok(read(&root, &dir, DOC)).unwrap_or_else(|| panic!("no entry"));
-        assert_eq!((entry.snapshot, entry.comments), (b"two".to_vec(), Some(part)));
+        assert_eq!(
+            (entry.snapshot, entry.comments),
+            (b"two".to_vec(), Some(part))
+        );
     }
 
     /// A save into a folder with no manifest keeps the state and comments it
