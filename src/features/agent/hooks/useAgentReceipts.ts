@@ -34,6 +34,9 @@ function notificationOf(notification: AgentStreamNotification) {
   return null
 }
 
+/** A page of a session's log that is not a list of events, or that skips one: the log was not read whole. */
+class AgentLogIncomplete extends Error {}
+
 /** The turn a live session event ends; `null` for any other event. */
 function endedTurn(notification: AgentStreamNotification) {
   return notification.method === 'session.event' && notification.params.event.type === 'turn/end'
@@ -64,6 +67,32 @@ function cleanTurnEnd(notification: AgentStreamNotification) {
   return notification.method === 'session.event' && notification.params.event.type === 'turn/end' && notification.params.event.reason === 'completed'
 }
 
+/** The documents the agent changed, marked until the person looks at them; each change is passed on. */
+function useAgentModifiedDocuments(onWorkspaceDocumentsModified?: (paths: string[], sessionId: number) => void | Promise<void>) {
+  const [agentModifiedDocumentPaths, setAgentModifiedDocumentPaths] = useState<Set<string>>(new Set())
+
+  const markAgentModifiedDocuments = useCallback((paths: string[], sessionId: number) => {
+    setAgentModifiedDocumentPaths((current) => {
+      const next = new Set(current)
+      paths.forEach((path) => next.add(path))
+      return next
+    })
+    void onWorkspaceDocumentsModified?.(paths, sessionId)
+  }, [onWorkspaceDocumentsModified])
+
+  const clearModifiedDocumentPath = useCallback((path: string) => {
+    if (!path) return
+    setAgentModifiedDocumentPaths((current) => {
+      if (!current.has(path)) return current
+      const next = new Set(current)
+      next.delete(path)
+      return next
+    })
+  }, [])
+
+  return { agentModifiedDocumentPaths, setAgentModifiedDocumentPaths, markAgentModifiedDocuments, clearModifiedDocumentPath }
+}
+
 /**
  * What comes back from the runtime for each chat: its view (reduced from the session log and the
  * live stream), the message shown until its turn is logged, a send that failed, which chats run a
@@ -86,9 +115,13 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
   const [agentPendingUserText, setAgentPendingUserText] = useState<Record<number, string>>({})
   // The latest send of each session that failed before its turn ended in the log; the panel shows it as an error card.
   const [agentSendFailures, setAgentSendFailures] = useState<Record<number, AgentSendFailure>>({})
-  const [agentModifiedDocumentPaths, setAgentModifiedDocumentPaths] = useState<Set<string>>(new Set())
+  const {
+    agentModifiedDocumentPaths, setAgentModifiedDocumentPaths, markAgentModifiedDocuments, clearModifiedDocumentPath,
+  } = useAgentModifiedDocuments(onWorkspaceDocumentsModified)
   // The turn each session saw end live, from its stream (never from a log read): a reply a screen reader is told of.
   const [agentLiveTurnEnds, setAgentLiveTurnEnds] = useState<Record<number, number>>({})
+  // The turn whose turn/end came on the stream after a gap, per session: it counts as live once a log read brings it.
+  const pendingLiveTurnEnds = useRef<Map<number, number>>(new Map())
   // Busy per session, so independent chat tabs run at once and Stop stays with the session whose
   // stream is in flight: a send in one chat never waits for, or is skipped because of, another.
   const [agentBusySessions, setAgentBusySessions] = useState<Set<number>>(() => new Set())
@@ -130,10 +163,16 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
     })
   }, [])
 
+  const markLiveTurnEnd = useCallback((sessionId: number, turn: number) => {
+    setAgentLiveTurnEnds((current) => current[sessionId] === turn ? current : { ...current, [sessionId]: turn })
+  }, [])
+
   /**
    * Reads the session log after the view's cursor, page by page, into the
    * view. Synced events fire no effects: they already happened. One read
-   * per session runs at a time; a second call joins it.
+   * per session runs at a time; a second call joins it. A page that is not a
+   * list of events, or that skips one, fails the read: the chat's log is then
+   * not known whole, so it never counts as empty.
    */
   const syncSessionEvents = useCallback((sessionId: number) => {
     const running = agentSessionSyncs.current.get(sessionId)
@@ -143,9 +182,17 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
         for (;;) {
           const cursor = (agentSessionViewsRef.current[sessionId] ?? emptyAgentSessionView()).cursor
           const page = await listAgentSessionEvents(sessionId, cursor)
-          const items = page.items || []
+          const items = page?.items
+          if (!Array.isArray(items)) throw new AgentLogIncomplete()
           const view = items.reduce(applySessionEvent, agentSessionViewsRef.current[sessionId] ?? emptyAgentSessionView())
           commitSessionView(sessionId, view)
+          const pending = pendingLiveTurnEnds.current.get(sessionId)
+          if (pending !== undefined && view.turns.some((turn) => turn.turn === pending && turn.end)) {
+            pendingLiveTurnEnds.current.delete(sessionId)
+            markLiveTurnEnd(sessionId, pending)
+          }
+          // An event the view could not take lies past one the page skipped.
+          if (items.some((event) => event.seq > view.cursor)) throw new AgentLogIncomplete()
           if (items.length < SESSION_EVENTS_PAGE || view.cursor === cursor) break
         }
         agentSessionReadFailures.current.delete(sessionId)
@@ -156,7 +203,7 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
     })().finally(() => agentSessionSyncs.current.delete(sessionId))
     agentSessionSyncs.current.set(sessionId, sync)
     return sync
-  }, [commitSessionView])
+  }, [commitSessionView, markLiveTurnEnd])
 
   /** Reduces one live notification into the session's view and runs what it asks for. */
   const receiveNotification = useCallback((
@@ -167,7 +214,9 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
     const before = agentSessionViewsRef.current[sessionId] ?? emptyAgentSessionView()
     const step = stepAgentSession(before, notification)
     if (step.gap) {
-      // Events went missing: read the log, then follow the stream again.
+      // Events went missing: read the log, then follow the stream again. A turn that ended here still ended live.
+      const ended = endedTurn(notification)
+      if (ended !== null) pendingLiveTurnEnds.current.set(sessionId, ended)
       void syncSessionEvents(sessionId).catch(() => undefined)
       return
     }
@@ -176,7 +225,7 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
       setPendingUserText(sessionId, '')
     }
     const ended = step.view.cursor > before.cursor ? endedTurn(notification) : null
-    if (ended !== null) setAgentLiveTurnEnds((current) => current[sessionId] === ended ? current : { ...current, [sessionId]: ended })
+    if (ended !== null) markLiveTurnEnd(sessionId, ended)
     step.effects.forEach(runEffect)
     const desktopNotification = step.view.cursor > before.cursor ? notificationOf(notification) : null
     if (step.view.cursor > before.cursor && cleanTurnEnd(notification)) void recordAgentTaskDone()
@@ -188,7 +237,7 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
       })
     }
     if (desktopNotification) void notifyFromAgentEvent(desktopNotification)
-  }, [commitSessionView, setPendingUserText, syncSessionEvents, workspace])
+  }, [commitSessionView, markLiveTurnEnd, setPendingUserText, syncSessionEvents, workspace])
 
   /** After Stop: the runtime logs the stopped turn a moment after the stream closes, so the log is read again then. */
   const resyncAfterStop = useCallback((sessionId: number) => {
@@ -198,25 +247,6 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
       void syncSessionEvents(sessionId).catch(() => undefined)
     }, 1000))
   }, [clearResyncTimers, syncSessionEvents])
-
-  const markAgentModifiedDocuments = useCallback((paths: string[], sessionId: number) => {
-    setAgentModifiedDocumentPaths((current) => {
-      const next = new Set(current)
-      paths.forEach((path) => next.add(path))
-      return next
-    })
-    void onWorkspaceDocumentsModified?.(paths, sessionId)
-  }, [onWorkspaceDocumentsModified])
-
-  const clearModifiedDocumentPath = useCallback((path: string) => {
-    if (!path) return
-    setAgentModifiedDocumentPaths((current) => {
-      if (!current.has(path)) return current
-      const next = new Set(current)
-      next.delete(path)
-      return next
-    })
-  }, [])
 
   const answerAgentPermission = useCallback(async (sessionId: number, callId: string, optionId: string) => {
     try {
@@ -262,6 +292,7 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
     setAgentSendFailures({})
     setAgentModifiedDocumentPaths(new Set())
     setAgentLiveTurnEnds({})
+    pendingLiveTurnEnds.current.clear()
     setAgentBusySessions(new Set())
   }, [clearResyncTimers])
 
@@ -275,6 +306,7 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
     setAgentPendingUserText((current) => withoutSession(current, sessionId))
     setAgentSendFailures((current) => withoutSession(current, sessionId))
     setAgentLiveTurnEnds((current) => withoutSession(current, sessionId))
+    pendingLiveTurnEnds.current.delete(sessionId)
   }, [])
 
   return {

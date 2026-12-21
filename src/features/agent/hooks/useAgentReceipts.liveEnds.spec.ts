@@ -1,6 +1,7 @@
 /**
  * Which turns a chat saw end live: a turn/end that comes on the stream counts (also when the whole reply comes in one
- * piece), one read from the log, page by page, never does; another workspace and a deleted chat forget it.
+ * piece, and when events went missing before it and the log read brings them), one read from the log, page by page,
+ * never does; another workspace and a deleted chat forget it.
  */
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -54,6 +55,30 @@ describe('useAgentReceipts: turns that end live', () => {
     // Every event of the turn in one go, as agentStream hands over one chunk: React never renders it running.
     await act(async () => {
       for (const event of events(1, 0)) latest.current.receiveNotification(1, live(event), () => {})
+    })
+    expect(latest.current.agentSessionViews[1].turns.at(-1).reply).toBe('Done.')
+    expect(latest.current.agentLiveTurnEnds[1]).toBe(1)
+    await unmount()
+  })
+
+  it('counts a turn/end that came on the stream after a gap once the log read brings the turn in', async () => {
+    const { latest, unmount } = await mountReceipts()
+    const turn = events(1, 0)
+    let read: (page: { items: unknown[] }) => void = () => {}
+    mocks.listAgentSessionEvents
+      .mockReturnValueOnce(new Promise((resolve) => { read = resolve }))
+      .mockResolvedValue({ items: [] })
+    await act(async () => {
+      for (const event of turn.slice(0, 2)) latest.current.receiveNotification(1, live(event), () => {})
+      // The reply went missing on the stream; its turn/end comes past the gap.
+      latest.current.receiveNotification(1, live(turn[4]), () => {})
+    })
+    expect(latest.current.agentSessionViews[1].turns.at(-1).end).toBeFalsy()
+    expect(latest.current.agentLiveTurnEnds[1]).toBeUndefined()
+
+    await act(async () => {
+      read({ items: turn.slice(2) })
+      await Promise.resolve()
     })
     expect(latest.current.agentSessionViews[1].turns.at(-1).reply).toBe('Done.')
     expect(latest.current.agentLiveTurnEnds[1]).toBe(1)
