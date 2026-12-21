@@ -45,7 +45,14 @@ type AgentAiComposerProps = {
   canQueue?: boolean
   compact?: boolean
   currentDocumentPath?: string
+  /** The chat's documents, shown as chips: the open document (unless taken out) and the attached ones. */
   documentContextPaths?: string[]
+  /**
+   * The documents added to the chat on purpose, which the @ menu and + mark as attached. The open document
+   * joins `documentContextPaths` by itself and can still be added on purpose. Absent: every document in
+   * `documentContextPaths` is attached.
+   */
+  attachedDocumentPaths?: string[]
   /** The documents open in the workspace's tabs (the @ menu's Open documents). */
   openDocumentPaths?: string[]
   draft: string
@@ -98,6 +105,7 @@ export function AgentAiComposer({
   compact = false,
   currentDocumentPath = '',
   documentContextPaths = [],
+  attachedDocumentPaths: attachedDocumentPathList = documentContextPaths,
   openDocumentPaths = [],
   draft,
   pastedTexts = [],
@@ -175,7 +183,9 @@ export function AgentAiComposer({
   const resolvedContextDocumentPaths = documentContextPaths.map((path) => (
     resolveAgentMentionDocumentPath(mentionableDocuments, path)
   ))
-  const attachedDocumentPaths = new Set(resolvedContextDocumentPaths)
+  const attachedDocumentPaths = new Set(attachedDocumentPathList.map((path) => (
+    resolveAgentMentionDocumentPath(mentionableDocuments, path)
+  )))
   const contextDocuments = documentContextPaths.map((path, index) => {
     const resolvedPath = resolvedContextDocumentPaths[index]
     return {
@@ -270,9 +280,9 @@ export function AgentAiComposer({
         ) : undefined,
       }
     })
-    // attachedDocumentPaths is derived from documentContextPaths.
+    // attachedDocumentPaths is derived from attachedDocumentPathList.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentContextPaths, matchingMentions, mentionMenuOpen, mentionQuery?.query, mentionableDocuments, openDocumentPaths, recentPaths, resolvedCurrentDocumentPath, t])
+  }, [attachedDocumentPathList, matchingMentions, mentionMenuOpen, mentionQuery?.query, mentionableDocuments, openDocumentPaths, recentPaths, resolvedCurrentDocumentPath, t])
   const mentionGroups = useMemo(() => MENTION_GROUPS
     .filter((group) => mentionRows.some((row) => row.group === group))
     .map((group) => ({ key: group, label: t(`mentions.groups.${group}`) })), [mentionRows, t])

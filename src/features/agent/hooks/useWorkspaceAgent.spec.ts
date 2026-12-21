@@ -842,6 +842,99 @@ describe('useWorkspaceAgent hosted console restore', () => {
     container.remove()
   })
 
+  // Issue #90: a new chat stored the open document as attached, so its chip stayed after another tab
+  // became active and after every tab was closed.
+  it('issue #90: a new chat\'s documents follow the active tab, and a document added on purpose stays', async () => {
+    const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
+    let latest: any = null
+    let activePath = 'Draft.md'
+    mocks.createAgentSession.mockResolvedValue({
+      id: 90,
+      user_id: 1,
+      title: 'New chat',
+      status: 'idle',
+      created_at: '2026-12-20T00:00:00.000Z',
+      updated_at: '2026-12-20T00:00:00.000Z',
+    })
+    mocks.listWorkspaceDocuments.mockResolvedValue({
+      items: [
+        { type: 'file', path: 'Draft.md', name: 'Draft.md', format: 'markdown' },
+        { type: 'file', path: 'Docs/Other.md', name: 'Other.md', format: 'markdown' },
+      ],
+    })
+
+    function Harness() {
+      latest = useWorkspaceAgent({
+        settings: createOpenAISettings(),
+        rootPath: '/test/issue-90',
+        onError: vi.fn(),
+        onFeedback: vi.fn(),
+        getTurnContext: () => ({ activeDocumentPath: activePath, activeDocumentFormat: 'markdown' }),
+      })
+      return null
+    }
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(createElement(Harness))
+      await flushAsyncWork()
+    })
+    // As the panel starts a chat (its first chat and New chat): the open document is not passed.
+    await act(async () => {
+      await latest.createNewAgentChat({ focusTab: true })
+      await flushAsyncWork()
+    })
+
+    expect(latest.resolveAgentDocumentContexts(90, 'Draft.md')).toEqual(['Draft.md'])
+    expect(latest.resolveAgentDocumentContexts(90, 'Docs/Other.md')).toEqual(['Docs/Other.md'])
+    expect(latest.resolveAgentDocumentContexts(90, '')).toEqual([])
+    expect(latest.agentDocumentContexts[90]?.attached ?? []).toEqual([])
+
+    activePath = 'Docs/Other.md'
+    await act(async () => {
+      latest.setAgentDraft(90, 'What is this about?')
+    })
+    await act(async () => {
+      latest.sendAiComposerMessage(90)
+      await flushAsyncWork()
+    })
+    expect(mocks.streamAgentMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      activeDocumentPath: 'Docs/Other.md',
+      content: 'What is this about?',
+    }))
+    expect(mocks.streamAgentMessage.mock.calls.at(-1)?.[0].promptContext).not.toContain('Draft.md')
+
+    // Added on purpose while it is the open document: it stays whatever tab is active.
+    activePath = 'Draft.md'
+    await act(async () => {
+      latest.addAgentDocumentContext(90, 'Draft.md')
+    })
+    expect(latest.agentDocumentContexts[90].attached).toEqual(['Draft.md'])
+    expect(latest.resolveAgentDocumentContexts(90, 'Draft.md')).toEqual(['Draft.md'])
+    expect(latest.resolveAgentDocumentContexts(90, 'Docs/Other.md')).toEqual(['Docs/Other.md', 'Draft.md'])
+    expect(latest.resolveAgentDocumentContexts(90, '')).toEqual(['Draft.md'])
+
+    activePath = 'Docs/Other.md'
+    await act(async () => {
+      latest.setAgentDraft(90, 'Compare it with the draft')
+    })
+    await act(async () => {
+      latest.sendAiComposerMessage(90)
+      await flushAsyncWork()
+    })
+    expect(mocks.streamAgentMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      activeDocumentPath: 'Docs/Other.md',
+      content: 'Compare it with the draft',
+      promptContext: expect.stringContaining('Draft.md'),
+    }))
+    expect(latest.resolveAgentDocumentContexts(90, '')).toEqual(['Draft.md'])
+
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
   // Regression: agentBusySessionId used to be a single number, so a stuck
   // busy flag from session A made session B's Send silently no-op (no POST
   // and no toast — see the user report). Tracking per-session must let an

@@ -60,6 +60,8 @@ type AgentChatPanelProps = {
   onBranch?: (turn: number) => void
   mentionableDocuments?: AgentMentionableDocument[]
   documentContextPaths?: string[]
+  /** The documents added to the chat on purpose (the composer's `attachedDocumentPaths`). */
+  attachedDocumentPaths?: string[]
   localSources?: AgentLocalSource[]
   formatTime: (value?: string | null) => string
   onDraftChange: (value: string) => void
@@ -139,6 +141,7 @@ export function AgentChatPanel({
   onBranch,
   mentionableDocuments = [],
   documentContextPaths = [],
+  attachedDocumentPaths,
   localSources = [],
   onDraftChange,
   onAddLocalSource,
@@ -429,6 +432,7 @@ export function AgentChatPanel({
           onCompare={compareLatest}
           currentDocumentPath={currentDocumentPath}
           documentContextPaths={documentContextPaths}
+          attachedDocumentPaths={attachedDocumentPaths}
           draft={draft}
           localSources={localSources}
           mentionableDocuments={mentionableDocuments}

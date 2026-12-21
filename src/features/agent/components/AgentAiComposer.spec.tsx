@@ -172,3 +172,58 @@ describe('AgentAiComposer without a model', () => {
     expect(trigger?.title).toContain('Set up a model')
   })
 })
+
+// Issue #90: the open document joins the chat by itself; @ and + still add it on purpose, so that it stays
+// whatever tab is active.
+describe('AgentAiComposer open document added on purpose (issue #90)', () => {
+  it('issue #90: @ offers the open document that joined by itself, and adds it on purpose', async () => {
+    const current = makeDocument('Docs/Current.md', 'Current')
+    const onAddDocumentContext = vi.fn()
+    await mount(makeProps({
+      currentDocumentPath: current.path,
+      documentContextPaths: [current.path],
+      attachedDocumentPaths: [],
+      draft: '@',
+      mentionableDocuments: [current, makeDocument('Docs/Other.md', 'Other')],
+      onAddDocumentContext,
+    }))
+
+    expect(container.querySelectorAll('[data-testid="agent-composer-reference"]')).toHaveLength(1)
+    const currentRow = container.querySelector<HTMLElement>(`[data-mention-path="${current.path}"]`)
+    expect(currentRow?.classList.contains('is-attached')).toBe(false)
+    expect(currentRow?.getAttribute('aria-disabled')).not.toBe('true')
+    expect(currentRow?.textContent).not.toContain('Attached')
+    await act(async () => {
+      currentRow?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    })
+    expect(onAddDocumentContext).toHaveBeenCalledWith(current.path)
+  })
+
+  it('issue #90: + adds the open document on purpose, and marks it once it is attached', async () => {
+    const current = makeDocument('Docs/Current.md', 'Current')
+    const onAddDocumentContext = vi.fn()
+    const props = makeProps({
+      currentDocumentPath: current.path,
+      documentContextPaths: [current.path],
+      attachedDocumentPaths: [],
+      mentionableDocuments: [current],
+      onAddDocumentContext,
+    })
+    await mount(props)
+    const addCurrent = async () => {
+      await act(async () => container.querySelector<HTMLButtonElement>('.agent-context-add__trigger')?.click())
+      return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+        .find((button) => button.textContent?.includes('Current'))
+    }
+
+    const item = await addCurrent()
+    expect(item?.disabled).toBe(false)
+    await act(async () => item?.click())
+    expect(onAddDocumentContext).toHaveBeenCalledWith(current.path)
+
+    await act(async () => root?.render(createElement(AgentAiComposer, { ...props, attachedDocumentPaths: [current.path] })))
+    const attached = await addCurrent()
+    expect(attached?.disabled).toBe(true)
+    expect(attached?.textContent).toContain('Attached')
+  })
+})

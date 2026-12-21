@@ -4,8 +4,8 @@ feature: kition.agent.composer-queue
 intent: >-
   The AI Chat composer's context chip follows the active tab: it names the document open in the
   editor, names another document when another tab becomes active, and goes away when no document is
-  open. A document the person added to the chat on purpose (with + or @) stays whatever tab is
-  active; the open document the person removed with × stays out while it is open.
+  open. A document the person added to the chat on purpose (with + or @, the open one too) stays
+  whatever tab is active; the open document the person removed with × stays out while it is open.
 layer: gate
 source:
   kind: issue
@@ -14,7 +14,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentDocumentContexts.spec.ts, -t, "issue #90"]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentDocumentContexts.spec.ts, src/features/agent/hooks/useWorkspaceAgent.spec.ts, src/features/workspace/hooks/useWorkspaceAgentPanel.spec.ts, src/features/agent/components/AgentAiComposer.spec.tsx, -t, "issue #90"]
 expected:
   - actual: out:exec
     compare: exit

@@ -125,6 +125,8 @@ export function WorkspaceAgentPane({
       onBranch: (turn: number) => void agent.branchAgentChat(session.id, turn),
       mentionableDocuments: agent.mentionableDocuments,
       documentContextPaths,
+      // The open document is in the chips by itself; only these were added on purpose.
+      attachedDocumentPaths: agent.agentDocumentContexts[session.id]?.attached ?? [],
       localSources: agent.agentLocalSources[session.id] || [],
       formatTime: formatWorkspaceTime,
       onDraftChange: (value: string) => agent.setAgentDraft(session.id, value),
