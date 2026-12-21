@@ -94,3 +94,23 @@ test.describe('AI Chat in a wide window, a narrow one and the narrowest supporte
     await checkFits(page, 768, true)
   })
 })
+
+test('a chat tab\'s close button shows when the keyboard reaches it on a chat that is not open', async ({ page }) => {
+  await openChat(page, 1280)
+  await page.locator('.workspace-agent-topbar-actions').getByRole('button', { name: 'New chat' }).click()
+  await expect(page.locator('.workspace-agent-tab')).toHaveCount(2)
+
+  // From the open chat's tab the keyboard goes to the other chat's close button: past the open chat's own close
+  // when the other chat comes after it, else straight back to it.
+  const openFirst = await page.locator('.workspace-agent-tab').first().evaluate((element) => element.classList.contains('is-active'))
+  await page.locator('.workspace-agent-tab.is-active [role="tab"]').focus()
+  if (openFirst) {
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Tab')
+  } else {
+    await page.keyboard.press('Shift+Tab')
+  }
+  const close = page.locator('.workspace-agent-tab:not(.is-active) .workspace-agent-tab-close')
+  await expect(close).toBeFocused()
+  await expect.poll(() => close.evaluate((element) => getComputedStyle(element).opacity)).toBe('1')
+})

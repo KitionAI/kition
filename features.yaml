@@ -1256,6 +1256,7 @@ features:
       - src/features/workspace/hooks/useWorkspaceChrome.ts
     cases:
       - kition.agent.accessibility/log-announce-keyboard
+      - kition.agent.accessibility/tab-close-keyboard
     since: "2026-12-20"
   - id: kition.agent.layout
     title: AI Chat fits narrow windows (its column never overflows the window at 1280px and below; below 1024px it slides over the editor from the right as a drawer, the whole window at 340px) and takes every colour from the theme's tokens, so dark mode is a token swap; no file of the agent feature is over 800 lines

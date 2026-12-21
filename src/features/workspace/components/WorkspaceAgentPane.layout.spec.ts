@@ -59,6 +59,15 @@ describe('AI Chat in a narrow window', () => {
     expect(narrowRule(pane, '.app-shell.is-narrow .document-right-pane-resizer')).toContain('display: none;')
   })
 
+  it('shows a chat tab\'s close button whenever the keyboard reaches it, though it hides on other tabs', () => {
+    const shown = pane.match(/((?:\.workspace-agent-tab[^{]*,\s*)*\.workspace-agent-tab[^{,]*)\{\s*@apply opacity-100;/)?.[1] ?? ''
+    const selectors = shown.split(',').map((selector) => selector.trim())
+    expect(selectors).toContain('.workspace-agent-tab:focus-within .workspace-agent-tab-close')
+    const close = pane.match(/\n\.workspace-agent-tab-close \{([^}]*)\}/)?.[1] ?? ''
+    expect(close).toContain('opacity-0')
+    expect(close).toContain('focus-visible:ring-2')
+  })
+
   it('names only the model in a narrow composer, with the rule beside the container it asks about', () => {
     expect(composer).toMatch(/\.agent-ai-composer \{\s*container-type: inline-size;\s*\}\s*@container \(max-width: 26rem\) \{\s*\.agent-model-control__agent\.is-muted,/)
     // The app's stylesheet asks no container about AI Chat's controls.

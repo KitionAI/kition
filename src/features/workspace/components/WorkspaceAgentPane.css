@@ -54,12 +54,14 @@
   @apply font-medium;
 }
 
+/* A chat tab's close shows on its tab's hover, on the open chat, and whenever the keyboard is on its tab or on it. */
 .workspace-agent-tab-close {
-  @apply inline-grid size-5 shrink-0 place-items-center rounded text-muted-foreground opacity-0 transition-[color,opacity,background-color] hover:bg-muted hover:text-foreground;
+  @apply inline-grid size-5 shrink-0 place-items-center rounded text-muted-foreground opacity-0 outline-none transition-[color,opacity,background-color] hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring;
 }
 
 .workspace-agent-tab:hover .workspace-agent-tab-close,
-.workspace-agent-tab.is-active .workspace-agent-tab-close {
+.workspace-agent-tab.is-active .workspace-agent-tab-close,
+.workspace-agent-tab:focus-within .workspace-agent-tab-close {
   @apply opacity-100;
 }
 

@@ -1,0 +1,25 @@
+format: 1
+id: kition.agent.accessibility/tab-close-keyboard
+feature: kition.agent.accessibility
+intent: >-
+  A chat tab's close button, hidden on the chats that are not open until the pointer is over their tab, shows whenever
+  the keyboard is on its tab or on it: in a browser, Tab from the open chat's tab reaches the other chat's close
+  button, which is then drawn, so no Tab stop is invisible.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: KitionAI/kition#89
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/agent-panel-layout.spec.ts, -g, "close button shows", --workers=1, --output=target/gate/agent-tab-close]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 60
+since: "2026-12-21"
