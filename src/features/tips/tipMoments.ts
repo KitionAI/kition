@@ -1,28 +1,22 @@
 import type { ProactiveMoment } from '@/features/proactive/public'
 import { isOfficeFile, type TipMoment } from './tipRules'
 
+/** A tip moment as it happened: the saved file's path for `officeFileSaved`. */
+export type NotedTipMoment = { moment: TipMoment; path?: string }
+
 /**
- * Follows the proactive moments (`subscribeProactiveMoments`) and answers the tip moment each one
- * is, if any: an editor opened; an office file's save; and the clean end of an agent turn that
- * changed a document (its tools wrote one, or a kit reported an agent's change since the last turn
- * ended), when the agent is done and the gate no longer held by it.
+ * The tip moment a proactive moment is, if any: an editor opened; an office file's save; the clean
+ * end of an agent turn whose changes Version history keeps (the agent feature reads that from the
+ * turn's own tool runs and the document's checkpoints, so nothing is carried from one session or
+ * turn to another).
  */
-export function createTipMomentTracker(): (moment: ProactiveMoment) => TipMoment | null {
-  let agentEditedDocument = false
-  return (moment) => {
-    switch (moment.type) {
-      case 'editorOpened':
-        return 'editorOpened'
-      case 'documentSaved':
-        return isOfficeFile(moment.path) ? 'officeFileSaved' : null
-      case 'agentDocumentEdit':
-        agentEditedDocument = true
-        return null
-      case 'agentTurnEnded': {
-        const edited = agentEditedDocument || moment.editedDocuments
-        agentEditedDocument = false
-        return moment.clean && edited ? 'aiEditDone' : null
-      }
-    }
+export function tipMomentOf(moment: ProactiveMoment): NotedTipMoment | null {
+  switch (moment.type) {
+    case 'editorOpened':
+      return { moment: 'editorOpened' }
+    case 'documentSaved':
+      return isOfficeFile(moment.path) ? { moment: 'officeFileSaved', path: moment.path } : null
+    case 'agentTurnEnded':
+      return moment.clean && moment.keptVersions ? { moment: 'aiEditDone' } : null
   }
 }

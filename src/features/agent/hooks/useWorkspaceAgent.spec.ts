@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   listWorkspaceDocuments: vi.fn(),
   notifyFromAgentEvent: vi.fn(),
   saveDesktopSettings: vi.fn(),
+  documentCheckpoints: vi.fn(async (): Promise<unknown[]> => []),
 }))
 
 vi.mock('@/api/agent', () => ({
@@ -38,6 +39,13 @@ vi.mock('@/services/portalAccount', () => ({
 vi.mock('@/services/desktop', () => ({
   isDesktopRuntime: mocks.isDesktopRuntime,
   listWorkspaceDocuments: mocks.listWorkspaceDocuments,
+  documentStoreStatus: async () => ({ writable: true, holder: null }),
+}))
+
+// Version history: the checkpoints a turn's documents keep.
+vi.mock('@/features/history/public', () => ({
+  documentCheckpoints: mocks.documentCheckpoints,
+  canShowDocumentHistory: () => true,
 }))
 
 vi.mock('@/services/desktopSettings', async (importOriginal) => ({
@@ -47,11 +55,13 @@ vi.mock('@/services/desktopSettings', async (importOriginal) => ({
 
 vi.mock('@/services/desktopNotifications', () => ({
   notifyFromAgentEvent: mocks.notifyFromAgentEvent,
+  refreshNotificationPolicy: async () => ({ systemNotifications: true, sound: true, showTips: true }),
 }))
 
 vi.mock('@/i18n', () => ({
   getCurrentLocale: () => 'en-US',
   getLanguageNameForLocale: () => 'English',
+  useTranslation: () => ({ t: (key: string) => key }),
 }))
 
 function createHostedConsoleSettings() {
@@ -1453,6 +1463,62 @@ describe('useWorkspaceAgent session events', () => {
     // The log is read before the send and again after the stream ends.
     expect(mocks.listAgentSessionEvents.mock.calls.map(([id, after]) => [id, after])).toEqual([[30, -1], [30, 9]])
     await unmount()
+  })
+
+  describe('the AI-edit tip after the turn (Tips through this hook)', () => {
+    async function mountTips() {
+      const { Tips } = await import('@/features/tips/public')
+      const container = document.body.appendChild(document.createElement('div'))
+      const root = createRoot(container)
+      await act(async () => root.render(createElement(Tips)))
+      return async () => {
+        await act(async () => root.unmount())
+        container.remove()
+      }
+    }
+
+    /** Lets the turn's check of its versions, the tip's check and the gate's quiet moment run. */
+    const settle = () => act(async () => {
+      for (let round = 0; round < 4; round += 1) await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+
+    beforeEach(() => {
+      window.localStorage.clear()
+      window.sessionStorage.clear()
+      // Someone who first ran Kition days before this run.
+      window.localStorage.setItem('kition.desktop.state.v1', JSON.stringify({ firstLaunchAt: new Date(performance.timeOrigin - 3 * 86_400_000).toISOString(), activeDays: 3, revision: 1 }))
+      mocks.streamAgentMessage.mockImplementation(async (args: any) => {
+        for (const notification of turnNotifications()) args.onNotification(notification)
+      })
+    })
+
+    it('shows once a clean turn ends whose document keeps the versions before and after it', async () => {
+      // The document as it was (a save long before) and as the turn left it (the agent's checkpoint, during the turn).
+      mocks.documentCheckpoints.mockResolvedValue([
+        { id: 'after', time: 8, origin: 'agent', version: 'v2' },
+        { id: 'before', time: -60_000, origin: 'save', version: 'v1' },
+      ])
+      const unmountTips = await mountTips()
+      const { latest, unmount } = await mountHook()
+      await send(latest, 30, 'Plan it')
+      await settle()
+      expect(mocks.documentCheckpoints).toHaveBeenCalledWith('Notes/plan.md')
+      expect(document.querySelector('[data-testid="tip-card"]')?.textContent).toContain('tips.aiHistory.body')
+      expect(JSON.parse(window.localStorage.getItem('kition.desktop.state.v1') ?? '{}').tips.seen).toEqual(['aiHistory'])
+      await unmount()
+      await unmountTips()
+    })
+
+    it('does not show when Version history keeps nothing of the turn', async () => {
+      mocks.documentCheckpoints.mockResolvedValue([])
+      const unmountTips = await mountTips()
+      const { latest, unmount } = await mountHook()
+      await send(latest, 30, 'Plan it')
+      await settle()
+      expect(document.querySelector('[data-testid="tip-card"]')).toBeNull()
+      await unmount()
+      await unmountTips()
+    })
   })
 
   describe('the log read after Stop', () => {

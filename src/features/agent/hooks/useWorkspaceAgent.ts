@@ -30,8 +30,10 @@ import {
   emptyAgentSessionView,
   markInterrupted,
   type AgentSessionView,
+  type AgentTurnView,
 } from '@/features/agent/lib/agentSessionView'
 import { stepAgentSession, type AgentEffect } from '@/features/agent/lib/agentEventEffects'
+import { agentTurnKeptVersions } from '@/features/agent/lib/agentTurnVersions'
 import type { AgentSendFailure } from '@/features/agent/lib/agentTurnError'
 import { getCurrentLocale, getLanguageNameForLocale } from '@/i18n'
 import {
@@ -189,6 +191,21 @@ function notificationOf(notification: AgentStreamNotification) {
 /** Whether a session event ends a turn without an error. */
 function turnEnd(notification: AgentStreamNotification) {
   return notification.method === 'session.event' && notification.params.event.type === 'turn/end'
+}
+
+/**
+ * Tells the proactive surfaces that a turn of this session ended: `keptVersions` when it ended
+ * cleanly and Version history keeps the versions before and after its changes (read from the
+ * turn's own tool runs, so each session and turn answers for itself).
+ */
+function noteTurnEnded(clean: boolean, turn: AgentTurnView | undefined) {
+  if (!clean || !turn) {
+    noteProactiveMoment({ type: 'agentTurnEnded', clean, keptVersions: false })
+    return
+  }
+  void agentTurnKeptVersions(turn).catch(() => false).then((keptVersions) => {
+    noteProactiveMoment({ type: 'agentTurnEnded', clean, keptVersions })
+  })
 }
 
 function cleanTurnEnd(notification: AgentStreamNotification) {
@@ -984,7 +1001,7 @@ export function useWorkspaceAgent({
       step.effects.forEach(runEffect)
       const desktopNotification = step.view.cursor > before.cursor ? notificationOf(notification) : null
       if (step.view.cursor > before.cursor && cleanTurnEnd(notification)) void recordAgentTaskDone()
-      if (step.view.cursor > before.cursor && turnEnd(notification)) noteProactiveMoment({ type: 'agentTurnEnded', clean: cleanTurnEnd(notification), editedDocuments: documentsChanged })
+      if (step.view.cursor > before.cursor && turnEnd(notification)) noteTurnEnded(cleanTurnEnd(notification), step.view.turns.at(-1))
       if (desktopNotification) void notifyFromAgentEvent(desktopNotification)
     }
 

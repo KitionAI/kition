@@ -2,14 +2,19 @@ format: 1
 id: kition.proactive.tips/once-per-session
 feature: kition.proactive.tips
 intent: >-
-  A tip follows its moment (any editor opened, the clean end of an agent turn that edited a
-  document, an office file saved, told by its extension) as a card at the window's bottom right,
-  through the proactive gate at a quiet moment, and is withdrawn when its moment passes before
-  one comes. Each tip shows once, at most four ever and one per session (one run of the app:
-  every window and reload of it), none in the person's first session, none about a feature
-  already used (the command palette, Version history), and one shown closes when that feature is
-  used; Settings › Notifications › Show tips off shows none and closes one shown. What it decides
-  on stays on this computer.
+  A tip follows its moment as a card at the window's bottom right, through the proactive gate at a
+  quiet moment: any editor opened; the clean end of an agent turn whose changes Version history
+  keeps (the versions before and after it, read from that turn's own tool runs, so no session or
+  turn counts another's edit, and a patch's dry run is no edit); an office file saved, told by its
+  extension, when that document keeps versions. A moment that comes while another is checked waits
+  its turn, and a tip is withdrawn when its moment passes before a quiet moment comes. The usage
+  state and Show tips are read again before each decision, and the tip is stored as shown before it
+  shows and shows only if that store won, so of two windows one shows it; a tip stored while the
+  moment turned busy shows at the next quiet moment. Each tip shows once, at most four ever and one
+  per session (one run of the app: every window and reload of it), none in the person's first
+  session, none about a feature already used (the command palette, Version history), and one shown
+  closes when that feature is used; Settings › Notifications › Show tips off, in any window, shows
+  none and closes one shown. What it decides on stays on this computer.
 layer: gate
 source:
   kind: synthetic
@@ -18,7 +23,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/tips/tipRules.spec.ts, src/features/tips/Tips.spec.tsx, src/services/desktopState.spec.ts]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/tips/tipRules.spec.ts, src/features/tips/Tips.spec.tsx, src/services/desktopState.spec.ts, src/features/agent/lib/agentEventEffects.spec.ts, src/features/agent/hooks/useWorkspaceAgent.spec.ts, src/features/kits/kition/KitFrame.spec.tsx]
 expected:
   - actual: out:exec
     compare: exit

@@ -3,9 +3,11 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { SUPPORTED_LOCALES } from '@/i18n'
 import { emptyDesktopState, type DesktopUsageState } from '@/services/desktopState'
-import { createQuietMomentCounter, loadWhatsNew, WHATS_NEW_QUIET_MOMENT, whatsNewDue, whatsNewHighlights, withWhatsNewSeen } from './whatsNewRules'
+import { compareVersions, createQuietMomentCounter, loadWhatsNew, WHATS_NEW_QUIET_MOMENT, whatsNewDue, whatsNewHighlights, whatsNewUnseen, withWhatsNewSeen } from './whatsNewRules'
 
 const SESSION_START = Date.parse('2026-12-20T09:00:00.000Z')
+/** The versions `.github/workflows/prepare-release.yml` releases. */
+const RELEASE_VERSION = /^[0-9]+\.[0-9]+\.[0-9]+([+-][0-9A-Za-z.-]+)?$/
 const WHATS_NEW_DIR = resolve(__dirname, '../../../public/whats-new')
 
 function returning(overrides: Partial<DesktopUsageState> = {}): DesktopUsageState {
@@ -23,6 +25,28 @@ describe('when "what\'s new" is due', () => {
     expect(seen.whatsNewSeenVersion).toBe('0.2.7')
     expect(whatsNewDue(seen, '0.2.7', true, SESSION_START)).toBe(false)
     expect(whatsNewDue(seen, '0.2.8', true, SESSION_START)).toBe(true)
+  })
+
+  it('shows only for a version later than the one seen last', () => {
+    const seen = withWhatsNewSeen(returning(), '0.2.8')
+    expect(whatsNewDue(seen, '0.2.7', true, SESSION_START)).toBe(false)
+    expect(whatsNewDue(seen, '0.2.8-rc.1', true, SESSION_START)).toBe(false)
+    expect(whatsNewDue(seen, '0.2.10', true, SESSION_START)).toBe(true)
+    expect(whatsNewUnseen('0.3.0', null)).toBe(true)
+    // A seen value that is no version counts as none; a development build shows when it is another.
+    expect(whatsNewUnseen('0.3.0', 'unknown')).toBe(true)
+    expect(whatsNewUnseen('dev', 'dev')).toBe(false)
+    expect(whatsNewUnseen('dev', '0.3.0')).toBe(true)
+  })
+
+  it('orders versions as SemVer does, prereleases included', () => {
+    const ordered = ['0.2.9', '0.2.10', '0.3.0-alpha', '0.3.0-alpha.1', '0.3.0-alpha.beta', '0.3.0-beta', '0.3.0-beta.2', '0.3.0-beta.11', '0.3.0-rc.1', '0.3.0', '1.0.0']
+    for (let index = 1; index < ordered.length; index += 1) {
+      expect(compareVersions(ordered[index - 1], ordered[index]), `${ordered[index - 1]} < ${ordered[index]}`).toBe(-1)
+      expect(compareVersions(ordered[index], ordered[index - 1]), `${ordered[index]} > ${ordered[index - 1]}`).toBe(1)
+    }
+    expect(compareVersions('0.3.0+build.5', '0.3.0')).toBe(0)
+    expect(compareVersions('0.3', '0.3.0')).toBeNull()
   })
 
   it('never shows in the person\'s first session', () => {
@@ -59,7 +83,7 @@ describe('the bundled highlights', () => {
       paths.push(path)
       return JSON.stringify(file)
     }
-    expect(await loadWhatsNew('0.2.7', 'en-US', read)).toEqual(['One', 'Two', 'Three'])
+    expect(await loadWhatsNew('0.2.7', 'en-US', read)).toEqual(file)
     expect(paths).toEqual(['whats-new/0.2.7.json'])
     expect(await loadWhatsNew('0.2.7', 'en-US', async () => '<!doctype html>')).toBeNull()
     expect(await loadWhatsNew('0.2.7', 'en-US', async () => {
@@ -73,7 +97,7 @@ describe('the bundled highlights', () => {
     const files = existsSync(WHATS_NEW_DIR) ? readdirSync(WHATS_NEW_DIR).filter((name) => name.endsWith('.json')) : []
     for (const name of files) {
       const version = name.replace(/\.json$/, '')
-      expect(version, name).toMatch(/^\d+\.\d+\.\d+$/)
+      expect(version, name).toMatch(RELEASE_VERSION)
       const parsed = JSON.parse(readFileSync(resolve(WHATS_NEW_DIR, name), 'utf8')) as { version: string; highlights: Record<string, string[]> }
       expect(parsed.version, name).toBe(version)
       expect(Object.keys(parsed.highlights).sort(), name).toEqual([...SUPPORTED_LOCALES].sort())

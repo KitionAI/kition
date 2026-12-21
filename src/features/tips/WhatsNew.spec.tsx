@@ -33,6 +33,7 @@ type Modules = {
   tips: typeof import('./public')
   proactive: typeof import('@/features/proactive/public')
   whatsNew: typeof import('./WhatsNew')
+  i18n: typeof import('@/i18n')
 }
 
 let modules: Modules
@@ -63,6 +64,7 @@ async function mount(version = VERSION) {
     tips: await import('./public'),
     proactive: await import('@/features/proactive/public'),
     whatsNew: await import('./WhatsNew'),
+    i18n: await import('@/i18n'),
   }
   root = createRoot(document.body.appendChild(document.createElement('div')))
   await act(async () => root!.render(createElement(modules.tips.WhatsNew, { appVersion: version })))
@@ -216,5 +218,35 @@ describe('what\'s new', () => {
     await typeThenPause()
     expect(card()).toBeNull()
     expect(opened.urls).toEqual([])
+  })
+
+  it('shows only for a version later than the one seen last: going back to an older one shows nothing', async () => {
+    // 9.4.2 was seen; this run is 9.4.1 again, the first after another version ran.
+    seed(returning({ whatsNewSeenVersion: '9.4.2' }))
+    await mount()
+    await typeThenPause()
+    await typeThenPause()
+    expect(card()).toBeNull()
+    expect(stored().whatsNewSeenVersion).toBe('9.4.2')
+
+    // From a prerelease of it, the release shows.
+    await unmount()
+    window.sessionStorage.clear()
+    seed(returning({ whatsNewSeenVersion: '9.4.1-rc.2' }))
+    await mount()
+    await typeThenPause()
+    expect(card()).not.toBeNull()
+    expect(stored().whatsNewSeenVersion).toBe(VERSION)
+  })
+
+  it('shows the highlights of the language shown now', async () => {
+    seed(returning())
+    await mount()
+    await typeThenPause()
+    expect([...card()!.querySelectorAll('li')].map((item) => item.textContent)).toEqual(HIGHLIGHTS)
+    await act(async () => { await modules.i18n.setCurrentLocale('fr-FR') })
+    await flush()
+    expect([...card()!.querySelectorAll('li')].map((item) => item.textContent)).toEqual(['Le premier.', 'Le deuxième.', 'Le troisième.'])
+    await act(async () => { await modules.i18n.setCurrentLocale('en-US') })
   })
 })

@@ -499,6 +499,22 @@ describe('KitFrame', () => {
     expect(writes).toEqual([{ path: PATH, document: PATH }])
   })
 
+  it('tells the proactive surfaces of each save, with the path saved, and of the editor shown', async () => {
+    const { subscribeProactiveMoments } = await import('@/features/proactive/public')
+    const told: unknown[] = []
+    const stop = subscribeProactiveMoments((moment) => told.push(moment))
+    try {
+      await mount()
+      expect(told).toContainEqual({ type: 'editorOpened' })
+      told.length = 0
+      await opened[0].write({ path: PATH, bytes: new ArrayBuffer(1), mode: 'save' })
+      await opened[0].write({ mode: 'export', path: 'Shared/Poster.ktest', bytes: encode('native') })
+      expect(told).toEqual([{ type: 'documentSaved', path: PATH }])
+    } finally {
+      stop()
+    }
+  })
+
   it("tells the kit why a save failed in plain words, not the system's error", async () => {
     await mount()
     const { writeKitFile } = await import('@/api/kits')

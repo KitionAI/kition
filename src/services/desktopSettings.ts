@@ -222,26 +222,31 @@ export function createDefaultDesktopSettings(): DesktopSettingsState {
   }
 }
 
-export async function loadDesktopSettings() {
+/** The settings as stored now (another window may have changed them), applying and keeping nothing. */
+async function readStoredDesktopSettings(): Promise<DesktopSettingsState> {
   const fallback = createDefaultDesktopSettings()
   const backup = loadDesktopSettingsBackup()
   const raw = await getSecureValue(SETTINGS_STORAGE_KEY)
 
-  let next: DesktopSettingsState
-  if (!raw) {
-    next = normalizeDesktopSettings(backup || fallback)
-  } else {
-    try {
-      next = normalizeDesktopSettings(JSON.parse(raw) as Partial<DesktopSettingsState>)
-    } catch {
-      next = normalizeDesktopSettings(backup || fallback)
-    }
+  if (!raw) return normalizeDesktopSettings(backup || fallback)
+  try {
+    return normalizeDesktopSettings(JSON.parse(raw) as Partial<DesktopSettingsState>)
+  } catch {
+    return normalizeDesktopSettings(backup || fallback)
   }
+}
 
+export async function loadDesktopSettings() {
+  const next = await readStoredDesktopSettings()
   persistDesktopSettingsBackup(next)
   persistDesktopThemeBootstrap(next.general.theme)
   applyDesktopDisplay(next.display)
   return hydrateDesktopProviderSecrets(next)
+}
+
+/** Settings › Notifications as stored now: what another window saved counts at once. */
+export async function readStoredNotificationSettings(): Promise<DesktopNotificationSettings> {
+  return (await readStoredDesktopSettings()).notifications
 }
 
 export async function saveDesktopSettings(

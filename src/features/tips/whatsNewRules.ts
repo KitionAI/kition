@@ -1,10 +1,10 @@
 /**
  * When Kition shows "what's new", decided on this computer alone: in the first session (one run of
- * the app, `appSession`) after an update, never in the person's first session, once per version,
- * at the window's second quiet moment. The highlights are bundled with the app: each release that
- * wants a card adds `public/whats-new/<version>.json` (its version, and exactly three short
- * highlights in each of the six languages; `whatsNewRules.spec.ts` checks every file). A release
- * without a file shows no card.
+ * the app, `appSession`) after an update, never in the person's first session, once per version
+ * and only for a version later than the one seen last, at the window's second quiet moment. The
+ * highlights are bundled with the app: each release that wants a card adds
+ * `public/whats-new/<version>.json` (its version, and exactly three short highlights in each of the
+ * six languages; `whatsNewRules.spec.ts` checks every file). A release without a file shows no card.
  */
 import { readBundledAssetText } from '@/lib/bundledAssets'
 import { inFirstSession, type DesktopUsageState } from '@/services/desktopState'
@@ -18,16 +18,62 @@ const MAX_HIGHLIGHTS = 3
 /** The locale whose highlights stand in for a locale the file lacks. */
 const FALLBACK_LOCALE = 'en-US'
 
+/** A version as `prepare-release.yml` allows it: `major.minor.patch`, then a prerelease (`-rc.1`) or build (`+…`). */
+const VERSION = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/
+
 /**
- * Whether "what's new" of `version` is due: this session is the first after an update
- * (`firstSessionAfterUpdate`), not the person's first session, and the version's card was not
- * shown before.
+ * The SemVer order of two versions: negative when `a` comes before `b`, positive after, 0 when
+ * they are the same release (build metadata does not count); `null` when either is not a version.
  */
-export function whatsNewDue(state: DesktopUsageState, version: string, afterUpdate: boolean, sessionStart: number): boolean {
-  return afterUpdate && state.whatsNewSeenVersion !== version && !inFirstSession(state, sessionStart)
+export function compareVersions(a: string, b: string): number | null {
+  const left = VERSION.exec(a)
+  const right = VERSION.exec(b)
+  if (!left || !right) return null
+  for (let index = 1; index <= 3; index += 1) {
+    const difference = Number(left[index]) - Number(right[index])
+    if (difference) return Math.sign(difference)
+  }
+  // A release comes after its prereleases.
+  if (!left[4] || !right[4]) return left[4] ? -1 : right[4] ? 1 : 0
+  const ours = left[4].split('.')
+  const theirs = right[4].split('.')
+  for (let index = 0; index < Math.max(ours.length, theirs.length); index += 1) {
+    if (ours[index] === undefined) return -1
+    if (theirs[index] === undefined) return 1
+    if (ours[index] === theirs[index]) continue
+    const [x, y] = [ours[index], theirs[index]]
+    const numeric = [/^\d+$/.test(x), /^\d+$/.test(y)]
+    // Numeric identifiers compare as numbers and come before alphanumeric ones.
+    if (numeric[0] && numeric[1]) return Math.sign(Number(x) - Number(y))
+    if (numeric[0] !== numeric[1]) return numeric[0] ? -1 : 1
+    return x < y ? -1 : 1
+  }
+  return 0
 }
 
-/** The state after the card of `version` was shown: it never shows again for that version. */
+/**
+ * Whether "what's new" of `version` is still to show after the one seen last (`seen`): only a
+ * later version than the one seen shows, so going back to an older version shows nothing. A seen
+ * value that is no version counts as none; a running version that is no version (a development
+ * build) shows only if it is not the one seen.
+ */
+export function whatsNewUnseen(version: string, seen: string | null): boolean {
+  if (seen === null) return true
+  const order = compareVersions(version, seen)
+  if (order !== null) return order > 0
+  return VERSION.test(version) ? true : version !== seen
+}
+
+/**
+ * Whether "what's new" of `version` is due: this session is the first after an update
+ * (`firstSessionAfterUpdate`), not the person's first session, and `version` is later than the
+ * version whose card was seen last.
+ */
+export function whatsNewDue(state: DesktopUsageState, version: string, afterUpdate: boolean, sessionStart: number): boolean {
+  return afterUpdate && whatsNewUnseen(version, state.whatsNewSeenVersion) && !inFirstSession(state, sessionStart)
+}
+
+/** The state after the card of `version` was shown: it never shows again for that version or an older one. */
 export function withWhatsNewSeen(state: DesktopUsageState, version: string): DesktopUsageState {
   return { ...state, whatsNewSeenVersion: version }
 }
@@ -46,10 +92,15 @@ export function whatsNewHighlights(file: unknown, version: string, locale: strin
   return lines.length ? lines.slice(0, MAX_HIGHLIGHTS) : null
 }
 
-/** The bundled highlights of `version` in `locale`; `null` when the app has none for it. */
-export async function loadWhatsNew(version: string, locale: string, read: (path: string) => Promise<string> = readBundledAssetText): Promise<string[] | null> {
+/**
+ * The bundled "what's new" file of `version`, when it has highlights for `locale` (or English);
+ * `null` when the app has none for it. The card picks the lines of the language shown when it
+ * renders (`whatsNewHighlights`).
+ */
+export async function loadWhatsNew(version: string, locale: string, read: (path: string) => Promise<string> = readBundledAssetText): Promise<unknown> {
   try {
-    return whatsNewHighlights(JSON.parse(await read(`whats-new/${version}.json`)), version, locale)
+    const file: unknown = JSON.parse(await read(`whats-new/${version}.json`))
+    return whatsNewHighlights(file, version, locale) ? file : null
   } catch {
     return null
   }

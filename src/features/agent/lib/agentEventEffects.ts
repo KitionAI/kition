@@ -19,7 +19,7 @@ export type AgentEffect =
   | { type: 'documents-modified'; paths: string[] }
   | { type: 'deliverables-saved'; paths: string[] }
 
-/** Workspace documents a completed run of `document_write` or `apply_patch` changed. */
+/** Workspace documents a completed run of `document_write` or `apply_patch` changed (none for a patch's dry run). */
 export function modifiedPaths(run: AgentToolRun): string[] {
   const output = run.output
   const input = run.arguments
@@ -30,6 +30,8 @@ export function modifiedPaths(run: AgentToolRun): string[] {
     return path ? [path] : []
   }
   if (run.name === 'apply_patch') {
+    // A dry run (a preview of the patch) answers the files it would change, and writes none.
+    if (field(output, 'dry_run') === true || field(input, 'dry_run') === true) return []
     const fileOps = field(output, 'file_ops')
     const changes = field(output, 'changes')
     const paths = [...(Array.isArray(fileOps) ? fileOps : []), ...(Array.isArray(changes) ? changes : [])]

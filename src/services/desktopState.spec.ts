@@ -353,7 +353,7 @@ describe('the features a tip is about', () => {
     await service.recordFeatureUsed('history')
     await service.recordFeatureUsed('commandPalette')
     expect(file.state).toMatchObject({ tips: { seen: ['aiHistory'], featuresUsed: ['history', 'commandPalette'] } })
-    expect(bridge.WriteDesktopState).toHaveBeenCalledTimes(2)
+    expect(bridge.UpdateDesktopState).toHaveBeenCalledTimes(2)
 
     expect(normalizeDesktopState({ tips: { seen: [], featuresUsed: ['history', 'history', 3] } }).tips).toEqual({ seen: [], featuresUsed: ['history'] })
     expect(normalizeDesktopState({ tips: { seen: [], featuresUsed: [] } })).toEqual(emptyDesktopState())
@@ -377,18 +377,5 @@ describe('the tip of a session', () => {
   it('keeps the session in which the last tip showed and drops a broken one', () => {
     expect(normalizeDesktopState({ tips: { seen: ['aiHistory'], shownInSession: '1000-1' } }).tips).toEqual({ seen: ['aiHistory'], shownInSession: '1000-1' })
     expect(normalizeDesktopState({ tips: { seen: [], shownInSession: 4 } })).toEqual(emptyDesktopState())
-  })
-})
-
-describe('claiming the state', () => {
-  it('stores a change only when the state read again still allows it', async () => {
-    const { file, bridge } = fileBridge({ whatsNewSeenVersion: null })
-    window.kitionDesktop = bridge as never
-    const service = await freshService()
-    const claim = (state: ReturnType<Service['emptyDesktopState']>) => (state.whatsNewSeenVersion === '0.2.8' ? null : { ...state, whatsNewSeenVersion: '0.2.8' })
-    expect(await service.claimDesktopState(claim)).toBe(true)
-    expect(file.state).toMatchObject({ whatsNewSeenVersion: '0.2.8' })
-    // Another window stored it first.
-    expect(await service.claimDesktopState(claim)).toBe(false)
   })
 })

@@ -1029,7 +1029,7 @@ features:
       - kition.proactive.star-prompt/ask-after-use
     since: "2026-12-20"
   - id: kition.proactive.tips
-    title: Short tips follow their moment (an editor opened, an agent turn that edited a document ending cleanly, an office file saved) at a quiet moment, each once, at most four ever and one per run of the app, none in the first run or about a feature already used; Settings › Notifications › Show tips turns them off
+    title: Short tips follow their moment (an editor opened, an agent turn whose changes Version history keeps ending cleanly, an office file with versions saved) at a quiet moment, each once, at most four ever and one per run of the app, none in the first run or about a feature already used; Settings › Notifications › Show tips turns them off
     dimension: [function, data-safety]
     priority: P2
     status: has
@@ -1044,12 +1044,15 @@ features:
       - src/features/kits/kition/KitFrame.tsx
       - src/features/history/DocumentHistoryHost.tsx
       - src/features/agent/hooks/useWorkspaceAgent.ts
+      - src/features/agent/lib/agentTurnVersions.ts
+      - src/features/agent/lib/agentEventEffects.ts
       - src/features/proactive/proactiveMoments.ts
+      - src/services/desktopNotifications.ts
     cases:
       - kition.proactive.tips/once-per-session
     since: "2026-12-20"
   - id: kition.proactive.whats-new
-    title: In the first run of the app after an update, at the window's second quiet moment, a card shows the version's three bundled highlights in the person's language and Read the changelog, once per version and never in the first run; a release without a bundled file shows none
+    title: In the first run of the app after an update, at the window's second quiet moment, a card shows the version's three bundled highlights in the person's language and Read the changelog, once per version, only for a version later than the one seen, and never in the first run; a release without a bundled file shows none
     dimension: [function, data-safety]
     priority: P2
     status: has

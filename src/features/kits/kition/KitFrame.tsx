@@ -528,8 +528,6 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
               lastBy = agentEdit ? 'agent' : 'person'
               // Typing in the kit's frame reaches no key listener of this window.
               if (!agentEdit) noteProactiveInput()
-              // The AI-edit tip follows the clean end of the agent's turn (useWorkspaceAgent).
-              else if (!detached) noteProactiveMoment({ type: 'agentDocumentEdit' })
               if (!detached) reportBridgeChange({ path, revision: next.revision, by: agentEdit ? 'agent' : 'person' })
             },
             notify: showKitNotice,
