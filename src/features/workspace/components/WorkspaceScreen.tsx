@@ -78,6 +78,8 @@ type WorkspaceScreenProps = {
    * dialog never close a menu or dialog the person has just opened.
    */
   preparing?: boolean
+  /** AI Chat opens or closes: below 480px the shell's narrow-window notice steps aside for its drawer. */
+  onAgentOpenChange?: (open: boolean) => void
 }
 
 
@@ -89,6 +91,7 @@ export function WorkspaceScreen({
   desktopPlatform = false,
   onOpenVaultLauncher,
   preparing = false,
+  onAgentOpenChange,
 }: WorkspaceScreenProps) {
   const { t } = useTranslation('workspace')
   const { settings, setSettings } = useDesktopSettings()
@@ -403,6 +406,11 @@ export function WorkspaceScreen({
       onOpenHistory={() => agentPanel.setHistoryOpen(true)}
     />
   ) : null
+
+  useEffect(() => {
+    onAgentOpenChange?.(workspaceAgentOpen)
+    return () => onAgentOpenChange?.(false)
+  }, [onAgentOpenChange, workspaceAgentOpen])
 
   const { openSidebarPath } = useWorkspaceSidebarNavigation({
     openDocument,
