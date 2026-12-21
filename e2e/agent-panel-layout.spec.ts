@@ -33,56 +33,64 @@ async function openChat(page: Page, width: number) {
   return panel
 }
 
+/**
+ * In a window `width` wide: the window does not scroll sideways, the pane fits (a column at least 340px wide, or a
+ * drawer from the right edge), Send and + take presses, and the + menu opens inside the window.
+ */
+async function checkFits(page: Page, width: number, drawer: boolean) {
+  const panel = await openChat(page, width)
+
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+  const pane = page.locator('.document-right-pane')
+  const box = (await pane.boundingBox())!
+  expect(box).not.toBeNull()
+  expect(box.x).toBeGreaterThanOrEqual(0)
+  expect(Math.round(box.x + box.width)).toBeLessThanOrEqual(width)
+  if (drawer) {
+    // A drawer from the right edge: as wide as the pane is set (408px), at most the window.
+    expect(Math.abs(box.x + box.width - width)).toBeLessThanOrEqual(1)
+    expect(Math.abs(box.width - Math.min(408, width))).toBeLessThanOrEqual(1)
+    expect(await pane.evaluate((element) => getComputedStyle(element).position)).toBe('absolute')
+  } else {
+    expect(box.width).toBeGreaterThanOrEqual(340)
+  }
+
+  const send = panel.locator('.agent-ai-send')
+  const add = panel.locator('.agent-context-add__trigger')
+  await expect(send).toBeVisible()
+  await expect(add).toBeVisible()
+  expect(await reachable(send), 'Send is covered or outside the window').toBe(true)
+  expect(await reachable(add), '+ is covered or outside the window').toBe(true)
+
+  // The + menu opens inside the window, and its rows take presses.
+  await add.click()
+  const menu = page.getByTestId('agent-context-add-menu')
+  await expect(menu).toBeVisible()
+  const menuBox = (await menu.boundingBox())!
+  expect(menuBox.x).toBeGreaterThanOrEqual(0)
+  expect(menuBox.y).toBeGreaterThanOrEqual(0)
+  expect(Math.round(menuBox.x + menuBox.width)).toBeLessThanOrEqual(width)
+  expect(Math.round(menuBox.y + menuBox.height)).toBeLessThanOrEqual(760)
+  expect(await reachable(menu.getByRole('menuitem').last())).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(add).toBeFocused()
+}
+
 // The window sizes docs/product-ui-style.md ("Responsive And Small Windows") names: the desktop layout, the right drawer
 // over the content (768–1023px), and 768px, the narrowest width at which Send must stay reachable without scrolling
 // sideways (below 480px editing is out of scope). The chat column's own 340px minimum is checked at 1280px.
-const sizes = [
-  { width: 1280, drawer: false },
-  { width: 1000, drawer: true },
-  { width: 768, drawer: true },
-]
-
 test.describe('AI Chat in a wide window, a narrow one and the narrowest supported one', () => {
-  for (const { width, drawer } of sizes) {
-    test(`${width}px: the window does not scroll sideways, the pane fits, and Send and + take presses`, async ({ page }) => {
-      const panel = await openChat(page, width)
+  test('1280px: the window does not scroll sideways, the pane is a column that fits, and Send and + take presses', async ({ page }) => {
+    await checkFits(page, 1280, false)
+  })
 
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  test('1000px: the window does not scroll sideways, the pane is a drawer that fits, and Send and + take presses', async ({ page }) => {
+    await checkFits(page, 1000, true)
+  })
 
-      const pane = page.locator('.document-right-pane')
-      const box = (await pane.boundingBox())!
-      expect(box).not.toBeNull()
-      expect(box.x).toBeGreaterThanOrEqual(0)
-      expect(Math.round(box.x + box.width)).toBeLessThanOrEqual(width)
-      if (drawer) {
-        // A drawer from the right edge: as wide as the pane is set (408px), at most the window.
-        expect(Math.abs(box.x + box.width - width)).toBeLessThanOrEqual(1)
-        expect(Math.abs(box.width - Math.min(408, width))).toBeLessThanOrEqual(1)
-        expect(await pane.evaluate((element) => getComputedStyle(element).position)).toBe('absolute')
-      } else {
-        expect(box.width).toBeGreaterThanOrEqual(340)
-      }
-
-      const send = panel.locator('.agent-ai-send')
-      const add = panel.locator('.agent-context-add__trigger')
-      await expect(send).toBeVisible()
-      await expect(add).toBeVisible()
-      expect(await reachable(send), 'Send is covered or outside the window').toBe(true)
-      expect(await reachable(add), '+ is covered or outside the window').toBe(true)
-
-      // The + menu opens inside the window, and its rows take presses.
-      await add.click()
-      const menu = page.getByTestId('agent-context-add-menu')
-      await expect(menu).toBeVisible()
-      const menuBox = (await menu.boundingBox())!
-      expect(menuBox.x).toBeGreaterThanOrEqual(0)
-      expect(menuBox.y).toBeGreaterThanOrEqual(0)
-      expect(Math.round(menuBox.x + menuBox.width)).toBeLessThanOrEqual(width)
-      expect(Math.round(menuBox.y + menuBox.height)).toBeLessThanOrEqual(760)
-      expect(await reachable(menu.getByRole('menuitem').last())).toBe(true)
-      await page.keyboard.press('Escape')
-      await expect(menu).toHaveCount(0)
-      await expect(add).toBeFocused()
-    })
-  }
+  test('768px: the window does not scroll sideways, the pane is a drawer that fits, and Send and + take presses', async ({ page }) => {
+    await checkFits(page, 768, true)
+  })
 })

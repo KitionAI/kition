@@ -1273,6 +1273,7 @@ features:
     cases:
       - kition.agent.layout/narrow-and-tokens
       - kition.agent.layout/panel-fits-window
+      - kition.agent.layout/drawer-fits-window
     since: "2026-12-20"
   - id: kition.agent.chat-history
     title: AI Chat's history searches the chats' titles and messages with the match highlighted, lists pinned chats first with each chat's agent, title, document and time, and renames, pins and deletes a chat (Undo for 5 s); a chat takes its title from its first message, the tab menu offers only items that run, and a long chat scrolled up shows "New messages" and Jump to latest
