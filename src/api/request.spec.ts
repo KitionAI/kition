@@ -60,6 +60,13 @@ describe('request api client', () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it('names a backend that is not ready by its code, for callers that say it in the interface language', async () => {
+    waitForDesktopBackendReady.mockResolvedValue(false)
+    const mod = await loadRequestModule()
+
+    await expect(mod.default.get('/v1/agent/sessions')).rejects.toMatchObject({ code: 'backend_not_ready' })
+  })
+
   it('sends JSON bodies with the content type and form data without one', async () => {
     fetchMock.mockImplementation(() => jsonResponse({ ok: true }))
     const mod = await loadRequestModule()

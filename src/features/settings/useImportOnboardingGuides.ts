@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import i18next from 'i18next'
 import {
   createWorkspaceFolder,
   importWorkspaceFile,
@@ -150,7 +151,7 @@ export function useImportOnboardingGuides(
         await refreshWorkspace()
         setStatus({ kind: 'success', finishedSlugs: [slug] })
       } catch (err) {
-        setStatus({ kind: 'error', message: (err as Error).message || 'import failed' })
+        setStatus({ kind: 'error', message: (err as Error).message || i18next.t('onboardingGuides.noDetails', { ns: 'settings' }) })
       }
     },
     [manifest, workspaceItems, refreshWorkspace, deps],

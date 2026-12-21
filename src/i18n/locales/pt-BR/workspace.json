@@ -83,7 +83,15 @@
     "moveToTitle": "Mover para",
     "moveToRoot": "Raiz",
     "noDestinations": "Nenhum outro destino disponível",
-    "clearIcon": "Limpar"
+    "clearIcon": "Limpar",
+    "trashConfirm": {
+      "document": "Mover \"{{name}}\" para o Lixo do sistema? Você pode restaurá-lo de lá.",
+      "documentWithChildren_one": "Mover \"{{name}}\" e sua {{count}} página filha para o Lixo do sistema? Você pode restaurá-los de lá.",
+      "documentWithChildren_other": "Mover \"{{name}}\" e suas {{count}} páginas filhas para o Lixo do sistema? Você pode restaurá-los de lá.",
+      "folder": "Mover a pasta \"{{name}}\" para o Lixo do sistema? Você pode restaurá-la de lá.",
+      "folderWithPages_one": "Mover a pasta \"{{name}}\" e sua {{count}} página para o Lixo do sistema? Você pode restaurá-las de lá.",
+      "folderWithPages_other": "Mover a pasta \"{{name}}\" e suas {{count}} páginas para o Lixo do sistema? Você pode restaurá-las de lá."
+    }
   },
   "tabs": {
     "closeTab": "Fechar aba",
@@ -124,7 +132,8 @@
     "agentHistory": "Histórico do agente",
     "searchChats": "Pesquisar chats...",
     "noMatchingChats": "Nenhum chat correspondente.",
-    "noChatsYet": "Nenhum chat ainda. Inicie um novo."
+    "noChatsYet": "Nenhum chat ainda. Inicie um novo.",
+    "reference": "Chat nº {{id}}"
   },
   "agentSidebar": {
     "empty": "Inicie um novo chat ou abra um existente a partir do histórico."
@@ -144,7 +153,8 @@
     "fit": "Ajustar",
     "actualSize": "Tamanho real",
     "loading": "Carregando…",
-    "textTruncated": "Este arquivo é grande: apenas os primeiros 512 KB são exibidos. Abra-o no aplicativo do sistema para ver o restante."
+    "textTruncated": "Este arquivo é grande: apenas os primeiros 512 KB são exibidos. Abra-o no aplicativo do sistema para ver o restante.",
+    "clipboardRefused": "A área de transferência do sistema não aceitou a imagem."
   },
   "folderDialog": {
     "title": "Nova pasta",
@@ -158,7 +168,8 @@
     "renameDescription": "Digite um novo nome para “{{name}}”.",
     "rename": "Renomear",
     "moveTitle": "Mover “{{name}}” para",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "untitledNote": "Nota sem título"
   },
   "media": {
     "images": "Imagens",
@@ -188,7 +199,26 @@
     "createDocumentFailed": "Falha ao criar o documento",
     "browserDevModeOpenDirectory": "Você está executando no modo de desenvolvimento do navegador e não pode abrir diretórios nativos. Inicie o app de desktop via pnpm dev e tente novamente.",
     "browserDevModePickDirectory": "Você está executando no modo de desenvolvimento do navegador e não pode selecionar um diretório nativo. Inicie o app de desktop via pnpm dev e tente novamente.",
-    "browserDevModeSwitchDirectory": "Você está executando no modo de desenvolvimento do navegador e não pode trocar de diretórios nativos."
+    "browserDevModeSwitchDirectory": "Você está executando no modo de desenvolvimento do navegador e não pode trocar de diretórios nativos.",
+    "createFolderFailed": "Falha ao criar a pasta",
+    "importFilesFailed": "Falha ao importar os arquivos",
+    "loadLibraryFailed": "Falha ao carregar a biblioteca local de documentos",
+    "openFolderFailed": "Falha ao abrir a pasta",
+    "openFolderFailedReason": "Falha ao abrir a pasta: {{reason}}",
+    "switchFolderFailed": "Falha ao trocar de pasta",
+    "loadWorkspacesFailed": "Falha ao carregar a lista de espaços de trabalho",
+    "folderIntoItself": "Uma pasta não pode ser movida para uma das suas próprias subpastas.",
+    "itemIntoItself": "Um item não pode ser movido para uma das suas próprias subpastas.",
+    "pageIntoChild": "Uma página não pode ser movida para uma das suas próprias subpáginas.",
+    "duplicatePageFailed": "Falha ao duplicar a página",
+    "trashDocumentFailed": "Falha ao mover o documento para o Lixo",
+    "trashFolderFailed": "Falha ao mover a pasta para o Lixo",
+    "moveFolderFailed": "Falha ao mover a pasta",
+    "movePageFailed": "Falha ao mover a página",
+    "renameFailed": "Falha ao renomear",
+    "analysisFolderFailed": "Falha ao selecionar uma pasta de análise",
+    "analysisFolderDesktopOnly": "Pastas de análise locais estão disponíveis no aplicativo para desktop.",
+    "readFileFailed": "Falha ao ler \"{{name}}\""
   },
   "feedback": {
     "refreshed": "Espaço de trabalho atualizado",
@@ -444,7 +474,13 @@
         "title": "Raias do desenvolvimento de produto",
         "description": "Esclareça quem é responsável por produto, design, engenharia e lançamento em cada transição."
       }
-    }
+    },
+    "title": "Central de modelos",
+    "description": "Escolha um modelo ou um documento em branco para criar um documento Markdown.",
+    "hint": "Escolha uma estrutura de escrita e personalize-a depois de criar.",
+    "searchResults": "Resultados para “{{query}}”",
+    "searchPlaceholder": "Pesquisar modelos",
+    "use": "Usar"
   },
   "community": {
     "github": "Dê uma estrela ao Kition no GitHub",
@@ -518,5 +554,22 @@
   "whatsNew": {
     "title": "Novidades do Kition {{version}}",
     "readChangelog": "Ler o registro de alterações"
+  },
+  "kitHost": {
+    "saveNewDocument": "Salvar o novo documento",
+    "saveAs": "Salvar como",
+    "saveAsSameFormat": "Escolha um arquivo do espaço de trabalho no mesmo formato.",
+    "saveAsTooLarge": "O documento é grande demais para ser salvo.",
+    "saveAsDestinationUnsaved": "O arquivo escolhido está aberto com alterações não salvas. Salve-o ou feche-o primeiro.",
+    "saveAsNotSaved": "O editor não conseguiu salvar o documento.",
+    "chooseFile": "Escolha um arquivo",
+    "chooseFilesForPdf": "Escolha os arquivos para converter em PDF",
+    "notSigned": "A pessoa não assinou.",
+    "beforeClose": "Antes de fechar",
+    "beforeCloseTimedOut": "O documento demorou demais para se preparar para fechar.",
+    "beforeCloseNotRun": "O documento não conseguiu executar sua etapa antes de fechar."
+  },
+  "analysisFolderDialog": {
+    "title": "Escolha uma pasta de análise somente leitura"
   }
 }

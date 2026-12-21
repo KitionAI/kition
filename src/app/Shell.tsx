@@ -566,7 +566,7 @@ export function AppShell() {
             type="button"
             data-testid="shell-sidebar-drawer-toggle"
             onClick={() => setSidebarDrawerOpen((open) => !open)}
-            aria-label={sidebarDrawerOpen ? 'Close sidebar' : 'Open sidebar'}
+            aria-label={sidebarDrawerOpen ? t('shell.closeSidebar') : t('shell.openSidebar')}
             aria-expanded={sidebarDrawerOpen}
             className="mr-2 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-transparent text-muted-foreground hover:bg-muted hover:text-foreground"
           >

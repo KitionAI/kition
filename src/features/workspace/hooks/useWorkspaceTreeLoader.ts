@@ -128,7 +128,7 @@ export function useWorkspaceTreeLoader({
       await applyWorkspaceDocumentList(response, preferredPath, options)
       return true
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to load local document library')
+      setError(requestError?.message || t('errors.loadLibraryFailed'))
       return false
     } finally {
       if (!silent) setLoading(false)
@@ -168,12 +168,12 @@ export function useWorkspaceTreeLoader({
     try {
       const openError = await revealWorkspaceFolder(path)
       if (openError) {
-        setError(`Failed to open folder: ${openError}`)
+        setError(t('errors.openFolderFailedReason', { reason: openError }))
         return
       }
       setFeedback(path ? 'Requested system to reveal the folder' : 'Requested system to open the local document folder')
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to open folder')
+      setError(requestError?.message || t('errors.openFolderFailed'))
     }
   }, [setError, setFeedback, t])
 
@@ -196,7 +196,7 @@ export function useWorkspaceTreeLoader({
       await applyWorkspaceDocumentList(response)
       setFeedback(`Switched to ${getWorkspaceDisplayName(response.root_path)}`)
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to switch folder')
+      setError(requestError?.message || t('errors.switchFolderFailed'))
     } finally {
       setLoading(false)
     }
@@ -221,7 +221,7 @@ export function useWorkspaceTreeLoader({
       await applyWorkspaceDocumentList(response)
       setFeedback(`Switched to ${getWorkspaceDisplayName(response.root_path)}`)
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to switch folder')
+      setError(requestError?.message || t('errors.switchFolderFailed'))
     } finally {
       setLoading(false)
     }

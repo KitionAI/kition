@@ -1,3 +1,4 @@
+import i18next from 'i18next'
 import { followKitConnections, mountedKitDocument } from './kitConnections'
 
 /**
@@ -48,12 +49,12 @@ export async function runBeforeClose(path: string, failed: (message: string) => 
   try {
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error('the document took too long to get ready to close')), HOOK_TIMEOUT_MS)
+      timer = setTimeout(() => reject(new Error(i18next.t('kitHost.beforeCloseTimedOut', { ns: 'workspace' }))), HOOK_TIMEOUT_MS)
     })
-    const run = connection.ai.run([{ command: hook.command, params: hook.params }], true, { origin: 'system', originLabel: 'Before close' })
+    const run = connection.ai.run([{ command: hook.command, params: hook.params }], true, { origin: 'system', originLabel: i18next.t('kitHost.beforeClose', { ns: 'workspace' }) })
     const result = await Promise.race([run, timeout]).finally(() => clearTimeout(timer))
     const changed = result.completed.some((step) => step.changed)
-    if (result.notRun || (changed && !result.saved)) throw new Error('the document could not run its step before closing')
+    if (result.notRun || (changed && !result.saved)) throw new Error(i18next.t('kitHost.beforeCloseNotRun', { ns: 'workspace' }))
     return true
   } catch (error) {
     hooks.delete(path)

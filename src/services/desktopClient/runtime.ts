@@ -4,6 +4,8 @@
 import { resolveBundledAssetURL } from '@/lib/bundledAssets'
 import { DESKTOP_BACKEND_ORIGIN_FALLBACK, signRuntimePath, signRuntimeURL } from '../runtimeAuth'
 import { type BootstrapAttestationRequest, type DesktopBackendStatus, type DesktopInfo, type FeedbackReportSubmissionRequest, getDesktopBridge } from './bridge'
+import { getI18nInstance } from '@/i18n'
+import { nativeMenuLabels, setNativeMenuChecklist, type NativeMenuChecklist } from './nativeMenu'
 
 const apiPrefix = '/api'
 const backendHealthPath = '/health'
@@ -294,11 +296,16 @@ export async function openRuntimePath(kind: 'data' | 'cache' | 'logs' | 'exports
   await bridge.OpenRuntimePath(kind)
 }
 
-/** Names the Help menu's Getting Started rows (the desktop app's menu bar); nothing elsewhere. */
-export async function setHelpMenuLabels(labels: { gettingStarted: string; reopenOnboarding: string }) {
+/**
+ * Names the desktop app's menu bar in the interface language, Getting Started with the checklist's
+ * `progress` (kept for every later naming); nothing outside the desktop app.
+ */
+export async function nameNativeMenu(progress: NativeMenuChecklist | null) {
+  setNativeMenuChecklist(progress)
   const bridge = getDesktopBridge()
-  if (!bridge?.SetHelpMenu) return
-  await bridge.SetHelpMenu(labels)
+  if (!bridge?.SetMenuLabels) return
+  const i18n = getI18nInstance()
+  await bridge.SetMenuLabels(nativeMenuLabels((key, options) => i18n.t(key, options)))
 }
 
 /** The Help row chosen while no window was open, asked for once per page; `waitingMenuAction` until a handler takes it. */

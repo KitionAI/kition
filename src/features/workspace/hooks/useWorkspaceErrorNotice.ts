@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 
+import { useTranslation } from 'react-i18next'
+
 import { notify } from '@/lib/notify'
 
 type UseWorkspaceErrorNoticeOptions = {
@@ -11,16 +13,21 @@ type UseWorkspaceErrorNoticeOptions = {
 
 /** One persistent toast for the workspace-level error, cleared when the error clears. */
 export function useWorkspaceErrorNotice({ error, agentNeedsModelConfig, onOpenModelSettings }: UseWorkspaceErrorNoticeOptions) {
+  const { t } = useTranslation('agent')
+  const openSettings = agentNeedsModelConfig ? onOpenModelSettings : undefined
+  // Only the toast with the settings action is named again on a change of language: an error
+  // toast that has gone must not come back.
+  const configureLabel = openSettings ? t('composer.configure') : null
   useEffect(() => {
     const id = 'workspace-error'
     if (!error) {
       notify.dismiss(id)
       return
     }
-    if (agentNeedsModelConfig && onOpenModelSettings) {
-      notify.persistentError(error, { label: 'Configure', onClick: onOpenModelSettings }, { id })
+    if (openSettings && configureLabel) {
+      notify.persistentError(error, { label: configureLabel, onClick: openSettings }, { id })
     } else {
       notify.error(error, { id })
     }
-  }, [error, agentNeedsModelConfig, onOpenModelSettings])
+  }, [error, openSettings, configureLabel])
 }

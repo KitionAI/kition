@@ -1,3 +1,4 @@
+import i18next from 'i18next'
 import type { WorkspaceDocumentFormat } from '@/services/desktop'
 import { isBinaryAttachmentMention, isBinaryKitFile } from './documentMentions'
 
@@ -60,14 +61,14 @@ export async function prepareAgentDocumentForTurn(input: {
   try {
     const prepared = await input.prepare()
     if (!prepared) {
-      input.onError('Current document could not be saved. The agent request was not sent.')
+      input.onError(i18next.t('errors.documentNotSaved', { ns: 'agent' }))
       return false
     }
     return true
   } catch (error) {
     input.onError(error instanceof Error
       ? error.message
-      : 'Current document could not be prepared for the agent.')
+      : i18next.t('errors.documentNotPrepared', { ns: 'agent' }))
     return false
   }
 }

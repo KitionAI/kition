@@ -1,3 +1,4 @@
+import i18next from 'i18next'
 import { useCallback, useEffect, useState } from 'react'
 import {
   addSampleWorkspace,
@@ -49,7 +50,7 @@ export function useWorkspaceVaults(): UseWorkspaceVaultsResult {
       setError('')
       return registry
     } catch (requestError: any) {
-      setError(requestError?.message || 'failed to load workspace registry')
+      setError(requestError?.message || i18next.t('errors.loadWorkspacesFailed', { ns: 'workspace' }))
       return { vaults: [], active_vault_path: '' }
     } finally {
       setLoaded(true)

@@ -83,7 +83,15 @@
     "moveToTitle": "Move to",
     "moveToRoot": "Root",
     "noDestinations": "No other available destinations",
-    "clearIcon": "Clear"
+    "clearIcon": "Clear",
+    "trashConfirm": {
+      "document": "Move \"{{name}}\" to the system Trash? You can restore it from there.",
+      "documentWithChildren_one": "Move \"{{name}}\" and its {{count}} child page to the system Trash? You can restore it from there.",
+      "documentWithChildren_other": "Move \"{{name}}\" and its {{count}} child pages to the system Trash? You can restore them from there.",
+      "folder": "Move folder \"{{name}}\" to the system Trash? You can restore it from there.",
+      "folderWithPages_one": "Move folder \"{{name}}\" and its {{count}} page to the system Trash? You can restore it from there.",
+      "folderWithPages_other": "Move folder \"{{name}}\" and its {{count}} pages to the system Trash? You can restore them from there."
+    }
   },
   "tabs": {
     "closeTab": "Close tab",
@@ -124,7 +132,8 @@
     "agentHistory": "Agent history",
     "searchChats": "Search chats...",
     "noMatchingChats": "No matching chats.",
-    "noChatsYet": "No chats yet. Start a new one."
+    "noChatsYet": "No chats yet. Start a new one.",
+    "reference": "Chat #{{id}}"
   },
   "agentSidebar": {
     "empty": "Start a new chat, or open an existing one from history."
@@ -144,7 +153,8 @@
     "fit": "Fit",
     "actualSize": "Actual size",
     "loading": "Loading…",
-    "textTruncated": "This file is large: only its first 512 KB are shown. Open it in the system app to see the rest."
+    "textTruncated": "This file is large: only its first 512 KB are shown. Open it in the system app to see the rest.",
+    "clipboardRefused": "The system clipboard did not take the image."
   },
   "folderDialog": {
     "title": "New folder",
@@ -158,7 +168,8 @@
     "renameDescription": "Enter a new name for “{{name}}”.",
     "rename": "Rename",
     "moveTitle": "Move “{{name}}” to",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "untitledNote": "Untitled note"
   },
   "media": {
     "images": "Images",
@@ -188,7 +199,26 @@
     "createDocumentFailed": "Failed to create document",
     "browserDevModeOpenDirectory": "You are running in browser dev mode and cannot open native directories. Launch the desktop app via pnpm dev and try again.",
     "browserDevModePickDirectory": "You are running in browser dev mode and cannot pick a native directory. Launch the desktop app via pnpm dev and try again.",
-    "browserDevModeSwitchDirectory": "You are running in browser dev mode and cannot switch native directories."
+    "browserDevModeSwitchDirectory": "You are running in browser dev mode and cannot switch native directories.",
+    "createFolderFailed": "Failed to create folder",
+    "importFilesFailed": "Failed to import files",
+    "loadLibraryFailed": "Failed to load local document library",
+    "openFolderFailed": "Failed to open folder",
+    "openFolderFailedReason": "Failed to open folder: {{reason}}",
+    "switchFolderFailed": "Failed to switch folder",
+    "loadWorkspacesFailed": "Failed to load the list of workspaces",
+    "folderIntoItself": "A folder cannot be moved into its own subfolder.",
+    "itemIntoItself": "A node cannot be moved into its own subfolder.",
+    "pageIntoChild": "A page cannot be moved into its own child page.",
+    "duplicatePageFailed": "Failed to duplicate page",
+    "trashDocumentFailed": "Failed to move document to Trash",
+    "trashFolderFailed": "Failed to move folder to Trash",
+    "moveFolderFailed": "Failed to move folder",
+    "movePageFailed": "Failed to move page",
+    "renameFailed": "Failed to rename",
+    "analysisFolderFailed": "Failed to select an analysis folder",
+    "analysisFolderDesktopOnly": "Local analysis folders are available in the desktop app.",
+    "readFileFailed": "Failed to read \"{{name}}\""
   },
   "feedback": {
     "refreshed": "Workspace refreshed",
@@ -444,7 +474,13 @@
         "title": "Product development swimlane",
         "description": "Clarify product, design, engineering, and launch ownership across handoffs."
       }
-    }
+    },
+    "title": "Template Center",
+    "description": "Choose a template or a blank document to create a new Markdown document.",
+    "hint": "Choose a focused writing structure and customize it after creation.",
+    "searchResults": "Search results for “{{query}}”",
+    "searchPlaceholder": "Search templates",
+    "use": "Use"
   },
   "community": {
     "github": "Star Kition on GitHub",
@@ -518,5 +554,22 @@
   "whatsNew": {
     "title": "What's new in Kition {{version}}",
     "readChangelog": "Read the changelog"
+  },
+  "kitHost": {
+    "saveNewDocument": "Save the new document",
+    "saveAs": "Save As",
+    "saveAsSameFormat": "Choose a workspace file of the same format.",
+    "saveAsTooLarge": "The document is too large to save.",
+    "saveAsDestinationUnsaved": "The chosen file is open with unsaved edits. Save or close it first.",
+    "saveAsNotSaved": "The editor could not save the document.",
+    "chooseFile": "Choose a file",
+    "chooseFilesForPdf": "Choose files to make PDFs of",
+    "notSigned": "The person did not sign.",
+    "beforeClose": "Before close",
+    "beforeCloseTimedOut": "The document took too long to get ready to close.",
+    "beforeCloseNotRun": "The document could not run its step before closing."
+  },
+  "analysisFolderDialog": {
+    "title": "Choose a read-only analysis folder"
   }
 }

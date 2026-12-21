@@ -71,5 +71,46 @@
   },
   "notice": {
     "technicalDetails": "Technical details"
+  },
+  "nativeMenu": {
+    "app": {
+      "about": "About Kition Desktop",
+      "aboutCredits": "Documents, data tables, and AI agents in one workspace.",
+      "aboutCopyright": "Copyright © 2026 the Kition authors. Licensed under the Apache License 2.0.",
+      "settings": "Settings…",
+      "services": "Services",
+      "hide": "Hide Kition Desktop",
+      "hideOthers": "Hide Others",
+      "showAll": "Show All",
+      "quit": "Quit Kition Desktop"
+    },
+    "file": {
+      "title": "File",
+      "saveAs": "Save As…"
+    },
+    "edit": {
+      "title": "Edit",
+      "undo": "Undo",
+      "redo": "Redo",
+      "cut": "Cut",
+      "copy": "Copy",
+      "paste": "Paste",
+      "selectAll": "Select All"
+    },
+    "window": {
+      "title": "Window",
+      "center": "Center Window",
+      "fullScreen": "Toggle Full Screen",
+      "reload": "Reload Current Page",
+      "developerTools": "Toggle Developer Tools",
+      "minimize": "Minimize"
+    },
+    "help": {
+      "title": "Help"
+    }
+  },
+  "shell": {
+    "openSidebar": "Open sidebar",
+    "closeSidebar": "Close sidebar"
   }
 }

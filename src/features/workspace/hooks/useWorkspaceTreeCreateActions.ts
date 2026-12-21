@@ -1,4 +1,5 @@
 import { useCallback } from 'react'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { createDocumentWorkspaceEntry, type DocumentCreationPreset } from '@/features/workspace/templates/documentCreation'
 import type { ApplyWorkspaceDocument } from '@/features/workspace/hooks/workspaceTreeActionShared'
@@ -68,7 +69,7 @@ export function useWorkspaceTreeCreateActions({
   ])
 
   const createFolder = useCallback(async (folderOverride?: string, name?: string) => {
-    const defaultName = 'Untitled folder'
+    const defaultName = t('folderDialog.placeholder')
     const nextName = String(name || '').trim() || defaultName
     setSaving(true)
     setError('')
@@ -86,7 +87,7 @@ export function useWorkspaceTreeCreateActions({
       await refreshWorkspaceDocuments(activeDocumentPath || undefined, { silent: true, treeOnly: true })
       return true
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to create folder')
+      setError(requestError?.message || t('errors.createFolderFailed'))
       return false
     } finally {
       setSaving(false)
@@ -154,7 +155,7 @@ export function useWorkspaceTreeCreateActions({
       }
       return importedPaths
     } catch (requestError: any) {
-      setError(requestError?.message || 'Failed to import files')
+      setError(requestError?.message || t('errors.importFilesFailed'))
       return importedPaths
     } finally {
       setSaving(false)
@@ -177,13 +178,14 @@ export function useWorkspaceTreeCreateActions({
 }
 
 function readFileAsBase64(file: File): Promise<string> {
+  const failed = () => new Error(i18next.t('errors.readFileFailed', { ns: 'workspace', name: file.name }))
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
-    reader.onerror = () => reject(reader.error || new Error('Failed to read file'))
+    reader.onerror = () => reject(failed())
     reader.onload = () => {
       const result = reader.result
       if (typeof result !== 'string') {
-        reject(new Error('Unexpected file read result'))
+        reject(failed())
         return
       }
       const commaIndex = result.indexOf(',')

@@ -404,7 +404,7 @@ pub fn run() {
             commands::submit_feedback,
             commands::save_pdf_file,
             menu::set_save_as_enabled,
-            menu::set_help_menu,
+            menu::set_menu_labels,
             menu::take_menu_action,
             commands::local_display_name,
             commands::print_pdf,

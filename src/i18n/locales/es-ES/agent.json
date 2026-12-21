@@ -685,7 +685,9 @@
     "loadMessages": "No se pudo cargar este chat.",
     "createSession": "No se pudo iniciar un chat nuevo.",
     "deleteSession": "No se pudo eliminar el chat.",
-    "permissionGone": "El agente ya no espera esta respuesta."
+    "permissionGone": "El agente ya no espera esta respuesta.",
+    "documentNotSaved": "No se pudo guardar el documento actual. La solicitud no se envió al agente.",
+    "documentNotPrepared": "No se pudo preparar el documento actual para el agente."
   },
   "composer": {
     "placeholder": "Pregunta lo que quieras, @ para referenciar un documento, / para comandos",
@@ -749,7 +751,8 @@
         "slash": "Comandos"
       }
     },
-    "configure": "Configurar"
+    "configure": "Configurar",
+    "removeReference": "Quitar {{name}}"
   },
   "messageActions": {
     "replyActions": "Acciones de la respuesta",

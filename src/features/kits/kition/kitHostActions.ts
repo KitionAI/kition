@@ -1,3 +1,4 @@
+import i18next from 'i18next'
 import { getDesktopBridge, uint8ArrayToBase64, type DesktopPrintJob } from '@/services/desktop'
 import { KitRpcError } from '@kition/sdk/protocol'
 import { convertToPdf, pdfConverters, pdfName } from './convertToPdf'
@@ -156,7 +157,7 @@ function signActions(): Record<string, KitHostAction> {
       if (!isBytes(params.digest) || params.digest.byteLength !== HASHES[hash]) refuse('not-allowed', `a ${hash} digest is ${HASHES[hash]} bytes`)
       const purpose = typeof params.purpose === 'string' ? params.purpose.slice(0, 200) : ''
       const signed = await SignDigest({ id: identity, digest: uint8ArrayToBase64(new Uint8Array(params.digest)), hash, purpose }).catch((error: unknown) => refuse('failed', failure(error)))
-      if (!signed) return { done: false, message: 'The person did not sign.' }
+      if (!signed) return { done: false, message: i18next.t('kitHost.notSigned', { ns: 'workspace' }) }
       return { done: true, signature: decodeBase64(signed.signature), scheme: signed.scheme, encoding: signed.encoding }
     },
   }
@@ -225,7 +226,7 @@ function convertActions(kitId: string, pick: KitHostActionContext['pick']): Reco
   return {
     'convert.toPdf': async (params) => {
       needsGesture('convert.toPdf')
-      const chosen = await pick({ purpose: 'Choose files to make PDFs of', mode: 'open', accept, multiple: params.multiple === true })
+      const chosen = await pick({ purpose: i18next.t('kitHost.chooseFilesForPdf', { ns: 'workspace' }), mode: 'open', accept, multiple: params.multiple === true })
       const files: Array<{ name: string; bytes: ArrayBuffer }> = []
       for (const path of chosen) {
         try {

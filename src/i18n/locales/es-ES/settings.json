@@ -168,7 +168,15 @@
     "signOut": "Cerrar sesión",
     "support": "Soporte",
     "terms": "Términos",
-    "privacy": "Privacidad"
+    "privacy": "Privacidad",
+    "errors": {
+      "syncFailed": "No se pudo sincronizar la Cuenta de Kition. Inténtalo de nuevo.",
+      "restoreFailed": "No se pudo restaurar la Cuenta de Kition. Inténtalo de nuevo.",
+      "signInFailed": "No se pudo iniciar sesión en la Cuenta de Kition. Inténtalo de nuevo.",
+      "signInExpired": "El inicio de sesión en la Cuenta de Kition caducó antes de terminar. Empieza de nuevo.",
+      "expired": "Tu sesión de Kition ha caducado. Vuelve a iniciar sesión para continuar.",
+      "notReady": "Kition todavía se está iniciando. Vuelve a intentarlo en un momento."
+    }
   },
   "models": {
     "paneTitle": "Modelos y proveedores",
@@ -230,7 +238,21 @@
       "max": "Máximo"
     },
     "searchProviders": "Buscar proveedores de IA",
-    "noProvidersFound": "No se encontraron proveedores."
+    "noProvidersFound": "No se encontraron proveedores.",
+    "authSchemes": {
+      "bearer": "Bearer",
+      "raw": "Sin prefijo (Raw)",
+      "x-api-key": "X-API-Key"
+    },
+    "wireApis": {
+      "responses": "OpenAI Responses (agente)",
+      "chat_completions": "OpenAI Chat Completions (agente)",
+      "anthropic_messages": "Anthropic Messages (agente)"
+    },
+    "webSearchVersions": {
+      "20250305": "web_search_20250305 (anterior)",
+      "20260209": "web_search_20260209 (más reciente)"
+    }
   },
   "disconnectDialog": {
     "title": "¿Desconectar {{provider}}?",
@@ -264,7 +286,8 @@
     "importAll": "Importar todo",
     "imported": "Importado",
     "notImported": "No importado",
-    "import": "Importar"
+    "import": "Importar",
+    "noDetails": "sin detalles"
   },
   "general": {
     "paneTitle": "General",

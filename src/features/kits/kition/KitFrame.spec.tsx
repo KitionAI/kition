@@ -31,6 +31,8 @@ const history: { checkpoint: { id: string; time: number; origin: string; version
 const opened: Opened[] = []
 /** Every theme Kition sent an open kit after its handshake (`ui/theme`), oldest first. */
 const themes: Array<{ colorScheme: string }> = []
+/** Every language Kition sent an open kit after its handshake (`ui/locale`), oldest first. */
+const locales: string[] = []
 
 type FakeOptions = {
   document: { path: string; bytes: ArrayBuffer; version?: string | null; readOnly?: boolean }
@@ -73,7 +75,9 @@ vi.mock('@kition/sdk/host', async (importOriginal) => ({
       close: () => {
         kit.closed = true
       },
-      setLocale: () => undefined,
+      setLocale: (locale: string) => {
+        locales.push(locale)
+      },
       setTheme: (theme: { colorScheme: string }) => {
         themes.push(theme)
       },
@@ -190,6 +194,7 @@ vi.mock('@/services/workspaceFormats', async (importOriginal) => {
 
 import { filesCapabilities, mountKit, openFileSession } from '@kition/sdk/host'
 import { PORTAL_ACCOUNT_STORAGE_KEY } from '@/services/portalAccount'
+import { setCurrentLocale } from '@/i18n'
 import { KitFrame } from './KitFrame'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -218,6 +223,7 @@ async function mount(props: Partial<Parameters<typeof KitFrame>[0]> = {}) {
 beforeEach(() => {
   opened.length = 0
   themes.length = 0
+  locales.length = 0
   writes.length = 0
   reads.host.length = 0
   reads.kit.length = 0
@@ -254,6 +260,25 @@ describe('KitFrame', () => {
     document.documentElement.classList.add('dark')
     await settle()
     expect(themes.map((theme) => theme.colorScheme)).toEqual(['light'])
+  })
+
+  it('keeps the open kit connected when the person switches the language, and tells it the new one', async () => {
+    await mount()
+    expect(opened).toHaveLength(1)
+    const options = vi.mocked(mountKit).mock.calls.at(-1)?.[1] as unknown as { locale: string }
+    expect(options.locale).toBe('en-US')
+
+    try {
+      await act(async () => setCurrentLocale('fr-FR'))
+      await settle()
+      expect(opened).toHaveLength(1)
+      expect(opened[0]!.closed).toBe(false)
+      expect(locales.at(-1)).toBe('fr-FR')
+    } finally {
+      await act(async () => setCurrentLocale('en-US'))
+    }
+    expect(opened).toHaveLength(1)
+    expect(locales.at(-1)).toBe('en-US')
   })
 
   it('opens files a link names through the workspace, and offers no opening without it', async () => {

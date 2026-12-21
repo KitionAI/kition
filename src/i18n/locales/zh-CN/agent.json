@@ -659,7 +659,9 @@
     "loadMessages": "无法加载此对话。",
     "createSession": "无法开始新对话。",
     "deleteSession": "无法删除此对话。",
-    "permissionGone": "智能体已不再等待这个回答。"
+    "permissionGone": "智能体已不再等待这个回答。",
+    "documentNotSaved": "无法保存当前文档，请求未发送给智能体。",
+    "documentNotPrepared": "无法为智能体准备当前文档。"
   },
   "composer": {
     "placeholder": "随便问，用 @ 引用文档，用 / 调出命令",
@@ -723,7 +725,8 @@
         "slash": "命令"
       }
     },
-    "configure": "配置"
+    "configure": "配置",
+    "removeReference": "移除 {{name}}"
   },
   "messageActions": {
     "replyActions": "回复操作",

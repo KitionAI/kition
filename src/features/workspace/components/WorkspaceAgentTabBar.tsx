@@ -186,7 +186,6 @@ export function WorkspaceAgentTabBar({
       {
         key: 'close',
         label: t('tabs.close'),
-        shortcut: '⌘W',
         onSelect: () => onCloseSession(session),
       },
       {

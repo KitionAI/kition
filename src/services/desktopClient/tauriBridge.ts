@@ -3,13 +3,13 @@
  * method maps to one native command, so the rest of the renderer keeps using
  * the same bridge contract it always has.
  */
-import { createKitStrings } from '@kition/sdk/editor'
-import { getI18nInstance } from '@/i18n'
-import type { DesktopFileOpen } from './bridge'
+import { getI18nInstance, i18nReady } from '@/i18n'
+import type { AgentAnalysisDirectoryRequest, DesktopFileOpen } from './bridge'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { LEAVE_MENU_ACTIONS, mayLeaveDesktop } from '@/services/desktopLeave'
+import { nativeMenuLabels } from './nativeMenu'
 
 const DESKTOP_MENU_EVENT = 'desktop:menu'
 const DESKTOP_UPDATES_EVENT = 'desktop:updates:state'
@@ -48,13 +48,6 @@ export function createTauriBridge(
     call(name, args).then((value) => value as T, (error: unknown) => { throw asError(error) })
   const request = (name: string) => (payload?: unknown) => command(name, { request: payload ?? null })
 
-  let saveAsEnabled = false
-  const setSaveAsEnabled = (enabled: boolean) => {
-    saveAsEnabled = enabled
-    const t = createKitStrings({}, getI18nInstance().language)
-    return command<void>('set_save_as_enabled', { enabled, fileLabel: t('commonFile'), saveAsLabel: t('saveFileAs') })
-  }
-
   return {
     shell: 'tauri' as const,
     backendOrigin: globals.backendOrigin,
@@ -62,10 +55,8 @@ export function createTauriBridge(
     updatesEvent: DESKTOP_UPDATES_EVENT,
     documentExternalChangeEvent: DESKTOP_DOCUMENT_EXTERNAL_CHANGE_EVENT,
     documentStoreAccessEvent: DESKTOP_DOCUMENT_STORE_ACCESS_EVENT,
-    SetSaveAsEnabled: setSaveAsEnabled,
-    RefreshFileMenu: () => setSaveAsEnabled(saveAsEnabled),
-    SetHelpMenu: ({ gettingStarted, reopenOnboarding }: { gettingStarted: string; reopenOnboarding: string }) =>
-      command<void>('set_help_menu', { gettingStartedLabel: String(gettingStarted ?? ''), reopenOnboardingLabel: String(reopenOnboarding ?? '') }),
+    SetSaveAsEnabled: (enabled: boolean) => command<void>('set_save_as_enabled', { enabled: Boolean(enabled) }),
+    SetMenuLabels: (labels: Record<string, string>) => command<void>('set_menu_labels', { labels }),
     TakeMenuAction: () => command<string | null>('take_menu_action'),
     LocalDisplayName: () => command<string>('local_display_name'),
     DesktopInfo: () => command('desktop_info'),
@@ -161,7 +152,10 @@ export function createTauriBridge(
     SetActiveVault: request('set_active_vault'),
     ChooseDirectory: request('choose_directory'),
     OpenWorkspaceWindow: request('open_workspace_window'),
-    ChooseAgentAnalysisDirectory: request('choose_agent_analysis_directory'),
+    // The system dialog's title in the interface language.
+    ChooseAgentAnalysisDirectory: (payload?: AgentAnalysisDirectoryRequest) => request('choose_agent_analysis_directory')(
+      payload ? { ...payload, title: getI18nInstance().t('analysisFolderDialog.title', { ns: 'workspace' }) } : payload,
+    ),
     StoreSecureValue: (key: string, value: string) =>
       command<void>('store_secure_value', { key: String(key ?? ''), value: String(value ?? '') }),
     ReadSecureValue: (key: string) => command<string>('read_secure_value', { key: String(key ?? '') }),
@@ -266,9 +260,16 @@ export function installTauriBridge() {
   if (globals?.shell !== 'tauri') return
   const bridge = createTauriBridge(globals)
   window.kitionDesktop = bridge
-  const refreshMenu = () => { void bridge.RefreshFileMenu().catch((error: unknown) => console.warn('[desktop] could not update the File menu', error)) }
-  refreshMenu()
-  getI18nInstance().on('languageChanged', refreshMenu)
+  // A reloaded window has no document open yet: Save As starts off until an editor turns it on.
+  void bridge.SetSaveAsEnabled(false).catch((error: unknown) => console.warn('[desktop] could not turn Save As off', error))
+  // The menu bar in the interface language, once it is loaded and after each change of language.
+  const i18n = getI18nInstance()
+  const nameMenu = () => {
+    void bridge.SetMenuLabels(nativeMenuLabels((key, options) => i18n.t(key, options)))
+      .catch((error: unknown) => console.warn('[desktop] could not name the menu bar', error))
+  }
+  void i18nReady.then(nameMenu)
+  i18n.on('languageChanged', nameMenu)
   installWindowDragging()
   installDevtoolsShortcut(bridge)
   installLeaveGuard(bridge)

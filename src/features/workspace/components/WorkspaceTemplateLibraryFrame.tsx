@@ -1,6 +1,8 @@
 import type { ComponentType, ReactNode } from 'react'
 import { ExternalLinkIcon as ExternalLink, SearchIcon as Search } from '@kition/tessera/icons/react'
 
+import { useTranslation } from 'react-i18next'
+
 import { cn } from '@/lib/cn'
 import { ModalDescription, ModalTitle } from '@kition/tessera/ui'
 
@@ -19,7 +21,6 @@ export function WorkspaceTemplateLibraryFrame<CategoryId extends string>({
   icon: Icon,
   query,
   onQueryChange,
-  searchPlaceholder = 'Search templates',
   categories,
   activeCategory,
   onCategoryChange,
@@ -31,13 +32,13 @@ export function WorkspaceTemplateLibraryFrame<CategoryId extends string>({
   icon: ComponentType<{ className?: string }>
   query: string
   onQueryChange: (value: string) => void
-  searchPlaceholder?: string
   categories: Array<WorkspaceTemplateCategoryItem<CategoryId>>
   activeCategory: CategoryId
   onCategoryChange: (category: CategoryId) => void
   marketplaceLabel?: string
   children: ReactNode
 }) {
+  const { t } = useTranslation('workspace')
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex h-14 shrink-0 items-center gap-4 border-b px-5">
@@ -56,7 +57,7 @@ export function WorkspaceTemplateLibraryFrame<CategoryId extends string>({
               type="search"
               value={query}
               onChange={(event) => onQueryChange(event.target.value)}
-              placeholder={searchPlaceholder}
+              placeholder={t('templateLibrary.searchPlaceholder')}
               className="h-9 w-full rounded-lg border border-input bg-background/75 pl-9 pr-3 text-sm outline-none focus:border-primary focus:ring-2 focus:ring-primary/15"
             />
           </label>

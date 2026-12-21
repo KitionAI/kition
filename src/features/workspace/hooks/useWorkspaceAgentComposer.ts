@@ -3,6 +3,7 @@
  * asks for read access to it, and the chosen folder is attached to the
  * session before the message goes out.
  */
+import i18next from 'i18next'
 import { useCallback } from 'react'
 
 import type { AgentLocalSource, AgentSession } from '@/api/agent'
@@ -38,7 +39,7 @@ export function useWorkspaceAgentComposer({
       if (source) addAgentLocalSource(activeSession.id, source)
       return source
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Failed to select an analysis folder')
+      setError(error instanceof Error ? error.message : i18next.t('errors.analysisFolderFailed', { ns: 'workspace' }))
       return null
     }
   }, [activeSession, addAgentLocalSource, setError])

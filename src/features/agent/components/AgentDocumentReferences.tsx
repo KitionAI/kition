@@ -1,5 +1,6 @@
 import { ChevronDownIcon as ChevronDown, FileTextIcon as FileText, FolderIcon as Folder, XIcon as X } from '@kition/tessera/icons/react'
 
+import { useTranslation } from 'react-i18next'
 import { cn } from '@/lib/cn'
 
 export type AgentDocumentReference = {
@@ -36,6 +37,7 @@ function ReferenceRow({
   onOpen?: (path: string) => void
   onRemove?: (path: string) => void
 }) {
+  const { t } = useTranslation('agent')
   const name = getReferenceName(reference.path)
   const content = (
     <>
@@ -61,8 +63,8 @@ function ReferenceRow({
         <button
           type="button"
           className="agent-document-reference__remove"
-          aria-label={`Remove ${name}`}
-          title={`Remove ${name}`}
+          aria-label={t('composer.removeReference', { name })}
+          title={t('composer.removeReference', { name })}
           onClick={() => onRemove(reference.path)}
         >
           <X className="size-3.5" />

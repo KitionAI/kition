@@ -1,3 +1,4 @@
+import i18next from 'i18next'
 import { useSyncExternalStore } from 'react'
 import type { AgentSession } from '@/api/agent'
 import { activeKitDocument, subscribeActiveKitDocument } from '@/features/kits/public'
@@ -19,7 +20,7 @@ type WorkspaceAgentChromeProps = {
 
 /** Text copied by "Copy reference" on a chat tab. */
 export function agentSessionReference(session: Pick<AgentSession, 'id' | 'title'>) {
-  return session.title || `Chat #${session.id}`
+  return session.title || i18next.t('agentTabs.reference', { ns: 'workspace', id: session.id })
 }
 
 /**

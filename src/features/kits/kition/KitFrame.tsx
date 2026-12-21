@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
+import { getCurrentLocale } from '@/i18n'
 import { LoaderCircleIcon as Loader2 } from '@kition/tessera/icons/react'
 import { WORKSPACE_RELOAD_EVENT } from '@/api/invalidation'
 import { notifyKitFileChanged, writeKitFile } from '@/api/kits'
@@ -347,7 +349,7 @@ function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved, s
  */
 async function saveUntitled(id: string, name: string, bytes: ArrayBuffer, pick: (request: WorkspacePickRequest) => Promise<string[]>, notSaved: string) {
   const extension = /\.([^./]+)$/.exec(name)?.[1]?.toLowerCase()
-  const [target] = await pick({ purpose: 'Save the new document', mode: 'save', accept: extension ? [extension] : [], suggestedName: name })
+  const [target] = await pick({ purpose: i18next.t('kitHost.saveNewDocument', { ns: 'workspace' }), mode: 'save', accept: extension ? [extension] : [], suggestedName: name })
   if (!target) throw new Error(notSaved)
   const token = chosenPlaceToken(target)
   if (token) {
@@ -516,7 +518,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           ...(files ? { files: files.option } : {}),
           document: { path, name: path.split('/').pop() ?? path, bytes: fromPreview ? new ArrayBuffer(0) : bytes, version: stamp, lend: lend ?? undefined, ...(detached ? {} : openingView(path)), ...(readOnly ? { readOnly: true } : {}), comments },
           theme,
-          locale: i18n.language,
+          // The language now; a later switch reaches the open kit through `setLocale`, not a new mount.
+          locale: getCurrentLocale(),
           shortcuts: HOST_SHORTCUTS,
           ui: kitionKitUi(openingMode),
           capabilitySets: KITION_CAPABILITY_SETS,
@@ -634,7 +637,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
       void files?.end()
       setConnection(null)
     }
-  }, [i18n, kit.kitId, kit.dir, path, readOnly, reopened, preview, detached, untitledId, picker.pick])
+  }, [kit.kitId, kit.dir, path, readOnly, reopened, preview, detached, untitledId, picker.pick])
 
   useEffect(() => {
     if (!active || !connection || preview) return

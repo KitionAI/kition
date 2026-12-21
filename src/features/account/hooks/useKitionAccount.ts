@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
+import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 
 import type { PortalAccountSession } from '@/api/desktop'
 import {
@@ -20,13 +22,26 @@ export type { KitionAccountStatus } from '@/features/account/lib/accountState'
 export type KitionAccountState = {
   status: KitionAccountStatus
   session: PortalAccountSession | null
+  /** The failure in the interface language, named again on each change of language. */
   errorMessage: string
 }
 
-const initialState: KitionAccountState = {
+type AccountErrorKey = 'syncFailed' | 'restoreFailed' | 'signInFailed' | 'signInExpired' | 'expired' | 'notReady'
+
+/** A failure the panel shows: a text of `account.errors`, or the message of an error no code names. */
+type AccountFailure = { key: AccountErrorKey } | { message: string }
+
+/** What the store keeps: the failure, not its text, so that the panel names it in the language it shows. */
+type StoredAccountState = {
+  status: KitionAccountStatus
+  session: PortalAccountSession | null
+  failure: AccountFailure | null
+}
+
+const initialState: StoredAccountState = {
   status: 'loading',
   session: null,
-  errorMessage: '',
+  failure: null,
 }
 
 let accountState = initialState
@@ -37,29 +52,57 @@ let connectAbortController: AbortController | null = null
 let connectPromise: Promise<PortalAccountSession | null> | null = null
 const listeners = new Set<() => void>()
 
-function readyState(session: PortalAccountSession): KitionAccountState {
+function readyState(session: PortalAccountSession): StoredAccountState {
   return {
     status: classifyKitionAccountSession(session),
     session,
-    errorMessage: '',
+    failure: null,
   }
 }
 
-function isExpiredRestoreError(error: unknown) {
-  return Boolean(
-    error &&
-    typeof error === 'object' &&
-    'code' in error &&
-    (error as { code?: unknown }).code === 'expired',
-  )
+function failureCode(error: unknown) {
+  return error && typeof error === 'object' && 'code' in error ? (error as { code?: unknown }).code : undefined
 }
 
-function publish(next: KitionAccountState) {
+function isExpiredRestoreError(error: unknown) {
+  return failureCode(error) === 'expired'
+}
+
+/**
+ * The text of each failure named by its code: the account service's (`PortalAccountRestoreFailure`,
+ * `PortalAccountConnectFailure`) and the runtime client's (`request.ts`).
+ */
+const FAILURE_TEXT: Record<string, AccountErrorKey> = {
+  expired: 'expired',
+  temporary_failure: 'restoreFailed',
+  sign_in_failed: 'signInFailed',
+  sign_in_expired: 'signInExpired',
+  sign_in_invalid: 'signInFailed',
+  backend_not_ready: 'notReady',
+}
+
+/**
+ * The failure `error` is: a known code by its text (the error's message is English), any other
+ * error by its message, else `fallback`.
+ */
+function failureOf(error: unknown, fallback: AccountErrorKey): AccountFailure {
+  const code = failureCode(error)
+  const key = typeof code === 'string' ? FAILURE_TEXT[code] : undefined
+  if (!key && error instanceof Error && error.message) return { message: error.message }
+  return { key: key ?? fallback }
+}
+
+function failureText(failure: AccountFailure | null, t: TFunction<'settings'>) {
+  if (!failure) return ''
+  return 'key' in failure ? t(`account.errors.${failure.key}`) : failure.message
+}
+
+function publish(next: StoredAccountState) {
   accountState = next
   listeners.forEach((listener) => listener())
 }
 
-function publishIfCurrent(version: number, next: KitionAccountState) {
+function publishIfCurrent(version: number, next: StoredAccountState) {
   if (version === stateRequestVersion) {
     publish(next)
     return true
@@ -77,15 +120,13 @@ async function syncStoredSession() {
     const session = await loadStoredPortalAccountSession()
     publishIfCurrent(version, session
       ? readyState(session)
-      : { status: 'signed_out', session: null, errorMessage: '' })
+      : { status: 'signed_out', session: null, failure: null })
     return session
   } catch (error) {
     publishIfCurrent(version, {
       status: 'temporary_error',
       session: accountState.session,
-      errorMessage: error instanceof Error
-        ? error.message
-        : 'Kition Account could not be synchronized. Please try again.',
+      failure: failureOf(error, 'syncFailed'),
     })
     return null
   }
@@ -93,29 +134,27 @@ async function syncStoredSession() {
 
 async function restore() {
   const version = ++stateRequestVersion
-  publish({ status: 'loading', session: null, errorMessage: '' })
+  publish({ status: 'loading', session: null, failure: null })
   try {
     const session = await restorePortalAccountSession()
     const next = session
       ? readyState(session)
-      : { status: 'signed_out' as const, session: null, errorMessage: '' }
+      : { status: 'signed_out' as const, session: null, failure: null }
     publishIfCurrent(version, next)
     return session
   } catch (error) {
     const storedSession = await loadStoredPortalAccountSession().catch(() => null)
     const failureVersion = ++stateRequestVersion
-    const next: KitionAccountState = isExpiredRestoreError(error)
+    const next: StoredAccountState = isExpiredRestoreError(error)
       ? {
           status: 'expired',
           session: null,
-          errorMessage: error instanceof Error ? error.message : 'Your Kition sign-in has expired.',
+          failure: failureOf(error, 'expired'),
         }
       : {
           status: 'temporary_error',
           session: storedSession,
-          errorMessage: error instanceof Error
-            ? error.message
-            : 'Kition Account could not be restored. Please try again.',
+          failure: failureOf(error, 'restoreFailed'),
         }
     publishIfCurrent(failureVersion, next)
     return null
@@ -129,7 +168,7 @@ async function connect() {
   const controller = new AbortController()
   const version = ++stateRequestVersion
   connectAbortController = controller
-  publish({ status: 'connecting', session: null, errorMessage: '' })
+  publish({ status: 'connecting', session: null, failure: null })
 
   const pending = connectPortalAccount({ signal: controller.signal })
     .then((session) => {
@@ -138,7 +177,7 @@ async function connect() {
     })
     .catch(async (error) => {
       if (isAbortError(error)) {
-        publishIfCurrent(version, { status: 'signed_out', session: null, errorMessage: '' })
+        publishIfCurrent(version, { status: 'signed_out', session: null, failure: null })
         return null
       }
       await clearPortalAccountSession().catch(() => {})
@@ -146,9 +185,7 @@ async function connect() {
       publishIfCurrent(failureVersion, {
         status: 'temporary_error',
         session: null,
-        errorMessage: error instanceof Error
-          ? error.message
-          : 'Kition Account sign-in failed. Please try again.',
+        failure: failureOf(error, 'signInFailed'),
       })
       return null
     })
@@ -176,20 +213,18 @@ async function ensureReady() {
     const storedSession = await loadStoredPortalAccountSession().catch(() => null)
     const failureVersion = ++stateRequestVersion
     if (isExpiredRestoreError(error)) {
-      const next: KitionAccountState = {
+      const next: StoredAccountState = {
         status: 'expired',
         session: null,
-        errorMessage: error instanceof Error ? error.message : 'Your Kition sign-in has expired.',
+        failure: failureOf(error, 'expired'),
       }
       publishIfCurrent(failureVersion, next)
       return null
     }
-    const next: KitionAccountState = {
+    const next: StoredAccountState = {
       status: 'temporary_error',
       session: storedSession,
-      errorMessage: error instanceof Error
-        ? error.message
-        : 'Kition Account could not be restored. Please try again.',
+      failure: failureOf(error, 'restoreFailed'),
     }
     publishIfCurrent(failureVersion, next)
     return null
@@ -203,12 +238,12 @@ function cancelConnect() {
 
 async function logout() {
   const session = accountState.session
-  publish({ status: 'loading', session: null, errorMessage: '' })
+  publish({ status: 'loading', session: null, failure: null })
   try {
     await disconnectPortalAccount(session)
   } finally {
     const version = ++stateRequestVersion
-    publishIfCurrent(version, { status: 'signed_out', session: null, errorMessage: '' })
+    publishIfCurrent(version, { status: 'signed_out', session: null, failure: null })
   }
 }
 
@@ -243,7 +278,13 @@ function subscribe(listener: () => void) {
 }
 
 export function useKitionAccount() {
-  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  const stored = useSyncExternalStore(subscribe, getSnapshot, getSnapshot)
+  // A new `t` on each change of language: the failure is named again in it.
+  const { t } = useTranslation('settings')
+  const state = useMemo<KitionAccountState>(
+    () => ({ status: stored.status, session: stored.session, errorMessage: failureText(stored.failure, t) }),
+    [stored, t],
+  )
   return {
     state,
     connect,

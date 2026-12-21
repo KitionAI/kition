@@ -168,7 +168,15 @@
     "signOut": "Sair",
     "support": "Suporte",
     "terms": "Termos",
-    "privacy": "Privacidade"
+    "privacy": "Privacidade",
+    "errors": {
+      "syncFailed": "Não foi possível sincronizar a Conta Kition. Tente novamente.",
+      "restoreFailed": "Não foi possível restaurar a Conta Kition. Tente novamente.",
+      "signInFailed": "Falha ao entrar na Conta Kition. Tente novamente.",
+      "signInExpired": "O login na Conta Kition expirou antes de terminar. Comece de novo.",
+      "expired": "Sua sessão do Kition expirou. Entre novamente para continuar.",
+      "notReady": "O Kition ainda está iniciando. Tente novamente em instantes."
+    }
   },
   "models": {
     "paneTitle": "Modelos e provedores",
@@ -230,7 +238,21 @@
       "max": "Máximo"
     },
     "searchProviders": "Buscar provedores de IA",
-    "noProvidersFound": "Nenhum provedor encontrado."
+    "noProvidersFound": "Nenhum provedor encontrado.",
+    "authSchemes": {
+      "bearer": "Bearer",
+      "raw": "Sem prefixo (Raw)",
+      "x-api-key": "X-API-Key"
+    },
+    "wireApis": {
+      "responses": "OpenAI Responses (agente)",
+      "chat_completions": "OpenAI Chat Completions (agente)",
+      "anthropic_messages": "Anthropic Messages (agente)"
+    },
+    "webSearchVersions": {
+      "20250305": "web_search_20250305 (anterior)",
+      "20260209": "web_search_20260209 (mais recente)"
+    }
   },
   "disconnectDialog": {
     "title": "Desconectar {{provider}}?",
@@ -264,7 +286,8 @@
     "importAll": "Importar tudo",
     "imported": "Importado",
     "notImported": "Não importado",
-    "import": "Importar"
+    "import": "Importar",
+    "noDetails": "sem detalhes"
   },
   "general": {
     "paneTitle": "Geral",

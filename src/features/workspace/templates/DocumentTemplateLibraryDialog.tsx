@@ -182,8 +182,8 @@ export function DocumentTemplateLibraryDialog({
         disableAutoFocus
       >
         <WorkspaceTemplateLibraryFrame
-          title="Template Center"
-          description="Choose a template or a blank document to create a new Markdown document."
+          title={t('templateLibrary.title')}
+          description={t('templateLibrary.description')}
           icon={FileText}
           query={query}
           onQueryChange={setQuery}
@@ -199,10 +199,10 @@ export function DocumentTemplateLibraryDialog({
               <div>
                 <h3 className="text-xl font-semibold text-foreground">
                   {normalizedQuery
-                    ? `Search results for “${query}”`
+                    ? t('templateLibrary.searchResults', { query })
                     : categories.find((item) => item.id === category)?.label}
                 </h3>
-                <p className="mt-1 text-sm text-muted-foreground">Choose a focused writing structure and customize it after creation.</p>
+                <p className="mt-1 text-sm text-muted-foreground">{t('templateLibrary.hint')}</p>
               </div>
               {errorMessage ? <span className="text-xs text-destructive" role="alert">{errorMessage}</span> : null}
             </div>
@@ -295,6 +295,7 @@ function TemplateCard({
   onClick: () => void
   testId: string
 }) {
+  const { t } = useTranslation('workspace')
   return (
     <article className="group min-w-0">
       <div className="relative">
@@ -328,7 +329,7 @@ function TemplateCard({
         </button>
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-xl bg-foreground/0 opacity-0 transition group-hover:bg-foreground/10 group-hover:opacity-100 group-focus-within:opacity-100">
           <Button variant="primary" type="button" size="sm" className="pointer-events-auto" disabled={disabled} onClick={onClick}>
-            Use
+            {t('templateLibrary.use')}
           </Button>
         </div>
       </div>

@@ -175,7 +175,8 @@ function messageForFailure(status: number, responseData: any, error: RequestErro
 async function send<T>(method: string, url: string, dataArgument: unknown, config: RequestConfig = {}): Promise<T> {
     const backendReady = await waitForDesktopBackendReady()
     if (!backendReady) {
-        throw new Error('Desktop backend is not ready yet, please retry shortly')
+        // The code lets a caller say it in the interface language (the message is for logs).
+        throw Object.assign(new Error('Desktop backend is not ready yet, please retry shortly'), { code: 'backend_not_ready' })
     }
     if (config.signal?.aborted) {
         throw config.signal.reason ?? new DOMException('Request aborted', 'AbortError')

@@ -363,6 +363,24 @@ features:
       - regressions/issue-save-error-plain
       - regressions/issue-html-large-file
     since: "2026-11-06"
+  - id: kition.shell.localization
+    title: The window and the macOS menu bar show every string in the interface language, in all six locales, with numbers, lengths of time and shortcuts written as the language and the platform write them; a check fails on new text written into the code
+    dimension: [function]
+    priority: P1
+    status: partial
+    paths:
+      - scripts/check-i18n-raw-strings.mjs
+      - tooling/i18n-raw-strings.baseline.json
+      - src/i18n/locales/**
+      - src-tauri/src/menu.rs
+      - src/services/desktopClient/nativeMenu.ts
+      - src/services/desktopClient/tauriBridge.ts
+      - src/features/checklist/useChecklistHelpMenu.ts
+    gap: "The welcome document (public/onboarding/welcome.md) is English only. The rows macOS adds to the menu bar by itself (Start Dictation, Emoji & Symbols, Enter Full Screen) follow the system's language, not Kition's. The check reads src/app and src/features only, and finds text where a person reads it (between tags, visible attributes and members, toasts, words a component returns), not every string a module hands on. No test reads the labels back from the native macOS menu (it needs a running app); the Rust tests name a stand-in menu with the ids the real one has."
+    cases:
+      - kition.shell.localization/no-hardcoded-text
+      - kition.shell.localization/native-menu
+    since: "2026-12-20"
   - id: kition.shell.viewer
     title: A file no kit edits opens read only in the Viewer, centred, with one toolbar for every kind
     dimension: [function]

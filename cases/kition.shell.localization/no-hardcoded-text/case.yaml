@@ -1,0 +1,33 @@
+format: 1
+id: kition.shell.localization/no-hardcoded-text
+feature: kition.shell.localization
+intent: >-
+  No English text is written into src/app or src/features where a person reads or hears it
+  (between tags, in aria-label, title, placeholder, alt, label, message, description and any
+  *Label or *Title prop, in a menu row's label or shortcut, in a system dialog's title, in a toast,
+  a confirmation or an error the workspace shows, in an amount's unit such as "0 KB", or as words
+  a component returns, one word too): all of it is in the locale files of the six languages. Text
+  between tags, in a visible attribute or in a toast counts even when it looks like a key or an
+  identifier ("Loading...", "cancel"). The check fails on a new such string, and on a string
+  tooling/i18n-raw-strings.baseline.json still lists after it was moved, so the list of exceptions
+  only shrinks. Sizes and speeds are written in the units of the language the window shows, also
+  after a start in a language other than English, and so are the agent's summaries. Failures the
+  window keeps (Kition Account, Save As, the analysis folder, the workspace's errors) are named in
+  the interface language, again after a change of language; a change of language keeps an open
+  editor connected and brings back no error toast that has gone.
+layer: gate
+source:
+  kind: synthetic
+  from: scripts/check-i18n-raw-strings.mjs, scripts/check-i18n-raw-strings.spec.ts, src/features/updates/formatUpdateBytes.spec.ts, src/features/account/hooks/useKitionAccount.failures.spec.ts, src/features/kits/kition/KitFrame.spec.tsx
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [node, scripts/check-i18n-raw-strings.mjs]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, scripts/check-i18n-raw-strings.spec.ts, src/features/updates/formatUpdateBytes.spec.ts, src/features/updates/UpdateDownloadProgress.spec.tsx, src/features/account/hooks/useKitionAccount.failures.spec.ts, src/api/request.spec.ts, src/features/kits/kition/kitSaveAs.spec.ts, src/features/workspace/hooks/useWorkspaceError.spec.ts, src/services/desktopClient/analysisFolder.spec.ts, src/features/agent/components/AgentConversation.spec.tsx, src/features/kits/kition/KitFrame.spec.tsx, src/features/workspace/hooks/useWorkspaceErrorNotice.spec.ts, src/features/workspace/components/WorkspaceTabStrip.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-20"

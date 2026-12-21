@@ -100,7 +100,7 @@ beforeAll(async () => {
 let container: HTMLDivElement
 let root: Root | null = null
 let menu: (payload: { action: string }) => void = () => undefined
-const SetHelpMenu = vi.fn(async () => undefined)
+const SetMenuLabels = vi.fn(async () => undefined)
 
 const settle = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)))
 const lastProps = <P,>(mock: { mock: { calls: unknown[][] } }) => mock.mock.calls.at(-1)?.[0] as P | undefined
@@ -115,7 +115,7 @@ beforeEach(async () => {
       menu = handler
       return () => undefined
     },
-    SetHelpMenu,
+    SetMenuLabels,
   } as never
   vi.clearAllMocks()
   unsaved.hold = false
@@ -139,7 +139,7 @@ afterEach(async () => {
 
 describe('Getting Started in the window', () => {
   it("names the Help menu's Getting Started with the checklist's progress", async () => {
-    await vi.waitFor(() => expect(SetHelpMenu).toHaveBeenLastCalledWith({ gettingStarted: 'Getting Started (1 of 6)', reopenOnboarding: 'Reopen Onboarding…' }))
+    await vi.waitFor(() => expect(SetMenuLabels).toHaveBeenLastCalledWith(expect.objectContaining({ 'help.gettingStarted': 'Getting Started (1 of 6)', 'help.reopenOnboarding': 'Reopen Onboarding…' })))
   })
 
   it('opens Settings › Help & feedback, where the checklist is, from Help › Getting Started', async () => {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import i18next from 'i18next'
 import { Button, Card, CardContent, useDialogFocus } from '@kition/tessera/ui'
 import { listWorkspaceDocuments, type WorkspaceDocumentTreeItem } from '@/services/desktop'
 import {
@@ -46,7 +47,7 @@ export function OnboardingGuidesPanel({ onClose }: { onClose?: () => void } = {}
       ])
       setState({ kind: 'ready', manifest, packManifest, items: ws.items, rootPath: ws.root_path })
     } catch (err) {
-      setState({ kind: 'error', message: (err as Error).message || 'load failed' })
+      setState({ kind: 'error', message: (err as Error).message || i18next.t('onboardingGuides.noDetails', { ns: 'settings' }) })
     }
   }, [])
 

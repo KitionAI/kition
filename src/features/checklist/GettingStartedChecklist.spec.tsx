@@ -136,13 +136,13 @@ describe('the Help menu', () => {
   }
 
   it('names Getting Started with the progress, and Reopen Onboarding', async () => {
-    const SetHelpMenu = vi.fn(async () => undefined)
+    const SetMenuLabels = vi.fn(async () => undefined)
     const { checklist, state } = await load(done(['openFile', 'editAndSave', 'history']))
-    window.kitionDesktop = { SetHelpMenu } as never
+    window.kitionDesktop = { SetMenuLabels } as never
     await render(createElement(Menu, { use: checklist.useChecklistHelpMenu }))
-    await vi.waitFor(() => expect(SetHelpMenu).toHaveBeenLastCalledWith({ gettingStarted: 'Getting Started (3 of 6)', reopenOnboarding: 'Reopen Onboarding…' }))
+    await vi.waitFor(() => expect(SetMenuLabels).toHaveBeenLastCalledWith(expect.objectContaining({ 'help.gettingStarted': 'Getting Started (3 of 6)', 'help.reopenOnboarding': 'Reopen Onboarding…' })))
 
     await act(async () => void (await state.recordChecklistItem('commandPalette')))
-    await vi.waitFor(() => expect(SetHelpMenu).toHaveBeenLastCalledWith({ gettingStarted: 'Getting Started (4 of 6)', reopenOnboarding: 'Reopen Onboarding…' }))
+    await vi.waitFor(() => expect(SetMenuLabels).toHaveBeenLastCalledWith(expect.objectContaining({ 'help.gettingStarted': 'Getting Started (4 of 6)', 'help.reopenOnboarding': 'Reopen Onboarding…' })))
   })
 })

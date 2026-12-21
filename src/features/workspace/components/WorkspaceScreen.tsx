@@ -54,6 +54,7 @@ import { useKitFileActions, useNewDocumentRequest } from '@/features/workspace/h
 import { onShowWorkspaceFile } from '@/features/workspace/lib/workspaceFileRequests'
 import { useWorkspaceAgentComposer } from '@/features/workspace/hooks/useWorkspaceAgentComposer'
 import { useWorkspaceErrorNotice } from '@/features/workspace/hooks/useWorkspaceErrorNotice'
+import { useWorkspaceError } from '@/features/workspace/hooks/useWorkspaceError'
 import { inferWorkspaceItemFormat, isEditableWorkspaceFormat, isImageWorkspaceFormat, isVideoWorkspaceFormat } from '@/features/workspace/lib/workspace'
 import { resolveAgentActiveDocument } from '@/features/workspace/lib/agentPaneContext'
 import { buildWorkspaceAgentTurnUpdate } from '@/features/workspace/lib/agentTurnUpdate'
@@ -121,7 +122,7 @@ export function WorkspaceScreen({
   useEffect(() => {
     setInvalidationWorkspaceRoot(rootPath)
   }, [rootPath])
-  const [error, setError] = useState('')
+  const { error, setError, setAgentError, agentNeedsModelConfig } = useWorkspaceError()
   const [, setFeedback] = useState('')
   const [saving, setSaving] = useState(false)
   const chrome = useWorkspaceChrome()
@@ -165,7 +166,7 @@ export function WorkspaceScreen({
     settings,
     rootPath,
     workspaceTreeItems: treeItems,
-    onError: setError,
+    onError: setAgentError,
     onFeedback: setFeedback,
     ensureHostedAccountReady,
     onSettingsSaved: setSettings,
@@ -339,10 +340,9 @@ export function WorkspaceScreen({
     openDocument,
   })
 
-  const { agentNeedsModelConfig, galleryPanelProps } =
+  const { galleryPanelProps } =
     useWorkspaceEditorPanels({
       activeWorkspaceTab,
-      error,
       imageFiles,
       onOpenDocument: openDocument,
       videoFiles,
@@ -362,7 +362,7 @@ export function WorkspaceScreen({
     addAgentLocalSource,
     sendAiComposerMessage,
     takeAgentTurn,
-    setError,
+    setError: setAgentError,
   })
 
   const workspaceRightPane = workspaceAgentOpen ? (

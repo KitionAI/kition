@@ -83,7 +83,15 @@
     "moveToTitle": "Mover a",
     "moveToRoot": "Raíz",
     "noDestinations": "No hay otros destinos disponibles",
-    "clearIcon": "Borrar"
+    "clearIcon": "Borrar",
+    "trashConfirm": {
+      "document": "¿Mover «{{name}}» a la Papelera del sistema? Puedes restaurarlo desde allí.",
+      "documentWithChildren_one": "¿Mover «{{name}}» y su {{count}} página secundaria a la Papelera del sistema? Puedes restaurarlos desde allí.",
+      "documentWithChildren_other": "¿Mover «{{name}}» y sus {{count}} páginas secundarias a la Papelera del sistema? Puedes restaurarlos desde allí.",
+      "folder": "¿Mover la carpeta «{{name}}» a la Papelera del sistema? Puedes restaurarla desde allí.",
+      "folderWithPages_one": "¿Mover la carpeta «{{name}}» y su {{count}} página a la Papelera del sistema? Puedes restaurarlas desde allí.",
+      "folderWithPages_other": "¿Mover la carpeta «{{name}}» y sus {{count}} páginas a la Papelera del sistema? Puedes restaurarlas desde allí."
+    }
   },
   "tabs": {
     "closeTab": "Cerrar pestaña",
@@ -124,7 +132,8 @@
     "agentHistory": "Historial del agente",
     "searchChats": "Buscar chats...",
     "noMatchingChats": "No hay chats coincidentes.",
-    "noChatsYet": "Aún no hay chats. Empieza uno nuevo."
+    "noChatsYet": "Aún no hay chats. Empieza uno nuevo.",
+    "reference": "Chat n.º {{id}}"
   },
   "agentSidebar": {
     "empty": "Empieza un nuevo chat o abre uno existente desde el historial."
@@ -144,7 +153,8 @@
     "fit": "Ajustar",
     "actualSize": "Tamaño real",
     "loading": "Cargando…",
-    "textTruncated": "Este archivo es grande: solo se muestran sus primeros 512 KB. Ábrelo en la aplicación del sistema para ver el resto."
+    "textTruncated": "Este archivo es grande: solo se muestran sus primeros 512 KB. Ábrelo en la aplicación del sistema para ver el resto.",
+    "clipboardRefused": "El portapapeles del sistema no aceptó la imagen."
   },
   "folderDialog": {
     "title": "Nueva carpeta",
@@ -158,7 +168,8 @@
     "renameDescription": "Introduce un nuevo nombre para «{{name}}».",
     "rename": "Cambiar nombre",
     "moveTitle": "Mover «{{name}}» a",
-    "cancel": "Cancelar"
+    "cancel": "Cancelar",
+    "untitledNote": "Nota sin título"
   },
   "media": {
     "images": "Imágenes",
@@ -188,7 +199,26 @@
     "createDocumentFailed": "No se pudo crear el documento",
     "browserDevModeOpenDirectory": "Estás en modo de desarrollo del navegador y no puedes abrir directorios nativos. Inicia la aplicación de escritorio con pnpm dev e inténtalo de nuevo.",
     "browserDevModePickDirectory": "Estás en modo de desarrollo del navegador y no puedes elegir un directorio nativo. Inicia la aplicación de escritorio con pnpm dev e inténtalo de nuevo.",
-    "browserDevModeSwitchDirectory": "Estás en modo de desarrollo del navegador y no puedes cambiar de directorio nativo."
+    "browserDevModeSwitchDirectory": "Estás en modo de desarrollo del navegador y no puedes cambiar de directorio nativo.",
+    "createFolderFailed": "No se pudo crear la carpeta",
+    "importFilesFailed": "No se pudieron importar los archivos",
+    "loadLibraryFailed": "No se pudo cargar la biblioteca local de documentos",
+    "openFolderFailed": "No se pudo abrir la carpeta",
+    "openFolderFailedReason": "No se pudo abrir la carpeta: {{reason}}",
+    "switchFolderFailed": "No se pudo cambiar de carpeta",
+    "loadWorkspacesFailed": "No se pudo cargar la lista de espacios de trabajo",
+    "folderIntoItself": "Una carpeta no se puede mover a una de sus propias subcarpetas.",
+    "itemIntoItself": "Un elemento no se puede mover a una de sus propias subcarpetas.",
+    "pageIntoChild": "Una página no se puede mover a una de sus propias subpáginas.",
+    "duplicatePageFailed": "No se pudo duplicar la página",
+    "trashDocumentFailed": "No se pudo mover el documento a la Papelera",
+    "trashFolderFailed": "No se pudo mover la carpeta a la Papelera",
+    "moveFolderFailed": "No se pudo mover la carpeta",
+    "movePageFailed": "No se pudo mover la página",
+    "renameFailed": "No se pudo cambiar el nombre",
+    "analysisFolderFailed": "No se pudo seleccionar una carpeta de análisis",
+    "analysisFolderDesktopOnly": "Las carpetas de análisis locales están disponibles en la aplicación de escritorio.",
+    "readFileFailed": "No se pudo leer «{{name}}»"
   },
   "feedback": {
     "refreshed": "Espacio de trabajo actualizado",
@@ -444,7 +474,13 @@
         "title": "Carriles de desarrollo de producto",
         "description": "Aclara qué parte corresponde a producto, diseño, ingeniería y lanzamiento en cada traspaso."
       }
-    }
+    },
+    "title": "Centro de plantillas",
+    "description": "Elige una plantilla o un documento en blanco para crear un documento Markdown nuevo.",
+    "hint": "Elige una estructura de escritura y personalízala después de crearla.",
+    "searchResults": "Resultados de «{{query}}»",
+    "searchPlaceholder": "Buscar plantillas",
+    "use": "Usar"
   },
   "community": {
     "github": "Dale una estrella a Kition en GitHub",
@@ -518,5 +554,22 @@
   "whatsNew": {
     "title": "Novedades de Kition {{version}}",
     "readChangelog": "Leer el registro de cambios"
+  },
+  "kitHost": {
+    "saveNewDocument": "Guardar el documento nuevo",
+    "saveAs": "Guardar como",
+    "saveAsSameFormat": "Elige un archivo del espacio de trabajo con el mismo formato.",
+    "saveAsTooLarge": "El documento es demasiado grande para guardarlo.",
+    "saveAsDestinationUnsaved": "El archivo elegido está abierto con cambios sin guardar. Guárdalo o ciérralo primero.",
+    "saveAsNotSaved": "El editor no pudo guardar el documento.",
+    "chooseFile": "Elige un archivo",
+    "chooseFilesForPdf": "Elige los archivos para convertir en PDF",
+    "notSigned": "La persona no firmó.",
+    "beforeClose": "Antes de cerrar",
+    "beforeCloseTimedOut": "El documento tardó demasiado en prepararse para cerrarse.",
+    "beforeCloseNotRun": "El documento no pudo ejecutar su paso antes de cerrarse."
+  },
+  "analysisFolderDialog": {
+    "title": "Elige una carpeta de análisis de solo lectura"
   }
 }

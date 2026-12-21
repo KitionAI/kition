@@ -1,11 +1,13 @@
 import { act, createElement, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import i18next from 'i18next'
 
 import type { AgentSessionEventsSessionEvent } from '@/api/generated/agent-session-events'
 import approvalTurns from '../lib/__fixtures__/approvalTurns.json'
 import { applySessionEvent, emptyAgentSessionView } from '../lib/agentSessionView'
 import { AgentConversation } from './AgentConversation'
+import { setCurrentLocale } from '@/i18n'
 
 vi.mock('@/features/settings/hooks/useDesktopSettings', () => ({
   useDesktopSettings: () => ({ settings: { general: { language: 'en', debug: false } } }),
@@ -89,6 +91,21 @@ describe('Agent conversation', () => {
     expect(thumbnail.querySelector('img')?.src).toBe('https://example.com/preview.png')
     expect(container.querySelector('button.agent-tool-image-thumb')).toBeNull()
     expect(onOpenArtifact).not.toHaveBeenCalled()
+  })
+
+  it('says how long the agent thought in the language a window that started in French shows', async () => {
+    try {
+      // As at a French start: the language is fr-FR before its texts load, so resolvedLanguage stays en-US.
+      await i18next.changeLanguage('fr-FR')
+      await setCurrentLocale('fr-FR')
+      expect(i18next.resolvedLanguage).toBe('en-US')
+      await mount({ view: viewOf([{ type: 'assistant/message', content: 'Bonjour' }]) })
+      const log = container.querySelector('.agent-run-log')?.textContent ?? ''
+      expect(log).toContain('A réfléchi pendant')
+      expect(log).not.toContain('Thought for')
+    } finally {
+      await setCurrentLocale('en-US')
+    }
   })
 
   it('shows the user message, the reply, and hides hidden resume messages', async () => {

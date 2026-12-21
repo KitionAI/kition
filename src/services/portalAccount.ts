@@ -30,6 +30,19 @@ export class PortalAccountRestoreFailure extends Error {
   }
 }
 
+type PortalAccountConnectFailureCode = 'sign_in_failed' | 'sign_in_expired' | 'sign_in_invalid'
+
+/** A sign-in that did not finish; `code` names why, the message is the service's own words. */
+class PortalAccountConnectFailure extends Error {
+  code: PortalAccountConnectFailureCode
+
+  constructor(code: PortalAccountConnectFailureCode, message: string) {
+    super(message)
+    this.name = 'PortalAccountConnectFailure'
+    this.code = code
+  }
+}
+
 let portalAccountRestorePromise: Promise<PortalAccountSession | null> | null = null
 
 export type { PortalAccountSession } from '@/api/desktop'
@@ -460,15 +473,15 @@ export async function connectPortalAccount(options: { signal?: AbortSignal } = {
     }
 
     if (result.status === 'error') {
-      throw new Error(result.error_message || 'Kition sign-in failed. Please try again.')
+      throw new PortalAccountConnectFailure('sign_in_failed', result.error_message || 'Kition sign-in failed. Please try again.')
     }
 
     if (result.status === 'expired') {
-      throw new Error(result.error_message || 'Kition sign-in has expired. Please start again.')
+      throw new PortalAccountConnectFailure('sign_in_expired', result.error_message || 'Kition sign-in has expired. Please start again.')
     }
 
     if (result.status !== 'pending') {
-      throw new Error('Kition sign-in state is invalid. Please try again.')
+      throw new PortalAccountConnectFailure('sign_in_invalid', 'Kition sign-in state is invalid. Please try again.')
     }
 
     await wait(Math.max(500, start.poll_interval_ms || 0), options.signal)
