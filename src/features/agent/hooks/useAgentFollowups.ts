@@ -33,15 +33,16 @@ export function useAgentFollowups({ chats, receipts, sending }: {
 
   /**
    * Sends `content` in place of turn `turn` and every turn after it: those fold into "Replaced" in the chat, and the
-   * agent is told to disregard them. The runtime keeps every turn of a session, so the message is a new turn.
+   * agent is told to disregard them. The runtime keeps every turn of a session, so the message is a new turn. The
+   * turns fold as the message goes out: a send stopped before then replaces nothing.
    */
   const replaceAgentTurnsFrom = useCallback((sessionId: number, turn: number, content: string) => {
     const view = viewOf(sessionId)
     const last = view?.turns.at(-1)
     if (!view || !last || !content.trim() || isSending(sessionId)) return
     if (!view.turns.some((each) => each.turn === turn)) return
-    storeChatHistory(sessionId, replaceAgentTurns(chatHistoryOf(sessionId), turn, last.turn))
-    void sendAgentMessage(sessionId, { content, replacing: true })
+    const replaced = replaceAgentTurns(chatHistoryOf(sessionId), turn, last.turn)
+    void sendAgentMessage(sessionId, { content, replacing: true, accepted: () => storeChatHistory(sessionId, replaced) })
   }, [chatHistoryOf, isSending, sendAgentMessage, storeChatHistory, viewOf])
 
   /** Regenerate: sends the turn's message again, as Retry does, in place of the turn and those after it. */

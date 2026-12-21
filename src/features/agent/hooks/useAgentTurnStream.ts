@@ -1,7 +1,7 @@
 import { useCallback, useRef } from 'react'
 import i18next from 'i18next'
 import type { AgentExecutionMode, AgentLocalSource, AgentShellApprovalResponse } from '@/api/agent'
-import { streamAgentMessage } from '@/api/agent'
+import { cancelAgentTurn, streamAgentMessage } from '@/api/agent'
 import { AgentStreamInterruptedError, type AgentStreamNotification } from '@/api/agentStream'
 import { applyStatus, emptyAgentSessionView, markInterrupted } from '@/features/agent/lib/agentSessionView'
 import type { AgentEffect } from '@/features/agent/lib/agentEventEffects'
@@ -12,13 +12,13 @@ import { agentChatPromptContext } from '@/features/agent/lib/agentChatHistory'
 import { getCurrentLocale, getLanguageNameForLocale } from '@/i18n'
 import type { RuntimeWritingModel } from '@/types'
 import type { useAgentChats } from './useAgentChats'
-import type { useAgentComposerDrafts } from './useAgentComposerDrafts'
+import type { QueuedMessage, useAgentComposerDrafts } from './useAgentComposerDrafts'
 import type { AgentTurnSnapshot, GetAgentTurnContext, useAgentDocumentContexts } from './useAgentDocumentContexts'
 import type { useAgentReceipts } from './useAgentReceipts'
 import type { AgentWorkspace } from './useAgentWorkspace'
 
 /** Why a chat's turn was stopped when the chat was deleted: its send ends without holding the queue or failing. */
-export const CHAT_DELETED = new DOMException('The chat was deleted', 'AbortError')
+const CHAT_DELETED = new DOMException('The chat was deleted', 'AbortError')
 
 /** What a send carries besides the composer's message. */
 export type AgentSendFollowup = {
@@ -31,6 +31,10 @@ export type AgentSendFollowup = {
   replacing?: boolean
   /** What the turn is about, when it was taken before (a queued message, a send that asked for a folder). */
   turn?: AgentTurnSnapshot
+  /** The queued message this send is: it leaves the queue once the send takes it, and is put back if it does not go out. */
+  queued?: QueuedMessage
+  /** The message is about to go out (Edit and Regenerate then fold the turns it replaces). */
+  accepted?: () => void
 }
 
 export type AgentSendingOptions = {
@@ -63,36 +67,54 @@ export type AgentTurnRequest = {
   switched: () => boolean
   /** Whether the send ends here: the workspace changed or the chat is being deleted. */
   ended: () => boolean
+  /** The send's controller, registered when Send was pressed (`openStream`), and how it is dropped. */
+  stream: AgentStream
+  /** The message is about to go out: nothing stops it before the request now. */
+  accept: () => void
 }
+
+/** A send's controller: Stop and a delete abort it, from Send on. */
+type AgentStream = { controller: AbortController; release: () => void }
+
+/** How a turn that went out ended without a stream error, and the queue waits for the person after it. */
+const HOLDING_ENDS = new Set(['failed', 'step-limit', 'cancelled'])
 
 /**
  * Streams one turn of a chat: tells the agent about the chat and its documents, follows the
  * live events into the chat's view, and settles a stopped, interrupted or failed turn.
  */
 export function useAgentTurnStream({
-  onFeedback, onWorkspaceArtifactsSaved, chats, receipts, documents, composer,
-}: Omit<AgentSendingOptions, 'workspace' | 'onError' | 'ensureHostedAccountReady' | 'prepareActiveDocument' | 'getTurnContext'>) {
+  workspace, onFeedback, onWorkspaceArtifactsSaved, chats, receipts, documents, composer,
+}: Omit<AgentSendingOptions, 'onError' | 'ensureHostedAccountReady' | 'prepareActiveDocument' | 'getTurnContext'>) {
   const { selectedAgentModel, refreshAgentSessions, setPendingFocusedSessionId, chatHistoryOf } = chats
   const {
     viewOf, commitSessionView, setPendingUserText, syncSessionEvents, receiveNotification, resyncAfterStop,
-    markAgentModifiedDocuments,
+    markAgentModifiedDocuments, markSessionBusy, clearResyncTimers,
   } = receipts
   const { agentLocalSources, refreshMentionableDocuments, turnDocuments } = documents
   const { setQueueHeld } = composer
   const agentAbortControllers = useRef<Record<number, AbortController>>({})
 
+  /** Registers a send's controller as Send is pressed, so Stop and a delete reach it while the send gets ready. */
+  const openStream = useCallback((sessionId: number): AgentStream => {
+    const controller = new AbortController()
+    agentAbortControllers.current[sessionId] = controller
+    return {
+      controller,
+      release: () => {
+        if (agentAbortControllers.current[sessionId] === controller) delete agentAbortControllers.current[sessionId]
+      },
+    }
+  }, [])
+
   /**
    * Sends the turn and follows it to its end. `'stopped'` when Stop came before the message went out, and
    * `'ended'` when the send ended before then (another workspace, the chat deleted): the message is not sent.
-   * Stop is taken from the start: the turn's controller is registered before the log is read.
+   * A turn that went out and ended failed, at its step limit or cancelled holds the queue, as a stream error does.
    */
   const streamTurn = useCallback(async (sessionId: number, request: AgentTurnRequest): Promise<AgentTurnOutcome> => {
-    const { content, external, runtimeModel, followup, turn: snapshot, failSend, switched, ended } = request
-    const abortController = new AbortController()
-    agentAbortControllers.current[sessionId] = abortController
-    const release = () => {
-      if (agentAbortControllers.current[sessionId] === abortController) delete agentAbortControllers.current[sessionId]
-    }
+    const { content, external, runtimeModel, followup, turn: snapshot, failSend, switched, ended, accept } = request
+    const { controller: abortController, release } = request.stream
     // Catch up with the log first, so live events continue from its end.
     await syncSessionEvents(sessionId).catch(() => undefined)
     if (ended()) {
@@ -130,6 +152,12 @@ export function useAgentTurnStream({
         outcome = 'ended'
         return outcome
       }
+      // Stop while the turn's context was read: nothing goes out.
+      if (abortController.signal.aborted) {
+        outcome = 'stopped'
+        return outcome
+      }
+      accept()
       // A branched chat carries the conversation it came from; a replacing message says what it replaced.
       const promptContext = [
         agentChatPromptContext({
@@ -141,11 +169,6 @@ export function useAgentTurnStream({
         turn.promptContext,
       ].filter(Boolean).join('\n\n')
 
-      // Stop while the turn's context was read: nothing goes out.
-      if (abortController.signal.aborted) {
-        outcome = 'stopped'
-        return outcome
-      }
       await retryWhileSessionBusy(() => streamAgentMessage({
         sessionId,
         content,
@@ -175,7 +198,7 @@ export function useAgentTurnStream({
       const delivered = viewOf(sessionId)?.turns.at(-1)?.deliverables.at(-1)
       if (delivered) onFeedback(`Agent saved an artifact: ${delivered.path}`)
     } catch (requestError: any) {
-      if (switched()) return
+      if (switched()) return outcome
       const canceled = requestError?.name === 'AbortError'
       const interrupted = requestError instanceof AgentStreamInterruptedError
       const view = viewOf(sessionId) ?? emptyAgentSessionView()
@@ -185,7 +208,7 @@ export function useAgentTurnStream({
       // The turn this send opened, when the log has it and it has not ended.
       const openedTurn = view.turns.length > turnsBefore && !view.turns.at(-1)?.end ? view.turns.at(-1)!.turn : null
       // A turn its chat's delete stopped shows no error and leaves the queue as it was: the runtime may refuse the delete.
-      if (abortController.signal.reason === CHAT_DELETED) return
+      if (abortController.signal.reason === CHAT_DELETED) return outcome
       // The queue waits for the person after a stopped, interrupted or failed turn.
       setQueueHeld(sessionId, true)
       if (canceled) {
@@ -203,6 +226,10 @@ export function useAgentTurnStream({
         if (outcome !== 'stopped') await syncSessionEvents(sessionId).catch(() => undefined)
       }
     }
+    if (outcome !== 'sent' || switched() || abortController.signal.reason === CHAT_DELETED) return outcome
+    const view = viewOf(sessionId)
+    const reason = view && view.turns.length > turnsBefore ? view.turns.at(-1)?.end?.reason : undefined
+    if (reason && HOLDING_ENDS.has(reason)) setQueueHeld(sessionId, true)
     return outcome
   }, [
     agentLocalSources,
@@ -238,5 +265,30 @@ export function useAgentTurnStream({
     agentAbortControllers.current = {}
   }, [])
 
-  return { streamTurn, abortStream, abortAllStreams }
+  const stopAgentMessage = useCallback((sessionId: number) => {
+    // Esc or Stop: what was queued waits until the person sends again.
+    setQueueHeld(sessionId, true)
+    // The runtime stops the turn (an external agent too); the stream then ends.
+    void Promise.resolve().then(() => cancelAgentTurn(sessionId)).catch(() => undefined)
+    abortStream(sessionId)
+    markSessionBusy(sessionId, false)
+    onFeedback('Agent task stopped')
+  }, [abortStream, markSessionBusy, onFeedback, setQueueHeld])
+
+  /**
+   * Ends the chat's send here (the chat is being deleted), without asking the runtime to stop: a send waiting (the
+   * account, the log) ends, and a turn stopped so shows no error and holds no queue.
+   */
+  const abortSending = useCallback((sessionId: number) => {
+    workspace.deletedChats.add(sessionId)
+    abortStream(sessionId, CHAT_DELETED)
+    clearResyncTimers(sessionId)
+  }, [abortStream, clearResyncTimers, workspace])
+
+  /** The runtime kept a chat it was asked to delete: its sends go on, and its queue is as it was. */
+  const keepSending = useCallback((sessionId: number) => {
+    workspace.deletedChats.delete(sessionId)
+  }, [workspace])
+
+  return { openStream, streamTurn, stopAgentMessage, abortSending, keepSending, abortAllStreams }
 }

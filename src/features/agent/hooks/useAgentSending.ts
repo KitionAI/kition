@@ -1,13 +1,12 @@
 import { useCallback, useRef } from 'react'
 import i18next from 'i18next'
-import { cancelAgentTurn } from '@/api/agent'
 import type { AgentSendFailure } from '@/features/agent/lib/agentTurnError'
 import { prepareAgentDocumentForTurn } from '@/features/agent/lib/agentDocumentEditing'
 import { sessionAgentId } from '@/features/agent/lib/agentDefault'
 import { composeAgentMessage } from '@/features/agent/lib/agentComposerInput'
 import { ensurePortalAccountSessionRestored } from '@/services/portalAccount'
 import type { AgentTurnSnapshot } from './useAgentDocumentContexts'
-import { CHAT_DELETED, useAgentTurnStream, type AgentSendFollowup, type AgentSendingOptions } from './useAgentTurnStream'
+import { useAgentTurnStream, type AgentSendFollowup, type AgentSendingOptions } from './useAgentTurnStream'
 
 /**
  * Sends a chat's messages and follows each turn's stream: the composer's message, a queued one
@@ -17,17 +16,15 @@ export function useAgentSending({
   workspace, onError, onFeedback, ensureHostedAccountReady, onWorkspaceArtifactsSaved, prepareActiveDocument,
   chats, receipts, documents, composer,
 }: Omit<AgentSendingOptions, 'getTurnContext'>) {
-  const { streamTurn, abortStream, abortAllStreams } = useAgentTurnStream({
-    onFeedback, onWorkspaceArtifactsSaved, chats, receipts, documents, composer,
+  const { openStream, streamTurn, stopAgentMessage, abortSending, keepSending, abortAllStreams } = useAgentTurnStream({
+    workspace, onFeedback, onWorkspaceArtifactsSaved, chats, receipts, documents, composer,
   })
   const { agentSessions, selectedAgentModel } = chats
-  const { agentBusySessions, markSessionBusy, setSendFailure, setPendingUserText, clearResyncTimers } = receipts
+  const { agentBusySessions, markSessionBusy, setSendFailure, setPendingUserText } = receipts
   const { takeAgentTurn, isOpenDocumentDismissed } = documents
-  const {
-    agentDrafts, agentPastedTexts, storeAgentDraft, setQueueHeld, removePastedTexts, restoreComposer,
-  } = composer
+  const { agentDrafts, agentPastedTexts, storeAgentDraft, setQueueHeld, removePastedTexts, takeSend, giveBackSend } = composer
   const agentSendInFlightSessions = useRef<Set<number>>(new Set())
-  // The latest message each session sent visibly, as sent, for Retry.
+  // The latest message each session sent visibly, as sent, for Retry: recorded once it goes out.
   const agentLastSentRef = useRef<Record<number, string>>({})
 
   const sendAgentMessage = useCallback(async (sessionId: number, followup?: AgentSendFollowup) => {
@@ -64,7 +61,8 @@ export function useAgentSending({
       return
     }
     agentSendInFlightSessions.current.add(sessionId)
-    if (shownContent) agentLastSentRef.current[sessionId] = shownContent
+    // Stop is taken from the start: the send's controller is registered before anything is awaited.
+    const stream = openStream(sessionId)
     // A switch of workspace during an await below ends this send: the reset has cleared its state, and what
     // it would resolve or store belongs to the workspace before.
     const generation = workspace.generation
@@ -79,8 +77,20 @@ export function useAgentSending({
       markSessionBusy(sessionId, false)
       return true
     }
-    // The workspace the send's draft belongs to, so a draft put back never lands in another one.
-    const draftsRoot = workspace.root
+    // Stop before the composer gave the message up: the send just ends, and the message stays where it is.
+    const stopped = () => {
+      if (!stream.controller.signal.aborted) return false
+      agentSendInFlightSessions.current.delete(sessionId)
+      stream.release()
+      return true
+    }
+    // A send that did not go out gives its message back: to the composer (or its place in the queue) it came from,
+    // or, when its workspace was left meanwhile, to that workspace's composer on this computer.
+    const send = { root: workspace.root, sessionId, typedDraft: fromComposer ? typedDraft : '', pastedTexts, queued: followup?.queued }
+    const rollbackPendingSend = () => {
+      if (!switched()) setPendingUserText(sessionId, '')
+      if (switched() || !workspace.deletedChats.has(sessionId)) giveBackSend(send, switched())
+    }
 
     // What the turn is about is taken once, when Send is pressed: the open document and the chat's documents
     // then. A tab that becomes active while the turn gets ready (the account check, the log sync) is not it.
@@ -88,58 +98,57 @@ export function useAgentSending({
     try {
       turn = followup?.turn ?? await takeAgentTurn(sessionId)
     } catch (error) {
-      if (ended()) return
+      if (ended() || stopped()) return
       agentSendInFlightSessions.current.delete(sessionId)
+      stream.release()
       setQueueHeld(sessionId, true)
       onError((error instanceof Error && error.message) || i18next.t('turnError.cause.other', { ns: 'agent' }))
       return
     }
-    if (ended()) return
+    if (ended() || stopped()) return
     // The open document the person took out of this chat is not saved for the turn.
     const documentPrepared = await prepareAgentDocumentForTurn({
       prepare: isOpenDocumentDismissed(sessionId, turn.activeDocumentPath) ? undefined : prepareActiveDocument,
       onError,
     })
-    if (ended()) return
+    if (ended() || stopped()) return
     if (!documentPrepared) {
       agentSendInFlightSessions.current.delete(sessionId)
+      stream.release()
       setQueueHeld(sessionId, true)
       return
     }
 
     if (fromComposer || agentDrafts[sessionId]?.trim() === content) storeAgentDraft(sessionId, '')
     if (pastedTexts.length) removePastedTexts(sessionId)
+    takeSend(sessionId, followup?.queued)
     // A send of the person's lets the queue go on after this turn.
     setQueueHeld(sessionId, false)
     if (!followup?.hideUserMessage) setPendingUserText(sessionId, content)
     onError('')
     onFeedback('')
 
-    const rollbackPendingSend = () => {
-      setPendingUserText(sessionId, '')
-      if (fromComposer) restoreComposer(draftsRoot, sessionId, typedDraft, pastedTexts)
-    }
-
     if (!external && selectedAgentModel?.providerKind === 'kition_console') {
+      let failure: unknown = null
+      let ready = true
       try {
-        if (ensureHostedAccountReady) {
-          const ready = await ensureHostedAccountReady()
-          if (ended()) return
-          if (!ready) {
-            agentSendInFlightSessions.current.delete(sessionId)
-            rollbackPendingSend()
-            setQueueHeld(sessionId, true)
-            return
-          }
-        } else {
-          await ensurePortalAccountSessionRestored()
-        }
+        if (ensureHostedAccountReady) ready = await ensureHostedAccountReady()
+        else await ensurePortalAccountSessionRestored()
       } catch (error) {
-        if (ended()) return
+        failure = error
+      }
+      if (ended()) {
+        if (switched()) rollbackPendingSend()
+        return
+      }
+      if (!ready || failure !== null || stream.controller.signal.aborted) {
         agentSendInFlightSessions.current.delete(sessionId)
+        stream.release()
         rollbackPendingSend()
+        if (stream.controller.signal.aborted) return
         setQueueHeld(sessionId, true)
-        const message = error instanceof Error ? error.message : ''
+        if (failure === null) return
+        const message = failure instanceof Error ? failure.message : ''
         // The draft is back in the composer, so the card offers no Retry of its own.
         failSend(message || i18next.t('turnError.cause.signIn', { ns: 'agent' }), {
           content: '',
@@ -149,10 +158,16 @@ export function useAgentSending({
       }
     }
     markSessionBusy(sessionId, true)
+    const accept = () => {
+      if (shownContent) agentLastSentRef.current[sessionId] = shownContent
+      followup?.accepted?.()
+    }
     try {
-      // Stop before the message went out: it is back in the composer, as a send that did not go out.
-      const outcome = await streamTurn(sessionId, { content, external, runtimeModel, followup, turn, failSend, switched, ended })
-      if (outcome === 'stopped') rollbackPendingSend()
+      const outcome = await streamTurn(sessionId, {
+        content, external, runtimeModel, followup, turn, failSend, switched, ended, stream, accept,
+      })
+      // Stop, or another workspace, before the message went out: it is given back, as a send that did not go out.
+      if (outcome === 'stopped' || (outcome === 'ended' && switched())) rollbackPendingSend()
     } finally {
       if (!switched()) {
         agentSendInFlightSessions.current.delete(sessionId)
@@ -165,13 +180,14 @@ export function useAgentSending({
     agentPastedTexts,
     agentSessions,
     ensureHostedAccountReady,
+    giveBackSend,
     isOpenDocumentDismissed,
     markSessionBusy,
     onError,
     onFeedback,
+    openStream,
     prepareActiveDocument,
     removePastedTexts,
-    restoreComposer,
     selectedAgentModel,
     setPendingUserText,
     setQueueHeld,
@@ -179,6 +195,7 @@ export function useAgentSending({
     storeAgentDraft,
     streamTurn,
     takeAgentTurn,
+    takeSend,
     workspace,
   ])
 
@@ -192,31 +209,6 @@ export function useAgentSending({
 
   /** The message the chat sent last, as sent (with its pasted texts). */
   const lastSentOf = useCallback((sessionId: number): string | undefined => agentLastSentRef.current[sessionId], [])
-
-  const stopAgentMessage = useCallback((sessionId: number) => {
-    // Esc or Stop: what was queued waits until the person sends again.
-    setQueueHeld(sessionId, true)
-    // The runtime stops the turn (an external agent too); the stream then ends.
-    void Promise.resolve().then(() => cancelAgentTurn(sessionId)).catch(() => undefined)
-    abortStream(sessionId)
-    markSessionBusy(sessionId, false)
-    onFeedback('Agent task stopped')
-  }, [abortStream, markSessionBusy, onFeedback, setQueueHeld])
-
-  /**
-   * Ends the chat's send here (the chat is being deleted), without asking the runtime to stop: a send waiting (the
-   * account, the log) ends, and a turn stopped so shows no error and holds no queue.
-   */
-  const abortSending = useCallback((sessionId: number) => {
-    workspace.deletedChats.add(sessionId)
-    abortStream(sessionId, CHAT_DELETED)
-    clearResyncTimers(sessionId)
-  }, [abortStream, clearResyncTimers, workspace])
-
-  /** The runtime kept a chat it was asked to delete: its sends go on, and its queue is as it was. */
-  const keepSending = useCallback((sessionId: number) => {
-    workspace.deletedChats.delete(sessionId)
-  }, [workspace])
 
   /** Another workspace: every stream of the last one ends. */
   const resetSending = useCallback(() => {

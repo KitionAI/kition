@@ -1198,6 +1198,7 @@ features:
       - kition.agent.composer-queue/type-while-running
       - regressions/issue-90
       - kition.agent.composer-queue/late-answers
+      - kition.agent.composer-queue/messages-kept
     since: "2026-12-18"
   - id: kition.agent.message-actions
     title: AI Chat replies have Copy, Regenerate and Branch, the person's messages Copy and Edit; Markdown renders as React components with code blocks that show their language, copy and highlight in view, tables that scroll and diagrams drawn in view

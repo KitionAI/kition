@@ -117,6 +117,33 @@ export function useAgentComposerDrafts({ workspace, takeAgentTurn }: {
     }
   }, [])
 
+  /** A send took the queued message `queued`: it leaves the queue. */
+  const takeSend = useCallback((sessionId: number, queued: QueuedMessage | undefined) => {
+    if (queued) updateAgentQueue(sessionId, (queue) => removeQueuedAgentMessage(queue, queued.id))
+  }, [updateAgentQueue])
+
+  /**
+   * A send that did not go out gives its message back: the typed draft and pasted texts to the composer
+   * (`restoreComposer`), a queued message to the head of the queue. When its workspace was left meanwhile (`left`),
+   * the message waits in the composer of the workspace it came from, on this computer, unless that holds a draft.
+   */
+  const giveBackSend = useCallback((send: {
+    root: string
+    sessionId: number
+    typedDraft: string
+    pastedTexts: AgentPastedText[]
+    queued?: QueuedMessage
+  }, left: boolean) => {
+    const { root, sessionId, typedDraft, pastedTexts, queued } = send
+    if (left) {
+      const message = composeAgentMessage(typedDraft, pastedTexts)
+      if (message && !readAgentDraftsForWorkspace(root)[sessionId]?.trim()) writeAgentDraftForSession(root, sessionId, message)
+      return
+    }
+    if (typedDraft || pastedTexts.length) restoreComposer(root, sessionId, typedDraft, pastedTexts)
+    if (queued) updateAgentQueue(sessionId, (queue) => queue.some((item) => item.id === queued.id) ? queue : [queued, ...queue])
+  }, [restoreComposer, updateAgentQueue])
+
   /** Whether a chat's composer holds a typed message or a pasted text, read as it is now. */
   const holdsDraft = useCallback((sessionId: number) => Boolean(
     agentDraftsRef.current[sessionId]?.trim() || agentPastedTextsRef.current[sessionId]?.length,
@@ -171,7 +198,8 @@ export function useAgentComposerDrafts({ workspace, takeAgentTurn }: {
     removeQueuedAgentDraft,
     addAgentPastedText,
     removeAgentPastedText,
-    restoreComposer,
+    takeSend,
+    giveBackSend,
     holdsDraft,
     moveComposerDraft,
     resetComposerDrafts,
