@@ -14,6 +14,7 @@ vi.mock('@/services/desktopUpdates', () => updates)
 vi.mock('@/services/desktop', () => ({ openExternalURL: vi.fn() }))
 
 import { UpdateBanner } from './UpdateBanner'
+import { installDownloadedUpdate } from './installFailure'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -39,9 +40,12 @@ async function click(label: RegExp) {
   })
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   window.localStorage.clear()
   for (const fn of Object.values(updates)) fn.mockReset().mockResolvedValue(undefined)
+  // The window's install failure is shared: an install that succeeds clears one a test left.
+  await installDownloadedUpdate()
+  updates.installUpdate.mockClear()
 })
 
 afterEach(async () => {
@@ -134,6 +138,38 @@ describe('the update pill above the sidebar footer', () => {
     expect(pill()?.querySelector('[title]')?.getAttribute('title')).toBe('Install failed')
     await click(/Retry/)
     expect(updates.installUpdate).toHaveBeenCalledTimes(3)
+  })
+
+  it('ends a Retry that met a check already running when that check fails', async () => {
+    const offline = { phase: 'error', message: 'offline', errorKind: 'network', phaseAtError: 'checking' }
+    useUpdateState.mockReturnValue({ phase: 'error', message: 'reset', errorKind: 'network', phaseAtError: 'downloading' })
+    // Another check runs: the updater answers with its state and reports the end as an event.
+    updates.checkForUpdates.mockImplementation(async () => {
+      useUpdateState.mockReturnValue({ phase: 'checking' })
+      return { phase: 'checking' }
+    })
+    await mount()
+    await click(/Retry/)
+    expect(button(/Retry/)?.disabled).toBe(true)
+    useUpdateState.mockReturnValue(offline)
+    await act(async () => root?.render(createElement(UpdateBanner)))
+    expect(pill()?.dataset.phase).toBe('failed')
+    expect(button(/Retry/)?.disabled).toBe(false)
+    expect(updates.downloadUpdate).not.toHaveBeenCalled()
+  })
+
+  it('shows an install that failed in Settings › Updates, and Retry installs again', async () => {
+    useUpdateState.mockReturnValue({ phase: 'downloaded', version: '1.0.1' })
+    await mount()
+    expect(pill()?.dataset.phase).toBe('downloaded')
+    updates.installUpdate.mockRejectedValueOnce(new Error('denied'))
+    await act(async () => {
+      await installDownloadedUpdate().catch(() => undefined)
+    })
+    expect(pill()?.dataset.phase).toBe('failed')
+    await click(/Retry/)
+    expect(updates.installUpdate).toHaveBeenCalledTimes(2)
+    expect(pill()?.dataset.phase).toBe('downloaded')
   })
 
   it('stays hidden for a version the person put off with Later, and shows a newer one', async () => {

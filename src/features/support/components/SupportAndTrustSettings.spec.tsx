@@ -1,6 +1,9 @@
 import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// The window's toaster, as Shell.tsx mounts it: the outcome of a send is a toast.
+// eslint-disable-next-line no-restricted-imports
+import { Toaster } from '@kition/tessera/ui'
 
 const accountMock = vi.hoisted(() => ({
   current: { state: { status: 'credits_low' } },
@@ -12,7 +15,6 @@ const diagnosticsMocks = vi.hoisted(() => ({
 }))
 const openExternalURL = vi.hoisted(() => vi.fn())
 const submitFeedbackReport = vi.hoisted(() => vi.fn())
-const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
 
 vi.mock('@/features/account/hooks/useKitionAccount', () => ({
   useKitionAccount: () => accountMock.current,
@@ -25,7 +27,6 @@ vi.mock('@/features/support/lib/supportDiagnostics', () => ({
 }))
 
 vi.mock('@/services/desktop', () => ({ openExternalURL, submitFeedbackReport }))
-vi.mock('@/lib/notify', () => ({ notify }))
 
 import { closeFeedbackDialog } from '../feedbackDialog'
 import { FeedbackDialogHost } from './FeedbackDialog'
@@ -44,7 +45,8 @@ const props = {
 let container: HTMLDivElement
 let root: Root | null = null
 
-// Send feedback opens the window's feedback dialog, which shows over the page (outside `container`).
+// Send feedback opens the window's feedback dialog, which shows over the page (outside `container`),
+// and its outcome in a toast of the window's toaster.
 function button(label: string) {
   return Array.from(document.body.querySelectorAll('button')).find((item) => item.textContent?.includes(label)) as HTMLButtonElement
 }
@@ -54,7 +56,7 @@ async function mount() {
   document.body.appendChild(container)
   await act(async () => {
     root = createRoot(container)
-    root.render(createElement(Fragment, null, createElement(SupportAndTrustSettings, props), createElement(FeedbackDialogHost)))
+    root.render(createElement(Fragment, null, createElement(SupportAndTrustSettings, props), createElement(FeedbackDialogHost), createElement(Toaster)))
     await Promise.resolve()
   })
 }
@@ -120,7 +122,7 @@ describe('SupportAndTrustSettings', () => {
       contact_email: '',
       access_token: undefined,
     })
-    expect(notify.success).toHaveBeenCalledWith('Feedback sent', { description: expect.stringContaining('Ticket ID: ticket-123') })
+    await vi.waitFor(() => expect(document.body.textContent).toContain('Ticket ID: ticket-123'))
   })
 
   it('passes account and update categories into a redacted diagnostics copy', async () => {

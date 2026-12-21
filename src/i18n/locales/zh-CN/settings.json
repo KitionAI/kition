@@ -515,6 +515,7 @@
       "noKits": "此版本未内置任何套件包。"
     },
     "feedbackDraftKept": "草稿保存在这台电脑上，直到你发送它。",
+    "feedbackDraftNotKept": "这台电脑无法保存你的草稿：它只在 Kition 打开期间保留。",
     "feedbackNotSent": "反馈未发送",
     "feedbackFailedOffline": "这台电脑没有联网。连上网络后再发送。草稿已保留。",
     "feedbackFailedTimeout": "反馈服务在 15 秒内没有响应。请稍后再发送。草稿已保留。",

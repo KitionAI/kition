@@ -1,13 +1,13 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, type FormEvent } from 'react'
 import { LoaderCircleIcon as LoaderCircle } from '@kition/tessera/icons/react'
 import { Button, Modal, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle, TextInput, Textarea } from '@kition/tessera/ui'
 
-import { useKitionAccount } from '@/features/account/public'
+import { onKitionSignOut, useKitionAccount } from '@/features/account/public'
 import { useTranslation } from '@/i18n'
 import { useDelayedFlag } from '@/lib/useDelayedFlag'
 import { submitFeedbackReport } from '@/services/desktop'
-import { clearFeedbackFailure, closeFeedbackDialog, sendFeedback, useFeedbackDialog } from '../feedbackDialog'
-import { readFeedbackDraft, writeFeedbackDraft, type FeedbackDraft } from '../lib/feedbackDraft'
+import { closeFeedbackDialog, forgetFeedbackDraft, sendFeedback, setFeedbackOwner, updateFeedbackDraft, useFeedbackDialog } from '../feedbackDialog'
+import { feedbackDraftOwner } from '../lib/feedbackDraft'
 import { describeFeedbackFailure } from '../lib/feedbackFailure'
 
 const MIN_FEEDBACK_LENGTH = 10
@@ -16,46 +16,44 @@ const MAX_FEEDBACK_LENGTH = 500
 const SPINNER_DELAY_MS = 200
 
 /**
- * The feedback dialog: a message and an optional email. The draft stays on this computer until it
- * is sent (`feedbackDraft.ts`). The send is the window's (`sendFeedback`): Submit stays disabled
- * while one is on its way, also after the dialog is closed and opened again; a failed send keeps
- * the dialog and the draft and says what happened; a sent one closes it, and a toast names the
+ * The feedback dialog: a message and an optional email. Each person has their own draft, kept on
+ * this computer until it is sent (`feedbackDraft.ts`): the signed-in account's, or the window's
+ * without one. The email is the account's until the person changes it; an email they cleared
+ * stays clear. The send is the window's (`sendFeedback`): Submit stays disabled while the person's
+ * report is on its way, also after the dialog is closed and opened again; a failed send keeps the
+ * dialog and the draft and says what happened; a sent one closes it, and a toast names the
  * ticket. The feedback service takes text only, so the dialog takes no screenshots.
  */
 function FeedbackDialog({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation('settings')
   const account = useKitionAccount()
   const session = account.state.session
-  const { sending, failure } = useFeedbackDialog()
-  const [draft, setDraft] = useState<FeedbackDraft>(() => {
-    const kept = readFeedbackDraft()
-    return { ...kept, email: kept.email || session?.user_email || '' }
-  })
-  const submitting = sending !== null
+  const status = account.state.status
+  const { owner, draft, draftKept, sending, failure } = useFeedbackDialog()
+  // The account signed in now; the window's own draft once no account is signed in. While the
+  // account is still being read, the draft shown stays.
+  const accountOwner = session
+    ? feedbackDraftOwner(session.user_id)
+    : status === 'signed_out' || status === 'expired' ? 'anonymous' : owner
+  useLayoutEffect(() => {
+    setFeedbackOwner(accountOwner)
+  }, [accountOwner])
+  const email = draft.email ?? session?.user_email ?? ''
+  const submitting = Boolean(sending[owner])
   const showSpinner = useDelayedFlag(submitting, SPINNER_DELAY_MS)
 
   const messageLength = Array.from(draft.message.trim()).length
   const canSubmit = messageLength >= MIN_FEEDBACK_LENGTH && messageLength <= MAX_FEEDBACK_LENGTH
 
-  function update(next: Partial<FeedbackDraft>) {
-    setDraft((current) => {
-      const merged = { ...current, ...next }
-      writeFeedbackDraft(merged)
-      return merged
-    })
-    clearFeedbackFailure()
-  }
-
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canSubmit || submitting) return
-    // The draft as it goes is the draft kept: the send forgets it only if it is still this one.
-    writeFeedbackDraft(draft)
+    // The send forgets the draft only if it is still the one that went.
     void sendFeedback(
-      { message: draft.message, email: draft.email },
+      { draft, message: draft.message, email },
       () => submitFeedbackReport({
         description: draft.message.trim(),
-        contact_email: draft.email.trim(),
+        contact_email: email.trim(),
         access_token: session?.access_token,
       }),
       (error) => describeFeedbackFailure(t, error),
@@ -75,7 +73,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
               <span>{t('about.feedbackMessageLabel')}</span>
               <Textarea
                 value={draft.message}
-                onChange={(event) => update({ message: event.target.value })}
+                onChange={(event) => updateFeedbackDraft({ message: event.target.value })}
                 maxLength={MAX_FEEDBACK_LENGTH}
                 rows={6}
                 autoFocus
@@ -94,8 +92,8 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
               <TextInput
                 size="lg"
                 type="email"
-                value={draft.email}
-                onChange={(event) => update({ email: event.target.value })}
+                value={email}
+                onChange={(event) => updateFeedbackDraft({ email: event.target.value })}
                 maxLength={254}
                 disabled={submitting}
                 placeholder={t('about.feedbackEmailPlaceholder')}
@@ -104,7 +102,7 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
             </label>
 
             <p className="rounded-lg border border-border/60 bg-muted/40 px-3 py-2 text-xs leading-5 text-muted-foreground">
-              {t('about.feedbackPrivacyNote')} {t('about.feedbackDraftKept')}
+              {t('about.feedbackPrivacyNote')} {draftKept ? t('about.feedbackDraftKept') : t('about.feedbackDraftNotKept')}
             </p>
 
             {failure ? <div className="settings-feedback" role="alert">{failure}</div> : null}
@@ -124,8 +122,14 @@ function FeedbackDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
-/** The one feedback dialog of the window, shown while `openFeedbackDialog` asks for it. */
+/**
+ * The one feedback dialog of the window, shown while `openFeedbackDialog` asks for it. A person who
+ * signs out leaves no draft behind for the next one.
+ */
 export function FeedbackDialogHost() {
   const { open } = useFeedbackDialog()
+  useEffect(() => onKitionSignOut((userId) => {
+    if (userId !== null) forgetFeedbackDraft(feedbackDraftOwner(userId))
+  }), [])
   return open ? <FeedbackDialog onClose={closeFeedbackDialog} /> : null
 }

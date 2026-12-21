@@ -4,15 +4,21 @@ const openExternalURL = vi.hoisted(() => vi.fn(async () => undefined))
 const checkForUpdates = vi.hoisted(() => vi.fn(async () => ({ phase: 'checking' })))
 const openSettings = vi.hoisted(() => vi.fn())
 const openFeedbackDialog = vi.hoisted(() => vi.fn())
+/** Settings' guard: `stay` keeps an unsaved secret (Stay), otherwise the person may leave. */
+const settings = vi.hoisted(() => ({ stay: false }))
+const leaveSettings = vi.hoisted(() => vi.fn((leave: () => void) => { if (!settings.stay) leave() }))
 
 vi.mock('@/services/desktop', () => ({ openExternalURL }))
 vi.mock('@/services/desktopUpdates', () => ({ checkForUpdates }))
-vi.mock('@/features/settings/public', () => ({ openSettings }))
+vi.mock('@/features/settings/public', () => ({ leaveSettings, openSettings }))
 vi.mock('./feedbackDialog', () => ({ openFeedbackDialog }))
 
 import { KITION_CHANGELOG_URL, KITION_DOCUMENTATION_URL, runHelpAction } from './helpActions'
 
-afterEach(() => vi.clearAllMocks())
+afterEach(() => {
+  vi.clearAllMocks()
+  settings.stay = false
+})
 
 describe("the Help menu's actions", () => {
   it('opens the documentation and the changelog of Kition\'s repository in the browser', () => {
@@ -34,6 +40,27 @@ describe("the Help menu's actions", () => {
     runHelpAction('help.checkForUpdates')
     expect(openSettings).toHaveBeenCalledWith({ page: 'updates' })
     expect(checkForUpdates).toHaveBeenCalledOnce()
+  })
+
+  it('leaves the Settings page open now as Back does before it shows another, and stays when the person chose Stay', () => {
+    settings.stay = true
+    runHelpAction('help.keyboardShortcuts')
+    runHelpAction('help.checkForUpdates')
+    expect(leaveSettings).toHaveBeenCalledTimes(2)
+    expect(openSettings).not.toHaveBeenCalled()
+    expect(checkForUpdates).not.toHaveBeenCalled()
+  })
+
+  it("opens the community's pages in the browser, as the menu's rows do", () => {
+    for (const action of ['community:discord', 'community:reddit', 'community:github', 'community:sponsor']) {
+      expect(runHelpAction(action), action).toBe(true)
+    }
+    expect(openExternalURL.mock.calls).toEqual([
+      ['https://discord.gg/xKu4UZp3q8'],
+      ['https://www.reddit.com/r/Kition'],
+      ['https://github.com/KitionAI/kition'],
+      ['https://sponsor.kition.ai'],
+    ])
   })
 
   it('leaves every other action to its owner', () => {

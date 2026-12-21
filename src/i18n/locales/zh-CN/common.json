@@ -39,6 +39,12 @@
     "documentationHint": "Kition 的工作方式，见 GitHub",
     "changelog": "更新日志",
     "changelogHint": "每个 Kition 版本改了什么，见 GitHub",
+    "gettingStartedHint": "先试试这些，做完一项就勾掉一项",
+    "reopenOnboardingHint": "回到示例工作区，并在主页显示入门清单",
+    "discordHint": "和使用、开发 Kition 的人交流",
+    "redditHint": "在 Kition 的 Reddit 社区浏览和发帖",
+    "githubHint": "在浏览器中打开 Kition 的代码仓库",
+    "sponsorHint": "支持开发 Kition 的人",
     "checklistItem": "入门：{{name}}"
   },
   "viewport": {

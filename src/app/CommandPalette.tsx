@@ -6,6 +6,7 @@ import type { ChecklistProgress } from '@/features/checklist/public'
 import { useExtensionPaletteItems } from '@/features/extensions/public'
 import { useAppShortcuts, useSettingsPaletteItems, type SettingsTarget } from '@/features/settings/public'
 import { foldSearchText } from '@/features/settings/search/settingsIndex'
+import { runHelpAction } from '@/features/support/public'
 import { shortcutLabel } from '@/lib/shortcutLabel'
 import { fixedAppShortcuts } from '@/services/appShortcuts'
 import { recordChecklistItem } from '@/services/desktopState'
@@ -19,24 +20,23 @@ function runItem(item: { run: () => void }) {
   item.run()
 }
 
-export function CommandPalette({
-  onClose,
-  onOpenSettings,
-  checklist = null,
-  onNewWorkspace,
-}: {
+type CommandPaletteProps = {
   onClose: () => void
   onOpenSettings: (target: SettingsTarget) => void
+  /** Runs a row of the Help menu (its id in `src-tauri/src/menu.rs`) as the menu does; the shell runs Getting Started's. */
+  onHelpAction?: (action: string) => void
   /** The Getting Started checklist: each item still to do is a command that goes where it is done. */
   checklist?: ChecklistProgress | null
   /** New workspace: the workspace launcher, where a workspace folder is made or opened. */
   onNewWorkspace?: () => void
-}) {
+}
+
+export function CommandPalette({ onClose, onOpenSettings, onHelpAction = runHelpAction, checklist = null, onNewWorkspace }: CommandPaletteProps) {
   const { t } = useTranslation('common')
   // The person's own bindings (Settings › Keyboard shortcuts), shown on the commands they run.
   const shortcuts = useAppShortcuts()
   const actions = usePaletteNavigationItems(shortcuts, onNewWorkspace)
-  const helpItems = usePaletteHelpItems(checklist, onOpenSettings)
+  const helpItems = usePaletteHelpItems(checklist, onHelpAction)
   // Settings pages that have a shortcut of their own show it.
   const settingsShortcuts = settingsPageShortcuts(shortcuts)
   // Every settings page, and the rows people change most.

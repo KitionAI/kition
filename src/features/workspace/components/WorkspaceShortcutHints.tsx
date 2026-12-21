@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { Button } from '@kition/tessera/ui'
 
 import { openSettings, useAppShortcuts } from '@/features/settings/public'
 import { shortcutLabel } from '@/lib/shortcutLabel'
@@ -26,9 +27,9 @@ export function WorkspaceShortcutHints() {
           </div>
         ))}
       </dl>
-      <button type="button" className="workspace-empty-state__shortcuts-change" onClick={() => openSettings({ page: 'shortcuts' })}>
+      <Button variant="link" size="2xs" className="workspace-empty-state__shortcuts-change" onClick={() => openSettings({ page: 'shortcuts' })}>
         {t('emptyState.shortcuts.change')}
-      </button>
+      </Button>
     </section>
   )
 }

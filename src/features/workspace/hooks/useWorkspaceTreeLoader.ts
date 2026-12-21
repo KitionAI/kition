@@ -105,11 +105,17 @@ export function useWorkspaceTreeLoader({
     const nextDocument = await readWorkspaceDocument(nextPath)
     // Background onboarding must not replace a document selected during the read.
     if (options?.onlyWhenEmpty && activeDocumentPathRef.current) return
-    void applyWorkspaceDocument(nextDocument)
+    // Another workspace was listed during the read: this document belongs to the one before.
+    if (openedRootRef.current !== listedRoot) return
+    // A list that switched the workspace says which one the document is from: the window may not
+    // show the switch yet.
+    if (listedRoot !== rootPath) void applyWorkspaceDocument(nextDocument, { root: listedRoot })
+    else void applyWorkspaceDocument(nextDocument)
   }, [
     activeDocumentPath,
     applyWorkspaceDocument,
     clearActiveDocumentSession,
+    rootPath,
     setRecentWorkspacePaths,
     setRootPath,
     setTreeItems,

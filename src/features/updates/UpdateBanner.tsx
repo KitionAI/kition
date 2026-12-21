@@ -3,9 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { Button } from '@kition/tessera/ui'
 import { DownloadIcon as Download, FileTextIcon as FileText, RotateCwIcon as RotateCw, XIcon as X } from '@kition/tessera/icons/react'
 import { openExternalURL } from '@/services/desktop'
-import { checkForUpdates, downloadUpdate, installUpdate, type UpdateState } from '@/services/desktopUpdates'
+import { checkForUpdates, downloadUpdate, type UpdateState } from '@/services/desktopUpdates'
 import { dismissVersion, isVersionDismissed } from './dismissedVersion'
 import { formatUpdateBytes } from './formatUpdateBytes'
+import { installDownloadedUpdate, useUpdateInstallFailed } from './installFailure'
 import { releaseNotesURL } from './releaseNotes'
 import { useUpdateState } from './useUpdateState'
 
@@ -29,13 +30,16 @@ export function UpdateBanner() {
   const { t } = useTranslation('settings')
   const state = useUpdateState()
   const [dismissed, setDismissed] = useState<string | null>(null)
-  const [installFailed, setInstallFailed] = useState(false)
+  // An install that failed here or in Settings › Updates.
+  const installFailed = useUpdateInstallFailed()
   /** A download retry the person started: running, or failed before it could download again. */
   const [retry, setRetry] = useState<'none' | 'running' | 'failed'>('none')
   const [busy, setBusy] = useState(false)
 
-  // The retry is over once the updater moves on (an update to download, a download, up to date).
+  // The retry is over once the updater moves on (an update to download, a download, up to date),
+  // or failed when the check it waits for (its own, or one that was already running) ends in an error.
   if (retry !== 'none' && state.phase !== 'checking' && state.phase !== 'error') setRetry('none')
+  else if (retry === 'running' && !busy && state.phase === 'error') setRetry('failed')
 
   async function run(action: () => Promise<void>, onFail?: () => void) {
     setBusy(true)
@@ -52,11 +56,13 @@ export function UpdateBanner() {
   async function retryDownload() {
     setRetry('running')
     const next = await checkForUpdates()
-    if (next.phase !== 'available') {
-      if (next.phase === 'error') setRetry('failed')
+    if (next.phase === 'available') {
+      await downloadUpdate()
       return
     }
-    await downloadUpdate()
+    // `checking`: a check was already running; its end comes as the updater's next state.
+    if (next.phase === 'error') setRetry('failed')
+    else if (next.phase !== 'checking') setRetry('none')
   }
 
   if (state.phase === 'available') {
@@ -131,7 +137,7 @@ export function UpdateBanner() {
           className="kition-update-pill__main"
           title={state.version ? t('updates.readyToInstall', { version: state.version }) : undefined}
           disabled={busy}
-          onClick={() => void run(installUpdate, () => setInstallFailed(true))}
+          onClick={() => void run(installDownloadedUpdate)}
         >
           <RotateCw size={14} aria-hidden="true" />
           <span className="kition-update-banner__label">{t('updates.pillRestart')}</span>
@@ -161,8 +167,7 @@ export function UpdateBanner() {
               void run(retryDownload, () => setRetry('failed'))
               return
             }
-            setInstallFailed(false)
-            void run(installUpdate, () => setInstallFailed(true))
+            void run(installDownloadedUpdate)
           }}
         >
           {t('updates.pillRetry')}

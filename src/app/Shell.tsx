@@ -467,14 +467,22 @@ export function AppShell() {
     })
   }, [closeSettings, openVaultLauncherDialog])
 
-  // The macOS app menu's Settings… (⌘,), and the Help menu: its Getting Started rows here, the
-  // others (shortcuts, feedback, documentation, changelog, updates) through `runHelpAction`.
+  // A row of the Help menu, from the menu or the command palette: the Getting Started rows here,
+  // the others (shortcuts, feedback, documentation, changelog, updates, community) through
+  // `runHelpAction`.
+  const runHelpMenuRow = useCallback((action: string) => {
+    if (action === 'help.gettingStarted') leaveSettings(() => openSettings({ page: 'help' }))
+    else if (action === 'help.reopenOnboarding') reopenOnboarding()
+    else runHelpAction(action)
+  }, [openSettings, reopenOnboarding])
+
+  // The macOS app menu's Settings… (⌘,), and the Help menu.
   useEffect(() => registerDesktopMenuHandler(({ action }) => {
     if (action === 'settings.open') openSettings({ page: 'general' })
-    if (action === 'help.gettingStarted') leaveSettings(() => openSettings({ page: 'help' }))
-    if (action === 'help.reopenOnboarding') reopenOnboarding()
-    if (action) runHelpAction(action)
-  }), [openSettings, reopenOnboarding])
+    else if (action) runHelpMenuRow(action)
+  }), [openSettings, runHelpMenuRow])
+  // The command palette opens Settings over a Settings page as Back leaves it.
+  const openSettingsFromPalette = useCallback((target: SettingsTarget) => leaveSettings(() => openSettings(target)), [openSettings])
   const checklist = useChecklistHelpMenu()
 
   // A checklist item picked in Settings leaves it (Help & feedback asked first, `leaveSettings`);
@@ -689,7 +697,8 @@ export function AppShell() {
         <Suspense fallback={null}>
           <CommandPalette
             onClose={() => setCommandOpen(false)}
-            onOpenSettings={openSettings}
+            onOpenSettings={openSettingsFromPalette}
+            onHelpAction={runHelpMenuRow}
             checklist={checklist}
             onNewWorkspace={openVaultLauncherDialog}
           />

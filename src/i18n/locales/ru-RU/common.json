@@ -39,6 +39,12 @@
     "documentationHint": "Как устроен Kition, на GitHub",
     "changelog": "Список изменений",
     "changelogHint": "Что изменилось в каждой версии Kition, на GitHub",
+    "gettingStartedHint": "С чего начать: пункты отмечаются по мере выполнения",
+    "reopenOnboardingHint": "Вернуться к примеру рабочего пространства, с чек-листом на главной",
+    "discordHint": "Общайтесь с теми, кто пользуется Kition и создаёт его",
+    "redditHint": "Читайте и публикуйте в сабреддите Kition",
+    "githubHint": "Репозиторий Kition в вашем браузере",
+    "sponsorHint": "Поддержите тех, кто создаёт Kition",
     "checklistItem": "Начало работы: {{name}}"
   },
   "viewport": {

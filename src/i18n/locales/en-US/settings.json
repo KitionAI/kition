@@ -515,6 +515,7 @@
       "noKits": "No kit packages are bundled with this build."
     },
     "feedbackDraftKept": "Your draft stays on this computer until you send it.",
+    "feedbackDraftNotKept": "This computer could not keep your draft: it lasts only while Kition is open.",
     "feedbackNotSent": "Feedback not sent",
     "feedbackFailedOffline": "This computer is offline. Connect to the internet, then send again. Your draft is kept.",
     "feedbackFailedTimeout": "The feedback service did not answer within 15 seconds. Send again in a moment. Your draft is kept.",

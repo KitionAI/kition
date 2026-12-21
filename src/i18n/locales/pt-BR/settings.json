@@ -515,6 +515,7 @@
       "noKits": "Esta versão não inclui pacotes de kits."
     },
     "feedbackDraftKept": "Seu rascunho fica neste computador até você enviá-lo.",
+    "feedbackDraftNotKept": "Este computador não conseguiu guardar seu rascunho: ele só dura enquanto o Kition estiver aberto.",
     "feedbackNotSent": "Feedback não enviado",
     "feedbackFailedOffline": "Este computador está offline. Conecte-se à internet e envie de novo. Seu rascunho foi mantido.",
     "feedbackFailedTimeout": "O serviço de feedback não respondeu em 15 segundos. Envie de novo em instantes. Seu rascunho foi mantido.",

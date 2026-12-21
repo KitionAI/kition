@@ -515,6 +515,7 @@
       "noKits": "Cette version n'inclut aucun paquet de kit."
     },
     "feedbackDraftKept": "Votre brouillon reste sur cet ordinateur jusqu’à son envoi.",
+    "feedbackDraftNotKept": "Cet ordinateur n’a pas pu garder votre brouillon : il ne dure que tant que Kition est ouvert.",
     "feedbackNotSent": "Commentaires non envoyés",
     "feedbackFailedOffline": "Cet ordinateur est hors ligne. Connectez-vous à Internet, puis renvoyez. Votre brouillon est conservé.",
     "feedbackFailedTimeout": "Le service de commentaires n'a pas répondu en 15 secondes. Renvoyez dans un instant. Votre brouillon est conservé.",

@@ -27,3 +27,29 @@ describe('feedback without the desktop shell', () => {
     await expect(submitFeedbackReport({ description: 'The export button does nothing.' })).rejects.toThrow('network: Failed to fetch')
   })
 })
+
+describe('feedback without the desktop shell, at its limits', () => {
+  it('gives up after 15 seconds without an answer, and says it timed out', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => new Promise((_, reject) => {
+        init.signal?.addEventListener('abort', () => reject(new DOMException('The operation was aborted.', 'AbortError')))
+      })))
+      const sending = submitFeedbackReport({ description: 'The export button does nothing.' })
+      const outcome = expect(sending).rejects.toThrow(/^timeout: /)
+      await vi.advanceTimersByTimeAsync(14_999)
+      await vi.advanceTimersByTimeAsync(1)
+      await outcome
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads only a time in whole milliseconds the renderer can hold', async () => {
+    for (const accepted of [1e300, 8.64e15 + 1, 1.5, -1, 0, '2025-12-20T10:03:20.123Z', null]) {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: { ticketId: 'T-2', accepted_at: accepted } }), { status: 200 })))
+      await expect(submitFeedbackReport({ description: 'The export button does nothing.' }), String(accepted))
+        .resolves.toEqual({ ticket_id: 'T-2', accepted_at: '' })
+    }
+  })
+})

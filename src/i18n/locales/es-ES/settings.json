@@ -515,6 +515,7 @@
       "noKits": "Esta compilación no incluye paquetes de kits."
     },
     "feedbackDraftKept": "Tu borrador se queda en este ordenador hasta que lo envíes.",
+    "feedbackDraftNotKept": "Este ordenador no pudo guardar tu borrador: solo se conserva mientras Kition esté abierto.",
     "feedbackNotSent": "Comentarios no enviados",
     "feedbackFailedOffline": "Este equipo no tiene conexión. Conéctate a internet y vuelve a enviarlo. Tu borrador se conserva.",
     "feedbackFailedTimeout": "El servicio de comentarios no respondió en 15 segundos. Vuelve a enviarlo en un momento. Tu borrador se conserva.",

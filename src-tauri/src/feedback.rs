@@ -11,12 +11,14 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::request::Request;
-use crate::workspace::files::iso_time;
 
 const MIN_LENGTH: usize = 10;
 const MAX_LENGTH: usize = 500;
 const CONTACT_EMAIL_MAX_LENGTH: usize = 254;
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// The latest time the renderer's `Date` holds (8.64e15 ms after 1970): a later `accepted_at` is
+/// no time.
+const LATEST_MILLIS: u64 = 8_640_000_000_000_000;
 
 fn normalize_portal_url(value: &str) -> Result<String, String> {
     let url = Url::parse(value.trim()).map_err(|error| error.to_string())?;
@@ -142,17 +144,19 @@ fn read_answer(status: reqwest::StatusCode, body: Value) -> Result<Value, String
     if ticket.is_empty() {
         return Err("feedback service returned an invalid response".into());
     }
-    // The service answers `accepted_at` in Unix milliseconds; the renderer takes an ISO time.
-    let accepted_at = match data.get("accepted_at") {
-        Some(Value::Number(millis)) => millis
-            .as_u64()
-            .filter(|millis| *millis > 0)
-            .map(|millis| iso_time(UNIX_EPOCH + Duration::from_millis(millis)))
-            .unwrap_or_default(),
-        Some(Value::String(time)) => time.trim().to_owned(),
-        _ => String::new(),
-    };
-    Ok(json!({ "ticket_id": ticket, "accepted_at": accepted_at }))
+    Ok(json!({ "ticket_id": ticket, "accepted_at": accepted_time(data.get("accepted_at")) }))
+}
+
+/// The service's `accepted_at`, whole Unix milliseconds, as the ISO time the renderer takes; ''
+/// when it is missing, not such a number, or out of the range of a time.
+fn accepted_time(value: Option<&Value>) -> String {
+    value
+        .and_then(Value::as_u64)
+        .filter(|millis| (1..=LATEST_MILLIS).contains(millis))
+        .and_then(|millis| i64::try_from(millis).ok())
+        .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_millis)
+        .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]
@@ -251,6 +255,38 @@ mod tests {
         assert_eq!(
             read_answer(reqwest::StatusCode::OK, json!({ "data": {} })),
             Err("feedback service returned an invalid response".to_owned())
+        );
+    }
+
+    #[test]
+    fn reads_only_a_time_in_whole_milliseconds() {
+        assert_eq!(
+            accepted_time(Some(&json!(1_766_225_000_123_u64))),
+            "2025-12-20T10:03:20.123Z"
+        );
+        assert_eq!(
+            accepted_time(Some(&json!(4_102_444_800_000_u64))),
+            "2100-01-01T00:00:00.000Z"
+        );
+        for value in [
+            json!(u64::MAX),
+            json!(LATEST_MILLIS + 1),
+            json!(0),
+            json!(-1),
+            json!(1.5e12),
+            json!(f64::MAX),
+            json!("2025-12-20T10:03:20.123Z"),
+            json!(null),
+        ] {
+            assert_eq!(accepted_time(Some(&value)), "", "{value}");
+        }
+        assert_eq!(accepted_time(None), "");
+        assert_eq!(
+            read_answer(
+                reqwest::StatusCode::OK,
+                json!({ "data": { "ticketId": "T-2", "accepted_at": u64::MAX } }),
+            ),
+            Ok(json!({ "ticket_id": "T-2", "accepted_at": "" }))
         );
     }
 

@@ -1360,11 +1360,12 @@
     @apply grid gap-1;
   }
 
-  .workspace-empty-state__recent button {
-    @apply flex h-9 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] outline-none transition-colors duration-150 hover:bg-secondary focus-visible:ring-2 focus-visible:ring-ring;
+  /* A Tessera ghost button: only its layout in the list. */
+  .workspace-empty-state__recent-file {
+    @apply w-full min-w-0 justify-start gap-2.5 text-left;
   }
 
-  .workspace-empty-state__recent button svg {
+  .workspace-empty-state__recent-file svg {
     @apply size-4 shrink-0 text-muted-foreground;
   }
 
@@ -1391,10 +1392,6 @@
 
   .workspace-empty-state__shortcuts kbd {
     @apply rounded-md border border-border bg-secondary px-1.5 py-0.5 font-sans text-[11px] text-secondary-foreground;
-  }
-
-  .workspace-empty-state__shortcuts-change {
-    @apply rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring;
   }
 
   /* The Getting Started checklist on the workspace's home: the items still to do. */

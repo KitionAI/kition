@@ -7,8 +7,11 @@ intent: >-
   the progress along its edge, then "Restart to update"; a failed download or install reads
   "Update failed · Retry", and Retry checks again and downloads, or installs again. A Retry whose
   check fails (still offline) keeps the failed pill; a failed install keeps the download, so Retry
-  installs it, and the window's runtime starts again. A failed background check never shows in the
-  workspace.
+  installs it, and the window's runtime starts again. A Retry that meets a check already running
+  ends with that check. Installing restarts Kition, so it asks first, as quitting does, when open
+  editors hold unsaved edits, and installs nothing when the person stays; an install that failed
+  from Settings › Updates shows on the pill too, and one from the pill in Settings. A failed
+  background check never shows in the workspace.
 layer: gate
 source:
   kind: issue
@@ -18,7 +21,7 @@ input: []
 steps:
   - cargo-test: { package: kition-app, filter: "updates::tests" }
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/updates/]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/updates/, src/services/desktopUpdates.install.spec.ts]
 expected:
   - actual: out:exec
     compare: exit

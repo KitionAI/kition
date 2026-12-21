@@ -5,3 +5,4 @@
 export { releaseNotesURL } from './releaseNotes'
 export { useUpdateState } from './useUpdateState'
 export { UpdateDownloadProgress } from './UpdateDownloadProgress'
+export { installDownloadedUpdate, useUpdateInstallFailed } from './installFailure'

@@ -1,3 +1,5 @@
+import { mayLeaveDesktop } from '@/services/desktopLeave'
+
 type UpdatePhase =
   | 'idle' | 'unsupported' | 'checking' | 'up-to-date'
   | 'available' | 'downloading' | 'downloaded' | 'error'
@@ -44,7 +46,13 @@ export async function downloadUpdate(): Promise<void> {
   await bridge()?.UpdatesDownload?.()
 }
 
+/**
+ * Installs the downloaded update; a successful install restarts Kition. Restarting drops the
+ * unsaved edits of open editors as quitting does, so it asks first through the same guard
+ * (`mayLeaveDesktop('quit')`) and installs nothing when the person stays.
+ */
 export async function installUpdate(): Promise<void> {
+  if (!(await mayLeaveDesktop('quit'))) return
   await bridge()?.UpdatesInstall?.()
 }
 

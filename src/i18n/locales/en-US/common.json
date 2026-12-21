@@ -39,6 +39,12 @@
     "documentationHint": "How Kition works, on GitHub",
     "changelog": "Changelog",
     "changelogHint": "What each release of Kition changed, on GitHub",
+    "gettingStartedHint": "The first things to try, checked off as you do them",
+    "reopenOnboardingHint": "Back to the sample workspace, with Getting Started on the home",
+    "discordHint": "Talk with the people who use and make Kition",
+    "redditHint": "Read and post in Kition's subreddit",
+    "githubHint": "Kition's repository, in your browser",
+    "sponsorHint": "Support the people who make Kition",
     "checklistItem": "Getting Started: {{name}}"
   },
   "viewport": {

@@ -4,10 +4,14 @@ feature: kition.support.feedback
 intent: >-
   One feedback dialog serves Help › Send Feedback, Settings › Help & feedback and the command
   palette. The message and the email stay on this computer until they are sent, also after the
-  window reloads. Submit is disabled at once while sending, also when the dialog is closed and
+  window reloads; each signed-in account and the window without one has its own draft, and a person
+  who signs out leaves none behind. The account's email fills in until the person changes it; an
+  email they cleared stays clear. When this computer cannot keep the draft, the window keeps it and
+  the dialog says so. Submit is disabled at once while sending, also when the dialog is closed and
   opened again during the send, so one report goes once, and shows its spinner only after 200 ms.
   The report carries the members and types the feedback service reads (its timestamp in Unix
-  milliseconds). A failed send keeps the dialog and the draft and says what happened (offline, no
+  milliseconds); a send without the desktop shell gives up after 15 seconds, and only a time in
+  whole milliseconds is read back as the time the service accepted it. A failed send keeps the dialog and the draft and says what happened (offline, no
   answer in time, not reached, or the status the service answered); a sent one closes and forgets
   the draft if it is still the one that went, and its toast names the ticket. It takes no
   screenshots, because the feedback service takes text only.
