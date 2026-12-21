@@ -1,6 +1,7 @@
 /**
  * Answers that come late: a chat created (or branched) in a workspace the person has left stays with that workspace,
- * and Stop pressed while a send still reads the chat's log ends the send before its message goes out.
+ * and Stop pressed while a send still reads the chat's log ends the send before its message goes out. A branch keeps
+ * the chat's documents as they are, the open document left out of it included.
  */
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -63,6 +64,18 @@ async function flushAsyncWork() {
   }
 }
 
+/** One finished turn of a chat's log: the person's message and the agent's reply. */
+function exchange(message: string, reply: string) {
+  return [
+    { type: 'turn/start', turn: 1 },
+    { type: 'step/start', turn: 1, step: 1 },
+    { type: 'user/message', id: 'm1', content: [{ type: 'text', text: message }], source: { kind: 'user' } },
+    { type: 'assistant/message', turn: 1, step: 1, content: reply, stopReason: 'completed' },
+    { type: 'step/end', turn: 1, step: 1 },
+    { type: 'turn/end', turn: 1, reason: 'completed' },
+  ].map((body, seq) => ({ seq, at: seq + 1, ...body }))
+}
+
 function deferred<T>() {
   let resolve: (value: T) => void = () => {}
   const promise = new Promise<T>((done) => { resolve = done })
@@ -115,6 +128,10 @@ describe('useWorkspaceAgent with answers that come late', () => {
     const { latest, onError, render, unmount } = await mountHook()
     mocks.createAgentSession.mockResolvedValueOnce(chat(1))
     await act(async () => { await latest.current.createNewAgentChat({ documentPaths: ['Plan.md'] }) })
+    // The chat holds an exchange, which the branch carries.
+    mocks.listAgentSessionEvents.mockResolvedValueOnce({ items: exchange('Draft a launch note', 'First draft.') })
+    await act(async () => { await latest.current.reloadAgentSessionEvents(1) })
+    expect(latest.current.agentSessionViews[1].turns).toHaveLength(1)
 
     const creating = deferred<ReturnType<typeof chat>>()
     mocks.createAgentSession.mockReturnValueOnce(creating.promise)
@@ -138,8 +155,33 @@ describe('useWorkspaceAgent with answers that come late', () => {
     expect(readAgentChatHistoriesForWorkspace(WORKSPACE_B)[2]).toBeUndefined()
     expect(readAgentDocumentContextsForWorkspace(WORKSPACE_B)[2]).toBeUndefined()
     // The workspace it was branched in keeps the conversation and the documents, for when it is open again.
-    expect(readAgentChatHistoriesForWorkspace(WORKSPACE_A)[2]?.branch?.title).toBe('Launch plan')
+    expect(readAgentChatHistoriesForWorkspace(WORKSPACE_A)[2]).toEqual({
+      replaced: [],
+      branch: {
+        title: 'Launch plan',
+        transcript: [{ role: 'user', text: 'Draft a launch note' }, { role: 'assistant', text: 'First draft.' }],
+      },
+    })
     expect(readAgentDocumentContextsForWorkspace(WORKSPACE_A)[2]).toEqual({ attached: ['Plan.md'], dismissed: [] })
+    await unmount()
+  })
+
+  it('keeps the open document a chat left out of a branch made while it is open, in the workspace and on this computer', async () => {
+    const { readAgentDocumentContextsForWorkspace } = await import('@/features/agent/lib/agentDocumentContexts')
+    const { latest, unmount } = await mountHook()
+    mocks.createAgentSession.mockResolvedValueOnce(chat(1)).mockResolvedValueOnce(chat(2))
+    await act(async () => { await latest.current.createNewAgentChat() })
+    await act(async () => {
+      latest.current.followAgentOpenDocument('Secret.md')
+      latest.current.removeAgentDocumentContext(1, 'Secret.md', 'Secret.md')
+    })
+    // The chat has no document left: not even the open one.
+    expect(latest.current.resolveAgentDocumentContexts(1, 'Secret.md')).toEqual([])
+
+    await act(async () => { await latest.current.branchAgentChat(1, 1) })
+
+    expect(latest.current.resolveAgentDocumentContexts(2, 'Secret.md')).toEqual([])
+    expect(readAgentDocumentContextsForWorkspace(WORKSPACE_A)[2]).toEqual({ attached: [], dismissed: ['Secret.md'] })
     await unmount()
   })
 

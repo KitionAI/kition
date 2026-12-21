@@ -3,8 +3,9 @@ id: kition.agent.composer-queue/late-answers
 feature: kition.agent.composer-queue
 intent: >-
   An answer that comes after the person moved on changes only what it belongs to. A chat created or branched in a
-  workspace the person has left stays with that workspace (its branched conversation and documents are kept for it on
-  this computer) and never shows in, or is stored under, the workspace open now. Stop pressed while a send still reads
+  workspace the person has left stays with that workspace (its branched conversation, the exchange it carries, and its
+  documents are kept for it on this computer) and never shows in, or is stored under, the workspace open now. A branch
+  made while the chat's open document is left out of it leaves that document out too. Stop pressed while a send still reads
   the chat's log ends that send before its message goes out: nothing reaches the agent, no error card shows, the
   message is back in the composer, and the next send goes out as usual.
 layer: gate
