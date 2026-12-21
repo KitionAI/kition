@@ -467,12 +467,20 @@ describe('openExternalURL', () => {
 
   it('answers whether the page opened: the shell’s opener, or a tab the browser did not block', async () => {
     const { openExternalURL } = await loadDesktopModule()
-    const tab = { opener: window as unknown } as Window
+    const blank = document.implementation.createHTMLDocument('')
+    const tab = { opener: window as unknown, document: blank } as Window
+    const followed: HTMLAnchorElement[] = []
+    blank.addEventListener('click', (event) => {
+      followed.push(event.target as HTMLAnchorElement)
+      event.preventDefault()
+    })
     const open = vi.spyOn(window, 'open').mockReturnValueOnce(tab).mockReturnValueOnce(null)
     expect(await openExternalURL('https://github.com/KitionAI/kition')).toBe(true)
-    expect(open).toHaveBeenCalledWith('https://github.com/KitionAI/kition', '_blank')
-    // The new tab gets no way back to this page.
+    // A blank tab, which the browser answers unless it blocked it.
+    expect(open).toHaveBeenCalledWith('', '_blank')
+    // The new tab gets no way back to this page, and the page gets no referrer.
     expect(tab.opener).toBeNull()
+    expect(followed.map((link) => [link.href, link.rel, link.target])).toEqual([['https://github.com/KitionAI/kition', 'noopener noreferrer', '']])
     // A blocked pop-up.
     expect(await openExternalURL('https://github.com/KitionAI/kition')).toBe(false)
 

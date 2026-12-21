@@ -211,11 +211,18 @@ export async function openExternalURL(url: string): Promise<boolean> {
     return true
   }
 
-  // Without `noopener` in the features, which would make `window.open` answer `null` even when the
-  // tab opened; the opener is cut by hand instead.
-  const opened = window.open(url, '_blank')
+  // A blank tab first: `noopener` or `noreferrer` in the features would make `window.open` answer
+  // `null` even when the tab opened, so a blocked tab could not be told apart. The tab loses its way
+  // back to this page, then follows a `noreferrer` link of its own, so the page gets no referrer.
+  const opened = window.open('', '_blank')
   if (!opened) return false
   opened.opener = null
+  const page = opened.document
+  const link = page.createElement('a')
+  link.href = url
+  link.rel = 'noopener noreferrer'
+  ;(page.body ?? page.documentElement).append(link)
+  link.click()
   return true
 }
 

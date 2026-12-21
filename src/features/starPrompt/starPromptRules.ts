@@ -74,3 +74,25 @@ export function withStarPromptAsked(state: DesktopUsageState, now: Date): Deskto
     },
   }
 }
+
+/** The prompt's fields before and after an ask this window stored (`withStarPromptAsked`). */
+export type StarPromptAsk = {
+  before: DesktopUsageState['starPrompt']
+  after: DesktopUsageState['starPrompt']
+}
+
+/**
+ * The state after an ask that was stored but whose card never showed (its value moment passed) is
+ * given back: the prompt's fields as they were before it, only while they are still that ask's
+ * (`null` otherwise: answered, or changed since).
+ */
+export function withStarPromptAskGivenBack(state: DesktopUsageState, ask: StarPromptAsk): DesktopUsageState | null {
+  const current = state.starPrompt
+  const { after, before } = ask
+  if (current.completed || current.askedCount !== after.askedCount || current.deferredUntil !== after.deferredUntil
+    || current.nextThreshold !== after.nextThreshold) return null
+  return {
+    ...state,
+    starPrompt: { ...current, askedCount: before.askedCount, deferredUntil: before.deferredUntil, nextThreshold: before.nextThreshold },
+  }
+}

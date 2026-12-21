@@ -22,6 +22,7 @@ import {
   type DesktopUsageState,
 } from '@/services/desktopState'
 import { StarPrompt, VALUE_MOMENT_WINDOW_MS } from './StarPrompt'
+import { starKitionOnGitHub } from './public'
 
 Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true,
@@ -84,6 +85,7 @@ function shellStore(initial: DesktopUsageState) {
       }
       return { written: false, state: structuredClone(file.state), revision: file.revision }
     }),
+    DesktopSession: vi.fn(async () => ({ id: '1766220000000-7', startedAt: 1766220000000 })),
   }
   /** Another window stores its change. */
   const otherWindow = (change: (state: DesktopUsageState) => DesktopUsageState) => {
@@ -91,7 +93,24 @@ function shellStore(initial: DesktopUsageState) {
     file.revision += 1
   }
   window.kitionDesktop = bridge as never
-  return { file, bridge, otherWindow }
+  /** Holds the shell's answer to the first store of a state that `matches`, until the answered function is called. */
+  const hold = (matches: (state: DesktopUsageState) => boolean) => {
+    const update = bridge.UpdateDesktopState.getMockImplementation()!
+    let release = () => undefined as void
+    const released = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    let held = false
+    bridge.UpdateDesktopState.mockImplementation(async (request) => {
+      if (!held && matches(request.state)) {
+        held = true
+        await released
+      }
+      return update(request)
+    })
+    return release
+  }
+  return { file, bridge, otherWindow, hold }
 }
 
 /** A modal dialog: the moment is not quiet while it is open. */
@@ -297,21 +316,27 @@ describe('the star prompt', () => {
   })
 
   it('does not show a second card for a save that was on its way when Later was pressed', async () => {
-    const { file } = shellStore(used())
+    const { file, hold } = shellStore(used())
     await mount()
-    await act(async () => {
-      await Promise.all([recordSavedEdit(), recordSavedEdit()])
+    await save()
+    expect(card()).not.toBeNull()
+    // The next save is on its way: the shell has not answered it yet when Later is pressed.
+    const release = hold((state) => state.savedEdits === 21)
+    let saving: Promise<unknown> = Promise.resolve()
+    act(() => {
+      saving = recordSavedEdit()
     })
     await flush()
-    expect(card()).not.toBeNull()
+    expect(file.state.savedEdits).toBe(20)
     click('star-prompt-secondary')
+    release()
+    await act(async () => { await saving })
     await flush()
-    await save()
     act(() => { vi.advanceTimersByTime(5_000) })
     await flush()
     expect(card()).toBeNull()
     expect(file.state.starPrompt).toMatchObject({ askedCount: 1, nextThreshold: 2 })
-    expect(file.state.savedEdits).toBe(22)
+    expect(file.state.savedEdits).toBe(21)
   })
 
   it('shows the card only once the ask is stored: a store that fails shows nothing', async () => {
@@ -405,6 +430,34 @@ describe('the star prompt', () => {
     expect(file.state.starPrompt).toMatchObject({ completed: true, askedCount: 1 })
   })
 
+  it('keeps an answer it could not store and stores it at the next change, asking nothing meanwhile', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { bridge, file } = shellStore(used())
+    const update = bridge.UpdateDesktopState.getMockImplementation()!
+    let failures = 1
+    bridge.UpdateDesktopState.mockImplementation(async (request) => {
+      if (request.state.starPrompt.completed && failures > 0) {
+        failures -= 1
+        throw new Error('the state file is locked')
+      }
+      return update(request)
+    })
+    await mount()
+    // Settings › About's Star on GitHub: the page opened, the answer could not be stored.
+    await act(async () => { await starKitionOnGitHub() })
+    expect(file.state.starPrompt.completed).toBe(false)
+    expect(warn).toHaveBeenCalledWith('[star-prompt] could not store the answer; it is tried again at the next change', expect.any(Error))
+
+    // The save that reaches real use: the answer is stored, and nothing asks.
+    await save()
+    act(() => { vi.advanceTimersByTime(5_000) })
+    await flush()
+    expect(card()).toBeNull()
+    expect(file.state.starPrompt).toMatchObject({ completed: true, askedCount: 0 })
+    expect(file.state.savedEdits).toBe(20)
+    warn.mockRestore()
+  })
+
   it('stores the Help menu’s answer when the shell could not', async () => {
     seed(used())
     await mount()
@@ -445,14 +498,60 @@ describe('when the star prompt shows', () => {
     const dialog = openModal()
     await save()
     act(() => { vi.advanceTimersByTime(VALUE_MOMENT_WINDOW_MS) })
+    await flush()
+    expect(card()).toBeNull()
     dialog.remove()
     act(() => { vi.advanceTimersByTime(5_000) })
+    await flush()
     expect(card()).toBeNull()
     expect(stored().starPrompt.askedCount).toBe(0)
 
     // The next value moment asks again.
     await save()
     expect(card()).not.toBeNull()
+  })
+
+  it('never shows once its value moment passed, even with its ask stored, and gives the ask back', async () => {
+    const { file, hold } = shellStore(used())
+    const release = hold((state) => state.starPrompt.askedCount === 1)
+    await mount()
+    await save()
+    // A modal dialog opens while the ask is being stored.
+    const dialog = openModal()
+    release()
+    await flush()
+    expect(file.state.starPrompt.askedCount).toBe(1)
+    for (let second = 0; second < 300; second += 1) act(() => { vi.advanceTimersByTime(1_000) })
+    await flush()
+    expect(card()).toBeNull()
+    // Five minutes later the dialog closes: the card does not come out of context.
+    dialog.remove()
+    act(() => { vi.advanceTimersByTime(5_000) })
+    await flush()
+    expect(card()).toBeNull()
+    expect(file.state.starPrompt).toEqual({ completed: false, nextThreshold: 1, deferredUntil: null, askedCount: 0 })
+
+    // The next value moment asks again.
+    await save()
+    expect(card()).not.toBeNull()
+  })
+
+  it('reads the state again before a card that waited shows: an answer stored meanwhile shows nothing', async () => {
+    const { file, hold, otherWindow } = shellStore(used())
+    const release = hold((state) => state.starPrompt.askedCount === 1)
+    await mount()
+    await save()
+    const dialog = openModal()
+    release()
+    await flush()
+    expect(file.state.starPrompt.askedCount).toBe(1)
+    // While it waits for a quiet moment, another window's Settings › About answers the prompt.
+    otherWindow((state) => ({ ...state, starPrompt: { ...state.starPrompt, completed: true } }))
+    dialog.remove()
+    act(() => { vi.advanceTimersByTime(1_000) })
+    await flush()
+    expect(card()).toBeNull()
+    expect(file.state.starPrompt).toMatchObject({ completed: true, askedCount: 1 })
   })
 
   it('never shows in the first session after an update', async () => {

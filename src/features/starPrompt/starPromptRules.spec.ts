@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { emptyDesktopState, type DesktopStateCause, type DesktopUsageState } from '@/services/desktopState'
-import { isValueMoment, starPromptDue, STAR_PROMPT_RULES, withStarPromptAsked, withStarPromptStarred } from './starPromptRules'
+import {
+  isValueMoment,
+  starPromptDue,
+  STAR_PROMPT_RULES,
+  withStarPromptAskGivenBack,
+  withStarPromptAsked,
+  withStarPromptStarred,
+} from './starPromptRules'
 
 const NOW = new Date('2026-12-20T10:00:00.000Z')
 const DAY = 24 * 60 * 60 * 1000
@@ -88,5 +95,18 @@ describe('each ask (the card shown)', () => {
   it('waits for good on a cooldown date it cannot read', () => {
     const broken = used({ starPrompt: { completed: false, nextThreshold: 1, deferredUntil: 'soon', askedCount: 1 } })
     expect(starPromptDue(broken, NOW)).toBe(false)
+  })
+})
+
+describe('an ask whose card never showed', () => {
+  it('is given back while the prompt is still that ask’s, and only then', () => {
+    const before = used({ savedEdits: 30 })
+    const asked = withStarPromptAsked(before, NOW)
+    const ask = { before: before.starPrompt, after: asked.starPrompt }
+    // Another window saved meanwhile: its count stays.
+    expect(withStarPromptAskGivenBack({ ...asked, savedEdits: 31 }, ask)).toEqual({ ...before, savedEdits: 31 })
+    expect(withStarPromptAskGivenBack(withStarPromptStarred(asked), ask)).toBeNull()
+    expect(withStarPromptAskGivenBack(before, ask)).toBeNull()
+    expect(withStarPromptAskGivenBack(withStarPromptAsked(asked, new Date(NOW.getTime() + 15 * DAY)), ask)).toBeNull()
   })
 })

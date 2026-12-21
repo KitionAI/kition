@@ -571,22 +571,24 @@ function tabSession(): AppSession {
 
 let session: Promise<AppSession> | null = null
 
+/** The desktop shell's run of the app; it fails when the shell cannot answer. */
+async function shellSession(bridge: NonNullable<ReturnType<typeof getDesktopBridge>>): Promise<AppSession> {
+  if (!bridge.DesktopSession) throw new Error('the desktop shell has no app session command')
+  const answered = appSessionFrom(await bridge.DesktopSession())
+  if (!answered) throw new Error('the desktop shell answered no app session')
+  return answered
+}
+
 /**
  * This run of Kition: the desktop shell answers it (one per run of the app); the web preview, which
- * has no shell, keeps one per tab in sessionStorage. On the desktop a shell that cannot answer
- * rejects (and is asked again next time): a window must never take a session of its own there, or
- * it could undo a rule another window of the same run keeps.
+ * has no shell, keeps one per tab in sessionStorage. On the desktop a shell that cannot answer, or
+ * has no such command, rejects (and is asked again next time): a window must never take a session
+ * of its own there, or it could undo a rule another window of the same run keeps.
  */
 export function appSession(): Promise<AppSession> {
   if (session) return session
   const bridge = getDesktopBridge()
-  const pending = bridge?.DesktopSession
-    ? bridge.DesktopSession().then((answer) => {
-      const answered = appSessionFrom(answer)
-      if (!answered) throw new Error('the desktop shell answered no app session')
-      return answered
-    })
-    : Promise.resolve(tabSession())
+  const pending = bridge ? shellSession(bridge) : Promise.resolve(tabSession())
   session = pending
   pending.catch(() => {
     if (session === pending) session = null
@@ -618,11 +620,12 @@ let launch: { version: string; afterUpdate: Promise<boolean> } | null = null
 /**
  * Whether this session (this run of the app, `appSession`) is the first after an update: another
  * version ran last on this computer. The first call of a page stores `version` as the one that ran
- * last, and the session as the update's (`updatedInSession`), so every window and reload of the
- * same run answers the same. A first launch is not an update. A state used before this run that
- * stores no version is: it was written by a version before this field, so this run is the first of
- * the version that brought it. When the app session or the state cannot be read or written, it
- * answers `true`, so nothing proactive counts on it.
+ * last, and, when another version ran last, the session as the update's (`updatedInSession`). That
+ * session stays stored for the version, so every window and reload of the updated run answers the
+ * same, even one still open after a later run of the same version began. A first launch is not an
+ * update. A state used before this run that stores no version is: it was written by a version
+ * before this field, so this run is the first of the version that brought it. When the app session
+ * or the state cannot be read or written, it answers `true`, so nothing proactive counts on it.
  */
 export function firstSessionAfterUpdate(version: string): Promise<boolean> {
   if (launch?.version === version) return launch.afterUpdate
@@ -631,9 +634,9 @@ export function firstSessionAfterUpdate(version: string): Promise<boolean> {
     await updateDesktopState((state) => {
       const previous = state.lastRunVersion
       const updated = previous === undefined ? usedBefore(state, startedAt) : previous !== version
-      answer = updated || (previous === version && state.updatedInSession === id)
-      // Stored normalized: an absent `updatedInSession` is dropped.
-      return { ...state, lastRunVersion: version, updatedInSession: answer ? id : undefined }
+      answer = updated || state.updatedInSession === id
+      // The update's session is kept until the next update; stored normalized, an absent one is dropped.
+      return { ...state, lastRunVersion: version, updatedInSession: updated ? id : state.updatedInSession }
     })
     return answer
   }).catch((error: unknown) => {
