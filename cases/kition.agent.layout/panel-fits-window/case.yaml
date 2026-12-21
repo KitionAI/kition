@@ -1,0 +1,26 @@
+format: 1
+id: kition.agent.layout/panel-fits-window
+feature: kition.agent.layout
+intent: >-
+  In a browser at 1280px, 1000px and 340px wide, with AI Chat open, the window does not scroll sideways; the pane stays
+  inside the window (a column at 1280px, a drawer from the right edge as wide as it is set and at most the window
+  below 1024px); Send and + take a press at their middle, with nothing drawn over them (the narrow-window notice
+  included); and the + menu opens inside the window, takes presses, and gives the focus back to + on Escape.
+layer: gate
+dimension: platform
+source:
+  kind: issue
+  from: KitionAI/kition#89
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/agent-panel-layout.spec.ts, --workers=1, --output=target/gate/agent-panel-layout]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [browser]
+requires: [chromium]
+timeout_s: 120
+since: "2026-12-21"

@@ -1,0 +1,85 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { openAgentPane } from './helpers/markdownDocument'
+import { mockLocalWorkspaceApi } from './helpers/mockApi'
+
+const AGENT_UI_TIMEOUT_MS = 15_000
+
+/**
+ * Whether a press at the middle of `locator` reaches it: it is inside the window and nothing is drawn over it. A
+ * disabled button takes no presses (`pointer-events: none`), so it is measured as if it took them.
+ */
+async function reachable(locator: Locator) {
+  return locator.evaluate((element) => {
+    const target = element as HTMLElement
+    const before = target.style.pointerEvents
+    target.style.pointerEvents = 'auto'
+    const box = target.getBoundingClientRect()
+    const x = box.left + box.width / 2
+    const y = box.top + box.height / 2
+    const inWindow = box.width > 0 && x >= 0 && y >= 0 && x <= window.innerWidth && y <= window.innerHeight
+    const hit = inWindow ? document.elementFromPoint(x, y) : null
+    target.style.pointerEvents = before
+    return hit !== null && target.contains(hit)
+  })
+}
+
+async function openChat(page: Page, width: number) {
+  await mockLocalWorkspaceApi(page)
+  await page.setViewportSize({ width, height: 760 })
+  await page.goto('/documents')
+  await openAgentPane(page)
+  const panel = page.locator('.agent-chat-panel').last()
+  await expect(panel.locator('textarea').last()).toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
+  return panel
+}
+
+const sizes = [
+  { width: 1280, drawer: false },
+  { width: 1000, drawer: true },
+  { width: 340, drawer: true },
+]
+
+test.describe('AI Chat in a wide, a narrow and a phone-sized window', () => {
+  for (const { width, drawer } of sizes) {
+    test(`${width}px: the window does not scroll sideways, the pane fits, and Send and + take presses`, async ({ page }) => {
+      const panel = await openChat(page, width)
+
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+
+      const pane = page.locator('.document-right-pane')
+      const box = (await pane.boundingBox())!
+      expect(box).not.toBeNull()
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(Math.round(box.x + box.width)).toBeLessThanOrEqual(width)
+      if (drawer) {
+        // A drawer from the right edge: as wide as the pane is set (408px), at most the window.
+        expect(Math.abs(box.x + box.width - width)).toBeLessThanOrEqual(1)
+        expect(Math.abs(box.width - Math.min(408, width))).toBeLessThanOrEqual(1)
+        expect(await pane.evaluate((element) => getComputedStyle(element).position)).toBe('absolute')
+      } else {
+        expect(box.width).toBeGreaterThanOrEqual(340)
+      }
+
+      const send = panel.locator('.agent-ai-send')
+      const add = panel.locator('.agent-context-add__trigger')
+      await expect(send).toBeVisible()
+      await expect(add).toBeVisible()
+      expect(await reachable(send), 'Send is covered or outside the window').toBe(true)
+      expect(await reachable(add), '+ is covered or outside the window').toBe(true)
+
+      // The + menu opens inside the window, and its rows take presses.
+      await add.click()
+      const menu = page.getByTestId('agent-context-add-menu')
+      await expect(menu).toBeVisible()
+      const menuBox = (await menu.boundingBox())!
+      expect(menuBox.x).toBeGreaterThanOrEqual(0)
+      expect(menuBox.y).toBeGreaterThanOrEqual(0)
+      expect(Math.round(menuBox.x + menuBox.width)).toBeLessThanOrEqual(width)
+      expect(Math.round(menuBox.y + menuBox.height)).toBeLessThanOrEqual(760)
+      expect(await reachable(menu.getByRole('menuitem').last())).toBe(true)
+      await page.keyboard.press('Escape')
+      await expect(menu).toHaveCount(0)
+      await expect(add).toBeFocused()
+    })
+  }
+})
