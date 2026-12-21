@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AgentTurnView } from './agentSessionView'
-import { agentReplyAnnouncementText, agentTurnToAnnounce } from './agentReplyAnnouncement'
+import { agentReplyAnnouncementText, agentReplyToAnnounce } from './agentReplyAnnouncement'
 
 const turn = (number: number, fields: Partial<AgentTurnView> = {}) => ({ turn: number, ...fields }) as AgentTurnView
 const ended = { reason: 'completed', error: '', at: 2 } as AgentTurnView['end']
@@ -18,17 +18,17 @@ describe('agentReplyAnnouncementText', () => {
   })
 })
 
-describe('agentTurnToAnnounce', () => {
-  it('announces the latest reply once, and only a turn seen running', () => {
+describe('agentReplyToAnnounce', () => {
+  it('announces only the turn the stream saw end, never one read from the log', () => {
     const turns = [turn(1, { end: ended, reply: 'Old answer' }), turn(2, { end: ended, reply: 'Done' })]
-    expect(agentTurnToAnnounce(turns, new Set(), new Set())).toBeNull()
-    expect(agentTurnToAnnounce(turns, new Set([2]), new Set())?.turn).toBe(2)
-    expect(agentTurnToAnnounce(turns, new Set([2]), new Set([2]))).toBeNull()
+    expect(agentReplyToAnnounce(turns, null)).toBeNull()
+    expect(agentReplyToAnnounce(turns, 2)?.turn).toBe(2)
+    expect(agentReplyToAnnounce(turns, 3)).toBeNull()
   })
 
   it('waits for the end of the turn, and says nothing of a turn without a reply', () => {
-    expect(agentTurnToAnnounce([turn(1, { partialReply: 'Wri' })], new Set([1]), new Set())).toBeNull()
-    expect(agentTurnToAnnounce([turn(1, { end: ended })], new Set([1]), new Set())).toBeNull()
-    expect(agentTurnToAnnounce([turn(1, { end: ended, partialReply: 'Stopped here' })], new Set([1]), new Set())?.turn).toBe(1)
+    expect(agentReplyToAnnounce([turn(1, { partialReply: 'Wri' })], 1)).toBeNull()
+    expect(agentReplyToAnnounce([turn(1, { end: ended })], 1)).toBeNull()
+    expect(agentReplyToAnnounce([turn(1, { end: ended, partialReply: 'Stopped here' })], 1)?.turn).toBe(1)
   })
 })

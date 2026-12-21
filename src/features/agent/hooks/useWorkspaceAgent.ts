@@ -213,6 +213,7 @@ export function useWorkspaceAgent({
     agentModifiedDocumentPaths: receipts.agentModifiedDocumentPaths,
     agentPendingUserText: receipts.agentPendingUserText,
     agentSendFailures: receipts.agentSendFailures,
+    agentLiveTurnEnds: receipts.agentLiveTurnEnds,
     agentSessions,
     continueAgentTurn: followups.continueAgentTurn,
     retryAgentTurn: followups.retryAgentTurn,

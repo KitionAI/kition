@@ -3,8 +3,10 @@ id: kition.agent.accessibility/log-announce-keyboard
 feature: kition.agent.accessibility
 intent: >-
   A screen reader hears AI Chat's conversation as a log whose messages name their author ("You", the agent's name), and
-  hears a reply once, politely, when it finishes while the chat is open; neither the streaming text, the turn's ticking
-  time nor the replies already in a chat it opens are announced. The pane's edge is a focusable separator that reports
+  hears a reply once, politely, when the chat's stream sees it end while the chat is open (also a reply that comes whole
+  in one piece of the stream, and a second reply that reads the same as the first, as new content); neither the
+  streaming text, the turn's ticking time, the replies already in a chat it opens nor the ones its log brings in page by
+  page are announced. The pane's edge is a focusable separator that reports
   its width and range and moves 16px on ← and →, and the history of chats keeps Tab and Shift+Tab inside it and gives
   the focus back to the History button when it closes.
 layer: gate
@@ -16,7 +18,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentChatPanel.accessibility.spec.tsx, src/features/agent/lib/agentReplyAnnouncement.spec.ts, src/features/workspace/components/WorkspaceLayout.spec.tsx, src/features/workspace/components/WorkspaceAgentHistory.focus.spec.tsx]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentChatPanel.accessibility.spec.tsx, src/features/agent/lib/agentReplyAnnouncement.spec.ts, src/features/agent/hooks/useAgentReceipts.liveEnds.spec.ts, src/features/workspace/components/WorkspaceLayout.spec.tsx, src/features/workspace/components/WorkspaceAgentHistory.focus.spec.tsx]
 expected:
   - actual: out:exec
     compare: exit

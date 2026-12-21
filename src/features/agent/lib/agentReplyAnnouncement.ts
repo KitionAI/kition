@@ -20,16 +20,12 @@ export function agentReplyAnnouncementText(reply: string): string {
 }
 
 /**
- * The turn whose reply should be announced now: the latest turn, once it has ended with a reply,
- * when it was seen running (`seenRunning`) and has not been announced yet (`announced`). A turn read
- * from the log as history was never seen running, so opening a chat announces nothing.
+ * The turn whose reply is announced: the one the chat's stream saw end (`liveEndedTurn`, never a turn read from the
+ * log), once it has ended with a reply. A reply that came whole in one piece of the stream counts; a turn read as
+ * history, on whatever page of the log, does not.
  */
-export function agentTurnToAnnounce(
-  turns: AgentTurnView[],
-  seenRunning: ReadonlySet<number>,
-  announced: ReadonlySet<number>,
-): AgentTurnView | null {
-  const last = turns.at(-1)
-  if (!last?.end || !seenRunning.has(last.turn) || announced.has(last.turn)) return null
-  return last.reply || last.partialReply ? last : null
+export function agentReplyToAnnounce(turns: AgentTurnView[], liveEndedTurn: number | null): AgentTurnView | null {
+  if (liveEndedTurn === null) return null
+  const turn = turns.find((each) => each.turn === liveEndedTurn)
+  return turn?.end && (turn.reply || turn.partialReply) ? turn : null
 }

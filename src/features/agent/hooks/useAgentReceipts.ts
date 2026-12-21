@@ -34,9 +34,11 @@ function notificationOf(notification: AgentStreamNotification) {
   return null
 }
 
-/** Whether a session event ends a turn. */
-function turnEnd(notification: AgentStreamNotification) {
+/** The turn a live session event ends; `null` for any other event. */
+function endedTurn(notification: AgentStreamNotification) {
   return notification.method === 'session.event' && notification.params.event.type === 'turn/end'
+    ? notification.params.event.turn
+    : null
 }
 
 /**
@@ -85,6 +87,8 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
   // The latest send of each session that failed before its turn ended in the log; the panel shows it as an error card.
   const [agentSendFailures, setAgentSendFailures] = useState<Record<number, AgentSendFailure>>({})
   const [agentModifiedDocumentPaths, setAgentModifiedDocumentPaths] = useState<Set<string>>(new Set())
+  // The turn each session saw end live, from its stream (never from a log read): a reply a screen reader is told of.
+  const [agentLiveTurnEnds, setAgentLiveTurnEnds] = useState<Record<number, number>>({})
   // Busy per session, so independent chat tabs run at once and Stop stays with the session whose
   // stream is in flight: a send in one chat never waits for, or is skipped because of, another.
   const [agentBusySessions, setAgentBusySessions] = useState<Set<number>>(() => new Set())
@@ -171,10 +175,12 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
     if (notification.method === 'session.event' && notification.params.event.type === 'user/message') {
       setPendingUserText(sessionId, '')
     }
+    const ended = step.view.cursor > before.cursor ? endedTurn(notification) : null
+    if (ended !== null) setAgentLiveTurnEnds((current) => current[sessionId] === ended ? current : { ...current, [sessionId]: ended })
     step.effects.forEach(runEffect)
     const desktopNotification = step.view.cursor > before.cursor ? notificationOf(notification) : null
     if (step.view.cursor > before.cursor && cleanTurnEnd(notification)) void recordAgentTaskDone()
-    if (step.view.cursor > before.cursor && turnEnd(notification)) {
+    if (ended !== null) {
       const generation = workspace.generation
       noteTurnEnded(cleanTurnEnd(notification), step.view.turns.at(-1), {
         expectedRoot: workspace.root,
@@ -255,6 +261,7 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
     setAgentPendingUserText({})
     setAgentSendFailures({})
     setAgentModifiedDocumentPaths(new Set())
+    setAgentLiveTurnEnds({})
     setAgentBusySessions(new Set())
   }, [clearResyncTimers])
 
@@ -267,6 +274,7 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
     agentSessionReadFailures.current.delete(sessionId)
     setAgentPendingUserText((current) => withoutSession(current, sessionId))
     setAgentSendFailures((current) => withoutSession(current, sessionId))
+    setAgentLiveTurnEnds((current) => withoutSession(current, sessionId))
   }, [])
 
   return {
@@ -275,6 +283,7 @@ export function useAgentReceipts({ workspace, onError, onWorkspaceDocumentsModif
     agentSendFailures,
     agentModifiedDocumentPaths,
     setAgentModifiedDocumentPaths,
+    agentLiveTurnEnds,
     agentBusySessions,
     markSessionBusy,
     clearResyncTimers,

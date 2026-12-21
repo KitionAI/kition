@@ -56,6 +56,8 @@ type AgentChatPanelProps = {
   hostedCredits?: AgentCredits | null
   /** The session's latest send, when it failed before its turn ended in the log. */
   sendFailure?: AgentSendFailure | null
+  /** The turn the chat's stream saw end last (not one read from the log): its reply is announced. */
+  liveEndedTurn?: number | null
   /** Sends a failed turn's message again. */
   onRetry?: (text: string) => void
   /** Asks the agent to go on after an interrupt or a stop. */
@@ -138,6 +140,7 @@ type AgentChatPanelProps = {
 }
 
 export function AgentChatPanel({
+  session,
   view,
   pendingUserText = '',
   draft,
@@ -149,6 +152,7 @@ export function AgentChatPanel({
   hostedAccountStatus,
   hostedCredits = null,
   sendFailure = null,
+  liveEndedTurn = null,
   onRetry,
   onContinue,
   chatHistory,
@@ -353,7 +357,7 @@ export function AgentChatPanel({
     document: currentDocumentPath ? agentEmptyDocument(currentDocumentPath, mentionableDocuments, kitStarterKeys) : null,
   }, t)
   // A reply that finishes while the chat is open is announced once; the log itself stays quiet.
-  const replyAnnouncement = useAgentReplyAnnouncement(view.turns, agentName)
+  const replyAnnouncement = useAgentReplyAnnouncement({ sessionId: session.id, turns: view.turns, liveEndedTurn, author: agentName })
   const localAgents = agents.filter((agent) => agent.kind !== 'builtin')
   // No model or no sign-in: the AI choice, when it is asked, offers every way to set AI up.
   const showsAiChoice = Boolean(aiChoice) && (modelConfigMissing || hostedAccountBlocked)
@@ -458,7 +462,9 @@ export function AgentChatPanel({
           </div>
         ) : null}
       </div>
-      <div className="sr-only" role="status" data-testid="agent-reply-announcer">{replyAnnouncement}</div>
+      <div className="sr-only" role="status" data-testid="agent-reply-announcer">
+        {replyAnnouncement ? <span key={replyAnnouncement.key}>{replyAnnouncement.text}</span> : null}
+      </div>
       {progressCard ?? null}
       <AgentMenuLayer.Provider value={menuLayer}>
         <div className="agent-chat-composer" ref={composerRef}>

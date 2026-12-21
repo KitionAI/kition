@@ -1247,6 +1247,7 @@ features:
       - src/features/agent/components/AgentConversation.tsx
       - src/features/agent/components/AgentTurnLog.tsx
       - src/features/agent/hooks/useAgentReplyAnnouncement.ts
+      - src/features/agent/hooks/useAgentReceipts.ts
       - src/features/agent/lib/agentReplyAnnouncement.ts
       - src/features/workspace/components/WorkspaceLayout.tsx
       - src/features/workspace/components/WorkspaceAgentHistory.tsx

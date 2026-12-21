@@ -123,6 +123,7 @@ export function WorkspaceAgentPane({
       hostedAccountStatus: hosted ? kitionAccount.state.status : undefined,
       hostedCredits: credits,
       sendFailure: agent.agentSendFailures[session.id] ?? null,
+      liveEndedTurn: agent.agentLiveTurnEnds[session.id] ?? null,
       onRetry: (text: string) => agent.retryAgentTurn(session.id, text),
       onContinue: () => agent.continueAgentTurn(session.id),
       chatHistory: agent.agentChatHistories[session.id],
