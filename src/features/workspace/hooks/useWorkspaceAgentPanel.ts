@@ -7,6 +7,7 @@ import {
 } from '@/features/workspace/lib/workspacePersistence'
 
 type WorkspaceAgent = ReturnType<typeof useWorkspaceAgent>
+type NewChatOptions = Parameters<WorkspaceAgent['createNewAgentChat']>[0]
 
 type UseWorkspaceAgentPanelOptions = {
   rootPath: string
@@ -16,8 +17,9 @@ type UseWorkspaceAgentPanelOptions = {
   openAgentSession: WorkspaceAgent['openAgentSession']
   pendingFocusedSessionId: WorkspaceAgent['pendingFocusedSessionId']
   clearPendingFocusedSessionId: WorkspaceAgent['clearPendingFocusedSessionId']
-  /** Document a new chat should start with as context. */
-  activeWorkspaceDocumentPath: string
+  /** The document open in the editor; '' when none is. */
+  activeDocumentPath: string
+  followAgentOpenDocument: WorkspaceAgent['followAgentOpenDocument']
   agentSidebarWidth: number
 }
 
@@ -43,7 +45,8 @@ export function useWorkspaceAgentPanel({
   openAgentSession,
   pendingFocusedSessionId,
   clearPendingFocusedSessionId,
-  activeWorkspaceDocumentPath,
+  activeDocumentPath,
+  followAgentOpenDocument,
   agentSidebarWidth,
 }: UseWorkspaceAgentPanelOptions) {
   const [open, setOpen] = useState(false)
@@ -58,6 +61,24 @@ export function useWorkspaceAgentPanel({
   const activeSession = activeSessionId
     ? agentSessions.find((session) => session.id === activeSessionId) || null
     : null
+
+  // The chats' documents follow the open document, whether the panel is open or not: a document taken out of
+  // a chat stays out while it is open, and opening it again brings it back.
+  useEffect(() => followAgentOpenDocument(activeDocumentPath), [activeDocumentPath, followAgentOpenDocument])
+
+  // Every new chat of the workspace starts here, one at a time: a request while one is being made gets that
+  // chat. Opening the panel on an empty workspace starts a chat by itself, so New chat, "Add to chat" and a
+  // guide, which open the panel too, would otherwise make two. A chat being made for another workspace is not
+  // this one's.
+  const pendingChatRef = useRef<{ rootPath: string; chat: ReturnType<WorkspaceAgent['createNewAgentChat']> } | null>(null)
+  const startChat = useCallback((options?: NewChatOptions) => {
+    if (pendingChatRef.current?.rootPath === rootPath) return pendingChatRef.current.chat
+    const chat = createNewAgentChat(options).finally(() => {
+      if (pendingChatRef.current?.chat === chat) pendingChatRef.current = null
+    })
+    pendingChatRef.current = { rootPath, chat }
+    return chat
+  }, [createNewAgentChat, rootPath])
 
   useEffect(() => {
     if (!open) {
@@ -76,11 +97,9 @@ export function useWorkspaceAgentPanel({
     }
     if (activeSession || agentSessions.length > 0 || autoCreatedChatRef.current) return
     autoCreatedChatRef.current = true
-    void createNewAgentChat({
-      focusTab: true,
-      documentPaths: activeWorkspaceDocumentPath ? [activeWorkspaceDocumentPath] : [],
-    })
-  }, [open, activeSession, agentSessions.length, createNewAgentChat, activeWorkspaceDocumentPath])
+    // The open document joins the chat by itself and follows the active tab; it is not attached.
+    void startChat({ focusTab: true })
+  }, [open, activeSession, agentSessions.length, startChat])
 
   useEffect(() => {
     const root = document.documentElement
@@ -148,11 +167,8 @@ export function useWorkspaceAgentPanel({
   const createChat = useCallback(async () => {
     setOpen(true)
     setHistoryOpen(false)
-    await createNewAgentChat({
-      focusTab: true,
-      documentPaths: activeWorkspaceDocumentPath ? [activeWorkspaceDocumentPath] : [],
-    })
-  }, [activeWorkspaceDocumentPath, createNewAgentChat])
+    await startChat({ focusTab: true })
+  }, [startChat])
 
   /** Hides the given session tabs; picks a neighbour when the active one closes; closes the panel when none remain. */
   const closeSessions = useCallback((sessionIds: number[]) => {
@@ -186,6 +202,7 @@ export function useWorkspaceAgentPanel({
     openSessions,
     toggle,
     createChat,
+    startChat,
     showSession,
     closeSessions,
   }

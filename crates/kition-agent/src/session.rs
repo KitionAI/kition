@@ -38,6 +38,8 @@ pub struct StreamRequest {
     pub prompt_context: String,
     pub attachment_paths: Vec<String>,
     pub local_sources: Vec<LocalSourceInput>,
+    /// The document open in the window now; empty (or absent) when none is open, and then the
+    /// turn has no open document.
     pub active_document_path: String,
     pub pane_context: String,
     pub execution_mode: String,
@@ -93,6 +95,13 @@ fn message_source(approval: bool, hidden: bool) -> &'static str {
         (false, true) => "context-action",
         (false, false) => "user",
     }
+}
+
+/// The turn's open document: the one the request names, none when it names none. The window
+/// sends the document open now with every turn, so a document closed (or taken out of the chat)
+/// since an earlier turn is not brought back from the session row or the turn's deliverables.
+fn turn_document(request: &StreamRequest) -> String {
+    request.active_document_path.trim().to_owned()
 }
 
 /// Loads the caller's live session.
@@ -330,10 +339,7 @@ async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter:
     let stream = TurnStream::new(emitter.clone(), session.id);
     stream.status(true);
     let live = stream.live_sink(agent.hooks(), user_id);
-    let mut active_document = request.active_document_path.trim().to_owned();
-    if active_document.is_empty() {
-        active_document = session.active_document_path.trim().to_owned();
-    }
+    let active_document = turn_document(&request);
     let attachments = attachments::resolve(agent.workspace(), &request.attachment_paths).await;
     let mut blocks = vec![ContentBlock::text(external_prompt(
         &content,
@@ -464,21 +470,11 @@ async fn drive(agent: Agent, user_id: i64, prepared: Prepared, emitter: Emitter)
     } = prepared;
     let stream = TurnStream::new(emitter.clone(), session.id);
     stream.status(true);
-    let mut active_document = request.active_document_path.trim().to_owned();
-    if active_document.is_empty() {
-        active_document = session.active_document_path.trim().to_owned();
-    }
-    // One read of the log before the turn serves the document and image
-    // defaults below.
+    let active_document = turn_document(&request);
+    // One read of the log before the turn serves the image defaults below.
     let history = log::read_session(&agent, session.id)
         .await
         .unwrap_or_default();
-    if active_document.is_empty() {
-        active_document = log::recent_deliverables(&history, 0, 1, documents::is_editable_document)
-            .into_iter()
-            .next()
-            .unwrap_or_default();
-    }
     session.active_document_path = active_document.clone();
     let attachments = attachments::resolve(agent.workspace(), &request.attachment_paths).await;
     let run = Arc::new(Run {

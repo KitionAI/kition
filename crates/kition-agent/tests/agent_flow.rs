@@ -667,6 +667,57 @@ async fn streams_a_turn_with_a_tool_call() {
     assert_session_events_api(&app, session_id).await;
 }
 
+/// The turn's open document is the one its request names (#90): a document open in an earlier
+/// turn and closed since, or taken out of the chat, is not the next turn's document, even when that
+/// earlier turn wrote it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_without_an_open_document_has_none() {
+    let Fixture { app, .. } = app();
+    let session_id = new_session(&app).await;
+    let (base_url, bodies) = recording_provider(vec![
+        tool_call(
+            "artifact_write",
+            json!({ "path": "Notes/Draft.md", "content": "# Draft" }),
+        ),
+        answer(&["Saved."]),
+        answer(&["ok"]),
+    ])
+    .await;
+    let linked = "Current linked document: `Notes/Draft.md`.";
+
+    let lines = stream(
+        &app,
+        session_id,
+        &base_url,
+        json!({ "active_document_path": "Notes/Draft.md" }),
+    )
+    .await;
+    assert_eq!(turn_end(&lines)["reason"], "completed", "{lines:?}");
+    let lines = stream(
+        &app,
+        session_id,
+        &base_url,
+        json!({ "active_document_path": "" }),
+    )
+    .await;
+    assert_eq!(turn_end(&lines)["reason"], "completed", "{lines:?}");
+
+    let bodies = bodies
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone();
+    assert_eq!(bodies.len(), 3, "two model calls, then one");
+    assert!(
+        prompt_lines(&bodies[0]).iter().any(|line| line == linked),
+        "the first turn has the open document"
+    );
+    let second = prompt_lines(&bodies[2]);
+    assert!(
+        !second.iter().any(|line| line.contains("Notes/Draft.md")),
+        "the second turn has no open document: {second:?}"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn requests_without_a_usable_model_are_refused_before_streaming() {
     let Fixture { app, .. } = app();

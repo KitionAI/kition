@@ -198,11 +198,12 @@ export function WorkspaceScreen({
     openAgentSession,
     pendingFocusedSessionId,
     refreshAgentSessions,
-    resolveAgentDocumentContexts,
+    followAgentOpenDocument,
     selectedAgentModel,
     sendAgentContextAction,
     sendAiComposerMessage,
     setAgentDraft,
+    takeAgentTurn,
     setAgentModifiedDocumentPaths,
     stopAgentMessage,
   } = workspaceAgent
@@ -251,7 +252,8 @@ export function WorkspaceScreen({
     openAgentSession,
     pendingFocusedSessionId,
     clearPendingFocusedSessionId,
-    activeWorkspaceDocumentPath,
+    activeDocumentPath: activeWorkspaceDocumentPath,
+    followAgentOpenDocument,
     agentSidebarWidth,
   })
   const {
@@ -262,12 +264,6 @@ export function WorkspaceScreen({
     setActiveSessionId: setActiveWorkspaceAgentSessionId,
     activeSession: activeWorkspaceAgentSession,
   } = agentPanel
-  const activeAgentDocumentContextPaths = activeWorkspaceAgentSession
-    ? resolveAgentDocumentContexts(
-      activeWorkspaceAgentSession.id,
-      activeWorkspaceDocumentPath,
-    )
-    : []
 
   const treeActions = useWorkspaceTreeActions({
     activeResourcePath,
@@ -335,11 +331,10 @@ export function WorkspaceScreen({
     openPanel: openWorkspaceAgentPanel,
     activeSessionId: activeWorkspaceAgentSessionId,
     setActiveSessionId: setActiveWorkspaceAgentSessionId,
-    createNewAgentChat,
+    startChat: agentPanel.startChat,
     agentDrafts,
     setAgentDraft,
     addAgentDocumentContext,
-    activeWorkspaceDocumentPath,
     openDocument,
   })
 
@@ -365,6 +360,7 @@ export function WorkspaceScreen({
     agentLocalSources,
     addAgentLocalSource,
     sendAiComposerMessage,
+    takeAgentTurn,
     setError,
   })
 
@@ -375,7 +371,6 @@ export function WorkspaceScreen({
       session={activeWorkspaceAgentSession}
       activeWorkspaceTab={activeWorkspaceTab}
       activeWorkspaceDocumentPath={activeWorkspaceDocumentPath}
-      documentContextPaths={activeAgentDocumentContextPaths}
       kitionAccount={kitionAccount}
       kitionAccountLinks={kitionAccountLinks}
       onOpenSettings={onOpenSettings}

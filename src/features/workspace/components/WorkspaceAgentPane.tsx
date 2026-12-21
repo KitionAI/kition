@@ -26,7 +26,6 @@ export type WorkspaceAgentPaneProps = {
   session: WorkspaceAgent['agentSessions'][number] | null
   activeWorkspaceTab: WorkspaceTab | undefined
   activeWorkspaceDocumentPath: string
-  documentContextPaths: string[]
   /** The design editor supplies its own empty-state copy for the chat. */
   kitionAccount: ReturnType<typeof useKitionAccount>
   kitionAccountLinks: ReturnType<typeof getKitionAccountLinks>
@@ -60,7 +59,6 @@ export function WorkspaceAgentPane({
   session,
   activeWorkspaceTab,
   activeWorkspaceDocumentPath,
-  documentContextPaths,
   kitionAccount,
   kitionAccountLinks,
   onOpenSettings,
@@ -124,13 +122,16 @@ export function WorkspaceAgentPane({
       onEditMessage: (turn: number, text: string) => agent.editAgentMessage(session.id, turn, text),
       onBranch: (turn: number) => void agent.branchAgentChat(session.id, turn),
       mentionableDocuments: agent.mentionableDocuments,
-      documentContextPaths,
+      // The chips: the open document (unless taken out of this chat) and the documents added on purpose.
+      documentContextPaths: agent.resolveAgentDocumentContexts(session.id, activeWorkspaceDocumentPath),
+      // The open document is in the chips by itself; only these were added on purpose.
+      attachedDocumentPaths: agent.agentDocumentContexts[session.id]?.attached ?? [],
       localSources: agent.agentLocalSources[session.id] || [],
       formatTime: formatWorkspaceTime,
       onDraftChange: (value: string) => agent.setAgentDraft(session.id, value),
       onAddLocalSource,
-      onAddDocumentContext: (path: string) => agent.addAgentDocumentContext(session.id, path, activeWorkspaceDocumentPath),
-      onRemoveDocumentContext: (path: string) => agent.removeAgentDocumentContext(session.id, path),
+      onAddDocumentContext: (path: string) => agent.addAgentDocumentContext(session.id, path),
+      onRemoveDocumentContext: (path: string) => agent.removeAgentDocumentContext(session.id, path, activeWorkspaceDocumentPath),
       onRemoveLocalSource: (sourceId: string) => agent.removeAgentLocalSource(session.id, sourceId),
       onSend: () => onSend(session.id),
       onStop: () => agent.stopAgentMessage(session.id),

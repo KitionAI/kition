@@ -104,6 +104,46 @@ async function flushAsyncWork() {
   }
 }
 
+function sessionRecord(id: number) {
+  return {
+    id,
+    user_id: 1,
+    title: 'New chat',
+    status: 'idle',
+    created_at: '2026-12-20T00:00:00.000Z',
+    updated_at: '2026-12-20T00:00:00.000Z',
+  }
+}
+
+/** Mounts the hook with the options `props` gives at each render; `render` renders it again. */
+async function mountWorkspaceAgent(props: () => Record<string, unknown>) {
+  const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
+  const state: { latest: any } = { latest: null }
+  function Harness() {
+    state.latest = useWorkspaceAgent({
+      settings: createOpenAISettings(),
+      rootPath: '/test/issue-90',
+      onError: vi.fn(),
+      onFeedback: vi.fn(),
+      ...props(),
+    } as any)
+    return null
+  }
+  const container = document.createElement('div')
+  document.body.appendChild(container)
+  const root = createRoot(container)
+  const render = () => act(async () => {
+    root.render(createElement(Harness))
+    await flushAsyncWork()
+  })
+  await render()
+  const unmount = async () => {
+    await act(async () => root.unmount())
+    container.remove()
+  }
+  return { state, render, unmount }
+}
+
 describe('useWorkspaceAgent hosted console restore', () => {
   beforeEach(() => {
     vi.resetModules()
@@ -840,6 +880,400 @@ describe('useWorkspaceAgent hosted console restore', () => {
 
     await act(async () => root.unmount())
     container.remove()
+  })
+
+  // Issue #90: a new chat stored the open document as attached, so its chip stayed after another tab
+  // became active and after every tab was closed.
+  it('issue #90: a new chat\'s documents follow the active tab, and a document added on purpose stays', async () => {
+    const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
+    let latest: any = null
+    let activePath = 'Draft.md'
+    mocks.createAgentSession.mockResolvedValue({
+      id: 90,
+      user_id: 1,
+      title: 'New chat',
+      status: 'idle',
+      created_at: '2026-12-20T00:00:00.000Z',
+      updated_at: '2026-12-20T00:00:00.000Z',
+    })
+    mocks.listWorkspaceDocuments.mockResolvedValue({
+      items: [
+        { type: 'file', path: 'Draft.md', name: 'Draft.md', format: 'markdown' },
+        { type: 'file', path: 'Docs/Other.md', name: 'Other.md', format: 'markdown' },
+      ],
+    })
+
+    function Harness() {
+      latest = useWorkspaceAgent({
+        settings: createOpenAISettings(),
+        rootPath: '/test/issue-90',
+        onError: vi.fn(),
+        onFeedback: vi.fn(),
+        getTurnContext: () => ({ activeDocumentPath: activePath, activeDocumentFormat: 'markdown' }),
+      })
+      return null
+    }
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(createElement(Harness))
+      await flushAsyncWork()
+    })
+    // As the panel starts a chat (its first chat and New chat): the open document is not passed.
+    await act(async () => {
+      await latest.createNewAgentChat({ focusTab: true })
+      await flushAsyncWork()
+    })
+
+    expect(latest.resolveAgentDocumentContexts(90, 'Draft.md')).toEqual(['Draft.md'])
+    expect(latest.resolveAgentDocumentContexts(90, 'Docs/Other.md')).toEqual(['Docs/Other.md'])
+    expect(latest.resolveAgentDocumentContexts(90, '')).toEqual([])
+    expect(latest.agentDocumentContexts[90]?.attached ?? []).toEqual([])
+
+    activePath = 'Docs/Other.md'
+    await act(async () => {
+      latest.setAgentDraft(90, 'What is this about?')
+    })
+    await act(async () => {
+      latest.sendAiComposerMessage(90)
+      await flushAsyncWork()
+    })
+    expect(mocks.streamAgentMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      activeDocumentPath: 'Docs/Other.md',
+      content: 'What is this about?',
+    }))
+    expect(mocks.streamAgentMessage.mock.calls.at(-1)?.[0].promptContext).not.toContain('Draft.md')
+
+    // Added on purpose while it is the open document: it stays whatever tab is active.
+    activePath = 'Draft.md'
+    await act(async () => {
+      latest.addAgentDocumentContext(90, 'Draft.md')
+    })
+    expect(latest.agentDocumentContexts[90].attached).toEqual(['Draft.md'])
+    expect(latest.resolveAgentDocumentContexts(90, 'Draft.md')).toEqual(['Draft.md'])
+    expect(latest.resolveAgentDocumentContexts(90, 'Docs/Other.md')).toEqual(['Docs/Other.md', 'Draft.md'])
+    expect(latest.resolveAgentDocumentContexts(90, '')).toEqual(['Draft.md'])
+
+    activePath = 'Docs/Other.md'
+    await act(async () => {
+      latest.setAgentDraft(90, 'Compare it with the draft')
+    })
+    await act(async () => {
+      latest.sendAiComposerMessage(90)
+      await flushAsyncWork()
+    })
+    expect(mocks.streamAgentMessage).toHaveBeenLastCalledWith(expect.objectContaining({
+      activeDocumentPath: 'Docs/Other.md',
+      content: 'Compare it with the draft',
+      promptContext: expect.stringContaining('Draft.md'),
+    }))
+    expect(latest.resolveAgentDocumentContexts(90, '')).toEqual(['Draft.md'])
+
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  // Issue #90: what a turn is about is taken when Send is pressed; a dismissed open document comes back when
+  // it is opened again; equivalent paths are one document.
+  it('issue #90: a send keeps the documents of the moment Send was pressed, and dismissals end with the tab', async () => {
+    window.localStorage.clear()
+    const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
+    const { readAgentDocumentContextsForWorkspace } = await import('@/features/agent/lib/agentDocumentContexts')
+    let latest: any = null
+    let activePath = 'Docs/Other.md'
+    const turnContexts = vi.fn(() => ({ activeDocumentPath: activePath, activeDocumentFormat: 'markdown' as const }))
+    // Saving the open document takes a moment; the person switches tabs meanwhile.
+    const prepareActiveDocument = vi.fn(async () => {
+      activePath = 'Draft.md'
+      return true
+    })
+    mocks.createAgentSession.mockResolvedValue({
+      id: 91,
+      user_id: 1,
+      title: 'New chat',
+      status: 'idle',
+      created_at: '2026-12-20T00:00:00.000Z',
+      updated_at: '2026-12-20T00:00:00.000Z',
+    })
+    mocks.listWorkspaceDocuments.mockResolvedValue({
+      items: [
+        { type: 'file', path: 'Draft.md', name: 'Draft.md', format: 'markdown' },
+        { type: 'file', path: 'Docs/Other.md', name: 'Other.md', format: 'markdown' },
+      ],
+    })
+
+    function Harness() {
+      latest = useWorkspaceAgent({
+        settings: createOpenAISettings(),
+        rootPath: '/test/issue-90-send',
+        onError: vi.fn(),
+        onFeedback: vi.fn(),
+        prepareActiveDocument,
+        getTurnContext: turnContexts,
+      })
+      return null
+    }
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(createElement(Harness))
+      await flushAsyncWork()
+    })
+    await act(async () => {
+      await latest.createNewAgentChat({ focusTab: true })
+      await flushAsyncWork()
+    })
+
+    await act(async () => {
+      latest.setAgentDraft(91, 'Summarize this')
+    })
+    await act(async () => {
+      latest.sendAiComposerMessage(91)
+      await flushAsyncWork()
+    })
+    expect(prepareActiveDocument).toHaveBeenCalledOnce()
+    expect(turnContexts).toHaveBeenCalledOnce()
+    const sent = mocks.streamAgentMessage.mock.calls.at(-1)?.[0]
+    expect(sent).toEqual(expect.objectContaining({ activeDocumentPath: 'Docs/Other.md', content: 'Summarize this' }))
+    expect(sent.promptContext).not.toContain('Draft.md')
+
+    // Equivalent paths are one document: no second chip.
+    await act(async () => {
+      latest.addAgentDocumentContext(91, 'draft.md')
+    })
+    expect(latest.agentDocumentContexts[91].attached).toEqual(['Draft.md'])
+    expect(latest.resolveAgentDocumentContexts(91, './Draft.md')).toEqual(['Draft.md'])
+    await act(async () => {
+      latest.removeAgentDocumentContext(91, 'Draft.md', 'Draft.md')
+    })
+
+    // Taken out while open: it stays out while it is open, and comes back when it is opened again.
+    await act(async () => {
+      latest.removeAgentDocumentContext(91, 'docs\\other.md', 'Docs/Other.md')
+      latest.followAgentOpenDocument('Docs/Other.md')
+    })
+    expect(latest.resolveAgentDocumentContexts(91, 'Docs/Other.md')).toEqual([])
+    await act(async () => {
+      latest.followAgentOpenDocument('')
+    })
+    expect(readAgentDocumentContextsForWorkspace('/test/issue-90-send')).toEqual({})
+    await act(async () => {
+      latest.followAgentOpenDocument('Docs/Other.md')
+    })
+    expect(latest.resolveAgentDocumentContexts(91, 'Docs/Other.md')).toEqual(['Docs/Other.md'])
+
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  // Issue #90: a chat made for one workspace finished after a switch and joined the next one.
+  it('issue #90: a chat that is made after a workspace switch stays out of the next workspace', async () => {
+    window.localStorage.clear()
+    const { readAgentDocumentContextsForWorkspace } = await import('@/features/agent/lib/agentDocumentContexts')
+    let rootPath = '/test/issue-90-a'
+    let made: (value: unknown) => void = () => {}
+    mocks.createAgentSession.mockImplementation(() => new Promise((resolve) => { made = resolve }))
+    const { state, render, unmount } = await mountWorkspaceAgent(() => ({ rootPath }))
+
+    let created: Promise<unknown> | null = null
+    await act(async () => {
+      created = state.latest.createNewAgentChat({ focusTab: true, documentPaths: ['Draft.md'] })
+    })
+    rootPath = '/test/issue-90-b'
+    await render()
+    await act(async () => {
+      made(sessionRecord(92))
+      await flushAsyncWork()
+    })
+
+    expect(await created).toBeNull()
+    expect(state.latest.agentSessions).toEqual([])
+    expect(state.latest.pendingFocusedSessionId).toBeNull()
+    expect(state.latest.agentDocumentContexts).toEqual({})
+    expect(readAgentDocumentContextsForWorkspace('/test/issue-90-b')).toEqual({})
+    await unmount()
+  })
+
+  // Issue #90: a send waiting for the account went on after a switch, with the next workspace's documents.
+  it('issue #90: a send that waits for the account ends when the workspace changes', async () => {
+    let rootPath = '/test/issue-90-a'
+    let ready: (value: boolean) => void = () => {}
+    const ensureHostedAccountReady = vi.fn(() => new Promise<boolean>((resolve) => { ready = resolve }))
+    const { state, render, unmount } = await mountWorkspaceAgent(() => ({
+      rootPath,
+      settings: createHostedConsoleSettings(),
+      ensureHostedAccountReady,
+      getTurnContext: () => ({ activeDocumentPath: 'Draft.md', activeDocumentFormat: 'markdown' }),
+    }))
+    await act(async () => {
+      state.latest.setAgentDraft(93, 'Summarize this')
+    })
+    await act(async () => {
+      state.latest.sendAiComposerMessage(93)
+      await flushAsyncWork()
+    })
+    expect(ensureHostedAccountReady).toHaveBeenCalledOnce()
+
+    rootPath = '/test/issue-90-b'
+    await render()
+    await act(async () => {
+      ready(true)
+      await flushAsyncWork()
+    })
+
+    expect(mocks.streamAgentMessage).not.toHaveBeenCalled()
+    expect(state.latest.agentDrafts[93]).toBeUndefined()
+    expect(state.latest.agentPendingUserText[93] ?? '').toBe('')
+    await unmount()
+  })
+
+  // Issue #90: a chat's documents went out as typed mentions, matched in any case, so `draft.png` could
+  // send `Draft.png`.
+  it('issue #90: a document attached to the chat is sent by its exact path', async () => {
+    window.localStorage.clear()
+    mocks.createAgentSession.mockResolvedValue(sessionRecord(94))
+    mocks.listWorkspaceDocuments.mockResolvedValue({
+      items: [
+        { type: 'file', path: 'draft.png', name: 'draft.png', format: 'image' },
+        { type: 'file', path: 'Draft.png', name: 'Draft.png', format: 'image' },
+        { type: 'file', path: 'Docs/Other.md', name: 'Other.md', format: 'markdown' },
+      ],
+    })
+    const { state, unmount } = await mountWorkspaceAgent(() => ({
+      getTurnContext: () => ({ activeDocumentPath: 'Docs/Other.md', activeDocumentFormat: 'markdown' }),
+    }))
+    await act(async () => {
+      await state.latest.createNewAgentChat({ focusTab: true })
+      state.latest.addAgentDocumentContext(94, 'draft.png')
+    })
+    expect(state.latest.resolveAgentDocumentContexts(94, 'Docs/Other.md')).toEqual(['Docs/Other.md', 'draft.png'])
+
+    await act(async () => {
+      state.latest.setAgentDraft(94, 'What is in the picture?')
+    })
+    await act(async () => {
+      state.latest.sendAiComposerMessage(94)
+      await flushAsyncWork()
+    })
+
+    const sent = mocks.streamAgentMessage.mock.calls.at(-1)?.[0]
+    expect(sent.activeDocumentPath).toBe('Docs/Other.md')
+    expect(sent.attachmentPaths).toEqual(['draft.png'])
+    await unmount()
+  })
+
+  // Issue #90: a queued message took the documents of when the queue sent it.
+  it('issue #90: a queued message is about the documents of when it was queued', async () => {
+    window.localStorage.clear()
+    let activePath = 'Draft.md'
+    let release: (value: unknown) => void = () => {}
+    mocks.createAgentSession.mockResolvedValue(sessionRecord(95))
+    mocks.listWorkspaceDocuments.mockResolvedValue({
+      items: [
+        { type: 'file', path: 'Draft.md', name: 'Draft.md', format: 'markdown' },
+        { type: 'file', path: 'Docs/Other.md', name: 'Other.md', format: 'markdown' },
+      ],
+    })
+    mocks.streamAgentMessage
+      .mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+      .mockResolvedValue(undefined)
+    const { state, unmount } = await mountWorkspaceAgent(() => ({
+      getTurnContext: () => ({ activeDocumentPath: activePath, activeDocumentFormat: 'markdown' }),
+    }))
+    await act(async () => {
+      await state.latest.createNewAgentChat({ focusTab: true })
+      state.latest.setAgentDraft(95, 'Read it first')
+    })
+    await act(async () => {
+      state.latest.sendAiComposerMessage(95)
+      await flushAsyncWork()
+    })
+    await act(async () => {
+      state.latest.setAgentDraft(95, 'Rewrite this')
+    })
+    await act(async () => {
+      state.latest.queueAgentDraft(95)
+      await flushAsyncWork()
+    })
+    // Another tab becomes active before the queue sends the message.
+    activePath = 'Docs/Other.md'
+    await act(async () => {
+      release(undefined)
+      await flushAsyncWork()
+    })
+
+    expect(mocks.streamAgentMessage).toHaveBeenCalledTimes(2)
+    expect(mocks.streamAgentMessage.mock.calls[1][0]).toEqual(expect.objectContaining({
+      content: 'Rewrite this',
+      activeDocumentPath: 'Draft.md',
+    }))
+    await unmount()
+  })
+
+  // Issue #90: a branch made while its chat's dismissed document was closed kept the dismissal.
+  it('issue #90: a branch drops a dismissal whose document is no longer open', async () => {
+    window.localStorage.clear()
+    let made: (value: unknown) => void = () => {}
+    mocks.createAgentSession
+      .mockResolvedValueOnce(sessionRecord(96))
+      .mockImplementationOnce(() => new Promise((resolve) => { made = resolve }))
+    const { state, unmount } = await mountWorkspaceAgent(() => ({}))
+    await act(async () => {
+      await state.latest.createNewAgentChat({ focusTab: true })
+      state.latest.followAgentOpenDocument('Draft.md')
+    })
+    await act(async () => {
+      state.latest.removeAgentDocumentContext(96, 'Draft.md', 'Draft.md')
+    })
+    expect(state.latest.agentDocumentContexts[96].dismissed).toEqual(['Draft.md'])
+
+    let branched: Promise<unknown> | null = null
+    await act(async () => {
+      branched = state.latest.branchAgentChat(96, 0)
+    })
+    // Another tab becomes active while the branch is being made.
+    await act(async () => {
+      state.latest.followAgentOpenDocument('Docs/Other.md')
+    })
+    await act(async () => {
+      made(sessionRecord(97))
+      await branched
+    })
+
+    expect(state.latest.agentDocumentContexts[97]?.dismissed ?? []).toEqual([])
+    expect(state.latest.resolveAgentDocumentContexts(97, 'Draft.md')).toEqual(['Draft.md'])
+    await unmount()
+  })
+
+  // Issue #90: a context that could not be read left the chat marked as sending, so no send went out again.
+  it('issue #90: a send whose context cannot be read can be sent again', async () => {
+    const onError = vi.fn()
+    const getTurnContext = vi.fn()
+      .mockRejectedValueOnce(new Error('The editor is not ready'))
+      .mockResolvedValue({ activeDocumentPath: 'Draft.md', activeDocumentFormat: 'markdown' })
+    const { state, unmount } = await mountWorkspaceAgent(() => ({ onError, getTurnContext }))
+    await act(async () => {
+      state.latest.setAgentDraft(98, 'Hello')
+    })
+    await act(async () => {
+      state.latest.sendAiComposerMessage(98)
+      await flushAsyncWork()
+    })
+    expect(mocks.streamAgentMessage).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith('The editor is not ready')
+    expect(state.latest.agentDrafts[98]).toBe('Hello')
+
+    await act(async () => {
+      state.latest.sendAiComposerMessage(98)
+      await flushAsyncWork()
+    })
+    expect(mocks.streamAgentMessage).toHaveBeenCalledOnce()
+    expect(mocks.streamAgentMessage.mock.calls[0][0].content).toBe('Hello')
+    await unmount()
   })
 
   // Regression: agentBusySessionId used to be a single number, so a stuck

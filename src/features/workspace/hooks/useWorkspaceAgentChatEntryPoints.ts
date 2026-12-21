@@ -9,11 +9,11 @@ type UseWorkspaceAgentChatEntryPointsOptions = {
   openPanel: () => void
   activeSessionId: number | null
   setActiveSessionId: (sessionId: number | null) => void
-  createNewAgentChat: WorkspaceAgent['createNewAgentChat']
+  /** The panel's one way to start a chat (`useWorkspaceAgentPanel`'s `startChat`): one at a time. */
+  startChat: (options?: { focusTab?: boolean }) => ReturnType<WorkspaceAgent['createNewAgentChat']>
   agentDrafts: WorkspaceAgent['agentDrafts']
   setAgentDraft: WorkspaceAgent['setAgentDraft']
   addAgentDocumentContext: WorkspaceAgent['addAgentDocumentContext']
-  activeWorkspaceDocumentPath: string
   openDocument: (path: string) => Promise<void>
 }
 
@@ -33,11 +33,10 @@ export function useWorkspaceAgentChatEntryPoints({
   openPanel,
   activeSessionId,
   setActiveSessionId,
-  createNewAgentChat,
+  startChat,
   agentDrafts,
   setAgentDraft,
   addAgentDocumentContext,
-  activeWorkspaceDocumentPath,
   openDocument,
 }: UseWorkspaceAgentChatEntryPointsOptions) {
   // Latest values for event listeners that must not re-subscribe on every render.
@@ -45,23 +44,24 @@ export function useWorkspaceAgentChatEntryPoints({
   latestRef.current = { activeSessionId, agentDrafts }
 
   /** Returns the session to use, creating one when required or when none is active. */
-  const ensureSession = useCallback(async (options: { forceNew?: boolean; documentPaths?: string[] } = {}) => {
+  const ensureSession = useCallback(async (options: { forceNew?: boolean } = {}) => {
     openPanel()
     let sessionId = options.forceNew ? null : latestRef.current.activeSessionId
     if (!sessionId) {
-      const session = await createNewAgentChat({ focusTab: true, documentPaths: options.documentPaths ?? [] })
+      const session = await startChat({ focusTab: true })
       sessionId = session?.id ?? null
       if (sessionId) setActiveSessionId(sessionId)
     }
     return sessionId
-  }, [createNewAgentChat, openPanel, setActiveSessionId])
+  }, [openPanel, setActiveSessionId, startChat])
 
   const attachNodeMention = useCallback(async (node: WorkspaceTreeNode, { forceNew }: { forceNew: boolean }) => {
-    const sessionId = await ensureSession({ forceNew, documentPaths: [node.path] })
+    const sessionId = await ensureSession({ forceNew })
     if (!sessionId) return
-    if (!forceNew) addAgentDocumentContext(sessionId, node.path, activeWorkspaceDocumentPath)
+    // Added on purpose, also to a chat that was already being started when the node was added.
+    addAgentDocumentContext(sessionId, node.path)
     focusComposer()
-  }, [activeWorkspaceDocumentPath, addAgentDocumentContext, ensureSession])
+  }, [addAgentDocumentContext, ensureSession])
 
   const addNodeToChat = useCallback((node: WorkspaceTreeNode) => attachNodeMention(node, { forceNew: false }), [attachNodeMention])
   const addNodeToNewChat = useCallback((node: WorkspaceTreeNode) => attachNodeMention(node, { forceNew: true }), [attachNodeMention])
@@ -74,7 +74,8 @@ export function useWorkspaceAgentChatEntryPoints({
       const prompt = String(detail?.prompt || '').trim()
       void (async () => {
         if (documentPath) await openDocument(documentPath)
-        const sessionId = await ensureSession({ forceNew: true, documentPaths: documentPath ? [documentPath] : [] })
+        // The guide's document is open, so it joins the chat by itself while it stays the active tab.
+        const sessionId = await ensureSession({ forceNew: true })
         if (!sessionId) return
         if (prompt) setAgentDraft(sessionId, prompt)
         focusComposer()

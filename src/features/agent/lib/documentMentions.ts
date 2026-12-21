@@ -465,6 +465,25 @@ export function applyAgentMentionSelection(input: {
   }
 }
 
+/**
+ * The documents a turn names: those `content` mentions, matched as typed (any case, by name), then the chat's
+ * documents `paths`, which name one document each. `draft.png` stays `draft.png` beside a `Draft.png`.
+ */
+export function resolveAgentTurnDocuments(input: {
+  content: string
+  paths: string[]
+  documents: AgentMentionableDocument[]
+}) {
+  const { resolved, unresolved } = resolveAgentDocumentMentions(input)
+  const documentsByPath = new Map(input.documents.map((document) => [document.path, document]))
+  for (const path of input.paths) {
+    const document = documentsByPath.get(resolveAgentMentionDocumentPath(input.documents, path))
+    if (!document) unresolved.push(path)
+    else if (!resolved.some((item) => item.path === document.path)) resolved.push(document)
+  }
+  return { resolved, unresolved }
+}
+
 export function resolveAgentDocumentMentions(input: {
   content: string
   documents: AgentMentionableDocument[]
