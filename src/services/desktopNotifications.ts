@@ -7,6 +7,7 @@ import { runtimeFetch } from '@/services/runtimeAuth'
 import {
   createDefaultDesktopNotificationSettings,
   loadDesktopSettings,
+  readStoredNotificationSettings,
   subscribeDesktopSettingsUpdated,
 } from '@/services/desktopSettings'
 
@@ -37,6 +38,20 @@ export async function ensureNotificationPolicyLoaded(): Promise<DesktopNotificat
     })()
   }
   return loadPromise
+}
+
+/**
+ * Reads Settings › Notifications again, as stored now (another window may have saved them), and
+ * keeps them: for a decision that must not rest on what this window read before.
+ */
+export async function refreshNotificationPolicy(): Promise<DesktopNotificationSettings> {
+  await ensureNotificationPolicyLoaded()
+  try {
+    cachedSettings = await readStoredNotificationSettings()
+  } catch {
+    // Kept as read before.
+  }
+  return cachedSettings
 }
 
 /** The agent events Kition tells the person about: it finished (or failed), or it needs approval. */

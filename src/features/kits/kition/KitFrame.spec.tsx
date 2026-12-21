@@ -24,6 +24,8 @@ const encode = (text: string) => new TextEncoder().encode(text).buffer as ArrayB
 const fileState = { titles: ['Title', 'Agenda'], stamp: 'v1' }
 /** The KDM state saved with the file, as the host's document store keeps it. */
 const store: { kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string } | null } = { kdmState: null }
+/** The checkpoint the next KDM state write records, as the version history answers it; none when absent. */
+const history: { checkpoint: { id: string; time: number; origin: string; version: string } | null } = { checkpoint: null }
 
 /** Every kit opened, oldest first. */
 const opened: Opened[] = []
@@ -121,6 +123,7 @@ vi.mock('./kitionHost', () => ({
   readKitKdmState: async () => store.kdmState,
   writeKitKdmState: async (_path: string, _kitId: string, kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }) => {
     store.kdmState = kdmState
+    return history.checkpoint ? { checkpoint: history.checkpoint } : {}
   },
 }))
 
@@ -220,6 +223,7 @@ beforeEach(() => {
   reads.kit.length = 0
   fileState.titles = ['Title', 'Agenda']
   store.kdmState = null
+  history.checkpoint = null
   external.opened.length = 0
 })
 
@@ -497,6 +501,59 @@ describe('KitFrame', () => {
     expect(writes).toEqual([])
     await expect(kit.write({ path: PATH, bytes: new ArrayBuffer(1), mode: 'save' })).resolves.toMatchObject({ path: PATH })
     expect(writes).toEqual([{ path: PATH, document: PATH }])
+  })
+
+  it('tells the proactive surfaces of a person\'s save its version history recorded, and of the editor shown', async () => {
+    const { subscribeProactiveMoments } = await import('@/features/proactive/public')
+    const told: unknown[] = []
+    const stop = subscribeProactiveMoments((moment) => told.push(moment))
+    const kdmState = { path: PATH, snapshot: encode('x'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) }
+    const save = () => opened[0].write({ path: PATH, bytes: new ArrayBuffer(1), mode: 'save' })
+    try {
+      await mount()
+      expect(told).toContainEqual({ type: 'editorOpened' })
+      told.length = 0
+      // The desktop keeps document data, and the save's KDM state write records a checkpoint.
+      window.kitionDesktop = { WriteDocumentStore: vi.fn() } as never
+      history.checkpoint = { id: 'c1', time: 1, origin: 'save', version: 'v' }
+      await save()
+      await lastHandlers().kdmStateWrite!(kdmState)
+      expect(told).toEqual([{ type: 'documentCheckpointSaved', path: PATH }])
+
+      told.length = 0
+      // A KDM state write with no save before it (a commenter's), and an export: nothing.
+      await lastHandlers().kdmStateWrite!(kdmState)
+      await opened[0].write({ mode: 'export', path: 'Shared/Poster.ktest', bytes: encode('native') })
+      // A save whose write recorded no checkpoint: nothing.
+      history.checkpoint = null
+      await save()
+      await lastHandlers().kdmStateWrite!(kdmState)
+      // The agent's save: its turn has its own moment.
+      history.checkpoint = { id: 'c2', time: 2, origin: 'agent', version: 'w' }
+      act(() => { lastHandlers().changed!({ dirty: true, revision: 8, by: 'agent' }) })
+      await save()
+      await lastHandlers().kdmStateWrite!(kdmState)
+      expect(told).toEqual([])
+    } finally {
+      stop()
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
+
+  it('tells no save of a version history the browser preview does not keep', async () => {
+    const { subscribeProactiveMoments } = await import('@/features/proactive/public')
+    const told: unknown[] = []
+    const stop = subscribeProactiveMoments((moment) => told.push(moment))
+    try {
+      await mount()
+      told.length = 0
+      history.checkpoint = { id: 'c1', time: 1, origin: 'save', version: 'v' }
+      await opened[0].write({ path: PATH, bytes: new ArrayBuffer(1), mode: 'save' })
+      await expect(lastHandlers().kdmStateWrite!({ path: PATH, snapshot: encode('x'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })).rejects.toThrow('DOCUMENT_DATA_NOT_KEPT')
+      expect(told).toEqual([])
+    } finally {
+      stop()
+    }
   })
 
   it("tells the kit why a save failed in plain words, not the system's error", async () => {

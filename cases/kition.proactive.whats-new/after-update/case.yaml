@@ -1,0 +1,32 @@
+format: 1
+id: kition.proactive.whats-new/after-update
+feature: kition.proactive.whats-new
+intent: >-
+  In the first session after an update to a later version (one run of the app: every window and
+  reload of it), only on positive evidence of the update (a launch whose version could not be read
+  or stored shows nothing), and never in the person's first session, "what's new" waits for the
+  window's second quiet moment, then shows a card at the window's bottom right with the version's
+  highlights from the bundled `public/whats-new/<version>.json`, in the language shown when it
+  renders (English for a language a file lacks), and Read the changelog, which opens the version's
+  release notes in the system's browser. It shows once per version and only for a version later
+  than the one seen last and than the one that ran before (SemVer order, prereleases included), so
+  going back to an older version shows nothing; the version is stored as seen, on the state read
+  again, before the card shows, and the card shows only if that store won, so of two windows
+  reaching that moment together, or a reload of the run, one shows it; the state is read again
+  right before it shows, and a version stored as seen whose card never showed is given back. A
+  version without a bundled file shows nothing, and every bundled file, named by a version the
+  release workflow allows, has exactly three highlights in each of the six languages.
+layer: gate
+source:
+  kind: synthetic
+  from: KitionAI/kition#77
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/tips/whatsNewRules.spec.ts, src/features/tips/WhatsNew.spec.tsx, src/services/desktopState.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-20"

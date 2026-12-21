@@ -7,8 +7,8 @@ import { caretAfter, openNote, waitForNoteText } from './helpers/noteKit'
 
 /**
  * The GitHub star prompt (`src/features/starPrompt/`) in the desktop app: the install-level usage
- * state file is seeded with eight days of real use one save short of 20, a save in a note is the
- * value moment, and the card asks once. Star on GitHub goes through the system's browser opener,
+ * state file is seeded with eight days of real use one save short of 20 (the editor's tip seen in
+ * an earlier session), a save in a note is the value moment, and the card asks once. Star on GitHub goes through the system's browser opener,
  * and then only the answer keeps the card away: past the cooldown with far more use, in the same
  * run and in the next one. No request leaves this computer, from the first navigation on.
  */
@@ -61,7 +61,9 @@ test('asks for a star once after real use, opens GitHub through the system brows
     agentTasksDone: 0,
     onboarding: { flowVersion: 0, closedAt: null, outcome: null, checklist: {} },
     starPrompt: { completed: false, nextThreshold: 1, deferredUntil: null, askedCount: 0 },
-    tips: { seen: [] },
+    // The editor's tip showed in an earlier session. Proactive cards show one at a time, and a tip
+    // shown when the note opens keeps its place until it is closed, so a save would wait behind it.
+    tips: { seen: ['editorCommands'] },
     whatsNewSeenVersion: null,
     // This version ran before: no update.
     lastRunVersion: APP_VERSION,

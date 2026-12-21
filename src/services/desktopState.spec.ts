@@ -343,3 +343,101 @@ describe('the app session', () => {
     expect(window.sessionStorage.length).toBe(0)
   })
 })
+
+describe('the features a tip is about', () => {
+  it('stores each used feature once, and keeps the list only when it has one', async () => {
+    const { file, bridge } = fileBridge({ tips: { seen: ['aiHistory'] } })
+    window.kitionDesktop = bridge as never
+    const service = await freshService()
+    await service.recordFeatureUsed('history')
+    await service.recordFeatureUsed('history')
+    await service.recordFeatureUsed('commandPalette')
+    expect(file.state).toMatchObject({ tips: { seen: ['aiHistory'], featuresUsed: ['history', 'commandPalette'] } })
+    expect(bridge.UpdateDesktopState).toHaveBeenCalledTimes(2)
+
+    expect(normalizeDesktopState({ tips: { seen: [], featuresUsed: ['history', 'history', 3] } }).tips).toEqual({ seen: [], featuresUsed: ['history'] })
+    expect(normalizeDesktopState({ tips: { seen: [], featuresUsed: [] } })).toEqual(emptyDesktopState())
+  })
+})
+
+describe('the first session', () => {
+  it('is the run of the app in which Kition first ran, or one before any run', async () => {
+    const { inFirstSession } = await freshService()
+    const start = Date.parse('2026-12-20T09:00:00.000Z')
+    const state = (firstLaunchAt: string | null) => ({ ...emptyDesktopState(), firstLaunchAt })
+    expect(inFirstSession(state(null), start)).toBe(true)
+    expect(inFirstSession(state('2026-12-20T09:00:00.000Z'), start)).toBe(true)
+    expect(inFirstSession(state('2026-12-20T09:05:00.000Z'), start)).toBe(true)
+    expect(inFirstSession(state('soon'), start)).toBe(true)
+    expect(inFirstSession(state('2026-12-20T08:59:59.999Z'), start)).toBe(false)
+  })
+})
+
+describe('the sessions that showed a tip', () => {
+  it('keeps each session once, the latest 16, and drops a broken one', () => {
+    expect(normalizeDesktopState({ tips: { seen: ['aiHistory'], shownInSessions: ['1000-1', '1000-1', 4, '2000-1'] } }).tips).toEqual({ seen: ['aiHistory'], shownInSessions: ['1000-1', '2000-1'] })
+    const many = Array.from({ length: 20 }, (_, run) => `run-${run}`)
+    expect(normalizeDesktopState({ tips: { seen: [], shownInSessions: many } }).tips.shownInSessions).toEqual(many.slice(-16))
+    expect(normalizeDesktopState({ tips: { seen: [], shownInSessions: '1000-1' } })).toEqual(emptyDesktopState())
+  })
+})
+
+describe('the update confirmed', () => {
+  beforeEach(() => {
+    window.sessionStorage.clear()
+  })
+
+  function shell(initial: Record<string, unknown> | null) {
+    const run = { id: '1000-1', startedAt: 1000 }
+    const { file, bridge } = fileBridge(initial)
+    const withSession = { ...bridge, DesktopSession: vi.fn(async () => ({ ...run })) }
+    window.kitionDesktop = withSession as never
+    return { file, bridge: withSession, run }
+  }
+
+  it('names the version the run updated from, in every window and reload of that run, and in no later run', async () => {
+    const { file, run } = shell({ lastRunVersion: '0.2.5', firstLaunchAt: '1970-01-01T00:00:00.500Z' })
+    run.id = '5000-5'
+    let service = await freshService()
+    expect(await service.confirmedUpdate('0.2.6')).toEqual({ from: '0.2.5' })
+    expect(file.state).toMatchObject({ lastRunVersion: '0.2.6', updatedInSession: '5000-5', updatedFromVersion: '0.2.5' })
+    service = await freshService()
+    expect(await service.confirmedUpdate('0.2.6')).toEqual({ from: '0.2.5' })
+    expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(true)
+    run.id = '6000-6'
+    service = await freshService()
+    expect(await service.confirmedUpdate('0.2.6')).toBeNull()
+    // The next update names its own.
+    run.id = '7000-7'
+    service = await freshService()
+    expect(await service.confirmedUpdate('0.2.7')).toEqual({ from: '0.2.6' })
+  })
+
+  it('names none for the update that brings the version field', async () => {
+    shell({ savedEdits: 4 })
+    const service = await freshService()
+    expect(await service.confirmedUpdate('0.2.8')).toEqual({ from: null })
+  })
+
+  it('confirms no update when the state cannot be stored, while the star prompt still counts the run as one', async () => {
+    const { bridge } = shell({ lastRunVersion: '0.2.6', firstLaunchAt: '1970-01-01T00:00:00.500Z' })
+    bridge.UpdateDesktopState.mockRejectedValue(new Error('disk full'))
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const service = await freshService()
+    expect(await service.confirmedUpdate('0.2.6')).toBeNull()
+    expect(await service.firstSessionAfterUpdate('0.2.6')).toBe(true)
+  })
+
+  it('confirms none without an app session', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { bridge } = fileBridge({ lastRunVersion: '0.2.5' })
+    window.kitionDesktop = bridge as never
+    const service = await freshService()
+    expect(await service.confirmedUpdate('0.2.6')).toBeNull()
+  })
+
+  it('keeps a stored version updated from and drops a broken one', () => {
+    expect(normalizeDesktopState({ updatedFromVersion: '0.2.5' }).updatedFromVersion).toBe('0.2.5')
+    expect(normalizeDesktopState({ updatedFromVersion: 5 })).toEqual(emptyDesktopState())
+  })
+})

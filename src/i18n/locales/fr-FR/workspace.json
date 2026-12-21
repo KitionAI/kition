@@ -499,5 +499,24 @@
     "body": "Kition est open source. S’il vous a aidé aujourd’hui, une étoile sur GitHub aide d’autres personnes à le découvrir.",
     "star": "Mettre une étoile sur GitHub",
     "later": "Plus tard"
+  },
+  "tips": {
+    "gotIt": "Compris",
+    "editorCommands": {
+      "title": "Des commandes depuis n'importe quel éditeur",
+      "body": "Appuyez sur {{shortcut}} dans n'importe quel éditeur pour ouvrir la palette de commandes de Kition : lancez des commandes et accédez aux réglages."
+    },
+    "aiHistory": {
+      "title": "Cette modification de l'IA peut être annulée",
+      "body": "L'Historique des versions garde les versions d'avant cette modification de l'IA : comparez-les, ou revenez à l'une d'elles."
+    },
+    "officeVersions": {
+      "title": "Votre fichier garde son format",
+      "body": "Le fichier garde son format ; Kition conserve aussi des versions auxquelles vous pouvez revenir."
+    }
+  },
+  "whatsNew": {
+    "title": "Nouveautés de Kition {{version}}",
+    "readChangelog": "Lire le journal des modifications"
   }
 }

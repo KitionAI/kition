@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { EmbeddedKit } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import { documentStoreStatus, onDocumentStoreAccess, type DocumentStoreStatus } from '@/services/desktop'
-import { recordChecklistItem } from '@/services/desktopState'
+import { recordChecklistItem, recordFeatureUsed } from '@/services/desktopState'
 import { DocumentHistoryDialog } from './DocumentHistoryDialog'
 import { historyDocumentFor } from './historyDocuments'
 import type { HistoryRange } from './historyModel'
@@ -85,6 +85,8 @@ export function DocumentHistoryHost({ kitFor }: { kitFor: (kitId: string) => Emb
       seq += 1
       if (!detail?.path) return
       setShown({ path: detail.path, ...(detail.range ? { range: detail.range } : {}), seq })
+      // The person found the version history: the tips that point to it are skipped from now on.
+      void recordFeatureUsed('history')
     }
     window.addEventListener(OPEN_EVENT, open)
     return () => window.removeEventListener(OPEN_EVENT, open)

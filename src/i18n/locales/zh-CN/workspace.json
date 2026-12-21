@@ -499,5 +499,24 @@
     "body": "Kition 是开源软件。如果它今天帮到了你，在 GitHub 上点个 Star，能让更多人发现它。",
     "star": "在 GitHub 上点 Star",
     "later": "稍后"
+  },
+  "tips": {
+    "gotIt": "知道了",
+    "editorCommands": {
+      "title": "在任何编辑器里使用命令",
+      "body": "在任何编辑器里按 {{shortcut}}，打开 Kition 的命令面板：运行命令，直达设置。"
+    },
+    "aiHistory": {
+      "title": "这次 AI 修改可以撤销",
+      "body": "“版本历史”保留了这次 AI 修改之前的版本：可以对比，也可以恢复到其中一个。"
+    },
+    "officeVersions": {
+      "title": "文件保持原有格式",
+      "body": "文件保持原有格式；Kition 还会保存版本，随时可以回到过去的版本。"
+    }
+  },
+  "whatsNew": {
+    "title": "Kition {{version}} 的新功能",
+    "readChangelog": "查看更新日志"
   }
 }

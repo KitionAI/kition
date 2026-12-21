@@ -85,6 +85,19 @@ describe('effectsOfEvent', () => {
     expect(effects).toEqual([{ type: 'documents-modified', paths: ['Docs/Article.md', 'Docs/Notes.md'] }])
   })
 
+  it('takes no file from a patch that only previewed its changes (a dry run)', () => {
+    const { effects } = collect([
+      turnStart(),
+      call('p1', 'apply_patch', { patch: '*** Begin Patch', dry_run: true }),
+      ok('p1', 'apply_patch', { dry_run: true, file_ops: [{ path: 'Docs/Article.md', kind: 'update' }] }),
+      call('p2', 'apply_patch', { patch: '*** Begin Patch' }),
+      ok('p2', 'apply_patch', { dry_run: true, file_ops: [{ path: 'Docs/Preview.md', kind: 'update' }] }),
+      call('p3', 'apply_patch', { patch: '*** Begin Patch' }),
+      ok('p3', 'apply_patch', { dry_run: false, file_ops: [{ path: 'Docs/Notes.md', kind: 'update' }] }),
+    ])
+    expect(effects).toEqual([{ type: 'documents-modified', paths: ['Docs/Notes.md'] }])
+  })
+
   it('falls back to the call path of a document write', () => {
     const { effects } = collect([
       turnStart(),

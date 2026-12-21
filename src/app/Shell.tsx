@@ -44,7 +44,8 @@ import { CommunityLinks } from '@/features/community/public'
 import { useProactiveBusy } from '@/features/proactive/public'
 import { onChecklistGo, useChecklistHelpMenu } from '@/features/checklist/public'
 import { StarPrompt } from '@/features/starPrompt/public'
-import { recordDesktopActivity, setChecklistHidden, watchDesktopState } from '@/services/desktopState'
+import { Tips, WhatsNew } from '@/features/tips/public'
+import { recordDesktopActivity, recordFeatureUsed, setChecklistHidden, watchDesktopState } from '@/services/desktopState'
 
 const CommandPalette = lazy(() =>
   import('@/app/CommandPalette').then((module) => ({ default: module.CommandPalette })),
@@ -91,6 +92,11 @@ export function AppShell() {
     void recordDesktopActivity()
     return watchDesktopState()
   }, [])
+
+  // The command palette opened: the tip that shows its shortcut is skipped from now on.
+  useEffect(() => {
+    if (commandOpen) void recordFeatureUsed('commandPalette')
+  }, [commandOpen])
 
   useEffect(() => {
     if (!isNarrowShell && sidebarDrawerOpen) {
@@ -684,6 +690,8 @@ export function AppShell() {
       <ExtensionDialogs />
       <ConsoleCreditsExhaustedBanner />
       <StarPrompt appVersion={__APP_VERSION__} />
+      <Tips />
+      <WhatsNew appVersion={__APP_VERSION__} />
       {/* Below the tab strip: a toast must never cover the tab chrome (docs/design.md). */}
       <Toaster offset={TOAST_TOP_OFFSET} />
     </div>

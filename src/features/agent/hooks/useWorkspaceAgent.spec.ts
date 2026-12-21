@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   listWorkspaceDocuments: vi.fn(),
   notifyFromAgentEvent: vi.fn(),
   saveDesktopSettings: vi.fn(),
+  documentCheckpoints: vi.fn(async (): Promise<unknown[]> => []),
 }))
 
 vi.mock('@/api/agent', () => ({
@@ -40,6 +41,11 @@ vi.mock('@/services/desktop', () => ({
   listWorkspaceDocuments: mocks.listWorkspaceDocuments,
 }))
 
+// Version history: the checkpoints a turn's documents keep.
+vi.mock('@/features/history/public', () => ({
+  documentCheckpoints: mocks.documentCheckpoints,
+}))
+
 vi.mock('@/services/desktopSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/services/desktopSettings')>()),
   saveDesktopSettings: mocks.saveDesktopSettings,
@@ -47,11 +53,13 @@ vi.mock('@/services/desktopSettings', async (importOriginal) => ({
 
 vi.mock('@/services/desktopNotifications', () => ({
   notifyFromAgentEvent: mocks.notifyFromAgentEvent,
+  refreshNotificationPolicy: async () => ({ systemNotifications: true, sound: true, showTips: true }),
 }))
 
 vi.mock('@/i18n', () => ({
   getCurrentLocale: () => 'en-US',
   getLanguageNameForLocale: () => 'English',
+  useTranslation: () => ({ t: (key: string) => key }),
 }))
 
 function createHostedConsoleSettings() {
@@ -1453,6 +1461,126 @@ describe('useWorkspaceAgent session events', () => {
     // The log is read before the send and again after the stream ends.
     expect(mocks.listAgentSessionEvents.mock.calls.map(([id, after]) => [id, after])).toEqual([[30, -1], [30, 9]])
     await unmount()
+  })
+
+  describe('the AI-edit tip after the turn (Tips through this hook)', () => {
+    async function mountTips() {
+      const { Tips } = await import('@/features/tips/public')
+      const container = document.body.appendChild(document.createElement('div'))
+      const root = createRoot(container)
+      await act(async () => root.render(createElement(Tips)))
+      return async () => {
+        await act(async () => root.unmount())
+        container.remove()
+      }
+    }
+
+    /** Lets the turn's check of its versions, the tip's check and the gate's quiet moment run. */
+    const settle = () => act(async () => {
+      for (let round = 0; round < 4; round += 1) await new Promise((resolve) => setTimeout(resolve, 200))
+    })
+
+    /** A turn that runs a command of a kit's document and saves it live, as the kit bridge answers, then answers. */
+    function kitTurnNotifications() {
+      const run = { path: 'Decks/Plan.kink', steps: [{ command: 'text.set' }], save: true }
+      const answer = { completed: [{ command: 'text.set' }], saved: true, document: { summary: 'one page' } }
+      return turnNotifications().map((notification: any) => {
+        const body = notification.params?.event
+        if (body?.callId !== 'd1') return notification
+        if (body.type === 'tool/call') return event({ ...body, name: 'ink_run', arguments: run })
+        if (body.type === 'tool/result') return event({ ...body, name: 'ink_run', value: { name: 'ink_run', summary: 'Ran 1 step', output: answer } })
+        return event({ ...body, files: [{ path: run.path }] })
+      })
+    }
+
+    /** The checkpoints of a document the turn saved: as it was (a save long before) and as the turn left it (the agent's, during it). */
+    const KEPT = [
+      { id: 'after', time: 8, origin: 'agent', version: 'v2' },
+      { id: 'before', time: -60_000, origin: 'save', version: 'v1' },
+    ]
+
+    beforeEach(async () => {
+      window.localStorage.clear()
+      window.sessionStorage.clear()
+      // Someone who first ran Kition days before this run.
+      window.localStorage.setItem('kition.desktop.state.v1', JSON.stringify({ firstLaunchAt: new Date(performance.timeOrigin - 3 * 86_400_000).toISOString(), activeDays: 3, revision: 1 }))
+      // A kit no build ships edits `.kink` documents; its agent tools are `ink_*`.
+      const { installKitCatalog } = await import('@/lib/kitCatalog')
+      installKitCatalog([{ id: 'kit.ink', name: 'Ink', engine: { module: 'ink_engine', class: 'InkFile' }, formats: [{ id: 'ink', extensions: ['kink'], role: 'edit' }], agent: { prefix: 'ink' } }])
+      mocks.streamAgentMessage.mockImplementation(async (args: any) => {
+        for (const notification of kitTurnNotifications()) args.onNotification(notification)
+      })
+    })
+
+    it('shows once a clean turn ends whose kit write saved the document with the versions before and after it', async () => {
+      mocks.documentCheckpoints.mockResolvedValue(KEPT)
+      const unmountTips = await mountTips()
+      const { latest, unmount } = await mountHook()
+      await send(latest, 30, 'Plan it')
+      await settle()
+      expect(mocks.documentCheckpoints).toHaveBeenCalledWith('Decks/Plan.kink', { expectedRoot: '/test/workspace' })
+      expect(document.querySelector('[data-testid="tip-card"]')?.textContent).toContain('tips.aiHistory.body')
+      expect(JSON.parse(window.localStorage.getItem('kition.desktop.state.v1') ?? '{}').tips.seen).toEqual(['aiHistory'])
+      await unmount()
+      await unmountTips()
+    })
+
+    it('does not show when Version history keeps nothing of the turn', async () => {
+      mocks.documentCheckpoints.mockResolvedValue([])
+      const unmountTips = await mountTips()
+      const { latest, unmount } = await mountHook()
+      await send(latest, 30, 'Plan it')
+      await settle()
+      expect(mocks.documentCheckpoints).toHaveBeenCalled()
+      expect(document.querySelector('[data-testid="tip-card"]')).toBeNull()
+      await unmount()
+      await unmountTips()
+    })
+
+    it('does not show for a turn whose text-file write Version history does not keep', async () => {
+      mocks.documentCheckpoints.mockResolvedValue([])
+      mocks.streamAgentMessage.mockImplementation(async (args: any) => {
+        for (const notification of turnNotifications()) args.onNotification(notification)
+      })
+      const unmountTips = await mountTips()
+      const { latest, unmount } = await mountHook()
+      await send(latest, 30, 'Plan it')
+      await settle()
+      expect(mocks.documentCheckpoints).toHaveBeenCalledWith('Notes/plan.md', { expectedRoot: '/test/workspace' })
+      expect(document.querySelector('[data-testid="tip-card"]')).toBeNull()
+      await unmount()
+      await unmountTips()
+    })
+
+    it('drops the answer read for a workspace that was switched away from meanwhile', async () => {
+      let answer: (entries: unknown[]) => void = () => undefined
+      mocks.documentCheckpoints.mockImplementation(() => new Promise<unknown[]>((resolve) => {
+        answer = resolve
+      }))
+      const unmountTips = await mountTips()
+      const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
+      const workspace = { root: '/test/workspace' }
+      const latest: { current: any } = { current: null }
+      function Harness() {
+        latest.current = useWorkspaceAgent({ settings: createOpenAISettings(), rootPath: workspace.root, onError: vi.fn(), onFeedback: vi.fn() } as any)
+        return null
+      }
+      const container = document.body.appendChild(document.createElement('div'))
+      const root = createRoot(container)
+      await act(async () => root.render(createElement(Harness)))
+      await send(latest, 30, 'Plan it')
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(mocks.documentCheckpoints).toHaveBeenCalledWith('Decks/Plan.kink', { expectedRoot: '/test/workspace' })
+      // The person opens another workspace while the turn's versions are read.
+      workspace.root = '/test/other'
+      await act(async () => root.render(createElement(Harness)))
+      answer(KEPT)
+      await settle()
+      expect(document.querySelector('[data-testid="tip-card"]')).toBeNull()
+      await act(async () => root.unmount())
+      container.remove()
+      await unmountTips()
+    })
   })
 
   describe('the log read after Stop', () => {
