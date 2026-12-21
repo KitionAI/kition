@@ -1208,6 +1208,8 @@ features:
     status: has
     paths:
       - src/features/agent/lib/agentChatIndex.ts
+      - src/features/agent/lib/agentChatDelete.ts
+      - src/features/agent/lib/agentNewContent.ts
       - src/features/agent/hooks/useAgentChatIndex.ts
       - src/features/agent/components/AgentChatPanel.tsx
       - src/features/agent/components/AgentConversation.tsx
@@ -1215,7 +1217,7 @@ features:
       - src/features/workspace/components/WorkspaceAgentTabBar.tsx
       - src/features/workspace/components/WorkspaceAgentChrome.tsx
       - src/features/workspace/components/WorkspaceScreen.tsx
-    gap: "The runtime has no rename, so a chat's title from its first message, a rename and a pin are kept on this computer, per workspace; another computer shows the runtime's title."
+    gap: "The runtime has no rename route, so a chat's title from its first message, a rename and a pin are kept on this computer, per workspace (kition.agent.chat-index.v1); another computer shows the runtime's title and no pins."
     cases:
       - kition.agent.chat-history/search-rename-delete
       - kition.agent.chat-history/new-messages

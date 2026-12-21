@@ -8,6 +8,17 @@ import { WorkspaceAgentTabBar } from './WorkspaceAgentTabBar'
 // The history's command list keeps the selected row in view; jsdom has no layout.
 Element.prototype.scrollIntoView = vi.fn()
 
+/** The chats' titles, pins and search, as `useAgentChatIndex` gives them: the runtime's titles, nothing pinned. */
+const chats = {
+  titleOf: (session: Pick<AgentSession, 'title'>) => session.title,
+  isPinned: () => false,
+  contentOf: () => '',
+  rename: vi.fn(),
+  togglePin: vi.fn(),
+  remove: vi.fn(),
+  loadContent: vi.fn(() => () => undefined),
+}
+
 let container: HTMLDivElement
 let portal: HTMLDivElement
 let root: Root | null = null
@@ -41,6 +52,7 @@ function renderTabBar(open: boolean, onToggleOpen = vi.fn(), showOpenButton?: bo
       onCloseSession: vi.fn(),
       onSelectSession: vi.fn(),
       onToggleHistory: vi.fn(),
+      chats,
     }))
   })
 }
@@ -104,6 +116,7 @@ describe('WorkspaceAgentTabBar', () => {
         onCloseSession,
         onSelectSession: vi.fn(),
         onToggleHistory: vi.fn(),
+        chats,
       }))
     })
 
@@ -136,12 +149,13 @@ describe('WorkspaceAgentTabBar', () => {
         onCloseSession: vi.fn(),
         onSelectSession: vi.fn(),
         onToggleHistory: vi.fn(),
+        chats,
       }))
     })
 
     expect(portal.querySelector('[role="tab"]')).toBeNull()
     // The history is Tessera's popover, drawn at the end of the page.
-    expect(document.querySelector('.workspace-agent-sidebar-history-item')?.textContent)
+    expect(document.querySelector('[data-testid="agent-history"] .workspace-agent-sidebar-history-item')?.textContent)
       .toContain('Retained chat')
   })
 
@@ -162,11 +176,7 @@ describe('WorkspaceAgentTabBar', () => {
         onCloseSession: vi.fn(),
         onSelectSession: vi.fn(),
         onToggleHistory: vi.fn(),
-        chats: {
-          titleOf: (session: AgentSession) => (session.id === 11 ? 'Summarize the budget' : ''),
-          isPinned: () => false,
-          contentOf: () => '',
-        },
+        chats: { ...chats, titleOf: (session: AgentSession) => (session.id === 11 ? 'Summarize the budget' : '') },
       }))
     })
 
@@ -199,6 +209,7 @@ describe('WorkspaceAgentTabBar', () => {
         onCopySessionRef: vi.fn(),
         onSelectSession: vi.fn(),
         onToggleHistory: vi.fn(),
+        chats,
       }))
     })
 

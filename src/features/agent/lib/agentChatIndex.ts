@@ -39,6 +39,13 @@ function validEntry(value: unknown): AgentChatIndexEntry | null {
   return entry.title || entry.pinned ? entry : null
 }
 
+/** The chats pinned in a workspace's history, listed however old they are. */
+export function pinnedAgentChatIds(rootPath: string): number[] {
+  return Object.entries(readAgentChatIndexForWorkspace(rootPath))
+    .filter(([, entry]) => entry.pinned)
+    .map(([sessionId]) => Number(sessionId))
+}
+
 /** The titles and pins of a workspace's chats, by session id. */
 export function readAgentChatIndexForWorkspace(rootPath: string): Record<number, AgentChatIndexEntry> {
   const workspaceKey = String(rootPath || '').trim()
@@ -71,16 +78,30 @@ export function writeAgentChatIndexEntry(rootPath: string, sessionId: number, en
 }
 
 /**
+ * A line without its Markdown marks: a heading, quote or list mark, code backticks, and the marks around emphasis
+ * (`**bold**`, `_word_`, `~~gone~~`). Marks inside a word stay, so `q3_sales.xlsx` and `snake_case` keep theirs.
+ */
+function withoutMarkdown(line: string) {
+  return line
+    .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '')
+    .replace(/`+/g, '')
+    .replace(/~~(?=\S)(.*?\S)~~/g, '$1')
+    .replace(/(\*\*?)(?=\S)(.*?\S)\1/g, '$2')
+    .replace(/(^|[^\p{L}\p{N}_])(__?)(?=\S)(.*?\S)\2(?![\p{L}\p{N}_])/gu, '$1$3')
+}
+
+/**
  * A chat's title from its first message, without asking a model: the message's first line, with a referenced
  * document as its file name and Markdown marks left out, cut at a word near 48 characters.
  */
 export function agentChatTitleFromMessage(message: string): string {
+  // A referenced document's name is kept as written: its marks are not Markdown.
+  const names: string[] = []
   const line = message
-    .replace(/@\{([^}\n]+)\}/g, (_, path: string) => path.trim().split('/').pop() || '')
+    .replace(/@\{([^}\n]+)\}/g, (_, path: string) => `\uE000${names.push(path.trim().split('/').pop() || '') - 1}\uE000`)
     .split('\n')
-    .map((each) => each
-      .replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+|\d+[.)]\s+)/, '')
-      .replace(/[`*_~]+/g, '')
+    .map((each) => withoutMarkdown(each)
+      .replace(/\uE000(\d+)\uE000/g, (_, index: string) => names[Number(index)])
       .replace(/\s+/g, ' ')
       .trim())
     .find(Boolean) || ''

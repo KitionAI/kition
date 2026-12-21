@@ -218,6 +218,7 @@ export function WorkspaceScreen({
     views: agentSessionViews,
     pendingUserText: workspaceAgent.agentPendingUserText,
     deleteChat: workspaceAgent.deleteAgentChat,
+    suspendChat: workspaceAgent.suspendAgentChat,
   })
   agentDocumentStateRef.current = {
     clearModifiedPath: clearModifiedDocumentPath,
@@ -259,6 +260,7 @@ export function WorkspaceScreen({
   const agentPanel = useWorkspaceAgentPanel({
     rootPath,
     agentSessions: agentChats.sessions,
+    deletingChats: agentChats.deletingCount,
     refreshAgentSessions,
     createNewAgentChat,
     openAgentSession,

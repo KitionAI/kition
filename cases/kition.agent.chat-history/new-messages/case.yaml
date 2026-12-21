@@ -3,9 +3,11 @@ id: kition.agent.chat-history/new-messages
 feature: kition.agent.chat-history
 intent: >-
   A long chat the person has scrolled up in stays where it is when new content arrives: a "New messages" divider
-  marks the first turn they have not seen and a "Jump to latest" button, held at the bottom of the transcript, takes
-  them to the latest content and goes away there. At the bottom the chat follows new content as before and shows
-  neither.
+  (Tessera's) marks the first content they have not seen, a new turn or the next paragraph of a reply that streams on
+  (never inside a code block), and stays there while more comes; a "Jump to latest" button, held at the bottom of the
+  transcript, takes them to the latest content. Reaching the bottom, by the button or by scrolling, clears both, and
+  the next time they scroll up the divider marks what comes after that visit. At the bottom the chat follows new
+  content as before and shows neither.
 layer: gate
 dimension: function
 source:
@@ -14,7 +16,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentChatPanel.spec.tsx]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentChatPanel.spec.tsx, src/features/agent/lib/agentNewContent.spec.ts]
 expected:
   - actual: out:exec
     compare: exit

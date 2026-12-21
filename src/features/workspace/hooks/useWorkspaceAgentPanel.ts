@@ -21,6 +21,8 @@ type UseWorkspaceAgentPanelOptions = {
   activeDocumentPath: string
   followAgentOpenDocument: WorkspaceAgent['followAgentOpenDocument']
   agentSidebarWidth: number
+  /** How many chats are hidden while their delete waits for Undo (`useAgentChatIndex`): no first chat replaces them. */
+  deletingChats: number
 }
 
 function without(set: Set<number>, id: number) {
@@ -48,6 +50,7 @@ export function useWorkspaceAgentPanel({
   activeDocumentPath,
   followAgentOpenDocument,
   agentSidebarWidth,
+  deletingChats,
 }: UseWorkspaceAgentPanelOptions) {
   const [open, setOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -88,18 +91,20 @@ export function useWorkspaceAgentPanel({
     void refreshAgentSessions()
   }, [refreshAgentSessions, open])
 
-  // Opening the panel on a workspace with no chats starts one, once per open.
+  // Opening the panel on a workspace with no chats starts one, once per open. A workspace emptied by a delete is not
+  // one that had none: Undo would bring the chat back beside a new one.
   const autoCreatedChatRef = useRef(false)
   useEffect(() => {
     if (!open) {
       autoCreatedChatRef.current = false
       return
     }
+    if (deletingChats > 0) autoCreatedChatRef.current = true
     if (activeSession || agentSessions.length > 0 || autoCreatedChatRef.current) return
     autoCreatedChatRef.current = true
     // The open document joins the chat by itself and follows the active tab; it is not attached.
     void startChat({ focusTab: true })
-  }, [open, activeSession, agentSessions.length, startChat])
+  }, [open, activeSession, agentSessions.length, startChat, deletingChats])
 
   useEffect(() => {
     const root = document.documentElement

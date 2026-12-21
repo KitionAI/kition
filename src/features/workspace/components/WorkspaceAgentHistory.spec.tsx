@@ -3,6 +3,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AgentSession } from '@/api/agent'
+import { formatRelativeWorkspaceTime } from '@/features/workspace/lib/workspace'
 import { WorkspaceAgentHistory, type AgentChatHistoryModel } from './WorkspaceAgentHistory'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -35,7 +36,7 @@ function chats(overrides: Partial<AgentChatHistoryModel> = {}): AgentChatHistory
     rename: vi.fn(),
     togglePin: vi.fn(),
     remove: vi.fn(),
-    loadContent: vi.fn(async () => undefined),
+    loadContent: vi.fn(() => () => undefined),
     ...overrides,
   }
 }
@@ -98,7 +99,7 @@ describe('WorkspaceAgentHistory', () => {
     const budget = rows()[1]
     expect(budget.querySelector('.agent-monogram')?.getAttribute('data-agent')).toBe('kition')
     expect(budget.querySelector('.workspace-agent-history-document')?.textContent).toBe('Budget.ksheet')
-    expect(budget.querySelector('small')?.textContent).toBeTruthy()
+    expect(budget.querySelector('small')?.textContent).toBe('now')
     expect(rows()[2].querySelector('.agent-monogram')?.getAttribute('data-agent')).toBe('claude')
     expect(rows()[2].classList.contains('is-active')).toBe(true)
   })
@@ -111,7 +112,29 @@ describe('WorkspaceAgentHistory', () => {
     expect(rows()[0].querySelector('mark')?.textContent).toBe('Trip')
     expect(rows()[0].querySelector('[data-testid="agent-history-snippet"]')).toBeNull()
     // A search reads the messages of the chats not read yet.
-    expect(model.loadContent).toHaveBeenCalled()
+    expect(model.loadContent).toHaveBeenCalledWith(expect.any(Set))
+  })
+
+  it('stops reading messages when the history closes, reads again for the chats listed now, and forgets failed reads on close', () => {
+    const stop = vi.fn()
+    const model = chats({ loadContent: vi.fn(() => stop) })
+    const props = render({ chats: model })
+    search('train')
+    expect(model.loadContent).toHaveBeenCalledTimes(1)
+    const failed = vi.mocked(model.loadContent).mock.calls[0][0]
+
+    // The chats changed: the reading of the old list stops and one of the new list starts, with the same failures.
+    const loadListedNow = vi.fn((_failed: Set<number>) => stop)
+    render({ ...props, chats: { ...model, loadContent: loadListedNow } })
+    expect(stop).toHaveBeenCalledTimes(1)
+    expect(loadListedNow).toHaveBeenCalledWith(failed)
+
+    render({ ...props, open: false })
+    expect(stop).toHaveBeenCalledTimes(2)
+    const reopened = chats({ loadContent: vi.fn(() => stop) })
+    render({ ...props, open: true, chats: reopened })
+    search('train')
+    expect(vi.mocked(reopened.loadContent).mock.calls[0][0]).not.toBe(failed)
   })
 
   it('finds a chat by its messages, with the words around the match', () => {
@@ -160,6 +183,21 @@ describe('WorkspaceAgentHistory', () => {
     expect(document.querySelector('[data-testid="agent-history-rename"]')).toBeNull()
   })
 
+  it('runs a focused row action on Enter or Space instead of opening the chat', () => {
+    const model = chats()
+    const props = render({ chats: model })
+    for (const label of ['Pin', 'Rename', 'Delete']) {
+      const action = rows()[1].querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+      act(() => action.focus())
+      press(action, 'Enter')
+      press(action, ' ')
+    }
+    expect(props.onSelectSession).not.toHaveBeenCalled()
+    // Enter on the row itself still opens it.
+    press(popover()!.querySelector('input')!, 'Enter')
+    expect(props.onSelectSession).toHaveBeenCalledTimes(1)
+  })
+
   it('pins, unpins and deletes a chat from its row without opening it', () => {
     const model = chats()
     const props = render({ chats: model })
@@ -175,9 +213,27 @@ describe('WorkspaceAgentHistory', () => {
     expect(props.onSelectSession).not.toHaveBeenCalled()
   })
 
-  it('shows a localized title for a chat that has none yet, and no actions it cannot do', () => {
-    render({ chats: { titleOf: () => '', isPinned: () => false, contentOf: () => '' }, sessions: [sessions[1]] })
+  it('shows a localized title for a chat that has none yet, and its rename starts empty', () => {
+    const model = chats({ titleOf: () => '' })
+    render({ chats: model, sessions: [sessions[1]] })
     expect(titlesShown()).toEqual(['New chat'])
-    expect(rows()[0].querySelector('.workspace-agent-history-actions button')).toBeNull()
+
+    act(() => rows()[0].querySelector<HTMLButtonElement>('button[aria-label="Rename"]')!.click())
+    const field = document.querySelector<HTMLInputElement>('[data-testid="agent-history-rename"]')!
+    expect(field.value).toBe('')
+    // Enter on nothing typed keeps no title; the field stays for a name.
+    press(field, 'Enter')
+    expect(model.rename).not.toHaveBeenCalled()
+  })
+
+  it('says when a chat was last used in the interface language', () => {
+    const at = Date.parse('2026-12-21T12:00:00.000Z')
+    const ago = (seconds: number) => new Date(at - seconds * 1000).toISOString()
+    expect(formatRelativeWorkspaceTime(ago(10), 'en-US', at)).toBe('now')
+    expect(formatRelativeWorkspaceTime(ago(5 * 60), 'en-US', at)).toBe('5 minutes ago')
+    expect(formatRelativeWorkspaceTime(ago(30 * 3600), 'en-US', at)).toBe('yesterday')
+    expect(formatRelativeWorkspaceTime(ago(30 * 3600), 'fr-FR', at)).toBe('hier')
+    expect(formatRelativeWorkspaceTime(ago(3 * 3600), 'zh-CN', at)).toBe('3小时前')
+    expect(formatRelativeWorkspaceTime(ago(3 * 86400), 'es-ES', at)).toBe('hace 3 días')
   })
 })

@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { getCurrentLocale } from '@/i18n'
 import { ChevronRightIcon as ChevronRight, FileTextIcon as FileText } from '@kition/tessera/icons/react'
 import { Fragment, useState, type ReactNode } from 'react'
+import { Divider } from '@kition/tessera/ui'
 import type { AgentShellApprovalDecision, AgentShellApprovalRequest } from '@/api/agent'
 import { InteractiveAgentMarkdown } from './InteractiveAgentMarkdown'
 import { PlanCard } from './PlanCard'
@@ -32,6 +33,7 @@ import { agentSendError, agentTurnError, type AgentSendFailure } from '../lib/ag
 import { AgentTurnErrorCard } from './AgentTurnErrorCard'
 import { AgentMessageEditor, AgentReplyActions, AgentUserMessageActions } from './AgentMessageActions'
 import { agentConversationParts, type AgentChatHistory, type AgentTranscriptMessage } from '../lib/agentChatHistory'
+import { agentUnseenTextStart, type AgentNewContentAnchor } from '../lib/agentNewContent'
 
 const IMAGE_PATH = /\.(?:png|jpe?g|webp|gif|avif)$/i
 
@@ -112,11 +114,11 @@ export function AgentConversation({
   onRegenerate,
   onEditMessage,
   onBranch,
-  newMessagesFromTurn = null,
+  newContentFrom = null,
 }: {
   view: AgentSessionView
-  /** The first turn that came in while the person was scrolled up: a "New messages" divider goes before it. */
-  newMessagesFromTurn?: number | null
+  /** The first content that came in while the person was scrolled up: a "New messages" divider goes before it. */
+  newContentFrom?: AgentNewContentAnchor | null
   /** The chat's replaced turns and the conversation it was branched from. */
   history?: AgentChatHistory
   /** Regenerate: sends turn `turn`'s message again in place of that turn and those after it. */
@@ -151,7 +153,7 @@ export function AgentConversation({
 }) {
   // Renders again on a change of language. The language is the one the window shows: i18next's
   // resolvedLanguage stays en-US for a session that started in another language.
-  const { t } = useTranslation('agent')
+  useTranslation('agent')
   const locale = resolveAgentTimelineLocale(getCurrentLocale())
   const shellApprovalRequest = approvalRequestOf(view)
   const agentQuestion = pendingAgentQuestionOf(view)
@@ -181,6 +183,8 @@ export function AgentConversation({
           else onOpenPath(path)
         }
         const fromUser = turn.source === 'user' && Boolean(turn.userText)
+        // The divider in this turn's reply: from about which character the person has not seen it.
+        const unseenFrom = newContentFrom?.turn === turn.turn ? newContentFrom.offset : null
         const replyActions = (text: string) => (
           <AgentReplyActions
             text={text}
@@ -191,11 +195,7 @@ export function AgentConversation({
         )
         return (
           <Fragment key={`turn-${turn.turn}`}>
-            {newMessagesFromTurn === turn.turn ? (
-              <div className="agent-chat-new-divider" role="separator" data-testid="agent-chat-new-messages">
-                <span>{t('chatHistory.newMessages')}</span>
-              </div>
-            ) : null}
+            {newContentFrom?.turn === turn.turn && newContentFrom.offset === null ? <AgentNewMessagesDivider /> : null}
             {fromUser && editingTurn === turn.turn && onEditMessage ? (
               <AgentMessageEditor
                 initial={turn.userText}
@@ -250,6 +250,7 @@ export function AgentConversation({
                 onOpenPath={openFromReply}
                 latest={isActiveTurn}
                 actions={turnBusy ? undefined : replyActions(turn.reply)}
+                unseenFrom={live?.text ? null : unseenFrom}
               />
             ) : null}
             {!turn.reply && turn.partialReply && !live?.text ? (
@@ -259,9 +260,10 @@ export function AgentConversation({
                 onOpenPath={openFromReply}
                 latest={isActiveTurn}
                 actions={turnBusy ? undefined : replyActions(turn.partialReply)}
+                unseenFrom={unseenFrom}
               />
             ) : null}
-            {live?.text ? <AgentStreamingMessageBubble content={live.text} /> : null}
+            {live?.text ? <AgentStreamingMessageBubble content={live.text} unseenFrom={unseenFrom} /> : null}
           </Fragment>
         )
       })}
@@ -418,12 +420,65 @@ function AgentInlineActivity({
   )
 }
 
+/** "New messages": where the content the person has not seen yet starts. */
+function AgentNewMessagesDivider() {
+  const { t } = useTranslation('agent')
+  return (
+    <div className="agent-chat-new-divider" data-testid="agent-chat-new-messages">
+      <Divider>{t('chatHistory.newMessages')}</Divider>
+    </div>
+  )
+}
+
+/**
+ * A reply's Markdown, with the "New messages" divider before its first paragraph not seen when `unseenFrom` (the
+ * characters seen) says where; before the whole reply when none of it was seen.
+ */
+function AgentReplyContent({
+  content,
+  unseenFrom,
+  onOpenPath,
+  streaming = false,
+}: {
+  content: string
+  unseenFrom: number | null
+  onOpenPath?: (path: string) => void
+  streaming?: boolean
+}) {
+  const start = unseenFrom === null ? null : agentUnseenTextStart(content, unseenFrom)
+  const markdown = (text: string, last: boolean) => (
+    <InteractiveAgentMarkdown
+      className="agent-message-content"
+      content={text}
+      onOpenPath={onOpenPath}
+      streaming={streaming && last}
+    />
+  )
+  if (start === null) return markdown(content, true)
+  if (start === 0) {
+    return (
+      <>
+        <AgentNewMessagesDivider />
+        {markdown(content, true)}
+      </>
+    )
+  }
+  return (
+    <>
+      {markdown(content.slice(0, start).trimEnd(), false)}
+      <AgentNewMessagesDivider />
+      {markdown(content.slice(start), true)}
+    </>
+  )
+}
+
 function AgentMessageBubble({
   role,
   content,
   onOpenPath,
   actions,
   latest = false,
+  unseenFrom = null,
 }: {
   role: 'user' | 'assistant'
   content: string
@@ -431,6 +486,8 @@ function AgentMessageBubble({
   /** The message's actions; always shown on the latest turn, on hover or focus on older ones. */
   actions?: ReactNode
   latest?: boolean
+  /** A reply the person scrolled away from while it came: how many of its characters they had seen. */
+  unseenFrom?: number | null
 }) {
   const isUser = role === 'user'
   return (
@@ -443,25 +500,17 @@ function AgentMessageBubble({
           {renderAgentUserMessageContent(content)}
         </div>
       ) : (
-        <InteractiveAgentMarkdown
-          className="agent-message-content"
-          content={content}
-          onOpenPath={onOpenPath}
-        />
+        <AgentReplyContent content={content} unseenFrom={unseenFrom} onOpenPath={onOpenPath} />
       )}
       {actions}
     </div>
   )
 }
 
-function AgentStreamingMessageBubble({ content }: { content: string }) {
+function AgentStreamingMessageBubble({ content, unseenFrom }: { content: string; unseenFrom: number | null }) {
   return (
     <div className="agent-message is-assistant is-streaming" data-role="assistant">
-      <InteractiveAgentMarkdown
-        className="agent-message-content"
-        content={content}
-        streaming
-      />
+      <AgentReplyContent content={content} unseenFrom={unseenFrom} streaming />
     </div>
   )
 }

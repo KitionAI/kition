@@ -2256,17 +2256,19 @@
     @apply flex flex-col;
   }
 
-  /* Scrolled up while content comes in: a divider before the first turn not seen, and Jump to latest held at the
-     bottom of the transcript. */
+  /* Scrolled up while content comes in: Tessera's divider before the first content not seen (a turn, or the next
+     paragraph of a reply), and Jump to latest held at the bottom of the transcript. */
   .agent-chat-new-divider {
-    @apply mx-auto flex w-full items-center gap-2 text-xs font-medium text-accent-foreground;
+    @apply mx-auto w-full;
     max-width: var(--agent-reading-width, 48rem);
   }
 
-  .agent-chat-new-divider::before,
-  .agent-chat-new-divider::after {
-    @apply h-px flex-1 bg-border;
-    content: '';
+  .agent-chat-new-divider > .kui-divider {
+    @apply my-0 text-xs font-medium text-accent-foreground;
+  }
+
+  .agent-message .agent-chat-new-divider {
+    @apply my-2;
   }
 
   .agent-chat-messages > .agent-chat-jump:not([hidden]) {
@@ -3789,14 +3791,6 @@
     .workspace-agent-history-actions {
       @apply opacity-100;
     }
-  }
-
-  .workspace-agent-history-action {
-    @apply inline-grid size-6 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
-  }
-
-  .workspace-agent-history-action.is-on {
-    @apply text-accent-foreground;
   }
 
   .workspace-agent-sidebar-body {

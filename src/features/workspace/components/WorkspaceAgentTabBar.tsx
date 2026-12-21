@@ -7,13 +7,6 @@ import { WorkspaceAgentHistory, type AgentChatHistoryModel } from '@/features/wo
 import { WorkspaceTabContextMenu, type WorkspaceTabContextMenuItem } from '@/features/workspace/components/WorkspaceTabContextMenu'
 import { cn } from '@/lib/cn'
 
-/** The history of chats that keeps nothing of its own: the runtime's titles, no pins, no search of messages. */
-const plainChats: AgentChatHistoryModel = {
-  titleOf: (session) => session.title,
-  isPinned: () => false,
-  contentOf: () => '',
-}
-
 export function WorkspaceAgentTabBar({
   portal,
   open,
@@ -32,7 +25,7 @@ export function WorkspaceAgentTabBar({
   onCopySessionRef,
   onSelectSession,
   onToggleHistory,
-  chats = plainChats,
+  chats,
 }: {
   portal: HTMLElement | null
   open: boolean
@@ -53,7 +46,7 @@ export function WorkspaceAgentTabBar({
   onSelectSession: (session: AgentSession) => void
   onToggleHistory: () => void
   /** Titles, pins, the search of messages, Rename and Delete of the chats (`useAgentChatIndex`). */
-  chats?: AgentChatHistoryModel
+  chats: AgentChatHistoryModel
 }) {
   const { t } = useTranslation('workspace')
   const [contextMenu, setContextMenu] = useState<{ sessionId: number; x: number; y: number } | null>(null)

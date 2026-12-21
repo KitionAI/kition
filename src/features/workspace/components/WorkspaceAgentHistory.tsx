@@ -1,21 +1,24 @@
 import { BotIcon as Bot, PencilIcon as Pencil, PinIcon as Pin, PinOffIcon as PinOff, TrashIcon as Trash } from '@kition/tessera/icons/react'
 import {
-  Command, CommandGroup, CommandInput, CommandItem, CommandList, Popover, PopoverAnchor, PopoverContent, RenameField,
+  Command, CommandGroup, CommandInput, CommandItem, CommandList, IconButton, Popover, PopoverAnchor, PopoverContent,
+  RenameField,
 } from '@kition/tessera/ui'
-import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { AgentSession } from '@/api/agent'
 import {
   AgentMonogram, matchAgentChat, sessionAgentId, type AgentChatHighlight, type AgentChatIndex, type AgentChatMatch,
 } from '@/features/agent/public'
-import { formatWorkspaceTime } from '@/features/workspace/lib/workspace'
+import { formatRelativeWorkspaceTime } from '@/features/workspace/lib/workspace'
+import { getCurrentLocale } from '@/i18n'
 import { toEpochMs } from '@/lib/timestamps'
 import type { ApiTimestamp } from '@/types'
 import { cn } from '@/lib/cn'
 
-/** What the history reads and does with the chats; without the actions, a row only opens its chat. */
-export type AgentChatHistoryModel = Pick<AgentChatIndex, 'titleOf' | 'isPinned' | 'contentOf'>
-  & Partial<Pick<AgentChatIndex, 'rename' | 'togglePin' | 'remove' | 'loadContent'>>
+/** What the history reads and does with the chats (`useAgentChatIndex`). */
+export type AgentChatHistoryModel = Pick<
+  AgentChatIndex, 'titleOf' | 'isPinned' | 'contentOf' | 'rename' | 'togglePin' | 'remove' | 'loadContent'
+>
 
 type GroupKey = 'pinned' | 'today' | 'week' | 'older'
 
@@ -79,19 +82,23 @@ export function WorkspaceAgentHistory({
   const [query, setQuery] = useState('')
   const [renaming, setRenaming] = useState<{ id: number; text: string } | null>(null)
   const inputRef = useRef<HTMLInputElement | null>(null)
+  // The chats whose log could not be read: not read again while the history stays open.
+  const failedReadsRef = useRef(new Set<number>())
   const searching = query.trim().length > 0
   const untitled = t('agentTabs.newChatTitle')
+  const locale = getCurrentLocale()
   const { loadContent } = chats
 
   useEffect(() => {
     if (open) return
     setQuery('')
     setRenaming(null)
+    failedReadsRef.current = new Set()
   }, [open])
 
-  // The messages of chats not read yet are read once a search starts.
+  // The messages of chats not read yet are read once a search starts, and no more once the history closes.
   useEffect(() => {
-    if (open && searching) void loadContent?.()
+    if (open && searching) return loadContent(failedReadsRef.current)
   }, [loadContent, open, searching])
 
   const groups = useMemo(() => {
@@ -119,8 +126,13 @@ export function WorkspaceAgentHistory({
     run()
   }
 
+  // Enter or Space on a row's action runs that action (its click), not the row's Open the history list takes them for.
+  const keepKey = (event: KeyboardEvent) => {
+    if (event.key === 'Enter' || event.key === ' ') event.stopPropagation()
+  }
+
   const finishRename = (commit: boolean) => {
-    if (commit && renaming) chats.rename?.(renaming.id, renaming.text)
+    if (commit && renaming) chats.rename(renaming.id, renaming.text)
     setRenaming(null)
     window.requestAnimationFrame(() => inputRef.current?.focus())
   }
@@ -183,7 +195,7 @@ export function WorkspaceAgentHistory({
                                 {match?.title ? <Highlighted value={match.title} /> : title || untitled}
                               </strong>
                             )}
-                            <small>{formatWorkspaceTime(session.updated_at)}</small>
+                            <small>{formatRelativeWorkspaceTime(session.updated_at, locale)}</small>
                           </span>
                           {document ? <span className="workspace-agent-history-document">{document}</span> : null}
                           {match?.snippet ? (
@@ -194,40 +206,34 @@ export function WorkspaceAgentHistory({
                         </span>
                         {isRenaming ? null : (
                           <span className="workspace-agent-history-actions">
-                            {chats.togglePin ? (
-                              <button
-                                type="button"
-                                className={cn('workspace-agent-history-action', pinned && 'is-on')}
-                                aria-label={pinned ? t('agentTabs.unpinChat') : t('agentTabs.pinChat')}
-                                title={pinned ? t('agentTabs.unpinChat') : t('agentTabs.pinChat')}
-                                aria-pressed={pinned}
-                                onClick={(event) => act(event, () => chats.togglePin?.(session.id))}
-                              >
-                                {pinned ? <PinOff className="size-3.5" /> : <Pin className="size-3.5" />}
-                              </button>
-                            ) : null}
-                            {chats.rename ? (
-                              <button
-                                type="button"
-                                className="workspace-agent-history-action"
-                                aria-label={t('agentTabs.renameChat')}
-                                title={t('agentTabs.renameChat')}
-                                onClick={(event) => act(event, () => setRenaming({ id: session.id, text: title || untitled }))}
-                              >
-                                <Pencil className="size-3.5" />
-                              </button>
-                            ) : null}
-                            {chats.remove ? (
-                              <button
-                                type="button"
-                                className="workspace-agent-history-action"
-                                aria-label={t('agentTabs.deleteChat')}
-                                title={t('agentTabs.deleteChat')}
-                                onClick={(event) => act(event, () => chats.remove?.(session))}
-                              >
-                                <Trash className="size-3.5" />
-                              </button>
-                            ) : null}
+                            <IconButton
+                              icon={pinned ? PinOff : Pin}
+                              label={pinned ? t('agentTabs.unpinChat') : t('agentTabs.pinChat')}
+                              pressed={pinned}
+                              size="2xs"
+                              iconSize={14}
+                              onClick={(event) => act(event, () => chats.togglePin(session.id))}
+                              onKeyDown={keepKey}
+                              data-testid="agent-history-pin"
+                            />
+                            <IconButton
+                              icon={Pencil}
+                              label={t('agentTabs.renameChat')}
+                              size="2xs"
+                              iconSize={14}
+                              onClick={(event) => act(event, () => setRenaming({ id: session.id, text: title }))}
+                              onKeyDown={keepKey}
+                              data-testid="agent-history-rename-button"
+                            />
+                            <IconButton
+                              icon={Trash}
+                              label={t('agentTabs.deleteChat')}
+                              size="2xs"
+                              iconSize={14}
+                              onClick={(event) => act(event, () => chats.remove(session))}
+                              onKeyDown={keepKey}
+                              data-testid="agent-history-delete"
+                            />
                           </span>
                         )}
                       </CommandItem>

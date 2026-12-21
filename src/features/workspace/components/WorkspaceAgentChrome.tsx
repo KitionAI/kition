@@ -18,7 +18,7 @@ type WorkspaceAgentChromeProps = {
   /** The tab in front: a kit editor of it may offer Ask Agent itself. */
   activeWorkspaceTab?: WorkspaceTab
   /** The chats' titles, pins and search, with Rename and Delete (`useAgentChatIndex`). */
-  chats?: AgentChatHistoryModel
+  chats: AgentChatHistoryModel
 }
 
 /** Text copied by "Copy reference" on a chat tab: its title, or its number while it has none. */
@@ -62,7 +62,7 @@ export function WorkspaceAgentChrome({ portal, panel, sessions, activeWorkspaceT
       onCloseRightSessions={(session) => closeSessions(session.id, 'right')}
       onCopySessionRef={(session) => {
         if (typeof navigator !== 'undefined' && navigator.clipboard) {
-          void navigator.clipboard.writeText(agentSessionReference(session, chats?.titleOf(session)))
+          void navigator.clipboard.writeText(agentSessionReference(session, chats.titleOf(session)))
         }
       }}
       onSelectSession={(session) => panel.showSession(session.id)}

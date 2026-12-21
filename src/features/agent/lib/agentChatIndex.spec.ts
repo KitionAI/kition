@@ -5,6 +5,7 @@ import {
   agentChatTitle,
   agentChatTitleFromMessage,
   matchAgentChat,
+  pinnedAgentChatIds,
   readAgentChatIndexForWorkspace,
   writeAgentChatIndexEntry,
 } from './agentChatIndex'
@@ -32,6 +33,13 @@ describe('agentChatTitleFromMessage', () => {
 
   it('names a referenced document by its file name', () => {
     expect(agentChatTitleFromMessage('Translate @{Docs/Plans/Q3 plan.kdoc} into French')).toBe('Translate Q3 plan.kdoc into French')
+    expect(agentChatTitleFromMessage('Fix **@{src/__init__.py}**')).toBe('Fix __init__.py')
+  })
+
+  it('drops the marks around emphasis and keeps those inside names and words', () => {
+    expect(agentChatTitleFromMessage('Chart q3_sales.xlsx by snake_case_region')).toBe('Chart q3_sales.xlsx by snake_case_region')
+    expect(agentChatTitleFromMessage('Make _this_ __bold__ and *that* ~~gone~~')).toBe('Make this bold and that gone')
+    expect(agentChatTitleFromMessage('Find *.xlsx and *.csv in a_b')).toBe('Find *.xlsx and *.csv in a_b')
   })
 
   it('cuts a long message at a word, with an ellipsis, near 48 characters', () => {
@@ -71,6 +79,14 @@ describe('chat index storage', () => {
     writeAgentChatIndexEntry('/ws/a', 3, { pinned: false })
     expect(readAgentChatIndexForWorkspace('/ws/a')).toEqual({})
     expect(readAgentChatIndexForWorkspace('/ws/b')).toEqual({ 3: { title: 'Other workspace' } })
+  })
+
+  it('lists the chats pinned in a workspace', () => {
+    writeAgentChatIndexEntry('/ws/a', 3, { title: 'Budget', pinned: true })
+    writeAgentChatIndexEntry('/ws/a', 4, { title: 'Notes' })
+    writeAgentChatIndexEntry('/ws/a', 9, { pinned: true })
+    writeAgentChatIndexEntry('/ws/b', 5, { pinned: true })
+    expect(pinnedAgentChatIds('/ws/a')).toEqual([3, 9])
   })
 })
 

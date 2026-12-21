@@ -50,6 +50,24 @@ export function formatCompactNumber(value: number) {
   return new Intl.NumberFormat(getCurrentLocale()).format(value)
 }
 
+/**
+ * When `value` was, in `locale`'s words: "now", minutes, hours or days ago ("yesterday") within a week, a date after.
+ */
+export function formatRelativeWorkspaceTime(value: ApiTimestamp | null | undefined, locale: string, now = Date.now()) {
+  const time = value ? toEpochMs(value) : now
+  if (Number.isNaN(time)) return String(value)
+  const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const seconds = Math.min(0, Math.round((time - now) / 1000))
+  const minute = 60
+  const hour = 60 * minute
+  const day = 24 * hour
+  if (seconds > -minute) return relative.format(0, 'second')
+  if (seconds > -hour) return relative.format(Math.ceil(seconds / minute), 'minute')
+  if (seconds > -day) return relative.format(Math.ceil(seconds / hour), 'hour')
+  if (seconds > -7 * day) return relative.format(Math.ceil(seconds / day), 'day')
+  return new Date(time).toLocaleDateString(locale, { month: 'numeric', day: 'numeric' })
+}
+
 export function formatWorkspaceTime(value?: ApiTimestamp | null) {
   return value ? formatRelativeDateTime(value) : 'just now'
 }
