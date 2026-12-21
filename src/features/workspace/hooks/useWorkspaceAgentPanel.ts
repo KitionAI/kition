@@ -17,6 +17,9 @@ type UseWorkspaceAgentPanelOptions = {
   openAgentSession: WorkspaceAgent['openAgentSession']
   pendingFocusedSessionId: WorkspaceAgent['pendingFocusedSessionId']
   clearPendingFocusedSessionId: WorkspaceAgent['clearPendingFocusedSessionId']
+  /** The document open in the editor; '' when none is. */
+  activeDocumentPath: string
+  followAgentOpenDocument: WorkspaceAgent['followAgentOpenDocument']
   agentSidebarWidth: number
 }
 
@@ -42,6 +45,8 @@ export function useWorkspaceAgentPanel({
   openAgentSession,
   pendingFocusedSessionId,
   clearPendingFocusedSessionId,
+  activeDocumentPath,
+  followAgentOpenDocument,
   agentSidebarWidth,
 }: UseWorkspaceAgentPanelOptions) {
   const [open, setOpen] = useState(false)
@@ -57,18 +62,23 @@ export function useWorkspaceAgentPanel({
     ? agentSessions.find((session) => session.id === activeSessionId) || null
     : null
 
+  // The chats' documents follow the open document, whether the panel is open or not: a document taken out of
+  // a chat stays out while it is open, and opening it again brings it back.
+  useEffect(() => followAgentOpenDocument(activeDocumentPath), [activeDocumentPath, followAgentOpenDocument])
+
   // Every new chat of the workspace starts here, one at a time: a request while one is being made gets that
   // chat. Opening the panel on an empty workspace starts a chat by itself, so New chat, "Add to chat" and a
-  // guide, which open the panel too, would otherwise make two.
-  const pendingChatRef = useRef<ReturnType<WorkspaceAgent['createNewAgentChat']> | null>(null)
+  // guide, which open the panel too, would otherwise make two. A chat being made for another workspace is not
+  // this one's.
+  const pendingChatRef = useRef<{ rootPath: string; chat: ReturnType<WorkspaceAgent['createNewAgentChat']> } | null>(null)
   const startChat = useCallback((options?: NewChatOptions) => {
-    if (pendingChatRef.current) return pendingChatRef.current
-    const pending = createNewAgentChat(options).finally(() => {
-      if (pendingChatRef.current === pending) pendingChatRef.current = null
+    if (pendingChatRef.current?.rootPath === rootPath) return pendingChatRef.current.chat
+    const chat = createNewAgentChat(options).finally(() => {
+      if (pendingChatRef.current?.chat === chat) pendingChatRef.current = null
     })
-    pendingChatRef.current = pending
-    return pending
-  }, [createNewAgentChat])
+    pendingChatRef.current = { rootPath, chat }
+    return chat
+  }, [createNewAgentChat, rootPath])
 
   useEffect(() => {
     if (!open) {

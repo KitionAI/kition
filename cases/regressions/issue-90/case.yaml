@@ -9,7 +9,9 @@ intent: >-
   comes back when it is opened again. Paths that name one document (docs\a.md, ./Docs/A.md) are one
   chip. A turn is about the documents of the moment Send was pressed, and the runtime takes the
   turn's open document from the request only, so a document closed since an earlier turn does not
-  reach the agent. One click on New chat or "Add to chat" makes one chat.
+  reach the agent. A queued message and a send that asks for a folder keep the documents of when
+  they were made, and a chat's documents are sent by their exact paths. One click on New chat or
+  "Add to chat" makes one chat, and a chat or a send begun in one workspace does not land in the next.
 layer: gate
 source:
   kind: issue

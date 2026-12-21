@@ -41,7 +41,7 @@ function Harness({ options, addAgentDocumentContext }: {
 }
 
 /** Mounts the panel on a workspace with no chats; a new chat is made only when `finish` is called. */
-async function mount() {
+async function mount(overrides: Partial<Options> = {}) {
   const pending: Array<() => void> = []
   const createNewAgentChat = vi.fn(() => new Promise<any>((resolve) => {
     pending.push(() => resolve({ id: 89 + pending.length, title: 'New chat' }))
@@ -55,10 +55,23 @@ async function mount() {
     openAgentSession: vi.fn().mockResolvedValue(undefined),
     pendingFocusedSessionId: null,
     clearPendingFocusedSessionId: vi.fn(),
+    activeDocumentPath: '',
+    followAgentOpenDocument: vi.fn(),
     agentSidebarWidth: 360,
+    ...overrides,
   }
-  await act(async () => root!.render(createElement(Harness, { options, addAgentDocumentContext })))
-  return { createNewAgentChat, addAgentDocumentContext, finish: () => act(async () => pending.forEach((resolve) => resolve())) }
+  const render = (changes: Partial<Options>) => act(async () => root!.render(createElement(Harness, {
+    options: { ...options, ...changes },
+    addAgentDocumentContext,
+  })))
+  await render({})
+  return {
+    options,
+    render,
+    createNewAgentChat,
+    addAgentDocumentContext,
+    finish: () => act(async () => pending.forEach((resolve) => resolve())),
+  }
 }
 
 beforeEach(() => {
@@ -115,5 +128,40 @@ describe('useWorkspaceAgentPanel new chats (issue #90)', () => {
     expect(createNewAgentChat).toHaveBeenCalledOnce()
     expect(createNewAgentChat).toHaveBeenCalledWith({ focusTab: true })
     expect(addAgentDocumentContext).toHaveBeenCalledWith(90, 'Notes/Brief.md')
+  })
+
+  it('issue #90: a chat being made for one workspace is not given to the next one', async () => {
+    // Each chat is made only when the test says so: the first is still being made after the switch.
+    const made: Array<() => void> = []
+    const createNewAgentChat = vi.fn(() => new Promise<any>((resolve) => {
+      const id = 90 + made.length
+      made.push(() => resolve({ id, title: 'New chat' }))
+    }))
+    const { render } = await mount({ createNewAgentChat })
+    let first: Promise<unknown> | null = null
+    let second: Promise<unknown> | null = null
+    await act(async () => {
+      first = latest!.startChat({ focusTab: true })
+    })
+    // The workspace changes while the first chat is still being made.
+    await render({ createNewAgentChat, rootPath: '/test/issue-90-other' })
+    await act(async () => {
+      second = latest!.startChat({ focusTab: true })
+    })
+
+    expect(createNewAgentChat).toHaveBeenCalledTimes(2)
+    await act(async () => made.forEach((resolve) => resolve()))
+    expect(await first).toEqual(expect.objectContaining({ id: 90 }))
+    expect(await second).toEqual(expect.objectContaining({ id: 91 }))
+  })
+
+  it('issue #90: the chats follow the open document while the panel is closed', async () => {
+    const followAgentOpenDocument = vi.fn()
+    const { render } = await mount({ activeDocumentPath: 'Draft.md', followAgentOpenDocument })
+    await render({ activeDocumentPath: 'Docs/Other.md', followAgentOpenDocument })
+    await render({ activeDocumentPath: '', followAgentOpenDocument })
+
+    expect(latest!.open).toBe(false)
+    expect(followAgentOpenDocument.mock.calls).toEqual([['Draft.md'], ['Docs/Other.md'], ['']])
   })
 })

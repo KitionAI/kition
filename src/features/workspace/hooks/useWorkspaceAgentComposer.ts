@@ -6,15 +6,19 @@
 import { useCallback } from 'react'
 
 import type { AgentLocalSource, AgentSession } from '@/api/agent'
-import { appendAgentLocalSource, extractAgentLocalPathReference } from '@/features/agent/public'
+import { appendAgentLocalSource, extractAgentLocalPathReference, type useWorkspaceAgent } from '@/features/agent/public'
 import { chooseAgentAnalysisDirectory } from '@/services/desktop'
+
+type WorkspaceAgent = ReturnType<typeof useWorkspaceAgent>
 
 type UseWorkspaceAgentComposerOptions = {
   activeSession: AgentSession | null
   agentDrafts: Record<number, string>
   agentLocalSources: Record<number, AgentLocalSource[]>
   addAgentLocalSource: (sessionId: number, source: AgentLocalSource) => void
-  sendAiComposerMessage: (sessionId: number, localSources?: AgentLocalSource[]) => void
+  sendAiComposerMessage: WorkspaceAgent['sendAiComposerMessage']
+  /** What a message is about now; without it, a send that asks for a folder takes it after the folder. */
+  takeAgentTurn?: WorkspaceAgent['takeAgentTurn']
   setError: (message: string) => void
 }
 
@@ -24,6 +28,7 @@ export function useWorkspaceAgentComposer({
   agentLocalSources,
   addAgentLocalSource,
   sendAiComposerMessage,
+  takeAgentTurn,
   setError,
 }: UseWorkspaceAgentComposerOptions) {
   const addLocalAnalysisSource = useCallback(async (suggestedPath = '') => {
@@ -42,13 +47,18 @@ export function useWorkspaceAgentComposer({
     const sources = agentLocalSources[sessionId] || []
     const pathReference = extractAgentLocalPathReference(agentDrafts[sessionId] || '')
     if (!sources.length && pathReference) {
+      // The message is about the documents of when Send was pressed, not of when the folder is chosen.
+      // One that cannot be read now is read again at the send.
+      const turn = await takeAgentTurn?.(sessionId).catch(() => undefined)
       const source = await addLocalAnalysisSource(pathReference)
       if (!source) return
-      sendAiComposerMessage(sessionId, appendAgentLocalSource(sources, source))
+      const withFolder = appendAgentLocalSource(sources, source)
+      if (turn) sendAiComposerMessage(sessionId, withFolder, turn)
+      else sendAiComposerMessage(sessionId, withFolder)
       return
     }
     sendAiComposerMessage(sessionId)
-  }, [addLocalAnalysisSource, agentDrafts, agentLocalSources, sendAiComposerMessage])
+  }, [addLocalAnalysisSource, agentDrafts, agentLocalSources, sendAiComposerMessage, takeAgentTurn])
 
   return { addLocalAnalysisSource, sendMessage }
 }

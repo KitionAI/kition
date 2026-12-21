@@ -203,6 +203,7 @@ export function WorkspaceScreen({
     sendAgentContextAction,
     sendAiComposerMessage,
     setAgentDraft,
+    takeAgentTurn,
     setAgentModifiedDocumentPaths,
     stopAgentMessage,
   } = workspaceAgent
@@ -251,6 +252,8 @@ export function WorkspaceScreen({
     openAgentSession,
     pendingFocusedSessionId,
     clearPendingFocusedSessionId,
+    activeDocumentPath: activeWorkspaceDocumentPath,
+    followAgentOpenDocument,
     agentSidebarWidth,
   })
   const {
@@ -261,8 +264,6 @@ export function WorkspaceScreen({
     setActiveSessionId: setActiveWorkspaceAgentSessionId,
     activeSession: activeWorkspaceAgentSession,
   } = agentPanel
-  // A document taken out of a chat stays out while it is open; opening it again brings it back.
-  useEffect(() => followAgentOpenDocument(activeWorkspaceDocumentPath), [activeWorkspaceDocumentPath, followAgentOpenDocument])
 
   const treeActions = useWorkspaceTreeActions({
     activeResourcePath,
@@ -359,6 +360,7 @@ export function WorkspaceScreen({
     agentLocalSources,
     addAgentLocalSource,
     sendAiComposerMessage,
+    takeAgentTurn,
     setError,
   })
 

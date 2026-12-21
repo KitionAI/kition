@@ -40,7 +40,7 @@ import {
   extractAgentDocumentMentionTokens,
   flattenMentionableWorkspaceDocuments,
   isBinaryAttachmentMention,
-  resolveAgentDocumentMentions,
+  resolveAgentTurnDocuments,
   resolveAgentMentionDocumentPath,
   type AgentMentionableDocument,
 } from '@/features/agent/lib/documentMentions'
@@ -113,6 +113,19 @@ type WorkspaceAgentTurnContext = {
    *  gallery). Defaults to "document" upstream when omitted. */
   paneContext?: AgentPaneContext
 }
+
+/**
+ * What a turn is about, taken once: when Send is pressed, a message is queued, or before the folder picker
+ * opens. `activeDocumentPath` is the open document then; `documentContextPaths` are the chat's documents then.
+ */
+type AgentTurnSnapshot = {
+  context: WorkspaceAgentTurnContext | undefined
+  activeDocumentPath: string
+  documentContextPaths: string[]
+}
+
+/** A queued message keeps what it is about from when it was queued. */
+type QueuedMessage = AgentQueuedMessage<AgentTurnSnapshot>
 
 type UseWorkspaceAgentOptions = {
   settings: DesktopSettingsState
@@ -206,7 +219,7 @@ export function useWorkspaceAgent({
   // Long texts pasted into each chat's composer, sent after its typed message.
   const [agentPastedTexts, setAgentPastedTexts] = useState<Record<number, AgentPastedText[]>>({})
   // Messages typed while each chat's agent works; one is sent each time a turn ends.
-  const [agentQueues, setAgentQueues] = useState<Record<number, AgentQueuedMessage[]>>({})
+  const [agentQueues, setAgentQueues] = useState<Record<number, QueuedMessage[]>>({})
   // Chats whose queue waits for the person: their last turn was stopped or failed.
   const [agentQueueHeld, setAgentQueueHeld] = useState<Set<number>>(() => new Set())
   // The workspace the drafts belong to, read with them so a write never lands in another workspace.
@@ -262,6 +275,11 @@ export function useWorkspaceAgent({
     Record<number, AgentDocumentContext>
   >({})
   const agentDocumentContextsRef = useRef<Record<number, AgentDocumentContext>>({})
+  // The document open in the editor, as `followAgentOpenDocument` last heard it; undefined until then.
+  const openDocumentPathRef = useRef<string | undefined>(undefined)
+  // One more each time the workspace changes: what an await brings back after a switch belongs to the
+  // workspace before it, and is dropped.
+  const workspaceGenerationRef = useRef(0)
   const agentAbortControllers = useRef<Record<number, AbortController>>({})
   const agentSendInFlightSessions = useRef<Set<number>>(new Set())
   // The delayed log read after Stop, per session; cleared when the session
@@ -367,7 +385,23 @@ export function useWorkspaceAgent({
     })
   }, [])
 
-  const updateAgentQueue = useCallback((sessionId: number, change: (queue: AgentQueuedMessage[]) => AgentQueuedMessage[]) => {
+  /** What a turn of `sessionId` is about now: the open document and the chat's documents. */
+  const takeAgentTurn = useCallback(async (sessionId: number): Promise<AgentTurnSnapshot> => {
+    const context = (await getTurnContext?.()) || undefined
+    const activeDocumentPath = resolveAgentMentionDocumentPath(
+      mentionableDocumentsRef.current,
+      String(context?.activeDocumentPath || ''),
+    )
+    const documentContextPaths = resolveAgentDocumentContextPaths(
+      agentDocumentContextsRef.current,
+      sessionId,
+      activeDocumentPath,
+      mentionableDocumentsRef.current,
+    )
+    return { context, activeDocumentPath, documentContextPaths }
+  }, [getTurnContext])
+
+  const updateAgentQueue = useCallback((sessionId: number, change: (queue: QueuedMessage[]) => QueuedMessage[]) => {
     setAgentQueues((current) => {
       const next = change(current[sessionId] || [])
       const queues = { ...current }
@@ -394,10 +428,16 @@ export function useWorkspaceAgent({
   const queueAgentDraft = useCallback((sessionId: number, options: { next?: boolean } = {}) => {
     const text = composeAgentMessage(agentDrafts[sessionId] || '', agentPastedTexts[sessionId])
     if (!text) return
-    updateAgentQueue(sessionId, (queue) => enqueueAgentMessage(queue, text, options))
     storeAgentDraft(sessionId, '')
     removePastedTexts(sessionId)
-  }, [agentDrafts, agentPastedTexts, removePastedTexts, storeAgentDraft, updateAgentQueue])
+    // The message is about the documents of now, not of when the queue sends it; one without them takes
+    // those of its send.
+    const generation = workspaceGenerationRef.current
+    void takeAgentTurn(sessionId).catch(() => undefined).then((turn) => {
+      if (workspaceGenerationRef.current !== generation) return
+      updateAgentQueue(sessionId, (queue) => enqueueAgentMessage(queue, text, { ...options, turn }))
+    })
+  }, [agentDrafts, agentPastedTexts, removePastedTexts, storeAgentDraft, takeAgentTurn, updateAgentQueue])
 
   const editQueuedAgentDraft = useCallback((sessionId: number, id: string, text: string) => {
     updateAgentQueue(sessionId, (queue) => editQueuedAgentMessage(queue, id, text))
@@ -470,6 +510,7 @@ export function useWorkspaceAgent({
    * stays out only while it is open, so reopening it brings it back to the chat.
    */
   const followAgentOpenDocument = useCallback((activePath: string) => {
+    openDocumentPathRef.current = activePath
     for (const [sessionId, context] of Object.entries(agentDocumentContextsRef.current)) {
       const next = releaseClosedAgentDocumentDismissals(context, activePath, mentionableDocumentsRef.current)
       if (next !== context) storeAgentDocumentContext(Number(sessionId), next)
@@ -606,6 +647,7 @@ export function useWorkspaceAgent({
     }
     lastLoadedRootPathRef.current = nextRoot
     agentSessionsRevisionRef.current += 1
+    workspaceGenerationRef.current += 1
 
     for (const controller of Object.values(agentAbortControllers.current)) {
       controller?.abort()
@@ -670,15 +712,25 @@ export function useWorkspaceAgent({
   }) => {
     onError('')
     onFeedback('')
+    const generation = workspaceGenerationRef.current
 
     try {
       // Kition Agent is the runtime's default, so only another agent is named.
       const agent = options?.agent ?? newChatAgent(defaultAgent, agents)
       const session = await createAgentSession(agent === 'kition' ? {} : { agent })
+      // Made for the workspace before a switch: it is that workspace's chat, not this one's.
+      if (workspaceGenerationRef.current !== generation) return null
       agentSessionsRevisionRef.current += 1
       setAgentSessions((current) => [session, ...current.filter((item) => item.id !== session.id)])
       commitSessionView(session.id, emptyAgentSessionView())
-      const initialContext = options?.documentContext ?? agentDocumentContextOf(options?.documentPaths)
+      // A branch's documents as they are now: a dismissal ends when its document is no longer open.
+      const initialContext = options?.documentContext && openDocumentPathRef.current !== undefined
+        ? releaseClosedAgentDocumentDismissals(
+          options.documentContext,
+          openDocumentPathRef.current,
+          mentionableDocumentsRef.current,
+        )
+        : options?.documentContext ?? agentDocumentContextOf(options?.documentPaths)
       if (initialContext.attached.length || initialContext.dismissed.length) {
         storeAgentDocumentContext(session.id, initialContext)
       }
@@ -687,6 +739,7 @@ export function useWorkspaceAgent({
       }
       return session
     } catch (requestError: any) {
+      if (workspaceGenerationRef.current !== generation) return null
       onError(requestError?.message || i18next.t('errors.createSession', { ns: 'agent' }))
       return null
     }
@@ -755,6 +808,8 @@ export function useWorkspaceAgent({
       shellApproval?: AgentShellApprovalResponse
       /** The message replaces earlier turns (Edit, Regenerate): the agent is told which. */
       replacing?: boolean
+      /** What the turn is about, when it was taken before (a queued message, a send that asked for a folder). */
+      turn?: AgentTurnSnapshot
     },
   ) => {
     // The composer's send carries the typed draft and the texts pasted as chips.
@@ -794,20 +849,29 @@ export function useWorkspaceAgent({
     }
     agentSendInFlightSessions.current.add(sessionId)
     if (shownContent) agentLastSentRef.current[sessionId] = shownContent
+    // A switch of workspace during an await below ends this send: the reset has cleared its state, and what
+    // it would resolve or store belongs to the workspace before.
+    const generation = workspaceGenerationRef.current
+    const switched = () => workspaceGenerationRef.current !== generation
 
     // What the turn is about is taken once, when Send is pressed: the open document and the chat's documents
     // then. A tab that becomes active while the turn gets ready (the account check, the log sync) is not it.
-    const turnContext = (await getTurnContext?.()) || undefined
-    const automaticActiveDocumentPath = resolveAgentMentionDocumentPath(
-      mentionableDocumentsRef.current,
-      String(turnContext?.activeDocumentPath || ''),
-    )
-    const documentContextPaths = resolveAgentDocumentContextPaths(
-      agentDocumentContextsRef.current,
-      sessionId,
-      automaticActiveDocumentPath,
-      mentionableDocumentsRef.current,
-    )
+    let turn: AgentTurnSnapshot
+    try {
+      turn = followup?.turn ?? await takeAgentTurn(sessionId)
+    } catch (error) {
+      if (switched()) return
+      agentSendInFlightSessions.current.delete(sessionId)
+      setQueueHeld(sessionId, true)
+      onError((error instanceof Error && error.message) || i18next.t('turnError.cause.other', { ns: 'agent' }))
+      return
+    }
+    if (switched()) return
+    const {
+      context: turnContext,
+      activeDocumentPath: automaticActiveDocumentPath,
+      documentContextPaths,
+    } = turn
     // The open document the person took out of this chat is not saved for the turn.
     const documentPrepared = await prepareAgentDocumentForTurn({
       prepare: isAgentDocumentDismissed(
@@ -820,6 +884,7 @@ export function useWorkspaceAgent({
         : prepareActiveDocument,
       onError,
     })
+    if (switched()) return
     if (!documentPrepared) {
       agentSendInFlightSessions.current.delete(sessionId)
       setQueueHeld(sessionId, true)
@@ -852,6 +917,7 @@ export function useWorkspaceAgent({
       try {
         if (ensureHostedAccountReady) {
           const ready = await ensureHostedAccountReady()
+          if (switched()) return
           if (!ready) {
             agentSendInFlightSessions.current.delete(sessionId)
             rollbackPendingSend()
@@ -862,6 +928,7 @@ export function useWorkspaceAgent({
           await ensurePortalAccountSessionRestored()
         }
       } catch (error) {
+        if (switched()) return
         agentSendInFlightSessions.current.delete(sessionId)
         rollbackPendingSend()
         setQueueHeld(sessionId, true)
@@ -877,6 +944,7 @@ export function useWorkspaceAgent({
     markSessionBusy(sessionId, true)
     // Catch up with the log first, so live events continue from its end.
     await syncSessionEvents(sessionId).catch(() => undefined)
+    if (switched()) return
     const turnsBefore = agentSessionViewsRef.current[sessionId]?.turns.length ?? 0
 
     const abortController = new AbortController()
@@ -930,6 +998,7 @@ export function useWorkspaceAgent({
         } catch {
           availableMentionableDocuments = []
         }
+        if (switched()) return
       }
       const documentsByPath = new Map(
         availableMentionableDocuments.map((document) => [document.path, document]),
@@ -943,11 +1012,10 @@ export function useWorkspaceAgent({
       const activeDocumentFormat = activeDocumentPath === automaticActiveDocumentPath
         ? turnContext?.activeDocumentFormat
         : documentsByPath.get(activeDocumentPath)?.format
-      const mentionResolution = resolveAgentDocumentMentions({
-        content: [
-          content,
-          ...contextReferencePaths.map((path) => `@{${path}}`),
-        ].join('\n'),
+      // The chat's documents by their exact paths; only what the message mentions is matched as typed.
+      const mentionResolution = resolveAgentTurnDocuments({
+        content,
+        paths: contextReferencePaths,
         documents: availableMentionableDocuments,
       })
       // An agent on this computer gets Kition's rules with its session; each turn says which
@@ -1028,6 +1096,7 @@ export function useWorkspaceAgent({
       const delivered = agentSessionViewsRef.current[sessionId]?.turns.at(-1)?.deliverables.at(-1)
       if (delivered) onFeedback(`Agent saved an artifact: ${delivered.path}`)
     } catch (requestError: any) {
+      if (switched()) return
       const canceled = requestError?.name === 'AbortError'
       const interrupted = requestError instanceof AgentStreamInterruptedError
       const view = agentSessionViewsRef.current[sessionId] ?? emptyAgentSessionView()
@@ -1052,11 +1121,13 @@ export function useWorkspaceAgent({
         failSend(requestError?.message || i18next.t('timeline.event.taskFailed', { ns: 'agent' }), { turn: openedTurn })
       }
     } finally {
-      delete agentAbortControllers.current[sessionId]
-      setPendingUserText(sessionId, '')
-      await syncSessionEvents(sessionId).catch(() => undefined)
-      agentSendInFlightSessions.current.delete(sessionId)
-      markSessionBusy(sessionId, false)
+      if (!switched()) {
+        delete agentAbortControllers.current[sessionId]
+        setPendingUserText(sessionId, '')
+        await syncSessionEvents(sessionId).catch(() => undefined)
+        agentSendInFlightSessions.current.delete(sessionId)
+        markSessionBusy(sessionId, false)
+      }
     }
   }, [
     agentBusySessions,
@@ -1066,7 +1137,7 @@ export function useWorkspaceAgent({
     clearResyncTimers,
     commitSessionView,
     ensureHostedAccountReady,
-    getTurnContext,
+    takeAgentTurn,
     mentionableDocuments,
     agentLocalSources,
     markAgentModifiedDocuments,
@@ -1098,7 +1169,7 @@ export function useWorkspaceAgent({
         || agentSendInFlightSessions.current.has(sessionId)
       ) continue
       updateAgentQueue(sessionId, (current) => removeQueuedAgentMessage(current, next.id))
-      void sendAgentMessage(sessionId, { content: next.text })
+      void sendAgentMessage(sessionId, { content: next.text, turn: next.turn })
     }
   }, [agentBusySessions, agentQueueHeld, agentQueues, sendAgentMessage, updateAgentQueue])
 
@@ -1107,7 +1178,7 @@ export function useWorkspaceAgent({
     const message = agentQueues[sessionId]?.find((item) => item.id === id)
     if (!message || agentBusySessions.has(sessionId)) return
     updateAgentQueue(sessionId, (queue) => removeQueuedAgentMessage(queue, id))
-    void sendAgentMessage(sessionId, { content: message.text })
+    void sendAgentMessage(sessionId, { content: message.text, turn: message.turn })
   }, [agentBusySessions, agentQueues, sendAgentMessage, updateAgentQueue])
 
   /** Sends the latest turn's message again, as it was sent (`text`, as logged, when this run did not send it). */
@@ -1168,11 +1239,13 @@ export function useWorkspaceAgent({
     void sendAgentMessage(sessionId, { content: i18next.t('turnError.continueMessage', { ns: 'agent' }) })
   }, [sendAgentMessage])
 
+  /** `turn`: what the message is about, when it was taken before the send (`takeAgentTurn`). */
   const sendAiComposerMessage = useCallback((
     sessionId: number,
     localSources?: AgentLocalSource[],
+    turn?: AgentTurnSnapshot,
   ) => {
-    void sendAgentMessage(sessionId, { localSources })
+    void sendAgentMessage(sessionId, { localSources, turn })
   }, [sendAgentMessage])
 
   const respondToAgentShellApproval = useCallback((
@@ -1309,6 +1382,7 @@ export function useWorkspaceAgent({
     refreshAgentSessions,
     removeAgentDocumentContext,
     followAgentOpenDocument,
+    takeAgentTurn,
     resolvedAgentModelKey,
     resolveAgentDocumentContext,
     resolveAgentDocumentContexts,

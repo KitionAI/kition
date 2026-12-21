@@ -1,8 +1,9 @@
 /**
- * The Agent pane as `WorkspaceScreen` wires it: the real `useWorkspaceAgent`, `WorkspaceAgentPane`,
- * `AgentChatPanel` and `AgentAiComposer`, with the runtime API mocked.
+ * The Agent pane as `WorkspaceScreen` wires it: the real `useWorkspaceAgent`, `useWorkspaceAgentPanel`,
+ * `useWorkspaceAgentComposer`, `WorkspaceAgentPane`, `AgentChatPanel` and `AgentAiComposer`, with the
+ * runtime API and the folder picker mocked.
  */
-import { act, createElement, useEffect } from 'react'
+import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   listAgents: vi.fn(),
   streamAgentMessage: vi.fn(),
   listWorkspaceDocuments: vi.fn(),
+  chooseAgentAnalysisDirectory: vi.fn(),
 }))
 
 vi.mock('@/api/agent', async (importOriginal) => ({
@@ -30,6 +32,7 @@ vi.mock('@/services/desktop', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/services/desktop')>(),
   isDesktopRuntime: () => true,
   listWorkspaceDocuments: mocks.listWorkspaceDocuments,
+  chooseAgentAnalysisDirectory: mocks.chooseAgentAnalysisDirectory,
   openExternalURL: vi.fn(),
 }))
 
@@ -50,6 +53,8 @@ vi.mock('@/services/workspaceFiles', async (importOriginal) => ({
 }))
 
 import { useWorkspaceAgent } from '@/features/agent/public'
+import { useWorkspaceAgentComposer } from '@/features/workspace/hooks/useWorkspaceAgentComposer'
+import { useWorkspaceAgentPanel } from '@/features/workspace/hooks/useWorkspaceAgentPanel'
 import { WorkspaceAgentPane } from './WorkspaceAgentPane'
 
 // The pane loads its sidebar lazily; loaded once here, it renders as soon as the pane asks for it.
@@ -75,32 +80,56 @@ const settings = {
 
 let container: HTMLDivElement
 let root: Root | null = null
-let agent: ReturnType<typeof useWorkspaceAgent> | null = null
+let panel: ReturnType<typeof useWorkspaceAgentPanel> | null = null
 let openTabs: string[] = []
+// The open document now, as WorkspaceScreen's turn context reads it at send time.
+let openPath = ''
+// The screen's error and feedback setters keep one identity across renders.
+const onError = vi.fn()
+const onFeedback = vi.fn()
 
 /** The workspace's tabs: the active one is the open document; '' when every tab is closed. */
 function Workspace({ activePath }: { activePath: string }) {
   const workspaceAgent = useWorkspaceAgent({
     settings,
     rootPath: '/test/issue-90-pane',
-    onError: vi.fn(),
-    onFeedback: vi.fn(),
-    getTurnContext: () => ({ activeDocumentPath: activePath, activeDocumentFormat: 'markdown' }),
+    onError,
+    onFeedback,
+    getTurnContext: () => ({ activeDocumentPath: openPath, activeDocumentFormat: 'markdown' }),
   })
-  agent = workspaceAgent
-  // As WorkspaceScreen does on every change of the open document.
-  const { followAgentOpenDocument } = workspaceAgent
-  useEffect(() => followAgentOpenDocument(activePath), [activePath, followAgentOpenDocument])
+  const agentPanel = useWorkspaceAgentPanel({
+    rootPath: '/test/issue-90-pane',
+    agentSessions: workspaceAgent.agentSessions,
+    refreshAgentSessions: workspaceAgent.refreshAgentSessions,
+    createNewAgentChat: workspaceAgent.createNewAgentChat,
+    openAgentSession: workspaceAgent.openAgentSession,
+    pendingFocusedSessionId: workspaceAgent.pendingFocusedSessionId,
+    clearPendingFocusedSessionId: workspaceAgent.clearPendingFocusedSessionId,
+    activeDocumentPath: activePath,
+    followAgentOpenDocument: workspaceAgent.followAgentOpenDocument,
+    agentSidebarWidth: 360,
+  })
+  panel = agentPanel
+  const composer = useWorkspaceAgentComposer({
+    activeSession: agentPanel.activeSession,
+    agentDrafts: workspaceAgent.agentDrafts,
+    agentLocalSources: workspaceAgent.agentLocalSources,
+    addAgentLocalSource: workspaceAgent.addAgentLocalSource,
+    sendAiComposerMessage: workspaceAgent.sendAiComposerMessage,
+    takeAgentTurn: workspaceAgent.takeAgentTurn,
+    setError: onError,
+  })
   return createElement(WorkspaceAgentPane, {
     rootPath: '/test/issue-90-pane',
     agent: workspaceAgent,
-    session: workspaceAgent.agentSessions[0] ?? null,
+    session: agentPanel.activeSession,
     activeWorkspaceTab: undefined,
     activeWorkspaceDocumentPath: activePath,
     kitionAccount: { state: { status: 'signed-out', session: null } } as any,
     kitionAccountLinks: {} as any,
-    onAddLocalSource: vi.fn(),
-    onSend: (sessionId: number) => void workspaceAgent.sendAiComposerMessage(sessionId),
+    onAddLocalSource: () => void composer.addLocalAnalysisSource(),
+    onSend: (sessionId: number) => void composer.sendMessage(sessionId),
+    onNewChat: () => void agentPanel.createChat(),
     onOpenDocument: vi.fn(),
     onReviewModifiedArtifact: vi.fn(),
     onImportFiles: vi.fn().mockResolvedValue([]),
@@ -116,8 +145,17 @@ async function settle() {
 
 async function show(activePath: string) {
   openTabs = activePath ? [activePath] : []
+  openPath = activePath
   await act(async () => {
     root!.render(createElement(Workspace, { activePath }))
+    await settle()
+  })
+}
+
+/** New chat, as the panel's button makes one. */
+async function newChat() {
+  await act(async () => {
+    await panel!.createChat()
     await settle()
   })
 }
@@ -141,15 +179,19 @@ async function typeDraft(text: string) {
 beforeEach(() => {
   window.localStorage.clear()
   for (const mock of Object.values(mocks)) mock.mockReset()
-  mocks.createAgentSession.mockResolvedValue({
+  const session = {
     id: 91,
     user_id: 1,
     title: 'New chat',
     status: 'idle',
     created_at: '2026-12-20T00:00:00.000Z',
     updated_at: '2026-12-20T00:00:00.000Z',
-  })
-  mocks.listAgentSessions.mockResolvedValue({ items: [] })
+  }
+  mocks.createAgentSession.mockResolvedValue(session)
+  // The runtime lists the chat once it is made.
+  mocks.listAgentSessions.mockImplementation(async () => ({
+    items: mocks.createAgentSession.mock.calls.length ? [session] : [],
+  }))
   mocks.listAgentSessionEvents.mockResolvedValue({ items: [] })
   mocks.listAgents.mockResolvedValue({ items: [] })
   mocks.streamAgentMessage.mockResolvedValue(undefined)
@@ -167,7 +209,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root?.unmount())
   root = null
-  agent = null
+  panel = null
   container.remove()
 })
 
@@ -175,10 +217,7 @@ afterEach(async () => {
 describe('the Agent pane follows the open document (issue #90)', () => {
   it('issue #90: chips follow the tabs, @ and + add the open document on purpose, and a send carries the chips', async () => {
     await show('Draft.md')
-    await act(async () => {
-      await agent!.createNewAgentChat({ focusTab: true })
-      await settle()
-    })
+    await newChat()
     expect(chips()).toEqual(['Draft.md'])
 
     // Another tab becomes active: the chip follows it.
@@ -239,5 +278,32 @@ describe('the Agent pane follows the open document (issue #90)', () => {
     expect(sent.content).toBe('Compare them')
     expect(sent.activeDocumentPath).toBe('Docs/Other.md')
     expect(sent.promptContext).toContain('Draft.md')
+  })
+
+  it('issue #90: a send that asks for a folder is about the document open when Send was pressed', async () => {
+    const folder = { id: 'source-reports', label: 'reports', root_path: '/data/reports', access: 'read' as const }
+    let choose: (value: unknown) => void = () => {}
+    mocks.chooseAgentAnalysisDirectory.mockImplementation(() => new Promise((resolve) => { choose = resolve }))
+    await show('Draft.md')
+    await newChat()
+
+    await typeDraft('Compare this with /data/reports')
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('.agent-ai-send')?.click()
+      await settle()
+    })
+    expect(mocks.chooseAgentAnalysisDirectory).toHaveBeenCalledWith('/data/reports')
+    // Another tab becomes active while the folder is being chosen.
+    await show('Docs/Other.md')
+    await act(async () => {
+      choose(folder)
+      await settle()
+    })
+
+    expect(mocks.streamAgentMessage).toHaveBeenCalledOnce()
+    const sent = mocks.streamAgentMessage.mock.calls[0][0]
+    expect(sent.content).toBe('Compare this with /data/reports')
+    expect(sent.activeDocumentPath).toBe('Draft.md')
+    expect(sent.localSources).toEqual([folder])
   })
 })

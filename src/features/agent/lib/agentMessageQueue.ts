@@ -4,39 +4,42 @@
  * queue instead. The queue sends one message each time a turn ends; a stopped or failed turn holds
  * it until the person sends again.
  */
-export type AgentQueuedMessage = {
+export type AgentQueuedMessage<Turn = unknown> = {
   id: string
   text: string
+  /** What the message is about, taken when it was queued; it goes with the message when the queue sends it. */
+  turn?: Turn
 }
 
 let nextQueuedMessageId = 0
 
-export function enqueueAgentMessage(
-  queue: readonly AgentQueuedMessage[],
+export function enqueueAgentMessage<Turn>(
+  queue: readonly AgentQueuedMessage<Turn>[],
   text: string,
-  options: { next?: boolean } = {},
-): AgentQueuedMessage[] {
+  options: { next?: boolean; turn?: Turn } = {},
+): AgentQueuedMessage<Turn>[] {
   const trimmed = text.trim()
   if (!trimmed) return [...queue]
   nextQueuedMessageId += 1
-  const message = { id: `queued-${nextQueuedMessageId}`, text: trimmed }
+  const message: AgentQueuedMessage<Turn> = { id: `queued-${nextQueuedMessageId}`, text: trimmed }
+  if (options.turn !== undefined) message.turn = options.turn
   return options.next ? [message, ...queue] : [...queue, message]
 }
 
 /** The queue with `id`'s text replaced; an emptied message leaves the queue. */
-export function editQueuedAgentMessage(
-  queue: readonly AgentQueuedMessage[],
+export function editQueuedAgentMessage<Message extends AgentQueuedMessage>(
+  queue: readonly Message[],
   id: string,
   text: string,
-): AgentQueuedMessage[] {
+): Message[] {
   const trimmed = text.trim()
   if (!trimmed) return removeQueuedAgentMessage(queue, id)
   return queue.map((message) => message.id === id ? { ...message, text: trimmed } : message)
 }
 
-export function removeQueuedAgentMessage(
-  queue: readonly AgentQueuedMessage[],
+export function removeQueuedAgentMessage<Message extends AgentQueuedMessage>(
+  queue: readonly Message[],
   id: string,
-): AgentQueuedMessage[] {
+): Message[] {
   return queue.filter((message) => message.id !== id)
 }
