@@ -44,9 +44,11 @@ only streams the output and passes keys through. Since nothing typed there says 
 open, the window reports it (`POST .../terminal/document`) and the agent reads it from the session's
 own MCP server (`kition-context` at `POST /agent/sessions/{id}/mcp`, tool `open_document`,
 `src/context.rs`). It reaches the kit tools at the session's own `POST /agent/sessions/{id}/mcp/kits`
-(`src/terminals.rs`), which logs each kit write it completes as `tool/call` and `tool/result` with
-the receipt, in a turn opened at the first write and ended when the terminal exits; the window's
-changes card reads them from the log. One process per session, started by absolute path (never
+(`src/terminals.rs`), as an agent of the session's own (so one session's undo never takes back
+another's edit), which logs each kit write as `tool/call` when it starts and `tool/result` with the
+receipt (or error) when it ends, in a turn opened at the first write and ended when the terminal
+exits, after the writes under way and before the `exit` line; the window's changes card reads them
+from the log. One process per session, started by absolute path (never
 through the user's shell, so an alias cannot change its flags) with the login shell's `PATH`, its
 stderr appended to `logs/agents/<agent>.log` next to the database. Its updates are written to the
 same session log as Kition Agent's turns, so the renderer reads both the same way; its permission

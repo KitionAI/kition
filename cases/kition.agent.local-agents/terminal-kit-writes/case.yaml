@@ -3,11 +3,13 @@ id: kition.agent.local-agents/terminal-kit-writes
 feature: kition.agent.local-agents
 intent: >-
   An agent in a terminal (Claude Code, Codex's command line) reaches Kition's kit tools at its
-  session's own MCP route, and each kit write it completes is logged in the session's log as
-  tool/call and tool/result with the kit's receipt, in a turn opened at its first write and ended
-  when the terminal exits (a turn the app left open when it quit ends, cancelled, before the next
-  opens). Reads and refused calls are not logged, a chat session has no such route, and every
-  logged event follows agent-session-events.schema.json, so the window builds the terminal
+  session's own MCP route, as an agent of the session's own, so one session cannot undo another
+  session's edit. Each kit write it asks for is logged in the session's log as tool/call when it
+  starts and tool/result with the kit's receipt (or the kit's error, for a refused write) when it
+  ends, in a turn opened at its first write and ended when the terminal exits, after the writes
+  under way and before the exit is published (a turn the app left open when it quit ends,
+  cancelled, before the next opens). Reads are not logged, a chat session has no such route, and
+  every logged event follows agent-session-events.schema.json, so the window builds the terminal
   session's changes card from the log as it does a chat turn's.
 layer: gate
 dimension: ai

@@ -71,6 +71,13 @@ pub struct Terminal {
     child: Mutex<Box<dyn Child + Send + Sync>>,
     buffer: Arc<Mutex<Buffer>>,
     state: watch::Receiver<State>,
+    /// Held to read by each kit write its agent has under way, and to write
+    /// by the exit once the program ended, so the exit waits for them.
+    writes: tokio::sync::RwLock<()>,
+    /// Set once the exit was settled: the writes under way are logged and
+    /// the session's turn ended (`crate::terminals`). Until then the exit
+    /// is not published.
+    settled: watch::Sender<bool>,
 }
 
 /// How to start a terminal agent.
@@ -123,6 +130,8 @@ impl Terminal {
             child: Mutex::new(child),
             buffer: buffer.clone(),
             state: rx,
+            writes: tokio::sync::RwLock::new(()),
+            settled: watch::channel(false).0,
         });
         let waiter = Arc::downgrade(&terminal);
         std::thread::spawn(move || {
@@ -177,6 +186,22 @@ impl Terminal {
 
     pub fn exited(&self) -> Option<i32> {
         self.state.borrow().exited
+    }
+
+    /// The gate a kit write of the agent holds (to read) while under way,
+    /// and the exit takes (to write) to wait for them.
+    pub fn writes(&self) -> &tokio::sync::RwLock<()> {
+        &self.writes
+    }
+
+    /// Follows whether the exit was settled.
+    pub fn settled(&self) -> watch::Receiver<bool> {
+        self.settled.subscribe()
+    }
+
+    /// Marks the exit settled: it may be published now.
+    pub fn settle(&self) {
+        self.settled.send_replace(true);
     }
 
     /// Writes what the user typed or pasted.

@@ -42,14 +42,17 @@ fn mock_kit() -> Option<std::path::PathBuf> {
 
 /// A kit `kit.termwrite` editing `.termwrite` files, played by the mock.
 fn kit() -> &'static KitDefinition {
-    let manifest = json!({
-        "khp": "1.0", "id": "kit.termwrite", "name": "Kition termwrite", "version": "0.0.0",
-        "formats": [{ "id": "termwrite", "extensions": ["termwrite"], "role": "edit" }],
-        "creates": [{ "id": "mock.text", "extension": "termwrite" }],
-        "agent": { "prefix": "termwrite", "tools": "document" },
-        "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
-    });
-    KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
+    static KIT: std::sync::OnceLock<&'static KitDefinition> = std::sync::OnceLock::new();
+    KIT.get_or_init(|| {
+        let manifest = json!({
+            "khp": "1.0", "id": "kit.termwrite", "name": "Kition termwrite", "version": "0.0.0",
+            "formats": [{ "id": "termwrite", "extensions": ["termwrite"], "role": "edit" }],
+            "creates": [{ "id": "mock.text", "extension": "termwrite" }],
+            "agent": { "prefix": "termwrite", "tools": "document" },
+            "headless": { "executable": "kition-kit-mock", "protocol": "kition-kit/1" }
+        });
+        KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
+    })
 }
 
 async fn call(app: &Router, method: &str, uri: &str, body: Value) -> (u16, Value) {
@@ -109,12 +112,20 @@ fn tool_call(id: i64, name: &str, arguments: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "method": "tools/call", "params": { "name": name, "arguments": arguments } })
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn terminal_kit_writes_are_logged_with_their_receipts() {
+/// The runtime's routes with the mock kit, over a workspace holding `Notes.termwrite` ("hello"); `None`
+/// when the mock is not built locally.
+struct Fixture {
+    app: Router,
+    workspace: tempfile::TempDir,
+    _bin: tempfile::TempDir,
+    _uploads: tempfile::TempDir,
+}
+
+fn fixture() -> Option<Fixture> {
     use std::os::unix::fs::PermissionsExt;
     let Some(mock) = mock_kit() else {
         eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-        return;
+        return None;
     };
     let bin = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
     let launcher = bin.path().join("kition-termwrite-mock.sh");
@@ -153,6 +164,32 @@ async fn terminal_kit_writes_are_logged_with_their_receipts() {
         agent,
         ai_gate: Arc::new(|| true),
     });
+    Some(Fixture {
+        app,
+        workspace,
+        _bin: bin,
+        _uploads: uploads,
+    })
+}
+
+fn types(events: &[Value]) -> Vec<&str> {
+    events
+        .iter()
+        .filter_map(|event| event["type"].as_str())
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn terminal_kit_writes_are_logged_with_their_receipts() {
+    let Some(Fixture {
+        app,
+        workspace,
+        _bin,
+        _uploads,
+    }) = fixture()
+    else {
+        return;
+    };
 
     let session = new_session(&app, "claude").await;
     let kits = format!("/agent/sessions/{session}/mcp/kits");
@@ -185,12 +222,8 @@ async fn terminal_kit_writes_are_logged_with_their_receipts() {
     assert_eq!(status, 200, "{answer}");
     assert_eq!(answer["result"]["isError"], false, "{answer}");
     let events = session_events(&app, session).await;
-    let types: Vec<&str> = events
-        .iter()
-        .filter_map(|event| event["type"].as_str())
-        .collect();
     assert_eq!(
-        types,
+        types(&events),
         ["turn/start", "step/start", "tool/call", "tool/result"],
         "{events:?}"
     );
@@ -212,7 +245,7 @@ async fn terminal_kit_writes_are_logged_with_their_receipts() {
         "{result}"
     );
 
-    // A second write joins the same turn; a refused one is not logged.
+    // A second write joins the same turn; a refused one is logged as failed, with the kit's error.
     let (_, answer) = call(
         &app,
         "POST",
@@ -238,15 +271,13 @@ async fn terminal_kit_writes_are_logged_with_their_receipts() {
     .await;
     assert_eq!(answer["result"]["isError"], true, "{answer}");
     let events = session_events(&app, session).await;
-    let types: Vec<&str> = events
-        .iter()
-        .filter_map(|event| event["type"].as_str())
-        .collect();
     assert_eq!(
-        types,
+        types(&events),
         [
             "turn/start",
             "step/start",
+            "tool/call",
+            "tool/result",
             "tool/call",
             "tool/result",
             "tool/call",
@@ -254,6 +285,8 @@ async fn terminal_kit_writes_are_logged_with_their_receipts() {
         ],
         "{events:?}"
     );
+    assert_eq!(events[7]["isError"], true, "{events:?}");
+    assert_eq!(events[7]["callId"], events[6]["callId"]);
     assert!(
         events
             .iter()
@@ -283,4 +316,53 @@ async fn terminal_kit_writes_are_logged_with_their_receipts() {
     )
     .await;
     assert_eq!(status, 404);
+}
+
+/// Two terminal sessions are two agents to the kits: one cannot undo the other's edit.
+#[tokio::test(flavor = "multi_thread")]
+async fn terminal_kit_writes_one_session_cannot_undo_another_sessions_edit() {
+    let Some(Fixture {
+        app,
+        workspace,
+        _bin,
+        _uploads,
+    }) = fixture()
+    else {
+        return;
+    };
+    let first = format!(
+        "/agent/sessions/{}/mcp/kits",
+        new_session(&app, "claude").await
+    );
+    let second = format!(
+        "/agent/sessions/{}/mcp/kits",
+        new_session(&app, "claude").await
+    );
+    let append = |id: i64, text: &str| {
+        tool_call(
+            id,
+            "termwrite_run",
+            json!({ "path": "Notes.termwrite", "steps": [{ "command": "text.append", "params": { "text": text } }] }),
+        )
+    };
+    let (_, answer) = call(&app, "POST", &first, append(1, " world")).await;
+    assert_eq!(answer["result"]["isError"], false, "{answer}");
+    let (_, answer) = call(&app, "POST", &second, append(2, "!")).await;
+    assert_eq!(answer["result"]["isError"], false, "{answer}");
+
+    let undo = tool_call(
+        3,
+        "termwrite_run",
+        json!({ "path": "Notes.termwrite", "steps": [{ "command": "edit.undo" }] }),
+    );
+    let (_, answer) = call(&app, "POST", &first, undo).await;
+    assert_eq!(answer["result"]["isError"], true, "{answer}");
+    assert!(
+        answer.to_string().contains("another agent's edit"),
+        "{answer}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(workspace.path().join("Notes.termwrite")).unwrap_or_default(),
+        "hello world!",
+    );
 }
