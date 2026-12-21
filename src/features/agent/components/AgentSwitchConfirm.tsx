@@ -1,12 +1,58 @@
-import { useEffect, useId, useRef } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@kition/tessera/ui'
+import type { AgentId, AgentStatus } from '@/api/agent'
+
+/**
+ * Switching agents from the composer. Another agent starts a new chat, so when the chat has something in it
+ * (`hasContent`) the switch waits for Start or Cancel on a line under the agent control, and so does what the pick
+ * does besides (`confirmed`: remember the agent, choose Kition Agent's model). The line goes when the chat's agent,
+ * its lock or its work changes.
+ */
+export function useAgentSwitchConfirm({ agentId, agents, locked, busy, hasContent, onAgentChange, onCancel }: {
+  agentId: AgentId
+  agents: AgentStatus[]
+  locked: boolean
+  busy: boolean
+  hasContent: boolean
+  onAgentChange?: (id: AgentId) => void
+  /** Cancel or Esc: the chat is kept. */
+  onCancel: () => void
+}): { request?: (id: AgentId, confirmed?: () => void) => void; line: ReactNode } {
+  const [pending, setPending] = useState<{ agent: AgentId; confirmed?: () => void } | null>(null)
+  useEffect(() => { setPending(null) }, [agentId, locked, busy])
+  if (!onAgentChange) return { line: null }
+  const request = (id: AgentId, confirmed?: () => void) => {
+    if (id === agentId) return
+    if (hasContent) {
+      setPending({ agent: id, confirmed })
+      return
+    }
+    onAgentChange(id)
+    confirmed?.()
+  }
+  const line = pending ? (
+    <AgentSwitchConfirm
+      agent={agents.find((agent) => agent.id === pending.agent)?.name ?? pending.agent}
+      onStart={() => {
+        setPending(null)
+        onAgentChange(pending.agent)
+        pending.confirmed?.()
+      }}
+      onCancel={() => {
+        setPending(null)
+        onCancel()
+      }}
+    />
+  ) : null
+  return { request, line }
+}
 
 /**
  * The line under the agent control when the chat has something in it: switching to `agent` starts a new chat, so
  * the person says Start or Cancel first. Start takes the focus; Esc cancels.
  */
-export function AgentSwitchConfirm({ agent, onStart, onCancel }: {
+function AgentSwitchConfirm({ agent, onStart, onCancel }: {
   /** The name of the agent switched to. */
   agent: string
   onStart: () => void

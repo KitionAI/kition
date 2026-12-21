@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Button } from '@kition/tessera/ui'
 import type { AgentId } from '@/api/agent'
 import {
   resizeAgentTerminal,
@@ -225,36 +226,14 @@ export function AgentTerminalPanel({
       </div>
       <div className="agent-terminal__frame">
         <div ref={hostRef} className="agent-terminal__screen" />
-        <div className="agent-terminal__tools">
-          <button
-            type="button"
-            disabled={!currentDocumentPath || exited}
-            title={currentDocumentPath ? t('terminal.pasteDocumentTitle', { path: currentDocumentPath }) : undefined}
-            onClick={() => termRef.current?.paste(currentDocumentPath)}
-          >
-            <FileText className="size-3.5" />
-            {t('terminal.pasteDocument')}
-          </button>
-          <button type="button" onClick={copy}>
-            <Copy className="size-3.5" />
-            {t('terminal.copy')}
-          </button>
-          {exited ? (
-            <button type="button" onClick={() => void restart()} data-testid="agent-terminal-restart">
-              <RotateCcw className="size-3.5" />
-              {t('terminal.restart')}
-            </button>
-          ) : (
-            <button
-              type="button"
-              title={t('terminal.stopTitle')}
-              onClick={() => void sendAgentTerminalInput(sessionId, '\u0003').catch(() => undefined)}
-            >
-              <Square className="size-3.5" />
-              {t('terminal.stop')}
-            </button>
-          )}
-        </div>
+        <AgentTerminalTools
+          currentDocumentPath={exited ? '' : currentDocumentPath}
+          exited={exited}
+          onPaste={() => termRef.current?.paste(currentDocumentPath)}
+          onCopy={copy}
+          onRestart={() => void restart()}
+          onStop={() => void sendAgentTerminalInput(sessionId, '\u0003').catch(() => undefined)}
+        />
       </div>
       {exited ? <p className="agent-terminal__ended">{t('terminal.ended')}</p> : null}
       {shownChanges.length > 0 && onOpenDocument ? (
@@ -267,6 +246,48 @@ export function AgentTerminalPanel({
           />
         </Suspense>
       ) : null}
+    </div>
+  )
+}
+
+/** The terminal's tools along the bottom of its card: paste the open document's path, copy, and stop or restart. */
+function AgentTerminalTools({ currentDocumentPath, exited, onPaste, onCopy, onRestart, onStop }: {
+  /** The open document; none while the terminal has ended. */
+  currentDocumentPath: string
+  exited: boolean
+  onPaste: () => void
+  onCopy: () => void
+  onRestart: () => void
+  onStop: () => void
+}) {
+  const { t } = useTranslation('agent')
+  return (
+    <div className="agent-terminal__tools">
+      <Button
+        size="xs"
+        variant="ghost"
+        disabled={!currentDocumentPath}
+        title={currentDocumentPath ? t('terminal.pasteDocumentTitle', { path: currentDocumentPath }) : undefined}
+        onClick={onPaste}
+      >
+        <FileText className="size-3.5" aria-hidden="true" />
+        {t('terminal.pasteDocument')}
+      </Button>
+      <Button size="xs" variant="ghost" onClick={onCopy}>
+        <Copy className="size-3.5" aria-hidden="true" />
+        {t('terminal.copy')}
+      </Button>
+      {exited ? (
+        <Button size="xs" variant="ghost" onClick={onRestart} data-testid="agent-terminal-restart">
+          <RotateCcw className="size-3.5" aria-hidden="true" />
+          {t('terminal.restart')}
+        </Button>
+      ) : (
+        <Button size="xs" variant="ghost" title={t('terminal.stopTitle')} onClick={onStop}>
+          <Square className="size-3.5" aria-hidden="true" />
+          {t('terminal.stop')}
+        </Button>
+      )}
     </div>
   )
 }

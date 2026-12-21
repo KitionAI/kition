@@ -3595,10 +3595,6 @@
     border-top-color: var(--document-border, hsl(var(--border)));
   }
 
-  .agent-terminal__tools button {
-    @apply inline-flex h-7 items-center gap-1 rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50;
-  }
-
   .agent-terminal__ended {
     @apply shrink-0 text-xs text-muted-foreground;
   }

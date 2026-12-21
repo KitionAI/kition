@@ -99,11 +99,11 @@ export function WorkspaceAgentPane({
       currentDocumentPath: activeWorkspaceDocumentPath,
       onError: agent.reportError,
       onUsed: () => agent.markTerminalUsed(session.id),
-      // What the session changed, read from its log (empty until the runtime logs the kit calls a terminal agent
-      // makes through Kition's MCP endpoint), shown once the agent exits.
+      // What the session changed: the kit writes the runtime logs for a terminal agent, with their receipts, read
+      // from the log again once the agent exits and shown then.
       changes: agentSessionChanges((agent.agentSessionViews[session.id] ?? EMPTY_VIEW).turns),
       onOpenDocument: onReviewModifiedArtifact,
-      onEnded: () => agent.reloadAgentSessionEvents(session.id),
+      onEnded: () => void agent.reloadAgentSessionEvents(session.id),
     }
     : null
   const panelProps: PanelProps | null = session && !terminalProps

@@ -164,3 +164,51 @@ describe('describeAgentToolStep', () => {
     expect(describeAgentToolStep('mystery_tool', {}, {})).toMatchObject({ verb: 'use', category: 'other', object: 'mystery tool' })
   })
 })
+
+describe('steps of an agent on this computer', () => {
+  // The shapes `external/turn.rs` logs: `agent_<kind>` with `{ title, input }`, the value's `summary` the title, and
+  // `meta.kind` `agent.tool`; inputs as `external/codex.rs` (`tool_of`) and an ACP agent's `rawInput` give them.
+  const external = (callId: string, name: string, title: string, input: unknown, output: unknown = ''): Body[] => [
+    { type: 'tool/call', callId, name, arguments: { title, input } },
+    {
+      type: 'tool/result', callId, name, isError: false, content: [{ type: 'text', text: '' }],
+      value: { name, summary: title, output }, meta: { kind: 'agent.tool', agent: 'codex', title },
+    },
+  ]
+
+  it('reads Codex\'s and ACP agents\' tool kinds as Kition\'s own steps, with what each acted on', () => {
+    expect(describeAgentToolStep('agent_execute', { title: 'ls -la', input: { command: 'ls -la', cwd: '/w' } }, {}))
+      .toMatchObject({ verb: 'run', category: 'command', object: 'ls -la' })
+    expect(describeAgentToolStep('agent_edit', { title: 'Edit Docs/a.md, b.md', input: { paths: ['Docs/a.md', 'b.md'] } }, {}))
+      .toMatchObject({ verb: 'edit', category: 'write', object: 'a.md (+1)', keys: ['Docs/a.md', 'b.md'] })
+    expect(describeAgentToolStep('agent_read', { title: 'shot.png', input: { path: 'Art/shot.png' } }, {}))
+      .toMatchObject({ verb: 'read', category: 'read', object: 'shot.png' })
+    expect(describeAgentToolStep('agent_search', { title: 'launch plan', input: { query: 'launch plan' } }, {}))
+      .toMatchObject({ verb: 'search', category: 'search', object: '“launch plan”' })
+    expect(describeAgentToolStep('agent_read', { title: 'Read Notes.md', input: { file_path: '/w/Notes.md' } }, {}))
+      .toMatchObject({ object: 'Notes.md' })
+    expect(describeAgentToolStep('agent_fetch', { title: 'Fetch', input: { url: 'https://example.com/a' } }, {}))
+      .toMatchObject({ verb: 'open', category: 'web', object: 'example.com' })
+    // Without a path in its input, the title says what it acted on.
+    expect(describeAgentToolStep('agent_delete', { title: 'Delete old drafts', input: {} }, {}))
+      .toMatchObject({ verb: 'remove', category: 'write', object: 'Delete old drafts' })
+    // A kit tool called through Kition's MCP server reads as the kit's.
+    expect(describeAgentToolStep('agent_mcp', { title: 'kition · ink_run', input: { path: 'Launch.kink', steps: [{ command: 'shape.add' }] } }, 'Ran 1 command'))
+      .toMatchObject({ verb: 'edit', category: 'kit', kit: 'Ink', object: 'Launch.kink', commands: ['shape.add'] })
+  })
+
+  it('counts them in the turn\'s line as Kition Agent\'s steps are counted', () => {
+    const turn = turnOf([
+      step(1),
+      ...external('c1', 'agent_execute', 'ls', { command: 'ls', cwd: '/w' }, { exitCode: 0, output: 'a.md' }),
+      ...external('c2', 'agent_read', 'a.md', { path: 'a.md' }),
+      ...external('c3', 'agent_edit', 'Edit a.md', { paths: ['a.md'] }),
+      ...external('c4', 'agent_mcp', 'kition · ink_run', { path: 'Launch.kink', steps: [{ command: 'shape.add' }, { command: 'text.insert' }] }),
+      end('completed'),
+    ])
+    const summary = buildAgentTurnSummary({
+      turn, items: buildAgentRunLogItems({ turn, busy: false, locale: 'en-US' }), busy: false, locale: 'en-US', agent: 'Codex',
+    })
+    expect(summary.label).toBe('Codex ran 1 shell command, looked at 1 file, changed 1 file, and ran 2 Ink commands')
+  })
+})

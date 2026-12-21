@@ -123,6 +123,22 @@ describe('agentTurnChanges', () => {
     expect(changes[1]).toMatchObject({ created: true })
     expect(agentSessionChanges([])).toEqual([])
   })
+
+  it('reads a kit write an agent on this computer made through Kition\'s MCP server as the kit\'s', () => {
+    // As `external/codex.rs` logs an MCP tool item: `agent_mcp`, titled `<server> · <tool>`, the tool's arguments as
+    // `input`, its answer's text as the output.
+    const args = { title: 'kition · ink_run', input: { path: 'Decks/Launch.kink', steps: [{ command: 'shape.add' }] } }
+    const turn = turnOf([
+      { type: 'tool/call', callId: 'm1', name: 'agent_mcp', arguments: args },
+      {
+        type: 'tool/result', callId: 'm1', name: 'agent_mcp', isError: false, content: [{ type: 'text', text: 'Ran 1 command' }],
+        value: { name: 'agent_mcp', summary: 'kition · ink_run', output: 'Ran 1 command' }, meta: { kind: 'agent.tool', agent: 'codex' },
+      },
+    ])
+    expect(agentTurnChanges(turn)).toEqual([expect.objectContaining({
+      path: 'Decks/Launch.kink', kit: 'ink', mode: 'live', commands: ['shape.add'], changeCount: null,
+    })])
+  })
 })
 
 describe('agentChangesSummary', () => {

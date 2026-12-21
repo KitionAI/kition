@@ -359,6 +359,64 @@ describe('switching agents', () => {
     expect(confirmLine()?.textContent).toContain('Switching to Kition Agent starts a new chat')
     expect(onAgentChange).not.toHaveBeenCalled()
   })
+
+  it('asks for a document attached beyond the open one and for a branched conversation, not for the open document', async () => {
+    const onAgentChange = vi.fn()
+    await mount(createElement(AgentChatPanel, props({
+      agents, onAgentChange, currentDocumentPath: 'Open.md', documentContextPaths: ['Open.md'],
+    })))
+    await pick('agent-model-control-agent-codex')
+    expect(confirmLine()).toBeNull()
+    expect(onAgentChange).toHaveBeenCalledWith('codex')
+    await act(async () => root?.unmount())
+
+    const attached = vi.fn()
+    await mount(createElement(AgentChatPanel, props({
+      agents, onAgentChange: attached, currentDocumentPath: 'Open.md', documentContextPaths: ['Open.md', 'Brief.md'],
+    })))
+    await pick('agent-model-control-agent-codex')
+    expect(confirmLine()?.textContent).toContain('Switching to Codex starts a new chat')
+    expect(attached).not.toHaveBeenCalled()
+    await act(async () => root?.unmount())
+
+    const branched = vi.fn()
+    await mount(createElement(AgentChatPanel, props({
+      agents, onAgentChange: branched,
+      chatHistory: { replaced: [], branch: { title: 'Launch plan', transcript: [{ role: 'user', text: 'Plan the launch' }] } },
+    })))
+    await pick('agent-model-control-agent-codex')
+    expect(confirmLine()?.textContent).toContain('Switching to Codex starts a new chat')
+    expect(branched).not.toHaveBeenCalled()
+  })
+
+  it('leaves the model and the remembered agent as they were on Cancel, and sets them on Start', async () => {
+    window.localStorage.removeItem('kition.agent.lastLocal')
+    const onAgentChange = vi.fn()
+    await mount(createElement(AgentChatPanel, props({ agents, onAgentChange, draft: 'half a thought' })))
+    await pick('agent-model-control-agent-codex')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-switch-cancel"]')!.click())
+    expect(window.localStorage.getItem('kition.agent.lastLocal')).toBeNull()
+    await pick('agent-model-control-agent-codex')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-switch-start"]')!.click())
+    expect(onAgentChange).toHaveBeenCalledWith('codex')
+    expect(window.localStorage.getItem('kition.agent.lastLocal')).toBe('codex')
+    await act(async () => root?.unmount())
+
+    // Back to Kition Agent on one of its models: the model is chosen only once the switch goes ahead.
+    const onModelChange = vi.fn()
+    const toKition = vi.fn()
+    await mount(createElement(AgentChatPanel, props({
+      agents, agentId: 'codex', externalAgentName: 'Codex', onAgentChange: toKition, onModelChange, draft: 'half a thought',
+    })))
+    await pick('agent-model-control-model')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-switch-cancel"]')!.click())
+    expect(onModelChange).not.toHaveBeenCalled()
+    expect(toKition).not.toHaveBeenCalled()
+    await pick('agent-model-control-model')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="agent-switch-start"]')!.click())
+    expect(toKition).toHaveBeenCalledWith('kition')
+    expect(onModelChange).toHaveBeenCalledWith(model.key)
+  })
 })
 
 describe('paste and references', () => {

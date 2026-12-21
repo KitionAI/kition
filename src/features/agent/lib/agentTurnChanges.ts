@@ -8,7 +8,7 @@ import i18next from 'i18next'
 import type { KitView } from '@kition/sdk/protocol'
 import { modifiedPaths } from './agentEventEffects'
 import type { AgentToolRun, AgentTurnView } from './agentSessionView'
-import { agentKitToolOf } from './agentTurnSummary'
+import { agentKitToolOf, agentToolCall } from './agentTurnSummary'
 import { DEFAULT_AGENT_TIMELINE_LOCALE, type AgentTimelineLocale } from './agentTimelineI18n'
 
 type Fields = Record<string, unknown>
@@ -155,10 +155,12 @@ function agentDocumentChanges(runs: readonly AgentToolRun[]): AgentDocumentChang
   }
   for (const run of runs) {
     if (run.status !== 'completed') continue
-    const kitTool = agentKitToolOf(run.name, run.arguments)
+    // A kit tool an agent on this computer called through Kition's MCP server reads as the kit's (`agentToolCall`).
+    const call = agentToolCall(run.name, run.arguments)
+    const kitTool = agentKitToolOf(call.name, call.input)
     if (kitTool) {
       if (!['run', 'batch', 'create'].includes(kitTool.action)) continue
-      const input = fields(run.arguments)
+      const input = call.input
       const output = fields(run.output)
       const path = text(output.path) || text(input.path)
       if (!path) continue

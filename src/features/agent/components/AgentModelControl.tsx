@@ -26,7 +26,11 @@ type AgentModelControlProps = {
   kitionCredits?: number
   open: boolean
   onOpenChange: (open: boolean) => void
-  onAgentChange?: (id: AgentId) => void
+  /**
+   * Another agent was picked. `confirmed` is what the pick does besides (remember the agent, or choose Kition Agent's
+   * model), done once the switch goes ahead: the composer may ask first, and Cancel leaves both as they were.
+   */
+  onAgentChange?: (id: AgentId, confirmed?: () => void) => void
   onInstallAgent?: (agent: AgentStatus) => void
   onModelChange: (key: string) => void
   onConfigureModel: () => void
@@ -66,8 +70,8 @@ export function AgentModelControl({
   const close = () => onOpenChange(false)
   const pickModel = (key: string) => {
     close()
-    if (external) onAgentChange?.('kition')
-    onModelChange(key)
+    if (external && onAgentChange) onAgentChange('kition', () => onModelChange(key))
+    else onModelChange(key)
   }
   const pickAgent = (agent: AgentStatus) => {
     close()
@@ -76,8 +80,7 @@ export function AgentModelControl({
       return
     }
     if (agent.id === agentId) return
-    writeLastLocalAgent(agent.id)
-    onAgentChange?.(agent.id)
+    onAgentChange?.(agent.id, () => writeLastLocalAgent(agent.id))
   }
 
   return (

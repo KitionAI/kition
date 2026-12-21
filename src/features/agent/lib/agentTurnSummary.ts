@@ -66,6 +66,20 @@ const KIT_ACTIONS: Record<string, [AgentStepVerb, AgentStepCategory]> = {
   draft_reopen: ['use', 'other'],
 }
 
+/**
+ * The tool kinds an agent on this computer logs (`agent_<kind>`: Codex's items, ACP's tool `kind`), as Kition's own
+ * steps read. `agent_think`, `agent_other` and the rest count as other steps.
+ */
+const EXTERNAL_TOOLS: Record<string, [AgentStepVerb, AgentStepCategory]> = {
+  agent_read: ['read', 'read'],
+  agent_edit: ['edit', 'write'],
+  agent_delete: ['remove', 'write'],
+  agent_move: ['edit', 'write'],
+  agent_search: ['search', 'search'],
+  agent_execute: ['run', 'command'],
+  agent_fetch: ['open', 'web'],
+}
+
 type Fields = Record<string, unknown>
 
 function fields(value: unknown): Fields {
@@ -111,6 +125,60 @@ export type AgentToolStep = {
   commands: string[]
   /** What the summary counts once each (files, pages); empty to count every call. */
   keys: string[]
+}
+
+/**
+ * A tool call as Kition's steps read it: its name and arguments. An agent on this computer logs each call as
+ * `agent_<kind>` with `{ title, input }` (`external/turn.rs`); a tool it called on an MCP server (`agent_mcp`, titled
+ * `<server> · <tool>`) reads as that tool with its own arguments, so a kit tool it called through Kition reads as the
+ * kit's.
+ */
+export function agentToolCall(name: string, argumentsValue: unknown): { name: string; input: Fields } {
+  const input = fields(argumentsValue)
+  if (name !== 'agent_mcp') return { name, input }
+  const tool = text(input.title).split(' · ').at(-1)?.trim() ?? ''
+  return tool ? { name: tool, input: fields(input.input) } : { name, input }
+}
+
+/** The paths an agent on this computer's call names: Codex's `paths`, else the path its input gives. */
+function externalPaths(input: Fields): string[] {
+  const listed = Array.isArray(input.paths) ? input.paths.map(text).filter(Boolean) : []
+  if (listed.length) return listed
+  const path = text(input.path) || text(input.file_path) || text(input.filePath) || text(input.abs_path)
+  return path ? [path] : []
+}
+
+/** How a call of an agent on this computer reads (`agent_<kind>` with `{ title, input }`); its title when its input names nothing. */
+function externalStep(verb: AgentStepVerb, category: AgentStepCategory, argumentsValue: Fields, locale: AgentTimelineLocale): AgentToolStep {
+  const input = fields(argumentsValue.input)
+  const title = clip(text(argumentsValue.title), 80)
+  const step: AgentToolStep = { verb, category, object: '', commands: [], keys: [] }
+  switch (category) {
+    case 'read':
+    case 'write': {
+      const paths = externalPaths(input)
+      step.object = listed(paths.map(baseName)) || title
+      step.keys = paths
+      return step
+    }
+    case 'search': {
+      const query = text(input.query) || text(input.pattern)
+      step.object = query ? quoted(query, locale) : title
+      return step
+    }
+    case 'command':
+      step.object = clip(commandText(input), 80) || title
+      return step
+    case 'web': {
+      const url = text(input.url)
+      step.object = url ? hostOf(url) : title
+      step.keys = url ? [url] : []
+      return step
+    }
+    default:
+      step.object = title
+      return step
+  }
 }
 
 /**
@@ -163,12 +231,15 @@ function commandText(input: Fields) {
 
 /** How one tool call reads: its verb, its object, and what the summary counts it as. */
 export function describeAgentToolStep(
-  name: string,
+  toolName: string,
   argumentsValue: unknown,
   outputValue: unknown,
   locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE,
 ): AgentToolStep {
-  const input = fields(argumentsValue)
+  const call = agentToolCall(toolName, argumentsValue)
+  const external = EXTERNAL_TOOLS[call.name]
+  if (external) return externalStep(external[0], external[1], call.input, locale)
+  const { name, input } = call
   const output = fields(outputValue)
   const known = TOOLS[name]
   const kit = known ? null : kitTool(name, input)

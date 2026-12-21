@@ -15,7 +15,7 @@ import type { AgentId, AgentLocalSource, AgentStatus } from '@/api/agent'
 import { AgentContextAddMenu } from '@/features/agent/components/AgentContextAddMenu'
 import { AgentComposerContext } from '@/features/agent/components/AgentComposerContext'
 import { AgentModelControl } from '@/features/agent/components/AgentModelControl'
-import { AgentSwitchConfirm } from '@/features/agent/components/AgentSwitchConfirm'
+import { useAgentSwitchConfirm } from '@/features/agent/components/AgentSwitchConfirm'
 import { AgentComposerHelp, AgentComposerOverflow, AgentSlashMenu, useNarrowComposer } from '@/features/agent/components/AgentComposerMenus'
 import { agentDocumentIcon } from '@/features/agent/components/agentDocumentIcon'
 import type { KitionAccountStatus } from '@/features/account/hooks/useKitionAccount'
@@ -69,6 +69,8 @@ type AgentAiComposerProps = {
   agentId?: AgentId
   /** The conversation stays with its agent. */
   agentLocked?: boolean
+  /** The chat carries a conversation branched from another chat, which switching agents leaves behind. */
+  branched?: boolean
   /** The Kition credits left, while Kition Agent answers on a Kition Cloud model. */
   kitionCredits?: number
   onAgentChange?: (id: AgentId) => void
@@ -119,6 +121,7 @@ export function AgentAiComposer({
   agents = [],
   agentId = 'kition',
   agentLocked = false,
+  branched = false,
   kitionCredits,
   onAgentChange,
   onInstallAgent,
@@ -167,17 +170,18 @@ export function AgentAiComposer({
   const mentionListRef = useRef<SuggestionListHandle | null>(null)
   const visibleDraft = stripAgentDocumentMentions(draft)
   const hasContext = documentContextPaths.length > 0 || localSources.length > 0 || pastedTexts.length > 0
-  // Another agent starts a new chat: what the person put in this one (beyond the open document, which follows
-  // them) makes the switch wait for Start or Cancel on a line under the control.
-  const [pendingAgent, setPendingAgent] = useState<AgentId | null>(null)
-  const hasContent = draft.trim().length > 0 || localSources.length > 0 || pastedTexts.length > 0
-  const requestAgentChange = onAgentChange ? (id: AgentId) => {
-    if (id === agentId) return
-    if (hasContent) setPendingAgent(id)
-    else onAgentChange(id)
-  } : undefined
-  const pendingAgentName = pendingAgent ? agents.find((agent) => agent.id === pendingAgent)?.name ?? pendingAgent : ''
-  useEffect(() => { setPendingAgent(null) }, [agentId, agentLocked, busy])
+  // What switching agents would leave behind: a typed message, a pasted text, a local source, a document attached
+  // beyond the open one (which follows the person anyway), or a branched conversation.
+  const agentSwitch = useAgentSwitchConfirm({
+    agentId,
+    agents,
+    locked: agentLocked,
+    busy,
+    hasContent: draft.trim().length > 0 || localSources.length > 0 || pastedTexts.length > 0 || branched
+      || documentContextPaths.some((path) => path !== currentDocumentPath),
+    onAgentChange,
+    onCancel: () => textareaRef.current?.focus(),
+  })
   useEffect(() => {
     const textarea = textareaRef.current
     if (!textarea) return
@@ -585,7 +589,7 @@ export function AgentAiComposer({
           kitionCredits={kitionCredits}
           open={modelMenuOpen}
           onOpenChange={setModelMenuOpen}
-          onAgentChange={requestAgentChange}
+          onAgentChange={agentSwitch.request}
           onInstallAgent={onInstallAgent}
           onModelChange={onModelChange}
           onConfigureModel={onConfigureModel}
@@ -625,19 +629,7 @@ export function AgentAiComposer({
           {busy ? <Square className="size-3.5 fill-current" aria-hidden="true" /> : <ArrowUp className="size-4" aria-hidden="true" />}
         </button>
       </div>
-      {pendingAgent && onAgentChange ? (
-        <AgentSwitchConfirm
-          agent={pendingAgentName}
-          onStart={() => {
-            setPendingAgent(null)
-            onAgentChange(pendingAgent)
-          }}
-          onCancel={() => {
-            setPendingAgent(null)
-            textareaRef.current?.focus()
-          }}
-        />
-      ) : null}
+      {agentSwitch.line}
     </div>
   )
 }

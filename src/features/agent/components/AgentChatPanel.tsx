@@ -472,6 +472,7 @@ export function AgentChatPanel({
           agents={agents}
           agentId={usesModels ? 'kition' : agentId}
           agentLocked={agentLocked}
+          branched={Boolean(chatHistory?.branch)}
           kitionCredits={usesModels && hostedAccountStatus ? hostedCredits?.balance : undefined}
           onAgentChange={onAgentChange}
           onInstallAgent={onInstallAgent}
