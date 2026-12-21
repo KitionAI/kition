@@ -493,5 +493,11 @@
         "description": "Abra outro tipo de arquivo, como uma tabela depois de uma nota."
       }
     }
+  },
+  "starPrompt": {
+    "title": "Gostando do Kition?",
+    "body": "O Kition é de código aberto. Se ele ajudou você hoje, uma estrela no GitHub ajuda mais pessoas a encontrá-lo.",
+    "star": "Dar uma estrela no GitHub",
+    "later": "Mais tarde"
   }
 }

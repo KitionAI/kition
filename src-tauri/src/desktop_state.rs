@@ -16,8 +16,8 @@
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
@@ -147,6 +147,100 @@ pub fn update(
     };
     let _change = CHANGES.lock().unwrap_or_else(PoisonError::into_inner);
     swap(data_dir, expected_revision, next)
+}
+
+/// How many times [`complete_star_prompt`] stores its change, each time on
+/// what another process stored first, before it gives up.
+const STAR_ATTEMPTS: usize = 8;
+
+/// Answers the renderer's star prompt for good (`starPrompt.completed`), for
+/// the Help menu's "Star Kition on GitHub", which may run with no window
+/// open: the same compare-and-swap as a renderer's change, applied again to
+/// what another window stored first. Answers whether it stored anything (an
+/// answered prompt is left as it is).
+pub fn complete_star_prompt(data_dir: &Path) -> io::Result<bool> {
+    let _change = CHANGES.lock().unwrap_or_else(PoisonError::into_inner);
+    for _ in 0..STAR_ATTEMPTS {
+        let (current, revision) = load(data_dir)?;
+        let mut state = match current {
+            Value::Object(state) => state,
+            _ => Map::new(),
+        };
+        let prompt = state
+            .entry("starPrompt")
+            .or_insert_with(|| Value::Object(Map::new()));
+        if !prompt.is_object() {
+            *prompt = Value::Object(Map::new());
+        }
+        if prompt.get("completed") == Some(&Value::Bool(true)) {
+            return Ok(false);
+        }
+        if let Value::Object(prompt) = prompt {
+            prompt.insert("completed".to_owned(), Value::Bool(true));
+        }
+        if swap(data_dir, revision, &state)?["written"] == json!(true) {
+            return Ok(true);
+        }
+    }
+    Err(io::Error::other(
+        "the desktop state kept changing in another Kition window",
+    ))
+}
+
+/// The environment variable through which a workspace window's process
+/// (`workspace_window.rs`) joins the app session of the process that opened it.
+pub const SESSION_ENV: &str = "KITION_DESKTOP_SESSION";
+
+/// One run of Kition, from the start of its first process until it quits:
+/// the renderer's "session" (`appSession` in `src/services/desktopState.ts`),
+/// shared by every window and every reload of a window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Session {
+    /// `<started_at>-<pid of the first process>`: unique to the run.
+    pub id: String,
+    /// When the run began, in ms since the Unix epoch.
+    pub started_at: u64,
+}
+
+static SESSION: OnceLock<Session> = OnceLock::new();
+
+/// This run's session: the one inherited through `SESSION_ENV`, or a new one
+/// that begins at the first call (made as the process starts, in `run`).
+pub fn session() -> &'static Session {
+    SESSION.get_or_init(|| {
+        std::env::var(SESSION_ENV)
+            .ok()
+            .and_then(|value| parse_session(&value))
+            .unwrap_or_else(|| {
+                let started_at = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(0, |since| {
+                        u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+                    });
+                Session {
+                    id: format!("{started_at}-{}", std::process::id()),
+                    started_at,
+                }
+            })
+    })
+}
+
+/// A session id as `session` makes it, or `None`.
+fn parse_session(value: &str) -> Option<Session> {
+    let (started_at, pid) = value.trim().split_once('-')?;
+    if pid.is_empty() || !pid.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    Some(Session {
+        id: value.trim().to_owned(),
+        started_at: started_at.parse().ok()?,
+    })
+}
+
+/// `{ id, startedAt }`: this run's session, for the renderer.
+pub fn session_json() -> Value {
+    let session = session();
+    json!({ "id": session.id, "startedAt": session.started_at })
 }
 
 #[cfg(test)]
@@ -306,6 +400,98 @@ mod tests {
         assert_eq!(
             won,
             json!({ "written": true, "state": { "savedEdits": 5 }, "revision": 1 })
+        );
+    }
+
+    #[test]
+    fn the_help_menu_answers_the_star_prompt_in_the_stored_state() {
+        let dir = temp();
+        // No state yet (no window ever ran): the answer is the whole state.
+        assert_eq!(complete_star_prompt(dir.path()).ok(), Some(true));
+        assert_eq!(
+            read_ok(dir.path()),
+            json!({ "state": { "starPrompt": { "completed": true } }, "revision": 1 })
+        );
+        // Answered already: nothing is stored again.
+        assert_eq!(complete_star_prompt(dir.path()).ok(), Some(false));
+        assert_eq!(read_ok(dir.path())["revision"], json!(1));
+
+        // A window's state keeps every other field and the prompt's counts.
+        let state = json!({
+            "savedEdits": 21,
+            "starPrompt": { "completed": false, "askedCount": 1, "nextThreshold": 2 },
+        });
+        let other = temp();
+        update_ok(other.path(), 0, &state);
+        assert_eq!(complete_star_prompt(other.path()).ok(), Some(true));
+        assert_eq!(
+            read_ok(other.path()),
+            json!({
+                "state": {
+                    "savedEdits": 21,
+                    "starPrompt": { "completed": true, "askedCount": 1, "nextThreshold": 2 },
+                },
+                "revision": 2,
+            })
+        );
+
+        // A broken prompt member is replaced.
+        let broken = temp();
+        update_ok(broken.path(), 0, &json!({ "starPrompt": 3 }));
+        assert_eq!(complete_star_prompt(broken.path()).ok(), Some(true));
+        assert_eq!(
+            read_ok(broken.path())["state"],
+            json!({ "starPrompt": { "completed": true } })
+        );
+    }
+
+    #[test]
+    fn the_help_menu_answer_waits_for_another_process_and_keeps_its_change() {
+        let dir = temp();
+        update_ok(dir.path(), 0, &json!({ "savedEdits": 1 }));
+        let held = lock(dir.path(), LOCK_WAIT).unwrap_or_else(|err| panic!("{err}"));
+        let path = dir.path().to_owned();
+        let answer = std::thread::spawn(move || complete_star_prompt(&path).ok());
+        std::thread::sleep(Duration::from_millis(50));
+        // Another process stores its change (revision 2) while it holds the lock.
+        let written = write_atomically(
+            &state_file(dir.path()),
+            br#"{ "savedEdits": 2, "revision": 2 }"#,
+        );
+        assert!(written.is_ok());
+        drop(held);
+        assert_eq!(answer.join().ok().flatten(), Some(true));
+        assert_eq!(
+            read_ok(dir.path()),
+            json!({ "state": { "savedEdits": 2, "starPrompt": { "completed": true } }, "revision": 3 })
+        );
+    }
+
+    #[test]
+    fn a_session_id_carries_its_start() {
+        let parsed = parse_session("1766220000000-4242").unwrap_or_else(|| panic!("no session"));
+        assert_eq!(
+            parsed,
+            Session {
+                id: "1766220000000-4242".to_owned(),
+                started_at: 1_766_220_000_000
+            }
+        );
+        for broken in [
+            "",
+            "-",
+            "1766220000000",
+            "1766220000000-",
+            "soon-4242",
+            "1-x",
+        ] {
+            assert_eq!(parse_session(broken), None, "{broken}");
+        }
+        let ours = session();
+        assert_eq!(parse_session(&ours.id).as_ref(), Some(ours));
+        assert_eq!(
+            session_json(),
+            json!({ "id": ours.id, "startedAt": ours.started_at })
         );
     }
 

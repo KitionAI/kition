@@ -31,7 +31,9 @@ mod workspace_window;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
+use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter, Manager, RunEvent};
 use tauri_plugin_opener::OpenerExt;
 
@@ -40,6 +42,33 @@ use crate::env::{DesktopEnv, env_value};
 use crate::updates::UpdateManager;
 
 static CLEANED_UP: AtomicBool = AtomicBool::new(false);
+/// The Help menu's star prompt answers still being stored: quitting waits for them.
+static STAR_ANSWERS: Unfinished = Unfinished::new();
+
+/// Work started off the main thread that must end before the app quits.
+struct Unfinished(Mutex<Vec<JoinHandle<()>>>);
+
+impl Unfinished {
+    const fn new() -> Self {
+        Self(Mutex::new(Vec::new()))
+    }
+
+    fn track(&self, task: JoinHandle<()>) {
+        let mut tasks = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        tasks.retain(|task| !task.inner().is_finished());
+        tasks.push(task);
+    }
+
+    /// Waits until every task tracked so far has ended.
+    async fn finish(&self) {
+        let tasks = std::mem::take(&mut *self.0.lock().unwrap_or_else(PoisonError::into_inner));
+        for task in tasks {
+            if let Err(error) = task.await {
+                eprintln!("{error}");
+            }
+        }
+    }
+}
 
 fn on_second_instance(app: &AppHandle, argv: Vec<String>) {
     if let Some(path) = workspace_window::read_request(&argv) {
@@ -60,6 +89,20 @@ fn on_second_instance(app: &AppHandle, argv: Vec<String>) {
         return;
     }
     open_files::receive(app, open_files::arguments(&argv));
+}
+
+/// "Star Kition on GitHub" opened the page: the shell stores the star
+/// prompt's answer itself (no window may be open to do it), then tells the
+/// windows of this process, which read it again.
+fn answer_star_prompt(app: &AppHandle, action: &'static str) {
+    let app = app.clone();
+    let data_dir = app.state::<Desktop>().shared_data_dir.clone();
+    STAR_ANSWERS.track(tauri::async_runtime::spawn_blocking(move || {
+        if let Err(error) = desktop_state::complete_star_prompt(&data_dir) {
+            eprintln!("{error}");
+        }
+        menu::emit_renderer_action(&app, action);
+    }));
 }
 
 fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
@@ -83,11 +126,14 @@ fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
                 eprintln!("{error}");
             }
         }
-        Some(menu::MenuAction::External(url)) => {
-            if let Err(error) = app.opener().open_url(url, None::<&str>) {
-                eprintln!("{error}");
+        Some(menu::MenuAction::External(url)) => match app.opener().open_url(url, None::<&str>) {
+            Ok(()) => {
+                if let Some(action) = menu::renderer_follow_up(&event) {
+                    answer_star_prompt(app, action);
+                }
             }
-        }
+            Err(error) => eprintln!("{error}"),
+        },
         None => {}
     }
 }
@@ -227,6 +273,9 @@ fn on_exit_requested(app: &AppHandle, code: Option<i32>, api: &tauri::ExitReques
         desktop.stop_watcher();
         desktop.store_locks.release();
         desktop.supervisor.stop().await;
+        // A star prompt answer the Help menu is still storing (it may wait for another
+        // process's lock) is stored before the app quits.
+        STAR_ANSWERS.finish().await;
         CLEANED_UP.store(true, Ordering::SeqCst);
         app.exit(code.unwrap_or(0));
     });
@@ -288,6 +337,8 @@ fn init_logging(log_file: &std::path::Path) {
 }
 
 pub fn run() {
+    // The app session begins with the process (or is the opener's, for a workspace window).
+    desktop_state::session();
     let args: Vec<String> = std::env::args().collect();
     let workspace_request = workspace_window::read_request(&args);
     let env = match DesktopEnv::resolve(&args) {
@@ -349,6 +400,7 @@ pub fn run() {
             commands::bootstrap_status,
             commands::read_desktop_state,
             commands::update_desktop_state,
+            commands::desktop_session,
             commands::submit_feedback,
             commands::save_pdf_file,
             menu::set_save_as_enabled,
@@ -459,7 +511,23 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::bundled_kit_manifests;
+    use super::{Unfinished, bundled_kit_manifests};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    #[test]
+    fn quitting_waits_for_the_work_still_running() {
+        let unfinished = Unfinished::new();
+        let stored = Arc::new(AtomicBool::new(false));
+        let done = Arc::clone(&stored);
+        unfinished.track(tauri::async_runtime::spawn_blocking(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            done.store(true, Ordering::SeqCst);
+        }));
+        tauri::async_runtime::block_on(unfinished.finish());
+        assert!(stored.load(Ordering::SeqCst));
+    }
 
     /// A release build stores its assets compressed: the manifests are what `read` answers, never
     /// the stored bytes, or the runtime knows no kit and every kit save fails (`no kit edits`).

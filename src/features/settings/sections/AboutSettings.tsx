@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@kition/tessera/ui'
 import { openExternalURL } from '@/services/desktop'
+import { starKitionOnGitHub, useStarredOnGitHub } from '@/features/starPrompt/public'
 import { SupportAndTrustSettings } from '@/features/support/public'
 import { useUpdateState } from '@/features/updates/public'
 import { getCurrentLocale, useTranslation } from '@/i18n'
@@ -24,6 +25,7 @@ export function AboutSettings() {
   const { t } = useTranslation('settings')
   const updateState = useUpdateState()
   const [licensesOpen, setLicensesOpen] = useState(false)
+  const starred = useStarredOnGitHub()
 
   return (
     <SettingsPage title={t('about.paneTitle')} description={t('about.paneDescription')}>
@@ -52,6 +54,11 @@ export function AboutSettings() {
           actionLabel={t('about.viewLicense')}
           onClick={() => void openExternalURL(`${KITION_REPOSITORY_URL}/blob/main/LICENSE`)}
         />
+        <SettingsRow title={t('about.starOnGitHub')} description={t('about.starOnGitHubDescription')}>
+          <Button size="md" variant="ghost" onClick={() => void starKitionOnGitHub()} data-testid="about-star-on-github">
+            {starred ? t('about.starThanks') : t('about.starAction')}
+          </Button>
+        </SettingsRow>
         <SettingsRow title={t('about.openSourceLicenses')} description={t('about.openSourceLicensesDescription')}>
           <Button size="md" variant="secondary" aria-expanded={licensesOpen} onClick={() => setLicensesOpen((open) => !open)}>
             {licensesOpen ? t('about.hideOpenSourceLicenses') : t('about.viewOpenSourceLicenses')}

@@ -493,5 +493,11 @@
         "description": "打开另一种类型的文件，比如在笔记之后打开表格。"
       }
     }
+  },
+  "starPrompt": {
+    "title": "喜欢 Kition 吗？",
+    "body": "Kition 是开源软件。如果它今天帮到了你，在 GitHub 上点个 Star，能让更多人发现它。",
+    "star": "在 GitHub 上点 Star",
+    "later": "稍后"
   }
 }

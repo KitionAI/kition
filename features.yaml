@@ -1011,6 +1011,23 @@ features:
       - kition.proactive.gate/atomic-across-windows
       - regressions/issue-desktop-state-lost-update
     since: "2026-12-18"
+  - id: kition.proactive.star-prompt
+    title: After real use, a card asks once in a while for a GitHub star, decided on this computer with no network request; Star on GitHub in the card, Settings › About or the Help menu ends it for good
+    dimension: [function, data-safety]
+    priority: P2
+    status: has
+    paths:
+      - src/features/starPrompt/**
+      - src/features/settings/sections/AboutSettings.tsx
+      - src/features/settings/sections/AboutSettings.spec.tsx
+      - src/services/desktopState.ts
+      - src-tauri/src/desktop_state.rs
+      - src-tauri/src/menu.rs
+      - src-tauri/src/lib.rs
+      - e2e/star-prompt.spec.ts
+    cases:
+      - kition.proactive.star-prompt/ask-after-use
+    since: "2026-12-20"
   - id: kition.agent.turn-summary
     title: AI Chat shows each turn as one summary line that opens to every step, with one streaming signal
     dimension: [ai, function]

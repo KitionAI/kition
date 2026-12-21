@@ -3,6 +3,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
+// The shell mounts the star prompt, which reads the build's version.
+;(globalThis as any).__APP_VERSION__ = 'test'
 
 const mocks = vi.hoisted(() => ({
   restorePortalAccountSession: vi.fn(),

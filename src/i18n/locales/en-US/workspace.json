@@ -493,5 +493,11 @@
         "description": "Open another kind of file, such as a table after a note."
       }
     }
+  },
+  "starPrompt": {
+    "title": "Enjoying Kition?",
+    "body": "Kition is open source. If it helped you today, a star on GitHub helps more people find it.",
+    "star": "Star on GitHub",
+    "later": "Later"
   }
 }

@@ -159,6 +159,109 @@ describe('requestSurface', () => {
   })
 })
 
+describe('requestReservedSurface', () => {
+  /** A reservation that the test settles. */
+  function reservation() {
+    let settle: (reserved: boolean) => void = () => undefined
+    let fail: (error: Error) => void = () => undefined
+    const reserve = vi.fn(() => new Promise<boolean>((resolve, reject) => {
+      settle = resolve
+      fail = reject
+    }))
+    return { reserve, settle: (reserved: boolean) => settle(reserved), fail: (error: Error) => fail(error) }
+  }
+
+  const settled = () => Promise.resolve().then(() => Promise.resolve())
+
+  it('shows only once the reservation is stored, and holds the place meanwhile', async () => {
+    const { gate } = testGate()
+    const { reserve, settle } = reservation()
+    const surface = { reserve, show: vi.fn(), decline: vi.fn() }
+    const handle = gate.requestReservedSurface('tip', surface)
+    expect(reserve).toHaveBeenCalledTimes(1)
+    expect(handle.shown).toBe(true)
+    expect(surface.show).not.toHaveBeenCalled()
+    // Nothing else shows while it is being reserved.
+    const other = vi.fn()
+    gate.requestSurface('star-prompt', other)
+    settle(true)
+    await settled()
+    expect(surface.show).toHaveBeenCalledTimes(1)
+    expect(surface.decline).not.toHaveBeenCalled()
+    expect(other).not.toHaveBeenCalled()
+    handle.release()
+    expect(other).toHaveBeenCalledTimes(1)
+  })
+
+  it('gives the place up and declines when another window reserved it first, or the store failed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { gate } = testGate()
+    const lost = reservation()
+    const surface = { reserve: lost.reserve, show: vi.fn(), decline: vi.fn() }
+    const handle = gate.requestReservedSurface('tip', surface)
+    lost.settle(false)
+    await settled()
+    expect(surface.show).not.toHaveBeenCalled()
+    expect(surface.decline).toHaveBeenCalledTimes(1)
+    expect(handle.shown).toBe(false)
+    expect(gate.shownSurface()).toBeNull()
+
+    const failed = reservation()
+    const second = { reserve: failed.reserve, show: vi.fn(), decline: vi.fn() }
+    gate.requestReservedSurface('whats-new', second)
+    failed.fail(new Error('disk full'))
+    await settled()
+    expect(second.show).not.toHaveBeenCalled()
+    expect(second.decline).toHaveBeenCalledTimes(1)
+    expect(gate.shownSurface()).toBeNull()
+    expect(warn).toHaveBeenCalledWith('[proactive] surface whats-new could not be reserved', expect.any(Error))
+    warn.mockRestore()
+  })
+
+  it('waits for the next quiet moment when the moment turned busy while it reserved', async () => {
+    const { gate, modal, advance } = testGate()
+    const { reserve, settle } = reservation()
+    const surface = { reserve, show: vi.fn(), decline: vi.fn() }
+    gate.requestReservedSurface('tip', surface)
+    modal.open = true
+    settle(true)
+    await settled()
+    expect(surface.show).not.toHaveBeenCalled()
+    advance(2_000)
+    expect(surface.show).not.toHaveBeenCalled()
+    modal.open = false
+    gate.noteInput()
+    advance(TYPING_QUIET_MS - 100)
+    expect(surface.show).not.toHaveBeenCalled()
+    advance(600)
+    expect(surface.show).toHaveBeenCalledTimes(1)
+    expect(gate.shownSurface()).toBe('tip')
+  })
+
+  it('neither shows nor declines once released while it reserved', async () => {
+    const { gate, modal, advance } = testGate()
+    const first = reservation()
+    const surface = { reserve: first.reserve, show: vi.fn(), decline: vi.fn() }
+    const handle = gate.requestReservedSurface('tip', surface)
+    handle.release()
+    first.settle(true)
+    await settled()
+    expect(surface.show).not.toHaveBeenCalled()
+    expect(surface.decline).not.toHaveBeenCalled()
+
+    const second = reservation()
+    const waiting = { reserve: second.reserve, show: vi.fn(), decline: vi.fn() }
+    const later = gate.requestReservedSurface('tip', waiting)
+    modal.open = true
+    second.settle(true)
+    await settled()
+    later.release()
+    modal.open = false
+    advance(1_000)
+    expect(waiting.show).not.toHaveBeenCalled()
+  })
+})
+
 describe('the app gate', () => {
   afterEach(() => {
     document.body.innerHTML = ''
