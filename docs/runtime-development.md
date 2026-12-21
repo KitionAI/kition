@@ -43,14 +43,19 @@ contract `agent-terminal.schema.json`): the user types there, their approvals st
 only streams the output and passes keys through. Since nothing typed there says which document is
 open, the window reports it (`POST .../terminal/document`) and the agent reads it from the session's
 own MCP server (`kition-context` at `POST /agent/sessions/{id}/mcp`, tool `open_document`,
-`src/context.rs`). One process per session, started by absolute path (never
+`src/context.rs`). It reaches the kit tools at the session's own `POST /agent/sessions/{id}/mcp/kits`
+(`src/terminals.rs`), as an agent of the session's own (so one session's undo never takes back
+another's edit), which logs each kit write as `tool/call` when it starts and `tool/result` with the
+receipt (or error) when it ends, in a turn opened at the first write and ended when the terminal
+exits, after the writes under way and before the `exit` line; the window's changes card reads them
+from the log. One process per session, started by absolute path (never
 through the user's shell, so an alias cannot change its flags) with the login shell's `PATH`, its
 stderr appended to `logs/agents/<agent>.log` next to the database. Its updates are written to the
 same session log as Kition Agent's turns, so the renderer reads both the same way; its permission
 requests wait for `POST /agent/sessions/{id}/approvals`, and `POST /agent/sessions/{id}/cancel`
 stops a turn of either kind. Kition never reads or stores an external agent's credentials; it hands
 the agent Kition's kit tools as an MCP server over loopback HTTP, with a token of that session that
-opens `POST <api prefix>/mcp/kits` and its own context server, nothing else (`ScopedTokens` in
+opens `POST <api prefix>/mcp/kits`, its own kit route and its own context server, nothing else (`ScopedTokens` in
 `crates/kition-http/src/gate.rs`), revoked when the session is deleted. The contract is
 `contracts/runtime/agent-agents.schema.json`; `tests/external_live.rs` (ignored by default) opens a
 real session (or Codex thread) with each installed agent without sending a prompt.

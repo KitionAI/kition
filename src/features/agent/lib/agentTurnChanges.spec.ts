@@ -5,7 +5,7 @@ import { setCurrentLocale } from '@/i18n'
 import { installKitCatalog, type KitManifest } from '@/lib/kitCatalog'
 import { applySessionEvent, emptyAgentSessionView, type AgentTurnView } from './agentSessionView'
 import {
-  agentChangesScope, agentChangesSummary, agentLocateView, agentSessionChangedPaths, agentTurnChanges,
+  agentChangesScope, agentChangesSummary, agentLocateView, agentSessionChangedPaths, agentSessionChanges, agentTurnChanges,
 } from './agentTurnChanges'
 
 type Body = { type: string } & Record<string, unknown>
@@ -107,6 +107,60 @@ describe('agentTurnChanges', () => {
       ...ran('k3', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.c' }] }),
     ])
     expect(agentSessionChangedPaths(turns)).toEqual(['A.kink', 'B.kink'])
+  })
+
+  it('gathers a whole session into one card, a document once with every turn\'s commands', () => {
+    const turns = turnsOf([
+      ...ran('k1', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.b' }] }, { completed: [{ command: 'a.b', summary: 'Added a title' }] }),
+      { type: 'turn/end', turn: 1, reason: 'completed' },
+      { type: 'turn/start', turn: 2 },
+      ...ran('k2', 'ink_create', { path: 'B.kink' }, { path: 'B.kink' }),
+      ...ran('k3', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.c' }] }),
+    ])
+    const changes = agentSessionChanges(turns)
+    expect(changes.map((each) => each.path)).toEqual(['A.kink', 'B.kink'])
+    expect(changes[0]).toMatchObject({ commands: ['a.b', 'a.c'], summaries: ['Added a title'], mode: 'live' })
+    expect(changes[1]).toMatchObject({ created: true })
+    expect(agentSessionChanges([])).toEqual([])
+  })
+
+  it('keeps when each write of a document ran for a whole session, so its Undo is matched to them', () => {
+    const turns = turnsOf([
+      ...ran('k1', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.b' }] }),
+      { type: 'turn/end', turn: 1, reason: 'completed' },
+      { type: 'turn/start', turn: 2 },
+      ...ran('k2', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.c' }] }),
+    ])
+    const [changes] = agentSessionChanges(turns)
+    const runs = turns.flatMap((turn) => turn.toolRuns)
+    expect(changes.writes).toEqual(runs.map((run) => ({ from: run.startedAt, to: run.endedAt })))
+    expect(agentTurnChanges(turns[0])[0].writes).toBeUndefined()
+  })
+
+  it('shows the files an export wrote as made, under the name it wrote them', () => {
+    const turn = turnOf([
+      ...ran('e1', 'ink_export', { path: 'A.kink', format: 'pdf', to: 'A.pdf' }, {
+        files: [{ path: 'A (2).pdf', version: 'abc', created: true }], format: 'pdf', bytes: 10, live: false, draft: false,
+      }),
+    ])
+    expect(agentTurnChanges(turn)).toEqual([expect.objectContaining({ path: 'A (2).pdf', created: true, mode: 'live' })])
+    expect(agentSessionChanges([turn]).map((each) => each.path)).toEqual(['A (2).pdf'])
+  })
+
+  it('reads a kit write an agent on this computer made through Kition\'s MCP server as the kit\'s', () => {
+    // As `external/codex.rs` logs an MCP tool item: `agent_mcp`, titled `<server> · <tool>`, the tool's arguments as
+    // `input`, its answer's text as the output.
+    const args = { title: 'kition · ink_run', input: { path: 'Decks/Launch.kink', steps: [{ command: 'shape.add' }] } }
+    const turn = turnOf([
+      { type: 'tool/call', callId: 'm1', name: 'agent_mcp', arguments: args },
+      {
+        type: 'tool/result', callId: 'm1', name: 'agent_mcp', isError: false, content: [{ type: 'text', text: 'Ran 1 command' }],
+        value: { name: 'agent_mcp', summary: 'kition · ink_run', output: 'Ran 1 command' }, meta: { kind: 'agent.tool', agent: 'codex' },
+      },
+    ])
+    expect(agentTurnChanges(turn)).toEqual([expect.objectContaining({
+      path: 'Decks/Launch.kink', kit: 'ink', mode: 'live', commands: ['shape.add'], changeCount: null,
+    })])
   })
 })
 

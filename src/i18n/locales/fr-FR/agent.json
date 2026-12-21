@@ -466,6 +466,8 @@
     "mcpActionTemplate": "MCP {{server}} : {{tool}}",
     "summary": {
       "thoughtFor": "A réfléchi pendant {{duration}}",
+      "agentThoughtFor": "{{agent}} a réfléchi pendant {{duration}}",
+      "byAgent": "{{agent}} {{sentence}}",
       "failed_one": "{{count}} en échec",
       "failed_many": "{{count}} en échec",
       "failed_other": "{{count}} en échec",
@@ -571,7 +573,11 @@
     "apiHint": "Kition Agent avec vos fournisseurs et modèles d’API",
     "agentHint": "Un agent installé sur cet ordinateur",
     "chooseAgent": "Choisir un agent",
-    "lockedHint": "Cette conversation reste avec son agent. Ouvrez une nouvelle discussion pour en utiliser un autre."
+    "lockedHint": "Cette conversation reste avec son agent. Ouvrez une nouvelle discussion pour en utiliser un autre.",
+    "switchConfirm": "Passer à {{agent}} démarre une nouvelle discussion",
+    "switchConfirmKeep": "Passer à {{agent}} démarre une nouvelle discussion ; celle-ci reste dans l’historique avec votre message",
+    "switchStart": "Démarrer",
+    "switchCancel": "Annuler"
   },
   "permission": {
     "eyebrow": "{{agent}} demande une autorisation"
@@ -590,7 +596,8 @@
     "stopTitle": "Envoyer Ctrl-C",
     "restart": "Redémarrer",
     "restartFailed": "Le terminal n’a pas pu redémarrer.",
-    "ended": "La session est terminée. Redémarrez-la ou choisissez un autre agent."
+    "ended": "La session est terminée. Redémarrez-la ou choisissez un autre agent.",
+    "changes": "Ce que {{agent}} a modifié pendant cette session"
   },
   "turnChanges": {
     "title": "Modifications de ce tour",
@@ -620,6 +627,7 @@
       "discarded": "Brouillon abandonné. Le document est tel qu'il était.",
       "person-edits": "Vous avez modifié ce document après l'IA ; comparez plutôt.",
       "later-turn": "L'IA a de nouveau modifié ce document ensuite ; comparez plutôt.",
+      "other-agent": "Un autre agent a modifié ce document entre les modifications de cette session ; comparez plutôt.",
       "no-checkpoint": "Aucune version d'avant ce tour n'a été conservée : il ne peut pas être annulé ici.",
       "not-open": "Impossible d'ouvrir ce document : ce tour ne peut pas être annulé ici."
     },

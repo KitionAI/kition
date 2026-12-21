@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-12-20"
+updated: "2026-12-21"
 gate_budget_s: 600
 features:
   - id: kition.platform.open-with
@@ -204,7 +204,7 @@ features:
     dimension: [ai, function, security]
     priority: P1
     status: has
-    gap: Kition does not sign agents in itself (Settings shows each sign-in command to run in a terminal); Kition's MCP endpoint offers kit tools only (document and workspace tools need kition-sdk's MCP server to take extra tool groups), and does not narrow them by the session's execution mode. An ACP agent (Grok, Antigravity) or an agent in a terminal can still write a kit file itself (Kition tells it not to but cannot stop it), and a save from the open editor does not check whether the file changed on disk since it was loaded.
+    gap: Kition does not sign agents in itself (Settings shows each sign-in command to run in a terminal); Kition's MCP endpoint offers kit tools only (document and workspace tools need kition-sdk's MCP server to take extra tool groups), and does not narrow them by the session's execution mode. An ACP agent (Grok, Antigravity) or an agent in a terminal can still write a kit file itself (Kition tells it not to but cannot stop it), and a save from the open editor does not check whether the file changed on disk since it was loaded. An agent in a chat logs its kit calls with their answer's text only. A Codex kit write (`agent_mcp`, titled `<server> · <tool>`) shows its document and commands on the turn's changes card but not the receipt's objects, since Codex's structured answer is not logged, and an ACP agent's kit calls (`agent_<kind>` named by the agent) are not read as kit writes; a terminal session's card is built from the kit writes the runtime logs, receipts included. Desktop has no context-usage ring, so there is none to hide for these agents.
     paths:
       - crates/kition-agent/src/external/mod.rs
       - crates/kition-agent/src/external/acp.rs
@@ -229,12 +229,17 @@ features:
       - src/features/workspace/hooks/useRuntimeOpenRequests.ts
       - src/features/agent/lib/documentMentions.ts
       - src/features/agent/lib/agentDefault.ts
+      - src/features/agent/lib/agentCapabilities.ts
+      - src/features/agent/lib/agentTerminalTheme.ts
+      - src/features/agent/components/AgentSwitchConfirm.tsx
     cases:
       - kition.agent.local-agents/acp-turn
       - kition.agent.local-agents/stop-and-answer
       - kition.agent.local-agents/sidebar
       - kition.agent.local-agents/kit-files-through-kition
       - kition.agent.local-agents/open-and-make-documents
+      - kition.agent.local-agents/on-par-with-kition-agent
+      - kition.agent.local-agents/terminal-kit-writes
     since: "2026-12-16"
   - id: kition.agent.kit-export
     title: The agent exports a kit document to a new file (KHP A41)

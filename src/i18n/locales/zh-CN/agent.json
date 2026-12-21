@@ -466,6 +466,8 @@
     "mcpActionTemplate": "MCP {{server}}：{{tool}}",
     "summary": {
       "thoughtFor": "思考了 {{duration}}",
+      "agentThoughtFor": "{{agent}} 思考了 {{duration}}",
+      "byAgent": "{{agent}} {{sentence}}",
       "failed_other": "{{count}} 个失败",
       "parts": {
         "read_other": "查看了 {{count}} 个文件",
@@ -551,7 +553,11 @@
     "apiHint": "Kition Agent，使用你配置的 API 服务商和模型",
     "agentHint": "本机安装的助手",
     "chooseAgent": "选择助手",
-    "lockedHint": "这个对话固定使用这个助手。要换助手，请新建对话。"
+    "lockedHint": "这个对话固定使用这个助手。要换助手，请新建对话。",
+    "switchConfirm": "切换到 {{agent}} 会开始新的对话",
+    "switchConfirmKeep": "切换到 {{agent}} 会开始新的对话；当前对话连同你的消息保留在历史记录中",
+    "switchStart": "开始",
+    "switchCancel": "取消"
   },
   "permission": {
     "eyebrow": "{{agent}} 请求授权"
@@ -570,7 +576,8 @@
     "stopTitle": "发送 Ctrl-C",
     "restart": "重新启动",
     "restartFailed": "终端没能重新启动。",
-    "ended": "会话已结束。可以重新启动，或换一个助手。"
+    "ended": "会话已结束。可以重新启动，或换一个助手。",
+    "changes": "{{agent}} 在本次会话中的修改"
   },
   "turnChanges": {
     "title": "本轮修改",
@@ -599,6 +606,7 @@
       "discarded": "已丢弃草稿，文档保持原样。",
       "person-edits": "AI 修改之后你又编辑了此文档，请改用对比。",
       "later-turn": "AI 之后又修改了此文档，请改用对比。",
+      "other-agent": "另一个助手在本次会话的修改之间改动了此文档，请改用对比。",
       "no-checkpoint": "没有保留本轮之前的版本，因此无法在此撤销。",
       "not-open": "无法打开此文档，因此无法在此撤销本轮。"
     },

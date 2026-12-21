@@ -4,7 +4,7 @@ import type { getKitionAccountLinks, useKitionAccount } from '@/features/account
 import type { AgentStatus } from '@/api/agent'
 import type { SettingsTarget } from '@/features/settings/public'
 import {
-  AgentPicker, agentCreditsOf, emptyAgentSessionView, isTerminalAgent, sessionAgentId,
+  AgentPicker, agentCreditsOf, agentSessionChanges, emptyAgentSessionView, isTerminalAgent, sessionAgentId,
   type useWorkspaceAgent,
 } from '@/features/agent/public'
 import type { WorkspaceAgentSidebar as WorkspaceAgentSidebarComponent } from '@/features/workspace/components/WorkspaceAgentSidebar'
@@ -99,6 +99,11 @@ export function WorkspaceAgentPane({
       currentDocumentPath: activeWorkspaceDocumentPath,
       onError: agent.reportError,
       onUsed: () => agent.markTerminalUsed(session.id),
+      // What the session changed: the kit writes the runtime logs for a terminal agent, with their receipts, read
+      // from the log again once the agent exits and shown then.
+      changes: agentSessionChanges((agent.agentSessionViews[session.id] ?? EMPTY_VIEW).turns),
+      onOpenDocument: onReviewModifiedArtifact,
+      onEnded: () => void agent.reloadAgentSessionEvents(session.id),
     }
     : null
   const panelProps: PanelProps | null = session && !terminalProps

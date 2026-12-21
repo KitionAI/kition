@@ -15,11 +15,13 @@ import type { AgentId, AgentLocalSource, AgentStatus } from '@/api/agent'
 import { AgentContextAddMenu } from '@/features/agent/components/AgentContextAddMenu'
 import { AgentComposerContext } from '@/features/agent/components/AgentComposerContext'
 import { AgentModelControl } from '@/features/agent/components/AgentModelControl'
+import { useAgentSwitchConfirm } from '@/features/agent/components/AgentSwitchConfirm'
 import { AgentComposerHelp, AgentComposerOverflow, AgentSlashMenu, useNarrowComposer } from '@/features/agent/components/AgentComposerMenus'
 import { agentDocumentIcon } from '@/features/agent/components/agentDocumentIcon'
 import type { KitionAccountStatus } from '@/features/account/hooks/useKitionAccount'
 import { hostedAccountAction } from '@/features/agent/lib/hostedAccountAction'
 import type { AgentModelOption } from '@/features/agent/lib/agentConfig'
+import { agentTakesWriteMode } from '@/features/agent/lib/agentCapabilities'
 import { setAgentKitEditMode, useAgentKitEditMode } from '@/features/agent/lib/agentKitEditMode'
 import { readRecentAgentMentions, rememberRecentAgentMention } from '@/features/agent/lib/agentComposerStore'
 import {
@@ -67,6 +69,8 @@ type AgentAiComposerProps = {
   agentId?: AgentId
   /** The conversation stays with its agent. */
   agentLocked?: boolean
+  /** The chat carries a conversation branched from another chat, which switching agents leaves behind. */
+  branched?: boolean
   /** The Kition credits left, while Kition Agent answers on a Kition Cloud model. */
   kitionCredits?: number
   onAgentChange?: (id: AgentId) => void
@@ -117,6 +121,7 @@ export function AgentAiComposer({
   agents = [],
   agentId = 'kition',
   agentLocked = false,
+  branched = false,
   kitionCredits,
   onAgentChange,
   onInstallAgent,
@@ -147,7 +152,7 @@ export function AgentAiComposer({
   // With the credits used up, the banner above the composer offers the top-up.
   const accountAction = hostedAccountStatus === 'credits_empty' ? null : hostedAccountAction(hostedAccountStatus)
   // An agent on this computer edits documents live only.
-  const writeModeShown = !external
+  const writeModeShown = agentTakesWriteMode(agentId, agents)
   const editMode = useAgentKitEditMode()
   const [rootElement, setRootElement] = useState<HTMLDivElement | null>(null)
   const narrow = useNarrowComposer(rootElement)
@@ -165,6 +170,18 @@ export function AgentAiComposer({
   const mentionListRef = useRef<SuggestionListHandle | null>(null)
   const visibleDraft = stripAgentDocumentMentions(draft)
   const hasContext = documentContextPaths.length > 0 || localSources.length > 0 || pastedTexts.length > 0
+  // What switching agents would leave behind: a typed message, a pasted text, a local source, a document attached
+  // beyond the open one (which follows the person anyway), or a branched conversation.
+  const agentSwitch = useAgentSwitchConfirm({
+    agentId,
+    agents,
+    locked: agentLocked,
+    busy,
+    hasContent: draft.trim().length > 0 || localSources.length > 0 || pastedTexts.length > 0 || branched
+      || documentContextPaths.some((path) => path !== currentDocumentPath),
+    onAgentChange,
+    onCancel: () => textareaRef.current?.focus(),
+  })
   useEffect(() => {
     const textarea = textareaRef.current
     if (!textarea) return
@@ -572,7 +589,7 @@ export function AgentAiComposer({
           kitionCredits={kitionCredits}
           open={modelMenuOpen}
           onOpenChange={setModelMenuOpen}
-          onAgentChange={onAgentChange}
+          onAgentChange={agentSwitch.request}
           onInstallAgent={onInstallAgent}
           onModelChange={onModelChange}
           onConfigureModel={onConfigureModel}
@@ -612,6 +629,7 @@ export function AgentAiComposer({
           {busy ? <Square className="size-3.5 fill-current" aria-hidden="true" /> : <ArrowUp className="size-4" aria-hidden="true" />}
         </button>
       </div>
+      {agentSwitch.line}
     </div>
   )
 }

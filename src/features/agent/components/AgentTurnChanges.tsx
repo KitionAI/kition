@@ -27,7 +27,7 @@ async function openedForHistory(path: string, open: (path: string) => void) {
 
 /** The turn's checkpoints of `changes.path` and what Undo does with them. */
 async function undoDecision(changes: AgentDocumentChanges) {
-  const checkpoints = agentTurnCheckpoints(await documentCheckpoints(changes.path), changes.firstAt, changes.lastAt)
+  const checkpoints = agentTurnCheckpoints(await documentCheckpoints(changes.path), changes.firstAt, changes.lastAt, changes.writes)
   const version = await currentDocumentVersion(changes.path).catch(() => null)
   return { checkpoints, decision: decideAgentTurnUndo({ mode: changes.mode, checkpoints, version }) }
 }
@@ -167,16 +167,21 @@ function DocumentChanges({ changes, locale, onOpen }: {
   )
 }
 
-/** The changes card under a turn: each document it changed, with Locate, Compare and Undo this turn. */
-export function AgentTurnChanges({ changes, locale, onOpen }: {
+/**
+ * The changes card under a turn (or at the end of an agent's terminal session): each document it changed, with
+ * Locate, Compare and Undo this turn.
+ */
+export function AgentTurnChanges({ changes, locale, onOpen, label }: {
   changes: AgentDocumentChanges[]
   locale: AgentTimelineLocale
   onOpen: (path: string) => void
+  /** The card's name for assistive technology; "Changes in this turn" by default. */
+  label?: string
 }) {
   const { t } = useTranslation('agent')
   if (!changes.length) return null
   return (
-    <section className="agent-turn-changes" aria-label={t('turnChanges.title')} data-testid="agent-turn-changes">
+    <section className="agent-turn-changes" aria-label={label ?? t('turnChanges.title')} data-testid="agent-turn-changes">
       <ul className="agent-turn-changes-list">
         {changes.map((each) => <DocumentChanges key={each.path} changes={each} locale={locale} onOpen={onOpen} />)}
       </ul>

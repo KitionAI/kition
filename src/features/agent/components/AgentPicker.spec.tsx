@@ -80,6 +80,15 @@ describe('AgentPicker', () => {
     expect(onChange).toHaveBeenCalledTimes(1)
   })
 
+  it('names the chosen agent beside its letter badge, and every agent in the menu', async () => {
+    await render('codex')
+    const trigger = document.querySelector('[data-testid="agent-picker-menu"]')!
+    expect(trigger.querySelector('.agent-monogram')?.textContent).toBe('Cx')
+    expect(trigger.textContent).toBe('CxCodex')
+    await click('agent-picker-menu')
+    expect(document.querySelector('[data-testid="agent-picker-option-gemini"] .agent-picker__name')?.textContent).toBe('Gemini')
+  })
+
   it('returns to Kition Agent from API', async () => {
     const { onChange } = await render('gemini')
     await click('agent-mode-api')

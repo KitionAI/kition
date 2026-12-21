@@ -15,6 +15,7 @@ export { AgentMonogram, AgentPicker } from './components/AgentPicker'
 export { useAgentChatIndex, type AgentChatIndex } from './hooks/useAgentChatIndex'
 export { matchAgentChat, type AgentChatHighlight, type AgentChatMatch } from './lib/agentChatIndex'
 export { emptyAgentSessionView } from './lib/agentSessionView'
+export { agentSessionChanges } from './lib/agentTurnChanges'
 export { agentCreditsOf } from './lib/agentCredits'
 export { setAgentKitEditMode, useAgentKitEditMode } from './lib/agentKitEditMode'
 

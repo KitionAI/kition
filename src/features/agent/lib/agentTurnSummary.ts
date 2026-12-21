@@ -66,6 +66,20 @@ const KIT_ACTIONS: Record<string, [AgentStepVerb, AgentStepCategory]> = {
   draft_reopen: ['use', 'other'],
 }
 
+/**
+ * The tool kinds an agent on this computer logs (`agent_<kind>`: Codex's items, ACP's tool `kind`), as Kition's own
+ * steps read. `agent_think`, `agent_other` and the rest count as other steps.
+ */
+const EXTERNAL_TOOLS: Record<string, [AgentStepVerb, AgentStepCategory]> = {
+  agent_read: ['read', 'read'],
+  agent_edit: ['edit', 'write'],
+  agent_delete: ['remove', 'write'],
+  agent_move: ['edit', 'write'],
+  agent_search: ['search', 'search'],
+  agent_execute: ['run', 'command'],
+  agent_fetch: ['open', 'web'],
+}
+
 type Fields = Record<string, unknown>
 
 function fields(value: unknown): Fields {
@@ -111,6 +125,60 @@ export type AgentToolStep = {
   commands: string[]
   /** What the summary counts once each (files, pages); empty to count every call. */
   keys: string[]
+}
+
+/**
+ * A tool call as Kition's steps read it: its name and arguments. An agent on this computer logs each call as
+ * `agent_<kind>` with `{ title, input }` (`external/turn.rs`); a tool it called on an MCP server (`agent_mcp`, titled
+ * `<server> · <tool>`) reads as that tool with its own arguments, so a kit tool it called through Kition reads as the
+ * kit's.
+ */
+export function agentToolCall(name: string, argumentsValue: unknown): { name: string; input: Fields } {
+  const input = fields(argumentsValue)
+  if (name !== 'agent_mcp') return { name, input }
+  const tool = text(input.title).split(' · ').at(-1)?.trim() ?? ''
+  return tool ? { name: tool, input: fields(input.input) } : { name, input }
+}
+
+/** The paths an agent on this computer's call names: Codex's `paths`, else the path its input gives. */
+function externalPaths(input: Fields): string[] {
+  const listed = Array.isArray(input.paths) ? input.paths.map(text).filter(Boolean) : []
+  if (listed.length) return listed
+  const path = text(input.path) || text(input.file_path) || text(input.filePath) || text(input.abs_path)
+  return path ? [path] : []
+}
+
+/** How a call of an agent on this computer reads (`agent_<kind>` with `{ title, input }`); its title when its input names nothing. */
+function externalStep(verb: AgentStepVerb, category: AgentStepCategory, argumentsValue: Fields, locale: AgentTimelineLocale): AgentToolStep {
+  const input = fields(argumentsValue.input)
+  const title = clip(text(argumentsValue.title), 80)
+  const step: AgentToolStep = { verb, category, object: '', commands: [], keys: [] }
+  switch (category) {
+    case 'read':
+    case 'write': {
+      const paths = externalPaths(input)
+      step.object = listed(paths.map(baseName)) || title
+      step.keys = paths
+      return step
+    }
+    case 'search': {
+      const query = text(input.query) || text(input.pattern)
+      step.object = query ? quoted(query, locale) : title
+      return step
+    }
+    case 'command':
+      step.object = clip(commandText(input), 80) || title
+      return step
+    case 'web': {
+      const url = text(input.url)
+      step.object = url ? hostOf(url) : title
+      step.keys = url ? [url] : []
+      return step
+    }
+    default:
+      step.object = title
+      return step
+  }
 }
 
 /**
@@ -163,12 +231,15 @@ function commandText(input: Fields) {
 
 /** How one tool call reads: its verb, its object, and what the summary counts it as. */
 export function describeAgentToolStep(
-  name: string,
+  toolName: string,
   argumentsValue: unknown,
   outputValue: unknown,
   locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE,
 ): AgentToolStep {
-  const input = fields(argumentsValue)
+  const call = agentToolCall(toolName, argumentsValue)
+  const external = EXTERNAL_TOOLS[call.name]
+  if (external) return externalStep(external[0], external[1], call.input, locale)
+  const { name, input } = call
   const output = fields(outputValue)
   const known = TOOLS[name]
   const kit = known ? null : kitTool(name, input)
@@ -290,7 +361,7 @@ function partText(part: Part, locale: AgentTimelineLocale) {
   return t(`timeline.summary.parts.${part.category}`, { count })
 }
 
-/** What the turn did, counted by kind of step and kit, in the order the kinds first appear. */
+/** What the turn did, counted by kind of step and kit, in the order the kinds first appear; not capitalized. */
 function doneSentence(steps: AgentRunLogItem[], locale: AgentTimelineLocale): string {
   const parts = new Map<string, Part>()
   for (const item of steps) {
@@ -306,7 +377,7 @@ function doneSentence(steps: AgentRunLogItem[], locale: AgentTimelineLocale): st
   }
   if (!parts.size) return ''
   const list = new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' })
-  return capitalized(list.format([...parts.values()].map((part) => partText(part, locale))), locale)
+  return list.format([...parts.values()].map((part) => partText(part, locale)))
 }
 
 /** What the running turn is doing: its running step in the present tense, else thinking. */
@@ -338,6 +409,18 @@ function stateOf(turn: AgentTurnView, busy: boolean): AgentTurnState {
 }
 
 /**
+ * The line of a finished turn: what it did, else how long it thought; an agent on this computer is named
+ * ("Codex looked at 2 files"), Kition Agent is not.
+ */
+function finishedLabel(sentence: string, duration: string, agent: string, locale: AgentTimelineLocale) {
+  const t = i18next.getFixedT(locale, 'agent')
+  if (!agent) return sentence ? capitalized(sentence, locale) : t('timeline.summary.thoughtFor', { duration })
+  return sentence
+    ? t('timeline.summary.byAgent', { agent, sentence })
+    : t('timeline.summary.agentThoughtFor', { agent, duration })
+}
+
+/**
  * The summary line of one turn, from its run log (`buildAgentRunLogItems`): the sentence, the
  * failures, the time it took, the steps it opens to, an outcome that needs to stay in view, and the
  * retry the running turn waits for.
@@ -347,11 +430,14 @@ export function buildAgentTurnSummary({
   items,
   busy,
   locale = DEFAULT_AGENT_TIMELINE_LOCALE,
+  agent = '',
 }: {
   turn: AgentTurnView
   items: AgentRunLogItem[]
   busy: boolean
   locale?: AgentTimelineLocale
+  /** The name of the agent on this computer that answered ("Codex looked at 2 files"); empty for Kition Agent. */
+  agent?: string
 }): AgentTurnSummary {
   const steps = items.filter((item) => item.key !== 'outcome' && item.kind !== 'model' && item.kind !== 'final' && !isRetryItem(item))
   const outcome = items.find((item) => item.key === 'outcome' && item.status !== 'completed') ?? null
@@ -359,9 +445,9 @@ export function buildAgentTurnSummary({
   const endedAt = state === 'running' ? undefined : turn.end?.at ?? lastKnownAt(turn)
   const failed = steps.filter((item) => item.kind === 'tool' && item.status === 'failed').length
   const sentence = state === 'running' ? runningSentence(items, locale) : doneSentence(steps, locale)
-  const label = sentence || i18next.getFixedT(locale, 'agent')('timeline.summary.thoughtFor', {
-    duration: formatAgentDuration((endedAt ?? turn.startedAt) - turn.startedAt, locale),
-  })
+  const label = state === 'running'
+    ? sentence
+    : finishedLabel(sentence, formatAgentDuration((endedAt ?? turn.startedAt) - turn.startedAt, locale), agent.trim(), locale)
   return {
     state, label, timed: !sentence, failed, startedAt: turn.startedAt,
     ...(endedAt === undefined ? {} : { endedAt }), steps, outcome,
