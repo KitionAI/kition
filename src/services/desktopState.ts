@@ -8,9 +8,11 @@
  * Every Kition window (each workspace window is its own process) shares the one state, so a change
  * is a compare-and-swap on the state's revision: `updateDesktopState` and `claimDesktopState` read
  * the stored state, apply a pure change to it and store the result only if no other window stored
- * in between; otherwise they apply the change again to what that window stored. A window learns of
- * another's changes when it reads again: on focus, when it becomes visible, through the `storage`
- * event in the web preview (`watchDesktopState`), before each change, and on `refreshDesktopState`.
+ * in between; otherwise they apply the change again to what that window stored, until it is
+ * stored. The shell swaps under a lock across processes, the web preview under a Web Lock. A
+ * window learns of another's changes when it reads again: on focus, when it becomes visible,
+ * through the `storage` event in the web preview (`watchDesktopState`), before each change, and on
+ * `refreshDesktopState`.
  */
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
 
@@ -155,11 +157,29 @@ export function withActivity(state: DesktopUsageState, now: Date, timeZone?: str
 /** The stored state and its revision, which a change names (compare-and-swap). */
 type Stored = { state: DesktopUsageState; revision: number }
 
-/** How many times a change is tried, each time on what another window stored first, before it fails. */
-const MAX_ATTEMPTS = 8
+/** A swap's answer: stored (with the new revision), or lost to another window (what is stored now). */
+type Swap = { written: boolean; stored: Stored }
+
+/**
+ * The largest revision: JavaScript's largest safe integer, so the renderer and the shell compare
+ * every revision exactly. A stored revision outside 0..MAX_REVISION is revision 0, on both sides.
+ */
+const MAX_REVISION = Number.MAX_SAFE_INTEGER
+
+/** The Web Lock that orders the web preview's swaps across its tabs (the origin's lock of this name). */
+const STATE_LOCK = STATE_STORAGE_KEY
+
+function revisionOf(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0
+}
+
+/** The revision a stored change gets: one more, and 1 after the largest (as the shell does). */
+function nextRevision(revision: number) {
+  return revision >= MAX_REVISION ? 1 : revision + 1
+}
 
 function stored(raw: unknown, revision: unknown): Stored {
-  return { state: normalizeDesktopState(raw), revision: count(revision) }
+  return { state: normalizeDesktopState(raw), revision: revisionOf(revision) }
 }
 
 function readLocal(): Stored {
@@ -185,31 +205,48 @@ async function readStored(): Promise<Stored> {
   return hasLocalStorage() ? readLocal() : stored(null, 0)
 }
 
+/** The web preview's compare-and-swap on localStorage: the read, the comparison and the write. */
+function swapLocal(expected: number, next: DesktopUsageState): Swap {
+  const current = readLocal()
+  if (current.revision !== expected) return { written: false, stored: current }
+  const revision = nextRevision(expected)
+  window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({ ...next, revision }))
+  return { written: true, stored: { state: next, revision } }
+}
+
 /**
  * Stores `next` if the stored revision is still `expected`; otherwise answers what is stored now.
- * The web preview runs the same swap on localStorage: one read and one write in a single task, so
- * nothing of this page runs between them.
+ * `null`: there is nowhere to store it (neither the desktop shell nor localStorage).
+ *
+ * The web preview swaps under the origin's Web Lock, so no other tab reads or writes the state
+ * between this tab's comparison and its write. The web preview is a development and preview
+ * surface: in a browser without Web Locks (an origin that is not secure), it swaps without that
+ * lock, and two tabs writing at the same moment can still lose one change.
  */
-async function swapStored(expected: number, next: DesktopUsageState): Promise<{ written: boolean; stored: Stored }> {
+async function swapStored(expected: number, next: DesktopUsageState): Promise<Swap | null> {
   const bridge = getDesktopBridge()
   if (bridge?.UpdateDesktopState) {
     const answer = await bridge.UpdateDesktopState({ expected_revision: expected, state: next })
     return { written: answer?.written === true, stored: stored(answer?.state, answer?.revision) }
   }
-  if (!hasLocalStorage()) return { written: true, stored: { state: next, revision: expected + 1 } }
-  const current = readLocal()
-  if (current.revision !== expected) return { written: false, stored: current }
-  const revision = expected + 1
-  window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({ ...next, revision }))
-  return { written: true, stored: { state: next, revision } }
+  if (!hasLocalStorage()) return null
+  const locks = (navigator as { locks?: LockManager }).locks
+  return locks ? locks.request(STATE_LOCK, () => swapLocal(expected, next)) : swapLocal(expected, next)
 }
 
 let cached: Stored | null = null
 let queue: Promise<unknown> = Promise.resolve()
 const listeners = new Set<Listener>()
 
+/** Tells every subscriber; one that throws neither stops the others nor fails the change. */
 function notify(state: DesktopUsageState, cause: DesktopStateCause) {
-  listeners.forEach((listener) => listener(state, cause))
+  listeners.forEach((listener) => {
+    try {
+      listener(state, cause)
+    } catch (error) {
+      console.error('[desktop-state] a subscriber failed', error)
+    }
+  })
 }
 
 /** Keeps a state read again; subscribers hear of it (`refresh`) when another window changed it. */
@@ -226,31 +263,42 @@ function serially<T>(work: () => Promise<T>): Promise<T> {
   return run
 }
 
+/** The wait before a lost change is tried again: random, up to 2^attempt ms and at most 200 ms, so busy windows part. */
+function backoff(attempt: number) {
+  const ceiling = Math.min(200, 2 ** attempt)
+  return new Promise<void>((resolve) => setTimeout(resolve, Math.random() * ceiling))
+}
+
 /**
  * Applies `change` to the stored state and stores its answer with a compare-and-swap, applying it
- * again to what another window stored first; `null` from `change` stores nothing.
+ * again to what another window stored first, until it is stored: a lost swap means another window
+ * stored, so the windows as a whole move on, and a window that keeps losing waits longer each time.
+ * Subscribers hear what another window stored (`refresh`) before this window's change (`cause`).
+ * Answers the stored state, `declined` when `change` answers `null` (nothing is stored), or
+ * `unstored` when there is nowhere to store it.
  */
 async function swapIn(
   change: (state: DesktopUsageState) => DesktopUsageState | null,
   cause: DesktopStateCause,
-): Promise<DesktopUsageState | null> {
+): Promise<DesktopUsageState | 'declined' | 'unstored'> {
   let current = await readStored()
-  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+  for (let attempt = 0; ; attempt += 1) {
+    learn(current)
     const proposed = change(current.state)
-    if (proposed === null) {
-      learn(current)
-      return null
-    }
+    if (proposed === null) return 'declined'
     const answer = await swapStored(current.revision, normalizeDesktopState(proposed))
+    if (answer === null) return 'unstored'
     if (answer.written) {
       cached = answer.stored
       notify(answer.stored.state, cause)
       return answer.stored.state
     }
+    if (answer.stored.revision === current.revision) {
+      throw new Error(`the desktop state was not stored at revision ${current.revision}, and no other window stored it`)
+    }
     current = answer.stored
+    await backoff(attempt)
   }
-  learn(current)
-  throw new Error(`the desktop state kept changing in another window (${MAX_ATTEMPTS} attempts)`)
 }
 
 /** The state as last read or written, or `null` before the first `loadDesktopState`. */
@@ -280,28 +328,33 @@ export function refreshDesktopState(): Promise<DesktopUsageState> {
 /**
  * Changes the state and stores it. `change` must be pure: it may run more than once, each time on
  * the stored state read again, until no other window stored in between (another window's counts
- * are kept). Changes in this window run one at a time; it fails after repeated conflicts.
+ * are kept). Changes in this window run one at a time. It fails when the state cannot be stored:
+ * the shell's error, or nowhere to store it.
  */
 export function updateDesktopState(
   change: (state: DesktopUsageState) => DesktopUsageState,
   cause: DesktopStateCause = 'update',
 ): Promise<DesktopUsageState> {
-  // `change` never declines, so a change that ends without an error was stored.
-  return serially(async () => (await swapIn(change, cause)) as DesktopUsageState)
+  return serially(async () => {
+    const result = await swapIn(change, cause)
+    // `change` never declines.
+    if (typeof result === 'string') throw new Error('there is nowhere to store the desktop state')
+    return result
+  })
 }
 
 /**
  * Changes the state only when `claim` answers a next state for the state stored now; `null`
- * declines and stores nothing. Answers whether this window's change was stored. `claim` must be
- * pure: it runs again on what another window stored first, so of two windows claiming the same
- * thing (a tip, a prompt) only one gets `true`. For what shows once: the window that claimed it
- * shows it.
+ * declines and stores nothing. Answers whether this window's change was stored: `false` too when
+ * there is nowhere to store it. `claim` must be pure: it runs again on what another window stored
+ * first, so of two windows claiming the same thing (a tip, a prompt) only one gets `true`. For
+ * what shows once: the window that claimed it shows it.
  */
 export function claimDesktopState(
   claim: (state: DesktopUsageState) => DesktopUsageState | null,
   cause: DesktopStateCause = 'update',
 ): Promise<boolean> {
-  return serially(async () => (await swapIn(claim, cause)) !== null)
+  return serially(async () => typeof (await swapIn(claim, cause)) !== 'string')
 }
 
 /** Calls `listener` after each stored change; answers the function that stops it. */

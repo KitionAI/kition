@@ -28,6 +28,10 @@ const LOCK_FILE: &str = "kition.desktop.state.v1.lock";
 /// The stored object's member that holds its revision. The renderer neither
 /// reads nor writes it: it gets the revision beside the state.
 const REVISION: &str = "revision";
+/// The largest revision: JavaScript's largest safe integer (2^53 - 1), so the
+/// renderer compares every revision exactly. A stored revision above it is
+/// revision 0, as a missing one is, and the revision after it is 1.
+const MAX_REVISION: u64 = (1 << 53) - 1;
 /// How long a change waits for another process's change to end.
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 
@@ -39,21 +43,32 @@ fn state_file(data_dir: &Path) -> PathBuf {
 }
 
 /// The stored state without its revision (`Null` when there is no file or it
-/// does not hold a JSON object), and the revision (0 when it has none).
+/// does not hold a JSON object, invalid UTF-8 included), and the revision (0
+/// when it has none or one above [`MAX_REVISION`]).
 fn load(data_dir: &Path) -> io::Result<(Value, u64)> {
-    let raw = match fs::read_to_string(state_file(data_dir)) {
+    let raw = match fs::read(state_file(data_dir)) {
         Ok(raw) => raw,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Value::Null, 0)),
         Err(error) => return Err(error),
     };
-    let Ok(Value::Object(mut state)) = serde_json::from_str::<Value>(&raw) else {
+    let Ok(Value::Object(mut state)) = serde_json::from_slice::<Value>(&raw) else {
         return Ok((Value::Null, 0));
     };
     let revision = state
         .remove(REVISION)
         .and_then(|revision| revision.as_u64())
+        .filter(|revision| *revision <= MAX_REVISION)
         .unwrap_or(0);
     Ok((Value::Object(state), revision))
+}
+
+/// The revision a stored change gets: one more, and 1 after [`MAX_REVISION`].
+fn next_revision(revision: u64) -> u64 {
+    if revision >= MAX_REVISION {
+        1
+    } else {
+        revision + 1
+    }
 }
 
 /// `{ state, revision }`: the stored object, or `null` when there is no file
@@ -99,7 +114,7 @@ fn swap(data_dir: &Path, expected_revision: u64, next: &Map<String, Value>) -> i
     if revision != expected_revision {
         return Ok(json!({ "written": false, "state": current, "revision": revision }));
     }
-    let revision = revision.saturating_add(1);
+    let revision = next_revision(revision);
     let mut stored = next.clone();
     stored.remove(REVISION);
     let state = Value::Object(stored.clone());
@@ -245,6 +260,52 @@ mod tests {
         assert_eq!(
             read_ok(dir.path()),
             json!({ "state": { "savedEdits": 1 }, "revision": 1 })
+        );
+    }
+
+    #[test]
+    fn reads_null_from_a_file_that_is_not_utf8_and_writes_over_it() {
+        let dir = temp();
+        fs::write(dir.path().join(STATE_FILE), [b'{', 0xff, 0xfe, b'}'])
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(read_ok(dir.path()), json!({ "state": null, "revision": 0 }));
+        let answer = update_ok(dir.path(), 0, &json!({ "savedEdits": 1 }));
+        assert_eq!(
+            answer,
+            json!({ "written": true, "state": { "savedEdits": 1 }, "revision": 1 })
+        );
+    }
+
+    #[test]
+    fn a_revision_beyond_the_safe_integers_is_at_revision_zero() {
+        let dir = temp();
+        // 2^53 + 1: JavaScript cannot hold it exactly.
+        fs::write(
+            dir.path().join(STATE_FILE),
+            r#"{ "savedEdits": 4, "revision": 9007199254740993 }"#,
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(
+            read_ok(dir.path()),
+            json!({ "state": { "savedEdits": 4 }, "revision": 0 })
+        );
+        let won = update_ok(dir.path(), 0, &json!({ "savedEdits": 5 }));
+        assert_eq!(won["revision"], json!(1));
+    }
+
+    #[test]
+    fn the_revision_after_the_largest_is_one() {
+        let dir = temp();
+        fs::write(
+            dir.path().join(STATE_FILE),
+            format!(r#"{{ "savedEdits": 4, "revision": {MAX_REVISION} }}"#),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(read_ok(dir.path())["revision"], json!(MAX_REVISION));
+        let won = update_ok(dir.path(), MAX_REVISION, &json!({ "savedEdits": 5 }));
+        assert_eq!(
+            won,
+            json!({ "written": true, "state": { "savedEdits": 5 }, "revision": 1 })
         );
     }
 

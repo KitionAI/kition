@@ -1009,6 +1009,7 @@ features:
     cases:
       - kition.proactive.gate/state-and-gate
       - kition.proactive.gate/atomic-across-windows
+      - regressions/issue-desktop-state-lost-update
     since: "2026-12-18"
   - id: kition.agent.turn-summary
     title: AI Chat shows each turn as one summary line that opens to every step, with one streaming signal
