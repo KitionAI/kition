@@ -128,12 +128,13 @@ test('a save the disk refuses says why in plain words, keeps the edit, and saves
   }
 })
 
-test('the agent without a model offers Configure instead of an empty model picker', async ({ page, baseURL }) => {
+test('the agent without a model offers Configure a model instead of an empty model picker', async ({ page, baseURL }) => {
   const { host } = await openKitWorkspace(page, baseURL!, { 'Note.md': Buffer.from('# Note\n') })
   try {
     await page.getByRole('button', { name: 'Open AI Chat' }).click()
-    const configure = page.getByRole('button', { name: 'Configure', exact: true })
+    const configure = page.getByTestId('agent-composer-configure')
     await expect(configure).toBeVisible({ timeout: 30_000 })
+    await expect(configure).toHaveText('Configure a model')
     await expect(page.getByText('No model configured')).toHaveCount(0)
     await expectPlain(page.locator('body'))
     await configure.click()

@@ -8,14 +8,13 @@ import { useTranslation } from 'react-i18next'
 
 import { cn } from '@/lib/cn'
 import {
-  SuggestionList, Textarea,
+  Button, SuggestionList, Textarea,
   type ListRow, type SuggestionListHandle,
 } from '@kition/tessera/ui'
 import type { AgentId, AgentLocalSource, AgentStatus } from '@/api/agent'
 import { AgentContextAddMenu } from '@/features/agent/components/AgentContextAddMenu'
 import { AgentComposerContext } from '@/features/agent/components/AgentComposerContext'
 import { AgentModelControl } from '@/features/agent/components/AgentModelControl'
-import { AgentKitEditModeToggle } from '@/features/agent/components/AgentKitEditModeToggle'
 import { AgentComposerHelp, AgentComposerOverflow, AgentSlashMenu, useNarrowComposer } from '@/features/agent/components/AgentComposerMenus'
 import { agentDocumentIcon } from '@/features/agent/components/agentDocumentIcon'
 import type { KitionAccountStatus } from '@/features/account/hooks/useKitionAccount'
@@ -417,9 +416,10 @@ export function AgentAiComposer({
     onKeyDown(event)
   }
 
-  const showWriteModeInline = writeModeShown && !narrow
+  // The write mode is changed rarely: it lives in "…", never in the footer row. A narrow composer
+  // moves the account action there too.
   const showAccountInline = Boolean(accountAction) && !narrow
-  const overflowShown = narrow && (writeModeShown || Boolean(accountAction))
+  const overflowShown = writeModeShown || (narrow && Boolean(accountAction))
   const runAccountAction = accountAction?.run === 'billing'
     ? onHostedAccountBilling
     : accountAction?.run === 'cancel'
@@ -552,7 +552,6 @@ export function AgentAiComposer({
           onAddLocalSource={onAddLocalSource}
           onRequestDocumentReference={requestDocumentReference}
         />
-        {showWriteModeInline ? <AgentKitEditModeToggle /> : null}
         <AgentModelControl
           agents={agents}
           agentId={agentId}
@@ -569,16 +568,16 @@ export function AgentAiComposer({
           onModelChange={onModelChange}
           onConfigureModel={onConfigureModel}
         />
-        {/* With no model set up, sending is off: Configure opens the model settings in one click. */}
+        {/* With no model set up, sending is off: the one primary action opens the model settings. */}
         {needsModelConfig ? (
-          <button type="button" className="agent-ai-configure" onClick={onConfigureModel} data-testid="agent-composer-configure">
-            {t('composer.configure')}
-          </button>
+          <Button size="sm" variant="primary" className="agent-ai-configure-model" onClick={onConfigureModel} data-testid="agent-composer-configure">
+            {t('emptyState.needsModelConfig.label')}
+          </Button>
         ) : null}
         {showAccountInline ? accountButton : null}
         {overflowShown ? (
           <AgentComposerOverflow writeMode={writeModeShown} open={overflowOpen} onOpenChange={setOverflowOpen}>
-            {accountButton}
+            {showAccountInline ? null : accountButton}
           </AgentComposerOverflow>
         ) : null}
         {busy && canQueue && onQueue ? (

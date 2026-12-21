@@ -280,12 +280,10 @@ describe('AgentChatPanel composer controls', () => {
     expect(addButton?.getAttribute('aria-label')).toBe('Add context')
     expect(container.querySelector('.agent-composer-context')).toBeNull()
     expect(footer?.firstElementChild).toBe(addButton?.parentElement)
-    // The kit edit mode toggle (live or draft) sits with the left-hand composer controls, between
-    // the plus button and the model picker.
-    const kitEditMode = container.querySelector('[data-testid="agent-kit-edit-mode"]')
-    expect(kitEditMode).not.toBeNull()
-    expect(addButton?.parentElement?.nextElementSibling).toBe(kitEditMode)
-    expect(kitEditMode?.nextElementSibling).toBe(modelPicker)
+    // The agent and model picker sits right beside the plus button; the write mode (live or
+    // draft), changed rarely, is in "…", not in the footer row.
+    expect(container.querySelector('.agent-ai-footer [data-testid="agent-kit-edit-mode"]')).toBeNull()
+    expect(addButton?.parentElement?.nextElementSibling).toBe(modelPicker)
     await act(async () => addButton?.click())
     const localFolder = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
       .find((button) => button.textContent?.includes('Local folder'))

@@ -3206,8 +3206,14 @@
     @apply mt-1 flex min-w-0 items-center gap-1;
   }
 
+  /* The agent and model menu sits beside +, always in sight (the way to the agents on this computer);
+     what follows it (Configure a model, …, send) goes to the right. */
   .agent-ai-model-picker {
-    @apply ml-auto min-w-0 shrink;
+    @apply mr-auto min-w-0 shrink;
+  }
+
+  .agent-ai-configure-model {
+    @apply h-8 shrink-0 whitespace-nowrap;
   }
 
   /* Who answers and on which model: "Kition Agent · gpt-5.5", the model name gives way first. */

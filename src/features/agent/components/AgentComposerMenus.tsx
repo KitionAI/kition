@@ -29,7 +29,7 @@ export function useNarrowComposer(element: HTMLElement | null) {
   return narrow
 }
 
-/** "…" in a narrow composer: the write mode (for an agent that has one) and the account action (`children`). */
+/** "…": the write mode (for an agent that has one) and, in a narrow composer, the account action (`children`). */
 export function AgentComposerOverflow({ writeMode, open, onOpenChange, children }: {
   writeMode: boolean
   open: boolean

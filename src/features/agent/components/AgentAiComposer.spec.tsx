@@ -157,14 +157,18 @@ describe('AgentAiComposer document mentions', () => {
 })
 
 describe('AgentAiComposer without a model', () => {
-  it('offers Configure once: the agent and model control names no model beside it', async () => {
+  it('offers Configure a model once: the agent and model control names no model beside it', async () => {
     await mount(makeProps({ needsModelConfig: true }))
 
     const configure = container.querySelector<HTMLButtonElement>('[data-testid="agent-composer-configure"]')
-    expect(configure?.textContent).toBe('Configure')
+    expect(configure?.textContent).toBe('Configure a model')
     const trigger = container.querySelector<HTMLButtonElement>('[data-testid="agent-model-control-trigger"]')
     expect(trigger).not.toBeNull()
     expect(trigger?.textContent).not.toContain('Set up a model')
+    // The agent's name stays (not muted, so a narrow composer keeps it): the way to the local agents.
+    const agent = trigger?.querySelector('.agent-model-control__agent')
+    expect(agent?.textContent).toBe('Kition Agent')
+    expect(agent?.classList.contains('is-muted')).toBe(false)
     expect(trigger?.title).toContain('Set up a model')
   })
 })

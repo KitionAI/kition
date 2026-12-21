@@ -240,8 +240,13 @@ describe('the footer', () => {
     expect(control.textContent).toContain('Kition Agent·gpt-5.5')
     expect(control.querySelector('[data-testid="agent-model-control-credits"] [aria-hidden="true"]')?.textContent).toBe('1,240')
     expect(control.textContent).toContain('Kition credits left: 1,240')
-    expect(container.querySelector('[data-testid="agent-kit-edit-mode-live"]')?.textContent).toBe('Edit directly')
-    expect(container.querySelector('[data-testid="agent-kit-edit-mode-draft"]')?.textContent).toBe('Draft first')
+    // The write mode is changed rarely: it is in "…", not in the footer row.
+    const footer = container.querySelector('.agent-ai-footer')!
+    expect(footer.querySelector('[data-testid="agent-kit-edit-mode"]')).toBeNull()
+    await act(async () => footer.querySelector<HTMLButtonElement>('[data-testid="agent-composer-overflow"]')!.click())
+    const menu = document.querySelector('[data-testid="agent-composer-overflow-menu"]')!
+    expect(menu.querySelector('[data-testid="agent-kit-edit-mode-live"]')?.textContent).toBe('Edit directly')
+    expect(menu.querySelector('[data-testid="agent-kit-edit-mode-draft"]')?.textContent).toBe('Draft first')
   })
 
   it('shows only the name of an agent on this computer, without the write mode', async () => {
@@ -251,7 +256,7 @@ describe('the footer', () => {
     expect(container.querySelector('[data-testid="agent-kit-edit-mode"]')).toBeNull()
   })
 
-  it('moves the write mode and the account action into … in a 340px panel (308px composer)', async () => {
+  it('keeps the write mode in … and moves the account action there too in a 340px panel (308px composer)', async () => {
     const widths: number[] = []
     const observers: ResizeObserverCallback[] = []
     class FakeResizeObserver {
@@ -284,8 +289,10 @@ describe('the footer', () => {
 
       widths.push(376)
       await mount(createElement(AgentChatPanel, props({ hostedAccountStatus: 'credits_low', draft: 'go' })))
-      expect(container.querySelector('[data-testid="agent-composer-overflow"]')).toBeNull()
-      expect(container.querySelector('.agent-ai-footer [data-testid="agent-kit-edit-mode"]')).not.toBeNull()
+      const wide = container.querySelector('.agent-ai-footer')!
+      expect(wide.querySelector('[data-testid="agent-composer-overflow"]')).not.toBeNull()
+      expect(wide.querySelector('[data-testid="agent-kit-edit-mode"]')).toBeNull()
+      expect(wide.querySelector('[data-testid="agent-composer-kition-account"]')?.textContent).toBe('Top up credits')
     } finally {
       vi.unstubAllGlobals()
     }

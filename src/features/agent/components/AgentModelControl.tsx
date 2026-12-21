@@ -96,7 +96,8 @@ export function AgentModelControl({
           >
             {external ? <AgentMonogram id={agentId} /> : null}
             <span className="agent-model-control__label">
-              <span className={cn('agent-model-control__agent', !external && 'is-muted')}>{agentName}</span>
+              {/* With no model the agent's name is the whole label: never muted, so a narrow composer keeps it. */}
+              <span className={cn('agent-model-control__agent', !external && !needsModelConfig && 'is-muted')}>{agentName}</span>
               {modelName ? (
                 <>
                   <span className="agent-model-control__dot" aria-hidden="true">·</span>
