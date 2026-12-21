@@ -3,6 +3,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+// The shell mounts the star prompt and what's new, which read the build's version.
+;(globalThis as { __APP_VERSION__?: string }).__APP_VERSION__ = 'test'
 
 const mocks = vi.hoisted(() => ({
   WorkspaceLauncherScreen: vi.fn((_props: { variant: string; onSelectVault: (path: string) => Promise<void> }) => null),
