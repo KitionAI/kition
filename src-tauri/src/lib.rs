@@ -70,6 +70,13 @@ fn on_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
         {
             app.exit(0)
         }
+        // A Help row with no window open: the window opens, and its page takes the row once it runs.
+        Some(menu::MenuAction::Renderer(action))
+            if menu::opens_window(action) && app.get_webview_window(MAIN_WINDOW).is_none() =>
+        {
+            menu::wait_for_window(action);
+            window::show_main(app);
+        }
         Some(menu::MenuAction::Renderer(action)) => menu::emit_renderer_action(app, action),
         Some(menu::MenuAction::Window(action)) => {
             if let Err(error) = window::window_action(app, &action) {
@@ -341,10 +348,12 @@ pub fn run() {
             commands::bootstrap_create_attestation,
             commands::bootstrap_status,
             commands::read_desktop_state,
-            commands::write_desktop_state,
+            commands::update_desktop_state,
             commands::submit_feedback,
             commands::save_pdf_file,
             menu::set_save_as_enabled,
+            menu::set_help_menu,
+            menu::take_menu_action,
             commands::local_display_name,
             commands::print_pdf,
             printing::list_printers,

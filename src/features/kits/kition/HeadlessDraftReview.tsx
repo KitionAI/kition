@@ -4,6 +4,7 @@ import { TriangleAlertIcon as AlertTriangle, BotIcon as Bot, CheckIcon as Check,
 import { Button, Sheet } from '@kition/tessera/ui'
 import { compareKitDraft, type KitsDraftComparison } from '@/api/kits'
 import { notify } from '@/lib/notify'
+import { recordChecklistItem } from '@/services/desktopState'
 import {
   closeHeadlessDraftReview,
   discardHeadlessDraft,
@@ -161,6 +162,8 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
       if (outcome === 'stale') setConfirmOverwrite(true)
       else if (outcome === 'dirty') notify.error(t('kitEditor.draft.mergeFailed'), { description: t('kitEditor.headlessDraft.dirty') })
       else {
+        // The person kept the agent's change (Getting Started, kept on this computer only).
+        void recordChecklistItem('agentChange')
         notify.success(t('kitEditor.draft.merged'), { description: t('kitEditor.headlessDraft.mergedHint') })
         closeHeadlessDraftReview()
       }
@@ -174,6 +177,8 @@ function HeadlessDraftReviewSheet({ path }: { path: string }) {
     setBusy(true)
     try {
       await discardHeadlessDraft(path)
+      // The person undid the agent's change (Getting Started, kept on this computer only).
+      void recordChecklistItem('agentChange')
       notify.info(t('kitEditor.draft.discarded'))
       closeHeadlessDraftReview()
     } catch (error) {

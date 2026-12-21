@@ -42,6 +42,7 @@ import { useWorkspaceCreateFlows } from '@/features/workspace/hooks/useWorkspace
 import { useWorkspaceAgentPanel } from '@/features/workspace/hooks/useWorkspaceAgentPanel'
 import { useWorkspaceAgentChatEntryPoints } from '@/features/workspace/hooks/useWorkspaceAgentChatEntryPoints'
 import { useWorkspaceTabControllers } from '@/features/workspace/hooks/useWorkspaceTabControllers'
+import { useChecklistDestinations } from '@/features/workspace/hooks/useChecklistDestinations'
 import { useUnsavedCloseQuestion } from '@/features/workspace/components/UnsavedCloseDialog'
 import { useUnsavedLeaveGuard } from '@/features/workspace/hooks/useUnsavedLeaveGuard'
 import { WorkspaceDialogs } from '@/features/workspace/components/WorkspaceDialogs'
@@ -422,6 +423,20 @@ export function WorkspaceScreen({
     createMenuActions.onOpenCreateMenu()
   }
   useAppShortcut('newDocument', openNewMenu)
+
+  // Each Getting Started item on the checklist takes the person where it is done.
+  useChecklistDestinations({
+    rootPath,
+    nodes: workspaceTree.flatTreeNodes,
+    activePath: activeWorkspaceDocumentPath,
+    openDocument,
+    openAgent: (path) => {
+      const node = path ? workspaceTree.flatTreeNodes.find((each) => each.path === path) : undefined
+      if (node) void chatEntryPoints.addNodeToChat(node)
+      else openWorkspaceAgentPanel()
+    },
+    openNewMenu,
+  })
 
   // A kit's File menu: the same New, Rename, Move to, Show in Finder and Delete as the sidebar's.
   const kitFileActions = useKitFileActions({

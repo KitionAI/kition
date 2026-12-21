@@ -117,6 +117,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
   ]
   if (options.launcher && !options.launcher.recent) vaults.length = 0
   let activeRoot = options.launcher ? '' : root
+  let desktopState: { state: Record<string, unknown> | null; revision: number } = { state: null, revision: 0 }
   const home = options.home || path.join(dataDir, 'home')
   await fs.mkdir(home, { recursive: true })
 
@@ -381,6 +382,16 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     bootstrap_initialize: () => ({ installation_id: 'ins_e2e', status: { official_build: false, build_channel: 'community', available: false, state: 'unavailable', installation_id: 'ins_e2e' } }),
     bootstrap_create_attestation: () => ({ status: { official_build: false, build_channel: 'community', available: false, state: 'unavailable', installation_id: 'ins_e2e' } }),
     bootstrap_status: () => ({ official_build: false, build_channel: 'community', available: false, state: 'unavailable', installation_id: 'ins_e2e' }),
+    // The install-level usage state, a compare-and-swap on its revision as the shell does (src-tauri/src/desktop_state.rs).
+    read_desktop_state: () => structuredClone(desktopState),
+    update_desktop_state: ({ request }) => {
+      const state = request?.state
+      if (!state || typeof state !== 'object' || Array.isArray(state)) throw new Error('the desktop state must be a JSON object')
+      if (typeof request?.expected_revision !== 'number') throw new Error('a desktop state change names the revision it changed')
+      if (request.expected_revision !== desktopState.revision) return { written: false, ...structuredClone(desktopState) }
+      desktopState = { state: structuredClone(state as Record<string, unknown>), revision: desktopState.revision + 1 }
+      return { written: true, ...structuredClone(desktopState) }
+    },
     submit_feedback: () => ({ ticket_id: 'TICKET-E2E', accepted_at: new Date().toISOString() }),
     save_binary_file: ({ request }) => saveTo(String(request?.default_filename || 'export.bin'), (target) => fs.writeFile(target, Buffer.from(String(request?.base64_content || ''), 'base64'))),
     save_pdf_file: ({ request }) => saveTo(String(request?.default_filename || 'document.pdf'), (target) => fs.writeFile(target, `%PDF-1.7\n% e2e export\n${String(request?.html || '').length}\n`)),

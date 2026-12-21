@@ -1,9 +1,10 @@
 import type { Dispatch, SetStateAction } from 'react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { noteWorkspaceFiles, pruneDocumentStoreOnOpen } from '@/lib/documentIndex'
 import { inferWorkspaceItemFormat } from '@/features/workspace/lib/workspace'
 import { writeLastActiveDocumentPath } from '@/features/workspace/lib/workspacePersistence'
+import { recordOpenedOnceShown } from '@/features/workspace/lib/checklistOpens'
 import {
   listWorkspaceDocuments,
   subscribeWorkspaceDocumentExternalChanges,
@@ -11,6 +12,9 @@ import {
   type WorkspaceDocumentFormat,
   type WorkspaceDocumentTreeItem,
 } from '@/services/desktop'
+
+/** Who opens a document: the person, or an agent working in the workspace. */
+export type DocumentOpener = 'person' | 'agent'
 
 type UseWorkspaceFileOpenerOptions = {
   files: WorkspaceDocumentTreeItem[]
@@ -37,18 +41,52 @@ export function useWorkspaceFileOpener({
 }: UseWorkspaceFileOpenerOptions) {
   /** The file the tree shows as selected. */
   const [activeResourcePath, setActiveResourcePath] = useState('')
+  /** The person's opens still waiting for their editor or Viewer to show the file (Getting Started), by path. */
+  const waitingOpens = useRef(new Map<string, AbortController>())
 
-  /** Shows a file read or made elsewhere (a new file, the last one open at startup) in its tab. */
-  function applyWorkspaceDocument(document: WorkspaceDocument) {
+  /**
+   * Counts the open of `path` for Getting Started once it shows, when the person opened it. The open
+   * before of the same path stops waiting: the latest open decides (an agent's or the one at launch
+   * counts for nothing).
+   */
+  function countOpen(path: string, format: WorkspaceDocumentFormat, by: DocumentOpener | undefined) {
+    waitingOpens.current.get(path)?.abort()
+    waitingOpens.current.delete(path)
+    if (by !== 'person') return
+    const waiting = new AbortController()
+    waitingOpens.current.set(path, waiting)
+    void recordOpenedOnceShown(format, { path }, waiting.signal).then(() => {
+      if (waitingOpens.current.get(path) === waiting) waitingOpens.current.delete(path)
+    })
+  }
+
+  // A wait begun in this workspace ends with it: the same path in another workspace is another file.
+  useEffect(() => {
+    const waiting = waitingOpens.current
+    return () => {
+      waiting.forEach((each) => each.abort())
+      waiting.clear()
+    }
+  }, [rootPath])
+
+  /**
+   * Shows a file read or made elsewhere (a new file, the last one open at startup) in its tab. Only
+   * a document the person just made (`by: 'person'`, a new note) counts for Getting Started.
+   */
+  function applyWorkspaceDocument(document: WorkspaceDocument, { by }: { by?: 'person' } = {}) {
     const format = document.format || inferWorkspaceItemFormat(document.path)
     writeLastActiveDocumentPath(document.path)
     setActiveResourcePath(document.path)
     onOpenFileViewerTab(document.path, format)
+    countOpen(document.path, format, by)
     return Promise.resolve()
   }
 
-  /** Opens a file in its tab: the kit's editor, or the Viewer for a file no kit edits. */
-  function openDocument(path: string) {
+  /**
+   * Opens a file in its tab: the kit's editor, or the Viewer for a file no kit edits. `by` says who
+   * asked: the person (the default), or an agent, whose opens never count for Getting Started.
+   */
+  function openDocument(path: string, { by = 'person' }: { by?: DocumentOpener } = {}) {
     onError('')
     onFeedback('')
     const format = files.find((item) => item.path === path)?.format || inferWorkspaceItemFormat(path)
@@ -57,6 +95,7 @@ export function useWorkspaceFileOpener({
       setActiveResourcePath(path)
     })
     onOpenFileViewerTab(path, format)
+    countOpen(path, format, by)
     return Promise.resolve()
   }
 

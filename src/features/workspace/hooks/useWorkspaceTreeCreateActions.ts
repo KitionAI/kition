@@ -43,7 +43,8 @@ export function useWorkspaceTreeCreateActions({
 
     try {
       const document = await createDocumentWorkspaceEntry({ folder, preset })
-      void applyWorkspaceDocument(document)
+      // The person made it: it counts as a document they opened (Getting Started).
+      void applyWorkspaceDocument(document, { by: 'person' })
       expandFolders(getAncestorFolderPaths(document.path))
       setFeedback(t('workspace:feedback.documentCreated'))
 

@@ -451,5 +451,47 @@
     "discord": "Entre no Discord",
     "reddit": "Kition no Reddit",
     "sponsor": "Patrocine o Kition"
+  },
+  "checklist": {
+    "title": "Primeiros passos",
+    "progress": "{{done}} de {{total}} feitos",
+    "hide": "Ocultar lista",
+    "notices": {
+      "noWorkspace": "Abra um workspace primeiro",
+      "noWorkspaceHint": "Os Primeiros passos acontecem em um workspace. Abra ou crie um e escolha a etapa de novo.",
+      "noHistory": "Este documento não tem histórico de versões",
+      "noHistoryHint": "O editor dele não guarda versões, ou não abriu a tempo. Abra outro documento e escolha a etapa de novo."
+    },
+    "menu": {
+      "gettingStarted": "Primeiros passos",
+      "progress": "Primeiros passos ({{done}} de {{total}})",
+      "reopenOnboarding": "Reabrir as boas-vindas…"
+    },
+    "items": {
+      "openFile": {
+        "title": "Abra um arquivo",
+        "description": "Abra qualquer documento deste workspace."
+      },
+      "editAndSave": {
+        "title": "Edite e salve um documento",
+        "description": "Mude algo em um documento e salve."
+      },
+      "commandPalette": {
+        "title": "Use a paleta de comandos",
+        "description": "Execute um comando pela paleta de comandos."
+      },
+      "agentChange": {
+        "title": "Deixe a IA mudar algo",
+        "description": "Peça uma edição no AI Chat e depois mantenha ou desfaça."
+      },
+      "history": {
+        "title": "Veja o histórico de um documento",
+        "description": "Abra o histórico de versões de um documento para ver as versões anteriores."
+      },
+      "secondKind": {
+        "title": "Abra outro tipo de documento",
+        "description": "Abra outro tipo de arquivo, como uma tabela depois de uma nota."
+      }
+    }
   }
 }

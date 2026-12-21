@@ -30,6 +30,7 @@ import { SettingsSidebarHeader } from '@/features/settings/ui/SettingsSidebarHea
 import { SettingsSearchResults, settingsResultId } from '@/features/settings/ui/SettingsSearchResults'
 import { useRevealSettingsRow } from '@/features/settings/ui/useRevealSettingsRow'
 import { useSettingsSearch } from '@/features/settings/ui/useSettingsSearch'
+import { setSettingsLeaveGuard } from '@/features/settings/openSettings'
 
 const pages: Record<SettingsSectionKey, () => JSX.Element> = {
   general: GeneralSettings,
@@ -110,6 +111,11 @@ export function DesktopSettingsPage({ initialSection, initialRow, intent, reques
     if (unsavedSecrets.current.size === 0) leave()
     else setLeaving(() => leave)
   }, [])
+  // The other ways out of Settings (`leaveSettings`: a Help menu row, a checklist item) ask the same.
+  useEffect(() => setSettingsLeaveGuard((leave) => guard(() => {
+    unsavedSecrets.current.clear()
+    leave()
+  })), [guard])
 
   // Asked again while open (a deep link, the menu): the page, and the row on it.
   const firstRequest = useRef(true)

@@ -14,6 +14,7 @@ import {
   getWorkspaceItemTitle,
 } from '@/features/workspace/lib/workspace'
 import { notify } from '@/lib/notify'
+import { markViewerShown } from '@/features/workspace/lib/viewerShown'
 import { KitImportButtons } from './kits/KitImportButtons'
 import { KitFilePane, UntitledKitPane } from './kits/KitFilePane'
 import { kitEditorFor } from './kits/kitEditors'
@@ -65,7 +66,8 @@ const ZOOM_STEP = 1.25
 const ZOOM_MIN = 0.05
 const ZOOM_MAX = 16
 
-type TextState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; text: string; truncated: boolean }
+/** `url`: the file the text was read from. */
+type TextState = { status: 'loading' } | { status: 'failed' } | { status: 'ready'; text: string; truncated: boolean; url: string }
 
 /** Reads the start of a text file of the workspace. */
 function useFileText(url: string, enabled: boolean): TextState {
@@ -81,7 +83,7 @@ function useFileText(url: string, enabled: boolean): TextState {
         const bytes = new Uint8Array(await response.arrayBuffer())
         const truncated = bytes.byteLength > TEXT_LIMIT_BYTES
         const text = new TextDecoder('utf-8').decode(truncated ? bytes.subarray(0, TEXT_LIMIT_BYTES) : bytes)
-        if (!cancelled) setState({ status: 'ready', text, truncated })
+        if (!cancelled) setState({ status: 'ready', text, truncated, url })
       } catch {
         if (!cancelled) setState({ status: 'failed' })
       }
@@ -153,7 +155,7 @@ export function ExternalFileViewer({ untitledId, name, format, active }: { untit
   const bytes = untitledDocument(untitledId)?.bytes
   const source = useMemo(() => (bytes ? URL.createObjectURL(new Blob([bytes], { type: sourceType(name, format) })) : ''), [bytes, name, format])
   useEffect(() => () => { if (source) URL.revokeObjectURL(source) }, [source])
-  return source ? <WorkspaceFileViewer path={name} format={format} active={active} source={source} /> : null
+  return source ? <WorkspaceFileViewer path={name} format={format} active={active} source={source} untitledId={untitledId} /> : null
 }
 
 /** A workspace file's actions in the Viewer: the kits' imports, the system's app, and its folder. */
@@ -185,9 +187,11 @@ function WorkspaceFileActions({ path, opening, onOpen }: { path: string; opening
 
 /**
  * The Viewer: a read-only look at a file no kit of this build edits (a picture, a clip, a sound,
- * plain text), or a card that says the file cannot be shown and offers the system app.
+ * plain text), or a card that says the file cannot be shown and offers the system app. Once the
+ * file shows (its picture, clip, sound, PDF or text loaded), it says so (`markViewerShown`): the
+ * workspace file `path`, or the file from outside the workspace of untitled document `untitledId`.
  */
-function WorkspaceFileViewer({ path, format, active, source }: WorkspaceFileViewerPaneProps) {
+function WorkspaceFileViewer({ path, format, active, source, untitledId }: WorkspaceFileViewerPaneProps & { untitledId?: string }) {
   const { t } = useTranslation('workspace')
   const url = source ?? resolveWorkspaceFileURL(path)
   const filename = basenameFromPath(path)
@@ -203,6 +207,10 @@ function WorkspaceFileViewer({ path, format, active, source }: WorkspaceFileView
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null)
   const imageRef = useRef<HTMLImageElement>(null)
   const fileText = useFileText(url, isText)
+  /** The file whose picture, clip, sound or PDF loaded. */
+  const [loadedUrl, setLoadedUrl] = useState<string | null>(null)
+  const shows = loadedUrl === url || (fileText.status === 'ready' && fileText.url === url)
+  useEffect(() => (shows ? markViewerShown(untitledId ? { untitledId } : { path }) : undefined), [shows, path, untitledId])
   const closeImageMenu = useCallback(() => {
     setImageMenu(null)
     imageRef.current?.focus({ preventScroll: true })
@@ -278,7 +286,10 @@ function WorkspaceFileViewer({ path, format, active, source }: WorkspaceFileView
             <img ref={imageRef} src={url} alt={filename} tabIndex={active ? 0 : -1}
               className="workspace-file-viewer__image outline-none focus-visible:ring-2 focus-visible:ring-ring"
               style={zoom !== null && naturalSize ? { width: naturalSize.width * zoom, height: naturalSize.height * zoom } : undefined}
-              onLoad={(event) => setNaturalSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
+              onLoad={(event) => {
+                setNaturalSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })
+                setLoadedUrl(url)
+              }}
               onContextMenu={(event) => {
                 event.preventDefault()
                 event.stopPropagation()
@@ -295,7 +306,7 @@ function WorkspaceFileViewer({ path, format, active, source }: WorkspaceFileView
         ) : format === 'video' ? (
           <div className="workspace-file-viewer__stage">
             {/* eslint-disable-next-line jsx-a11y/media-has-caption -- workspace clips carry no caption track */}
-            <video src={url} controls preload="metadata" className="workspace-file-viewer__video" data-testid="workspace-video" />
+            <video src={url} controls preload="metadata" className="workspace-file-viewer__video" data-testid="workspace-video" onLoadedMetadata={() => setLoadedUrl(url)} />
           </div>
         ) : format === 'audio' ? (
           <div className="workspace-file-viewer__stage">
@@ -303,7 +314,7 @@ function WorkspaceFileViewer({ path, format, active, source }: WorkspaceFileView
               <Icon className={cn('size-8', getWorkspaceItemIconColorClass(format))} aria-hidden="true" />
               <p className="workspace-file-viewer__placeholder-title">{filename}</p>
               {/* eslint-disable-next-line jsx-a11y/media-has-caption -- workspace sounds carry no caption track */}
-              <audio src={url} controls preload="metadata" className="w-full" data-testid="workspace-audio" />
+              <audio src={url} controls preload="metadata" className="w-full" data-testid="workspace-audio" onLoadedMetadata={() => setLoadedUrl(url)} />
             </div>
           </div>
         ) : format === 'pdf' ? (
@@ -311,6 +322,7 @@ function WorkspaceFileViewer({ path, format, active, source }: WorkspaceFileView
             src={url}
             title={filename}
             className="workspace-file-viewer__iframe"
+            onLoad={() => setLoadedUrl(url)}
           />
         ) : isText && fileText.status !== 'failed' ? (
           fileText.status === 'loading' ? (

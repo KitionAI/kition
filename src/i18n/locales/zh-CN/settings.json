@@ -590,7 +590,12 @@
     "community": "社区",
     "communityDescription": "在 Discord 和 Reddit 提问并分享你的作品。",
     "openDiscord": "Discord",
-    "openReddit": "Reddit"
+    "openReddit": "Reddit",
+    "checklistSection": "清单：已完成 {{done}}/{{total}}",
+    "checklistDone": "已完成",
+    "checklistGo": "带我去",
+    "checklistOnHome": "在工作区主页显示",
+    "checklistOnHomeDescription": "没有打开文档时，在工作区主页列出尚未完成的事项。已完成的事项保持勾选。"
   },
   "navGroups": {
     "ai": "AI",
@@ -639,7 +644,8 @@
       "network": "代理, 网络, 互联网, 连接, 防火墙, SOCKS, HTTP",
       "extensions": "扩展, 插件, 附加组件, 脚本, 安装",
       "developer": "调试, 日志, 开发者工具",
-      "help": "帮助, 支持, 反馈, 文档, 社区, 指南, 教程",
+      "help": "帮助, 支持, 反馈, 文档, 社区, 指南, 教程, 清单",
+      "checklistOnHome": "入门, 清单, 新手引导, 主页, 隐藏清单",
       "about": "版本, 许可证, 开源许可, 源代码, 构建",
       "language": "语言, 界面语言, 区域, 翻译",
       "translationTarget": "翻译, 目标语言",

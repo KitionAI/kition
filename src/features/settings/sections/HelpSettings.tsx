@@ -1,15 +1,76 @@
+import { useState } from 'react'
+import { CircleCheckIcon as CircleCheck } from '@kition/tessera/icons/react'
+import { useChecklistProgress, useGoToChecklistItem } from '@/features/checklist/public'
 import { COMMUNITY_LINKS } from '@/features/community/public'
 import { SupportAndTrustSettings } from '@/features/support/public'
 import { useUpdateState } from '@/features/updates/public'
 import { openExternalURL } from '@/services/desktop'
+import { setChecklistHidden } from '@/services/desktopState'
 import { useTranslation } from '@/i18n'
 import { Button } from '@kition/tessera/ui'
 import { SettingsGroup, SettingsPage } from '@/features/settings/ui/SettingsPage'
 import { SettingsRow } from '@/features/settings/ui/SettingsRow'
-import { NavigationRow } from '@/features/settings/ui/rows'
+import { NavigationRow, SwitchRow } from '@/features/settings/ui/rows'
+import { leaveSettings } from '@/features/settings/openSettings'
 import { KITION_REPOSITORY_URL } from './AboutSettings'
 
 const communityURL = (id: 'discord' | 'reddit') => COMMUNITY_LINKS.find((link) => link.id === id)?.url ?? ''
+
+/**
+ * The Getting Started checklist: each item, done or with the way there, and whether the workspace's
+ * home shows it. Hiding it or showing it again keeps what is done.
+ */
+function GettingStartedChecklistGroup() {
+  const { t } = useTranslation('settings')
+  const { t: tWorkspace } = useTranslation('workspace')
+  const progress = useChecklistProgress()
+  const goTo = useGoToChecklistItem()
+  // The last change of "Show on the workspace home" was not stored: the row says so.
+  const [failed, setFailed] = useState(false)
+  if (!progress) return null
+  return (
+    <SettingsGroup title={t('help.checklistSection', { done: progress.done, total: progress.total })}>
+      {progress.items.map((item) => item.doneAt ? (
+        <SettingsRow
+          key={item.id}
+          title={tWorkspace(`checklist.items.${item.id}.title`)}
+          description={tWorkspace(`checklist.items.${item.id}.description`)}
+          kind="checklist"
+        >
+          <span className="settings-checklist-done" data-testid={`help-checklist-done-${item.id}`}>
+            <CircleCheck className="size-4" aria-hidden="true" />
+            {t('help.checklistDone')}
+          </span>
+        </SettingsRow>
+      ) : (
+        <NavigationRow
+          key={item.id}
+          title={tWorkspace(`checklist.items.${item.id}.title`)}
+          description={tWorkspace(`checklist.items.${item.id}.description`)}
+          actionLabel={t('help.checklistGo')}
+          // Leaves Settings as Back does: asks first when a typed secret is not saved.
+          onClick={() => leaveSettings(() => goTo(item.id))}
+          testId={`help-checklist-go-${item.id}`}
+        />
+      ))}
+      <SwitchRow
+        settingKey="help.checklistOnHome"
+        title={t('help.checklistOnHome')}
+        description={t('help.checklistOnHomeDescription')}
+        checked={!progress.hidden}
+        onCheckedChange={(shown) => {
+          setFailed(false)
+          setChecklistHidden(!shown).catch((error: unknown) => {
+            console.warn('[checklist] could not store whether the home shows the checklist', error)
+            setFailed(true)
+          })
+        }}
+        error={failed ? t('common.saveFailed') : undefined}
+        testId="help-checklist-on-home"
+      />
+    </SettingsGroup>
+  )
+}
 
 /** Settings › Help & feedback: Getting Started again, support and feedback, the documentation, the community. */
 export function HelpSettings() {
@@ -32,6 +93,7 @@ export function HelpSettings() {
           onClick={() => void openExternalURL(`${KITION_REPOSITORY_URL}#readme`)}
         />
       </SettingsGroup>
+      <GettingStartedChecklistGroup />
       <SupportAndTrustSettings
         parts={['help']}
         appVersion={__APP_VERSION__}

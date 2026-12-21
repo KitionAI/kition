@@ -6,6 +6,7 @@ import { CrosshairIcon as Crosshair, FileDiffIcon as FileDiff, LoaderCircleIcon 
 import { discardAgentDraft, revealInKit, reviewAgentDraft, useAgentDraft, whenKitDocumentMounted } from '@/features/kits/public'
 import { currentDocumentVersion, documentCheckpoints, requestDocumentHistory, restoreDocumentCheckpoint } from '@/features/history/public'
 import { notify } from '@/lib/notify'
+import { recordChecklistItem } from '@/services/desktopState'
 import { agentChangesScope, agentChangesSummary, agentLocateView, type AgentDocumentChanges } from '../lib/agentTurnChanges'
 import { agentTurnCheckpoints, decideAgentTurnUndo, type AgentTurnUndo } from '../lib/agentTurnUndo'
 import type { AgentTimelineLocale } from '../lib/agentTimeline'
@@ -104,6 +105,8 @@ function DocumentChanges({ changes, locale, onOpen }: {
     const { decision } = await undoDecision(changes)
     if (decision.action === 'restore') {
       await restoreDocumentCheckpoint(changes.path, decision.checkpoint, t('turnChanges.undoLabel'))
+      // The person undid the agent's change (Getting Started, kept on this computer only).
+      void recordChecklistItem('agentChange')
       setOutcome('undone')
       notify.success(t('turnChanges.undone'), { description: t('turnChanges.undoneHint') })
       return

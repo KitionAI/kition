@@ -590,7 +590,12 @@
     "community": "Comunidad",
     "communityDescription": "Pregunta y comparte lo que creas en Discord y Reddit.",
     "openDiscord": "Discord",
-    "openReddit": "Reddit"
+    "openReddit": "Reddit",
+    "checklistSection": "Lista: {{done}} de {{total}} hechos",
+    "checklistDone": "Hecho",
+    "checklistGo": "Llévame",
+    "checklistOnHome": "Mostrar en el inicio del espacio de trabajo",
+    "checklistOnHomeDescription": "Muestra lo que falta en el inicio del espacio de trabajo cuando no hay ningún documento abierto. Lo que hiciste sigue marcado."
   },
   "navGroups": {
     "ai": "IA",
@@ -639,7 +644,8 @@
       "network": "proxy, internet, conexión, cortafuegos, SOCKS, HTTP",
       "extensions": "extensión, complemento, plugin, script, instalar",
       "developer": "depuración, registros, logs, herramientas de desarrollo",
-      "help": "ayuda, soporte, comentarios, documentación, comunidad, guía, tutorial",
+      "help": "ayuda, soporte, comentarios, documentación, comunidad, guía, tutorial, lista",
+      "checklistOnHome": "primeros pasos, lista de comprobación, introducción, inicio, ocultar lista",
       "about": "versión, licencia, licencias, código fuente, compilación",
       "language": "configuración regional, idioma de la interfaz, traducción",
       "translationTarget": "traducir, traducción, idioma de destino",

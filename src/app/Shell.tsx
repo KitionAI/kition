@@ -4,7 +4,7 @@ import { MenuIcon as Menu, XIcon as X } from '@kition/tessera/icons/react'
 import { cn } from '@/lib/cn'
 import { ConfirmProvider, toast, Toaster, useMediaQuery } from '@kition/tessera/ui'
 import { ConsoleCreditsExhaustedBanner } from '@/app/ConsoleCreditsExhaustedBanner'
-import { setSettingsOpener, type SettingsTarget } from '@/features/settings/openSettings'
+import { leaveSettings, setSettingsOpener, type SettingsTarget } from '@/features/settings/openSettings'
 import { appLocationPathname, leaveAppView, readAppLocation, type AppLocation } from '@/app/appLocation'
 import { useShortcut } from '@/lib/useShortcut'
 import { useAppShortcut } from '@/features/settings/public'
@@ -42,7 +42,8 @@ import { firstRunFolders } from '@/features/onboarding/onboardingPacks'
 import { ExtensionDialogs, startInstalledExtensions } from '@/features/extensions/public'
 import { CommunityLinks } from '@/features/community/public'
 import { useProactiveBusy } from '@/features/proactive/public'
-import { recordDesktopActivity } from '@/services/desktopState'
+import { onChecklistGo, useChecklistHelpMenu } from '@/features/checklist/public'
+import { recordDesktopActivity, setChecklistHidden, watchDesktopState } from '@/services/desktopState'
 
 const CommandPalette = lazy(() =>
   import('@/app/CommandPalette').then((module) => ({ default: module.CommandPalette })),
@@ -84,8 +85,10 @@ export function AppShell() {
   }, [])
 
   // A launch is activity: it sets the first launch and counts the day (kept on this computer only).
+  // The usage state is read again when this window comes back, as another window may have changed it.
   useEffect(() => {
     void recordDesktopActivity()
+    return watchDesktopState()
   }, [])
 
   useEffect(() => {
@@ -444,10 +447,35 @@ export function AppShell() {
     return () => window.removeEventListener('popstate', syncAppLocation)
   }, [applyAppLocation])
 
-  // The macOS app menu's Settings… (⌘,).
+  // Help › Reopen Onboarding: back to the launcher's sample entry, and the checklist on the
+  // workspace's home again; what the person did stays checked off. Settings, when open, is left as
+  // Back leaves it (asking first when a typed secret is not saved).
+  const reopenOnboarding = useCallback(() => {
+    leaveSettings(() => {
+      setChecklistHidden(false).catch((error: unknown) => console.warn('[checklist] could not show the checklist again', error))
+      closeSettings()
+      openVaultLauncherDialog()
+    })
+  }, [closeSettings, openVaultLauncherDialog])
+
+  // The macOS app menu's Settings… (⌘,), and the Help menu's Getting Started rows.
   useEffect(() => registerDesktopMenuHandler(({ action }) => {
     if (action === 'settings.open') openSettings({ page: 'general' })
-  }), [openSettings])
+    if (action === 'help.gettingStarted') leaveSettings(() => openSettings({ page: 'help' }))
+    if (action === 'help.reopenOnboarding') reopenOnboarding()
+  }), [openSettings, reopenOnboarding])
+  useChecklistHelpMenu()
+
+  // A checklist item picked in Settings leaves it (Help & feedback asked first, `leaveSettings`);
+  // the command palette's item opens the palette (the workspace takes the others,
+  // `useChecklistDestinations`).
+  useEffect(() => onChecklistGo((item) => {
+    leaveSettings(() => {
+      closeSettings()
+      if (item === 'commandPalette') setCommandOpen(true)
+    })
+    return item === 'commandPalette'
+  }), [closeSettings])
 
   // Settings › Keyboard shortcuts lists these; New document and Close tab are the workspace's.
   useShortcut(fixedAppShortcuts.openSettings, () => openSettings({ page: 'general' }))

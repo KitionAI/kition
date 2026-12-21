@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoaderCircleIcon as LoaderCircle } from '@kition/tessera/icons/react'
 import { cn } from '@/lib/cn'
@@ -91,7 +91,14 @@ function ComparePaneState({ comparison }: { comparison: { diff: HistoryCompariso
  * The version history of the document open at `path`: this device's checkpoints; a chosen version is shown read-only
  * (the document's kit draws it from the checkpoint's snapshot), and restored by the kit as one new change.
  */
-export function DocumentHistoryDialog({ path, range, onClose, kitFor }: { path: string; range?: HistoryRange; onClose: () => void; kitFor: (kitId: string) => EmbeddedKit | null }) {
+export function DocumentHistoryDialog({ path, range, onClose, kitFor, onLoaded }: {
+  path: string
+  range?: HistoryRange
+  onClose: () => void
+  kitFor: (kitId: string) => EmbeddedKit | null
+  /** The history was read and shows (not when it could not be read). */
+  onLoaded?: () => void
+}) {
   const { t } = useTranslation('history')
   const time = useTimeFormat()
   const document = useMemo(() => historyDocumentFor(path), [path])
@@ -102,6 +109,7 @@ export function DocumentHistoryDialog({ path, range, onClose, kitFor }: { path: 
   const [restoring, setRestoring] = useState(false)
   const [mode, setMode] = useState<PaneMode>(range ? 'range' : 'preview')
   const [comparison, setComparison] = useState<{ key: string; diff: HistoryComparison | null; failed: 'notComparable' | 'failed' | null } | null>(null)
+  const loaded = useEffectEvent(() => onLoaded?.())
 
   useEffect(() => {
     if (!document) return undefined
@@ -110,6 +118,7 @@ export function DocumentHistoryDialog({ path, range, onClose, kitFor }: { path: 
       (device) => {
         if (!live) return
         setEntries(device)
+        loaded()
         // Asked for a span (an agent's turn): its last version, compared from where the span starts.
         const end = range ? device.find((entry) => entry.id === range.after) : undefined
         if (end) setSelected(end)

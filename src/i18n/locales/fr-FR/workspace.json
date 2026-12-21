@@ -451,5 +451,47 @@
     "discord": "Rejoindre le Discord",
     "reddit": "Kition sur Reddit",
     "sponsor": "Soutenir Kition"
+  },
+  "checklist": {
+    "title": "Bien démarrer",
+    "progress": "{{done}} sur {{total}} faits",
+    "hide": "Masquer la liste",
+    "notices": {
+      "noWorkspace": "Ouvrez d’abord un espace de travail",
+      "noWorkspaceHint": "Bien démarrer se fait dans un espace de travail. Ouvrez-en un ou créez-en un, puis choisissez à nouveau l’étape.",
+      "noHistory": "Ce document n’a pas d’historique des versions",
+      "noHistoryHint": "Son éditeur ne garde pas de versions, ou il ne s’est pas ouvert à temps. Ouvrez un autre document et choisissez à nouveau l’étape."
+    },
+    "menu": {
+      "gettingStarted": "Bien démarrer",
+      "progress": "Bien démarrer ({{done}} sur {{total}})",
+      "reopenOnboarding": "Rouvrir l’accueil…"
+    },
+    "items": {
+      "openFile": {
+        "title": "Ouvrir un fichier",
+        "description": "Ouvrez n’importe quel document de cet espace de travail."
+      },
+      "editAndSave": {
+        "title": "Modifier et enregistrer un document",
+        "description": "Changez quelque chose dans un document, puis enregistrez-le."
+      },
+      "commandPalette": {
+        "title": "Utiliser la palette de commandes",
+        "description": "Lancez une commande depuis la palette de commandes."
+      },
+      "agentChange": {
+        "title": "Laisser l’IA modifier quelque chose",
+        "description": "Demandez une modification à AI Chat, puis gardez-la ou annulez-la."
+      },
+      "history": {
+        "title": "Consulter l’historique d’un document",
+        "description": "Ouvrez l’historique des versions d’un document pour voir ses versions précédentes."
+      },
+      "secondKind": {
+        "title": "Ouvrir un autre type de document",
+        "description": "Ouvrez un autre type de fichier, par exemple un tableau après une note."
+      }
+    }
   }
 }

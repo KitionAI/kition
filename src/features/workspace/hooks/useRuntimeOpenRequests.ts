@@ -22,7 +22,8 @@ export function useRuntimeOpenRequests({
   enabled: boolean
   /** Writes the kit's new document to `path`; false when no kit makes such files. */
   makeDocument: (path: string) => Promise<boolean>
-  openDocument: (path: string) => Promise<void>
+  /** Opens a file in its tab as the agent asked (`by: 'agent'`: it never counts as the person's open). */
+  openDocument: (path: string, options: { by: 'agent' }) => Promise<void>
   refreshTree: (path: string) => Promise<unknown>
 }) {
   const latest = useRef({ makeDocument, openDocument, refreshTree })
@@ -40,7 +41,7 @@ export function useRuntimeOpenRequests({
           throw new Error(`no kit makes ${path}`)
         }
         await latest.current.refreshTree(path).catch(() => undefined)
-        await latest.current.openDocument(path)
+        await latest.current.openDocument(path, { by: 'agent' })
         return {}
       },
     }

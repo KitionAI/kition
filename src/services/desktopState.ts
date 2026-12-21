@@ -4,12 +4,28 @@
  * shown. The desktop shell keeps it as plain JSON in the app data folder
  * (`kition.desktop.state.v1.json`); the web preview keeps it in localStorage. It stays on this
  * computer: nothing here is sent anywhere, whatever the usage-statistics setting says.
+ *
+ * Every Kition window (each workspace window is its own process) shares the one state, so a change
+ * is a compare-and-swap on the state's revision: `updateDesktopState` and `claimDesktopState` read
+ * the stored state, apply a pure change to it and store the result only if no other window stored
+ * in between; otherwise they apply the change again to what that window stored, until it is
+ * stored. The shell swaps under a lock across processes, the web preview under a Web Lock. A
+ * window learns of another's changes when it reads again: on focus, when it becomes visible,
+ * through the `storage` event in the web preview (`watchDesktopState`), before each change, and on
+ * `refreshDesktopState`.
  */
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
 
 const STATE_STORAGE_KEY = 'kition.desktop.state.v1'
 
 export type DesktopOnboardingOutcome = 'completed' | 'dismissed'
+
+/**
+ * The Getting Started checklist's items, in the order it lists them: each is checked off when the
+ * person does the real thing. The checklist itself is `src/features/checklist/`.
+ */
+export const CHECKLIST_ITEMS = ['openFile', 'editAndSave', 'commandPalette', 'agentChange', 'history', 'secondKind'] as const
+export type ChecklistItem = typeof CHECKLIST_ITEMS[number]
 
 export type DesktopUsageState = {
   /** When Kition first ran on this computer (ISO 8601). */
@@ -30,6 +46,13 @@ export type DesktopUsageState = {
     outcome: DesktopOnboardingOutcome | null
     /** Each checklist item done, by its id: when it was done (ISO 8601). */
     checklist: Record<string, string>
+    /**
+     * The kinds of document opened (the name of the kit that opened each), kept until a second
+     * kind checks off `secondKind`; absent before the first.
+     */
+    openedKinds?: string[]
+    /** When the person hid the checklist from the workspace's home (ISO 8601); absent while it shows. */
+    checklistHiddenAt?: string
   }
   starPrompt: {
     /** Asked and answered for good: it never shows again. */
@@ -48,8 +71,11 @@ export type DesktopUsageState = {
   whatsNewSeenVersion: string | null
 }
 
-/** What changed the state, for subscribers that react to a value moment. */
-export type DesktopStateCause = 'activity' | 'save' | 'agentTask' | 'update'
+/**
+ * What changed the state, for subscribers that react to a value moment. `refresh`: another window
+ * changed it, and this one read it again.
+ */
+export type DesktopStateCause = 'activity' | 'save' | 'agentTask' | 'checklist' | 'update' | 'refresh'
 
 type Listener = (state: DesktopUsageState, cause: DesktopStateCause) => void
 
@@ -94,6 +120,10 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
   const checklist = Object.fromEntries(
     Object.entries(record(onboarding.checklist)).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
   )
+  const openedKinds = Array.isArray(onboarding.openedKinds)
+    ? Array.from(new Set(onboarding.openedKinds.filter((kind): kind is string => typeof kind === 'string' && kind.trim() !== '')))
+    : []
+  const checklistHiddenAt = text(onboarding.checklistHiddenAt)
   const threshold = typeof starPrompt.nextThreshold === 'number' && Number.isFinite(starPrompt.nextThreshold) && starPrompt.nextThreshold > 0
     ? starPrompt.nextThreshold
     : empty.starPrompt.nextThreshold
@@ -108,6 +138,8 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
       closedAt: text(onboarding.closedAt),
       outcome,
       checklist,
+      ...(openedKinds.length ? { openedKinds } : {}),
+      ...(checklistHiddenAt ? { checklistHiddenAt } : {}),
     },
     starPrompt: {
       completed: starPrompt.completed === true,
@@ -142,69 +174,288 @@ export function withActivity(state: DesktopUsageState, now: Date, timeZone?: str
   }
 }
 
-async function readStored(): Promise<unknown> {
-  const bridge = getDesktopBridge()
-  if (bridge?.ReadDesktopState) return (await bridge.ReadDesktopState())?.state ?? null
-  if (typeof window === 'undefined' || !window.localStorage) return null
-  try {
-    const raw = window.localStorage.getItem(STATE_STORAGE_KEY)
-    return raw ? JSON.parse(raw) : null
-  } catch {
-    return null
-  }
-}
-
-async function writeStored(state: DesktopUsageState) {
-  const bridge = getDesktopBridge()
-  if (bridge?.WriteDesktopState) {
-    await bridge.WriteDesktopState({ state })
-    return
-  }
-  if (typeof window === 'undefined' || !window.localStorage) return
-  window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(state))
-}
-
-let cached: DesktopUsageState | null = null
-let queue: Promise<unknown> = Promise.resolve()
-const listeners = new Set<Listener>()
-
-/** The state as last read or written, or `null` before the first `loadDesktopState`. */
-export function desktopStateSnapshot(): DesktopUsageState | null {
-  return cached
-}
-
-/** The stored state, read once and then kept in memory. */
-export async function loadDesktopState(): Promise<DesktopUsageState> {
-  if (cached) return cached
-  const loaded = normalizeDesktopState(await readStored())
-  cached ??= loaded
-  return cached
+/** The state with checklist item `item` done at `now`; an item done before keeps its first time. */
+export function withChecklistItem(state: DesktopUsageState, item: ChecklistItem, now: Date): DesktopUsageState {
+  if (state.onboarding.checklist[item]) return state
+  return { ...state, onboarding: { ...state.onboarding, checklist: { ...state.onboarding.checklist, [item]: now.toISOString() } } }
 }
 
 /**
- * Changes the state and stores it. Changes run one at a time, each on the stored state read again,
- * so another window's counts are kept.
+ * The state after the person had a document of `kind` (the name of the kit that opens it) in front
+ * of them: a kind other than the first checks off `secondKind`, after which the kinds are no longer
+ * kept. `openFile` is not touched (the document in front when they look for a second kind).
+ */
+export function withOpenedKind(state: DesktopUsageState, kind: string | null, now: Date): DesktopUsageState {
+  if (!kind || state.onboarding.checklist.secondKind) return state
+  const kinds = state.onboarding.openedKinds ?? []
+  if (kinds.includes(kind)) return state
+  if (kinds.length === 0) return { ...state, onboarding: { ...state.onboarding, openedKinds: [kind] } }
+  const { openedKinds: _done, ...onboarding } = withChecklistItem(state, 'secondKind', now).onboarding
+  return { ...state, onboarding }
+}
+
+/**
+ * The state after a document of `kind` (the name of the kit that opened it) was opened: `openFile`
+ * is done, and its kind counts for `secondKind` (`withOpenedKind`). A file no kit opens (`kind`
+ * null) counts only as an opened file.
+ */
+export function withOpenedDocument(state: DesktopUsageState, kind: string | null, now: Date): DesktopUsageState {
+  return withOpenedKind(withChecklistItem(state, 'openFile', now), kind, now)
+}
+
+/** The state with the checklist hidden from the workspace's home at `now`, or shown again (`null`). */
+export function withChecklistHidden(state: DesktopUsageState, hiddenAt: Date | null): DesktopUsageState {
+  const { checklistHiddenAt: _hidden, ...onboarding } = state.onboarding
+  return { ...state, onboarding: hiddenAt ? { ...onboarding, checklistHiddenAt: hiddenAt.toISOString() } : onboarding }
+}
+
+/** The stored state and its revision, which a change names (compare-and-swap). */
+type Stored = { state: DesktopUsageState; revision: number }
+
+/** A swap's answer: stored (with the new revision), or lost to another window (what is stored now). */
+type Swap = { written: boolean; stored: Stored }
+
+/**
+ * The largest revision: JavaScript's largest safe integer, so the renderer and the shell compare
+ * every revision exactly. A stored revision outside 0..MAX_REVISION is revision 0, on both sides.
+ */
+const MAX_REVISION = Number.MAX_SAFE_INTEGER
+
+/** The Web Lock that orders the web preview's swaps across its tabs (the origin's lock of this name). */
+const STATE_LOCK = STATE_STORAGE_KEY
+
+function revisionOf(value: unknown) {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : 0
+}
+
+/** The revision a stored change gets: one more, and 1 after the largest (as the shell does). */
+function nextRevision(revision: number) {
+  return revision >= MAX_REVISION ? 1 : revision + 1
+}
+
+function stored(raw: unknown, revision: unknown): Stored {
+  return { state: normalizeDesktopState(raw), revision: revisionOf(revision) }
+}
+
+function readLocal(): Stored {
+  try {
+    const raw = window.localStorage.getItem(STATE_STORAGE_KEY)
+    const parsed: unknown = raw ? JSON.parse(raw) : null
+    return stored(parsed, record(parsed).revision)
+  } catch {
+    return stored(null, 0)
+  }
+}
+
+function hasLocalStorage() {
+  return typeof window !== 'undefined' && Boolean(window.localStorage)
+}
+
+async function readStored(): Promise<Stored> {
+  const bridge = getDesktopBridge()
+  if (bridge?.ReadDesktopState) {
+    const answer = await bridge.ReadDesktopState()
+    return stored(answer?.state, answer?.revision)
+  }
+  return hasLocalStorage() ? readLocal() : stored(null, 0)
+}
+
+/** The web preview's compare-and-swap on localStorage: the read, the comparison and the write. */
+function swapLocal(expected: number, next: DesktopUsageState): Swap {
+  const current = readLocal()
+  if (current.revision !== expected) return { written: false, stored: current }
+  const revision = nextRevision(expected)
+  window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify({ ...next, revision }))
+  return { written: true, stored: { state: next, revision } }
+}
+
+/**
+ * Stores `next` if the stored revision is still `expected`; otherwise answers what is stored now.
+ * `null`: there is nowhere to store it (neither the desktop shell nor localStorage).
+ *
+ * The web preview swaps under the origin's Web Lock, so no other tab reads or writes the state
+ * between this tab's comparison and its write. The web preview is a development and preview
+ * surface: in a browser without Web Locks (an origin that is not secure), it swaps without that
+ * lock, and two tabs writing at the same moment can still lose one change.
+ */
+async function swapStored(expected: number, next: DesktopUsageState): Promise<Swap | null> {
+  const bridge = getDesktopBridge()
+  if (bridge?.UpdateDesktopState) {
+    const answer = await bridge.UpdateDesktopState({ expected_revision: expected, state: next })
+    return { written: answer?.written === true, stored: stored(answer?.state, answer?.revision) }
+  }
+  if (!hasLocalStorage()) return null
+  const locks = (navigator as { locks?: LockManager }).locks
+  return locks ? locks.request(STATE_LOCK, () => swapLocal(expected, next)) : swapLocal(expected, next)
+}
+
+let cached: Stored | null = null
+let queue: Promise<unknown> = Promise.resolve()
+const listeners = new Set<Listener>()
+
+/** Tells every subscriber; one that throws neither stops the others nor fails the change. */
+function notify(state: DesktopUsageState, cause: DesktopStateCause) {
+  listeners.forEach((listener) => {
+    try {
+      listener(state, cause)
+    } catch (error) {
+      console.error('[desktop-state] a subscriber failed', error)
+    }
+  })
+}
+
+/** Keeps a state read again; subscribers hear of it (`refresh`) when another window changed it. */
+function learn(fresh: Stored) {
+  const known = cached
+  cached = fresh
+  if (known && known.revision !== fresh.revision) notify(fresh.state, 'refresh')
+}
+
+/** Runs reads again and changes one at a time in this window. */
+function serially<T>(work: () => Promise<T>): Promise<T> {
+  const run = queue.then(work)
+  queue = run.catch(() => undefined)
+  return run
+}
+
+/** The wait before a lost change is tried again: random, up to 2^attempt ms and at most 200 ms, so busy windows part. */
+function backoff(attempt: number) {
+  const ceiling = Math.min(200, 2 ** attempt)
+  return new Promise<void>((resolve) => setTimeout(resolve, Math.random() * ceiling))
+}
+
+/**
+ * Applies `change` to the stored state and stores its answer with a compare-and-swap, applying it
+ * again to what another window stored first, until it is stored: a lost swap means another window
+ * stored, so the windows as a whole move on, and a window that keeps losing waits longer each time.
+ * Subscribers hear what another window stored (`refresh`) before this window's change (`cause`).
+ * Answers the stored state, `declined` when `change` answers `null` (nothing is stored), or
+ * `unstored` when there is nowhere to store it.
+ */
+async function swapIn(
+  change: (state: DesktopUsageState) => DesktopUsageState | null,
+  cause: DesktopStateCause,
+): Promise<DesktopUsageState | 'declined' | 'unstored'> {
+  let current = await readStored()
+  for (let attempt = 0; ; attempt += 1) {
+    learn(current)
+    const proposed = change(current.state)
+    if (proposed === null) return 'declined'
+    const answer = await swapStored(current.revision, normalizeDesktopState(proposed))
+    if (answer === null) return 'unstored'
+    if (answer.written) {
+      cached = answer.stored
+      notify(answer.stored.state, cause)
+      return answer.stored.state
+    }
+    if (answer.stored.revision === current.revision) {
+      throw new Error(`the desktop state was not stored at revision ${current.revision}, and no other window stored it`)
+    }
+    current = answer.stored
+    await backoff(attempt)
+  }
+}
+
+/** The state as last read or written, or `null` before the first `loadDesktopState`. */
+export function desktopStateSnapshot(): DesktopUsageState | null {
+  return cached?.state ?? null
+}
+
+/** The stored state, read once and then kept in memory (read again by `refreshDesktopState`). */
+export async function loadDesktopState(): Promise<DesktopUsageState> {
+  if (cached) return cached.state
+  const loaded = await readStored()
+  cached ??= loaded
+  return cached.state
+}
+
+/**
+ * Reads the stored state again, so this window sees what another one stored; subscribers hear of a
+ * change with the cause `refresh`. Before a proactive surface decides from `desktopStateSnapshot`.
+ */
+export function refreshDesktopState(): Promise<DesktopUsageState> {
+  return serially(async () => {
+    learn(await readStored())
+    return (cached ?? stored(null, 0)).state
+  })
+}
+
+/**
+ * Changes the state and stores it. `change` must be pure: it may run more than once, each time on
+ * the stored state read again, until no other window stored in between (another window's counts
+ * are kept). Changes in this window run one at a time. It fails when the state cannot be stored:
+ * the shell's error, or nowhere to store it.
  */
 export function updateDesktopState(
   change: (state: DesktopUsageState) => DesktopUsageState,
   cause: DesktopStateCause = 'update',
 ): Promise<DesktopUsageState> {
-  const run = queue.then(async () => {
-    const current = normalizeDesktopState(await readStored())
-    const next = normalizeDesktopState(change(current))
-    await writeStored(next)
-    cached = next
-    listeners.forEach((listener) => listener(next, cause))
-    return next
+  return serially(async () => {
+    const result = await swapIn(change, cause)
+    // `change` never declines.
+    if (typeof result === 'string') throw new Error('there is nowhere to store the desktop state')
+    return result
   })
-  queue = run.catch(() => undefined)
-  return run
+}
+
+/**
+ * Changes the state only when `claim` answers a next state for the state stored now; `null`
+ * declines and stores nothing. Answers whether this window's change was stored: `false` too when
+ * there is nowhere to store it. `claim` must be pure: it runs again on what another window stored
+ * first, so of two windows claiming the same thing (a tip, a prompt) only one gets `true`. For
+ * what shows once: the window that claimed it shows it.
+ */
+export function claimDesktopState(
+  claim: (state: DesktopUsageState) => DesktopUsageState | null,
+  cause: DesktopStateCause = 'update',
+): Promise<boolean> {
+  return serially(async () => typeof (await swapIn(claim, cause)) !== 'string')
+}
+
+/**
+ * Waits until the changes this window started are stored (or failed), at most `timeoutMs`: before
+ * the window closes or Kition quits, so that a milestone recorded just before is not lost.
+ */
+export function whenDesktopStateStored(timeoutMs = 3000): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs)
+    void queue.then(() => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
 }
 
 /** Calls `listener` after each stored change; answers the function that stops it. */
 export function subscribeDesktopState(listener: Listener): () => void {
   listeners.add(listener)
   return () => listeners.delete(listener)
+}
+
+/**
+ * Reads the state again whenever another window may have changed it: when this window gets the
+ * focus or becomes visible, and on the `storage` event of another tab (web preview). Answers the
+ * function that stops it.
+ */
+export function watchDesktopState(): () => void {
+  if (typeof window === 'undefined') return () => undefined
+  const refresh = () => {
+    refreshDesktopState().catch((error: unknown) => console.warn('[desktop-state] could not read the usage state', error))
+  }
+  const onVisibility = () => {
+    if (document.visibilityState === 'visible') refresh()
+  }
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === STATE_STORAGE_KEY || event.key === null) refresh()
+  }
+  window.addEventListener('focus', refresh)
+  document.addEventListener('visibilitychange', onVisibility)
+  window.addEventListener('storage', onStorage)
+  return () => {
+    window.removeEventListener('focus', refresh)
+    document.removeEventListener('visibilitychange', onVisibility)
+    window.removeEventListener('storage', onStorage)
+  }
 }
 
 function quietly(change: Promise<DesktopUsageState>) {
@@ -219,11 +470,15 @@ export function recordDesktopActivity(now = new Date()) {
   return quietly(updateDesktopState((state) => withActivity(state, now), 'activity'))
 }
 
-/** A document saved successfully (also activity). */
-export function recordSavedEdit(now = new Date()) {
+/**
+ * A document saved successfully (also activity), and the checklist item `item` that save checks off,
+ * if any: one change, so that quitting right after the save keeps both or neither.
+ */
+export function recordSavedEdit(now = new Date(), item: ChecklistItem | null = null) {
   return quietly(updateDesktopState((state) => {
     const active = withActivity(state, now)
-    return { ...active, savedEdits: active.savedEdits + 1 }
+    const saved = { ...active, savedEdits: active.savedEdits + 1 }
+    return item ? withChecklistItem(saved, item, now) : saved
   }, 'save'))
 }
 
@@ -233,4 +488,34 @@ export function recordAgentTaskDone(now = new Date()) {
     const active = withActivity(state, now)
     return { ...active, agentTasksDone: active.agentTasksDone + 1 }
   }, 'agentTask'))
+}
+
+/** Changes the state only when `change` changes what was last read: a done item is not written again. */
+function changeIfNeeded(change: (state: DesktopUsageState) => DesktopUsageState, cause: DesktopStateCause) {
+  const known = cached?.state
+  if (known && change(known) === known) return Promise.resolve(known)
+  return quietly(updateDesktopState((state) => change(state), cause))
+}
+
+/** The person did what checklist item `item` asks (kept on this computer only). */
+export function recordChecklistItem(item: ChecklistItem, now = new Date()) {
+  return changeIfNeeded((state) => withChecklistItem(state, item, now), 'checklist')
+}
+
+/** The person opened a document of `kind` (the name of the kit that opened it; `null` for none). */
+export function recordOpenedDocument(kind: string | null, now = new Date()) {
+  return changeIfNeeded((state) => withOpenedDocument(state, kind, now), 'checklist')
+}
+
+/** The person has a document of `kind` in front of them (not an open: "open a file" is not checked off). */
+export function recordOpenedKind(kind: string | null, now = new Date()) {
+  return changeIfNeeded((state) => withOpenedKind(state, kind, now), 'checklist')
+}
+
+/**
+ * Hides the checklist from the workspace's home, or shows it there again; its items stay as they
+ * are. Rejects when the state could not be stored, so that the switch can say so.
+ */
+export function setChecklistHidden(hidden: boolean, now = new Date()) {
+  return updateDesktopState((state) => withChecklistHidden(state, hidden ? now : null), 'checklist')
 }

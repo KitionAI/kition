@@ -90,7 +90,7 @@ describe('createTauriBridge', () => {
       SignDigest: 'sign_digest',
       ReadKitPolicy: 'read_kit_policy',
       ScanImages: 'scan_images',
-      WriteDesktopState: 'write_desktop_state',
+      UpdateDesktopState: 'update_desktop_state',
     } as const
     const plainCommands = {
       DesktopInfo: 'desktop_info',
@@ -256,5 +256,21 @@ describe('isWindowDragTarget', () => {
     expect(isWindowDragTarget(document.getElementById('body'))).toBe(false)
     expect(isWindowDragTarget(document.getElementById('windows'))).toBe(false)
     expect(isWindowDragTarget(null)).toBe(false)
+  })
+})
+
+describe('the Help menu', () => {
+  it("names the Getting Started rows through set_help_menu, in the renderer's words", async () => {
+    const call = vi.fn().mockResolvedValue(undefined)
+    const bridge = createTauriBridge(globals, call)
+    await bridge.SetHelpMenu({ gettingStarted: 'Getting Started (2 of 6)', reopenOnboarding: 'Reopen Onboarding…' })
+    expect(call).toHaveBeenCalledWith('set_help_menu', { gettingStartedLabel: 'Getting Started (2 of 6)', reopenOnboardingLabel: 'Reopen Onboarding…' })
+  })
+
+  it('takes the Getting Started row chosen while no window was open through take_menu_action', async () => {
+    const call = vi.fn().mockResolvedValue('help.reopenOnboarding')
+    const bridge = createTauriBridge(globals, call)
+    await expect(bridge.TakeMenuAction()).resolves.toBe('help.reopenOnboarding')
+    expect(call).toHaveBeenCalledWith('take_menu_action', undefined)
   })
 })

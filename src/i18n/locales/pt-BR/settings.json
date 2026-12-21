@@ -590,7 +590,12 @@
     "community": "Comunidade",
     "communityDescription": "Tire dúvidas e compartilhe o que você cria no Discord e no Reddit.",
     "openDiscord": "Discord",
-    "openReddit": "Reddit"
+    "openReddit": "Reddit",
+    "checklistSection": "Lista: {{done}} de {{total}} feitos",
+    "checklistDone": "Feito",
+    "checklistGo": "Mostrar",
+    "checklistOnHome": "Mostrar no início do workspace",
+    "checklistOnHomeDescription": "Lista o que falta no início do workspace quando nenhum documento está aberto. O que você fez continua marcado."
   },
   "navGroups": {
     "ai": "IA",
@@ -639,7 +644,8 @@
       "network": "proxy, internet, conexão, firewall, SOCKS, HTTP",
       "extensions": "extensão, plugin, complemento, script, instalar",
       "developer": "depuração, logs, registros, ferramentas de desenvolvedor",
-      "help": "ajuda, suporte, feedback, documentação, comunidade, guia, tutorial",
+      "help": "ajuda, suporte, feedback, documentação, comunidade, guia, tutorial, lista",
+      "checklistOnHome": "primeiros passos, lista de verificação, introdução, início, ocultar lista",
       "about": "versão, licença, licenças, código-fonte, build",
       "language": "localidade, idioma da interface, tradução",
       "translationTarget": "traduzir, tradução, idioma de destino",

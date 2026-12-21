@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { AppErrorBoundary } from '@/components/AppErrorBoundary'
 import { PaneErrorTrigger } from '@/features/workspace/testing/paneErrorTrigger'
 import { WorkspaceEmptyState } from '@/features/workspace/components/WorkspaceEmptyState'
+import { GettingStartedChecklist } from '@/features/checklist/public'
 import type { KitCreationItem } from '@/features/workspace/hooks/useKitCreations'
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
 import type { KitFileActions } from '@/features/kits/public'
@@ -91,6 +92,7 @@ export function WorkspaceEditorContent({
       {!activeWorkspaceTab && preparing ? <EditorPaneFallback /> : null}
       {!activeWorkspaceTab && !preparing ? (
         <WorkspaceEmptyState
+          checklist={<GettingStartedChecklist />}
           kitCreations={kitCreations}
           onCreateDocument={onCreateDocument}
           onOpenAgent={onOpenAgent}

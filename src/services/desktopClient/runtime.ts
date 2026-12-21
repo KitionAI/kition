@@ -278,19 +278,48 @@ export async function openRuntimePath(kind: 'data' | 'cache' | 'logs' | 'exports
   await bridge.OpenRuntimePath(kind)
 }
 
-/** Calls `handler` with each action of the native menu; returns the undo. */
+/** Names the Help menu's Getting Started rows (the desktop app's menu bar); nothing elsewhere. */
+export async function setHelpMenuLabels(labels: { gettingStarted: string; reopenOnboarding: string }) {
+  const bridge = getDesktopBridge()
+  if (!bridge?.SetHelpMenu) return
+  await bridge.SetHelpMenu(labels)
+}
+
+/** The Help row chosen while no window was open, asked for once per page; `waitingMenuAction` until a handler takes it. */
+let menuActionTaken: Promise<void> | null = null
+let waitingMenuAction: string | null = null
+
+/**
+ * Calls `handler` with each action of the native menu, and with the Help row chosen while no
+ * window was open (the window opened for it, macOS): the first handler still registered when it
+ * arrives takes it. Returns the undo.
+ */
 export function registerDesktopMenuHandler(handler: (payload: { action?: string; profileId?: string }) => void): () => void {
   const bridge = getDesktopBridge()
   if (!bridge?.EventsOn) {
     return () => {}
   }
 
+  let live = true
   const stop = bridge.EventsOn('desktop:menu', (payload: { action?: string; profileId?: string }) => {
     if (payload?.action) {
       handler(payload)
     }
   })
+  menuActionTaken ??= (bridge.TakeMenuAction?.() ?? Promise.resolve(null)).then(
+    (action) => {
+      waitingMenuAction = action
+    },
+    (error: unknown) => console.warn('[desktop] could not take the menu action', error),
+  )
+  void menuActionTaken.then(() => {
+    const action = waitingMenuAction
+    if (!live || !action) return
+    waitingMenuAction = null
+    handler({ action })
+  })
   return () => {
+    live = false
     if (typeof stop === 'function') stop()
   }
 }

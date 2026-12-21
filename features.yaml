@@ -1,6 +1,6 @@
 format: 1
 kit: kition
-updated: "2026-12-18"
+updated: "2026-12-20"
 gate_budget_s: 600
 features:
   - id: kition.platform.open-with
@@ -1003,10 +1003,13 @@ features:
     paths:
       - src/services/desktopState.ts
       - src/services/desktopState.spec.ts
+      - src/services/desktopState.sync.spec.ts
       - src/features/proactive/**
       - src-tauri/src/desktop_state.rs
     cases:
       - kition.proactive.gate/state-and-gate
+      - kition.proactive.gate/atomic-across-windows
+      - regressions/issue-desktop-state-lost-update
     since: "2026-12-18"
   - id: kition.agent.turn-summary
     title: AI Chat shows each turn as one summary line that opens to every step, with one streaming signal
@@ -1123,3 +1126,37 @@ features:
     cases:
       - kition.agent.empty-state/kit-starters
     since: "2026-12-18"
+  - id: kition.onboarding.checklist
+    title: The Getting Started checklist checks off six milestones when the person does each one, shows on the workspace home (hideable), in Settings › Help & feedback and in the Help menu, and each item takes the person where it is done
+    dimension: [function, data-safety]
+    priority: P2
+    status: has
+    paths:
+      - src/features/checklist/**
+      - src/services/desktopState.ts
+      - src/features/workspace/lib/checklistDestinations.ts
+      - src/features/workspace/hooks/useChecklistDestinations.ts
+      - src/features/workspace/hooks/useWorkspaceFileOpener.ts
+      - src/features/workspace/hooks/useDesktopFileOpens.ts
+      - src/features/workspace/lib/checklistOpens.ts
+      - src/features/workspace/hooks/useRuntimeOpenRequests.ts
+      - src/features/workspace/hooks/useWorkspaceTreeCreateActions.ts
+      - src/features/workspace/components/WorkspaceEmptyState.tsx
+      - src/features/kits/kition/kitSaveChecklist.ts
+      - src/features/kits/kition/KitFrame.tsx
+      - src/features/kits/kition/kitBridge.ts
+      - src/features/kits/kition/KitDraftReview.tsx
+      - src/features/kits/kition/HeadlessDraftReview.tsx
+      - src/features/kits/kition/agentDrafts.ts
+      - src/features/agent/components/AgentTurnChanges.tsx
+      - src/features/history/DocumentHistoryHost.tsx
+      - src/features/settings/sections/HelpSettings.tsx
+      - src/features/settings/openSettings.ts
+      - src/services/desktopLeave.ts
+      - src/app/CommandPalette.tsx
+      - src/app/Shell.tsx
+      - src-tauri/src/menu.rs
+    gap: "An item opens the document to practise on (a Getting Started sample, else the document in front or the first one) but does not select a part of it inside the kit; the AI item opens AI Chat with the document and needs a model to finish."
+    cases:
+      - kition.onboarding.checklist/milestones-and-hide
+    since: "2026-12-20"

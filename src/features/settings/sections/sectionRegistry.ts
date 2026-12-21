@@ -89,7 +89,7 @@ export const settingsSections = [
   },
   { key: 'extensions', icon: Puzzle, group: 'advanced', settingKeys: [] },
   { key: 'developer', icon: Code2, group: 'advanced', settingKeys: ['general.debug'] },
-  { key: 'help', icon: LifeBuoy, group: 'help', settingKeys: [] },
+  { key: 'help', icon: LifeBuoy, group: 'help', settingKeys: ['help.checklistOnHome'] },
   { key: 'about', icon: Info, group: 'about', settingKeys: [] },
 ] as const satisfies ReadonlyArray<{ key: string; icon: unknown; group: string; settingKeys: readonly string[] }>
 

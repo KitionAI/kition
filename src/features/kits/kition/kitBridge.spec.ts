@@ -203,4 +203,33 @@ describe('kitBridge on the shared bridge stream', () => {
     withdraw()
     withoutModel()
   })
+
+  it("tells the editor who asked for a save: the agent's batch, or the person's Save before closing", async () => {
+    const { registerBridgeEditor, saveOpenEditor } = await import('./kitBridge')
+    const saves: string[] = []
+    const withdraw = registerBridgeEditor({
+      path: 'talks/s.kslide',
+      kitId: 'kit.slide',
+      revision: () => 1,
+      dirty: () => true,
+      inspect: () => ({ path: 'talks/s.kslide', summary: '', dirty: true, canUndo: false, canRedo: false, details: {} }),
+      commands: async () => [],
+      run: async () => ({ completed: [], saved: false }),
+      preview: async () => '',
+      model: { describe: async () => ({}), batch: async () => ({ refs: {}, results: [null], loaded: [] }), onDraft: false },
+      save: async (by) => {
+        saves.push(by)
+        return true
+      },
+    })
+    const stream = FakeEventSource.streams.at(-1)!
+    stream.emit({ method: 'bridge.ready', params: { session: 10 } })
+    stream.emit({ id: 31, method: 'kit/call', params: { path: 'talks/s.kslide', kit: 'kit.slide', tool: 'batch', arguments: { ops: [{ op: 'set', target: 'root', field: 'title', value: 'Q4' }], load: [], save: true } } })
+    await settle()
+    await settle()
+    expect(saves).toEqual(['agent'])
+    await expect(saveOpenEditor('talks/s.kslide')).resolves.toBe(true)
+    expect(saves).toEqual(['agent', 'person'])
+    withdraw()
+  })
 })

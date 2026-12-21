@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { EmbeddedKit } from '@/features/kits/public'
 import { notify } from '@/lib/notify'
 import { documentStoreStatus, onDocumentStoreAccess, type DocumentStoreStatus } from '@/services/desktop'
+import { recordChecklistItem } from '@/services/desktopState'
 import { DocumentHistoryDialog } from './DocumentHistoryDialog'
 import { historyDocumentFor } from './historyDocuments'
 import type { HistoryRange } from './historyModel'
@@ -82,10 +83,12 @@ export function DocumentHistoryHost({ kitFor }: { kitFor: (kitId: string) => Emb
     const open = (event: Event) => {
       const detail = (event as CustomEvent<{ path?: string; range?: HistoryRange }>).detail
       seq += 1
-      if (detail?.path) setShown({ path: detail.path, ...(detail.range ? { range: detail.range } : {}), seq })
+      if (!detail?.path) return
+      setShown({ path: detail.path, ...(detail.range ? { range: detail.range } : {}), seq })
     }
     window.addEventListener(OPEN_EVENT, open)
     return () => window.removeEventListener(OPEN_EVENT, open)
   }, [])
-  return shown ? <DocumentHistoryDialog key={`${shown.path}:${shown.seq}`} path={shown.path} range={shown.range} kitFor={kitFor} onClose={() => setShown(null)} /> : null
+  // The person looked at a document's history once it was read (Getting Started, kept on this computer only).
+  return shown ? <DocumentHistoryDialog key={`${shown.path}:${shown.seq}`} path={shown.path} range={shown.range} kitFor={kitFor} onClose={() => setShown(null)} onLoaded={() => void recordChecklistItem('history')} /> : null
 }

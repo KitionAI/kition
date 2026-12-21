@@ -64,6 +64,9 @@ export function createTauriBridge(
     documentStoreAccessEvent: DESKTOP_DOCUMENT_STORE_ACCESS_EVENT,
     SetSaveAsEnabled: setSaveAsEnabled,
     RefreshFileMenu: () => setSaveAsEnabled(saveAsEnabled),
+    SetHelpMenu: ({ gettingStarted, reopenOnboarding }: { gettingStarted: string; reopenOnboarding: string }) =>
+      command<void>('set_help_menu', { gettingStartedLabel: String(gettingStarted ?? ''), reopenOnboardingLabel: String(reopenOnboarding ?? '') }),
+    TakeMenuAction: () => command<string | null>('take_menu_action'),
     LocalDisplayName: () => command<string>('local_display_name'),
     DesktopInfo: () => command('desktop_info'),
     BackendStatus: () => command('backend_status'),
@@ -78,7 +81,7 @@ export function createTauriBridge(
     BootstrapCreateAttestation: () => command('bootstrap_create_attestation'),
     BootstrapStatus: () => command('bootstrap_status'),
     ReadDesktopState: () => command('read_desktop_state'),
-    WriteDesktopState: request('write_desktop_state'),
+    UpdateDesktopState: request('update_desktop_state'),
     SavePdfFile: request('save_pdf_file'),
     CopyImage: request('copy_image'),
     CopiedImageFiles: () => command('copied_image_files'),

@@ -5,5 +5,12 @@ export const helpSearch: SettingsPageSearch = {
   title: 'sections.help.label',
   description: 'help.paneDescription',
   keywords: 'search.keywords.help',
-  rows: [],
+  rows: [
+    {
+      row: 'help.checklistOnHome',
+      title: 'help.checklistOnHome',
+      description: 'help.checklistOnHomeDescription',
+      keywords: 'search.keywords.checklistOnHome',
+    },
+  ],
 }

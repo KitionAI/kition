@@ -76,10 +76,21 @@ vi.mock('@kition/sdk/host', async (importOriginal) => ({
         themes.push(theme)
       },
       focus: () => undefined,
-      ai: {},
+      ai: { run: (_steps: unknown, save: boolean) => kitDoes.run(kit, save) },
+      save: () => kitDoes.save(kit),
     }
   }),
 }))
+
+/** What the fake kit does when the agent runs steps on it, or when Kition asks it to save. */
+const kitDoes = vi.hoisted(() => {
+  const save = async (kit: { write: (params: { path: string; bytes: ArrayBuffer; mode: 'save' }) => Promise<unknown> }) => {
+    await kit.write({ path: 'Shared/Poster.test', bytes: new ArrayBuffer(0), mode: 'save' })
+    return { saved: true }
+  }
+  const run = async (_kit: unknown, _save: boolean) => ({ completed: [], saved: false })
+  return { defaults: { save, run }, save, run }
+})
 
 /** The workspace files that exist (`stamp` answers null for any other path). */
 const existing = new Set(['Shared/Poster.test', 'Shared/Poster.mp4'])
@@ -115,7 +126,32 @@ vi.mock('./kitionHost', () => ({
 
 const writes: Array<{ path: string; document?: string }> = []
 vi.mock('@/api/kits', () => ({ notifyKitFileChanged: () => undefined, writeKitFile: vi.fn(async (path: string, _bytes: Uint8Array, options?: { document?: string }) => void writes.push({ path, ...options })) }))
-vi.mock('./kitBridge', () => ({ openWithUnsavedEdits: () => false, registerBridgeEditor: () => () => undefined, reportBridgeChange: () => undefined }))
+/** The editors KitFrame offered the agent's bridge, oldest first. */
+const bridgeEditors = vi.hoisted(() => [] as Array<{ save?: (by: 'agent' | 'person') => Promise<boolean>; run: (steps: Array<{ command: string }>, save: boolean) => Promise<unknown>; beforeAgentWrite?: () => Promise<void> }>)
+vi.mock('./kitBridge', () => ({
+  openWithUnsavedEdits: () => false,
+  registerBridgeEditor: (editor: (typeof bridgeEditors)[number]) => {
+    bridgeEditors.push(editor)
+    return () => undefined
+  },
+  reportBridgeChange: () => undefined,
+}))
+/** The Getting Started items checked off, in order. */
+const checkedOff = vi.hoisted(() => [] as string[])
+vi.mock('@/services/desktopState', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/desktopState')>()),
+  recordSavedEdit: async (_now?: Date, item?: string | null) => void (item && checkedOff.push(item)),
+}))
+/** The checkpoint before an agent's write: Kition's own, unless a test does it (`checkpointing.does`). */
+const checkpointing = vi.hoisted(() => ({ does: null as null | ((save: () => Promise<unknown>) => Promise<void>) }))
+vi.mock('./kitCheckpoints', async (importOriginal) => {
+  const original = await importOriginal<typeof import('./kitCheckpoints')>()
+  return {
+    ...original,
+    checkpointBeforeAgentWrite: (...args: Parameters<typeof original.checkpointBeforeAgentWrite>) =>
+      (checkpointing.does ? checkpointing.does(args[2]) : original.checkpointBeforeAgentWrite(...args)),
+  }
+})
 vi.mock('./kitTestBridge', () => ({ registerKitTestFrame: () => () => undefined }))
 vi.mock('./pickWorkspaceFile', async (original) => ({ ...(await original<typeof import('./pickWorkspaceFile')>()), pickWorkspaceFile: async () => null }))
 
@@ -663,5 +699,107 @@ describe('KitCommon host', () => {
     } finally {
       await session.end()
     }
+  })
+})
+
+describe('KitFrame and Getting Started', () => {
+  type Changed = (next: { dirty: boolean; revision: number; by: 'agent' | 'person' }) => void
+  const changed = () => lastHandlers().changed as unknown as Changed
+  const editor = () => bridgeEditors.at(-1)!
+
+  beforeEach(() => {
+    checkedOff.length = 0
+    bridgeEditors.length = 0
+    kitDoes.run = kitDoes.defaults.run
+    kitDoes.save = kitDoes.defaults.save
+    checkpointing.does = null
+  })
+
+  it('checks off "edit and save" when the person\'s edit is saved, and nothing for a save with nothing unsaved', async () => {
+    await mount()
+    await opened[0].write({ path: PATH, bytes: encode('same'), mode: 'save' })
+    expect(checkedOff).toEqual([])
+    changed()({ dirty: true, revision: 1, by: 'person' })
+    await opened[0].write({ path: PATH, bytes: encode('mine'), mode: 'save' })
+    expect(checkedOff).toEqual(['editAndSave'])
+  })
+
+  it("checks off nothing when the kit's autosave saves the agent's edit", async () => {
+    await mount()
+    changed()({ dirty: true, revision: 1, by: 'agent' })
+    await opened[0].write({ path: PATH, bytes: encode('agent'), mode: 'save' })
+    expect(checkedOff).toEqual([])
+  })
+
+  it("checks off nothing for an agent's run that saves, also when the kit reports its edit only after the save", async () => {
+    await mount()
+    kitDoes.run = async (kit, save) => {
+      changed()({ dirty: true, revision: 2, by: 'agent' })
+      if (save) await (kit as Opened).write({ path: PATH, bytes: encode('agent'), mode: 'save' })
+      return { completed: [], saved: save }
+    }
+    await editor().run([{ command: 'text.setSize' }], true)
+    expect(checkedOff).toEqual([])
+
+    // The person's unsaved edit, saved by the agent's run before the kit tells of the agent's edit.
+    changed()({ dirty: true, revision: 3, by: 'person' })
+    kitDoes.run = async (kit, save) => {
+      if (save) await (kit as Opened).write({ path: PATH, bytes: encode('both'), mode: 'save' })
+      changed()({ dirty: false, revision: 4, by: 'agent' })
+      return { completed: [], saved: save }
+    }
+    await editor().run([{ command: 'text.setSize' }], true)
+    expect(checkedOff).toEqual([])
+  })
+
+  it("counts the person's save made while an agent's save runs, once the agent's save has written", async () => {
+    await mount()
+    let finish = () => {}
+    kitDoes.run = async (kit, save) => {
+      changed()({ dirty: true, revision: 2, by: 'agent' })
+      if (save) await (kit as Opened).write({ path: PATH, bytes: encode('agent'), mode: 'save' })
+      changed()({ dirty: false, revision: 3, by: 'agent' })
+      await new Promise<void>((resolve) => { finish = resolve })
+      return { completed: [], saved: save }
+    }
+    const running = editor().run([{ command: 'text.setSize' }], true)
+    await settle()
+    // The person edits and saves while the agent's run has not ended.
+    changed()({ dirty: true, revision: 4, by: 'person' })
+    await opened[0].write({ path: PATH, bytes: encode('mine'), mode: 'save' })
+    finish()
+    await running
+    expect(checkedOff).toEqual(['editAndSave'])
+  })
+
+  it("counts the person's save made while the checkpoint before an agent's write looks for the newest checkpoint", async () => {
+    await mount()
+    let found = () => {}
+    // The newest checkpoint holds the document as it is: no checkpoint save follows the lookup.
+    checkpointing.does = () => new Promise<void>((resolve) => { found = resolve })
+    const checkpoint = editor().beforeAgentWrite!()
+    await settle()
+    changed()({ dirty: true, revision: 1, by: 'person' })
+    await opened[0].write({ path: PATH, bytes: encode('mine'), mode: 'save' })
+    found()
+    await checkpoint
+    expect(checkedOff).toEqual(['editAndSave'])
+  })
+
+  it("counts nothing for the checkpoint's own save before an agent's write", async () => {
+    await mount()
+    checkpointing.does = async (save) => void (await save())
+    changed()({ dirty: true, revision: 1, by: 'person' })
+    await editor().beforeAgentWrite!()
+    expect(checkedOff).toEqual([])
+  })
+
+  it("counts the person's Save in the close and quit dialogs as theirs, and an agent's batch that saves as the agent's", async () => {
+    await mount()
+    changed()({ dirty: true, revision: 1, by: 'person' })
+    await expect(editor().save!('agent')).resolves.toBe(true)
+    expect(checkedOff).toEqual([])
+    await expect(editor().save!('person')).resolves.toBe(true)
+    expect(checkedOff).toEqual(['editAndSave'])
   })
 })

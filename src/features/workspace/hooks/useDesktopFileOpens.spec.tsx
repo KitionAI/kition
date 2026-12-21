@@ -7,7 +7,8 @@ import { createTauriBridge } from '@/services/desktopClient/tauriBridge'
 import { useDesktopFileOpens } from './useDesktopFileOpens'
 
 vi.mock('@/lib/notify', () => ({ notify: { info: vi.fn(), error: vi.fn() } }))
-vi.mock('@/features/kits/public', () => ({ openExternalDocument: vi.fn() }))
+vi.mock('@/features/kits/public', () => ({ openExternalDocument: vi.fn(() => ({ id: 'external-token-1', format: 'binary' })) }))
+vi.mock('@/features/workspace/lib/checklistOpens', () => ({ recordOpenedOnceShown: vi.fn() }))
 
 ;(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

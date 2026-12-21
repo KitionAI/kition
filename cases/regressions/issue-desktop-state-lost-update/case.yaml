@@ -1,0 +1,25 @@
+format: 1
+id: regressions/issue-desktop-state-lost-update
+feature: kition.proactive.gate
+intent: >-
+  Every Kition window shares one usage state, and a change was read, changed and written with no
+  lock between windows, so two windows that changed it at once lost one change: a saved edit or an
+  agent task went uncounted, and both windows could show the same tip. Now two windows (or two
+  tabs of the web preview) that change it at once keep both counts, only one of them claims a tip,
+  a change that keeps losing to busier windows is tried again until it is stored, and two
+  processes making 40 changes each through the file lock lose none.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#69 (the usage state it added lost a change made in two windows at once)
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopState.sync.spec.ts, -t, "keeps both changes when the windows read the same revision|keeps trying while other windows keep storing first|lets one of two windows claim the same tip|lets one of two tabs claim the same tip"]
+  - cargo-test: { package: kition-app, filter: "desktop_state::tests::concurrent_writers_lose_no_change" }
+expected:
+  - actual: out:exit
+    compare: exit
+    value: 0
+since: "2026-12-21"
