@@ -10,7 +10,8 @@ intent: >-
   its width and range and moves 16px on ← and →, and the history of chats keeps Tab and Shift+Tab inside it, gives
   the focus back to the History button when it closes (also after a press that left the focus elsewhere, as WebKit
   does), and keeps the focus on a chat's Pin when it moves the row, or in its search field when Delete takes the row
-  out.
+  out. The chat tabs are one Tab stop (the active chat's); ← and → move to the chat before or after, Home and End to
+  the first and last, and the chat moved to opens.
 layer: gate
 dimension: function
 source:
@@ -20,7 +21,7 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentChatPanel.accessibility.spec.tsx, src/features/agent/lib/agentReplyAnnouncement.spec.ts, src/features/agent/hooks/useAgentReceipts.liveEnds.spec.ts, src/features/workspace/components/WorkspaceLayout.spec.tsx, src/features/workspace/components/WorkspaceAgentHistory.focus.spec.tsx]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentChatPanel.accessibility.spec.tsx, src/features/agent/lib/agentReplyAnnouncement.spec.ts, src/features/agent/hooks/useAgentReceipts.liveEnds.spec.ts, src/features/workspace/components/WorkspaceLayout.spec.tsx, src/features/workspace/components/WorkspaceAgentHistory.focus.spec.tsx, src/features/workspace/components/WorkspaceAgentTabBar.keyboard.spec.tsx]
 expected:
   - actual: out:exec
     compare: exit

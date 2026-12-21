@@ -1251,6 +1251,7 @@ features:
       - src/features/agent/lib/agentReplyAnnouncement.ts
       - src/features/workspace/components/WorkspaceLayout.tsx
       - src/features/workspace/components/WorkspaceAgentHistory.tsx
+      - src/features/workspace/components/WorkspaceAgentTabBar.tsx
       - src/features/workspace/hooks/useWorkspaceChrome.ts
     cases:
       - kition.agent.accessibility/log-announce-keyboard
