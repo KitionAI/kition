@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import i18next from 'i18next'
 
 import type { PortalAccountSession } from '@/api/desktop'
 import {
@@ -85,7 +86,7 @@ async function syncStoredSession() {
       session: accountState.session,
       errorMessage: error instanceof Error
         ? error.message
-        : 'Kition Account could not be synchronized. Please try again.',
+        : i18next.t('account.errors.syncFailed', { ns: 'settings' }),
     })
     return null
   }
@@ -108,14 +109,14 @@ async function restore() {
       ? {
           status: 'expired',
           session: null,
-          errorMessage: error instanceof Error ? error.message : 'Your Kition sign-in has expired.',
+          errorMessage: error instanceof Error ? error.message : i18next.t('account.errors.expired', { ns: 'settings' }),
         }
       : {
           status: 'temporary_error',
           session: storedSession,
           errorMessage: error instanceof Error
             ? error.message
-            : 'Kition Account could not be restored. Please try again.',
+            : i18next.t('account.errors.restoreFailed', { ns: 'settings' }),
         }
     publishIfCurrent(failureVersion, next)
     return null
@@ -148,7 +149,7 @@ async function connect() {
         session: null,
         errorMessage: error instanceof Error
           ? error.message
-          : 'Kition Account sign-in failed. Please try again.',
+          : i18next.t('account.errors.signInFailed', { ns: 'settings' }),
       })
       return null
     })
@@ -179,7 +180,7 @@ async function ensureReady() {
       const next: KitionAccountState = {
         status: 'expired',
         session: null,
-        errorMessage: error instanceof Error ? error.message : 'Your Kition sign-in has expired.',
+        errorMessage: error instanceof Error ? error.message : i18next.t('account.errors.expired', { ns: 'settings' }),
       }
       publishIfCurrent(failureVersion, next)
       return null
@@ -189,7 +190,7 @@ async function ensureReady() {
       session: storedSession,
       errorMessage: error instanceof Error
         ? error.message
-        : 'Kition Account could not be restored. Please try again.',
+        : i18next.t('account.errors.restoreFailed', { ns: 'settings' }),
     }
     publishIfCurrent(failureVersion, next)
     return null

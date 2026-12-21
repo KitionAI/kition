@@ -168,7 +168,13 @@
     "signOut": "Cerrar sesión",
     "support": "Soporte",
     "terms": "Términos",
-    "privacy": "Privacidad"
+    "privacy": "Privacidad",
+    "errors": {
+      "syncFailed": "No se pudo sincronizar la Cuenta de Kition. Inténtalo de nuevo.",
+      "restoreFailed": "No se pudo restaurar la Cuenta de Kition. Inténtalo de nuevo.",
+      "signInFailed": "No se pudo iniciar sesión en la Cuenta de Kition. Inténtalo de nuevo.",
+      "expired": "Tu sesión de Kition ha caducado."
+    }
   },
   "models": {
     "paneTitle": "Modelos y proveedores",
@@ -278,7 +284,8 @@
     "importAll": "Importar todo",
     "imported": "Importado",
     "notImported": "No importado",
-    "import": "Importar"
+    "import": "Importar",
+    "noDetails": "sin detalles"
   },
   "general": {
     "paneTitle": "General",

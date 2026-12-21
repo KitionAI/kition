@@ -221,6 +221,13 @@ describe('installTauriBridge', () => {
     expect(window.kitionDesktop?.shell).toBe('tauri')
   })
 
+  it('turns Save As off when the window loads, before any editor turns it on', () => {
+    window.__KITION_DESKTOP__ = globals
+    vi.mocked(invoke).mockClear()
+    installTauriBridge()
+    expect(invoke).toHaveBeenCalledWith('set_save_as_enabled', { enabled: false })
+  })
+
   it('toggles devtools with F12 unless another handler took the key', () => {
     window.__KITION_DESKTOP__ = globals
     installTauriBridge()

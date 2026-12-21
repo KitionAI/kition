@@ -168,7 +168,13 @@
     "signOut": "Sign out",
     "support": "Support",
     "terms": "Terms",
-    "privacy": "Privacy"
+    "privacy": "Privacy",
+    "errors": {
+      "syncFailed": "Kition Account could not be synchronized. Try again.",
+      "restoreFailed": "Kition Account could not be restored. Try again.",
+      "signInFailed": "Kition Account sign-in failed. Try again.",
+      "expired": "Your Kition sign-in has expired."
+    }
   },
   "models": {
     "paneTitle": "Models & providers",
@@ -278,7 +284,8 @@
     "importAll": "Import all",
     "imported": "Imported",
     "notImported": "Not imported",
-    "import": "Import"
+    "import": "Import",
+    "noDetails": "no details"
   },
   "general": {
     "paneTitle": "General",

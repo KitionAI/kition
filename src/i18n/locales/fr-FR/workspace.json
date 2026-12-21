@@ -83,7 +83,15 @@
     "moveToTitle": "Déplacer vers",
     "moveToRoot": "Racine",
     "noDestinations": "Aucune autre destination disponible",
-    "clearIcon": "Effacer"
+    "clearIcon": "Effacer",
+    "trashConfirm": {
+      "document": "Placer « {{name}} » dans la corbeille du système ? Vous pourrez l'y récupérer.",
+      "documentWithChildren_one": "Placer « {{name}} » et sa {{count}} sous-page dans la corbeille du système ? Vous pourrez les y récupérer.",
+      "documentWithChildren_other": "Placer « {{name}} » et ses {{count}} sous-pages dans la corbeille du système ? Vous pourrez les y récupérer.",
+      "folder": "Placer le dossier « {{name}} » dans la corbeille du système ? Vous pourrez l'y récupérer.",
+      "folderWithPages_one": "Placer le dossier « {{name}} » et sa {{count}} page dans la corbeille du système ? Vous pourrez les y récupérer.",
+      "folderWithPages_other": "Placer le dossier « {{name}} » et ses {{count}} pages dans la corbeille du système ? Vous pourrez les y récupérer."
+    }
   },
   "tabs": {
     "closeTab": "Fermer l'onglet",
@@ -145,7 +153,8 @@
     "fit": "Ajuster",
     "actualSize": "Taille réelle",
     "loading": "Chargement…",
-    "textTruncated": "Ce fichier est volumineux : seuls ses 512 premiers Ko sont affichés. Ouvrez-le dans l’application système pour voir la suite."
+    "textTruncated": "Ce fichier est volumineux : seuls ses 512 premiers Ko sont affichés. Ouvrez-le dans l’application système pour voir la suite.",
+    "clipboardRefused": "Le presse-papiers du système n'a pas accepté l'image."
   },
   "folderDialog": {
     "title": "Nouveau dossier",
@@ -207,7 +216,8 @@
     "moveFolderFailed": "Échec du déplacement du dossier",
     "movePageFailed": "Échec du déplacement de la page",
     "renameFailed": "Échec du renommage",
-    "analysisFolderFailed": "Échec de la sélection d’un dossier d’analyse"
+    "analysisFolderFailed": "Échec de la sélection d’un dossier d’analyse",
+    "readFileFailed": "Échec de la lecture de « {{name}} »"
   },
   "feedback": {
     "refreshed": "Espace de travail actualisé",
@@ -543,5 +553,15 @@
   "whatsNew": {
     "title": "Nouveautés de Kition {{version}}",
     "readChangelog": "Lire le journal des modifications"
+  },
+  "kitHost": {
+    "saveNewDocument": "Enregistrer le nouveau document",
+    "saveAs": "Enregistrer sous",
+    "chooseFile": "Choisissez un fichier",
+    "chooseFilesForPdf": "Choisissez les fichiers à convertir en PDF",
+    "notSigned": "La personne n'a pas signé.",
+    "beforeClose": "Avant la fermeture",
+    "beforeCloseTimedOut": "Le document a mis trop de temps à se préparer à la fermeture.",
+    "beforeCloseNotRun": "Le document n'a pas pu exécuter son étape avant la fermeture."
   }
 }

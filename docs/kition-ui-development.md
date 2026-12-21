@@ -115,10 +115,13 @@ it is released, build it in a `kition-tessera` checkout beside this one and link
 - Every string a person reads or hears is in `src/i18n/locales/<locale>/*.json`, in all six
   locales, and is read with `t`. `scripts/check-i18n-raw-strings.mjs` (`pnpm run check:i18n`, also
   run by `pnpm lint`) fails on text written into `src/app` or `src/features`: between tags, in a
-  visible attribute or member (`aria-label`, `title`, `placeholder`, `label`, `shortcut`), in a
-  toast or an error the workspace shows, or as words a component returns.
+  visible attribute or member (`aria-label`, `title`, `placeholder`, `label`, `message`, any
+  `*Label`, a system dialog's `purpose`, `shortcut`), in a toast, a confirmation or an error the
+  workspace shows, in an amount's unit (`'0 KB'`), or as words a component returns.
   `tooling/i18n-raw-strings.baseline.json` lists the exceptions it still allows; it may only shrink.
-- Numbers, dates and lengths of time go through `Intl` with the interface language; a shortcut is
+- A plain `.ts` module whose text a person reads (a dialog title, an error a toast shows) reads it
+  with `i18next.t(key, { ns })`. Prompts for the model stay English.
+- Numbers, sizes, dates and lengths of time go through `Intl` with the interface language; a shortcut is
   shown with `shortcutLabel` (`src/lib/shortcutLabel.ts`), as the person's platform writes it.
 - The macOS menu bar: `src-tauri/src/menu.rs` builds it with English labels, and the renderer names
   every row in the interface language through `set_menu_labels`

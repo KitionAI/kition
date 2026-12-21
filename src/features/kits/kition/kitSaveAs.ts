@@ -1,3 +1,4 @@
+import i18next from 'i18next'
 import { extensionOf, sanitizeFileName, type KitConnection, type KitServiceParams } from '@kition/sdk/host'
 import { KitRpcError } from '@kition/sdk/protocol'
 import { WORKSPACE_RELOAD_EVENT } from '@/api/invalidation'
@@ -35,7 +36,7 @@ export function kitSaveAs({ path, untitledId, pick, revision }: SaveAsDocument) 
       const suggestedName = extension && extensionOf(suggested) !== extension ? `${suggested}.${extension}` : suggested
       let replacement: string | undefined
       const [target] = await pick({
-        purpose: 'Save As', mode: 'save', suggestedName, accept: extension ? [extension] : [],
+        purpose: i18next.t('kitHost.saveAs', { ns: 'workspace' }), mode: 'save', suggestedName, accept: extension ? [extension] : [],
         workspaceOnly: true, confirmReplacement: (selected) => { replacement = selected },
       })
       if (!target) return { path: null }

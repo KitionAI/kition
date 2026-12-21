@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import i18next from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { LoaderCircleIcon as Loader2 } from '@kition/tessera/icons/react'
 import { WORKSPACE_RELOAD_EVENT } from '@/api/invalidation'
@@ -347,7 +348,7 @@ function fileHandlers({ path, made, readOnly, exports, saveAs, pick, notSaved, s
  */
 async function saveUntitled(id: string, name: string, bytes: ArrayBuffer, pick: (request: WorkspacePickRequest) => Promise<string[]>, notSaved: string) {
   const extension = /\.([^./]+)$/.exec(name)?.[1]?.toLowerCase()
-  const [target] = await pick({ purpose: 'Save the new document', mode: 'save', accept: extension ? [extension] : [], suggestedName: name })
+  const [target] = await pick({ purpose: i18next.t('kitHost.saveNewDocument', { ns: 'workspace' }), mode: 'save', accept: extension ? [extension] : [], suggestedName: name })
   if (!target) throw new Error(notSaved)
   const token = chosenPlaceToken(target)
   if (token) {

@@ -99,7 +99,27 @@ fn row_label(id: &str) -> &'static str {
 /// other rows' menu ids are their row ids.
 struct MenuRows {
     ids: Mutex<HashMap<&'static str, MenuId>>,
-    about_comments: Mutex<String>,
+    /// What the About row shows: its label and the About panel's line.
+    about: Mutex<AboutRow>,
+}
+
+/// The About row's label and the About panel's line.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct AboutRow {
+    label: String,
+    comments: String,
+}
+
+impl AboutRow {
+    /// The row after `label` and `comments` (each kept when not given), or `None` when the row
+    /// already shows them: the row is made again only when its label or its line changes.
+    fn after(&self, label: Option<&str>, comments: Option<&str>) -> Option<AboutRow> {
+        let next = AboutRow {
+            label: label.unwrap_or(&self.label).to_owned(),
+            comments: comments.unwrap_or(&self.comments).to_owned(),
+        };
+        (next != *self).then_some(next)
+    }
 }
 
 impl MenuRows {
@@ -252,7 +272,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Option<Menu<R>>> {
     menu.append(&help.build()?)?;
     app.manage(MenuRows {
         ids: Mutex::new(rows),
-        about_comments: Mutex::new(row_label(ABOUT_COMMENTS).to_owned()),
+        about: Mutex::new(AboutRow {
+            label: row_label(ABOUT).to_owned(),
+            comments: row_label(ABOUT_COMMENTS).to_owned(),
+        }),
     });
     Ok(Some(menu))
 }
@@ -389,9 +412,13 @@ pub fn set_menu_labels(app: AppHandle, labels: HashMap<String, String>) -> Resul
             set_row_text(&item, text).map_err(|error| error.to_string())?;
         }
     }
-    if label(ABOUT).is_some() || label(ABOUT_COMMENTS).is_some() {
-        replace_about(&app, &menu, &rows, label(ABOUT), label(ABOUT_COMMENTS))
-            .map_err(|error| error.to_string())?;
+    let shown = rows
+        .about
+        .lock()
+        .map(|about| about.clone())
+        .unwrap_or_default();
+    if let Some(about) = shown.after(label(ABOUT), label(ABOUT_COMMENTS)) {
+        replace_about(&app, &menu, &rows, about).map_err(|error| error.to_string())?;
     }
     Ok(())
 }
@@ -423,8 +450,7 @@ fn replace_about<R: Runtime>(
     app: &AppHandle<R>,
     menu: &Menu<R>,
     rows: &MenuRows,
-    label: Option<&str>,
-    comments: Option<&str>,
+    about: AboutRow,
 ) -> tauri::Result<()> {
     let Some(app_menu) = menu.get(APP_MENU) else {
         return Ok(());
@@ -432,30 +458,20 @@ fn replace_about<R: Runtime>(
     let Some(app_menu) = app_menu.as_submenu() else {
         return Ok(());
     };
-    let old = app_menu.get(&rows.menu_id(ABOUT));
-    let label = match (label, &old) {
-        (Some(label), _) => label.to_owned(),
-        (None, Some(MenuItemKind::Predefined(row))) => row.text()?,
-        (None, _) => row_label(ABOUT).to_owned(),
-    };
-    let comments = match comments {
-        Some(comments) => comments.to_owned(),
-        None => rows
-            .about_comments
-            .lock()
-            .map(|current| current.clone())
-            .unwrap_or_default(),
-    };
-    let about = PredefinedMenuItem::about(app, Some(&label), Some(about_metadata(app, &comments)))?;
-    if let Some(MenuItemKind::Predefined(old)) = old {
+    let row = PredefinedMenuItem::about(
+        app,
+        Some(&about.label),
+        Some(about_metadata(app, &about.comments)),
+    )?;
+    if let Some(MenuItemKind::Predefined(old)) = app_menu.get(&rows.menu_id(ABOUT)) {
         app_menu.remove(&old)?;
     }
-    app_menu.insert(&about, 0)?;
+    app_menu.insert(&row, 0)?;
     if let Ok(mut ids) = rows.ids.lock() {
-        ids.insert(ABOUT, about.id().clone());
+        ids.insert(ABOUT, row.id().clone());
     }
-    if let Ok(mut current) = rows.about_comments.lock() {
-        *current = comments;
+    if let Ok(mut shown) = rows.about.lock() {
+        *shown = about;
     }
     Ok(())
 }
@@ -463,6 +479,30 @@ fn replace_about<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_about_row_is_made_again_only_when_its_label_or_line_changes() {
+        let shown = AboutRow {
+            label: "About Kition".to_owned(),
+            comments: "Line".to_owned(),
+        };
+        assert_eq!(shown.after(None, None), None);
+        assert_eq!(shown.after(Some("About Kition"), Some("Line")), None);
+        assert_eq!(
+            shown.after(Some("关于 Kition"), None),
+            Some(AboutRow {
+                label: "关于 Kition".to_owned(),
+                comments: "Line".to_owned(),
+            })
+        );
+        assert_eq!(
+            shown.after(None, Some("Ligne")),
+            Some(AboutRow {
+                label: "About Kition".to_owned(),
+                comments: "Ligne".to_owned(),
+            })
+        );
+    }
 
     #[test]
     fn help_rows_open_the_community_in_the_browser() {

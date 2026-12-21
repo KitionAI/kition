@@ -83,7 +83,15 @@
     "moveToTitle": "Mover a",
     "moveToRoot": "Raíz",
     "noDestinations": "No hay otros destinos disponibles",
-    "clearIcon": "Borrar"
+    "clearIcon": "Borrar",
+    "trashConfirm": {
+      "document": "¿Mover «{{name}}» a la Papelera del sistema? Puedes restaurarlo desde allí.",
+      "documentWithChildren_one": "¿Mover «{{name}}» y su {{count}} página secundaria a la Papelera del sistema? Puedes restaurarlos desde allí.",
+      "documentWithChildren_other": "¿Mover «{{name}}» y sus {{count}} páginas secundarias a la Papelera del sistema? Puedes restaurarlos desde allí.",
+      "folder": "¿Mover la carpeta «{{name}}» a la Papelera del sistema? Puedes restaurarla desde allí.",
+      "folderWithPages_one": "¿Mover la carpeta «{{name}}» y su {{count}} página a la Papelera del sistema? Puedes restaurarlas desde allí.",
+      "folderWithPages_other": "¿Mover la carpeta «{{name}}» y sus {{count}} páginas a la Papelera del sistema? Puedes restaurarlas desde allí."
+    }
   },
   "tabs": {
     "closeTab": "Cerrar pestaña",
@@ -145,7 +153,8 @@
     "fit": "Ajustar",
     "actualSize": "Tamaño real",
     "loading": "Cargando…",
-    "textTruncated": "Este archivo es grande: solo se muestran sus primeros 512 KB. Ábrelo en la aplicación del sistema para ver el resto."
+    "textTruncated": "Este archivo es grande: solo se muestran sus primeros 512 KB. Ábrelo en la aplicación del sistema para ver el resto.",
+    "clipboardRefused": "El portapapeles del sistema no aceptó la imagen."
   },
   "folderDialog": {
     "title": "Nueva carpeta",
@@ -207,7 +216,8 @@
     "moveFolderFailed": "No se pudo mover la carpeta",
     "movePageFailed": "No se pudo mover la página",
     "renameFailed": "No se pudo cambiar el nombre",
-    "analysisFolderFailed": "No se pudo seleccionar una carpeta de análisis"
+    "analysisFolderFailed": "No se pudo seleccionar una carpeta de análisis",
+    "readFileFailed": "No se pudo leer «{{name}}»"
   },
   "feedback": {
     "refreshed": "Espacio de trabajo actualizado",
@@ -543,5 +553,15 @@
   "whatsNew": {
     "title": "Novedades de Kition {{version}}",
     "readChangelog": "Leer el registro de cambios"
+  },
+  "kitHost": {
+    "saveNewDocument": "Guardar el documento nuevo",
+    "saveAs": "Guardar como",
+    "chooseFile": "Elige un archivo",
+    "chooseFilesForPdf": "Elige los archivos para convertir en PDF",
+    "notSigned": "La persona no firmó.",
+    "beforeClose": "Antes de cerrar",
+    "beforeCloseTimedOut": "El documento tardó demasiado en prepararse para cerrarse.",
+    "beforeCloseNotRun": "El documento no pudo ejecutar su paso antes de cerrarse."
   }
 }

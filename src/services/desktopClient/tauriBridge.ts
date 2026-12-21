@@ -257,6 +257,8 @@ export function installTauriBridge() {
   if (globals?.shell !== 'tauri') return
   const bridge = createTauriBridge(globals)
   window.kitionDesktop = bridge
+  // A reloaded window has no document open yet: Save As starts off until an editor turns it on.
+  void bridge.SetSaveAsEnabled(false).catch((error: unknown) => console.warn('[desktop] could not turn Save As off', error))
   // The menu bar in the interface language, once it is loaded and after each change of language.
   const i18n = getI18nInstance()
   const nameMenu = () => {

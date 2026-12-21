@@ -83,7 +83,15 @@
     "moveToTitle": "移动到",
     "moveToRoot": "根目录",
     "noDestinations": "没有其他可用目标",
-    "clearIcon": "清除"
+    "clearIcon": "清除",
+    "trashConfirm": {
+      "document": "将“{{name}}”移到系统废纸篓？你可以从那里恢复它。",
+      "documentWithChildren_one": "将“{{name}}”及其 {{count}} 个子页面移到系统废纸篓？你可以从那里恢复它们。",
+      "documentWithChildren_other": "将“{{name}}”及其 {{count}} 个子页面移到系统废纸篓？你可以从那里恢复它们。",
+      "folder": "将文件夹“{{name}}”移到系统废纸篓？你可以从那里恢复它。",
+      "folderWithPages_one": "将文件夹“{{name}}”及其中的 {{count}} 个页面移到系统废纸篓？你可以从那里恢复它们。",
+      "folderWithPages_other": "将文件夹“{{name}}”及其中的 {{count}} 个页面移到系统废纸篓？你可以从那里恢复它们。"
+    }
   },
   "tabs": {
     "closeTab": "关闭标签页",
@@ -145,7 +153,8 @@
     "fit": "适应窗口",
     "actualSize": "实际大小",
     "loading": "加载中…",
-    "textTruncated": "文件较大，只显示前 512 KB。用系统应用打开可查看全部内容。"
+    "textTruncated": "文件较大，只显示前 512 KB。用系统应用打开可查看全部内容。",
+    "clipboardRefused": "系统剪贴板没有接收这张图片。"
   },
   "folderDialog": {
     "title": "新建文件夹",
@@ -207,7 +216,8 @@
     "moveFolderFailed": "移动文件夹失败",
     "movePageFailed": "移动页面失败",
     "renameFailed": "重命名失败",
-    "analysisFolderFailed": "选择分析文件夹失败"
+    "analysisFolderFailed": "选择分析文件夹失败",
+    "readFileFailed": "读取“{{name}}”失败"
   },
   "feedback": {
     "refreshed": "已刷新工作区",
@@ -543,5 +553,15 @@
   "whatsNew": {
     "title": "Kition {{version}} 的新功能",
     "readChangelog": "查看更新日志"
+  },
+  "kitHost": {
+    "saveNewDocument": "保存新文档",
+    "saveAs": "另存为",
+    "chooseFile": "选择一个文件",
+    "chooseFilesForPdf": "选择要转换为 PDF 的文件",
+    "notSigned": "对方没有签名。",
+    "beforeClose": "关闭前",
+    "beforeCloseTimedOut": "文档准备关闭用时过长。",
+    "beforeCloseNotRun": "文档没能在关闭前完成它的步骤。"
   }
 }

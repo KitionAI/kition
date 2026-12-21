@@ -168,7 +168,13 @@
     "signOut": "退出",
     "support": "支持",
     "terms": "条款",
-    "privacy": "隐私"
+    "privacy": "隐私",
+    "errors": {
+      "syncFailed": "无法同步 Kition 账户。请重试。",
+      "restoreFailed": "无法恢复 Kition 账户。请重试。",
+      "signInFailed": "Kition 账户登录失败。请重试。",
+      "expired": "你的 Kition 登录已过期。"
+    }
   },
   "models": {
     "paneTitle": "模型与服务商",
@@ -278,7 +284,8 @@
     "importAll": "全部导入",
     "imported": "已导入",
     "notImported": "未导入",
-    "import": "导入"
+    "import": "导入",
+    "noDetails": "没有详细信息"
   },
   "general": {
     "paneTitle": "通用",

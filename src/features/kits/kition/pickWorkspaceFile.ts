@@ -1,3 +1,4 @@
+import i18next from 'i18next'
 import { chooseFilesToImport, getDesktopBridge, importWorkspaceFile, uint8ArrayToBase64 } from '@/services/desktop'
 import type { KitFilesChosen } from '@/services/desktopClient/bridge'
 import type { KitFilesPickParams } from '@kition/sdk/protocol'
@@ -112,6 +113,6 @@ async function chosenRef(chosen: KitFilesChosen, folder: string, mode: KitFilesP
  * workspace path, or null when the person cancels.
  */
 export async function pickWorkspaceFile(documentPath: string, accept: string[]) {
-  const { refs } = await pickFromComputer(documentPath, { purpose: 'Choose a file', mode: 'open', accept })
+  const { refs } = await pickFromComputer(documentPath, { purpose: i18next.t('kitHost.chooseFile', { ns: 'workspace' }), mode: 'open', accept })
   return refs[0] ?? null
 }

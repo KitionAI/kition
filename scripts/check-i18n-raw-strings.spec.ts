@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 // @ts-expect-error: a plain Node script without type declarations.
-import { compare, findRawStrings, isChecked, isVisibleText, scan } from './check-i18n-raw-strings.mjs'
+import { compare, findRawStrings, isChecked, isShownText, isVisibleText, scan } from './check-i18n-raw-strings.mjs'
 
 const found = (file: string, source: string) => findRawStrings(file, source).map((item: { line: number; text: string }) => `${item.line}:${item.text}`)
 
@@ -24,6 +24,41 @@ describe('check-i18n-raw-strings', () => {
     ].join('\n'))).toEqual(['1:Configure', '2:Failed to rename', '3:⌘W'])
   })
 
+  it('finds text between tags and in visible attributes even when it looks like a key or an identifier', () => {
+    expect(found('src/features/a/C.tsx', [
+      'export const C = () => (',
+      '  <form>',
+      '    <span>Loading...</span>',
+      '    <p>Saved.</p>',
+      '    <label>Email:</label>',
+      '    <input placeholder="Search..." />',
+      '    <button>cancel</button>',
+      '    <ConfirmButton confirmLabel="Delete" emptyText="none" message="Done." />',
+      '  </form>',
+      ')',
+    ].join('\n'))).toEqual(['3:Loading...', '4:Saved.', '5:Email:', '6:Search...', '7:cancel', '8:Delete', '8:none', '8:Done.'])
+  })
+
+  it('finds what toasts and confirmations show, and dialog titles', () => {
+    expect(found('src/features/a/d.ts', [
+      "notify.error('Failed.')",
+      "toast('Copied')",
+      "toastError('failed')",
+      "if (window.confirm('Delete this file?')) remove()",
+      "if (!confirm('Discard changes?')) return",
+      "await confirm({ message: 'Move it to the Trash?', confirmLabel: 'Move' })",
+      "await pick({ purpose: 'Save As', mode: 'save' })",
+    ].join('\n'))).toEqual(['1:Failed.', '2:Copied', '3:failed', '4:Delete this file?', '5:Discard changes?', '6:Move it to the Trash?', '6:Move', '7:Save As'])
+  })
+
+  it('finds one word a component passes on as text, and amounts with a unit', () => {
+    expect(found('src/features/a/E.tsx', [
+      "const label = busy ? 'Stop' : 'Send'",
+      "function size(bytes) { return bytes > 0 ? `${bytes / 1024} KB` : '0 KB' }",
+      "const speed = `${rate} MB/s`",
+    ].join('\n'))).toEqual(['1:Stop', '1:Send', '2:0 KB', '2:0 KB', '3:0 MB/s'])
+  })
+
   it('finds words a component returns or takes as a default', () => {
     expect(found('src/features/a/B.tsx', [
       "function when(value) { return value ? format(value) : 'Not synced yet' }",
@@ -34,7 +69,7 @@ describe('check-i18n-raw-strings', () => {
   it('leaves alone keys, values, class lists, names and words a call takes', () => {
     expect(found('src/features/a/B.tsx', [
       "export const B = ({ mode, kind }) => (",
-      "  <div className=\"flex items-center\" title={t('composer.send')} aria-label={`createMenu.format.${kind}`}>",
+      "  <div className=\"flex items-center\" title={t('composer.send')} data-key={`createMenu.format.${kind}`}>",
       "    {mode === 'Edit mode' ? t('a.b') : null}",
       "    <span title=\"Kition Desktop\">{'·'}</span>",
       "    <a title=\"https://kition.ai\" />",
@@ -42,6 +77,10 @@ describe('check-i18n-raw-strings', () => {
       ")",
       "console.warn('Could not name the menu bar')",
       "const prompt = buildPrompt('Read the current document before editing.')",
+      "const create = { label: `createMenu.format.${kind}`, title: 'menu.file' }",
+      "if (event.key === 'Enter' || ['Escape', 'Tab'].includes(event.key)) close()",
+      "const badge = { codex: 'Cx', grok: 'Gk' }",
+      "const width = `${size}px`",
     ].join('\n'))).toEqual([])
   })
 
@@ -57,8 +96,17 @@ describe('check-i18n-raw-strings', () => {
     for (const text of ['composer.placeholder', 'window:center', 'agent-ai-send', 'primary', '/documents', 'https://kition.ai', '42', '·', '']) {
       expect(isVisibleText(text), text).toBe(false)
     }
-    for (const text of ['Send', 'Close sidebar', '⌘W', 'Chat #', '未命名']) {
+    for (const text of ['Send', 'Close sidebar', '⌘W', 'Chat #', '未命名', 'Saved.', 'Loading...', 'Email:']) {
       expect(isVisibleText(text), text).toBe(true)
+    }
+  })
+
+  it('reads every word shown as it is as text, but not a name or an address', () => {
+    for (const text of ['cancel', 'Loading...', 'menu.file', '/s']) {
+      expect(isShownText(text), text).toBe(true)
+    }
+    for (const text of ['Kition', 'https://kition.ai', '42', '·', '']) {
+      expect(isShownText(text), text).toBe(false)
     }
   })
 

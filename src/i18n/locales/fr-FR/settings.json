@@ -168,7 +168,13 @@
     "signOut": "Se déconnecter",
     "support": "Assistance",
     "terms": "Conditions",
-    "privacy": "Confidentialité"
+    "privacy": "Confidentialité",
+    "errors": {
+      "syncFailed": "Le Compte Kition n'a pas pu être synchronisé. Réessayez.",
+      "restoreFailed": "Le Compte Kition n'a pas pu être restauré. Réessayez.",
+      "signInFailed": "La connexion au Compte Kition a échoué. Réessayez.",
+      "expired": "Votre connexion à Kition a expiré."
+    }
   },
   "models": {
     "paneTitle": "Modèles et fournisseurs",
@@ -278,7 +284,8 @@
     "importAll": "Tout importer",
     "imported": "Importé",
     "notImported": "Non importé",
-    "import": "Importer"
+    "import": "Importer",
+    "noDetails": "aucun détail"
   },
   "general": {
     "paneTitle": "Général",

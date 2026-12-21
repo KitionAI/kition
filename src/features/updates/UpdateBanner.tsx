@@ -4,17 +4,12 @@ import { Button } from '@kition/tessera/ui'
 import { openExternalURL } from '@/services/desktop'
 import { downloadUpdate, installUpdate } from '@/services/desktopUpdates'
 import { dismissVersion, isVersionDismissed } from './dismissedVersion'
+import { formatUpdateBytes } from './formatUpdateBytes'
 import { releaseNotesURL } from './releaseNotes'
 import { useUpdateState } from './useUpdateState'
 
-function formatBytes(bytes: number) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB'
-  const mb = bytes / (1024 * 1024)
-  return mb >= 1 ? `${mb.toFixed(1)} MB` : `${(bytes / 1024).toFixed(0)} KB`
-}
-
 export function UpdateBanner() {
-  const { t } = useTranslation('settings')
+  const { t, i18n } = useTranslation('settings')
   const state = useUpdateState()
   const [tick, setTick] = useState(0)
 
@@ -71,7 +66,7 @@ export function UpdateBanner() {
             {t('updates.downloadingProgress', { percent: Math.round(s.percent) })}
           </span>
           <span className="kition-update-banner__meta">
-            {formatBytes(s.transferred)} / {formatBytes(s.total)}
+            {formatUpdateBytes(s.transferred, i18n.resolvedLanguage)} / {formatUpdateBytes(s.total, i18n.resolvedLanguage)}
           </span>
         </div>
         <span className="kition-update-banner__progress">

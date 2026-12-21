@@ -1,4 +1,6 @@
+import { useTranslation } from 'react-i18next'
 import type { UpdateState } from '@/services/desktopUpdates'
+import { formatUpdateBytes, formatUpdateRate } from './formatUpdateBytes'
 
 type DownloadingUpdateState = Extract<UpdateState, { phase: 'downloading' }>
 
@@ -7,18 +9,14 @@ function clampPercent(value: number) {
   return Math.min(100, Math.max(0, value))
 }
 
-function formatUpdateBytes(bytes: number) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB'
-  const megabytes = bytes / (1024 * 1024)
-  return megabytes >= 1 ? `${megabytes.toFixed(1)} MB` : `${(bytes / 1024).toFixed(0)} KB`
-}
-
 type UpdateDownloadProgressProps = {
   state: DownloadingUpdateState
   label: string
 }
 
 export function UpdateDownloadProgress({ state, label }: UpdateDownloadProgressProps) {
+  const { i18n } = useTranslation()
+  const locale = i18n.resolvedLanguage
   const percent = clampPercent(state.percent)
   const roundedPercent = Math.round(percent)
 
@@ -38,8 +36,8 @@ export function UpdateDownloadProgress({ state, label }: UpdateDownloadProgressP
         />
       </div>
       <div className="flex items-center justify-between gap-3 text-xs tabular-nums text-muted-foreground">
-        <span>{formatUpdateBytes(state.transferred)} / {formatUpdateBytes(state.total)}</span>
-        <span>{formatUpdateBytes(state.bytesPerSecond)}/s</span>
+        <span>{formatUpdateBytes(state.transferred, locale)} / {formatUpdateBytes(state.total, locale)}</span>
+        <span>{formatUpdateRate(state.bytesPerSecond, locale)}</span>
       </div>
     </div>
   )

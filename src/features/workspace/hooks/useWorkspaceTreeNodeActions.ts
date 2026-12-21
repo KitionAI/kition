@@ -1,5 +1,6 @@
 import { useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { useConfirm } from '@kition/tessera/ui'
 import { openFilesWithUnsavedEdits, openWithUnsavedEdits } from '@/features/kits/public'
 import {
@@ -67,15 +68,17 @@ type UseWorkspaceTreeNodeActionsOptions = {
 function getWorkspaceDeleteConfirmationMessage(
   node: Pick<WorkspaceTreeNode, 'title' | 'type'>,
   childCount: number,
+  t: TFunction<'workspace'>,
 ) {
-  const childPageSummary = childCount > 0
-    ? ` and its ${childCount} ${node.type === 'folder' ? 'page' : 'child page'}${childCount === 1 ? '' : 's'}`
-    : ''
-  const target = node.type === 'folder'
-    ? `folder "${node.title}"`
-    : `"${node.title}"`
-
-  return `Move ${target}${childPageSummary} to the system Trash? You can restore it from there.`
+  const name = node.title
+  if (node.type === 'folder') {
+    return childCount > 0
+      ? t('tree.trashConfirm.folderWithPages', { name, count: childCount })
+      : t('tree.trashConfirm.folder', { name })
+  }
+  return childCount > 0
+    ? t('tree.trashConfirm.documentWithChildren', { name, count: childCount })
+    : t('tree.trashConfirm.document', { name })
 }
 
 /**
@@ -125,7 +128,7 @@ export function useWorkspaceTreeNodeActions({
     const childCount = flatTreeNodes
       .filter((item) => item.path.startsWith(childPrefix) && item.type === 'file')
       .length
-    const message = getWorkspaceDeleteConfirmationMessage(node, childCount)
+    const message = getWorkspaceDeleteConfirmationMessage(node, childCount, t)
     if (!(await confirm({
       message,
       confirmLabel: t('tree.delete'),

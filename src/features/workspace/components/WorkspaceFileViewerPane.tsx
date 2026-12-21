@@ -228,7 +228,7 @@ function WorkspaceFileViewer({ path, format, active, source, untitledId }: Works
     try {
       setBusy('copy')
       const copied = await copyImageToClipboard(url)
-      if (!copied) throw new Error('Image clipboard write failed')
+      if (!copied) throw new Error(t('fileViewer.clipboardRefused'))
       notify.success(t('fileViewer.imageCopied'))
     } catch (error) {
       notify.error(t('fileViewer.imageCopyFailed'), {

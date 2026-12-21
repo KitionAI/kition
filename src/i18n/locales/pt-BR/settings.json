@@ -168,7 +168,13 @@
     "signOut": "Sair",
     "support": "Suporte",
     "terms": "Termos",
-    "privacy": "Privacidade"
+    "privacy": "Privacidade",
+    "errors": {
+      "syncFailed": "Não foi possível sincronizar a Conta Kition. Tente novamente.",
+      "restoreFailed": "Não foi possível restaurar a Conta Kition. Tente novamente.",
+      "signInFailed": "Falha ao entrar na Conta Kition. Tente novamente.",
+      "expired": "Sua sessão do Kition expirou."
+    }
   },
   "models": {
     "paneTitle": "Modelos e provedores",
@@ -278,7 +284,8 @@
     "importAll": "Importar tudo",
     "imported": "Importado",
     "notImported": "Não importado",
-    "import": "Importar"
+    "import": "Importar",
+    "noDetails": "sem detalhes"
   },
   "general": {
     "paneTitle": "Geral",

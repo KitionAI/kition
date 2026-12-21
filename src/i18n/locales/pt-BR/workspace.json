@@ -83,7 +83,15 @@
     "moveToTitle": "Mover para",
     "moveToRoot": "Raiz",
     "noDestinations": "Nenhum outro destino disponível",
-    "clearIcon": "Limpar"
+    "clearIcon": "Limpar",
+    "trashConfirm": {
+      "document": "Mover \"{{name}}\" para o Lixo do sistema? Você pode restaurá-lo de lá.",
+      "documentWithChildren_one": "Mover \"{{name}}\" e sua {{count}} página filha para o Lixo do sistema? Você pode restaurá-los de lá.",
+      "documentWithChildren_other": "Mover \"{{name}}\" e suas {{count}} páginas filhas para o Lixo do sistema? Você pode restaurá-los de lá.",
+      "folder": "Mover a pasta \"{{name}}\" para o Lixo do sistema? Você pode restaurá-la de lá.",
+      "folderWithPages_one": "Mover a pasta \"{{name}}\" e sua {{count}} página para o Lixo do sistema? Você pode restaurá-las de lá.",
+      "folderWithPages_other": "Mover a pasta \"{{name}}\" e suas {{count}} páginas para o Lixo do sistema? Você pode restaurá-las de lá."
+    }
   },
   "tabs": {
     "closeTab": "Fechar aba",
@@ -145,7 +153,8 @@
     "fit": "Ajustar",
     "actualSize": "Tamanho real",
     "loading": "Carregando…",
-    "textTruncated": "Este arquivo é grande: apenas os primeiros 512 KB são exibidos. Abra-o no aplicativo do sistema para ver o restante."
+    "textTruncated": "Este arquivo é grande: apenas os primeiros 512 KB são exibidos. Abra-o no aplicativo do sistema para ver o restante.",
+    "clipboardRefused": "A área de transferência do sistema não aceitou a imagem."
   },
   "folderDialog": {
     "title": "Nova pasta",
@@ -207,7 +216,8 @@
     "moveFolderFailed": "Falha ao mover a pasta",
     "movePageFailed": "Falha ao mover a página",
     "renameFailed": "Falha ao renomear",
-    "analysisFolderFailed": "Falha ao selecionar uma pasta de análise"
+    "analysisFolderFailed": "Falha ao selecionar uma pasta de análise",
+    "readFileFailed": "Falha ao ler \"{{name}}\""
   },
   "feedback": {
     "refreshed": "Espaço de trabalho atualizado",
@@ -543,5 +553,15 @@
   "whatsNew": {
     "title": "Novidades do Kition {{version}}",
     "readChangelog": "Ler o registro de alterações"
+  },
+  "kitHost": {
+    "saveNewDocument": "Salvar o novo documento",
+    "saveAs": "Salvar como",
+    "chooseFile": "Escolha um arquivo",
+    "chooseFilesForPdf": "Escolha os arquivos para converter em PDF",
+    "notSigned": "A pessoa não assinou.",
+    "beforeClose": "Antes de fechar",
+    "beforeCloseTimedOut": "O documento demorou demais para se preparar para fechar.",
+    "beforeCloseNotRun": "O documento não conseguiu executar sua etapa antes de fechar."
   }
 }
