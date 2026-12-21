@@ -332,7 +332,17 @@ pub struct External {
     /// The document open in Kition beside each terminal session, as the
     /// window reports it (`crate::context`).
     documents: Mutex<HashMap<i64, String>>,
+    /// The turn each terminal session's kit writes are logged in, and the
+    /// terminal whose exit ends it (`crate::terminals`).
+    terminal_turns: Mutex<HashMap<i64, TerminalTurn>>,
     dir: Option<PathBuf>,
+}
+
+/// The open turn of a terminal session in its log: the kit writes its agent
+/// made since the terminal started, ended when that terminal exits.
+pub(crate) struct TerminalTurn {
+    pub turn: u32,
+    pub terminal: std::sync::Weak<terminal::Terminal>,
 }
 
 impl External {
@@ -426,10 +436,19 @@ impl External {
             .cloned()
     }
 
+    /// The open turns of terminal sessions.
+    pub(crate) fn terminal_turns(&self) -> &Mutex<HashMap<i64, TerminalTurn>> {
+        &self.terminal_turns
+    }
+
     /// Stops a session's agent process.
     pub async fn forget(&self, session_id: i64) {
         self.drop_waits(session_id);
         self.documents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&session_id);
+        self.terminal_turns
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&session_id);
