@@ -5,7 +5,11 @@ intent: >-
   The AI Chat composer's context chip follows the active tab: it names the document open in the
   editor, names another document when another tab becomes active, and goes away when no document is
   open. A document the person added to the chat on purpose (with + or @, the open one too) stays
-  whatever tab is active; the open document the person removed with × stays out while it is open.
+  whatever tab is active; the open document the person removed with × stays out while it is open and
+  comes back when it is opened again. Paths that name one document (docs\a.md, ./Docs/A.md) are one
+  chip. A turn is about the documents of the moment Send was pressed, and the runtime takes the
+  turn's open document from the request only, so a document closed since an earlier turn does not
+  reach the agent. One click on New chat or "Add to chat" makes one chat.
 layer: gate
 source:
   kind: issue
@@ -14,7 +18,8 @@ source:
 input: []
 steps:
   - exec:
-      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentDocumentContexts.spec.ts, src/features/agent/hooks/useWorkspaceAgent.spec.ts, src/features/workspace/hooks/useWorkspaceAgentPanel.spec.ts, src/features/agent/components/AgentAiComposer.spec.tsx, -t, "issue #90"]
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/lib/agentDocumentContexts.spec.ts, src/features/agent/hooks/useWorkspaceAgent.spec.ts, src/features/workspace/hooks/useWorkspaceAgentPanel.spec.ts, src/features/agent/components/AgentAiComposer.spec.tsx, src/features/workspace/components/WorkspaceAgentPane.spec.tsx, -t, "issue #90"]
+  - cargo-test: { package: kition-agent, test: agent_flow, filter: a_turn_without_an_open_document_has_none }
 expected:
   - actual: out:exec
     compare: exit

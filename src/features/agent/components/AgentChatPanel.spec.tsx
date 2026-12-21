@@ -89,6 +89,7 @@ function makeMinimalProps(extra: Record<string, unknown> = {}) {
     modelOptions: [],
     selectedModelKey: 'gpt-4o',
     needsModelConfig: false,
+    attachedDocumentPaths: [],
     formatTime: () => '',
     onDraftChange: vi.fn(),
     onSend: vi.fn(),
@@ -244,6 +245,7 @@ describe('AgentChatPanel composer controls', () => {
     const onRemoveDocumentContext = vi.fn()
     await mount(createElement(AgentChatPanel, makeMinimalProps({
       documentContextPaths: ['Campaigns/X launch.md'],
+      attachedDocumentPaths: ['Campaigns/X launch.md'],
       onRemoveDocumentContext,
       localSources: [{
         id: 'source-project',
@@ -294,6 +296,7 @@ describe('AgentChatPanel composer controls', () => {
   it('keeps attached documents outside the visible draft', async () => {
     await mount(createElement(AgentChatPanel, makeMinimalProps({
       documentContextPaths: ['Docs/Current.md'],
+      attachedDocumentPaths: ['Docs/Current.md'],
       draft: 'Improve this',
       mentionableDocuments: [{
         kind: 'file',
@@ -872,6 +875,7 @@ describe('AgentChatPanel document references', () => {
     await mount(createElement(AgentChatPanel, makeMinimalProps({
       draft: 'Analyze this document',
       documentContextPaths: [longPath],
+      attachedDocumentPaths: [longPath],
       mentionableDocuments: [{
         kind: 'file',
         path: longPath,
@@ -901,6 +905,7 @@ describe('AgentChatPanel document references', () => {
     await mount(createElement(AgentChatPanel, makeMinimalProps({
       draft: 'Compare these',
       documentContextPaths: ['Docs/Plan.md', 'Notes/Todo.md'],
+      attachedDocumentPaths: ['Docs/Plan.md', 'Notes/Todo.md'],
       mentionableDocuments: [
         { kind: 'file', path: 'Docs/Plan.md', name: 'Plan.md', title: 'Plan', format: 'markdown' },
         { kind: 'file', path: 'Notes/Todo.md', name: 'Todo.md', title: 'Todo', format: 'markdown' },
@@ -920,6 +925,7 @@ describe('AgentChatPanel document references', () => {
     await mount(createElement(AgentChatPanel, makeMinimalProps({
       draft: 'Compare @pla',
       documentContextPaths: ['Docs/Current.md'],
+      attachedDocumentPaths: ['Docs/Current.md'],
       mentionableDocuments: [
         { kind: 'file', path: 'Docs/Current.md', name: 'Current.md', title: 'Current', format: 'markdown' },
         { kind: 'file', path: 'Docs/Plan.md', name: 'Plan.md', title: 'Plan', format: 'markdown' },

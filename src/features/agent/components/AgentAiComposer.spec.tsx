@@ -26,6 +26,7 @@ function makeProps(
   return {
     busy: false,
     canSend: false,
+    attachedDocumentPaths: [],
     draft: '',
     mentionableDocuments: [],
     modelOptions: [],
@@ -62,6 +63,7 @@ describe('AgentAiComposer document mentions', () => {
     await mount(makeProps({
       currentDocumentPath: current.path,
       documentContextPaths: [current.path],
+      attachedDocumentPaths: [current.path],
       draft: '@',
       mentionableDocuments: [current, makeDocument('Docs/Other.md', 'Other')],
     }))
@@ -87,6 +89,7 @@ describe('AgentAiComposer document mentions', () => {
     await mount(makeProps({
       currentDocumentPath: 'docs\\current.md',
       documentContextPaths: ['docs\\current.md'],
+      attachedDocumentPaths: ['docs\\current.md'],
       draft: '@',
       mentionableDocuments: documents,
     }))

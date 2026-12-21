@@ -41,6 +41,7 @@ import {
   flattenMentionableWorkspaceDocuments,
   isBinaryAttachmentMention,
   resolveAgentDocumentMentions,
+  resolveAgentMentionDocumentPath,
   type AgentMentionableDocument,
 } from '@/features/agent/lib/documentMentions'
 import { resolveAgentDocumentTarget } from '@/features/agent/lib/agentDocumentTargeting'
@@ -51,6 +52,7 @@ import {
   agentDocumentContextOf,
   attachAgentDocumentContext,
   detachAgentDocumentContext,
+  releaseClosedAgentDocumentDismissals,
   isAgentDocumentDismissed,
   readAgentDocumentContextsForWorkspace,
   resolveAgentDocumentContextPath,
@@ -252,6 +254,9 @@ export function useWorkspaceAgent({
   const mentionableDocuments = workspaceTreeItems === undefined
     ? fallbackMentionableDocuments
     : liveMentionableDocuments
+  // The workspace's documents now, so a chat's documents compare their paths as the composer resolves them.
+  const mentionableDocumentsRef = useRef(mentionableDocuments)
+  mentionableDocumentsRef.current = mentionableDocuments
   const [agentLocalSources, setAgentLocalSources] = useState<Record<number, AgentLocalSource[]>>({})
   const [agentDocumentContexts, setAgentDocumentContexts] = useState<
     Record<number, AgentDocumentContext>
@@ -432,7 +437,11 @@ export function useWorkspaceAgent({
     }
     storeAgentDocumentContext(
       sessionId,
-      attachAgentDocumentContext(agentDocumentContextsRef.current[sessionId], normalizedPath),
+      attachAgentDocumentContext(
+        agentDocumentContextsRef.current[sessionId],
+        normalizedPath,
+        mentionableDocumentsRef.current,
+      ),
     )
   }, [storeAgentDocumentContext])
 
@@ -447,17 +456,33 @@ export function useWorkspaceAgent({
     }
     storeAgentDocumentContext(
       sessionId,
-      detachAgentDocumentContext(agentDocumentContextsRef.current[sessionId], normalizedPath, activePath),
+      detachAgentDocumentContext(
+        agentDocumentContextsRef.current[sessionId],
+        normalizedPath,
+        activePath,
+        mentionableDocumentsRef.current,
+      ),
     )
   }, [storeAgentDocumentContext])
 
+  /**
+   * The document open in the editor is now `activePath`: a document taken out of a chat while it was open
+   * stays out only while it is open, so reopening it brings it back to the chat.
+   */
+  const followAgentOpenDocument = useCallback((activePath: string) => {
+    for (const [sessionId, context] of Object.entries(agentDocumentContextsRef.current)) {
+      const next = releaseClosedAgentDocumentDismissals(context, activePath, mentionableDocumentsRef.current)
+      if (next !== context) storeAgentDocumentContext(Number(sessionId), next)
+    }
+  }, [storeAgentDocumentContext])
+
   const resolveAgentDocumentContext = useCallback((sessionId: number, automaticPath: string) => (
-    resolveAgentDocumentContextPath(agentDocumentContexts, sessionId, automaticPath)
-  ), [agentDocumentContexts])
+    resolveAgentDocumentContextPath(agentDocumentContexts, sessionId, automaticPath, mentionableDocuments)
+  ), [agentDocumentContexts, mentionableDocuments])
 
   const resolveAgentDocumentContexts = useCallback((sessionId: number, automaticPath: string) => (
-    resolveAgentDocumentContextPaths(agentDocumentContexts, sessionId, automaticPath)
-  ), [agentDocumentContexts])
+    resolveAgentDocumentContextPaths(agentDocumentContexts, sessionId, automaticPath, mentionableDocuments)
+  ), [agentDocumentContexts, mentionableDocuments])
 
   const addAgentLocalSource = useCallback((sessionId: number, source: AgentLocalSource) => {
     setAgentLocalSources((current) => {
@@ -770,10 +795,27 @@ export function useWorkspaceAgent({
     agentSendInFlightSessions.current.add(sessionId)
     if (shownContent) agentLastSentRef.current[sessionId] = shownContent
 
+    // What the turn is about is taken once, when Send is pressed: the open document and the chat's documents
+    // then. A tab that becomes active while the turn gets ready (the account check, the log sync) is not it.
+    const turnContext = (await getTurnContext?.()) || undefined
+    const automaticActiveDocumentPath = resolveAgentMentionDocumentPath(
+      mentionableDocumentsRef.current,
+      String(turnContext?.activeDocumentPath || ''),
+    )
+    const documentContextPaths = resolveAgentDocumentContextPaths(
+      agentDocumentContextsRef.current,
+      sessionId,
+      automaticActiveDocumentPath,
+      mentionableDocumentsRef.current,
+    )
     // The open document the person took out of this chat is not saved for the turn.
-    const openDocumentPath = String((await getTurnContext?.())?.activeDocumentPath || '')
     const documentPrepared = await prepareAgentDocumentForTurn({
-      prepare: isAgentDocumentDismissed(agentDocumentContextsRef.current, sessionId, openDocumentPath)
+      prepare: isAgentDocumentDismissed(
+        agentDocumentContextsRef.current,
+        sessionId,
+        automaticActiveDocumentPath,
+        mentionableDocumentsRef.current,
+      )
         ? undefined
         : prepareActiveDocument,
       onError,
@@ -874,13 +916,6 @@ export function useWorkspaceAgent({
     }
 
     try {
-      const turnContext = (await getTurnContext?.()) || undefined
-      const automaticActiveDocumentPath = String(turnContext?.activeDocumentPath || '').trim()
-      const documentContextPaths = resolveAgentDocumentContextPaths(
-        agentDocumentContextsRef.current,
-        sessionId,
-        automaticActiveDocumentPath,
-      )
       const draftMentionTokens = extractAgentDocumentMentionTokens(content)
       const mentionTokens = Array.from(new Set([
         ...draftMentionTokens,
@@ -1273,6 +1308,7 @@ export function useWorkspaceAgent({
     pendingFocusedSessionId,
     refreshAgentSessions,
     removeAgentDocumentContext,
+    followAgentOpenDocument,
     resolvedAgentModelKey,
     resolveAgentDocumentContext,
     resolveAgentDocumentContexts,

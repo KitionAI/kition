@@ -935,6 +935,101 @@ describe('useWorkspaceAgent hosted console restore', () => {
     container.remove()
   })
 
+  // Issue #90: what a turn is about is taken when Send is pressed; a dismissed open document comes back when
+  // it is opened again; equivalent paths are one document.
+  it('issue #90: a send keeps the documents of the moment Send was pressed, and dismissals end with the tab', async () => {
+    window.localStorage.clear()
+    const { useWorkspaceAgent } = await import('./useWorkspaceAgent')
+    const { readAgentDocumentContextsForWorkspace } = await import('@/features/agent/lib/agentDocumentContexts')
+    let latest: any = null
+    let activePath = 'Docs/Other.md'
+    const turnContexts = vi.fn(() => ({ activeDocumentPath: activePath, activeDocumentFormat: 'markdown' as const }))
+    // Saving the open document takes a moment; the person switches tabs meanwhile.
+    const prepareActiveDocument = vi.fn(async () => {
+      activePath = 'Draft.md'
+      return true
+    })
+    mocks.createAgentSession.mockResolvedValue({
+      id: 91,
+      user_id: 1,
+      title: 'New chat',
+      status: 'idle',
+      created_at: '2026-12-20T00:00:00.000Z',
+      updated_at: '2026-12-20T00:00:00.000Z',
+    })
+    mocks.listWorkspaceDocuments.mockResolvedValue({
+      items: [
+        { type: 'file', path: 'Draft.md', name: 'Draft.md', format: 'markdown' },
+        { type: 'file', path: 'Docs/Other.md', name: 'Other.md', format: 'markdown' },
+      ],
+    })
+
+    function Harness() {
+      latest = useWorkspaceAgent({
+        settings: createOpenAISettings(),
+        rootPath: '/test/issue-90-send',
+        onError: vi.fn(),
+        onFeedback: vi.fn(),
+        prepareActiveDocument,
+        getTurnContext: turnContexts,
+      })
+      return null
+    }
+
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(createElement(Harness))
+      await flushAsyncWork()
+    })
+    await act(async () => {
+      await latest.createNewAgentChat({ focusTab: true })
+      await flushAsyncWork()
+    })
+
+    await act(async () => {
+      latest.setAgentDraft(91, 'Summarize this')
+    })
+    await act(async () => {
+      latest.sendAiComposerMessage(91)
+      await flushAsyncWork()
+    })
+    expect(prepareActiveDocument).toHaveBeenCalledOnce()
+    expect(turnContexts).toHaveBeenCalledOnce()
+    const sent = mocks.streamAgentMessage.mock.calls.at(-1)?.[0]
+    expect(sent).toEqual(expect.objectContaining({ activeDocumentPath: 'Docs/Other.md', content: 'Summarize this' }))
+    expect(sent.promptContext).not.toContain('Draft.md')
+
+    // Equivalent paths are one document: no second chip.
+    await act(async () => {
+      latest.addAgentDocumentContext(91, 'draft.md')
+    })
+    expect(latest.agentDocumentContexts[91].attached).toEqual(['Draft.md'])
+    expect(latest.resolveAgentDocumentContexts(91, './Draft.md')).toEqual(['Draft.md'])
+    await act(async () => {
+      latest.removeAgentDocumentContext(91, 'Draft.md', 'Draft.md')
+    })
+
+    // Taken out while open: it stays out while it is open, and comes back when it is opened again.
+    await act(async () => {
+      latest.removeAgentDocumentContext(91, 'docs\\other.md', 'Docs/Other.md')
+      latest.followAgentOpenDocument('Docs/Other.md')
+    })
+    expect(latest.resolveAgentDocumentContexts(91, 'Docs/Other.md')).toEqual([])
+    await act(async () => {
+      latest.followAgentOpenDocument('')
+    })
+    expect(readAgentDocumentContextsForWorkspace('/test/issue-90-send')).toEqual({})
+    await act(async () => {
+      latest.followAgentOpenDocument('Docs/Other.md')
+    })
+    expect(latest.resolveAgentDocumentContexts(91, 'Docs/Other.md')).toEqual(['Docs/Other.md'])
+
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
   // Regression: agentBusySessionId used to be a single number, so a stuck
   // busy flag from session A made session B's Send silently no-op (no POST
   // and no toast — see the user report). Tracking per-session must let an

@@ -82,6 +82,7 @@ function props(extra: Record<string, unknown> = {}) {
     modelOptions: [model],
     selectedModelKey: model.key,
     needsModelConfig: false,
+    attachedDocumentPaths: [],
     formatTime: () => '',
     onDraftChange: vi.fn(),
     onSend: vi.fn(),
@@ -333,7 +334,7 @@ describe('paste and references', () => {
       await Promise.resolve()
     })
     expect(onImportFiles).toHaveBeenCalled()
-    await act(async () => root?.render(createElement(AgentChatPanel, props({ onImportFiles, onAddDocumentContext, documentContextPaths: paths }))))
+    await act(async () => root?.render(createElement(AgentChatPanel, props({ onImportFiles, onAddDocumentContext, documentContextPaths: paths, attachedDocumentPaths: paths }))))
     const chips = Array.from(container.querySelectorAll('[data-testid="agent-composer-reference"]')).map((chip) => chip.textContent)
     expect(chips).toEqual(['Image 1', 'Image 2'])
   })

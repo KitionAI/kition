@@ -198,7 +198,7 @@ export function WorkspaceScreen({
     openAgentSession,
     pendingFocusedSessionId,
     refreshAgentSessions,
-    resolveAgentDocumentContexts,
+    followAgentOpenDocument,
     selectedAgentModel,
     sendAgentContextAction,
     sendAiComposerMessage,
@@ -261,12 +261,8 @@ export function WorkspaceScreen({
     setActiveSessionId: setActiveWorkspaceAgentSessionId,
     activeSession: activeWorkspaceAgentSession,
   } = agentPanel
-  const activeAgentDocumentContextPaths = activeWorkspaceAgentSession
-    ? resolveAgentDocumentContexts(
-      activeWorkspaceAgentSession.id,
-      activeWorkspaceDocumentPath,
-    )
-    : []
+  // A document taken out of a chat stays out while it is open; opening it again brings it back.
+  useEffect(() => followAgentOpenDocument(activeWorkspaceDocumentPath), [activeWorkspaceDocumentPath, followAgentOpenDocument])
 
   const treeActions = useWorkspaceTreeActions({
     activeResourcePath,
@@ -334,7 +330,7 @@ export function WorkspaceScreen({
     openPanel: openWorkspaceAgentPanel,
     activeSessionId: activeWorkspaceAgentSessionId,
     setActiveSessionId: setActiveWorkspaceAgentSessionId,
-    createNewAgentChat,
+    startChat: agentPanel.startChat,
     agentDrafts,
     setAgentDraft,
     addAgentDocumentContext,
@@ -373,7 +369,6 @@ export function WorkspaceScreen({
       session={activeWorkspaceAgentSession}
       activeWorkspaceTab={activeWorkspaceTab}
       activeWorkspaceDocumentPath={activeWorkspaceDocumentPath}
-      documentContextPaths={activeAgentDocumentContextPaths}
       kitionAccount={kitionAccount}
       kitionAccountLinks={kitionAccountLinks}
       onOpenSettings={onOpenSettings}

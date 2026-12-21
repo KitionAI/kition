@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   attachAgentDocumentContext,
   detachAgentDocumentContext,
+  isAgentDocumentDismissed,
   readAgentDocumentContextsForWorkspace,
+  releaseClosedAgentDocumentDismissals,
   resolveAgentDocumentContextPath,
   resolveAgentDocumentContextPaths,
   writeAgentDocumentContextsForSession,
@@ -72,5 +74,46 @@ describe('the open document follows the active tab (issue #90)', () => {
     const contexts = { 7: attachAgentDocumentContext(dismissed, 'Draft.md') }
 
     expect(resolveAgentDocumentContextPaths(contexts, 7, 'Docs/Other.md')).toEqual(['Docs/Other.md', 'Draft.md'])
+  })
+
+  it('issue #90: a dismissed document comes back when it is opened again after another tab became active', () => {
+    const dismissed = detachAgentDocumentContext(undefined, 'Draft.md', 'Draft.md')
+
+    expect(releaseClosedAgentDocumentDismissals(dismissed, 'Draft.md')).toBe(dismissed)
+    const released = releaseClosedAgentDocumentDismissals(dismissed, 'Docs/Other.md')
+    expect(released).toEqual({ attached: [], dismissed: [] })
+    expect(resolveAgentDocumentContextPaths({ 7: released }, 7, 'Draft.md')).toEqual(['Draft.md'])
+    expect(releaseClosedAgentDocumentDismissals(dismissed, '')).toEqual({ attached: [], dismissed: [] })
+  })
+
+  it('issue #90: equivalent paths name one document', () => {
+    const documents = [
+      { kind: 'file', path: 'Docs/Current.md', name: 'Current.md', title: 'Current', format: 'markdown' },
+    ] as const
+    const attached = attachAgentDocumentContext(undefined, 'docs\\current.md', [...documents])
+
+    expect(attached.attached).toEqual(['Docs/Current.md'])
+    expect(resolveAgentDocumentContextPaths({ 7: attached }, 7, './Docs/Current.md', [...documents]))
+      .toEqual(['Docs/Current.md'])
+    expect(resolveAgentDocumentContextPaths({}, 7, 'docs\\a.md')).toEqual(['docs/a.md'])
+
+    const dismissed = detachAgentDocumentContext(undefined, 'Docs/Current.md', 'docs\\current.md', [...documents])
+    expect(dismissed.dismissed).toEqual(['Docs/Current.md'])
+    expect(isAgentDocumentDismissed({ 7: dismissed }, 7, './docs/current.md', [...documents])).toBe(true)
+    expect(resolveAgentDocumentContextPaths({ 7: dismissed }, 7, 'docs\\current.md', [...documents])).toEqual([])
+    expect(attachAgentDocumentContext(dismissed, './docs/Current.md', [...documents]))
+      .toEqual({ attached: ['Docs/Current.md'], dismissed: [] })
+  })
+
+  it('issue #90: stored items that are not paths are left out', () => {
+    window.localStorage.setItem('kition.agent.document-contexts.v2', JSON.stringify({
+      '/workspaces/alpha': {
+        7: { attached: [{ toString: null }, 4, null, 'Notes/Brief.md'], dismissed: [{ toString: null }, 'Draft.md'] },
+      },
+    }))
+
+    expect(readAgentDocumentContextsForWorkspace('/workspaces/alpha')).toEqual({
+      7: { attached: ['Notes/Brief.md'], dismissed: ['Draft.md'] },
+    })
   })
 })

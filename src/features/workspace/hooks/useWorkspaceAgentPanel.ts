@@ -7,6 +7,7 @@ import {
 } from '@/features/workspace/lib/workspacePersistence'
 
 type WorkspaceAgent = ReturnType<typeof useWorkspaceAgent>
+type NewChatOptions = Parameters<WorkspaceAgent['createNewAgentChat']>[0]
 
 type UseWorkspaceAgentPanelOptions = {
   rootPath: string
@@ -56,6 +57,19 @@ export function useWorkspaceAgentPanel({
     ? agentSessions.find((session) => session.id === activeSessionId) || null
     : null
 
+  // Every new chat of the workspace starts here, one at a time: a request while one is being made gets that
+  // chat. Opening the panel on an empty workspace starts a chat by itself, so New chat, "Add to chat" and a
+  // guide, which open the panel too, would otherwise make two.
+  const pendingChatRef = useRef<ReturnType<WorkspaceAgent['createNewAgentChat']> | null>(null)
+  const startChat = useCallback((options?: NewChatOptions) => {
+    if (pendingChatRef.current) return pendingChatRef.current
+    const pending = createNewAgentChat(options).finally(() => {
+      if (pendingChatRef.current === pending) pendingChatRef.current = null
+    })
+    pendingChatRef.current = pending
+    return pending
+  }, [createNewAgentChat])
+
   useEffect(() => {
     if (!open) {
       setHistoryOpen(false)
@@ -74,8 +88,8 @@ export function useWorkspaceAgentPanel({
     if (activeSession || agentSessions.length > 0 || autoCreatedChatRef.current) return
     autoCreatedChatRef.current = true
     // The open document joins the chat by itself and follows the active tab; it is not attached.
-    void createNewAgentChat({ focusTab: true })
-  }, [open, activeSession, agentSessions.length, createNewAgentChat])
+    void startChat({ focusTab: true })
+  }, [open, activeSession, agentSessions.length, startChat])
 
   useEffect(() => {
     const root = document.documentElement
@@ -143,8 +157,8 @@ export function useWorkspaceAgentPanel({
   const createChat = useCallback(async () => {
     setOpen(true)
     setHistoryOpen(false)
-    await createNewAgentChat({ focusTab: true })
-  }, [createNewAgentChat])
+    await startChat({ focusTab: true })
+  }, [startChat])
 
   /** Hides the given session tabs; picks a neighbour when the active one closes; closes the panel when none remain. */
   const closeSessions = useCallback((sessionIds: number[]) => {
@@ -178,6 +192,7 @@ export function useWorkspaceAgentPanel({
     openSessions,
     toggle,
     createChat,
+    startChat,
     showSession,
     closeSessions,
   }

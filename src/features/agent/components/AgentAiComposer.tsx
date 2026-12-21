@@ -49,10 +49,9 @@ type AgentAiComposerProps = {
   documentContextPaths?: string[]
   /**
    * The documents added to the chat on purpose, which the @ menu and + mark as attached. The open document
-   * joins `documentContextPaths` by itself and can still be added on purpose. Absent: every document in
-   * `documentContextPaths` is attached.
+   * joins `documentContextPaths` by itself and can still be added on purpose.
    */
-  attachedDocumentPaths?: string[]
+  attachedDocumentPaths: string[]
   /** The documents open in the workspace's tabs (the @ menu's Open documents). */
   openDocumentPaths?: string[]
   draft: string
@@ -105,7 +104,7 @@ export function AgentAiComposer({
   compact = false,
   currentDocumentPath = '',
   documentContextPaths = [],
-  attachedDocumentPaths: attachedDocumentPathList = documentContextPaths,
+  attachedDocumentPaths: attachedDocumentPathList,
   openDocumentPaths = [],
   draft,
   pastedTexts = [],
