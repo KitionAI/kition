@@ -631,7 +631,7 @@ pub(crate) fn write_comments(
 
 /// What a document folder holds that is not its stored state: an agent's drafts, which stay with
 /// the document.
-const NOT_STATE: [&str; 2] = [crate::DRAFTS_DIR, crate::DRAFTS_LOCK];
+const NOT_STATE: [&str; 1] = [crate::DRAFTS_DIR];
 
 /// Before a save: when `dir`'s manifest is of another format (an older layout, a newer Kition's),
 /// moves what the folder holds but drafts to the first `<folder>.format-<n>[.<k>]` beside it that

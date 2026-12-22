@@ -800,6 +800,75 @@ async fn a_merge_whose_comments_were_not_kept_keeps_the_draft() {
     assert_eq!(stored_bodies(workspace), Vec::<String>::new(), "nothing was stored");
 }
 
+/// A [`commenting_kit`] whose KDM state does not fork (`model.open` is refused), so its drafts are
+/// copies of the file.
+fn copying_kit() -> (tempfile::TempDir, PathBuf) {
+    let (dir, executable) = commenting_kit("1");
+    let launcher = std::fs::read_to_string(&executable).unwrap();
+    std::fs::write(&executable, launcher.replace("KITION_KIT_MOCK_KDM_STATE=full", "KITION_KIT_MOCK_KDM_STATE=export")).unwrap();
+    (dir, executable)
+}
+
+/// The folder of the one draft in `workspace`.
+fn draft_folder(workspace: &Path) -> PathBuf {
+    let store = kition_document_store::DocumentStore::new(workspace);
+    workspace.join(".kition/data").join(store.file_id("Plan.example").unwrap().expect("the file has an id")).join("drafts")
+}
+
+/// A draft that is a copy of a file whose format has no place for comments keeps its comments beside
+/// the copy (`drafts/comments.json`): the kit that held them ended, and the next one still has them;
+/// the merge, by a third, says they were not kept beside the file and keeps the draft.
+#[tokio::test]
+async fn a_copy_drafts_comments_outlive_the_kit_that_held_them() {
+    let (_kit, executable) = copying_kit();
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    draft_with(workspace, &executable, json!([{ "command": "comment.add", "params": { "body": "First" } }])).await;
+    draft_with(workspace, &executable, json!([{ "command": "comment.add", "params": { "body": "Second" } }])).await;
+    let folder = draft_folder(workspace);
+    let meta: Value = serde_json::from_slice(&std::fs::read(folder.join("draft.json")).unwrap()).unwrap();
+    assert_eq!(meta["mode"], "file", "{meta}");
+    let part: Value = serde_json::from_slice(&std::fs::read(folder.join("comments.json")).expect("the draft's comments are stored")).unwrap();
+    assert_eq!(part["format"], "kition-comments/1", "{part}");
+    let mut bodies: Vec<&str> = part["threads"].as_array().unwrap().iter().filter_map(|thread| thread["comments"][0]["body"].as_str()).collect();
+    bodies.sort_unstable();
+    assert_eq!(bodies, ["First", "Second"], "{part}");
+
+    let (merged, ok) = drafts(workspace, &executable, &["merge", "Plan.example"]).await;
+    assert!(ok, "{merged}");
+    assert_eq!(merged["merged"], true, "{merged}");
+    assert_eq!(merged["draftKept"], true, "the draft holds the only copy of its comments: {merged}");
+    let warnings = merged["warnings"].as_array().cloned().unwrap_or_default();
+    assert!(warnings.iter().any(|warning| warning.as_str().is_some_and(|text| text.contains("comments"))), "{merged}");
+    assert!(folder.join("comments.json").is_file(), "the draft keeps them");
+}
+
+/// Stored comments of a copy that do not read are not written over: the draft does not open for the
+/// agent, and the merge keeps it.
+#[tokio::test]
+async fn a_copy_drafts_comments_that_do_not_read_are_left_as_they_are() {
+    let (_kit, executable) = copying_kit();
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    draft_with(workspace, &executable, json!([{ "command": "comment.add", "params": { "body": "First" } }])).await;
+    let stored = draft_folder(workspace).join("comments.json");
+    std::fs::write(&stored, "torn").unwrap();
+    let (mut server, mut child) = start(workspace, &executable).await;
+    let step = json!({ "command": "comment.add", "params": { "body": "Second" } });
+    let ran = server.tool("example_run", json!({ "path": "Plan.example", "draft": true, "steps": [step] })).await;
+    assert_eq!(ran["isError"], true, "{ran}");
+    assert!(ran.to_string().contains("comments"), "{ran}");
+    drop(server);
+    let _ = child.kill().await;
+    assert_eq!(std::fs::read_to_string(&stored).unwrap(), "torn");
+    let (merged, ok) = drafts(workspace, &executable, &["merge", "Plan.example"]).await;
+    assert!(ok, "{merged}");
+    assert_eq!(merged["draftKept"], true, "{merged}");
+    assert_eq!(std::fs::read_to_string(&stored).unwrap(), "torn");
+}
+
 /// A merge that keeps its draft (here its folder cannot be removed) answers the versions it left,
 /// as a comparison names them (`versions: { file, data }`): the next comparison, whose changes since
 /// the fork are the merge's own, answers the same versions; once another writer commits, they differ.

@@ -791,6 +791,18 @@ impl KitManager {
         }
     }
 
+    /// The comments the headless document `document_id`, open at `path`, holds that its file has no
+    /// place for ([`crate::document_data::before_reread`]).
+    pub(crate) async fn listed_comments(
+        &self,
+        kit: &'static KitDefinition,
+        document_id: &str,
+        path: &str,
+    ) -> Result<crate::document_data::Unkept, KitError> {
+        let running = self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await?;
+        Ok(crate::document_data::before_reread(kit, &running, path, document_id, self.workspace()?).await)
+    }
+
     /// Replaces the workspace file `path` with `bytes` when its content is still the one whose
     /// SHA-256 is `expected` (what a check that it did not change read); `Ok(false)`, nothing
     /// written, when it changed since. The comparison is made just before the write.

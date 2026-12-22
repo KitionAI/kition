@@ -7,7 +7,7 @@
 //! A draft of `<path>` is a part of the file's document data: `.kition/data/<fileId>/drafts/`,
 //! `fileId` the id the workspace's index gives the file (`kition_document_store`; the first draft
 //! of a file gives it one). Any process keeps drafts, Kition Desktop's store writer or not: each
-//! change of a draft's folder holds the document's drafts lock (`drafts.lock`) for the few
+//! change of a draft's folder holds the document's drafts lock (`<fileId>.drafts.lock`) for the few
 //! milliseconds its files take. A draft is in one of two modes:
 //!
 //! - `kdmState`, when the kit's headless executable opens KDM states (`model.open`): the draft is
@@ -18,7 +18,9 @@
 //!   whose `model.export` or `model.open` fails): the draft is a copy of the file,
 //!   `draft.<ext>`, beside `base.<ext>`, the file when the draft forked. Its comparison has both
 //!   sides rendered and summarized, with the same object difference when the kit declares an
-//!   object model and can export the two opened states.
+//!   object model and can export the two opened states. Comments its format has no place for (a
+//!   `home` part) are kept beside the copy in `comments.json` (`kition-comments/1`; no file: none)
+//!   each time the draft is stored, and brought back in when a kit opens the copy again.
 //!
 //! `draft.json` is `{ "version": 1, "path", "kit", "mode": "kdmState" | "file", "kdmStateError"?,
 //! "dataRead": "read" | "none" | "unknown", "dataGeneration"?, "listsComments", "state": "open" |
@@ -63,7 +65,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use kition_document_store::{DocumentStore, FileLock, Generation};
 
-use crate::document_data::{Keeping, Read};
+use crate::document_data::{Keeping, Read, Unkept};
 use kition_kdm::tool_ids::ToolIds;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -75,6 +77,7 @@ const META: &str = "draft.json";
 const BASE: &str = "base.kdm";
 const DRAFT: &str = "draft.kdm";
 const BLOBS: &str = "blobs.bin";
+const COMMENTS: &str = "comments.json";
 const PREVIEW_SIZE: u32 = 1024;
 /// Objects across the four receipt lists; nested fields and texts have the same entry limit.
 pub const DIFF_ENTRIES: usize = crate::tools::receipts::DEFAULT_CAP;
@@ -228,7 +231,21 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
     }
     let id = match (meta, folder) {
         (Some(meta), Some(folder)) if is_file_mode(&meta) => {
-            kits.open_own(Caller::Agent, &copy_path(kits, path, &folder, "draft")?).await?.document_id
+            // Read before the copy opens: comments that do not read are never opened without, as
+            // the next edit would write over them.
+            let part = stored_comments(path, &folder)?;
+            let id = kits.open_own(Caller::Agent, &copy_path(kits, path, &folder, "draft")?).await?.document_id;
+            if let Some(part) = part
+                && let Err(error) =
+                    kits.headless_request(Caller::User, kit, "model.reconcileComments", json!({ "documentId": id, "part": part })).await
+            {
+                let _ = kits.close(kit.id, &id, true).await;
+                return Err(KitToolError::new(
+                    ErrorCode::Failed,
+                    format!("the comments kept with the draft of `{path}` could not be brought in, so it is left as it is: {error}"),
+                ));
+            }
+            id
         }
         (Some(_), Some(folder)) => {
             let snapshot = std::fs::read(folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
@@ -247,6 +264,37 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
     };
     kits.inner.draft_documents.lock().await.insert(path.to_owned(), id.clone());
     Ok(id)
+}
+
+/// The comments part kept beside a `file` draft's copy (`None`: it has none); an error when it does
+/// not read.
+fn stored_comments(path: &str, folder: &Folder) -> Result<Option<Value>, KitToolError> {
+    let bytes = match std::fs::read(folder.dir.join(COMMENTS)) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(io(path, &error)),
+    };
+    serde_json::from_slice(&bytes).map(Some).map_err(|error| {
+        KitToolError::new(ErrorCode::Failed, format!("the comments kept with the draft of `{path}` do not read, so it is left as it is: {error}"))
+    })
+}
+
+/// Keeps the comments of a `file` draft's document `id` beside its copy, when its format has no
+/// place for them: the next kit that opens the copy has them again.
+async fn keep_copy_comments(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder, id: &str) -> Result<(), KitToolError> {
+    let part = match kits.listed_comments(kit, id, &copy_path(kits, path, folder, "draft")?).await? {
+        Unkept::Nothing => return Ok(()),
+        Unkept::Part(part) => part,
+        Unkept::Unlisted(why) => return Err(KitToolError::new(ErrorCode::Failed, format!("the draft's comments were not kept: {why}"))),
+    };
+    let _lock = lock(kits, path, folder)?;
+    if part["threads"].as_array().is_none_or(Vec::is_empty) {
+        return match std::fs::remove_file(folder.dir.join(COMMENTS)) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(io(path, &error)),
+            _ => Ok(()),
+        };
+    }
+    replace_part(&folder.dir, COMMENTS, part.to_string().as_bytes()).map_err(|error| io(path, &error))
 }
 
 async fn open_kdm_state(
@@ -352,18 +400,34 @@ pub(crate) async fn reload(kits: &KitManager, kit: &'static KitDefinition, path:
     document(kits, kit, path, false).await
 }
 
-/// Stores the draft after an edit, and makes it `open` again (A12).
+/// Stores the draft after an edit, and makes it `open` again (A12). A copy's comments that could not
+/// be kept do not fail the edit, which is stored: the kit still holds them, and is not stopped as
+/// idle until [`flush`] keeps them.
 pub(crate) async fn persist(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<(), KitToolError> {
-    flush(kits, kit, path, id).await?;
+    if let Some(folder) = store_draft(kits, kit, path, id).await?
+        && let Err(error) = keep_copy_comments(kits, kit, path, &folder, id).await
+    {
+        tracing::warn!(kit = kit.id, %path, error = %error.message, "the comments of the draft's copy are held by the kit only");
+    }
     set_state(kits, path, DraftState::Open)
 }
 
 /// Saves bytes for idle reclaim/shutdown without changing a ready draft back to open.
 pub(crate) async fn flush(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<(), KitToolError> {
+    match store_draft(kits, kit, path, id).await? {
+        Some(folder) => keep_copy_comments(kits, kit, path, &folder, id).await,
+        None => Ok(()),
+    }
+}
+
+/// Stores the draft's state, or its copy of the file; the draft's folder when it is a copy, whose
+/// comments are not stored with it.
+async fn store_draft(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<Option<Folder>, KitToolError> {
     let folder = existing(kits, path)?.ok_or_else(|| draft_required(path))?;
     let meta = read_meta(&folder.dir).ok_or_else(|| draft_required(path))?;
     if is_file_mode(&meta) {
         kits.save(Caller::Agent, kit.id, id).await?;
+        Ok(Some(folder))
     } else {
         let exported = kits.model(Caller::Agent, kit.id, id, "model.export", serde_json::Map::new()).await?;
         let draft = decode(&exported["changes"], "KDM state")?;
@@ -376,8 +440,8 @@ pub(crate) async fn flush(kits: &KitManager, kit: &'static KitDefinition, path: 
             replace_part(&folder.dir, BLOBS, &blobs).map_err(|error| io(path, &error))?;
         }
         replace_part(&folder.dir, DRAFT, &draft).map_err(|error| io(path, &error))?;
+        Ok(None)
     }
-    Ok(())
 }
 
 /// Marks the draft of `path` `ready` (the agent asks for review) or `open` (takes it back).
@@ -585,12 +649,18 @@ fn stale_of(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Res
     Ok(staleness(store(kits)?, workspace, path, &folder.file_id, meta))
 }
 
-/// What identifies the draft's content now: its `draft.json` and the state or copy it holds. A
+/// What identifies the draft's content now: its `draft.json`, the state or copy it holds, and the
+/// comments beside a copy. A
 /// merge removes the draft only while this is what it merged.
 fn revision(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Option<String> {
     let content = if is_file_mode(meta) { kits.resolve_own(&copy_path(kits, path, folder, "draft").ok()?).ok()? } else { folder.dir.join(DRAFT) };
     let mut bytes = std::fs::read(folder.dir.join(META)).ok()?;
     bytes.extend_from_slice(&std::fs::read(content).ok()?);
+    match std::fs::read(folder.dir.join(COMMENTS)) {
+        Ok(comments) => bytes.extend_from_slice(&comments),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return None,
+    }
     Some(sha256(&bytes))
 }
 
@@ -915,7 +985,7 @@ async fn merge_inner(kits: &KitManager, path: &str, overwrite: bool, reviewed: O
         let copy_path = copy_path(kits, path, &folder, "draft")?;
         let copy = kits.resolve_own(&copy_path)?;
         let bytes = std::fs::read(copy).map_err(|error| io(path, &error))?;
-        warnings.extend(copy_comments(kits, kit, path, &copy_path, &meta).await);
+        warnings.extend(copy_comments(kits, kit, path, &folder, &copy_path, &meta).await);
         if !kits.replace_file_if(path, &bytes, &file_now)? {
             return Err(replaced_since());
         }
@@ -992,9 +1062,18 @@ async fn merge_inner(kits: &KitManager, path: &str, overwrite: bool, reviewed: O
 /// The warning for comments a `file` draft's copy holds that only the document data could keep
 /// (its format's `home`), which a merge of the copy's bytes does not keep; `None` when it holds
 /// none, or the format keeps its own comments.
-async fn copy_comments(kits: &KitManager, kit: &'static KitDefinition, path: &str, copy: &str, meta: &Value) -> Option<String> {
+async fn copy_comments(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder, copy: &str, meta: &Value) -> Option<String> {
     if crate::document_data::role_of(kit, path) != kition_kdm::comments_part::CommentsRole::Home {
         return None;
+    }
+    let holds = || {
+        format!(
+            "the draft of {path} is a copy of the file and holds comments its format keeps only beside it; they were not kept, and the draft keeps them"
+        )
+    };
+    // Kept beside the copy (or there and not reading): no kit need hold them now.
+    if !matches!(stored_comments(path, folder), Ok(None)) {
+        return Some(holds());
     }
     let view = match kits.open_own(Caller::User, copy).await {
         Ok(view) => view,
@@ -1009,9 +1088,7 @@ async fn copy_comments(kits: &KitManager, kit: &'static KitDefinition, path: &st
         Ok(answer) => {
             let listed = answer.get("result").cloned().unwrap_or(Value::Null);
             let threads = listed.get("threads").and_then(Value::as_array).or_else(|| listed.as_array()).map_or(0, Vec::len);
-            (threads > 0).then(|| {
-                format!("the draft of {path} is a copy of the file and holds comments its format keeps only beside it; they were not kept, and the draft keeps them")
-            })
+            (threads > 0).then(holds)
         }
         Err(error) if meta["listsComments"] == false || is_unknown_command(&error) => (meta["listsComments"] != false)
             .then(|| format!("the kit did not list the draft's comments, so they were not kept beside {path}; the draft keeps them")),

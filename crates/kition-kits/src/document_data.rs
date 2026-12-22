@@ -308,7 +308,8 @@ pub(crate) enum Unkept {
 
 /// Before the kit reads the file `path` again for a clean document with data a save did not keep
 /// (a change on disk): the comments the reread would drop, which only the document data holds (a
-/// `home` part), listed now so they are carried across it ([`carry_across`]).
+/// `home` part), listed now so they are carried across it ([`carry_across`]). A draft that is a copy
+/// of its file keeps the same beside the copy (`drafts.rs`).
 pub(crate) async fn before_reread(kit: &KitDefinition, running: &RunningKit, path: &str, document_id: &str, root: &Path) -> Unkept {
     if role_of(kit, path) != CommentsRole::Home {
         return Unkept::Nothing;

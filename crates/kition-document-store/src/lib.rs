@@ -19,7 +19,7 @@
 //!     history.json           the checkpoints (format 2)
 //!     states/<sha256>        each checkpoint's snapshot, the same bytes once
 //!     drafts/                an agent's draft of the document (written by `kition-kits`)
-//!     drafts.lock            held while the draft changes
+//!   <fileId>.drafts.lock     held while the draft changes, or the document's data is deleted
 //! ```
 //!
 //! The formats are Kition Desktop's (its older `.kition/docs/` store, which opening the writer lock
@@ -31,8 +31,8 @@
 //!
 //! Who writes what: the process holding `store.lock` writes `meta.json`, `state.bin`,
 //! `comments.json`, `blobs/`, `history.json` and `states/` ([`Access::Writer`]); any process may add
-//! to the index and keep a document's drafts, under the short locks `index.lock` and `drafts.lock`, so an agent without an
-//! editor works beside Kition Desktop. See [`lock`].
+//! to the index and keep a document's drafts, under the short locks `index.lock` and `<fileId>.drafts.lock`,
+//! so an agent without an editor works beside Kition Desktop. See [`lock`].
 //!
 //! The store holds user data (comments of files that have no place for them, version history,
 //! drafts) and never deletes what it cannot read: a read that fails is an error
@@ -114,7 +114,12 @@ pub const LIST_LIMIT: usize = 200;
 
 const INDEX_FILE: &str = "index.json";
 const INDEX_LOCK: &str = "index.lock";
-pub(crate) const DRAFTS_LOCK: &str = "drafts.lock";
+/// Beside the document's folder, not in it: whoever deletes the folder holds this lock, and Windows
+/// deletes no folder with an open file in it.
+fn drafts_lock_path(dir: &Path) -> io::Result<PathBuf> {
+    let name = dir.file_name().ok_or_else(|| invalid("a document folder has a name"))?;
+    Ok(dir.with_file_name(format!("{}.drafts.lock", name.to_string_lossy())))
+}
 const GITIGNORE_FILE: &str = ".gitignore";
 const GITIGNORE: &str = "*\n!.gitignore\n";
 const MAX_FILE_ID_LEN: usize = 128;
@@ -756,7 +761,7 @@ impl DocumentStore {
             if !dir.is_dir() {
                 return Ok(());
             }
-            let _drafts = FileLock::acquire(&dir.join(DRAFTS_LOCK))?;
+            let _drafts = FileLock::acquire(&drafts_lock_path(dir)?)?;
             remove_folder(&self.root, dir)
         })
     }
@@ -844,9 +849,9 @@ impl DocumentStore {
     pub fn lock_drafts(&self, file_id: &str) -> io::Result<FileLock> {
         let dir = self.entry_dir(file_id)?;
         ensure_store(&self.root)?;
-        assert_safe(&self.root, &dir, true)?;
-        fs::create_dir_all(&dir)?;
-        FileLock::acquire(&dir.join(DRAFTS_LOCK))
+        let path = drafts_lock_path(&dir)?;
+        assert_safe(&self.root, &path, true)?;
+        FileLock::acquire(&path)
     }
 
     /// The documents that have a drafts folder: their ids and the folders.

@@ -239,6 +239,9 @@ fn keeps_drafts_beside_the_state() {
     assert!(drafts.ends_with(format!(".kition/data/{id}/drafts")));
     {
         let held = ok(store.lock_drafts(&id));
+        // Not in the document's folder: whoever deletes that folder holds the lock, and Windows
+        // deletes no folder with an open file in it.
+        assert!(root.join(".kition/data").join(format!("{id}.drafts.lock")).is_file());
         ok(fs::create_dir_all(&drafts));
         ok(fs::write(drafts.join("draft.json"), b"{}"));
         // A second taker in another thread waits for it.

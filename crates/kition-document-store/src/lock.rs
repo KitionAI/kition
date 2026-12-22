@@ -15,8 +15,8 @@
 //! process on this host that is no longer running. A writer that finds the lock file naming someone
 //! else (it slept past `STALE_AFTER` and was taken over) becomes read-only.
 //!
-//! **Short locks** ([`FileLock`]): `index.lock` beside the index and `drafts.lock` in a
-//! document's folder. They are not the writer lock: any process may take them, for the few
+//! **Short locks** ([`FileLock`]): `index.lock` beside the index and `<fileId>.drafts.lock`
+//! beside a document's folder. They are not the writer lock: any process may take them, for the few
 //! milliseconds a change takes, so that an agent without an editor (`kition mcp --drafts`) gives a
 //! file its id and keeps its drafts while Kition Desktop holds the writer lock. One exists only
 //! while its change runs. Its holder keeps the file open as the system's own lock (`hold`), so a
