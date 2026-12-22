@@ -65,7 +65,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use kition_document_store::{DocumentStore, FileLock, Generation};
 
-use crate::document_data::{Keeping, Read, Unkept};
+use crate::document_data::{Incarnation, Keeping, Read, Unkept};
 use kition_kdm::tool_ids::ToolIds;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -212,23 +212,67 @@ fn draft_required(path: &str) -> KitToolError {
     KitToolError::new(ErrorCode::DraftRequired, format!("`{path}` has no draft yet: edit it with `draft: true` first."))
 }
 
+/// The draft document a headless kit holds for one path.
+pub(crate) struct HeldDraft {
+    pub(crate) id: String,
+    /// The document as the kit held it when it was opened from the draft's folder. A kit that
+    /// stopped since (reclaimed as idle, or ended) opens a copy again without the comments kept
+    /// beside it, so a document held otherwise is not the draft any more.
+    incarnation: Option<Incarnation>,
+    /// The stored parts it was opened from or last stored ([`stored_parts`]).
+    stored: Option<String>,
+}
+
+/// What identifies the parts of the draft an edit stores: the state or the copy, and the comments
+/// beside a copy. `None`: they do not read.
+fn stored_parts(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Option<String> {
+    let content = if is_file_mode(meta) { kits.resolve_own(&copy_path(kits, path, folder, "draft").ok()?).ok()? } else { folder.dir.join(DRAFT) };
+    let mut digest = Sha256::new();
+    digest.update(std::fs::read(content).ok()?);
+    match std::fs::read(folder.dir.join(COMMENTS)) {
+        Ok(comments) => digest.update(&comments),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(_) => return None,
+    }
+    Some(digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Whether the kit still holds the draft document it opened for `path`, and the stored parts are
+/// the ones it read or stored last: another process stored neither.
+async fn is_current(kits: &KitManager, path: &str, folder: &Folder, meta: &Value, id: &str) -> bool {
+    let opened = kits.current_incarnation(id).await;
+    let stored = stored_parts(kits, path, folder, meta);
+    let held = kits.inner.draft_documents.lock().await;
+    held.get(path).is_some_and(|held| held.id == id && opened.is_some() && held.incarnation == opened && stored.is_some() && held.stored == stored)
+}
+
 /// The draft document the headless kit holds for `path`, opening it from its folder when the
-/// kit does not hold it yet. With `create`, a file without a draft forks one; without, it is
-/// `draft-required`.
+/// kit does not hold it yet, or holds one another process stored a newer draft over. With `create`, a
+/// file without a draft forks one; without, it is `draft-required`.
 pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, path: &str, create: bool) -> Result<String, KitToolError> {
     let folder = existing(kits, path)?;
     let meta = folder.as_ref().and_then(|folder| read_meta(&folder.dir));
-    let held = kits.inner.draft_documents.lock().await.get(path).cloned();
+    let held = kits.inner.draft_documents.lock().await.get(path).map(|held| held.id.clone());
     if let Some(id) = held {
-        // A draft merged or discarded by another process (the person's `drafts` command) leaves
-        // the document held here and no folder: it is not the draft any more.
-        if meta.is_none() {
-            kits.inner.draft_documents.lock().await.remove(path);
-            let _ = kits.close(kit.id, &id, true).await;
-        } else if kits.document(Caller::Agent, kit.id, &id).await.is_ok() {
+        if let (Some(folder), Some(meta)) = (&folder, &meta)
+            && is_current(kits, path, folder, meta, &id).await
+            && kits.document(Caller::Agent, kit.id, &id).await.is_ok()
+        {
             return Ok(id);
         }
+        // A draft merged or discarded by another process (the person's `drafts` command) leaves
+        // the document held here and no folder; one another process stored since, or whose kit
+        // stopped, leaves an older document here: neither is the draft any more.
+        kits.inner.draft_documents.lock().await.remove(path);
+        if kits.current_incarnation(&id).await.is_some() {
+            let _ = kits.close(kit.id, &id, true).await;
+        } else {
+            kits.forget_document(&id);
+        }
     }
+    // What is stored now is what the document is opened from: read before it, so that a draft
+    // another process stores meanwhile is seen as newer.
+    let stored = folder.as_ref().zip(meta.as_ref()).and_then(|(folder, meta)| stored_parts(kits, path, folder, meta));
     let id = match (meta, folder) {
         (Some(meta), Some(folder)) if is_file_mode(&meta) => {
             // Read before the copy opens: comments that do not read are never opened without, as
@@ -262,7 +306,13 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
         }
         _ => return Err(draft_required(path)),
     };
-    kits.inner.draft_documents.lock().await.insert(path.to_owned(), id.clone());
+    // A draft just forked is what this process stored.
+    let stored = match stored {
+        Some(stored) => Some(stored),
+        None => existing(kits, path)?.and_then(|folder| read_meta(&folder.dir).and_then(|meta| stored_parts(kits, path, &folder, &meta))),
+    };
+    let incarnation = kits.current_incarnation(&id).await;
+    kits.inner.draft_documents.lock().await.insert(path.to_owned(), HeldDraft { id: id.clone(), incarnation, stored });
     Ok(id)
 }
 
@@ -280,14 +330,13 @@ fn stored_comments(path: &str, folder: &Folder) -> Result<Option<Value>, KitTool
 }
 
 /// Keeps the comments of a `file` draft's document `id` beside its copy, when its format has no
-/// place for them: the next kit that opens the copy has them again.
+/// place for them: the next kit that opens the copy has them again. The caller holds the drafts lock.
 async fn keep_copy_comments(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder, id: &str) -> Result<(), KitToolError> {
     let part = match kits.listed_comments(kit, id, &copy_path(kits, path, folder, "draft")?).await? {
         Unkept::Nothing => return Ok(()),
         Unkept::Part(part) => part,
         Unkept::Unlisted(why) => return Err(KitToolError::new(ErrorCode::Failed, format!("the draft's comments were not kept: {why}"))),
     };
-    let _lock = lock(kits, path, folder)?;
     if part["threads"].as_array().is_none_or(Vec::is_empty) {
         return match std::fs::remove_file(folder.dir.join(COMMENTS)) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(io(path, &error)),
@@ -402,46 +451,76 @@ pub(crate) async fn reload(kits: &KitManager, kit: &'static KitDefinition, path:
 
 /// Stores the draft after an edit, and makes it `open` again (A12). A copy's comments that could not
 /// be kept do not fail the edit, which is stored: the kit still holds them, and is not stopped as
-/// idle until [`flush`] keeps them.
-pub(crate) async fn persist(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<(), KitToolError> {
-    if let Some(folder) = store_draft(kits, kit, path, id).await?
-        && let Err(error) = keep_copy_comments(kits, kit, path, &folder, id).await
-    {
+/// idle until [`flush`] keeps them; the answer is the warning that says so.
+pub(crate) async fn persist(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<Option<String>, KitToolError> {
+    let comments = match store_draft(kits, kit, path, id).await? {
+        Stored::Kept(comments) => comments,
+        Stored::Newer => {
+            return Err(KitToolError::new(
+                ErrorCode::Conflict,
+                format!(
+                    "the draft of `{path}` was changed by another session, or its kit stopped, since this call read it: nothing of this call was stored. Read the draft again, then make the edit again."
+                ),
+            ));
+        }
+    };
+    set_state(kits, path, DraftState::Open)?;
+    Ok(comments.err().map(|error| {
         tracing::warn!(kit = kit.id, %path, error = %error.message, "the comments of the draft's copy are held by the kit only");
-    }
-    set_state(kits, path, DraftState::Open)
+        format!("the comments of your draft of {path} are not stored yet, only held by the open kit: {}", error.message)
+    }))
 }
 
-/// Saves bytes for idle reclaim/shutdown without changing a ready draft back to open.
+/// Saves bytes for idle reclaim/shutdown without changing a ready draft back to open. A draft another
+/// process stored since is newer than what is held here, which every edit already stored: left as it
+/// is.
 pub(crate) async fn flush(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<(), KitToolError> {
     match store_draft(kits, kit, path, id).await? {
-        Some(folder) => keep_copy_comments(kits, kit, path, &folder, id).await,
-        None => Ok(()),
+        Stored::Kept(comments) => comments,
+        Stored::Newer => Ok(()),
     }
 }
 
-/// Stores the draft's state, or its copy of the file; the draft's folder when it is a copy, whose
-/// comments are not stored with it.
-async fn store_draft(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<Option<Folder>, KitToolError> {
+/// What [`store_draft`] did.
+enum Stored {
+    /// Stored; whether a copy's comments were kept beside it.
+    Kept(Result<(), KitToolError>),
+    /// Nothing: the stored draft is not the one the document `id` was opened from or last stored.
+    Newer,
+}
+
+/// Stores the draft's state, or its copy of the file and the comments beside it, over the draft the
+/// document `id` was opened from or last stored, and only over that one.
+async fn store_draft(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<Stored, KitToolError> {
     let folder = existing(kits, path)?.ok_or_else(|| draft_required(path))?;
     let meta = read_meta(&folder.dir).ok_or_else(|| draft_required(path))?;
-    if is_file_mode(&meta) {
-        kits.save(Caller::Agent, kit.id, id).await?;
-        Ok(Some(folder))
-    } else {
-        let exported = kits.model(Caller::Agent, kit.id, id, "model.export", serde_json::Map::new()).await?;
+    let file_mode = is_file_mode(&meta);
+    let exported = if file_mode { None } else { Some(kits.model(Caller::Agent, kit.id, id, "model.export", serde_json::Map::new()).await?) };
+    // Held from the comparison to the last part written: no other process stores between them.
+    let _lock = lock(kits, path, &folder)?;
+    if !is_current(kits, path, &folder, &meta, id).await {
+        return Ok(Stored::Newer);
+    }
+    let comments = if let Some(exported) = exported {
         let draft = decode(&exported["changes"], "KDM state")?;
         let blobs = match exported.get("blobs").filter(|blobs| blobs.is_string()) {
             Some(blobs) => Some(decode(blobs, "blobs")?),
             None => None,
         };
-        let _lock = lock(kits, path, &folder)?;
         if let Some(blobs) = blobs {
             replace_part(&folder.dir, BLOBS, &blobs).map_err(|error| io(path, &error))?;
         }
         replace_part(&folder.dir, DRAFT, &draft).map_err(|error| io(path, &error))?;
-        Ok(None)
+        Ok(())
+    } else {
+        kits.save(Caller::Agent, kit.id, id).await?;
+        keep_copy_comments(kits, kit, path, &folder, id).await
+    };
+    let stored = stored_parts(kits, path, &folder, &meta);
+    if let Some(held) = kits.inner.draft_documents.lock().await.get_mut(path).filter(|held| held.id == id) {
+        held.stored = stored;
     }
+    Ok(Stored::Kept(comments))
 }
 
 /// Marks the draft of `path` `ready` (the agent asks for review) or `open` (takes it back).
@@ -653,14 +732,8 @@ fn stale_of(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Res
 /// comments beside a copy. A
 /// merge removes the draft only while this is what it merged.
 fn revision(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Option<String> {
-    let content = if is_file_mode(meta) { kits.resolve_own(&copy_path(kits, path, folder, "draft").ok()?).ok()? } else { folder.dir.join(DRAFT) };
     let mut bytes = std::fs::read(folder.dir.join(META)).ok()?;
-    bytes.extend_from_slice(&std::fs::read(content).ok()?);
-    match std::fs::read(folder.dir.join(COMMENTS)) {
-        Ok(comments) => bytes.extend_from_slice(&comments),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(_) => return None,
-    }
+    bytes.extend_from_slice(stored_parts(kits, path, folder, meta)?.as_bytes());
     Some(sha256(&bytes))
 }
 
@@ -1154,10 +1227,13 @@ async fn discard_folder(kits: &KitManager, path: &str, folder: &Folder, merging:
         changed(kits, path);
         return Ok(false);
     }
-    if let Some(id) = kits.inner.draft_documents.lock().await.remove(path)
+    // Taken out in a statement of its own: closing waits for the document's calls, and an idle reclaim
+    // of the same document waits for this lock.
+    let held = kits.inner.draft_documents.lock().await.remove(path);
+    if let Some(held) = held
         && let Some(kit) = kits.kit_for_path(path)
     {
-        let _ = kits.close(kit.id, &id, true).await;
+        let _ = kits.close(kit.id, &held.id, true).await;
     }
     for side in ["base", "draft"] {
         if let Ok(copy) = copy_path(kits, path, folder, side) {

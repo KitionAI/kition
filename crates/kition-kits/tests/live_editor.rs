@@ -330,6 +330,22 @@ async fn atomic_a_failed_run_answers_what_the_editor_rolled_back_as_headless_doe
     }
 }
 
+/// The steps ran in the editor and its save failed: the file may hold them, so whether it was saved
+/// is not known, no step is named as the one that failed, and the call is not to be repeated.
+#[tokio::test]
+async fn atomic_a_save_that_failed_in_the_editor_is_not_called_unsaved() {
+    let steps = json!([{ "command": "layer.new", "changed": true }, { "command": "image.crop", "changed": true }]);
+    let error = json!({ "message": "the steps ran, but the document could not be saved", "data": { "completed": steps, "savedUnknown": true } });
+    let editor = Editor::open("lvsave", &[], Box::new(move |tool, _| if tool == "run" { failing(&error) } else { json!({ "result": {} }) }));
+    let refused = editor.refused("run", json!({ "steps": [{ "command": "layer.new" }, { "command": "image.crop" }] })).await;
+    assert_eq!(refused["saved"], Value::Null, "{refused}");
+    assert_eq!(refused["savedUnknown"], true, "{refused}");
+    assert_eq!(refused["completed"].as_array().map(Vec::len), Some(2), "{refused}");
+    assert!(refused.get("rolledBack").is_none(), "{refused}");
+    assert!(refused["error"].get("index").is_none() && refused["error"].get("retryable").is_none(), "{refused}");
+    editor.close().await;
+}
+
 #[tokio::test]
 async fn atomic_an_editor_that_does_not_say_what_it_rolled_back_is_said_loudly() {
     // An editor before C3b answers a failing step with no `completed` or `rolledBack`.

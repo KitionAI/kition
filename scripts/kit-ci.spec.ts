@@ -37,6 +37,7 @@ type State = {
   diff?: string
   jobLogs?: Record<string, string>
   evidence?: Record<string, Record<string, string>>
+  landed?: string
 }
 
 const TEXT_ONLY_JOBS: Job[] = [
@@ -144,7 +145,8 @@ const args = process.argv.slice(2).filter((arg, i, all) => arg !== '-C' && all[i
 if (args[0] === 'rev-parse') { console.log('${SHA}'); process.exit(0) }
 const file = process.env.FAKE_STATE
 const state = JSON.parse(fs.readFileSync(file, 'utf8'))
-state.log.push(args[0] === 'push' ? (args.includes('--delete') ? 'push --delete' : args.at(-1).startsWith('HEAD:refs/heads/main') ? 'push main' : \`push \${args.at(-1).replace('HEAD:refs/heads/', '')}\`.replace(/ ci\\/agent$/, '')) : args[0])
+state.log.push(args[0] === 'push' ? (args.includes('--delete') ? 'push --delete' : args.at(-1).endsWith(':refs/heads/main') ? 'push main' : \`push \${args.at(-1).replace('HEAD:refs/heads/', '')}\`.replace(/ ci\\/agent$/, '')) : args[0])
+if (args[0] === 'push' && args.at(-1).endsWith(':refs/heads/main')) state.landed = args.at(-1)
 fs.writeFileSync(file, JSON.stringify(state))
 if (args[0] === 'merge-base') console.log('${BASE}')
 if (args[0] === 'diff') process.stdout.write(state.diff ?? '')
@@ -221,6 +223,12 @@ describe('kit-ci.sh', () => {
     expect(landed.status).toBe(0)
     expect(landed.out).toBe(`landed ${SHA.slice(0, 12)} on ${SLUG} main (run 400, text-only: full checks skipped)\n`)
     expect((await state()).log).toEqual(['run list', 'push main', 'push --delete', 'fetch'])
+  })
+
+  it('lands the commit its run tested, also when HEAD moved while it checked the run', async () => {
+    const { sh, state } = await setup({ runs: [run(401, 'push', 1, FULL_JOBS)] })
+    expect(sh('land', 'demo').status).toBe(0)
+    expect((await state()).landed).toBe(`${SHA}:refs/heads/main`)
   })
 
   it('pushes without asking GitHub anything unless --full', async () => {

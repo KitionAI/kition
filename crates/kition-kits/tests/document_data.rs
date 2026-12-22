@@ -45,13 +45,18 @@ impl Fixture {
 
     /// The mock with `KITION_KIT_MOCK_THREADS=<threads>` (`0`: it keeps no comments).
     fn with_threads(threads: &str) -> Self {
+        Self::with_env(&format!("KITION_KIT_MOCK_THREADS={threads}"))
+    }
+
+    /// The mock with `env` (`NAME=value …`) set for it.
+    fn with_env(env: &str) -> Self {
         let mock = binary::mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
         let bin = tempfile::tempdir().unwrap();
         let executable = bin.path().join("kition-example");
         std::fs::write(
             &executable,
             format!(
-                "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example KITION_KIT_MOCK_VERSION=0.1.0 KITION_KIT_MOCK_KDM_STATE=full KITION_KIT_MOCK_THREADS={threads} exec '{}' \"$@\"\n",
+                "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example KITION_KIT_MOCK_VERSION=0.1.0 KITION_KIT_MOCK_KDM_STATE=full {env} exec '{}' \"$@\"\n",
                 mock.display()
             ),
         )
@@ -421,6 +426,50 @@ async fn comments_a_save_did_not_keep_survive_a_change_on_disk() {
     f.kits.changed_on_disk(FILE).await;
     holder.release();
     assert_eq!(f.held(&id).await, ["Added", "Stored"], "the comments not kept stay in the document read again");
+    f.kits.shutdown().await;
+    assert_eq!(f.stored(), ["Added", "Stored"]);
+}
+
+/// A document whose comments a save could not keep (another app held the store) is not clean: a run
+/// that fails on it is taken back by undo alone, and where the undo leaves an edit behind the
+/// document is not reopened from its file, which would drop the comments nothing has stored.
+#[tokio::test]
+async fn comments_a_save_did_not_keep_survive_a_run_that_fails_and_cannot_be_undone() {
+    let f = Fixture::with_env("KITION_KIT_MOCK_THREADS=1 KITION_KIT_MOCK_UNDO=leave");
+    f.commit(&["Stored"]);
+    let id = f.open().await;
+    f.comment(&id, "Added").await;
+    let holder = kition_document_store::StoreLock::open(&f.root());
+    assert!(holder.is_writer());
+    assert!(f.save(&id).await.iter().any(|warning| warning.contains("another app")));
+    let steps = json!([{ "command": "text.append", "params": { "text": " x" } }, { "command": "no.such" }]);
+    let input = json!({ "path": FILE, "steps": steps });
+    let answer = kition_kits::tools::call(&f.kits, "example_run", &input).await.expect("a kit tool");
+    let failed = answer.expect_err("a failing step").structured();
+    holder.release();
+    let id = f.open().await;
+    assert_eq!(f.held(&id).await, ["Added", "Stored"], "{failed}");
+    f.kits.shutdown().await;
+    assert_eq!(f.stored(), ["Added", "Stored"]);
+}
+
+/// The same document takes no batch of operations and commands: only reopening the file could take
+/// its command back, and that would drop the comments nothing has stored.
+#[tokio::test]
+async fn a_mixed_batch_over_comments_a_save_did_not_keep_is_refused_before_it_runs() {
+    let f = Fixture::new();
+    f.commit(&["Stored"]);
+    let id = f.open().await;
+    f.comment(&id, "Added").await;
+    let holder = kition_document_store::StoreLock::open(&f.root());
+    assert!(f.save(&id).await.iter().any(|warning| warning.contains("another app")));
+    let command = json!({ "op": "command", "id": "text.append", "params": { "text": " x" } });
+    let input = json!({ "path": FILE, "ops": [command, command] });
+    let answer = kition_kits::tools::call(&f.kits, "example_batch", &input).await.expect("a kit tool");
+    let failed = answer.expect_err("refused").structured();
+    assert!(failed["error"]["message"].as_str().unwrap_or_default().contains("comments"), "{failed}");
+    holder.release();
+    assert_eq!(f.held(&id).await, ["Added", "Stored"], "{failed}");
     f.kits.shutdown().await;
     assert_eq!(f.stored(), ["Added", "Stored"]);
 }

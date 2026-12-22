@@ -451,8 +451,12 @@ pub fn output_schema(action: Action) -> Value {
                     "type": "array",
                     "items": {
                         "type": "object",
-                        "properties": { "path": { "type": "string", "description": "The new file's workspace path." }, "created": { "type": "boolean" } },
-                        "required": ["path", "created"]
+                        "properties": {
+                            "path": { "type": "string", "description": "The new file's workspace path." },
+                            "version": { "type": "string" },
+                            "created": { "type": "boolean" }
+                        },
+                        "required": ["path", "version", "created"]
                     },
                     "description": "The files written (KHP A30)."
                 },

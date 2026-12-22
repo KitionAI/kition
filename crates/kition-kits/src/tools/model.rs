@@ -957,6 +957,10 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
                 let why = "has unsaved edits, so taking the command back would mean reopening the file and losing them";
                 return Err(not_atomic(kit, &path, why, &format!(", or save `{path}` first")));
             }
+            Target::Headless(view) if kits.held_data().pending(&view.document_id) => {
+                let why = "has comments its last save could not keep, so taking the command back would mean reopening the file and losing them";
+                return Err(not_atomic(kit, &path, why, &format!(", or save `{path}` again first")));
+            }
             Target::Headless(_) | Target::HeadlessDraft(_) => {}
         }
     }
@@ -1092,13 +1096,14 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
             }
         }
         Target::HeadlessDraft(view) => {
-            if writes {
-                drafts::persist(kits, kit, &path, &view.document_id).await?;
-            }
+            let warning = if writes { drafts::persist(kits, kit, &path, &view.document_id).await? } else { None };
             let view = kits.document(Caller::Agent, view.kit_id, &view.document_id).await?;
             answer["draft"] = Value::Bool(true);
             answer["saved"] = Value::Bool(false);
             answer["document"] = json!({ "path": path, "summary": view.summary, "dirty": view.dirty, "canUndo": view.can_undo });
+            if let Some(warning) = warning {
+                answer["document"]["warnings"] = json!([warning]);
+            }
             if let Some(receipt) = receipt {
                 super::receipts::add(
                     kits,

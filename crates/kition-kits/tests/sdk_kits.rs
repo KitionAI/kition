@@ -509,6 +509,22 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
     assert_eq!(refused.index, Some(1), "the failing step is named");
     assert_eq!(design_layers(&kits, path).await, edited, "nothing of the run was kept");
     assert_eq!(std::fs::read(&file).ok(), Some(saved), "the file is as the first run saved it");
+
+    // The same over an unsaved edit: the edit stays, and is still the agent's to undo.
+    let rename = |name: &str| json!({ "command": "node.set", "params": { "ids": [rectangle], "props": { "name": name } } });
+    call("design_run", json!({ "path": path, "steps": [rename("Unsaved card")], "save": false }))
+        .await
+        .unwrap_or_else(|err| panic!("design_run: {}", err.message));
+    let unsaved = design_layers(&kits, path).await;
+    assert_eq!(unsaved[2].1, "Unsaved card");
+    let missing = json!({ "command": "node.set", "params": { "ids": ["shape:999999"], "props": { "name": "x" } } });
+    call("design_run", json!({ "path": path, "steps": [rename("Never"), missing] }))
+        .await
+        .err()
+        .unwrap_or_else(|| panic!("a run with a missing target fails"));
+    assert_eq!(design_layers(&kits, path).await, unsaved, "the unsaved edit stays");
+    history("edit.undo").await;
+    assert_eq!(design_layers(&kits, path).await, edited, "and the agent's undo takes it back");
     kits.shutdown().await;
 
     // Opened again, the design is its saved KDM state: the same objects, the rename kept.
