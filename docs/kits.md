@@ -1229,12 +1229,21 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   output that breaks the kits' one vocabulary and is not known fails it; Node only, normally
   over before the test jobs start; rules that compare kits run in kition-sdk's nightly
   vocabulary workflow; the job also runs kition-sdk's `tools/check-kit-deps.mjs`, which fails when
-  a manifest or lock of the kit names a crate or package of another kit), and the test jobs. The
+  a manifest or lock of the kit names a crate or package of another kit), `khp` (below), and the
+  test jobs. The
   checkout (`.github/actions/kit-checkout`) puts kition-sdk, kition-tessera and kition-fonts
   next to the kit, as the kits' scripts expect (Cargo reads kition-sdk through git; the editor's
   `@kition/*` packages come from npm through the kit's lockfile). The test jobs set
   `PLAYWRIGHT_NO_UA_PLATFORM=1`: otherwise Playwright's WebKit reports a Mac `navigator.platform`
   on Linux and editors expect Cmd shortcuts where the tests press Ctrl.
+- **KHP check** (job `khp`): the Kit Harness Protocol's own checker, `khp check` from
+  `kitharness/kitharness` at the commit `KHP_CHECK_REF` of `kit-ci.yml` names, runs on the kit's
+  debug executable behind the `kition-kits-mcp` of the kition-sdk commit the kit's `Cargo.lock`
+  pins (built once per commit and cached), at the level `kit.json` claims and with its probes.
+  It runs for a kit whose `level` is above `basic`; a basic kit opts in with `"khpCheck": true` in
+  its `.github/kit-ci.json`. From `agent-ready` on every server runs with the network denied
+  (`unshare --net`), which the job allows on the runner and tries first. The report is in the
+  run's summary, and in the evidence (`evidence-khp`) when it fails.
 - **Text-only path**: a push to `ci/**` or a pull request whose every changed file (against the
   merge base with `main`) is on the text-only list skips `build`, `rust`, `vocabulary` and the
   tests; a `Text only` job checks instead that the files are UTF-8 text and that
@@ -1254,9 +1263,9 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   text-only, it starts the workflow by hand (`workflow_dispatch`, always full), which cancels
   the text-only run and, as the newest run of HEAD, is the one `wait`, `status` and `land` read.
 - **Per kit**: `.github/kit-ci.json` may `exclude` jobs that cannot run on a hosted runner (say
-  why in the commit) and set `maxParallel` (default 6).
+  why in the commit), set `maxParallel` (default 6), and ask for the KHP check (`khpCheck`).
 - **Concurrency**: the organization's plan allows 20 concurrent jobs across all repositories (5 on
-  macOS). One kit's run holds at most 13 (build, rust, rust-xtask, 4 rust-tests, 6 tests); further
+  macOS). One kit's run holds at most 14 (build, rust, rust-xtask, 4 rust-tests, khp, 6 tests); further
   runs queue. Runner pools
   (below) add 20 per pool organization.
 - **The loop** (`scripts/kit-ci.sh <command> <kit>`): commit on `main` locally; `push` sends HEAD

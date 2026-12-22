@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { afterEach, describe, expect, it } from 'vitest'
 // @ts-expect-error: a plain Node script without type declarations.
-import { changesBetween, checkText, classifyChanges, isTextOnlyPath, planKit, TEXT_ONLY_SENTENCE } from './kit-ci-plan.mjs'
+import { changesBetween, checkText, classifyChanges, isTextOnlyPath, planKhpCheck, planKit, TEXT_ONLY_SENTENCE } from './kit-ci-plan.mjs'
 
 const roots: string[] = []
 
@@ -108,6 +108,42 @@ describe('kit-ci-plan', () => {
       'xtask=false',
       'text_only=false',
     ])
+  })
+})
+
+describe('the KHP check in the plan', () => {
+  const SDK = '2250f7b3a2ad743f72b869c769e5a719f63b904a'
+  const crate = (name: string, sdk: string) => `[[package]]\nname = "${name}"\nversion = "0.2.11"\nsource = "git+https://github.com/KitionAI/kition-sdk?rev=${sdk}#${sdk}"\n`
+  const lock = `version = 4\n\n${crate('kition-kdm', SDK)}\n${crate('kition-kits', SDK)}`
+  const planned = async (files: Record<string, unknown>) => planKit(await kit(files)).khp
+
+  it('checks a kit at the level it claims when that is above basic, served by the kition-sdk it pins', async () => {
+    expect(await planned({ 'kit.json': { level: 'agent-ready' }, 'Cargo.lock': lock })).toEqual({ level: 'agent-ready', sdk: SDK })
+    expect(await planned({ 'kit.json': { level: 'agent-ready-complete' }, 'Cargo.lock': lock })).toEqual({ level: 'agent-ready-complete', sdk: SDK })
+  })
+
+  it('checks a basic kit only when it opts in', async () => {
+    expect(await planned({ 'kit.json': { level: 'basic' }, 'Cargo.lock': lock })).toBeNull()
+    expect(await planned({ 'kit.json': {}, 'Cargo.lock': lock })).toBeNull()
+    expect(await planned({})).toBeNull()
+    expect(await planned({ 'kit.json': { level: 'basic' }, 'Cargo.lock': lock, '.github/kit-ci.json': { khpCheck: true } })).toEqual({ level: 'basic', sdk: SDK })
+  })
+
+  it('refuses a level it does not know, and a kit without one kition-sdk commit', async () => {
+    const root = async (files: Record<string, unknown>) => kit({ 'kit.json': { level: 'agent-ready' }, ...files })
+    const unknown = await kit({ 'kit.json': { level: 'agent_ready' }, 'Cargo.lock': lock })
+    expect(() => planKhpCheck(unknown)).toThrow(/agent_ready/)
+    const none = await root({})
+    expect(() => planKhpCheck(none)).toThrow(/none/)
+    const two = await root({ 'Cargo.lock': `${lock}\n${crate('kition-env', '0'.repeat(40))}` })
+    expect(() => planKhpCheck(two)).toThrow(/0{40}/)
+  })
+
+  it('prints the level and the commit for the workflow', async () => {
+    const root = await kit({ 'kit.json': { level: 'agent-ready' }, 'Cargo.lock': lock })
+    const result = spawnSync(process.execPath, [join(__dirname, 'kit-ci-plan.mjs'), root, '--github-output'], { encoding: 'utf8' })
+    expect(result.status).toBe(0)
+    expect(result.stdout.trim().split('\n').slice(-2)).toEqual(['khp_level=agent-ready', `khp_sdk=${SDK}`])
   })
 })
 

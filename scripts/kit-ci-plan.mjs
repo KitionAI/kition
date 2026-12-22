@@ -15,6 +15,12 @@
 // printed as `matrix=`, `max_parallel=`, `rust_shards=`, `rust_shard_count=` and `xtask=` lines for
 // $GITHUB_OUTPUT; without it, as JSON.
 //
+// The Kit Harness Protocol check (the workflow's `khp` job) runs for a kit whose kit.json claims a
+// `level` above `basic`, and for a basic kit whose `.github/kit-ci.json` says `"khpCheck": true`.
+// For such a kit the plan also prints `khp_level=` (the level the kit claims, which is the level it
+// is tested at) and `khp_sdk=` (the kition-sdk commit its Cargo.lock pins, whose kition-kits-mcp
+// serves it); for any other kit neither line is there.
+//
 // Text-only path. With `--base <commit>` (the merge base with the kit's main; the workflow gives
 // none for nightly and hand-started runs, which always test everything) it also prints
 // `text_only=true|false`: true only when every file changed from <base> to `--head` (default
@@ -35,6 +41,8 @@ const CHAIN = /^\s*pnpm(?:\s+-s)?(?:\s+run)?\s+[\w:.-]+(?:\s*&&\s*pnpm(?:\s+-s)?
 const DEFAULT_MAX_PARALLEL = 6
 const TESTS_PER_RUST_SHARD = 40
 const MAX_RUST_SHARDS = 4
+const KHP_LEVELS = ['basic', 'agent-ready', 'agent-ready-complete']
+const SDK_SOURCE = /^source = "git\+https:\/\/github\.com\/KitionAI\/kition-sdk(?:\.git)?(?:\?[^#"]*)?#([0-9a-f]{40})"$/gm
 const NO_CRATES = new Set(['.git', 'node_modules', 'target', 'web'])
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
@@ -54,6 +62,18 @@ function countRustTests(folder) {
     } else count += countRustTests(child)
   }
   return count
+}
+
+/** The level the kit is checked against KHP at, and its kition-sdk commit; `null` for a kit that is not checked. */
+export function planKhpCheck(repo, optsIn = false) {
+  const manifest = path.join(repo, 'kit.json')
+  const level = (fs.existsSync(manifest) ? readJson(manifest).level : undefined) ?? 'basic'
+  if (!KHP_LEVELS.includes(level)) throw new Error(`kit.json: level ${JSON.stringify(level)} is none of ${KHP_LEVELS.join(', ')}`)
+  if (level === 'basic' && !optsIn) return null
+  const lock = path.join(repo, 'Cargo.lock')
+  const pins = new Set(fs.existsSync(lock) ? [...fs.readFileSync(lock, 'utf8').matchAll(SDK_SOURCE)].map((match) => match[1]) : [])
+  if (pins.size !== 1) throw new Error(`the KHP check needs the one kition-sdk commit Cargo.lock pins, and it pins ${pins.size ? [...pins].join(', ') : 'none'}`)
+  return { level, sdk: [...pins][0] }
 }
 
 export function planKit(repo) {
@@ -82,6 +102,7 @@ export function planKit(repo) {
     maxParallel: config.maxParallel ?? DEFAULT_MAX_PARALLEL,
     rustShards: Math.min(MAX_RUST_SHARDS, Math.max(1, Math.ceil(countRustTests(repo) / TESTS_PER_RUST_SHARD))),
     xtask: fs.existsSync(path.join(repo, 'tools', 'xtask')),
+    khp: planKhpCheck(repo, config.khpCheck === true),
   }
 }
 
@@ -251,6 +272,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
         console.log(`rust_shard_count=${plan.rustShards}`)
         console.log(`xtask=${plan.xtask}`)
         console.log(`text_only=${verdict.textOnly}`)
+        if (plan.khp) {
+          console.log(`khp_level=${plan.khp.level}`)
+          console.log(`khp_sdk=${plan.khp.sdk}`)
+        }
       } else {
         console.log(JSON.stringify({ ...plan, textOnly: verdict.textOnly }, null, 2))
       }

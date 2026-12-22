@@ -19,6 +19,12 @@ name: Kit CI
 #   (S1, C1) need the other kits: kition-sdk's nightly vocabulary run checks those. The job also
 #   runs kition-sdk's tools/check-kit-deps.mjs: it fails when a manifest or lock of the kit names a
 #   crate or package of another kit.
+# - khp: the Kit Harness Protocol's conformance checker (`khp check`, repository
+#   kitharness/kitharness at KHP_CHECK_REF) on the kit's debug executable, served by the
+#   kition-kits-mcp of the kition-sdk commit the kit pins, at the level kit.json claims, probes
+#   included. Only for a kit whose level is above `basic`, or whose .github/kit-ci.json says
+#   `"khpCheck": true`. Beside the others: it builds the one executable on the Rust tests' cache
+#   and keeps the server's build per kition-sdk commit.
 # - test: one job per test script, at most `max_parallel` at once (6 unless the kit's
 #   .github/kit-ci.json says otherwise), so a kit's run holds at most 8 of the organization's
 #   concurrent jobs. A failed job uploads its test-results, playwright-report and runner
@@ -81,6 +87,8 @@ env:
   # The repository under test: the calling one, or the kit a runner pool names.
   KIT_REPOSITORY: ${{ inputs.repository || github.repository }}
   WASM_PACK_VERSION: v0.13.1
+  # The commit of kitharness/kitharness whose tools/conformance the khp job runs.
+  KHP_CHECK_REF: 4ef05e21f34fd03103767a9ced7173ba4083f16f
 
 # Ubuntu 24.04: Playwright 1.59 has no browsers for ubuntu-latest (26.04).
 jobs:
@@ -95,6 +103,8 @@ jobs:
       rust_shard_count: ${{ steps.plan.outputs.rust_shard_count }}
       xtask: ${{ steps.plan.outputs.xtask }}
       text_only: ${{ steps.plan.outputs.text_only }}
+      khp_level: ${{ steps.plan.outputs.khp_level }}
+      khp_sdk: ${{ steps.plan.outputs.khp_sdk }}
       playwright: ${{ steps.playwright.outputs.version }}
       base: ${{ steps.base.outputs.base }}
       head: ${{ steps.base.outputs.head }}
@@ -617,6 +627,125 @@ jobs:
           printf '#!/bin/sh\nexec node "%s" cargo "$@"\n' "$GITHUB_WORKSPACE/kition/scripts/kit-ci-rust.mjs" > "$RUNNER_TEMP/kit-ci-cargo"
           chmod +x "$RUNNER_TEMP/kit-ci-cargo"
           CARGO="$RUNNER_TEMP/kit-ci-cargo" target/debug/xtask ci
+
+  khp:
+    name: KHP check
+    needs: plan
+    if: needs.plan.outputs.text_only != 'true' && needs.plan.outputs.khp_level != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      KHP_LEVEL: ${{ needs.plan.outputs.khp_level }}
+      KHP_SDK: ${{ needs.plan.outputs.khp_sdk }}
+    steps:
+      - name: Check out
+        uses: KitionAI/kition/.github/actions/kit-checkout@main
+        with:
+          kit: ${{ inputs.kit }}
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
+          pnpm-cache: 'false'
+
+      - name: Check out the checker
+        uses: actions/checkout@v7
+        with:
+          repository: kitharness/kitharness
+          ref: ${{ env.KHP_CHECK_REF }}
+          path: kitharness
+          sparse-checkout: tools/conformance
+
+      # From Agent-ready on the checker starts every server with the network denied, in a network
+      # namespace of its own (`unshare --map-root-user --net`). Ubuntu 24.04's AppArmor denies user
+      # namespaces to programs without a profile, so the runner has to allow them first. The step
+      # fails when the namespace still reaches something, so a green job has denied the network.
+      - name: Let the checker deny the network
+        run: |
+          set -euo pipefail
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          curl -fsS --max-time 20 -o /dev/null https://github.com
+          unshare --map-root-user --net true
+          if unshare --map-root-user --net curl -fsS --max-time 5 -o /dev/null https://github.com 2>/dev/null; then
+            echo "::error::a program under unshare --net still reached the network"
+            exit 1
+          fi
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+
+      # The Rust tests' cache (the key they write: the job's id after the kit's name in a runner
+      # pool), read only: it holds the dependencies of the debug build this job makes.
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kition-${{ inputs.kit }} -> target
+          shared-key: ${{ inputs.repository != '' && format('{0}-rust-tests', inputs.kit) || 'rust-tests' }}
+          save-if: false
+
+      - name: Restore the kits' MCP server
+        id: server
+        uses: actions/cache/restore@v6
+        with:
+          key: kition-kits-mcp-v1-${{ runner.os }}-${{ runner.arch }}-${{ needs.plan.outputs.khp_sdk }}
+          path: kition-kits-mcp
+
+      - name: Check out the kition-sdk the kit pins
+        if: steps.server.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: KitionAI/kition-sdk
+          ref: ${{ needs.plan.outputs.khp_sdk }}
+          path: kition-sdk-pinned
+
+      - name: Build the kits' MCP server
+        if: steps.server.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          (cd kition-sdk-pinned && cargo build --locked -p kition-kits --bin kition-kits-mcp)
+          mkdir -p kition-kits-mcp
+          cp kition-sdk-pinned/target/debug/kition-kits-mcp kition-kits-mcp/
+
+      - name: Save the kits' MCP server
+        if: steps.server.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          key: ${{ steps.server.outputs.cache-primary-key }}
+          path: kition-kits-mcp
+
+      - name: Build the kit's executable
+        working-directory: kition-${{ inputs.kit }}
+        run: cargo build --locked -p "kition-$KIT"
+
+      - name: khp check
+        run: |
+          set -euo pipefail
+          checker=kitharness/tools/conformance
+          pnpm --dir "$checker" install --frozen-lockfile --prod
+          executable="$(node -p "require('./kition-$KIT/kit.json').headless.executable")"
+          mkdir -p "$RUNNER_TEMP/khp"
+          status=0
+          node "$checker/src/cli.ts" check \
+            --kit "$GITHUB_WORKSPACE/kition-kits-mcp/kition-kits-mcp --workspace {workspace} --kit $GITHUB_WORKSPACE/kition-$KIT/target/debug/$executable" \
+            --package "$GITHUB_WORKSPACE/kition-$KIT" --level "$KHP_LEVEL" \
+            --report "$RUNNER_TEMP/khp/report.json" 2>&1 | tee "$RUNNER_TEMP/khp/report.txt" || status=$?
+          {
+            echo "### khp check ([kitharness@${KHP_CHECK_REF:0:12}](https://github.com/kitharness/kitharness/tree/$KHP_CHECK_REF/tools/conformance), kition-sdk ${KHP_SDK:0:12})"
+            echo '```text'
+            cat "$RUNNER_TEMP/khp/report.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: Upload the evidence
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: evidence-khp
+          path: ${{ runner.temp }}/khp/
+          retention-days: 7
+          if-no-files-found: ignore
 
   test:
     name: ${{ matrix.name }}
