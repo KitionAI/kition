@@ -65,7 +65,7 @@ export function useWorkspaceChrome() {
     })
   }, [workspaceSidebarWidth])
 
-  const handleAgentSidebarResize = useCallback((event: ReactPointerEvent<HTMLButtonElement>) => {
+  const handleAgentSidebarResize = useCallback((event: ReactPointerEvent<HTMLElement>) => {
     startPaneResize(event, {
       startWidth: agentSidebarWidth,
       direction: -1,
@@ -85,11 +85,20 @@ export function useWorkspaceChrome() {
     })
   }, [agentSidebarWidth])
 
+  /** The resizer's ← and →: AI Chat `delta` px wider (or narrower), kept within its range. */
+  const resizeAgentSidebarBy = useCallback((delta: number) => {
+    const width = clampAgentSidebarWidth(agentSidebarWidth + delta)
+    if (width === agentSidebarWidth) return
+    setAgentSidebarWidth(width)
+    writeAgentSidebarWidth(width)
+  }, [agentSidebarWidth])
+
   return {
     agentSidebarWidth,
     effectiveSidebarWidth,
     handleAgentSidebarResize,
     handleWorkspaceSidebarResize,
+    resizeAgentSidebarBy,
     setSidebarSectionsExpanded,
     setWorkspaceMenuOpen,
     sidebarCollapsed,

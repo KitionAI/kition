@@ -7,6 +7,7 @@ import { WorkspaceAgentTabBar } from '@/features/workspace/components/WorkspaceA
 import type { useWorkspaceAgentPanel } from '@/features/workspace/hooks/useWorkspaceAgentPanel'
 import type { WorkspaceTab } from '@/features/workspace/lib/workspace'
 import { selectItemsToClose, type CloseScope } from '@/features/workspace/state/closeScope'
+import './WorkspaceAgentPane.css'
 
 export type WorkspaceAgentPanelState = ReturnType<typeof useWorkspaceAgentPanel>
 

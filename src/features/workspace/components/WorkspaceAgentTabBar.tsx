@@ -80,6 +80,28 @@ export function WorkspaceAgentTabBar({
     return null
   }
 
+  // The tab Tab reaches: the active chat's, else the first. The others are reached with the arrow keys.
+  const focusableTabId = openSessions.some((session) => session.id === activeSessionId)
+    ? activeSessionId
+    : openSessions[0]?.id ?? null
+
+  /** ← and → move to the chat before or after (round), Home and End to the first and last; the chat moved to opens. */
+  function moveBetweenTabs(event: React.KeyboardEvent<HTMLElement>, sessionId: number) {
+    const index = openSessions.findIndex((session) => session.id === sessionId)
+    const last = openSessions.length - 1
+    const next = {
+      ArrowLeft: index <= 0 ? last : index - 1,
+      ArrowRight: index >= last ? 0 : index + 1,
+      Home: 0,
+      End: last,
+    }[event.key]
+    if (next === undefined || index < 0) return
+    event.preventDefault()
+    const target = openSessions[next]
+    onSelectSession(target)
+    event.currentTarget.closest('[role="tablist"]')?.querySelector<HTMLElement>(`[data-session-id="${target.id}"]`)?.focus()
+  }
+
   function openContextMenu(event: React.MouseEvent, sessionId: number) {
     event.preventDefault()
     event.stopPropagation()
@@ -138,16 +160,14 @@ export function WorkspaceAgentTabBar({
   if (!open) {
     if (!showOpenButton) return null
     return createPortal(
-      <button
-        type="button"
-        className="workspace-agent-sidebar-icon ml-auto"
+      <IconButton
+        icon={Sparkles}
+        size="sm"
+        className="ml-auto"
         onClick={onToggleOpen}
-        title={t('agentTabs.openChat')}
-        aria-label={t('agentTabs.openChat')}
+        label={t('agentTabs.openChat')}
         data-testid="workspace-agent-open"
-      >
-        <Sparkles className="size-4" />
-      </button>,
+      />,
       portal,
     )
   }
@@ -169,9 +189,12 @@ export function WorkspaceAgentTabBar({
                 type="button"
                 role="tab"
                 aria-selected={activeSessionId === session.id}
+                tabIndex={focusableTabId === session.id ? 0 : -1}
+                data-session-id={session.id}
                 className="workspace-agent-tab-label"
                 title={tabTitle(session)}
                 onClick={() => onSelectSession(session)}
+                onKeyDown={(event) => moveBetweenTabs(event, session.id)}
               >
                 {tabTitle(session)}
               </button>
@@ -194,15 +217,7 @@ export function WorkspaceAgentTabBar({
         )}
       </div>
       <div className="workspace-agent-topbar-actions">
-        <button
-          type="button"
-          className="workspace-agent-sidebar-icon"
-          onClick={onCreateSession}
-          title={t('agentTabs.newChat')}
-          aria-label={t('agentTabs.newChat')}
-        >
-          <Plus className="size-4" />
-        </button>
+        <IconButton icon={Plus} size="sm" onClick={onCreateSession} label={t('agentTabs.newChat')} />
         <WorkspaceAgentHistory
           open={historyOpen}
           onOpenChange={(next) => { if (next !== historyOpen) onToggleHistory() }}
@@ -218,19 +233,17 @@ export function WorkspaceAgentTabBar({
               pressed={historyOpen}
               onClick={onToggleHistory}
               aria-expanded={historyOpen}
+              aria-haspopup="dialog"
             />
           )}
         />
-        <button
-          type="button"
-          className="workspace-agent-sidebar-icon"
+        <IconButton
+          icon={ChevronsRight}
+          size="sm"
           onClick={onToggleOpen}
-          title={t('agentTabs.collapseChat')}
-          aria-label={t('agentTabs.collapseChat')}
+          label={t('agentTabs.collapseChat')}
           data-testid="workspace-agent-collapse"
-        >
-          <ChevronsRight className="size-4" />
-        </button>
+        />
       </div>
 
       {contextMenu ? (

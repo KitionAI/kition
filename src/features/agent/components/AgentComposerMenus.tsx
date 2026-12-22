@@ -2,7 +2,7 @@ import { EllipsisIcon as Ellipsis, XIcon as X } from '@kition/tessera/icons/reac
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Command, CommandGroup, CommandItem, CommandList, CommandShortcut, Popover, PopoverContent, PopoverTrigger,
+  Command, CommandGroup, CommandItem, CommandList, CommandShortcut, IconButton, Popover, PopoverContent, PopoverTrigger,
 } from '@kition/tessera/ui'
 import type { AgentKitEditMode } from '@/api/agent'
 import type { AgentSlashCommandId } from '../lib/agentSlashCommands'
@@ -135,15 +135,7 @@ export function AgentComposerHelp({ onClose }: { onClose: () => void }) {
     <div className="agent-composer-help" role="note" aria-label={t('composer.help.title')} data-testid="agent-composer-help">
       <div className="agent-composer-help__head">
         <strong>{t('composer.help.title')}</strong>
-        <button
-          type="button"
-          className="agent-composer-help__close"
-          aria-label={t('composer.help.close')}
-          title={t('composer.help.close')}
-          onClick={onClose}
-        >
-          <X className="size-3.5" aria-hidden="true" />
-        </button>
+        <IconButton icon={X} size="2xs" label={t('composer.help.close')} onClick={onClose} />
       </div>
       <dl className="agent-composer-help__keys">
         {HELP_KEYS.map((key) => (

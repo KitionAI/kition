@@ -1,18 +1,10 @@
 import { FileTextIcon as FileText, FileTypeCornerIcon as FileType2, FileSpreadsheetIcon as FileSpreadsheet, EarthIcon as Globe2, ImageIcon, PresentationIcon as Presentation, TerminalIcon as Terminal, WrenchIcon as Wrench, type IconComponent } from '@kition/tessera/icons/react'
 import type { AgentRunLogItem, AgentTaskStep } from './agentTimelineTypes'
 import { compactAgentRunDetail, sanitizeAgentVisibleDetail } from './agentTimelineText'
-import {
-  DEFAULT_AGENT_TIMELINE_LOCALE,
-  type AgentTimelineLocale,
-  getAgentTimelineDict,
-  getAgentToolActionLabel,
-  getAgentToolDisplayName,
-  parseMcpToolName,
-} from './agentTimelineI18n'
+import { agentTimelineLabels, agentTimelineText, getAgentToolActionLabel, getAgentToolDisplayName, parseMcpToolName } from './agentTimelineI18n'
 import type { AgentLiveAttempt, AgentToolRun, AgentTurnView } from './agentSessionView'
+import { DEFAULT_LOCALE, type Locale } from '@/i18n/types'
 
-export type { AgentTimelineLocale } from './agentTimelineI18n'
-export { resolveAgentTimelineLocale } from './agentTimelineI18n'
 
 export type { AgentRunLogItem } from './agentTimelineTypes'
 
@@ -48,7 +40,7 @@ function runStatus(run: AgentToolRun, turn: AgentTurnView, busy: boolean): Agent
   return run.status
 }
 
-function toolItem(run: AgentToolRun, turn: AgentTurnView, busy: boolean, locale: AgentTimelineLocale): AgentRunLogItem {
+function toolItem(run: AgentToolRun, turn: AgentTurnView, busy: boolean, locale: Locale): AgentRunLogItem {
   const status = runStatus(run, turn, busy)
   return {
     key: `tool-${run.callId}`,
@@ -70,8 +62,8 @@ function toolItem(run: AgentToolRun, turn: AgentTurnView, busy: boolean, locale:
 }
 
 /** Files the turn delivered that no tool row already names by its output path. */
-function deliverableItems(turn: AgentTurnView, locale: AgentTimelineLocale): AgentRunLogItem[] {
-  const dict = getAgentTimelineDict(locale)
+function deliverableItems(turn: AgentTurnView, locale: Locale): AgentRunLogItem[] {
+  const timeline = agentTimelineText(locale)
   const toolPaths = new Set(turn.toolRuns
     .map((run) => fields(run.output).path)
     .filter((path): path is string => typeof path === 'string' && Boolean(path)))
@@ -82,7 +74,7 @@ function deliverableItems(turn: AgentTurnView, locale: AgentTimelineLocale): Age
       return {
         key: `artifact-${file.callId}-${file.path}`,
         kind: 'artifact' as const,
-        title: dict.artifact.title,
+        title: timeline('artifact.title'),
         detail: file.path,
         status: 'completed' as const,
         payload: { path: file.path, title: file.description },
@@ -91,19 +83,19 @@ function deliverableItems(turn: AgentTurnView, locale: AgentTimelineLocale): Age
     })
 }
 
-function retryItems(turn: AgentTurnView, busy: boolean, locale: AgentTimelineLocale): AgentRunLogItem[] {
-  const dict = getAgentTimelineDict(locale)
+function retryItems(turn: AgentTurnView, busy: boolean, locale: Locale): AgentRunLogItem[] {
+  const timeline = agentTimelineText(locale)
   return turn.retries.map((retry) => {
     const later = turn.retries.some((other) => other.retryId === retry.retryId && other.retry > retry.retry)
     const step = turn.steps.find((candidate) => candidate.step === retry.step)
     const settled = later || Boolean(step?.message || step?.attemptError || turn.end)
     const seconds = Math.ceil(Math.max(0, retry.delayMs) / 1000)
-    const delay = seconds > 0 ? dict.event.reconnectingInSeconds(seconds) : dict.event.reconnectingNow
-    const reason = dict.event.reconnectReason[retry.failure.code] || ''
+    const delay = seconds > 0 ? timeline('event.reconnectingInSeconds', { seconds, count: seconds }) : timeline('event.reconnectingNow')
+    const reason = agentTimelineLabels(locale, 'event.reconnectReason')[retry.failure.code] || ''
     return {
       key: `retry-${retry.retryId}-${retry.retry}`,
       kind: 'event' as const,
-      title: dict.event.reconnecting(retry.retry, retry.maxRetries),
+      title: timeline('event.reconnecting', { attempt: retry.retry, maxRetries: retry.maxRetries }),
       detail: reason ? `${delay} · ${reason}` : delay,
       status: settled ? 'completed' as const : busy ? 'running' as const : 'pending' as const,
       payload: { message: retry.failure.message, data: retry.failure },
@@ -113,15 +105,15 @@ function retryItems(turn: AgentTurnView, busy: boolean, locale: AgentTimelineLoc
 }
 
 /** Model steps and replies, shown in debug mode only. */
-function stepItems(turn: AgentTurnView, busy: boolean, locale: AgentTimelineLocale): AgentRunLogItem[] {
-  const dict = getAgentTimelineDict(locale)
+function stepItems(turn: AgentTurnView, busy: boolean, locale: Locale): AgentRunLogItem[] {
+  const timeline = agentTimelineText(locale)
   return turn.steps.flatMap((step) => {
     const settled = Boolean(step.message || step.attemptError || turn.end)
     const items: AgentRunLogItem[] = [{
       key: `step-${step.step}`,
       kind: 'event',
-      title: settled || !busy ? dict.event.backendCalled : dict.event.callingBackend,
-      detail: settled ? dict.event.modelTurnFinished(step.step) : dict.event.requestingModelTurn(step.step),
+      title: settled || !busy ? timeline('event.backendCalled') : timeline('event.callingBackend'),
+      detail: settled ? timeline('event.modelTurnFinished', { turn: step.step }) : timeline('event.requestingModelTurn', { turn: step.step }),
       status: settled ? 'completed' : busy ? 'running' : 'pending',
       payload: { message: step.attemptError, data: { step: step.step } },
       createdAt: iso(step.startedAt),
@@ -132,10 +124,10 @@ function stepItems(turn: AgentTurnView, busy: boolean, locale: AgentTimelineLoca
       items.push({
         key: `message-${step.step}`,
         kind: 'event',
-        title: dict.event.backendTurnCompleted,
+        title: timeline('event.backendTurnCompleted'),
         detail: message.toolCallCount > 0
-          ? dict.event.modelRequestedNTools(message.toolCallCount)
-          : chars > 0 ? dict.event.modelReturnedChars(chars) : dict.event.thisTurnCompleted,
+          ? timeline('event.modelRequestedNTools', { count: message.toolCallCount })
+          : chars > 0 ? timeline('event.modelReturnedChars', { chars }) : timeline('event.thisTurnCompleted'),
         status: 'completed',
         payload: { message: message.model, data: { model: message.model, stop_reason: message.stopReason } },
         createdAt: iso(message.at),
@@ -156,26 +148,26 @@ export function lastKnownAt(turn: AgentTurnView) {
 }
 
 /** How the turn ended, or that its outcome is unknown. */
-function outcomeItem(turn: AgentTurnView, locale: AgentTimelineLocale): AgentRunLogItem | null {
-  const dict = getAgentTimelineDict(locale)
+function outcomeItem(turn: AgentTurnView, locale: Locale): AgentRunLogItem | null {
+  const timeline = agentTimelineText(locale)
   if (!turn.end) {
     return turn.interrupted ? {
-      key: 'outcome', kind: 'event', title: dict.activity.completionUnknown,
-      detail: dict.activity.interruptedDetail, status: 'pending', createdAt: iso(lastKnownAt(turn)),
+      key: 'outcome', kind: 'event', title: timeline('activity.completionUnknown'),
+      detail: timeline('activity.interruptedDetail'), status: 'pending', createdAt: iso(lastKnownAt(turn)),
     } : null
   }
   const at = iso(turn.end.at)
   switch (turn.end.reason) {
     case 'completed':
-      return { key: 'outcome', kind: 'event', title: dict.event.taskCompleted, status: 'completed', createdAt: at }
+      return { key: 'outcome', kind: 'event', title: timeline('event.taskCompleted'), status: 'completed', createdAt: at }
     case 'cancelled':
-      return { key: 'outcome', kind: 'event', title: dict.activity.stopped, detail: dict.activity.stopped, status: 'pending', createdAt: at }
+      return { key: 'outcome', kind: 'event', title: timeline('activity.stopped'), detail: timeline('activity.stopped'), status: 'pending', createdAt: at }
     case 'awaiting-approval':
       return null
     default: {
-      const error = turn.end.reason === 'step-limit' ? dict.event.stepLimit : turn.end.error
+      const error = turn.end.reason === 'step-limit' ? timeline('event.stepLimit') : turn.end.error
       return {
-        key: 'outcome', kind: 'event', title: dict.event.taskFailed,
+        key: 'outcome', kind: 'event', title: timeline('event.taskFailed'),
         detail: error ? formatAgentErrorSummary(error, locale) : undefined,
         status: 'failed', payload: { message: error }, createdAt: at,
       }
@@ -189,15 +181,15 @@ export function buildAgentRunLogItems({
   live = null,
   busy,
   debug = false,
-  locale = DEFAULT_AGENT_TIMELINE_LOCALE,
+  locale = DEFAULT_LOCALE,
 }: {
   turn: AgentTurnView
   live?: AgentLiveAttempt | null
   busy: boolean
   debug?: boolean
-  locale?: AgentTimelineLocale
+  locale?: Locale
 }): AgentRunLogItem[] {
-  const dict = getAgentTimelineDict(locale)
+  const timeline = agentTimelineText(locale)
   const items: AgentRunLogItem[] = [
     ...turn.toolRuns.map((run) => toolItem(run, turn, busy, locale)),
     ...deliverableItems(turn, locale),
@@ -212,7 +204,7 @@ export function buildAgentRunLogItems({
     items.push({
       key: 'final-streaming',
       kind: 'final',
-      title: dict.final.streaming,
+      title: timeline('final.streaming'),
       detail: compactAgentRunDetail(streamingText, locale),
       status: 'running',
       payload: { preview: compactAgentRunDetail(streamingText, locale) },
@@ -226,8 +218,8 @@ export function buildAgentRunLogItems({
     items.push({
       key: 'model-thinking',
       kind: 'model',
-      title: latestTool ? dict.model.titleProcessing : dict.model.titlePlanning,
-      detail: latestTool ? dict.model.detailProcessing(toolLabel) : dict.model.detailPlanning,
+      title: latestTool ? timeline('model.titleProcessing') : timeline('model.titlePlanning'),
+      detail: latestTool ? timeline('model.detailProcessing', { tool: toolLabel }) : timeline('model.detailPlanning'),
       status: 'running',
       payload: {
         state: latestTool ? 'processing_tool_result' : 'planning',
@@ -242,62 +234,62 @@ export function buildAgentRunLogItems({
 
 export function formatAgentRunLogExpandedDetail(
   item: AgentRunLogItem,
-  locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE,
+  locale: Locale = DEFAULT_LOCALE,
 ) {
-  const dict = getAgentTimelineDict(locale)
+  const timeline = agentTimelineText(locale)
   if (item.payload == null) {
     return item.detail || ''
   }
   if (item.kind === 'tool') {
     const rows: string[] = []
     if (item.payload.tool) {
-      rows.push(`${dict.sections.tool}\n${getAgentToolDisplayName(String(item.payload.tool), locale)}`)
+      rows.push(`${timeline('sections.tool')}\n${getAgentToolDisplayName(String(item.payload.tool), locale)}`)
     }
     if (item.payload.input != null) {
-      rows.push(`${dict.sections.input}\n${formatAgentToolDetail(item.payload.input)}`)
+      rows.push(`${timeline('sections.input')}\n${formatAgentToolDetail(item.payload.input)}`)
     }
     if (item.payload.output != null) {
-      rows.push(`${dict.sections.output}\n${formatAgentToolDetail(item.payload.output)}`)
+      rows.push(`${timeline('sections.output')}\n${formatAgentToolDetail(item.payload.output)}`)
     }
     if (item.payload.error) {
-      rows.push(`${dict.sections.error}\n${String(item.payload.error)}`)
+      rows.push(`${timeline('sections.error')}\n${String(item.payload.error)}`)
     }
-    return rows.length ? rows.join('\n\n') : dict.sections.noDetail
+    return rows.length ? rows.join('\n\n') : timeline('sections.noDetail')
   }
   if (item.kind === 'event') {
     const rows: string[] = []
     if (item.payload.message) {
-      rows.push(`${dict.sections.status}\n${String(item.payload.message)}`)
+      rows.push(`${timeline('sections.status')}\n${String(item.payload.message)}`)
     }
     if (item.payload.data) {
-      rows.push(`${dict.sections.data}\n${formatAgentToolDetail(item.payload.data)}`)
+      rows.push(`${timeline('sections.data')}\n${formatAgentToolDetail(item.payload.data)}`)
     }
-    return rows.length ? rows.join('\n\n') : item.detail || dict.sections.noDetail
+    return rows.length ? rows.join('\n\n') : item.detail || timeline('sections.noDetail')
   }
   if (item.kind === 'model') {
     const toolLabel = typeof item.payload.latest_tool === 'string' ? item.payload.latest_tool : ''
     if (item.payload.state === 'processing_tool_result' && toolLabel) {
-      return dict.model.expandedProcessing(toolLabel)
+      return timeline('model.expandedProcessing', { tool: toolLabel })
     }
-    return dict.model.expandedPlanning
+    return timeline('model.expandedPlanning')
   }
   if (item.kind === 'artifact') {
     const rows: string[] = []
     if (item.payload.title) {
-      rows.push(`${dict.sections.title}\n${String(item.payload.title)}`)
+      rows.push(`${timeline('sections.title')}\n${String(item.payload.title)}`)
     }
     if (item.payload.path) {
-      rows.push(`${dict.sections.path}\n${String(item.payload.path)}`)
+      rows.push(`${timeline('sections.path')}\n${String(item.payload.path)}`)
     }
-    return rows.length ? rows.join('\n\n') : dict.sections.noDetail
+    return rows.length ? rows.join('\n\n') : timeline('sections.noDetail')
   }
   if (item.kind === 'final') {
     if (typeof item.payload.preview === 'string' && item.payload.preview.trim()) {
-      return `${dict.sections.preview}\n${item.payload.preview}`
+      return `${timeline('sections.preview')}\n${item.payload.preview}`
     }
-    return item.detail || dict.sections.noDetail
+    return item.detail || timeline('sections.noDetail')
   }
-  return item.detail || dict.sections.noDetail
+  return item.detail || timeline('sections.noDetail')
 }
 
 export function resolveAgentToolIcon(toolName: string, outputPath?: string): IconComponent {
@@ -352,9 +344,9 @@ export function extractAgentToolImageResults(value: any): AgentToolImageResult[]
 
 function formatAgentToolPayload(
   value: any,
-  locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE,
+  locale: Locale = DEFAULT_LOCALE,
 ) {
-  const dict = getAgentTimelineDict(locale)
+  const timeline = agentTimelineText(locale)
   if (!value) {
     return ''
   }
@@ -369,10 +361,10 @@ function formatAgentToolPayload(
     return String(value.query)
   }
   if (Array.isArray(value.results)) {
-    return dict.tool.nResults(value.results.length)
+    return timeline('tool.nResults', { count: value.results.length })
   }
   if (Array.isArray(value.images)) {
-    return dict.tool.nImages(value.images.length)
+    return timeline('tool.nImages', { count: value.images.length })
   }
   try {
     const json = sanitizeAgentVisibleDetail(JSON.stringify(value), locale)
@@ -406,23 +398,23 @@ function formatAgentToolDetail(value: any) {
   }
 }
 
-function formatAgentToolRunTitle(name: string, status: AgentTaskStep['status'], locale: AgentTimelineLocale) {
-  const dict = getAgentTimelineDict(locale)
+function formatAgentToolRunTitle(name: string, status: AgentTaskStep['status'], locale: Locale) {
+  const timeline = agentTimelineText(locale)
   const label = getAgentToolActionLabel(name, locale)
   if (status === 'running') {
-    return dict.tool.inProgress(label)
+    return timeline('tool.inProgress', { label })
   }
   if (status === 'failed') {
-    return dict.tool.failed(label)
+    return timeline('tool.failed', { label })
   }
   if (status === 'completed') {
-    return dict.tool.completed(label)
+    return timeline('tool.completed', { label })
   }
   return label
 }
 
-function formatAgentToolRunDetail(run: AgentToolRun, locale: AgentTimelineLocale) {
-  const dict = getAgentTimelineDict(locale)
+function formatAgentToolRunDetail(run: AgentToolRun, locale: Locale) {
+  const timeline = agentTimelineText(locale)
   if (run.error) {
     return formatAgentErrorSummary(run.error, locale)
   }
@@ -482,16 +474,16 @@ function formatAgentToolRunDetail(run: AgentToolRun, locale: AgentTimelineLocale
   if (run.name === 'fs_list') {
     const count = Number(output.count) || 0
     const path = String(output.path || input.path || '/')
-    return count ? `${path} · ${dict.tool.nEntries(count)}` : path
+    return count ? `${path} · ${timeline('tool.nEntries', { count })}` : path
   }
   if (output.path || input.path || input.title) {
     return String(output.path || input.path || input.title)
   }
   if (Array.isArray(output.results)) {
-    return dict.tool.nResults(output.results.length)
+    return timeline('tool.nResults', { count: output.results.length })
   }
   if (Array.isArray(output.images)) {
-    return dict.tool.nImages(output.images.length)
+    return timeline('tool.nImages', { count: output.images.length })
   }
   return compactAgentRunDetail(
     formatAgentToolPayload(output, locale) || formatAgentToolPayload(input, locale),
@@ -543,7 +535,7 @@ function extractAgentErrorMessage(value: unknown, depth = 0): string {
 
 export function formatAgentErrorSummary(
   value: string,
-  locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE,
+  locale: Locale = DEFAULT_LOCALE,
 ) {
   const extracted = extractAgentErrorMessage(value) || value
   const firstUsefulBlock = extracted
@@ -559,7 +551,7 @@ export function formatAgentErrorSummary(
     .trim()
 
   if (!normalized) {
-    return getAgentTimelineDict(locale).status.failed
+    return agentTimelineText(locale)('status.failed')
   }
   return normalized.length > 120 ? `${normalized.slice(0, 120)}...` : normalized
 }

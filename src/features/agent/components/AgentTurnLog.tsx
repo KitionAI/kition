@@ -3,17 +3,15 @@ import { useTranslation } from 'react-i18next'
 import { Button, Disclosure } from '@kition/tessera/ui'
 import { CheckIcon as Check, Clock3Icon as Clock3, FileTextIcon as FileText, SquareIcon as Square, XIcon as X } from '@kition/tessera/icons/react'
 import { cn } from '@/lib/cn'
-import {
-  formatAgentErrorSummary, formatAgentRunLogExpandedDetail, resolveAgentToolIcon,
-  type AgentRunLogItem, type AgentTimelineLocale,
-} from '../lib/agentTimeline'
-import { getAgentTimelineDict } from '../lib/agentTimelineI18n'
+import { formatAgentErrorSummary, formatAgentRunLogExpandedDetail, resolveAgentToolIcon, type AgentRunLogItem } from '../lib/agentTimeline'
 import {
   agentStepVerb, describeAgentToolStep, formatAgentDuration,
   type AgentToolStep, type AgentTurnRetry, type AgentTurnState, type AgentTurnSummary,
 } from '../lib/agentTurnSummary'
 import type { AgentTurnError } from '../lib/agentTurnError'
 import { AgentTurnErrorCard } from './AgentTurnErrorCard'
+import type { Locale } from '@/i18n/types'
+import { agentTimelineText } from '../lib/agentTimelineI18n'
 
 const LONG_LINES = 10
 const LONG_CHARS = 800
@@ -28,7 +26,7 @@ function StateMark({ state }: { state: AgentTurnState }) {
 }
 
 /** Seconds since `startedAt`, ticking; not announced (it changes every second). */
-function Elapsed({ startedAt, locale }: { startedAt: number; locale: AgentTimelineLocale }) {
+function Elapsed({ startedAt, locale }: { startedAt: number; locale: Locale }) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
@@ -41,7 +39,7 @@ function Elapsed({ startedAt, locale }: { startedAt: number; locale: AgentTimeli
  * The retry a running turn waits for, counting down on its line ("Retrying in 8s (2/5)"). The countdown is not
  * announced; a screen reader reads the attempt once.
  */
-function RetryCountdown({ retry, locale }: { retry: AgentTurnRetry; locale: AgentTimelineLocale }) {
+function RetryCountdown({ retry, locale }: { retry: AgentTurnRetry; locale: Locale }) {
   const { t } = useTranslation('agent')
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -63,7 +61,7 @@ function RetryCountdown({ retry, locale }: { retry: AgentTurnRetry; locale: Agen
   )
 }
 
-function SummaryText({ summary, locale }: { summary: AgentTurnSummary; locale: AgentTimelineLocale }) {
+function SummaryText({ summary, locale }: { summary: AgentTurnSummary; locale: Locale }) {
   const { t } = useTranslation('agent')
   const running = summary.state === 'running'
   const tookMs = (summary.endedAt ?? summary.startedAt) - summary.startedAt
@@ -95,7 +93,7 @@ function SummaryText({ summary, locale }: { summary: AgentTurnSummary; locale: A
  */
 export function AgentTurnLog({ summary, locale, error = null, announceError = false, onRetry, onContinue, onTopUp }: {
   summary: AgentTurnSummary
-  locale: AgentTimelineLocale
+  locale: Locale
   /** The error card of a failed or interrupted turn. */
   error?: AgentTurnError | null
   /** The card is the latest turn's: it is announced once. */
@@ -135,14 +133,14 @@ export function AgentTurnLog({ summary, locale, error = null, announceError = fa
 }
 
 /** The agent is at work before its turn has started: the same line, thinking. */
-export function AgentWorkingLine({ locale }: { locale: AgentTimelineLocale }) {
+export function AgentWorkingLine({ locale }: { locale: Locale }) {
   return (
     <div className="agent-run-log is-running">
       <div className="agent-turn-summary">
         <div className="agent-turn-summary-trigger is-static">
           <span className="agent-turn-summary-text">
             <span className="agent-turn-icon"><StateMark state="running" /></span>
-            <span className="agent-turn-sentence">{getAgentTimelineDict(locale).activity.thinking}</span>
+            <span className="agent-turn-sentence">{agentTimelineText(locale)('activity.thinking')}</span>
           </span>
         </div>
       </div>
@@ -168,7 +166,7 @@ function OutcomeLine({ item, onContinue }: { item: AgentRunLogItem; onContinue?:
   )
 }
 
-function AgentStepList({ items, locale }: { items: AgentRunLogItem[]; locale: AgentTimelineLocale }) {
+function AgentStepList({ items, locale }: { items: AgentRunLogItem[]; locale: Locale }) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set())
   const toggle = (key: string) => setExpanded((current) => {
     const next = new Set(current)
@@ -199,12 +197,12 @@ function stepIcon(item: AgentRunLogItem) {
 
 function AgentStepLine({ item, locale, expanded, onToggle }: {
   item: AgentRunLogItem
-  locale: AgentTimelineLocale
+  locale: Locale
   expanded: boolean
   onToggle: () => void
 }) {
   const { t } = useTranslation('agent')
-  const dict = getAgentTimelineDict(locale)
+  const timeline = agentTimelineText(locale)
   const step = item.kind === 'tool' && item.toolName
     ? describeAgentToolStep(item.toolName, item.payload?.input, item.payload?.output, locale)
     : null
@@ -217,7 +215,7 @@ function AgentStepLine({ item, locale, expanded, onToggle }: {
     <li className={cn('agent-run-log-item', `is-${item.status}`, expanded && 'is-expanded')}>
       <button type="button" className="agent-run-log-row" onClick={onToggle} aria-expanded={expanded}>
         <span className="agent-turn-icon">{stepIcon(item)}</span>
-        {item.status === 'failed' ? <span className="sr-only">{dict.status.failed}: </span> : null}
+        {item.status === 'failed' ? <span className="sr-only">{timeline('status.failed')}: </span> : null}
         <span className="agent-run-log-verb">{verb}</span>
         {object ? <span className="agent-run-log-object">{object}</span> : null}
         {meta ? <span className="agent-run-log-meta">{meta}</span> : null}
@@ -312,15 +310,15 @@ function LongText({ value }: { value: string }) {
   )
 }
 
-function ToolStepDetail({ item, step, locale }: { item: AgentRunLogItem; step: AgentToolStep; locale: AgentTimelineLocale }) {
+function ToolStepDetail({ item, step, locale }: { item: AgentRunLogItem; step: AgentToolStep; locale: Locale }) {
   const { t } = useTranslation('agent')
-  const dict = getAgentTimelineDict(locale)
+  const timeline = agentTimelineText(locale)
   const rows = argumentRows(item.payload?.input, step)
   const result = resultText(item)
   return (
     <>
       {rows.length ? (
-        <DetailSection label={dict.sections.input}>
+        <DetailSection label={timeline('sections.input')}>
           <dl className="agent-step-args">
             {rows.map(([name, value], index) => (
               <div key={`${name}-${index}`}>
@@ -332,11 +330,11 @@ function ToolStepDetail({ item, step, locale }: { item: AgentRunLogItem; step: A
         </DetailSection>
       ) : null}
       {result ? (
-        <DetailSection label={item.payload?.error ? dict.sections.error : dict.sections.output}>
+        <DetailSection label={item.payload?.error ? timeline('sections.error') : timeline('sections.output')}>
           <LongText value={result} />
         </DetailSection>
       ) : null}
-      {!rows.length && !result ? <p className="agent-step-text">{dict.sections.noDetail}</p> : null}
+      {!rows.length && !result ? <p className="agent-step-text">{timeline('sections.noDetail')}</p> : null}
       <Disclosure className="agent-step-raw" title={t('timeline.steps.rawData')} chevronSize={12}>
         <pre>{rawData(item)}</pre>
       </Disclosure>

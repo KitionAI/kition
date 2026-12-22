@@ -1,0 +1,29 @@
+format: 1
+id: kition.agent.layout/narrow-and-tokens
+feature: kition.agent.layout
+intent: >-
+  AI Chat's column asks for no more than the pane's least width (340px) at any window size, so the window never
+  overflows at 1280px and below, and the pane fills its column without a width of its own. Below 1024px the pane
+  slides over the editor from the right as a drawer, at most as wide as the window (the whole window at 340px), its
+  tab bar kept inside the topbar and its drag edge hidden. The composer's + menu draws into the chat panel, outside
+  the composer's blurred backdrop, so it opens beside + in every engine. Every colour in the agent feature and in the
+  workspace's AI Chat pane (WorkspaceAgent*) comes from a theme token (no hex; no rgb, hsl, oklch or other colour
+  function with numbers; no named colour in a colour property, an SVG paint or color-mix(); no Tailwind palette
+  colour, divide, placeholder and ring-offset utilities included), so dark mode is a token swap, and none of the agent
+  feature's source files is over 800 lines.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: KitionAI/kition#89
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/workspace/components/WorkspaceAgentPane.layout.spec.ts, src/features/agent/agentSources.spec.ts, src/features/agent/components/AgentContextAddMenu.layer.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-20"

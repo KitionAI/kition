@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { getCurrentLocale } from '@/i18n'
 import { ChevronRightIcon as ChevronRight, FileTextIcon as FileText } from '@kition/tessera/icons/react'
-import { Fragment, useState, type ReactNode } from 'react'
+import { createContext, Fragment, useContext, useState, type ReactNode } from 'react'
 import { Divider } from '@kition/tessera/ui'
 import type { AgentShellApprovalDecision, AgentShellApprovalRequest } from '@/api/agent'
 import { InteractiveAgentMarkdown } from './InteractiveAgentMarkdown'
@@ -24,18 +24,19 @@ import { useDesktopSettings } from '@/features/settings/hooks/useDesktopSettings
 import { stripAgentDocumentMentions } from '../lib/documentMentions'
 import { cn } from '@/lib/cn'
 import { resolveAgentImageURL, resolveAgentImageWorkspacePath } from '@/services/workspaceFiles'
-import {
-  buildAgentRunLogItems, extractAgentToolImageResults, resolveAgentTimelineLocale,
-  type AgentToolImageResult,
-} from '../lib/agentTimeline'
+import { buildAgentRunLogItems, extractAgentToolImageResults, type AgentToolImageResult } from '../lib/agentTimeline'
 import { buildAgentTurnSummary } from '../lib/agentTurnSummary'
 import { agentSendError, agentTurnError, type AgentSendFailure } from '../lib/agentTurnError'
 import { AgentTurnErrorCard } from './AgentTurnErrorCard'
 import { AgentMessageEditor, AgentReplyActions, AgentUserMessageActions } from './AgentMessageActions'
 import { agentConversationParts, type AgentChatHistory, type AgentTranscriptMessage } from '../lib/agentChatHistory'
 import type { AgentNewContentAnchor } from '../lib/agentNewContent'
+import { resolveLocale } from '@/i18n/types'
 
 const IMAGE_PATH = /\.(?:png|jpe?g|webp|gif|avif)$/i
+
+/** Who wrote the replies of the conversation, for each reply's accessible name. */
+const ReplyAuthor = createContext('')
 
 /**
  * The session bar above the composer: how many documents the chat changed, opening to each of them; a document
@@ -115,8 +116,11 @@ export function AgentConversation({
   onEditMessage,
   onBranch,
   newContentFrom = null,
+  replyAuthor = '',
 }: {
   view: AgentSessionView
+  /** The agent answering, named on each of its replies for a screen reader ("Kition Agent"). */
+  replyAuthor?: string
   /** The first content that came in while the person was scrolled up: a "New messages" divider goes before it. */
   newContentFrom?: AgentNewContentAnchor | null
   /** The chat's replaced turns and the conversation it was branched from. */
@@ -153,8 +157,8 @@ export function AgentConversation({
 }) {
   // Renders again on a change of language. The language is the one the window shows: i18next's
   // resolvedLanguage stays en-US for a session that started in another language.
-  useTranslation('agent')
-  const locale = resolveAgentTimelineLocale(getCurrentLocale())
+  const { t } = useTranslation('agent')
+  const locale = resolveLocale(getCurrentLocale())
   const shellApprovalRequest = approvalRequestOf(view)
   const agentQuestion = pendingAgentQuestionOf(view)
   const lastTurn = view.turns.at(-1)
@@ -165,7 +169,7 @@ export function AgentConversation({
   const [editingTurn, setEditingTurn] = useState<number | null>(null)
 
   return (
-    <>
+    <ReplyAuthor.Provider value={replyAuthor || t('conversation.agent')}>
       {history?.branch ? <AgentBranchOrigin title={history.branch.title} transcript={history.branch.transcript} /> : null}
       {agentConversationParts(view.turns, history).map((part) => {
         if (part.kind === 'replaced') {
@@ -293,7 +297,7 @@ export function AgentConversation({
           <AgentWorkingLine locale={locale} />
         </div>
       ) : null}
-    </>
+    </ReplyAuthor.Provider>
   )
 }
 
@@ -336,7 +340,7 @@ function AgentInlineActivity({
 }) {
   const { settings } = useDesktopSettings()
   const { t } = useTranslation('agent')
-  const locale = resolveAgentTimelineLocale(getCurrentLocale())
+  const locale = resolveLocale(getCurrentLocale())
   const runLogItems = buildAgentRunLogItems({
     turn,
     live,
@@ -477,11 +481,15 @@ function AgentMessageBubble({
   /** A reply the person scrolled away from while it came: how many of its characters they had seen. */
   unseenFrom?: number | null
 }) {
+  const { t } = useTranslation('agent')
+  const author = useContext(ReplyAuthor)
   const isUser = role === 'user'
   return (
     <div
       className={cn('agent-message', isUser ? 'is-user' : 'is-assistant', latest && 'is-latest')}
       data-role={isUser ? 'user' : 'assistant'}
+      role="article"
+      aria-label={isUser ? t('conversation.you') : author}
     >
       {isUser ? (
         <div className="agent-message-content whitespace-pre-wrap">
@@ -496,8 +504,9 @@ function AgentMessageBubble({
 }
 
 function AgentStreamingMessageBubble({ content, unseenFrom }: { content: string; unseenFrom: number | null }) {
+  const author = useContext(ReplyAuthor)
   return (
-    <div className="agent-message is-assistant is-streaming" data-role="assistant">
+    <div className="agent-message is-assistant is-streaming" data-role="assistant" role="article" aria-label={author} aria-busy="true">
       <AgentReplyContent content={content} unseenFrom={unseenFrom} streaming />
     </div>
   )

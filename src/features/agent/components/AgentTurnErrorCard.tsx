@@ -4,8 +4,8 @@ import { Button } from '@kition/tessera/ui'
 import { CircleAlertIcon as CircleAlert, Clock3Icon as Clock3 } from '@kition/tessera/icons/react'
 import { cn } from '@/lib/cn'
 import { openSettings, type SettingsTarget } from '@/features/settings/public'
-import type { AgentTimelineLocale } from '../lib/agentTimeline'
 import { agentFailedAfter, type AgentSettingsSection, type AgentTurnError } from '../lib/agentTurnError'
+import type { Locale } from '@/i18n/types'
 
 /** The row of each settings page the card opens: the proxy for a network failure, the API key for a model. */
 const SETTINGS_ROW: Record<AgentSettingsSection, SettingsTarget['row']> = {
@@ -29,7 +29,7 @@ const SHOWN_STEPS = 3
  */
 export function AgentTurnErrorCard({ error, locale, announce = false, onRetry, onContinue, onTopUp }: {
   error: AgentTurnError
-  locale: AgentTimelineLocale
+  locale: Locale
   announce?: boolean
   onRetry?: () => void
   onContinue?: () => void

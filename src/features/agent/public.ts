@@ -1,4 +1,8 @@
 import { lazy } from 'react'
+// AI Chat's styles, in this order: the panel, what a reply holds, the composer.
+import './agent.css'
+import './agentContent.css'
+import './agentComposer.css'
 
 /**
  * Public entry of the agent feature for other features. Import from here,
@@ -10,7 +14,8 @@ export {
 } from './lib/agentTurnContext'
 export { appendAgentLocalSource, extractAgentLocalPathReference } from './lib/agentLocalSources'
 export { isAgentProviderConfigurationError } from './lib/agentConfig'
-export { isTerminalAgent, sessionAgentId, useWorkspaceAgent } from './hooks/useWorkspaceAgent'
+export { useWorkspaceAgent } from './hooks/useWorkspaceAgent'
+export { isTerminalAgent, sessionAgentId } from './lib/agentDefault'
 export { AgentMonogram, AgentPicker } from './components/AgentPicker'
 export { useAgentChatIndex, type AgentChatIndex } from './hooks/useAgentChatIndex'
 export { matchAgentChat, type AgentChatHighlight, type AgentChatMatch } from './lib/agentChatIndex'

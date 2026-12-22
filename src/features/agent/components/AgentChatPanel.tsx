@@ -14,7 +14,9 @@ import { AgentAiChoice } from './AgentAiChoice'
 import { agentFileName } from './agentDocumentIcon'
 import { AgentCreditsBanner } from './AgentCreditsBanner'
 import { AgentComposerQueue } from './AgentComposerQueue'
+import { AgentMenuLayer } from './agentMenuLayer'
 import { compareAgentChanges } from './AgentTurnChanges'
+import { useAgentReplyAnnouncement } from '../hooks/useAgentReplyAnnouncement'
 import { agentTurnChanges } from '../lib/agentTurnChanges'
 import type { AgentQueuedMessage } from '../lib/agentMessageQueue'
 import type { AgentPastedText } from '../lib/agentComposerInput'
@@ -54,6 +56,8 @@ type AgentChatPanelProps = {
   hostedCredits?: AgentCredits | null
   /** The session's latest send, when it failed before its turn ended in the log. */
   sendFailure?: AgentSendFailure | null
+  /** The turn the chat's stream saw end last (not one read from the log): its reply is announced. */
+  liveEndedTurn?: number | null
   /** Sends a failed turn's message again. */
   onRetry?: (text: string) => void
   /** Asks the agent to go on after an interrupt or a stop. */
@@ -71,7 +75,6 @@ type AgentChatPanelProps = {
   /** The documents added to the chat on purpose (the composer's `attachedDocumentPaths`). */
   attachedDocumentPaths: string[]
   localSources?: AgentLocalSource[]
-  formatTime: (value?: string | null) => string
   onDraftChange: (value: string) => void
   onAddLocalSource?: () => void
   onAddDocumentContext?: (path: string) => void
@@ -137,6 +140,7 @@ type AgentChatPanelProps = {
 }
 
 export function AgentChatPanel({
+  session,
   view,
   pendingUserText = '',
   draft,
@@ -148,6 +152,7 @@ export function AgentChatPanel({
   hostedAccountStatus,
   hostedCredits = null,
   sendFailure = null,
+  liveEndedTurn = null,
   onRetry,
   onContinue,
   chatHistory,
@@ -218,6 +223,8 @@ export function AgentChatPanel({
   const leftLatestRef = useRef<{ height: number; mark: AgentContentMark }>({ height: 0, mark: { turns: 0, step: null, textLength: 0 } })
   // Content came in below while scrolled up: Jump to latest shows, and a divider marks the first content not seen.
   const [unseenBelow, setUnseenBelow] = useState(false)
+  // The panel's element: the composer's menus draw into it, outside the composer's blurred backdrop.
+  const [menuLayer, setMenuLayer] = useState<HTMLDivElement | null>(null)
   const [newContentFrom, setNewContentFrom] = useState<AgentNewContentAnchor | null>(null)
 
   useEffect(() => {
@@ -349,6 +356,8 @@ export function AgentChatPanel({
     pane: paneContext,
     document: currentDocumentPath ? agentEmptyDocument(currentDocumentPath, mentionableDocuments, kitStarterKeys) : null,
   }, t)
+  // A reply that finishes while the chat is open is announced once; the log itself stays quiet.
+  const replyAnnouncement = useAgentReplyAnnouncement({ sessionId: session.id, turns: view.turns, liveEndedTurn, author: agentName })
   const localAgents = agents.filter((agent) => agent.kind !== 'builtin')
   // No model or no sign-in: the AI choice, when it is asked, offers every way to set AI up.
   const showsAiChoice = Boolean(aiChoice) && (modelConfigMissing || hostedAccountBlocked)
@@ -371,10 +380,13 @@ export function AgentChatPanel({
   }
 
   return (
-    <div className={cn('agent-chat-panel', isEmptyChat && 'is-empty')}>
+    <div ref={setMenuLayer} className={cn('agent-chat-panel', isEmptyChat && 'is-empty')}>
       <div
         ref={messagesContainerRef}
         className={cn('agent-chat-messages', isEmptyChat && 'is-empty')}
+        role="log"
+        aria-live="off"
+        aria-label={t('conversation.label')}
         data-testid="agent-chat-messages"
         onScroll={handleMessagesScroll}
       >
@@ -438,6 +450,7 @@ export function AgentChatPanel({
             onEditMessage={onEditMessage}
             onBranch={onBranch}
             newContentFrom={newContentFrom}
+            replyAuthor={agentName}
           />
         )}
         {unseenBelow && !isEmptyChat ? (
@@ -449,77 +462,82 @@ export function AgentChatPanel({
           </div>
         ) : null}
       </div>
-      {progressCard ?? null}
-      <div className="agent-chat-composer" ref={composerRef}>
-        {usesModels ? (
-          <AgentCreditsBanner
-            status={hostedAccountStatus}
-            credits={hostedAccountStatus ? hostedCredits : null}
-            onTopUp={onHostedAccountBilling}
-            onUseOwnKey={onConfigureModel}
-          />
-        ) : null}
-        <AgentChangedFilesCard
-          view={view}
-          onOpen={onReviewModifiedArtifact || onOpenArtifact}
-        />
-        {onEditQueued && onRemoveQueued && onSendQueued ? (
-          <AgentComposerQueue
-            queue={queue}
-            busy={busy}
-            held={queueHeld}
-            onEdit={onEditQueued}
-            onRemove={onRemoveQueued}
-            onSendNow={onSendQueued}
-          />
-        ) : null}
-        <AgentAiComposer
-          busy={busy}
-          canSend={composerCanSend}
-          canQueue={canQueue}
-          onQueue={() => onQueue?.({ next: false })}
-          compact
-          openDocumentPaths={openDocumentPaths}
-          pastedTexts={pastedTexts}
-          onPasteText={onPasteText}
-          onRemovePastedText={onRemovePastedText}
-          agents={agents}
-          agentId={usesModels ? 'kition' : agentId}
-          agentLocked={agentLocked}
-          branched={Boolean(chatHistory?.branch)}
-          kitionCredits={usesModels && hostedAccountStatus ? hostedCredits?.balance : undefined}
-          onAgentChange={onAgentChange}
-          onInstallAgent={onInstallAgent}
-          onNewChat={onNewChat}
-          onOpenHistory={onOpenHistory}
-          onCompare={compareLatest}
-          currentDocumentPath={currentDocumentPath}
-          documentContextPaths={documentContextPaths}
-          attachedDocumentPaths={attachedDocumentPaths}
-          draft={draft}
-          localSources={localSources}
-          mentionableDocuments={mentionableDocuments}
-          modelOptions={modelOptions}
-          needsModelConfig={modelConfigMissing}
-          hostedAccountStatus={usesModels ? hostedAccountStatus : undefined}
-          selectedModelKey={selectedModelKey}
-          onConfigureModel={onConfigureModel}
-          onHostedAccountConnect={onHostedAccountConnect}
-          onHostedAccountCancel={onHostedAccountCancel}
-          onHostedAccountBilling={onHostedAccountBilling}
-          onDraftChange={onDraftChange}
-          onAddLocalSource={onAddLocalSource}
-          onAddDocumentContext={onAddDocumentContext}
-          onImportFiles={onImportFiles}
-          onOpenPath={onOpenArtifact}
-          onRemoveDocumentContext={onRemoveDocumentContext}
-          onRemoveLocalSource={onRemoveLocalSource}
-          onKeyDown={handleKeyDown}
-          onModelChange={onModelChange}
-          onSend={sendComposer}
-          onStop={onStop}
-        />
+      <div className="sr-only" role="status" data-testid="agent-reply-announcer">
+        {replyAnnouncement ? <span key={replyAnnouncement.key}>{replyAnnouncement.text}</span> : null}
       </div>
+      {progressCard ?? null}
+      <AgentMenuLayer.Provider value={menuLayer}>
+        <div className="agent-chat-composer" ref={composerRef}>
+          {usesModels ? (
+            <AgentCreditsBanner
+              status={hostedAccountStatus}
+              credits={hostedAccountStatus ? hostedCredits : null}
+              onTopUp={onHostedAccountBilling}
+              onUseOwnKey={onConfigureModel}
+            />
+          ) : null}
+          <AgentChangedFilesCard
+            view={view}
+            onOpen={onReviewModifiedArtifact || onOpenArtifact}
+          />
+          {onEditQueued && onRemoveQueued && onSendQueued ? (
+            <AgentComposerQueue
+              queue={queue}
+              busy={busy}
+              held={queueHeld}
+              onEdit={onEditQueued}
+              onRemove={onRemoveQueued}
+              onSendNow={onSendQueued}
+            />
+          ) : null}
+          <AgentAiComposer
+            busy={busy}
+            canSend={composerCanSend}
+            canQueue={canQueue}
+            onQueue={() => onQueue?.({ next: false })}
+            compact
+            openDocumentPaths={openDocumentPaths}
+            pastedTexts={pastedTexts}
+            onPasteText={onPasteText}
+            onRemovePastedText={onRemovePastedText}
+            agents={agents}
+            agentId={usesModels ? 'kition' : agentId}
+            agentLocked={agentLocked}
+            branched={Boolean(chatHistory?.branch)}
+            kitionCredits={usesModels && hostedAccountStatus ? hostedCredits?.balance : undefined}
+            onAgentChange={onAgentChange}
+            onInstallAgent={onInstallAgent}
+            onNewChat={onNewChat}
+            onOpenHistory={onOpenHistory}
+            onCompare={compareLatest}
+            currentDocumentPath={currentDocumentPath}
+            documentContextPaths={documentContextPaths}
+            attachedDocumentPaths={attachedDocumentPaths}
+            draft={draft}
+            localSources={localSources}
+            mentionableDocuments={mentionableDocuments}
+            modelOptions={modelOptions}
+            needsModelConfig={modelConfigMissing}
+            hostedAccountStatus={usesModels ? hostedAccountStatus : undefined}
+            selectedModelKey={selectedModelKey}
+            onConfigureModel={onConfigureModel}
+            onHostedAccountConnect={onHostedAccountConnect}
+            onHostedAccountCancel={onHostedAccountCancel}
+            onHostedAccountBilling={onHostedAccountBilling}
+            onDraftChange={onDraftChange}
+            onAddLocalSource={onAddLocalSource}
+            onAddDocumentContext={onAddDocumentContext}
+            onImportFiles={onImportFiles}
+            onOpenPath={onOpenArtifact}
+            onRemoveDocumentContext={onRemoveDocumentContext}
+            onRemoveLocalSource={onRemoveLocalSource}
+            onKeyDown={handleKeyDown}
+            onModelChange={onModelChange}
+            onSend={sendComposer}
+            onStop={onStop}
+          />
+        </div>
+      </AgentMenuLayer.Provider>
     </div>
   )
 }

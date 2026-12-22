@@ -1,7 +1,14 @@
 import { FileCheckCornerIcon as FileCheck2, FilePlusCornerIcon as FilePlus2, FileTextIcon as FileText, FolderPlusIcon as FolderPlus, PlusIcon as Plus } from '@kition/tessera/icons/react'
-import { useEffect, useRef, useState } from 'react'
+import { ContextMenu, IconButton, MenuItem } from '@kition/tessera/ui'
+import { useContext, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AgentMenuLayer } from './agentMenuLayer'
 
+/**
+ * The composer's +: the open document, a local folder (read only) or a workspace document, as context for the turn.
+ * Its menu (Tessera's, anchored to +) opens above it and draws into the chat panel (`AgentMenuLayer`), outside the
+ * composer.
+ */
 export function AgentContextAddMenu({
   disabled = false,
   currentDocumentTitle,
@@ -20,117 +27,58 @@ export function AgentContextAddMenu({
   onRequestDocumentReference: () => void
 }) {
   const { t } = useTranslation('agent')
-  const [menuOpen, setMenuOpen] = useState(false)
-  const menuRef = useRef<HTMLDivElement | null>(null)
-
-  useEffect(() => {
-    if (!menuOpen) {
-      return
-    }
-
-    function handlePointerDown(event: MouseEvent) {
-      if (!menuRef.current?.contains(event.target as Node)) {
-        setMenuOpen(false)
-      }
-    }
-
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
-        setMenuOpen(false)
-      }
-    }
-
-    document.addEventListener('mousedown', handlePointerDown)
-    document.addEventListener('keydown', handleKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown)
-      document.removeEventListener('keydown', handleKeyDown)
-    }
-  }, [menuOpen])
+  const layer = useContext(AgentMenuLayer)
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
 
   return (
-    <div className="agent-context-add relative shrink-0" ref={menuRef}>
-      <button
-        type="button"
-        className="agent-context-add__trigger agent-composer-tool size-8 !p-0"
-        onClick={() => setMenuOpen((current) => !current)}
+    <div className="agent-context-add shrink-0">
+      <IconButton
+        ref={trigger}
+        icon={Plus}
+        size="sm"
+        label={t('analysisWorkspace.addContext')}
+        className="agent-context-add__trigger"
+        onClick={() => setOpen((current) => !current)}
         disabled={disabled}
-        aria-label={t('analysisWorkspace.addContext')}
-        title={t('analysisWorkspace.addContext')}
-        aria-expanded={menuOpen}
+        aria-expanded={open}
         aria-haspopup="menu"
+      />
+      <ContextMenu
+        anchor={open ? trigger : null}
+        onClose={() => setOpen(false)}
+        label={t('analysisWorkspace.addContext')}
+        testId="agent-context-add-menu"
+        side="above"
+        minWidth={240}
+        portal={layer ?? undefined}
+        returnFocus={() => trigger.current}
       >
-        <Plus className="size-4" aria-hidden="true" />
-      </button>
-      {menuOpen ? (
-        <div
-          className="agent-context-add__menu absolute bottom-[calc(100%+8px)] left-0 z-30 w-60 overflow-hidden rounded-xl border bg-card p-1 shadow-lg"
-          role="menu"
-          style={{ borderColor: 'var(--document-border, hsl(var(--border)))' }}
-        >
-          {currentDocumentTitle && onAddCurrentDocument ? (
-            <button
-              type="button"
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-60"
-              role="menuitem"
-              onClick={() => {
-                setMenuOpen(false)
-                onAddCurrentDocument()
-              }}
-              disabled={currentDocumentAttached}
-            >
-              {currentDocumentAttached ? (
-                <FileCheck2 className="size-4 shrink-0 text-primary" aria-hidden="true" />
-              ) : (
-                <FilePlus2 className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              )}
-              <span className="flex min-w-0 flex-1 flex-col">
-                <strong className="truncate text-xs font-medium text-foreground">
-                  {t('analysisWorkspace.addCurrentDocument', { name: currentDocumentTitle })}
-                </strong>
-                <small className="text-[11px] text-muted-foreground">
-                  {currentDocumentAttached
-                    ? t('mentions.attached')
-                    : t('analysisWorkspace.referenceDocument')}
-                </small>
-              </span>
-            </button>
-          ) : null}
-          {onAddLocalSource ? (
-            <button
-              type="button"
-              className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-45"
-              role="menuitem"
-              onClick={() => {
-                setMenuOpen(false)
-                onAddLocalSource()
-              }}
-              disabled={localSourceCount >= 8}
-            >
-              <FolderPlus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-              <span className="flex min-w-0 flex-1 flex-col">
-                <strong className="text-xs font-medium text-foreground">{t('analysisWorkspace.localFolder')}</strong>
-                <small className="text-[11px] text-muted-foreground">{t('analysisWorkspace.readOnly')}</small>
-              </span>
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-foreground transition-colors hover:bg-muted disabled:pointer-events-none disabled:opacity-45"
-            role="menuitem"
-            onClick={() => {
-              setMenuOpen(false)
-              onRequestDocumentReference()
-            }}
-          >
-            <FileText className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <strong className="text-xs font-medium text-foreground">{t('analysisWorkspace.workspaceDocument')}</strong>
-              <small className="text-[11px] text-muted-foreground">{t('analysisWorkspace.referenceDocument')}</small>
-            </span>
-          </button>
-        </div>
-      ) : null}
+        {currentDocumentTitle && onAddCurrentDocument ? (
+          <MenuItem
+            icon={currentDocumentAttached ? FileCheck2 : FilePlus2}
+            label={t('analysisWorkspace.addCurrentDocument', { name: currentDocumentTitle })}
+            description={currentDocumentAttached ? t('mentions.attached') : t('analysisWorkspace.referenceDocument')}
+            disabled={currentDocumentAttached}
+            onSelect={onAddCurrentDocument}
+          />
+        ) : null}
+        {onAddLocalSource ? (
+          <MenuItem
+            icon={FolderPlus}
+            label={t('analysisWorkspace.localFolder')}
+            description={t('analysisWorkspace.readOnly')}
+            disabled={localSourceCount >= 8}
+            onSelect={onAddLocalSource}
+          />
+        ) : null}
+        <MenuItem
+          icon={FileText}
+          label={t('analysisWorkspace.workspaceDocument')}
+          description={t('analysisWorkspace.referenceDocument')}
+          onSelect={onRequestDocumentReference}
+        />
+      </ContextMenu>
     </div>
   )
 }

@@ -1,0 +1,26 @@
+format: 1
+id: kition.agent.composer-queue/messages-kept
+feature: kition.agent.composer-queue
+intent: >-
+  A message that does not go out stays the person's. Sent as its workspace is left, it waits in that workspace's
+  composer (on this computer) and never in the one shown; Stop while the account is checked sends nothing and gives it
+  back; a queued message stopped before it went out is queued again. Regenerate sends the turn's own message, not one
+  stopped before it went out, and an Edit stopped so replaces no turn. A turn that went out and failed holds the queue,
+  as a stopped one does, though its stream ended without an error. A switch of agent keeps the old chat when its log,
+  read again, is not a list of events or skips one: a chat is deleted only when its log is known whole and empty.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: KitionAI/kition#89
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/hooks/useWorkspaceAgent.kept.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-21"

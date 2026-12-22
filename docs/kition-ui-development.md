@@ -103,7 +103,10 @@ it is released, build it in a `kition-tessera` checkout beside this one and link
 - **Styles.** `src/app/styles.css` imports `@kition/tessera/ui/styles.css` into the `tessera` cascade
   layer, above Tailwind's reset (`reset` layer) and below everything unlayered, so a Tailwind class
   at a call site adjusts a Tessera control. The same file maps Tessera's theme tokens (`--kit-*`)
-  to Kition's variables, light and dark.
+  to Kition's variables, light and dark. A feature's own component styles live in the feature and
+  are imported by it, using those variables only: AI Chat's in `src/features/agent/agent.css`,
+  `agentContent.css` and `agentComposer.css` (imported by its `public.ts`), its pane in the
+  workspace in `src/features/workspace/components/WorkspaceAgentPane.css`.
 - **Strings.** `src/app/TesseraStrings.tsx` gives Tessera's components their labels (Close,
   Confirm, Cancel, Show password, the sheet's name) from Kition's `common` namespace, in every
   locale.

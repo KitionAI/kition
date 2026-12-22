@@ -3,6 +3,7 @@ import type { ComponentProps } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AgentChatPanel } from '@/features/agent/components/AgentChatPanel'
 import { AgentTerminalPanel } from '@/features/agent/public'
+import './WorkspaceAgentPane.css'
 
 export function WorkspaceAgentSidebar({
   panelProps, terminalProps = null, rootPath = '',

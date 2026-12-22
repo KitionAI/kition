@@ -1,0 +1,31 @@
+format: 1
+id: kition.agent.accessibility/log-announce-keyboard
+feature: kition.agent.accessibility
+intent: >-
+  A screen reader hears AI Chat's conversation as a log whose messages name their author ("You", the agent's name), and
+  hears a reply once, politely, when the chat's stream sees it end while the chat is open (also a reply that comes whole
+  in one piece of the stream, one whose end comes past events the stream lost, once the log read brings them, and a
+  second reply that reads the same as the first, as new content); neither the
+  streaming text, the turn's ticking time, the replies already in a chat it opens nor the ones its log brings in page by
+  page are announced. The pane's edge is a focusable separator that reports
+  its width and range and moves 16px on ← and →, and the history of chats keeps Tab and Shift+Tab inside it, gives
+  the focus back to the History button when it closes (also after a press that left the focus elsewhere, as WebKit
+  does), and keeps the focus on a chat's Pin when it moves the row, or in its search field when Delete takes the row
+  out. The chat tabs are one Tab stop (the active chat's); ← and → move to the chat before or after, Home and End to
+  the first and last, and the chat moved to opens.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: KitionAI/kition#89
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentChatPanel.accessibility.spec.tsx, src/features/agent/lib/agentReplyAnnouncement.spec.ts, src/features/agent/hooks/useAgentReceipts.liveEnds.spec.ts, src/features/workspace/components/WorkspaceLayout.spec.tsx, src/features/workspace/components/WorkspaceAgentHistory.focus.spec.tsx, src/features/workspace/components/WorkspaceAgentTabBar.keyboard.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-20"

@@ -759,8 +759,7 @@
         "slash": "Comandos"
       }
     },
-    "configure": "Configurar",
-    "removeReference": "Remover {{name}}"
+    "configure": "Configurar"
   },
   "messageActions": {
     "replyActions": "Ações da resposta",
@@ -821,5 +820,11 @@
     "notNow": "Agora não",
     "changeLater": "Você pode mudar isso quando quiser em {{settings}}.",
     "settingsPath": "Configurações › IA"
+  },
+  "conversation": {
+    "label": "Conversa",
+    "you": "Você",
+    "agent": "Agente",
+    "replied": "{{agent}} respondeu: {{reply}}"
   }
 }

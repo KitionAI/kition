@@ -71,6 +71,8 @@ export function AppShell() {
 
   const isNarrowShell = useMediaQuery('(max-width: 1023px)')
   const isTinyShell = useMediaQuery('(max-width: 479px)')
+  // Below 480px AI Chat's drawer takes the window and its composer sits where the narrow-window notice would cover it.
+  const [agentOpen, setAgentOpen] = useState(false)
   const [sidebarDrawerOpen, setSidebarDrawerOpen] = useState(false)
 
   // Installed, enabled extensions may activate when a kit document opens: start their host.
@@ -561,7 +563,7 @@ export function AppShell() {
         />
       ) : null}
 
-      {isTinyShell ? (
+      {isTinyShell && !agentOpen ? (
         <div
           data-testid="shell-tiny-viewport-hint"
           className="fixed inset-x-0 bottom-3 z-[55] mx-3 rounded-lg border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-soft"
@@ -580,6 +582,7 @@ export function AppShell() {
             desktopPlatform={Boolean(desktopPlatform)}
             onOpenVaultLauncher={openVaultLauncherDialog}
             preparing={workspacePreparing}
+            onAgentOpenChange={setAgentOpen}
           />
         )}
       </main>

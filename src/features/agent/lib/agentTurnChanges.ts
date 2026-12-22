@@ -9,7 +9,7 @@ import type { KitView } from '@kition/sdk/protocol'
 import { modifiedPaths } from './agentEventEffects'
 import type { AgentToolRun, AgentTurnView } from './agentSessionView'
 import { agentKitToolOf, agentToolCall } from './agentTurnSummary'
-import { DEFAULT_AGENT_TIMELINE_LOCALE, type AgentTimelineLocale } from './agentTimelineI18n'
+import { DEFAULT_LOCALE, type Locale } from '@/i18n/types'
 import type { AgentWriteSpan } from './agentTurnUndo'
 
 type Fields = Record<string, unknown>
@@ -224,7 +224,7 @@ const SHOWN_COMMANDS = 3
 const SHOWN_SUMMARIES = 2
 
 /** The card's one line: the receipts' sentences, else the commands that ran, else what kind of write it was. */
-export function agentChangesSummary(changes: AgentDocumentChanges, locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE): string {
+export function agentChangesSummary(changes: AgentDocumentChanges, locale: Locale = DEFAULT_LOCALE): string {
   const t = i18next.getFixedT(locale, 'agent')
   const more = (shown: number, all: number) => (all > shown ? ` ${t('turnChanges.more', { count: all - shown })}` : '')
   if (changes.summaries.length) {
@@ -244,13 +244,13 @@ export function agentChangesSummary(changes: AgentDocumentChanges, locale: Agent
 const NAMED_PARTS = new Set(['slide', 'page', 'sheet', 'slideId', 'pageId', 'sheetId'])
 
 /** One part as people read it: `Slide 3`; another kit's noun by its name and value. */
-function partText(part: AgentChangedPart, locale: AgentTimelineLocale) {
+function partText(part: AgentChangedPart, locale: Locale) {
   if (!NAMED_PARTS.has(part.noun)) return `${part.noun} ${part.value}`
   return i18next.getFixedT(locale, 'agent')(`turnChanges.parts.${part.noun}`, { value: part.value })
 }
 
 /** Where the changes are and how many: `Slide 1 · 3 changes`, a cell range, a layer. */
-export function agentChangesScope(changes: AgentDocumentChanges, locale: AgentTimelineLocale = DEFAULT_AGENT_TIMELINE_LOCALE): string {
+export function agentChangesScope(changes: AgentDocumentChanges, locale: Locale = DEFAULT_LOCALE): string {
   const t = i18next.getFixedT(locale, 'agent')
   const pieces = [
     ...changes.parts.slice(0, 2).map((part) => partText(part, locale)),
