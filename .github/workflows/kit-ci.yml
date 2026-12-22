@@ -617,8 +617,7 @@ jobs:
 
       # The kit's own `cargo xtask ci` adds its other checks (layers, wasm, assets). It asks for
       # fmt, clippy and the workspace's tests too, which the jobs beside this one run on the same
-      # commit: it runs with a cargo that leaves out those three and passes everything else on. An
-      # xtask that names its cargo when it is compiled runs them again.
+      # commit: it runs with a cargo that leaves out those three and passes everything else on.
       - name: cargo xtask ci
         working-directory: kition-${{ inputs.kit }}
         run: |
