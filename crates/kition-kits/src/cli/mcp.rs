@@ -101,8 +101,11 @@ server options:
 drafts commands (print JSON; an error is `{ \"error\": { code, message } }` and exit status 1):
   list                       the drafts in the workspace, with `state` and `stale`
   compare <path> [--previews]  what merging would change, both sides rendered with --previews
-  merge <path> [--overwrite]   write the draft as the file; refused as `stale` when the file
-                               changed since the draft forked, unless --overwrite
+  merge <path> [--overwrite [--file-version <sha256> --data-version <version>]]
+                             write the draft as the file; refused as `stale` when the file or
+                             its comments changed since the draft forked, unless --overwrite
+                             (changed comments need the versions `compare` answered, and are
+                             refused again when either moved since)
   discard <path>             drop the draft; the file stays as it is
 ";
 
@@ -152,6 +155,8 @@ struct Options {
     command: Vec<String>,
     previews: bool,
     overwrite: bool,
+    /// `--file-version`, `--data-version`: the versions a `compare` answered, which an overwrite names.
+    reviewed: Option<drafts::Versions>,
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
@@ -171,6 +176,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
         command: Vec::new(),
         previews: false,
         overwrite: false,
+        reviewed: None,
     };
     let mut args = args.peekable();
     if args.peek().map(String::as_str) == Some("drafts") {
@@ -196,6 +202,12 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Options, String> {
             "--unified" => options.unified = true,
             "--previews" => options.previews = true,
             "--overwrite" => options.overwrite = true,
+            "--file-version" => options.reviewed.get_or_insert_with(drafts::Versions::default).file = Some(value("--file-version")?),
+            "--data-version" => {
+                let version = value("--data-version")?;
+                // `null`: the data did not read when it was compared.
+                options.reviewed.get_or_insert_with(drafts::Versions::default).data = (version != "null").then_some(version);
+            }
             "--help" | "-h" => options.help = true,
             other if !options.command.is_empty() && !other.starts_with('-') => {
                 options.command.push(other.to_owned());
@@ -218,7 +230,7 @@ async fn drafts_command(kits: &KitManager, command: &[String], options: &Options
             "drafts": kits.workspace_dir().map(drafts::list).unwrap_or_default()
         })),
         (Some("compare"), Some(path)) => drafts::compare(kits, path, options.previews).await,
-        (Some("merge"), Some(path)) => drafts::merge(kits, path, options.overwrite).await,
+        (Some("merge"), Some(path)) => drafts::merge(kits, path, options.overwrite, options.reviewed.as_ref()).await,
         (Some("discard"), Some(path)) => drafts::discard(kits, path).await,
         _ => {
             eprintln!("{}", usage("kition-kits-mcp drafts", None));

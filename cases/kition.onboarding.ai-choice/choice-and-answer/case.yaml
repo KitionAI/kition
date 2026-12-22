@@ -1,0 +1,26 @@
+format: 1
+id: kition.onboarding.ai-choice/choice-and-answer
+feature: kition.onboarding.ai-choice
+intent: >-
+  The inline AI choice offers every way to use AI as buttons, chooses the Kition account only once a
+  usable account is ready, sends an API key to Models & providers (named by that pane's own title in
+  every locale), uses an installed agent or opens the install page of one that is not; AI Chat shows
+  it only for Kition Agent with no model or sign-in. The answer is kept on this computer with its
+  time, and Not now after an earlier choice keeps that choice. The empty workspace home opens the
+  welcome guide when the workspace has it.
+layer: gate
+source:
+  kind: issue
+  from: KitionAI/kition#75
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/agent/components/AgentAiChoice.spec.tsx, src/features/agent/components/AgentChatPanel.spec.tsx, src/services/desktopState.spec.ts, src/features/workspace/components/WorkspaceEmptyState.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-18"
+timeout_s: 60

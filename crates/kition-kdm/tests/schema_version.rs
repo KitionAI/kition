@@ -214,9 +214,25 @@ fn the_commit_message_is_kind_principal_label_and_schema_version_which_older_rea
     for message in &messages {
         assert!(Origin::decode(message).is_some(), "{message}");
     }
-    assert_eq!(Origin::decode_commit(r#"["person","user:test",null,2]"#), Some((person(), Some(2))));
-    assert_eq!(Origin::decode_commit(r#"["person","user:test",null]"#), Some((person(), None)));
-    assert_eq!(Origin::decode_commit(r#"["person","user:test",null,"2"]"#), Some((person(), None)));
+    assert_eq!(Origin::decode_commit(r#"["person","user:test",null,2]"#), Some((person(), 2)));
     assert_eq!(Origin::decode_commit("not json"), None);
     assert_eq!(Origin::system("migrate").encode_commit(4), r#"["system","kdm","migrate",4]"#);
+}
+
+#[test]
+fn a_commit_message_without_its_schema_version_is_refused() {
+    assert_eq!(Origin::decode_commit(r#"["person","user:test",null]"#), None);
+    assert_eq!(Origin::decode_commit(r#"["person","user:test",null,"2"]"#), None);
+    let base = KdmState::create(schema_at(2), DocId::new(), actor(1)).unwrap();
+    let mut changes: Value = serde_json::from_slice(&{
+        let mut kdm_state = base.fork(actor(2)).unwrap();
+        let from = kdm_state.version();
+        page_with_shape(&mut kdm_state);
+        kdm_state.export_changes(&from).unwrap()
+    })
+    .unwrap();
+    changes["changes"][0]["origin"] = json!(["person", "user:test", null]);
+    let mut other = base.fork(actor(3)).unwrap();
+    let error = other.import_changes(&serde_json::to_vec(&changes).unwrap()).unwrap_err();
+    assert!(error.to_string().contains("a change has no valid `origin`"), "{error}");
 }

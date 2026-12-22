@@ -21,6 +21,13 @@
 //! file its id and keeps its drafts while Kition Desktop holds the writer lock. One exists only
 //! while its change runs; a holder that died leaves one that the next taker removes (its process
 //! ended, or it is older than `SHORT_STALE_AFTER`).
+//!
+//! **The commit lock, `commit.lock`** ([`CommitLock`]): the system's own lock on that file, held by
+//! a process from the comparison of what is stored to the last write of a commit. The system keeps
+//! it while its holder is suspended and frees it when the holder ends, so it needs no age. Under it
+//! the committing process reads `store.lock` again: one that was taken over since its last heartbeat
+//! writes nothing. It covers the processes of one computer; two devices sharing a folder by file
+//! sync have `store.lock` alone.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
@@ -38,6 +45,7 @@ pub const STORE_READ_ONLY: &str = "DOCUMENT_STORE_READ_ONLY";
 /// The error a change fails with when a short lock stays taken past `SHORT_WAIT`.
 pub const STORE_BUSY: &str = "DOCUMENT_STORE_BUSY";
 pub(crate) const LOCK_FILE: &str = "store.lock";
+const COMMIT_LOCK: &str = "commit.lock";
 /// How often the writer touches the lock file.
 pub const HEARTBEAT: Duration = Duration::from_secs(15);
 /// How old a heartbeat may be before the lock is taken over. Generous, as file sync delivers the
@@ -80,21 +88,19 @@ fn host_name() -> String {
 }
 
 /// Whether the process `pid` of this host still runs. Unsure is running: the lock then goes
-/// stale by its age.
+/// stale by its age. Asks the system for its error number, never for a program's words.
 fn process_running(pid: u32) -> bool {
     if pid == std::process::id() {
         return true;
     }
-    if cfg!(target_os = "linux") && Path::new("/proc/self").is_dir() {
-        return Path::new(&format!("/proc/{pid}")).exists();
+    #[cfg(unix)]
+    {
+        // A number that is no process's id (0, or past the system's type) names none.
+        let Some(pid) = i32::try_from(pid).ok().and_then(rustix::process::Pid::from_raw) else { return false };
+        // Another person's process answers "not permitted": it runs.
+        rustix::process::test_kill_process(pid) != Err(rustix::io::Errno::SRCH)
     }
-    if cfg!(unix) {
-        return match std::process::Command::new("kill").arg("-0").arg(pid.to_string()).output() {
-            Ok(output) if output.status.success() => true,
-            Ok(output) => !String::from_utf8_lossy(&output.stderr).to_ascii_lowercase().contains("no such process"),
-            Err(_) => true,
-        };
-    }
+    #[cfg(not(unix))]
     true
 }
 
@@ -279,6 +285,39 @@ impl StoreLock {
                 }
             })
             .map(|_| ())
+    }
+}
+
+/// The right to commit to `root`'s store, held until dropped (see the module documentation).
+pub(crate) struct CommitLock {
+    /// Closing the file frees the system's lock on it. `None`: this file system has no locks.
+    _file: Option<fs::File>,
+}
+
+impl CommitLock {
+    /// Waits up to `SHORT_WAIT` for another process's commit (`STORE_BUSY` after it), then refuses
+    /// (`STORE_READ_ONLY`) when `store.lock` names another process. No lock file is no other writer.
+    pub(crate) fn take(root: &Path) -> io::Result<Self> {
+        let path = ensure_store(root)?.join(COMMIT_LOCK);
+        assert_safe(root, &path, true)?;
+        let file = fs::OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
+        let deadline = std::time::Instant::now() + SHORT_WAIT;
+        let held = loop {
+            match file.try_lock() {
+                Ok(()) => break Self { _file: Some(file) },
+                Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() >= deadline => {
+                    return Err(io::Error::other(format!("{STORE_BUSY}: {} stays taken", path.display())));
+                }
+                Err(fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+                Err(fs::TryLockError::Error(error)) if error.kind() == io::ErrorKind::Unsupported => break Self { _file: None },
+                Err(fs::TryLockError::Error(error)) => return Err(error),
+            }
+        };
+        let named = read_confined(root, &store_dir(root).join(LOCK_FILE))?.and_then(|bytes| serde_json::from_slice::<LockRecord>(&bytes).ok());
+        if named.is_some_and(|record| record.pid != std::process::id() || record.host != host_name()) {
+            return Err(io::Error::other(STORE_READ_ONLY));
+        }
+        Ok(held)
     }
 }
 
@@ -479,5 +518,25 @@ mod tests {
         fs::write(&path, serde_json::to_vec(&other).unwrap_or_default()).unwrap_or_else(|err| panic!("{err}"));
         drop(taken);
         assert!(path.exists());
+    }
+
+    /// The process id of a process that ran and has ended.
+    #[cfg(unix)]
+    fn ended_process() -> u32 {
+        let mut child = std::process::Command::new("true").spawn().unwrap_or_else(|err| panic!("{err}"));
+        let pid = child.id();
+        child.wait().unwrap_or_else(|err| panic!("{err}"));
+        pid
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn knows_whether_a_process_runs_by_the_systems_answer() {
+        assert!(process_running(std::process::id()));
+        assert!(process_running(1), "a process of another person runs, though this one may not signal it");
+        assert!(!process_running(ended_process()));
+        for never in [0, u32::MAX - 1, u32::MAX] {
+            assert!(!process_running(never), "{never} is no process's id");
+        }
     }
 }

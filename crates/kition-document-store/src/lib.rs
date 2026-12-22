@@ -11,7 +11,8 @@
 //!   store.lock               the one writer of the host's parts (`lock::StoreLock`)
 //!   <fileId>/                one document (`:` written `%3A`)
 //!     meta.json              the manifest (format 3): the writer's meta, the state's hash and version,
-//!                            the bound file's content hash and size (`recognize`)
+//!                            the commit's generation, the bound file's content hash and size
+//!                            (`recognize`)
 //!     state.bin              the KDM state's snapshot, opaque bytes
 //!     comments.json          the comments part (`kition-comments/1`), written with `state.bin`
 //!     blobs/<sha256>         the KDM state's blobs
@@ -40,6 +41,17 @@
 //! `<fileId>.unlisted/`); damaged data is not written over. The comments part reads without the
 //! state ([`DocumentStore::read_comments`], standard D5).
 //!
+//! Every commit of a document's state or comments part gets a new [`Generation`], which a read
+//! answers ([`Entry::generation`], [`DocumentStore::read_comments_at`]). A writer that names the
+//! generation it read ([`Save::expected`], [`DocumentStore::write_comments`]) is refused with
+//! [`DATA_CONFLICT`] ([`conflict_of`] answers the generation stored now) when anything was
+//! committed since: the comparison and the write run in one critical section of the entry, in the
+//! one process that holds `store.lock`, so no writer (an editor page through `kition gateway`, a
+//! headless save, a draft's merge) commits over data it did not read. The critical sections are the
+//! process's, not one value's: every `DocumentStore` of the same workspace in a process (by its
+//! canonical root) shares them. [`DocumentStore::read_data`] answers what is stored with its
+//! generation under one section, so a reader never pairs data with a generation it did not read.
+//!
 //! The workspace's attachment store, `.kition/objects/sha256/`, is [`ObjectStore`].
 
 #![forbid(unsafe_code)]
@@ -62,7 +74,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 pub use blobs::BlobRecord;
-pub use entry::{Entry, FORMAT as MANIFEST_FORMAT, Write, Written};
+pub use entry::{Entry, FORMAT as MANIFEST_FORMAT, Generation, Write, Written};
 pub use history::{
     CHECKPOINT_NOT_FOUND, CHECKPOINT_READ_ONLY, CHECKPOINT_TOO_LONG, Checkpoint, CheckpointInput, Edit, HISTORY_FORMAT, KIT_ORIGIN, MAX_CHECKPOINTS,
     MAX_LABELLED_CHECKPOINTS, Page,
@@ -91,6 +103,10 @@ pub const STORE_DAMAGED: &str = "DOCUMENT_STORE_DAMAGED";
 /// A document's stored state or history is of a format this store does not write; it is left in
 /// place and not written over (a save sets it aside first, [`DocumentStore::write_entry`]).
 pub const ENTRY_OTHER_FORMAT: &str = "DOCUMENT_ENTRY_OTHER_FORMAT";
+/// A write that named the generation it read found another one stored ([`conflict_of`]).
+pub const DATA_CONFLICT: &str = "DOCUMENT_DATA_CONFLICT";
+/// A document's generations are used up: no commit can be given a new one.
+pub const GENERATIONS_EXHAUSTED: &str = "DOCUMENT_GENERATIONS_EXHAUSTED";
 /// The most checkpoints one page lists (Kit UI protocol `CHECKPOINT_LIST_LIMIT`).
 pub const LIST_LIMIT: usize = 200;
 
@@ -133,6 +149,103 @@ pub struct Index {
 pub struct Save<'a> {
     pub write: Write<'a>,
     pub checkpoint: Option<CheckpointInput>,
+    /// The generation the writer read (`Generation::NONE`: nothing was stored): the write is
+    /// refused ([`DATA_CONFLICT`]) when another one is stored now. `None` writes whatever is stored.
+    pub expected: Option<Generation>,
+}
+
+/// Why a write that named the generation it read was refused: what is stored now.
+#[derive(Debug)]
+pub(crate) struct Conflict {
+    pub(crate) current: Generation,
+}
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{DATA_CONFLICT}: the document data was committed since it was read (generation {} is stored now)", self.current)
+    }
+}
+
+impl std::error::Error for Conflict {}
+
+/// The generation stored now, when `error` is a write refused over data committed since the
+/// generation it named ([`DATA_CONFLICT`]).
+pub fn conflict_of(error: &io::Error) -> Option<Generation> {
+    error.get_ref()?.downcast_ref::<Conflict>().map(|conflict| conflict.current)
+}
+
+/// A write that committed the entry and then failed a step after it (recording the checkpoint asked
+/// with it, collecting unused blobs, renaming the staged comments, rewriting the manifest): what is
+/// stored now is the commit, `generation`.
+#[derive(Debug)]
+pub(crate) struct Committed {
+    pub(crate) generation: Generation,
+    pub(crate) source: io::Error,
+}
+
+impl std::fmt::Display for Committed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "the document data was committed (generation {}), then a later step failed: {}", self.generation, self.source)
+    }
+}
+
+impl std::error::Error for Committed {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.source)
+    }
+}
+
+/// The generation a failed write committed before it failed, when it did: the caller holds that
+/// generation from then on (a retry over the one it named before is refused as a conflict with
+/// its own commit).
+pub fn committed_of(error: &io::Error) -> Option<Generation> {
+    error.get_ref()?.downcast_ref::<Committed>().map(|committed| committed.generation)
+}
+
+/// What is stored for one file id, read under one critical section with the generation it carries
+/// ([`DocumentStore::read_data`]).
+#[derive(Debug)]
+pub enum Data {
+    /// Nothing is stored (or data of another format, which a save sets aside): `generation` is what
+    /// a writer that read this names ([`Generation::NONE`] unless a record without a state or
+    /// comments is there).
+    Nothing { generation: Generation },
+    /// A state and what was written with it (its comments part, its generation).
+    Entry(Entry),
+    /// A comments part stored alone, before any state (standard D5).
+    Comments { comments: Vec<u8>, generation: Generation },
+    /// What is stored does not read (`error`); its comments part, with the generation of the
+    /// record that names it, when it reads without the state (standard D5).
+    Unreadable { error: io::Error, comments: Option<(Vec<u8>, Generation)> },
+}
+
+impl Data {
+    /// The generation a writer that read this names; `None` when it did not read.
+    pub fn generation(&self) -> Option<Generation> {
+        match self {
+            Self::Nothing { generation } | Self::Comments { generation, .. } => Some(*generation),
+            Self::Entry(entry) => Some(entry.generation),
+            Self::Unreadable { .. } => None,
+        }
+    }
+
+    /// The comments part read with it (`None`: none, or it did not read).
+    pub fn comments(&self) -> Option<&[u8]> {
+        match self {
+            Self::Entry(entry) => entry.comments.as_deref(),
+            Self::Comments { comments, .. } => Some(comments),
+            Self::Unreadable { comments, .. } => comments.as_ref().map(|(bytes, _)| bytes.as_slice()),
+            Self::Nothing { .. } => None,
+        }
+    }
+}
+
+/// Refuses a write that names `expected` when `dir` holds another generation now. Callers hold the
+/// entry's critical section across this and the write.
+fn check_expected(root: &Path, dir: &Path, file_id: &str, expected: Option<Generation>) -> io::Result<()> {
+    let Some(expected) = expected else { return Ok(()) };
+    let current = entry::generation(root, dir, file_id)?;
+    if current == expected { Ok(()) } else { Err(io::Error::other(Conflict { current })) }
 }
 
 #[derive(Debug)]
@@ -268,28 +381,66 @@ pub fn remove_replaced(root: &Path) -> io::Result<Vec<&'static str>> {
     Ok(removed)
 }
 
-/// Runs work on one path at a time within this process.
+/// Runs work on one entry (by its folder's name, or the index's file name) at a time within this
+/// process.
 #[derive(Default)]
 struct Guards {
-    held: Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>,
+    held: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 impl Guards {
-    fn exclusive<T>(&self, path: &Path, work: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
-        let lock = self.held.lock().unwrap_or_else(PoisonError::into_inner).entry(path.to_path_buf()).or_default().clone();
+    fn exclusive<T>(&self, key: &str, work: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+        let lock = self.held.lock().unwrap_or_else(PoisonError::into_inner).entry(key.to_owned()).or_default().clone();
         let result = {
             let _guard = lock.lock().unwrap_or_else(PoisonError::into_inner);
             work()
         };
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        if held.get(path).is_some_and(|current| Arc::ptr_eq(current, &lock) && Arc::strong_count(&lock) <= 2) {
-            held.remove(path);
+        if held.get(key).is_some_and(|current| Arc::ptr_eq(current, &lock) && Arc::strong_count(&lock) <= 2) {
+            held.remove(key);
         }
         result
     }
 }
 
-/// One workspace's document data. Cloning shares the in-process serialisation.
+/// The guards of every workspace a store of this process was made for, by canonical root, so two
+/// stores made independently for one workspace serialise their writes as clones do.
+static GUARDS: std::sync::LazyLock<Mutex<HashMap<PathBuf, std::sync::Weak<Guards>>>> = std::sync::LazyLock::new(Mutex::default);
+
+/// `root` with its existing part resolved (links, `..`), so one workspace named two ways is one key.
+fn canonical_root(root: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut existing = root;
+    loop {
+        if let Ok(resolved) = fs::canonicalize(existing) {
+            return missing.iter().rev().fold(resolved, |path: PathBuf, part| path.join(part));
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name.to_owned());
+                existing = parent;
+            }
+            _ => return root.to_path_buf(),
+        }
+    }
+}
+
+fn guards_for(root: &Path) -> Arc<Guards> {
+    let key = canonical_root(root);
+    let mut registry = GUARDS.lock().unwrap_or_else(PoisonError::into_inner);
+    registry.retain(|_, guards| guards.strong_count() > 0);
+    if let Some(guards) = registry.get(&key).and_then(std::sync::Weak::upgrade) {
+        return guards;
+    }
+    let guards = Arc::new(Guards::default());
+    registry.insert(key, Arc::downgrade(&guards));
+    guards
+}
+
+const INDEX_GUARD: &str = INDEX_FILE;
+
+/// One workspace's document data. Every store of one workspace in this process (clones, or made
+/// apart for the same root) shares the in-process serialisation.
 #[derive(Clone)]
 pub struct DocumentStore {
     root: PathBuf,
@@ -299,7 +450,8 @@ pub struct DocumentStore {
 impl DocumentStore {
     /// The store of the workspace `root` (nothing is created until something is written).
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into(), guards: Arc::default() }
+        let root = root.into();
+        Self { guards: guards_for(&root), root }
     }
 
     pub fn root(&self) -> &Path {
@@ -315,10 +467,26 @@ impl DocumentStore {
         Ok(store_dir(&self.root).join(folder_name(file_id)))
     }
 
+    /// Runs `work` on `file_id`'s folder while no other work of this process touches the entry.
+    fn with_entry<T>(&self, file_id: &str, work: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+        let dir = self.entry_dir(file_id)?;
+        self.guards.exclusive(&folder_name(file_id), || work(&dir))
+    }
+
+    /// Runs `work`, a commit to `file_id`'s folder, as the store's one writer: alone in this process,
+    /// and alone among this computer's processes from what it compares to what it writes. Waiting for
+    /// another process's commit keeps no reader of this one waiting.
+    fn commit<T>(&self, access: Access, file_id: &str, work: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+        validate_file_id(file_id)?;
+        access.check()?;
+        let _commit = lock::CommitLock::take(&self.root)?;
+        self.with_entry(file_id, work)
+    }
+
     /// Runs `work` while this process and every other one leave the index alone.
     fn with_index<T>(&self, work: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
         let path = self.index_path();
-        self.guards.exclusive(&path, || {
+        self.guards.exclusive(INDEX_GUARD, || {
             let dir = ensure_store(&self.root)?;
             let _lock = FileLock::acquire(&dir.join(INDEX_LOCK))?;
             work(&path)
@@ -422,8 +590,25 @@ impl DocumentStore {
     /// `file_id`'s stored state: `None` when there is none (or it is of another format, left in
     /// place); an error when it is damaged.
     pub fn read_entry(&self, file_id: &str) -> io::Result<Option<Entry>> {
-        let dir = self.entry_dir(file_id)?;
-        self.guards.exclusive(&dir, || entry::read(&self.root, &dir, file_id))
+        self.with_entry(file_id, |dir| entry::read(&self.root, dir, file_id))
+    }
+
+    /// What is stored for `file_id`, read as one with its generation (one critical section): the
+    /// entry, or a comments part stored alone, or nothing, or, when it does not read, the error with
+    /// the comments part that reads without the state. A writer that names the generation read here
+    /// commits only over this data. An invalid file id is an error.
+    pub fn read_data(&self, file_id: &str) -> io::Result<Data> {
+        self.with_entry(file_id, |dir| {
+            Ok(match entry::read(&self.root, dir, file_id) {
+                Ok(Some(entry)) => Data::Entry(entry),
+                Ok(None) => match entry::read_comments_only(&self.root, dir, file_id) {
+                    Ok(Some((comments, generation))) => Data::Comments { comments, generation },
+                    Ok(None) => Data::Nothing { generation: entry::generation(&self.root, dir, file_id)? },
+                    Err(error) => Data::Unreadable { error, comments: None },
+                },
+                Err(error) => Data::Unreadable { comments: entry::read_comments_only(&self.root, dir, file_id).ok().flatten(), error },
+            })
+        })
     }
 
     /// `file_id`'s comments part alone, read without its state (document-data standard D5): for a
@@ -431,38 +616,69 @@ impl DocumentStore {
     /// one the manifest names, a manifest that does not read), which then opens the document from
     /// its file and these comments. `None`: none that reads, or the data is of another format.
     pub fn read_comments(&self, file_id: &str) -> io::Result<Option<Vec<u8>>> {
-        let dir = self.entry_dir(file_id)?;
-        self.guards.exclusive(&dir, || entry::read_comments_only(&self.root, &dir, file_id))
+        Ok(self.read_comments_at(file_id)?.map(|(bytes, _)| bytes))
     }
 
-    /// Writes `file_id`'s state, and records the checkpoint asked with it, as the store's writer.
+    /// [`DocumentStore::read_comments`] with the generation of the commit that wrote them, read
+    /// together ([`Generation::NONE`] when no manifest reads).
+    pub fn read_comments_at(&self, file_id: &str) -> io::Result<Option<(Vec<u8>, Generation)>> {
+        self.with_entry(file_id, |dir| entry::read_comments_only(&self.root, dir, file_id))
+    }
+
+    /// The generation of what is stored for `file_id` now ([`Generation::NONE`]: nothing, or data of
+    /// another format); `STORE_DAMAGED` when it does not read.
+    pub fn generation(&self, file_id: &str) -> io::Result<Generation> {
+        self.with_entry(file_id, |dir| entry::generation(&self.root, dir, file_id))
+    }
+
+    /// The generation the manifest of `file_id` names now, under the entry's critical section, read
+    /// from the manifest alone (the state, blobs and comments are not read; only a manifest naming a
+    /// write in flight is resolved from the files): a cheap check of whether the data moved on, for
+    /// callers that poll it. It does not say the data reads: a reader reads it
+    /// ([`DocumentStore::read_data`]), and a writer's guarded write checks it whole.
+    /// [`Generation::NONE`]: nothing, or data of another format; `STORE_DAMAGED` when the manifest does
+    /// not read.
+    pub fn named_generation(&self, file_id: &str) -> io::Result<Generation> {
+        self.with_entry(file_id, |dir| entry::named_generation(&self.root, dir, file_id))
+    }
+
+    /// Writes `file_id`'s state, and records the checkpoint asked with it, as the store's writer;
+    /// with [`Save::expected`], only when that generation is the one stored ([`DATA_CONFLICT`]
+    /// otherwise, nothing written). A step after the commit that fails (the checkpoint, the
+    /// collection of unused blobs) is an error that carries the committed generation
+    /// ([`committed_of`]).
     pub fn write_entry(&self, access: Access, file_id: &str, save: Save<'_>) -> io::Result<Saved> {
-        let dir = self.entry_dir(file_id)?;
         check_meta(file_id, save.write.meta)?;
         history::check_version(save.write.version)?;
         if let Some(input) = &save.checkpoint {
             history::check_input(input)?;
         }
-        access.check()?;
-        self.guards.exclusive(&dir, || {
-            ensure_store(&self.root)?;
+        self.commit(access, file_id, |dir| {
+            check_expected(&self.root, dir, file_id, save.expected)?;
             // Data of another format, or a state and comments no manifest names, is kept aside,
             // so the document saves anew.
-            entry::set_aside(&self.root, &dir, file_id)?;
+            entry::set_aside(&self.root, dir, file_id)?;
             // A history that does not read is not written over, nor its blobs collected.
-            history::check_readable(&self.root, &dir)?;
-            let written = entry::write(&self.root, &dir, file_id, &save.write)?;
-            let checkpoint = match save.checkpoint {
-                Some(input) => history::record(
-                    &self.root,
-                    &dir,
-                    input,
-                    history::State { snapshot: save.write.snapshot, version: &written.version, blobs: written.blobs.clone() },
-                )?,
-                None => None,
+            history::check_readable(&self.root, dir)?;
+            let written = entry::write(&self.root, dir, file_id, &save.write, save.expected)?;
+            let generation = written.generation;
+            let after = || {
+                let checkpoint = match save.checkpoint {
+                    Some(input) => history::record(
+                        &self.root,
+                        dir,
+                        input,
+                        history::State { snapshot: save.write.snapshot, version: &written.version, blobs: written.blobs.clone() },
+                    )?,
+                    None => None,
+                };
+                self.collect(dir, file_id)?;
+                Ok(checkpoint)
             };
-            self.collect(&dir, file_id)?;
-            Ok(Saved { written, checkpoint })
+            match after() {
+                Ok(checkpoint) => Ok(Saved { written, checkpoint }),
+                Err(source) => Err(io::Error::other(Committed { generation, source })),
+            }
         })
     }
 
@@ -471,31 +687,39 @@ impl DocumentStore {
     /// template whose comments were kept, before any editor saved a state for it. [`read_entry`]
     /// answers no entry for it and [`read_comments`] its part; the first state write keeps it unless
     /// it gives its own. A document that has a state refuses it (its comments go with the state).
+    /// With `expected`, only when that generation is the one stored ([`DATA_CONFLICT`] otherwise).
+    /// Answers the commit's generation.
     ///
     /// [`read_entry`]: DocumentStore::read_entry
     /// [`read_comments`]: DocumentStore::read_comments
-    pub fn write_comments(&self, access: Access, file_id: &str, meta: &Value, comments: &[u8]) -> io::Result<()> {
-        let dir = self.entry_dir(file_id)?;
+    pub fn write_comments(
+        &self,
+        access: Access,
+        file_id: &str,
+        meta: &Value,
+        comments: &[u8],
+        expected: Option<Generation>,
+    ) -> io::Result<Generation> {
         check_meta(file_id, meta)?;
-        access.check()?;
-        self.guards.exclusive(&dir, || {
-            ensure_store(&self.root)?;
-            entry::set_aside(&self.root, &dir, file_id)?;
-            entry::write_comments(&self.root, &dir, file_id, meta, comments)
+        self.commit(access, file_id, |dir| {
+            check_expected(&self.root, dir, file_id, expected)?;
+            entry::set_aside(&self.root, dir, file_id)?;
+            entry::write_comments(&self.root, dir, file_id, meta, comments, expected)
         })
     }
 
     /// Deletes everything `file_id`'s folder holds (its file was deleted, or the person chose to
-    /// drop a damaged state), drafts included.
-    pub fn delete_entry(&self, access: Access, file_id: &str) -> io::Result<()> {
-        let dir = self.entry_dir(file_id)?;
-        access.check()?;
-        self.guards.exclusive(&dir, || {
+    /// drop a damaged state), drafts included. With `expected`, only when that generation is the one
+    /// stored ([`DATA_CONFLICT`] otherwise); `None` deletes whatever is stored, as for data that does
+    /// not read.
+    pub fn delete_entry(&self, access: Access, file_id: &str, expected: Option<Generation>) -> io::Result<()> {
+        self.commit(access, file_id, |dir| {
+            check_expected(&self.root, dir, file_id, expected)?;
             if !dir.is_dir() {
                 return Ok(());
             }
             let _drafts = FileLock::acquire(&dir.join(DRAFTS_LOCK))?;
-            remove_folder(&self.root, &dir)
+            remove_folder(&self.root, dir)
         })
     }
 
@@ -510,58 +734,50 @@ impl DocumentStore {
 
     /// The document's checkpoints, newest first.
     pub fn history(&self, file_id: &str) -> io::Result<Vec<Checkpoint>> {
-        let dir = self.entry_dir(file_id)?;
-        self.guards.exclusive(&dir, || history::list(&self.root, &dir))
+        self.with_entry(file_id, |dir| history::list(&self.root, dir))
     }
 
     /// One page of the checkpoints, newest first, and whether older ones remain; an unknown
     /// `before` is `CHECKPOINT_NOT_FOUND`.
     pub fn checkpoints(&self, file_id: &str, page: &Page) -> io::Result<(Vec<Checkpoint>, bool)> {
-        let dir = self.entry_dir(file_id)?;
         let page = Page { limit: page.limit.clamp(1, LIST_LIMIT), ..page.clone() };
-        self.guards.exclusive(&dir, || history::list_page(&self.root, &dir, &page))
+        self.with_entry(file_id, |dir| history::list_page(&self.root, dir, &page))
     }
 
     /// The checkpoint `id`.
     pub fn find_checkpoint(&self, file_id: &str, id: &str) -> io::Result<Option<Checkpoint>> {
-        let dir = self.entry_dir(file_id)?;
-        self.guards.exclusive(&dir, || history::find(&self.root, &dir, id))
+        self.with_entry(file_id, |dir| history::find(&self.root, dir, id))
     }
 
     /// Renames or redescribes the kit's checkpoint `id` (`CHECKPOINT_READ_ONLY` for another
     /// origin's).
     pub fn update_checkpoint(&self, access: Access, file_id: &str, id: &str, edit: Edit) -> io::Result<Checkpoint> {
-        let dir = self.entry_dir(file_id)?;
-        access.check()?;
-        self.guards.exclusive(&dir, || {
-            let updated = history::update(&self.root, &dir, id, edit)?;
-            self.collect(&dir, file_id)?;
+        self.commit(access, file_id, |dir| {
+            let updated = history::update(&self.root, dir, id, edit)?;
+            self.collect(dir, file_id)?;
             Ok(updated)
         })
     }
 
     /// Deletes the kit's checkpoint `id`.
     pub fn delete_checkpoint(&self, access: Access, file_id: &str, id: &str) -> io::Result<()> {
-        let dir = self.entry_dir(file_id)?;
-        access.check()?;
-        self.guards.exclusive(&dir, || {
-            history::delete(&self.root, &dir, id)?;
-            self.collect(&dir, file_id)
+        self.commit(access, file_id, |dir| {
+            history::delete(&self.root, dir, id)?;
+            self.collect(dir, file_id)
         })
     }
 
     /// The state the checkpoint `id` keeps; `CHECKPOINT_NOT_FOUND`, or `STORE_DAMAGED` when its
     /// snapshot or blobs are missing or damaged.
     pub fn read_checkpoint(&self, file_id: &str, id: &str) -> io::Result<CheckpointState> {
-        let dir = self.entry_dir(file_id)?;
-        self.guards.exclusive(&dir, || {
-            let Some(checkpoint) = history::find(&self.root, &dir, id)? else {
+        self.with_entry(file_id, |dir| {
+            let Some(checkpoint) = history::find(&self.root, dir, id)? else {
                 return Err(io::Error::other(CHECKPOINT_NOT_FOUND));
             };
             let lost = || damaged(format!("the store lost checkpoint {id}'s state"));
-            let snapshot = history::read_state(&self.root, &dir, &checkpoint)?.ok_or_else(lost)?;
+            let snapshot = history::read_state(&self.root, dir, &checkpoint)?.ok_or_else(lost)?;
             let blobs = match &checkpoint.blobs {
-                Some(record) => blobs::load(&self.root, &dir, record)?.ok_or_else(lost)?,
+                Some(record) => blobs::load(&self.root, dir, record)?.ok_or_else(lost)?,
                 None => Vec::new(),
             };
             Ok(CheckpointState { checkpoint, snapshot, blobs })
@@ -605,6 +821,21 @@ impl DocumentStore {
         }
         found.sort();
         Ok(found)
+    }
+
+    /// Removes `file_id`'s drafts, under its drafts lock, when `still` (given the drafts folder,
+    /// under the lock) says they are the ones the caller means to remove: `Ok(false)`, nothing
+    /// removed, when they changed since.
+    pub fn remove_drafts_when(&self, file_id: &str, still: impl FnOnce(&Path) -> bool) -> io::Result<bool> {
+        let drafts = self.drafts_dir(file_id)?;
+        if !drafts.exists() {
+            return Ok(true);
+        }
+        let _lock = self.lock_drafts(file_id)?;
+        if !still(&drafts) {
+            return Ok(false);
+        }
+        remove_folder(&self.root, &drafts).map(|()| true)
     }
 
     /// Removes `file_id`'s drafts, under its drafts lock.

@@ -74,28 +74,6 @@
   },
   "firstRun": {
     "seedError": "Couldn't set up your Getting Started files. Try again, or keep working without them.",
-    "seedRetry": "Retry",
-    "dialogLabel": "Getting started",
-    "eyebrow": "Getting started",
-    "workspaceTitle": "Choose how to start",
-    "workspaceDescription": "Your workspace is ready. Pick an option now, or skip and start with the files in Getting Started.",
-    "workspaceLocal": "Stored locally on this device",
-    "providerDescription": "You can change this later in Settings. Documents and tables work without an account or AI provider.",
-    "choice": {
-      "cloud": "Kition Cloud",
-      "cloudDescription": "Hosted AI with Kition Account sign-in and no separate API key.",
-      "byo": "Bring your own API key",
-      "byoDescription": "Connect OpenAI, Anthropic, DeepSeek, or another compatible provider.",
-      "local": "Continue without AI",
-      "localDescription": "Open the welcome guide and explore local documents and tables without an account or API key."
-    },
-    "skip": "Skip for now",
-    "startCloud": "Sign in and open Agent",
-    "agentPrompt": "Summarize this welcome page and write a short getting-started checklist below it.",
-    "cancelSignIn": "Cancel sign-in",
-    "configureModels": "Open Models & providers",
-    "startLocal": "Open welcome guide",
-    "cloudCreditsEmpty": "Your Kition Cloud credits are empty. Top up from Kition Account before starting this action.",
-    "cloudUnavailable": "Kition Account is temporarily unavailable."
+    "seedRetry": "Retry"
   }
 }

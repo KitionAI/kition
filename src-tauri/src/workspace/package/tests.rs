@@ -586,7 +586,7 @@ fn a_copy_carries_the_files_its_document_links_and_unpacks_them_beside_it() {
 /// A comments part of `role` for a file whose content hashes to `sha256` of `b"file"`.
 fn comments_part_json(role: &str) -> String {
     json!({ "format": "kition-comments/1", "role": role, "file": { "sha256": sha256_hex(b"file") }, "threads": [
-        { "id": "thread:t1", "anchor": { "quote": "Plan" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Why?" }] }
+        { "id": "thread:t1", "anchor": { "ids": ["block:b1"], "quote": "Plan" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Why?" }] }
     ] })
     .to_string()
 }
@@ -664,9 +664,12 @@ fn a_copy_carries_the_comments_only_when_they_live_in_kition() {
     ] {
         let packed = ok(send_copy(&root, &request(name, text)));
         let inside = entries(&packed.bytes);
+        // `entries` answers them by name.
+        let mut expected = ["comments.json", document, "kition.json"];
+        expected.sort_unstable();
         assert_eq!(
             inside.keys().map(String::as_str).collect::<Vec<_>>(),
-            ["comments.json", document, "kition.json"],
+            expected,
             "{name}"
         );
         assert_eq!(inside["comments.json"].0, home.as_bytes(), "{name}");

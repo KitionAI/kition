@@ -1,4 +1,6 @@
-import { ArrowRightIcon as ArrowRight, LayoutTemplateIcon as LayoutTemplate, SparklesIcon as Sparkles } from '@kition/tessera/icons/react'
+import {
+  ArrowRightIcon as ArrowRight, BookOpenIcon as BookOpen, LayoutTemplateIcon as LayoutTemplate, SparklesIcon as Sparkles,
+} from '@kition/tessera/icons/react'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -13,6 +15,8 @@ type WorkspaceEmptyStateProps = {
   /** A note from a template (the template dialog). */
   onCreateDocument: () => void
   onOpenAgent: () => void
+  /** Getting Started's welcome note; none when the workspace does not have it. */
+  onOpenWelcomeGuide?: () => void
   /** The Getting Started checklist, under the agent (it shows nothing once done or hidden). */
   checklist?: ReactNode
   /** The files opened last, under the agent (nothing when there are none). */
@@ -22,10 +26,10 @@ type WorkspaceEmptyStateProps = {
 }
 
 /**
- * The workspace's home while no tab is open: what Kition is, the agent, the recent files, the
- * Getting Started checklist, a tile for every kit
- * that makes new files, in the create menu's groups and order (`kits/menu.json`, the order
- * `kitCreations` comes in), and three keyboard shortcuts.
+ * The workspace's home while no tab is open: what Kition is, the welcome guide when Getting Started
+ * has it, the agent, the recent files, the Getting Started checklist, a tile for every kit that makes
+ * new files, in the create menu's groups and order (`kits/menu.json`, the order `kitCreations` comes
+ * in), and three keyboard shortcuts.
  */
 export function WorkspaceEmptyState({
   kitCreations,
@@ -34,6 +38,7 @@ export function WorkspaceEmptyState({
   checklist,
   recent,
   shortcuts,
+  onOpenWelcomeGuide,
 }: WorkspaceEmptyStateProps) {
   const { t } = useTranslation('workspace')
 
@@ -48,6 +53,17 @@ export function WorkspaceEmptyState({
           <KitionLogoMark alt="" aria-hidden="true" className="workspace-empty-state__logo" />
           <h1>{t('emptyState.title')}</h1>
           <p className="workspace-empty-state__description">{t('emptyState.description')}</p>
+          {onOpenWelcomeGuide ? (
+            <button
+              type="button"
+              className="workspace-empty-state__guide"
+              onClick={onOpenWelcomeGuide}
+              data-testid="workspace-empty-state-welcome-guide"
+            >
+              <BookOpen aria-hidden="true" />
+              {t('emptyState.welcomeGuide')}
+            </button>
+          ) : null}
         </header>
 
         <button type="button" className="workspace-empty-state__prompt" onClick={onOpenAgent}>

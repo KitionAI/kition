@@ -62,13 +62,13 @@ fn blob_path(dir: &Path, hash: &str) -> PathBuf {
     dir.join(BLOBS_DIR).join(hash)
 }
 
-/// Writes `bytes` as the blob file `hash` unless a file of that size is there: a blob file is
-/// never changed once written.
+/// Writes `bytes` as the blob file `hash` unless a file holding them is there: a blob file is never
+/// changed once written, and a damaged one is written again.
 fn put(root: &Path, dir: &Path, hash: &str, bytes: &[u8]) -> io::Result<()> {
     let path = blob_path(dir, hash);
     assert_safe(root, &path, true)?;
     match fs::symlink_metadata(&path) {
-        Ok(metadata) if metadata.is_file() && metadata.len() == bytes.len() as u64 => Ok(()),
+        Ok(metadata) if metadata.is_file() && metadata.len() == bytes.len() as u64 && get(root, dir, hash)?.is_some() => Ok(()),
         Ok(_) => write_atomically(&path, bytes),
         Err(error) if error.kind() == io::ErrorKind::NotFound => write_atomically(&path, bytes),
         Err(error) => Err(error),

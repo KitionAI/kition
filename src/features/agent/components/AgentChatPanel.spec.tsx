@@ -689,6 +689,56 @@ describe('AgentChatPanel empty state', () => {
   })
 })
 
+describe('AgentChatPanel AI choice', () => {
+  beforeEach(async () => {
+    await unmount()
+  })
+
+  const aiChoice = () => ({
+    workspaceName: 'Plans',
+    agents: [],
+    onAccountReady: vi.fn(),
+    onApiKey: vi.fn(),
+    onUseAgent: vi.fn(),
+    onInstallAgent: vi.fn(),
+    onNotNow: vi.fn(),
+    onOpenAiSettings: vi.fn(),
+  })
+
+  it('asks how to use AI in the starters\' place while no model is set up, under the empty state\'s header', async () => {
+    const choice = aiChoice()
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ currentDocumentPath: 'Notes.txt', needsModelConfig: true, aiChoice: choice })))
+    const empty = container.querySelector('[data-testid="agent-empty-state"]')
+    expect(empty?.querySelector('[data-testid="agent-ai-choice"]')).not.toBeNull()
+    expect(empty?.querySelector('header')?.nextElementSibling?.getAttribute('data-testid')).toBe('agent-ai-choice')
+    expect(container.querySelector('[data-testid="agent-empty-configure-model"]')).toBeNull()
+    expect(container.querySelector('[data-testid="agent-empty-starter"]')).toBeNull()
+    // The composer stays where it is: nothing blocks it.
+    expect(container.querySelector('[data-testid="agent-composer-input"]')).not.toBeNull()
+    await act(async () => { (container.querySelector('[data-testid="agent-ai-choice-not-now"]') as HTMLButtonElement).click() })
+    expect(choice.onNotNow).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not ask while a model is set up, nor for an agent of this computer', async () => {
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ currentDocumentPath: 'Notes.txt', needsModelConfig: false, aiChoice: aiChoice() })))
+    expect(container.querySelector('[data-testid="agent-ai-choice"]')).toBeNull()
+    expect(container.querySelectorAll('[data-testid="agent-empty-starter"]').length).toBeGreaterThan(0)
+
+    await render(createElement(AgentChatPanel, makeMinimalProps({ needsModelConfig: true, externalAgentName: 'Codex', agentId: 'codex', aiChoice: aiChoice() })))
+    expect(container.querySelector('[data-testid="agent-ai-choice"]')).toBeNull()
+  })
+
+  it('offers set-up as a quiet link once the choice was put off', async () => {
+    const onConfigureModel = vi.fn()
+    await mount(createElement(AgentChatPanel, makeMinimalProps({ needsModelConfig: true, aiSetupDeferred: true, onConfigureModel })))
+    const link = container.querySelector('[data-testid="agent-empty-configure-model"]') as HTMLButtonElement
+    expect(link.textContent).toContain('Configure a model')
+    expect(container.querySelector('[data-testid="agent-ai-choice"]')).toBeNull()
+    await act(async () => { link.click() })
+    expect(onConfigureModel).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('AgentChatPanel Kition Account readiness', () => {
   beforeEach(async () => {
     await unmount()

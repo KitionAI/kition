@@ -5,7 +5,6 @@ import { mockAgentTurn } from './helpers/agentStream'
 import { installDocumentStoreBridge } from './helpers/documentStore'
 import { expectAgentLauncher, openAgentPane } from './helpers/markdownDocument'
 import { mockLocalWorkspaceApi } from './helpers/mockApi'
-import { getWorkspaceStorageKey } from '../src/features/onboarding/workspaceStorageKey'
 
 const APP_VERSION = (JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }).version
 const AGENT_UI_TIMEOUT_MS = 15_000
@@ -1050,16 +1049,10 @@ test.describe('app shell navigation', () => {
     await expect.poll(() => secureStore.get('kition.desktop.settings.v1') || '').toContain('"activeProvider":"kition_console"')
   })
 
-  test('opens the welcome guide directly from local first-run onboarding', async ({ page }) => {
-    const onboardingKey = getWorkspaceStorageKey('browser-local-workspace', 'onboarding.v1')
-    await page.addInitScript(({ key }) => {
+  test('opens the welcome guide directly from the empty workspace home, with no first-run dialog', async ({ page }) => {
+    await page.addInitScript(() => {
       // The welcome note opens in the Note kit's frame, which shares this page's storage.
       if (window !== window.top) return
-      localStorage.setItem(key, JSON.stringify({
-        version: 1,
-        status: 'pending',
-        updatedAt: '2026-07-22T00:00:00.000Z',
-      }))
       localStorage.setItem('kition.workspace.documents.v1', JSON.stringify({
         'Getting Started/Welcome to Kition.md': {
           content: '# Welcome to Kition\n\nChoose a template and make it your own.',
@@ -1067,49 +1060,64 @@ test.describe('app shell navigation', () => {
         },
       }))
       localStorage.setItem('kition.workspace.folders.v1', JSON.stringify(['Getting Started']))
-    }, { key: onboardingKey })
+    })
 
     await page.goto('/')
-    await expect(page.getByTestId('first-run-start-local')).toBeVisible()
-    await page.getByTestId('first-run-start-local').click()
+    // The workspace opens on the welcome note; closed, the empty home offers it again.
+    await expect(page.getByText('Welcome to Kition', { exact: true }).first()).toBeVisible()
+    await expect(page.getByTestId('first-run-activation')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Close tab', exact: true }).click()
+    await expect(page.getByText('Welcome to Kition', { exact: true })).toHaveCount(0)
+    await expect(page.getByTestId('workspace-empty-state-welcome-guide')).toBeVisible()
+    await page.getByTestId('workspace-empty-state-welcome-guide').click()
 
     await expect(page.getByTestId('first-run-activation')).toHaveCount(0)
     await expect(page.getByText('Welcome to Kition', { exact: true }).first()).toBeVisible()
-    await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), onboardingKey)).toContain('"providerChoice":"local"')
+    // Opening the guide answers nothing about AI: AI Chat still asks.
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('kition.desktop.state.v1') || '')).not.toContain('"aiChoice":"')
   })
 
-  test('completes and reopens the per-workspace first-run guide across themes', async ({ page }) => {
-    const onboardingKey = getWorkspaceStorageKey('browser-local-workspace', 'onboarding.v1')
-    await page.addInitScript(({ key }) => {
-      if (!localStorage.getItem(key)) {
-        localStorage.setItem(key, JSON.stringify({
-          version: 1,
-          status: 'pending',
-          updatedAt: '2026-07-19T06:00:00.000Z',
-        }))
-      }
-    }, { key: onboardingKey })
-
+  test('chooses how to use AI inline in AI Chat, and offers it again from Help & feedback, across themes', async ({ page }) => {
+    const storedState = () => page.evaluate(() => localStorage.getItem('kition.desktop.state.v1') || '')
+    // AI Chat at its narrowest.
+    await page.addInitScript(() => localStorage.setItem('kition.document.agent-sidebar.width.v1', '340'))
+    const panel = page.locator('.workspace-agent-sidebar')
+    const expectChoiceFits = async (viewport: { width: number; height: number }) => {
+      const box = await choice.boundingBox()
+      const panelBox = await panel.boundingBox()
+      expect(box).not.toBeNull()
+      expect(panelBox).not.toBeNull()
+      expect(panelBox!.width).toBeLessThanOrEqual(341)
+      expect(box!.x).toBeGreaterThanOrEqual(panelBox!.x)
+      expect(box!.y).toBeGreaterThanOrEqual(0)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(panelBox!.x + panelBox!.width)
+      expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width)
+      expect(box!.y + box!.height).toBeLessThanOrEqual(viewport.height)
+      // Nothing in it is cut off or scrolls sideways.
+      expect(await choice.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    }
+    const choice = page.getByTestId('agent-ai-choice')
     await page.goto('/')
-    await expect(page.getByTestId('first-run-activation')).toBeVisible()
+    // No dialog on the first run: the workspace is usable at once.
+    await expect(page.getByTestId('document-tree')).toBeVisible()
+    await expect(page.getByTestId('first-run-activation')).toHaveCount(0)
     // A fresh install follows the system, which is light here.
     await expect(page.locator('html')).toHaveAttribute('data-desktop-theme-mode', 'auto')
     await expect(page.locator('html')).toHaveAttribute('data-desktop-theme', 'light')
     await expect(page.locator('html')).not.toHaveClass(/dark/)
 
-    await page.setViewportSize({ width: 420, height: 720 })
-    const lightDialogBox = await page.getByTestId('first-run-activation').boundingBox()
-    expect(lightDialogBox).not.toBeNull()
-    expect(lightDialogBox!.x).toBeGreaterThanOrEqual(0)
-    expect(lightDialogBox!.y).toBeGreaterThanOrEqual(0)
-    expect(lightDialogBox!.x + lightDialogBox!.width).toBeLessThanOrEqual(420)
-    expect(lightDialogBox!.y + lightDialogBox!.height).toBeLessThanOrEqual(720)
+    // The window is 1280 x 720 here: AI Chat sits beside the document at its narrowest, 340px.
+    await openAgentPane(page)
+    await expect(choice).toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
+    await expect(choice.getByRole('heading', { name: 'Choose how to use AI' })).toBeVisible()
+    await expect(choice).toContainText('You can change this any time in Settings › AI.')
+    await expectChoiceFits({ width: 1280, height: 720 })
 
-    await page.getByTestId('first-run-configure-models').click()
+    await choice.getByTestId('agent-ai-choice-api-key').click()
+    await page.setViewportSize({ width: 420, height: 720 })
 
     await expect(page.getByRole('heading', { name: 'Models & providers' })).toBeVisible()
-    await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), onboardingKey)).toContain('"status":"completed"')
-    await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), onboardingKey)).toContain('"providerChoice":"byo"')
+    await expect.poll(storedState).toContain('"aiChoice":"apiKey"')
 
     // At this width the settings pages are in a drawer.
     await page.getByRole('button', { name: 'Show settings pages' }).click()
@@ -1122,15 +1130,19 @@ test.describe('app shell navigation', () => {
     await page.getByRole('button', { name: 'Show settings pages' }).click()
     await page.getByRole('button', { name: 'Help & feedback', exact: true }).click()
     await page.getByTestId('reopen-getting-started').click()
-    await expect(page.getByTestId('first-run-activation')).toBeVisible()
-    const darkDialogBox = await page.getByTestId('first-run-activation').boundingBox()
-    expect(darkDialogBox).not.toBeNull()
-    expect(darkDialogBox!.x + darkDialogBox!.width).toBeLessThanOrEqual(420)
-    expect(darkDialogBox!.y + darkDialogBox!.height).toBeLessThanOrEqual(720)
+    await expect(page.getByRole('heading', { name: 'Models & providers' })).toHaveCount(0)
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await expect(choice).toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
+    await expectChoiceFits({ width: 1280, height: 720 })
 
-    await page.getByRole('button', { name: 'Skip for now' }).click()
+    await choice.getByRole('button', { name: 'Not now' }).click()
+    await expect(choice).toHaveCount(0)
     await page.reload()
+    await openAgentPane(page)
+    await expect(page.getByTestId('agent-empty-configure-model')).toBeVisible({ timeout: AGENT_UI_TIMEOUT_MS })
+    await expect(choice).toHaveCount(0)
     await expect(page.getByTestId('first-run-activation')).toHaveCount(0)
-    await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), onboardingKey)).toContain('"providerChoice":"byo"')
+    // Not now after a choice keeps that choice.
+    await expect.poll(storedState).toContain('"aiChoice":"apiKey"')
   })
 })

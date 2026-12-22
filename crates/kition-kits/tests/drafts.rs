@@ -510,3 +510,323 @@ async fn draft_mode_refuses_edits_of_a_kit_without_drafts() {
     assert!(ok, "{drafted}");
     assert_eq!(drafted["drafts"], json!([]), "{drafted}");
 }
+
+/// A kit that keeps comment threads in its KDM state (`KITION_KIT_MOCK_THREADS=<threads>`), whose
+/// `.example` files have no place for comments (`collaboration.comments.home`), so the comments
+/// part beside the file is their home.
+fn commenting_kit(threads: &str) -> (tempfile::TempDir, PathBuf) {
+    let mock = mock_binary().expect("build kition-kit-mock first");
+    let dir = tempfile::tempdir().unwrap();
+    let mut manifest: Value = serde_json::from_str(include_str!("support/example.json")).unwrap();
+    manifest["collaboration"] = json!({ "comments": { "home": [".example"] } });
+    std::fs::write(dir.path().join("kit.json"), manifest.to_string()).unwrap();
+    let executable = dir.path().join("kition-example");
+    std::fs::write(
+        &executable,
+        format!(
+            "#!/bin/sh\nKITION_KIT_MOCK_AS=kit.example:example KITION_KIT_MOCK_VERSION=0.1.0 KITION_KIT_MOCK_KDM_STATE=full KITION_KIT_MOCK_THREADS={threads} exec '{}' \"$@\"\n",
+            mock.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+    (dir, executable)
+}
+
+/// A comments part (`kition-comments/1`, `home`) with one thread a comment, for `Plan.example`.
+fn comments_part(workspace: &Path, bodies: &[&str]) -> Vec<u8> {
+    let threads: Vec<Value> = bodies
+        .iter()
+        .enumerate()
+        .map(|(n, body)| {
+            json!({ "id": format!("thread:s{n}"), "anchor": { "page": "p1" }, "resolved": false,
+                "comments": [{ "id": format!("comment:s{n}"), "author": "u_person", "body": body }] })
+        })
+        .collect();
+    json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": sha256(&workspace.join("Plan.example")) }, "threads": threads })
+        .to_string()
+        .into_bytes()
+}
+
+/// Commits `part` as the comments part of `Plan.example`, as an editor does (taking the store's
+/// writer lock for the write).
+fn commit_comments(workspace: &Path, part: &[u8]) {
+    let store = kition_document_store::DocumentStore::new(workspace);
+    let file_id = store.assign_file_id("Plan.example").unwrap();
+    let meta = json!({ "fileId": file_id, "kit": "kit.example", "path": "Plan.example", "fileStamp": "s" });
+    let lock = kition_document_store::StoreLock::open(workspace);
+    store.write_comments(kition_document_store::Access::of(&lock), &file_id, &meta, part, None).unwrap();
+    lock.release();
+}
+
+/// The comment bodies of the comments part stored for `Plan.example`.
+fn stored_bodies(workspace: &Path) -> Vec<String> {
+    let store = kition_document_store::DocumentStore::new(workspace);
+    let Some(file_id) = store.file_id("Plan.example").unwrap() else { return Vec::new() };
+    let part: Value = match store.read_entry(&file_id).unwrap() {
+        Some(entry) => entry.comments.map(|bytes| serde_json::from_slice(&bytes).unwrap()).unwrap_or(Value::Null),
+        None => store.read_comments(&file_id).unwrap().map(|bytes| serde_json::from_slice(&bytes).unwrap()).unwrap_or(Value::Null),
+    };
+    let mut bodies: Vec<String> = part["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|thread| thread["comments"].as_array().cloned().unwrap_or_default())
+        .filter_map(|comment| comment["body"].as_str().map(str::to_owned))
+        .collect();
+    bodies.sort();
+    bodies
+}
+
+/// The agent drafts `Plan.example` with `steps` (the server runs `--drafts`).
+async fn draft_with(workspace: &Path, executable: &Path, steps: Value) {
+    let mut child = tokio::process::Command::new(MCP)
+        .arg("--workspace")
+        .arg(workspace)
+        .arg("--kit")
+        .arg(executable)
+        .arg("--drafts")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap_or_else(|err| panic!("{err}"));
+    let (Some(stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        panic!("no pipes");
+    };
+    let mut server = Server { stdin, lines: BufReader::new(stdout).lines(), next: 0 };
+    server.request("initialize", json!({ "protocolVersion": "2025-06-18" })).await;
+    let ran = server.tool("example_run", json!({ "path": "Plan.example", "draft": true, "steps": steps })).await;
+    assert_eq!(ran["isError"], false, "{ran}");
+    assert_eq!(ran["structuredContent"]["draft"], true, "{ran}");
+    drop(server);
+    let _ = child.kill().await;
+}
+
+fn has_draft(workspace: &Path) -> bool {
+    std::fs::read_dir(workspace.join(".kition/data")).into_iter().flatten().flatten().any(|entry| entry.path().join("drafts/draft.json").is_file())
+}
+
+/// Merging a KDM-state draft keeps the document's comments beside the merged file as a save does
+/// (document-data standard section 5): the comments stored when the draft forked, which the fork
+/// brought in, and the ones the agent added in the draft.
+#[tokio::test]
+async fn merging_a_draft_keeps_its_comments_beside_the_file() {
+    let (kit, executable) = commenting_kit("1");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    let _ = &kit;
+    commit_comments(workspace, &comments_part(workspace, &["Stored"]));
+    draft_with(workspace, &executable, json!([{ "command": "comment.add", "params": { "body": "From the draft" } }])).await;
+    assert_eq!(stored_bodies(workspace), vec!["Stored"], "nothing stored changes before the merge");
+    let (merged, ok) = drafts(workspace, &executable, &["merge", "Plan.example"]).await;
+    assert!(ok, "{merged}");
+    assert!(merged.get("warnings").is_none() && merged.get("draftKept").is_none(), "{merged}");
+    assert_eq!(stored_bodies(workspace), vec!["From the draft", "Stored"], "the draft's comments are kept beside the file");
+    assert!(!has_draft(workspace), "a merged draft closes");
+}
+
+/// Comments committed beside the file after the draft forked (a commenter in an editor; the file
+/// itself unchanged) are not replaced by the draft's older ones: the merge is `stale`, nothing
+/// changes, and the draft stays; merging with overwrite is the person's choice to replace them.
+#[tokio::test]
+async fn a_merge_does_not_replace_comments_committed_since_the_draft_forked() {
+    let (_kit, executable) = commenting_kit("1");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    commit_comments(workspace, &comments_part(workspace, &["Stored"]));
+    draft_with(workspace, &executable, json!([{ "command": "text.append", "params": { "text": " more" } }])).await;
+    let file = sha256(&workspace.join("Plan.example"));
+    commit_comments(workspace, &comments_part(workspace, &["Stored", "Newer"]));
+    let (refused, ok) = drafts(workspace, &executable, &["merge", "Plan.example"]).await;
+    assert!(!ok, "{refused}");
+    assert_eq!(refused["error"]["code"], "stale", "{refused}");
+    assert_eq!(stored_bodies(workspace), vec!["Newer", "Stored"], "the newer comments stay");
+    assert_eq!(sha256(&workspace.join("Plan.example")), file, "the file stays");
+    assert!(has_draft(workspace), "the draft stays");
+    assert_eq!(refused["error"]["data"]["changed"], json!(["data"]), "{refused}");
+    // Overwriting newer comments names the versions the person reviewed.
+    let (blind, ok) = drafts(workspace, &executable, &["merge", "Plan.example", "--overwrite"]).await;
+    assert!(!ok, "an overwrite of changed comments that names no reviewed versions: {blind}");
+    assert_eq!(blind["error"]["code"], "stale", "{blind}");
+    assert_eq!(stored_bodies(workspace), vec!["Newer", "Stored"]);
+    let (compared, ok) = drafts(workspace, &executable, &["compare", "Plan.example"]).await;
+    assert!(ok, "{compared}");
+    assert_eq!((compared["stale"].clone(), compared["changed"].clone()), (json!(true), json!(["data"])), "{compared}");
+    let (file_version, data_version) =
+        (compared["versions"]["file"].as_str().unwrap_or_default(), compared["versions"]["data"].as_str().unwrap_or_default());
+    let (merged, ok) =
+        drafts(workspace, &executable, &["merge", "Plan.example", "--overwrite", "--file-version", file_version, "--data-version", data_version])
+            .await;
+    assert!(ok, "{merged}");
+    assert_eq!(stored_bodies(workspace), vec!["Stored"], "overwrite: the draft's comments replace them");
+}
+
+/// Comments committed while a merge runs (after it checked the draft, before it writes the file) are
+/// found before anything is written: the merge is `stale`, the file and the newer comments stay as
+/// they are, and so does the draft.
+#[tokio::test]
+async fn a_merge_writes_nothing_when_comments_are_committed_while_it_runs() {
+    let (bin, executable) = commenting_kit("1");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    commit_comments(workspace, &comments_part(workspace, &["Stored"]));
+    draft_with(workspace, &executable, json!([{ "command": "text.append", "params": { "text": " more" } }])).await;
+    // The command starts the kit once to read its manifest, and the merge starts it again after its
+    // check: the second start waits until the test lets it go on.
+    let (read, waiting, go) = (bin.path().join("read"), bin.path().join("waiting"), bin.path().join("go"));
+    let slow = bin.path().join("kition-example-slow");
+    let script = format!(
+        "#!/bin/sh\nif [ -e '{read}' ]; then touch '{waiting}'; while [ ! -e '{go}' ]; do sleep 0.02; done; fi\ntouch '{read}'\nexec '{kit}' \"$@\"\n",
+        read = read.display(),
+        waiting = waiting.display(),
+        go = go.display(),
+        kit = executable.display()
+    );
+    std::fs::write(&slow, script).unwrap();
+    std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let between = async {
+        while !waiting.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        commit_comments(workspace, &comments_part(workspace, &["Stored", "Meanwhile"]));
+        std::fs::write(&go, "").unwrap();
+    };
+    let ((merged, ok), ()) = tokio::join!(drafts(workspace, &slow, &["merge", "Plan.example"]), between);
+    assert!(!ok, "{merged}");
+    assert_eq!(merged["error"]["code"], "stale", "{merged}");
+    assert_eq!(merged["error"]["data"]["changed"], json!(["data"]), "{merged}");
+    assert_eq!(std::fs::read_to_string(workspace.join("Plan.example")).unwrap(), "plan", "the file stays");
+    assert_eq!(stored_bodies(workspace), vec!["Meanwhile", "Stored"]);
+    assert!(has_draft(workspace), "the draft stays");
+}
+
+/// The comparison says what changed since the fork, the file and the comments apart, with the
+/// versions it was made against; an overwrite names those, and is refused as `stale` again when
+/// the comments moved after the comparison (the server never takes the generation of the moment of
+/// the merge as the one reviewed).
+#[tokio::test]
+async fn an_overwrite_replaces_only_what_the_person_reviewed() {
+    let (_kit, executable) = commenting_kit("1");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    commit_comments(workspace, &comments_part(workspace, &["Stored"]));
+    draft_with(workspace, &executable, json!([{ "command": "text.append", "params": { "text": " more" } }])).await;
+    std::fs::write(workspace.join("Plan.example"), "plan, edited").unwrap();
+    commit_comments(workspace, &comments_part(workspace, &["Stored", "Newer"]));
+    let (listed, _) = drafts(workspace, &executable, &["list"]).await;
+    assert_eq!(listed["drafts"][0]["changed"], json!(["file", "data"]), "{listed}");
+    let (compared, ok) = drafts(workspace, &executable, &["compare", "Plan.example"]).await;
+    assert!(ok, "{compared}");
+    assert_eq!(compared["changed"], json!(["file", "data"]), "{compared}");
+    assert_eq!(compared["versions"]["file"], json!(sha256(&workspace.join("Plan.example"))), "{compared}");
+    let reviewed =
+        (compared["versions"]["file"].as_str().unwrap_or_default().to_owned(), compared["versions"]["data"].as_str().unwrap_or_default().to_owned());
+    assert_ne!(reviewed.1, "none", "{compared}");
+    let (refused, ok) = drafts(workspace, &executable, &["merge", "Plan.example"]).await;
+    assert!(!ok);
+    assert_eq!(refused["error"]["data"]["changed"], json!(["file", "data"]), "{refused}");
+    assert_eq!(refused["error"]["data"]["versions"], compared["versions"], "{refused}");
+    // The comments move again after the comparison: the overwrite naming the reviewed versions is
+    // refused, and nothing changes.
+    commit_comments(workspace, &comments_part(workspace, &["Stored", "Newer", "Newest"]));
+    let overwrite = ["merge", "Plan.example", "--overwrite", "--file-version", reviewed.0.as_str(), "--data-version", reviewed.1.as_str()];
+    let (again, ok) = drafts(workspace, &executable, &overwrite).await;
+    assert!(!ok, "{again}");
+    assert_eq!(again["error"]["code"], "stale", "{again}");
+    assert_eq!(stored_bodies(workspace), vec!["Newer", "Newest", "Stored"]);
+    assert_eq!(std::fs::read_to_string(workspace.join("Plan.example")).unwrap(), "plan, edited", "the file stays");
+    assert!(has_draft(workspace));
+}
+
+/// A draft whose fork could not read the stored comments (they did not read then) never writes
+/// comments over them, with or without overwrite: the file is merged and the draft kept.
+#[tokio::test]
+async fn a_draft_that_did_not_read_the_data_never_writes_over_it() {
+    let (_kit, executable) = commenting_kit("1");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    commit_comments(workspace, &comments_part(workspace, &["Stored"]));
+    let store = kition_document_store::DocumentStore::new(workspace);
+    let file_id = store.file_id("Plan.example").unwrap().unwrap();
+    let manifest = workspace.join(".kition/data").join(&file_id).join("meta.json");
+    let good = std::fs::read(&manifest).unwrap();
+    std::fs::write(&manifest, b"{ torn").unwrap();
+    draft_with(workspace, &executable, json!([{ "command": "comment.add", "params": { "body": "From the draft" } }])).await;
+    std::fs::write(&manifest, &good).unwrap();
+    let (listed, _) = drafts(workspace, &executable, &["list"]).await;
+    assert_eq!(listed["drafts"][0]["dataRead"], "unknown", "{listed}");
+    let (merged, ok) = drafts(workspace, &executable, &["merge", "Plan.example"]).await;
+    assert!(ok, "{merged}");
+    assert_eq!(merged["draftKept"], true, "{merged}");
+    assert_eq!(stored_bodies(workspace), vec!["Stored"]);
+    let (compared, ok) = drafts(workspace, &executable, &["compare", "Plan.example"]).await;
+    assert!(ok, "{compared}");
+    let (file_version, data_version) =
+        (compared["versions"]["file"].as_str().unwrap_or_default(), compared["versions"]["data"].as_str().unwrap_or_default());
+    let (overwritten, ok) =
+        drafts(workspace, &executable, &["merge", "Plan.example", "--overwrite", "--file-version", file_version, "--data-version", data_version])
+            .await;
+    assert!(ok, "{overwritten}");
+    assert_eq!(overwritten["draftKept"], true, "{overwritten}");
+    assert_eq!(stored_bodies(workspace), vec!["Stored"], "comments nobody read are not written over");
+    assert!(has_draft(workspace));
+}
+
+/// When the draft's comments cannot be kept during a merge (here the kit's `comment.list` fails),
+/// the file is merged but the draft, which may hold the only copy of those comments, is kept, and
+/// the answer says so (document-data standard D18).
+#[tokio::test]
+async fn a_merge_whose_comments_were_not_kept_keeps_the_draft() {
+    let (_kit, executable) = commenting_kit("1");
+    let (_failing, failing) = commenting_kit("fail-list");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    draft_with(workspace, &executable, json!([{ "command": "comment.add", "params": { "body": "Only in the draft" } }])).await;
+    let (merged, ok) = drafts(workspace, &failing, &["merge", "Plan.example"]).await;
+    assert!(ok, "{merged}");
+    assert_eq!(merged["merged"], true, "{merged}");
+    assert_eq!(merged["draftKept"], true, "{merged}");
+    let warnings = merged["warnings"].as_array().cloned().unwrap_or_default();
+    assert!(warnings.iter().any(|warning| warning.as_str().is_some_and(|text| text.contains("Plan.example"))), "{merged}");
+    assert!(has_draft(workspace), "the draft is not discarded");
+    assert_eq!(stored_bodies(workspace), Vec::<String>::new(), "nothing was stored");
+}
+
+/// A merge that keeps its draft (here its folder cannot be removed) answers the versions it left,
+/// as a comparison names them (`versions: { file, data }`): the next comparison, whose changes since
+/// the fork are the merge's own, answers the same versions; once another writer commits, they differ.
+#[tokio::test]
+async fn a_kept_merge_answers_the_versions_it_left() {
+    let (_kit, executable) = commenting_kit("1");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    commit_comments(workspace, &comments_part(workspace, &["Stored"]));
+    draft_with(workspace, &executable, json!([{ "command": "comment.add", "params": { "body": "From the draft" } }])).await;
+    let store = kition_document_store::DocumentStore::new(workspace);
+    let drafts_dir = store.drafts_dir(&store.file_id("Plan.example").unwrap().unwrap()).unwrap();
+    std::fs::set_permissions(&drafts_dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let (merged, ok) = drafts(workspace, &executable, &["merge", "Plan.example"]).await;
+    std::fs::set_permissions(&drafts_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(ok, "{merged}");
+    assert_eq!(merged["draftKept"], true, "{merged}");
+    assert_eq!(stored_bodies(workspace), vec!["From the draft", "Stored"], "the merge committed the draft's comments");
+    assert_eq!(merged["versions"]["file"], json!(sha256(&workspace.join("Plan.example"))), "{merged}");
+    assert!(merged["versions"]["data"].as_str().is_some_and(|data| data != "none"), "{merged}");
+    let (compared, ok) = drafts(workspace, &executable, &["compare", "Plan.example"]).await;
+    assert!(ok, "{compared}");
+    assert_eq!(compared["changed"], json!(["data"]), "the merge's commit of the comments: {compared}");
+    assert_eq!(compared["versions"], merged["versions"], "the changes are the merge's own");
+    commit_comments(workspace, &comments_part(workspace, &["Another"]));
+    let (again, ok) = drafts(workspace, &executable, &["compare", "Plan.example"]).await;
+    assert!(ok, "{again}");
+    assert_ne!(again["versions"]["data"], merged["versions"]["data"], "another writer's commit since the merge");
+}

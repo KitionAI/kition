@@ -406,10 +406,10 @@ async fn design_layers(kits: &KitManager, path: &str) -> Vec<(String, String)> {
 
 /// Design on engine contract 2 serves its object model (schema `kit.design`, namespace `Design`) to the
 /// agent through its headless executable: `design_query` describes the schema and reads the layer
-/// tree, `design_batch` renames a layer and runs a command in one call and saves it (a failing op keeps
-/// nothing of its batch), the agent's undo and redo take the command back and forward, and the
-/// saved file carries its KDM state,
-/// so the layers keep their object ids when the design is opened again.
+/// tree, `design_run` renames a layer and draws another in one call and saves it (a failing step
+/// keeps nothing of its run), the agent's undo and redo take the run's steps back and forward, and
+/// the saved file carries its KDM state, so the layers keep their object ids when the design is
+/// opened again. Design's edits are its commands: it offers no batch.
 /// Cases: kition.agent.kit-object-model/design-headless.
 #[tokio::test]
 async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
@@ -452,17 +452,16 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
     assert_eq!(names, ["Page 1", "Frame 1", "Rectangle"]);
     let rectangle = before[2].0.clone();
 
-    // One batch: rename the rectangle and draw another one with a command; saved.
-    let batch = call(
-        "design_batch",
-        json!({ "path": path, "ops": [
-            { "op": "set", "target": rectangle, "field": "name", "value": "Hero card" },
-            { "op": "command", "id": "node.add", "params": { "kind": "rectangle", "parent": "page:1", "frame": { "x": 600, "y": 120, "width": 200, "height": 120 } } }
-        ], "load": [{ "target": rectangle, "fields": ["name"] }] }),
+    // One run: rename the rectangle and draw another one; saved.
+    call(
+        "design_run",
+        json!({ "path": path, "steps": [
+            { "command": "node.set", "params": { "ids": [rectangle], "props": { "name": "Hero card" } } },
+            { "command": "node.add", "params": { "kind": "rectangle", "parent": "page:1", "frame": { "x": 600, "y": 120, "width": 200, "height": 120 } } }
+        ] }),
     )
     .await
-    .unwrap_or_else(|err| panic!("design_batch: {}", err.message));
-    assert_eq!(batch.output["loaded"][0]["fields"]["name"], "Hero card", "{}", batch.output);
+    .unwrap_or_else(|err| panic!("design_run: {}", err.message));
     let edited = design_layers(&kits, path).await;
     assert_eq!(edited.len(), 4, "{edited:?}");
     assert!(edited.contains(&(rectangle.clone(), "Hero card".to_owned())));
@@ -472,35 +471,44 @@ async fn the_agent_reads_and_edits_a_design_through_its_object_model() {
         assert!(saved.windows(entry.len()).any(|window| window == entry), "the saved design carries its KDM state");
     }
 
-    // A failing op changes nothing and names itself.
+    // The agent's undo takes the run's steps back one by one, the last first; its redo brings them
+    // back.
+    let history = |command: &'static str| {
+        let call = &call;
+        async move {
+            call("design_run", json!({ "path": path, "steps": [{ "command": command }], "save": false }))
+                .await
+                .unwrap_or_else(|err| panic!("design_run {command}: {}", err.message));
+        }
+    };
+    history("edit.undo").await;
+    let undone = design_layers(&kits, path).await;
+    let names: Vec<&str> = undone.iter().map(|(_, name)| name.as_str()).collect();
+    assert_eq!(names, ["Page 1", "Frame 1", "Hero card"], "undo takes the new rectangle back");
+    assert_eq!(undone[2].0, rectangle);
+    history("edit.undo").await;
+    assert_eq!(design_layers(&kits, path).await, before, "a second undo takes the rename back");
+    history("edit.redo").await;
+    assert_eq!(design_layers(&kits, path).await, undone, "redo brings the rename back");
+    history("edit.redo").await;
+    assert_eq!(design_layers(&kits, path).await, edited, "a second redo brings the rectangle back");
+
+    // A failing step changes nothing, in the open design and in its file, and names itself.
     let refused = call(
-        "design_batch",
-        json!({ "path": path, "ops": [
-            { "op": "set", "target": rectangle, "field": "name", "value": "Never" },
-            { "op": "set", "target": "no-such-object", "field": "name", "value": "x" }
+        "design_run",
+        json!({ "path": path, "steps": [
+            { "command": "node.set", "params": { "ids": [rectangle], "props": { "name": "Never" } } },
+            { "command": "node.set", "params": { "ids": ["shape:999999"], "props": { "name": "x" } } }
         ] }),
     )
     .await
     .err()
-    .unwrap_or_else(|| panic!("a batch with a missing target fails"));
-    assert_eq!(refused.code.as_str(), "not-found", "{}", refused.message);
-    assert_eq!(refused.index, Some(1), "the failing op is named");
-    assert_eq!(design_layers(&kits, path).await, edited, "nothing of the batch was kept");
-
-    // The agent's undo takes back the batch's command, its own step; the rename stays, since the
-    // headless object model hands model ops to the engine as a collaborator's changes (kition-sdk
-    // `session::model::Exchange`), outside the undo history. Its redo brings the command back.
-    call("design_run", json!({ "path": path, "steps": [{ "command": "edit.undo" }], "save": false }))
-        .await
-        .unwrap_or_else(|err| panic!("design_run edit.undo: {}", err.message));
-    let undone = design_layers(&kits, path).await;
-    let names: Vec<&str> = undone.iter().map(|(_, name)| name.as_str()).collect();
-    assert_eq!(names, ["Page 1", "Frame 1", "Hero card"], "undo takes the command back");
-    assert_eq!(undone[2].0, rectangle);
-    call("design_run", json!({ "path": path, "steps": [{ "command": "edit.redo" }], "save": false }))
-        .await
-        .unwrap_or_else(|err| panic!("design_run edit.redo: {}", err.message));
-    assert_eq!(design_layers(&kits, path).await, edited, "redo brings it back");
+    .unwrap_or_else(|| panic!("a run with a missing target fails"));
+    assert_eq!(refused.code.as_str(), "command-failed", "{}", refused.message);
+    assert!(refused.message.contains("not-found: `ids[0]` is \"shape:999999\""), "the error tells which id is missing: {}", refused.message);
+    assert_eq!(refused.index, Some(1), "the failing step is named");
+    assert_eq!(design_layers(&kits, path).await, edited, "nothing of the run was kept");
+    assert_eq!(std::fs::read(&file).ok(), Some(saved), "the file is as the first run saved it");
     kits.shutdown().await;
 
     // Opened again, the design is its saved KDM state: the same objects, the rename kept.

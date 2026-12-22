@@ -279,7 +279,7 @@
       "additionalProperties": false,
       "required": ["file", "target"],
       "properties": {
-        "file": { "$ref": "#/$defs/fileHandle", "description": "A read handle on the template: a document of the kit, or a kition-package/1 or /2 holding one." },
+        "file": { "$ref": "#/$defs/fileHandle", "description": "A read handle on the template: a document of the kit, or a kition-package/2 holding one." },
         "target": { "$ref": "#/$defs/fileHandle", "description": "A create handle: an instance never replaces a file (H5)." },
         "properties": { "$ref": "#/$defs/templateProperties" },
         "comments": { "enum": ["drop", "keep"], "description": "TI5: the template's comments are left out (drop, the default) or kept." },

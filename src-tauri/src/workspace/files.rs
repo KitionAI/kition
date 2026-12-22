@@ -951,7 +951,7 @@ mod tests {
         use crate::workspace::{docstore, package};
         let (_sender, from) = workspace();
         let comments = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
-            { "id": "thread:t1", "anchor": { "quote": "Plan" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Why?" }] }
+            { "id": "thread:t1", "anchor": { "ids": ["block:b1"], "quote": "Plan" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Why?" }] }
         ] })
         .to_string();
         let packed = package::pack(

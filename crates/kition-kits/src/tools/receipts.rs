@@ -930,13 +930,22 @@ pub fn input_properties() -> [(&'static str, Value); 2] {
 /// The sentence a writing tool's description adds about its receipt.
 pub const DESCRIBED: &str = "The answer says what the call changed (`changes`: created, changed with each field before and after, moved, deleted, by the ids the inspect and query tools use; `revision`), so there is no need to inspect again just to see that, and which diagnostics it introduced or resolved (`diagnostics: { new, resolved }`); `changesUnavailable` says why when it cannot.";
 
+/// How many changed objects a footprint entry stands for.
+fn stated_objects(print: &Value) -> u64 {
+    print["count"].as_u64().unwrap_or_else(|| print["ids"].as_array().map_or(0, Vec::len) as u64)
+}
+
 /// One line on a receipt for a call's summary: how many objects of each kind changed, and the
 /// diagnostics the call introduced and resolved. Empty without a change set.
 pub fn summary(answer: &Value) -> String {
     let mut parts = Vec::new();
     if answer["changes"].is_object() {
-        let count =
-            |list: &str| answer["changes"][list].as_array().map_or(0, Vec::len) as u64 + answer["changes"]["truncated"][list].as_u64().unwrap_or(0);
+        // A footprint states changed objects that are in no list: `count` in a row, or its `ids`.
+        let stated: u64 = answer["changes"]["footprint"].as_array().into_iter().flatten().map(stated_objects).sum();
+        let count = |list: &str| {
+            let listed = answer["changes"][list].as_array().map_or(0, Vec::len) as u64 + answer["changes"]["truncated"][list].as_u64().unwrap_or(0);
+            if list == "changed" { listed + stated } else { listed }
+        };
         let counts: Vec<String> =
             LISTS.iter().map(|list| (list, count(list))).filter(|(_, n)| *n > 0).map(|(list, n)| format!("{n} {list}")).collect();
         parts.push(if counts.is_empty() { "no object changed".to_owned() } else { format!("objects {}", counts.join(", ")) });
@@ -1056,6 +1065,22 @@ mod tests {
 
     fn objects(prefix: &str, count: usize) -> Value {
         Value::Array((0..count).map(|at| json!({ "id": format!("{prefix}{at:03}"), "type": "T" })).collect())
+    }
+
+    /// regressions/issue-footprint-only-receipt: the same value given to four objects is stated once,
+    /// in `footprint` alone; the summary counts them, and the published schema takes the entry.
+    #[test]
+    fn a_receipt_that_is_a_footprint_alone_says_what_changed() {
+        let changed: Vec<Value> = (0..4)
+            .map(|at| json!({ "id": format!("o{at}"), "type": "T", "fields": ["locked"], "edits": [{ "field": "locked", "before": false, "after": true }] }))
+            .collect();
+        let set = kition_kdm::footprint::with_footprint(&json!({ "created": [], "changed": changed, "moved": [], "deleted": [] }), &|_, _| None);
+        assert_eq!(set["changed"], json!([]), "{set}");
+        assert_eq!(set["footprint"][0]["edits"], json!([{ "field": "locked", "after": true }]), "{set}");
+        assert_eq!(summary(&json!({ "changes": set })), " Changes: objects 4 changed.");
+        let edits = &super::super::schemas::changes_schema()["properties"]["footprint"]["items"]["properties"]["edits"]["items"];
+        assert_eq!(edits["required"], json!(["field"]), "an edit is told by `by` or by `after`: {edits}");
+        assert!(edits["properties"]["after"].is_object(), "{edits}");
     }
 
     #[test]

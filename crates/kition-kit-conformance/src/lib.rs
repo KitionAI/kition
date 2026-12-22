@@ -1165,7 +1165,7 @@ mod tests {
     fn accepts_a_khp_manifest_with_an_embedded_editor() {
         let schemas = Schemas::load().unwrap_or_else(|err| panic!("{err}"));
         let mut manifest = json!({
-            "khp": "1.0",
+            "khp": "202612",
             "id": "kit.example",
             "name": "Example",
             "version": "0.1.0",
@@ -1193,7 +1193,7 @@ mod tests {
         manifest["khp"] = json!("2.0");
         assert!(
             schemas.kit(&manifest).is_err(),
-            "khp is the KHP version, 1.x"
+            "khp is the KHP version, a year and month"
         );
         let mut legacy = manifest.clone();
         legacy.as_object_mut().map(|object| object.remove("khp"));
@@ -1207,7 +1207,7 @@ mod tests {
     #[test]
     fn reports_the_platform_levels_from_the_platform_fields() {
         let mut manifest = json!({
-            "khp": "1.0",
+            "khp": "202612",
             "engine": { "contract": 2 },
             "ui": { "mode": "embedded" },
             "creates": [{ "id": "doc" }],
@@ -1242,7 +1242,7 @@ mod tests {
             "id": "kit.slide",
             "name": "Slide",
             "formats": [{ "id": "slide", "extensions": ["kslide"], "role": "edit" }],
-            "khp": "1.0",
+            "khp": "202612",
             "engine": { "contract": 2 },
             "ui": { "mode": "embedded" },
             "creates": [{ "id": "slide file" }],

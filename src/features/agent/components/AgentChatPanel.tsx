@@ -1,6 +1,6 @@
 import type { AgentSessionView } from '../lib/agentSessionView'
 import { useEffect, useRef, useState } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import type { ComponentProps, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import type {
   AgentId, AgentLocalSource, AgentSession, AgentStatus,
@@ -10,6 +10,7 @@ import { notify } from '@/lib/notify'
 import { AgentAiComposer } from './AgentAiComposer'
 import { AgentChangedFilesCard, AgentConversation } from './AgentConversation'
 import { AgentChatEmptyState } from './AgentChatEmptyState'
+import { AgentAiChoice } from './AgentAiChoice'
 import { agentFileName } from './agentDocumentIcon'
 import { AgentCreditsBanner } from './AgentCreditsBanner'
 import { AgentComposerQueue } from './AgentComposerQueue'
@@ -126,6 +127,13 @@ type AgentChatPanelProps = {
   paneContext?: AgentPaneContext
   /** Optional slot rendered after the messages list, before the composer. */
   progressCard?: ReactNode
+  /**
+   * "Choose how to use AI", while it is asked (the first time, or again from Getting Started): it
+   * takes the place of the one action that unblocks the agent.
+   */
+  aiChoice?: ComponentProps<typeof AgentAiChoice> | null
+  /** The person put the AI choice off: the action that unblocks the agent is a quiet link. */
+  aiSetupDeferred?: boolean
 }
 
 export function AgentChatPanel({
@@ -187,6 +195,8 @@ export function AgentChatPanel({
   onAgentPermission,
   paneContext = 'document',
   progressCard,
+  aiChoice = null,
+  aiSetupDeferred = false,
 }: AgentChatPanelProps) {
   const hostedAccountBusy = hostedAccountStatus === 'loading' || hostedAccountStatus === 'connecting'
   const accountAction = hostedAccountAction(hostedAccountStatus)
@@ -340,7 +350,9 @@ export function AgentChatPanel({
     document: currentDocumentPath ? agentEmptyDocument(currentDocumentPath, mentionableDocuments, kitStarterKeys) : null,
   }, t)
   const localAgents = agents.filter((agent) => agent.kind !== 'builtin')
-  const missingLocalAgents = localAgents.length && localAgents.every((agent) => !agent.installed) ? localAgents : []
+  // No model or no sign-in: the AI choice, when it is asked, offers every way to set AI up.
+  const showsAiChoice = Boolean(aiChoice) && (modelConfigMissing || hostedAccountBlocked)
+  const missingLocalAgents = !showsAiChoice && localAgents.length && localAgents.every((agent) => !agent.installed) ? localAgents : []
 
   function kitStarterKeys(kit: string): string[] {
     const starters = t(`emptyState.kits.${kit}`, { returnObjects: true }) as unknown
@@ -379,9 +391,11 @@ export function AgentChatPanel({
             onInstallAgent={onInstallAgent}
             // No model or no sign-in: a starter would fill a message that cannot be sent, so the
             // one action that unblocks the agent takes the starters' place.
-            blocker={modelConfigMissing ? (
+            blocker={showsAiChoice && aiChoice ? (
+              <AgentAiChoice {...aiChoice} />
+            ) : modelConfigMissing ? (
               <div className="agent-chat-empty-cta">
-                <Button size="md" variant="primary"
+                <Button size={aiSetupDeferred ? 'sm' : 'md'} variant={aiSetupDeferred ? 'link' : 'primary'}
                   onClick={onConfigureModel}
                   data-testid="agent-empty-configure-model"
                 >

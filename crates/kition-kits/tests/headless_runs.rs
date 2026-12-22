@@ -22,8 +22,8 @@
 //! `sdk.agent.headless-runs/changed-outside`, `sdk.agent.headless-runs/guard-off-outside`,
 //! `sdk.agent.headless-runs/create-folders`.
 //!
-//! The mock kit executable is built with the workspace (`cargo build -p kition-kit-mock`); when
-//! it is missing locally, tests that can skip it say so and pass. CI requires it.
+//! The mock kit executable is built with the workspace (`cargo build -p kition-kit-mock`); these
+//! tests fail without it, so none passes without running.
 #![cfg(unix)]
 
 use std::path::{Path, PathBuf};
@@ -70,10 +70,7 @@ struct Fixture {
 impl Fixture {
     /// The kit `name` (the mock with `env`) on a workspace holding `files` (name, text).
     fn new(name: &str, env: &str, files: &[(&str, &str)]) -> Option<Self> {
-        let Some(mock) = mock_binary() else {
-            eprintln!("skipped: build kition-kit-mock first (cargo build -p kition-kit-mock)");
-            return None;
-        };
+        let mock = mock_binary().expect("build kition-kit-mock first (cargo build -p kition-kit-mock)");
         let bin = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         for (file, text) in files {
@@ -257,6 +254,189 @@ async fn atomic_a_failing_run_on_a_saved_document_keeps_the_undo_history_of_earl
     let undone = f.ok("history_run", json!({ "path": path, "steps": [{ "command": "edit.undo" }] })).await;
     assert_eq!(f.read(path), "hello", "the earlier call's edit was undone and saved: {undone}");
     f.shutdown().await;
+}
+
+// ---- R2: a failed run's report says only what was verified ----
+
+/// A document with an unsaved edit (` kept`), then a run that appends twice and fails: the error.
+async fn failed_over_unsaved(f: &Fixture, name: &str) -> Value {
+    let path = format!("a.{name}");
+    f.ok(&format!("{name}_run"), json!({ "path": path, "steps": [append(" kept")], "save": false })).await;
+    f.refused(&format!("{name}_run"), json!({ "path": path, "steps": [append(" a"), append(" b"), failing_step()] })).await
+}
+
+/// A save whose answer was lost after the kit wrote the file: whether it saved is not known, so
+/// nothing is rolled back (the file may hold the steps), the steps stay listed as `completed`,
+/// `saved` is not known, and the call is not to be retried (the steps would run twice).
+#[tokio::test]
+async fn a_save_that_may_have_written_is_not_rolled_back_nor_retried() {
+    let Some(f) = Fixture::new("savelost", "KITION_KIT_MOCK_SAVE_FAILS=after-write", &[("a.savelost", "hello")]) else { return };
+    let failed = f.refused("savelost_run", json!({ "path": "a.savelost", "steps": [append(" x")] })).await;
+    assert!(failed.get("rolledBack").is_none(), "{failed}");
+    assert_eq!(commands(&failed["completed"]), ["text.append"], "{failed}");
+    assert_eq!(failed["saved"], Value::Null, "{failed}");
+    assert!(failed["error"].get("retryable").is_none(), "{failed}");
+    assert!(failed["error"]["message"].as_str().unwrap_or_default().contains("is not known"), "{failed}");
+    assert_eq!(f.read("a.savelost"), "hello x", "the kit wrote the file");
+    f.shutdown().await;
+}
+
+/// An undo that leaves an edit behind: the document's changes since its version before the call
+/// are not empty, so the steps are not called rolled back, nor completed.
+#[tokio::test]
+async fn rollback_an_undo_that_leaves_an_edit_behind_is_not_called_rolled_back() {
+    let Some(f) = Fixture::new("leaves", "KITION_KIT_MOCK_UNDO=leave", &[("a.leaves", "hello")]) else { return };
+    let failed = failed_over_unsaved(&f, "leaves").await;
+    assert!(failed.get("rolledBack").is_none() && failed.get("completed").is_none(), "{failed}");
+    let message = failed["error"]["message"].as_str().unwrap_or_default();
+    assert!(message.contains("not all rolled back"), "{message}");
+    assert_eq!(failed["saved"], false, "{failed}");
+    f.shutdown().await;
+}
+
+/// History that does not reach back to the version before the call (`changes: null`), or an
+/// answer that is not a change set: whether the run was rolled back is not known, and it says so.
+#[tokio::test]
+async fn rollback_that_cannot_be_verified_is_not_known() {
+    for (name, changes) in [("unreach", "unavailable"), ("malform", "malformed")] {
+        let file = format!("a.{name}");
+        let Some(f) = Fixture::new(name, &format!("KITION_KIT_MOCK_CHANGES={changes}"), &[(file.as_str(), "hello")]) else { return };
+        let failed = failed_over_unsaved(&f, name).await;
+        assert!(failed.get("rolledBack").is_none() && failed.get("completed").is_none(), "{name}: {failed}");
+        let message = failed["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains("is not known"), "{name}: {message}");
+        f.shutdown().await;
+    }
+}
+
+/// One undo takes the run's two steps back (a kit that groups edits), and an earlier call's edit is
+/// still in the undo history: the state the undo left is verified against the version before the
+/// call after each undo, and the rollback stops there, so the earlier edit survives.
+#[tokio::test]
+async fn rollback_one_undo_that_takes_back_two_steps_is_verified_back() {
+    let Some(f) = Fixture::new("grouped", "KITION_KIT_MOCK_UNDO=grouped", &[("a.grouped", "hello")]) else { return };
+    let failed = failed_over_unsaved(&f, "grouped").await;
+    assert_eq!(commands(&failed["rolledBack"]), ["text.append", "text.append"], "{failed}");
+    assert_eq!(failed["completed"], json!([]), "{failed}");
+    let after = f.ok("grouped_inspect", json!({ "path": "a.grouped" })).await;
+    assert_eq!(after["details"]["text"], "hello kept", "{after}");
+    f.shutdown().await;
+}
+
+/// An undo that ran but after which the document could not be read counts as made: the rollback
+/// goes on, reads the document again and verifies it.
+#[tokio::test]
+async fn rollback_an_undo_whose_read_failed_still_counts() {
+    let Some(f) = Fixture::new("unreadundo", "KITION_KIT_MOCK_DESCRIBE_FAILS=after-undo", &[("a.unreadundo", "hello")]) else { return };
+    let failed = failed_over_unsaved(&f, "unreadundo").await;
+    assert_eq!(commands(&failed["rolledBack"]), ["text.append", "text.append"], "{failed}");
+    assert_eq!(failed["completed"], json!([]), "{failed}");
+    let after = f.ok("unreadundo_inspect", json!({ "path": "a.unreadundo" })).await;
+    assert_eq!(after["details"]["text"], "hello kept", "{after}");
+    f.shutdown().await;
+}
+
+/// An undo that takes both steps back but after which the document could not be read: the document is
+/// read again and verified before another undo, which would take back the edit of an earlier call.
+#[tokio::test]
+async fn rollback_an_unread_undo_that_took_both_steps_back_is_the_last_one() {
+    let env = "KITION_KIT_MOCK_UNDO=grouped KITION_KIT_MOCK_DESCRIBE_FAILS=after-undo";
+    let Some(f) = Fixture::new("unreadgrouped", env, &[("a.unreadgrouped", "hello")]) else { return };
+    let failed = failed_over_unsaved(&f, "unreadgrouped").await;
+    assert_eq!(commands(&failed["rolledBack"]), ["text.append", "text.append"], "{failed}");
+    let after = f.ok("unreadgrouped_inspect", json!({ "path": "a.unreadgrouped" })).await;
+    assert_eq!(after["details"]["text"], "hello kept", "{after}");
+    f.shutdown().await;
+}
+
+/// A step that ran but after which the document could not be read is one of the run's steps: it is
+/// rolled back with them, never left in the document uncounted.
+#[tokio::test]
+async fn rollback_a_step_whose_read_failed_is_rolled_back() {
+    let Some(f) = Fixture::new("unreadstep", "KITION_KIT_MOCK_DESCRIBE_FAILS=after-append", &[("a.unreadstep", "hello")]) else { return };
+    let failed = f.refused("unreadstep_run", json!({ "path": "a.unreadstep", "steps": [append(" x"), append(" y")] })).await;
+    assert_eq!(failed["error"]["index"], 0, "{failed}");
+    assert_eq!(commands(&failed["rolledBack"]), ["text.append"], "the step that ran: {failed}");
+    let after = f.ok("unreadstep_inspect", json!({ "path": "a.unreadstep" })).await;
+    assert_eq!(after["details"]["text"], "hello", "{after}");
+    assert_eq!(f.read("a.unreadstep"), "hello");
+    f.shutdown().await;
+}
+
+/// With `basis`, the steps' parameter schemas are checked before the run, and the earliest step's
+/// refusal is answered (C7): step 0's `params` that are not an object before step 1's member the
+/// command's closed schema does not name.
+#[tokio::test]
+async fn with_basis_the_earliest_steps_refusal_is_answered() {
+    let Some(f) = Fixture::new("basisearly", "", &[("a.basisearly", "hello")]) else { return };
+    let path = "a.basisearly";
+    let first = f.ok("basisearly_run", json!({ "path": path, "steps": [append(" one")] })).await;
+    let steps = json!([{ "command": "text.append", "params": 5 }, { "command": "text.append", "params": { "text": "x", "bogus": 1 } }]);
+    let refused = f.refused("basisearly_run", json!({ "path": path, "basis": first["revision"], "steps": steps })).await;
+    assert_eq!(refused["error"]["index"], 0, "{refused}");
+    assert!(refused["error"]["message"].as_str().unwrap_or_default().contains("`params` is 5"), "{refused}");
+    assert_eq!(f.read(path), "hello one", "nothing ran");
+    f.shutdown().await;
+}
+
+/// The journal's sequence number in a revision (`<tag><seq>`).
+fn seq(revision: &Value) -> u64 {
+    let text = revision.as_str().unwrap_or_else(|| panic!("no revision: {revision}"));
+    text.trim_start_matches(|c: char| !c.is_ascii_digit()).parse().unwrap_or_else(|_| panic!("{text}"))
+}
+
+/// A run whose save happened and whose read after it failed: the error says the file was saved,
+/// lists the steps as completed, is not retryable (they would run twice), and the journal records
+/// them (the next run's revision counts the failed run's write).
+#[tokio::test]
+async fn a_run_saved_then_not_read_says_saved_is_not_retried_and_is_journaled() {
+    let Some(f) = Fixture::new("savedunread", "KITION_KIT_MOCK_DESCRIBE_FAILS=after-save", &[("a.savedunread", "hello")]) else { return };
+    let path = "a.savedunread";
+    let first = f.ok("savedunread_run", json!({ "path": path, "steps": [append(" one")], "save": false })).await;
+    let before = seq(&first["revision"]);
+    let failed = f.refused("savedunread_run", json!({ "path": path, "steps": [append(" two")] })).await;
+    assert_eq!(failed["saved"], true, "{failed}");
+    assert_eq!(commands(&failed["completed"]), ["text.append"], "{failed}");
+    assert!(failed["error"].get("retryable").is_none(), "a saved run is not retried: {failed}");
+    assert!(failed["error"]["message"].as_str().is_some_and(|message| message.contains("saved")), "{failed}");
+    assert_eq!(f.read(path), "hello one two", "the file holds the steps");
+    // Not saved: the mock fails the read after every save.
+    let next = f.ok("savedunread_run", json!({ "path": path, "steps": [append(" three")], "save": false })).await;
+    assert_eq!(seq(&next["revision"]), before + 2, "the failed run's steps are in the journal: {next}");
+    f.shutdown().await;
+}
+
+/// A save whose read after it timed out stays a timeout (`kition serve`'s `call_timeout`, the run's
+/// `timeout`) and says the file was saved; the run's error is not retryable.
+#[tokio::test]
+async fn a_save_whose_read_timed_out_stays_a_timeout() {
+    let Some(mock) = mock_binary() else { return };
+    let bin = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    let workspace = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+    std::fs::write(workspace.path().join("a.hangsave"), "hello").unwrap_or_else(|err| panic!("{err}"));
+    let limits =
+        kition_kits::control::Limits { call_timeout: Duration::from_secs(2), idle_timeout: Duration::from_secs(60), memory_limit_bytes: None };
+    let launcher = as_kit(bin.path(), &mock, "hangsave", "KITION_KIT_MOCK_DESCRIBE_FAILS=hang-after-save");
+    let kits = KitManager::new(Some(workspace.path().to_path_buf()), vec![(kit("hangsave"), Some(launcher))])
+        .with_limits(limits)
+        .unwrap_or_else(|why| panic!("{why}"));
+    let view = kits.open(kition_kits::Caller::Agent, "a.hangsave").await.unwrap_or_else(|error| panic!("{error}"));
+    let params = serde_json::Map::from_iter([("text".to_owned(), json!(" one"))]);
+    kits.execute(kition_kits::Caller::Agent, view.kit_id, &view.document_id, "text.append", params).await.unwrap_or_else(|error| panic!("{error}"));
+    let error = kits.save(kition_kits::Caller::Agent, view.kit_id, &view.document_id).await.expect_err("the read after the save hangs");
+    assert!(matches!(&error, kition_kits::KitError::Saved(inner) if matches!(**inner, kition_kits::KitError::Timeout { .. })), "{error:?}");
+    let rpc = kition_kits::serve::service_error(&error);
+    assert_eq!(rpc.code, -32051, "{rpc:?}");
+    let data = rpc.data.unwrap_or_default();
+    assert_eq!((data["reason"].clone(), data["saved"].clone()), (json!("call_timeout"), json!(true)), "{data}");
+    assert_eq!(std::fs::read_to_string(workspace.path().join("a.hangsave")).unwrap_or_default(), "hello one");
+    let failed = match tools::call(&kits, "hangsave_run", &json!({ "path": "a.hangsave", "steps": [append(" two")] })).await {
+        Some(Err(error)) => error.structured(),
+        other => panic!("the run was expected to fail: {:?}", other.map(|answer| answer.map(|output| output.output))),
+    };
+    assert_eq!((failed["error"]["code"].clone(), failed["saved"].clone()), (json!("timeout"), json!(true)), "{failed}");
+    assert!(failed["error"].get("retryable").is_none(), "{failed}");
+    kits.shutdown().await;
 }
 
 // ---- A46, A54: the run's target ----

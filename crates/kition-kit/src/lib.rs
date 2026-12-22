@@ -1120,6 +1120,41 @@ pub fn __template_failure(failure: &template::InstantiateFailure) -> wasm_bindge
     error.into()
 }
 
+// Defined here once, not by `export_kit_document!`, so that a crate may export more than one
+// document: wasm-bindgen names a class's symbols after its JavaScript name, so a second definition
+// would clash. The doc comment below is copied into the kit's generated JavaScript.
+/// What `instantiateFormat` answers (engine rule E23): the new document's bytes and the
+/// report `{format, lossy, properties?}` as JSON.
+#[doc(hidden)]
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(js_name = InstantiatedFormat)]
+pub struct __InstantiatedFormat {
+    bytes: Vec<u8>,
+    report: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen(js_class = InstantiatedFormat)]
+impl __InstantiatedFormat {
+    #[wasm_bindgen(getter)]
+    pub fn bytes(&self) -> Vec<u8> {
+        self.bytes.clone()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn report(&self) -> String {
+        self.report.clone()
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+impl __InstantiatedFormat {
+    #[doc(hidden)]
+    pub fn __new(bytes: Vec<u8>, report: String) -> Self {
+        Self { bytes, report }
+    }
+}
+
 #[cfg(all(target_arch = "wasm32", feature = "session"))]
 #[doc(hidden)]
 pub use js_sys::Uint8Array as __Uint8Array;
@@ -1261,26 +1296,8 @@ macro_rules! __export_kit_document_paste {
             #[wasm_bindgen(js_name = $js_name, wasm_bindgen = $crate::__wasm_bindgen)]
             pub struct WebDocument(pub(crate) $document);
 
-            /// What `instantiateFormat` answers (engine rule E23): the new document's bytes and the
-            /// report `{format, lossy, properties?}` as JSON.
-            #[wasm_bindgen(wasm_bindgen = $crate::__wasm_bindgen)]
-            pub struct InstantiatedFormat {
-                bytes: Vec<u8>,
-                report: String,
-            }
-
-            #[wasm_bindgen(wasm_bindgen = $crate::__wasm_bindgen)]
-            impl InstantiatedFormat {
-                #[wasm_bindgen(getter)]
-                pub fn bytes(&self) -> Vec<u8> {
-                    self.bytes.clone()
-                }
-
-                #[wasm_bindgen(getter)]
-                pub fn report(&self) -> String {
-                    self.report.clone()
-                }
-            }
+            // One class for every exported document, defined in the SDK (see there).
+            use $crate::__InstantiatedFormat as InstantiatedFormat;
 
             $crate::__export_live_kdm_state!($document, $js_name);
 
@@ -1445,7 +1462,7 @@ macro_rules! __export_kit_document_paste {
                 #[wasm_bindgen(js_name = instantiateFormat)]
                 pub fn instantiate_format(bytes: &[u8], format: &str, params: &str) -> Result<InstantiatedFormat, JsValue> {
                     $crate::template::instantiate_json::<$document>(bytes, format, params)
-                        .map(|(bytes, report)| InstantiatedFormat { bytes, report })
+                        .map(|(bytes, report)| InstantiatedFormat::__new(bytes, report))
                         .map_err(|failure| $crate::__template_failure(&failure))
                 }
 

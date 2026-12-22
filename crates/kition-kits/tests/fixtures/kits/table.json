@@ -177,6 +177,14 @@
       "returns": "string",
       "description": "The numbers of some fields over the editor's arrangement ({fields}): [{field, count, sum}] as JSON, for the footer's sums and averages."
     },
+    "agentCalls": {
+      "params": [
+        "command",
+        "paramsJson"
+      ],
+      "returns": "string",
+      "description": "The requests an agent's command in its published form makes, as the editor makes them ([[method, params]]), for the leases the step takes; null for a call in another form or one that makes none known beforehand."
+    },
     "collaborationIds": {
       "params": [
         "paramsJson"

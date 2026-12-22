@@ -3046,6 +3046,7 @@ version = "0.0.0"
 dependencies = [
  "hex",
  "kition-kdm",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

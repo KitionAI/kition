@@ -51,6 +51,15 @@ pub fn service_error(error: &KitError) -> RpcError {
     let with =
         |code: i64, reason: &str| RpcError { code, message: reason.replace('_', " "), data: Some(json!({ "reason": reason, "detail": detail })) };
     match error {
+        // The read's own failure, its code and reason kept, says the file was saved.
+        KitError::Saved(inner) => {
+            let mut rpc = service_error(inner);
+            if let Some(Value::Object(data)) = rpc.data.as_mut() {
+                data.insert("detail".into(), json!(detail));
+                data.insert("saved".into(), json!(true));
+            }
+            rpc
+        }
         KitError::Kit { reason: Some(ErrorReason::TemplateUnsupported), .. } => with(TEMPLATE_UNSUPPORTED, "template_unsupported"),
         KitError::Kit { reason: Some(ErrorReason::TemplateInvalid), .. } => with(TEMPLATE_INVALID, "template_invalid"),
         KitError::Kit { reason: Some(reason), errors, step, .. } => {

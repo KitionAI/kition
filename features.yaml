@@ -422,7 +422,7 @@ features:
       - crates/kition-kits/src/manager.rs
       - src/features/kits/kition/kitBridgeModel.ts
       - src/features/kits/kition/kitBridge.ts
-    gap: Through the headless kit a Design batch's model ops arrive as a collaborator's changes (kition-sdk `session::model::Exchange`), so the agent's undo takes back only its commands, not its renames.
+    gap: Through a headless kit a batch's model ops arrive as a collaborator's changes (kition-sdk `session::model::Exchange`), so the agent's undo takes back only its commands, not its renames.
     cases:
       - kition.agent.kit-object-model/design-headless
       - kition.agent.kit-object-model/design-open-editor
@@ -761,6 +761,27 @@ features:
     cases:
       - kition.onboarding.launcher/first-launch
       - kition.onboarding.launcher/new-and-sample-folders
+    since: "2026-12-18"
+  - id: kition.onboarding.ai-choice
+    title: A first run opens no dialog; AI Chat asks how to use AI inline the first time it opens with no AI set up
+    dimension: [function, ai, robustness]
+    priority: P0
+    status: has
+    paths:
+      - src/app/Shell.tsx
+      - src/features/agent/components/AgentAiChoice.tsx
+      - src/features/agent/components/AgentChatPanel.tsx
+      - src/features/agent/hooks/useAiChoice.ts
+      - src/features/workspace/components/WorkspaceAgentPane.tsx
+      - src/features/workspace/components/WorkspaceEmptyState.tsx
+      - src/features/workspace/hooks/useWorkspaceAgentChatEntryPoints.ts
+      - src/services/desktopState.ts
+      - src/i18n/locales/*/agent.json
+      - e2e/onboarding-ai-choice.spec.ts
+      - e2e/helpers/onboarding.ts
+    cases:
+      - kition.onboarding.ai-choice/first-launch-offline
+      - kition.onboarding.ai-choice/choice-and-answer
     since: "2026-12-18"
   - id: kition.kits.host-names-no-kit
     title: Kition's own code names no kit (its id, its own extension, its engine)

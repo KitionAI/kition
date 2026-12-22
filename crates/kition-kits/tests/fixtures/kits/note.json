@@ -238,6 +238,7 @@
     "leases": ["note", "thread:{objectId}"],
     "comments": {
       "commands": ["comment.add", "comment.reply", "comment.edit", "comment.resolve", "comment.move", "comment.delete"],
+      "shared": true,
       "home": [".md", ".markdown"]
     }
   },

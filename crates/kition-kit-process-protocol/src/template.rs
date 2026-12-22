@@ -124,7 +124,7 @@ impl InstantiatedFormat {
 }
 
 /// `template.instantiate`: a new document from the template `file` (a `read` handle on a
-/// document of the kit, or a `kition-package/1` or `/2` holding one), written to the `create`
+/// document of the kit, or a `kition-package/2` holding one), written to the `create`
 /// handle `target`, which it never replaces (H5).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TemplateInstantiateParams {

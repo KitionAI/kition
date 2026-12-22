@@ -174,6 +174,31 @@ fn joined_file(text: &str, kdm_state: Option<&KdmState>) -> Result<String, RpcEr
     }
 }
 
+/// How the mock's `edit.undo` misbehaves, for hosts that check what an undo did
+/// (`KITION_KIT_MOCK_UNDO`): `leave` leaves an edit behind (the text before the step with `~`
+/// added), `grouped` takes back two steps at once, as a kit that groups edits does; the undo record
+/// before the group stays, so an undo after it takes back an earlier edit (a host that undoes once
+/// more than it needs removes work that is not the run's).
+static UNDO: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_UNDO").unwrap_or_default());
+
+/// What `model.changes` answers instead of the change set (`KITION_KIT_MOCK_CHANGES`):
+/// `unavailable`, history that does not reach back (`changes: null`); `malformed`, a change set
+/// without its lists.
+static CHANGES: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_CHANGES").unwrap_or_default());
+
+/// `view.describe` fails once after a command or a save (`KITION_KIT_MOCK_DESCRIBE_FAILS`):
+/// `after-undo` the read after an `edit.undo`, `after-append` the read after a `text.append`,
+/// `after-save` the read after a save; `hang-after-save` does not answer the read after a save (the
+/// host's call deadline stops it).
+static DESCRIBE_FAILS: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_DESCRIBE_FAILS").unwrap_or_default());
+/// The next `view.describe` fails ([`DESCRIBE_FAILS`]).
+static DESCRIBE_FAILS_NEXT: AtomicBool = AtomicBool::new(false);
+
+/// `file.save` writes the file and then fails as if its answer were lost
+/// (`KITION_KIT_MOCK_SAVE_FAILS=after-write`): the document is left as it was before the save
+/// (still dirty), for hosts that must not claim a save did not happen.
+static SAVE_FAILS: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_SAVE_FAILS").unwrap_or_default());
+
 /// The diagnostic `file.check` answers while the text holds [`TODO`]: a warning about the
 /// whole document, which goes once the text no longer holds it.
 const TODO: &str = "TODO";
@@ -971,7 +996,11 @@ impl Kit {
             }
             methods::DocumentSave::NAME => {
                 let params: DocumentRef = parse(params)?;
-                self.save(&params.document_id, None, step)
+                let saved = self.save(&params.document_id, None, step);
+                if saved.is_ok() && DESCRIBE_FAILS.ends_with("after-save") {
+                    DESCRIBE_FAILS_NEXT.store(true, Ordering::SeqCst);
+                }
+                saved
             }
             methods::DocumentSaveAs::NAME => {
                 let params: DocumentSaveAsParams = parse(params)?;
@@ -1028,6 +1057,12 @@ impl Kit {
             }
             methods::ViewDescribe::NAME => {
                 let params: DocumentRef = parse(params)?;
+                if DESCRIBE_FAILS_NEXT.swap(false, Ordering::SeqCst) {
+                    if DESCRIBE_FAILS.as_str() == "hang-after-save" {
+                        std::thread::sleep(std::time::Duration::from_secs(600));
+                    }
+                    return Err(RpcError::internal("the document could not be described"));
+                }
                 let (text, current, selection, playhead, mode) = self.with_document(&params.document_id, |document| {
                     Ok((document.text.clone(), document.current, document.selection.clone(), document.playhead, document.mode.clone()))
                 })?;
@@ -1171,6 +1206,14 @@ impl Kit {
                 let id = document_param(&params)?;
                 self.with_document(&id, |document| Ok(json!({ "data": base64::encode(document.text.as_bytes()) })))
             }
+            "model.reconcileComments" if crate::threads::on() => {
+                let id = document_param(&params)?;
+                self.with_document(&id, |document| {
+                    crate::threads::reconcile(document.model()?, &params["part"])
+                        .map_err(|message| RpcError::kit_detail(ErrorReason::InvalidParams, message))?;
+                    Ok(json!({}))
+                })
+            }
             "model.version" => {
                 let id = document_param(&params)?;
                 self.with_document(&id, |document| Ok(json!({ "version": base64::encode(&document.model()?.version().encode()) })))
@@ -1185,6 +1228,15 @@ impl Kit {
                 self.with_document(&id, |document| {
                     let kdm_state = document.model()?;
                     let version = base64::encode(&kdm_state.version().encode());
+                    match CHANGES.as_str() {
+                        "unavailable" => {
+                            return Ok(
+                                json!({ "changes": null, "unavailable": "the history does not reach back to that version", "version": version }),
+                            );
+                        }
+                        "malformed" => return Ok(json!({ "changes": {}, "version": version })),
+                        _ => {}
+                    }
                     Ok(match kdm_state.changes_since(&since) {
                         Ok(changes) => json!({ "changes": changes.to_recorded_json(kdm_state.schema()), "version": version }),
                         Err(error) => json!({ "changes": null, "unavailable": error.to_string(), "version": version }),
@@ -1631,6 +1683,9 @@ impl Kit {
                 return Err(error);
             }
         };
+        if SAVE_FAILS.as_str() == "after-write" {
+            return Err(RpcError::kit_detail(ErrorReason::IoError, "the file was written, and the answer was lost"));
+        }
         let saved = self.with_document(document_id, |document| {
             document.conflict = false;
             document.file = handle;
@@ -1786,6 +1841,31 @@ impl Kit {
                 keywords: Vec::new(),
             });
         }
+        if crate::threads::on() {
+            for (id, title, mutates, params) in [
+                (
+                    "comment.add",
+                    "Add a comment",
+                    true,
+                    json!({"type":"object","additionalProperties":false,"properties":{"body":{"type":"string"}},"required":["body"]}),
+                ),
+                ("comment.list", "List the comments", false, json!({"type":"object","additionalProperties":false,"properties":{}})),
+            ] {
+                commands.push(CommandInfo {
+                    id: id.into(),
+                    title: title.into(),
+                    description: None,
+                    group: "comment".into(),
+                    params,
+                    output: None,
+                    mutates,
+                    enabled: !mutates || !read_only,
+                    menu: Vec::new(),
+                    shortcut: None,
+                    keywords: Vec::new(),
+                });
+            }
+        }
         if std::env::var_os("KITION_KIT_MOCK_TEXT_INSERT").is_some() {
             commands.push(CommandInfo {
                 id: "text.insert".into(),
@@ -1859,6 +1939,26 @@ impl Kit {
         {
             return self.execute_on_slides(&params, step);
         }
+        if crate::threads::on() && matches!(params.command.as_str(), "comment.add" | "comment.list") {
+            let failed = |message: String| RpcError::kit_detail(ErrorReason::InvalidParams, message);
+            if params.command == "comment.list" {
+                let threads = self.with_document(&params.document_id, |document| crate::threads::list(document.model()?).map_err(failed))?;
+                return to_value(CommandsExecuteResult { changed: false, result: Some(threads) });
+            }
+            let Some(body) = params.params.get("body").and_then(Value::as_str) else {
+                return Err(invalid_command_params(vec![json!({ "path": "/body", "message": "`body` must be a string", "expected": "a string" })]));
+            };
+            let state = self.with_document(&params.document_id, |document| {
+                if document.read_only {
+                    return Err(RpcError::kit(ErrorReason::CommandDisabled));
+                }
+                crate::threads::add(document.model()?, body, &Origin::system("comment")).map_err(failed)?;
+                document.dirty = true;
+                Ok(document.state())
+            })?;
+            self.broadcast::<methods::DocumentDidChangeState>(&state, step);
+            return to_value(CommandsExecuteResult { changed: true, result: None });
+        }
         let allowed: &[&str] = match params.command.as_str() {
             "text.append" => &["text"],
             "text.insert" if std::env::var_os("KITION_KIT_MOCK_TEXT_INSERT").is_some() => &["at", "text"],
@@ -1917,12 +2017,29 @@ impl Kit {
                 "text.append" => {
                     document.history.push(document.text.clone());
                     document.text.push_str(appended.as_deref().unwrap_or_default());
+                    if DESCRIBE_FAILS.as_str() == "after-append" {
+                        DESCRIBE_FAILS_NEXT.store(true, Ordering::SeqCst);
+                    }
                 }
                 "text.clear" if !document.text.is_empty() => {
                     document.history.push(std::mem::take(&mut document.text));
                 }
                 "edit.undo" => match document.history.pop() {
-                    Some(previous) => document.text = previous,
+                    Some(previous) => {
+                        document.text = previous;
+                        match UNDO.as_str() {
+                            "leave" => document.text.push('~'),
+                            "grouped" => {
+                                if let Some(earlier) = document.history.pop() {
+                                    document.text = earlier;
+                                }
+                            }
+                            _ => {}
+                        }
+                        if DESCRIBE_FAILS.as_str() == "after-undo" {
+                            DESCRIBE_FAILS_NEXT.store(true, Ordering::SeqCst);
+                        }
+                    }
                     None => return Err(RpcError::kit(ErrorReason::CommandDisabled)),
                 },
                 _ => return Err(RpcError::kit(ErrorReason::CommandDisabled)),

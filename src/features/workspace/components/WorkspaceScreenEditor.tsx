@@ -25,6 +25,8 @@ export type WorkspaceScreenEditorInput = {
   /** The files opened last that are still in the workspace, for its home. */
   recentFiles?: WorkspaceEditorContentProps['recentFiles']
   onOpenRecentFile?: WorkspaceEditorContentProps['onOpenRecentFile']
+  /** Opens Getting Started's welcome note; none when the workspace does not have it. */
+  onOpenWelcomeGuide?: () => void
 }
 
 export function buildWorkspaceEditorContentProps(input: WorkspaceScreenEditorInput): WorkspaceEditorContentProps {
@@ -47,6 +49,7 @@ export function buildWorkspaceEditorContentProps(input: WorkspaceScreenEditorInp
     preparing: input.preparing,
     recentFiles: input.recentFiles,
     onOpenRecentFile: input.onOpenRecentFile,
+    onOpenWelcomeGuide: input.onOpenWelcomeGuide,
     workspaceTabs: input.workspaceTabs,
   }
 }
