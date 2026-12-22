@@ -117,6 +117,16 @@ describe('large bytes between the page and the desktop shell (cases/regressions/
     expect(same((await readKitCheckpoint(DOC, 'c1')).blobs, blobs)).toBe(true)
   })
 
+  it('sends a photograph raw too: a presentation has a hundred of them', async () => {
+    const photo = bytesOf(1 << 20)
+    const hash = await sha256Hex(photo)
+    const PutAsset = vi.fn(async () => ({ hash }))
+    window.kitionDesktop = { ...host.bridge, PutAsset } as never
+    await expect(putAsset(photo.slice().buffer, 'image/jpeg')).resolves.toBe(hash)
+    expect(PutAsset).toHaveBeenCalledExactlyOnceWith({ bytes_upload: 'upload-1', mime: 'image/jpeg', hash })
+    expect(same(host.received('upload-1'), photo)).toBe(true)
+  })
+
   it('keeps and reads a large asset beside the request', async () => {
     const video = bytesOf(INLINE_BYTES + 1)
     const hash = await sha256Hex(video)

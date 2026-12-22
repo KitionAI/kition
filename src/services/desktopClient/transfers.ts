@@ -7,8 +7,8 @@
 import { getDesktopBridge } from './bridge'
 import { uint8ArrayToBase64 } from './base64'
 
-/** Bytes up to this many stay in the JSON (the shell's `INLINE_MAX`). */
-export const INLINE_BYTES = 4 << 20
+/** Bytes up to this many stay in the JSON (the shell's `INLINE_MAX`). Photographs are over it: a presentation's hundred, turned into text, made the page stutter for seconds. */
+export const INLINE_BYTES = 256 << 10
 /** What one piece of an upload carries. */
 const PIECE_BYTES = 8 << 20
 

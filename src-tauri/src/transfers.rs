@@ -23,7 +23,7 @@ use crate::workspace::safety::invalid;
 type CommandResult<T = Value> = Result<T, String>;
 
 /// Bytes up to this many stay in the JSON, as base64 (the page's `INLINE_BYTES`).
-pub const INLINE_MAX: usize = 4 << 20;
+pub const INLINE_MAX: usize = 256 << 10;
 /// A page that went away before it took its bytes: they are let go this long after.
 const KEPT: Duration = Duration::from_secs(120);
 
