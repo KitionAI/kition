@@ -52,6 +52,16 @@ describe('kit-ci-plan', () => {
     expect(plan.xtask).toBe(false)
   })
 
+  it('splits the Rust tests by how many integration tests the crates have, four ways at most', async () => {
+    const tests = (count: number) => Object.fromEntries(Array.from({ length: count }, (_, index) => [`crates/engine/tests/test_${index}.rs`, '']))
+    const shards = async (files: Record<string, unknown>) => planKit(await kit({ 'crates/engine/Cargo.toml': '', ...files })).rustShards
+    expect(await shards({})).toBe(1)
+    expect(await shards(tests(40))).toBe(1)
+    expect(await shards({ ...tests(40), 'crates/engine/tests/flow/main.rs': '' })).toBe(2)
+    expect(await shards({ ...tests(40), 'crates/engine/tests/common/mod.rs': '', 'crates/engine/tests/data.json': '' })).toBe(1)
+    expect(await shards(tests(400))).toBe(4)
+  })
+
   it('adds root scripts as root/<script> and ignores folders without a pnpm lockfile', async () => {
     const root = await kit({
       'package.json': { scripts: { test: 'node --test tools/*.test.mjs' } },
@@ -93,6 +103,8 @@ describe('kit-ci-plan', () => {
     expect(result.stdout.trim().split('\n')).toEqual([
       'matrix={"include":[{"dir":"web","script":"test:flow","name":"test:flow","slug":"test-flow"}]}',
       'max_parallel=6',
+      'rust_shards=[1]',
+      'rust_shard_count=1',
       'xtask=false',
       'text_only=false',
     ])

@@ -1212,9 +1212,12 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   pushes to `ci/**`, on pull requests, by hand, and nightly on `main`. Jobs: `plan`
   (`scripts/kit-ci-plan.mjs` lists one test job per `test`/`test:*` script of `web/` and the
   root, skipping `test:ci`, `test:ci:full` and scripts that only chain other scripts), `build`
-  (the engine and `pnpm build`, shared as the artifact `engine`), `rust` (fmt, clippy
-  `--keep-going` and `cargo test --workspace --no-fail-fast`, each run to the end so one run
-  reports every failure, then the kit's `cargo xtask ci` when they pass), `vocabulary`
+  (the engine and `pnpm build`, shared as the artifact `engine`), `rust` (fmt and clippy
+  `--keep-going`, each run to the end), `rust-tests` (what `cargo test --workspace` runs, in one
+  to four jobs by the kit's number of integration tests: `scripts/kit-ci-rust.mjs` puts every test
+  program in exactly one, and each runs to the end so one run reports every failure), `rust-xtask`
+  (the kit's `cargo xtask ci`, less the fmt, clippy and tests that the jobs beside it run),
+  `vocabulary`
   (kition-sdk's `tools/vocabulary.mjs --kits <kit> --check` against the known findings of
   kition-sdk's `main`, `tools/vocabulary-known.json`: a stored field, command parameter or read
   output that breaks the kits' one vocabulary and is not known fails it; Node only, normally
@@ -1247,7 +1250,8 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
 - **Per kit**: `.github/kit-ci.json` may `exclude` jobs that cannot run on a hosted runner (say
   why in the commit) and set `maxParallel` (default 6).
 - **Concurrency**: the organization's plan allows 20 concurrent jobs across all repositories (5 on
-  macOS). One kit's run holds at most 8 (build, rust, 6 tests); further runs queue. Runner pools
+  macOS). One kit's run holds at most 13 (build, rust, rust-xtask, 4 rust-tests, 6 tests); further
+  runs queue. Runner pools
   (below) add 20 per pool organization.
 - **The loop** (`scripts/kit-ci.sh <command> <kit>`): commit on `main` locally; `push` sends HEAD
   to `ci/agent` (a newer push cancels the older run); `wait` follows the run with one API request a minute (`KIT_CI_POLL`), since many kits wait at once and the API allows 5000 requests an hour; on failure,

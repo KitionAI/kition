@@ -109,9 +109,9 @@ describe('check-workflows', () => {
       '.github/actions/kit-checkout/action.yml:18: invalid YAML (BLOCK_AS_IMPLICIT_KEY): Nested mappings are not allowed in compact mappings. A plain (unquoted) value holds ": "; quote it or make it a folded scalar (>-)',
     )
     const users = problems.slice(1)
-    expect(users.length).toBeGreaterThanOrEqual(3)
+    expect(users.map((problem) => problem.match(/job `([^`]+)`/)?.[1]).sort()).toEqual(['build', 'rust', 'rust-tests', 'rust-xtask', 'test'])
     for (const problem of users) {
-      expect(problem).toMatch(/^\.github\/workflows\/kit-ci\.yml:\d+: job `(build|rust|test)` step 1 \(Check out\) uses \.github\/actions\/kit-checkout, which is not valid YAML, so GitHub cannot load it$/)
+      expect(problem).toMatch(/^\.github\/workflows\/kit-ci\.yml:\d+: job `(build|rust|rust-tests|rust-xtask|test)` step 1 \(Check out\) uses \.github\/actions\/kit-checkout, which is not valid YAML, so GitHub cannot load it$/)
     }
   })
 

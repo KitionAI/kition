@@ -263,6 +263,9 @@ mod tests {
     /// The prompt says when to make a kit's file from the kit's manifest, and names no kit itself.
     #[test]
     fn the_prompt_says_what_each_kit_is_for_from_its_manifest() {
+        // The other tests of this process add these kits to the same list while this one reads it
+        // several times: with them known first, every read gives the same kits.
+        kition_kits::definitions::fixture_kits();
         // A kit no build ships.
         let manifest = serde_json::json!({
             "khp": "1.0", "id": "kit.ink", "name": "Ink", "version": "0.0.0",

@@ -10,8 +10,10 @@
 //
 // The kit may add `.github/kit-ci.json`: `exclude` (job names that cannot run on a hosted runner)
 // and `maxParallel` (test jobs at once; default 6, which keeps one kit's run at 8 jobs with
-// build and rust). With --github-output the result is printed as `matrix=`, `max_parallel=` and
-// `xtask=` lines for $GITHUB_OUTPUT; without it, as JSON.
+// build and rust). The kit's Rust tests are split into `rustShards` jobs, one per 40 files of
+// integration tests, four at most (scripts/kit-ci-rust.mjs). With --github-output the result is
+// printed as `matrix=`, `max_parallel=`, `rust_shards=`, `rust_shard_count=` and `xtask=` lines for
+// $GITHUB_OUTPUT; without it, as JSON.
 //
 // Text-only path. With `--base <commit>` (the merge base with the kit's main; the workflow gives
 // none for nightly and hand-started runs, which always test everything) it also prints
@@ -31,8 +33,28 @@ import { fileURLToPath } from 'node:url'
 const SKIP = new Set(['test:ci', 'test:ci:full'])
 const CHAIN = /^\s*pnpm(?:\s+-s)?(?:\s+run)?\s+[\w:.-]+(?:\s*&&\s*pnpm(?:\s+-s)?(?:\s+run)?\s+[\w:.-]+)*\s*$/
 const DEFAULT_MAX_PARALLEL = 6
+const TESTS_PER_RUST_SHARD = 40
+const MAX_RUST_SHARDS = 4
+const NO_CRATES = new Set(['.git', 'node_modules', 'target', 'web'])
 
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'))
+
+/** The integration tests' files below `folder`: `tests/<name>.rs` and `tests/<name>/main.rs` beside a Cargo.toml. */
+function countRustTests(folder) {
+  let count = 0
+  const entries = fs.readdirSync(folder, { withFileTypes: true })
+  const crate = entries.some((entry) => entry.name === 'Cargo.toml')
+  for (const entry of entries) {
+    if (!entry.isDirectory() || NO_CRATES.has(entry.name)) continue
+    const child = path.join(folder, entry.name)
+    if (crate && entry.name === 'tests') {
+      for (const test of fs.readdirSync(child, { withFileTypes: true })) {
+        if (test.isDirectory() ? fs.existsSync(path.join(child, test.name, 'main.rs')) : test.name.endsWith('.rs')) count += 1
+      }
+    } else count += countRustTests(child)
+  }
+  return count
+}
 
 export function planKit(repo) {
   const configFile = path.join(repo, '.github', 'kit-ci.json')
@@ -58,6 +80,7 @@ export function planKit(repo) {
   return {
     include,
     maxParallel: config.maxParallel ?? DEFAULT_MAX_PARALLEL,
+    rustShards: Math.min(MAX_RUST_SHARDS, Math.max(1, Math.ceil(countRustTests(repo) / TESTS_PER_RUST_SHARD))),
     xtask: fs.existsSync(path.join(repo, 'tools', 'xtask')),
   }
 }
@@ -223,6 +246,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       if (options.githubOutput) {
         console.log(`matrix=${JSON.stringify({ include: plan.include })}`)
         console.log(`max_parallel=${plan.maxParallel}`)
+        console.log(`rust_shards=${JSON.stringify(Array.from({ length: plan.rustShards }, (_, index) => index + 1))}`)
+        console.log(`rust_shard_count=${plan.rustShards}`)
         console.log(`xtask=${plan.xtask}`)
         console.log(`text_only=${verdict.textOnly}`)
       } else {
