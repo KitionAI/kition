@@ -1,4 +1,5 @@
-// libkeep-errno.so: preloaded (LD_PRELOAD) by the test jobs of kit-ci.yml, for WebKit on Linux.
+// libkeep-errno.so: preloaded (LD_PRELOAD) by the test jobs of kit-ci.yml, for WebKit on Linux. Kition
+// Desktop's AppImage ships it too, needed by its WebKitWebProcess and silent (desktop-build.yml).
 //
 // WebKit's shader compiler (Skia) sometimes refuses a valid number, "integer is too large: 255", and
 // the page stops answering until the test times out. Skia reads each integer with `errno = 0;
@@ -42,6 +43,9 @@ static char *number(char *at, unsigned value) {
 
 // "keep-errno: signal 10 errno 4 count 8", with write() alone: this runs in a signal handler.
 static void report(int signal, int changed, unsigned count) {
+#ifdef KEEP_ERRNO_QUIET
+  (void)signal; (void)changed; (void)count; (void)number;
+#else
   char line[96];
   char *at = line;
   at = stpcpy(at, "keep-errno: signal ");
@@ -52,6 +56,7 @@ static void report(int signal, int changed, unsigned count) {
   at = number(at, count);
   *at++ = '\n';
   if (write(2, line, (size_t)(at - line)) < 0) {}
+#endif
 }
 
 static void keep(int signal, siginfo_t *info, void *context) {
