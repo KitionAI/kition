@@ -2,7 +2,8 @@
 // Writes each named kit's .github/workflows/ci.yml, which runs Kition's reusable kit CI
 // (.github/workflows/kit-ci.yml) on pushes to ci/** branches (scripts/kit-ci.sh), on pull
 // requests, by hand, and nightly on main. The nightly runs start 3 minutes apart in KITS order so
-// the kits do not all queue for the organization's concurrent jobs at once.
+// the kits do not all queue for the organization's concurrent jobs at once; a new kit goes last, so the
+// others keep their time.
 //
 //   node scripts/kit-ci-install.mjs <kit>...   (kit checkouts next to this Kition checkout,
 //                                              or under KITION_WORKSPACE)
@@ -10,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const KITS = ['board', 'cad', 'design', 'doc', 'film', 'html', 'layout', 'motion', 'note', 'pdf', 'photo', 'scene', 'sheet', 'slide', 'table', 'vector']
+export const KITS = ['board', 'cad', 'design', 'doc', 'film', 'html', 'layout', 'motion', 'note', 'pdf', 'photo', 'scene', 'sheet', 'slide', 'table', 'vector', 'music']
 
 export function ciWorkflow(kit) {
   const index = KITS.indexOf(kit)
