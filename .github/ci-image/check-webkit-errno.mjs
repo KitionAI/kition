@@ -3,7 +3,8 @@
 // thread), and prints how many stopped answering.
 import { webkit } from 'playwright'
 
-const PAGES = Number(process.env.PAGES ?? 20)
+const PAGES = Number(process.env.PAGES ?? 18)
+const AT_ONCE = 3
 
 function draw() {
   const canvas = (size) => Object.assign(document.body.appendChild(document.createElement('canvas')), { width: size, height: size })
@@ -42,7 +43,7 @@ const within = (promise, ms) => Promise.race([promise, new Promise((done) => set
 const browser = await webkit.launch()
 let stopped = 0
 let frames = 0
-for (let i = 0; i < PAGES; i += 1) {
+async function one() {
   const context = await browser.newContext()
   const page = await context.newPage()
   await page.goto('data:text/html,<body></body>')
@@ -53,6 +54,7 @@ for (let i = 0; i < PAGES; i += 1) {
   else frames += drawn
   await within(context.close().catch(() => null), 15000)
 }
+for (let i = 0; i < PAGES; i += AT_ONCE) await Promise.all(Array.from({ length: Math.min(AT_ONCE, PAGES - i) }, one))
 console.log(`pages=${PAGES} stopped=${stopped} frames=${frames}`)
 await within(browser.close().catch(() => null), 15000)
 process.exit(0)
