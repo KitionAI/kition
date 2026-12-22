@@ -59,7 +59,7 @@
   max-width: var(--agent-reading-width, 48rem);
 }
 
-/* Tessera's Empty, laid out as a row: the agent's badge beside the title and what it can do, the starters below. */
+/* Tessera's Empty, laid out as a row: the agent's badge beside the title and what it can do. */
 .agent-chat-empty__body.kui-empty {
   @apply grid items-start gap-x-3 gap-y-0.5 p-0 text-left;
   grid-template-columns: auto minmax(0, 1fr);
@@ -73,11 +73,6 @@
 .agent-chat-empty__body .kui-empty-title,
 .agent-chat-empty__body .kui-empty-description {
   @apply m-0 max-w-none;
-}
-
-.agent-chat-empty__body .kui-empty-actions {
-  @apply mt-2.5 block;
-  grid-column: 1 / -1;
 }
 
 .agent-monogram.is-large {
