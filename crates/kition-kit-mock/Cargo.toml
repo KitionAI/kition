@@ -16,7 +16,7 @@ name = "kition-kit-mock"
 path = "src/main.rs"
 
 [dependencies]
-kition-kit = { path = "../kition-kit" }
+kition-kit = { path = "../kition-kit", features = ["session"] }
 kition-kdm = { path = "../kition-kdm" }
 kition-package = { path = "../kition-package" }
 kition-kit-process-protocol = { path = "../kition-kit-process-protocol", features = ["tokio"] }

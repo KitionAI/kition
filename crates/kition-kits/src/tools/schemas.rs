@@ -350,6 +350,7 @@ pub fn output_schema(action: Action) -> Value {
             revision_properties(&mut schema["properties"]);
             schema["properties"]["interface"] = json!({ "type": "string", "description": "The protocol, the kit and its version the tools speak for this file (`khp/1 kit.slide@1.4.0`); the MCP server's `serverInfo.version` is the kit's." });
             schema["properties"]["changedOutside"] = json!({ "type": "object", "description": "Without `basis`: the file changed outside your calls since your last one (`path`, `was`, `now`); the next write is refused once." });
+            schema["properties"]["diagnostics"] = json!({ "type": "array", "items": { "$ref": "#/$defs/diagnostic" }, "description": "The stored values the document's schema does not allow (`<kit>.invalid-value`, KitAgent A21a), when there are any: the file keeps each, but the kit may show it as absent or as its default." });
             for (name, place) in place() {
                 schema["properties"][name] = place;
             }

@@ -26,7 +26,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 
 use crate::schema::{FieldDef, FieldKind, NumberLimits, SHARED_TYPES, Schema, UNITS, ValueKind, bad_member, unportable};
 use crate::{KdmError, KdmState, Result};
@@ -136,7 +136,7 @@ impl SharedTypes {
     pub fn check(&self, description: &NumberLimits, value: &Value) -> Vec<(String, String)> {
         let mut checker = Checker { types: self, local: &NO_DEFINITIONS, out: Vec::new() };
         checker.check(value, &[description], "");
-        checker.out
+        told(checker.out)
     }
 
     /// [`SharedTypes::check`] against the definition of the shared type `name`.
@@ -213,14 +213,29 @@ fn type_names(def: &NumberLimits, out: &mut BTreeSet<String>) {
     }
 }
 
+/// What a [`Violation`] is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ViolationKind {
+    /// A type, a field or a mark the schema does not declare. A reader keeps it as it is (content
+    /// encoding C9), so it is no fault of a document: a newer version of the kit may have written
+    /// it.
+    Undeclared,
+    /// What a declared field of a declared type stores, which the schema does not allow
+    /// ([`KdmState::invalid_values`]).
+    Value,
+    /// The schema's own: a description naming a type nobody defines, or types in a loop.
+    Schema,
+}
+
 /// One way a document's content departs from its schema: the object, the field (empty for the
 /// object itself), the path into the field's value (`look.fill.gradient.stops[0]`, empty for the
-/// whole value) and what is wrong.
+/// whole value), what kind of departure it is and what is wrong.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Violation {
     pub object: String,
     pub field: String,
     pub path: String,
+    pub kind: ViolationKind,
     pub message: String,
 }
 
@@ -245,7 +260,13 @@ impl fmt::Display for Violation {
 pub fn validate_content(schema: &Schema, shared: &SharedTypes, content: &Value) -> Vec<Violation> {
     match content.get("objects").and_then(Value::as_object) {
         Some(objects) => validate_objects(schema, shared, objects),
-        None => vec![Violation { object: String::new(), field: String::new(), path: String::new(), message: "the content has no `objects`".into() }],
+        None => vec![Violation {
+            object: String::new(),
+            field: String::new(),
+            path: String::new(),
+            kind: ViolationKind::Value,
+            message: "the content has no `objects`".into(),
+        }],
     }
 }
 
@@ -256,19 +277,19 @@ pub fn validate_objects(schema: &Schema, shared: &SharedTypes, objects: &Map<Str
     ids.sort();
     for id in ids {
         let Some(object) = objects.get(id) else { continue };
-        let report = |out: &mut Vec<Violation>, field: &str, path: String, message: String| {
-            out.push(Violation { object: id.clone(), field: field.to_owned(), path, message });
+        let report = |out: &mut Vec<Violation>, field: &str, kind: ViolationKind, path: String, message: String| {
+            out.push(Violation { object: id.clone(), field: field.to_owned(), path, kind, message });
         };
         let Some(fields) = object.as_object() else {
-            report(&mut out, "", String::new(), "an object is a JSON object".into());
+            report(&mut out, "", ViolationKind::Value, String::new(), "an object is a JSON object".into());
             continue;
         };
         let Some(ty) = fields.get("$type").and_then(Value::as_str) else {
-            report(&mut out, "", String::new(), "the object has no `$type`".into());
+            report(&mut out, "", ViolationKind::Value, String::new(), "the object has no `$type`".into());
             continue;
         };
         let Some(def) = schema.types.get(ty) else {
-            report(&mut out, "", String::new(), format!("type `{ty}` is not declared"));
+            report(&mut out, "", ViolationKind::Undeclared, String::new(), format!("type `{ty}` is not declared"));
             continue;
         };
         let mut names: Vec<&String> = fields.keys().filter(|name| name.as_str() != "$type").collect();
@@ -276,11 +297,11 @@ pub fn validate_objects(schema: &Schema, shared: &SharedTypes, objects: &Map<Str
         for name in names {
             let Some(value) = fields.get(name) else { continue };
             let Some(field) = def.fields.get(name) else {
-                report(&mut out, name, String::new(), format!("`{ty}` declares no field `{name}`"));
+                report(&mut out, name, ViolationKind::Undeclared, String::new(), format!("`{ty}` declares no field `{name}`"));
                 continue;
             };
-            for (path, message) in check_field(shared, &schema.definitions, field, value) {
-                report(&mut out, name, path, message);
+            for fault in FieldCheck::of(field).faults(shared, &schema.definitions, value) {
+                report(&mut out, name, fault.kind, fault.path, fault.message);
             }
         }
     }
@@ -301,7 +322,7 @@ pub fn published_shared_types() -> Option<&'static SharedTypes> {
 /// description of its value, or a description that lists no members (any member then fits).
 pub fn field_violations(schema: &Schema, shared: &SharedTypes, ty: &str, field: &str, value: &Value) -> Vec<(String, String)> {
     match schema.types.get(ty).and_then(|def| def.fields.get(field)) {
-        Some(def) => check_field(shared, &schema.definitions, def, value),
+        Some(def) => told(FieldCheck::of(def).faults(shared, &schema.definitions, value)),
         None => Vec::new(),
     }
 }
@@ -316,7 +337,7 @@ pub fn mark_violations(schema: &Schema, shared: &SharedTypes, ty: &str, field: &
     let description = mark.value_description();
     let mut checker = Checker { types: shared, local: &schema.definitions, out: Vec::new() };
     checker.check(value, &[&description], "");
-    checker.out
+    told(checker.out)
 }
 
 /// The form `ty`'s `field` declares at `path` inside its value (`""` the value itself, `top`,
@@ -464,140 +485,220 @@ fn path_steps(path: &str) -> Vec<PathStep> {
 /// No definitions of a schema's own, for a check against the shared types alone.
 static NO_DEFINITIONS: BTreeMap<String, NumberLimits> = BTreeMap::new();
 
-/// The violations of one field's value, the schema's own definitions `local` beside the shared types.
-fn check_field(shared: &SharedTypes, local: &BTreeMap<String, NumberLimits>, field: &FieldDef, value: &Value) -> Vec<(String, String)> {
-    let mut checker = Checker { types: shared, local, out: Vec::new() };
-    if value.is_null() {
-        return checker.out;
-    }
-    if let Some(reason) = unportable(value) {
-        checker.report("", reason.into());
-    }
-    let expect = |checker: &mut Checker<'_>, ok: bool, what: &str| {
-        if !ok {
-            checker.report("", format!("expects {what}, not {}", kind_name(value)));
-        }
-    };
-    match field.kind {
-        FieldKind::String | FieldKind::Ref => expect(&mut checker, value.is_string(), "a string"),
-        FieldKind::Boolean => expect(&mut checker, value.is_boolean(), "a boolean"),
-        FieldKind::Number | FieldKind::Integer => {
-            let integer = field.kind == FieldKind::Integer;
-            expect(&mut checker, if integer { is_integer(value) } else { value.is_number() }, if integer { "an integer" } else { "a number" });
-            if let Some(number) = value.as_f64().filter(|number| !field.accepts_number(*number)) {
-                checker.report("", format!("{number} is outside minimum/maximum or is not a multipleOf the declared step"));
-            }
-        }
-        FieldKind::Enum => match value.as_str() {
-            Some(word) if field.values.iter().any(|allowed| allowed == word) => {}
-            Some(word) => checker.report("", format!("is `{word}`, not one of {}", word_list(&field.values))),
-            None => expect(&mut checker, false, "a word"),
-        },
-        FieldKind::Blob => expect(&mut checker, crate::asset::is_asset_ref_value(value), "an asset reference"),
-        FieldKind::Json => {
-            let mut descriptions: Vec<NumberLimits> = Vec::new();
-            if let Some(name) = &field.value_type {
-                descriptions.push(NumberLimits { value_type: Some(name.clone()), ..NumberLimits::default() });
-            }
-            if !field.members.is_empty() {
-                descriptions.push(nest(&field.members));
-            }
-            let mut whole = field.value_description();
-            if field.value_type.is_some() {
-                // A `unit` beside a `type` is that of the numbers the type holds, not a number's.
-                whole.unit = None;
-            }
-            if whole.says_what() {
-                descriptions.push(whole);
-            }
-            if (field.minimum.is_some() || field.maximum.is_some() || field.multiple_of.is_some())
-                && let Some(number) = value.as_f64().filter(|number| !field.accepts_number(*number))
-            {
-                checker.report("", format!("{number} is outside minimum/maximum or is not a multipleOf the declared step"));
-            }
-            let refs: Vec<&NumberLimits> = descriptions.iter().collect();
-            if !refs.is_empty() {
-                checker.check(value, &refs, "");
-            }
-        }
-        FieldKind::Map => {
-            expect(&mut checker, value.is_object(), "an object of entries");
-            let mut descriptions: Vec<NumberLimits> = Vec::new();
-            if let Some(name) = &field.value_type {
-                let every = NumberLimits { value_type: Some(name.clone()), ..NumberLimits::default() };
-                descriptions.push(NumberLimits { members: BTreeMap::from([("*".to_owned(), every)]), ..NumberLimits::default() });
-            }
-            if !field.entries.is_empty() || !field.prefixes.is_empty() {
-                descriptions.push(NumberLimits { members: field.entries.clone(), prefixes: field.prefixes.clone(), ..NumberLimits::default() });
-            }
-            if let Some(name) = &field.entries_type {
-                descriptions.push(NumberLimits { value_type: Some(name.clone()), ..NumberLimits::default() });
-            }
-            if !field.members.is_empty() {
-                descriptions.push(nest(&field.members));
-            }
-            let refs: Vec<&NumberLimits> = descriptions.iter().collect();
-            if value.is_object() && !refs.is_empty() {
-                checker.check(value, &refs, "");
-            }
-        }
-        FieldKind::Text => check_text(&mut checker, field, value),
-        FieldKind::List => match value.as_array() {
-            Some(items) if items.iter().all(Value::is_string) => {}
-            Some(_) => checker.report("", "holds an item that is not an object id".into()),
-            None => expect(&mut checker, false, "an array of object ids"),
-        },
-        FieldKind::Tree => expect(&mut checker, value.is_array(), "an array of tree nodes"),
-    }
-    checker.out
+/// One thing [`Checker`] finds: its path into the value, what kind of departure it is, what is
+/// wrong, and, for a number outside the field's limits, what the field takes in words.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Fault {
+    pub(crate) path: String,
+    pub(crate) kind: ViolationKind,
+    pub(crate) message: String,
+    pub(crate) expects: Option<String>,
 }
 
-/// A text field: a string, or, when it declares marks, its runs (M19), each mark a declared key
-/// whose value has the mark's described shape.
-fn check_text(checker: &mut Checker<'_>, field: &FieldDef, value: &Value) {
-    if value.is_string() {
-        return;
-    }
-    let Some(runs) = value.as_array() else {
-        checker.report("", format!("expects text, a string or runs, not {}", kind_name(value)));
-        return;
-    };
-    if field.marks.is_empty() {
-        checker.report("", "holds runs, but the field declares no marks".into());
-        return;
-    }
-    for (index, run) in runs.iter().enumerate() {
-        let at = format!("[{index}]");
-        let Some(run) = run.as_object() else {
-            checker.report(&at, "a run is an object".into());
-            continue;
-        };
-        if !run.get("insert").is_some_and(Value::is_string) {
-            checker.report(&at, "a run has a string `insert`".into());
+/// What is wrong, as a path and a message.
+fn told(faults: Vec<Fault>) -> Vec<(String, String)> {
+    faults.into_iter().map(|fault| (fault.path, fault.message)).collect()
+}
+
+/// The descriptions a field's values are checked against, built once for all of them.
+pub(crate) struct FieldCheck<'s> {
+    pub(crate) field: &'s FieldDef,
+    /// Of a `json` value or a whole `map`.
+    descriptions: Vec<NumberLimits>,
+    /// Of the marks of a text that say something of their value.
+    marks: BTreeMap<&'s str, NumberLimits>,
+}
+
+impl<'s> FieldCheck<'s> {
+    pub(crate) fn of(field: &'s FieldDef) -> Self {
+        let mut descriptions: Vec<NumberLimits> = Vec::new();
+        let named = |name: &String| NumberLimits { value_type: Some(name.clone()), ..NumberLimits::default() };
+        match field.kind {
+            FieldKind::Json => {
+                descriptions.extend(field.value_type.as_ref().map(named));
+                if !field.members.is_empty() {
+                    descriptions.push(nest(&field.members));
+                }
+                let mut whole = field.value_description();
+                if field.value_type.is_some() {
+                    // A `unit` beside a `type` is that of the numbers the type holds, not a number's.
+                    whole.unit = None;
+                }
+                if whole.says_what() {
+                    descriptions.push(whole);
+                }
+            }
+            FieldKind::Map => {
+                if let Some(name) = &field.value_type {
+                    descriptions.push(NumberLimits { members: BTreeMap::from([("*".to_owned(), named(name))]), ..NumberLimits::default() });
+                }
+                if !field.entries.is_empty() || !field.prefixes.is_empty() {
+                    descriptions.push(NumberLimits { members: field.entries.clone(), prefixes: field.prefixes.clone(), ..NumberLimits::default() });
+                }
+                descriptions.extend(field.entries_type.as_ref().map(named));
+                if !field.members.is_empty() {
+                    descriptions.push(nest(&field.members));
+                }
+            }
+            _ => {}
         }
-        if let Some(key) = run.keys().find(|key| !matches!(key.as_str(), "insert" | "attributes")) {
-            checker.report(&at, format!("a run has no member `{key}`"));
+        let marks = field.marks.iter().filter(|(_, mark)| mark.is_described()).map(|(key, mark)| (key.as_str(), mark.value_description())).collect();
+        Self { field, descriptions, marks }
+    }
+
+    /// Whether any value the store holds in such a field is allowed: a list, a tree, a text whose
+    /// marks say nothing of their values, a `json` or `map` field that describes nothing. (Its
+    /// shape is checked when the content is read, C16.)
+    pub(crate) fn takes_anything(&self) -> bool {
+        match self.field.kind {
+            FieldKind::List | FieldKind::Tree => true,
+            FieldKind::Text => self.marks.is_empty(),
+            FieldKind::Json => self.descriptions.is_empty() && !self.has_limits(),
+            FieldKind::Map => self.descriptions.is_empty(),
+            _ => false,
         }
-        let Some(attributes) = run.get("attributes") else { continue };
-        let Some(attributes) = attributes.as_object() else {
-            checker.report(&format!("{at}.attributes"), "the marks are an object".into());
-            continue;
+    }
+
+    fn has_limits(&self) -> bool {
+        self.field.minimum.is_some() || self.field.maximum.is_some() || self.field.multiple_of.is_some()
+    }
+
+    /// Whether each entry of a `map` is checked by itself, so a large map can be checked a part at
+    /// a time: no description asks for an entry, or reads the map as a whole.
+    pub(crate) fn entry_by_entry(&self) -> bool {
+        self.descriptions.iter().all(|def| {
+            *def == NumberLimits { members: def.members.clone(), prefixes: def.prefixes.clone(), ..NumberLimits::default() }
+                && def.members.iter().all(|(name, member)| name == "*" || member.optional || member.default.is_some())
+        })
+    }
+
+    /// What the field's number may be, in words.
+    fn number(&self) -> String {
+        let kind = if self.field.kind == FieldKind::Integer { "an integer" } else { "a number" };
+        let limits = limits_words(self.field.minimum.as_ref(), self.field.maximum.as_ref(), self.field.multiple_of.as_ref());
+        if limits.is_empty() { format!("expects {kind}") } else { format!("expects {kind}, {limits}") }
+    }
+
+    /// The faults of the field's `value`, the schema's own definitions `local` beside the shared
+    /// types.
+    pub(crate) fn faults(&self, shared: &SharedTypes, local: &BTreeMap<String, NumberLimits>, value: &Value) -> Vec<Fault> {
+        let mut checker = Checker { types: shared, local, out: Vec::new() };
+        if value.is_null() {
+            return checker.out;
+        }
+        let field = self.field;
+        if let Some(reason) = unportable(value) {
+            checker.report("", reason.into());
+        }
+        let expect = |checker: &mut Checker<'_>, ok: bool, what: &str| {
+            if !ok {
+                checker.report("", format!("expects {what}, not {}", kind_name(value)));
+            }
         };
-        let mut keys: Vec<&String> = attributes.keys().collect();
-        keys.sort();
-        for key in keys {
-            let path = format!("{at}.attributes.{key}");
-            let Some(mark) = field.marks.get(key) else {
-                checker.report(&path, format!("the field declares no mark `{key}`"));
+        let limits = |checker: &mut Checker<'_>| {
+            if let Some(number) = value.as_f64().filter(|number| !field.accepts_number(*number)) {
+                checker.out.push(Fault {
+                    path: String::new(),
+                    kind: ViolationKind::Value,
+                    message: format!("{number} is outside minimum/maximum or is not a multipleOf the declared step"),
+                    expects: Some(self.number()),
+                });
+            }
+        };
+        match field.kind {
+            FieldKind::String | FieldKind::Ref => expect(&mut checker, value.is_string(), "a string"),
+            FieldKind::Boolean => expect(&mut checker, value.is_boolean(), "a boolean"),
+            FieldKind::Number | FieldKind::Integer => {
+                let integer = field.kind == FieldKind::Integer;
+                expect(&mut checker, if integer { is_integer(value) } else { value.is_number() }, if integer { "an integer" } else { "a number" });
+                limits(&mut checker);
+            }
+            FieldKind::Enum => match value.as_str() {
+                Some(word) if field.values.iter().any(|allowed| allowed == word) => {}
+                Some(word) => checker.report("", format!("is `{word}`, not one of {}", word_list(&field.values))),
+                None => expect(&mut checker, false, "a word"),
+            },
+            FieldKind::Blob => expect(&mut checker, crate::asset::is_asset_ref_value(value), "an asset reference"),
+            FieldKind::Json => {
+                if self.has_limits() {
+                    limits(&mut checker);
+                }
+                if !self.descriptions.is_empty() {
+                    checker.check(value, &self.descriptions.iter().collect::<Vec<_>>(), "");
+                }
+            }
+            FieldKind::Map => {
+                expect(&mut checker, value.is_object(), "an object of entries");
+                if value.is_object() && !self.descriptions.is_empty() {
+                    checker.check(value, &self.descriptions.iter().collect::<Vec<_>>(), "");
+                }
+            }
+            FieldKind::Text => self.check_text(&mut checker, value),
+            FieldKind::List => match value.as_array() {
+                Some(items) if items.iter().all(Value::is_string) => {}
+                Some(_) => checker.report("", "holds an item that is not an object id".into()),
+                None => expect(&mut checker, false, "an array of object ids"),
+            },
+            FieldKind::Tree => expect(&mut checker, value.is_array(), "an array of tree nodes"),
+        }
+        checker.out
+    }
+
+    /// A text field: a string, or, when it declares marks, its runs (M19), each mark a declared key
+    /// whose value has the mark's described shape.
+    fn check_text(&self, checker: &mut Checker<'_>, value: &Value) {
+        if value.is_string() {
+            return;
+        }
+        let Some(runs) = value.as_array() else {
+            checker.report("", format!("expects text, a string or runs, not {}", kind_name(value)));
+            return;
+        };
+        if self.field.marks.is_empty() {
+            checker.report_as(ViolationKind::Undeclared, "", "holds runs, but the field declares no marks".into());
+            return;
+        }
+        for (index, run) in runs.iter().enumerate() {
+            let at = format!("[{index}]");
+            let Some(run) = run.as_object() else {
+                checker.report(&at, "a run is an object".into());
                 continue;
             };
-            let Some(mark_value) = attributes.get(key) else { continue };
-            if mark.is_described() {
-                let description = mark.value_description();
-                checker.check(mark_value, &[&description], &path);
+            if !run.get("insert").is_some_and(Value::is_string) {
+                checker.report(&at, "a run has a string `insert`".into());
+            }
+            if let Some(key) = run.keys().find(|key| !matches!(key.as_str(), "insert" | "attributes")) {
+                checker.report(&at, format!("a run has no member `{key}`"));
+            }
+            let Some(attributes) = run.get("attributes") else { continue };
+            let Some(attributes) = attributes.as_object() else {
+                checker.report(&format!("{at}.attributes"), "the marks are an object".into());
+                continue;
+            };
+            let mut keys: Vec<&String> = attributes.keys().collect();
+            keys.sort();
+            for key in keys {
+                let path = format!("{at}.attributes.{key}");
+                if !self.field.marks.contains_key(key) {
+                    checker.report_as(ViolationKind::Undeclared, &path, format!("the field declares no mark `{key}`"));
+                    continue;
+                }
+                let Some(mark_value) = attributes.get(key) else { continue };
+                if let Some(description) = self.marks.get(key.as_str()) {
+                    checker.check(mark_value, &[description], &path);
+                }
             }
         }
     }
+}
+
+/// A number's limits in words: `at least 0 and at most 100`, empty without limits.
+fn limits_words(minimum: Option<&Number>, maximum: Option<&Number>, multiple_of: Option<&Number>) -> String {
+    let mut range = Vec::new();
+    range.extend(minimum.map(|minimum| format!("at least {minimum}")));
+    range.extend(maximum.map(|maximum| format!("at most {maximum}")));
+    range.extend(multiple_of.map(|step| format!("a multiple of {step}")));
+    range.join(" and ")
 }
 
 /// A field's `members`, keyed by path (`a`, `a.b`, `a[]`, `a[].b`, `*`, 1.1), as one nested
@@ -633,7 +734,7 @@ struct Checker<'a> {
     types: &'a SharedTypes,
     /// The schema's own definitions (M31), beside the shared types.
     local: &'a BTreeMap<String, NumberLimits>,
-    out: Vec<(String, String)>,
+    out: Vec<Fault>,
 }
 
 impl<'a> Checker<'a> {
@@ -663,7 +764,11 @@ impl<'a> Checker<'a> {
     }
 
     fn report(&mut self, path: &str, message: String) {
-        self.out.push((path.to_owned(), message));
+        self.report_as(ViolationKind::Value, path, message);
+    }
+
+    fn report_as(&mut self, kind: ViolationKind, path: &str, message: String) {
+        self.out.push(Fault { path: path.to_owned(), kind, message, expects: None });
     }
 
     /// Checks `value` against every one of `descriptions` together: each one's kind, words and
@@ -702,14 +807,14 @@ impl<'a> Checker<'a> {
         while let Some(def) = queue.pop() {
             steps += 1;
             if steps > MAX_TYPE_STEPS {
-                self.report(path, "the descriptions name types in a loop".into());
+                self.report_as(ViolationKind::Schema, path, "the descriptions name types in a loop".into());
                 break;
             }
             list.push(def);
             if let Some(name) = &def.value_type {
                 match self.definition(name) {
                     Some(shared) => queue.push(shared),
-                    None => self.report(path, format!("`{name}` names no shared type")),
+                    None => self.report_as(ViolationKind::Schema, path, format!("`{name}` names no shared type")),
                 }
             }
             if !def.variants.is_empty()
@@ -846,17 +951,8 @@ impl<'a> Checker<'a> {
         if let Some(number) = value.as_f64()
             && !def.accepts_value(value)
         {
-            let mut range = Vec::new();
-            if let Some(minimum) = &def.minimum {
-                range.push(format!("at least {minimum}"));
-            }
-            if let Some(maximum) = &def.maximum {
-                range.push(format!("at most {maximum}"));
-            }
-            if let Some(step) = &def.multiple_of {
-                range.push(format!("a multiple of {step}"));
-            }
-            self.report(path, format!("is {number}, not {}", range.join(" and ")));
+            let limits = limits_words(def.minimum.as_ref(), def.maximum.as_ref(), def.multiple_of.as_ref());
+            self.report(path, format!("is {number}, not {limits}"));
         }
     }
 
@@ -952,7 +1048,7 @@ fn child(path: &str, key: &str) -> String {
 }
 
 /// A whole number within ±2^53.
-fn is_integer(value: &Value) -> bool {
+pub(crate) fn is_integer(value: &Value) -> bool {
     const LIMIT: f64 = 9_007_199_254_740_992.0;
     match (value.as_i64(), value.as_u64(), value.as_f64()) {
         (Some(integer), _, _) => integer.unsigned_abs() <= 1 << 53,

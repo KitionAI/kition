@@ -17,6 +17,13 @@ pub fn __live_receive<D: KitDocument>(doc: &D, seq: u64, bytes: &[u8]) -> kition
     kition_kdm::live_port::LiveRequest::Receive(seq, bytes.to_vec(), repair)
 }
 
+/// What a live port answered to `LiveRequest::InvalidValues`, as the diagnostics a check reports.
+#[doc(hidden)]
+pub fn __invalid_values(found: &[u8]) -> Result<String, String> {
+    let found: kition_kdm::InvalidValues = serde_json::from_slice(found).map_err(|error| error.to_string())?;
+    Ok(crate::diagnostics::report(&crate::diagnostics::invalid_values(&found)).to_string())
+}
+
 #[doc(hidden)]
 pub fn __remote_axis_moves<D: KitDocument>(doc: &mut D, json: &str) -> Result<(), String> {
     let moves: Vec<crate::axis::AxisMove> = serde_json::from_str(json).map_err(|e| e.to_string())?;

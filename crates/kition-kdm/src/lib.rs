@@ -52,7 +52,7 @@ pub mod words;
 pub use changes::{Changes, MapWrites};
 pub use error::{KdmError, Result};
 pub use ids::{ActorId, DocId, NodeRef, ObjectId};
-pub use kdm_state::{DraftMerge, KdmState, TreeEntry, UndoOutcome, UndoTouch, Version};
+pub use kdm_state::{DraftMerge, InvalidValue, InvalidValues, KdmState, TreeEntry, UndoOutcome, UndoTouch, Version};
 pub use marks::TextRun;
 pub use merge::{MergeAt, MergeConflict};
 pub use origin::{Origin, OriginKind, UndoScope};

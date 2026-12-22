@@ -56,7 +56,9 @@
 //! launch environment can be tested. `KITION_KIT_MOCK_THREADS=1` gives documents comment threads kept in
 //! their object model (`comment.add`, `comment.list`, `model.reconcileComments`, `threads.rs`), so a
 //! host that keeps a document's comments part can be tested; `fail-list` makes `comment.list` fail
-//! (`fail-list:<file>` while that file exists).
+//! (`fail-list:<file>` while that file exists). `KITION_KIT_MOCK_MEDIA=1` adds the commands a motion kit
+//! reads a media file with, their times in ticks (`media.rs`). `KITION_KIT_MOCK_LATE=<file>`: the start that
+//! finds the file takes it away and never reports ready, so a launch that passes the host's limit can be tested.
 //! `KITION_KIT_MOCK_UNDO` (`leave`, `grouped`), `KITION_KIT_MOCK_CHANGES` (`unavailable`, `malformed`)
 //! and `KITION_KIT_MOCK_DESCRIBE_FAILS` (`after-undo`, `after-save`, `hang-after-save`) make its undo,
 //! its change sets and its reads misbehave, so a host's rollback and save reports can be tested.
@@ -66,6 +68,7 @@ mod deck;
 mod grid_moves;
 mod kit;
 mod matrix;
+mod media;
 mod order;
 mod outputs;
 mod paragraphs;
@@ -111,6 +114,11 @@ fn main() -> ExitCode {
     if Surface::from_env(&env(ENV_SURFACE)).is_none() {
         eprintln!("kition-kit-mock: {ENV_SURFACE} must be headless");
         return ExitCode::from(2);
+    }
+    if std::env::var_os("KITION_KIT_MOCK_LATE").is_some_and(|file| std::fs::remove_file(file).is_ok()) {
+        // The host ends the process at its limit; it ends itself when no host is left to.
+        std::thread::sleep(std::time::Duration::from_secs(120));
+        return ExitCode::FAILURE;
     }
     let fault = Fault::from_env(&env("KITION_KIT_MOCK_FAULT"));
     let endpoint = env(ENV_ENDPOINT);

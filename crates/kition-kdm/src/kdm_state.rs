@@ -18,8 +18,10 @@ use crate::store::{Field, Store};
 use crate::tool_ids::ToolIds;
 use crate::{ActorId, Changes, DocId, KDM_VERSION, KdmError, NodeRef, ObjectId, Origin, OriginKind, Result, Schema, TextRun, Tx, UndoScope};
 
+mod invalid;
 mod live;
 mod touched;
+pub use invalid::{InvalidValue, InvalidValues};
 use live::Live;
 
 /// The undo steps a scope keeps; the oldest beyond go.
@@ -335,6 +337,8 @@ pub struct KdmState {
     /// The tool ids of the current state, once read ([`KdmState::tool_ids`]); every change of the
     /// state drops them ([`KdmState::state_changed`]).
     tool_ids: std::sync::Mutex<Option<Arc<ToolIds>>>,
+    /// The fields holding a value the schema does not allow, once read ([`KdmState::invalid_values`]).
+    invalid: std::sync::Mutex<Option<invalid::Held>>,
     /// The objects of the schema's root type ([`KdmState::root_id`]), kept as changes create and
     /// delete them.
     roots: BTreeSet<ObjectId>,
@@ -386,6 +390,7 @@ impl KdmState {
             changed: Changes::default(),
             author_schema: None,
             tool_ids: std::sync::Mutex::new(None),
+            invalid: std::sync::Mutex::new(None),
             roots,
         }
     }
@@ -677,6 +682,9 @@ impl KdmState {
                 let ids: Vec<Vec<&str>> = sets.iter().map(|set| set.iter().map(ObjectId::as_str).collect()).collect();
                 return serde_json::to_vec(&ids).map_err(|e| KdmError::Encoding(e.to_string()));
             }
+            Some(LiveRequest::InvalidValues(limit)) => {
+                return serde_json::to_vec(&self.invalid_values(limit)).map_err(|e| KdmError::Encoding(e.to_string()));
+            }
             _ => {}
         }
         match &since.0 {
@@ -859,6 +867,9 @@ impl KdmState {
         self.log.truncate(seq);
         self.seq = seq;
         self.state_changed();
+        // A state read after `seq` is on changes that are gone: another may take its number.
+        let invalid = self.invalid.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner);
+        *invalid = invalid.take().filter(|held| held.seq <= seq);
         Ok(())
     }
 
@@ -915,6 +926,7 @@ impl KdmState {
         }
         self.store = store;
         self.state_changed();
+        *self.invalid.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.roots = roots_of(&self.store, &self.schema);
         self.author_schema = self.author_schema.max(version.author_schema_version.and_then(|author| u32::try_from(author).ok()));
         self.lineage = version.lineage;

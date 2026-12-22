@@ -1215,6 +1215,18 @@ macro_rules! __export_live_kdm_state {
                 String::from_utf8(result).map_err(|err| JsError::new(&err.to_string()))
             }
 
+            /// `{ "diagnostics": [...] }` as JSON: the stored values the schema does not allow
+            /// (rule A21a), which the host adds to `check` and to an agent's inspection. Fails for a
+            /// document without a KDM state.
+            #[wasm_bindgen(js_name = invalidValues)]
+            pub fn invalid_values(&mut self) -> Result<String, JsError> {
+                #[allow(unused_imports)]
+                use $crate::session::NoKdmStatePort as _;
+                let request = $crate::kdm::live_port::LiveRequest::InvalidValues($crate::diagnostics::INVALID_VALUES_LISTED);
+                let found = request.through(|key| self.export_changes(key), JsError::new)?;
+                $crate::session::__invalid_values(&found).map_err(|err| JsError::new(&err))
+            }
+
             #[wasm_bindgen(js_name = exportLive)]
             pub fn export_live(&mut self) -> Result<Vec<u8>, JsError> {
                 #[allow(unused_imports)]

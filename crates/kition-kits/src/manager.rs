@@ -120,6 +120,12 @@ pub enum KitError {
 }
 
 impl KitError {
+    /// Whether the kit's process failed the request, not the kit's answer to it: it did not start in
+    /// time, stopped, or did not answer. The next request starts it again and may succeed.
+    pub(crate) fn unreached(&self) -> bool {
+        matches!(self, Self::Launch { .. } | Self::Stopped { .. } | Self::Timeout { .. } | Self::MemoryLimit { .. } | Self::Cancelled)
+    }
+
     pub(crate) fn from_client(kit: &'static KitDefinition, error: ClientError) -> Self {
         match error {
             ClientError::Rpc(error) if error.data.as_ref().and_then(|data| data.get("model")).is_some_and(Value::is_object) => {
@@ -1766,13 +1772,27 @@ impl KitManager {
     /// `{ "diagnostics": [...] }`, or `None` when the running kit predates the method.
     pub async fn check(&self, caller: Caller, kit_id: &str, document_id: &str) -> Result<Option<Value>, KitError> {
         let key = self.document_key(&serde_json::json!({ "documentId": document_id }));
-        self.in_document(key, self.check_inner(caller, kit_id, document_id)).await
+        self.in_document(key, self.check_inner(caller, kit_id, document_id, false)).await
     }
 
-    async fn check_inner(&self, caller: Caller, kit_id: &str, document_id: &str) -> Result<Option<Value>, KitError> {
+    /// The stored values of the document its schema does not allow (KitAgent A21a, `file.check` with
+    /// `stored: true`), as diagnostics, without the kit's own check; empty for a kit that cannot
+    /// say.
+    pub(crate) async fn stored_diagnostics(&self, caller: Caller, kit_id: &str, document_id: &str) -> Vec<Value> {
+        let key = self.document_key(&serde_json::json!({ "documentId": document_id }));
+        let answer = self.in_document(key, self.check_inner(caller, kit_id, document_id, true)).await;
+        let found = answer.ok().flatten().and_then(|mut answer| answer.get_mut("diagnostics").map(Value::take));
+        let found = found.and_then(|found| if let Value::Array(found) = found { Some(found) } else { None }).unwrap_or_default();
+        // A kit that does not know `stored` answers its whole check.
+        found.into_iter().filter(|found| found["code"].as_str().is_some_and(kition_kit::diagnostics::is_invalid_value)).collect()
+    }
+
+    async fn check_inner(&self, caller: Caller, kit_id: &str, document_id: &str, stored: bool) -> Result<Option<Value>, KitError> {
         let kit = self.definition(kit_id)?;
-        let inner = document_id;
-        let params = serde_json::json!({ "documentId": inner });
+        let mut params = serde_json::json!({ "documentId": document_id });
+        if stored {
+            params["stored"] = Value::Bool(true);
+        }
         let running = self.running_for(kit, &params).await?;
         match running.request(caller, "file.check", params).await {
             Ok(answer) => Ok(Some(answer)),

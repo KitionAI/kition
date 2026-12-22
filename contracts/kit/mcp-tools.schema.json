@@ -165,6 +165,7 @@
     "<prefix>_batch": {
       "description": "Edit a document in <Kit> through its object model: one model/batch of `ops`, run in order as one undoable step (nothing changes when an op fails: a `command` op among other ops is taken back when a later op fails, and refused before anything runs where only undo could take it back, a file open in its editor or with unsaved edits; run commands with <prefix>_run then), then `load` reads objects back. Ops: create {type, fields?, ref?: \"$name\", in?: \"<target>.<field>\", at?, parent?}, set {target, field, value}, delete {target}, text.insert {target, field, index, text, attributes?}, text.delete {target, field, index, count}, text.set {target, field, text}, text.mark/text.unmark {target, field, start, end, key, value?}, list.insert {target, field, item, index?}, list.move {target, field, from, to}, list.remove {target, field, index}, map.set/map.delete {target, field, key, value?}, tree.insert/tree.move {target, field, item, parent?}, command {id, params?}. A target is `root`, an object id from <prefix>_query, or a `$name` bound by an earlier create. Saves the file unless `save` is false; with `draft`, edits your draft instead (never saved). Failures answer `error.code` and the op's `index`. The answer says what the call changed (`changes`: created, changed with each field before and after, moved, deleted, by the ids the inspect and query tools use; `revision`), so there is no need to inspect again just to see that, and which diagnostics it introduced or resolved (`diagnostics: { new, resolved }`); `changesUnavailable` says why when it cannot. Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives. Low level: `text.set` here replaces the text together with its formatting, and created objects get default styles; for ordinary edits prefer the kit's commands (its commands and run tools), which keep formatting.",
       "input": {
+        "additionalProperties": false,
         "properties": {
           "basis": {
             "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing.",
@@ -1163,6 +1164,7 @@
     "<prefix>_check": {
       "description": "Check a document in <Kit>: lists what the kit finds wrong with it (broken references, overflowing text, formula errors), each with a stable `code`, a `severity` (error, warning, info), its `target` (object id, slide, page, sheet, cell), a message, and sometimes a `fix` command for <prefix>_run. Call it after editing and fix the errors it reports. Changes nothing.",
       "input": {
+        "additionalProperties": false,
         "properties": {
           "basis": {
             "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing.",
@@ -1231,6 +1233,7 @@
     "<prefix>_commands": {
       "description": "Search <Kit>'s editing commands (the kit's commands) by keywords. Returns command ids, what each does, and its parameters in one line; pass `detail: true` (or a command id as the query) for the full parameter schema, with what the command acts on (`targets`, the parameter a run step's `on` fills) and the editor state it reads (`reads`: selection, part, time). Without a query it lists every command by id in one line each, a page at a time (`next` while more follow: pass it as `cursor`). A parameter that holds a shared value (a colour, fill, stroke, frame, geometry, effects, a shape's text, a chart) names its type (`fill?: office.Fill`), and the answer lists each type it names once under `types`, in one line with its one way to write it as an example; <prefix>_query with `describe: \"<type>\"` answers a type's whole schema. A command's id as the query answers that command alone, in full. Pass an id to <prefix>_run.",
       "input": {
+        "additionalProperties": false,
         "properties": {
           "cursor": {
             "description": "Without a query: the `next` of the previous page.",
@@ -1345,6 +1348,7 @@
     "<prefix>_create": {
       "description": "Create a new document in <Kit> at `path` () and save it. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
       "input": {
+        "additionalProperties": false,
         "properties": {
           "from": {
             "description": "Workspace-relative path of a template file to start from: the new file is a document of its own with the template's content, and the template is not changed. Not together with `size`. A kit that makes nothing from that file refuses it with `unsupported`.",
@@ -1455,6 +1459,7 @@
     "<prefix>_draft_ready": {
       "description": "Ask the person to review your draft of a document in <Kit>: they see a comparison with the document and merge it or discard it. Call it when the draft is done; do not merge or discard it yourself.",
       "input": {
+        "additionalProperties": false,
         "properties": {
           "path": {
             "description": "Workspace-relative path to a <formats> file.",
@@ -1495,6 +1500,7 @@
     "<prefix>_draft_reopen": {
       "description": "Take your draft of a document in <Kit> back from review to keep editing it (after <prefix>_draft_ready); edits with `draft` also do.",
       "input": {
+        "additionalProperties": false,
         "properties": {
           "path": {
             "description": "Workspace-relative path to a <formats> file.",
@@ -1535,6 +1541,7 @@
     "<prefix>_export": {
       "description": "Export a document from <Kit> to a new file, as the kit's engine draws it. The file is always new: when `to` exists the next free name is used. Lists the file it wrote; changes nothing in the document. A file asked for in the format it already is (a .pptx as pptx) needs no export: the answer says so (`already`), and a `to` elsewhere gets a copy of it.",
       "input": {
+        "additionalProperties": false,
         "properties": {
           "draft": {
             "description": "Work on your draft of the file instead of the live document: the person reviews it and merges or discards it. Defaults to the run's mode.",
@@ -1812,6 +1819,13 @@
           },
           "details": {
             "description": "What the kit reports about the document."
+          },
+          "diagnostics": {
+            "description": "The stored values the document's schema does not allow (`<kit>.invalid-value`, KitAgent A21a), when there are any: the file keeps each, but the kit may show it as absent or as its default.",
+            "items": {
+              "$ref": "#/$defs/diagnostic"
+            },
+            "type": "array"
           },
           "dirty": {
             "description": "It has unsaved changes.",
@@ -2300,6 +2314,7 @@
     "<prefix>_query": {
       "description": "Read a document's objects in <Kit> from its object model: by id (`objects`, `root` for the document itself), or by following fields from the root (`follow`, for example `slides` or `slides.0.shapes`). Answers each object's id, type, and fields (all, or those in `fields`). Use the ids with <prefix>_batch. Low level: to find what to edit, the inspect tool with a `target` is usually enough. Call it with `describe: \"types\"` first to learn the document's object types and fields.",
       "input": {
+        "additionalProperties": false,
         "properties": {
           "basis": {
             "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing.",
@@ -2832,6 +2847,7 @@
     "<prefix>_run": {
       "description": "Edit a document in <Kit> by running commands in order, then save the file. Each step is one undoable command with a JSON object of params, as documented by <prefix>_commands; `on` names the objects a step acts on by the ids <prefix>_inspect lists, and `at.part` the part it acts in (a time is the command's own parameter, in seconds). A step that creates an object may be named (`as: \"card\"`); a later step of the same run then writes `\"$card\"` wherever it gives that object's id (in `on` or in `params`), so one call can create an object and format, connect, group or animate it. The kit's selection and current part are set for each step and put back after the call, so a call leaves no state behind. Stops at the first failing step and takes the steps before it back: the error lists them in `rolledBack` when the document is as it was before the call (nothing saved), in `completed` when they could not be taken back and stay unsaved, and in neither when it is not known which stay (inspect the document); `saved: true` means the file was saved with the steps and only reading it afterwards failed (do not run them again). Answers each step's result and a short document summary. The answer says what the call changed (`changes`: created, changed with each field before and after, moved, deleted, by the ids the inspect and query tools use; `revision`), so there is no need to inspect again just to see that, and which diagnostics it introduced or resolved (`diagnostics: { new, resolved }`); `changesUnavailable` says why when it cannot. Pass the latest `revision` you were given for the file as `basis`: the answer then lists what others changed since (`others`), and a `conflict` (nothing ran) means others deleted, moved or changed what this call acts on: look at `others` and `conflicts`, decide again, and pass the `revision` the refusal gives. With `draft`, the steps edit your draft of the file instead (never saved); call <prefix>_draft_ready when it is done.",
       "input": {
+        "additionalProperties": false,
         "properties": {
           "basis": {
             "description": "The `revision` of the last answer you were given for this file. The answer then says what others (other agents, edits to the file) changed since (`others`); a write whose objects or part they deleted, moved or changed is refused with `conflict` and runs nothing.",

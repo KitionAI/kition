@@ -492,7 +492,6 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                     "basis": basis_property(),
                     "draft": draft_property()
                 },
-                "additionalProperties": false,
                 "required": ["path"]
             }),
             writes: false,
@@ -629,6 +628,10 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
     ];
     if kit.takes_no_run_context() {
         without_run_context(kit, &mut specs[2].input_schema);
+    }
+    // An argument a tool does not list is refused (`refuse_unknown_arguments`).
+    for spec in &mut specs {
+        spec.input_schema["additionalProperties"] = Value::Bool(false);
     }
     specs
 }
@@ -1570,13 +1573,53 @@ async fn part_content(kits: &KitManager, view: &DocumentView, input: &Value) -> 
     if let Ok(executed) = kits.execute(Caller::User, view.kit_id, &view.document_id, "file.inspect", params).await
         && let Some(blocks) = executed.result.as_ref().and_then(|r| r.get("blocks")).and_then(Value::as_array)
     {
-        let span = target
-            .and_then(|t| t.get("paragraphs"))
-            .and_then(Value::as_array)
-            .map(|a| (a.first().and_then(Value::as_u64).unwrap_or(0) as usize, a.get(1).and_then(Value::as_u64).map(|n| n as usize)));
-        return Some(document_content(blocks, span));
+        return Some(document_content(blocks, paragraph_span(target)));
     }
     None
+}
+
+/// [`part_content`] from the file's open editor (A7), unsaved edits and all, or from the agent's
+/// draft in it: what the editor's `inspect` (`answer`, asked with `inspection`) goes with. The
+/// readers run through its `ai/run` in the part the inspect named and are never saved. They run
+/// only for a document whose details say it has such content, so the inspect of any other kit
+/// makes no call more: `blocks`, a document's paragraphs, and `sheets`, a workbook's, whose kit
+/// must also list `sheet.read` (`file.inspect` is not offered to agents, so it is in no list).
+async fn live_content(kits: &KitManager, document: &LiveDocument, inspection: &Value, answer: &Value, input: &Value) -> Option<Value> {
+    let target = input.get("target");
+    if target.and_then(|t| t.get("slide").or_else(|| t.get("page"))).is_some() {
+        return None;
+    }
+    let read = async |command: &str, params: Map<String, Value>| {
+        let mut step = json!({ "command": command, "params": params });
+        if let Some(context) = inspection.get("context") {
+            step["context"] = context.clone();
+        }
+        let mut run = json!({ "steps": [step], "save": false });
+        if inspection["draft"] == true {
+            run["draft"] = json!(true);
+        }
+        let ran = kits.bridge().call(document, "run", run).await.ok()?;
+        export::first_result(&ran).cloned()
+    };
+    if answer["document"]["details"]["blocks"].is_array() {
+        let result = read("file.inspect", Map::from_iter([("text".to_owned(), json!(true))])).await?;
+        return Some(document_content(result["blocks"].as_array()?, paragraph_span(target)));
+    }
+    if !answer["document"]["details"]["sheets"].is_array() {
+        return None;
+    }
+    let listed = kits.bridge().call(document, "commands", json!({ "query": "sheet.read" })).await.ok()?;
+    if !listed["commands"].as_array()?.iter().any(|command| command["id"] == "sheet.read") {
+        return None;
+    }
+    let (params, asked) = content_params(target);
+    Some(sheet_content(&read("sheet.read", params).await?, asked))
+}
+
+/// The first and last paragraph an inspect's `target.paragraphs` asks for, counted from 0.
+fn paragraph_span(target: Option<&Value>) -> Option<(usize, Option<usize>)> {
+    let asked = target?.get("paragraphs")?.as_array()?;
+    Some((asked.first().and_then(Value::as_u64).unwrap_or(0) as usize, asked.get(1).and_then(Value::as_u64).map(|n| n as usize)))
 }
 
 /// The parameters of the kit's `sheet.read` for an inspect's `target` (`range`, or the `cell` of a
@@ -1898,40 +1941,59 @@ async fn call_routed(kits: &KitManager, name: &str, input: &Value, options: Call
     kits.in_document(kits.document_key(input), call_timed(kits, name, input, options, agent, environment)).await
 }
 
+/// What the kit answered to a read a call needs before it runs, `None` when the kit refused it (the call
+/// then says why, in its own words). A kit that could not be reached ends the call: it did not start in
+/// time, say. The next request starts it again, so a call that went on would answer from a kit it had not
+/// read: a `revision` with no state behind it, which a later write is refused for or, worse, passes with.
+fn reached<T>(answer: Result<T, KitError>) -> Result<Option<T>, KitToolError> {
+    match answer {
+        Ok(found) => Ok(Some(found)),
+        Err(error) if error.unreached() => {
+            let mut failure = KitToolError::from(error);
+            if failure.retryable {
+                failure.message = format!("{}. Nothing was run: make the same call again.", failure.message.trim_end_matches('.'));
+            }
+            Err(failure)
+        }
+        Err(_) => Ok(None),
+    }
+}
+
 /// The commands of `kit` whose parameters or answer hold a time (`unit: tick`, `kdm.Tick`), with
 /// those schemas: what [`call_timed`] converts. Read once per kit from its headless executable's
 /// command list, or, for a kit whose executable is not here in a host with editors, from the
-/// editor that has the call's `path` open; a kit with neither has none here.
-async fn timed_commands(
-    kits: &KitManager,
-    kit: &'static KitDefinition,
-    input: &Value,
-) -> std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>> {
-    type Timed = std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>>;
+/// editor that has the call's `path` open; a kit with neither has none here. An executable that could
+/// not be reached ([`reached`]) fails the call, whose times would go to the kit unconverted, unless that
+/// editor lists the commands.
+async fn timed_commands(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -> Result<Timed, KitToolError> {
     static TIMED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<&'static str, Timed>>> = std::sync::LazyLock::new(Default::default);
     if let Some(known) = TIMED.lock().ok().and_then(|known| known.get(kit.id).cloned()) {
-        return known;
+        return Ok(known);
     }
     if kit.executable.is_none() {
-        return Timed::default();
+        return Ok(Timed::default());
     }
-    let commands: Vec<(String, Value, Option<Value>)> = if kits.has_executable(kit.id) || !kits.editors() {
-        let Ok(commands) = kits.commands(Caller::Agent, kit.id, None, None).await else { return Timed::default() };
-        commands.into_iter().map(|command| (command.id, command.params, command.output)).collect()
-    } else {
-        let Ok(path) = kit_path(input, kit) else { return Timed::default() };
-        let Some(document) = live(kits, kit, &path).await else { return Timed::default() };
-        let Ok(answer) = kits.bridge().call(&document, "commands", json!({ "query": "" })).await else { return Timed::default() };
-        answer["commands"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|command| {
-                let id = command["id"].as_str()?.to_owned();
-                let output = command.get("output").or_else(|| command.get("outputSchema")).filter(|output| !output.is_null()).cloned();
-                Some((id, command.get("schema").or_else(|| command.get("params")).cloned().unwrap_or(Value::Null), output))
-            })
-            .collect()
+    let asked = kits.has_executable(kit.id) || !kits.editors();
+    let listed = if asked { reached(kits.commands(Caller::Agent, kit.id, None, None).await) } else { Ok(None) };
+    let commands: Vec<(String, Value, Option<Value>)> = match listed {
+        Ok(Some(commands)) => commands.into_iter().map(|command| (command.id, command.params, command.output)).collect(),
+        Ok(None) if asked => return Ok(Timed::default()),
+        unlisted => {
+            let unlisted = unlisted.map(|_| Timed::default());
+            let Ok(path) = kit_path(input, kit) else { return unlisted };
+            let Some(document) = live(kits, kit, &path).await else { return unlisted };
+            let Ok(answer) = kits.bridge().call(&document, "commands", json!({ "query": "" })).await else { return unlisted };
+            answer["commands"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|command| {
+                    let id = command["id"].as_str()?.to_owned();
+                    let output = command.get("output").or_else(|| command.get("outputSchema")).filter(|output| !output.is_null()).cloned();
+                    Some((id, command.get("schema").or_else(|| command.get("params")).cloned().unwrap_or(Value::Null), output))
+                })
+                .collect()
+        }
     };
     let timed: Timed = std::sync::Arc::new(
         commands
@@ -1943,8 +2005,11 @@ async fn timed_commands(
     if let Ok(mut known) = TIMED.lock() {
         known.insert(kit.id, std::sync::Arc::clone(&timed));
     }
-    timed
+    Ok(timed)
 }
+
+/// Commands by id, each with its parameters' and its answer's schema ([`timed_commands`]).
+type Timed = std::sync::Arc<std::collections::HashMap<String, (Value, Option<Value>)>>;
 
 /// A tool call with every time an agent writes and reads in seconds ([`time`]): the seconds of
 /// its run steps' and batch commands' parameters, and of a batch's field values, become the
@@ -1953,8 +2018,14 @@ async fn timed_commands(
 /// become seconds after.
 async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {
     let (kit, action) = parse(name).or_else(|| unified_route(name, input))?;
+    if let Err(refused) = refuse_unknown_arguments(kit, name, action, input) {
+        return Some(Err(refused));
+    }
     let commands = if matches!(action, Action::Run | Action::Batch | Action::Inspect | Action::Check) {
-        timed_commands(kits, kit, input).await
+        match timed_commands(kits, kit, input).await {
+            Ok(commands) => commands,
+            Err(failure) => return Some(Err(failure)),
+        }
     } else {
         Default::default()
     };
@@ -1963,8 +2034,11 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     let offered = action != Action::Batch || kit.agent.batch || environment;
     // A batch's operations are converted by the kit's description: read it now in a process where
     // nothing has yet (the batch reads its document before anything runs anyway).
-    if action == Action::Batch && offered {
-        described_now(kits, kit, input).await;
+    if action == Action::Batch
+        && offered
+        && let Err(failure) = described_now(kits, kit, input).await
+    {
+        return Some(Err(failure));
     }
     let fields = kits.described(kit.id).map(|described| time::timed_fields(&described)).unwrap_or_default();
     let mut input = input.clone();
@@ -2016,22 +2090,22 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
 /// The kit's description (`model.describe`), read from the call's headless document when no call
 /// has read it yet in this process, so a batch's seconds are converted on a cold process's first
 /// call as on a warm one's. A document open in its editor is the editor's to describe; one that
-/// cannot be read is left to the call, which says why.
-async fn described_now(kits: &KitManager, kit: &'static KitDefinition, input: &Value) {
+/// cannot be read is left to the call, which says why, and a kit that could not be reached
+/// ([`reached`]) fails the call, whose times would go to it unconverted.
+async fn described_now(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -> Result<(), KitToolError> {
     if kits.described(kit.id).is_some() || kit.executable.is_none() {
-        return;
+        return Ok(());
     }
-    let Ok(path) = kit_path(input, kit) else { return };
+    let Ok(path) = kit_path(input, kit) else { return Ok(()) };
     if live(kits, kit, &path).await.is_some() {
-        return;
+        return Ok(());
     }
-    let described = match kits.open(Caller::Agent, &path).await {
-        Ok(view) => kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.describe", Map::new()).await.ok(),
-        Err(_) => None,
-    };
+    let Some(view) = reached(kits.open(Caller::Agent, &path).await)? else { return Ok(()) };
+    let described = reached(kits.model(Caller::Agent, view.kit_id, &view.document_id, "model.describe", Map::new()).await)?;
     if let Some(described) = described.filter(|described| described["types"].is_object()) {
         kits.remember_described(kit.id, &described);
     }
+    Ok(())
 }
 
 /// The seconds of `input` as ticks ([`call_timed`]).
@@ -2227,7 +2301,10 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         && outside::known(file)
         && (outside::moved(file) || served(kits, path).await.is_some_and(|now| Some(now) != outside::last_served(file)))
     {
-        outside_change(kits, path, file, key.as_deref()).await;
+        // A kit that could not be reached ends the call with the change still to be found by the next one.
+        if let Err(failure) = outside_change(kits, path, file, key.as_deref()).await {
+            return Some(Err(failure));
+        }
     }
     let mut notice = None;
     if let Some((_, file)) = &watched {
@@ -2307,7 +2384,11 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
         } else {
             kits.open(Caller::Agent, path).await
         };
-        if let Ok(view) = view {
+        let view = match reached(view) {
+            Ok(view) => view,
+            Err(failure) => return Some(Err(failure)),
+        };
+        if let Some(view) = view {
             let state = match context::save(kits, view.kit_id, &view.document_id).await {
                 Ok(context::Saved::State(state)) => state,
                 _ => Value::Null,
@@ -2589,8 +2670,9 @@ async fn model_version(kits: &KitManager, kit_id: &str, document_id: &str) -> Op
 ///
 /// A document with unsaved edits keeps them (saving it is then a conflict) and what changed is
 /// unknown. A read that finds nothing changed (a file saved again as it was) is no change: no
-/// entry, nothing reported or refused.
-async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, key: Option<&str>) {
+/// entry, nothing reported or refused. A kit that could not be reached to read the file ([`reached`])
+/// is the call's failure.
+async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, key: Option<&str>) -> Result<(), KitToolError> {
     let held = kits.held(Caller::Agent, path).await;
     let last = outside::last_served(file);
     // A local editor transaction can advance the KDM state while the saved file stays put.
@@ -2608,7 +2690,7 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
             kits.inner.journals.append(key, journal::PERSON, Some(changes));
         }
         outside::served(file, served(kits, path).await);
-        return;
+        return Ok(());
     }
     let (view, before, reread) = match held {
         Some(view) if view.dirty => (Some(view), None, false),
@@ -2642,10 +2724,10 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
         }
         None => {
             let before = key.and_then(|key| kits.inner.history.snapshot(&kits.inner.journals, key));
-            (kits.open(Caller::Agent, path).await.ok(), before, true)
+            (reached(kits.open(Caller::Agent, path).await)?, before, true)
         }
     };
-    let Some(view) = view else { return };
+    let Some(view) = view else { return Ok(()) };
     let found = outside::changed(file, path, &view.summary).unwrap_or_else(|| outside::Outside {
         summary: format!("`{path}` was reloaded outside your calls. Inspect it again before editing."),
         detail: json!({"path":path,"now":view.summary,"reloaded":true}),
@@ -2697,11 +2779,12 @@ async fn outside_change(kits: &KitManager, path: &str, file: &std::path::Path, k
             kits.inner.journals.forget_undo(key);
         }
         if changes.as_ref().is_some_and(guard::is_nothing) {
-            return;
+            return Ok(());
         }
         kits.inner.journals.append(key, journal::OUTSIDE, changes);
     }
     outside::note(file, &found);
+    Ok(())
 }
 
 /// What a tool call carries down to the code that answers it: the agent, the change set a
@@ -3729,6 +3812,10 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
             let previews = if wants_preview { draft_preview(kits, kit, &document, &screenshot_request(input, false)?).await? } else { Vec::new() };
             let summary = answer["document"]["summary"].as_str().unwrap_or_default().to_owned();
             answer["live"] = Value::Bool(true);
+            if let Some(content) = live_content(kits, &document, &inspection, &answer, input).await {
+                answer["content"] = content;
+            }
+            lift_diagnostics(&mut answer);
             let state = take_editor_draft(&mut answer);
             say_draft(&mut answer, state);
             return Ok(KitToolOutput { previews, ..KitToolOutput::new(format!("Opened your draft of `{path}`: {summary}"), answer) });
@@ -3740,7 +3827,11 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
     }
     if let Some(document) = open {
         inspection.as_object_mut().unwrap().remove("draft");
-        let mut answer = kits.bridge().call(&document, "inspect", inspection).await?;
+        let mut answer = kits.bridge().call(&document, "inspect", inspection.clone()).await?;
+        if let Some(content) = live_content(kits, &document, &inspection, &answer, input).await {
+            answer["content"] = content;
+        }
+        lift_diagnostics(&mut answer);
         let rendered = if wants_preview { live_rendered_preview(kits, kit, &document, input, target_part(kit, input)).await? } else { None };
         let previews = match rendered {
             Some((previews, shows)) => {
@@ -3756,6 +3847,14 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
     }
     let view = kits.open(Caller::Agent, &path).await?;
     inspect_view(kits, kit, input, &path, view, false).await
+}
+
+/// The stored values the schema does not allow (A21a), which an open editor answers with the
+/// document, where a headless inspect answers them: beside it.
+fn lift_diagnostics(answer: &mut Value) {
+    if let Some(found) = answer.get_mut("document").and_then(Value::as_object_mut).and_then(|document| document.remove("diagnostics")) {
+        answer["diagnostics"] = found;
+    }
 }
 
 /// `<prefix>_inspect` on a document the headless kit holds: the file, or the agent's headless
@@ -3897,6 +3996,12 @@ async fn inspect_part(
     }
     if let Some(shows) = shows {
         answer["preview"] = shows;
+    }
+    // What the file stores and its schema does not allow (A21a): an inspection shows such a value
+    // as the kit read it, absent or its default.
+    let stored = kits.stored_diagnostics(Caller::Agent, view.kit_id, &view.document_id).await;
+    if !stored.is_empty() {
+        answer["diagnostics"] = Value::Array(stored);
     }
     let opened = if draft { format!("Opened your draft of `{path}`: {}", view.summary) } else { format!("Opened `{path}`: {}", view.summary) };
     Ok(KitToolOutput { previews, ..KitToolOutput::new(opened, answer) })
@@ -5227,6 +5332,27 @@ fn refuse_editor_only(kit: &KitDefinition, action: Action, input: &Value) -> Res
         }
     }
     Ok(())
+}
+
+/// The arguments a call refuses itself, saying what to give instead, when the kit's tool does not list them:
+/// a run's `target` of a kit that takes no run context, a new file's `size` of a kit whose documents have
+/// none, and its `source` of a kit other than Photo (the unified tool lists it).
+const REFUSED_IN_OWN_WORDS: &[(Action, &str)] = &[(Action::Run, "target"), (Action::Create, "size"), (Action::Create, "source")];
+
+/// Refuses an argument the tool does not take before anything runs (KitAgent A1a): left out without a
+/// word, a misspelt `objects` read the whole document and a misspelt `draft` wrote the file. The refusal
+/// names the argument and the ones the tool takes, as its published `inputSchema` lists them. A member
+/// a run's step does not have is refused where the steps are read ([`context`]).
+fn refuse_unknown_arguments(kit: &'static KitDefinition, name: &str, action: Action, input: &Value) -> Result<(), KitToolError> {
+    let Some(given) = input.as_object() else { return Ok(()) };
+    let Some(spec) = specs_of(kit).into_iter().find(|spec| spec.name == tool_name(kit, action)) else { return Ok(()) };
+    let Some(taken) = spec.input_schema["properties"].as_object() else { return Ok(()) };
+    let Some(unknown) = given.keys().find(|key| !taken.contains_key(*key) && !REFUSED_IN_OWN_WORDS.contains(&(action, key.as_str()))) else {
+        return Ok(());
+    };
+    let required = |name: &str| spec.input_schema["required"].as_array().is_some_and(|names| names.iter().any(|required| required == name));
+    let taken: Vec<(&str, bool)> = taken.keys().map(|name| (name.as_str(), required(name))).collect();
+    Err(KitToolError::invalid(format!("{}. Nothing was run.", kition_kit::schema::unoffered_member(name, unknown, &taken, None))))
 }
 
 /// The capability of an editor whose `ai/run` honours a step's `as` and a later step's `$name` as
@@ -6730,6 +6856,29 @@ mod tests {
         let (listed, _) = with_shared_types(vec![json!({ "id": "edit.undo", "params": schema })], plain);
         let shown: Vec<&String> = listed[0]["params"]["properties"].as_object().map(|properties| properties.keys().collect()).unwrap_or_default();
         assert_eq!(shown, ["steps"], "{}", listed[0]);
+    }
+
+    /// Every tool this crate publishes says it takes no other argument, the unified ones and the
+    /// media tool too, and an argument a kit's tool does not list keeps the refusal that says what
+    /// to give instead.
+    #[test]
+    fn every_published_tool_is_closed_to_other_arguments() {
+        let kits: Vec<&'static KitDefinition> = known();
+        let mut specs = specs();
+        specs.extend(unified_specs(&kits));
+        specs.push(media::spec());
+        for spec in &specs {
+            assert_eq!(spec.input_schema["additionalProperties"], false, "{}", spec.name);
+        }
+        let manifest = json!({ "id": "kit.closedargs", "name": "X", "formats": [{ "id": "closedargs", "extensions": ["closedargs"], "role": "edit" }], "creates": [{ "id": "x", "extension": "closedargs", "baseName": "Untitled" }], "agent": { "prefix": "closedargs", "createSize": false, "on": "none" } });
+        let kit = KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        for (action, input) in [
+            (Action::Run, json!({ "path": "a.closedargs", "target": { "page": 1 }, "steps": [] })),
+            (Action::Create, json!({ "path": "a.closedargs", "size": { "width": 1 }, "source": "a.png" })),
+        ] {
+            assert!(refuse_unknown_arguments(kit, &tool_name(kit, action), action, &input).is_ok(), "{input}");
+        }
+        assert!(refuse_unknown_arguments(kit, "closedargs_check", Action::Check, &json!({ "path": "a.closedargs", "target": {} })).is_err());
     }
 
     /// `<prefix>_create` takes `size` unless the kit says its new documents have none

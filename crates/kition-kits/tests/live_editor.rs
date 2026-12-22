@@ -36,12 +36,15 @@
 //!   view member it does not take is `invalid-params` and nothing is drawn
 //!   (`regressions/issue-live-render-view-schema`).
 //!
+//! - Content: `<prefix>_inspect` answers the rows or paragraphs its target names from the document
+//!   in the editor, unsaved edits included, as headless (`regressions/issue-live-inspect-content`).
+//!
 //! The editor window here is scripted: it answers the bridge's requests as `@kition/kit-editor`
 //! answers them, from the shared fixtures.
 //!
 //! Cases: `sdk.agent.live-editor/atomic-run`, `sdk.agent.live-editor/call-context`,
 //! `sdk.agent.live-editor/receipts`, `sdk.agent.live-editor/premise-guard`,
-//! `regressions/issue-live-render-view-schema`.
+//! `regressions/issue-live-render-view-schema`, `regressions/issue-live-inspect-content`.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -57,8 +60,11 @@ fn kit(name: &str) -> &'static KitDefinition {
     if name.starts_with("lvrender") {
         agent["render"] = json!("file.render");
     }
-    if name == "lvterminal" {
+    if matches!(name, "lvterminal" | "lvdoc") {
         agent["drafts"] = json!(true);
+    }
+    if name == "lvsheet" {
+        agent["partIds"] = json!("sheet");
     }
     let manifest = json!({
         "khp": "1.0", "id": format!("kit.{name}"), "name": format!("Kition {name}"), "version": "0.0.0",
@@ -1105,6 +1111,93 @@ async fn render_the_view_reaches_the_editor_s_render_command_intact() {
     assert_eq!(runs[0]["steps"][0]["command"], "file.render");
     assert_eq!(runs[0]["steps"][0]["params"]["target"], json!({ "time": 3, "id": "sequence:2" }), "the view as asked");
     assert_eq!(runs[0]["save"], false, "a preview is never saved");
+    editor.close().await;
+}
+
+// ---- Content ----
+
+#[tokio::test]
+async fn inspect_answers_the_rows_its_target_names_from_the_open_workbook() {
+    let editor = Editor::open(
+        "lvsheet",
+        &[],
+        Box::new(|tool, arguments| match tool {
+            "inspect" => json!({ "result": { "document": { "summary": "2 sheets, unsaved", "details": { "sheets": [] } } } }),
+            "commands" => {
+                json!({ "result": { "commands": [{ "id": "sheet.read", "title": "Read Range", "enabled": true, "mutates": false }], "total": 1 } })
+            }
+            // The editor's workbook, unsaved edits and all: B3 was typed since the last save.
+            "run" => {
+                let range = arguments["steps"][0]["params"]["range"].as_str().unwrap_or("A1:B3");
+                let values = match range {
+                    "B2:B3" => json!([[12], ["typed, not saved"]]),
+                    "B3" => json!([["typed, not saved"]]),
+                    _ => json!([["Item", "Count"], ["Pens", 12], ["Ink", "typed, not saved"]]),
+                };
+                json!({ "result": { "completed": [{ "command": "sheet.read", "changed": false, "result": { "sheet": "Data", "range": range, "values": values } }], "saved": false } })
+            }
+            _ => json!({ "error": { "code": -32000, "message": "unexpected call" } }),
+        }),
+    );
+    let answer = editor.call("inspect", json!({ "target": { "id": "sheet:2", "range": "B2:B3" } })).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(answer["live"], true, "{answer}");
+    assert_eq!(
+        answer["content"],
+        json!({ "sheet": "Data", "range": "B2:B3", "columns": ["B"], "rows": [[2, 12], [3, "typed, not saved"]] }),
+        "{answer}"
+    );
+    // A diagnostic's target names a cell.
+    let answer = editor.call("inspect", json!({ "target": { "id": "sheet:2", "cell": "B3" } })).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(answer["content"]["rows"], json!([[3, "typed, not saved"]]), "{answer}");
+    // Without a target, the rows of the sheet, as headless.
+    let answer = editor.call("inspect", json!({})).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(answer["content"]["rows"].as_array().map(Vec::len), Some(3), "{answer}");
+    let runs = editor.got("run");
+    assert_eq!(runs.len(), 3, "{runs:?}");
+    // Read on the sheet the target names, in the agent's own editor state, and never saved.
+    assert_eq!(runs[0]["steps"][0]["context"], json!({ "part": { "id": "sheet:2" } }), "{runs:?}");
+    assert!(runs[2]["steps"][0].get("context").is_none(), "{runs:?}");
+    assert!(runs.iter().all(|run| run["save"] == false && run["steps"][0]["command"] == "sheet.read"), "{runs:?}");
+    editor.close().await;
+}
+
+#[tokio::test]
+async fn inspect_answers_the_paragraphs_its_target_names_from_the_open_document_and_from_its_draft() {
+    let editor = Editor::open(
+        "lvdoc",
+        &[],
+        Box::new(|tool, arguments| match tool {
+            "inspect" => {
+                json!({ "result": { "document": { "summary": "3 paragraphs", "details": { "blocks": ["0 Title", "1 First", "2 Last"] } } } })
+            }
+            // The text reader is Kition's own, not offered to agents, so it is not listed.
+            "commands" => json!({ "result": { "commands": [], "total": 0 } }),
+            "run" => {
+                let last = if arguments["draft"] == true { "In the draft" } else { "Typed, not saved" };
+                let block = |index: usize, text: &str| json!({ "index": index, "id": format!("para:{index}"), "kind": "paragraph", "style": "Normal", "text": text, "len": text.len() });
+                json!({ "result": { "completed": [{ "command": "file.inspect", "changed": false, "result": { "blocks": [block(0, "Title"), block(1, "First"), block(2, last)] } }], "saved": false } })
+            }
+            _ => json!({ "error": { "code": -32000, "message": "unexpected call" } }),
+        }),
+    );
+    let paragraph =
+        |index: usize, text: &str| json!({ "index": index, "id": format!("para:{index}"), "kind": "paragraph", "style": "Normal", "text": text });
+    let answer = editor.call("inspect", json!({ "target": { "paragraphs": [1, 2] } })).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(answer["content"], json!({ "paragraphs": [paragraph(1, "First"), paragraph(2, "Typed, not saved")], "total": 3 }), "{answer}");
+    let answer = editor.call("inspect", json!({ "draft": true, "target": { "paragraphs": [2, 2] } })).await.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(answer["content"]["paragraphs"], json!([paragraph(2, "In the draft")]), "{answer}");
+    let runs = editor.got("run");
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert!(runs.iter().all(|run| run["save"] == false && run["steps"][0]["command"] == "file.inspect"), "{runs:?}");
+    editor.close().await;
+}
+
+#[tokio::test]
+async fn inspect_sends_no_reader_to_an_editor_whose_kit_has_none() {
+    let editor = rendering_editor("lvnoreader");
+    let answer = editor.call("inspect", json!({ "target": { "range": "A1" } })).await.unwrap_or_else(|error| panic!("{error}"));
+    assert!(answer.get("content").is_none(), "{answer}");
+    assert!(editor.got("run").is_empty() && editor.got("commands").is_empty(), "one call, as before: {:?}", editor.calls);
     editor.close().await;
 }
 

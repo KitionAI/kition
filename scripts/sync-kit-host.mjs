@@ -20,7 +20,9 @@ import { execFileSync } from 'node:child_process'
 
 const repo = execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: path.dirname(new URL(import.meta.url).pathname) }).toString().trim()
 const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
-// kition-sdk after the 0.2.11 release (an agent draft's state is { state, version }, an export of any
+// kition-sdk after the 0.2.11 release (a stored value the schema does not allow is told, a kit tool refuses
+// an argument it does not take, a kit that did not start in time ends the call, which can be made again, an
+// inspect of an open file answers the rows and paragraphs its target names; an agent draft's state is { state, version }, an export of any
 // size and of several files, a person's file read with its own loader, which refuses a host's
 // snapshot, a draft's comments that were not stored said; the document store is ready for Kition
 // Desktop: it moves an older `.kition/docs/` once, by one process, and gives its data a generation, reads a document as one commit while another process writes, takes the checkpoints a copy brings and says when comments do not read; commits exclude each other by commit.lock, a lock's holder is
@@ -37,7 +39,7 @@ const checkout = process.env.KITION_SDK || path.join(repo, '..', 'kition-sdk')
 // person's own by that name; OwnComments), phases 6 and 7 (links name their target by fileId; one
 // comment permission rule by role) and phases 3 to 5A (KDM state names, the document store, the
 // comments part).
-const revision = 'dd3f7e0890decd88249aabe5094ebb3b9351c9a0'
+const revision = '67a94a969843aa76ca2107f4aaea066507b9d99a'
 // Later kition-sdk commits Kition carries on top of `revision`, until it copies a newer revision.
 // Each patch in scripts/kit-host-backports/ is the kition-sdk commit its name starts with, made on
 // `revision`'s sources; they are applied in this order before anything is copied.

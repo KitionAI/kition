@@ -63,8 +63,11 @@ impl Clock {
     }
 
     /// The clock of a JSON Schema node that is one time: by its `unit`, its `x-khp-type`, or a
-    /// reference to the type.
+    /// reference to the type. The `unit` of a list is its numbers' ([`list_of_times`]).
     fn of_node(node: &Value) -> Option<Clock> {
+        if node["type"] == "array" {
+            return None;
+        }
         let referred = || match node.get("$ref")?.as_str()? {
             reference if reference.ends_with("kdm.Tick") => Some(Clock::Seconds),
             reference if reference.ends_with("kdm.Beat") => Some(Clock::Quarters),
@@ -79,6 +82,20 @@ impl Clock {
     }
 }
 
+/// A JSON Schema list whose `unit` is that of the numbers in it (`{ "type": "array", "unit": "tick",
+/// "items": { "type": "integer" } }`), written with the unit on its items, where a time is one number;
+/// `None` for a node that is no such list of times.
+fn list_of_times(node: &Value) -> Option<Value> {
+    let unit = node.get("unit").filter(|unit| node["type"] == "array" && Clock::of_unit(Some(unit)).is_some())?;
+    let mut list = node.as_object()?.clone();
+    list.remove("unit");
+    let items = list.entry("items").or_insert_with(|| Value::Object(Map::new())).as_object_mut()?;
+    if matches!(items.get("type").and_then(Value::as_str), None | Some("array" | "integer" | "number")) {
+        items.entry("unit").or_insert_with(|| unit.clone());
+    }
+    Some(Value::Object(list))
+}
+
 /// Whether a JSON Schema node is one time: `"unit": "tick"` or `"beat"`, `"x-khp-type"` `kdm.Tick`
 /// or `kdm.Beat`, or a reference to one of them.
 pub fn is_time(node: &Value) -> bool {
@@ -89,6 +106,9 @@ pub fn is_time(node: &Value) -> bool {
 pub fn holds_time(node: &Value) -> bool {
     if is_time(node) || node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).is_some_and(|def| def_holds_time(&def)) {
         return true;
+    }
+    if let Some(list) = list_of_times(node) {
+        return holds_time(&list);
     }
     match node {
         Value::Object(map) => map.iter().any(|(key, inner)| key != "description" && key != "x-khp-type" && holds_time(inner)),
@@ -125,6 +145,9 @@ fn holds_time_within(def: &Value, depth: usize) -> bool {
 /// number of seconds, and every position in music (`unit: beat`, `kdm.Beat`) a number of quarter
 /// notes, without the stored range.
 pub fn as_seconds(schema: &mut Value) {
+    if let Some(list) = list_of_times(schema) {
+        *schema = list;
+    }
     if let Some(clock) = Clock::of_node(schema)
         && let Value::Object(node) = schema
     {
@@ -178,6 +201,9 @@ pub fn ticks_in(node: &Value, value: &mut Value, pointer: &str, name: &str) -> R
     }
     if let Some(def) = node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
         return def_ticks_in(&def, value, pointer, name);
+    }
+    if let Some(list) = list_of_times(node) {
+        return ticks_in(&list, value, pointer, name);
     }
     if let Some(branches) = node.get("oneOf").or_else(|| node.get("anyOf")).and_then(Value::as_array) {
         // The branch of the value's own kind: a number for a time, an object or a list for one holding times.
@@ -312,6 +338,9 @@ pub fn seconds_out(node: &Value, value: &mut Value) {
     }
     if let Some(def) = node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
         return def_seconds_out(&def, value);
+    }
+    if let Some(list) = list_of_times(node) {
+        return seconds_out(&list, value);
     }
     if let Some(branches) = node.get("oneOf").or_else(|| node.get("anyOf")).and_then(Value::as_array) {
         for branch in branches {
@@ -936,6 +965,32 @@ mod tests {
             shown["properties"]["time"],
             json!({ "type": "number", "unit": "s", "description": "Where. In seconds, on the composition's or sequence's time (a JSON number, `1.5`)." })
         );
+    }
+
+    /// The `unit` of a list is that of its numbers, as `"unit": "px"` of a size `[width, height]` is:
+    /// Motion declares the beats and cuts of a sound so, and an agent read them in ticks.
+    #[test]
+    fn the_unit_of_a_list_is_that_of_its_numbers() {
+        let schema = json!({ "type": "object", "properties": {
+            "beats": { "type": "array", "unit": "tick", "items": { "type": "number" } },
+            "ranges": { "type": "array", "unit": "tick", "items": { "type": "array", "items": { "type": "integer" } } },
+            "size": { "type": "array", "unit": "px", "items": { "type": "integer" } }
+        } });
+        assert!(holds_time(&schema) && !holds_time(&schema["properties"]["size"]));
+        let seconds = json!({ "beats": [0.5, 1], "ranges": [[0, 2]], "size": [640, 360] });
+        let mut value = seconds.clone();
+        ticks_in(&schema, &mut value, "", "params").unwrap();
+        assert_eq!(value, json!({ "beats": [TICKS / 2, TICKS], "ranges": [[0, 2 * TICKS]], "size": [640, 360] }));
+        assert!(ticks_in(&schema, &mut json!({ "beats": ["1"] }), "", "params").unwrap_err().contains("`params.beats[0]` is a time"));
+        seconds_out(&schema, &mut value);
+        assert_eq!(value, seconds);
+        let mut shown = schema;
+        as_seconds(&mut shown);
+        assert_eq!(
+            (&shown["properties"]["beats"]["type"], &shown["properties"]["beats"]["items"]["unit"], &shown["properties"]["beats"]["unit"]),
+            (&json!("array"), &json!("s"), &Value::Null)
+        );
+        assert_eq!(shown["properties"]["ranges"]["items"]["items"]["unit"], "s");
     }
 
     #[test]

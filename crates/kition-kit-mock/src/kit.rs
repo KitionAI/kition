@@ -1127,7 +1127,20 @@ impl Kit {
                 })
             }
             "file.check" => {
+                let stored = params["stored"] == true;
                 let params: DocumentRef = parse(params)?;
+                // The stored values the schema does not allow (standard 2.0 A21a), of a file that keeps its KDM state.
+                let invalid: Vec<Value> = if *FILE_KDM_STATE {
+                    let found = self.with_document(&params.document_id, |document| {
+                        Ok(document.model()?.invalid_values(kition_kit::diagnostics::INVALID_VALUES_LISTED))
+                    })?;
+                    kition_kit::diagnostics::invalid_values(&found).iter().map(|found| json!(found)).collect()
+                } else {
+                    Vec::new()
+                };
+                if stored {
+                    return Ok(json!({ "diagnostics": invalid }));
+                }
                 let text = self.with_document(&params.document_id, |document| Ok(document.text.clone()))?;
                 let mut diagnostics: Vec<Value> = if text.contains(TODO) {
                     vec![json!({ "code": TODO_CODE, "severity": "warning", "target": {}, "message": "The text has a TODO left in it." })]
@@ -1137,6 +1150,7 @@ impl Kit {
                 if *DECK {
                     diagnostics.extend(self.with_document(&params.document_id, |document| Ok(deck::diagnostics(document.model()?)))?);
                 }
+                diagnostics.extend(invalid);
                 Ok(json!({ "diagnostics": diagnostics }))
             }
             "file.identity" if *FILE_KDM_STATE => {
@@ -1913,6 +1927,7 @@ impl Kit {
             .into_iter()
             .chain(slides)
             .chain(timeline)
+            .chain(crate::media::commands())
             .filter(|command| params.groups.as_ref().is_none_or(|groups| groups.contains(&command.group)))
             .collect();
         to_value(CommandsListResult { commands })
@@ -1935,6 +1950,9 @@ impl Kit {
         if params.command == "file.export" && outputs::on() {
             let result = self.with_document(&params.document_id, |document| Ok(outputs::export(&mut document.outputs, &params.params)))?;
             return to_value(CommandsExecuteResult { changed: false, result: Some(result) });
+        }
+        if let Some(answer) = crate::media::execute(&params.command, &params.params) {
+            return to_value(CommandsExecuteResult { changed: false, result: Some(answer?) });
         }
         if params.command == PROBE {
             return to_value(CommandsExecuteResult { changed: false, result: Some(probe()) });

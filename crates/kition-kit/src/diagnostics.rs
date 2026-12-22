@@ -200,6 +200,48 @@ impl Diagnostic {
     }
 }
 
+/// The name of the code every kit reports for a stored value its schema does not allow
+/// (`slide.invalid-value`, rule A21a): the SDK finds those values itself ([`invalid_values`]), so no kit
+/// writes a check for them, nor uses the name for another.
+pub const INVALID_VALUE: &str = "invalid-value";
+
+/// The stored values listed one by one ([`invalid_values`]).
+pub const INVALID_VALUES_LISTED: usize = 20;
+
+/// Whether `code` is the code of a stored value the schema does not allow, of any kit.
+pub fn is_invalid_value(code: &str) -> bool {
+    code.rsplit_once('.').is_some_and(|(_, name)| name == INVALID_VALUE)
+}
+
+/// The stored values a document's schema does not allow
+/// ([`KdmState::invalid_values`](kition_kdm::KdmState::invalid_values)) as diagnostics: a warning for
+/// each one listed, on its object at the path of its field, then one for the whole document saying
+/// how many more there are.
+#[cfg(feature = "session")]
+pub fn invalid_values(found: &kition_kdm::InvalidValues) -> Vec<Diagnostic> {
+    let code = format!("{}.{INVALID_VALUE}", found.kit.strip_prefix("kit.").unwrap_or(&found.kit));
+    let mut out: Vec<Diagnostic> = found
+        .listed
+        .iter()
+        .map(|value| {
+            let message = format!(
+                "`{}` stores {}, which its schema does not allow ({}): the file keeps the value, but it may be read as absent or as the default.",
+                value.path, value.stored, value.reason
+            );
+            let object_id = serde_json::from_value(value.target.clone()).ok();
+            Diagnostic::new(&code, Severity::Warning, message).on(Target { object_id, path: Some(value.path.clone()), ..Target::default() })
+        })
+        .collect();
+    if found.more > 0 {
+        let message = format!(
+            "{} more stored values are not what the schema allows: the file keeps them, but they may be read as absent or as the default.",
+            found.more
+        );
+        out.push(Diagnostic::new(&code, Severity::Warning, message));
+    }
+    out
+}
+
 /// The diagnostics as the JSON every host answers: `{ "diagnostics": [...] }`, errors first.
 pub fn report(diagnostics: &[Diagnostic]) -> Value {
     let mut sorted = diagnostics.to_vec();
@@ -286,6 +328,35 @@ mod tests {
         assert_eq!(first["fix"]["command"], "shape.delete");
         assert_eq!(report["diagnostics"][1]["target"], serde_json::json!({}));
         assert!(report["diagnostics"][1].get("fix").is_none());
+    }
+
+    #[cfg(feature = "session")]
+    #[test]
+    fn a_stored_value_the_schema_does_not_allow_is_a_warning_on_its_object() {
+        let value = kition_kdm::InvalidValue {
+            target: serde_json::json!("clip:4"),
+            path: "speed".into(),
+            stored: "\"fast\"".into(),
+            reason: "expects a number, not a string".into(),
+        };
+        let found = invalid_values(&kition_kdm::InvalidValues { kit: "kit.film".into(), listed: vec![value], more: 3 });
+        assert!(check_diagnostics(&found).is_ok());
+        assert_eq!(
+            report(&found),
+            serde_json::json!({ "diagnostics": [
+                {
+                    "code": "film.invalid-value", "severity": "warning", "target": { "objectId": "clip:4", "path": "speed" },
+                    "message": "`speed` stores \"fast\", which its schema does not allow (expects a number, not a string): the file keeps the value, but it may be read as absent or as the default."
+                },
+                {
+                    "code": "film.invalid-value", "severity": "warning", "target": {},
+                    "message": "3 more stored values are not what the schema allows: the file keeps them, but they may be read as absent or as the default."
+                }
+            ] })
+        );
+        assert!(found.iter().all(|diagnostic| is_invalid_value(&diagnostic.code)));
+        assert!(!is_invalid_value("film.missing-media") && !is_invalid_value("invalid-value"));
+        assert_eq!(invalid_values(&kition_kdm::InvalidValues { kit: "kit.film".into(), ..Default::default() }), []);
     }
 
     #[test]

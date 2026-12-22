@@ -8,7 +8,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-use super::{ErrorCode, KitToolError, KitToolOutput, KitToolResult, KitToolSpec};
+use super::{ErrorCode, KitToolError, KitToolOutput, KitToolResult, KitToolSpec, time};
 use kition_kit_process_protocol::types::Origin;
 
 use crate::{Caller, DocumentView, KitManager};
@@ -18,34 +18,37 @@ const MEDIA_LABEL: &str = "media";
 
 pub(super) const TOOL: &str = "motion_media";
 
-const COMMANDS: &[(&str, &str)] = &[
-    ("analyze", "footage.analyze"),
-    ("probe", "media.probe"),
-    ("frame", "media.contactSheet"),
-    ("contact-sheet", "media.contactSheet"),
-    ("audio-report", "media.audioReport"),
-    ("decode-audio", "media.decodeAudio"),
-    ("cuts-on-beat", "media.cutsOnBeat"),
-    ("transcode", "media.transcode"),
-    ("remux", "media.remux"),
-    ("trim", "media.trim"),
-    ("concat", "media.concat"),
+/// Each command of the tool, the Motion command it runs, and that command's parameter for the
+/// source: what it reads is a `file`, except the footage a montage is cut from and the list of
+/// files joined into one.
+const COMMANDS: &[(&str, &str, &str)] = &[
+    ("analyze", "footage.analyze", "footage"),
+    ("probe", "media.probe", "file"),
+    ("frame", "media.contactSheet", "file"),
+    ("contact-sheet", "media.contactSheet", "file"),
+    ("audio-report", "media.audioReport", "file"),
+    ("decode-audio", "media.decodeAudio", "file"),
+    ("cuts-on-beat", "media.cutsOnBeat", "file"),
+    ("transcode", "media.transcode", "file"),
+    ("remux", "media.remux", "file"),
+    ("trim", "media.trim", "file"),
+    ("concat", "media.concat", "files"),
 ];
 
 pub(super) fn native(command: &str) -> bool {
     // Project footage analysis follows the active composition and its interpretation.
-    command.starts_with("media.") && COMMANDS.iter().any(|(_, id)| *id == command)
+    command.starts_with("media.") && COMMANDS.iter().any(|(_, id, _)| *id == command)
 }
 
 pub(super) fn spec() -> KitToolSpec {
     KitToolSpec {
         name: TOOL.into(),
-        description: "Use native Motion to inspect or transform workspace media without a project. Analyze reports timed visual cues and palette for writing captions. For frame use params.time in seconds and omit width for source resolution. For concat give subsequent files in params.files in playback order. Specify output to write PNG, WAV, movie or JSON to a new workspace file.".into(),
+        description: "Use native Motion to inspect or transform workspace media without a project. Analyze reports timed visual cues and palette for writing captions. Every time is in seconds, given and answered. For frame use params.time and omit width for source resolution. For concat give subsequent files in params.files in playback order. Specify output to write PNG, WAV, movie or JSON to a new workspace file.".into(),
         input_schema: json!({"type":"object","additionalProperties":false,"required":["command","file"],"properties":{
             "command":{"type":"string","enum":COMMANDS.iter().map(|c| c.0).collect::<Vec<_>>()},
             "file":{"type":"string","description":"Workspace-relative source file or first concat input."},
             "output":{"type":"string","description":"Destination path. Its extension selects the output format for transforms."},
-            "params":{"type":"object","description":"Motion parameters such as time, times, width, from, to, format or files."}
+            "params":{"type":"object","description":"Motion parameters such as time, times, start, end (seconds), width, format or files."}
         }}),
         writes: true,
     }
@@ -84,7 +87,8 @@ async fn execute(kits: &KitManager, project: &DocumentView, id: &str, params: Ma
 }
 
 /// Motion limits the size of a contact-sheet tile. A source larger than a tile can still
-/// be exported as a PNG from a composition at its original dimensions and frame rate.
+/// be exported as a PNG from a composition at its original dimensions and frame rate. Its times
+/// are Motion's ticks.
 async fn source_frame(kits: &KitManager, project: &DocumentView, mut params: Map<String, Value>) -> Result<Value, KitToolError> {
     let file = params["file"].clone();
     let probe = execute(kits, project, "media.probe", Map::from_iter([("file".into(), file.clone())])).await?;
@@ -124,15 +128,12 @@ async fn source_frame(kits: &KitManager, project: &DocumentView, mut params: Map
 
 async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<PathBuf, KitToolError>) -> KitToolResult {
     let Request { command, file, output, mut params } = serde_json::from_value(input.clone()).map_err(|e| KitToolError::invalid(e.to_string()))?;
-    let id = COMMANDS
-        .iter()
-        .find(|(name, _)| *name == command)
-        .map(|c| c.1)
-        .ok_or_else(|| KitToolError::invalid(format!("unknown media command {command}")))?;
+    let (_, id, source) =
+        *COMMANDS.iter().find(|(name, ..)| *name == command).ok_or_else(|| KitToolError::invalid(format!("unknown media command {command}")))?;
     if !kits.statuses().iter().any(|kit| kit.id == "kit.motion" && kit.installed) {
         return Err(KitToolError::new(ErrorCode::Unavailable, "Install the Motion kit with 'kition kit install motion'."));
     }
-    if params.contains_key("file") || command != "concat" && params.contains_key("files") {
+    if command != "concat" && [source, "file", "files"].iter().any(|name| params.contains_key(*name)) || params.contains_key("file") {
         return Err(KitToolError::invalid("Name the source in file. Only concat accepts additional params.files."));
     }
     let mut sources = vec![file.clone()];
@@ -196,19 +197,30 @@ async fn run(kits: &KitManager, input: &Value, resolve: impl Fn(&str) -> Result<
         fs::copy(&src, dir.path().join(&relative)).map_err(|error| failed(format!("could not stage {name}: {error}")))?;
         staged.push(relative);
     }
-    if command == "concat" {
-        params.insert("files".into(), json!(staged));
-    } else {
-        params.insert("file".into(), json!(staged[0]));
-    }
+    params.insert(source.into(), if command == "concat" { json!(staged) } else { json!(staged[0]) });
 
     let scratch = kits.in_workspace(dir.path().to_path_buf());
     let result = async {
         let project = scratch.create_at(Caller::User, "Media.kmotion", Map::new()).await?;
-        if command == "frame" && !params.contains_key("width") {
-            return source_frame(&scratch, &project, params).await;
+        // The tool's caller writes and reads times in seconds, Motion ticks (V2): converted by what
+        // the command declares, as a run's steps are.
+        let listed = scratch.commands(Caller::User, project.kit_id, Some(&project.document_id), None).await?;
+        let declared = listed.into_iter().find(|listed| listed.id == id);
+        let mut params = Value::Object(params);
+        if let Some(declared) = &declared {
+            time::ticks_in(&declared.params, &mut params, "/params", "params")
+                .map_err(|why| KitToolError::invalid(format!("{why}. Nothing was run.")))?;
         }
-        execute(&scratch, &project, id, params).await
+        let params = params.as_object_mut().map(std::mem::take).unwrap_or_default();
+        let mut answer = if command == "frame" && !params.contains_key("width") {
+            source_frame(&scratch, &project, params).await?
+        } else {
+            execute(&scratch, &project, id, params).await?
+        };
+        if let Some(schema) = declared.and_then(|declared| declared.output) {
+            time::seconds_out(&schema, &mut answer);
+        }
+        Ok::<_, KitToolError>(answer)
     }
     .await;
     scratch.shutdown().await;
