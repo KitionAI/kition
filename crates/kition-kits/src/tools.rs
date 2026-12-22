@@ -5357,7 +5357,7 @@ async fn rolled_back(
     was: &Was,
     done: Vec<Value>,
     saved: &context::Saved,
-    mut failure: KitToolError,
+    failure: KitToolError,
 ) -> KitToolError {
     let restored = restore(kits, path, view, was, &done).await;
     let noted = match &restored {
@@ -5367,9 +5367,17 @@ async fn rolled_back(
         Restored::Kept(_) => context::restore_noted(kits, view.kit_id, &view.document_id, saved).await.unwrap_or_default(),
         Restored::Discarded(_) | Restored::Lost(_) => String::new(),
     };
-    let (told, output) = rollback_report(path, done, &restored, view);
-    failure.message.push_str(&told);
+    let mut failure = with_rollback(failure, path, done, &restored, view);
     failure.message.push_str(&noted);
+    failure
+}
+
+/// `failure` with what [`rollback_report`] says. Steps that ran and were not verified taken back may
+/// still be in the document, so the call is not to be made again (they would run twice).
+fn with_rollback(mut failure: KitToolError, path: &str, done: Vec<Value>, restored: &Restored, view: &DocumentView) -> KitToolError {
+    failure.retryable &= done.is_empty() || matches!(restored, Restored::Back(_) | Restored::Discarded(_));
+    let (told, output) = rollback_report(path, done, restored, view);
+    failure.message.push_str(&told);
     failure.with_output(output)
 }
 
@@ -5621,25 +5629,24 @@ async fn undo_steps(kits: &KitManager, view: &DocumentView, was: &Was, now: Docu
     for made in 0..changed {
         let mut params = Map::new();
         params.insert("scope".into(), Value::String("agent".into()));
-        let undone = match kits.execute_checked(Caller::Agent, Origin::Agent, None, view.kit_id, &view.document_id, "edit.undo", params).await {
-            Ok(undone) => undone,
+        let document = match kits.execute_checked(Caller::Agent, Origin::Agent, None, view.kit_id, &view.document_id, "edit.undo", params).await {
             Err(ExecuteFailure::NotExecuted(error)) => return Undone { made, stopped: Some(error.to_string()), now },
             Err(ExecuteFailure::Unread { changed: false, error, .. }) => {
                 return Undone { made, stopped: Some(format!("the kit had nothing more to undo ({error})")), now: None };
             }
-            // The undo ran: it counts, and the next one goes on; the state is read again after
-            // the last.
-            Err(ExecuteFailure::Unread { .. }) => {
-                now = None;
-                continue;
+            // The undo ran and counts. The document is read again before another one: this one may
+            // have taken every step back.
+            Err(ExecuteFailure::Unread { error, .. }) => match kits.document(Caller::Agent, view.kit_id, &view.document_id).await {
+                Ok(document) => Some(document),
+                Err(_) => return Undone { made: made + 1, stopped: Some(format!("the document could not be read ({error})")), now: None },
+            },
+            Ok(undone) if !undone.changed => {
+                return Undone { made, stopped: Some("the kit had nothing more to undo".into()), now };
             }
+            Ok(undone) => undone.document,
         };
-        if !undone.changed {
-            return Undone { made, stopped: Some("the kit had nothing more to undo".into()), now };
-        }
-        let document = match undone.document {
-            Some(document) => document,
-            None => return Undone { made: made + 1, stopped: Some("the document was closed while undoing".into()), now: None },
+        let Some(document) = document else {
+            return Undone { made: made + 1, stopped: Some("the document was closed while undoing".into()), now: None };
         };
         let restored = if was.dirty {
             made + 1 < changed && was.version.is_some() && unchanged_since(kits, &document, was.version.as_deref()).await == Verified::Back
@@ -6407,6 +6414,8 @@ mod tests {
     /// (KHP A29): out of the workspace, through `..`, through a symbolic link out or with a hidden
     /// segment, and with an extension the parameter does not take, it is `not-allowed` at the step,
     /// whether the file exists or not.
+    /// The symbolic link is made the Unix way, so this test runs on Unix.
+    #[cfg(unix)]
     #[test]
     fn a_file_parameter_outside_the_workspace_is_not_allowed() {
         let root = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
@@ -7026,6 +7035,24 @@ mod tests {
         let (told, output) = report(Restored::Discarded("the kit stopped".to_owned()));
         assert_eq!((output["rolledBack"].as_array().map(Vec::len), output["closed"].clone()), (Some(3), json!(true)), "{output}");
         assert!(told.contains("opening it again failed"), "{told}");
+    }
+
+    /// A failure that may pass later (a busy or restarted kit) is retryable only when the steps
+    /// before it were taken back, or none ran: otherwise the same call would run them twice.
+    #[test]
+    fn a_failure_whose_steps_may_stay_is_not_retryable() {
+        let view = view_with("now");
+        let retryable = |restored: Restored, ran: usize| {
+            let busy = KitToolError::new(ErrorCode::Unavailable, "busy.");
+            with_rollback(busy, "a.x", vec![json!({ "command": "text.append" }); ran], &restored, &view).retryable
+        };
+        assert!(retryable(Restored::Back(view_with("before")), 2));
+        assert!(retryable(Restored::Discarded("x".to_owned()), 2));
+        assert!(!retryable(Restored::Kept("x".to_owned()), 2));
+        assert!(!retryable(Restored::NotBack("x".to_owned(), view_with("after")), 2));
+        assert!(!retryable(Restored::Unknown("x".to_owned(), view_with("after")), 2));
+        assert!(!retryable(Restored::Lost("x".to_owned()), 2));
+        assert!(retryable(Restored::Lost("x".to_owned()), 0), "no step ran before it");
     }
 
     /// Every refusal is checked before anything runs, and the earliest step's is answered (C7):

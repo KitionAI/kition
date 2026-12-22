@@ -665,6 +665,46 @@ async fn a_merge_does_not_replace_comments_committed_since_the_draft_forked() {
     assert_eq!(stored_bodies(workspace), vec!["Stored"], "overwrite: the draft's comments replace them");
 }
 
+/// Comments committed while a merge runs (after it checked the draft, before it writes the file) are
+/// found before anything is written: the merge is `stale`, the file and the newer comments stay as
+/// they are, and so does the draft.
+#[tokio::test]
+async fn a_merge_writes_nothing_when_comments_are_committed_while_it_runs() {
+    let (bin, executable) = commenting_kit("1");
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    commit_comments(workspace, &comments_part(workspace, &["Stored"]));
+    draft_with(workspace, &executable, json!([{ "command": "text.append", "params": { "text": " more" } }])).await;
+    // The command starts the kit once to read its manifest, and the merge starts it again after its
+    // check: the second start waits until the test lets it go on.
+    let (read, waiting, go) = (bin.path().join("read"), bin.path().join("waiting"), bin.path().join("go"));
+    let slow = bin.path().join("kition-example-slow");
+    let script = format!(
+        "#!/bin/sh\nif [ -e '{read}' ]; then touch '{waiting}'; while [ ! -e '{go}' ]; do sleep 0.02; done; fi\ntouch '{read}'\nexec '{kit}' \"$@\"\n",
+        read = read.display(),
+        waiting = waiting.display(),
+        go = go.display(),
+        kit = executable.display()
+    );
+    std::fs::write(&slow, script).unwrap();
+    std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let between = async {
+        while !waiting.exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        commit_comments(workspace, &comments_part(workspace, &["Stored", "Meanwhile"]));
+        std::fs::write(&go, "").unwrap();
+    };
+    let ((merged, ok), ()) = tokio::join!(drafts(workspace, &slow, &["merge", "Plan.example"]), between);
+    assert!(!ok, "{merged}");
+    assert_eq!(merged["error"]["code"], "stale", "{merged}");
+    assert_eq!(merged["error"]["data"]["changed"], json!(["data"]), "{merged}");
+    assert_eq!(std::fs::read_to_string(workspace.join("Plan.example")).unwrap(), "plan", "the file stays");
+    assert_eq!(stored_bodies(workspace), vec!["Meanwhile", "Stored"]);
+    assert!(has_draft(workspace), "the draft stays");
+}
+
 /// The comparison says what changed since the fork, the file and the comments apart, with the
 /// versions it was made against; an overwrite names those, and is refused as `stale` again when
 /// the comments moved after the comparison (the server never takes the generation of the moment of

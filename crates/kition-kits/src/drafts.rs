@@ -48,7 +48,8 @@
 //! (`versions: { file, data }`: the file's SHA-256, and the data's version, `none` for nothing
 //! stored, `null` when its manifest does not read; read from the manifest alone, as a list polls it).
 //! A merge that is `stale` says the same in its refusal; one with overwrite names the versions the
-//! person reviewed and is refused as `stale` again when either moved since. A merge answers the
+//! person reviewed and is refused as `stale` again when either moved since. Comments committed while
+//! the merge runs are looked for once more just before the file is written. A merge answers the
 //! versions it left (`versions`: the merged file's SHA-256, and the data's version after it, its own
 //! commit or what it found), so a comparison of a draft it kept whose versions are those shows only
 //! the merge's own changes. A merge refuses while the file's headless document holds work not kept yet
@@ -396,6 +397,15 @@ pub(crate) fn set_state(kits: &KitManager, path: &str, state: DraftState) -> Res
 /// Whether `path` has a stored draft.
 pub(crate) fn exists(kits: &KitManager, path: &str) -> bool {
     existing(kits, path).ok().flatten().is_some_and(|folder| folder.dir.join(META).is_file())
+}
+
+/// Whether the draft of `path` is known to be gone: another process merged or discarded it.
+pub(crate) fn is_gone(kits: &KitManager, path: &str) -> bool {
+    match existing(kits, path) {
+        Ok(Some(folder)) => matches!(folder.dir.join(META).try_exists(), Ok(false)),
+        Ok(None) => true,
+        Err(_) => false,
+    }
 }
 
 // The person's side: what `kition-kits-mcp drafts` runs. None of it is a tool (A14).
@@ -849,8 +859,14 @@ pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Va
 /// reviewed (`versions` of [`compare`]), the newer data: it is refused as `stale` again when either
 /// moved since those. An overwrite that names no versions replaces only a changed file; changed
 /// data still refuses it. Refused as `unsaved` while the file's headless document here holds work
-/// not kept yet.
+/// not kept yet. It is one of the document's calls: it waits for the one that runs (an agent's run,
+/// a save, an idle reclaim), and the next one waits for it.
 pub async fn merge(kits: &KitManager, path: &str, overwrite: bool, reviewed: Option<&Versions>) -> Result<Value, DraftError> {
+    let key = kits.document_key(&json!({ "path": path }));
+    kits.in_document(key, merge_inner(kits, path, overwrite, reviewed)).await
+}
+
+async fn merge_inner(kits: &KitManager, path: &str, overwrite: bool, reviewed: Option<&Versions>) -> Result<Value, DraftError> {
     let (folder, meta) = stored(kits, path)?;
     let kit = kit_of(kits, path)?;
     let merging = revision(kits, path, &folder, &meta);
@@ -907,18 +923,6 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool, reviewed: Opt
         let left = Versions { file: Some(sha256(&bytes)), data: stale.stored.map(data_version) };
         return Ok(merged(kits, path, &folder, warnings, merging.as_deref(), &left).await);
     }
-    let draft = std::fs::read(folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
-    let blobs = std::fs::read(folder.dir.join(BLOBS)).ok();
-    let id = open_kdm_state(kits, kit, path, &draft, blobs.as_deref()).await?;
-    let written = async {
-        let saved = kits.headless_request(Caller::User, kit, "model.save", json!({ "documentId": id })).await?;
-        let bytes = decode(&saved["data"], "file")?;
-        if !kits.replace_file_if(path, &bytes, &file_now)? {
-            return Err(replaced_since());
-        }
-        Ok::<_, DraftError>(bytes)
-    }
-    .await;
     // The draft's comments (forked with its KDM state, from the file's comments part) are kept
     // beside the merged file as a save of it keeps them, over the data the fork read (with an
     // overwrite naming what the person reviewed, over that). A fork that did not read the stored
@@ -929,6 +933,29 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool, reviewed: Opt
         ForkData::Read(generation) => Some(generation),
         ForkData::Nothing => Some(Generation::NONE),
     };
+    let draft = std::fs::read(folder.dir.join(DRAFT)).map_err(|error| io(path, &error))?;
+    let blobs = std::fs::read(folder.dir.join(BLOBS)).ok();
+    let id = open_kdm_state(kits, kit, path, &draft, blobs.as_deref()).await?;
+    let written = async {
+        let saved = kits.headless_request(Caller::User, kit, "model.save", json!({ "documentId": id })).await?;
+        let bytes = decode(&saved["data"], "file")?;
+        // Comments another process committed while the draft was opened and written out: found before
+        // the file is written, so nothing is.
+        let now = store(kits)?.named_generation(&folder.file_id).ok();
+        if over.is_some() && now != stale.stored {
+            let versions = Versions { file: stale.versions.file.clone(), data: now.map(data_version) };
+            return Err(DraftError {
+                code: "stale",
+                message: format!("the comments of `{path}` changed while the draft was merged: nothing was written. Compare the draft again."),
+                data: Some(json!({ "changed": ["data"], "versions": versions.to_json() })),
+            });
+        }
+        if !kits.replace_file_if(path, &bytes, &file_now)? {
+            return Err(replaced_since());
+        }
+        Ok::<_, DraftError>(bytes)
+    }
+    .await;
     // The data's version the merge left: its own commit, or (nothing committed) what the check read.
     let mut data_left = stale.stored;
     if written.is_ok() {
@@ -1026,8 +1053,13 @@ async fn merged(kits: &KitManager, path: &str, folder: &Folder, mut warnings: Ve
 }
 
 /// Discards the draft of `path` (A14): the file stays as it is. `discarded: false` with the reason
-/// when the draft could not be removed.
+/// when the draft could not be removed. It is one of the document's calls, as [`merge`] is.
 pub async fn discard(kits: &KitManager, path: &str) -> Result<Value, DraftError> {
+    let key = kits.document_key(&json!({ "path": path }));
+    kits.in_document(key, discard_inner(kits, path)).await
+}
+
+async fn discard_inner(kits: &KitManager, path: &str) -> Result<Value, DraftError> {
     let (folder, _) = stored(kits, path)?;
     Ok(match discard_folder(kits, path, &folder, None).await {
         Ok(_) => json!({ "path": path, "discarded": true }),
@@ -1106,6 +1138,54 @@ mod tests {
         assert_eq!(bounded["truncated"], json!({ "created": 1, "changed": 0, "moved": 0, "deleted": 0, "members": 30 }));
         let empty = json!({ "created": [], "changed": [], "moved": [], "deleted": [], "texts": [] });
         assert_eq!(super::bounded_diff(empty.clone()), empty);
+    }
+
+    /// The person's merge and discard wait for the call that holds the document (an agent's run, a
+    /// save, an idle reclaim), and check the draft only then.
+    #[tokio::test]
+    async fn a_merge_and_a_discard_wait_for_the_call_that_holds_the_document() -> std::io::Result<()> {
+        const FILE: &str = "a.queued";
+        let manifest = json!({ "id": "kit.queued", "name": "Queued", "version": "0.1.0",
+            "formats": [{ "role": "edit", "extensions": ["queued"] }], "agent": { "prefix": "queued", "drafts": true } });
+        let kit = crate::KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"));
+        for merging in [true, false] {
+            let workspace = tempfile::tempdir()?;
+            let root = std::fs::canonicalize(workspace.path())?;
+            std::fs::write(root.join(FILE), "file")?;
+            let kits = crate::KitManager::new(Some(root.clone()), vec![(kit, None)]);
+            let store = kition_document_store::DocumentStore::new(&root);
+            let folder = store.drafts_dir(&store.assign_file_id(FILE)?)?;
+            std::fs::create_dir_all(&folder)?;
+            std::fs::write(folder.join("base.queued"), "file")?;
+            std::fs::write(folder.join("draft.queued"), "drafted")?;
+            let meta = json!({ "version": 1, "path": FILE, "kit": kit.id, "mode": "file", "state": "ready",
+                "baseSha256": super::sha256(b"file"), "created": 1, "updated": 1 });
+            std::fs::write(folder.join(super::META), meta.to_string())?;
+
+            let (holding, held) = tokio::sync::oneshot::channel::<()>();
+            let (release, released) = tokio::sync::oneshot::channel::<()>();
+            let key = kits.document_key(&json!({ "path": FILE }));
+            assert_eq!(key.as_deref(), Some(FILE));
+            let holder = kits.in_document(key, async {
+                let _ = holding.send(());
+                let _ = released.await;
+                assert_eq!(std::fs::read_to_string(root.join(FILE)).ok().as_deref(), Some("file"), "merging {merging}");
+                assert!(folder.join(super::META).is_file(), "merging {merging}: the draft stays while the document is held");
+            });
+            let person = async {
+                let _ = held.await;
+                let answer = if merging { super::merge(&kits, FILE, false, None).await } else { super::discard(&kits, FILE).await };
+                answer.unwrap_or_else(|error| panic!("{}", error.message))
+            };
+            let releasing = async {
+                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                let _ = release.send(());
+            };
+            let ((), answer, ()) = tokio::join!(holder, person, releasing);
+            assert_eq!(answer[if merging { "merged" } else { "discarded" }], true, "{answer}");
+            assert_eq!(std::fs::read_to_string(root.join(FILE))?, if merging { "drafted" } else { "file" });
+        }
+        Ok(())
     }
 
     /// A draft's comparison names objects as the tool interface does (KHP A47, KitObjectModel

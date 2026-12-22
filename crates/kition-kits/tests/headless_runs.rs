@@ -336,6 +336,19 @@ async fn rollback_an_undo_whose_read_failed_still_counts() {
     f.shutdown().await;
 }
 
+/// An undo that takes both steps back but after which the document could not be read: the document is
+/// read again and verified before another undo, which would take back the edit of an earlier call.
+#[tokio::test]
+async fn rollback_an_unread_undo_that_took_both_steps_back_is_the_last_one() {
+    let env = "KITION_KIT_MOCK_UNDO=grouped KITION_KIT_MOCK_DESCRIBE_FAILS=after-undo";
+    let Some(f) = Fixture::new("unreadgrouped", env, &[("a.unreadgrouped", "hello")]) else { return };
+    let failed = failed_over_unsaved(&f, "unreadgrouped").await;
+    assert_eq!(commands(&failed["rolledBack"]), ["text.append", "text.append"], "{failed}");
+    let after = f.ok("unreadgrouped_inspect", json!({ "path": "a.unreadgrouped" })).await;
+    assert_eq!(after["details"]["text"], "hello kept", "{after}");
+    f.shutdown().await;
+}
+
 /// A step that ran but after which the document could not be read is one of the run's steps: it is
 /// rolled back with them, never left in the document uncounted.
 #[tokio::test]
