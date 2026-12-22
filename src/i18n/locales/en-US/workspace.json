@@ -29,6 +29,7 @@
   "emptyState": {
     "title": "What will you make?",
     "description": "Editors for documents, sheets, slides, design, video and 3D, with an AI agent that works in all of them.",
+    "welcomeGuide": "Open the welcome guide",
     "prompt": {
       "title": "Ask the agent",
       "description": "Describe what you need. The agent creates and edits files in any editor.",

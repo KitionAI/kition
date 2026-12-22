@@ -33,7 +33,6 @@ function Harness({ options, addAgentDocumentContext }: {
     setActiveSessionId: panel.setActiveSessionId,
     startChat: panel.startChat,
     agentDrafts: {},
-    setAgentDraft: vi.fn(),
     addAgentDocumentContext,
     openDocument: vi.fn().mockResolvedValue(undefined),
   })

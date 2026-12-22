@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { emptyDesktopState, localDayKey, normalizeDesktopState, withActivity } from './desktopState'
+import { emptyDesktopState, localDayKey, normalizeDesktopState, withActivity, withAiChoice } from './desktopState'
 
 type Service = typeof import('./desktopState')
 
@@ -46,7 +46,14 @@ describe('normalizeDesktopState', () => {
       lastActiveDay: '2026-12-05',
       savedEdits: 21,
       agentTasksDone: 3,
-      onboarding: { flowVersion: 2, closedAt: '2026-12-02T10:00:00.000Z', outcome: 'completed', checklist: { openFile: '2026-12-01T09:05:00.000Z', bad: 1 } },
+      onboarding: {
+        flowVersion: 2,
+        closedAt: '2026-12-02T10:00:00.000Z',
+        outcome: 'completed',
+        checklist: { openFile: '2026-12-01T09:05:00.000Z', bad: 1 },
+        aiChoice: 'localAgent',
+        aiChoiceAt: '2026-12-01T09:01:00.000Z',
+      },
       starPrompt: { completed: false, nextThreshold: 2, deferredUntil: '2026-12-20T00:00:00.000Z', askedCount: 1 },
       tips: { seen: ['kit-commands', 'kit-commands', 7] },
       whatsNewSeenVersion: '0.2.6',
@@ -56,7 +63,7 @@ describe('normalizeDesktopState', () => {
       onboarding: { ...stored.onboarding, checklist: { openFile: '2026-12-01T09:05:00.000Z' } },
       tips: { seen: ['kit-commands'] },
     })
-    expect(normalizeDesktopState({ activeDays: -1, savedEdits: 'many', lastActiveDay: 'today', onboarding: { outcome: 'maybe' }, starPrompt: { nextThreshold: 0 } }))
+    expect(normalizeDesktopState({ activeDays: -1, savedEdits: 'many', lastActiveDay: 'today', onboarding: { outcome: 'maybe', aiChoice: 'cloud', aiChoiceAt: 7 }, starPrompt: { nextThreshold: 0 } }))
       .toEqual(emptyDesktopState())
   })
 })
@@ -87,6 +94,42 @@ describe('day counting', () => {
     expect(back).toMatchObject({ activeDays: 1, lastActiveDay: '2026-12-19' })
     const next = withActivity(back, new Date('2026-12-20T16:00:00.000Z'), 'America/New_York')
     expect(next).toMatchObject({ activeDays: 2, lastActiveDay: '2026-12-20' })
+  })
+})
+
+describe('the AI choice', () => {
+  const now = new Date('2026-07-19T06:00:00Z')
+
+  it('is unanswered on a new install, in every workspace, and names no workspace', () => {
+    const state = emptyDesktopState()
+    expect(state.onboarding.aiChoice).toBeNull()
+    const chosen = withAiChoice(state, 'apiKey', now)
+    expect(JSON.stringify(chosen)).not.toContain('Workspace')
+    expect(Object.keys(chosen.onboarding).sort()).toEqual(['aiChoice', 'aiChoiceAt', 'checklist', 'closedAt', 'flowVersion', 'outcome'])
+  })
+
+  it('records the choice and when it was made', () => {
+    expect(withAiChoice(emptyDesktopState(), 'localAgent', now).onboarding).toMatchObject({
+      aiChoice: 'localAgent',
+      aiChoiceAt: '2026-07-19T06:00:00.000Z',
+    })
+  })
+
+  it('keeps an earlier choice when the question is put away with Not now', () => {
+    const chosen = withAiChoice(emptyDesktopState(), 'account', now)
+    const later = withAiChoice(chosen, 'notNow', new Date('2026-07-20T06:00:00Z'))
+    expect(later.onboarding).toMatchObject({ aiChoice: 'account', aiChoiceAt: '2026-07-19T06:00:00.000Z' })
+  })
+
+  it('stores Not now as an answer that does not ask again', async () => {
+    const { file, bridge } = fileBridge(null)
+    window.kitionDesktop = bridge as never
+    const service = await freshService()
+    await service.recordAiChoice('notNow', now)
+    expect(file.state).toMatchObject({ onboarding: { aiChoice: 'notNow', aiChoiceAt: '2026-07-19T06:00:00.000Z' } })
+    expect(service.desktopStateSnapshot()?.onboarding.aiChoice).toBe('notNow')
+    await service.recordAiChoice('apiKey', now)
+    expect(file.state).toMatchObject({ onboarding: { aiChoice: 'apiKey' } })
   })
 })
 

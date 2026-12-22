@@ -74,28 +74,6 @@
   },
   "firstRun": {
     "seedError": "Não foi possível preparar os arquivos iniciais. Tente novamente ou continue trabalhando sem eles.",
-    "seedRetry": "Tentar novamente",
-    "dialogLabel": "Primeiros passos",
-    "eyebrow": "Primeiros passos",
-    "workspaceTitle": "Seu workspace está pronto",
-    "workspaceDescription": "Kition mantém documentos e arquivos table file na pasta que você selecionou.",
-    "workspaceLocal": "Armazenado localmente neste dispositivo",
-    "providerDescription": "Você pode mudar de provedor depois. Documentos e tabelas funcionam sem conta ou chave de API.",
-    "choice": {
-      "cloud": "Kition Cloud",
-      "cloudDescription": "IA hospedada com Kition Account e sem chave de API separada.",
-      "byo": "Usar sua própria chave de API",
-      "byoDescription": "Conecte OpenAI, Anthropic, DeepSeek ou outro provedor compatível.",
-      "local": "Somente local",
-      "localDescription": "Abra o guia de boas-vindas e explore documentos e tabelas locais sem conta ou chave de API."
-    },
-    "skip": "Pular por enquanto",
-    "startCloud": "Entrar e abrir o Agent",
-    "agentPrompt": "Resuma esta página de boas-vindas e escreva abaixo uma lista curta de primeiros passos.",
-    "cancelSignIn": "Cancelar entrada",
-    "configureModels": "Abrir Modelos e provedores",
-    "startLocal": "Abrir guia de boas-vindas",
-    "cloudCreditsEmpty": "Seus créditos do Kition Cloud acabaram. Recarregue em Kition Account.",
-    "cloudUnavailable": "Kition Account está temporariamente indisponível."
+    "seedRetry": "Tentar novamente"
   }
 }

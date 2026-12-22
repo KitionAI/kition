@@ -16,6 +16,7 @@ import {
 import { getKitionAccountLinks, isKitionAccountSessionUsable, useKitionAccount } from '@/features/account/public'
 import { sessionAgentId, useAgentChatIndex, useWorkspaceAgent } from '@/features/agent/public'
 import { showDocumentHistory } from '@/features/history/public'
+import { ONBOARDING_WELCOME_PATH } from '@/features/onboarding/public'
 import { useAppShortcut, type SettingsTarget } from '@/features/settings/public'
 import { useDesktopSettings } from '@/features/settings/hooks/useDesktopSettings'
 import { WorkspaceEditorFrame } from '@/features/workspace/components/WorkspaceEditorFrame'
@@ -338,6 +339,9 @@ export function WorkspaceScreen({
 
   openFileViewerTabRef.current = openFileViewerTab
 
+  // Getting Started's welcome note, while the workspace has it: the empty home and Help & feedback open it.
+  const welcomeGuidePath = files.some((item) => item.path === ONBOARDING_WELCOME_PATH) ? ONBOARDING_WELCOME_PATH : ''
+
   const openWorkspaceAgentPanel = useCallback(() => {
     setWorkspaceAgentOpen(true)
     setWorkspaceAgentHistoryOpen(false)
@@ -348,9 +352,9 @@ export function WorkspaceScreen({
     setActiveSessionId: setActiveWorkspaceAgentSessionId,
     startChat: agentPanel.startChat,
     agentDrafts,
-    setAgentDraft,
     addAgentDocumentContext,
     openDocument,
+    welcomeGuidePath,
   })
 
   const { galleryPanelProps } =
@@ -530,6 +534,7 @@ export function WorkspaceScreen({
               preparing,
               recentFiles: recentWorkspaceFiles(recentPaths, files),
               onOpenRecentFile: (path) => void openDocument(path),
+              onOpenWelcomeGuide: welcomeGuidePath ? () => openSidebarPath(welcomeGuidePath) : undefined,
             }}
           />
         )}

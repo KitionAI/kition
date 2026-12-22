@@ -792,5 +792,34 @@
     "undo": "Annuler",
     "newMessages": "Nouveaux messages",
     "jumpToLatest": "Aller au plus récent"
+  },
+  "aiChoice": {
+    "title": "Choisissez comment utiliser l'IA",
+    "description": "{{workspace}} fonctionne sans IA. Choisissez comment l'agent répond, ou revenez-y plus tard.",
+    "account": {
+      "title": "Compte Kition",
+      "description": "Crédits gratuits inclus. La connexion se fait dans votre navigateur.",
+      "action": "Se connecter",
+      "cancel": "Annuler la connexion",
+      "creditsEmpty": "Vos crédits Kition sont épuisés. Rechargez-les dans votre compte Kition, ou choisissez une autre option.",
+      "unavailable": "Votre compte Kition est injoignable pour le moment. Réessayez, ou choisissez une autre option."
+    },
+    "apiKey": {
+      "title": "Votre propre clé d'API",
+      "description": "Utilisez une clé d'un fournisseur d'IA que vous avez déjà.",
+      "action": "Ouvrir Modèles et fournisseurs"
+    },
+    "agents": {
+      "title": "Un agent sur cet ordinateur",
+      "description": "Il utilise sa propre connexion et travaille dans cet espace de travail.",
+      "installed": "Installé",
+      "notInstalled": "Non installé",
+      "use": "Utiliser",
+      "useLabel": "Utiliser {{agent}}",
+      "install": "Installer"
+    },
+    "notNow": "Plus tard",
+    "changeLater": "Vous pouvez modifier ce choix à tout moment dans {{settings}}.",
+    "settingsPath": "Paramètres › IA"
   }
 }

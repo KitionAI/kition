@@ -782,5 +782,34 @@
     "undo": "Undo",
     "newMessages": "New messages",
     "jumpToLatest": "Jump to latest"
+  },
+  "aiChoice": {
+    "title": "Choose how to use AI",
+    "description": "{{workspace}} works without AI. Pick how the agent answers, or come back to this later.",
+    "account": {
+      "title": "Kition account",
+      "description": "Includes free credits. You sign in in your browser.",
+      "action": "Sign in",
+      "cancel": "Cancel sign-in",
+      "creditsEmpty": "Your Kition credits are used up. Top up in your Kition account, or choose another way.",
+      "unavailable": "Your Kition account can't be reached right now. Try again, or choose another way."
+    },
+    "apiKey": {
+      "title": "Your own API key",
+      "description": "Use a key from an AI provider you already have.",
+      "action": "Open Models & providers"
+    },
+    "agents": {
+      "title": "An agent on this computer",
+      "description": "It uses its own sign-in and works in this workspace.",
+      "installed": "Installed",
+      "notInstalled": "Not installed",
+      "use": "Use",
+      "useLabel": "Use {{agent}}",
+      "install": "Install"
+    },
+    "notNow": "Not now",
+    "changeLater": "You can change this any time in {{settings}}.",
+    "settingsPath": "Settings › AI"
   }
 }
