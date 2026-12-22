@@ -558,6 +558,9 @@ mod tests {
         ok(std::fs::write(dir.join(HISTORY_FILE), b"{\"format\":1,\"checkpoints\":[]}"));
         assert!(list(&root, &dir).err().is_some_and(|error| error.to_string().starts_with(ENTRY_OTHER_FORMAT)));
         assert!(check_readable(&root, &dir).is_err());
+        // Nor does the next checkpoint replace it.
+        assert!(error_text(record(&root, &dir, input("save"), at("04"))).starts_with(ENTRY_OTHER_FORMAT));
+        assert_eq!(ok(std::fs::read(dir.join(HISTORY_FILE))), b"{\"format\":1,\"checkpoints\":[]}");
     }
 
     #[test]

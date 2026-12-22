@@ -125,12 +125,15 @@ vi.mock('./kitionHost', () => ({
     return missingKitFiles.has(path) ? null : 'lent-1'
   },
   readKitKdmState: async () => store.kdmState,
-  writeKitKdmState: async (_path: string, _kitId: string, kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }) => {
+  writeKitKdmState: async (path: string, _kitId: string, kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }) => {
     store.kdmState = kdmState
+    stateWrites.push(path)
     return history.checkpoint ? { checkpoint: history.checkpoint } : {}
   },
 }))
 
+/** The documents whose KDM state was written, oldest first. */
+const stateWrites: string[] = []
 const writes: Array<{ path: string; document?: string }> = []
 vi.mock('@/api/kits', () => ({ notifyKitFileChanged: () => undefined, writeKitFile: vi.fn(async (path: string, _bytes: Uint8Array, options?: { document?: string }) => void writes.push({ path, ...options })) }))
 /** The editors KitFrame offered the agent's bridge, oldest first. */
@@ -225,6 +228,7 @@ beforeEach(() => {
   themes.length = 0
   locales.length = 0
   writes.length = 0
+  stateWrites.length = 0
   reads.host.length = 0
   reads.kit.length = 0
   fileState.titles = ['Title', 'Agenda']
@@ -754,6 +758,33 @@ describe('KitCommon host', () => {
       expect(open.mock.calls[0][0].detail.path).toBe('Shared/Second.test')
     } finally {
       window.removeEventListener('kition:workspace:open-path', open)
+    }
+  })
+
+  it("stores an untitled document's data with the file its first save made, before the tab becomes the file's", async () => {
+    const { openUntitledDocument, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } = await import('./untitledDocuments')
+    let id = ''
+    window.addEventListener(UNTITLED_OPEN_EVENT, (event) => { id = (event as CustomEvent<{ id: string }>).detail.id }, { once: true })
+    expect(openUntitledDocument({ bytes: new Uint8Array([1]), name: 'New.ktest' })).toBe(true)
+    const tab = vi.fn()
+    window.addEventListener(UNTITLED_SAVED_EVENT, tab)
+    window.kitionDesktop = { WriteDocumentStore: vi.fn() } as never
+    try {
+      await mount({ path: 'New.ktest', untitled: { id } })
+      const saved = opened[0].write({ path: 'New.ktest', bytes: new ArrayBuffer(1), mode: 'save' })
+      await settle()
+      await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-confirm"]')!.click())
+      const { path } = await saved
+      expect(writes.map((write) => write.path)).toEqual([path])
+      await settle()
+      expect(tab).not.toHaveBeenCalled()
+      await lastHandlers().kdmStateWrite!({ path: 'New.ktest', snapshot: encode('x'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })
+      expect(stateWrites).toEqual([path])
+      await settle()
+      expect(tab.mock.calls.map(([event]) => (event as CustomEvent).detail)).toEqual([{ id, path }])
+    } finally {
+      window.removeEventListener(UNTITLED_SAVED_EVENT, tab)
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
     }
   })
 

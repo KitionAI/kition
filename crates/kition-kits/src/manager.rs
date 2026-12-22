@@ -479,6 +479,8 @@ pub(crate) struct Inner {
     /// The store's writer lock this process holds for its whole life (`kition serve`'s editor
     /// pages), which the headless documents' writes use too ([`KitManager::share_store_lock`]).
     store_lock: OnceLock<Arc<kition_document_store::StoreLock>>,
+    /// Done once an older Kition's store was looked for ([`KitManager::document_store`]).
+    older_store: std::sync::Once,
     /// The file grants kits hold (`kition_kit_host::files`, KitFiles 1.1): the editor pages'
     /// sessions and each headless kit's.
     grants: Arc<GrantStore>,
@@ -523,6 +525,7 @@ impl KitManager {
                 store: workspace.clone().map(kition_document_store::DocumentStore::new),
                 held_data: crate::document_data::Held::default(),
                 store_lock: OnceLock::new(),
+                older_store: std::sync::Once::new(),
                 workspace,
                 kits: RwLock::new(kits),
                 supply: OnceLock::new(),
@@ -688,9 +691,14 @@ impl KitManager {
         self.inner.workspace.as_deref()
     }
 
-    /// The workspace's document data (`.kition/data/`), if there is a workspace.
+    /// The workspace's document data (`.kition/data/`), if there is a workspace. An older Kition's
+    /// is moved there before the first use.
     pub fn document_store(&self) -> Option<&kition_document_store::DocumentStore> {
-        self.inner.store.as_ref()
+        let store = self.inner.store.as_ref()?;
+        if self.inner.store_lock.get().is_none() {
+            self.inner.older_store.call_once(|| kition_document_store::move_older_store(store.root()));
+        }
+        Some(store)
     }
 
     /// Has the headless documents' document data written under `lock`, the store's writer lock this

@@ -193,7 +193,11 @@ pub fn carried(root: &Path, path: &str, document: &[u8]) -> io::Result<Carried> 
         )
     };
     let comments = match store.read_entry(file_id) {
-        Ok(None) => None,
+        // No manifest may still have the comments beside it (a folder a copy or a sync brought in
+        // part): they are read without one, as an open does.
+        Ok(None) => docstore::read_comments(root, file_id)
+            .map_err(unreadable)?
+            .map(|(comments, _)| comments),
         Ok(Some(entry)) => {
             scan(&entry.snapshot, &mut carried.assets);
             entry.comments

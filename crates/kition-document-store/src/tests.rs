@@ -371,6 +371,7 @@ fn recognises_a_file_renamed_outside_kition() {
     assert_eq!(ok(store.recognize("b.md")), Some(file_id.clone()));
     let index = ok(store.read_index());
     assert_eq!(index.entries.into_iter().collect::<Vec<_>>(), vec![("b.md".to_owned(), file_id.clone())], "the old path is forgotten");
+    assert_eq!(ok(store.recognize("b.md")), Some(file_id.clone()), "indexed now: answered from the index");
     // A host that only asks for an id gets the document back the same way.
     ok(fs::rename(root.join("b.md"), root.join("c.md")));
     assert_eq!(ok(store.assign_file_id("c.md")), file_id);
@@ -396,6 +397,19 @@ fn a_copy_and_other_content_are_new_documents() {
     ok(fs::write(root.join("z.md"), b"other"));
     assert_eq!(ok(store.recognize("z.md")), None);
     assert_eq!(ok(store.recognize("missing.md")), None);
+}
+
+/// A file renamed outside Kition and changed since, to as many bytes, is another document: the
+/// index goes on naming the old path.
+#[test]
+fn a_renamed_file_with_other_bytes_of_the_same_length_is_a_new_document() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let file_id = document(&store, "a.md", b"hello", "s1");
+    ok(fs::rename(root.join("a.md"), root.join("b.md")));
+    ok(fs::write(root.join("b.md"), b"hellO"));
+    assert_eq!(ok(store.recognize("b.md")), None);
+    assert_eq!(ok(store.read_index()).entries.into_iter().collect::<Vec<_>>(), vec![("a.md".to_owned(), file_id)]);
 }
 
 /// A stored state that does not read is not written over by the store's own write (#26); deleting
@@ -1057,5 +1071,32 @@ fn a_damaged_index_is_not_replaced_by_a_guarded_write() {
         let refused = store.write_index(&BTreeMap::new(), Some(&sha256_hex(damaged)));
         assert!(refused.err().is_some_and(|error| is_damaged(&error)));
         assert_eq!(ok(fs::read(&path)), damaged);
+    }
+}
+
+/// The drafts lock is beside the document's folder, and the folder is checked all the same: one that
+/// leads out of the workspace gets neither a lock nor a drafts folder.
+#[cfg(unix)]
+#[test]
+fn drafts_stay_inside_the_workspace() {
+    for link in ["", "drafts"] {
+        let (dir, root) = workspace();
+        let store = DocumentStore::new(&root);
+        ok(store.lock_drafts(FILE).map(drop));
+        let outside = dir.path().join("outside");
+        ok(fs::create_dir_all(outside.join("drafts")));
+        ok(fs::write(outside.join("drafts/draft.json"), b"{}"));
+        let folder = root.join(DATA_DIR).join(FILE);
+        if link.is_empty() {
+            ok(std::os::unix::fs::symlink(&outside, &folder));
+        } else {
+            ok(fs::create_dir_all(&folder));
+            ok(std::os::unix::fs::symlink(outside.join("drafts"), folder.join(link)));
+        }
+        assert!(store.lock_drafts(FILE).is_err(), "{link:?}: no lock");
+        assert!(store.drafts_dir(FILE).is_err(), "{link:?}: no folder to read or write");
+        assert!(store.remove_drafts(FILE).is_err(), "{link:?}");
+        assert!(outside.join("drafts/draft.json").is_file());
+        assert_eq!(file_names(&root.join(DATA_DIR)).iter().filter(|name| name.ends_with(".lock")).count(), 0, "{link:?}: no lock left");
     }
 }

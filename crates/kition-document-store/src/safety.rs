@@ -126,6 +126,11 @@ pub(crate) fn read_confined(root: &Path, path: &Path) -> io::Result<Option<Vec<u
 /// Writes through a temporary sibling and renames it into place, keeping the existing file's
 /// permissions.
 pub(crate) fn write_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
+    write_atomically_at(path, content, None)
+}
+
+/// [`write_atomically`], the file in place having the modification time `modified` from the start.
+pub(crate) fn write_atomically_at(path: &Path, content: &[u8], modified: Option<std::time::SystemTime>) -> io::Result<()> {
     let directory = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(directory)?;
     let filename = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
@@ -153,6 +158,9 @@ pub(crate) fn write_atomically(path: &Path, content: &[u8]) -> io::Result<()> {
         }
         file.write_all(content)?;
         file.flush()?;
+        if let Some(modified) = modified {
+            file.set_modified(modified)?;
+        }
         file.sync_all()?;
         drop(file);
         fs::rename(&temporary, path)?;

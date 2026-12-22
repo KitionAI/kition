@@ -9,7 +9,9 @@
 //! - writes each document's id into its meta as `fileId` (the store's key: a
 //!   document's folder name is its file id) and, when the manifest records
 //!   none, the hash and size of the file the old index binds it to (`file`, so
-//!   a file renamed outside Kition is recognised, `recognize`), leaving
+//!   a file renamed outside Kition is recognised, `recognize`), and a commit
+//!   generation when it has none (so a session that read the file before the
+//!   move, when the store held nothing for it, does not write over it), leaving
 //!   everything else as it is, the manifest's modification time too (it is
 //!   what a merge compares, at this run as at the next), and rewrites the
 //!   index paths that named the old place
@@ -51,7 +53,7 @@ use serde_json::{Value, json};
 use crate::entry::{self, FORMAT, META_FILE};
 use crate::lock::{self, LOCK_FILE, LockRecord};
 use crate::recognize;
-use crate::safety::{assert_safe, join_relative, read_confined, write_atomically};
+use crate::safety::{assert_safe, join_relative, read_confined, write_atomically, write_atomically_at};
 use crate::{DATA_DIR, GITIGNORE_FILE, INDEX_FILE, INDEX_FORMAT, INDEX_LOCK, store_dir, validate_file_id};
 
 /// Where an older Kition kept the store.
@@ -220,7 +222,8 @@ fn move_index_paths(root: &Path, old: &Path) -> io::Result<()> {
 
 /// Writes `fileId` into the meta of each format-3 manifest that names its
 /// folder's document by its older key, `docId`, and the file `index` binds it
-/// to into a manifest that records none (`file`). A manifest of another
+/// to into a manifest that records none (`file`), and a generation into each
+/// record that has none. A manifest of another
 /// format, or one that does not read, is left as it is (it reads as no
 /// entry). A rewritten manifest keeps its modification time.
 fn name_file_ids(root: &Path, store: &Path, folders: &[Folder], index: &BTreeMap<String, String>) -> io::Result<()> {
@@ -249,6 +252,7 @@ fn name_file_ids(root: &Path, store: &Path, folders: &[Folder], index: &BTreeMap
                 changed = true;
             }
         }
+        changed |= name_generations(&mut manifest);
         if let Some(object) = manifest.as_object_mut()
             && !object.contains_key("file")
             && let Some(file) = bound_file_of(root, index, &folder.file_id)
@@ -260,16 +264,33 @@ fn name_file_ids(root: &Path, store: &Path, folders: &[Folder], index: &BTreeMap
             let mut bytes = serde_json::to_vec_pretty(&manifest).map_err(io::Error::other)?;
             bytes.push(b'\n');
             assert_safe(root, &path, true)?;
-            write_atomically(&path, &bytes)?;
-            if let Some(written) = folder.written {
-                fs::File::options().write(true).open(&path)?.set_modified(written)?;
-            }
+            write_atomically_at(&path, &bytes, folder.written)?;
         }
     }
     if left > 0 {
         eprintln!("document data: {left} documents are of an older layout; they are moved as they are");
     }
     Ok(())
+}
+
+/// Gives the manifest's record and its write in flight a generation when they have none (written
+/// before generations were kept), the one in flight the greater; answers whether it gave one.
+fn name_generations(manifest: &mut Value) -> bool {
+    let has = |record: &Value| record.get("generation").and_then(Value::as_u64).is_some_and(|generation| generation > 0);
+    let now = crate::now_ms().max(1);
+    let mut given = false;
+    let mut current = manifest.get("generation").and_then(Value::as_u64).unwrap_or_default();
+    if !has(manifest)
+        && let Some(object) = manifest.as_object_mut()
+    {
+        object.insert("generation".into(), json!(now));
+        (current, given) = (now, true);
+    }
+    if let Some(pending) = manifest.get_mut("pending").filter(|pending| !has(pending)).and_then(Value::as_object_mut) {
+        pending.insert("generation".into(), json!(now.max(current.saturating_add(1))));
+        given = true;
+    }
+    given
 }
 
 /// The hash and size of the workspace file `index` binds `file_id` to (not a
@@ -673,6 +694,46 @@ mod tests {
             assert_eq!(state_in(&new.join("d1")), b"newer".to_vec(), "run {run_number}");
             assert_eq!(state_in(&old.join("d1")), b"older".to_vec(), "run {run_number}");
             assert_eq!(meta_of(&old, "d1")["fileId"], json!("d1"));
+        }
+    }
+
+    /// A document written before generations were kept has one once it is moved, its write in flight
+    /// too: whoever read the file before the move, when the store held nothing for it, does not
+    /// write over it.
+    #[test]
+    fn a_moved_document_is_not_written_over_by_who_read_nothing() {
+        for merged in [false, true] {
+            let (_temp, root) = workspace();
+            let old = root.join(OLD_STORE_DIR);
+            if merged {
+                put_index(&store_dir(&root), json!({}));
+            }
+            put_index(&old, json!({ "a.md": "d1", "b.md": "d2" }));
+            put_entry(&old, "d1", b"one");
+            // Stopped after renaming its state: the folder holds the pending record.
+            put_entry(&old, "d2", b"before");
+            let path = old.join("d2").join(META_FILE);
+            let mut manifest: Value = serde_json::from_slice(&ok(fs::read(&path))).unwrap_or_default();
+            let mut pending = manifest.clone();
+            pending["state"] = json!({ "sha256": crate::sha256_hex(b"after"), "size": 5 });
+            manifest["pending"] = pending;
+            ok(fs::write(&path, manifest.to_string()));
+            ok(fs::write(old.join("d2").join(STATE_FILE), b"after"));
+            let written = ok(written_at(&root, &old.join("d1")));
+
+            let store = crate::DocumentStore::new(&root);
+            assert!(ok(store.generation("d1")).is_none(), "nothing read before the move");
+            ok(run(&root, &me()));
+            assert_eq!(ok(written_at(&root, &store_dir(&root).join("d1"))), written, "a merge still compares its own time");
+            // Another process, whose lock the move took in its name, has gone.
+            ok(fs::remove_file(store_dir(&root).join(LOCK_FILE)));
+            for (file_id, state) in [("d1", &b"one"[..]), ("d2", b"after")] {
+                assert!(!ok(store.generation(file_id)).is_none(), "{file_id}");
+                let meta = json!({ "fileId": file_id, "kit": "kit.note", "path": "a.md" });
+                let refused = store.write_comments(crate::Access::Writer, file_id, &meta, b"{}", Some(crate::Generation::NONE));
+                assert!(refused.is_err_and(|error| crate::conflict_of(&error).is_some()), "{file_id}");
+                assert_eq!(ok(store.read_entry(file_id)).map(|entry| entry.snapshot).as_deref(), Some(state));
+            }
         }
     }
 

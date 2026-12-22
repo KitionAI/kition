@@ -703,6 +703,22 @@ fn a_copy_of_a_document_with_damaged_data_carries_its_comments_or_fails() {
     );
 }
 
+/// Comments with no manifest beside them, which an open reads, go with a copy too; ones that do not
+/// read fail it.
+#[test]
+fn a_copy_carries_comments_that_have_no_manifest() {
+    let (_dir, root) = workspace();
+    let home = comments_part_json("home");
+    store_comments(&root, "Plan.md", Some(&home));
+    let folder = root.join(".kition/data/doc-1");
+    ok(fs::remove_file(folder.join("meta.json")));
+    ok(fs::remove_file(folder.join("state.bin")));
+    let sent = ok(carried(&root, "Plan.md", b"# Plan\n"));
+    assert_eq!(sent.comments.as_deref(), Some(home.as_bytes()));
+    ok(fs::write(folder.join("comments.json"), b"{ not json"));
+    assert!(carried(&root, "Plan.md", b"# Plan\n").is_err());
+}
+
 /// Unpacking answers the comments part a `kition-package/2` carries, checked; one that does not
 /// read refuses the package; a `kition-package/1` (still read, never written) carries none.
 #[test]

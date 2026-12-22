@@ -975,3 +975,35 @@ async fn a_kept_merge_answers_the_versions_it_left() {
     assert!(ok, "{again}");
     assert_ne!(again["versions"]["data"], merged["versions"]["data"], "another writer's commit since the merge");
 }
+
+/// Another process makes the first draft of a file while a session is making it: the session goes
+/// on from that draft, and what it holds stays.
+#[tokio::test]
+async fn a_first_draft_made_meanwhile_is_not_replaced() {
+    for (kit, content) in [(kdm_state_kit as fn() -> _, "draft.kdm"), (copying_kit, "draft.example")] {
+        let (_kit, executable) = kit();
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path();
+        std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+        let edit = |text: &str| json!([{ "command": "text.append", "params": { "text": text } }]);
+        draft_with(workspace, &executable, edit(" one")).await;
+        // The draft of the other process, put aside until the session has seen that there is none.
+        let (folder, aside) = (draft_folder(workspace), workspace.join("aside"));
+        std::fs::rename(&folder, &aside).unwrap();
+        let store = kition_document_store::DocumentStore::new(workspace);
+        let other = store.lock_drafts(&store.file_id("Plan.example").unwrap().unwrap()).unwrap();
+        let (mut session, _session) = start(workspace, &executable).await;
+        let running = session.tool("example_run", json!({ "path": "Plan.example", "draft": true, "steps": edit(" two") }));
+        let release = async {
+            tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+            assert!(!folder.join("draft.json").exists(), "{content}: the session waits for the lock");
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::rename(&aside, &folder).unwrap();
+            drop(other);
+        };
+        let (ran, ()) = tokio::join!(running, release);
+        assert_ne!(ran["isError"], true, "{content}: {ran}");
+        let draft = String::from_utf8_lossy(&std::fs::read(folder.join(content)).unwrap()).into_owned();
+        assert!(draft.contains(" one") && draft.contains(" two"), "{content}: {draft}");
+    }
+}

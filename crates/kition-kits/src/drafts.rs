@@ -126,6 +126,7 @@ fn encode(bytes: &[u8]) -> Value {
 /// The drafts folder of the workspace file `path` in `workspace`'s document data, giving the file
 /// its id when it has none.
 pub fn folder(workspace: &Path, path: &str) -> std::io::Result<PathBuf> {
+    kition_document_store::move_older_store(workspace);
     let store = DocumentStore::new(workspace);
     store.drafts_dir(&store.assign_file_id(path)?)
 }
@@ -272,7 +273,7 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
     }
     // What is stored now is what the document is opened from: read before it, so that a draft
     // another process stores meanwhile is seen as newer.
-    let stored = folder.as_ref().zip(meta.as_ref()).and_then(|(folder, meta)| stored_parts(kits, path, folder, meta));
+    let mut stored = folder.as_ref().zip(meta.as_ref()).and_then(|(folder, meta)| stored_parts(kits, path, folder, meta));
     let id = match (meta, folder) {
         (Some(meta), Some(folder)) if is_file_mode(&meta) => {
             // Read before the copy opens: comments that do not read are never opened without, as
@@ -299,17 +300,21 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
         _ if create => {
             let folder = assigned(kits, path)?;
             let forked = fork(kits, kit, path, &folder).await;
-            if forked.is_err() {
-                let _ = store(kits)?.remove_drafts(&folder.file_id);
+            match forked {
+                Ok(Forked::Made(id, made)) => {
+                    stored = made;
+                    id
+                }
+                // Another process made the draft meanwhile: it is the draft.
+                Ok(Forked::Exists) => return Box::pin(document(kits, kit, path, create)).await,
+                Err(error) => {
+                    // What this fork left, not a draft another process made since.
+                    let _ = store(kits)?.remove_drafts_when(&folder.file_id, |dir| !dir.join(META).exists());
+                    return Err(error);
+                }
             }
-            forked?
         }
         _ => return Err(draft_required(path)),
-    };
-    // A draft just forked is what this process stored.
-    let stored = match stored {
-        Some(stored) => Some(stored),
-        None => existing(kits, path)?.and_then(|folder| read_meta(&folder.dir).and_then(|meta| stored_parts(kits, path, &folder, &meta))),
     };
     let incarnation = kits.current_incarnation(&id).await;
     kits.inner.draft_documents.lock().await.insert(path.to_owned(), HeldDraft { id: id.clone(), incarnation, stored });
@@ -361,57 +366,89 @@ async fn open_kdm_state(
     opened["documentId"].as_str().map(str::to_owned).ok_or_else(|| KitToolError::new(ErrorCode::Failed, "the kit opened no draft"))
 }
 
+/// What [`fork`] did.
+enum Forked {
+    /// Made the draft, open as this document; the stored parts it wrote ([`stored_parts`]).
+    Made(String, Option<String>),
+    /// Nothing: the file has a draft, which another process made since it was looked for.
+    Exists,
+}
+
 /// Forks a draft from the file as it is now: a KDM state fork when the kit opens KDM states, else a
-/// copy of the file.
-async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder) -> Result<String, KitToolError> {
+/// copy of the file. The drafts lock is held from the check that there is no draft yet to its
+/// `draft.json`, so of two processes one makes the draft and the other finds it.
+async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder) -> Result<Forked, KitToolError> {
     let bytes = std::fs::read(kits.resolve(path)?).map_err(|error| io(path, &error))?;
-    let kdm_state = fork_kdm_state(kits, kit, path, folder).await;
-    let (mode, id, kdm_state_error, data_read) = match kdm_state {
-        Ok((id, read)) => ("kdmState", id, None, read),
-        Err(error) => {
-            tracing::warn!(kit = kit.id, %path, error = %error.message, "the draft is a copy of the file: the kit's KDM state did not fork");
-            {
-                let _lock = lock(kits, path, folder)?;
-                std::fs::create_dir_all(&folder.dir).map_err(|error| io(path, &error))?;
+    let kdm_state = match fork_kdm_state(kits, kit, path).await {
+        Ok(fork) => {
+            let lists_comments = kits.lists_comments(kit, &fork.id).await;
+            Ok((fork, lists_comments))
+        }
+        Err(error) => Err(error),
+    };
+    let made: Result<Option<(String, Option<String>)>, KitToolError> = async {
+        let _lock = lock(kits, path, folder)?;
+        if read_meta(&folder.dir).is_some() {
+            return Ok(None);
+        }
+        std::fs::create_dir_all(&folder.dir).map_err(|error| io(path, &error))?;
+        let (mode, id, kdm_state_error, data_read, lists_comments) = match &kdm_state {
+            Ok((fork, lists_comments)) => {
+                for (name, content) in [(BASE, &fork.base), (DRAFT, &fork.base), (BLOBS, &fork.blobs)] {
+                    replace_part(&folder.dir, name, content).map_err(|error| io(path, &error))?;
+                }
+                ("kdmState", fork.id.clone(), None, fork.read, *lists_comments)
+            }
+            Err(error) => {
+                tracing::warn!(kit = kit.id, %path, error = %error.message, "the draft is a copy of the file: the kit's KDM state did not fork");
                 for side in ["base", "draft"] {
                     std::fs::write(kits.resolve_own(&copy_path(kits, path, folder, side)?)?, &bytes).map_err(|error| io(path, &error))?;
                 }
+                let view = kits.open_own(Caller::Agent, &copy_path(kits, path, folder, "draft")?).await?;
+                let lists_comments = kits.lists_comments(kit, &view.document_id).await;
+                // A copy of the file never reads the file's document data.
+                ("file", view.document_id, Some(error.message.clone()), None, lists_comments)
             }
-            let view = kits.open_own(Caller::Agent, &copy_path(kits, path, folder, "draft")?).await?;
-            // A copy of the file never reads the file's document data.
-            ("file", view.document_id, Some(error.message), None)
+        };
+        let time = now();
+        let mut meta = json!({
+            "version": 1,
+            "path": path,
+            "kit": kit.id,
+            "mode": mode,
+            "state": DraftState::Open.as_str(),
+            "baseSha256": sha256(&bytes),
+            "created": time,
+            "updated": time,
+        });
+        if let Some(reason) = kdm_state_error {
+            meta["kdmStateError"] = Value::String(reason);
         }
-    };
-    let lists_comments = kits.lists_comments(kit, &id).await;
-    let time = now();
-    let mut meta = json!({
-        "version": 1,
-        "path": path,
-        "kit": kit.id,
-        "mode": mode,
-        "state": DraftState::Open.as_str(),
-        "baseSha256": sha256(&bytes),
-        "created": time,
-        "updated": time,
-    });
-    if let Some(reason) = kdm_state_error {
-        meta["kdmStateError"] = Value::String(reason);
-    }
-    meta["dataRead"] = json!(match data_read {
-        Some(Read::At(generation)) if generation.is_none() => "none",
-        Some(Read::At(_)) => "read",
-        _ => "unknown",
-    });
-    if let Some(Read::At(generation)) = data_read.filter(|read| !matches!(read, Read::At(generation) if generation.is_none())) {
-        meta["dataGeneration"] = Value::String(generation.to_string());
-    }
-    meta["listsComments"] = json!(lists_comments);
-    {
-        let _lock = lock(kits, path, folder)?;
+        meta["dataRead"] = json!(match data_read {
+            Some(Read::At(generation)) if generation.is_none() => "none",
+            Some(Read::At(_)) => "read",
+            _ => "unknown",
+        });
+        if let Some(Read::At(generation)) = data_read.filter(|read| !matches!(read, Read::At(generation) if generation.is_none())) {
+            meta["dataGeneration"] = Value::String(generation.to_string());
+        }
+        meta["listsComments"] = json!(lists_comments);
         write_meta(&folder.dir, path, &meta)?;
+        Ok(Some((id, stored_parts(kits, path, folder, &meta))))
     }
-    changed(kits, path);
-    Ok(id)
+    .await;
+    if !matches!(made, Ok(Some(_)))
+        && let Ok((fork, _)) = &kdm_state
+    {
+        let _ = kits.close(kit.id, &fork.id, true).await;
+    }
+    Ok(match made? {
+        Some((id, stored)) => {
+            changed(kits, path);
+            Forked::Made(id, stored)
+        }
+        None => Forked::Exists,
+    })
 }
 
 /// Tells every editor window on the bridge that the draft of `path` changed (it was forked,
@@ -421,11 +458,19 @@ fn changed(kits: &KitManager, path: &str) {
     kits.bridge().broadcast("kit/draftsChanged", json!({ "path": path }));
 }
 
-/// The file's KDM state now, stored as the base and as the draft, and opened as the draft; with what
-/// the opening read of the file's document data (`None`: no record of it).
-async fn fork_kdm_state(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder: &Folder) -> Result<(String, Option<Read>), KitToolError> {
+/// A fork of a file's KDM state, open as the document `id` and not stored yet.
+struct KdmFork {
+    id: String,
+    base: Vec<u8>,
+    blobs: Vec<u8>,
+    /// What the opening read of the file's document data (`None`: no record of it).
+    read: Option<Read>,
+}
+
+/// The file's KDM state now, opened as a document of its own.
+async fn fork_kdm_state(kits: &KitManager, kit: &'static KitDefinition, path: &str) -> Result<KdmFork, KitToolError> {
     let view = kits.open(Caller::Agent, path).await?;
-    let generation = kits.data_read(kit, &view.document_id, path).await;
+    let read = kits.data_read(kit, &view.document_id, path).await;
     let exported = kits.model(Caller::Agent, kit.id, &view.document_id, "model.export", serde_json::Map::new()).await?;
     let base = decode(&exported["changes"], "KDM state")?;
     let blobs = match exported.get("blobs") {
@@ -433,12 +478,7 @@ async fn fork_kdm_state(kits: &KitManager, kit: &'static KitDefinition, path: &s
         _ => Vec::new(),
     };
     let id = open_kdm_state(kits, kit, path, &base, Some(&blobs)).await?;
-    let _lock = lock(kits, path, folder)?;
-    std::fs::create_dir_all(&folder.dir).map_err(|error| io(path, &error))?;
-    for (name, content) in [(BASE, &base), (DRAFT, &base), (BLOBS, &blobs)] {
-        replace_part(&folder.dir, name, content).map_err(|error| io(path, &error))?;
-    }
-    Ok((id, generation))
+    Ok(KdmFork { id, base, blobs, read })
 }
 
 /// Drops what the headless draft `id` of `path` holds beyond what was last stored (a failed
@@ -688,6 +728,7 @@ impl From<KitError> for DraftError {
 /// file is bound to now (the file renamed since the fork is found by its id), so the merge and
 /// discard it names find it.
 pub fn list(workspace: &Path) -> Vec<Value> {
+    kition_document_store::move_older_store(workspace);
     let store = DocumentStore::new(workspace);
     let Ok(folders) = store.draft_folders() else {
         return Vec::new();
@@ -1012,7 +1053,9 @@ pub async fn merge(kits: &KitManager, path: &str, overwrite: bool, reviewed: Opt
 async fn merge_inner(kits: &KitManager, path: &str, overwrite: bool, reviewed: Option<&Versions>) -> Result<Value, DraftError> {
     let (folder, meta) = stored(kits, path)?;
     let kit = kit_of(kits, path)?;
-    let merging = revision(kits, path, &folder, &meta);
+    let Some(merging) = revision(kits, path, &folder, &meta) else {
+        return Err(DraftError::new("failed", format!("the draft of `{path}` does not read now, so it was not merged")));
+    };
     if kits.has_unkept_work(path).await {
         return Err(DraftError::new(
             "unsaved",
@@ -1064,7 +1107,7 @@ async fn merge_inner(kits: &KitManager, path: &str, overwrite: bool, reviewed: O
         }
         // A copy's merge commits no document data: what is stored is what the check read.
         let left = Versions { file: Some(sha256(&bytes)), data: stale.stored.map(data_version) };
-        return Ok(merged(kits, path, &folder, warnings, merging.as_deref(), &left).await);
+        return Ok(merged(kits, path, &folder, warnings, Some(&merging), &left).await);
     }
     // The draft's comments (forked with its KDM state, from the file's comments part) are kept
     // beside the merged file as a save of it keeps them, over the data the fork read (with an
@@ -1129,7 +1172,7 @@ async fn merge_inner(kits: &KitManager, path: &str, overwrite: bool, reviewed: O
     let _ = kits.close(kit.id, &id, true).await;
     let written = written?;
     let left = Versions { file: Some(sha256(&written)), data: data_left.map(data_version) };
-    Ok(merged(kits, path, &folder, warnings, merging.as_deref(), &left).await)
+    Ok(merged(kits, path, &folder, warnings, Some(&merging), &left).await)
 }
 
 /// The warning for comments a `file` draft's copy holds that only the document data could keep

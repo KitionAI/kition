@@ -513,3 +513,31 @@ async fn save_as_onto_a_file_with_stored_data_warns_and_goes_on() {
     f.kits.shutdown().await;
     assert_eq!(f.stored_at(target), ["Theirs"]);
 }
+
+/// The comments an older Kition kept in `.kition/docs/` are there the first time a kit opens the file
+/// without the app: the store is moved before the read, so the save keeps them.
+#[tokio::test]
+async fn comments_of_an_older_store_are_read_before_the_first_save() {
+    let f = Fixture::new();
+    f.commit(&["Stored"]);
+    let kition = f.root().join(".kition");
+    std::fs::rename(kition.join("data"), kition.join("docs")).unwrap();
+    for entry in std::fs::read_dir(kition.join("docs")).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|extension| extension == "generation" || extension == "lock") {
+            std::fs::remove_file(path).unwrap();
+        } else if path.is_dir() {
+            let meta = path.join("meta.json");
+            let mut manifest: Value = serde_json::from_slice(&std::fs::read(&meta).unwrap()).unwrap();
+            manifest.as_object_mut().unwrap().remove("generation").expect("a generation of today's store");
+            std::fs::write(&meta, manifest.to_string()).unwrap();
+        }
+    }
+    let id = f.open().await;
+    assert_eq!(f.held(&id).await, ["Stored"]);
+    f.comment(&id, "New").await;
+    assert_eq!(f.save(&id).await, Vec::<String>::new());
+    assert_eq!(f.stored(), ["New", "Stored"]);
+    assert!(!kition.join("docs").exists());
+    f.kits.shutdown().await;
+}

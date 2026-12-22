@@ -766,6 +766,70 @@ mod tests {
         names
     }
 
+    /// Every file under `dir`, with its bytes.
+    fn contents(dir: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut files = Vec::new();
+        for name in names(dir) {
+            let path = dir.join(&name);
+            if path.is_dir() {
+                files.extend(contents(&path).into_iter().map(|(inner, bytes)| (format!("{name}/{inner}"), bytes)));
+            } else {
+                files.push((name, ok(fs::read(&path))));
+            }
+        }
+        files
+    }
+
+    /// A write without comments over the entry in `dir`, damaged, is refused and changes no file.
+    fn refuses_a_write_whole(root: &Path, dir: &Path) {
+        let files = contents(dir);
+        let write = Write { meta: &meta(9), snapshot: b"nine", version: "9", blobs: None, comments: None };
+        assert!(is_damaged(super::write(root, dir, FILE, &write, None)));
+        assert_eq!(contents(dir), files);
+    }
+
+    /// A state, or a blob it names, that is missing, a state no manifest names, and comments that
+    /// are not the ones named: a refused write leaves each file of the entry as it was.
+    #[test]
+    fn a_write_refused_over_damage_changes_no_file() {
+        let (_temp, root, dir) = setup();
+        put_with(&root, &dir, 1, b"one", Some(&comments('a')));
+        ok(fs::remove_file(dir.join(STATE_FILE)));
+        refuses_a_write_whole(&root, &dir);
+        ok(fs::write(dir.join(STATE_FILE), b"another"));
+        refuses_a_write_whole(&root, &dir);
+        ok(fs::write(dir.join(STATE_FILE), b"one"));
+        ok(fs::write(dir.join(COMMENTS_FILE), comments('b')));
+        refuses_a_write_whole(&root, &dir);
+
+        ok(fs::remove_dir_all(&dir));
+        let (part, bundle) = (comments('a'), blobs::bundle(&[b"pixels"]));
+        ok(write(&root, &dir, FILE, &Write { meta: &meta(1), snapshot: b"s", version: "v", blobs: Some(&bundle), comments: Some(&part) }, None));
+        ok(fs::remove_dir_all(dir.join(blobs::BLOBS_DIR)));
+        refuses_a_write_whole(&root, &dir);
+    }
+
+    /// A comments part stored alone by a manifest of before generations were kept reads, and the
+    /// first write of a state takes it over.
+    #[test]
+    fn a_comments_part_alone_without_a_generation_reads_and_is_taken_over() {
+        let (_temp, root, dir) = setup();
+        let part = comments('a');
+        ok(fs::create_dir_all(&dir));
+        ok(fs::write(dir.join(COMMENTS_FILE), &part));
+        let manifest = json!({ "format": FORMAT, "meta": meta(1), "version": "", "comments": FileRecord::of(&part) });
+        ok(fs::write(dir.join(META_FILE), manifest.to_string()));
+        assert_eq!(ok(read(&root, &dir, FILE)), None, "no state: no entry");
+        assert_eq!(ok(read_comments_only(&root, &dir, FILE)), Some((part.clone(), Generation::NONE)));
+        ok(fs::rename(dir.join(COMMENTS_FILE), dir.join("moved")));
+        assert!(is_damaged(read(&root, &dir, FILE)));
+        ok(fs::rename(dir.join("moved"), dir.join(COMMENTS_FILE)));
+        put_with(&root, &dir, 2, b"two", Some(&part));
+        let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
+        assert_eq!((entry.snapshot, entry.comments), (b"two".to_vec(), Some(part)));
+        assert!(!entry.generation.is_none());
+    }
+
     fn manifest(root: &Path, dir: &Path) -> Manifest {
         match ok(read_manifest(root, dir, FILE)) {
             Found::Current(manifest) => *manifest,
@@ -1011,6 +1075,7 @@ mod tests {
         let settled = ok(settle(&root, &dir, FILE, manifest(&root, &dir)));
         assert_eq!((settled.current.version.as_str(), settled.pending.is_none()), ("2", true));
         assert_eq!(ok(fs::read(dir.join(COMMENTS_FILE))), b, "write 2's staged comments are renamed into place");
+        assert!(!dir.join(COMMENTS_NEXT).exists());
         assert_eq!(manifest(&root, &dir).current.version, "2", "the manifest names write 2");
         ok(fs::write(dir.join(COMMENTS_NEXT), &c));
         let mut third = settled;
@@ -1026,7 +1091,12 @@ mod tests {
         ok(write_manifest(&root, &dir, &third));
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
         assert_eq!((entry.snapshot, entry.version, entry.comments), (b"two".to_vec(), "2".to_owned(), Some(b.clone())));
-        // A whole write after that is read as itself.
+        // A whole write after both, with comments of its own.
+        put_with(&root, &dir, 4, b"four", Some(&c));
+        let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
+        assert_eq!((entry.snapshot, entry.comments), (b"four".to_vec(), Some(c)));
+        assert_eq!(names(&dir), vec![COMMENTS_FILE, META_FILE, STATE_FILE]);
+        // And one without: it is read as itself.
         put_with(&root, &dir, 4, b"four", None);
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
         assert_eq!((entry.snapshot, entry.comments), (b"four".to_vec(), None));
@@ -1084,8 +1154,11 @@ mod tests {
                 ok(child.kill());
                 ok(child.wait());
                 let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("round {round}, kill {kill}: no entry"));
-                let count = String::from_utf8(entry.snapshot).unwrap_or_default().matches(';').count() as u64;
+                let text = String::from_utf8(entry.snapshot).unwrap_or_default();
+                let count = text.matches(';').count() as u64;
+                assert_eq!(text, (1..=count).map(|n| format!("c{n};")).collect::<String>(), "round {round}, kill {kill}");
                 assert_eq!(entry.version, count.to_string());
+                assert_eq!(entry.meta["n"].as_u64(), Some(count), "round {round}, kill {kill}");
                 assert!(count > last, "round {round}, kill {kill}");
                 last = count;
             }

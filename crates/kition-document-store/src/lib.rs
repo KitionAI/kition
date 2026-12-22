@@ -124,6 +124,16 @@ const GITIGNORE_FILE: &str = ".gitignore";
 const GITIGNORE: &str = "*\n!.gitignore\n";
 const MAX_FILE_ID_LEN: usize = 128;
 
+/// Moves the store of an older Kition into place when the workspace `root` still has one, as opening
+/// its writer lock does. A process that reads without holding that lock calls it before its first
+/// read, or it would find no data of a document that has some. When the move cannot be made now, the
+/// lock's next opening says why and gives no writer.
+pub fn move_older_store(root: &Path) {
+    if fs::symlink_metadata(join_relative(root, migrate::OLD_STORE_DIR)).is_ok() {
+        StoreLock::open(root).release();
+    }
+}
+
 /// Whether this process may write the host's parts (it holds the store lock).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
@@ -839,15 +849,18 @@ impl DocumentStore {
 
     // --- Drafts -------------------------------------------------------------
 
-    /// The folder of `file_id`'s drafts (it may not exist).
+    /// The folder of `file_id`'s drafts (it may not exist); refused when it, or a folder it is in,
+    /// is a link out of the store.
     pub fn drafts_dir(&self, file_id: &str) -> io::Result<PathBuf> {
-        Ok(self.entry_dir(file_id)?.join(DRAFTS_DIR))
+        assert_safe(&self.root, &self.entry_dir(file_id)?.join(DRAFTS_DIR), true)
     }
 
     /// Takes `file_id`'s drafts lock, held until the answer is dropped; any process may, the
-    /// store's writer or not. Creates the document's folder.
+    /// store's writer or not. The lock is beside the document's folder, which is checked too
+    /// ([`DocumentStore::drafts_dir`]).
     pub fn lock_drafts(&self, file_id: &str) -> io::Result<FileLock> {
         let dir = self.entry_dir(file_id)?;
+        self.drafts_dir(file_id)?;
         ensure_store(&self.root)?;
         let path = drafts_lock_path(&dir)?;
         assert_safe(&self.root, &path, true)?;
