@@ -1100,3 +1100,99 @@ fn drafts_stay_inside_the_workspace() {
         assert_eq!(file_names(&root.join(DATA_DIR)).iter().filter(|name| name.ends_with(".lock")).count(), 0, "{link:?}: no lock left");
     }
 }
+
+/// Has another process do `work` right after this thread's next read of a manifest.
+fn meanwhile(work: impl FnOnce() + 'static) {
+    entry::AFTER_MANIFEST.with(|hook| *hook.borrow_mut() = Some(Box::new(work)));
+}
+
+/// A commit of another process: the entry written without this process's guard.
+fn commit_elsewhere(root: &Path, snapshot: &'static [u8], comments: Option<Vec<u8>>) -> impl FnOnce() + 'static {
+    let (root, dir) = (root.to_path_buf(), store_dir(root).join(FILE));
+    move || {
+        let write = Write { meta: &meta(FILE, "a.md"), snapshot, version: "elsewhere", blobs: None, comments: comments.as_deref() };
+        ok(entry::write(&root, &dir, FILE, &write, None));
+    }
+}
+
+#[test]
+fn a_read_never_mixes_two_commits_of_another_process() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+
+    // Nothing stored, then the first commit: its comments never come with "nothing committed".
+    meanwhile(commit_elsewhere(&root, b"one", Some(part('a'))));
+    let read = ok(store.read_data(FILE));
+    assert!(matches!(&read, Data::Entry(entry) if entry.snapshot == b"one" && entry.comments == Some(part('a'))), "{read:?}");
+    assert_eq!(read.generation(), Some(ok(store.generation(FILE))));
+
+    // A state replaced between the manifest and the state file is not a damaged one.
+    meanwhile(commit_elsewhere(&root, b"two", Some(part('b'))));
+    let read = ok(store.read_data(FILE));
+    assert!(matches!(&read, Data::Entry(entry) if entry.snapshot == b"two" && entry.comments == Some(part('b'))), "{read:?}");
+    assert_eq!(read.generation(), Some(ok(store.generation(FILE))));
+
+    // Each of the other reads: what they answer is one commit's.
+    meanwhile(commit_elsewhere(&root, b"three", Some(part('c'))));
+    assert_eq!(ok(store.read_entry(FILE)).map(|entry| entry.snapshot), Some(b"three".to_vec()));
+    meanwhile(commit_elsewhere(&root, b"four", Some(part('d'))));
+    let read = ok(store.read_comments_at(FILE));
+    assert_eq!(read, Some((part('d'), ok(store.generation(FILE)))));
+    meanwhile(commit_elsewhere(&root, b"five", Some(part('e'))));
+    assert!(!ok(store.comments_lost(FILE)), "they were replaced, not lost");
+    meanwhile(commit_elsewhere(&root, b"six", None));
+    let read = ok(store.generation(FILE));
+    assert_eq!(read, ok(store.named_generation(FILE)));
+
+    // Comments stored alone, then a state that has none: neither "nothing" nor the old part at the
+    // new generation.
+    ok(store.delete_entry(W, FILE, None));
+    ok(store.write_comments(W, FILE, &meta, &part('f'), None));
+    meanwhile(commit_elsewhere(&root, b"seven", None));
+    let read = ok(store.read_data(FILE));
+    assert!(matches!(&read, Data::Entry(entry) if entry.snapshot == b"seven" && entry.comments.is_none()), "{read:?}");
+
+    // Deleted while it is read: nothing is stored, and nothing is damaged.
+    let dir = store_dir(&root).join(FILE);
+    meanwhile(move || ok(fs::remove_dir_all(dir)));
+    let read = ok(store.read_data(FILE));
+    assert!(matches!(read, Data::Nothing { generation: Generation::NONE }), "{read:?}");
+}
+
+#[test]
+fn a_read_of_a_damaged_state_waits_for_the_commit_in_flight_and_writes_nothing_of_it() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+    ok(store.write_entry(W, FILE, save(&meta, b"one", "v1", None)));
+    let state = store_dir(&root).join(FILE).join("state.bin");
+    ok(fs::write(&state, b"torn"));
+    // Another process commits: what is read is not said to be damaged before it is done.
+    let commit = ok(lock::CommitLock::hold(&root));
+    let reading = {
+        let store = store.clone();
+        std::thread::spawn(move || ok(store.read_entry(FILE)).map(|entry| entry.snapshot))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    ok(fs::write(&state, b"one"));
+    drop(commit);
+    assert_eq!(reading.join().ok(), Some(Some(b"one".to_vec())));
+
+    // A process that is not the store's writer reads too, and damage that stays is said.
+    rewrite_lock_of_another(&root);
+    ok(fs::write(&state, b"torn"));
+    assert!(store.read_entry(FILE).err().is_some_and(|error| is_damaged(&error)));
+    assert_eq!(ok(fs::read(&state)), b"torn");
+}
+
+/// The store lock names another process of this computer.
+fn rewrite_lock_of_another(root: &Path) {
+    let lock = StoreLock::open(root);
+    assert!(lock.is_writer());
+    rewrite_lock(root, |record| {
+        record["pid"] = json!(1);
+        record["instance"] = json!("another");
+    });
+    assert!(lock::CommitLock::take(root).is_err_and(|error| error.to_string().contains(STORE_READ_ONLY)), "not the writer");
+}

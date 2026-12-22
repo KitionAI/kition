@@ -1296,6 +1296,14 @@
       "description": "Create a new document in <Kit> at `path` () and save it. The file is always new: when `path` exists the next free name is used. Returns the saved path and revision. Pass them as path and basis on the first edit.",
       "input": {
         "properties": {
+          "from": {
+            "description": "Workspace-relative path of a template file to start from: the new file is a document of its own with the template's content, and the template is not changed. Not together with `size`. A kit that makes nothing from that file refuses it with `unsupported`.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of file to make. Leave it out: the extension of `path` says it. A kind the kit does not make with that extension is refused.",
+            "type": "string"
+          },
           "path": {
             "description": "Workspace-relative path of the new file, for example `name.<extension>`.",
             "type": "string"
@@ -1581,8 +1589,12 @@
           },
           "target": {
             "additionalProperties": false,
-            "description": "Supply only the view you need: `{id, time}` for one frame, `{id, range: {start, duration}, frames}` for a contact sheet. Omit target for an overview.",
+            "description": "Supply only the view you need: `{id, time}` for one frame, `{id, range: {start, duration}, frames}` for a contact sheet, or a diagnostic's `target` as the check tool gave it. Omit target for an overview.",
             "properties": {
+              "cell": {
+                "description": "A spreadsheet's cell or cells (`B7`, `A1:C4`), as a diagnostic's `target` gives them.",
+                "type": "string"
+              },
               "frames": {
                 "description": "How many frames a timeline's contact sheet of `range` shows.",
                 "minimum": 1,
@@ -1591,6 +1603,13 @@
               "id": {
                 "description": "What to look at, by its typed id as the inspect tool lists it: a part (`slide:257`), a composition or sequence (`comp:3`, `sequence:2`), a layer or clip (`layer:12`, `clip:4`).",
                 "type": "string"
+              },
+              "objectId": {
+                "description": "The object to look at, as a diagnostic's `target` names it.",
+                "type": [
+                  "string",
+                  "integer"
+                ]
               },
               "page": {
                 "minimum": 1,
@@ -1605,6 +1624,10 @@
                   "type": "integer"
                 },
                 "type": "array"
+              },
+              "path": {
+                "description": "What to look at by its path inside the document, as a diagnostic's `target` gives it.",
+                "type": "string"
               },
               "range": {
                 "oneOf": [

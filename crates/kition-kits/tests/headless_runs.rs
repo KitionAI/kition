@@ -585,6 +585,59 @@ async fn outside_with_guard_off_the_next_run_proceeds_and_says_what_changed_outs
     f.shutdown().await;
 }
 
+// ---- `<prefix>_create` of a kind, and from a template (KHP A41) ----
+
+/// regressions/issue-create-kind-from
+#[tokio::test]
+async fn create_takes_the_kind_its_manifest_names_and_a_template_to_start_from() {
+    let Some(f) = Fixture::new("made", "KITION_KIT_MOCK_TEMPLATES=1", &[("lease.mocktpl", "Terms\nMACRO\nEnd"), ("notes.txt", "not the kit's")])
+    else {
+        return;
+    };
+    let created = f.ok("made_create", json!({ "path": "blank.made", "kind": "mock.text" })).await;
+    assert_eq!(created["files"][0]["path"], "blank.made", "{created}");
+    let refused = f.refused("made_create", json!({ "path": "other.made", "kind": "slides" })).await;
+    assert_eq!(refused["error"]["code"], "invalid-params", "{refused}");
+    assert!(refused["error"]["message"].as_str().is_some_and(|said| said.contains("\"mock.text\"")), "{refused}");
+
+    let made = f.ok("made_create", json!({ "path": "flats/four.made", "from": "lease.mocktpl" })).await;
+    assert_eq!(f.read("flats/four.made"), "Terms\nEnd", "the template's content, in the folder made for it");
+    assert_eq!(made["files"][0]["path"], "flats/four.made", "{made}");
+    let bytes = std::fs::read(f.file("flats/four.made")).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(made["files"][0]["version"], hex::encode(<sha2::Sha256 as sha2::Digest>::digest(bytes)), "{made}");
+    assert_eq!(made["document"]["warnings"], json!(["A mock document has no macros; they were left out."]), "{made}");
+    let next = f.ok("made_create", json!({ "path": "flats/four.made", "from": "lease.mocktpl" })).await;
+    assert_eq!(next["files"][0]["path"], "flats/four 2.made", "a file is never replaced: {next}");
+    let edited = f
+        .ok(
+            "made_run",
+            json!({ "path": "flats/four.made", "basis": made["revision"], "steps": [{ "command": "text.append", "params": { "text": "!" } }] }),
+        )
+        .await;
+    assert_eq!(edited["saved"], true, "its revision is the basis of the first edit: {edited}");
+    assert_eq!(f.read("lease.mocktpl"), "Terms\nMACRO\nEnd", "the template is as it was");
+
+    // Refused with its reason, and nothing written, the folders included.
+    for (input, code) in [
+        (json!({ "path": "new/a.made", "from": "notes.txt" }), "unsupported"),
+        (json!({ "path": "new/a.made", "from": "absent.mocktpl" }), "invalid-params"),
+        (json!({ "path": "new/a.made", "from": ".kition/x.mocktpl" }), "not-allowed"),
+        (json!({ "path": "new/a.made", "from": "../x.mocktpl" }), "not-allowed"),
+        (json!({ "path": "new/a.made", "from": 3 }), "invalid-params"),
+        (json!({ "path": "new/a.made", "from": "lease.mocktpl", "size": { "width": 10, "height": 10 } }), "invalid-params"),
+    ] {
+        let refused = f.refused("made_create", input.clone()).await;
+        assert_eq!(refused["error"]["code"], code, "{input}: {refused}");
+        assert!(!f.file("new").exists(), "{input}");
+    }
+    f.shutdown().await;
+
+    let Some(f) = Fixture::new("notpl", "", &[("a.notpl", "text")]) else { return };
+    let refused = f.refused("notpl_create", json!({ "path": "b.notpl", "from": "a.notpl" })).await;
+    assert_eq!(refused["error"]["code"], "unsupported", "a kit that makes nothing from templates: {refused}");
+    f.shutdown().await;
+}
+
 // ---- `<prefix>_create` and the folders of its path ----
 
 #[tokio::test]

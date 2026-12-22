@@ -224,7 +224,7 @@ pub fn committed_of(error: &io::Error) -> Option<Generation> {
     error.get_ref()?.downcast_ref::<Committed>().map(|committed| committed.generation)
 }
 
-/// What is stored for one file id, read under one critical section with the generation it carries
+/// What is stored for one file id, with the generation of the commit it is of
 /// ([`DocumentStore::read_data`]).
 #[derive(Debug)]
 pub enum Data {
@@ -512,6 +512,30 @@ impl DocumentStore {
         self.guards.exclusive(&folder_name(file_id), || work(&dir))
     }
 
+    /// Reads `file_id`'s folder with `read`, consistent with other processes' commits. `read` takes the
+    /// manifest once and the files only as it names them, so what it answers whole is one commit's.
+    /// While another process commits (or deletes the entry) the files may be neither the ones the
+    /// manifest names nor damaged: an answer that is `doubtful` is read again, once, while no process
+    /// commits. `STORE_BUSY` when another process's commit does not end; where no commit lock can be
+    /// had (a folder this process may only read), the second reading stands.
+    fn read_settled<T>(&self, file_id: &str, read: impl Fn(&Path) -> io::Result<T>, doubtful: impl Fn(&T) -> bool) -> io::Result<T> {
+        let first = self.with_entry(file_id, &read);
+        let settled = match &first {
+            Ok(answer) => !doubtful(answer),
+            Err(error) => !is_damaged(error),
+        };
+        if settled {
+            return first;
+        }
+        // The commit lock before the entry's guard, as `commit` takes them.
+        let _commit = match lock::CommitLock::hold(&self.root) {
+            Ok(held) => Some(held),
+            Err(error) if error.to_string().starts_with(STORE_BUSY) => return Err(error),
+            Err(_) => None,
+        };
+        self.with_entry(file_id, read)
+    }
+
     /// Runs `work`, a commit to `file_id`'s folder, as the store's one writer: alone in this process,
     /// and alone among this computer's processes from what it compares to what it writes. Waiting for
     /// another process's commit keeps no reader of this one waiting.
@@ -635,25 +659,16 @@ impl DocumentStore {
     /// `file_id`'s stored state: `None` when there is none (or it is of another format, left in
     /// place); an error when it is damaged.
     pub fn read_entry(&self, file_id: &str) -> io::Result<Option<Entry>> {
-        self.with_entry(file_id, |dir| entry::read(&self.root, dir, file_id))
+        self.read_settled(file_id, |dir| entry::read(&self.root, dir, file_id), |_| false)
     }
 
-    /// What is stored for `file_id`, read as one with its generation (one critical section): the
-    /// entry, or a comments part stored alone, or nothing, or, when it does not read, the error with
+    /// What is stored for `file_id`, read as one with its generation (both are of one commit, also
+    /// while another process commits): the entry, or a comments part stored alone, or nothing, or,
+    /// when it does not read, the error with
     /// the comments part that reads without the state. A writer that names the generation read here
     /// commits only over this data. An invalid file id is an error.
     pub fn read_data(&self, file_id: &str) -> io::Result<Data> {
-        self.with_entry(file_id, |dir| {
-            Ok(match entry::read(&self.root, dir, file_id) {
-                Ok(Some(entry)) => Data::Entry(entry),
-                Ok(None) => match entry::read_comments_only(&self.root, dir, file_id) {
-                    Ok(Some((comments, generation))) => Data::Comments { comments, generation },
-                    Ok(None) => Data::Nothing { generation: entry::generation(&self.root, dir, file_id)? },
-                    Err(error) => Data::Unreadable { error, comments: None },
-                },
-                Err(error) => Data::Unreadable { comments: entry::read_comments_only(&self.root, dir, file_id).ok().flatten(), error },
-            })
-        })
+        self.read_settled(file_id, |dir| Ok(entry::read_data(&self.root, dir, file_id)), entry::doubtful)
     }
 
     /// `file_id`'s comments part alone, read without its state (document-data standard D5): for a
@@ -667,30 +682,33 @@ impl DocumentStore {
     /// [`DocumentStore::read_comments`] with the generation of the commit that wrote them, read
     /// together ([`Generation::NONE`] when no manifest reads).
     pub fn read_comments_at(&self, file_id: &str) -> io::Result<Option<(Vec<u8>, Generation)>> {
-        self.with_entry(file_id, |dir| entry::read_comments_only(&self.root, dir, file_id))
+        Ok(self.read_comments_part(file_id)?.part)
     }
 
     /// Whether the store holds comments of `file_id` that do not read ([`Self::read_comments`] answers
     /// `None` for them too), so a host says so rather than going on as if there were none.
     pub fn comments_lost(&self, file_id: &str) -> io::Result<bool> {
-        self.with_entry(file_id, |dir| entry::comments_lost(&self.root, dir, file_id))
+        Ok(self.read_comments_part(file_id)?.lost)
+    }
+
+    fn read_comments_part(&self, file_id: &str) -> io::Result<entry::CommentsRead> {
+        self.read_settled(file_id, |dir| entry::read_comments_part(&self.root, dir, file_id), entry::CommentsRead::doubtful)
     }
 
     /// The generation of what is stored for `file_id` now ([`Generation::NONE`]: nothing, or data of
     /// another format); `STORE_DAMAGED` when it does not read.
     pub fn generation(&self, file_id: &str) -> io::Result<Generation> {
-        self.with_entry(file_id, |dir| entry::generation(&self.root, dir, file_id))
+        self.read_settled(file_id, |dir| entry::generation(&self.root, dir, file_id), |_| false)
     }
 
-    /// The generation the manifest of `file_id` names now, under the entry's critical section, read
-    /// from the manifest alone (the state, blobs and comments are not read; only a manifest naming a
+    /// The generation the manifest of `file_id` names now, read from the manifest alone (the state, blobs and comments are not read; only a manifest naming a
     /// write in flight is resolved from the files): a cheap check of whether the data moved on, for
     /// callers that poll it. It does not say the data reads: a reader reads it
     /// ([`DocumentStore::read_data`]), and a writer's guarded write checks it whole.
     /// [`Generation::NONE`]: nothing, or data of another format; `STORE_DAMAGED` when the manifest does
     /// not read.
     pub fn named_generation(&self, file_id: &str) -> io::Result<Generation> {
-        self.with_entry(file_id, |dir| entry::named_generation(&self.root, dir, file_id))
+        self.read_settled(file_id, |dir| entry::named_generation(&self.root, dir, file_id), |_| false)
     }
 
     /// Writes `file_id`'s state, and records the checkpoint asked with it, as the store's writer;
@@ -833,7 +851,7 @@ impl DocumentStore {
     /// The state the checkpoint `id` keeps; `CHECKPOINT_NOT_FOUND`, or `STORE_DAMAGED` when its
     /// snapshot or blobs are missing or damaged.
     pub fn read_checkpoint(&self, file_id: &str, id: &str) -> io::Result<CheckpointState> {
-        self.with_entry(file_id, |dir| {
+        let read = |dir: &Path| {
             let Some(checkpoint) = history::find(&self.root, dir, id)? else {
                 return Err(io::Error::other(CHECKPOINT_NOT_FOUND));
             };
@@ -844,7 +862,8 @@ impl DocumentStore {
                 None => Vec::new(),
             };
             Ok(CheckpointState { checkpoint, snapshot, blobs })
-        })
+        };
+        self.read_settled(file_id, read, |_| false)
     }
 
     // --- Drafts -------------------------------------------------------------

@@ -213,6 +213,24 @@ async fn a_kit_that_names_parts_by_id_inspects_and_runs_one_part_by_it() {
     f.shutdown().await;
 }
 
+/// regressions/issue-inspect-diagnostic-target: the `target` of a diagnostic of a kit that names its
+/// parts by id (`part`, `objectId`) works as an inspect's `target` as it is (KHP A24): it answers
+/// that part, not the whole document.
+#[tokio::test]
+async fn an_inspect_takes_a_diagnostic_s_target_as_it_is() {
+    let Some(f) = Fixture::declaring("parttarget", SLIDES, Some(&["id"])).await else { return };
+    let named = f.ok("inspect", json!({ "target": { "id": "slide:102" } })).await;
+    assert_eq!(named["part"]["shapes"].as_array().map(Vec::len), Some(3), "{named}");
+    let answer = f.ok("inspect", json!({ "target": { "part": "slide:102", "objectId": "s3" } })).await;
+    assert_eq!((&answer["part"], &answer["edit"]), (&named["part"], &named["edit"]), "the diagnostic's slide: {answer}");
+    f.shutdown().await;
+
+    let Some(f) = Fixture::declaring("parttargetless", SLIDES_WITHOUT_HOOKS, Some(&["id"])).await else { return };
+    let refused = f.refused("inspect", json!({ "target": { "part": "slide:102" } })).await;
+    assert_eq!(refused["error"]["code"], "unsupported", "never the whole document as if it were the part: {refused}");
+    f.shutdown().await;
+}
+
 /// A kit that names its parts by id and keeps no current part (no `context.set`): an inspect or a
 /// run that names a part is refused in one sentence saying the kit names it in each command.
 #[tokio::test]

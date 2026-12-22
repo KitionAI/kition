@@ -370,26 +370,32 @@ impl CommitLock {
     /// Waits up to `SHORT_WAIT` for another process's commit (`STORE_BUSY` after it), then refuses
     /// (`STORE_READ_ONLY`) when `store.lock` names another process. No lock file is no other writer.
     pub(crate) fn take(root: &Path) -> io::Result<Self> {
-        let path = ensure_store(root)?.join(COMMIT_LOCK);
-        assert_safe(root, &path, true)?;
-        let file = fs::OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
-        let deadline = std::time::Instant::now() + SHORT_WAIT;
-        let held = loop {
-            match file.try_lock() {
-                Ok(()) => break Self { _file: Some(file) },
-                Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() >= deadline => {
-                    return Err(io::Error::other(format!("{STORE_BUSY}: {} stays taken", path.display())));
-                }
-                Err(fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
-                Err(fs::TryLockError::Error(error)) if error.kind() == io::ErrorKind::Unsupported => break Self { _file: None },
-                Err(fs::TryLockError::Error(error)) => return Err(error),
-            }
-        };
+        let held = Self::hold(root)?;
         let named = read_confined(root, &store_dir(root).join(LOCK_FILE))?.and_then(|bytes| serde_json::from_slice::<LockRecord>(&bytes).ok());
         if named.is_some_and(|record| record.pid != std::process::id() || record.host != host_name()) {
             return Err(io::Error::other(STORE_READ_ONLY));
         }
         Ok(held)
+    }
+
+    /// Keeps every process from committing until dropped, for a reader too: it waits as `take` does
+    /// and asks for no right to write.
+    pub(crate) fn hold(root: &Path) -> io::Result<Self> {
+        let path = ensure_store(root)?.join(COMMIT_LOCK);
+        assert_safe(root, &path, true)?;
+        let file = fs::OpenOptions::new().write(true).create(true).truncate(false).open(&path)?;
+        let deadline = std::time::Instant::now() + SHORT_WAIT;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Self { _file: Some(file) }),
+                Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() >= deadline => {
+                    return Err(io::Error::other(format!("{STORE_BUSY}: {} stays taken", path.display())));
+                }
+                Err(fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+                Err(fs::TryLockError::Error(error)) if error.kind() == io::ErrorKind::Unsupported => return Ok(Self { _file: None }),
+                Err(fs::TryLockError::Error(error)) => return Err(error),
+            }
+        }
     }
 }
 

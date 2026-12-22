@@ -1334,6 +1334,56 @@ impl KitManager {
             .definitions()
             .find_map(|kit| kit.creates.iter().find(|(known, _)| *known == extension).map(|(_, format)| (kit, *format)))
             .ok_or_else(|| KitError::InvalidPath(format!("no kit creates .{extension} files")))?;
+        let (target, made) = self.free_target(path)?;
+        let created = self.create_file(caller, kit, format, &target, options).await;
+        if created.is_err()
+            && let Some(made) = made
+        {
+            remove_made_folders(&made);
+        }
+        created
+    }
+
+    /// [`KitManager::create_at`] from the workspace file `template` (KHP A41 `from`) through the kit's
+    /// `template.instantiate`: `kit` makes the document, whatever kit opens the template. Answers the
+    /// new document's view, whose warnings say what the template held and the document does not.
+    pub(crate) async fn create_from(
+        &self,
+        caller: Caller,
+        kit: &'static KitDefinition,
+        path: &str,
+        template: &str,
+    ) -> Result<DocumentView, KitError> {
+        let (target, made) = self.free_target(path)?;
+        let created = async {
+            let target = self.relative(&target).ok_or_else(|| KitError::InvalidPath("the folder is not in the workspace".into()))?;
+            Ok((self.instantiate(caller, Some(kit.id), template, &target, TemplateRequest::default()).await?, target))
+        }
+        .await;
+        let (result, target) = match created {
+            Ok(created) => created,
+            Err(error) => {
+                if let Some(made) = made {
+                    remove_made_folders(&made);
+                }
+                return Err(error);
+            }
+        };
+        // The file is written: a failure to read it back is no failure to make it.
+        let mut view = self.open(caller, &target).await.map_err(|error| KitError::Saved(Box::new(error)))?;
+        view.warnings.extend(result.lossy.into_iter().map(|lossy| lossy.detail));
+        if !result.assets.missing.is_empty() {
+            view.warnings.push(format!(
+                "{} of the template's attachments were not found: the document shows placeholders for them",
+                result.assets.missing.len()
+            ));
+        }
+        Ok(view)
+    }
+
+    /// Where a new file asked for at `path` goes: `path`, or the next free name when it exists; and
+    /// the folders made for it, to take away when nothing is written.
+    fn free_target(&self, path: &str) -> Result<(PathBuf, Option<Vec<PathBuf>>), KitError> {
         let mut wanted = self.resolve(path)?;
         let mut made = None;
         if let Some(parent) = wanted.parent().filter(|parent| !parent.exists()) {
@@ -1354,13 +1404,7 @@ impl KitManager {
         } else {
             wanted
         };
-        let created = self.create_file(caller, kit, format, &target, options).await;
-        if created.is_err()
-            && let Some(made) = made
-        {
-            remove_made_folders(&made);
-        }
-        created
+        Ok((target, made))
     }
 
     /// The document the running kit holds open for the workspace file `path`, as the kit holds it:

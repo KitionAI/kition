@@ -289,6 +289,7 @@ fn unified_specs(on: &[&'static KitDefinition]) -> Vec<KitToolSpec> {
                     unified.input_schema["properties"]["source"] = photo_source_property();
                     unified.description.push_str(" For Photo, pass source to cover the canvas with a workspace image.");
                 }
+                unified.input_schema["properties"]["kind"] = kind_property(&creating.iter().map(|kit| **kit).collect::<Vec<_>>());
                 unified.input_schema["properties"]["path"]["description"] = json!(format!(
                     "Workspace-relative path of the new file, for example `{}.{}`.",
                     example.base_name,
@@ -376,13 +377,13 @@ fn on_schema(kit: &KitDefinition, inspect: &str, commands: &str, described: Opti
 /// view may give.
 fn inspect_target_schema(kit: &KitDefinition) -> Value {
     if let Some(ty) = crate::definitions::part_id_type(kit.agent.parts) {
-        return json!({ "type": "object", "additionalProperties": false, "description": format!("The part to read, by its id as the inspect tool lists it: {{\"id\": \"{ty}:<id>\"}}. Omit target for an overview."), "properties": { "id": {
+        return json!({ "type": "object", "additionalProperties": false, "description": format!("The part to read, by its id as the inspect tool lists it: {{\"id\": \"{ty}:<id>\"}}; or a diagnostic's `target` as the check tool gave it (its `part` is that id). Omit target for an overview."), "properties": { "id": {
             "type": "string",
             "pattern": format!("^{ty}:.+$"),
             "description": format!("A {ty} by its id (`{ty}:<id>`).")
         } } });
     }
-    json!({ "type": "object", "additionalProperties": false, "description": "Supply only the view you need: `{id, time}` for one frame, `{id, range: {start, duration}, frames}` for a contact sheet. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "id": { "type": "string", "description": "What to look at, by its typed id as the inspect tool lists it: a part (`slide:257`), a composition or sequence (`comp:3`, `sequence:2`), a layer or clip (`layer:12`, `clip:4`)." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "oneOf": [{ "type": "string", "description": "A spreadsheet's cells (`A1:J20`)." }, { "type": "object", "additionalProperties": false, "required": ["start", "duration"], "properties": { "start": { "type": "number", "minimum": 0 }, "duration": { "type": "number", "exclusiveMinimum": 0 } }, "description": "A timeline's span in seconds, for a contact sheet of `frames`." }] }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } } } })
+    json!({ "type": "object", "additionalProperties": false, "description": "Supply only the view you need: `{id, time}` for one frame, `{id, range: {start, duration}, frames}` for a contact sheet, or a diagnostic's `target` as the check tool gave it. Omit target for an overview.", "properties": { "slide": { "type": "integer", "minimum": 1 }, "page": { "type": "integer", "minimum": 1 }, "slideId": { "type": "integer", "minimum": 0 }, "pageId": { "type": "integer", "minimum": 0 }, "id": { "type": "string", "description": "What to look at, by its typed id as the inspect tool lists it: a part (`slide:257`), a composition or sequence (`comp:3`, `sequence:2`), a layer or clip (`layer:12`, `clip:4`)." }, "time": { "type": "number", "minimum": 0, "description": "A timeline's time in seconds: the frame shown then." }, "range": { "oneOf": [{ "type": "string", "description": "A spreadsheet's cells (`A1:J20`)." }, { "type": "object", "additionalProperties": false, "required": ["start", "duration"], "properties": { "start": { "type": "number", "minimum": 0 }, "duration": { "type": "number", "exclusiveMinimum": 0 } }, "description": "A timeline's span in seconds, for a contact sheet of `frames`." }] }, "frames": { "type": "integer", "minimum": 1, "description": "How many frames a timeline's contact sheet of `range` shows." }, "sheet": { "type": "string" }, "paragraphs": { "type": "array", "items": { "type": "integer" } }, "objectId": { "type": ["string", "integer"], "description": "The object to look at, as a diagnostic's `target` names it." }, "path": { "type": "string", "description": "What to look at by its path inside the document, as a diagnostic's `target` gives it." }, "cell": { "type": "string", "description": "A spreadsheet's cell or cells (`B7`, `A1:C4`), as a diagnostic's `target` gives them." } } })
 }
 
 /// A step's `at`: only `part`. A time is a command's own parameter, never the step's (`at.time` is
@@ -415,6 +416,8 @@ fn create_schema(kit: &KitDefinition) -> Value {
         "type": "object",
         "properties": {
             "path": { "type": "string", "description": format!("Workspace-relative path of the new file, for example `{}`.", kit.creates.first().map_or_else(|| "name.<extension>".to_owned(), |(extension, _)| format!("{}.{extension}", kit.base_name))) },
+            "kind": kind_property(&[kit]),
+            "from": from_property(),
             "size": { "type": "object", "description": "The document size in pixels, for example {\"width\": 1920, \"height\": 1080}.", "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } } }
         },
         "required": ["path"]
@@ -429,6 +432,26 @@ fn create_schema(kit: &KitDefinition) -> Value {
         schema["properties"]["source"] = photo_source_property();
     }
     schema
+}
+
+/// `<prefix>_create`'s `kind` (KHP A41): the ids of `kits`' `creates`, each once.
+fn kind_property(kits: &[&KitDefinition]) -> Value {
+    let mut ids: Vec<&str> = Vec::new();
+    for (_, id) in kits.iter().flat_map(|kit| kit.creates) {
+        if !ids.contains(id) {
+            ids.push(id);
+        }
+    }
+    let mut kind = json!({ "type": "string", "description": "The kind of file to make. Leave it out: the extension of `path` says it. A kind the kit does not make with that extension is refused." });
+    // The published schemas are of no kit in particular.
+    if !ids.is_empty() {
+        kind["enum"] = json!(ids);
+    }
+    kind
+}
+
+fn from_property() -> Value {
+    json!({ "type": "string", "description": "Workspace-relative path of a template file to start from: the new file is a document of its own with the template's content, and the template is not changed. Not together with `size`. A kit that makes nothing from that file refuses it with `unsupported`." })
 }
 
 fn photo_source_property() -> Value {
@@ -1016,6 +1039,17 @@ fn declared_part(target: &Value, nouns: &[&str]) -> Option<Value> {
     (!named.is_empty()).then_some(Value::Object(named))
 }
 
+/// The part an inspect's `target` names for a kit that declares its part nouns, as `context.set` takes
+/// it. For a kit that names its parts by id alone, a diagnostic's `target` works as it is (KHP A24):
+/// its `part` is that id.
+fn inspected_part(kit: &KitDefinition, target: &Value) -> Option<Value> {
+    let nouns = kit.agent.parts?;
+    declared_part(target, nouns).or_else(|| {
+        crate::definitions::part_id_type(kit.agent.parts)?;
+        Some(json!({ "id": target.get("part").filter(|part| part.is_string())? }))
+    })
+}
+
 /// `target.slide` or `target.page` of a `<prefix>_inspect` call, counted from 1; none for a kit
 /// that declares its part nouns (`agent.parts`), whose nouns carry the part's id.
 fn target_part(kit: &KitDefinition, input: &Value) -> Option<u64> {
@@ -1162,8 +1196,9 @@ async fn settled(kits: &KitManager, kit: &KitDefinition, path: &str, input: &Val
 
 /// The members the tools' `target` lists for the views of the kits' render commands, beside the
 /// part members: what to look at by its typed `id`, a timeline's `time`, `range` and `frames`, a
-/// spreadsheet's `sheet` and `range`, a document's `paragraphs`.
-const VIEW_MEMBERS: [&str; 6] = ["id", "time", "range", "frames", "sheet", "paragraphs"];
+/// spreadsheet's `sheet` and `range`, a document's `paragraphs`, and what else a diagnostic's
+/// `target` names (KHP A24): the `objectId`, the `path`, the `cell`.
+const VIEW_MEMBERS: [&str; 9] = ["id", "time", "range", "frames", "sheet", "paragraphs", "objectId", "path", "cell"];
 
 /// The view a kit's render command ([`KitAgent::render`]) takes, read from the parameter schema the
 /// kit publishes for it (`command.list`), so a kit adds a view member (`time`, `range`,
@@ -1544,11 +1579,11 @@ async fn part_content(kits: &KitManager, view: &DocumentView, input: &Value) -> 
     None
 }
 
-/// The parameters of the kit's `sheet.read` for an inspect's `target` (`range`, `sheet`), and
-/// whether a range was asked for.
+/// The parameters of the kit's `sheet.read` for an inspect's `target` (`range`, or the `cell` of a
+/// diagnostic's target, and `sheet`), and whether a range was asked for.
 fn content_params(target: Option<&Value>) -> (Map<String, Value>, bool) {
     let mut params = Map::new();
-    let asked = target.and_then(|t| t.get("range")).and_then(Value::as_str).map(str::to_owned);
+    let asked = target.and_then(|t| t.get("range").or_else(|| t.get("cell"))).and_then(Value::as_str).map(str::to_owned);
     if let Some(range) = &asked {
         params.insert("range".into(), json!(range));
     }
@@ -3622,7 +3657,7 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
         // target's other members (`objectId`, a timeline's `time`), which a kit that declares no
         // part nouns refuses there.
         let part = match kit.agent.parts {
-            Some(nouns) => Some(declared_part(target, nouns).unwrap_or_else(|| target.clone())),
+            Some(_) => Some(inspected_part(kit, target).unwrap_or_else(|| target.clone())),
             None => declared_part(target, &PART_MEMBERS),
         };
         if let Some(part) = part {
@@ -3680,7 +3715,7 @@ async fn inspect_view(
 ) -> KitToolResult {
     // A part one of the kit's declared nouns names (`agent.parts`), by its id: set for the inspect
     // through `context.set`, as a run's `target` is.
-    let declared = kit.agent.parts.zip(input.get("target")).and_then(|(nouns, target)| declared_part(target, nouns));
+    let declared = input.get("target").and_then(|target| inspected_part(kit, target));
     let goes = target_part(kit, input).is_some() || target_part_id(kit, input).is_some() || declared.is_some();
     let saved = if goes { context::save(kits, view.kit_id, &view.document_id).await? } else { context::Saved::Unsupported };
     let (kit_id, document_id) = (view.kit_id, view.document_id.clone());
@@ -3688,12 +3723,18 @@ async fn inspect_view(
     if let (Some(_), Some(ty)) = (&declared, crate::definitions::part_id_type(kit.agent.parts))
         && !saved.hooks()
     {
-        let _ = context::restore(kits, kit_id, &document_id, &saved).await;
-        return Err(KitToolError::new(ErrorCode::Unsupported, context::no_current_part(ty)));
+        // Its render command still draws a diagnostic's `target` as it is, part and all.
+        let drawn = kit.agent.render.is_some() && input["preview"] == true && input.pointer("/target/id").is_none();
+        if !drawn {
+            let _ = context::restore(kits, kit_id, &document_id, &saved).await;
+            return Err(KitToolError::new(ErrorCode::Unsupported, context::no_current_part(ty)));
+        }
     }
+    let mut gone_to = None;
     if let Some(part) = declared
         && saved.hooks()
     {
+        gone_to = part["id"].as_str().map(str::to_owned);
         let mut members = Map::new();
         members.insert("part".into(), part);
         if let Err(error) = kits.context(Caller::Agent, kit_id, &document_id, "context.set", members).await {
@@ -3702,7 +3743,7 @@ async fn inspect_view(
         }
         view = kits.document(Caller::Agent, kit_id, &document_id).await?;
     }
-    let answer = inspect_part(kits, kit, input, path, view, draft).await;
+    let answer = inspect_part(kits, kit, input, path, view, draft, gone_to.as_deref()).await;
     let unrestored = context::restore_noted(kits, kit_id, &document_id, &saved).await;
     answer.map(|mut answer| {
         answer.summary.push_str(&unrestored.unwrap_or_default());
@@ -3710,6 +3751,7 @@ async fn inspect_view(
     })
 }
 
+/// [`inspect_view`]'s answer; `gone_to` is the id of the part the kit was sent to for it.
 async fn inspect_part(
     kits: &KitManager,
     kit: &'static KitDefinition,
@@ -3717,6 +3759,7 @@ async fn inspect_part(
     path: &str,
     mut view: DocumentView,
     draft: bool,
+    gone_to: Option<&str>,
 ) -> KitToolResult {
     let wants_preview = input.get("preview").and_then(Value::as_bool) == Some(true); // A55: previews on request
     // A kit with a render command draws the call's view itself, and lists a numbered part's objects
@@ -3777,7 +3820,7 @@ async fn inspect_part(
     // A kit that names parts by id alone (`agent.partIds`): the inspect went to the part through
     // `context.set`; its objects are the kit's part listing there, named for coming back by that id.
     if crate::definitions::part_id_type(kit.agent.parts).is_some()
-        && let Some(id) = input.pointer("/target/id").and_then(Value::as_str)
+        && let Some(id) = gone_to
         && let Some(objects) = part_command(kits, &view, ["slide.inspect", "page.inspect"], Map::new(), &format!("part `{id}`: "))
             .await?
             .and_then(|executed| executed.result)
@@ -4180,7 +4223,7 @@ fn refuse_create_size(kit: &KitDefinition, input: &Value) -> Result<(), KitToolE
 }
 
 /// `<prefix>_create`: a new file through the kit (KHP A41); the result lists it (A30).
-async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToolResult {
+async fn create(kits: &KitManager, kit: &'static KitDefinition, input: &Value) -> KitToolResult {
     let path = kit_path(input, kit)?;
     let extension = path.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     if !kit.creates.iter().any(|(known, _)| *known == extension) {
@@ -4188,6 +4231,28 @@ async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToo
             "{} creates {}, not .{extension}",
             kit.name,
             kit.creates.iter().map(|(e, _)| format!(".{e}")).collect::<Vec<_>>().join(", ")
+        )));
+    }
+    // `kind` never says more than the extension: it must be an entry that has it.
+    if let Some(kind) = input.get("kind").filter(|kind| !kind.is_null())
+        && !kit.creates.iter().any(|(known, id)| *known == extension && kind.as_str() == Some(id))
+    {
+        return Err(KitToolError::invalid(format!(
+            "`kind` is {kind}: a .{extension} file of {} is {}. Leave `kind` out, or give that. Nothing was created.",
+            kit.name,
+            kit.creates.iter().filter(|(known, _)| *known == extension).map(|(_, id)| format!("\"{id}\"")).collect::<Vec<_>>().join(" or ")
+        )));
+    }
+    let from = match input.get("from").filter(|from| !from.is_null()) {
+        None => None,
+        Some(Value::String(from)) => Some(from.as_str()),
+        Some(other) => return Err(KitToolError::invalid(format!("`from` is {other}: it is the workspace-relative path of a template file"))),
+    };
+    if from.is_some()
+        && let Some(beside) = ["size", "source"].into_iter().find(|key| input.get(*key).is_some_and(|given| !given.is_null()))
+    {
+        return Err(KitToolError::invalid(format!(
+            "`{beside}` and `from` are not given together: a new file made from a template has the template's own size and content. Nothing was created."
         )));
     }
     let mut options = Map::new();
@@ -4201,7 +4266,10 @@ async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToo
         }
         options.insert("source".into(), source.clone());
     }
-    let view = kits.create_at(Caller::Agent, &path, options).await?;
+    let view = match from {
+        Some(template) => kits.create_from(Caller::Agent, kit, &path, template).await?,
+        None => kits.create_at(Caller::Agent, &path, options).await?,
+    };
     let written = view.path.clone().unwrap_or(path);
     let mut output =
         json!({ "files": [{ "path": written, "version": file_sha256(kits, &written), "created": true }], "document": document_summary_json(&view) });
@@ -6817,6 +6885,43 @@ mod tests {
         for spec in specs_of(slide).iter().filter(|spec| offers(slide, &spec.name)) {
             let said = format!("{} {}", spec.description, spec.input_schema);
             assert!(!said.contains(&batch), "{} names {batch}", spec.name);
+        }
+    }
+
+    /// regressions/issue-inspect-diagnostic-target: every member of a diagnostic's `target` that a kit
+    /// naming its parts by their place gives is one the inspect tool's `target` lists, and a
+    /// diagnostic's cell is the range read.
+    #[test]
+    fn the_inspect_target_lists_what_a_diagnostic_s_target_names() {
+        crate::definitions::fixture_kits();
+        let inspect = specs_of(kit("kit.photo")).into_iter().find(|spec| spec.name == "photo_inspect").unwrap_or_else(|| panic!("inspect"));
+        let listed = &inspect.input_schema["properties"]["target"]["properties"];
+        let diagnostic =
+            schemas::tool_schemas()["$defs"]["diagnostic"]["properties"]["target"]["properties"].as_object().cloned().unwrap_or_default();
+        assert!(diagnostic.contains_key("objectId"), "{diagnostic:?}");
+        // `part` is the id of a kit that declares `agent.partIds`, whose inspect takes it as it is.
+        for (member, _) in diagnostic.iter().filter(|(member, _)| *member != "part") {
+            assert!(listed[member].is_object(), "`target.{member}` of a diagnostic is not listed: {listed}");
+        }
+        let (params, asked) = content_params(Some(&json!({ "sheet": "Data", "cell": "B7" })));
+        assert_eq!((params["range"].as_str(), asked), (Some("B7"), true));
+        // Beside the part it is on, an object the render command does not draw alone is left out.
+        let view = RenderView::of(&json!({ "properties": { "slide": {}, "target": { "properties": { "time": {} } } } }));
+        let params = render_params(&json!({ "target": { "slide": 2, "objectId": "shape:1" } }), Some(2), &view, &[]).unwrap_or_default();
+        assert_eq!((&params["slide"], params.get("target")), (&json!(1), None));
+    }
+
+    /// regressions/issue-create-kind-from: `kind` is one of the manifest's `creates` ids, each once.
+    #[test]
+    fn create_offers_the_kinds_of_the_kits_that_create_files() {
+        let kits = crate::definitions::fixture_kits();
+        let slide = create_schema(kit("kit.slide"));
+        assert_eq!(slide["properties"]["kind"]["enum"], json!(["slide"]), "{slide}");
+        assert_eq!(slide["properties"]["from"]["type"], "string");
+        let create = unified_offered(&kits).into_iter().find(|spec| spec.name == "kit_create").unwrap_or_else(|| panic!("kit_create is offered"));
+        let kinds = create.input_schema["properties"]["kind"]["enum"].as_array().cloned().unwrap_or_default();
+        for kit in kits.iter().filter(|kit| !kit.creates.is_empty()) {
+            assert_eq!(kinds.iter().filter(|kind| *kind == kit.creates[0].1).count(), 1, "{}: {kinds:?}", kit.id);
         }
     }
 

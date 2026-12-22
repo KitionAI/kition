@@ -35,7 +35,7 @@
 //! person (document-data standard D18) instead of opening the document as if it had no state.
 //! Deleting the entry (`DocumentStore::delete_entry`, the person's choice) is the way out.
 //!
-//! The comments part reads without the state (standard D5, `read_comments_only`): the comments the
+//! The comments part reads without the state (standard D5, `read_comments_part`): the comments the
 //! manifest names, whatever `state.bin` holds; with no manifest that reads, a `comments.json` that
 //! reads as a comments part. A save into a folder with no manifest but a state or comments (a first
 //! write that stopped before naming them, a manifest deleted) sets them aside in
@@ -51,7 +51,7 @@ use serde_json::Value;
 use crate::blobs::{self, BlobRecord};
 use crate::recognize::{BoundFile, bound_file};
 use crate::safety::{assert_safe, invalid, read_confined, write_atomically};
-use crate::{Committed, Conflict, ENTRY_OTHER_FORMAT, check_meta, damaged, sha256_hex};
+use crate::{Committed, Conflict, Data, ENTRY_OTHER_FORMAT, check_meta, damaged, sha256_hex};
 
 pub(crate) const META_FILE: &str = "meta.json";
 pub(crate) const STATE_FILE: &str = "state.bin";
@@ -255,8 +255,19 @@ fn parse_manifest(file_id: &str, bytes: &[u8]) -> io::Result<Found> {
     Ok(Found::Current(Box::new(manifest)))
 }
 
+#[cfg(test)]
+thread_local! {
+    /// What another process does right after this thread's next manifest read (tests).
+    pub(crate) static AFTER_MANIFEST: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
 pub(crate) fn read_manifest(root: &Path, dir: &Path, file_id: &str) -> io::Result<Found> {
-    match read_confined(root, &dir.join(META_FILE))? {
+    let bytes = read_confined(root, &dir.join(META_FILE))?;
+    #[cfg(test)]
+    if let Some(meanwhile) = AFTER_MANIFEST.with(std::cell::RefCell::take) {
+        meanwhile();
+    }
+    match bytes {
         None => Ok(Found::Missing),
         Some(bytes) => parse_manifest(file_id, &bytes),
     }
@@ -332,71 +343,117 @@ fn held(root: &Path, dir: &Path, file_id: &str, manifest: Manifest, load_blobs: 
 }
 
 /// Reads the entry in `dir`: `None` when there is none, it is of another format, or it is a
-/// comments part stored alone (which `read_comments_only` reads); an error when it is damaged.
+/// comments part stored alone (which `read_comments_part` reads); an error when it is damaged.
 /// Callers serialise access to the entry.
 pub(crate) fn read(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<Entry>> {
     let manifest = match read_manifest(root, dir, file_id)? {
         Found::Missing | Found::Other(_) => return Ok(None),
         Found::Current(manifest) => *manifest,
     };
-    let held = held(root, dir, file_id, manifest, true)?;
-    let Some(snapshot) = held.snapshot else { return Ok(None) };
-    Ok(Some(Entry {
-        meta: held.stored.meta,
-        generation: held.stored.generation,
-        snapshot,
-        version: held.stored.version,
-        blobs: held.blobs,
-        comments: held.comments,
-        file: held.stored.file,
-    }))
+    Ok(match held_data(held(root, dir, file_id, manifest, true)?) {
+        Data::Entry(entry) => Some(entry),
+        _ => None,
+    })
+}
+
+/// What `held`, read with its blobs, is to a reader.
+fn held_data(held: Held) -> Data {
+    let Held { stored, snapshot, blobs, comments, .. } = held;
+    let generation = stored.generation;
+    match (snapshot, comments) {
+        (Some(snapshot), comments) => {
+            Data::Entry(Entry { meta: stored.meta, generation, snapshot, version: stored.version, blobs, comments, file: stored.file })
+        }
+        (None, Some(comments)) => Data::Comments { comments, generation },
+        (None, None) => Data::Nothing { generation },
+    }
+}
+
+/// What `dir` holds, with its generation, all from one reading of the manifest: the files are taken
+/// only as that manifest names them, so the content and the generation are of one commit. Callers
+/// serialise access to the entry, and settle a [`doubtful`] answer.
+pub(crate) fn read_data(root: &Path, dir: &Path, file_id: &str) -> Data {
+    let manifest = read_manifest(root, dir, file_id);
+    let error = match &manifest {
+        Ok(Found::Current(current)) => match held(root, dir, file_id, (**current).clone(), true) {
+            Ok(held) => return held_data(held),
+            Err(error) => Some(error),
+        },
+        Ok(_) => None,
+        Err(error) => Some(io::Error::new(error.kind(), error.to_string())),
+    };
+    let comments = comments_of(root, dir, manifest).map(|read| read.part);
+    match (error, comments) {
+        (Some(error), comments) => Data::Unreadable { error, comments: comments.ok().flatten() },
+        (None, Ok(Some((comments, generation)))) => Data::Comments { comments, generation },
+        (None, Ok(None)) => Data::Nothing { generation: Generation::NONE },
+        (None, Err(error)) => Data::Unreadable { error, comments: None },
+    }
+}
+
+/// Whether `data` may be another process's commit seen halfway, not what is stored: something that
+/// does not read as its manifest names it, or comments no manifest names.
+pub(crate) fn doubtful(data: &Data) -> bool {
+    match data {
+        Data::Unreadable { error, .. } => crate::is_damaged(error),
+        Data::Comments { generation, .. } => generation.is_none(),
+        Data::Nothing { .. } | Data::Entry(_) => false,
+    }
+}
+
+/// A folder's comments part, read without its state.
+pub(crate) struct CommentsRead {
+    /// The part, with the generation of the manifest's record that names it
+    /// ([`Generation::NONE`]: no manifest reads).
+    pub part: Option<(Vec<u8>, Generation)>,
+    /// The folder holds comments that do not read: the manifest names a part that is not there as
+    /// named, or, where no manifest reads, a comments file is not a comments part.
+    pub lost: bool,
+}
+
+impl CommentsRead {
+    /// As [`doubtful`]: the comments are lost, or no manifest names them.
+    pub(crate) fn doubtful(&self) -> bool {
+        self.lost || self.part.as_ref().is_some_and(|(_, generation)| generation.is_none())
+    }
 }
 
 /// The comments part of the entry in `dir` alone, for a host that cannot read its state (standard
 /// D5: opened from the file and these comments): the comments the manifest names (its current
 /// write's, else its pending one's), whatever `state.bin` holds; when the manifest does not read or
-/// there is none, a `comments.json` (or a staged one) that reads as a comments part. `None`: none,
+/// there is none, a `comments.json` (or a staged one) that reads as a comments part. No part: none,
 /// or the folder is of another format. Callers serialise access to the entry.
-/// The generation is the one of the manifest's record whose comments these are, and
-/// [`Generation::NONE`] when no manifest reads.
-pub(crate) fn read_comments_only(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<(Vec<u8>, Generation)>> {
-    match read_manifest(root, dir, file_id) {
-        Ok(Found::Other(_)) => return Ok(None),
+pub(crate) fn read_comments_part(root: &Path, dir: &Path, file_id: &str) -> io::Result<CommentsRead> {
+    comments_of(root, dir, read_manifest(root, dir, file_id))
+}
+
+fn comments_of(root: &Path, dir: &Path, manifest: io::Result<Found>) -> io::Result<CommentsRead> {
+    match manifest {
+        Ok(Found::Other(_)) => return Ok(CommentsRead { part: None, lost: false }),
         Ok(Found::Current(manifest)) => {
             let manifest = *manifest;
-            let records = [Some(manifest.current), manifest.pending]
+            let records: Vec<_> = [Some(manifest.current), manifest.pending]
                 .into_iter()
                 .flatten()
-                .filter_map(|stored| stored.comments.map(|record| (record, stored.generation)));
-            return Ok(records.into_iter().find_map(|(record, generation)| read_comments(root, dir, &record).map(|(bytes, _)| (bytes, generation))));
+                .filter_map(|stored| stored.comments.map(|record| (record, stored.generation)))
+                .collect();
+            let part = records.iter().find_map(|(record, generation)| read_comments(root, dir, record).map(|(bytes, _)| (bytes, *generation)));
+            return Ok(CommentsRead { lost: part.is_none() && !records.is_empty(), part });
         }
         Ok(Found::Missing) => {}
         Err(error) if crate::is_damaged(&error) => {}
         Err(error) => return Err(error),
     }
+    let mut lost = false;
     for name in [COMMENTS_FILE, COMMENTS_NEXT] {
-        if let Some(bytes) = read_confined(root, &dir.join(name))?
-            && kition_kdm::comments_part::parse(&bytes).is_ok()
-        {
-            return Ok(Some((bytes, Generation::NONE)));
+        if let Some(bytes) = read_confined(root, &dir.join(name))? {
+            if kition_kdm::comments_part::parse(&bytes).is_ok() {
+                return Ok(CommentsRead { part: Some((bytes, Generation::NONE)), lost: false });
+            }
+            lost = true;
         }
     }
-    Ok(None)
-}
-
-/// Whether `dir` holds comments that [`read_comments_only`] cannot answer: the manifest names a part
-/// that is not there as named, or, where no manifest reads, a comments file is not a comments part.
-/// Callers serialise access to the entry.
-pub(crate) fn comments_lost(root: &Path, dir: &Path, file_id: &str) -> io::Result<bool> {
-    let held = match read_manifest(root, dir, file_id) {
-        Ok(Found::Other(_)) => false,
-        Ok(Found::Current(manifest)) => manifest.current.comments.is_some() || manifest.pending.is_some_and(|pending| pending.comments.is_some()),
-        Err(error) if !crate::is_damaged(&error) => return Err(error),
-        Ok(Found::Missing) | Err(_) => {
-            read_confined(root, &dir.join(COMMENTS_FILE))?.is_some() || read_confined(root, &dir.join(COMMENTS_NEXT))?.is_some()
-        }
-    };
-    Ok(held && read_comments_only(root, dir, file_id)?.is_none())
+    Ok(CommentsRead { part: None, lost })
 }
 
 /// The generation of what `dir` holds now: [`Generation::NONE`] when it holds no entry (or one of
@@ -737,6 +794,10 @@ mod tests {
     use std::path::PathBuf;
 
     const FILE: &str = "0199c2a4-7b3e-4cde-8f00-1234567890ab";
+
+    fn read_comments_only(root: &Path, dir: &Path, file_id: &str) -> io::Result<Option<(Vec<u8>, Generation)>> {
+        read_comments_part(root, dir, file_id).map(|read| read.part)
+    }
 
     fn ok<T>(result: io::Result<T>) -> T {
         result.unwrap_or_else(|err| panic!("{err}"))
