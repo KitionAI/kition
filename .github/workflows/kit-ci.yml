@@ -735,6 +735,10 @@ jobs:
           if [ -f "$preload" ]; then
             export KIT_CI_PW_LOG_DIR="${preload%/*}" NODE_OPTIONS="--require=$preload${NODE_OPTIONS:+ $NODE_OPTIONS}"
           fi
+          # WebKit's thread suspend spoils errno, and a page then stops for good in Skia's shader
+          # compiler ("integer is too large"): .github/ci-image/keep-errno.c.
+          keep_errno=/usr/local/lib/kit-ci/libkeep-errno.so
+          if [ -f "$keep_errno" ]; then export LD_PRELOAD="$keep_errno${LD_PRELOAD:+:$LD_PRELOAD}"; fi
           pnpm --dir "kition-$KIT/$DIR" run "$SCRIPT"
 
       - name: Stop the runner diagnostics

@@ -50,5 +50,7 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GH_ACTOR" --password-stdin
           docker build --pull --build-arg "PLAYWRIGHT=$PLAYWRIGHT" -t "$image" .github/ci-image
           docker run --rm "$image" bash -c 'cargo --version && rustup target list --installed | grep -x wasm32-unknown-unknown && wasm-pack --version && xz --version | head -1 && node --version'
+          # WebKit with and without libkeep-errno.so; a library that does not help is not pushed.
+          docker run --rm --ipc=host -v "$PWD/.github/ci-image:/check:ro" "$image" /check/check-webkit-errno.sh "$PLAYWRIGHT"
           docker push "$image"
           echo "Pushed $image" >> "$GITHUB_STEP_SUMMARY"

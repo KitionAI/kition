@@ -2,7 +2,8 @@
 # Playwright's image for the kit's Playwright version (Chromium, WebKit, their system packages and
 # Node.js 24) plus what kit test scripts run besides a browser: xz (film extracts an ffmpeg
 # .tar.xz), a C toolchain and pkg-config, Rust (stable, with the wasm32-unknown-unknown target)
-# and wasm-pack (pdf's test scripts run `cargo test` and build a diagnostics engine).
+# and wasm-pack (pdf's test scripts run `cargo test` and build a diagnostics engine), and
+# libkeep-errno.so, which kit-ci.yml preloads around a WebKit defect (keep-errno.c).
 # .github/workflows/ci-image.yml builds it as ghcr.io/kitionai/kit-ci:playwright-<version>.
 ARG PLAYWRIGHT=1.59.1
 FROM mcr.microsoft.com/playwright:v${PLAYWRIGHT}-noble
@@ -27,3 +28,6 @@ RUN set -eux; \
       | tar -xz --strip-components=1 -C "$CARGO_HOME/bin" "wasm-pack-${WASM_PACK}-x86_64-unknown-linux-musl/wasm-pack"; \
     chmod -R a+rwX "$RUSTUP_HOME" "$CARGO_HOME"; \
     rustc --version; cargo --version; rustup target list --installed; wasm-pack --version; xz --version; node --version
+
+COPY keep-errno.c /usr/local/lib/kit-ci/
+RUN gcc -O2 -Wall -Werror -shared -fPIC -o /usr/local/lib/kit-ci/libkeep-errno.so /usr/local/lib/kit-ci/keep-errno.c
