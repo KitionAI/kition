@@ -1496,7 +1496,7 @@ License: MIT
 Homepage: https://github.com/webpack/enhanced-resolve#readme
 License text: 136
 
-entities 8.1.0
+entities 9.0.0
 License: BSD-2-Clause
 Homepage: https://github.com/fb55/entities#readme
 License text: 137
@@ -2406,7 +2406,7 @@ License: MIT
 Homepage: https://github.com/sindresorhus/parent-module#readme
 License text: 1
 
-parse5 8.0.1
+parse5 8.1.1
 License: MIT
 Homepage: https://parse5.js.org
 License text: 256
@@ -8793,7 +8793,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ================================================================================
 
 License text 137
-Packages: entities 8.1.0
+Packages: entities 9.0.0
 
 Copyright (c) Felix Böhm
 All rights reserved.
@@ -13216,7 +13216,7 @@ SOFTWARE.
 ================================================================================
 
 License text 256
-Packages: parse5 8.0.1
+Packages: parse5 8.1.1
 
 Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)
 
