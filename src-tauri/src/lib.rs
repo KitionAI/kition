@@ -24,6 +24,7 @@ mod scanning;
 mod secure_store;
 mod signing;
 mod supervisor;
+mod transfers;
 mod updates;
 mod window;
 mod workspace;
@@ -456,6 +457,10 @@ pub fn run() {
             open_files::write_external_file,
             open_files::forget_external_file,
             commands::import_workspace_file,
+            transfers::begin_upload,
+            transfers::write_upload,
+            transfers::forget_upload,
+            transfers::take_download,
             commands::choose_files_to_import,
             kit_files::choose_kit_files,
             kit_files::write_chosen_file,

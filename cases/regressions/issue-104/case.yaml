@@ -1,0 +1,28 @@
+format: 1
+id: regressions/issue-104
+feature: kition.workspace.organize-files
+intent: >-
+  A presentation of 300 MB dropped on the workspace was refused ("file exceeds 50 MB import limit"),
+  and one that was there already sent all its pictures and videos through the page as base64 text
+  with every save. A file the page holds is imported in raw pieces whatever its size, a ZIP that is
+  no Kition package is copied without being read whole, and a document's large data, its checkpoints
+  and assets travel beside the request, raw, both ways.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/104
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/services/desktopClient/transfers.spec.ts]
+  - cargo-test: { package: kition-app, filter: "transfers::tests" }
+  - cargo-test: { package: kition-app, filter: "workspace::files::tests::imports_an_upload_of_any_size" }
+  - cargo-test: { package: kition-app, filter: "large_bytes_travel_beside_the_request" }
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-22"

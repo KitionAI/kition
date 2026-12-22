@@ -1,5 +1,5 @@
 import i18next from 'i18next'
-import { chooseFilesToImport, getDesktopBridge, importWorkspaceFile, uint8ArrayToBase64 } from '@/services/desktop'
+import { chooseFilesToImport, getDesktopBridge, importWorkspaceFile, importWorkspaceFileContent } from '@/services/desktop'
 import type { KitFilesChosen } from '@/services/desktopClient/bridge'
 import type { KitFilesPickParams } from '@kition/sdk/protocol'
 
@@ -88,7 +88,7 @@ export async function pickFromComputer(documentPath: string, request: KitFilesPi
   const files = (await chooseInPage(accept, Boolean(request.multiple))).filter((file) => wanted(file.name))
   const refs: string[] = []
   for (const file of files) {
-    const imported = await importWorkspaceFile({ folder, filename: file.name, base64_content: uint8ArrayToBase64(new Uint8Array(await file.arrayBuffer())) })
+    const imported = await importWorkspaceFileContent({ folder, filename: file.name }, file)
     if (imported?.imported_path) refs.push(imported.imported_path)
   }
   return { refs, refused: 0 }

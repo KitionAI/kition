@@ -14,14 +14,13 @@
 use std::io;
 use std::path::Path;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use kition_document_store::{Access, DocumentStore, Edit, LIST_LIMIT, Page, kit_checkpoint_json};
 
 use super::{no_other_format, prepare};
 use crate::request::Request;
+use crate::transfers::put_bytes;
 
 /// A field of an update: absent or `null` keeps it, a string (empty removes it) changes it.
 fn edit_field(request: &Request, key: &str) -> io::Result<Option<String>> {
@@ -96,16 +95,17 @@ pub fn delete_request(root: &Path, access: Access, request: &Request) -> io::Res
 /// blobs_base64 }`: the snapshot the checkpoint keeps and the blobs it named
 /// (empty for a KDM state without blobs). A checkpoint whose state or blobs are
 /// missing or damaged on disk fails with an error of its own, not a protocol
-/// reason: the store lost it.
+/// reason: the store lost it. Large bytes come as `snapshot_download` and `blobs_download`
+/// (`crate::transfers`).
 pub fn read_request(root: &Path, _access: Access, request: &Request) -> io::Result<Value> {
     prepare(root, request)?;
     let state =
         DocumentStore::new(root).read_checkpoint(&request.str("file_id"), &request.str("id"))?;
-    Ok(json!({
-        "checkpoint": kit_checkpoint_json(&state.checkpoint),
-        "snapshot_base64": BASE64.encode(state.snapshot),
-        "blobs_base64": BASE64.encode(state.blobs),
-    }))
+    let mut answer = Map::new();
+    answer.insert("checkpoint".into(), kit_checkpoint_json(&state.checkpoint));
+    put_bytes(&mut answer, "snapshot", state.snapshot);
+    put_bytes(&mut answer, "blobs", state.blobs);
+    Ok(Value::Object(answer))
 }
 
 #[cfg(test)]
@@ -113,6 +113,8 @@ mod tests {
     use super::*;
     use crate::workspace::docstore::tests::bundle;
     use crate::workspace::docstore::{read_entry_request, write_entry_request};
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64;
     use kition_document_store::{
         CHECKPOINT_NOT_FOUND, CHECKPOINT_READ_ONLY, CHECKPOINT_TOO_LONG, STORE_READ_ONLY,
     };

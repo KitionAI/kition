@@ -134,6 +134,12 @@ export function createTauriBridge(
     ForgetExternalFile: (token: string) => command<void>('forget_external_file', { token }),
     OpenWorkspaceFile: request('open_workspace_file'),
     ImportWorkspaceFile: request('import_workspace_file'),
+    BeginUpload: () => command<string>('begin_upload'),
+    // The piece as the raw body; its upload's token in a header.
+    WriteUpload: (token: string, piece: Uint8Array) =>
+      call('write_upload', piece, { headers: { 'kition-upload': token } }).then(() => undefined, (error: unknown) => { throw asError(error) }),
+    ForgetUpload: (token: string) => command<void>('forget_upload', { token }),
+    TakeDownload: (token: string) => command<ArrayBuffer>('take_download', { token }),
     ChooseFilesToImport: () => command('choose_files_to_import'),
     ChooseKitFiles: request('choose_kit_files'),
     // The file as the raw body; the chosen place's token in a header.

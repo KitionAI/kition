@@ -4,6 +4,9 @@
 import { type SavePdfFileRequest, type WorkspaceFileChooseResponse, type WorkspaceFileImportRequest, getDesktopBridge } from './bridge'
 import { normalizeWorkspaceDocumentPath } from './workspaceDocuments'
 import { runtimeFetch } from '../runtimeAuth'
+import { withCarriedBytes } from './transfers'
+
+export { UnreadableFileError } from './transfers'
 
 export async function openWorkspaceFile(path: string) {
   const normalizedPath = normalizeWorkspaceDocumentPath(path)
@@ -30,6 +33,11 @@ export async function importWorkspaceFile(request: WorkspaceFileImportRequest) {
     response.imported_path = normalizeWorkspaceDocumentPath(response.imported_path)
   }
   return response
+}
+
+/** Copies a file the page holds (dropped, pasted, or chosen in it) into the workspace, whatever its size. */
+export function importWorkspaceFileContent(request: { folder: string; filename: string }, file: Blob) {
+  return withCarriedBytes(async (carry) => importWorkspaceFile({ ...request, ...(await carry(file, 'base64_content', 'upload')) }))
 }
 
 export async function chooseFilesToImport(): Promise<WorkspaceFileChooseResponse> {
@@ -138,14 +146,4 @@ export async function copyImageToClipboard(url: string) {
   return true
 }
 
-export function uint8ArrayToBase64(bytes: Uint8Array) {
-  let binary = ''
-  const chunkSize = 0x8000
-
-  for (let index = 0; index < bytes.length; index += chunkSize) {
-    const chunk = bytes.subarray(index, index + chunkSize)
-    binary += String.fromCharCode(...chunk)
-  }
-
-  return btoa(binary)
-}
+export { uint8ArrayToBase64 } from './base64'

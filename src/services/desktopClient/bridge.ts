@@ -94,7 +94,7 @@ type KitionDesktopBridge = {
   FindKitCheckpoint?: (request: DocumentStoreRequest & { id: string }) => Promise<KitCheckpoint | null>
   UpdateKitCheckpoint?: (request: DocumentStoreRequest & { id: string; label?: string; description?: string }) => Promise<{ checkpoint: KitCheckpoint }>
   DeleteKitCheckpoint?: (request: DocumentStoreRequest & { id: string }) => Promise<void | null>
-  ReadKitCheckpoint?: (request: DocumentStoreRequest & { id: string }) => Promise<{ checkpoint: KitCheckpoint; snapshot_base64: string; blobs_base64: string }>
+  ReadKitCheckpoint?: (request: DocumentStoreRequest & { id: string }) => Promise<{ checkpoint: KitCheckpoint } & CarriedBytes<'snapshot'> & CarriedBytes<'blobs'>>
   /** Two of a document's states compared object by object (`before` null: from an empty document); each side a checkpoint id or `current`. */
   CompareDocumentStates?: (request: DocumentStoreRequest & { before: string | null; after: string }) => Promise<DocumentStateDiff>
   /** A document's view state, kept in the app's own data (Kit UI protocol section 7n). */
@@ -126,6 +126,12 @@ type KitionDesktopBridge = {
   /** Its tab closed: the token reads and saves nothing any more. */
   ForgetExternalFile?: (token: string) => Promise<void>
   OpenWorkspaceFile?: (request: WorkspaceDocumentPathRequest) => Promise<string>
+  /** Large bytes travel beside a request (transfers.ts): an upload is begun, written in raw pieces, then named in it. */
+  BeginUpload?: () => Promise<string>
+  WriteUpload?: (token: string, piece: Uint8Array) => Promise<void | null>
+  ForgetUpload?: (token: string) => Promise<void | null>
+  /** The bytes an answer names as `<name>_download`, once. */
+  TakeDownload?: (token: string) => Promise<ArrayBuffer>
   ImportWorkspaceFile?: (request: WorkspaceFileImportRequest) => Promise<WorkspaceFileImportResponse>
   ChooseFilesToImport?: () => Promise<WorkspaceFileChooseResponse>
   /** The system's file dialog for a kit's `files/pick` (KitFiles 1.2 FA6), starting in the workspace. */
@@ -349,12 +355,13 @@ export type DocumentStoreRequest = {
   file_id: string
 }
 
+/** Bytes in an answer: base64 in it, or, when they are large, the token they are taken with (`TakeDownload`). */
+export type CarriedBytes<Name extends string> = { [Key in `${Name}_base64` | `${Name}_download`]?: string }
+
 /** A stored KDM state: the last written snapshot (opaque bytes), the version it holds (base64), and its blob bundle. */
-export type DocumentStorePayload = {
+export type DocumentStorePayload = CarriedBytes<'snapshot'> & CarriedBytes<'blobs'> & {
   meta: KitKdmStateMeta
-  snapshot_base64: string
   version: string
-  blobs_base64?: string
   /** The comments part stored with the state (`comments.json`, `kition-comments/1`), as written. */
   comments_json?: string
   /** The generation of this data: what a write over it names (`expected_generation`). */
@@ -408,9 +415,12 @@ export type KitCheckpointQuery = {
 /** A KDM state write: the snapshot, the version it holds (base64 of the kit's bytes), its blobs, and the checkpoint asked. */
 export type DocumentStoreWriteRequest = DocumentStoreRequest & {
   meta: KitKdmStateMeta
-  snapshot_base64: string
+  snapshot_base64?: string
+  /** A large snapshot or blob bundle: its upload (`BeginUpload`). */
+  snapshot_upload?: string
   version: string
   blobs_base64?: string
+  blobs_upload?: string
   /** The comments part, committed with the state; absent or `null` deletes the stored one (UI-R8). */
   comments_json?: string | null
   checkpoint?: DocumentCheckpointInput
@@ -442,7 +452,9 @@ export type DocumentStoreStatus = {
 /** An asset to keep: its bytes (base64), its type, and the hash the caller expects them to have. */
 export type AssetPutRequest = {
   expected_root?: string
-  bytes_base64: string
+  bytes_base64?: string
+  /** A large asset: its upload (`BeginUpload`). */
+  bytes_upload?: string
   mime: string
   hash?: string
 }
@@ -452,8 +464,7 @@ export type AssetGetRequest = {
   hash: string
 }
 
-export type AssetPayload = {
-  bytes_base64: string
+export type AssetPayload = CarriedBytes<'bytes'> & {
   mime: string
 }
 
@@ -550,7 +561,9 @@ export type WorkspaceFileImportRequest = {
   folder?: string
   filename: string
   source_path?: string
+  /** The content of a small file; a large one is an `upload` (`BeginUpload`). */
   base64_content?: string
+  upload?: string
 }
 
 export type WorkspaceFileImportResponse = WorkspaceDocumentListResponse & {

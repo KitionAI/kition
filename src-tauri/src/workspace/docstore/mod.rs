@@ -28,13 +28,11 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
 use kition_document_store::{
     Access, Checkpoint, CheckpointInput, DocumentStore, ENTRY_OTHER_FORMAT, Generation,
     STORE_DAMAGED, STORE_READ_ONLY, Save, Write, committed_of, kit_checkpoint_json,
 };
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 pub mod checkpoints;
 pub mod compare;
@@ -44,6 +42,7 @@ pub mod recognize;
 use super::files::{check_expected_root, ensure_initialized};
 use super::safety::invalid;
 use crate::request::Request;
+use crate::transfers::{bytes_of, put_bytes};
 
 /// The document's checkpoints, newest first. A history of another format reads as none: it is left
 /// as it is until the next save sets it aside.
@@ -96,16 +95,6 @@ fn prepare(root: &Path, request: &Request) -> io::Result<()> {
     check_expected_root(root, request)
 }
 
-fn decode(request: &Request, key: &str, what: &str) -> io::Result<Option<Vec<u8>>> {
-    match request.value(key).filter(|value| !value.is_null()) {
-        None => Ok(None),
-        Some(value) => BASE64
-            .decode(value.as_str().unwrap_or_default().trim())
-            .map(Some)
-            .map_err(|_| invalid(format!("document store {what} is not base64"))),
-    }
-}
-
 fn checkpoint_input(value: &Value) -> io::Result<CheckpointInput> {
     let text = |key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
     let Some(origin) = text("origin") else {
@@ -129,26 +118,26 @@ fn comments_text(comments: Vec<u8>) -> io::Result<Value> {
 /// `{ file_id, expected_root? }` to `null`, or `{ meta, snapshot_base64,
 /// version, generation, blobs_base64?, comments_json? }`, `comments_json` the comments
 /// part stored with the state (UI-R8), as written, and `generation` what a write over this data
-/// names (`expected_generation`).
+/// names (`expected_generation`). Large bytes come as `snapshot_download` and `blobs_download`
+/// (`crate::transfers`).
 pub fn read_entry_request(root: &Path, _access: Access, request: &Request) -> io::Result<Value> {
     prepare(root, request)?;
     Ok(
         match DocumentStore::new(root).read_entry(&request.str("file_id"))? {
             None => Value::Null,
             Some(entry) => {
-                let mut payload = json!({
-                    "meta": entry.meta,
-                    "snapshot_base64": BASE64.encode(&entry.snapshot),
-                    "version": entry.version,
-                    "generation": entry.generation,
-                });
+                let mut payload = Map::new();
+                payload.insert("meta".into(), json!(entry.meta));
+                payload.insert("version".into(), json!(entry.version));
+                payload.insert("generation".into(), json!(entry.generation));
+                put_bytes(&mut payload, "snapshot", entry.snapshot);
                 if let Some(blobs) = entry.blobs {
-                    payload["blobs_base64"] = Value::String(BASE64.encode(blobs));
+                    put_bytes(&mut payload, "blobs", blobs);
                 }
                 if let Some(comments) = entry.comments {
-                    payload["comments_json"] = comments_text(comments)?;
+                    payload.insert("comments_json".into(), comments_text(comments)?);
                 }
-                payload
+                Value::Object(payload)
             }
         },
     )
@@ -177,14 +166,15 @@ pub fn read_comments_request(root: &Path, _access: Access, request: &Request) ->
 /// committed (the checkpoint, a cleanup) is a `warning`: the write stands. `version` is the version the snapshot
 /// holds, as the writer names it (base64 of the kit's bytes); the store keeps
 /// it as it is. `comments_json` is the comments part (`kition-comments/1`),
-/// committed with the state; absent or `null` deletes the stored one (UI-R8).
+/// committed with the state; absent or `null` deletes the stored one (UI-R8). Large bytes come as
+/// `snapshot_upload` and `blobs_upload` (`crate::transfers`).
 pub fn write_entry_request(root: &Path, access: Access, request: &Request) -> io::Result<Value> {
     prepare(root, request)?;
     let meta = request.value("meta").cloned().unwrap_or(Value::Null);
-    let Some(snapshot) = decode(request, "snapshot_base64", "snapshot")? else {
+    let Some(snapshot) = bytes_of(request, "snapshot")? else {
         return Err(invalid("a document store write carries a snapshot"));
     };
-    let blobs = decode(request, "blobs_base64", "blobs")?;
+    let blobs = bytes_of(request, "blobs")?;
     let comments = match request.value("comments_json") {
         None | Some(Value::Null) => None,
         Some(Value::String(text)) => Some(text.as_bytes()),

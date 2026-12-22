@@ -6,7 +6,7 @@ import type { ApplyWorkspaceDocument } from '@/features/workspace/hooks/workspac
 import type { UseWorkspaceTreeStateResult } from '@/features/workspace/hooks/useWorkspaceTreeState'
 import { getChildFolderPathForNode, insertWorkspaceTreeDocumentItem } from '@/features/workspace/lib/workspaceTree'
 import type { WorkspaceTreeNode } from '@/features/workspace/lib/workspace'
-import { createWorkspaceFolder, importWorkspaceFile, type WorkspaceDocument } from '@/services/desktop'
+import { UnreadableFileError, createWorkspaceFolder, importWorkspaceFileContent, type WorkspaceDocument } from '@/services/desktop'
 
 type UseWorkspaceTreeCreateActionsOptions = {
   activeDocumentPath: string
@@ -130,12 +130,8 @@ export function useWorkspaceTreeCreateActions({
       for (const entry of entries) {
         const destFolder = joinWorkspaceFolderPath(folder, getRelativeDir(entry.relativePath))
         const filename = getRelativeBase(entry.relativePath)
-        const base64 = await readFileAsBase64(entry.file)
-        const response = await importWorkspaceFile({
-          folder: destFolder,
-          filename,
-          base64_content: base64,
-        })
+        const response = await importWorkspaceFileContent({ folder: destFolder, filename }, entry.file)
+          .catch((error: unknown) => { throw error instanceof UnreadableFileError ? new Error(t('errors.readFileFailed', { name: entry.file.name })) : error })
         if (response?.imported_path) {
           importedPaths.push(response.imported_path)
           if (destFolder) {
@@ -175,24 +171,6 @@ export function useWorkspaceTreeCreateActions({
     createFolder,
     importBrowserFiles,
   }
-}
-
-function readFileAsBase64(file: File): Promise<string> {
-  const failed = () => new Error(i18next.t('errors.readFileFailed', { ns: 'workspace', name: file.name }))
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onerror = () => reject(failed())
-    reader.onload = () => {
-      const result = reader.result
-      if (typeof result !== 'string') {
-        reject(failed())
-        return
-      }
-      const commaIndex = result.indexOf(',')
-      resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result)
-    }
-    reader.readAsDataURL(file)
-  })
 }
 
 export type WorkspaceImportEntry = {

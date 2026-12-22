@@ -1,6 +1,8 @@
 use std::fs;
 use std::path::PathBuf;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use kition_document_store::{
     DATA_CONFLICT, Entry, INDEX_CONFLICT, Index, StoreLock, validate_file_id,
 };
@@ -230,6 +232,46 @@ fn keeps_a_kit_kdm_state_with_its_blobs() {
         )
         .is_err()
     );
+}
+
+/// regressions/issue-104: the pictures and videos of a large document travel
+/// beside the request, raw, both ways; the checkpoint that keeps them too.
+#[test]
+fn large_bytes_travel_beside_the_request() {
+    use crate::transfers::{
+        INLINE_MAX,
+        tests::{downloaded, uploaded},
+    };
+    let (_dir, root) = workspace();
+    let request = |value: Value| Request::new(Some(value));
+    let kit_meta =
+        json!({ "fileId": DOC, "kit": "kit.slide", "path": "Talk.pptx", "fileStamp": "v1" });
+    let snapshot = vec![3; INLINE_MAX + 1];
+    let blobs = bundle(&[&vec![7; INLINE_MAX + 1], b"small"]);
+    let written = ok(write_entry_request(
+        &root,
+        W,
+        &request(json!({
+            "file_id": DOC, "meta": kit_meta, "version": "AQ==", "checkpoint": { "origin": "save" },
+            "snapshot_upload": uploaded(&snapshot), "blobs_upload": uploaded(&blobs),
+        })),
+    ));
+    let read = ok(read_entry_request(
+        &root,
+        W,
+        &request(json!({ "file_id": DOC })),
+    ));
+    assert_eq!(read["version"], json!("AQ=="));
+    assert!(read.get("snapshot_base64").is_none() && read.get("blobs_base64").is_none());
+    assert!(downloaded(&read["snapshot_download"]) == snapshot);
+    assert!(downloaded(&read["blobs_download"]) == blobs);
+    let at = ok(checkpoints::read_request(
+        &root,
+        W,
+        &request(json!({ "file_id": DOC, "id": written["checkpoint"]["id"] })),
+    ));
+    assert!(downloaded(&at["snapshot_download"]) == snapshot);
+    assert!(downloaded(&at["blobs_download"]) == blobs);
 }
 
 /// The comments part travels with the KDM state (Kit UI protocol UI-R8): a

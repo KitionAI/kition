@@ -8,6 +8,7 @@
  * in one commit.
  */
 import {
+  type CarriedBytes,
   type DocumentCheckpointInput,
   type DocumentIndexPayload,
   type DocumentStateDiff,
@@ -21,7 +22,8 @@ import {
 } from './bridge'
 import { parseKitionComments, type KitCheckpoint, type KitionComments } from '@kition/sdk/protocol'
 import { normalizeWorkspaceDocumentPath } from './workspaceDocuments'
-import { uint8ArrayToBase64 } from './workspaceFiles'
+import { uint8ArrayToBase64 } from './base64'
+import { takeDownload, withCarriedBytes } from './transfers'
 
 export type { DocumentCheckpointInput, DocumentObjectChange, DocumentStateDiff, DocumentStoreStatus, DocumentStoreWritten, KitKdmStateMeta } from './bridge'
 
@@ -131,10 +133,19 @@ function base64ToBytes(text: string, what = 'snapshot'): Uint8Array {
   return bytes
 }
 
-function toEntry(payload: DocumentStorePayload | null | undefined): DocumentStoreEntry | null {
+/** The bytes an answer carries as `name`: in it, or taken beside it; `undefined` for none. */
+async function bytesOf<Name extends string>(answer: CarriedBytes<Name>, name: Name): Promise<Uint8Array | undefined> {
+  const { [`${name}_base64`]: text, [`${name}_download`]: token } = answer as Record<string, string | undefined>
+  if (typeof token === 'string') return new Uint8Array(await takeDownload(token))
+  return typeof text === 'string' ? base64ToBytes(text, name) : undefined
+}
+
+async function toEntry(payload: DocumentStorePayload | null | undefined): Promise<DocumentStoreEntry | null> {
   if (!payload) return null
-  const entry: DocumentStoreEntry = { meta: payload.meta, snapshot: base64ToBytes(payload.snapshot_base64), version: typeof payload.version === 'string' ? payload.version : '' }
-  if (typeof payload.blobs_base64 === 'string') entry.blobs = base64ToBytes(payload.blobs_base64, 'blobs')
+  const [snapshot, blobs] = await Promise.all([bytesOf(payload, 'snapshot'), bytesOf(payload, 'blobs')])
+  if (!snapshot) throw new Error('document store snapshot is missing')
+  const entry: DocumentStoreEntry = { meta: payload.meta, snapshot, version: typeof payload.version === 'string' ? payload.version : '' }
+  if (blobs) entry.blobs = blobs
   if (typeof payload.comments_json === 'string') entry.comments = commentsPart(payload.comments_json)
   if (typeof payload.generation === 'number') entry.generation = payload.generation
   return entry
@@ -236,8 +247,7 @@ export function isDocumentStoreDamaged(error: unknown): boolean {
 export async function writeDocumentStore(fileId: string, entry: DocumentStoreEntry, options?: DocumentStoreWriteOptions): Promise<DocumentStoreWritten> {
   checkDocumentId(fileId)
   checkMeta(fileId, entry.meta)
-  const request: DocumentStoreWriteRequest = { file_id: fileId, meta: entry.meta, snapshot_base64: uint8ArrayToBase64(entry.snapshot), version: entry.version }
-  if (entry.blobs) request.blobs_base64 = uint8ArrayToBase64(entry.blobs)
+  const request: DocumentStoreWriteRequest = { file_id: fileId, meta: entry.meta, version: entry.version }
   if (entry.comments != null) {
     const comments = parseKitionComments(entry.comments)
     if (!comments) throw new Error('the comments part is not a kition-comments/1 part')
@@ -246,8 +256,14 @@ export async function writeDocumentStore(fileId: string, entry: DocumentStoreEnt
   if (options?.checkpoint) request.checkpoint = { ...options.checkpoint }
   if (options?.expectedGeneration !== undefined) request.expected_generation = options.expectedGeneration
   const bridge = getDesktopBridge()
-  if (bridge?.WriteDocumentStore) {
-    const written = await bridge.WriteDocumentStore({ ...request, ...rootRequest(options) })
+  const write = bridge?.WriteDocumentStore
+  if (write) {
+    const written = await withCarriedBytes(async (carry) => write({
+      ...request,
+      ...(await carry(entry.snapshot, 'snapshot_base64', 'snapshot_upload')),
+      ...(entry.blobs ? await carry(entry.blobs, 'blobs_base64', 'blobs_upload') : {}),
+      ...rootRequest(options),
+    }))
     // Committed, and a step after it failed (the checkpoint, a cleanup): the write stands.
     if (written?.warning) console.warn(`[document store] ${written.warning}`)
     return written
@@ -255,9 +271,9 @@ export async function writeDocumentStore(fileId: string, entry: DocumentStoreEnt
   checkBrowserRoot(options)
   const stored: DocumentStorePayload = {
     meta: request.meta,
-    snapshot_base64: request.snapshot_base64,
+    snapshot_base64: uint8ArrayToBase64(entry.snapshot),
     version: request.version,
-    ...(typeof request.blobs_base64 === 'string' ? { blobs_base64: request.blobs_base64 } : {}),
+    ...(entry.blobs ? { blobs_base64: uint8ArrayToBase64(entry.blobs) } : {}),
     ...(typeof request.comments_json === 'string' ? { comments_json: request.comments_json } : {}),
   }
   session.entries.set(fileId, stored)
@@ -322,7 +338,8 @@ export async function deleteKitCheckpoint(fileId: string, id: string, options?: 
 export async function readKitCheckpoint(fileId: string, id: string, options?: DocumentStoreOptions): Promise<{ checkpoint: KitCheckpoint; snapshot: Uint8Array; blobs: Uint8Array }> {
   checkDocumentId(fileId)
   const answer = await kitBridge().ReadKitCheckpoint({ file_id: fileId, id, ...rootRequest(options) })
-  return { checkpoint: answer.checkpoint, snapshot: base64ToBytes(answer.snapshot_base64 ?? ''), blobs: base64ToBytes(answer.blobs_base64 ?? '', 'blobs') }
+  const [snapshot, blobs] = await Promise.all([bytesOf(answer, 'snapshot'), bytesOf(answer, 'blobs')])
+  return { checkpoint: answer.checkpoint, snapshot: snapshot ?? new Uint8Array(), blobs: blobs ?? new Uint8Array() }
 }
 
 /** A side of a comparison: a checkpoint id, or the document's last saved state. */

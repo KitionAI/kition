@@ -18,14 +18,13 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use super::files::{check_expected_root, ensure_initialized};
 use super::safety::{assert_safe, invalid, join_relative, write_atomically};
 use crate::request::Request;
+use crate::transfers::{bytes_of, put_bytes};
 use kition_document_store::Access;
 
 pub const OBJECTS_DIR: &str = ".kition/objects/sha256";
@@ -156,30 +155,35 @@ fn prepare(root: &Path, request: &Request) -> io::Result<()> {
 
 /// `{ bytes_base64, mime, hash?, expected_root? }` to `{ hash }`. Objects are
 /// immutable and named by their bytes, so any Kition may add one: the store
-/// lock is not needed.
+/// lock is not needed. A large asset comes as `bytes_upload` (`crate::transfers`).
 pub fn put_request(root: &Path, _access: Access, request: &Request) -> io::Result<Value> {
     prepare(root, request)?;
-    let bytes = BASE64
-        .decode(request.str("bytes_base64").trim())
-        .map_err(|_| invalid("the asset's bytes are not base64"))?;
+    let bytes = bytes_of(request, "bytes")?.unwrap_or_default();
     let expected = request.string("hash");
     let hash = put(root, &bytes, &request.str("mime"), expected.as_deref())?;
     Ok(json!({ "hash": hash }))
 }
 
 /// `{ hash, expected_root? }` to `{ bytes_base64, mime }`, or `null` when the
-/// store does not have it.
+/// store does not have it. A large asset comes as `bytes_download` (`crate::transfers`).
 pub fn get_request(root: &Path, _access: Access, request: &Request) -> io::Result<Value> {
     prepare(root, request)?;
     Ok(match get(root, &request.str("hash"))? {
         None => Value::Null,
-        Some(asset) => json!({ "bytes_base64": BASE64.encode(&asset.bytes), "mime": asset.mime }),
+        Some(asset) => {
+            let mut answer = Map::new();
+            answer.insert("mime".into(), asset.mime.into());
+            put_bytes(&mut answer, "bytes", asset.bytes);
+            Value::Object(answer)
+        }
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as BASE64;
 
     fn ok<T>(result: io::Result<T>) -> T {
         result.unwrap_or_else(|err| panic!("{err}"))

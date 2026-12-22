@@ -358,6 +358,16 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
   }
 
   const appSession = { id: `${Date.now()}-e2e`, startedAt: Date.now() }
+  /** The uploads being received, in pieces, by token; a request takes one once. */
+  const uploads = new Map<string, Buffer[]>()
+  const takeUpload = (token: unknown) => {
+    if (typeof token !== 'string') return null
+    const pieces = uploads.get(token)
+    if (!pieces) throw new Error('no such upload')
+    uploads.delete(token)
+    return Buffer.concat(pieces)
+  }
+
   const handlers: Record<string, Handler> = {
     local_display_name: () => 'River Lee',
     set_save_as_enabled: () => null,
@@ -467,14 +477,15 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       const meta = request?.meta as { fileId?: unknown } | undefined
       if (!meta || meta.fileId !== request?.file_id) throw new Error('document store meta names another document')
       if (typeof request?.version !== 'string') throw new Error('a document store write names the version its snapshot holds')
-      if (typeof request?.snapshot_base64 !== 'string') throw new Error('a document store write carries a snapshot')
+      const snapshot = takeUpload(request?.snapshot_upload) ?? (typeof request?.snapshot_base64 === 'string' ? Buffer.from(request.snapshot_base64, 'base64') : null)
+      if (!snapshot) throw new Error('a document store write carries a snapshot')
       const metaFile = path.join(dir, 'meta.json')
       const current = await readIfPresent(metaFile).then((bytes) => (bytes ? JSON.parse(bytes.toString('utf8')) : null)).catch(() => 'damaged')
       if (current && current.format !== 3) await fs.rm(dir, { recursive: true, force: true })
       await ensureStore()
       await fs.mkdir(dir, { recursive: true })
-      const blobs = typeof request.blobs_base64 === 'string' ? await storeBlobs(dir, Buffer.from(request.blobs_base64, 'base64')) : undefined
-      const snapshot = Buffer.from(request.snapshot_base64, 'base64')
+      const bundle = takeUpload(request?.blobs_upload) ?? (typeof request?.blobs_base64 === 'string' ? Buffer.from(request.blobs_base64, 'base64') : null)
+      const blobs = bundle ? await storeBlobs(dir, bundle) : undefined
       await fs.writeFile(path.join(dir, 'state.bin'), snapshot)
       const next = { format: 3, meta, state: { sha256: sha256(snapshot), size: snapshot.length }, version: request.version, ...(blobs ? { blobs } : {}) }
       await fs.writeFile(metaFile, `${JSON.stringify(next, null, 2)}\n`)
@@ -661,7 +672,7 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
     // The workspace's asset store (src-tauri/src/workspace/assets.rs): `.kition/objects/sha256/<2 hex>/<hash>` with a
     // `<hash>.json` record of its type; an object is named by the hash of its bytes and read back only while they match.
     put_asset: async ({ request }) => {
-      const bytes = Buffer.from(String(request?.bytes_base64 ?? '').trim(), 'base64')
+      const bytes = takeUpload(request?.bytes_upload) ?? Buffer.from(String(request?.bytes_base64 ?? '').trim(), 'base64')
       const hash = sha256(bytes)
       if (request?.hash && request.hash !== hash) throw new Error("the asset's bytes do not hash to its name")
       const file = path.join(activeRoot, '.kition', 'objects', 'sha256', hash.slice(0, 2), hash)
@@ -684,6 +695,22 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       resolve(request?.path)
       return { unpacked: false }
     },
+    // Large bytes come beside a request, in raw pieces (src-tauri/src/transfers.rs).
+    begin_upload: () => {
+      const token = randomUUID()
+      uploads.set(token, [])
+      return token
+    },
+    write_upload: ({ bytes, headers }) => {
+      const pieces = uploads.get(String((headers as Record<string, string> | undefined)?.['kition-upload'] ?? ''))
+      if (!pieces) throw new Error('no such upload')
+      pieces.push(Buffer.from(bytes as number[]))
+      return null
+    },
+    forget_upload: ({ token }) => {
+      uploads.delete(String(token))
+      return null
+    },
     import_workspace_file: async ({ request }) => {
       checkRoot(request || {})
       const folder = String(request?.folder || '').trim()
@@ -696,8 +723,8 @@ export async function installDesktopHost(page: Page, options: DesktopHostOptions
       const name = await uniqueName(folderPath, requested, false)
       const bytes = request?.source_path
         ? await fs.readFile(String(request.source_path))
-        : Buffer.from(String(request?.base64_content || ''), 'base64')
-      if (!request?.source_path && !request?.base64_content) throw new Error('missing source_path or base64_content')
+        : takeUpload(request?.upload) ?? Buffer.from(String(request?.base64_content || ''), 'base64')
+      if (!request?.source_path && !request?.upload && !request?.base64_content) throw new Error('missing source_path, upload or base64_content')
       await fs.writeFile(path.join(folderPath, name), bytes)
       return { ...(await list()), imported_path: join(folder, name) }
     },

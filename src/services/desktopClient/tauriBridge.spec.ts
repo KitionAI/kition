@@ -162,6 +162,23 @@ describe('createTauriBridge', () => {
     expect(call).toHaveBeenCalledWith('write_chosen_file', bytes, { headers: { 'kition-chosen-file': 'token-1' } })
   })
 
+  it('sends an upload as raw pieces under its token, and takes a download as raw bytes', async () => {
+    const answers: Record<string, unknown> = { begin_upload: 'token-1', write_upload: null, forget_upload: null, take_download: new ArrayBuffer(2) }
+    const call = vi.fn(async (command: string) => answers[command])
+    const bridge = createTauriBridge(globals, call)
+    const piece = new Uint8Array([1, 2])
+    expect(await bridge.BeginUpload()).toBe('token-1')
+    await bridge.WriteUpload('token-1', piece)
+    await bridge.ForgetUpload('token-1')
+    expect((await bridge.TakeDownload('token-2')).byteLength).toBe(2)
+    expect(call.mock.calls).toEqual([
+      ['begin_upload', undefined],
+      ['write_upload', piece, { headers: { 'kition-upload': 'token-1' } }],
+      ['forget_upload', { token: 'token-1' }],
+      ['take_download', { token: 'token-2' }],
+    ])
+  })
+
   it('sends a print job as the raw PDF, its settings in a header', async () => {
     const call = vi.fn().mockResolvedValue({ job: 'Home-12' })
     const bridge = createTauriBridge(globals, call)

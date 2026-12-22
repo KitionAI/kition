@@ -6,7 +6,7 @@
  * packages there).
  */
 import { getDesktopBridge, type WorkspaceCopyResult, type WorkspaceUnpackResult } from './bridge'
-import { uint8ArrayToBase64 } from './workspaceFiles'
+import { takeDownload, withCarriedBytes } from './transfers'
 
 export type { WorkspaceCopyResult, WorkspaceUnpackResult } from './bridge'
 
@@ -34,8 +34,9 @@ export async function putAsset(bytes: ArrayBuffer, mime: string): Promise<string
   const view = new Uint8Array(bytes)
   const hash = await sha256Hex(view)
   const bridge = getDesktopBridge()
-  if (bridge?.PutAsset) {
-    const answer = await bridge.PutAsset({ bytes_base64: uint8ArrayToBase64(view), mime, hash })
+  const put = bridge?.PutAsset
+  if (put) {
+    const answer = await withCarriedBytes(async (carry) => put({ ...(await carry(view, 'bytes_base64', 'bytes_upload')), mime, hash }))
     if (answer?.hash !== hash) throw new Error('the asset store answered another hash')
     return hash
   }
@@ -49,7 +50,9 @@ export async function getAsset(hash: string): Promise<StoredAsset | null> {
   const bridge = getDesktopBridge()
   if (bridge?.GetAsset) {
     const answer = await bridge.GetAsset({ hash })
-    return answer ? { bytes: base64ToArrayBuffer(answer.bytes_base64), mime: answer.mime } : null
+    if (!answer) return null
+    const large = answer.bytes_download
+    return { bytes: large ? await takeDownload(large) : base64ToArrayBuffer(answer.bytes_base64 ?? ''), mime: answer.mime }
   }
   const kept = memory.get(hash)
   return kept ? { bytes: kept.bytes.slice(0), mime: kept.mime } : null

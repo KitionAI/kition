@@ -17,10 +17,12 @@ use super::safety::{
     assert_safe, copy_atomically, invalid, join_relative, normalize_relative, write_atomically,
 };
 use crate::request::Request;
+use crate::transfers::{Received, take_upload};
 use kition_document_store::Access;
 
 pub const WORKSPACE_CHANGED: &str = "DESIGN_WORKSPACE_CHANGED";
-/// The largest file a page may send as base64 content. A file named by its path has no limit.
+/// The largest file a page may send as base64 content. A file named by its path, or sent as an
+/// upload (`crate::transfers`), has no limit.
 const MAX_IMPORT_FILE_BYTES: u64 = 50 * 1024 * 1024;
 
 /// A path resolved against the workspace root.
@@ -608,11 +610,20 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
     check_expected_root(root, request)?;
     let folder = request.trimmed("folder");
     let mut requested = sanitize_imported_filename(&request.str("filename"));
-    // A file on disk is copied as it is, whatever its size; only a zip is
-    // read into memory, to see whether it is a Kition package.
+    // A file on disk is copied as it is, whatever its size; only a Kition package is read into
+    // memory.
     let mut source_file = None;
     let mut bytes = Vec::new();
-    if let Some(source) = request.string("source_path") {
+    // Deleted when the import is done.
+    let upload = match request.string("upload") {
+        Some(token) => Some(take_upload(&token)?),
+        None => None,
+    };
+    let source = upload
+        .as_ref()
+        .map(Received::path)
+        .or_else(|| request.string("source_path").map(PathBuf::from));
+    if let Some(source) = source {
         let metadata = fs::metadata(&source)?;
         if !metadata.is_file() {
             return Err(invalid("source is not a file"));
@@ -620,7 +631,7 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
         let mut file = fs::File::open(&source)?;
         let mut signature = Vec::with_capacity(4);
         (&mut file).take(4).read_to_end(&mut signature)?;
-        if super::package::looks_like_zip(&signature) {
+        if super::package::looks_like_zip(&signature) && super::package::names_a_package(&file) {
             bytes = fs::read(&source)?;
         } else {
             file.seek(SeekFrom::Start(0))?;
@@ -634,7 +645,7 @@ fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Resul
             return Err(invalid("file exceeds 50 MB import limit"));
         }
     } else {
-        return Err(invalid("missing source_path or base64_content"));
+        return Err(invalid("missing source_path, upload or base64_content"));
     }
     // A copy someone sent (a Kition package, a text document's `.zip` included) comes in
     // unpacked: its assets into the store, its document as the file.
@@ -886,6 +897,39 @@ mod tests {
         assert_eq!(imported, "Room.kscene");
         let copied = fs::read(root.join("Room.kscene")).unwrap_or_else(|err| panic!("{err}"));
         assert!(copied == content);
+    }
+
+    /// regressions/issue-104: a file dropped on the workspace comes as an upload, with no
+    /// 50 MB limit, and a ZIP that is no Kition package (a presentation) is copied as it is.
+    #[test]
+    fn imports_an_upload_of_any_size() {
+        use std::io::Write as _;
+        use zip::write::SimpleFileOptions;
+        let (_dir, root) = workspace();
+        let picture: Vec<u8> = (0..MAX_IMPORT_FILE_BYTES + 1)
+            .map(|index| (index % 251) as u8)
+            .collect();
+        let mut writer = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        let stored =
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        writer
+            .start_file("ppt/media/image1.png", stored)
+            .unwrap_or_else(|err| panic!("{err}"));
+        writer
+            .write_all(&picture)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let content = writer
+            .finish()
+            .unwrap_or_else(|err| panic!("{err}"))
+            .into_inner();
+        let token = crate::transfers::tests::uploaded(&content);
+        let sent = request(json!({ "upload": token, "filename": "Talk.pptx", "folder": "in" }));
+        let imported = import_file_path(&root, &sent).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(imported, "in/Talk.pptx");
+        let copied = fs::read(root.join("in/Talk.pptx")).unwrap_or_else(|err| panic!("{err}"));
+        assert!(copied == content);
+        // An upload is imported once.
+        assert!(import_file_path(&root, &sent).is_err());
     }
 
     #[test]

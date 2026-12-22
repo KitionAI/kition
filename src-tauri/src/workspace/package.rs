@@ -65,6 +65,7 @@
 //! part): then it is packed too, as `<file>.zip`, so the comments go along.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 use std::io::{self, Cursor, Read, Write as _};
 use std::path::Path;
 
@@ -638,6 +639,13 @@ pub struct ReceivedHistory {
 /// Whether `bytes` start as a ZIP does (a cheap first test before `unpack`).
 pub fn looks_like_zip(bytes: &[u8]) -> bool {
     bytes.starts_with(ZIP_SIGNATURE)
+}
+
+/// Whether the ZIP in `file` names itself a Kition package, read from its directory alone: a large
+/// document that is a ZIP of its own (`.pptx`, `.docx`) is never read whole to find out.
+pub fn names_a_package(file: &fs::File) -> bool {
+    ZipArchive::new(io::BufReader::new(file))
+        .is_ok_and(|archive| archive.index_for_name(MANIFEST).is_some())
 }
 
 fn read_entry(
