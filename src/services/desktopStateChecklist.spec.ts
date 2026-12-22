@@ -68,7 +68,10 @@ describe('the Getting Started checklist in the usage state', () => {
   })
 
   it('reads the kinds opened and the hidden time back, and drops broken ones', () => {
-    const onboarding = { flowVersion: 0, closedAt: null, outcome: null, checklist: {}, openedKinds: ['ink'], checklistHiddenAt: at(3).toISOString() }
+    const onboarding = {
+      flowVersion: 0, closedAt: null, outcome: null, checklist: {}, aiChoice: null, aiChoiceAt: null,
+      openedKinds: ['ink'], checklistHiddenAt: at(3).toISOString(),
+    }
     expect(normalizeDesktopState({ onboarding }).onboarding).toEqual(onboarding)
     expect(normalizeDesktopState({ onboarding: { openedKinds: ['', 4, 'ink', 'ink'], checklistHiddenAt: 7 } }).onboarding)
       .toEqual({ ...emptyDesktopState().onboarding, openedKinds: ['ink'] })

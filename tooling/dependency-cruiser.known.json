@@ -88,40 +88,6 @@
   },
   {
     "type": "dependency",
-    "from": "src/features/onboarding/components/FirstRunActivationPanel.tsx",
-    "to": "src/features/account/hooks/useKitionAccount.ts",
-    "unresolvedTo": "@/features/account/hooks/useKitionAccount",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "src/features/onboarding/components/FirstRunActivationPanel.tsx",
-    "to": "src/features/account/lib/accountState.ts",
-    "unresolvedTo": "@/features/account/lib/accountState",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "no-feature-internals"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "src/features/settings/AiModelsPane.tsx",
     "to": "src/features/account/hooks/useKitionAccount.ts",
     "unresolvedTo": "@/features/account/hooks/useKitionAccount",

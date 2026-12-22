@@ -3,9 +3,10 @@ import { openKitWorkspace } from './helpers/embeddedKit'
 
 /**
  * A new, empty workspace's first-run setup writes Getting Started, then reloads the file tree and
- * opens the activation dialog. Until it settles, the workspace shows loading instead of its tree
- * and its empty home, so the setup's reload and dialog never close a create menu the person had
- * just opened (CI: e2e/kit-create.spec.ts timed out on a create menu the reload took away).
+ * opens the welcome note; it opens no dialog (AI is set up in AI Chat). Until it settles, the
+ * workspace shows loading instead of its tree and its empty home, so the setup's reload never
+ * closes a create menu the person had just opened (CI: e2e/kit-create.spec.ts timed out on a
+ * create menu the reload took away).
  */
 test('a new workspace offers its create menu only once its first-run setup has settled', async ({ page, baseURL }) => {
   // Getting Started's manifest waits until the test lets it go: the setup is under way until then.
@@ -22,9 +23,8 @@ test('a new workspace offers its create menu only once its first-run setup has s
       })
     },
   })
+  // The first-run dialog this setup used to end with: there is none now.
   const activation = page.getByTestId('first-run-activation')
-  // This test answers the dialog itself.
-  await page.removeLocatorHandler(activation)
   const create = page.locator('.document-private-heading .document-create-menu-anchor > button')
   try {
     // The setup reads the workspace's files before Getting Started's manifest, so the tree has its
@@ -35,11 +35,11 @@ test('a new workspace offers its create menu only once its first-run setup has s
     await expect(page.getByText('What will you make?')).toHaveCount(0)
 
     releaseManifest()
-    // The setup ends with the activation dialog open; the tree and its create menu come with it.
-    await expect(activation).toBeVisible({ timeout: 30_000 })
-    await expect(create).toBeVisible()
-    await activation.getByRole('button', { name: 'Skip for now' }).click()
+    // The setup ends with the tree, its create menu and the welcome note, and no dialog over them.
+    await expect(create).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByRole('treeitem', { name: /Welcome to Kition/ }).or(page.getByText('Welcome to Kition.md')).first()).toBeVisible()
     await expect(activation).toHaveCount(0)
+    await expect(page.getByRole('dialog')).toHaveCount(0)
 
     // A menu opened now stays open: nothing of the setup is left to take it away.
     await create.click()

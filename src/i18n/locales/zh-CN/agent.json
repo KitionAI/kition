@@ -764,5 +764,34 @@
     "undo": "撤销",
     "newMessages": "新消息",
     "jumpToLatest": "跳到最新"
+  },
+  "aiChoice": {
+    "title": "选择如何使用 AI",
+    "description": "不用 AI 也能使用「{{workspace}}」。选一种方式让智能体回答，或者以后再说。",
+    "account": {
+      "title": "Kition 账号",
+      "description": "含免费额度。在浏览器中登录。",
+      "action": "登录",
+      "cancel": "取消登录",
+      "creditsEmpty": "你的 Kition 额度已用完。请在 Kition 账号中充值，或选择其他方式。",
+      "unavailable": "暂时无法连接你的 Kition 账号。请重试，或选择其他方式。"
+    },
+    "apiKey": {
+      "title": "使用自己的 API 密钥",
+      "description": "使用你已有的 AI 服务商密钥。",
+      "action": "打开模型与服务商"
+    },
+    "agents": {
+      "title": "本机上的智能体",
+      "description": "使用它自己的登录，在这个工作区中工作。",
+      "installed": "已安装",
+      "notInstalled": "未安装",
+      "use": "使用",
+      "useLabel": "使用 {{agent}}",
+      "install": "安装"
+    },
+    "notNow": "以后再说",
+    "changeLater": "你可以随时在{{settings}}中更改。",
+    "settingsPath": "设置 › AI"
   }
 }

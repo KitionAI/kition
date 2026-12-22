@@ -27,6 +27,14 @@ export type DesktopOnboardingOutcome = 'completed' | 'dismissed'
 export const CHECKLIST_ITEMS = ['openFile', 'editAndSave', 'commandPalette', 'agentChange', 'history', 'secondKind'] as const
 export type ChecklistItem = typeof CHECKLIST_ITEMS[number]
 
+/**
+ * How the person chose to use AI, the first time AI Chat asked: a Kition account, their own API
+ * key, an agent on this computer, or not now.
+ */
+export type DesktopAiChoice = 'account' | 'apiKey' | 'localAgent' | 'notNow'
+
+const AI_CHOICES: readonly DesktopAiChoice[] = ['account', 'apiKey', 'localAgent', 'notNow']
+
 export type DesktopUsageState = {
   /** When Kition first ran on this computer (ISO 8601). */
   firstLaunchAt: string | null
@@ -53,6 +61,10 @@ export type DesktopUsageState = {
     openedKinds?: string[]
     /** When the person hid the checklist from the workspace's home (ISO 8601); absent while it shows. */
     checklistHiddenAt?: string
+    /** How the person chose to use AI in AI Chat; `null` until they chose. */
+    aiChoice: DesktopAiChoice | null
+    /** When they chose (ISO 8601). */
+    aiChoiceAt: string | null
   }
   starPrompt: {
     /** Asked and answered for good: it never shows again. */
@@ -114,7 +126,7 @@ export function emptyDesktopState(): DesktopUsageState {
     lastActiveDay: null,
     savedEdits: 0,
     agentTasksDone: 0,
-    onboarding: { flowVersion: 0, closedAt: null, outcome: null, checklist: {} },
+    onboarding: { flowVersion: 0, closedAt: null, outcome: null, checklist: {}, aiChoice: null, aiChoiceAt: null },
     starPrompt: { completed: false, nextThreshold: 1, deferredUntil: null, askedCount: 0 },
     tips: { seen: [] },
     whatsNewSeenVersion: null,
@@ -178,6 +190,8 @@ export function normalizeDesktopState(raw: unknown): DesktopUsageState {
       checklist,
       ...(openedKinds.length ? { openedKinds } : {}),
       ...(checklistHiddenAt ? { checklistHiddenAt } : {}),
+      aiChoice: AI_CHOICES.find((choice) => choice === onboarding.aiChoice) ?? null,
+      aiChoiceAt: text(onboarding.aiChoiceAt),
     },
     starPrompt: {
       completed: starPrompt.completed === true,
@@ -219,6 +233,15 @@ export function withActivity(state: DesktopUsageState, now: Date, timeZone?: str
 export function withChecklistItem(state: DesktopUsageState, item: ChecklistItem, now: Date): DesktopUsageState {
   if (state.onboarding.checklist[item]) return state
   return { ...state, onboarding: { ...state.onboarding, checklist: { ...state.onboarding.checklist, [item]: now.toISOString() } } }
+}
+
+/**
+ * The state after the person answered "Choose how to use AI" at `now`. Not now after an earlier
+ * choice keeps that choice: it only puts the question away again.
+ */
+export function withAiChoice(state: DesktopUsageState, choice: DesktopAiChoice, now: Date): DesktopUsageState {
+  if (choice === 'notNow' && state.onboarding.aiChoice) return state
+  return { ...state, onboarding: { ...state.onboarding, aiChoice: choice, aiChoiceAt: now.toISOString() } }
 }
 
 /**
@@ -723,4 +746,9 @@ export function confirmedUpdate(version: string): Promise<{ from: string | null 
     ({ afterUpdate, from }) => (afterUpdate ? { from } : null),
     () => null,
   )
+}
+
+/** The person answered "Choose how to use AI" in AI Chat. */
+export function recordAiChoice(choice: DesktopAiChoice, now = new Date()) {
+  return quietly(updateDesktopState((state) => withAiChoice(state, choice, now)))
 }

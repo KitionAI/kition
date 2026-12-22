@@ -29,6 +29,7 @@
   "emptyState": {
     "title": "O que você vai criar?",
     "description": "Editores para documentos, planilhas, apresentações, design, vídeo e 3D, com um agente de IA que trabalha em todos eles.",
+    "welcomeGuide": "Abrir o guia de boas-vindas",
     "prompt": {
       "title": "Pergunte ao agente",
       "description": "Descreva o que você precisa. O agente cria e edita arquivos em qualquer editor.",

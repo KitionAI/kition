@@ -82,6 +82,21 @@ describe('WorkspaceEmptyState', () => {
     await unmount()
   })
 
+  it('opens Getting Started\'s welcome guide directly when the workspace has it, and offers none otherwise', async () => {
+    const onOpenWelcomeGuide = vi.fn()
+    const withGuide = await renderEmptyState({ kitCreations: [], onCreateDocument: vi.fn(), onOpenAgent: vi.fn(), onOpenWelcomeGuide })
+    const guide = withGuide.container.querySelector<HTMLButtonElement>('[data-testid="workspace-empty-state-welcome-guide"]')
+    expect(guide?.tagName).toBe('BUTTON')
+    expect(guide?.textContent).toBe('Open the welcome guide')
+    await act(async () => guide?.click())
+    expect(onOpenWelcomeGuide).toHaveBeenCalledTimes(1)
+    await withGuide.unmount()
+
+    const withoutGuide = await renderEmptyState({ kitCreations: [], onCreateDocument: vi.fn(), onOpenAgent: vi.fn() })
+    expect(withoutGuide.container.querySelector('[data-testid="workspace-empty-state-welcome-guide"]')).toBeNull()
+    await withoutGuide.unmount()
+  })
+
   it('shows no create section when this build has no kit that makes files', async () => {
     const { container, unmount } = await renderEmptyState({ kitCreations: [], onCreateDocument: vi.fn(), onOpenAgent: vi.fn() })
     expect(container.querySelector('.workspace-empty-state__create')).toBeNull()

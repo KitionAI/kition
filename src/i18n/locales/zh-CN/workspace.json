@@ -29,6 +29,7 @@
   "emptyState": {
     "title": "今天想做点什么？",
     "description": "文档、表格、幻灯片、设计、视频和 3D 的编辑器，还有一个在每个编辑器里都能工作的 AI agent。",
+    "welcomeGuide": "打开欢迎指南",
     "prompt": {
       "title": "问问 agent",
       "description": "说出你需要什么，agent 会在任意编辑器里创建和修改文件。",

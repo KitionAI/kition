@@ -4,12 +4,13 @@ import type { getKitionAccountLinks, useKitionAccount } from '@/features/account
 import type { AgentStatus } from '@/api/agent'
 import type { SettingsTarget } from '@/features/settings/public'
 import {
-  AgentPicker, agentCreditsOf, agentSessionChanges, emptyAgentSessionView, isTerminalAgent, sessionAgentId,
+  AgentPicker, agentCreditsOf, agentSessionChanges, emptyAgentSessionView, isTerminalAgent, sessionAgentId, useAiChoice,
   type useWorkspaceAgent,
 } from '@/features/agent/public'
 import type { WorkspaceAgentSidebar as WorkspaceAgentSidebarComponent } from '@/features/workspace/components/WorkspaceAgentSidebar'
 import { deriveAgentPaneContext } from '@/features/workspace/lib/agentPaneContext'
 import { formatWorkspaceTime, type WorkspaceTab } from '@/features/workspace/lib/workspace'
+import { getWorkspaceDisplayName } from '@/features/workspace/lib/workspacePersistence'
 import { isDesktopRuntime, openExternalURL } from '@/services/desktop'
 
 const WorkspaceAgentSidebar = lazy(() =>
@@ -77,6 +78,8 @@ export function WorkspaceAgentPane({
   const hosted = agent.selectedAgentModel?.providerKind === 'kition_console'
   const credits = hosted ? agentCreditsOf(kitionAccount.state.session) : null
   const installAgent = (item: AgentStatus) => { if (item.install_url) void openExternalURL(item.install_url) }
+  const aiChoice = useAiChoice()
+  const openAiSettings = (target: SettingsTarget) => onOpenSettings?.(target)
   // The terminal's bar offers the agents; the chat's composer has its own agent and model control.
   const picker = session && agent.agents.length > 1 ? (
     <AgentPicker
@@ -171,6 +174,26 @@ export function WorkspaceAgentPane({
       // Same mapping as the Agent's system prompt so the empty-state copy
       // matches the pane the user is looking at before the first message.
       paneContext: deriveAgentPaneContext(activeWorkspaceTab),
+      // Kition Agent with no AI set up asks how to use AI, inline; an agent of this computer brings its own.
+      aiChoice: aiChoice.asking && agentId === 'kition'
+        ? {
+          workspaceName: getWorkspaceDisplayName(rootPath),
+          agents: agent.agents.filter((item) => item.kind !== 'builtin'),
+          onAccountReady: () => aiChoice.choose('account'),
+          onApiKey: () => {
+            aiChoice.choose('apiKey')
+            openAiSettings({ page: 'models', row: 'providers.apiKey' })
+          },
+          onUseAgent: (item: AgentStatus) => {
+            aiChoice.choose('localAgent')
+            void agent.switchAgent(session.id, item.id)
+          },
+          onInstallAgent: installAgent,
+          onNotNow: () => aiChoice.choose('notNow'),
+          onOpenAiSettings: () => openAiSettings({ page: 'models' }),
+        }
+        : null,
+      aiSetupDeferred: aiChoice.choice === 'notNow',
     }
     : null
 

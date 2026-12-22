@@ -79,6 +79,8 @@ type WorkspaceEditorContentProps = {
   /** The empty home's recent files, and how one opens. */
   recentFiles?: readonly RecentFile[]
   onOpenRecentFile?: (path: string) => void
+  /** The empty home's "Open the welcome guide"; none when the workspace does not have it. */
+  onOpenWelcomeGuide?: () => void
   workspaceTabs: WorkspaceTab[]
 }
 
@@ -93,6 +95,7 @@ export function WorkspaceEditorContent({
   preparing = false,
   recentFiles = [],
   onOpenRecentFile,
+  onOpenWelcomeGuide,
   workspaceTabs,
 }: WorkspaceEditorContentProps) {
   return (
@@ -106,6 +109,7 @@ export function WorkspaceEditorContent({
           kitCreations={kitCreations}
           onCreateDocument={onCreateDocument}
           onOpenAgent={onOpenAgent}
+          onOpenWelcomeGuide={onOpenWelcomeGuide}
         />
       ) : null}
       {activeWorkspaceTab?.type === 'gallery' && galleryPanelProps ? (

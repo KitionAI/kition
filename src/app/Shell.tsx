@@ -29,16 +29,6 @@ import { embeddedKitFor } from '@/features/workspace/components/kits/kitEditors'
 import { DocumentHistoryHost } from '@/features/history/public'
 import { maybeSeedOnboardingPack } from '@/features/onboarding/maybeSeedOnboardingPack'
 import { isWorkspaceSeeded } from '@/features/onboarding/seedMarker'
-import { FirstRunActivationPanel } from '@/features/onboarding/components/FirstRunActivationPanel'
-import {
-  completeWorkspaceOnboarding,
-  markWorkspaceOnboardingPending,
-  readWorkspaceOnboardingState,
-  shouldShowWorkspaceOnboarding,
-  skipWorkspaceOnboarding,
-  type OnboardingProviderChoice,
-} from '@/features/onboarding/onboardingState'
-import { ONBOARDING_WELCOME_PATH } from '@/features/onboarding/onboardingManifest'
 import { firstRunFolders } from '@/features/onboarding/onboardingPacks'
 import { ExtensionDialogs, startInstalledExtensions } from '@/features/extensions/public'
 import { CommunityLinks } from '@/features/community/public'
@@ -75,9 +65,8 @@ export function AppShell() {
   const [launcherVariant, setLauncherVariant] = useState<'fullscreen' | 'dialog' | null>(null)
   const [pendingWorkspaceOpen, setPendingWorkspaceOpen] = useState<{ path: string; name: string } | null>(null)
   const [workspaceOpenError, setWorkspaceOpenError] = useState('')
-  const [onboardingOpen, setOnboardingOpen] = useState(false)
-  // The first-run setup of a workspace not set up before (Getting Started, then the activation
-  // dialog), by workspace path: running, then settled.
+  // The first-run setup of a workspace not set up before (Getting Started and the welcome note),
+  // by workspace path: running, then settled.
   const [firstRuns, setFirstRuns] = useState<Readonly<Record<string, 'running' | 'settled'>>>({})
 
   const isNarrowShell = useMediaQuery('(max-width: 1023px)')
@@ -118,7 +107,7 @@ export function AppShell() {
   const [launcherBusy, setLauncherBusy] = useState(false)
   // No proactive surface (tips, the star prompt) over Settings, the launcher, or a first run.
   useProactiveBusy('settings', settingsOpen)
-  useProactiveBusy('onboarding', onboardingOpen || launcherVariant !== null || Object.values(firstRuns).includes('running'))
+  useProactiveBusy('onboarding', launcherVariant !== null || Object.values(firstRuns).includes('running'))
 
   useEffect(() => {
     if (isWebPreviewMode()) {
@@ -200,12 +189,10 @@ export function AppShell() {
   const runFirstRun = useCallback(async (path: string) => {
     const welcomePath = await seedFirstRun(path)
     if (welcomePath) {
-      markWorkspaceOnboardingPending(path)
       // The file tree shows folders closed: open the ones the setup just wrote, so the sample
       // files are in sight next to the welcome note.
       const folders = await firstRunFolders().catch(() => [])
       notifyWorkspaceReload(welcomePath, true, folders)
-      setOnboardingOpen(true)
     }
   }, [seedFirstRun, notifyWorkspaceReload])
 
@@ -228,19 +215,12 @@ export function AppShell() {
   }, [vaultsLoaded, activeVaultPath, runFirstRun])
 
   // Until a new workspace's first-run setup settles, the workspace shows loading instead of its
-  // tree and its empty home: the setup ends by reloading the tree and opening the activation
-  // dialog, which would otherwise close a create menu (or cover a dialog) the person had just
-  // opened. A workspace set up before (its seed marker) is never held.
+  // tree and its empty home: the setup ends by reloading the tree and opening the welcome note,
+  // which would otherwise close a create menu the person had just opened. A workspace set up
+  // before (its seed marker) is never held. Nothing of the setup asks anything: AI is set up in
+  // AI Chat, when the person opens it.
   const firstRun = activeVaultPath ? firstRuns[activeVaultPath] : undefined
   const workspacePreparing = !vaultsLoaded || (Boolean(activeVaultPath) && firstRun !== 'settled' && (firstRun === 'running' || !isWorkspaceSeeded(activeVaultPath)))
-
-  useEffect(() => {
-    if (!vaultsLoaded || !activeVaultPath) {
-      setOnboardingOpen(false)
-      return
-    }
-    setOnboardingOpen(shouldShowWorkspaceOnboarding(activeVaultPath))
-  }, [activeVaultPath, vaultsLoaded])
 
   const openWorkspaceInCurrentWindow = useCallback(async (path: string) => {
     // Another workspace in this window closes the open tabs: their unsaved edits are asked about
@@ -380,51 +360,16 @@ export function AppShell() {
     if (opener?.isConnected) opener.focus()
   }, [settingsOpen])
 
+  // Help & feedback › Getting started: the workspace opens the welcome note and AI Chat, which
+  // asks how to use AI again (useWorkspaceAgentChatEntryPoints); Settings makes way for them.
   useEffect(() => {
-    function openOnboarding() {
+    function reopenGettingStarted() {
       if (!activeVaultPath) return
       setSettingsOpen(false)
-      setOnboardingOpen(true)
+      leaveAppView('settings')
     }
-    window.addEventListener('kition:onboarding:open', openOnboarding)
-    return () => window.removeEventListener('kition:onboarding:open', openOnboarding)
-  }, [activeVaultPath])
-
-  const completeOnboarding = useCallback((choice: OnboardingProviderChoice) => {
-    if (activeVaultPath) {
-      completeWorkspaceOnboarding(activeVaultPath, choice)
-    }
-    setOnboardingOpen(false)
-  }, [activeVaultPath])
-
-  const startCloudOnboarding = useCallback(() => {
-    completeOnboarding('cloud')
-    notifyWorkspaceReload(ONBOARDING_WELCOME_PATH)
-    window.setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('kition:onboarding:start-agent', {
-        detail: {
-          documentPath: ONBOARDING_WELCOME_PATH,
-          prompt: tLauncher('firstRun.agentPrompt'),
-        },
-      }))
-    }, 0)
-  }, [completeOnboarding, notifyWorkspaceReload, tLauncher])
-
-  const configureModelsOnboarding = useCallback(() => {
-    completeOnboarding('byo')
-    openSettings({ page: 'models', row: 'providers.apiKey' })
-  }, [completeOnboarding, openSettings])
-
-  const startLocalOnboarding = useCallback(() => {
-    completeOnboarding('local')
-    notifyWorkspaceReload(ONBOARDING_WELCOME_PATH)
-  }, [completeOnboarding, notifyWorkspaceReload])
-
-  const skipOnboarding = useCallback(() => {
-    if (activeVaultPath && readWorkspaceOnboardingState(activeVaultPath)?.status === 'pending') {
-      skipWorkspaceOnboarding(activeVaultPath)
-    }
-    setOnboardingOpen(false)
+    window.addEventListener('kition:onboarding:open', reopenGettingStarted)
+    return () => window.removeEventListener('kition:onboarding:open', reopenGettingStarted)
   }, [activeVaultPath])
 
   const closeSettings = useCallback(() => {
@@ -676,16 +621,6 @@ export function AppShell() {
           void handleOpenWorkspaceInNewWindow()
         }}
       />
-      {onboardingOpen && activeVaultPath ? (
-        <FirstRunActivationPanel
-          key={activeVaultPath}
-          workspaceName={vaults.find((vault) => vault.path === activeVaultPath)?.name || activeVaultPath.split(/[\\/]/).filter(Boolean).pop() || 'Kition'}
-          onStartCloud={startCloudOnboarding}
-          onConfigureModels={configureModelsOnboarding}
-          onStartLocal={startLocalOnboarding}
-          onSkip={skipOnboarding}
-        />
-      ) : null}
       {settingsOpen ? (
         <Suspense fallback={null}>
           <DesktopSettingsPage

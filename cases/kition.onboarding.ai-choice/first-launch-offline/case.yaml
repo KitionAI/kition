@@ -1,0 +1,28 @@
+format: 1
+id: kition.onboarding.ai-choice/first-launch-offline
+feature: kition.onboarding.ai-choice
+intent: >-
+  With no network beyond this computer and no model, a new empty workspace goes from launch to a
+  visible edit in its welcome note in under 60 seconds with no dialog on the way. AI Chat then asks
+  "Choose how to use AI" inline in its empty state (a Kition account with free credits, an API key
+  of the person's own, each agent of this computer as installed or not, Not now) while a document
+  opens beside it; Not now, answered from the keyboard, leaves the normal empty state with a quiet
+  set-up link and is kept after a reload.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: KitionAI/kition#75
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, playwright, test, --config, tooling/playwright.config.ts, e2e/onboarding-ai-choice.spec.ts, --workers=1, --output=target/gate/onboarding-ai-choice]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-18"
+tags: [browser]
+requires: [chromium]
+timeout_s: 60

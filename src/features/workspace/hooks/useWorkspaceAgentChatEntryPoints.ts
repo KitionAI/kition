@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from 'react'
 
-import type { useWorkspaceAgent } from '@/features/agent/public'
+import { askAiChoiceAgain, type useWorkspaceAgent } from '@/features/agent/public'
 import type { WorkspaceTreeNode } from '@/features/workspace/lib/workspace'
 
 type WorkspaceAgent = ReturnType<typeof useWorkspaceAgent>
@@ -12,9 +12,10 @@ type UseWorkspaceAgentChatEntryPointsOptions = {
   /** The panel's one way to start a chat (`useWorkspaceAgentPanel`'s `startChat`): one at a time. */
   startChat: (options?: { focusTab?: boolean }) => ReturnType<WorkspaceAgent['createNewAgentChat']>
   agentDrafts: WorkspaceAgent['agentDrafts']
-  setAgentDraft: WorkspaceAgent['setAgentDraft']
   addAgentDocumentContext: WorkspaceAgent['addAgentDocumentContext']
   openDocument: (path: string) => Promise<void>
+  /** Getting Started's welcome note, when the workspace has it. */
+  welcomeGuidePath?: string
 }
 
 function focusComposer(deferred = false) {
@@ -24,8 +25,8 @@ function focusComposer(deferred = false) {
 }
 
 /**
- * Every way a chat gets started from somewhere else in the workspace: an onboarding guide and a tree node
- * added as context.
+ * Every way a chat gets started from somewhere else in the workspace: Getting Started reopened from
+ * Help & feedback, and a tree node added as context.
  * They share one rule: open the panel, reuse the active session unless it
  * is busy, drafted, or a fresh chat was asked for, then seed the composer.
  */
@@ -35,9 +36,9 @@ export function useWorkspaceAgentChatEntryPoints({
   setActiveSessionId,
   startChat,
   agentDrafts,
-  setAgentDraft,
   addAgentDocumentContext,
   openDocument,
+  welcomeGuidePath = '',
 }: UseWorkspaceAgentChatEntryPointsOptions) {
   // Latest values for event listeners that must not re-subscribe on every render.
   const latestRef = useRef({ activeSessionId, agentDrafts })
@@ -66,24 +67,19 @@ export function useWorkspaceAgentChatEntryPoints({
   const addNodeToChat = useCallback((node: WorkspaceTreeNode) => attachNodeMention(node, { forceNew: false }), [attachNodeMention])
   const addNodeToNewChat = useCallback((node: WorkspaceTreeNode) => attachNodeMention(node, { forceNew: true }), [attachNodeMention])
 
-  // Onboarding guides open a document and start a chat with a prompt.
+  // Getting Started reopened: the welcome note, and a new chat that asks how to use AI again.
   useEffect(() => {
-    function startOnboardingAgent(event: Event) {
-      const detail = (event as CustomEvent<{ documentPath?: string; prompt?: string }>).detail
-      const documentPath = String(detail?.documentPath || '').trim()
-      const prompt = String(detail?.prompt || '').trim()
+    function reopenGettingStarted() {
+      askAiChoiceAgain()
       void (async () => {
-        if (documentPath) await openDocument(documentPath)
-        // The guide's document is open, so it joins the chat by itself while it stays the active tab.
-        const sessionId = await ensureSession({ forceNew: true })
-        if (!sessionId) return
-        if (prompt) setAgentDraft(sessionId, prompt)
-        focusComposer()
+        // The welcome note is open, so it joins the chat by itself while it stays the active tab.
+        if (welcomeGuidePath) await openDocument(welcomeGuidePath)
+        await ensureSession({ forceNew: true })
       })()
     }
-    window.addEventListener('kition:onboarding:start-agent', startOnboardingAgent)
-    return () => window.removeEventListener('kition:onboarding:start-agent', startOnboardingAgent)
-  }, [ensureSession, openDocument, setAgentDraft])
+    window.addEventListener('kition:onboarding:open', reopenGettingStarted)
+    return () => window.removeEventListener('kition:onboarding:open', reopenGettingStarted)
+  }, [ensureSession, openDocument, welcomeGuidePath])
 
   return { addNodeToChat, addNodeToNewChat }
 }
