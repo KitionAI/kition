@@ -67,11 +67,6 @@ fn the_compact_form_round_trips_every_128_bit_value() {
         assert_eq!(ObjectId::value_of(id.as_str()), Some(value));
         // Read back from its text, the same id, held as the same value.
         assert_eq!(ObjectId::from_string(id.to_string()), id);
-        // The hyphenated UUID of the same value: another id, the same value.
-        let hyphenated = uuid::Uuid::from_u128(value).hyphenated().to_string();
-        assert_eq!(ObjectId::value_of(&hyphenated), Some(value));
-        assert_ne!(ObjectId::from_string(hyphenated.clone()), id);
-        assert_eq!(ObjectId::from_string(hyphenated.clone()).to_u128(), Some(value));
     }
     // Not the value of an id: 22 digits beyond 2^128, a digit outside the alphabet, another length,
     // a UUID not in lowercase hyphenated form, an id a host chose.
@@ -88,11 +83,25 @@ fn the_compact_form_round_trips_every_128_bit_value() {
         assert_eq!(ObjectId::from_string(text).to_u128(), None, "{text}");
         assert_eq!(ObjectId::from_string(text).as_str(), text);
     }
-    // A minted form: a UUID v7 in the compact form, or any UUID in lowercase hyphenated form.
-    assert!(ObjectId::is_minted_form("0193a5c4-0000-7000-8000-0000000000a1"));
+    // A minted form: a UUID v7 in the compact form.
     assert!(ObjectId::is_minted_form("02ySyoOnP98hlh7rXjzBar"));
     assert!(!ObjectId::is_minted_form("0000000000000000000000"));
     assert!(!ObjectId::is_minted_form("abcdefghijklmnopqrstuv"));
+}
+
+/// The hyphenated UUID form is no form the KDM mints or reads a value from (ids were minted in it
+/// before 2026-12-17; old files are not read as they were): such text is an id a host chose.
+#[test]
+fn a_hyphenated_uuid_is_an_id_a_host_chose() {
+    for value in [0x0193_a5c4_0000_7000_8000_0000_0000_00a1_u128, ObjectId::new().to_u128().unwrap_or_default()] {
+        let hyphenated = uuid::Uuid::from_u128(value).hyphenated().to_string();
+        assert!(!ObjectId::is_minted_form(&hyphenated), "{hyphenated}");
+        assert_eq!(ObjectId::value_of(&hyphenated), None, "{hyphenated}");
+        let id = ObjectId::from_string(hyphenated.clone());
+        assert_eq!(id.to_u128(), None, "{hyphenated}");
+        assert_eq!(id.as_str(), hyphenated);
+        assert_ne!(id, ObjectId::from_u128(value));
+    }
 }
 
 #[test]

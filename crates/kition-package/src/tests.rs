@@ -75,15 +75,13 @@ fn a_comments_part_left_unread_refuses_nothing() {
 }
 
 #[test]
-fn a_version_1_package_reads_and_carries_no_comments_part() {
-    let part = comments("home");
-    let old = zip_of(&[
-        (MANIFEST, br#"{ "format": "kition-package/1", "kit": "kit.note", "document": "document/a.md" }"#),
-        ("document/a.md", b"x"),
-        (COMMENTS, &part),
-    ]);
-    let read = unpack(&old).unwrap().unwrap();
-    assert_eq!((read.format.as_str(), read.comments), (FORMAT_1, None));
+fn a_version_1_package_is_refused() {
+    let old = zip_of(&[(MANIFEST, br#"{ "format": "kition-package/1", "kit": "kit.note", "document": "document/a.md" }"#), ("document/a.md", b"x")]);
+    assert_eq!(
+        unpack(&old).unwrap_err(),
+        format!("the package's {MANIFEST} names the format \"kition-package/1\", not {FORMAT}"),
+        "only kition-package/2 is a package format read (P2)"
+    );
 }
 
 #[test]

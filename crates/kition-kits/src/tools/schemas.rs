@@ -149,7 +149,7 @@ fn position_schema() -> Value {
 }
 
 /// What a write changed (KDM `KdmState::changes_since`), by the ids the tools use.
-fn changes_schema() -> Value {
+pub(super) fn changes_schema() -> Value {
     let place = json!({ "anyOf": [position_schema(), { "type": "null" }] });
     let counts = json!({ "type": "integer", "minimum": 0 });
     let id = json!({ "type": ["string", "integer"], "description": "A tool id; a whole number for a kit whose tool ids are numbers (as its commands take them)." });
@@ -215,14 +215,22 @@ fn changes_schema() -> Value {
                             "type": "object",
                             "properties": { "field": { "type": "string" }, "by": { "type": ["number", "string"], "description": "after - before; a string for whole numbers written as strings." } }
                         },
-                        "ids": { "type": "array", "items": id.clone(), "description": "Objects stated by their ids: each had only `edits` changed, each field by its `by`." },
+                        "ids": { "type": "array", "items": id.clone(), "description": "Objects stated by their ids: each had only `edits` changed, each field by its `by` or to its `after`." },
                         "edits": {
                             "type": "array",
-                            "items": { "type": "object", "properties": { "field": { "type": "string" }, "by": { "type": ["number", "string"] } }, "required": ["field", "by"] }
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "field": { "type": "string" },
+                                    "by": { "type": ["number", "string"], "description": "after - before, when each object's value moved by the same amount." },
+                                    "after": { "description": "The value every object has now, when they were given the same one." }
+                                },
+                                "required": ["field"]
+                            }
                         }
                     }
                 },
-                "description": "A shift of many objects stated once: the `count` objects of `parent`'s list `field` from index `from` (as the list is after the change) had only `shift.field` changed, each by `shift.by`; or the objects `ids` had only `edits` changed, each field by its `by`. They are in no other list. Pass `changes: \"all\"` to have each listed."
+                "description": "A shift of many objects stated once: the `count` objects of `parent`'s list `field` from index `from` (as the list is after the change) had only `shift.field` changed, each by `shift.by`; or the objects `ids` had only `edits` changed, each field by its `by`, or to its `after`. They are in no other list. Pass `changes: \"all\"` to have each listed."
             },
             "truncated": {
                 "type": "object",
@@ -369,15 +377,15 @@ pub fn output_schema(action: Action) -> Value {
                         "properties": { "command": { "type": "string" }, "changed": { "type": "boolean" }, "result": {}, "truncated": { "type": "object", "description": "The result was cut to fit: `shown` of `total` items (of `field` when the result is an object)." } },
                         "required": ["command"]
                     },
-                    "description": "The steps that ran, in order. On failure it is empty: a run is atomic (KHP A53), and the steps before the failing one are in `rolledBack`; only when they could not be rolled back are they here. `changed` is there only when false (the step changed nothing), `result` only when the command answered one."
+                    "description": "The steps that ran, in order. On failure, the steps that stay in the document: none when the steps before the failing one were rolled back (`rolledBack`), all of them when they could not be taken back, and absent when which stay is not known (neither list); with `saved: true`, the steps the file was saved with. `changed` is there only when false (the step changed nothing), `result` only when the command answered one."
                 },
                 "rolledBack": {
                     "type": "array",
                     "items": { "type": "object", "properties": { "command": { "type": "string" } }, "required": ["command"] },
-                    "description": "On failure: the steps that ran before the failing one and were undone, so the document is as it was before the call and nothing was saved (KHP A53)."
+                    "description": "On failure: the steps that ran before the failing one and were taken back, as verified: the document is as it was before the call (or was closed without saving) and nothing was saved (KHP A53)."
                 },
-                "saved": { "type": "boolean" },
-                "closed": { "type": "boolean", "description": "A successful terminal close; no document view, save, restore or preview follows it." },
+                "saved": { "type": "boolean", "description": "Whether the file was saved. On failure `true` only when the save happened and reading the document after it failed: the steps in `completed` are in the file." },
+                "closed": { "type": "boolean", "description": "A successful terminal close; no document view, save, restore or preview follows it. On failure: the document was closed without saving and could not be opened again." },
                 "notRun": { "type": "integer", "minimum": 0, "description": "Remaining steps after a terminal close." },
                 "document": { "$ref": "#/$defs/document" },
                 "preview": preview_schema(),
@@ -461,6 +469,15 @@ pub fn output_schema(action: Action) -> Value {
 /// It accepts the success result and, beside it, a failure's (`error`, with what was done), as
 /// KHP A18 asks; `None` for a name that is no kit tool.
 pub fn tool_output_schema(name: &str) -> Option<Value> {
+    if name == super::media::TOOL {
+        // What each media command answers is its own object.
+        return Some(json!({
+            "type": "object",
+            "description": "What the media command answers, or the error it failed with (`error`).",
+            "properties": { "error": { "$ref": "#/$defs/error" } },
+            "$defs": { "error": error_schema() }
+        }));
+    }
     let action = Action::ALL.into_iter().find(|action| name.strip_suffix(action.suffix()).is_some_and(|rest| rest.ends_with('_')))?;
     let failed = json!({ "type": "object", "properties": { "error": { "$ref": "#/$defs/error" } }, "required": ["error"] });
     Some(json!({
@@ -508,6 +525,16 @@ mod tests {
 
     /// Where the schemas are published, from the repository's root.
     const PUBLISHED: &str = "contracts/kit/mcp-tools.schema.json";
+
+    /// regressions/issue-media-output-schema: a tool beside the ten actions publishes its answer's
+    /// shape too, with the error a failure answers (KHP A1, A18).
+    #[test]
+    fn the_media_tool_publishes_its_output() {
+        let output = tool_output_schema(super::super::media::TOOL).unwrap_or(Value::Null);
+        assert_eq!(output["type"], "object");
+        assert_eq!(output["properties"]["error"], json!({ "$ref": "#/$defs/error" }));
+        assert_eq!(output["$defs"]["error"], error_schema());
+    }
 
     #[test]
     fn the_published_schemas_match_the_tools() {

@@ -164,6 +164,15 @@ async fn mcp(
 /// Maps kit failures to statuses the renderer can branch on.
 pub fn app_error(error: KitError) -> AppError {
     let message = error.to_string();
+    // A save whose follow-up read failed: the read's status, and the data says the file was saved.
+    if let KitError::Saved(inner) = error {
+        let failure = app_error(*inner);
+        let mut data = failure.data.clone();
+        if let Some(object) = data.as_object_mut() {
+            object.insert("saved".into(), json!(true));
+        }
+        return AppError::new(failure.status, failure.code, message).with_data(data);
+    }
     let (status, code) = match &error {
         KitError::UnknownKit(_) => (404, 40400),
         KitError::NotInstalled { .. } => (409, 40901),
@@ -176,6 +185,8 @@ pub fn app_error(error: KitError) -> AppError {
         KitError::Timeout { .. } => (504, 50401),
         KitError::Cancelled => (409, 40907),
         KitError::Unavailable(_) => (409, 40904),
+        // Answered above.
+        KitError::Saved(_) => (500, 50000),
         KitError::Model { .. } => (400, 40002),
         KitError::Kit { reason, .. } => match reason {
             Some(ErrorReason::DocumentNotFound) => (404, 40401),
@@ -817,6 +828,8 @@ struct MergeDraftBody {
     /// Replaces the file even though it changed since the draft forked (drops those edits).
     #[serde(default)]
     overwrite: bool,
+    /// The comparison's `versions`, as reviewed: an overwrite of anything newer is refused.
+    versions: Option<Value>,
 }
 
 /// `POST /kits/drafts/merge`: writes the draft of `path` as the file; refused as `stale` (409)
@@ -826,9 +839,23 @@ async fn merge_draft(
     _user: CurrentUser,
     JsonBody(body): JsonBody<MergeDraftBody>,
 ) -> AppResult<Response> {
-    let answer = kition_kits::drafts::merge(&state.kits, &body.path, body.overwrite)
-        .await
-        .map_err(draft_error)?;
+    let reviewed = match &body.versions {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(
+            kition_kits::drafts::Versions::from_json(value).ok_or_else(|| {
+                AppError::new(
+                    400,
+                    40003,
+                    "`versions` is `{ file, data }`, as a comparison answers it",
+                )
+                .with_data(json!({ "reason": "invalid" }))
+            })?,
+        ),
+    };
+    let answer =
+        kition_kits::drafts::merge(&state.kits, &body.path, body.overwrite, reviewed.as_ref())
+            .await
+            .map_err(draft_error)?;
     Ok(ok(answer))
 }
 

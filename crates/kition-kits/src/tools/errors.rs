@@ -214,6 +214,13 @@ fn guess(message: &str) -> ErrorCode {
 
 impl From<KitError> for KitToolError {
     fn from(error: KitError) -> Self {
+        // The read after a save failed: the read's failure, but the save happened, so it is not
+        // to be retried as a whole.
+        if let KitError::Saved(inner) = error {
+            let message = format!("the document was saved to its file, but reading it after the save failed: {inner}");
+            let failure = Self::from(*inner);
+            return Self { message, retryable: false, ..failure };
+        }
         let message = error.to_string();
         let (code, index) = match &error {
             KitError::UnknownKit(_) | KitError::InvalidPath(_) => (ErrorCode::InvalidParams, None),
@@ -227,6 +234,7 @@ impl From<KitError> for KitToolError {
             | KitError::VersionMismatch { .. }
             | KitError::Stopped { .. }
             | KitError::Unavailable(_) => (ErrorCode::Unavailable, None),
+            KitError::Saved(_) => unreachable!("answered above"),
             KitError::Model { code, index, .. } => (ErrorCode::parse(code).unwrap_or(ErrorCode::Batch(BatchErrorCode::InvalidOp)), *index),
             KitError::Kit { reason, .. } => (
                 match reason {

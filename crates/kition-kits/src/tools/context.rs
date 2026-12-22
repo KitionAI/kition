@@ -1,17 +1,18 @@
 // Copied from kition-sdk crates/kition-kits/src/tools/context.rs by scripts/sync-kit-host.mjs; change it there, not here.
 //! Explicit call context: every `<prefix>_run` step says what it acts on and where, and
-//! the kit's editor state (its selection, current part, current time) is set for the call and
-//! put back after it, so no call leaves hidden state behind (KHP A46, A54).
+//! the kit's editor state (its selection, current part) is set for the call and put back after it,
+//! so no call leaves hidden state behind (KHP A46, A54).
 //!
 //! A step is `{command, params?, on?, at?}`: `on` lists the ids of the objects it acts on, as
-//! `<prefix>_inspect` lists them; `at` is `{part?, time?}`, its `part` overriding the run's
-//! `target` for that step. A command says what it acts on in its parameter schema: the
+//! `<prefix>_inspect` lists them; `at` is `{part?}`, its `part` overriding the run's `target` for
+//! that step. A time is the command's own parameter, in seconds: a step's `at.time` is refused
+//! ([`refuse_step_time`]), and a step never sets the current time. A command says what it acts on in its parameter schema: the
 //! parameter marked `"x-khp-role": "targets"` takes `on` (one id, or a list when it is an
 //! array), and `"x-khp-reads"` at the top lists the editor state it reads (`selection`, `part`,
 //! `time`; Kit Process Protocol section 6).
 //!
 //! Before the first step the server saves the kit's editor state (`context.get`, section 7a);
-//! before each step that names a part, a time, or a selection for a command that reads it, it
+//! before each step that names a part, or a selection for a command that reads it, it
 //! sets them (`context.set`); after the last step, and after a failed run is rolled back, it puts
 //! the saved state back (`context.restore`). A kit without these requests still has its part
 //! addressed through its `slide.go` or `page.go`, which it is then left on.
@@ -868,7 +869,10 @@ pub(crate) fn all_id_forms(described: Option<&Value>) -> Option<String> {
 
 /// [`plan`] for `kit`: its part nouns, and for a kit whose `on` names ranges (`agent.on:
 /// "ranges"`) a step that names whole objects in `on` for a command with an id parameter refused,
-/// saying to give the ids in that parameter.
+/// saying to give the ids in that parameter. Every check is made before an answer is given, and
+/// the refusal answered is the earliest step's (C7): for one step its own validation comes first,
+/// then the run-context and the time refusals. A refusal of the whole run (`target`) comes before
+/// any step's.
 pub(crate) fn plan_for(
     kit: &crate::manager::KitDefinition,
     steps: &[Value],
@@ -876,26 +880,120 @@ pub(crate) fn plan_for(
     acts: &HashMap<String, Acts>,
     hooks: bool,
 ) -> Result<Vec<Planned>, KitToolError> {
-    if kit.takes_no_run_context() {
-        refuse_run_context(kit, steps, target, acts)?;
+    // What is refused below is not planned: a step's `at.time` ([`refuse_step_time`]), and in a
+    // kit that takes no run context its `on` and, without parts, its `at.part`
+    // ([`refuse_run_context`]).
+    let no_context = kit.takes_no_run_context();
+    let own: Vec<Value> = steps.iter().map(|step| without_refused(step, no_context, kit.agent.parts.is_none())).collect();
+    let mut refused = Vec::new();
+    let planned = plan(&own, target, acts, hooks, kit.agent.parts);
+    let planned = match planned {
+        Ok(planned) => Some(planned),
+        Err(error) => {
+            refused.push(error);
+            None
+        }
+    };
+    if kit.agent.on_ranges
+        && let Err(error) = refuse_ranges(steps, acts)
+    {
+        refused.push(error);
     }
-    refuse_step_time(steps, acts)?;
-    if kit.agent.on_ranges {
-        for (index, step) in steps.iter().enumerate() {
-            let command = step["command"].as_str().unwrap_or_default();
-            let Some(on) = step.get("on").and_then(Value::as_array) else { continue };
-            if let (Some(id), Some(Some((name, many)))) =
-                (on.iter().find(|item| !item.is_object()), acts.get(command).map(|declared| &declared.targets))
-            {
-                let parameter = if *many { format!("`params.{name}`: [{id}]") } else { format!("`params.{name}`: {id}") };
-                return Err(KitToolError::invalid(format!(
-                    "step {index}: `on` names a range inside an object here (as the kit declares it), not a whole object: `{command}` takes {id} in {parameter}"
-                ))
-                .at(Some(index)));
+    if no_context && let Err(error) = refuse_run_context(kit, steps, target, acts) {
+        refused.push(error);
+    }
+    if let Err(error) = refuse_step_time(steps, acts) {
+        refused.push(error);
+    }
+    match earliest(refused) {
+        Some(error) => Err(error),
+        None => Ok(planned.unwrap_or_default()),
+    }
+}
+
+/// For a run refused at step `index` before the commands' declarations are read (a command or a
+/// parameter the kit keeps for a person): the refusal of an earlier step (its own validation, run
+/// context or time), or of step `index`'s own validation, when there is one, which then comes first
+/// (C7). Checked without declarations: what needs one is checked once they are read.
+pub(crate) fn refusal_before(kit: &crate::manager::KitDefinition, steps: &[Value], target: Option<&Value>, index: usize) -> Option<KitToolError> {
+    let acts = HashMap::new();
+    let before = &steps[..index.min(steps.len())];
+    let mut refused = Vec::new();
+    if let Err(error) = plan_for(kit, before, target, &acts, true) {
+        refused.push(error);
+    }
+    let own: Vec<Value> = steps[..(index + 1).min(steps.len())]
+        .iter()
+        .map(|step| without_refused(step, kit.takes_no_run_context(), kit.agent.parts.is_none()))
+        .collect();
+    if let Err(error) = plan(&own, target, &acts, true, kit.agent.parts) {
+        refused.push(error);
+    }
+    // The names are checked against the whole run: a `$name` of a step later than `index` is a
+    // forward reference, which the steps up to `index` alone do not show.
+    if let Err(error) = step_names(steps)
+        && error.index.is_some_and(|at| at <= index)
+    {
+        refused.push(error);
+    }
+    earliest(refused)
+}
+
+fn params_refused(given: &Value) -> KitToolError {
+    KitToolError::invalid(format!("`params` is {given}: an object of the command's parameters"))
+}
+
+/// The earliest step whose `params` is given and is not an object (S3), refused as [`plan`] refuses
+/// it: for a path that sends the steps as given.
+pub(crate) fn refuse_params(steps: &[Value]) -> Result<(), KitToolError> {
+    for (index, step) in steps.iter().enumerate() {
+        if let Some(params) = step.get("params").filter(|params| !params.is_object()) {
+            return Err(params_refused(params).at(Some(index)).context(&format!("step {index}: ")));
+        }
+    }
+    Ok(())
+}
+
+/// The refusal of the earliest step among `refused` (a refusal of the whole run, without an index,
+/// first); of two for the same step, the one listed first.
+pub(crate) fn earliest(refused: Vec<KitToolError>) -> Option<KitToolError> {
+    refused.into_iter().enumerate().min_by_key(|(order, error)| (error.index.map_or(0, |index| index + 1), *order)).map(|(_, error)| error)
+}
+
+/// `step` without `at.time`, and with `no_context` without `on` and (`no_parts`) `at.part`; an
+/// `at` left empty goes too.
+fn without_refused(step: &Value, no_context: bool, no_parts: bool) -> Value {
+    let mut step = step.clone();
+    if let Some(fields) = step.as_object_mut() {
+        if no_context {
+            fields.remove("on");
+        }
+        if let Some(Value::Object(at)) = fields.get_mut("at") {
+            let removed = at.remove("time").is_some() | (no_context && no_parts && at.remove("part").is_some());
+            if removed && at.is_empty() {
+                fields.remove("at");
             }
         }
     }
-    plan(steps, target, acts, hooks, kit.agent.parts)
+    step
+}
+
+/// For a kit whose `on` names ranges: a step that names whole objects in `on` for a command with an
+/// id parameter, refused, saying to give the ids in that parameter.
+fn refuse_ranges(steps: &[Value], acts: &HashMap<String, Acts>) -> Result<(), KitToolError> {
+    for (index, step) in steps.iter().enumerate() {
+        let command = step["command"].as_str().unwrap_or_default();
+        let Some(on) = step.get("on").and_then(Value::as_array) else { continue };
+        if let (Some(id), Some(Some((name, many)))) = (on.iter().find(|item| !item.is_object()), acts.get(command).map(|declared| &declared.targets))
+        {
+            let parameter = if *many { format!("`params.{name}`: [{id}]") } else { format!("`params.{name}`: {id}") };
+            return Err(KitToolError::invalid(format!(
+                "step {index}: `on` names a range inside an object here (as the kit declares it), not a whole object: `{command}` takes {id} in {parameter}"
+            ))
+            .at(Some(index)));
+        }
+    }
+    Ok(())
 }
 
 /// For a kit that takes no run context (`agent.on: "none"`): a step's `on` or `at.time`, and a
@@ -928,8 +1026,16 @@ pub(crate) fn refuse_run_context(
             ("at.part", !parts && step.get("at").and_then(|at| at.get("part")).is_some_and(|part| !part.is_null())),
         ];
         if let Some((member, _)) = given.iter().find(|(_, given)| *given) {
-            return Err(KitToolError::invalid(format!("step {index}: `{member}` is not taken: the kit takes no run context, and {}.", own(command)))
-                .at(Some(index)));
+            // A time names the value received (R11); `on` and `at.part` are refused whatever they hold.
+            let received = match *member {
+                "at.time" => step.get("at").and_then(|at| at.get("time")).map(|time| format!(" (given {time})")).unwrap_or_default(),
+                _ => String::new(),
+            };
+            return Err(KitToolError::invalid(format!(
+                "step {index}: `{member}` is not taken{received}: the kit takes no run context, and {}.",
+                own(command)
+            ))
+            .at(Some(index)));
         }
     }
     Ok(())
@@ -940,9 +1046,9 @@ pub(crate) fn refuse_run_context(
 /// names the command's parameters that take a time (its place parameters), when it has any.
 fn refuse_step_time(steps: &[Value], acts: &HashMap<String, Acts>) -> Result<(), KitToolError> {
     for (index, step) in steps.iter().enumerate() {
-        if step.get("at").and_then(|at| at.get("time")).is_none_or(Value::is_null) {
+        let Some(time) = step.get("at").and_then(|at| at.get("time")).filter(|time| !time.is_null()) else {
             continue;
-        }
+        };
         let command = step["command"].as_str().unwrap_or_default();
         let places: Vec<String> =
             acts.get(command).into_iter().flat_map(|declared| declared.places.iter()).map(|name| format!("`params.{name}`")).collect();
@@ -952,7 +1058,7 @@ fn refuse_step_time(steps: &[Value], acts: &HashMap<String, Acts>) -> Result<(),
             format!("`{command}` takes where it acts in {}", places.join(", "))
         };
         return Err(KitToolError::invalid(format!(
-            "step {index}: `at.time` is not taken: a time is a command's own parameter, in seconds, and a step does not set the current time; {own}. Nothing was run."
+            "step {index}: `at.time` is not taken (given {time}): a time is a command's own parameter, in seconds, and a step does not set the current time; {own}. Nothing was run."
         ))
         .at(Some(index)));
     }
@@ -972,17 +1078,24 @@ pub(crate) fn plan(
     hooks: bool,
     parts: Option<&[&str]>,
 ) -> Result<Vec<Planned>, KitToolError> {
-    let names = step_names(steps)?;
-    steps
-        .iter()
-        .zip(names)
-        .enumerate()
-        .map(|(index, (step, name))| {
-            plan_step(step, target, acts, hooks, parts)
-                .map(|planned| Planned { name, ..planned })
-                .map_err(|error| error.at(Some(index)).context(&format!("step {index}: ")))
-        })
-        .collect()
+    // A step's own error and a name's (`as`, `$name`) are both checked; the earlier step's is
+    // answered, and for one step its own.
+    let names = step_names(steps);
+    let mut planned = Vec::with_capacity(steps.len());
+    for (index, step) in steps.iter().enumerate() {
+        match plan_step(step, target, acts, hooks, parts) {
+            Ok(step) => planned.push(step),
+            Err(error) => {
+                let error = error.at(Some(index)).context(&format!("step {index}: "));
+                return Err(match names {
+                    Err(named) if named.index.is_some_and(|at| at < index) => named,
+                    _ => error,
+                });
+            }
+        }
+    }
+    let names = names?;
+    Ok(planned.into_iter().zip(names).map(|(planned, name)| Planned { name, ..planned }).collect())
 }
 
 /// Whether `text` is a step name: ASCII letters, digits, `_` and `-`, starting with a letter or `_`.
@@ -1216,16 +1329,20 @@ fn plan_step(
     if command.is_empty() {
         return Err(KitToolError::invalid("it has no `command`"));
     }
+    // Omitted `params` are none; given, they are an object (S3, the run tool's schema): `null` too
+    // is refused.
     let mut params = match fields.get("params") {
-        None | Some(Value::Null) => Map::new(),
+        None => Map::new(),
         Some(Value::Object(params)) => params.clone(),
-        Some(other) => return Err(KitToolError::invalid(format!("`params` is {other}: an object of the command's parameters"))),
+        Some(other) => return Err(params_refused(other)),
     };
     let (part, time) = match fields.get("at") {
         None | Some(Value::Null) => (None, None),
         Some(Value::Object(at)) => {
             if let Some(other) = at.keys().find(|key| *key != "part" && *key != "time") {
-                return Err(KitToolError::invalid(format!("`at` has no `{other}`: it is `{{part?, time?}}`")));
+                return Err(KitToolError::invalid(format!(
+                    "`at` has no `{other}`: it is `{{part?}}`; a time is the command's own parameter, in seconds"
+                )));
             }
             let part = at.get("part").filter(|part| !part.is_null());
             if let Some(part) = part {
@@ -1241,7 +1358,9 @@ fn plan_step(
             };
             (part.cloned(), time)
         }
-        Some(other) => return Err(KitToolError::invalid(format!("`at` is {other}: it is `{{part?, time?}}`"))),
+        Some(other) => {
+            return Err(KitToolError::invalid(format!("`at` is {other}: it is `{{part?}}`; a time is the command's own parameter, in seconds")));
+        }
     };
     let part = part.or_else(|| target.cloned());
     if let Some(declared) = acts.get(&command) {
@@ -1359,18 +1478,27 @@ pub(crate) async fn set(kits: &KitManager, kit_id: &str, document_id: &str, step
 /// Refuses a run on a document open in its editor that names a context (the run's `target`, a
 /// step's `on` or `at`): the editor's run takes none, and none is accepted and ignored.
 pub(crate) fn refuse_in_editor(input: &Value, steps: &[Value], path: &str, editor: &str) -> Result<(), KitToolError> {
-    let member = if input.get("target").is_some_and(|target| !target.is_null()) {
-        Some("`target`")
-    } else if steps.iter().any(|step| step.get("on").is_some()) {
-        Some("a step's `on`")
-    } else if steps.iter().any(|step| step.get("at").is_some()) {
-        Some("a step's `at`")
-    } else {
-        None
-    };
-    match member {
+    if input.get("target").is_some_and(|target| !target.is_null()) {
+        return Err(not_in_editor("`target`", path, editor));
+    }
+    // The earliest step that names a context, with its index (C7: an earlier step's own refusal
+    // comes first).
+    let named = steps.iter().enumerate().find_map(|(index, step)| match (step.get("on"), step.get("at")) {
+        (Some(_), _) => Some((index, "a step's `on`".to_owned())),
+        (None, Some(at)) => Some((index, at_member(at))),
+        (None, None) => None,
+    });
+    match named {
         None => Ok(()),
-        Some(member) => Err(not_in_editor(member, path, editor)),
+        Some((index, member)) => Err(not_in_editor(&member, path, editor).at(Some(index)).context(&format!("step {index}: "))),
+    }
+}
+
+/// A step's `at` as a refusal names it: with the time it gave, when it gave one.
+fn at_member(at: &Value) -> String {
+    match at.get("time").filter(|time| !time.is_null()) {
+        Some(time) => format!("a step's `at` (`at.time` {time}: a time is the command's own parameter, in seconds)"),
+        None => format!("a step's `at` ({at})"),
     }
 }
 
@@ -1414,8 +1542,8 @@ pub(crate) fn in_editor(input: &Value, steps: &[Value], acts: &HashMap<String, A
                 target_member
             }));
         };
-        if at.is_some_and(|at| at.as_object().is_none_or(|at| at.iter().any(|(key, value)| key != "part" && !value.is_null()))) {
-            return Err(refused(at_member));
+        if let Some(at) = at.filter(|at| at.as_object().is_none_or(|at| at.iter().any(|(key, value)| key != "part" && !value.is_null()))) {
+            return Err(refused(&self::at_member(at)));
         }
         if on.is_some() && declared.targets.is_none() {
             return Err(refused(on_member));

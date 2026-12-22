@@ -6,7 +6,7 @@
 //! (4 GiB of WebAssembly memory) ran out of memory loading it: the reader built a JSON tree of the
 //! whole document, then a second one, then the store, and the store held each cell as a JSON value
 //! under its own copy of the field id. The reader now streams the bytes into the store, a cell is a
-//! 24-byte key (a field id as its 16 bytes) and a 24-byte value (a short string, a number or an id
+//! 24-byte key (a field id as its 22 characters, inline) and a 24-byte value (a short string, a number or an id
 //! inline) in one sorted array per record, and a save writes the store into one buffer.
 //!
 //! The memory is the heap this test binary's allocator counts, with its peak; this file holds one

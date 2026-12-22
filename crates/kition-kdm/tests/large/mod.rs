@@ -51,10 +51,11 @@ pub fn schema() -> Arc<Schema> {
     )
 }
 
-/// The `n`-th id of kind `kind` (one hex digit): UUIDs in lowercase hyphenated form, ascending
-/// with `n` and grouped by kind.
+/// The `n`-th id of kind `kind` (one hex digit): UUID v7 values in the compact form, as the KDM
+/// mints ids ([`ObjectId::new`]), ascending with `n` and grouped by kind.
 pub fn uuid(kind: u8, n: usize) -> String {
-    format!("0193a5c4-{kind:x}000-7000-8000-{n:012x}")
+    let value = (0x0193_a5c4_u128 << 96) | (u128::from(kind) << 92) | (0x7000_u128 << 64) | (0x8000_u128 << 48) | (n as u128);
+    ObjectId::from_u128(value).to_string()
 }
 
 /// xorshift64*, from a fixed seed: the same document on every machine.

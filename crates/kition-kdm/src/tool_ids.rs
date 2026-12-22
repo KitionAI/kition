@@ -521,11 +521,12 @@ impl ToolIds {
     /// names an object is read from the text and its place (Kition platform
     /// `docs/platform/kits/call-context.md`, "Exact known references"):
     ///
-    /// - a string or a member name that is an object id the KDM minted (a UUID v7), or a member name
-    ///   whose `:`-separated parts all are (a cell keyed `<row id>:<column id>`), wherever it is:
-    ///   such a text is no word of the reply;
-    /// - any other object id (one the kit chose, such as `project` for a singleton) only as the
-    ///   value, or an item of the value, of a member that holds references: `id`, `ids`, `object`,
+    /// - a string or a member name that is an object id the KDM minted (a UUID v7 or v8 in the
+    ///   compact form, [`ObjectId::is_minted_form`]), or a member name whose `:`-separated parts
+    ///   all are (a cell keyed `<row id>:<column id>`), wherever it is: such a text is no word of
+    ///   the reply;
+    /// - any other object id (one the kit or the host chose, such as `project` for a singleton or a
+    ///   UUID in hyphenated form) only as the value, or an item of the value, of a member that holds references: `id`, `ids`, `object`,
     ///   `objects`, `target`, `targets`, `selection`, `parent`, or a name ending in `Id` or `Ids`.
     ///
     /// So a member name is never taken for the object it spells unless it is a minted id, and a

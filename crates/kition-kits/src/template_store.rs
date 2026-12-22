@@ -16,8 +16,11 @@
 //! - the target becomes the plain document. A kept comments part (TI5, a format whose files hold
 //!   no comments) becomes the new document's comments part in the workspace's document data, stored
 //!   alone until an editor saves a state for it (document data D5,
-//!   [`DocumentStore::write_comments`]); when it cannot be stored (another app holds the store), the
-//!   target stays the package the kit wrote and the error says why (D18).
+//!   [`DocumentStore::write_comments`]), created only where nothing is stored for the file's id (a
+//!   path the index still binds to an older document keeps that document's data); when it cannot be
+//!   stored (another app holds the store, or data is stored there), the target stays the package the
+//!   kit wrote and the error says why (D18). The store's writes are serialised with every other
+//!   store of the workspace in this process.
 //!
 //! A kit that wrote the plain file has its `assets.missing` checked against the store the same
 //! way. A host without a store keeps what the kit wrote.
@@ -27,7 +30,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::Path;
 
-use kition_document_store::{Access, DocumentStore, ObjectStore, StoreLock, file_stamp};
+use kition_document_store::{Access, DocumentStore, Generation, ObjectStore, StoreLock, conflict_of, file_stamp};
 use kition_kdm::asset::asset_hash_of;
 use kition_kit_process_protocol::TemplateInstantiateResult;
 
@@ -81,16 +84,22 @@ fn keep_comments(workspace: &Path, target: &Path, lock: Option<&StoreLock>, kit:
     let store = DocumentStore::new(workspace);
     let file_id = store.assign_file_id(&path).map_err(|error| error.to_string())?;
     let meta = serde_json::json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": stamp });
+    // The part of a document just made: created only where nothing is stored (no session read the
+    // file's data, so whatever is stored there is not written over).
+    let create = Some(Generation::NONE);
     let written = match lock {
-        Some(lock) => store.write_comments(Access::of(lock), &file_id, &meta, comments),
+        Some(lock) => store.write_comments(Access::of(lock), &file_id, &meta, comments, create),
         None => {
             let lock = StoreLock::open(workspace);
-            let written = store.write_comments(Access::of(&lock), &file_id, &meta, comments);
+            let written = store.write_comments(Access::of(&lock), &file_id, &meta, comments, create);
             lock.release();
             written
         }
     };
-    written.map_err(|error| error.to_string())
+    written.map(|_| ()).map_err(|error| match conflict_of(&error) {
+        Some(_) => format!("document data is stored for {path} already (an earlier document of that path), and is left as it is"),
+        None => error.to_string(),
+    })
 }
 
 /// Replaces the file `path` with `bytes` in one rename, so a reader sees the old bytes or the new.
@@ -202,6 +211,25 @@ mod tests {
         assert!(refused.as_ref().is_err_and(|why| why.contains("left as the package")), "{refused:?}");
         assert_eq!(fs::read(&busy).ok(), Some(package.clone()));
         holder.release();
+        // The index still binds a path to an earlier document whose file went away, and that
+        // document's comments part is stored: the new document's part is not written over it, and
+        // the target stays the package.
+        let earlier = DocumentStore::new(&root);
+        let old_id = earlier.assign_file_id("again.md").unwrap_or_else(|error| panic!("{error}"));
+        let old_part = serde_json::to_vec(&serde_json::json!({
+            "format": "kition-comments/1", "role": "home", "file": { "sha256": "b".repeat(64) }, "threads": [
+                { "id": "thread:t1", "anchor": { "page": "p1" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Earlier" }] }
+            ]
+        }))
+        .unwrap_or_default();
+        let meta = serde_json::json!({ "fileId": old_id, "kit": "kit.note", "path": "again.md", "fileStamp": "s" });
+        earlier.write_comments(Access::Writer, &old_id, &meta, &old_part, None).unwrap_or_else(|error| panic!("{error}"));
+        let again = root.join("again.md");
+        fs::write(&again, &package).unwrap_or_else(|error| panic!("{error}"));
+        let refused = settle(&root, &again, None, result(&[], &[]));
+        assert!(refused.as_ref().is_err_and(|why| why.contains("left as the package")), "{refused:?}");
+        assert_eq!(fs::read(&again).ok(), Some(package.clone()), "the package the kit wrote");
+        assert_eq!(earlier.read_comments(&old_id).ok().flatten(), Some(old_part), "the earlier document's comments stay");
         let leftovers =
             fs::read_dir(&root).map(|entries| entries.flatten().filter(|entry| entry.file_name().to_string_lossy().ends_with(".part")).count());
         assert_eq!(leftovers.ok(), Some(0));

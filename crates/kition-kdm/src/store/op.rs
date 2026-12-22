@@ -528,6 +528,6 @@ impl Change {
             .iter()
             .map(|op| Op::from_json(op, schema))
             .collect::<Result<Vec<_>>>()?;
-        Ok(Self { seq, actor: ActorId::from_u64(actor)?, origin, schema_version: schema_version.unwrap_or_default(), ops })
+        Ok(Self { seq, actor: ActorId::from_u64(actor)?, origin, schema_version, ops })
     }
 }

@@ -213,13 +213,19 @@ fn state_path(dir: &Path, hash: &str) -> PathBuf {
     dir.join(STATES_DIR).join(hash)
 }
 
-/// Keeps `snapshot` as `states/<hash>` unless a file of that size is there: a
-/// state file is never changed once written.
+/// Keeps `snapshot` as `states/<hash>` unless a file holding it is there: a state file is never
+/// changed once written, and a damaged one is written again.
 fn put_state(root: &Path, dir: &Path, hash: &str, snapshot: &[u8]) -> io::Result<()> {
     let path = state_path(dir, hash);
     assert_safe(root, &path, true)?;
     match fs::symlink_metadata(&path) {
-        Ok(metadata) if metadata.is_file() && metadata.len() == snapshot.len() as u64 => Ok(()),
+        Ok(metadata)
+            if metadata.is_file()
+                && metadata.len() == snapshot.len() as u64
+                && read_confined(root, &path)?.is_some_and(|bytes| sha256_hex(&bytes) == hash) =>
+        {
+            Ok(())
+        }
         Ok(_) => write_atomically(&path, snapshot),
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             fs::create_dir_all(dir.join(STATES_DIR))?;
@@ -347,9 +353,14 @@ fn record_within(root: &Path, dir: &Path, input: CheckpointInput, state: State<'
     let description = check_text(input.description, MAX_DESCRIPTION)?;
     check_version(state.version)?;
     let mut history = load(root, dir)?;
+    let hash = sha256_hex(state.snapshot);
+    // The newest checkpoint keeps this very state: its version and its bytes.
     if let Some(last) = history.checkpoints.last_mut()
         && last.version == state.version
+        && last.state == hash
     {
+        // Its file may be damaged since: what the checkpoint names is written again.
+        put_state(root, dir, &hash, state.snapshot)?;
         if label.is_none() {
             return Ok(Some(last.clone()));
         }
@@ -368,7 +379,6 @@ fn record_within(root: &Path, dir: &Path, input: CheckpointInput, state: State<'
     if label.is_none() && size > limits.large_state && input.origin != SAVE_ORIGIN {
         return Ok(None);
     }
-    let hash = sha256_hex(state.snapshot);
     put_state(root, dir, &hash, state.snapshot)?;
     let checkpoint = Checkpoint {
         id: uuid::Uuid::new_v4().to_string(),

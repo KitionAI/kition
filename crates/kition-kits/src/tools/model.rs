@@ -1058,10 +1058,18 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         Target::Headless(view) => {
             let mut view = kits.document(Caller::Agent, view.kit_id, &view.document_id).await?;
             if save && writes && view.dirty {
-                view = kits
-                    .save(Caller::Agent, view.kit_id, &view.document_id)
-                    .await
-                    .map_err(|error| KitToolError::from(error).context("the batch was applied but saving failed: "))?;
+                view = match kits.save(Caller::Agent, view.kit_id, &view.document_id).await {
+                    Ok(view) => view,
+                    // Saved, and the document could not be read after it: the file holds the batch,
+                    // the error says so and keeps the batch's answer (committed, its changes not known).
+                    Err(error @ crate::manager::KitError::Saved(_)) => {
+                        answer["saved"] = Value::Bool(true);
+                        answer["changes"] = Value::Null;
+                        answer["changesUnavailable"] = json!("the document could not be read after the save");
+                        return Err(KitToolError::from(error).context("the batch was applied and saved, then: ").with_output(answer));
+                    }
+                    Err(error) => return Err(KitToolError::from(error).context("the batch was applied but saving failed: ")),
+                };
             }
             answer["saved"] = Value::Bool(save && writes && !view.dirty);
             if !save && view.dirty {
