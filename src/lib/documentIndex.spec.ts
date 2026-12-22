@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { DELETED_KEPT_MS, pruneDocumentStore } from './documentIndex'
+import { DELETED_KEPT_MS, duplicateDocumentIdentity, pruneDocumentStore } from './documentIndex'
 
 const NOW = 1_800_000_000_000
 const DAY = 24 * 60 * 60 * 1000
@@ -81,5 +81,36 @@ describe('pruning the document store when a workspace opens', () => {
     await pruneDocumentStore()
     expect(state.entries).toEqual({ 'a.md': 'd-a', [`.kition/data/deleted/d-moved/${NOW}`]: 'd-moved' })
     expect(state.deleted).toEqual(['d-old', 'd-new'])
+  })
+})
+
+describe('copying a file', () => {
+  it('gives the copy an id of its own, so its content does not bring back a deleted document', async () => {
+    const deletedPath = `.kition/data/deleted/d-gone/${NOW}`
+    const state = desktop({ listed: ['a.md', 'a copy.md'], entries: { 'a.md': 'd-a', [deletedPath]: 'd-gone' } })
+    await duplicateDocumentIdentity('a.md', 'a copy.md')
+    const { 'a copy.md': copy, ...others } = state.entries
+    expect(copy).toMatch(/^[0-9a-f-]{36}$/)
+    expect(others).toEqual({ 'a.md': 'd-a', [deletedPath]: 'd-gone' })
+    expect(state.deleted).toEqual([])
+  })
+
+  it('forgets the document an entry left at the path of the copy named', async () => {
+    const state = desktop({ listed: ['a.md'], entries: { 'a.md': 'd-a', 'a copy.md': 'd-stale' } })
+    await duplicateDocumentIdentity('a.md', 'a copy.md')
+    expect(state.entries['a copy.md']).not.toBe('d-stale')
+    expect(state.deleted).toEqual(['d-stale'])
+  })
+
+  it('does so for a document whose file went away outside Kition too', async () => {
+    const state = desktop({ listed: ['a.md'], present: ['a.md'], entries: { 'a.md': 'd-a', 'moved.md': 'd-moved' } })
+    await duplicateDocumentIdentity('a.md', 'a copy.md')
+    expect(Object.keys(state.entries)).toEqual(['a.md', 'moved.md', 'a copy.md'])
+  })
+
+  it('leaves the copy without an entry while every document has its file', async () => {
+    const state = desktop({ listed: ['a.md'], present: ['a.md'], entries: { 'a.md': 'd-a' } })
+    await duplicateDocumentIdentity('a.md', 'a copy.md')
+    expect(state.version).toBe('i0')
   })
 })

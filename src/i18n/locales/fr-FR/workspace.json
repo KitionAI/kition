@@ -347,6 +347,10 @@
       },
       "outsideWorkspace": "Choisissez un dossier dans l'espace de travail : le document n'accède qu'à ses fichiers."
     },
+    "dataConflictTitle": "Vos commentaires sur ce document n'ont pas été enregistrés",
+    "dataConflictHint": "Les commentaires ou l'historique ont changé dans un autre éditeur. Rechargez pour les voir ; vos commentaires non enregistrés et les modifications non enregistrées dans le fichier seront perdus.",
+    "dataConflictReload": "Recharger",
+    "dataConflictElsewhere": "Les commentaires et l'historique n'ont pas été enregistrés avec {{name}} : ceux du fichier ont changé dans un autre éditeur.",
     "untitledNotSaved": "Non enregistré : aucun emplacement n'a été choisi pour le nouveau document.",
     "untitledGone": "Ce nouveau document n'est plus ouvert. Demandez à l'éditeur qui l'a créé de l'ouvrir à nouveau.",
     "beforeCloseFailed": "Le document n'a pas pu se préparer à la fermeture. Fermez-le à nouveau pour le fermer tel quel.",

@@ -347,6 +347,10 @@
       },
       "outsideWorkspace": "Elige una carpeta dentro del espacio de trabajo: el documento solo puede acceder a sus archivos."
     },
+    "dataConflictTitle": "Tus comentarios en este documento no se guardaron",
+    "dataConflictHint": "Los comentarios o el historial cambiaron en otro editor. Vuelve a cargar para verlos; se perderán tus comentarios sin guardar y los cambios no guardados en el archivo.",
+    "dataConflictReload": "Volver a cargar",
+    "dataConflictElsewhere": "Los comentarios y el historial no se guardaron con {{name}}: los que ya tenía cambiaron en otro editor.",
     "untitledNotSaved": "No se guardó: no se eligió un lugar para el documento nuevo.",
     "untitledGone": "Este documento nuevo ya no está abierto. Pide al editor que lo creó que lo abra de nuevo.",
     "beforeCloseFailed": "El documento no pudo prepararse para cerrarse. Ciérralo de nuevo para cerrarlo tal como está.",

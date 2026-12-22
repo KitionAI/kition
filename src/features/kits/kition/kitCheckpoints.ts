@@ -163,9 +163,10 @@ export const KITION_VIEW_STATE = {
  * person that the document's data is not kept (document-data standard D18). `held` is the data the editor read: a write
  * over data committed since is refused as the protocol's `conflict`, which the kit tells the person. A Save As, or a
  * new document's first save, writes another document's data: over a file it replaced, only over the data `replaced`
- * holds, read when the person chose that file.
+ * holds, read when the person chose that file. `refused` hears of each `conflict`, with the other file a Save As or a
+ * first save wrote, if any.
  */
-export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath, saveDestination, held, replaced }: { held?: HeldDocumentData; replaced?: () => HeldDocumentData | undefined; saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'kdmStateWrite' | 'checkpoints' | 'viewState'> {
+export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath, saveDestination, held, replaced, refused: onConflict }: { refused?: (destination?: string) => void; held?: HeldDocumentData; replaced?: () => HeldDocumentData | undefined; saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'kdmStateWrite' | 'checkpoints' | 'viewState'> {
   const confined = <P extends { path: string }, R>(run: (params: P) => R) => (params: P) => run({ ...params, path: checkPath(params.path, path) })
   return {
     kdmStateWrite: async ({ path: wanted, checkpoint: asked, ...kdmState }) => {
@@ -174,7 +175,9 @@ export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath, sa
       if (preview && !target) return {}
       const over = (target === undefined ? undefined : replaced?.()) ?? (target === undefined || target === document ? held : undefined)
       const written = await writeKitKdmState(target ?? document, kitId, kdmState, { checkpoint: kdmStateWriteCheckpoint(asked, lastBy()), ...(over ? { held: over } : {}) }).catch((error: unknown) => {
-        throw isDocumentDataConflict(error) ? refusal('conflict', `the document data of ${target ?? document} changed elsewhere since it was read`) : error
+        if (!isDocumentDataConflict(error)) throw error
+        onConflict?.(target === document && !preview ? undefined : target)
+        throw refusal('conflict', `the document data of ${target ?? document} changed elsewhere since it was read`)
       })
       if (!keepsDocumentData()) throw new Error(`${DOCUMENT_DATA_NOT_KEPT}: the browser preview keeps comments and other document data only until the page closes`)
       return written

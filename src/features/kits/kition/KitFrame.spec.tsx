@@ -25,7 +25,8 @@ const fileState = { titles: ['Title', 'Agenda'], stamp: 'v1' }
 /** The KDM state saved with the file, as the host's document store keeps it. */
 const store: { kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string } | null } = { kdmState: null }
 /** The checkpoint the next KDM state write records, as the version history answers it; none when absent. */
-const history: { checkpoint: { id: string; time: number; origin: string; version: string } | null } = { checkpoint: null }
+/** `conflict`: another writer committed since the editor read, so each write is refused. */
+const history: { checkpoint: { id: string; time: number; origin: string; version: string } | null; conflict: boolean } = { checkpoint: null, conflict: false }
 
 /** Every kit opened, oldest first. */
 const opened: Opened[] = []
@@ -71,7 +72,7 @@ vi.mock('@kition/sdk/host', async (importOriginal) => ({
     const kit = await openFakeKit(element, options)
     opened.push(kit)
     return {
-      capabilities: ['kdm-state'],
+      capabilities: kitLists.capabilities,
       close: () => {
         kit.closed = true
       },
@@ -88,6 +89,8 @@ vi.mock('@kition/sdk/host', async (importOriginal) => ({
   }),
 }))
 
+/** The capabilities the fake kit lists. */
+const kitLists = vi.hoisted(() => ({ capabilities: ['kdm-state'] }))
 /** What the fake kit does when the agent runs steps on it, or when Kition asks it to save. */
 const kitDoes = vi.hoisted(() => {
   const save = async (kit: { write: (params: { path: string; bytes: ArrayBuffer; mode: 'save' }) => Promise<unknown> }) => {
@@ -129,6 +132,7 @@ vi.mock('./kitionHost', () => ({
     return store.kdmState
   },
   writeKitKdmState: async (path: string, _kitId: string, kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }, options?: { held?: { current?: unknown } }) => {
+    if (history.conflict) throw new Error('DOCUMENT_DATA_CONFLICT: generation 5 is stored')
     store.kdmState = kdmState
     stateWrites.push(path)
     stateWritesOver.push(options?.held?.current)
@@ -143,7 +147,7 @@ const stateWritesOver: unknown[] = []
 const writes: Array<{ path: string; document?: string }> = []
 vi.mock('@/api/kits', () => ({ notifyKitFileChanged: () => undefined, writeKitFile: vi.fn(async (path: string, _bytes: Uint8Array, options?: { document?: string }) => void writes.push({ path, ...options })) }))
 /** The editors KitFrame offered the agent's bridge, oldest first. */
-const bridgeEditors = vi.hoisted(() => [] as Array<{ save?: (by: 'agent' | 'person') => Promise<boolean>; run: (steps: Array<{ command: string }>, save: boolean) => Promise<unknown>; beforeAgentWrite?: () => Promise<void> }>)
+const bridgeEditors = vi.hoisted(() => [] as Array<{ dirty: () => boolean; save?: (by: 'agent' | 'person') => Promise<boolean>; run: (steps: Array<{ command: string }>, save: boolean) => Promise<unknown>; beforeAgentWrite?: () => Promise<void> }>)
 vi.mock('./kitBridge', () => ({
   openWithUnsavedEdits: () => false,
   registerBridgeEditor: (editor: (typeof bridgeEditors)[number]) => {
@@ -241,6 +245,8 @@ beforeEach(() => {
   fileState.titles = ['Title', 'Agenda']
   store.kdmState = null
   history.checkpoint = null
+  history.conflict = false
+  kitLists.capabilities = ['kdm-state']
   external.opened.length = 0
 })
 
@@ -972,5 +978,46 @@ describe('KitFrame and Getting Started', () => {
     expect(checkedOff).toEqual([])
     await expect(editor().save!('person')).resolves.toBe(true)
     expect(checkedOff).toEqual(['editAndSave'])
+  })
+})
+
+describe('a document whose comments another writer changed (document-data standard D18, UI-R9)', () => {
+  const kdmState = { path: PATH, snapshot: encode('x'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) }
+  const notice = () => container.querySelector('[data-testid="data-conflict"]')
+  const refusedSave = async () => {
+    await act(async () => {
+      await expect(lastHandlers().kdmStateWrite!(kdmState)).rejects.toMatchObject({ data: { reason: 'conflict' } })
+    })
+  }
+
+  it('tells the person until the document is opened again, and takes the comments as not saved', async () => {
+    await mount()
+    expect(notice()).toBeNull()
+    const editor = bridgeEditors.at(-1)!
+    expect(editor.dirty()).toBe(false)
+    history.conflict = true
+    await refusedSave()
+    expect(notice()?.getAttribute('role')).toBe('alert')
+    // Closing the tab asks, and Save, which the store refuses again, keeps it.
+    expect(editor.dirty()).toBe(true)
+    await act(async () => expect(await editor.save!('person')).toBe(false))
+    expect(notice()).not.toBeNull()
+
+    history.conflict = false
+    const before = opened.length
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="data-conflict-reload"]')!.click())
+    await settle()
+    expect(opened).toHaveLength(before + 1)
+    expect(notice()).toBeNull()
+    expect(bridgeEditors.at(-1)!.dirty()).toBe(false)
+  })
+
+  it('leaves it to a kit that tells the person itself', async () => {
+    kitLists.capabilities = ['kdm-state', 'data-conflict']
+    await mount()
+    history.conflict = true
+    await refusedSave()
+    expect(notice()).toBeNull()
+    expect(bridgeEditors.at(-1)!.dirty()).toBe(false)
   })
 })

@@ -347,6 +347,10 @@
       },
       "outsideWorkspace": "请选择工作区里的文件夹：文档只能访问工作区的文件。"
     },
+    "dataConflictTitle": "你在这个文档里的批注没有保存",
+    "dataConflictHint": "批注或历史在另一个编辑器中被改过。重新载入可以看到它们；你没有保存的批注，以及没有保存到文件的修改会丢失。",
+    "dataConflictReload": "重新载入",
+    "dataConflictElsewhere": "批注和历史没有随 {{name}} 一起保存：它原有的批注或历史在另一个编辑器中被改过。",
     "untitledNotSaved": "未保存：没有为新文档选择保存位置。",
     "untitledGone": "这个新文档已不再打开。请让创建它的编辑器重新打开。",
     "beforeCloseFailed": "文档没能完成关闭前的处理。再关闭一次即按现状关闭。",

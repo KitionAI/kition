@@ -175,6 +175,19 @@ describe("the kit editor's history handlers", () => {
     }
   })
 
+  it('says which document a conflict refused: its own, or the file a Save As or a first save wrote', async () => {
+    store.isDocumentDataConflict.mockImplementation((error: unknown) => String(error).includes('DOCUMENT_DATA_CONFLICT'))
+    const heard: Array<string | undefined> = []
+    for (const [target, preview] of [[undefined, false], ['a.kdesign', false], ['copy.kdesign', false], ['a.kdesign', true]] as const) {
+      const handlers = kitHistoryHandlers({ path: 'a.kdesign', kitId: 'kit.design', preview, lastBy: () => 'person', checkPath, saveDestination: () => target, refused: (destination) => heard.push(destination) })
+      writeKitKdmState.mockRejectedValueOnce(new Error('disk full'))
+      await expect(handlers.kdmStateWrite?.({ path: 'a.kdesign', ...kdmState })).rejects.toThrow('disk full')
+      writeKitKdmState.mockRejectedValueOnce(new Error('DOCUMENT_DATA_CONFLICT: committed since'))
+      await expect(handlers.kdmStateWrite?.({ path: 'a.kdesign', ...kdmState })).rejects.toThrow('changed elsewhere')
+    }
+    expect(heard).toEqual([undefined, undefined, 'copy.kdesign', 'a.kdesign'])
+  })
+
   it("serves only this editor's document", async () => {
     const handlers = kitHistoryHandlers({ path: 'a.kdesign', kitId: 'kit.design', preview: false, lastBy: () => 'agent', checkPath })
     expect(() => handlers.checkpoints?.list({ path: 'other.kdesign' })).toThrow(/not this editor's document/)

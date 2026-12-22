@@ -347,6 +347,10 @@
       },
       "outsideWorkspace": "Escolha uma pasta dentro do espaço de trabalho: o documento só acessa os arquivos dele."
     },
+    "dataConflictTitle": "Seus comentários neste documento não foram salvos",
+    "dataConflictHint": "Os comentários ou o histórico mudaram em outro editor. Recarregue para vê-los; seus comentários não salvos e as edições não salvas no arquivo serão perdidos.",
+    "dataConflictReload": "Recarregar",
+    "dataConflictElsewhere": "Os comentários e o histórico não foram salvos com {{name}}: os que o arquivo já tinha mudaram em outro editor.",
     "untitledNotSaved": "Não salvo: nenhum local foi escolhido para o novo documento.",
     "untitledGone": "Este novo documento não está mais aberto. Peça ao editor que o criou para abri-lo de novo.",
     "beforeCloseFailed": "O documento não conseguiu se preparar para fechar. Feche-o de novo para fechá-lo como está.",

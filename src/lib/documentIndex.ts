@@ -118,14 +118,6 @@ function remapEntries(entries: Record<string, string>, rename: (path: string) =>
   return entries
 }
 
-/** `entries` without the keys `drop` selects; `null` when none. */
-function removeEntries(entries: Record<string, string>, drop: (path: string) => boolean): Record<string, string> | null {
-  const paths = Object.keys(entries).filter(drop)
-  if (paths.length === 0) return null
-  for (const path of paths) delete entries[path]
-  return entries
-}
-
 const branchTarget = (path: string, fromPrefix: string, toPrefix: string) => (path.startsWith(fromPrefix) ? toPrefix + path.slice(fromPrefix.length) : null)
 
 /**
@@ -337,12 +329,21 @@ export async function pruneDocumentStore(options?: Options): Promise<void> {
 }
 
 /**
- * `copyPath` was written as a copy of `sourcePath`. The copy gets no entry, so it is imported as a new document
- * when opened (two files never share a document id; recognition by content skips documents whose file still exists);
- * a stale entry left at `copyPath` is forgotten.
+ * `copyPath` was written as a copy of `sourcePath`: a new document. It gets no entry, so it is given an id when it is
+ * opened (two files never share a document id), and a stale entry left at `copyPath` is forgotten. Only while the index
+ * keeps a document whose file is gone does it get an id of its own now: opened without one it could be recognised by
+ * its content as that document, and take its comments and history.
  */
 export async function duplicateDocumentIdentity(sourcePath: string, copyPath: string, options?: Options): Promise<void> {
   if (!copyPath || copyPath === sourcePath) return
-  const change = await updateIndex((entries) => removeEntries(entries, (entry) => entry === copyPath), options)
+  const paths = Object.keys((await readDocumentIndex(storeOptions(options))).entries).filter((path) => path !== copyPath && !isDeletedPath(path))
+  const existing = await existingDocumentPaths(paths, storeOptions(options))
+  const change = await updateIndex((entries) => {
+    const gone = Object.keys(entries).some((path) => isDeletedPath(path) || (path !== copyPath && existing && paths.includes(path) && !existing.has(path)))
+    if (gone) return withEntry(copyPath, crypto.randomUUID())(entries)
+    if (!(copyPath in entries)) return null
+    delete entries[copyPath]
+    return entries
+  }, options)
   await dropUnreferenced(change, options)
 }

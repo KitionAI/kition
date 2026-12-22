@@ -15,6 +15,7 @@ import { mountKit, type KitConnection, type KitHostHandlers, type KitLinksPickPa
 import { KITION_CAPABILITY_SETS } from './capabilitySets'
 import { kitSchemaNotices } from './kitSchemaNotices'
 import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile, type HeldDocumentData } from './kitionHost'
+import { documentDataConflict, DocumentDataConflictBanner } from './documentDataConflict'
 import { checkpointBeforeAgentWrite, kitHistoryHandlers } from './kitCheckpoints'
 import { agentInspect, kitEditorState } from './editorState'
 import { registerBridgeEditor, reportBridgeChange } from './kitBridge'
@@ -233,6 +234,23 @@ function fileName(path: string) {
 function fileTypeName(path: string, kitName: string) {
   const match = /\.([^./]+)$/.exec(fileName(path))
   return match ? match[1].toUpperCase() : kitName
+}
+
+/** The native menu's Save As, enabled while `connection` is the open editor of the active tab (`null`: none is). */
+function useSaveAsMenu(menu: { current: (() => Promise<unknown>) | null }, connection: KitConnection | null) {
+  useEffect(() => {
+    if (!connection) return
+    const bridge = getDesktopBridge()
+    void bridge?.SetSaveAsEnabled?.(true)
+    const saveAs = () => {
+      void menu.current?.().catch((error: unknown) => notify.error(error instanceof Error ? error.message : String(error)))
+    }
+    window.addEventListener(SAVE_AS_EVENT, saveAs)
+    return () => {
+      window.removeEventListener(SAVE_AS_EVENT, saveAs)
+      void bridge?.SetSaveAsEnabled?.(false)
+    }
+  }, [connection, menu])
 }
 
 /** Covers the frame while the kit opens its document. */
@@ -463,6 +481,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
   const readOnly = Boolean(preview)
   // Counts the kits opened again (after a failed open), each in a new page: a kit page answers one handshake.
   const [reopened, setReopened] = useState(0)
+  const reopen = () => (setFailure(null), setReopened((count) => count + 1))
+  const [conflict] = useState(documentDataConflict)
   const src = `/kits/${kit.dir}/${kit.entry ?? 'index.html'}`
   // A document a newer kit edited (Kition platform rules M5a and M20): its notice names
   // the kit and the version this Kition ships.
@@ -494,9 +514,9 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
     const exports = kitExports({ kitId: kit.kitId, revision: () => state.revision })
     const revealExport = preview ? undefined : kitionExportReveal(exports.paths)
     // The document data this editor read: its writes go over nothing committed since.
-    const held: HeldDocumentData = {}
+    const held = conflict.opening()
     const firstSave = untitledFirstSave(untitledId, () => mounted?.capabilities.includes('kdm-state') ?? false)
-    const history = kitHistoryHandlers({ held, replaced: () => (saveAs.destination() ? saveAs.destination()?.held : firstSave.held()), path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath, saveDestination: () => saveAs.destination()?.path ?? firstSave.destination() })
+    const history = kitHistoryHandlers({ held, refused: (destination) => conflict.refused(mounted?.capabilities, destination), replaced: () => (saveAs.destination() ? saveAs.destination()?.held : firstSave.held()), path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath, saveDestination: () => saveAs.destination()?.path ?? firstSave.destination() })
     const saves = checkpointedSaves((params) => firstSave.dataWrite(async () => history.kdmStateWrite!(params)), () => saveAs.destination()?.path ?? firstSave.destination() ?? path, () => lastBy)
     const start = async () => {
       try {
@@ -599,7 +619,8 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           path,
           kitId: kit.kitId,
           revision: () => state.revision,
-          dirty: () => state.dirty,
+          // Comments the store refused are edits not saved, though the file is.
+          dirty: () => state.dirty || conflict.standing(),
           inspect: async (options) => agentInspect(await mounted!.ai.inspect(options), await editorState) as never,
           commands: async (query) => (await mounted!.ai.commands(query)) as never,
           // A run that saves is the agent's save, whenever the kit reports its edits.
@@ -608,7 +629,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
           // The agent's drafts (Kit UI protocol section 7d): it may ask for review or take one back.
           draft: mounted.capabilities.includes('draft') ? { ready: () => mounted!.draft.ready(), reopen: () => mounted!.draft.reopen() } : undefined,
           model: bridgeModel(mounted, kit.kitId),
-          save: readOnly ? undefined : (by) => agentSaves.run(async () => (await mounted!.save()).saved, by === 'agent'),
+          save: readOnly ? undefined : (by) => agentSaves.run(async () => (await mounted!.save()).saved && (by === 'agent' || !conflict.standing()), by === 'agent'),
           // The checkpoint's save is the agent's only once it saves (not while it looks up the newest checkpoint).
           beforeAgentWrite: readOnly ? undefined : () => checkpointBeforeAgentWrite(path, editor, () => agentSaves.run(() => editor.save())),
           // Diagnostics (KHP A21): only from a kit that lists `check`, so an older one is refused, not "fine".
@@ -644,21 +665,9 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
       void files?.end()
       setConnection(null)
     }
-  }, [kit.kitId, kit.dir, path, readOnly, reopened, preview, detached, untitledId, picker.pick])
+  }, [kit.kitId, kit.dir, path, readOnly, reopened, preview, detached, untitledId, picker.pick, conflict])
 
-  useEffect(() => {
-    if (!active || !connection || preview) return
-    const bridge = getDesktopBridge()
-    void bridge?.SetSaveAsEnabled?.(true)
-    const saveAs = () => {
-      void saveAsMenu.current?.().catch((error: unknown) => notify.error(error instanceof Error ? error.message : String(error)))
-    }
-    window.addEventListener(SAVE_AS_EVENT, saveAs)
-    return () => {
-      window.removeEventListener(SAVE_AS_EVENT, saveAs)
-      void bridge?.SetSaveAsEnabled?.(false)
-    }
-  }, [active, connection, kit.kitId, path, picker.pick, preview, untitledId])
+  useSaveAsMenu(saveAsMenu, active && !preview ? connection : null)
 
   useEffect(() => connection?.setLocale(i18n.language), [connection, i18n.language])
   useCopiedImagePaste(frame, reopened)
@@ -676,10 +685,11 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
   return (
     <div className="kit-frame relative flex h-full min-h-0 flex-col" data-path={path} data-active={active ? 'true' : undefined} data-ready={connection ? 'true' : undefined} data-testid={preview ? 'kit-frame-preview' : 'kit-frame'}>
       {detached ? null : <DocumentSchemaBanner path={path} kitName={kitName} kitVersion={kitVersion} />}
+      <DocumentDataConflictBanner conflict={conflict} onReload={reopen} />
       <KitDraftControls connection={connection} kitId={kit.kitId} path={path} active={active} />
       <iframe key={reopened} ref={frame} src={src} title={path} className="min-h-0 w-full flex-1 border-0" allow="fullscreen; clipboard-read; clipboard-write" data-testid="kit-frame-window" />
       {failure ? (
-        <KitOpenFailureCover path={path} kitName={kitName} failure={failure} onRetry={() => (setFailure(null), setReopened((count) => count + 1))} />
+        <KitOpenFailureCover path={path} kitName={kitName} failure={failure} onRetry={reopen} />
       ) : connection ? null : <KitOpening label={t('kitEditor.opening')} />}
       {openUrl.dialog}
       {picker.dialog}

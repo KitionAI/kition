@@ -347,6 +347,10 @@
       },
       "outsideWorkspace": "Choose a folder inside the workspace: the document can only reach the workspace's files."
     },
+    "dataConflictTitle": "Your comments on this document were not saved",
+    "dataConflictHint": "The comments or history changed in another editor. Reload to see them; your unsaved comments, and edits not saved to the file, are lost.",
+    "dataConflictReload": "Reload",
+    "dataConflictElsewhere": "The comments and history were not saved with {{name}}: those stored for it changed in another editor.",
     "untitledNotSaved": "Not saved: no place was chosen for the new document.",
     "untitledGone": "This new document is no longer open. Ask the editor that made it to open it again.",
     "beforeCloseFailed": "The document could not get ready to close. Close it again to close it as it is.",
