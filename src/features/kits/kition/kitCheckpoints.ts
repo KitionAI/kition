@@ -23,9 +23,10 @@ import {
   updateKitCheckpoint,
   writeViewState,
   uint8ArrayToBase64,
+  isDocumentDataConflict,
   type DocumentCheckpointInput,
 } from '@/services/desktop'
-import { writeKitKdmState } from './kitionHost'
+import { writeKitKdmState, type HeldDocumentData } from './kitionHost'
 
 /** The store's errors and the protocol reasons they are (`error.data.reason` of a `-32000` refusal). */
 const REASONS: ReadonlyArray<readonly [string, string]> = [
@@ -159,16 +160,21 @@ export const KITION_VIEW_STATE = {
  * and `viewState`). Every call names this document only (`checkPath` refuses others, UI-H2). A preview keeps nothing:
  * its writes are dropped and it is offered neither checkpoints nor view state; without the desktop shell neither is
  * offered, and a KDM state write, kept for the session only, fails with `DOCUMENT_DATA_NOT_KEPT`, so the kit tells the
- * person that the document's data is not kept (document-data standard D18).
+ * person that the document's data is not kept (document-data standard D18). `held` is the data the editor read: a write
+ * over data committed since is refused as the protocol's `conflict`, which the kit tells the person. A Save As writes
+ * another document's data, which this editor never read.
  */
-export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath, saveDestination }: { saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'kdmStateWrite' | 'checkpoints' | 'viewState'> {
+export function kitHistoryHandlers({ path, kitId, preview, lastBy, checkPath, saveDestination, held }: { held?: HeldDocumentData; saveDestination?: () => string | undefined; path: string; kitId: string; preview: boolean; lastBy: () => 'agent' | 'person'; checkPath: (wanted: string, path: string) => string }): Pick<KitHostHandlers, 'kdmStateWrite' | 'checkpoints' | 'viewState'> {
   const confined = <P extends { path: string }, R>(run: (params: P) => R) => (params: P) => run({ ...params, path: checkPath(params.path, path) })
   return {
     kdmStateWrite: async ({ path: wanted, checkpoint: asked, ...kdmState }) => {
       const document = checkPath(wanted, path)
       const target = saveDestination?.()
       if (preview && !target) return {}
-      const written = await writeKitKdmState(target ?? document, kitId, kdmState, { checkpoint: kdmStateWriteCheckpoint(asked, lastBy()) })
+      const over = target === undefined || target === document ? held : undefined
+      const written = await writeKitKdmState(target ?? document, kitId, kdmState, { checkpoint: kdmStateWriteCheckpoint(asked, lastBy()), ...(over ? { held: over } : {}) }).catch((error: unknown) => {
+        throw isDocumentDataConflict(error) ? refusal('conflict', `the document data of ${document} changed elsewhere since it was read`) : error
+      })
       if (!keepsDocumentData()) throw new Error(`${DOCUMENT_DATA_NOT_KEPT}: the browser preview keeps comments and other document data only until the page closes`)
       return written
     },

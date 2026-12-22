@@ -1,0 +1,22 @@
+format: 1
+id: kition.kits.checkpoints/store-crate
+feature: kition.kits.checkpoints
+intent: >-
+  Kition keeps document data with kition-sdk's kition-document-store, copied by
+  scripts/sync-kit-host.mjs: the checkpoint rules (limits, thinning, the state each checkpoint keeps,
+  whose checkpoints a kit changes), the generations of the commits, the locks, damaged data and the
+  move of an older Kition's store hold in the copy Kition builds.
+layer: unit
+dimension: data-safety
+source:
+  kind: synthetic
+  from: crates/kition-document-store/src
+  license: owned
+input: []
+steps:
+  - cargo-test: { package: kition-document-store }
+expected:
+  - actual: out:cargo-test
+    compare: exit
+    value: 0
+since: "2026-12-21"

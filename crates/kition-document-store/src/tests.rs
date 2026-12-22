@@ -486,6 +486,10 @@ fn keeps_a_comments_part_alone_until_a_state_is_written() {
     let other = br#"{"format":"kition-comments/1","role":"home","file":{"sha256":"1111111111111111111111111111111111111111111111111111111111111111"},"threads":[]}"#.to_vec();
     ok(store.write_comments(W, &id, &meta, &other, None));
     assert_eq!(ok(store.read_comments(&id)), Some(other.clone()));
+    // Its comments missing is damage, as for a state's.
+    ok(fs::rename(folder.join("comments.json"), folder.join("moved")));
+    assert!(store.read_entry(&id).err().is_some_and(|error| is_damaged(&error)));
+    ok(fs::rename(folder.join("moved"), folder.join("comments.json")));
     // The first state write takes the part it gives, and from then the part goes with the state.
     let write = Write { meta: &meta, snapshot: b"state", version: "v1", blobs: None, comments: Some(&other) };
     ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: None }));
@@ -910,4 +914,145 @@ fn a_checkpoint_of_another_state_at_the_same_version_is_its_own() {
     let saved = ok(store.write_entry(W, FILE, save(&meta, b"two", "v1", Some(named)))).checkpoint.unwrap_or_else(|| panic!("no checkpoint"));
     assert_eq!(ok(store.read_checkpoint(FILE, &saved.id)).snapshot, b"two", "the label names the state it was given to");
     assert_eq!(ok(store.history(FILE)).len(), 2);
+}
+
+/// A file the index keeps as deleted (its path in the store's own `deleted/`, as Kition Desktop
+/// keeps it) is its document again when it comes back under any name.
+#[test]
+fn recognises_a_file_the_host_marked_deleted() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let file_id = document(&store, "a.md", b"hello", "s1");
+    let index = ok(store.read_index());
+    let buried = BTreeMap::from([(format!(".kition/data/deleted/{file_id}"), file_id.clone())]);
+    ok(store.write_index(&buried, index.version.as_deref()));
+    ok(fs::rename(root.join("a.md"), root.join("restored.md")));
+    assert_eq!(ok(store.recognize("restored.md")), Some(file_id.clone()));
+    assert_eq!(ok(store.read_index()).entries, BTreeMap::from([("restored.md".to_owned(), file_id)]));
+}
+
+#[test]
+fn the_first_of_two_copies_gets_the_document_back() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let file_id = document(&store, "a.md", b"hello", "s1");
+    ok(fs::rename(root.join("a.md"), root.join("b.md")));
+    ok(fs::copy(root.join("b.md"), root.join("c.md")));
+    assert_eq!(ok(store.recognize("c.md")), Some(file_id));
+    assert_eq!(ok(store.recognize("b.md")), None);
+}
+
+#[test]
+fn of_several_candidates_takes_the_one_written_last() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let old = document(&store, "old.md", b"same", "s1");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let new = document(&store, "new.md", b"same", "s1");
+    ok(fs::remove_file(root.join("old.md")));
+    ok(fs::rename(root.join("new.md"), root.join("moved.md")));
+    assert_eq!(ok(store.recognize("moved.md")), Some(new.clone()));
+    assert_eq!(ok(store.read_index()).entries, BTreeMap::from([("moved.md".to_owned(), new), ("old.md".to_owned(), old)]));
+}
+
+/// An editor that read a document's data does not write it back once its file is another document:
+/// the write would land where nobody looks for that file's data.
+#[test]
+fn a_write_for_a_file_that_is_another_document_now_is_refused() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = document(&store, "a.md", b"hello", "s1");
+    let read = ok(store.generation(&id));
+    let index = ok(store.read_index());
+    ok(store.write_index(&BTreeMap::from([("a.md".to_owned(), "another".to_owned())]), index.version.as_deref()));
+    let meta = meta(&id, "a.md");
+    let write = |expected| {
+        let write = Write { meta: &meta, snapshot: b"late", version: "2", blobs: None, comments: None };
+        store.write_entry(W, &id, Save { write, checkpoint: None, expected })
+    };
+    let refused = write(Some(read)).err().unwrap_or_else(|| panic!("refused"));
+    assert_eq!(conflict_of(&refused), Some(read));
+    assert!(refused.to_string().starts_with(DATA_CONFLICT), "{refused}");
+    assert_eq!(ok(store.read_entry(&id)).map(|entry| entry.snapshot), Some(b"state".to_vec()));
+    // Bound again, it writes.
+    let version = ok(store.read_index()).version;
+    ok(store.write_index(&index.entries, version.as_deref()));
+    ok(write(Some(read)));
+}
+
+/// A document that came as a copy keeps the checkpoints whose states came whole; a document with a
+/// history of its own takes none.
+#[test]
+fn receives_the_checkpoints_a_document_came_with() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+    ok(store.write_entry(W, FILE, save(&meta, b"state", "v", None)));
+    let checkpoint =
+        |id: &str, state: &[u8]| json!({ "id": id, "time": 1, "origin": "save", "version": id, "state": sha256_hex(state), "size": state.len() });
+    let history = json!({ "format": HISTORY_FORMAT, "checkpoints": [checkpoint("one", b"1"), checkpoint("one", b"1"), checkpoint("lost", b"2")] });
+    let states = BTreeMap::from([(sha256_hex(b"1"), b"1".to_vec()), (sha256_hex(b"2"), b"other".to_vec())]);
+    assert_eq!(error_text(store.receive_history(Access::ReadOnly, FILE, history.to_string().as_bytes(), &states)), STORE_READ_ONLY);
+    assert!(store.receive_history(W, FILE, b"garbage", &states).is_err());
+    assert_eq!(ok(store.receive_history(W, FILE, history.to_string().as_bytes(), &states)), 1);
+    assert_eq!(ok(store.history(FILE)).iter().map(|checkpoint| checkpoint.id.clone()).collect::<Vec<_>>(), vec!["one"]);
+    assert_eq!(ok(store.read_checkpoint(FILE, "one")).snapshot, b"1");
+    assert!(store.receive_history(W, FILE, history.to_string().as_bytes(), &states).is_err(), "it has a history now");
+}
+
+/// Opening the writer lock moves an older Kition's `.kition/docs/` here first; while it cannot be
+/// moved nobody writes, and the status says why.
+#[test]
+fn the_writer_lock_moves_an_older_store_first() {
+    let (_dir, root) = workspace();
+    let old = root.join(".kition/docs");
+    ok(fs::create_dir_all(&old));
+    ok(fs::write(old.join("index.json"), b"garbage"));
+    let lock = StoreLock::open(&root);
+    assert_eq!(Access::of(&lock), Access::ReadOnly);
+    assert!(lock.status()["moveFailed"].is_string());
+    ok(fs::write(old.join("index.json"), json!({ "format": 1, "entries": { "a.md": FILE } }).to_string()));
+    assert!(lock.refresh());
+    assert_eq!(Access::of(&lock), Access::Writer);
+    assert_eq!(lock.status()["moveFailed"], Value::Null);
+    assert!(!old.exists());
+    assert_eq!(ok(DocumentStore::new(&root).file_id("a.md")), Some(FILE.to_owned()));
+}
+
+/// Comments that are there and do not read are not "no comments".
+#[test]
+fn says_when_stored_comments_do_not_read() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+    let part = br#"{"format":"kition-comments/1","role":"home","file":{"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},"threads":[]}"#;
+    assert!(!ok(store.comments_lost(FILE)), "nothing stored");
+    ok(store.write_entry(W, FILE, save(&meta, b"state", "v", None)));
+    assert!(!ok(store.comments_lost(FILE)), "a document without comments");
+    let write = Write { meta: &meta, snapshot: b"state", version: "v", blobs: None, comments: Some(part) };
+    ok(store.write_entry(W, FILE, Save { write, checkpoint: None, expected: None }));
+    let folder = root.join(DATA_DIR).join(FILE);
+    ok(fs::write(folder.join("state.bin"), b"other"));
+    assert!(!ok(store.comments_lost(FILE)), "they read without the state");
+    ok(fs::write(folder.join("comments.json"), b"{ not json"));
+    assert!(ok(store.comments_lost(FILE)), "not the part the manifest names");
+    ok(fs::write(folder.join("meta.json"), b"garbage"));
+    assert!(ok(store.comments_lost(FILE)), "no manifest, and not a comments part");
+    ok(fs::remove_file(folder.join("comments.json")));
+    assert!(!ok(store.comments_lost(FILE)));
+}
+
+/// Naming its version does not make a damaged index one to write over.
+#[test]
+fn a_damaged_index_is_not_replaced_by_a_guarded_write() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    ok(store.assign_file_id("a.md"));
+    let path = root.join(".kition/data/index.json");
+    for damaged in [&b"garbage"[..], b"{\"format\":2,\"entries\":{}}"] {
+        ok(fs::write(&path, damaged));
+        let refused = store.write_index(&BTreeMap::new(), Some(&sha256_hex(damaged)));
+        assert!(refused.err().is_some_and(|error| is_damaged(&error)));
+        assert_eq!(ok(fs::read(&path)), damaged);
+    }
 }

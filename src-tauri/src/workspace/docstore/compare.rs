@@ -15,13 +15,12 @@
 use std::io;
 use std::path::Path;
 
+use kition_document_store::{Access, DocumentStore};
 use kition_kdm::diff::diff_states;
 use serde_json::{Value, json};
 
-use super::history::{self, CHECKPOINT_NOT_FOUND};
-use super::{Access, entry, entry_dir, prepare};
+use super::prepare;
 use crate::request::Request;
-use crate::workspace::guarded::GuardedWrites;
 
 /// The side of a comparison that names the document's last saved state
 /// (`state.bin`) instead of a checkpoint.
@@ -51,43 +50,35 @@ pub fn compare_states(before: Option<&[u8]>, after: &[u8]) -> io::Result<Value> 
 }
 
 /// The snapshot one side names: a checkpoint's, or the last saved one.
-fn side_snapshot(root: &Path, dir: &Path, file_id: &str, side: &str) -> io::Result<Vec<u8>> {
+fn side_snapshot(store: &DocumentStore, file_id: &str, side: &str) -> io::Result<Vec<u8>> {
     if side == CURRENT {
-        return entry::read(root, dir, file_id)?
+        return store
+            .read_entry(file_id)?
             .map(|entry| entry.snapshot)
             .ok_or_else(|| io::Error::other(NO_SAVED_STATE));
     }
-    let Some(checkpoint) = history::find(root, dir, side)? else {
-        return Err(io::Error::other(CHECKPOINT_NOT_FOUND));
-    };
-    history::read_state(root, dir, &checkpoint)?
-        .ok_or_else(|| io::Error::other(format!("the store lost checkpoint {side}'s state")))
+    store
+        .read_checkpoint(file_id, side)
+        .map(|state| state.snapshot)
 }
 
 /// `{ file_id, before, after, expected_root? }` to the comparison of two states
 /// of the document: `before` and `after` each a checkpoint id or `"current"`
 /// (the last saved state); `before` null or absent compares from an empty
 /// document. An unknown checkpoint fails with `DOCUMENT_CHECKPOINT_NOT_FOUND`.
-pub fn request(
-    root: &Path,
-    locks: &GuardedWrites,
-    _access: Access,
-    request: &Request,
-) -> io::Result<Value> {
+pub fn request(root: &Path, _access: Access, request: &Request) -> io::Result<Value> {
     prepare(root, request)?;
     let file_id = request.str("file_id");
-    let dir = entry_dir(root, &file_id)?;
+    let store = DocumentStore::new(root);
     let before = request.string("before");
     let after = request
         .string("after")
         .unwrap_or_else(|| CURRENT.to_owned());
-    let (before, after) = locks.exclusive(&dir, || {
-        let before = match &before {
-            Some(side) => Some(side_snapshot(root, &dir, &file_id, side)?),
-            None => None,
-        };
-        Ok((before, side_snapshot(root, &dir, &file_id, &after)?))
-    })?;
+    let before = match &before {
+        Some(side) => Some(side_snapshot(&store, &file_id, side)?),
+        None => None,
+    };
+    let after = side_snapshot(&store, &file_id, &after)?;
     compare_states(before.as_deref(), &after)
 }
 
@@ -97,6 +88,7 @@ mod tests {
     use crate::workspace::docstore::write_entry_request;
     use base64::Engine;
     use base64::engine::general_purpose::STANDARD as BASE64;
+    use kition_document_store::CHECKPOINT_NOT_FOUND;
 
     const DOC: &str = "0199c2a4-7b3e-7cde-8f00-1234567890ab";
 
@@ -181,13 +173,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
         let root = dir.path().join("workspace");
         std::fs::create_dir_all(&root).unwrap_or_else(|err| panic!("{err}"));
-        let locks = GuardedWrites::default();
         let meta =
             json!({ "fileId": DOC, "kit": "kit.example", "path": "a.example", "fileStamp": "v1" });
         let save = |snapshot: &[u8], version: &str| {
             ok(write_entry_request(
                 &root,
-                &locks,
                 Access::Writer,
                 &Request::new(Some(json!({
                     "file_id": DOC, "meta": meta, "snapshot_base64": BASE64.encode(snapshot),
@@ -201,8 +191,7 @@ mod tests {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        let compare =
-            |body: Value| request(&root, &locks, Access::Writer, &Request::new(Some(body)));
+        let compare = |body: Value| request(&root, Access::Writer, &Request::new(Some(body)));
         let diff = ok(compare(
             json!({ "file_id": DOC, "before": checkpoint, "after": CURRENT }),
         ));

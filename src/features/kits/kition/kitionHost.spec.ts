@@ -5,7 +5,7 @@ import { createHmac } from 'node:crypto'
 import { renameDocument } from '@/lib/documentIndex'
 import { forgetSessionDocumentData, readDocumentIndex } from '@/services/desktop'
 import { setRuntimeTokenForTests } from '@/services/runtimeAuth'
-import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile, writeKitKdmState, type KitKdmStateRead } from './kitionHost'
+import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile, writeKitKdmState, type HeldDocumentData, type KitKdmStateRead } from './kitionHost'
 
 const bytes = (...values: number[]) => new Uint8Array(values).buffer
 
@@ -296,5 +296,68 @@ describe('kit KDM state writes (Kit UI protocol UI-R6)', () => {
     } finally {
       delete (window as { kitionDesktop?: unknown }).kitionDesktop
     }
+  })
+})
+
+describe('writes over the data an editor read only (document-data standard D7)', () => {
+  const kdmState = (value: number) => ({ snapshot: bytes(value), blobs: bytes(), fileStamp: 'v1', version: bytes(value) })
+
+  /** The desktop shell's store of one document: each commit has a new generation, and one that names another is refused. */
+  function fakeStore() {
+    const store = { generation: 0, snapshot: '', expected: [] as unknown[], entries: {} as Record<string, string> }
+    window.kitionDesktop = {
+      ReadDocumentIndex: async () => ({ entries: { ...store.entries }, version: 'i1' }),
+      WriteDocumentIndex: async (request: { entries: Record<string, string> }) => {
+        store.entries = { ...request.entries }
+        return { version: 'i2' }
+      },
+      ReadDocumentComments: async () => ({ comments_json: null }),
+      ReadDocumentStore: async ({ file_id }: { file_id: string }) =>
+        store.generation
+          ? { meta: { fileId: file_id, kit: 'kit.note', path: 'a.md', fileStamp: 'v1' }, snapshot_base64: store.snapshot, version: '', blobs_base64: '', generation: store.generation }
+          : null,
+      WriteDocumentStore: async (request: { snapshot_base64: string; expected_generation?: number }) => {
+        store.expected.push(request.expected_generation)
+        if (request.expected_generation !== undefined && request.expected_generation !== store.generation) throw new Error('DOCUMENT_DATA_CONFLICT: the document data was committed since it was read')
+        store.generation += 10
+        store.snapshot = request.snapshot_base64
+        return { version: '', ...(request.expected_generation !== undefined ? { generation: store.generation } : {}) }
+      },
+    } as unknown as typeof window.kitionDesktop
+    return store
+  }
+
+  afterEach(() => {
+    delete (window as { kitionDesktop?: unknown }).kitionDesktop
+  })
+
+  it('goes on over its own writes, and is refused over another editor\'s until it reads again', async () => {
+    const store = fakeStore()
+    const [first, second]: [HeldDocumentData, HeldDocumentData] = [{}, {}]
+    // A file the store knows nothing of: the first write goes over nothing.
+    await expect(readKitKdmState('a.md', 'kit.note', first)).resolves.toBeNull()
+    await writeKitKdmState('a.md', 'kit.note', kdmState(1), { held: first })
+    await writeKitKdmState('a.md', 'kit.note', kdmState(2), { held: first })
+    expect(store.expected).toEqual([0, 10])
+    await readKitKdmState('a.md', 'kit.note', second)
+    await writeKitKdmState('a.md', 'kit.note', kdmState(3), { held: second })
+    await expect(writeKitKdmState('a.md', 'kit.note', kdmState(4), { held: first })).rejects.toThrow(/DOCUMENT_DATA_CONFLICT/)
+    // Refused again until it reads: the generation it holds is the one it read.
+    await expect(writeKitKdmState('a.md', 'kit.note', kdmState(4), { held: first })).rejects.toThrow(/DOCUMENT_DATA_CONFLICT/)
+    expect(store.snapshot).toBe('Aw==')
+    await readKitKdmState('a.md', 'kit.note', first)
+    await writeKitKdmState('a.md', 'kit.note', kdmState(5), { held: first })
+    expect(store.snapshot).toBe('BQ==')
+  })
+
+  it('does not write over data kept for the file since the editor read that there was none', async () => {
+    const store = fakeStore()
+    const editor: HeldDocumentData = {}
+    await readKitKdmState('a.md', 'kit.note', editor)
+    // An agent gives the file its id and keeps its comments meanwhile.
+    store.entries = { 'a.md': 'doc-1' }
+    store.generation = 7
+    await expect(writeKitKdmState('a.md', 'kit.note', kdmState(1), { held: editor })).rejects.toThrow(/DOCUMENT_DATA_CONFLICT/)
+    expect(store.expected).toEqual([0])
   })
 })

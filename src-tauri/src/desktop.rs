@@ -12,7 +12,7 @@ use crate::env::DesktopEnv;
 use crate::proxy::ProxyManager;
 use crate::secure_store::SecureStore;
 use crate::supervisor::Supervisor;
-use crate::workspace::docstore::StoreLocks;
+use crate::workspace::docstore::lock::StoreLocks;
 use crate::workspace::files;
 use crate::workspace::guarded::GuardedWrites;
 use crate::workspace::registry::Registry;

@@ -25,6 +25,7 @@ kition-api = { workspace = true }
 kition-core = { workspace = true }
 kition-desktop = { workspace = true }
 kition-http = { workspace = true }
+kition-document-store = { path = "../crates/kition-document-store" }
 kition-kdm = { path = "../crates/kition-kdm" }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
@@ -39,7 +40,6 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 tauri-plugin-updater = "2"
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-gethostname = "1"
 whoami = { version = "1.6", default-features = false }
 hex = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
@@ -56,9 +56,6 @@ trash = "5"
 url = "2"
 uuid = { version = "1", features = ["v4"] }
 zip = { workspace = true }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"

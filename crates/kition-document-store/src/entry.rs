@@ -384,6 +384,21 @@ pub(crate) fn read_comments_only(root: &Path, dir: &Path, file_id: &str) -> io::
     Ok(None)
 }
 
+/// Whether `dir` holds comments that [`read_comments_only`] cannot answer: the manifest names a part
+/// that is not there as named, or, where no manifest reads, a comments file is not a comments part.
+/// Callers serialise access to the entry.
+pub(crate) fn comments_lost(root: &Path, dir: &Path, file_id: &str) -> io::Result<bool> {
+    let held = match read_manifest(root, dir, file_id) {
+        Ok(Found::Other(_)) => false,
+        Ok(Found::Current(manifest)) => manifest.current.comments.is_some() || manifest.pending.is_some_and(|pending| pending.comments.is_some()),
+        Err(error) if !crate::is_damaged(&error) => return Err(error),
+        Ok(Found::Missing) | Err(_) => {
+            read_confined(root, &dir.join(COMMENTS_FILE))?.is_some() || read_confined(root, &dir.join(COMMENTS_NEXT))?.is_some()
+        }
+    };
+    Ok(held && read_comments_only(root, dir, file_id)?.is_none())
+}
+
 /// The generation of what `dir` holds now: [`Generation::NONE`] when it holds no entry (or one of
 /// another format, which a save sets aside); `STORE_DAMAGED` when it does not read as a written
 /// version. Callers serialise access to the entry.
@@ -454,7 +469,7 @@ fn remove_if_there(path: &Path) -> io::Result<()> {
 fn compare(expected: Option<Generation>, current: Option<&Manifest>) -> io::Result<Generation> {
     let now = current.map_or(Generation::NONE, |manifest| manifest.current.generation);
     match expected {
-        Some(expected) if expected != now => Err(io::Error::other(Conflict { current: now })),
+        Some(expected) if expected != now => Err(io::Error::other(Conflict { current: now, rebound: None })),
         _ => Ok(now),
     }
 }
@@ -922,6 +937,7 @@ mod tests {
         put_with(&root, &dir, 1, b"one", Some(&first));
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
         assert_eq!((entry.snapshot, entry.comments), (b"one".to_vec(), Some(first)));
+        assert_eq!(names(&dir), vec![COMMENTS_FILE, META_FILE, STATE_FILE]);
         put_with(&root, &dir, 2, b"two", None);
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
         assert_eq!(entry.comments, None);
@@ -930,6 +946,7 @@ mod tests {
         let refused = write(&root, &dir, FILE, &Write { meta: &meta(3), snapshot: b"three", version: "3", blobs: None, comments: Some(b"{}") }, None);
         assert!(refused.is_err());
         assert_eq!(ok(read(&root, &dir, FILE)).map(|entry| entry.version), Some("2".to_owned()));
+        assert_eq!(names(&dir), vec![META_FILE, STATE_FILE]);
     }
 
     /// A write that stopped between renaming its state and its comments reads as that write whole;
@@ -961,6 +978,11 @@ mod tests {
         // Comments that are neither the staged nor the named ones are damage.
         ok(fs::remove_file(dir.join(COMMENTS_NEXT)));
         assert!(is_damaged(read(&root, &dir, FILE)));
+        // A write without comments does not delete the ones left.
+        let left = (names(&dir), ok(fs::read(dir.join(META_FILE))), ok(fs::read(dir.join(COMMENTS_FILE))));
+        assert!(is_damaged(write(&root, &dir, FILE, &Write { meta: &meta(3), snapshot: b"three", version: "3", blobs: None, comments: None }, None)));
+        assert_eq!((names(&dir), ok(fs::read(dir.join(META_FILE))), ok(fs::read(dir.join(COMMENTS_FILE)))), left);
+        assert_eq!(old, left.2);
     }
 
     /// The state on disk is the pending write's (its rename done, the manifest not rewritten), and
@@ -1032,6 +1054,42 @@ mod tests {
         ok(fs::write(dir.join(COMMENTS_FILE), &b));
         let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("no entry"));
         assert_eq!((entry.version, entry.comments), ("2".to_owned(), Some(b)));
+        // The next write finishes it and replaces it whole.
+        put_with(&root, &dir, 3, b"three", None);
+        assert!(ok(read(&root, &dir, FILE)).is_some_and(|entry| entry.comments.is_none()));
+    }
+
+    /// Killed again and again over one entry, the writer never loses a write it had finished: each
+    /// new process goes on from what the store reads.
+    #[test]
+    fn writers_killed_in_a_row_lose_no_finished_write() {
+        use std::io::{BufRead as _, BufReader};
+        use std::process::{Command, Stdio};
+        let Ok(exe) = std::env::current_exe() else {
+            return;
+        };
+        for round in 0..4u64 {
+            let (_temp, root, dir) = setup();
+            let mut last = 0;
+            for kill in 0..3u64 {
+                let mut child = ok(Command::new(&exe)
+                    .args(["--exact", "entry::tests::crash_child", "--ignored", "--nocapture", "--test-threads=1"])
+                    .env("KITION_DOCUMENT_STORE_CRASH_ROOT", &root)
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::null())
+                    .spawn());
+                let stdout = child.stdout.take().unwrap_or_else(|| panic!("no child output"));
+                assert!(BufReader::new(stdout).lines().map_while(Result::ok).any(|line| line.contains("KITION-CRASH-READY")));
+                std::thread::sleep(std::time::Duration::from_millis(5 + (round * 3 + kill) * 13));
+                ok(child.kill());
+                ok(child.wait());
+                let entry = ok(read(&root, &dir, FILE)).unwrap_or_else(|| panic!("round {round}, kill {kill}: no entry"));
+                let count = String::from_utf8(entry.snapshot).unwrap_or_default().matches(';').count() as u64;
+                assert_eq!(entry.version, count.to_string());
+                assert!(count > last, "round {round}, kill {kill}");
+                last = count;
+            }
+        }
     }
 
     #[test]
@@ -1059,11 +1117,12 @@ mod tests {
         };
         let root = PathBuf::from(base);
         let dir = root.join(".kition/data").join(FILE);
-        let mut text = String::new();
-        for n in 1u64..u64::MAX {
+        let mut text = ok(read(&root, &dir, FILE)).map(|entry| String::from_utf8(entry.snapshot).unwrap_or_default()).unwrap_or_default();
+        let start = text.matches(';').count() as u64 + 1;
+        for n in start..u64::MAX {
             text.push_str(&format!("c{n};"));
             put(&root, &dir, n, text.as_bytes(), &n.to_string());
-            if n == 1 {
+            if n == start {
                 println!("KITION-CRASH-READY");
             }
         }

@@ -31,6 +31,10 @@ export const DOCUMENT_INDEX_CONFLICT = 'DOCUMENT_INDEX_CONFLICT'
 export const DOCUMENT_STORE_READ_ONLY = 'DOCUMENT_STORE_READ_ONLY'
 /** The error a read fails with when what the store holds does not read (the desktop shell's `ENTRY_DAMAGED`). */
 const DOCUMENT_STORE_DAMAGED = 'DOCUMENT_STORE_DAMAGED'
+/** The error a write fails with over data committed since the generation it names. */
+const DOCUMENT_DATA_CONFLICT = 'DOCUMENT_DATA_CONFLICT'
+/** The generation of a document the store holds nothing of. */
+export const NOTHING_STORED = 0
 const WORKSPACE_CHANGED = 'DESIGN_WORKSPACE_CHANGED'
 const BROWSER_WORKSPACE_ROOT = 'browser-local-workspace'
 /** What a kit's KDM state write fails with in the browser preview, which keeps document data for the session only. */
@@ -47,6 +51,8 @@ export type DocumentStoreEntry = {
   version: string
   blobs?: Uint8Array
   comments?: KitionComments | null
+  /** The generation of the data read: what a write over it names (`expectedGeneration`). */
+  generation?: number
 }
 
 /** `expectedRoot` refuses the call when the workspace has switched to another folder meanwhile. */
@@ -57,6 +63,11 @@ export type DocumentStoreOptions = {
 /** What to record in the history with a write. */
 export type DocumentStoreWriteOptions = DocumentStoreOptions & {
   checkpoint?: DocumentCheckpointInput
+  /**
+   * The generation of the data the writer read (`NOTHING_STORED`: there was none). The write is refused
+   * (`isDocumentDataConflict`) when other data was committed since, and its answer names the next one.
+   */
+  expectedGeneration?: number
 }
 
 export type DocumentIndex = DocumentIndexPayload
@@ -71,6 +82,11 @@ function errorText(error: unknown) {
 
 export function isDocumentIndexConflict(error: unknown) {
   return errorText(error).includes(DOCUMENT_INDEX_CONFLICT)
+}
+
+/** The document's data was committed by another writer since the generation a write named. */
+export function isDocumentDataConflict(error: unknown) {
+  return errorText(error).includes(DOCUMENT_DATA_CONFLICT)
 }
 
 /** Another Kition writes this workspace's store (see `documentStoreStatus`). */
@@ -120,6 +136,7 @@ function toEntry(payload: DocumentStorePayload | null | undefined): DocumentStor
   const entry: DocumentStoreEntry = { meta: payload.meta, snapshot: base64ToBytes(payload.snapshot_base64), version: typeof payload.version === 'string' ? payload.version : '' }
   if (typeof payload.blobs_base64 === 'string') entry.blobs = base64ToBytes(payload.blobs_base64, 'blobs')
   if (typeof payload.comments_json === 'string') entry.comments = commentsPart(payload.comments_json)
+  if (typeof payload.generation === 'number') entry.generation = payload.generation
   return entry
 }
 
@@ -191,11 +208,17 @@ export async function readDocumentStore(fileId: string, options?: DocumentStoreO
  * none; a part that does not read fails. The browser preview's session data has no such damage: `null`.
  */
 export async function readDocumentComments(fileId: string, options?: DocumentStoreOptions): Promise<KitionComments | null> {
+  return (await readDocumentCommentsAt(fileId, options))?.comments ?? null
+}
+
+/** `readDocumentComments` with the generation of the data the part is of. */
+export async function readDocumentCommentsAt(fileId: string, options?: DocumentStoreOptions): Promise<{ comments: KitionComments; generation?: number } | null> {
   checkDocumentId(fileId)
   const bridge = getDesktopBridge()
   if (!bridge?.ReadDocumentComments) return null
   const answer = await bridge.ReadDocumentComments({ file_id: fileId, ...rootRequest(options) })
-  return typeof answer?.comments_json === 'string' ? commentsPart(answer.comments_json) : null
+  if (typeof answer?.comments_json !== 'string') return null
+  return { comments: commentsPart(answer.comments_json), ...(typeof answer.generation === 'number' ? { generation: answer.generation } : {}) }
 }
 
 /** Whether `error` says the document store holds something that does not read (`DOCUMENT_STORE_DAMAGED`). */
@@ -221,8 +244,14 @@ export async function writeDocumentStore(fileId: string, entry: DocumentStoreEnt
     request.comments_json = JSON.stringify(comments)
   }
   if (options?.checkpoint) request.checkpoint = { ...options.checkpoint }
+  if (options?.expectedGeneration !== undefined) request.expected_generation = options.expectedGeneration
   const bridge = getDesktopBridge()
-  if (bridge?.WriteDocumentStore) return bridge.WriteDocumentStore({ ...request, ...rootRequest(options) })
+  if (bridge?.WriteDocumentStore) {
+    const written = await bridge.WriteDocumentStore({ ...request, ...rootRequest(options) })
+    // Committed, and a step after it failed (the checkpoint, a cleanup): the write stands.
+    if (written?.warning) console.warn(`[document store] ${written.warning}`)
+    return written
+  }
   checkBrowserRoot(options)
   const stored: DocumentStorePayload = {
     meta: request.meta,

@@ -22,7 +22,8 @@
 //!     drafts.lock            held while the draft changes
 //! ```
 //!
-//! The formats are Kition Desktop's (its `.kition/docs/` store), so a Desktop store moves here by
+//! The formats are Kition Desktop's (its older `.kition/docs/` store, which opening the writer lock
+//! moves here once, `migrate`), so a Desktop store moves here by
 //! renaming the folder. A file's id is a random UUID the index gives it the first time a host
 //! needs one; it stays with the file when the file is renamed or moved (the host updates the
 //! index, or, when the file moved outside Kition, the store recognises its content:
@@ -60,6 +61,7 @@ mod blobs;
 mod entry;
 mod history;
 pub mod lock;
+mod migrate;
 pub mod objects;
 mod recognize;
 mod safety;
@@ -158,10 +160,15 @@ pub struct Save<'a> {
 #[derive(Debug)]
 pub(crate) struct Conflict {
     pub(crate) current: Generation,
+    /// The file the write named, when the index gives it to another document now.
+    pub(crate) rebound: Option<String>,
 }
 
 impl std::fmt::Display for Conflict {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(path) = &self.rebound {
+            return write!(formatter, "{DATA_CONFLICT}: {path} is another document since the data was read");
+        }
         write!(formatter, "{DATA_CONFLICT}: the document data was committed since it was read (generation {} is stored now)", self.current)
     }
 }
@@ -245,7 +252,24 @@ impl Data {
 fn check_expected(root: &Path, dir: &Path, file_id: &str, expected: Option<Generation>) -> io::Result<()> {
     let Some(expected) = expected else { return Ok(()) };
     let current = entry::generation(root, dir, file_id)?;
-    if current == expected { Ok(()) } else { Err(io::Error::other(Conflict { current })) }
+    if current == expected { Ok(()) } else { Err(io::Error::other(Conflict { current, rebound: None })) }
+}
+
+/// Refuses a write over data that was read (`expected`) when the index gives the file it names
+/// (`meta.path`) to another document since: written, it would be data nobody finds by that file. An
+/// index that does not read refuses nothing: which file is which document is then unknown.
+fn check_bound(root: &Path, file_id: &str, meta: &Value, expected: Option<Generation>) -> io::Result<()> {
+    let (Some(expected), Some(path)) = (expected, meta.get("path").and_then(Value::as_str).and_then(|path| normalize_relative(path).ok())) else {
+        return Ok(());
+    };
+    let index = match read_confined(root, &store_dir(root).join(INDEX_FILE))? {
+        Some(bytes) => parse_index(&bytes).unwrap_or_default(),
+        None => return Ok(()),
+    };
+    if index.get(&path).is_none_or(|bound| bound == file_id) {
+        return Ok(());
+    }
+    Err(io::Error::other(Conflict { current: expected, rebound: Some(path) }))
 }
 
 #[derive(Debug)]
@@ -576,7 +600,13 @@ impl DocumentStore {
         }
         let bytes = index_bytes(entries)?;
         self.with_index(|index| {
-            let current = read_confined(&self.root, index)?.map(|current| sha256_hex(&current));
+            let current = read_confined(&self.root, index)?;
+            // Never written over: what does not read may be the only record of which file is which
+            // document.
+            if let Some(current) = &current {
+                parse_index(current)?;
+            }
+            let current = current.map(|current| sha256_hex(&current));
             if current.as_deref() != expected_version {
                 return Err(io::Error::other(INDEX_CONFLICT));
             }
@@ -625,6 +655,12 @@ impl DocumentStore {
         self.with_entry(file_id, |dir| entry::read_comments_only(&self.root, dir, file_id))
     }
 
+    /// Whether the store holds comments of `file_id` that do not read ([`Self::read_comments`] answers
+    /// `None` for them too), so a host says so rather than going on as if there were none.
+    pub fn comments_lost(&self, file_id: &str) -> io::Result<bool> {
+        self.with_entry(file_id, |dir| entry::comments_lost(&self.root, dir, file_id))
+    }
+
     /// The generation of what is stored for `file_id` now ([`Generation::NONE`]: nothing, or data of
     /// another format); `STORE_DAMAGED` when it does not read.
     pub fn generation(&self, file_id: &str) -> io::Result<Generation> {
@@ -655,6 +691,7 @@ impl DocumentStore {
         }
         self.commit(access, file_id, |dir| {
             check_expected(&self.root, dir, file_id, save.expected)?;
+            check_bound(&self.root, file_id, save.write.meta, save.expected)?;
             // Data of another format, or a state and comments no manifest names, is kept aside,
             // so the document saves anew.
             entry::set_aside(&self.root, dir, file_id)?;
@@ -703,6 +740,7 @@ impl DocumentStore {
         check_meta(file_id, meta)?;
         self.commit(access, file_id, |dir| {
             check_expected(&self.root, dir, file_id, expected)?;
+            check_bound(&self.root, file_id, meta, expected)?;
             entry::set_aside(&self.root, dir, file_id)?;
             entry::write_comments(&self.root, dir, file_id, meta, comments, expected)
         })
@@ -731,6 +769,16 @@ impl DocumentStore {
     }
 
     // --- Checkpoints (Kit UI protocol capability `checkpoints`, section 7m) ---
+
+    /// Gives `file_id`, an entry with no history yet, the checkpoints it came with (another store's
+    /// `history.json` and the snapshots it names, by hash); answers how many were kept.
+    pub fn receive_history(&self, access: Access, file_id: &str, history: &[u8], states: &BTreeMap<String, Vec<u8>>) -> io::Result<usize> {
+        self.commit(access, file_id, |dir| {
+            let kept = history::receive(&self.root, dir, history, states)?;
+            self.collect(dir, file_id)?;
+            Ok(kept)
+        })
+    }
 
     /// The document's checkpoints, newest first.
     pub fn history(&self, file_id: &str) -> io::Result<Vec<Checkpoint>> {

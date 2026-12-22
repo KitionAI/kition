@@ -1,6 +1,6 @@
 import { writeKitFile } from '@/api/kits'
 import { bindDocumentId, recognizeDocumentId } from '@/lib/documentIndex'
-import { isDocumentStoreDamaged, readDocumentComments, readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocumentStore, type DocumentCheckpointInput, type KitKdmStateMeta } from '@/services/desktop'
+import { NOTHING_STORED, isDocumentStoreDamaged, readDocumentComments, readDocumentCommentsAt, readDocumentIndex, readDocumentStore, uint8ArrayToBase64, writeDocumentStore, type DocumentCheckpointInput, type KitKdmStateMeta } from '@/services/desktop'
 import { resolveKitFilesRootURL, resolveKitFileURL, resolveWorkspaceFileURL } from '@/services/workspaceFiles'
 import { stampFromHeaders, type KitHost } from '../engine/kitHost'
 import type { KdmStateAndComments, KitCheckpoint, KitionComments, WrittenKdmState } from '@kition/sdk/host'
@@ -73,6 +73,20 @@ function buffer(bytes: Uint8Array): ArrayBuffer {
 export type KitKdmStateRead = KdmStateAndComments | StoredCommentsOnly
 
 /**
+ * The document data one open editor holds: the document it read (`fileId`, `null`: the store knew none for its file)
+ * and the generation it read or last wrote. Its writes go over that generation only, so data another editor, an agent
+ * or another process committed since is never lost (document-data standard D7). `current` is unset until the first read
+ * or write.
+ */
+export type HeldDocumentData = { current?: { fileId: string | null; generation?: number } }
+
+/** The generation a write to `fileId` names: the one held, or none stored for a document the editor has read nothing of. */
+function expectedGeneration(held: HeldDocumentData | undefined, fileId: string): number | undefined {
+  if (!held?.current) return undefined
+  return held.current.fileId === fileId ? held.current.generation : NOTHING_STORED
+}
+
+/**
  * The KDM state `kitId`'s editor keeps for the workspace file at `path` (Kit UI protocol capability `kdm-state`), from
  * the document store (`.kition/data/`), or `null`. The document store's index names it, so it follows the file's
  * renames and moves; a file renamed or moved outside Kition is recognised by its content (`recognizeDocumentId`). It is
@@ -82,9 +96,14 @@ export type KitKdmStateRead = KdmStateAndComments | StoredCommentsOnly
  * state this kit cannot take (another kit's, or one without blobs) still hands over the comments part alone, so the
  * document's comments are never lost to a kit that opens it next. So does a stored state that does not read
  * (document-data standard D5: the kit opens from the file and the part); its save then says the data is damaged.
+ * `held` takes the generation read.
  */
-export async function readKitKdmState(path: string, kitId: string): Promise<KitKdmStateRead | null> {
-  const fileId = (await readDocumentIndex()).entries[path] ?? (await recognizeDocumentId(path))
+export async function readKitKdmState(path: string, kitId: string, held?: HeldDocumentData): Promise<KitKdmStateRead | null> {
+  const fileId = (await readDocumentIndex()).entries[path] ?? (await recognizeDocumentId(path)) ?? null
+  const hold = (generation: number | undefined) => {
+    if (held) held.current = { fileId, ...(generation !== undefined ? { generation } : {}) }
+  }
+  hold(NOTHING_STORED)
   if (!fileId) return null
   let entry: Awaited<ReturnType<typeof readDocumentStore>>
   try {
@@ -99,9 +118,11 @@ export async function readKitKdmState(path: string, kitId: string): Promise<KitK
   // No KDM state stored, but maybe a comments part stored alone (standard D5: a document made from a template whose
   // comments were kept).
   if (!entry) {
-    const comments = await readDocumentComments(fileId)
-    return comments ? { comments } : null
+    const stored = await readDocumentCommentsAt(fileId)
+    if (stored) hold(stored.generation)
+    return stored ? { comments: stored.comments } : null
   }
+  hold(entry.generation)
   const meta = entry.meta
   if (!entry.blobs || meta?.kit !== kitId || meta.fileId !== fileId || typeof meta.fileStamp !== 'string') return entry.comments ? { comments: entry.comments } : null
   const kdmState: KdmStateAndComments = { snapshot: buffer(entry.snapshot), blobs: buffer(entry.blobs), fileStamp: meta.fileStamp }
@@ -121,12 +142,14 @@ async function storedComments(fileId: string): Promise<KitionComments | null> {
  * write at the newest checkpoint's version answers that checkpoint). `checkpoint` records the save in the history,
  * keeping this snapshot, and the answer names it as a kit sees it (`host/kdmStateWrite`). `kdmState.comments` is the
  * comments part, committed with the state (a save's and a commenter's write alike, UI-R7, UI-R8); `null` deletes the
- * stored part, and a write that leaves it out (a kit that did not read the part) keeps the stored one.
+ * stored part, and a write that leaves it out (a kit that did not read the part) keeps the stored one. With `held`, the
+ * write goes over the data that editor read only (`isDocumentDataConflict` otherwise), and `held` takes the new generation.
  */
-export async function writeKitKdmState(path: string, kitId: string, kdmState: WrittenKdmState & { comments?: KitionComments | null }, options: { checkpoint?: DocumentCheckpointInput } = {}): Promise<{ checkpoint?: KitCheckpoint }> {
+export async function writeKitKdmState(path: string, kitId: string, kdmState: WrittenKdmState & { comments?: KitionComments | null }, options: { checkpoint?: DocumentCheckpointInput; held?: HeldDocumentData } = {}): Promise<{ checkpoint?: KitCheckpoint }> {
   const fileId = await bindDocumentId(path, () => crypto.randomUUID())
   const meta: KitKdmStateMeta = { fileId, kit: kitId, path, fileStamp: kdmState.fileStamp }
   const comments = kdmState.comments !== undefined ? kdmState.comments : await storedComments(fileId)
+  const expected = expectedGeneration(options.held, fileId)
   const written = await writeDocumentStore(
     fileId,
     {
@@ -136,7 +159,8 @@ export async function writeKitKdmState(path: string, kitId: string, kdmState: Wr
       blobs: new Uint8Array(kdmState.blobs),
       comments,
     },
-    options.checkpoint ? { checkpoint: options.checkpoint } : {},
+    { ...(options.checkpoint ? { checkpoint: options.checkpoint } : {}), ...(expected !== undefined ? { expectedGeneration: expected } : {}) },
   )
+  if (options.held) options.held.current = { fileId, ...(written.generation !== undefined ? { generation: written.generation } : {}) }
   return written.checkpoint ? { checkpoint: written.checkpoint } : {}
 }

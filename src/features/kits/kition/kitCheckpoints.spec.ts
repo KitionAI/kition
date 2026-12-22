@@ -13,6 +13,7 @@ const store = vi.hoisted(() => ({
   servesViewState: vi.fn(() => true),
   keepsDocumentData: vi.fn(() => true),
   uint8ArrayToBase64: vi.fn(),
+  isDocumentDataConflict: vi.fn(),
   DOCUMENT_DATA_NOT_KEPT: 'DOCUMENT_DATA_NOT_KEPT',
 }))
 const writeKitKdmState = vi.hoisted(() => vi.fn())
@@ -137,6 +138,24 @@ describe("the kit editor's history handlers", () => {
     expect(writeKitKdmState).toHaveBeenCalledWith('a.kdesign', 'kit.design', kdmState, { checkpoint: { origin: 'kit', author: 'user:local', label: 'Draft' } })
     await handlers.kdmStateWrite?.({ path: 'a.kdesign', ...kdmState })
     expect(writeKitKdmState).toHaveBeenLastCalledWith('a.kdesign', 'kit.design', kdmState, { checkpoint: { origin: 'save', author: 'user:local' } })
+  })
+
+  it("tells the kit of another writer's data as the protocol's conflict, and writes a Save As without it", async () => {
+    const held = {}
+    let destination: string | undefined
+    const handlers = kitHistoryHandlers({ path: 'a.kdesign', kitId: 'kit.design', preview: false, lastBy: () => 'person', checkPath, saveDestination: () => destination, held })
+    store.isDocumentDataConflict.mockImplementation((error: unknown) => String(error).includes('DOCUMENT_DATA_CONFLICT'))
+    writeKitKdmState.mockRejectedValueOnce(new Error('DOCUMENT_DATA_CONFLICT: committed since'))
+    const refused = await Promise.resolve(handlers.kdmStateWrite?.({ path: 'a.kdesign', ...kdmState })).catch((error: unknown) => error)
+    expect(reason(refused)).toBe('conflict')
+    expect(writeKitKdmState.mock.lastCall?.[3].held).toBe(held)
+    const full = new Error('disk full')
+    writeKitKdmState.mockRejectedValueOnce(full)
+    await expect(handlers.kdmStateWrite?.({ path: 'a.kdesign', ...kdmState })).rejects.toBe(full)
+    destination = 'copy.kdesign'
+    writeKitKdmState.mockResolvedValue({})
+    await handlers.kdmStateWrite?.({ path: 'a.kdesign', ...kdmState })
+    expect(writeKitKdmState.mock.lastCall?.[3]).not.toHaveProperty('held')
   })
 
   it("serves only this editor's document", async () => {

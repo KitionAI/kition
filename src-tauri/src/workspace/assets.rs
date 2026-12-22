@@ -23,11 +23,10 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::docstore::Access;
 use super::files::{check_expected_root, ensure_initialized};
-use super::guarded::GuardedWrites;
 use super::safety::{assert_safe, invalid, join_relative, write_atomically};
 use crate::request::Request;
+use kition_document_store::Access;
 
 pub const OBJECTS_DIR: &str = ".kition/objects/sha256";
 /// The type an object without a usable one is kept as.
@@ -158,12 +157,7 @@ fn prepare(root: &Path, request: &Request) -> io::Result<()> {
 /// `{ bytes_base64, mime, hash?, expected_root? }` to `{ hash }`. Objects are
 /// immutable and named by their bytes, so any Kition may add one: the store
 /// lock is not needed.
-pub fn put_request(
-    root: &Path,
-    _locks: &GuardedWrites,
-    _access: Access,
-    request: &Request,
-) -> io::Result<Value> {
+pub fn put_request(root: &Path, _access: Access, request: &Request) -> io::Result<Value> {
     prepare(root, request)?;
     let bytes = BASE64
         .decode(request.str("bytes_base64").trim())
@@ -175,12 +169,7 @@ pub fn put_request(
 
 /// `{ hash, expected_root? }` to `{ bytes_base64, mime }`, or `null` when the
 /// store does not have it.
-pub fn get_request(
-    root: &Path,
-    _locks: &GuardedWrites,
-    _access: Access,
-    request: &Request,
-) -> io::Result<Value> {
+pub fn get_request(root: &Path, _access: Access, request: &Request) -> io::Result<Value> {
     prepare(root, request)?;
     Ok(match get(root, &request.str("hash"))? {
         None => Value::Null,
@@ -294,12 +283,7 @@ mod tests {
         }
         let request = Request::new(Some(json!({ "hash": "../../secret.txt" })));
         assert_eq!(
-            ok(get_request(
-                &root,
-                &GuardedWrites::default(),
-                Access::ReadOnly,
-                &request
-            )),
+            ok(get_request(&root, Access::ReadOnly, &request)),
             Value::Null
         );
     }
@@ -323,10 +307,8 @@ mod tests {
     #[test]
     fn requests_carry_base64_and_answer_the_hash() {
         let (_dir, root) = workspace();
-        let locks = GuardedWrites::default();
         let put_answer = ok(put_request(
             &root,
-            &locks,
             Access::ReadOnly,
             &Request::new(Some(
                 json!({ "bytes_base64": BASE64.encode(b"picture"), "mime": "image/png" }),
@@ -336,7 +318,6 @@ mod tests {
         assert_eq!(put_answer, json!({ "hash": hash }));
         let get_answer = ok(get_request(
             &root,
-            &locks,
             Access::ReadOnly,
             &Request::new(Some(json!({ "hash": hash }))),
         ));
@@ -347,7 +328,6 @@ mod tests {
         assert!(
             put_request(
                 &root,
-                &locks,
                 Access::Writer,
                 &Request::new(Some(
                     json!({ "bytes_base64": "not base64!", "mime": "image/png" })

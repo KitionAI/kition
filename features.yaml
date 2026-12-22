@@ -636,14 +636,18 @@ features:
     priority: P1
     status: has
     paths:
-      - src-tauri/src/workspace/docstore/history.rs
+      - crates/kition-document-store/src/history.rs
+      - src-tauri/src/workspace/docstore/mod.rs
       - src-tauri/src/workspace/docstore/checkpoints.rs
       - src-tauri/src/workspace/viewstate.rs
       - src/features/kits/kition/kitCheckpoints.ts
+      - src/features/kits/kition/kitionHost.ts
       - src/features/kits/kition/KitFrame.tsx
       - e2e/kit-checkpoints.spec.ts
     cases:
       - kition.kits.checkpoints/store-rules
+      - kition.kits.checkpoints/store-crate
+      - kition.kits.checkpoints/conflicting-writes
       - kition.kits.checkpoints/view-state-outside-workspace
       - kition.kits.checkpoints/host-calls
     since: "2026-11-23"

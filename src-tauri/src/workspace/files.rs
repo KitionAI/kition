@@ -12,13 +12,12 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use super::docstore::Access;
 use super::formats;
-use super::guarded::GuardedWrites;
 use super::safety::{
     assert_safe, copy_atomically, invalid, join_relative, normalize_relative, write_atomically,
 };
 use crate::request::Request;
+use kition_document_store::Access;
 
 pub const WORKSPACE_CHANGED: &str = "DESIGN_WORKSPACE_CHANGED";
 /// The largest file a page may send as base64 content. A file named by its path has no limit.
@@ -594,27 +593,17 @@ fn sanitize_imported_filename(filename: &str) -> String {
     format!("{stem}{extension}")
 }
 
-/// Imports a file (`import_file_path`); `locks` and `access` are the document store's, where a
+/// Imports a file (`import_file_path`); `access` is the document store's, where a
 /// package's comments part goes.
-pub fn import_file(
-    root: &Path,
-    request: &Request,
-    locks: &GuardedWrites,
-    access: Access,
-) -> io::Result<Value> {
-    let imported = import_file_path(root, request, locks, access)?;
+pub fn import_file(root: &Path, request: &Request, access: Access) -> io::Result<Value> {
+    let imported = import_file_path(root, request, access)?;
     list_with(root, "imported_path", &imported)
 }
 
 /// Copies a file into the workspace (a page's bytes, or a file a kit's picker chose outside it):
 /// its workspace path. A package's comments part and version history become the imported
 /// document's (`package::receive_data`), before the file is written.
-fn import_file_path(
-    root: &Path,
-    request: &Request,
-    locks: &GuardedWrites,
-    access: Access,
-) -> io::Result<String> {
+fn import_file_path(root: &Path, request: &Request, access: Access) -> io::Result<String> {
     ensure_initialized(root)?;
     check_expected_root(root, request)?;
     let folder = request.trimmed("folder");
@@ -678,7 +667,6 @@ fn import_file_path(
     if let Some((kit, comments, history)) = &received {
         super::package::receive_data(
             root,
-            locks,
             access,
             &imported,
             kit,
@@ -707,11 +695,11 @@ mod tests {
 
     /// `super::import_file` with a store this test writes.
     fn import_file(root: &Path, request: &Request) -> io::Result<Value> {
-        super::import_file(root, request, &GuardedWrites::default(), Access::Writer)
+        super::import_file(root, request, Access::Writer)
     }
 
     fn import_file_path(root: &Path, request: &Request) -> io::Result<String> {
-        super::import_file_path(root, request, &GuardedWrites::default(), Access::Writer)
+        super::import_file_path(root, request, Access::Writer)
     }
 
     fn workspace() -> (tempfile::TempDir, PathBuf) {
@@ -948,7 +936,7 @@ mod tests {
     /// (document-data-1218 phase 8).
     #[test]
     fn imports_a_sent_copy_unpacked_with_its_comments() {
-        use crate::workspace::{docstore, package};
+        use crate::workspace::package;
         let (_sender, from) = workspace();
         let comments = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
             { "id": "thread:t1", "anchor": { "ids": ["block:b1"], "quote": "Plan" }, "resolved": false, "comments": [{ "id": "comment:c1", "author": "u1", "body": "Why?" }] }
@@ -968,14 +956,12 @@ mod tests {
         )
         .unwrap_or_else(|err| panic!("{err}"));
         let (_dir, root) = workspace();
-        let locks = GuardedWrites::default();
         let import = |access| {
             super::import_file(
                 &root,
                 &request(
                     json!({ "filename": packed.name, "base64_content": BASE64.encode(&packed.bytes) }),
                 ),
-                &locks,
                 access,
             )
         };
@@ -984,12 +970,15 @@ mod tests {
         assert!(!root.join("Plan.md").exists());
         let imported = import(Access::Writer).unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(imported["imported_path"], json!("Plan.md"));
-        let index = docstore::read_index(&root, &locks).unwrap_or_else(|err| panic!("{err}"));
+        let index = kition_document_store::DocumentStore::new(&root)
+            .read_index()
+            .unwrap_or_else(|err| panic!("{err}"));
         let file_id = index
             .entries
             .get("Plan.md")
             .unwrap_or_else(|| panic!("the imported document is in the index"));
-        let entry = docstore::read_entry(&root, &locks, file_id)
+        let entry = kition_document_store::DocumentStore::new(&root)
+            .read_entry(file_id)
             .unwrap_or_else(|err| panic!("{err}"))
             .unwrap_or_else(|| panic!("the imported document has a data entry"));
         assert_eq!(entry.comments, Some(comments.into_bytes()));

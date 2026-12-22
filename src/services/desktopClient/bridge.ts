@@ -76,7 +76,7 @@ type KitionDesktopBridge = {
   CreateWorkspaceDocument?: (request: WorkspaceDocumentCreateRequest) => Promise<WorkspaceDocument>
   ReadDocumentStore?: (request: DocumentStoreRequest) => Promise<DocumentStorePayload | null>
   /** The comments part stored for a document, read without its KDM state (document-data standard D5), for one whose state does not read. */
-  ReadDocumentComments?: (request: DocumentStoreRequest) => Promise<{ comments_json: string | null }>
+  ReadDocumentComments?: (request: DocumentStoreRequest) => Promise<{ comments_json: string | null; generation?: number }>
   WriteDocumentStore?: (request: DocumentStoreWriteRequest) => Promise<DocumentStoreWritten>
   DeleteDocumentStore?: (request: DocumentStoreRequest) => Promise<void | null>
   ReadDocumentIndex?: (request: DocumentIndexRequest) => Promise<DocumentIndexPayload>
@@ -357,6 +357,8 @@ export type DocumentStorePayload = {
   blobs_base64?: string
   /** The comments part stored with the state (`comments.json`, `kition-comments/1`), as written. */
   comments_json?: string
+  /** The generation of this data: what a write over it names (`expected_generation`). */
+  generation?: number
 }
 
 /** What the renderer asks to record with a KDM state write (Kit UI protocol section 7m). */
@@ -412,12 +414,18 @@ export type DocumentStoreWriteRequest = DocumentStoreRequest & {
   /** The comments part, committed with the state; absent or `null` deletes the stored one (UI-R8). */
   comments_json?: string | null
   checkpoint?: DocumentCheckpointInput
+  /** The generation the writer read (0: nothing was stored); refused with `DOCUMENT_DATA_CONFLICT` when another one is stored. */
+  expected_generation?: number
 }
 
 /** The stored version, and the checkpoint recorded with the write (or the newest one, at its version), as a kit sees it. */
 export type DocumentStoreWritten = {
   version: string
   checkpoint?: KitCheckpoint
+  /** What the next write names, answered to a write that named one. */
+  generation?: number
+  /** A step that failed after the state was committed: the write stands. */
+  warning?: string
 }
 
 /**

@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
+use kition_document_store::Access;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
@@ -353,8 +354,8 @@ pub async fn import_workspace_file(app: AppHandle, request: Option<Value>) -> Co
     blocking(move || {
         let state = app.state::<Desktop>();
         let root = state.workspace_root();
-        let access = docstore::Access::of(&state.store_locks.lock_for(&root));
-        files::import_file(&root, &req(request), &state.guarded, access)
+        let access = Access::of(&state.store_locks.lock_for(&root));
+        files::import_file(&root, &req(request), access)
     })
     .await
 }
@@ -397,8 +398,8 @@ macro_rules! document_store_command {
                 let state = app.state::<Desktop>();
                 let root = state.workspace_root();
                 // Only the Kition holding the store lock writes (one writer per store).
-                let access = docstore::Access::of(&state.store_locks.lock_for(&root));
-                $op(&root, &state.guarded, access, &req(request))
+                let access = Access::of(&state.store_locks.lock_for(&root));
+                $op(&root, access, &req(request))
             })
             .await
         }
@@ -474,7 +475,7 @@ pub async fn send_workspace_copy(app: AppHandle, request: Option<Value>) -> Comm
         let root = state.workspace_root();
         let (resolved, bytes) = workspace_file(&root, &packing)?;
         // The assets it refers to and, when they live only in Kition, its comments.
-        let carried = package::carried(&root, &state.guarded, &resolved.relative, &bytes)?;
+        let carried = package::carried(&root, &resolved.relative, &bytes)?;
         let file_name = resolved
             .relative
             .rsplit('/')
@@ -554,8 +555,8 @@ pub async fn unpack_workspace_package(app: AppHandle, request: Option<Value>) ->
             };
             // The document's data before the document: when the store is another Kition's, nothing changes.
             if unpacked.comments.is_some() || unpacked.history.is_some() {
-                let access = docstore::Access::of(&state.store_locks.lock_for(&root));
-                package::receive_data(&root, &state.guarded, access, &resolved.relative, &unpacked.kit, unpacked.comments.as_deref(), unpacked.history.as_ref())?;
+                let access = Access::of(&state.store_locks.lock_for(&root));
+                package::receive_data(&root, access, &resolved.relative, &unpacked.kit, unpacked.comments.as_deref(), unpacked.history.as_ref())?;
             }
             state.mark_self_write(&resolved.absolute);
             crate::workspace::safety::write_atomically(&resolved.absolute, &unpacked.document)?;

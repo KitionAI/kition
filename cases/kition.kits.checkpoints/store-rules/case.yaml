@@ -16,7 +16,7 @@ layer: unit
 dimension: data-safety
 source:
   kind: synthetic
-  from: src-tauri/src/workspace/docstore/history.rs, src-tauri/src/workspace/docstore/checkpoints.rs, src/features/kits/kition/kitCheckpoints.spec.ts
+  from: crates/kition-document-store/src/history.rs, src-tauri/src/workspace/docstore/checkpoints.rs, src/features/kits/kition/kitCheckpoints.spec.ts
   license: owned
 input: []
 steps:

@@ -1,8 +1,48 @@
-use std::sync::Arc;
+use std::fs;
+use std::path::PathBuf;
+
+use kition_document_store::{
+    DATA_CONFLICT, Entry, INDEX_CONFLICT, Index, StoreLock, validate_file_id,
+};
+use sha2::{Digest, Sha256};
 
 use super::*;
 
+const META_FILE: &str = "meta.json";
+const STATE_FILE: &str = "state.bin";
+const COMMENTS_FILE: &str = "comments.json";
+const HISTORY_FILE: &str = "history.json";
+const STATES_DIR: &str = "states";
+const BLOBS_DIR: &str = "blobs";
+const GITIGNORE: &str = "*\n!.gitignore\n";
+
 const DOC: &str = "0199c2a4-7b3e-7cde-8f00-1234567890ab";
+
+fn store(root: &Path) -> DocumentStore {
+    DocumentStore::new(root)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or_default()
+}
+
+/// A bundle of `blobs` in the kit's encoding: each blob's hash, length and bytes.
+pub(super) fn bundle(blobs: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for data in blobs {
+        out.extend_from_slice(sha256_hex(data).as_bytes());
+        out.extend_from_slice(&(data.len() as u64).to_le_bytes());
+        out.extend_from_slice(data);
+    }
+    out
+}
 
 fn workspace() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
@@ -20,7 +60,6 @@ const W: Access = Access::Writer;
 /// Writes a whole KDM state, as the store's writer.
 fn put(
     root: &Path,
-    locks: &GuardedWrites,
     file_id: &str,
     meta: &Value,
     snapshot: &[u8],
@@ -35,8 +74,9 @@ fn put(
             comments: None,
         },
         checkpoint: None,
+        expected: None,
     };
-    write_entry(root, locks, W, file_id, save).map(|_| ())
+    store(root).write_entry(W, file_id, save).map(|_| ())
 }
 
 /// An entry's meta, snapshot, and blobs.
@@ -86,21 +126,19 @@ fn validates_document_ids() {
         assert!(validate_file_id(bad).is_err(), "{bad}");
     }
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
-    assert!(read_entry(&root, &locks, "../escape").is_err());
-    assert!(put(&root, &locks, "../x", &meta("../x", "a.md"), b"s", None).is_err());
-    assert!(delete_entry(&root, &locks, W, "a/b").is_err());
+    assert!(store(&root).read_entry("../escape").is_err());
+    assert!(put(&root, "../x", &meta("../x", "a.md"), b"s", None).is_err());
+    assert!(store(&root).delete_entry(W, "a/b", None).is_err());
     assert!(!root.join(".kition").exists());
 }
 
 #[test]
 fn writes_meta_and_snapshot_together() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
-    assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
+    assert_eq!(ok(store(&root).read_entry(DOC)), None);
     let first = meta(DOC, "notes/a.md");
-    ok(put(&root, &locks, DOC, &first, &[0, 1, 2, 255], None));
-    let entry = ok(read_entry(&root, &locks, DOC));
+    ok(put(&root, DOC, &first, &[0, 1, 2, 255], None));
+    let entry = ok(store(&root).read_entry(DOC));
     assert_eq!(
         plain(entry.clone()),
         Some((first, vec![0, 1, 2, 255], None))
@@ -108,21 +146,23 @@ fn writes_meta_and_snapshot_together() {
     assert!(entry.is_some_and(|entry| entry.version == "v"));
 
     let second = meta(DOC, "notes/b.md");
-    ok(put(&root, &locks, DOC, &second, b"second", None));
-    let entry = ok(read_entry(&root, &locks, DOC));
+    ok(put(&root, DOC, &second, b"second", None));
+    let entry = ok(store(&root).read_entry(DOC));
     assert_eq!(
         entry.map(|entry| (entry.meta, entry.snapshot)),
         Some((second, b"second".to_vec()))
     );
 
     let folder = root.join(".kition/data").join(DOC);
-    assert_eq!(
-        file_names(&folder),
-        vec![entry::META_FILE, entry::STATE_FILE]
-    );
+    assert_eq!(file_names(&folder), vec![META_FILE, STATE_FILE]);
     assert_eq!(
         file_names(&root.join(".kition/data")),
-        vec![".gitignore".to_owned(), DOC.to_owned()]
+        vec![
+            ".gitignore".to_owned(),
+            DOC.to_owned(),
+            format!("{DOC}.generation"),
+            "commit.lock".to_owned()
+        ]
     );
     // The document tree never shows the store.
     let tree = ok(super::super::files::read_tree(&root, ""));
@@ -132,50 +172,41 @@ fn writes_meta_and_snapshot_together() {
 #[test]
 fn keeps_a_kit_kdm_state_with_its_blobs() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let kit_meta =
         json!({ "fileId": DOC, "kit": "kit.photo", "path": "art/a.psd", "fileStamp": "v1" });
-    ok(put(&root, &locks, DOC, &kit_meta, b"snap", Some(b"blobs")));
-    let entry = ok(read_entry(&root, &locks, DOC));
+    ok(put(&root, DOC, &kit_meta, b"snap", Some(b"blobs")));
+    let entry = ok(store(&root).read_entry(DOC));
     assert_eq!(
         plain(entry),
         Some((kit_meta.clone(), b"snap".to_vec(), Some(b"blobs".to_vec())))
     );
     let folder = root.join(".kition/data").join(DOC);
-    assert_eq!(
-        file_names(&folder),
-        vec![blobs::BLOBS_DIR, entry::META_FILE, entry::STATE_FILE]
-    );
+    assert_eq!(file_names(&folder), vec![BLOBS_DIR, META_FILE, STATE_FILE]);
 
     // Damaged or missing blobs are damage: a snapshot without its blobs is
     // neither read nor written over.
-    let blob = folder.join(blobs::BLOBS_DIR).join(sha256_hex(b"blobs"));
+    let blob = folder.join(BLOBS_DIR).join(sha256_hex(b"blobs"));
     ok(fs::write(&blob, b"other"));
-    assert!(error_text(read_entry(&root, &locks, DOC)).starts_with(entry::ENTRY_DAMAGED));
+    assert!(error_text(store(&root).read_entry(DOC)).starts_with(STORE_DAMAGED));
     ok(fs::remove_file(&blob));
-    assert!(error_text(read_entry(&root, &locks, DOC)).starts_with(entry::ENTRY_DAMAGED));
+    assert!(error_text(store(&root).read_entry(DOC)).starts_with(STORE_DAMAGED));
     assert!(
-        error_text(put(&root, &locks, DOC, &kit_meta, b"snap", Some(b"blobs")))
-            .starts_with(entry::ENTRY_DAMAGED)
+        error_text(put(&root, DOC, &kit_meta, b"snap", Some(b"blobs"))).starts_with(STORE_DAMAGED)
     );
     ok(fs::write(&blob, b"blobs"));
 
     // A write without blobs leaves none behind.
-    ok(put(&root, &locks, DOC, &kit_meta, b"snap", Some(b"blobs")));
-    ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"text", None));
+    ok(put(&root, DOC, &kit_meta, b"snap", Some(b"blobs")));
+    ok(put(&root, DOC, &meta(DOC, "a.md"), b"text", None));
+    assert_eq!(file_names(&folder), vec![META_FILE, STATE_FILE]);
     assert_eq!(
-        file_names(&folder),
-        vec![entry::META_FILE, entry::STATE_FILE]
-    );
-    assert_eq!(
-        ok(read_entry(&root, &locks, DOC)).and_then(|entry| entry.blobs),
+        ok(store(&root).read_entry(DOC)).and_then(|entry| entry.blobs),
         None
     );
 
     let request = |value: Value| Request::new(Some(value));
     ok(write_entry_request(
         &root,
-        &locks,
         W,
         &request(json!({
             "file_id": DOC,
@@ -187,7 +218,6 @@ fn keeps_a_kit_kdm_state_with_its_blobs() {
     ));
     let read = ok(read_entry_request(
         &root,
-        &locks,
         W,
         &request(json!({ "file_id": DOC })),
     ));
@@ -195,7 +225,6 @@ fn keeps_a_kit_kdm_state_with_its_blobs() {
     assert!(
         write_entry_request(
             &root,
-            &locks,
             W,
             &request(json!({ "file_id": DOC, "meta": meta(DOC, "a.md"), "snapshot_base64": "", "version": "", "blobs_base64": "%%%" })),
         )
@@ -209,7 +238,6 @@ fn keeps_a_kit_kdm_state_with_its_blobs() {
 #[test]
 fn keeps_the_comments_part_with_the_kdm_state() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let request = |value: Value| Request::new(Some(value));
     let kit_meta =
         json!({ "fileId": DOC, "kit": "kit.note", "path": "notes/a.md", "fileStamp": "v1" });
@@ -220,7 +248,6 @@ fn keeps_the_comments_part_with_the_kdm_state() {
     let write = |snapshot: &[u8], comments: Value, checkpoint: Value| {
         write_entry_request(
             &root,
-            &locks,
             W,
             &request(json!({
                 "file_id": DOC,
@@ -236,7 +263,6 @@ fn keeps_the_comments_part_with_the_kdm_state() {
     let read = || {
         ok(read_entry_request(
             &root,
-            &locks,
             W,
             &request(json!({ "file_id": DOC })),
         ))
@@ -249,10 +275,10 @@ fn keeps_the_comments_part_with_the_kdm_state() {
         json!({ "origin": "kit", "label": "first" }),
     ));
     assert_eq!(read()["comments_json"], json!(comments));
-    assert!(file_names(&folder).contains(&entry::COMMENTS_FILE.to_owned()));
+    assert!(file_names(&folder).contains(&COMMENTS_FILE.to_owned()));
     // A checkpoint keeps the KDM state's snapshot only: the threads are in it,
     // and restoring it writes them back with the next save's part.
-    let states = folder.join(history::STATES_DIR);
+    let states = folder.join(STATES_DIR);
     assert_eq!(fs::read_dir(&states).map(Iterator::count).unwrap_or(0), 1);
 
     // A part that does not check is refused, and the stored state and part stay.
@@ -269,7 +295,6 @@ fn keeps_the_comments_part_with_the_kdm_state() {
     // A store this Kition does not write refuses a commenter's write too.
     let refused = write_entry_request(
         &root,
-        &locks,
         Access::ReadOnly,
         &request(
             json!({ "file_id": DOC, "meta": kit_meta, "snapshot_base64": BASE64.encode(b"x"), "version": "eA==", "comments_json": Value::Null }),
@@ -281,53 +306,46 @@ fn keeps_the_comments_part_with_the_kdm_state() {
     // Without a part (absent or null), the stored one is deleted.
     ok(write(b"three", Value::Null, Value::Null));
     assert_eq!(read().get("comments_json"), None);
-    assert!(!file_names(&folder).contains(&entry::COMMENTS_FILE.to_owned()));
+    assert!(!file_names(&folder).contains(&COMMENTS_FILE.to_owned()));
 }
 
 #[test]
 fn rejects_a_torn_or_foreign_entry() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
-    ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"one", None));
+    ok(put(&root, DOC, &meta(DOC, "a.md"), b"one", None));
     let folder = root.join(".kition/data").join(DOC);
     // A state the meta does not describe is damage, and is not written over.
-    ok(fs::write(folder.join(entry::STATE_FILE), b"two"));
-    assert!(error_text(read_entry(&root, &locks, DOC)).starts_with(entry::ENTRY_DAMAGED));
+    ok(fs::write(folder.join(STATE_FILE), b"two"));
+    assert!(error_text(store(&root).read_entry(DOC)).starts_with(STORE_DAMAGED));
     assert!(
-        error_text(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"three", None))
-            .starts_with(entry::ENTRY_DAMAGED)
+        error_text(put(&root, DOC, &meta(DOC, "a.md"), b"three", None)).starts_with(STORE_DAMAGED)
     );
-    assert_eq!(
-        ok(fs::read(folder.join(entry::STATE_FILE))),
-        b"two".to_vec()
-    );
+    assert_eq!(ok(fs::read(folder.join(STATE_FILE))), b"two".to_vec());
     // A manifest that does not read is damage too (and is not written over
     // either): a copy sent never leaves its comments out as if it had none.
-    ok(fs::write(folder.join(entry::META_FILE), b"not json"));
-    assert!(error_text(read_entry(&root, &locks, DOC)).starts_with(entry::ENTRY_DAMAGED));
+    ok(fs::write(folder.join(META_FILE), b"not json"));
+    assert!(error_text(store(&root).read_entry(DOC)).starts_with(STORE_DAMAGED));
     assert!(
-        error_text(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"three", None))
-            .starts_with(entry::ENTRY_DAMAGED)
+        error_text(put(&root, DOC, &meta(DOC, "a.md"), b"three", None)).starts_with(STORE_DAMAGED)
     );
-    ok(fs::remove_file(folder.join(entry::META_FILE)));
-    assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
+    ok(fs::remove_file(folder.join(META_FILE)));
+    assert_eq!(ok(store(&root).read_entry(DOC)), None);
 
     assert_eq!(
-        error_text(put(&root, &locks, DOC, &meta("other", "a.md"), b"x", None)),
-        "document store meta names another document"
+        error_text(put(&root, DOC, &meta("other", "a.md"), b"x", None)),
+        "a document's meta names another file"
     );
-    assert!(put(&root, &locks, DOC, &json!([]), b"x", None).is_err());
+    assert!(put(&root, DOC, &json!([]), b"x", None).is_err());
 }
 
 #[test]
 fn stores_ids_with_colons_under_portable_names() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let id = "urn:uuid:1";
-    ok(put(&root, &locks, id, &meta(id, "a.md"), b"s", None));
+    ok(put(&root, id, &meta(id, "a.md"), b"s", None));
     assert!(root.join(".kition/data/urn%3Auuid%3A1/meta.json").is_file());
     assert_eq!(
-        ok(read_entry(&root, &locks, id)).map(|entry| entry.snapshot),
+        ok(store(&root).read_entry(id)).map(|entry| entry.snapshot),
         Some(b"s".to_vec())
     );
 }
@@ -335,60 +353,57 @@ fn stores_ids_with_colons_under_portable_names() {
 #[test]
 fn deletes_an_entry() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
-    ok(delete_entry(&root, &locks, W, DOC));
-    ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"s", None));
-    ok(delete_entry(&root, &locks, W, DOC));
-    assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
+    ok(store(&root).delete_entry(W, DOC, None));
+    ok(put(&root, DOC, &meta(DOC, "a.md"), b"s", None));
+    ok(store(&root).delete_entry(W, DOC, None));
+    assert_eq!(ok(store(&root).read_entry(DOC)), None);
     assert!(!root.join(".kition/data").join(DOC).exists());
-    ok(delete_entry(&root, &locks, W, DOC));
+    ok(store(&root).delete_entry(W, DOC, None));
 }
 
 #[test]
 fn creates_the_gitignore_once() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let gitignore = root.join(".kition/data/.gitignore");
-    ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"s", None));
+    ok(put(&root, DOC, &meta(DOC, "a.md"), b"s", None));
     assert_eq!(ok(fs::read_to_string(&gitignore)), "*\n!.gitignore\n");
     ok(fs::write(&gitignore, "# kept by the user\n"));
-    ok(write_index(&root, &locks, W, &BTreeMap::new(), None));
+    ok(write_index(&root, W, &BTreeMap::new(), None));
     assert_eq!(ok(fs::read_to_string(&gitignore)), "# kept by the user\n");
     ok(fs::remove_file(&gitignore));
-    ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"t", None));
+    ok(put(&root, DOC, &meta(DOC, "a.md"), b"t", None));
     assert_eq!(ok(fs::read_to_string(&gitignore)), GITIGNORE);
 }
 
 #[test]
 fn guards_index_writes_by_version() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
-    assert_eq!(ok(read_index(&root, &locks)), Index::default());
+    assert_eq!(ok(store(&root).read_index()), Index::default());
 
     let mut entries = BTreeMap::new();
     entries.insert("notes/a.md".to_owned(), DOC.to_owned());
-    let first = ok(write_index(&root, &locks, W, &entries, None));
-    let index = ok(read_index(&root, &locks));
+    let first = ok(write_index(&root, W, &entries, None));
+    let index = ok(store(&root).read_index());
     assert_eq!(index.entries, entries);
     assert_eq!(index.version.as_deref(), Some(first.as_str()));
 
     assert_eq!(
-        error_text(write_index(&root, &locks, W, &entries, None)),
+        error_text(write_index(&root, W, &entries, None)),
         INDEX_CONFLICT
     );
     assert_eq!(
-        error_text(write_index(&root, &locks, W, &entries, Some("stale"))),
+        error_text(write_index(&root, W, &entries, Some("stale"))),
         INDEX_CONFLICT
     );
 
     entries.insert("b.md".to_owned(), "other-doc".to_owned());
-    let second = ok(write_index(&root, &locks, W, &entries, Some(&first)));
+    let second = ok(write_index(&root, W, &entries, Some(&first)));
     assert_ne!(first, second);
     assert_eq!(
-        error_text(write_index(&root, &locks, W, &entries, Some(&first))),
+        error_text(write_index(&root, W, &entries, Some(&first))),
         INDEX_CONFLICT
     );
-    assert_eq!(ok(read_index(&root, &locks)).entries.len(), 2);
+    assert_eq!(ok(store(&root).read_index()).entries.len(), 2);
 
     // Another writer changes the file: the version moves with it.
     ok(fs::write(
@@ -396,7 +411,7 @@ fn guards_index_writes_by_version() {
         b"{\"format\":1,\"entries\":{}}",
     ));
     assert_eq!(
-        error_text(write_index(&root, &locks, W, &entries, Some(&second))),
+        error_text(write_index(&root, W, &entries, Some(&second))),
         INDEX_CONFLICT
     );
 }
@@ -404,7 +419,6 @@ fn guards_index_writes_by_version() {
 #[test]
 fn validates_index_entries() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     for (path, file_id) in [
         ("../a.md", DOC),
         ("/abs.md", DOC),
@@ -414,7 +428,7 @@ fn validates_index_entries() {
     ] {
         let entries = BTreeMap::from([(path.to_owned(), file_id.to_owned())]);
         assert!(
-            write_index(&root, &locks, W, &entries, None).is_err(),
+            write_index(&root, W, &entries, None).is_err(),
             "{path} {file_id}"
         );
     }
@@ -426,7 +440,7 @@ fn validates_index_entries() {
             "{{\"format\":1,\"entries\":{{\"ok.md\":\"{DOC}\",\"../x.md\":\"{DOC}\",\"n.md\":3}}}}"
         ),
     ));
-    let index = ok(read_index(&root, &locks));
+    let index = ok(store(&root).read_index());
     assert_eq!(
         index.entries,
         BTreeMap::from([("ok.md".to_owned(), DOC.to_owned())])
@@ -439,17 +453,11 @@ fn validates_index_entries() {
         b"{\"format\":2,\"entries\":{}}",
     ] {
         ok(fs::write(root.join(".kition/data/index.json"), damaged));
-        assert!(error_text(read_index(&root, &locks)).starts_with(entry::ENTRY_DAMAGED));
+        assert!(error_text(store(&root).read_index()).starts_with(STORE_DAMAGED));
         let version = sha256_hex(damaged);
         assert!(
-            error_text(write_index(
-                &root,
-                &locks,
-                W,
-                &BTreeMap::new(),
-                Some(&version)
-            ))
-            .starts_with(entry::ENTRY_DAMAGED)
+            error_text(write_index(&root, W, &BTreeMap::new(), Some(&version)))
+                .starts_with(STORE_DAMAGED)
         );
         assert_eq!(
             ok(fs::read(root.join(".kition/data/index.json"))),
@@ -463,18 +471,20 @@ fn validates_index_entries() {
 #[test]
 fn writes_the_index_under_its_lock() {
     let (_dir, root) = workspace();
-    let locks = Arc::new(GuardedWrites::default());
-    ok(write_index(&root, &locks, W, &BTreeMap::new(), None));
+    ok(write_index(&root, W, &BTreeMap::new(), None));
     let lock_path = root.join(".kition/data/index.lock");
     assert!(!lock_path.exists());
-    let before = ok(read_index(&root, &locks));
+    let before = ok(store(&root).read_index());
     let unchanged = ok(fs::read(root.join(".kition/data/index.json")));
-    let held = ok(lock::FileLock::acquire(&root, &lock_path));
+    // As another process holds it.
+    let record =
+        json!({ "pid": std::process::id(), "host": "here", "taken": now_ms(), "token": "held" });
+    ok(fs::write(&lock_path, record.to_string()));
     let writer = std::thread::spawn({
-        let (root, locks, version) = (root.clone(), Arc::clone(&locks), before.version.clone());
+        let (root, version) = (root.clone(), before.version.clone());
         move || {
             let entries = BTreeMap::from([("a.md".to_owned(), DOC.to_owned())]);
-            write_index(&root, &locks, W, &entries, version.as_deref())
+            write_index(&root, W, &entries, version.as_deref())
         }
     });
     std::thread::sleep(std::time::Duration::from_millis(200));
@@ -484,9 +494,9 @@ fn writes_the_index_under_its_lock() {
         unchanged
     );
     assert!(!writer.is_finished(), "the write waits for the lock");
-    drop(held);
+    ok(fs::remove_file(&lock_path));
     assert!(writer.join().is_ok_and(|written| written.is_ok()));
-    assert_eq!(ok(read_index(&root, &locks)).entries.len(), 1);
+    assert_eq!(ok(store(&root).read_index()).entries.len(), 1);
     assert!(!lock_path.exists());
 }
 
@@ -494,60 +504,50 @@ fn writes_the_index_under_its_lock() {
 #[test]
 fn stays_inside_the_workspace() {
     let (dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let outside = dir.path().join("outside");
     ok(fs::create_dir_all(&outside));
     // A `.kition` that links out of the workspace is refused.
     ok(std::os::unix::fs::symlink(&outside, root.join(".kition")));
-    assert!(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"s", None).is_err());
-    assert!(write_index(&root, &locks, W, &BTreeMap::new(), None).is_err());
-    assert!(read_index(&root, &locks).is_err());
-    assert!(read_entry(&root, &locks, DOC).is_err());
-    assert!(delete_entry(&root, &locks, W, DOC).is_err());
+    assert!(put(&root, DOC, &meta(DOC, "a.md"), b"s", None).is_err());
+    assert!(write_index(&root, W, &BTreeMap::new(), None).is_err());
+    assert!(store(&root).read_index().is_err());
+    assert!(store(&root).read_entry(DOC).is_err());
+    assert!(store(&root).delete_entry(W, DOC, None).is_err());
     assert!(file_names(&outside).is_empty());
     ok(fs::remove_file(root.join(".kition")));
 
     // So is an entry file that links out.
-    ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"s", None));
+    ok(put(&root, DOC, &meta(DOC, "a.md"), b"s", None));
     let secret = outside.join("secret");
     ok(fs::write(&secret, b"secret"));
-    let snapshot = root.join(".kition/data").join(DOC).join(entry::STATE_FILE);
+    let snapshot = root.join(".kition/data").join(DOC).join(STATE_FILE);
     ok(fs::remove_file(&snapshot));
     ok(std::os::unix::fs::symlink(&secret, &snapshot));
-    assert!(read_entry(&root, &locks, DOC).is_err());
-    assert!(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"t", None).is_err());
+    assert!(store(&root).read_entry(DOC).is_err());
+    assert!(put(&root, DOC, &meta(DOC, "a.md"), b"t", None).is_err());
     assert_eq!(ok(fs::read(&secret)), b"secret");
 }
 
 #[test]
 fn serialises_concurrent_writes_of_one_document() {
     let (_dir, root) = workspace();
-    let locks = Arc::new(GuardedWrites::default());
-    ok(put(
-        &root,
-        &locks,
-        DOC,
-        &meta(DOC, "start.md"),
-        b"start.md",
-        None,
-    ));
+    ok(put(&root, DOC, &meta(DOC, "start.md"), b"start.md", None));
     let workers: Vec<_> = (0..4)
         .map(|worker| {
-            let (root, locks) = (root.clone(), locks.clone());
+            let root = root.clone();
             std::thread::spawn(move || {
                 for round in 0..25 {
                     let path = format!("w{worker}-{round}.md");
                     let snapshot = path.repeat(64);
                     ok(put(
                         &root,
-                        &locks,
                         DOC,
                         &meta(DOC, &path),
                         snapshot.as_bytes(),
                         None,
                     ));
                     // Interleaved reads never see a meta from one write and a snapshot from another.
-                    let entry = ok(read_entry(&root, &locks, DOC))
+                    let entry = ok(store(&root).read_entry(DOC))
                         .unwrap_or_else(|| panic!("entry missing during concurrent writes"));
                     let stored_path = entry.meta["path"].as_str().unwrap_or_default().to_owned();
                     assert_eq!(entry.snapshot, stored_path.repeat(64).into_bytes());
@@ -559,22 +559,17 @@ fn serialises_concurrent_writes_of_one_document() {
         assert!(worker.join().is_ok());
     }
     let folder = root.join(".kition/data").join(DOC);
-    assert_eq!(
-        file_names(&folder),
-        vec![entry::META_FILE, entry::STATE_FILE]
-    );
+    assert_eq!(file_names(&folder), vec![META_FILE, STATE_FILE]);
 }
 
 #[test]
 fn answers_renderer_requests() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let root_text = root.to_string_lossy().into_owned();
     let request = |value: Value| Request::new(Some(value));
 
     let written = write_entry_request(
         &root,
-        &locks,
         W,
         &request(json!({
             "file_id": DOC,
@@ -590,7 +585,6 @@ fn answers_renderer_requests() {
     assert!(
         write_entry_request(
             &root,
-            &locks,
             W,
             &request(json!({ "file_id": DOC, "meta": meta(DOC, "b.md"), "snapshot_base64": BASE64.encode([9]) })),
         )
@@ -598,7 +592,6 @@ fn answers_renderer_requests() {
     );
     let read = ok(read_entry_request(
         &root,
-        &locks,
         W,
         &request(json!({ "file_id": DOC })),
     ));
@@ -608,7 +601,6 @@ fn answers_renderer_requests() {
     assert!(
         write_entry_request(
             &root,
-            &locks,
             W,
             &request(json!({ "file_id": DOC, "meta": meta(DOC, "a.md"), "snapshot_base64": "%%%", "version": "" })),
         )
@@ -617,23 +609,21 @@ fn answers_renderer_requests() {
     assert_eq!(
         error_text(read_entry_request(
             &root,
-            &locks,
             W,
             &request(json!({ "file_id": DOC, "expected_root": "/elsewhere" })),
         )),
         super::super::files::WORKSPACE_CHANGED
     );
 
-    let index = ok(read_index_request(&root, &locks, W, &request(json!({}))));
+    let index = ok(read_index_request(&root, W, &request(json!({}))));
     assert_eq!(index, json!({ "entries": {}, "version": null }));
     let written = ok(write_index_request(
         &root,
-        &locks,
         W,
         &request(json!({ "entries": { "a.md": DOC }, "expected_version": null })),
     ));
     let version = written["version"].as_str().unwrap_or_default().to_owned();
-    let index = ok(read_index_request(&root, &locks, W, &request(json!({}))));
+    let index = ok(read_index_request(&root, W, &request(json!({}))));
     assert_eq!(
         index,
         json!({ "entries": { "a.md": DOC }, "version": version })
@@ -641,7 +631,6 @@ fn answers_renderer_requests() {
     assert_eq!(
         error_text(write_index_request(
             &root,
-            &locks,
             W,
             &request(json!({ "entries": {}, "expected_version": null })),
         )),
@@ -650,7 +639,6 @@ fn answers_renderer_requests() {
     assert!(
         write_index_request(
             &root,
-            &locks,
             W,
             &request(json!({ "entries": { "a.md": 1 }, "expected_version": version })),
         )
@@ -659,14 +647,12 @@ fn answers_renderer_requests() {
 
     ok(delete_entry_request(
         &root,
-        &locks,
         W,
         &request(json!({ "file_id": DOC })),
     ));
     assert_eq!(
         ok(read_entry_request(
             &root,
-            &locks,
             W,
             &request(json!({ "file_id": DOC }))
         )),
@@ -677,15 +663,13 @@ fn answers_renderer_requests() {
 #[test]
 fn records_checkpoints_through_requests() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let request = |value: Value| Request::new(Some(value));
     let kit_meta =
         json!({ "fileId": DOC, "kit": "kit.photo", "path": "art/a.psd", "fileStamp": "v1" });
-    let first = blobs::bundle(&[b"layer"]);
+    let first = bundle(&[b"layer"]);
     let write = |state: &[u8], version: &str, blobs: &[u8], checkpoint: Value| {
         write_entry_request(
             &root,
-            &locks,
             W,
             &request(json!({
                 "file_id": DOC, "meta": kit_meta, "snapshot_base64": BASE64.encode(state), "version": version,
@@ -701,19 +685,13 @@ fn records_checkpoints_through_requests() {
     ));
     assert_eq!(written["checkpoint"]["version"], json!("qg=="));
     assert_eq!(written["checkpoint"]["origin"], json!("save"));
-    let second = blobs::bundle(&[b"layer", b"mask"]);
+    let second = bundle(&[b"layer", b"mask"]);
     ok(write(b"two", "uw==", &second, json!({ "origin": "agent" })));
     // A write without a checkpoint keeps the state and records nothing.
-    ok(write(
-        b"three",
-        "zA==",
-        &blobs::bundle(&[b"other"]),
-        Value::Null,
-    ));
+    ok(write(b"three", "zA==", &bundle(&[b"other"]), Value::Null));
 
     let read = ok(read_entry_request(
         &root,
-        &locks,
         W,
         &request(json!({ "file_id": DOC })),
     ));
@@ -721,13 +699,12 @@ fn records_checkpoints_through_requests() {
     assert_eq!(read["version"], json!("zA=="));
     assert_eq!(
         read["blobs_base64"],
-        json!(BASE64.encode(blobs::bundle(&[b"other"])))
+        json!(BASE64.encode(bundle(&[b"other"])))
     );
 
     // The history, newest first; each checkpoint keeps its state and the blobs of its time.
     let history = ok(read_history_request(
         &root,
-        &locks,
         W,
         &request(json!({ "file_id": DOC })),
     ));
@@ -745,7 +722,6 @@ fn records_checkpoints_through_requests() {
     let oldest = checkpoints[1]["id"].as_str().unwrap_or_default().to_owned();
     let at = ok(checkpoints::read_request(
         &root,
-        &locks,
         W,
         &request(json!({ "file_id": DOC, "id": oldest })),
     ));
@@ -756,17 +732,11 @@ fn records_checkpoints_through_requests() {
     let folder = root.join(".kition/data").join(DOC);
     assert_eq!(
         file_names(&folder),
-        vec![
-            blobs::BLOBS_DIR,
-            history::HISTORY_FILE,
-            entry::META_FILE,
-            entry::STATE_FILE,
-            history::STATES_DIR
-        ]
+        vec![BLOBS_DIR, HISTORY_FILE, META_FILE, STATE_FILE, STATES_DIR]
     );
-    assert_eq!(file_names(&folder.join(history::STATES_DIR)).len(), 2);
+    assert_eq!(file_names(&folder.join(STATES_DIR)).len(), 2);
     // layer, mask, other: what the state and the checkpoints name.
-    assert_eq!(file_names(&folder.join(blobs::BLOBS_DIR)).len(), 3);
+    assert_eq!(file_names(&folder.join(BLOBS_DIR)).len(), 3);
 
     // A checkpoint needs an origin.
     assert!(write(b"four", "3Q==", b"", json!({})).is_err());
@@ -775,7 +745,6 @@ fn records_checkpoints_through_requests() {
 #[test]
 fn keeps_an_entry_of_an_older_layout_aside_and_saves_anew() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let folder = root.join(".kition/data").join(DOC);
     ok(fs::create_dir_all(folder.join("changes")));
     ok(fs::create_dir_all(folder.join("drafts")));
@@ -788,52 +757,41 @@ fn keeps_an_entry_of_an_older_layout_aside_and_saves_anew() {
     });
     let old_history: &[u8] =
         b"{\"format\":1,\"checkpoints\":[{\"id\":\"old\",\"time\":1,\"origin\":\"save\",\"version\":\"0a\",\"seq\":1}]}";
-    ok(fs::write(folder.join(entry::META_FILE), old.to_string()));
+    ok(fs::write(folder.join(META_FILE), old.to_string()));
     ok(fs::write(folder.join("snapshot.bin"), b"snap"));
     ok(fs::write(folder.join("changes/2.bin"), b"c"));
-    ok(fs::write(folder.join(history::HISTORY_FILE), old_history));
+    ok(fs::write(folder.join(HISTORY_FILE), old_history));
     // It reads as no entry and no history, for a reader as for the writer,
     // and a read leaves it in place.
-    assert_eq!(ok(read_entry(&root, &locks, DOC)), None);
-    assert!(ok(read_history(&root, &locks, DOC)).is_empty());
+    assert_eq!(ok(store(&root).read_entry(DOC)), None);
+    assert!(ok(read_history(&root, DOC)).is_empty());
     assert_eq!(
-        ok(fs::read(folder.join(entry::META_FILE))),
+        ok(fs::read(folder.join(META_FILE))),
         old.to_string().into_bytes()
     );
     // The next save keeps the old data whole beside the entry (drafts stay)
     // and writes a new entry.
-    ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"new", None));
+    ok(put(&root, DOC, &meta(DOC, "a.md"), b"new", None));
     let kept = root.join(".kition/data").join(format!("{DOC}.format-2"));
     assert_eq!(
         file_names(&kept),
-        vec![
-            "changes",
-            history::HISTORY_FILE,
-            entry::META_FILE,
-            "snapshot.bin"
-        ]
+        vec!["changes", HISTORY_FILE, META_FILE, "snapshot.bin"]
     );
     assert_eq!(
-        ok(fs::read(kept.join(entry::META_FILE))),
+        ok(fs::read(kept.join(META_FILE))),
         old.to_string().into_bytes()
     );
     assert_eq!(ok(fs::read(kept.join("changes/2.bin"))), b"c".to_vec());
+    assert_eq!(ok(fs::read(kept.join(HISTORY_FILE))), old_history.to_vec());
+    assert_eq!(file_names(&folder), vec!["drafts", META_FILE, STATE_FILE]);
     assert_eq!(
-        ok(fs::read(kept.join(history::HISTORY_FILE))),
-        old_history.to_vec()
-    );
-    assert_eq!(
-        file_names(&folder),
-        vec!["drafts", entry::META_FILE, entry::STATE_FILE]
-    );
-    assert_eq!(
-        plain(ok(read_entry(&root, &locks, DOC))).map(|(_, snapshot, _)| snapshot),
+        plain(ok(store(&root).read_entry(DOC))).map(|(_, snapshot, _)| snapshot),
         Some(b"new".to_vec())
     );
     // A later save writes over the new entry; the kept data stays.
-    ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"newer", None));
+    ok(put(&root, DOC, &meta(DOC, "a.md"), b"newer", None));
     assert_eq!(
-        ok(fs::read(kept.join(entry::META_FILE))),
+        ok(fs::read(kept.join(META_FILE))),
         old.to_string().into_bytes()
     );
 }
@@ -841,8 +799,7 @@ fn keeps_an_entry_of_an_older_layout_aside_and_saves_anew() {
 #[test]
 fn refuses_every_write_without_the_store_lock() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
-    ok(put(&root, &locks, DOC, &meta(DOC, "a.md"), b"s", None));
+    ok(put(&root, DOC, &meta(DOC, "a.md"), b"s", None));
     let read_only = Access::ReadOnly;
     let save = Save {
         write: Write {
@@ -853,30 +810,149 @@ fn refuses_every_write_without_the_store_lock() {
             comments: None,
         },
         checkpoint: None,
+        expected: None,
     };
     assert_eq!(
-        error_text(write_entry(&root, &locks, read_only, DOC, save)),
+        error_text(store(&root).write_entry(read_only, DOC, save)),
         STORE_READ_ONLY
     );
     assert_eq!(
-        error_text(delete_entry(&root, &locks, read_only, DOC)),
+        error_text(store(&root).delete_entry(read_only, DOC, None)),
         STORE_READ_ONLY
     );
     assert_eq!(
-        error_text(write_index(
-            &root,
-            &locks,
-            read_only,
-            &BTreeMap::new(),
-            None
-        )),
+        error_text(write_index(&root, read_only, &BTreeMap::new(), None)),
         STORE_READ_ONLY
     );
     // Reads still work.
     assert_eq!(
-        plain(ok(read_entry(&root, &locks, DOC))).map(|(_, snapshot, _)| snapshot),
+        plain(ok(store(&root).read_entry(DOC))).map(|(_, snapshot, _)| snapshot),
         Some(b"s".to_vec())
     );
     let lock = StoreLock::open(&root);
     assert_eq!(Access::of(&lock), Access::Writer);
+}
+
+/// What an editor asks the renderer to store: `snapshot` with `comments`, over the generation it
+/// read (`expected`).
+fn editor_write(snapshot: &[u8], comments: Option<&str>, expected: &Value) -> Request {
+    Request::new(Some(json!({
+        "file_id": DOC,
+        "meta": meta(DOC, "a.md"),
+        "snapshot_base64": BASE64.encode(snapshot),
+        "version": BASE64.encode(snapshot),
+        "comments_json": comments,
+        "expected_generation": expected,
+    })))
+}
+
+fn comments_part(id: &str) -> String {
+    json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [
+        { "id": format!("thread:{id}"), "anchor": { "ids": ["block:b1"] }, "resolved": false, "comments": [{ "id": format!("comment:{id}"), "author": "u1", "body": "Why?" }] }
+    ] })
+    .to_string()
+}
+
+/// An editor's write never goes over data committed since it read: another writer's comments stay,
+/// and the editor is told to read again.
+#[test]
+fn an_editor_does_not_write_over_data_committed_since_it_read() {
+    let (_dir, root) = workspace();
+    let read = || {
+        ok(read_entry_request(
+            &root,
+            W,
+            &Request::new(Some(json!({ "file_id": DOC }))),
+        ))
+    };
+    // The editor read "nothing stored"; meanwhile an agent's save keeps the document's comments.
+    assert_eq!(read(), Value::Null);
+    let theirs = comments_part("theirs");
+    ok(store(&root).write_comments(
+        W,
+        DOC,
+        &meta(DOC, "a.md"),
+        theirs.as_bytes(),
+        Some(Generation::NONE),
+    ));
+    let refused = write_entry_request(&root, W, &editor_write(b"mine", None, &json!(0)));
+    assert!(error_text(refused).starts_with(DATA_CONFLICT));
+    let kept = ok(read_comments_request(
+        &root,
+        W,
+        &Request::new(Some(json!({ "file_id": DOC }))),
+    ));
+    assert_eq!(kept["comments_json"], json!(theirs));
+    // Read again, it writes over what it read, and each answer names the next write's generation.
+    let written = ok(write_entry_request(
+        &root,
+        W,
+        &editor_write(b"mine", Some(&theirs), &kept["generation"]),
+    ));
+    assert_eq!(read()["generation"], written["generation"]);
+    let again = ok(write_entry_request(
+        &root,
+        W,
+        &editor_write(b"mine too", Some(&theirs), &written["generation"]),
+    ));
+    // A second editor that read before that write is refused, and changes nothing.
+    let refused = write_entry_request(
+        &root,
+        W,
+        &editor_write(b"late", None, &written["generation"]),
+    );
+    assert!(error_text(refused).starts_with(DATA_CONFLICT));
+    assert_eq!(read()["generation"], again["generation"]);
+    assert_eq!(read()["comments_json"], json!(theirs));
+    for bad in [json!("1"), json!(-1), json!(1.5)] {
+        assert!(write_entry_request(&root, W, &editor_write(b"x", None, &bad)).is_err());
+    }
+}
+
+/// A commit waits while another process of this computer commits (`commit.lock`).
+#[test]
+fn a_write_waits_for_another_process_s_commit() {
+    let (_dir, root) = workspace();
+    ok(put(&root, DOC, &meta(DOC, "a.md"), b"one", None));
+    let commit = ok(fs::File::options()
+        .write(true)
+        .open(root.join(".kition/data/commit.lock")));
+    ok(commit.lock());
+    let writer = std::thread::spawn({
+        let root = root.clone();
+        move || put(&root, DOC, &meta(DOC, "a.md"), b"two", None)
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!writer.is_finished(), "the write waits for the commit");
+    drop(commit);
+    assert!(writer.join().is_ok_and(|written| written.is_ok()));
+    assert_eq!(
+        ok(store(&root).read_entry(DOC)).map(|entry| entry.snapshot),
+        Some(b"two".to_vec())
+    );
+}
+
+/// A write whose state was committed and whose checkpoint then failed stands: the answer names the
+/// generation the next write goes over, and says what failed.
+#[test]
+fn a_checkpoint_that_fails_after_the_commit_is_a_warning() {
+    let (_dir, root) = workspace();
+    let folder = root.join(".kition/data").join(DOC);
+    ok(fs::create_dir_all(&folder));
+    // Not a folder: no checkpoint's state can be kept.
+    ok(fs::write(folder.join(STATES_DIR), b""));
+    let mut request = json!({
+        "file_id": DOC, "meta": meta(DOC, "a.md"), "snapshot_base64": BASE64.encode(b"one"),
+        "version": "AQ==", "expected_generation": 0, "checkpoint": { "origin": "save" },
+    });
+    let written = ok(write_entry_request(
+        &root,
+        W,
+        &Request::new(Some(request.clone())),
+    ));
+    assert!(written["warning"].is_string(), "{written}");
+    assert_eq!(written.get("checkpoint"), None);
+    request["expected_generation"] = written["generation"].clone();
+    request["checkpoint"] = Value::Null;
+    ok(write_entry_request(&root, W, &Request::new(Some(request))));
 }

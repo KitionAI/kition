@@ -14,7 +14,7 @@ import { useDocumentSchemaNotice } from '@/services/documentSchema'
 import { mountKit, type KitConnection, type KitHostHandlers, type KitLinksPickParams, type KitOpenParams, type KitOpenResult, type KitUiConfig } from '@kition/sdk/host'
 import { KITION_CAPABILITY_SETS } from './capabilitySets'
 import { kitSchemaNotices } from './kitSchemaNotices'
-import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile } from './kitionHost'
+import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile, type HeldDocumentData } from './kitionHost'
 import { checkpointBeforeAgentWrite, kitHistoryHandlers } from './kitCheckpoints'
 import { agentInspect, kitEditorState } from './editorState'
 import { registerBridgeEditor, reportBridgeChange } from './kitBridge'
@@ -490,7 +490,9 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
     const saveAs = kitSaveAs({ path, untitledId, pick: picker.pick, revision: () => state.revision })
     const exports = kitExports({ kitId: kit.kitId, revision: () => state.revision })
     const revealExport = preview ? undefined : kitionExportReveal(exports.paths)
-    const history = kitHistoryHandlers({ path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath, saveDestination: () => saveAs.destination()?.path })
+    // The document data this editor read: its writes go over nothing committed since.
+    const held: HeldDocumentData = {}
+    const history = kitHistoryHandlers({ held, path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath, saveDestination: () => saveAs.destination()?.path })
     const saves = checkpointedSaves(history.kdmStateWrite, () => saveAs.destination()?.path ?? path, () => lastBy)
     const start = async () => {
       try {
@@ -543,7 +545,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
               if (made) return null
               const kdmState = fromPreview
               fromPreview = null
-              return kdmState ?? readKitKdmState(checked, kit.kitId)
+              return kdmState ?? readKitKdmState(checked, kit.kitId, held)
             },
             ...history,
             kdmStateWrite: saves.kdmStateWrite,

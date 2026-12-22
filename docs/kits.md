@@ -901,13 +901,15 @@ repository.
 
 A kit that declares the `kdm-state` capability keeps its KDM state for a file in
 Kition's store, `.kition/data/` under the workspace root, through the Kit UI
-protocol's `kdmStateRead` and `kdmStateWrite`. The store
-(`src-tauri/src/workspace/docstore/`, whose module comments are the
-reference) maps workspace paths to file ids (`index.json`; a random id Kition
+protocol's `kdmStateRead` and `kdmStateWrite`. The store is kition-sdk's
+`kition-document-store` (`crates/kition-document-store`, copied by
+`scripts/sync-kit-host.mjs`; its module comments are the reference), which
+headless hosts use too; `src-tauri/src/workspace/docstore/` answers the page's
+requests with it. It maps workspace paths to file ids (`index.json`; a random id Kition
 gives the file, the key of its document data), so a KDM state follows its file
 through a rename in the tree. A file renamed, moved or restored outside Kition,
 whose path the index does not name, is recognised by its content
-(`docstore/recognize.rs`, command `recognize_document`, asked before a new id is
+(the crate's `recognize.rs`, command `recognize_document`, asked before a new id is
 given): each write records the bound file's SHA-256 and size in the manifest
 (`meta.json`, `file`; hashed again only when the file's path or stamp changed),
 and a document no existing file holds whose recorded content equals the file's
@@ -940,12 +942,16 @@ snapshot is refused as `DOCUMENT_STATE_NOT_COMPARABLE`. A kit's File > Version
 History (host service `file.history`) opens the same dialog for its document.
 Only the Kition holding
 `store.lock` writes; another Kition reads the store and says why it does not
-write. The store is local and stays out of Git (its own `.gitignore`). It
+write. Commits of several processes exclude each other by `commit.lock`, and
+each commit gives the document's data a new generation: an editor's write names
+the generation it read, and when another writer committed since, nothing is
+written and the kit gets the protocol's `conflict`, reads the data again and
+merges. The store is local and stays out of Git (its own `.gitignore`). It
 holds user data, not a cache: losing it never loses text, since the workspace
 file is the document, but it loses the version history, the object ids links
 name, and the comments of files whose format cannot hold them. Opening a
 workspace an older Kition used moves its store, `.kition/docs/`, to
-`.kition/data/` once (`docstore/migrate.rs`: one rename, or a merge into an
+`.kition/data/` once (the crate's `migrate.rs`: one rename, or a merge into an
 existing store that keeps the newer copy of a document and leaves the older one
 where it was); when the move cannot be done safely, both stay as they are and
 the store opens read-only with a message saying why. The same opening deletes

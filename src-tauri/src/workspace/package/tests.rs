@@ -2,18 +2,18 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 
+use kition_document_store::STORE_DAMAGED;
 use serde_json::json;
 
 use super::*;
 
 /// The assets `carried` finds.
-fn referenced_assets(
-    root: &Path,
-    locks: &GuardedWrites,
-    path: &str,
-    document: &[u8],
-) -> io::Result<BTreeSet<String>> {
-    carried(root, locks, path, document).map(|carried| carried.assets)
+fn referenced_assets(root: &Path, path: &str, document: &[u8]) -> io::Result<BTreeSet<String>> {
+    carried(root, path, document).map(|carried| carried.assets)
+}
+
+fn store(root: &Path) -> DocumentStore {
+    DocumentStore::new(root)
 }
 
 fn ok<T>(result: io::Result<T>) -> T {
@@ -75,20 +75,16 @@ fn scan_finds_each_reference_once_and_nothing_else() {
 #[test]
 fn references_come_from_the_file_and_from_its_kdm_state() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let in_file = sha256_hex(b"in file");
     let in_kdm_state = sha256_hex(b"in KDM state");
     ok(docstore::write_index(
         &root,
-        &locks,
         Access::Writer,
         &BTreeMap::from([("Report.ktable".to_owned(), "doc-1".to_owned())]),
         None,
     ));
     let snapshot = format!("{{\"kdm\":1,\"cells\":[{{\"url\":\"kition-asset:{in_kdm_state}\"}}]}}");
-    ok(docstore::write_entry(
-        &root,
-        &locks,
+    ok(store(&root).write_entry(
         Access::Writer,
         "doc-1",
         Save {
@@ -100,12 +96,12 @@ fn references_come_from_the_file_and_from_its_kdm_state() {
                 comments: None,
             },
             checkpoint: None,
+            expected: None,
         },
     ));
     let document = format!("SQLite format 3\0 kition-asset:{in_file}");
     let found = ok(referenced_assets(
         &root,
-        &locks,
         "Report.ktable",
         document.as_bytes(),
     ));
@@ -114,7 +110,6 @@ fn references_come_from_the_file_and_from_its_kdm_state() {
     assert_eq!(
         ok(referenced_assets(
             &root,
-            &locks,
             "Other.ktable",
             document.as_bytes()
         )),
@@ -125,7 +120,6 @@ fn references_come_from_the_file_and_from_its_kdm_state() {
 #[test]
 fn references_inside_a_compressed_entry_of_a_zip_document_are_found() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let deflated = sha256_hex(b"in content.json");
     let plain = sha256_hex(b"in a stored entry");
     let content = format!("{{\"objects\":[{{\"lut\":\"kition-asset:{deflated}\"}}]}}").repeat(20);
@@ -153,13 +147,13 @@ fn references_inside_a_compressed_entry_of_a_zip_document_are_found() {
         !raw.contains(&deflated),
         "the control: the deflated reference is not in the raw bytes"
     );
-    let found = ok(referenced_assets(&root, &locks, "Cut.kfilm", &bytes));
+    let found = ok(referenced_assets(&root, "Cut.kfilm", &bytes));
     assert_eq!(found, BTreeSet::from([deflated, plain]));
     // Bytes that only look like a ZIP are scanned as bytes.
     let mut fake = b"PK\x03\x04 not a zip ".to_vec();
     fake.extend_from_slice(format!("kition-asset:{}", sha256_hex(b"raw")).as_bytes());
     assert_eq!(
-        ok(referenced_assets(&root, &locks, "Fake.kfilm", &fake)),
+        ok(referenced_assets(&root, "Fake.kfilm", &fake)),
         BTreeSet::from([sha256_hex(b"raw")])
     );
 }
@@ -592,17 +586,14 @@ fn comments_part_json(role: &str) -> String {
 }
 
 /// Stores `comments` with a KDM state for the workspace file `path`.
-fn store_comments(root: &Path, locks: &GuardedWrites, path: &str, comments: Option<&str>) {
+fn store_comments(root: &Path, path: &str, comments: Option<&str>) {
     ok(docstore::write_index(
         root,
-        locks,
         Access::Writer,
         &BTreeMap::from([(path.to_owned(), "doc-1".to_owned())]),
         None,
     ));
-    ok(docstore::write_entry(
-        root,
-        locks,
+    ok(store(root).write_entry(
         Access::Writer,
         "doc-1",
         Save {
@@ -614,6 +605,7 @@ fn store_comments(root: &Path, locks: &GuardedWrites, path: &str, comments: Opti
                 comments: comments.map(str::as_bytes),
             },
             checkpoint: None,
+            expected: None,
         },
     ));
 }
@@ -623,27 +615,25 @@ fn store_comments(root: &Path, locks: &GuardedWrites, path: &str, comments: Opti
 /// (document-data-1218 phase 8).
 #[test]
 fn a_copy_carries_the_comments_only_when_they_live_in_kition() {
-    let locks = GuardedWrites::default();
     let home = comments_part_json("home");
     let (_home_dir, root) = workspace();
-    store_comments(&root, &locks, "Plan.md", Some(&home));
-    let carried_home = ok(carried(&root, &locks, "Plan.md", b"# Plan\n"));
+    store_comments(&root, "Plan.md", Some(&home));
+    let carried_home = ok(carried(&root, "Plan.md", b"# Plan\n"));
     assert_eq!(carried_home.comments.as_deref(), Some(home.as_bytes()));
     let (_mirror_dir, mirror_root) = workspace();
     store_comments(
         &mirror_root,
-        &locks,
         "Plan.kdoc",
         Some(&comments_part_json("mirror")),
     );
     assert_eq!(
-        ok(carried(&mirror_root, &locks, "Plan.kdoc", b"PK\x03\x04")).comments,
+        ok(carried(&mirror_root, "Plan.kdoc", b"PK\x03\x04")).comments,
         None
     );
     let (_none_dir, none_root) = workspace();
-    store_comments(&none_root, &locks, "Plan.md", None);
+    store_comments(&none_root, "Plan.md", None);
     assert_eq!(
-        ok(carried(&none_root, &locks, "Plan.md", b"# Plan\n")).comments,
+        ok(carried(&none_root, "Plan.md", b"# Plan\n")).comments,
         None
     );
 
@@ -688,28 +678,27 @@ fn a_copy_carries_the_comments_only_when_they_live_in_kition() {
 /// (document-data-1218 review #25, review 2 #7).
 #[test]
 fn a_copy_of_a_document_with_damaged_data_carries_its_comments_or_fails() {
-    let locks = GuardedWrites::default();
     let (_dir, root) = workspace();
     let home = comments_part_json("home");
-    store_comments(&root, &locks, "Plan.md", Some(&home));
+    store_comments(&root, "Plan.md", Some(&home));
     let folder = root.join(".kition/data/doc-1");
     ok(fs::write(folder.join("state.bin"), b"not the state"));
-    let sent = ok(carried(&root, &locks, "Plan.md", b"# Plan\n"));
+    let sent = ok(carried(&root, "Plan.md", b"# Plan\n"));
     assert_eq!(sent.comments.as_deref(), Some(home.as_bytes()));
     ok(fs::write(folder.join("meta.json"), b"{ not json"));
-    let sent = ok(carried(&root, &locks, "Plan.md", b"# Plan\n"));
+    let sent = ok(carried(&root, "Plan.md", b"# Plan\n"));
     assert_eq!(
         sent.comments.as_deref(),
         Some(home.as_bytes()),
         "a manifest that does not read"
     );
     ok(fs::write(folder.join("comments.json"), b"{ not json"));
-    let error = carried(&root, &locks, "Plan.md", b"# Plan\n")
+    let error = carried(&root, "Plan.md", b"# Plan\n")
         .err()
         .map(|error| error.to_string())
         .unwrap_or_default();
     assert!(
-        error.contains("cannot go with the copy") && error.contains(docstore::entry::ENTRY_DAMAGED),
+        error.contains("cannot go with the copy") && error.contains(STORE_DAMAGED),
         "{error}"
     );
 }
@@ -753,13 +742,11 @@ fn unpacking_answers_the_comments_part() {
 #[test]
 fn received_comments_get_a_data_entry_of_their_own() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let home = comments_part_json("home");
-    store_comments(&root, &locks, "Plan.md", None);
+    store_comments(&root, "Plan.md", None);
     assert!(
         receive_data(
             &root,
-            &locks,
             Access::ReadOnly,
             "Plan.md",
             "kit.note",
@@ -769,7 +756,7 @@ fn received_comments_get_a_data_entry_of_their_own() {
         .is_err()
     );
     assert_eq!(
-        ok(docstore::read_index(&root, &locks))
+        ok(store(&root).read_index())
             .entries
             .get("Plan.md")
             .map(String::as_str),
@@ -778,7 +765,6 @@ fn received_comments_get_a_data_entry_of_their_own() {
     );
     let file_id = ok(receive_data(
         &root,
-        &locks,
         Access::Writer,
         "Plan.md",
         "kit.note",
@@ -787,13 +773,10 @@ fn received_comments_get_a_data_entry_of_their_own() {
     ));
     assert_ne!(file_id, "doc-1");
     assert_eq!(
-        ok(docstore::read_index(&root, &locks))
-            .entries
-            .get("Plan.md"),
+        ok(store(&root).read_index()).entries.get("Plan.md"),
         Some(&file_id)
     );
-    let entry =
-        ok(docstore::read_entry(&root, &locks, &file_id)).unwrap_or_else(|| panic!("an entry"));
+    let entry = ok(store(&root).read_entry(&file_id)).unwrap_or_else(|| panic!("an entry"));
     assert_eq!(entry.comments, Some(home.into_bytes()));
     assert_eq!(
         entry.meta,
@@ -810,7 +793,6 @@ fn received_comments_get_a_data_entry_of_their_own() {
 #[test]
 fn a_received_version_history_becomes_the_new_document_s() {
     let (_dir, root) = workspace();
-    let locks = GuardedWrites::default();
     let (kept, damaged, missing) = (b"kept state".as_slice(), b"damaged".as_slice(), b"missing");
     let checkpoint = |id: &str, state: &[u8], extra: Value| {
         let mut value = json!({
@@ -861,14 +843,13 @@ fn a_received_version_history_becomes_the_new_document_s() {
     );
     let file_id = ok(receive_data(
         &root,
-        &locks,
         Access::Writer,
         "Plan.md",
         "kit.note",
         None,
         unpacked.history.as_ref(),
     ));
-    let checkpoints = ok(docstore::read_history(&root, &locks, &file_id));
+    let checkpoints = ok(docstore::read_history(&root, &file_id));
     assert_eq!(
         checkpoints
             .iter()
@@ -876,13 +857,14 @@ fn a_received_version_history_becomes_the_new_document_s() {
             .collect::<Vec<_>>(),
         ["c1"]
     );
-    let dir = root.join(".kition/data").join(&file_id);
     assert_eq!(
-        ok(docstore::history::read_state(&root, &dir, &checkpoints[0])),
+        store(&root)
+            .read_checkpoint(&file_id, &checkpoints[0].id)
+            .ok()
+            .map(|state| state.snapshot),
         Some(kept.to_vec())
     );
-    let entry =
-        ok(docstore::read_entry(&root, &locks, &file_id)).unwrap_or_else(|| panic!("an entry"));
+    let entry = ok(store(&root).read_entry(&file_id)).unwrap_or_else(|| panic!("an entry"));
     assert_eq!(entry.comments, None);
     // A history that does not read is left out; the document is received all the same.
     let broken = ReceivedHistory {
@@ -891,12 +873,11 @@ fn a_received_version_history_becomes_the_new_document_s() {
     };
     let other = ok(receive_data(
         &root,
-        &locks,
         Access::Writer,
         "Other.md",
         "kit.note",
         None,
         Some(&broken),
     ));
-    assert!(ok(docstore::read_history(&root, &locks, &other)).is_empty());
+    assert!(ok(docstore::read_history(&root, &other)).is_empty());
 }

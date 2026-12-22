@@ -27,11 +27,11 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use super::docstore::validate_file_id;
 use super::files::check_expected_root;
 use super::guarded::GuardedWrites;
 use super::safety::{invalid, write_atomically};
 use crate::request::Request;
+use kition_document_store::validate_file_id;
 
 pub const VIEW_STATE_DIR: &str = "view-state";
 /// The largest view state JSON, in UTF-8 bytes (Kit UI protocol `VIEW_STATE_JSON_LIMIT`).

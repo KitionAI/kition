@@ -19,8 +19,10 @@
 //! document's folder. They are not the writer lock: any process may take them, for the few
 //! milliseconds a change takes, so that an agent without an editor (`kition mcp --drafts`) gives a
 //! file its id and keeps its drafts while Kition Desktop holds the writer lock. One exists only
-//! while its change runs; a holder that died leaves one that the next taker removes (its process
-//! ended, or it is older than `SHORT_STALE_AFTER`).
+//! while its change runs. Its holder keeps the file open as the system's own lock (`hold`), so a
+//! holder that is suspended keeps it however long that takes, and one that died leaves a file the
+//! next taker removes (its process ended, or it is older than `SHORT_STALE_AFTER`: a holder on
+//! another device, or a file system without locks).
 //!
 //! **The commit lock, `commit.lock`** ([`CommitLock`]): the system's own lock on that file, held by
 //! a process from the comparison of what is stored to the last write of a commit. The system keeps
@@ -30,6 +32,7 @@
 //! sync have `store.lock` alone.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
 use std::{fs, io};
@@ -51,7 +54,8 @@ pub const HEARTBEAT: Duration = Duration::from_secs(15);
 /// How old a heartbeat may be before the lock is taken over. Generous, as file sync delivers the
 /// heartbeats of another device late.
 pub const STALE_AFTER: Duration = Duration::from_secs(120);
-/// How long a short lock may be held before another process takes it over.
+/// How old a short lock whose holder this computer cannot see (another device's, or on a file system
+/// without locks) may be before another process takes it over.
 pub const SHORT_STALE_AFTER: Duration = Duration::from_secs(30);
 /// How long a change waits for a short lock.
 pub const SHORT_WAIT: Duration = Duration::from_secs(10);
@@ -117,6 +121,11 @@ pub struct StoreLock {
     root: PathBuf,
     me: Mutex<LockRecord>,
     state: Mutex<State>,
+    /// Why an older Kition's store could not be moved into place ([`crate::migrate`]; `None`: it was,
+    /// or there was none); the store stays read-only meanwhile.
+    move_failed: Mutex<Option<String>>,
+    /// The move is done (or there was nothing to move) for this opening.
+    moved: AtomicBool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -142,9 +151,37 @@ impl StoreLock {
                 heartbeat: now,
             }),
             state: Mutex::new(State { writer: false, holder: None }),
+            move_failed: Mutex::new(None),
+            moved: AtomicBool::new(false),
         };
         lock.refresh();
         lock
+    }
+
+    /// Moves an older Kition's store into place; answers whether the store may be opened (the move
+    /// is done, or there was nothing to move).
+    fn migrate(&self) -> bool {
+        if self.moved.load(Ordering::Acquire) {
+            return true;
+        }
+        let me = self.me.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let result = crate::migrate::run(&self.root, &me);
+        let mut failed = self.move_failed.lock().unwrap_or_else(PoisonError::into_inner);
+        match result {
+            Ok(()) => {
+                *failed = None;
+                self.moved.store(true, Ordering::Release);
+                true
+            }
+            Err(error) => {
+                let reason = error.to_string();
+                if failed.as_deref() != Some(reason.as_str()) {
+                    eprintln!("document data: the older store stays where it is: {reason}");
+                }
+                *failed = Some(reason);
+                false
+            }
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -233,6 +270,9 @@ impl StoreLock {
     /// Touches the lock when this process holds it, takes it over when it is stale, and answers
     /// whether the access changed.
     pub fn refresh(&self) -> bool {
+        if !self.migrate() {
+            return self.set_state(State { writer: false, holder: None });
+        }
         let next = self.try_refresh().unwrap_or(State { writer: false, holder: None });
         self.set_state(next)
     }
@@ -241,7 +281,8 @@ impl StoreLock {
         self.state.lock().unwrap_or_else(PoisonError::into_inner).writer
     }
 
-    /// `{ writable, holder: { host, pid, started, heartbeat, sameHost } | null }`.
+    /// `{ writable, holder: { host, pid, started, heartbeat, sameHost } | null, moveFailed: string |
+    /// null }`; `moveFailed` says why an older Kition's store could not be moved into place.
     pub fn status(&self) -> Value {
         let state = self.state.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let host = self.me.lock().unwrap_or_else(PoisonError::into_inner).host.clone();
@@ -254,6 +295,7 @@ impl StoreLock {
                 "heartbeat": holder.heartbeat,
                 "sameHost": holder.host == host,
             })),
+            "moveFailed": self.move_failed.lock().unwrap_or_else(PoisonError::into_inner).clone(),
         })
     }
 
@@ -285,6 +327,36 @@ impl StoreLock {
                 }
             })
             .map(|_| ())
+    }
+}
+
+/// Writes `me` into the lock file at `path` (such as an older Kition's store's) unless a live process
+/// holds it; answers whether `me` holds it now.
+pub(crate) fn claim(root: &Path, path: &Path, me: &LockRecord) -> io::Result<bool> {
+    assert_safe(root, path, true)?;
+    let now = now_ms();
+    let current = read_confined(root, path)?.and_then(|bytes| serde_json::from_slice::<LockRecord>(&bytes).ok());
+    if current.as_ref().is_some_and(|record| record.instance != me.instance && !is_stale(record, me, now)) {
+        return Ok(false);
+    }
+    let mut record = me.clone();
+    record.heartbeat = now;
+    let mut bytes = serde_json::to_vec_pretty(&record).map_err(io::Error::other)?;
+    bytes.push(b'\n');
+    write_atomically(path, &bytes)?;
+    Ok(true)
+}
+
+/// Removes the lock file at `path` when it names `me`.
+pub(crate) fn unclaim(root: &Path, path: &Path, me: &LockRecord) {
+    let ours = assert_safe(root, path, true).is_ok()
+        && read_confined(root, path)
+            .ok()
+            .flatten()
+            .and_then(|bytes| serde_json::from_slice::<LockRecord>(&bytes).ok())
+            .is_some_and(|record| record.instance == me.instance);
+    if ours {
+        let _ = fs::remove_file(path);
     }
 }
 
@@ -336,6 +408,28 @@ struct ShortRecord {
 pub struct FileLock {
     path: PathBuf,
     token: String,
+    /// Open for as long as the lock is held: the system then answers that its holder lives (`hold`).
+    file: Option<fs::File>,
+}
+
+/// Creates the lock file `path`, which must not exist, open so that the system knows its holder: on
+/// Unix by the system's lock on it, on Windows by an open file that others read and write but cannot
+/// delete.
+fn hold(path: &Path) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt as _;
+        // FILE_SHARE_READ | FILE_SHARE_WRITE, without FILE_SHARE_DELETE.
+        options.share_mode(0x1 | 0x2);
+    }
+    let file = options.open(path)?;
+    // Another taker looks at the file for a moment only. A file system without locks: the record's
+    // process and age decide, as before.
+    #[cfg(unix)]
+    let _ = file.lock();
+    Ok(file)
 }
 
 impl FileLock {
@@ -346,15 +440,16 @@ impl FileLock {
         let bytes = serde_json::to_vec(&record).map_err(io::Error::other)?;
         let deadline = std::time::Instant::now() + SHORT_WAIT;
         loop {
-            match fs::OpenOptions::new().write(true).create_new(true).open(path) {
+            match hold(path) {
                 Ok(mut file) => {
                     use std::io::Write as _;
                     let written = file.write_all(&bytes).and_then(|()| file.sync_all());
                     if let Err(error) = written {
+                        drop(file);
                         let _ = fs::remove_file(path);
                         return Err(error);
                     }
-                    return Ok(Self { path: path.to_path_buf(), token: record.token });
+                    return Ok(Self { path: path.to_path_buf(), token: record.token, file: Some(file) });
                 }
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
                 Err(error) => return Err(error),
@@ -368,8 +463,22 @@ impl FileLock {
     }
 
     /// Removes the lock file `path` when its holder is gone: its process ended, or it is older than
-    /// `SHORT_STALE_AFTER` (also a file that does not read, by its modification time).
+    /// `SHORT_STALE_AFTER` (also a file that does not read, by its modification time). Never while
+    /// its holder has it open on this computer, however old it is: a suspended process goes on with
+    /// its change when it wakes.
     fn remove_if_stale(path: &Path) {
+        // Held until this returns, so no other taker judges the same file meanwhile. On Windows the
+        // holder's open file refuses the removal below.
+        #[cfg(unix)]
+        let _judged = {
+            let Ok(file) = fs::OpenOptions::new().read(true).write(true).open(path) else {
+                return;
+            };
+            if matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)) {
+                return;
+            }
+            file
+        };
         let Ok(bytes) = fs::read(path) else {
             return;
         };
@@ -398,9 +507,13 @@ impl Drop for FileLock {
             .ok()
             .and_then(|bytes| serde_json::from_slice::<ShortRecord>(&bytes).ok())
             .is_some_and(|record| record.token == self.token);
+        // On Windows an open file is not deleted; on Unix it is deleted before its lock goes.
+        #[cfg(windows)]
+        drop(self.file.take());
         if ours {
             let _ = fs::remove_file(&self.path);
         }
+        drop(self.file.take());
     }
 }
 
@@ -518,6 +631,33 @@ mod tests {
         fs::write(&path, serde_json::to_vec(&other).unwrap_or_default()).unwrap_or_else(|err| panic!("{err}"));
         drop(taken);
         assert!(path.exists());
+    }
+
+    /// A holder that was suspended past `SHORT_STALE_AFTER` goes on with its change when it wakes, so
+    /// nobody takes its lock meanwhile, whatever its age.
+    #[test]
+    fn a_short_lock_is_not_taken_from_a_holder_that_lives() {
+        let (_temp, root) = workspace();
+        let path = root.join("x.lock");
+        let held = FileLock::acquire(&path).unwrap_or_else(|err| panic!("{err}"));
+        // As it reads once its holder slept past `SHORT_STALE_AFTER`.
+        let long = ShortRecord {
+            pid: std::process::id(),
+            host: host_name(),
+            taken: now_ms() - SHORT_STALE_AFTER.as_millis() as u64 - 1_000,
+            token: held.token.clone(),
+        };
+        fs::write(&path, serde_json::to_vec(&long).unwrap_or_default()).unwrap_or_else(|err| panic!("{err}"));
+        let waiter = {
+            let path = path.clone();
+            std::thread::spawn(move || FileLock::acquire(&path).map(|_| ()))
+        };
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!waiter.is_finished(), "the second taker waits for the holder, not for its age");
+        assert!(path.exists());
+        drop(held);
+        assert!(waiter.join().is_ok_and(|taken| taken.is_ok()));
+        assert!(!path.exists());
     }
 
     /// The process id of a process that ran and has ended.

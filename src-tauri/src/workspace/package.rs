@@ -28,7 +28,7 @@
 //! The version history (`history/`: `history.json` and the `states/<sha256>` it names) is
 //! optional in the standard, which says neither when a copy carries it nor that it must. Kition
 //! reads it and writes it never. Read: a package that carries one (another host's, or a later
-//! Kition's) gives the new document those checkpoints (`receive_data`, `docstore::receive_history`),
+//! Kition's) gives the new document those checkpoints (`receive_data`, `DocumentStore::receive_history`),
 //! less those naming KDM blobs, which no package carries, so their states would not restore
 //! whole. Not written: the history is the person's record of their own edits on this device
 //! (document-data standard section 1), with earlier states they may have taken out of the
@@ -72,12 +72,12 @@ use serde_json::{Value, json};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
+use kition_document_store::{Access, DocumentStore, INDEX_CONFLICT, Save, Write, is_damaged};
 use kition_kdm::comments_part::{self, CommentsRole};
 
 use super::assets::{self, Asset, DEFAULT_MIME, clean_mime, is_hash, sha256_hex};
-use super::docstore::{self, Access, INDEX_CONFLICT, Save, Write};
+use super::docstore;
 use super::formats;
-use super::guarded::GuardedWrites;
 use super::safety::invalid;
 
 /// The format written.
@@ -173,18 +173,14 @@ pub struct Carried {
 
 /// What `document` (the bytes of the workspace file `path`) takes along: the assets in its bytes
 /// and in its KDM state's stored state, and its stored comments part when that is their home. A
-/// stored state that does not read (`ENTRY_DAMAGED`) still sends its comments part, read without
+/// stored state that does not read (`STORE_DAMAGED`) still sends its comments part, read without
 /// it (document-data standard D5); a part that does not read either fails, saying so, rather than
 /// leaving the comments out of the copy.
-pub fn carried(
-    root: &Path,
-    locks: &GuardedWrites,
-    path: &str,
-    document: &[u8],
-) -> io::Result<Carried> {
+pub fn carried(root: &Path, path: &str, document: &[u8]) -> io::Result<Carried> {
     let mut carried = Carried::default();
     scan_document(document, &mut carried.assets);
-    let index = docstore::read_index(root, locks)?;
+    let store = DocumentStore::new(root);
+    let index = store.read_index()?;
     let Some(file_id) = index.entries.get(path) else {
         return Ok(carried);
     };
@@ -196,15 +192,15 @@ pub fn carried(
             ),
         )
     };
-    let comments = match docstore::read_entry(root, locks, file_id) {
+    let comments = match store.read_entry(file_id) {
         Ok(None) => None,
         Ok(Some(entry)) => {
             scan(&entry.snapshot, &mut carried.assets);
             entry.comments
         }
-        Err(error) if error.to_string().starts_with(docstore::ENTRY_DAMAGED) => {
-            docstore::read_comments(root, locks, file_id).map_err(unreadable)?
-        }
+        Err(error) if is_damaged(&error) => docstore::read_comments(root, file_id)
+            .map_err(unreadable)?
+            .map(|(comments, _)| comments),
         Err(error) => return Err(unreadable(error)),
     };
     if let Some(comments) = comments {
@@ -695,7 +691,7 @@ fn package_comments(
 
 /// The version history a `kition-package/2` carries (`history/`), with the snapshots its
 /// checkpoints name; a snapshot missing or not hashing to its name is left out (its checkpoint
-/// then is too, `docstore::receive_history`). The history is checked when it is received.
+/// then is too, `DocumentStore::receive_history`). The history is checked when it is received.
 fn package_history(
     archive: &mut ZipArchive<Cursor<&[u8]>>,
     manifest: &Value,
@@ -873,7 +869,6 @@ const INDEX_ATTEMPTS: usize = 8;
 /// before the document is written.
 pub fn receive_data(
     root: &Path,
-    locks: &GuardedWrites,
     access: Access,
     path: &str,
     kit: &str,
@@ -883,9 +878,8 @@ pub fn receive_data(
     let file_id = uuid::Uuid::new_v4().to_string();
     let meta = json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": "" });
     // The entry first: a reader never finds the binding without it.
-    docstore::write_entry(
-        root,
-        locks,
+    let store = DocumentStore::new(root);
+    store.write_entry(
         access,
         &file_id,
         Save {
@@ -897,17 +891,11 @@ pub fn receive_data(
                 comments,
             },
             checkpoint: None,
+            expected: None,
         },
     )?;
     if let Some(history) = history {
-        match docstore::receive_history(
-            root,
-            locks,
-            access,
-            &file_id,
-            &history.history,
-            &history.states,
-        ) {
+        match store.receive_history(access, &file_id, &history.history, &history.states) {
             Ok(kept) => eprintln!("document data: {path} came with {kept} checkpoints"),
             Err(error) => {
                 eprintln!(
@@ -917,10 +905,10 @@ pub fn receive_data(
         }
     }
     for _ in 0..INDEX_ATTEMPTS {
-        let index = docstore::read_index(root, locks)?;
+        let index = store.read_index()?;
         let mut entries = index.entries;
         entries.insert(path.to_owned(), file_id.clone());
-        match docstore::write_index(root, locks, access, &entries, index.version.as_deref()) {
+        match docstore::write_index(root, access, &entries, index.version.as_deref()) {
             Ok(_) => return Ok(file_id),
             Err(error) if error.to_string().contains(INDEX_CONFLICT) => {}
             Err(error) => return Err(error),
