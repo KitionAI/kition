@@ -637,13 +637,31 @@ jobs:
       KHP_LEVEL: ${{ needs.plan.outputs.khp_level }}
       KHP_SDK: ${{ needs.plan.outputs.khp_sdk }}
     steps:
-      - name: Check out
-        uses: KitionAI/kition/.github/actions/kit-checkout@main
+      # Only what the executable's build reads: the kit, and the fonts some kits embed. Cargo reads
+      # kition-sdk through git.
+      - name: Check out the kit
+        uses: actions/checkout@v7
         with:
-          kit: ${{ inputs.kit }}
-          repository: ${{ inputs.repository }}
+          repository: ${{ inputs.repository || github.repository }}
           ref: ${{ inputs.ref }}
-          pnpm-cache: 'false'
+          path: kition-${{ inputs.kit }}
+
+      - name: Check out kition-fonts
+        uses: actions/checkout@v7
+        with:
+          repository: KitionAI/kition-fonts
+          ref: main
+          path: kition-fonts
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24.22.1'
 
       - name: Check out the checker
         uses: actions/checkout@v7
