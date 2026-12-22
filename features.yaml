@@ -422,7 +422,7 @@ features:
       - crates/kition-kits/src/manager.rs
       - src/features/kits/kition/kitBridgeModel.ts
       - src/features/kits/kition/kitBridge.ts
-    gap: Through the headless kit a Design batch's model ops arrive as a collaborator's changes (kition-sdk `session::model::Exchange`), so the agent's undo takes back only its commands, not its renames.
+    gap: Through a headless kit a batch's model ops arrive as a collaborator's changes (kition-sdk `session::model::Exchange`), so the agent's undo takes back only its commands, not its renames.
     cases:
       - kition.agent.kit-object-model/design-headless
       - kition.agent.kit-object-model/design-open-editor

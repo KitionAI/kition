@@ -271,7 +271,49 @@ async fn stopping_the_kits_keeps_the_comments_of_the_documents_it_saves() {
     assert_eq!(f.stored(), ["Before stopping"]);
 }
 
+/// A draft that cannot be stored when the kits stop does not keep the file's own document, open in
+/// the same process, from being saved.
+#[tokio::test]
+async fn stopping_the_kits_saves_the_document_beside_a_draft_that_cannot_be_stored() {
+    let f = Fixture::new();
+    let drafts = f.kdm_state_draft().await;
+    let id = f.open().await;
+    f.append(&id, " unsaved").await;
+    std::fs::set_permissions(&drafts, std::fs::Permissions::from_mode(0o500)).unwrap();
+    f.kits.shutdown().await;
+    std::fs::set_permissions(&drafts, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(std::fs::read_to_string(f.root().join(FILE)).unwrap(), "plan unsaved");
+}
+
+/// A draft another process merged or discarded has nothing left to store: stopping the kits saves
+/// the file's own document and makes no draft again.
+#[tokio::test]
+async fn stopping_the_kits_saves_the_document_beside_a_draft_that_is_gone() {
+    let f = Fixture::new();
+    let drafts = f.kdm_state_draft().await;
+    let id = f.open().await;
+    f.append(&id, " unsaved").await;
+    std::fs::remove_dir_all(&drafts).unwrap();
+    f.kits.shutdown().await;
+    assert_eq!(std::fs::read_to_string(f.root().join(FILE)).unwrap(), "plan unsaved");
+    assert!(!drafts.join("draft.json").exists());
+}
+
 impl Fixture {
+    /// The agent's draft of the file, a fork of its KDM state with one edit, open in the kit.
+    /// Answers the drafts folder.
+    async fn kdm_state_draft(&self) -> PathBuf {
+        let step = json!({ "command": "text.append", "params": { "text": " drafted" } });
+        let kits = self.kits.clone().with_headless_drafts();
+        let ran = kition_kits::tools::call(&kits, "example_run", &json!({ "path": FILE, "draft": true, "steps": [step] })).await;
+        let ran = ran.unwrap_or_else(|| panic!("no tool")).unwrap_or_else(|error| panic!("{}", error.structured()));
+        assert_eq!(ran.output["draft"], true, "{}", ran.output);
+        let store = self.store();
+        let dir = store.drafts_dir(&store.file_id(FILE).unwrap().unwrap()).unwrap();
+        assert!(dir.join("draft.kdm").is_file(), "a fork of the KDM state");
+        dir
+    }
+
     /// A draft of the file kept as a copy of it (`file` mode), made by hand: `base` the file when it
     /// forked, `draft` the copy. Answers the drafts folder.
     fn file_draft(&self, base: &str, draft: &str) -> PathBuf {

@@ -1888,7 +1888,10 @@ impl KitManager {
             // file independently; this public document id reopens the destination on next use.
             // The document that moved is not kept again here: its file is written and its data was
             // kept above, or not (the save's warning says why); the destination reopens it.
-            let persisted = self.persist_drafts(&running).await.map_err(|error| saved(KitError::Unavailable(error)))?;
+            let (persisted, failed) = self.persist_drafts(&running).await;
+            if let Some(error) = failed {
+                return Err(saved(KitError::Unavailable(error)));
+            }
             self.save_dirty(&running, &persisted, Some(document_id)).await.map_err(|error| saved(KitError::from_client(kit, error)))?;
             running.stop().await;
             let mut held = self.inner.running.lock().await;
@@ -2151,13 +2154,13 @@ impl KitManager {
     pub async fn shutdown(&self) {
         let stopping: Vec<Arc<RunningKit>> = self.inner.running.lock().await.values().cloned().collect();
         for kit in stopping {
-            match self.persist_drafts(&kit).await {
-                Ok(persisted) => {
-                    if let Err(error) = self.save_dirty(&kit, &persisted, None).await {
-                        eprintln!("[kition] {}: stopping with work that was not kept: {error}", kit.definition.id);
-                    }
-                }
-                Err(error) => eprintln!("[kition] {}: stopping with a draft that was not kept: {error}", kit.definition.id),
+            // The process stops whatever fails, so one failure keeps nothing else from being kept.
+            let (persisted, failed) = self.persist_drafts(&kit).await;
+            if let Some(error) = failed {
+                eprintln!("[kition] {}: stopping with a draft that was not kept: {error}", kit.definition.id);
+            }
+            if let Err(error) = self.save_dirty(&kit, &persisted, None).await {
+                eprintln!("[kition] {}: stopping with work that was not kept: {error}", kit.definition.id);
             }
             kit.stop().await;
         }
@@ -2168,58 +2171,77 @@ impl KitManager {
     /// does (`document_data::keep`): shared by idle reclaim, shutdown and the retirement after Save
     /// As. A clean document whose data a save did not keep is kept now too. A dirty document with
     /// no file of its own that was not stored, a save that fails, or data that is not kept is an
-    /// error: idle reclaim then keeps the process (and its unsaved work) running. `moved` is the
-    /// document a Save As just wrote elsewhere, which is left as that save left it.
+    /// error: idle reclaim then keeps the process (and its unsaved work) running. Every document is
+    /// tried; the error is the first one's. `moved` is the document a Save As just wrote elsewhere,
+    /// which is left as that save left it.
     async fn save_dirty(&self, kit: &Arc<RunningKit>, persisted: &[String], moved: Option<&str>) -> Result<(), ClientError> {
         let list: DocumentListResult = serde_json::from_value(kit.exchange(Caller::User, "file.list", serde_json::json!({})).await?)?;
+        let mut first = None;
         for document in list.documents.iter().filter(|document| moved != Some(document.document_id.as_str())) {
-            let pending = self.held_data().pending(&document.document_id);
-            if !document.dirty && !pending {
-                continue;
+            if let Err(error) = self.save_one_dirty(kit, document, persisted).await {
+                first.get_or_insert(error);
             }
-            // KDM state drafts are persisted by drafts::persist before this routine is called.
-            if kit.files.handle_of(&kit.wire_id(&document.document_id)).is_none() {
-                if document.dirty && !persisted.contains(&document.document_id) {
-                    return Err(ClientError::Rpc(kition_kit_process_protocol::RpcError::kit_detail(
-                        ErrorReason::DocumentDirty,
-                        "a dirty document has no persisted backing",
-                    )));
-                }
-                continue;
+        }
+        first.map_or(Ok(()), Err)
+    }
+
+    /// [`KitManager::save_dirty`] for one document of the process.
+    async fn save_one_dirty(&self, kit: &Arc<RunningKit>, document: &DocumentState, persisted: &[String]) -> Result<(), ClientError> {
+        let pending = self.held_data().pending(&document.document_id);
+        if !document.dirty && !pending {
+            return Ok(());
+        }
+        // KDM state drafts are persisted by drafts::persist before this routine is called.
+        if kit.files.handle_of(&kit.wire_id(&document.document_id)).is_none() {
+            if document.dirty && !persisted.contains(&document.document_id) {
+                return Err(ClientError::Rpc(kition_kit_process_protocol::RpcError::kit_detail(
+                    ErrorReason::DocumentDirty,
+                    "a dirty document has no persisted backing",
+                )));
             }
-            let path = kit.path_of(&document.document_id).filter(|path| !path.starts_with(".kition/"));
+            return Ok(());
+        }
+        let path = kit.path_of(&document.document_id).filter(|path| !path.starts_with(".kition/"));
+        if document.dirty {
+            if let Some(path) = &path {
+                self.held_data().mark_pending(&document.document_id, path, &kit.incarnation(&document.document_id));
+            }
+            kit.exchange(Caller::User, "file.save", serde_json::json!({ "documentId": document.document_id })).await?;
+        }
+        if let Some(path) = path {
+            if let Some(why) = crate::document_data::keep(self, kit.definition, kit, &path, &document.document_id).await {
+                return Err(ClientError::Rpc(kition_kit_process_protocol::RpcError::kit_detail(
+                    ErrorReason::DocumentDirty,
+                    format!("the document data of {path} was not kept: {why}"),
+                )));
+            }
             if document.dirty {
-                if let Some(path) = &path {
-                    self.held_data().mark_pending(&document.document_id, path, &kit.incarnation(&document.document_id));
-                }
-                kit.exchange(Caller::User, "file.save", serde_json::json!({ "documentId": document.document_id })).await?;
-            }
-            if let Some(path) = path {
-                if let Some(why) = crate::document_data::keep(self, kit.definition, kit, &path, &document.document_id).await {
-                    return Err(ClientError::Rpc(kition_kit_process_protocol::RpcError::kit_detail(
-                        ErrorReason::DocumentDirty,
-                        format!("the document data of {path} was not kept: {why}"),
-                    )));
-                }
-                if document.dirty {
-                    let _ = kit.saves.send(SavedFile { kit_id: kit.definition.id, path, document_id: document.document_id.clone() });
-                }
+                let _ = kit.saves.send(SavedFile { kit_id: kit.definition.id, path, document_id: document.document_id.clone() });
             }
         }
         Ok(())
     }
 
-    async fn persist_drafts(&self, kit: &RunningKit) -> Result<Vec<String>, String> {
+    /// Stores the KDM state drafts the process holds: the ones with nothing left to store, and the
+    /// first failure. A draft another process merged or discarded has nothing to store.
+    async fn persist_drafts(&self, kit: &RunningKit) -> (Vec<String>, Option<String>) {
         let mut persisted = Vec::new();
+        let mut failed = None;
         let drafts: Vec<(String, String)> = self.inner.draft_documents.lock().await.iter().map(|(path, id)| (path.clone(), id.clone())).collect();
         for (path, id) in drafts {
             let belongs = self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).get(&id).is_some_and(|route| route.slot == kit.slot);
-            if belongs {
-                crate::drafts::flush(self, kit.definition, &path, &id).await.map_err(|error| error.message)?;
-                persisted.push(id);
+            if !belongs {
+                continue;
             }
+            if !crate::drafts::is_gone(self, &path)
+                && let Err(error) = crate::drafts::flush(self, kit.definition, &path, &id).await
+            {
+                failed.get_or_insert(error.message);
+                continue;
+            }
+            persisted.push(id);
         }
-        Ok(persisted)
+        (persisted, failed)
     }
 
     async fn reclaim(&self, kit: &Arc<RunningKit>) {
@@ -2239,10 +2261,8 @@ impl KitManager {
         }
         let saved = crate::control::DOCUMENT
             .scope(key, async {
-                match self.persist_drafts(kit).await {
-                    Ok(persisted) => self.save_dirty(kit, &persisted, None).await.is_ok(),
-                    Err(_) => false,
-                }
+                let (persisted, failed) = self.persist_drafts(kit).await;
+                self.save_dirty(kit, &persisted, None).await.is_ok() && failed.is_none()
             })
             .await;
         if !saved {
