@@ -593,6 +593,8 @@ async fn create_makes_the_missing_folders_of_its_path() {
     let created = f.ok("folders_create", json!({ "path": "mail/2026/inbox.folders" })).await;
     assert_eq!(created["files"][0]["path"], "mail/2026/inbox.folders", "{created}");
     assert!(f.file("mail/2026/inbox.folders").is_file(), "the file is written in the folders made for it");
+    let bytes = std::fs::read(f.file("mail/2026/inbox.folders")).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(created["files"][0]["version"], hex::encode(<sha2::Sha256 as sha2::Digest>::digest(bytes)), "its version (KHP A30): {created}");
 
     // A folder that is a file, or a hidden folder, is still refused, and nothing is made.
     std::fs::write(f.file("plain"), "a file").unwrap_or_else(|err| panic!("{err}"));

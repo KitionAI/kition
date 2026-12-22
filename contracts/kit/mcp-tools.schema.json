@@ -1346,10 +1346,14 @@
                 "path": {
                   "description": "The new file's workspace path.",
                   "type": "string"
+                },
+                "version": {
+                  "type": "string"
                 }
               },
               "required": [
                 "path",
+                "version",
                 "created"
               ],
               "type": "object"

@@ -470,7 +470,7 @@ pub(crate) struct Inner {
     fonts: Mutex<Option<Arc<dyn kition_kit_host::FontSource>>>,
     limits: Mutex<crate::control::Limits>,
     /// The headless kits' draft documents, by workspace path.
-    pub(crate) draft_documents: tokio::sync::Mutex<HashMap<String, String>>,
+    pub(crate) draft_documents: tokio::sync::Mutex<HashMap<String, crate::drafts::HeldDraft>>,
     /// The workspace's document data (`.kition/data/`), where the drafts and the headless
     /// documents' comments parts are kept (`document_data.rs`).
     store: Option<kition_document_store::DocumentStore>,
@@ -780,6 +780,12 @@ impl KitManager {
             .filter(|kit| !kit.host.is_closed() && !kit.activity.lock().unwrap_or_else(PoisonError::into_inner).stopped)
             .find(|kit| kit.document_ids.lock().unwrap_or_else(PoisonError::into_inner).contains_key(document_id))
             .map(|kit| kit.incarnation(document_id))
+    }
+
+    /// Forgets the document `document_id`, whose kit stopped: nothing opens it again under this id.
+    pub(crate) fn forget_document(&self, document_id: &str) {
+        self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).remove(document_id);
+        self.held_data().forget(document_id);
     }
 
     /// Whether the kit lists the comments of the open headless document `document_id`
@@ -2239,7 +2245,8 @@ impl KitManager {
     async fn persist_drafts(&self, kit: &RunningKit) -> (Vec<String>, Option<String>) {
         let mut persisted = Vec::new();
         let mut failed = None;
-        let drafts: Vec<(String, String)> = self.inner.draft_documents.lock().await.iter().map(|(path, id)| (path.clone(), id.clone())).collect();
+        let drafts: Vec<(String, String)> =
+            self.inner.draft_documents.lock().await.iter().map(|(path, held)| (path.clone(), held.id.clone())).collect();
         for (path, id) in drafts {
             let belongs = self.inner.routes.lock().unwrap_or_else(PoisonError::into_inner).get(&id).is_some_and(|route| route.slot == kit.slot);
             if !belongs {

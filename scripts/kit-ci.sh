@@ -411,7 +411,8 @@ case "$command" in
       echo "would land ${sha:0:12} on $slug main (run $id${pool_run:+ in $run_repo}$(kind_note "$id" | sed 's/^ (/, /; s/)$//')); --dry-run: nothing pushed"
       exit 0
     fi
-    "$GIT" -C "$repo" push --quiet origin "HEAD:refs/heads/main"
+    # The commit the run tested, not whatever HEAD is by now.
+    "$GIT" -C "$repo" push --quiet origin "$sha:refs/heads/main"
     "$GIT" -C "$repo" push --quiet origin --delete "$branch" 2>/dev/null || true
     "$GIT" -C "$repo" fetch --quiet origin main
     rm -f "$state_file"

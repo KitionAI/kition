@@ -316,11 +316,17 @@ async fn a_file_draft_says_why_it_is_not_a_kdm_state() {
 }
 
 async fn start(workspace: &Path, executable: &Path) -> (Server, tokio::process::Child) {
+    start_with(workspace, executable, &[]).await
+}
+
+/// [`start`] with more arguments for the server.
+async fn start_with(workspace: &Path, executable: &Path, arguments: &[&str]) -> (Server, tokio::process::Child) {
     let mut child = tokio::process::Command::new(MCP)
         .arg("--workspace")
         .arg(workspace)
         .arg("--kit")
         .arg(executable)
+        .args(arguments)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -842,6 +848,76 @@ async fn a_copy_drafts_comments_outlive_the_kit_that_held_them() {
     let warnings = merged["warnings"].as_array().cloned().unwrap_or_default();
     assert!(warnings.iter().any(|warning| warning.as_str().is_some_and(|text| text.contains("comments"))), "{merged}");
     assert!(folder.join("comments.json").is_file(), "the draft keeps them");
+}
+
+/// [`start`] with a kit that is stopped after a second without a call.
+async fn start_idling(workspace: &Path, executable: &Path) -> (Server, tokio::process::Child) {
+    start_with(workspace, executable, &["--idle-timeout-secs", "1"]).await
+}
+
+/// The bodies of the comments stored beside the draft's copy.
+fn copy_bodies(workspace: &Path) -> Vec<String> {
+    let part: Value =
+        serde_json::from_slice(&std::fs::read(draft_folder(workspace).join("comments.json")).expect("the draft's comments are stored")).unwrap();
+    let mut bodies: Vec<String> =
+        part["threads"].as_array().unwrap().iter().filter_map(|thread| thread["comments"][0]["body"].as_str().map(str::to_owned)).collect();
+    bodies.sort_unstable();
+    bodies
+}
+
+/// The kit that held a copy's comments was stopped as idle while the server went on: the next edit
+/// opens the copy with its comments again, so it neither loses nor deletes them.
+#[tokio::test]
+async fn a_copy_drafts_comments_outlive_an_idle_stop_of_their_kit() {
+    let (_kit, executable) = copying_kit();
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    let (mut server, _child) = start_idling(workspace, &executable).await;
+    for (step, bodies) in [
+        (json!({ "command": "comment.add", "params": { "body": "First" } }), vec!["First"]),
+        (json!({ "command": "text.append", "params": { "text": " more" } }), vec!["First"]),
+        (json!({ "command": "comment.add", "params": { "body": "Second" } }), vec!["First", "Second"]),
+    ] {
+        let ran = server.tool("example_run", json!({ "path": "Plan.example", "draft": true, "steps": [step] })).await;
+        assert_ne!(ran["isError"], true, "{ran}");
+        assert_eq!(copy_bodies(workspace), bodies, "{ran}");
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    }
+    assert_eq!(copy_bodies(workspace), ["First", "Second"], "kept as the kit stopped");
+}
+
+/// Two sessions work on one draft. One that holds an older document of it neither stores it over the
+/// newer draft when its kit stops as idle, nor edits it: its next edit goes on from the newer one.
+#[tokio::test]
+async fn an_older_session_never_stores_over_a_newer_draft() {
+    let (_kit, executable) = kdm_state_kit();
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    let edit = |text: &str| json!({ "path": "Plan.example", "draft": true, "steps": [{ "command": "text.append", "params": { "text": text } }] });
+    let holds = |texts: &[&str]| {
+        let draft = String::from_utf8_lossy(&std::fs::read(draft_folder(workspace).join("draft.kdm")).unwrap()).into_owned();
+        for text in texts {
+            assert!(draft.contains(text), "{text} is in the stored draft: {draft}");
+        }
+    };
+    let (mut older, _older) = start_idling(workspace, &executable).await;
+    let (mut newer, _newer) = start(workspace, &executable).await;
+    for (server, text) in [(&mut older, " one"), (&mut newer, " two")] {
+        let ran = server.tool("example_run", edit(text)).await;
+        assert_ne!(ran["isError"], true, "{ran}");
+    }
+    holds(&[" one two"]);
+    tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+    holds(&[" one two"]);
+    // The newer session holds the draft open; the older one opened it again and edits it.
+    let ran = older.tool("example_run", edit(" three")).await;
+    assert_ne!(ran["isError"], true, "{ran}");
+    holds(&[" one two three"]);
+    let ran = newer.tool("example_run", edit(" four")).await;
+    assert_ne!(ran["isError"], true, "{ran}");
+    holds(&[" one two three four"]);
 }
 
 /// Stored comments of a copy that do not read are not written over: the draft does not open for the

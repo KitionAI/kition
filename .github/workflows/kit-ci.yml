@@ -27,7 +27,7 @@ name: Kit CI
 #
 # Text-only path: a push to ci/** or a pull request whose files, against the merge base with main,
 # are all on the text-only list in scripts/kit-ci-plan.mjs (Markdown at the root, directly in
-# .github/ and under docs/ outside attribution.md, parity/ and features/; .claude/; LICENSE* and
+# .github/ and under docs/ outside attribution.md, format.md, parity/ and features/; .claude/; LICENSE* and
 # NOTICE* at the root; .github/CODEOWNERS and .github/ISSUE_TEMPLATE/) skips build, rust, test and
 # vocabulary.
 # The `Text only` job checks the files instead (UTF-8 text, `git diff --check`) and the run ends

@@ -204,6 +204,8 @@ describe('the text-only list', () => {
       'web/README.md',
       // Generated or checked docs: the attribution index, parity checklists, feature pages.
       'docs/attribution.md',
+      // Read by the Rust tests of most kits, which compare its tables with the format they write.
+      'docs/format.md',
       'docs/parity/parity-checklist.md',
       'docs/parity/fidelity/README.md',
       'docs/features/preferences.md',

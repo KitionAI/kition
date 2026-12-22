@@ -1242,7 +1242,7 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   green in about a minute.
   The list lives in one place, `scripts/kit-ci-plan.mjs` (`isTextOnlyPath`, with its tests):
   Markdown at the root, directly in `.github/` and under `docs/`, except `docs/attribution.md`,
-  `docs/parity/`, `docs/features/`, `generated/` and test-like folders (`cases`, `conformance`,
+  `docs/format.md`, `docs/parity/`, `docs/features/`, `generated/` and test-like folders (`cases`, `conformance`,
   `expected`, `fixtures`, `tests`, `testdata`, `samples`, `corpus`, ...); `.claude/`; `LICENSE*`
   and `NOTICE*` at the root; `.github/CODEOWNERS` and `.github/ISSUE_TEMPLATE/`. Markdown
   anywhere else is read by some kit's build or tests (crate READMEs compiled in as doctests,

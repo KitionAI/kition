@@ -3553,14 +3553,14 @@ async fn run_on_headless_draft(
                     error.message
                 ));
                 failure.message.push_str(&context::restore_noted(kits, kit.id, id, &saved).await.unwrap_or_default());
-                drafts::persist(kits, kit, path, id).await?;
+                view.warnings.extend(drafts::persist(kits, kit, path, id).await?);
                 failure.with_output(json!({ "completed": done, "draft": true, "document": draft_json(&view, path) }))
             }
         });
     }
     let unrestored = context::restore_noted(kits, kit.id, id, &saved).await.unwrap_or_default();
     if !done.is_empty() {
-        drafts::persist(kits, kit, path, id).await?;
+        view.warnings.extend(drafts::persist(kits, kit, path, id).await?);
     }
     let mut answer = json!({ "completed": done, "draft": true, "saved": false, "document": draft_json(&view, path) });
     receipts::add(kits, kit.name, receipts::Source::Kit { kit_id: kit.id, document_id: id }, receipt, wanted, &mut answer).await;
@@ -4203,7 +4203,8 @@ async fn create(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitToo
     }
     let view = kits.create_at(Caller::Agent, &path, options).await?;
     let written = view.path.clone().unwrap_or(path);
-    let mut output = json!({ "files": [{ "path": written, "created": true }], "document": document_summary_json(&view) });
+    let mut output =
+        json!({ "files": [{ "path": written, "version": file_sha256(kits, &written), "created": true }], "document": document_summary_json(&view) });
     // The first edit can use the newly created file as its basis. Track the actual name chosen
     // by create_at, including a collision suffix, so the editor can take over this journal.
     let file = kits.resolve(&written)?;
@@ -4823,11 +4824,13 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     // reopened from its file.
     // A document with unsaved edits is put back by undo alone; its version before the call (a kit
     // with an object model) checks that the undo put it back.
+    // So is one whose comments a save did not keep: its file and what is stored do not hold them.
+    let unkept = view.dirty || kits.held_data().pending(&view.document_id);
     let was = Was {
-        dirty: view.dirty,
-        version: if view.dirty { document_version(kits, &view).await } else { None },
+        dirty: unkept,
+        version: if unkept { document_version(kits, &view).await } else { None },
         // Only a clean document is put back by its file: one with unsaved edits never uses it.
-        file: if view.dirty { None } else { file_sha256(kits, &path) },
+        file: if unkept { None } else { file_sha256(kits, &path) },
         incarnation: kits.current_incarnation(&view.document_id).await,
     };
     // The kit's selection and current part before the call, put back after it.
@@ -5222,7 +5225,8 @@ async fn live_acts(kits: &KitManager, document: &LiveDocument) -> Result<std::co
 /// A failed run in the file's open editor, answered as a headless one (KHP A53, C3b): the editor
 /// undid the steps before the failing one in the agent's undo scope and says so in its error's
 /// `data` (`completed`, `rolledBack`, `editedMeanwhile`), which become the error's output with
-/// `saved: false`, and the failing step (`step`) its `index`. A step another session's lease
+/// `saved: false` (`saved: null` with `savedUnknown` when the save failed and the file may hold the
+/// steps), and the failing step (`step`) its `index`. A step another session's lease
 /// refused keeps the steps before it (Kit UI protocol section 7b), and an editor that says nothing
 /// of them (one of `steps` steps) is said to have said nothing: the answer never claims a rollback
 /// it was not told of.
@@ -5262,7 +5266,15 @@ fn live_run_failure(kit: &KitDefinition, steps: usize, failure: BridgeFailure) -
             if data["editedMeanwhile"] == true {
                 output["editedMeanwhile"] = Value::Bool(true);
             }
-            output["saved"] = Value::Bool(false);
+            // The steps ran and the save failed after it may have written the file: whether the file
+            // holds them is not known, and calling again would run them twice.
+            if data["savedUnknown"] == true {
+                output["saved"] = Value::Null;
+                output["savedUnknown"] = Value::Bool(true);
+                error.retryable = false;
+            } else {
+                output["saved"] = Value::Bool(false);
+            }
             error.with_output(output)
         }
     }
@@ -5304,7 +5316,7 @@ async fn prepare(kits: &KitManager, view: &DocumentView, step: &context::Planned
     context::set(kits, view.kit_id, &view.document_id, step).await
 }
 
-/// The document a run starts from: whether it held unsaved edits, and then its version (`model.version`;
+/// The document a run starts from: whether it held unsaved edits (or comments a save did not keep), and then its version (`model.version`;
 /// none when the kit has no object model); when it held none, its file's SHA-256 (`None`: it did not
 /// read, or the document held unsaved edits), and the document as the kit held it (`None`: unknown).
 struct Was {
