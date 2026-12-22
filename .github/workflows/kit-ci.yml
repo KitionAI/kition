@@ -88,7 +88,7 @@ env:
   KIT_REPOSITORY: ${{ inputs.repository || github.repository }}
   WASM_PACK_VERSION: v0.13.1
   # The commit of kitharness/kitharness whose tools/conformance the khp job runs.
-  KHP_CHECK_REF: 4ef05e21f34fd03103767a9ced7173ba4083f16f
+  KHP_CHECK_REF: 8b387aded1746d601ba2fbda98f6fa47a655d7d7
 
 # Ubuntu 24.04: Playwright 1.59 has no browsers for ubuntu-latest (26.04).
 jobs:
