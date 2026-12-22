@@ -27,6 +27,11 @@ pub enum KdmError {
     /// document migrated by a newer build, which this build would misread.
     #[error("the document needs schema version {found}; this kit reads schema versions up to {reads}")]
     NewerSchema { found: u64, reads: u32 },
+    /// A host's snapshot where a file's content must be ([`crate::KdmState::load_content`]): the
+    /// bytes hold a `version`, which a file never does (data model 7.4, C10). The bytes are whole
+    /// and of this kit; they are the host's stored state, not a person's file.
+    #[error("the content holds a `version`: it is a host's snapshot, which a file never holds")]
+    HostSnapshot,
     /// A version this KDM state's change log no longer (or never) held: before the log's start, or
     /// of another line of changes ([`crate::KdmState::fork_at`], [`crate::KdmState::changes_since`]).
     #[error("history missing: {0}")]

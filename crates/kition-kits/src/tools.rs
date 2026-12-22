@@ -3305,12 +3305,45 @@ async fn headless_draft_preview(
     }
 }
 
-/// The draft document as the tools answer it: the file's `path`, with `draft: true`.
+/// The draft document as the tools answer it: with the file's `path`.
 fn draft_json(view: &DocumentView, path: &str) -> Value {
     let mut answer = document_json(view);
     answer["path"] = Value::String(path.to_owned());
-    answer["draft"] = Value::Bool(true);
+    if !view.warnings.is_empty() {
+        answer["warnings"] = json!(view.warnings);
+    }
     answer
+}
+
+/// Adds the draft's `{ state, version }` to the answer of a call that worked on it (KHP A12): what
+/// `draft` is in every answer. Nothing for `None`, a draft whose state could not be read: what the
+/// call did stands without it.
+pub(crate) fn say_draft(answer: &mut Value, draft: Option<Value>) {
+    if let Some(draft) = draft {
+        answer["draft"] = draft;
+    }
+}
+
+/// [`drafts::held_state`] for a call that did its work already, which a state that does not read
+/// does not fail.
+pub(crate) async fn headless_draft_state(kits: &KitManager, path: &str, id: &str) -> Option<Value> {
+    drafts::held_state(kits, path, id).await.inspect_err(|error| tracing::warn!(%path, error = %error.message, "the draft's state was not read")).ok()
+}
+
+/// The state and version an open editor says of its draft (Kit UI protocol `DraftInfo`): `None`
+/// from one that names no version.
+fn editor_draft(info: &Value) -> Option<Value> {
+    (info["state"].is_string() && info["version"].is_string()).then(|| json!({ "state": info["state"], "version": info["version"] }))
+}
+
+/// Takes what the editor's `document` says of its draft out of it: the answer says it once.
+fn take_editor_draft(answer: &mut Value) -> Option<Value> {
+    editor_draft(&answer.get_mut("document")?.as_object_mut()?.remove("draft")?)
+}
+
+/// [`editor_draft`] of the draft in `document`'s open editor, read with its `inspect`.
+pub(crate) async fn live_draft_state(kits: &KitManager, document: &LiveDocument) -> Option<Value> {
+    take_editor_draft(&mut kits.bridge().call(document, "inspect", json!({ "draft": true })).await.ok()?)
 }
 
 async fn draft_preview(
@@ -3475,14 +3508,15 @@ async fn run_on_draft(kits: &KitManager, kit: &'static KitDefinition, input: &Va
     let mut answer = run_in_editor(kits, kit, &document, steps, false, true).await?;
     if answer["closed"] == true || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
     {
-        return Ok(closed_editor_run(&path, answer, true));
+        return Ok(closed_editor_run(&path, answer));
     }
     let previews =
         if editor_run_preview(kit, input) { draft_preview(kits, kit, &document, &PreviewRequest::within(PREVIEW_SIZE)).await? } else { Vec::new() };
     lean_completed(&mut answer);
     let ran = answer["completed"].as_array().map_or(0, Vec::len);
     answer["live"] = Value::Bool(true);
-    answer["draft"] = Value::Bool(true);
+    let state = take_editor_draft(&mut answer);
+    say_draft(&mut answer, state);
     receipts::in_editor(&mut answer, wanted, short(kit));
     Ok(KitToolOutput {
         previews,
@@ -3552,7 +3586,12 @@ async fn run_on_headless_draft(
                 let created = named_created(kits, kit.id, id, step, executed.result.as_ref(), since.as_deref()).await;
                 bound.bind(index, step, executed.result.as_ref(), created);
                 done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step, &bound));
-                let Some(document) = executed.document else { return Ok(closed_run(path, done, planned.len(), true)) };
+                let Some(document) = executed.document else {
+                    let mut closed = closed_run(path, done, planned.len());
+                    // The draft is what was stored last; only the document of it closed.
+                    say_draft(&mut closed.output, drafts::stored_state(kits, path).ok());
+                    return Ok(closed);
+                };
                 view = document;
             }
             Err(error) => {
@@ -3569,7 +3608,9 @@ async fn run_on_headless_draft(
         // A failed run is atomic (KHP A53): the draft goes back to what was stored before the call.
         if done.is_empty() {
             failure.message.push_str(&context::restore_noted(kits, kit.id, id, &saved).await.unwrap_or_default());
-            return Err(failure.with_output(json!({ "completed": [], "draft": true, "document": draft_json(&view, path) })));
+            let mut output = json!({ "completed": [], "document": draft_json(&view, path) });
+            say_draft(&mut output, headless_draft_state(kits, path, id).await);
+            return Err(failure.with_output(output));
         }
         return Err(match drafts::reload(kits, kit, path, id).await {
             Ok(reloaded) => {
@@ -3579,7 +3620,9 @@ async fn run_on_headless_draft(
                     done.len()
                 ));
                 failure.message.push_str(&context::restore_noted(kits, kit.id, &reloaded, &saved).await.unwrap_or_default());
-                failure.with_output(json!({ "completed": [], "rolledBack": done, "draft": true, "document": draft_json(&restored, path) }))
+                let mut output = json!({ "completed": [], "rolledBack": done, "document": draft_json(&restored, path) });
+                say_draft(&mut output, headless_draft_state(kits, path, &reloaded).await);
+                failure.with_output(output)
             }
             Err(error) => {
                 failure.message.push_str(&format!(
@@ -3589,7 +3632,9 @@ async fn run_on_headless_draft(
                 ));
                 failure.message.push_str(&context::restore_noted(kits, kit.id, id, &saved).await.unwrap_or_default());
                 view.warnings.extend(drafts::persist(kits, kit, path, id).await?);
-                failure.with_output(json!({ "completed": done, "draft": true, "document": draft_json(&view, path) }))
+                let mut output = json!({ "completed": done, "document": draft_json(&view, path) });
+                say_draft(&mut output, headless_draft_state(kits, path, id).await);
+                failure.with_output(output)
             }
         });
     }
@@ -3597,7 +3642,8 @@ async fn run_on_headless_draft(
     if !done.is_empty() {
         view.warnings.extend(drafts::persist(kits, kit, path, id).await?);
     }
-    let mut answer = json!({ "completed": done, "draft": true, "saved": false, "document": draft_json(&view, path) });
+    let mut answer = json!({ "completed": done, "saved": false, "document": draft_json(&view, path) });
+    say_draft(&mut answer, headless_draft_state(kits, path, id).await);
     receipts::add(kits, kit.name, receipts::Source::Kit { kit_id: kit.id, document_id: id }, receipt, wanted, &mut answer).await;
     Ok(KitToolOutput::new(
         format!(
@@ -3614,13 +3660,14 @@ async fn draft_state(kits: &KitManager, kit: &'static KitDefinition, input: &Val
     let path = kit_path(input, kit)?;
     if kits.headless_drafts() {
         let state = if action == Action::DraftReady { DraftState::Ready } else { DraftState::Open };
-        drafts::set_state(kits, &path, state)?;
+        let mut answer = drafts::set_state(kits, &path, state)?;
+        answer["path"] = Value::String(path.clone());
         let summary = if state == DraftState::Ready {
             format!("Your draft of `{path}` is ready for review; the person will merge or discard it.")
         } else {
             format!("Your draft of `{path}` is back with you to keep editing.")
         };
-        return Ok(KitToolOutput::new(summary, json!({ "path": path, "state": if state == DraftState::Ready { "ready" } else { "open" } })));
+        return Ok(KitToolOutput::new(summary, answer));
     }
     let document = draft_editor(kits, kit, &path).await?;
     let answer = kits.bridge().call(&document, action.suffix(), json!({})).await.map_err(|error| {
@@ -3634,6 +3681,11 @@ async fn draft_state(kits: &KitManager, kit: &'static KitDefinition, input: &Val
     } else {
         format!("Your draft of `{path}` is back with you to keep editing.")
     };
+    let mut answer = json!({ "path": path, "state": answer["state"], "version": answer["version"] });
+    if answer["version"].is_null() {
+        // An editor built before its drafts had a version.
+        answer.as_object_mut().unwrap().remove("version");
+    }
     Ok(KitToolOutput::new(summary, answer))
 }
 
@@ -3646,8 +3698,11 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
     if reads_headless_draft(kits, kit, &path, draft, explicit).await {
         // The draft answers as the file does (target, content, the part's objects), on the draft.
         let id = drafts::document(kits, kit, &path, false).await?;
+        let state = drafts::held_state(kits, &path, &id).await?;
         let view = kits.document(Caller::Agent, kit.id, &id).await?;
-        return inspect_view(kits, kit, input, &path, view, true).await;
+        let mut answer = inspect_view(kits, kit, input, &path, view, true).await?;
+        answer.output["draft"] = state;
+        return Ok(answer);
     }
     let open = live(kits, kit, &path).await;
     let mut inspection = json!({});
@@ -3674,7 +3729,8 @@ async fn inspect(kits: &KitManager, kit: &'static KitDefinition, input: &Value, 
             let previews = if wants_preview { draft_preview(kits, kit, &document, &screenshot_request(input, false)?).await? } else { Vec::new() };
             let summary = answer["document"]["summary"].as_str().unwrap_or_default().to_owned();
             answer["live"] = Value::Bool(true);
-            answer["draft"] = Value::Bool(true);
+            let state = take_editor_draft(&mut answer);
+            say_draft(&mut answer, state);
             return Ok(KitToolOutput { previews, ..KitToolOutput::new(format!("Opened your draft of `{path}`: {summary}"), answer) });
         }
         if explicit {
@@ -3801,7 +3857,6 @@ async fn inspect_part(
         answer = document_summary_json(&view);
         if draft {
             answer["path"] = Value::String(path.to_owned());
-            answer["draft"] = Value::Bool(true);
         }
         let back = come_back(input, &objects);
         answer["part"] = objects;
@@ -3828,7 +3883,6 @@ async fn inspect_part(
         answer = document_summary_json(&view);
         if draft {
             answer["path"] = Value::String(path.to_owned());
-            answer["draft"] = Value::Bool(true);
         }
         answer["part"] = objects;
         lean_objects(&mut answer["part"]);
@@ -3862,8 +3916,10 @@ async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, dr
     let explicit = input.get("draft").and_then(Value::as_bool) == Some(true);
     let headless_draft = reads_headless_draft(kits, kit, &path, draft, explicit).await;
     let open = live(kits, kit, &path).await;
+    let mut state = None;
     let (answer, what) = if headless_draft {
         let id = drafts::document(kits, kit, &path, false).await?;
+        state = Some(drafts::held_state(kits, &path, &id).await?);
         let answer = kits.check(Caller::Agent, kit.id, &id).await?.ok_or_else(|| {
             KitToolError::new(
                 ErrorCode::Unsupported,
@@ -3878,6 +3934,7 @@ async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, dr
             .call(&document, "check", json!({ "draft": true }))
             .await
             .map_err(|error| KitToolError::from(error).context(&format!("on the draft in the open {} editor: ", short(kit))))?;
+        state = live_draft_state(kits, &document).await;
         (answer, format!("your draft of `{path}`"))
     } else if let Some(document) = open {
         let answer = kits
@@ -3897,7 +3954,9 @@ async fn check(kits: &KitManager, kit: &'static KitDefinition, input: &Value, dr
         (answer, format!("`{path}`"))
     };
     let diagnostics = answer["diagnostics"].as_array().cloned().unwrap_or_default();
-    Ok(KitToolOutput::new(diagnostics_summary(&what, &diagnostics), json!({ "diagnostics": diagnostics })))
+    let mut output = json!({ "diagnostics": diagnostics });
+    say_draft(&mut output, state);
+    Ok(KitToolOutput::new(diagnostics_summary(&what, &diagnostics), output))
 }
 
 /// `Checked `a.pptx`: 1 error, 2 warnings, no notes.`
@@ -4847,7 +4906,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
         if answer["closed"] == true
             || answer["completed"].as_array().is_some_and(|done| done.last().is_some_and(|step| step["result"]["closed"] == true))
         {
-            return Ok(closed_editor_run(&path, answer, false));
+            return Ok(closed_editor_run(&path, answer));
         }
         let previews = if editor_run_preview(kit, input) {
             let request = shown.unwrap_or_else(|| json!({}));
@@ -4962,7 +5021,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
                 let created = named_created(kits, view.kit_id, &view.document_id, step, executed.result.as_ref(), since.as_deref()).await;
                 bound.bind(index, step, executed.result.as_ref(), created);
                 done.push(named_entry(step_entry(&step.command, executed.changed, executed.result), step, &bound));
-                let Some(document) = executed.document else { return Ok(closed_run(&path, done, planned.len(), false)) };
+                let Some(document) = executed.document else { return Ok(closed_run(&path, done, planned.len())) };
                 view = document;
             }
             Err(error) => {
@@ -5049,23 +5108,17 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
     Ok(KitToolOutput { previews, ..KitToolOutput::new(summary, answer) })
 }
 
-fn closed_editor_run(path: &str, mut answer: Value, draft: bool) -> KitToolOutput {
+fn closed_editor_run(path: &str, mut answer: Value) -> KitToolOutput {
     answer["closed"] = json!(true);
     answer["saved"] = json!(false);
     answer["live"] = json!(true);
-    if draft {
-        answer["draft"] = json!(true);
-    }
     answer.as_object_mut().unwrap().remove("document");
     KitToolOutput::new(format!("Closed `{path}`."), answer)
 }
 
-fn closed_run(path: &str, completed: Vec<Value>, planned: usize, draft: bool) -> KitToolOutput {
+fn closed_run(path: &str, completed: Vec<Value>, planned: usize) -> KitToolOutput {
     let remaining = planned - completed.len();
     let mut output = json!({"completed":completed,"closed":true,"saved":false,"changes":null,"changesUnavailable":"the document was closed"});
-    if draft {
-        output["draft"] = json!(true);
-    }
     if remaining > 0 {
         output["notRun"] = json!(remaining);
     }

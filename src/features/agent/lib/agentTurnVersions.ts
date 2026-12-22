@@ -12,6 +12,7 @@
 import { documentCheckpoints } from '@/features/history/public'
 import type { AgentToolRun, AgentTurnView } from './agentSessionView'
 import { modifiedPaths } from './agentEventEffects'
+import { wroteDraft } from './agentTurnChanges'
 import { agentKitToolOf } from './agentTurnSummary'
 import { agentTurnCheckpoints } from './agentTurnUndo'
 
@@ -37,7 +38,7 @@ function writesOf(run: AgentToolRun): { paths: string[]; saved: boolean } {
     || kitTool.action === 'export'
   if (!writes || !path) return { paths: [], saved: true }
   // A file made or exported has no version before the turn; a draft's or an unsaved write is not in the history.
-  const saved = (kitTool.action === 'run' || kitTool.action === 'batch') && output.saved === true && output.draft !== true && input.draft !== true
+  const saved = (kitTool.action === 'run' || kitTool.action === 'batch') && output.saved === true && !wroteDraft(input, output)
   return { paths: [path], saved }
 }
 

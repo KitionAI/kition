@@ -420,8 +420,9 @@ pub struct FileLock {
 
 /// Creates the lock file `path`, which must not exist, open so that the system knows its holder: on
 /// Unix by the system's lock on it, on Windows by an open file that others read and write but cannot
-/// delete.
-fn hold(path: &Path) -> io::Result<fs::File> {
+/// delete. `None`: another taker removed it before it was locked (this process was suspended between
+/// the two past `SHORT_STALE_AFTER`), so nothing is held.
+fn hold(path: &Path) -> io::Result<Option<fs::File>> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(windows)]
@@ -431,11 +432,30 @@ fn hold(path: &Path) -> io::Result<fs::File> {
         options.share_mode(0x1 | 0x2);
     }
     let file = options.open(path)?;
+    Ok(lock_made(file, path))
+}
+
+/// Locks the file `hold` made at `path`; `None` when it is not there any more.
+fn lock_made(file: fs::File, path: &Path) -> Option<fs::File> {
     // Another taker looks at the file for a moment only. A file system without locks: the record's
     // process and age decide, as before.
     #[cfg(unix)]
     let _ = file.lock();
-    Ok(file)
+    Some(file).filter(|file| is_at(file, path))
+}
+
+/// Whether the open `file` is still the one at `path`, not one removed and perhaps made again since.
+#[cfg(unix)]
+fn is_at(file: &fs::File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt as _;
+    let id = |metadata: fs::Metadata| (metadata.dev(), metadata.ino());
+    matches!((file.metadata().map(id), fs::symlink_metadata(path).map(id)), (Ok(open), Ok(there)) if open == there)
+}
+
+/// Windows deletes no file that is open as `hold` opens it.
+#[cfg(not(unix))]
+fn is_at(_file: &fs::File, _path: &Path) -> bool {
+    true
 }
 
 impl FileLock {
@@ -447,7 +467,8 @@ impl FileLock {
         let deadline = std::time::Instant::now() + SHORT_WAIT;
         loop {
             match hold(path) {
-                Ok(mut file) => {
+                Ok(None) => continue,
+                Ok(Some(mut file)) => {
                     use std::io::Write as _;
                     let written = file.write_all(&bytes).and_then(|()| file.sync_all());
                     if let Err(error) = written {
@@ -481,6 +502,10 @@ impl FileLock {
                 return;
             };
             if matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)) {
+                return;
+            }
+            // Locked too late: the file at the path is another taker's by now.
+            if !is_at(&file, path) {
                 return;
             }
             file
@@ -684,5 +709,27 @@ mod tests {
         for never in [0, u32::MAX - 1, u32::MAX] {
             assert!(!process_running(never), "{never} is no process's id");
         }
+    }
+
+    /// A taker suspended between making its lock file and locking it, whose file another one removed
+    /// meanwhile, holds nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_lock_file_removed_before_it_was_locked_is_not_held() {
+        let (_temp, root) = workspace();
+        let path = root.join("x.lock");
+        let late = || fs::File::create_new(&path).unwrap_or_else(|err| panic!("{err}"));
+        let removed = || fs::remove_file(&path).unwrap_or_else(|err| panic!("{err}"));
+        assert!(lock_made(late(), &path).is_some());
+        removed();
+        let file = late();
+        removed();
+        assert!(lock_made(file, &path).is_none(), "removed");
+        let file = late();
+        removed();
+        let held = FileLock::acquire(&path).unwrap_or_else(|err| panic!("{err}"));
+        assert!(lock_made(file, &path).is_none(), "another taker's file");
+        assert!(path.exists());
+        drop(held);
     }
 }

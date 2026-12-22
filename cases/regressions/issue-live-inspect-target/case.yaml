@@ -1,0 +1,21 @@
+format: 1
+id: regressions/issue-live-inspect-target
+feature: kition.agent.kit-object-model
+intent: >-
+  An agent's inspect of a file open in an editor reads the part its target names (the slide, page
+  or sheet), and is refused when the document has no such part. The bridge gave the editor only
+  the draft flag, so every target answered the part the person was on.
+layer: gate
+source:
+  kind: probe
+  from: an agent inspecting a target of a document open in an editor
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitBridge.spec.ts]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-22"

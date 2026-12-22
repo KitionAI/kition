@@ -14,6 +14,10 @@
 //!   diagnostic's `target.time` are written back as the shortest decimal of seconds that reads back
 //!   as the same tick.
 //!
+//! A position in music (`"unit": "beat"`, `kdm.Beat`, and `kdm.MusicMap`, which holds them) passes the
+//! same way at the same places: the agent's number is quarter notes, the kit's is beat units.
+//! Whatever is said of a time below holds for both.
+//!
 //! JSON numbers pass through `serde_json` as floats, which hold a time exactly up to 2^50 ticks
 //! (about 74 minutes). Past that the decimal text itself is kept: the boundary reads each number
 //! the agent wrote as text ([`literals`], [`scope`]) and writes the times of its answer as text
@@ -22,6 +26,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
+use kition_kdm::beat::Beat;
 use kition_kdm::tick::Tick;
 use serde_json::{Map, Value};
 
@@ -31,12 +36,53 @@ fn shared_definition(name: &str) -> Option<Value> {
     DEFINITIONS.get_or_init(kition_kdm::conformance::kdm_type_definitions).get(name).cloned()
 }
 
-/// Whether a JSON Schema node is one time: `"unit": "tick"`, `"x-khp-type": "kdm.Tick"`, or a
-/// reference to `kdm.Tick`.
+/// What a time counts: how the kit stores it and what an agent writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Clock {
+    /// Ticks in the kit, seconds to the agent (`kdm.Tick`).
+    Seconds,
+    /// Beat units in the kit, quarter notes to the agent (`kdm.Beat`).
+    Quarters,
+}
+
+impl Clock {
+    fn of_unit(unit: Option<&Value>) -> Option<Clock> {
+        match unit?.as_str()? {
+            "tick" => Some(Clock::Seconds),
+            "beat" => Some(Clock::Quarters),
+            _ => None,
+        }
+    }
+
+    fn of_type(name: Option<&Value>) -> Option<Clock> {
+        match name?.as_str()? {
+            "kdm.Tick" => Some(Clock::Seconds),
+            "kdm.Beat" => Some(Clock::Quarters),
+            _ => None,
+        }
+    }
+
+    /// The clock of a JSON Schema node that is one time: by its `unit`, its `x-khp-type`, or a
+    /// reference to the type.
+    fn of_node(node: &Value) -> Option<Clock> {
+        let referred = || match node.get("$ref")?.as_str()? {
+            reference if reference.ends_with("kdm.Tick") => Some(Clock::Seconds),
+            reference if reference.ends_with("kdm.Beat") => Some(Clock::Quarters),
+            _ => None,
+        };
+        Clock::of_unit(node.get("unit")).or_else(|| Clock::of_type(node.get("x-khp-type"))).or_else(referred)
+    }
+
+    /// The clock of a definition in the description language that is one time.
+    fn of_def(def: &Value) -> Option<Clock> {
+        Clock::of_type(def.get("type")).or_else(|| Clock::of_unit(def.get("unit")))
+    }
+}
+
+/// Whether a JSON Schema node is one time: `"unit": "tick"` or `"beat"`, `"x-khp-type"` `kdm.Tick`
+/// or `kdm.Beat`, or a reference to one of them.
 pub fn is_time(node: &Value) -> bool {
-    node.get("unit").and_then(Value::as_str) == Some("tick")
-        || node.get("x-khp-type").and_then(Value::as_str) == Some("kdm.Tick")
-        || node.get("$ref").and_then(Value::as_str).is_some_and(|reference| reference.ends_with("kdm.Tick"))
+    Clock::of_node(node).is_some()
 }
 
 /// Whether a JSON Schema node holds a time anywhere.
@@ -59,7 +105,7 @@ fn def_holds_time(def: &Value) -> bool {
 /// [`def_holds_time`], following shared types (`kdm.TimeRange`, `kdm.Keys`) at most a few deep: a
 /// shared type may name itself (a colour's members are colours).
 fn holds_time_within(def: &Value, depth: usize) -> bool {
-    if def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick") {
+    if def_is_time(def) {
         return true;
     }
     if depth < 4
@@ -76,19 +122,23 @@ fn holds_time_within(def: &Value, depth: usize) -> bool {
 }
 
 /// A command's JSON Schema as an agent is shown it: every time (`unit: tick`, `kdm.Tick`) a
-/// number of seconds, without the tick range.
+/// number of seconds, and every position in music (`unit: beat`, `kdm.Beat`) a number of quarter
+/// notes, without the stored range.
 pub fn as_seconds(schema: &mut Value) {
-    if is_time(schema)
+    if let Some(clock) = Clock::of_node(schema)
         && let Value::Object(node) = schema
     {
         for key in ["minimum", "maximum", "$ref", "x-khp-type"] {
             node.remove(key);
         }
         node.insert("type".into(), Value::from("number"));
-        node.insert("unit".into(), Value::from("s"));
+        let (unit, form) = match clock {
+            Clock::Seconds => ("s", "In seconds, on the composition's or sequence's time (a JSON number, `1.5`)."),
+            Clock::Quarters => ("quarter", "In quarter notes (a JSON number, `1.5`; write a third with four decimals, `0.3333`)."),
+        };
+        node.insert("unit".into(), Value::from(unit));
         let said = node.get("description").and_then(Value::as_str).map(str::to_owned);
-        let seconds = "In seconds, on the composition's or sequence's time (a JSON number, `1.5`).";
-        node.insert("description".into(), Value::from(said.map_or_else(|| seconds.to_owned(), |said| format!("{said} {seconds}"))));
+        node.insert("description".into(), Value::from(said.map_or_else(|| form.to_owned(), |said| format!("{said} {form}"))));
         return;
     }
     match schema {
@@ -103,14 +153,17 @@ fn literal(pointer: &str) -> Option<String> {
     EXACT.try_with(|exact| exact.input.get(pointer).cloned()).ok().flatten()
 }
 
-/// The tick the agent's seconds at `pointer` name; `name` words the refusal.
-fn tick_of(value: &Value, pointer: &str, name: &str) -> Result<Value, String> {
-    let tick = match (value, literal(pointer)) {
-        (Value::Number(_), Some(text)) => Tick::from_seconds_text(&text),
-        _ => Tick::from_seconds_value(value),
-    }
-    .map_err(|why| format!("`{name}` is a time: {why}"))?;
-    Ok(Value::from(tick.ticks()))
+/// What the kit stores for the agent's number at `pointer`: ticks for its seconds, beat units for
+/// its quarter notes; `name` words the refusal.
+fn stored_of(clock: Clock, value: &Value, pointer: &str, name: &str) -> Result<Value, String> {
+    let text = literal(pointer).filter(|_| value.is_number());
+    let stored = match (clock, text) {
+        (Clock::Seconds, Some(text)) => Tick::from_seconds_text(&text).map(Tick::ticks),
+        (Clock::Seconds, None) => Tick::from_seconds_value(value).map(Tick::ticks),
+        (Clock::Quarters, Some(text)) => Beat::from_quarters_text(&text).map(Beat::units),
+        (Clock::Quarters, None) => Beat::from_quarters_value(value).map(Beat::units),
+    };
+    stored.map(Value::from).map_err(|why| format!("`{name}` is a {}: {why}", if clock == Clock::Seconds { "time" } else { "position in music" }))
 }
 
 /// The agent's seconds in `value` as ticks, at every time `node` (a JSON Schema) marks; `pointer`
@@ -119,8 +172,8 @@ pub fn ticks_in(node: &Value, value: &mut Value, pointer: &str, name: &str) -> R
     if value.is_null() {
         return Ok(());
     }
-    if is_time(node) {
-        *value = tick_of(value, pointer, name)?;
+    if let Some(clock) = Clock::of_node(node) {
+        *value = stored_of(clock, value, pointer, name)?;
         return Ok(());
     }
     if let Some(def) = node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
@@ -168,8 +221,8 @@ fn def_ticks_in(def: &Value, value: &mut Value, pointer: &str, name: &str) -> Re
     if value.is_null() {
         return Ok(());
     }
-    if def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick") {
-        *value = tick_of(value, pointer, name)?;
+    if let Some(clock) = Clock::of_def(def) {
+        *value = stored_of(clock, value, pointer, name)?;
         return Ok(());
     }
     if let Some(inner) = def.get("type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
@@ -242,11 +295,19 @@ fn seconds_of(value: &Value) -> Value {
     }
 }
 
+/// The number an agent reads for the stored `value`: seconds for a tick, quarter notes for a beat.
+fn read_of(clock: Clock, value: &Value) -> Value {
+    match clock {
+        Clock::Seconds => seconds_of(value),
+        Clock::Quarters => Beat::from_value(value).map_or_else(|_| value.clone(), Beat::quarters_value),
+    }
+}
+
 /// Ticks in `value` (a command's answer) as seconds, at every time `node` (its output JSON Schema)
 /// marks.
 pub fn seconds_out(node: &Value, value: &mut Value) {
-    if is_time(node) {
-        *value = seconds_of(value);
+    if let Some(clock) = Clock::of_node(node) {
+        *value = read_of(clock, value);
         return;
     }
     if let Some(def) = node.get("x-khp-type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
@@ -279,8 +340,8 @@ pub fn seconds_out(node: &Value, value: &mut Value) {
 
 /// [`seconds_out`] for a definition in the description language.
 fn def_seconds_out(def: &Value, value: &mut Value) {
-    if def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick") {
-        *value = seconds_of(value);
+    if let Some(clock) = Clock::of_def(def) {
+        *value = read_of(clock, value);
         return;
     }
     if let Some(inner) = def.get("type").and_then(Value::as_str).and_then(shared_definition).filter(def_holds_time) {
@@ -440,7 +501,7 @@ fn at_seconds_out(timed: &HashMap<String, Map<String, Value>>, at: &At, value: &
 fn path_agreed(timed: &HashMap<String, Map<String, Value>>, types: &[&str], path: &str) -> Option<At> {
     // One time is one time, whatever else its description says (its limits, its display).
     let same = |a: &At, b: &At| match (a, b) {
-        (At::Value(a), At::Value(b)) if def_is_time(a) || def_is_time(b) => def_is_time(a) && def_is_time(b),
+        (At::Value(a), At::Value(b)) if def_is_time(a) || def_is_time(b) => Clock::of_def(a) == Clock::of_def(b),
         _ => a == b,
     };
     let mut found = types.iter().filter_map(|ty| path_at(timed, ty, path));
@@ -450,7 +511,7 @@ fn path_agreed(timed: &HashMap<String, Map<String, Value>>, types: &[&str], path
 
 /// Whether a description in the description language is one time.
 fn def_is_time(def: &Value) -> bool {
-    def.get("type").and_then(Value::as_str) == Some("kdm.Tick") || def.get("unit").and_then(Value::as_str) == Some("tick")
+    Clock::of_def(def).is_some()
 }
 
 /// Ticks as seconds in a change set's footprint (`footprint[]`): a shift of the items of a
@@ -1066,5 +1127,54 @@ mod tests {
             Tick::from_seconds_text(&float.to_string()) != Ok(*tick)
         });
         assert!(lost.count() > 0);
+    }
+
+    /// A position in music is read from quarter notes and written back in them, beside a time in
+    /// seconds in the same call; the agent's schema says which is which.
+    #[test]
+    fn positions_in_music_are_quarter_notes_to_the_agent() {
+        let schema = json!({ "type": "object", "properties": {
+            "notes": { "type": "array", "items": { "type": "object", "properties": { "start": { "type": "integer", "unit": "beat", "minimum": 0 }, "pitch": { "type": "integer" } } } },
+            "length": { "x-khp-type": "kdm.Beat" },
+            "duration": { "type": "integer", "unit": "tick" },
+            "map": { "x-khp-type": "kdm.MusicMap" }
+        } });
+        let agent = json!({ "notes": [{ "start": 0.3333, "pitch": 60 }], "length": 4, "duration": 1.5,
+            "map": { "tempos": [{ "start": 0, "bpm": 120 }, { "start": 16, "bpm": 90 }], "sections": [{ "name": "A", "start": 0, "duration": 16 }] } });
+        let stored = json!({ "notes": [{ "start": 3360, "pitch": 60 }], "length": 40_320, "duration": 381_024_000_000_i64,
+            "map": { "tempos": [{ "start": 0, "bpm": 120 }, { "start": 161_280, "bpm": 90 }], "sections": [{ "name": "A", "start": 0, "duration": 161_280 }] } });
+        assert!(holds_time(&schema["properties"]["map"]));
+        let mut value = agent.clone();
+        ticks_in(&schema, &mut value, "", "params").unwrap();
+        assert_eq!(value, stored);
+        seconds_out(&schema, &mut value);
+        assert_eq!(value, agent);
+        for refused in [json!({ "length": "1:2:0" }), json!({ "length": { "beats": 1 } }), json!({ "length": 70_000 })] {
+            let error = ticks_in(&schema, &mut refused.clone(), "", "params").unwrap_err();
+            assert!(error.contains("`params.length` is a position in music"), "{error}");
+        }
+        let mut shown = schema;
+        as_seconds(&mut shown);
+        assert_eq!(shown["properties"]["notes"]["items"]["properties"]["start"]["unit"], "quarter");
+        assert_eq!(shown["properties"]["length"]["type"], "number");
+        assert_eq!(shown["properties"]["duration"]["unit"], "s");
+    }
+
+    /// The objects of a kit's model read quarter notes too, and a field that is a time in one type
+    /// and a position in music in another is left alone where the type is not said.
+    #[test]
+    fn objects_holding_beats_read_quarter_notes() {
+        let timed = timed_fields(&json!({ "types": {
+            "Note": { "fields": { "start": { "kind": "integer", "unit": "beat" }, "pitch": { "kind": "integer" } } },
+            "Cue": { "fields": { "start": { "kind": "integer", "unit": "tick" } } }
+        } }));
+        let mut read = json!({ "objects": [
+            { "type": "Note", "fields": { "start": 15_120, "pitch": 60 } },
+            { "type": "Cue", "fields": { "start": 381_024_000_000_i64 } }
+        ] });
+        objects_out(&timed, &mut read);
+        assert_eq!(read["objects"][0]["fields"], json!({ "start": 1.5, "pitch": 60 }));
+        assert_eq!(read["objects"][1]["fields"], json!({ "start": 1.5 }));
+        assert_eq!(path_agreed(&timed, &["Note", "Cue"], "start"), None);
     }
 }

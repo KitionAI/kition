@@ -7,18 +7,21 @@
 //! change on the document's line of changes, and passes its changes to other KDM states of the
 //! same session ([`KdmState::export_changes`], [`KdmState::import_changes`]) in order. What a kit
 //! writes into a person's file is its content ([`KdmState::content_snapshot`], read back by
-//! [`KdmState::load`]; data model 7.4).
+//! [`KdmState::load_content`]; data model 7.4); what a host stores is its snapshot
+//! ([`KdmState::snapshot`], opened by [`KdmState::load`]).
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 pub mod asset;
 pub mod batch;
+pub mod beat;
 mod changes;
 pub mod color;
 pub mod comment;
 pub mod comments_part;
 pub mod conformance;
 mod content;
+mod decimal;
 pub mod diff;
 mod error;
 pub mod file_fork;
@@ -29,6 +32,7 @@ pub mod link;
 pub mod live_port;
 mod marks;
 mod merge;
+pub mod music_map;
 pub mod named;
 mod origin;
 mod overlay;

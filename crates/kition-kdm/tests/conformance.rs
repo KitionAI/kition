@@ -369,10 +369,10 @@ fn whole_values_prefixes_entry_types_and_definitions_are_checked() {
 fn domain_units_unit_beside_a_type_empty_words_hex_and_dates() {
     let schema = Schema::parse(
         &json!({ "kdm": 1, "kit": "kit.t", "schemaVersion": 1, "root": "A",
-            "units": { "beat": { "description": "a beat of the music" }, "du": {} },
+            "units": { "pulse": { "description": "a pulse of the machine" }, "du": {} },
             "definitions": { "Vector": { "items": { "kind": "number" } } },
             "types": { "A": { "fields": {
-                "start": { "kind": "integer", "unit": "beat" },
+                "start": { "kind": "integer", "unit": "pulse" },
                 "turn": { "kind": "number", "unit": "deg", "description": "The rotation, clockwise." },
                 "at": { "kind": "json", "type": "Vector", "unit": "m" },
                 "fingerprint": { "kind": "json", "format": "hex", "minLength": 8, "maxLength": 8 },
@@ -386,7 +386,7 @@ fn domain_units_unit_beside_a_type_empty_words_hex_and_dates() {
         .to_string(),
     )
     .unwrap();
-    assert_eq!(schema.units["beat"].description.as_deref(), Some("a beat of the music"));
+    assert_eq!(schema.units["pulse"].description.as_deref(), Some("a pulse of the machine"));
     assert!(schema.knows_unit("du") && schema.knows_unit("pt") && !schema.knows_unit("emu"));
     assert_eq!(schema.types["A"].fields["turn"].unit.as_deref(), Some("deg"));
     assert!(schema.undescribed().is_empty(), "{:?}", schema.undescribed());
@@ -451,15 +451,15 @@ fn domain_units_unit_beside_a_type_empty_words_hex_and_dates() {
         .is_err()
     };
     for (fields, units) in [
-        (json!({ "x": { "kind": "number", "unit": "beat" } }), json!({})),
-        (json!({ "x": { "kind": "json", "members": { "a": { "unit": "beat" } } } }), json!({ "beats": {} })),
+        (json!({ "x": { "kind": "number", "unit": "pulse" } }), json!({})),
+        (json!({ "x": { "kind": "json", "members": { "a": { "unit": "pulse" } } } }), json!({ "pulses": {} })),
         (json!({ "x": { "kind": "string", "unit": "pt" } }), json!({})),
         (json!({ "x": { "kind": "map", "unit": "pt" } }), json!({})),
         (json!({ "x": { "kind": "json", "unit": "pt", "members": { "a": {} } } }), json!({})),
         (json!({ "x": { "kind": "number" } }), json!({ "pt": {} })),
         (json!({ "x": { "kind": "number" } }), json!({ "tick": {} })),
         (json!({ "x": { "kind": "number" } }), json!({ "1/s": {} })),
-        (json!({ "x": { "kind": "number" } }), json!({ "beat": { "size": 1 } })),
+        (json!({ "x": { "kind": "number" } }), json!({ "pulse": { "size": 1 } })),
         (json!({ "x": { "kind": "json", "members": { "a": { "minLength": 3, "maxLength": 2 } } } }), json!({})),
         (json!({ "x": { "kind": "json", "members": { "a": { "kind": "number", "maxLength": 2 } } } }), json!({})),
         (json!({ "x": { "kind": "json", "members": { "a": { "format": "hex", "members": { "b": {} } } } } }), json!({})),
@@ -470,7 +470,7 @@ fn domain_units_unit_beside_a_type_empty_words_hex_and_dates() {
         assert!(refused(fields.clone(), units.clone()), "{fields} {units}");
     }
     assert!(!refused(json!({ "x": { "kind": "json", "values": ["a", ""] }, "y": { "kind": "enum", "values": ["", "b"] } }), json!({})));
-    assert!(!refused(json!({ "x": { "kind": "text", "marks": { "m": { "expand": "after", "unit": "beat" } } } }), json!({ "beat": {} })));
+    assert!(!refused(json!({ "x": { "kind": "text", "marks": { "m": { "expand": "after", "unit": "pulse" } } } }), json!({ "pulse": {} })));
 }
 
 /// KitModel M23, M31: `COMMENT_THREAD_TYPE_DESCRIBED_JSON` is the reserved thread type with its

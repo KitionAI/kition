@@ -224,7 +224,8 @@ async fn run_that_fails_reports_no_changes() {
 async fn run_on_a_headless_draft_reports_its_changes_too() {
     let Some(f) = Fixture::new("rcdraft", "", "Hello") else { return };
     let answer = f.ok("run", json!({ "draft": true, "steps": [append(" draft")] })).await;
-    assert_eq!(answer["draft"], true, "{answer}");
+    assert_eq!(answer["draft"]["state"], "open", "{answer}");
+    assert!(answer["draft"]["version"].is_string(), "{answer}");
     assert_eq!(answer["changes"]["changed"][0]["edits"], json!([{ "field": "text", "before": "Hello", "after": "Hello draft" }]), "{answer}");
     assert!(answer["revision"].is_string(), "{answer}");
     assert_eq!(f.read(), "Hello", "the file is unchanged");

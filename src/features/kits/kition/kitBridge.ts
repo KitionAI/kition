@@ -20,8 +20,8 @@ export type BridgeEditor = {
   kitId: string
   revision: () => number
   dirty: () => boolean
-  /** The document as the agent sees it (or its draft, with `draft`); an embedded kit UI answers asynchronously. */
-  inspect: (options?: DraftOption) => KitsBridgeLiveDocument | Promise<KitsBridgeLiveDocument>
+  /** The document as the agent sees it (or its draft, with `draft`), at the part it asked for; an embedded kit UI answers asynchronously. */
+  inspect: (options?: InspectOptions) => KitsBridgeLiveDocument | Promise<KitsBridgeLiveDocument>
   commands: (query: string) => Promise<KitsBridgeCommand[]>
   run: (steps: Array<{ command: string; params?: Record<string, unknown> }>, save: boolean, options?: DraftOption) => Promise<{ completed: KitsBridgeRunStep[]; saved: boolean }>
   /** A PNG of the whole document (or its draft), at most `maxSize` pixels on its longer side, as base64. */
@@ -73,6 +73,20 @@ class BridgeRefusal extends Error {
 /** `draft: true` works on the agent's draft of the document instead of the document. */
 type DraftOption = { draft?: boolean }
 
+/**
+ * Where an agent's inspect looks (`ai/inspect`): the runtime reads the tool's `target` into the
+ * editor state to set for the read (`context`) and the part's number (`part`).
+ */
+type InspectOptions = DraftOption & { context?: { on?: Array<string | number>; part?: Record<string, unknown>; time?: number }; part?: number }
+
+function inspectOptions(args: Record<string, unknown>, onDraft: DraftOption): InspectOptions {
+  return {
+    ...onDraft,
+    ...(args.context && typeof args.context === 'object' ? { context: args.context as InspectOptions['context'] } : {}),
+    ...(typeof args.part === 'number' ? { part: args.part } : {}),
+  }
+}
+
 const editors = new Map<string, BridgeEditor>()
 let close: (() => void) | null = null
 
@@ -109,7 +123,7 @@ async function handle(method: string, params: Record<string, unknown>) {
       const onDraft: DraftOption = args.draft === true ? { draft: true } : {}
       switch (params.tool) {
         case 'inspect':
-          return { document: await editor.inspect(onDraft) }
+          return { document: await editor.inspect(inspectOptions(args, onDraft)) }
         case 'commands': {
           const commands = await editor.commands(String(args.query ?? ''))
           return { commands, total: commands.length }

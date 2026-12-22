@@ -98,6 +98,13 @@ describe('agentTurnChanges', () => {
     expect(mixed[0].mode).toBe('live')
   })
 
+  it('reads the draft from the answer when the call did not name it: `draft` is its state', () => {
+    const steps = [{ command: 'a.b' }]
+    const onDraft = (state: string) => ran('k1', 'ink_run', { path: 'A.kink', steps }, { draft: { state, version: '7' } })
+    for (const state of ['open', 'ready']) expect(agentTurnChanges(turnOf(onDraft(state)))[0].mode).toBe('draft')
+    expect(agentTurnChanges(turnOf(ran('k1', 'ink_run', { path: 'A.kink', steps }, { saved: true })))[0].mode).toBe('live')
+  })
+
   it('lists every document of the session once', () => {
     const turns = turnsOf([
       ...ran('k1', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.b' }] }),

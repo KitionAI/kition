@@ -2,6 +2,7 @@
  "about": "Schemas that the Rust Schema::parse (crates/kition-kdm/tests/schema_parity.rs) and the TypeScript parseSchema (packages/kdm/test/schema-parity.test.ts) both judge: each case is `base` with its `types` entries replaced and its `definitions`; `verdict` is ok or refused, and `message` the refusal both give, after `schema: `.",
  "sharedTypes": [
   "kdm.AssetRef",
+  "kdm.Beat",
   "kdm.BlendMode",
   "kdm.Color",
   "kdm.ColorSpace",
@@ -11,6 +12,7 @@
   "kdm.FrameRate",
   "kdm.Keys",
   "kdm.Link",
+  "kdm.MusicMap",
   "kdm.Tick",
   "kdm.TimeRange",
   "office.Chart",
@@ -44,6 +46,7 @@
   "ratio",
   "ms",
   "tick",
+  "beat",
   "px",
   "m"
  ],

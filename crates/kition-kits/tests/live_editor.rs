@@ -303,6 +303,40 @@ async fn terminal_close_in_an_editor_or_draft_skips_all_post_close_reads() {
     }
 }
 
+/// An editor that holds the draft says its state and version (Kit UI protocol `DraftInfo`), and the
+/// tools answer them in the one form the headless drafts have (KHP A12): `draft: { state, version }`
+/// of an inspect and a run, the same two members beside the `path` of ready and reopen.
+#[tokio::test]
+async fn an_editors_draft_is_answered_with_its_state_and_version() {
+    let editor = Editor::open(
+        "lvterminal",
+        &[],
+        Box::new(|tool, _| {
+            let info = |state: &str| json!({ "state": state, "revision": 4, "version": "d1-AQ==" });
+            match tool {
+                "run" => {
+                    json!({"result":{"completed":[{"command":"text.append","changed":true}],"saved":false,"document":{"summary":"draft","draft":info("open")}}})
+                }
+                "inspect" => json!({"result":{"document":{"summary":"draft","draft":info("open")}}}),
+                "draft_ready" => json!({"result":info("ready")}),
+                "draft_reopen" => json!({"result":info("open")}),
+                _ => json!({"result":{}}),
+            }
+        }),
+    );
+    for (tool, arguments) in [("run", json!({"draft":true,"steps":[{"command":"text.append"}]})), ("inspect", json!({"draft":true}))] {
+        let answer = editor.call(tool, arguments).await.unwrap();
+        assert_eq!(answer["draft"], json!({ "state": "open", "version": "d1-AQ==" }), "{tool}: {answer}");
+        assert!(answer["document"].get("draft").is_none(), "{tool}: {answer}");
+    }
+    for (tool, state) in [("draft_ready", "ready"), ("draft_reopen", "open")] {
+        let answer = editor.call(tool, json!({})).await.unwrap();
+        assert_eq!((&answer["state"], &answer["version"]), (&json!(state), &json!("d1-AQ==")), "{tool}: {answer}");
+        assert!(answer.get("revision").is_none(), "{tool}: {answer}");
+    }
+    editor.close().await;
+}
+
 #[tokio::test]
 async fn atomic_a_failed_run_answers_what_the_editor_rolled_back_as_headless_does() {
     let runs = fixture("live-runs.json");

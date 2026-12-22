@@ -26,6 +26,13 @@
         }
       }
     },
+    "kdm.Beat": {
+      "description": "A position or a length in music, stored in beat units, 10,080 a quarter note, as a JSON integer within 65,536 quarter notes either way. An agent writes and reads it as a JSON number of quarter notes (`1.5`), a position counted from 0 at the start of the song; Kition converts it exactly at the agent boundary.",
+      "kind": "integer",
+      "maximum": 660602880,
+      "minimum": -660602880,
+      "unit": "beat"
+    },
     "kdm.BlendMode": {
       "description": "How a layer or an effect combines with what is below it, one word (member `blend`). A kit draws a subset, which it declares in kit.json `agent.values`.",
       "values": [
@@ -884,6 +891,78 @@
           "description": "What part of the target is shown, in the target kit's terms (`{\"slide\": \"s-3\"}`).",
           "kind": "object",
           "optional": true
+        }
+      }
+    },
+    "kdm.MusicMap": {
+      "description": "The tempos and meters of a piece of music, written and read whole, and, where it is handed to another kit, its sections. Kition computes when a beat sounds from it, the same everywhere.",
+      "members": {
+        "meters": {
+          "description": "The meters (time signatures), the first from 0, in increasing order, each on a bar line.",
+          "items": {
+            "members": {
+              "denominator": {
+                "description": "Which notes: 1, 2, 4, 8, 16 or 32.",
+                "kind": "integer",
+                "maximum": 32,
+                "minimum": 1
+              },
+              "numerator": {
+                "description": "How many notes a bar holds.",
+                "kind": "integer",
+                "maximum": 32,
+                "minimum": 1
+              },
+              "start": {
+                "description": "From where on.",
+                "minimum": 0,
+                "type": "kdm.Beat"
+              }
+            }
+          }
+        },
+        "sections": {
+          "description": "The named parts in order, not overlapping.",
+          "items": {
+            "members": {
+              "duration": {
+                "minimum": 1,
+                "type": "kdm.Beat"
+              },
+              "name": {
+                "description": "What the part is called.",
+                "kind": "string"
+              },
+              "start": {
+                "minimum": 0,
+                "type": "kdm.Beat"
+              }
+            }
+          },
+          "optional": true
+        },
+        "tempos": {
+          "description": "The tempos, the first from 0, in increasing order.",
+          "items": {
+            "members": {
+              "bpm": {
+                "description": "Quarter notes a minute, with at most three decimals.",
+                "kind": "number",
+                "maximum": 400,
+                "minimum": 20
+              },
+              "ramp": {
+                "description": "Move in a line to the next tempo, in steps of a 16th note, instead of holding until it.",
+                "kind": "boolean",
+                "optional": true
+              },
+              "start": {
+                "description": "From where on.",
+                "minimum": 0,
+                "type": "kdm.Beat"
+              }
+            }
+          }
         }
       }
     },

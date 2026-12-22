@@ -76,7 +76,6 @@ fn document_schema() -> Value {
             "canUndo": { "type": "boolean" },
             "canRedo": { "type": "boolean" },
             "details": { "description": "What the kit reports about the document." },
-            "draft": { "type": "boolean", "description": "This is the agent's draft of the file." },
             "warnings": {
                 "type": "array",
                 "items": { "type": "string" },
@@ -86,11 +85,23 @@ fn document_schema() -> Value {
     })
 }
 
+/// A draft's state (KHP A12): the members `<prefix>_draft_ready` and `<prefix>_draft_reopen` answer
+/// and every other tool answers under `draft`.
+fn draft_state() -> Value {
+    json!({
+        "state": { "type": "string", "enum": ["open", "ready"], "description": "`open` while you work on it, `ready` once the person is asked to review it; an edit makes it `open` again." },
+        "version": { "type": "string", "description": "The version of the draft's content, opaque: another one after every change of the content, the same one while it stays, ready or open." }
+    })
+}
+
 /// Where the call ran: `live` in the file's open editor, `draft` on the agent's draft.
 fn place() -> [(&'static str, Value); 2] {
     [
         ("live", json!({ "type": "boolean", "description": "Edited or read in the file's open editor." })),
-        ("draft", json!({ "type": "boolean", "description": "Edited or read the agent's draft, not the file." })),
+        (
+            "draft",
+            json!({ "type": "object", "properties": draft_state(), "required": ["state", "version"], "description": "The call worked on your draft, not the file: its state after the call." }),
+        ),
     ]
 }
 
@@ -393,13 +404,12 @@ pub fn output_schema(action: Action) -> Value {
             })),
             &[],
         ),
-        Action::DraftReady | Action::DraftReopen => object(
-            json!({
-                "path": { "type": "string" },
-                "state": { "type": "string", "enum": ["open", "ready"] }
-            }),
-            &[],
-        ),
+        Action::DraftReady | Action::DraftReopen => {
+            let mut properties = draft_state();
+            properties["path"] = json!({ "type": "string" });
+            properties["error"] = json!({ "$ref": "#/$defs/error" });
+            json!({ "type": "object", "properties": properties, "required": [] })
+        }
         Action::Query => object(
             with_revision(json!({
                 "objects": { "type": "array", "items": { "type": "object", "description": "An object as `{ id, type, fields }` read with the fields asked for." } },

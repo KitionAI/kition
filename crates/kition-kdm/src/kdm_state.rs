@@ -445,20 +445,38 @@ impl KdmState {
         ids
     }
 
-    /// Opens content (a file's `content.json`, on a new line of changes) or a snapshot (the
-    /// version it holds) as a writable KDM state of `actor`. Refuses ([`KdmError::Schema`]) a
-    /// document of another kit or of another KDM version, ([`KdmError::NewerSchema`]) one whose
-    /// minimum schema version (rule M20) is newer than `schema`'s, and ([`KdmError::Encoding`])
-    /// bytes that are not content.
+    /// Opens the content of a person's file (`content.json`) as a writable KDM state of `actor`, on
+    /// a new line of changes: what a kit calls wherever it reads a file. Refuses what
+    /// [`KdmState::load`] refuses, and ([`KdmError::HostSnapshot`]) a host's snapshot: a file holds
+    /// no version (data model 7.4, C10), and one read as a snapshot would keep another session's
+    /// line of changes and may name objects it does not hold (C13). A document of another kit or
+    /// of a newer schema is refused as that, whether or not it holds a version.
+    pub fn load_content(schema: Arc<Schema>, bytes: &[u8], actor: ActorId) -> Result<Self> {
+        let content = content::decode(content::read(bytes, "KDM content", &schema)?)?;
+        Self::check_document(&schema, &content)?;
+        if content.version.is_some() {
+            return Err(KdmError::HostSnapshot);
+        }
+        let store = Self::checked_store(&schema, content)?;
+        Ok(Self::attach(store, schema, actor, new_lineage(), 0))
+    }
+
+    /// Opens a state a host stored or a session handed over as a writable KDM state of `actor`: a
+    /// snapshot, at the version it holds, or content, on a new line of changes. Never for the bytes
+    /// of a person's file, where a snapshot is a fault ([`KdmState::load_content`]). Refuses
+    /// ([`KdmError::Schema`]) a document of another kit or of another KDM version,
+    /// ([`KdmError::NewerSchema`]) one whose minimum schema version (rule M20) is newer than
+    /// `schema`'s, and ([`KdmError::Encoding`]) bytes that are not content.
     pub fn load(schema: Arc<Schema>, bytes: &[u8], actor: ActorId) -> Result<Self> {
         let read = content::read(bytes, "KDM content", &schema)?;
         Self::loaded(schema, read, actor)
     }
 
     /// [`KdmState::load`] of the bytes `reader` yields, read in chunks as the parser needs them: a
-    /// large `content.json` streamed from a file or a container's entry is never held whole beside
-    /// the store it fills. Answers and refuses what `load` does for the same bytes (an error
-    /// reading them is [`KdmError::Encoding`]).
+    /// large stored state streamed from the host's store is never held whole beside the store it
+    /// fills. Not for a person's file, as `load` is not ([`KdmState::load_content`]). Answers and
+    /// refuses what `load` does for the same bytes (an error reading them is
+    /// [`KdmError::Encoding`]).
     pub fn load_from(schema: Arc<Schema>, reader: impl std::io::Read, actor: ActorId) -> Result<Self> {
         let read = content::read_from(reader, "KDM content", &schema)?;
         Self::loaded(schema, read, actor)
@@ -481,14 +499,20 @@ impl KdmState {
         Ok(kdm_state)
     }
 
-    /// The store of `content`, checked against `schema`.
-    fn checked_store(schema: &Schema, content: content::Content) -> Result<Store> {
+    /// Refuses `content` of another kit, or of a newer schema than `schema`.
+    fn check_document(schema: &Schema, content: &content::Content) -> Result<()> {
         if content.kit != schema.kit {
             return Err(KdmError::Schema(format!("the document belongs to \"{}\", not `{}`", content.kit, schema.kit)));
         }
         if content.schema_version > u64::from(schema.schema_version) {
             return Err(KdmError::NewerSchema { found: content.schema_version, reads: schema.schema_version });
         }
+        Ok(())
+    }
+
+    /// The store of `content`, checked against `schema`.
+    fn checked_store(schema: &Schema, content: content::Content) -> Result<Store> {
+        Self::check_document(schema, &content)?;
         let store = Store::from_content(content)?;
         read::check_projected_storage(&store, schema)?;
         Ok(store)

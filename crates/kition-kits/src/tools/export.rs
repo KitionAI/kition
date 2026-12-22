@@ -1,7 +1,9 @@
 // Copied from kition-sdk crates/kition-kits/src/tools/export.rs by scripts/sync-kit-host.mjs; change it there, not here.
 //! `<prefix>_export` (KHP A41): writes the document to a new file in one of the formats the kit
-//! exports, through its engine's export command ([`KitExport`]). The command answers the file
-//! as base64 in the field the kit names and never writes a file itself; Kition writes it, as a
+//! exports, through its engine's export command ([`KitExport`]). The command never writes a file
+//! itself. It answers the file as base64 in the field the kit names, or, for a file of any size and
+//! for several files (a picture per page, a song's stems), as the engine's outputs (`outputs`,
+//! engine contract E16), whose bytes Kition takes in chunks ([`take`]). Kition writes each as a
 //! new file only: when `to` exists, the next free name (`Logo 2.png`) is used instead (A29).
 //!
 //! The export goes where the kit's other tools go (A7): the agent's draft, the file's open
@@ -17,6 +19,7 @@ use serde_json::{Map, Value, json};
 
 use super::errors::{ErrorCode, KitToolError};
 use super::{KitToolOutput, KitToolResult, draft_editor, kit_path, live, reads_headless_draft, short, text_field};
+use crate::bridge::LiveDocument;
 use crate::drafts;
 use crate::manager::{Caller, FileWrite, KitDefinition, KitExport, KitManager};
 
@@ -187,21 +190,19 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     } else if matches!(kit.id, "kit.photo" | "kit.html" | "kit.design") && format == "mp4" {
         resolve_audio(kits, &mut params, false)?;
     }
-    let step = json!([{ "command": export.command, "params": params }]);
     // The document a headless export reads, for a picture format's pages ([`headless`]).
     let mut headless_document = None;
+    // The draft exported, as every answer about a draft says it (KHP A12); none for the file.
+    let mut state = None;
     let (exported, live_editor, from_draft) = if reads_headless_draft(kits, kit, &path, draft, explicit).await {
         let id = drafts::document(kits, kit, &path, false).await?;
         headless_document = Some(id.clone());
+        state = Some(drafts::held_state(kits, &path, &id).await?);
         (headless(kits, kit.id, &id, export, params.clone()).await?, false, true)
     } else if draft && !kits.headless_drafts() && (live(kits, kit, &path).await.is_some() || explicit) {
         let document = draft_editor(kits, kit, &path).await?;
-        let answer = kits
-            .bridge()
-            .call(&document, "run", json!({ "steps": step, "save": false, "draft": true }))
-            .await
-            .map_err(|error| KitToolError::from(error).context(&format!("on the draft in the open {} editor: ", short(kit))))?;
-        (Exported::One(decode(export, first_result(&answer))?), true, true)
+        state = super::live_draft_state(kits, &document).await;
+        (in_editor(kits, kit, &document, export, &params, true).await?, true, true)
     } else if let Some(document) = live(kits, kit, &path).await {
         // A saved movie can be encoded by the native kit. Preserve the composition selected in the
         // editor, including when the file contains several. Drafts and unsaved edits stay live, and
@@ -228,12 +229,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
         if let Some((view, movie_params)) = native {
             (headless(kits, view.kit_id, &view.document_id, export, movie_params).await?, false, false)
         } else {
-            let answer = kits
-                .bridge()
-                .call(&document, "run", json!({ "steps": step, "save": false }))
-                .await
-                .map_err(|error| KitToolError::from(error).context(&format!("in the open {} editor: ", short(kit))))?;
-            (Exported::One(decode(export, first_result(&answer))?), true, false)
+            (in_editor(kits, kit, &document, export, &params, false).await?, true, false)
         }
     } else {
         let view = kits.open(Caller::Agent, &path).await?;
@@ -241,7 +237,8 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
         (headless(kits, view.kit_id, &view.document_id, export, params.clone()).await?, false, false)
     };
     let what = if from_draft { format!("your draft of `{path}`") } else { format!("`{path}`") };
-    let pages = match exported {
+    // Each file with its name before a free one is found, and the page a picture shows.
+    let several: Vec<(String, Option<u64>, Vec<u8>)> = match exported {
         Exported::One(bytes) => {
             let written = free_name(&to, |candidate| kits.resolve(candidate).is_ok_and(|real| real.exists()));
             kits.write_file(&written, &bytes, FileWrite::New)?;
@@ -251,8 +248,8 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
                 "format": format,
                 "bytes": bytes.len(),
                 "live": live_editor,
-                "draft": from_draft,
             });
+            super::say_draft(&mut answer, state);
             // A picture holds one page: say which, when the document has more and none was asked for.
             if let Some(id) = headless_document.as_deref().filter(|_| one_picture(&format) && params.get("pages").is_none())
                 && let Some(note) = one_page_of_several(kits, kit.id, id, &format, &written).await
@@ -263,28 +260,138 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
             }
             return Ok(KitToolOutput::new(summary, answer));
         }
-        Exported::Pages(pages) => pages,
+        Exported::Pages(pages) => pages.into_iter().map(|(page, bytes)| (numbered(&to, page), Some(page), bytes)).collect(),
+        Exported::Several(outputs) => {
+            let suggested: Vec<&str> = outputs.iter().map(|(name, _)| name.as_str()).collect();
+            let names = named_apart(&to, &path, &suggested);
+            names.into_iter().zip(outputs).map(|(name, (_, bytes))| (name, None, bytes)).collect()
+        }
     };
+    let pages = several.iter().all(|(_, page, _)| page.is_some());
     let mut files = Vec::new();
     let mut total = 0;
-    for (page, bytes) in &pages {
-        let written = free_name(&numbered(&to, *page), |candidate| kits.resolve(candidate).is_ok_and(|real| real.exists()));
+    for (name, page, bytes) in &several {
+        let written = free_name(name, |candidate| kits.resolve(candidate).is_ok_and(|real| real.exists()));
         kits.write_file(&written, bytes, FileWrite::New)?;
         total += bytes.len();
-        files.push(json!({ "path": written, "version": drafts::sha256(bytes), "created": true, "page": page }));
+        let mut file = json!({ "path": written, "version": drafts::sha256(bytes), "created": true });
+        if let Some(page) = page {
+            file["page"] = json!(page);
+        }
+        files.push(file);
     }
     let names: Vec<String> = files.iter().filter_map(|file| file["path"].as_str().map(|path| format!("`{path}`"))).collect();
+    let mut answer = json!({ "files": files, "format": format, "bytes": total, "live": live_editor });
+    super::say_draft(&mut answer, state);
     Ok(KitToolOutput::new(
-        format!("Exported {what} as {} pictures, one file per page: {} ({total} bytes).", format.to_ascii_uppercase(), names.join(", ")),
-        json!({ "files": files, "format": format, "bytes": total, "live": live_editor, "draft": from_draft }),
+        format!(
+            "Exported {what} as {}: {} ({total} bytes).",
+            if pages {
+                format!("{} pictures, one file per page", format.to_ascii_uppercase())
+            } else {
+                format!("{}, {} files", format.to_ascii_uppercase(), files.len())
+            },
+            names.join(", ")
+        ),
+        answer,
     ))
 }
 
-/// What a headless export answered: one file, or one picture per page.
+/// What an export answered: one file, one picture per page, or several files.
 enum Exported {
     One(Vec<u8>),
     /// The page numbers (from 1) and their pictures.
     Pages(Vec<(u64, Vec<u8>)>),
+    /// The names the kit suggests and their files.
+    Several(Vec<(String, Vec<u8>)>),
+}
+
+/// The outputs of an answer that does not hold the file itself (`export.data`).
+fn outputs_of<'a>(export: &KitExport, answer: Option<&'a Value>) -> Option<&'a Vec<Value>> {
+    answer.filter(|answer| answer.get(export.data).is_none())?.get("outputs")?.as_array()
+}
+
+/// Takes the files of `outputs` (engine contract E16), each in chunks of `next` (base64) until its
+/// `size`, and says what they are: the one file, a picture for each page of `params`, or files the
+/// kit's names tell apart. Nothing is written unless every file is whole.
+async fn take<F>(
+    export: &KitExport,
+    params: &Map<String, Value>,
+    outputs: &[Value],
+    mut next: impl FnMut(String) -> F,
+) -> Result<Exported, KitToolError>
+where
+    F: Future<Output = Result<String, KitToolError>>,
+{
+    let failed = |message: String| KitToolError::new(ErrorCode::Failed, message);
+    let mut files = Vec::with_capacity(outputs.len());
+    for output in outputs {
+        let name = output["suggestedName"].as_str().unwrap_or_default();
+        let (Some(id), Some(size)) = (output["id"].as_str(), output["size"].as_u64()) else {
+            return Err(failed(format!("`{}` answered an output without its `id` and `size`", export.command)));
+        };
+        let mut bytes = Vec::new();
+        loop {
+            let chunk = base64::engine::general_purpose::STANDARD
+                .decode(next(id.to_owned()).await.map_err(|error| error.context(&format!("taking `{name}`: ")))?)
+                .map_err(|error| failed(format!("the kit sent an unreadable part of `{name}`: {error}")))?;
+            let ended = chunk.is_empty();
+            bytes.extend(chunk);
+            let taken = bytes.len() as u64;
+            if taken == size {
+                break;
+            }
+            if ended || taken > size {
+                return Err(failed(format!("the kit said `{name}` has {size} bytes and sent {taken}: nothing was written")));
+            }
+        }
+        files.push((name.to_owned(), bytes));
+    }
+    if files.len() == 1
+        && let Some((_, bytes)) = files.pop()
+    {
+        return Ok(Exported::One(bytes));
+    }
+    if files.is_empty() {
+        return Err(failed(format!("`{}` made no file", export.command)));
+    }
+    let format = params.get("format").and_then(Value::as_str).unwrap_or_default();
+    Ok(match page_numbers(params.get("pages"), outputs).filter(|_| one_picture(format)) {
+        Some(pages) => Exported::Pages(pages.into_iter().zip(files.into_iter().map(|(_, bytes)| bytes)).collect()),
+        None => Exported::Several(files),
+    })
+}
+
+/// Exports in the open editor `document`, from the agent's draft there when `draft`. An editor that
+/// lists `outputs` hands over the files of an answer that names them.
+async fn in_editor(
+    kits: &KitManager,
+    kit: &KitDefinition,
+    document: &LiveDocument,
+    export: &KitExport,
+    params: &Map<String, Value>,
+    draft: bool,
+) -> Result<Exported, KitToolError> {
+    let place = format!("{} the open {} editor: ", if draft { "on the draft in" } else { "in" }, short(kit));
+    let ask = async |tool: &str, mut arguments: Value| {
+        if draft {
+            arguments["draft"] = json!(true);
+        }
+        kits.bridge().call(document, tool, arguments).await.map_err(|error| KitToolError::from(error).context(&place))
+    };
+    let steps = json!([{ "command": export.command, "params": params }]);
+    let answer = ask("run", json!({ "steps": steps, "save": false })).await?;
+    let result = first_result(&answer);
+    match outputs_of(export, result).filter(|_| document.can("outputs")) {
+        None => decode(export, result).map(Exported::One),
+        Some(outputs) => {
+            take(export, params, outputs, async |output| {
+                let chunk = ask("take_output", json!({ "output": output })).await?;
+                chunk["data"].as_str().map(str::to_owned).ok_or_else(|| KitToolError::new(ErrorCode::Failed, "the editor answered no `data`"))
+            })
+            .await
+        }
+    }
 }
 
 /// The formats whose file holds one picture: a document of several pages exports one of them.
@@ -292,10 +399,22 @@ fn one_picture(format: &str) -> bool {
     matches!(format, "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "tif" | "tiff" | "svg")
 }
 
-/// Exports headless: the kit's answer of one file (`data`), or, when it answers several pictures as
-/// outputs (`outputs`, which a host takes through the editor's binding, not the Kit Process
-/// Protocol), each page of `pages` exported on its own.
+/// Exports headless: the kit's answer of one file (`data`), or the files it answers as `outputs`.
+/// A kit that does not hand outputs over (the feature `file.takeOutput`) and answers several
+/// pictures exports each page of `pages` on its own. One turn on the document: a command between
+/// would drop the outputs not taken yet.
 async fn headless(
+    kits: &KitManager,
+    kit_id: &str,
+    document_id: &str,
+    export: &KitExport,
+    params: Map<String, Value>,
+) -> Result<Exported, KitToolError> {
+    let key = kits.document_key(&json!({ "documentId": document_id }));
+    kits.in_document(key, headless_inner(kits, kit_id, document_id, export, params)).await
+}
+
+async fn headless_inner(
     kits: &KitManager,
     kit_id: &str,
     document_id: &str,
@@ -304,10 +423,12 @@ async fn headless(
 ) -> Result<Exported, KitToolError> {
     let executed = kits.execute(Caller::User, kit_id, document_id, export.command, params.clone()).await?;
     let answer = executed.result.as_ref();
-    let outputs = answer.and_then(|answer| answer.get("outputs")).and_then(Value::as_array);
-    let Some(outputs) = outputs.filter(|_| answer.and_then(|answer| answer.get(export.data)).is_none()) else {
+    let Some(outputs) = outputs_of(export, answer) else {
         return decode(export, answer).map(Exported::One);
     };
+    if kits.hands_over_outputs(kit_id, document_id).await? {
+        return take(export, &params, outputs, async |output| Ok(kits.take_output(kit_id, document_id, &output).await?)).await;
+    }
     let pages = page_numbers(params.get("pages"), outputs).ok_or_else(|| {
         KitToolError::new(
             ErrorCode::Failed,
@@ -381,6 +502,49 @@ fn numbered(to: &str, page: u64) -> String {
         _ => format!("{name}-{page}"),
     };
     if folder.is_empty() { named } else { format!("{folder}/{named}") }
+}
+
+/// A new file's name for each of several outputs, from `to`: its folder and stem, then what tells
+/// the output apart in the name the kit `suggested` (`mix.wav` and `Song - Drums.wav` make
+/// `mix - Drums.wav`), and the output's own extension. The part left out is the stem of the
+/// `document`'s file when every name starts with it, else what the names share up to a separator;
+/// a name that shares nothing follows a `-` (`mix-Drums.wav`), as in the editor's export (CM-F11).
+fn named_apart(to: &str, document: &str, suggested: &[&str]) -> Vec<String> {
+    const SEPARATORS: [char; 4] = ['.', ' ', '_', '-'];
+    fn split(name: &str) -> (&str, &str) {
+        name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).unwrap_or((name, ""))
+    }
+    let (folder, file) = to.rsplit_once('/').map_or(("", to), |(folder, _)| to.split_at(folder.len() + 1));
+    let (stem, extension) = split(file);
+    // A suggested name is one file name, never a path.
+    let names: Vec<String> =
+        suggested.iter().map(|name| name.rsplit(['/', '\\']).next().unwrap_or_default().chars().filter(|c| !c.is_control()).collect()).collect();
+    let separated =
+        |prefix: &str| !prefix.is_empty() && names.iter().all(|name| name.strip_prefix(prefix).is_some_and(|rest| rest.starts_with(SEPARATORS)));
+    let document = split(document.rsplit('/').next().unwrap_or(document)).0;
+    let shared = if separated(document) {
+        document
+    } else {
+        // The longest start all names share that ends where each goes on with a separator.
+        let first = names.first().map(String::as_str).unwrap_or_default();
+        let mut starts = first.char_indices().map(|(at, _)| first.split_at(at).0);
+        starts.rfind(|start| separated(start)).unwrap_or_default().trim_end_matches(SEPARATORS)
+    };
+    names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let apart = if name.is_empty() {
+                format!("-{}", index + 1)
+            } else if shared.is_empty() {
+                format!("-{name}")
+            } else {
+                name.strip_prefix(shared).unwrap_or(name).to_owned()
+            };
+            let own = if split(name).1.is_empty() && !extension.is_empty() { format!(".{extension}") } else { String::new() };
+            format!("{folder}{stem}{apart}{own}")
+        })
+        .collect()
 }
 
 /// For a one-picture export of a document of several pages (its `slides` or `pages`) made without
@@ -490,7 +654,7 @@ mod tests {
         assert!(decode(&DESIGN, None).is_err());
     }
 
-    /// A kit that answers several pictures as `outputs` (which only the editor's binding can take)
+    /// A kit that answers several pictures as `outputs` and does not hand them over
     /// is asked for each page on its own: the pages come from `options.pages`, else from the
     /// numbers the outputs' suggested names end in; each file is named from `to` with its page.
     #[test]
@@ -507,6 +671,53 @@ mod tests {
         assert_eq!(numbered("exports/Deck v1.jpg", 10), "exports/Deck v1-10.jpg");
         assert_eq!(numbered("exports/plain", 1), "exports/plain-1");
         assert!(one_picture("png") && one_picture("jpg") && !one_picture("pdf"));
+    }
+
+    /// Files other than a page's picture (a song's stems) are named from `to` and what tells the
+    /// outputs apart in the names the kit suggests; a name never leaves the folder of `to`.
+    #[test]
+    fn several_files_are_named_from_to_and_what_tells_them_apart() {
+        let named = |to: &str, document: &str, names: &[&str]| named_apart(to, document, names);
+        assert_eq!(
+            named("out/mix.wav", "songs/Song.kmusic", &["Song - Drums.wav", "Song - Bass.wav"]),
+            ["out/mix - Drums.wav", "out/mix - Bass.wav"]
+        );
+        assert_eq!(named("mix.wav", "a.kmusic", &["Night Drive-Drums.wav", "Night Drive-Bass.wav"]), ["mix-Drums.wav", "mix-Bass.wav"]);
+        assert_eq!(named("mix.wav", "a.kmusic", &["Drums.wav", "Dry Vox.wav"]), ["mix-Drums.wav", "mix-Dry Vox.wav"]);
+        assert_eq!(named("mix.wav", "a.kmusic", &["Take 1.wav", "Take 10.wav"]), ["mix 1.wav", "mix 10.wav"]);
+        assert_eq!(named("mix.wav", "Song.kmusic", &["Song.wav", "Song.mid"]), ["mix.wav", "mix.mid"], "each keeps its extension");
+        assert_eq!(named("mix.wav", "a.kmusic", &["Drums", "", "Bass.wav"]), ["mix-Drums.wav", "mix-2.wav", "mix-Bass.wav"]);
+        assert_eq!(named("out/mix.wav", "a.kmusic", &["../../etc/a.wav", "..\\b.wav"]), ["out/mix-a.wav", "out/mix-b.wav"]);
+        assert_eq!(
+            named("mix.wav", "a.kmusic", &["\u{9f13}\u{7ec4}.wav", "\u{9f13}\u{58f0}.wav"]),
+            ["mix-\u{9f13}\u{7ec4}.wav", "mix-\u{9f13}\u{58f0}.wav"]
+        );
+    }
+
+    /// Every byte an output's `size` names is taken before anything is written; the pages of a
+    /// picture format keep their names, and one output is the file `to`.
+    #[tokio::test]
+    async fn outputs_are_taken_in_chunks_up_to_their_size() {
+        let params = |format: &str| Map::from_iter([("format".to_owned(), json!(format))]);
+        let taking = async |format: &str, outputs: Value, chunks: &[&str]| {
+            let mut left = chunks.iter().map(|chunk| base64::engine::general_purpose::STANDARD.encode(chunk));
+            let outputs = outputs.as_array().cloned().unwrap_or_default();
+            take(&DESIGN, &params(format), &outputs, |_| std::future::ready(left.next().ok_or_else(|| KitToolError::invalid("no more")))).await
+        };
+        let output = |name: &str, size: u64| json!({ "id": name, "suggestedName": name, "size": size });
+        let one = taking("wav", json!([output("a.wav", 5)]), &["abc", "de"]).await;
+        assert!(matches!(one, Ok(Exported::One(bytes)) if bytes == b"abcde"));
+        assert!(matches!(taking("wav", json!([output("a.wav", 0)]), &[""]).await, Ok(Exported::One(bytes)) if bytes.is_empty()));
+        let pages = taking("png", json!([output("Deck 1.png", 1), output("Deck 3.png", 1)]), &["a", "b"]).await;
+        assert!(matches!(pages, Ok(Exported::Pages(pages)) if pages == [(1, b"a".to_vec()), (3, b"b".to_vec())]));
+        let stems = taking("wav", json!([output("Take 1.wav", 1), output("Take 3.wav", 1)]), &["a", "b"]).await;
+        assert!(matches!(stems, Ok(Exported::Several(files)) if files.len() == 2), "a number is a page only in a picture's name");
+        for (size, chunks) in [(5, ["abc", ""]), (2, ["abc", ""])] {
+            let error = taking("wav", json!([output("a.wav", size)]), &chunks).await.err().map(|error| error.message).unwrap_or_default();
+            assert!(error.contains("nothing was written"), "{error}");
+        }
+        assert!(taking("wav", json!([]), &[]).await.is_err(), "an export of no file is not one");
+        assert!(taking("wav", json!([{ "id": "a" }]), &[]).await.is_err());
     }
 
     #[test]

@@ -22,12 +22,19 @@
 //!   document both have (by when its manifest was last written) and leaves the
 //!   older one in `.kition/docs/`, adds the index paths the new index lacks,
 //!   and removes `.kition/docs/` only once nothing of a document is left in it.
+//!   What stays is recorded there (`merged.json`) and merged again only when an
+//!   older Kition changed it, and a path of a document the new index knows is
+//!   never added, so a file renamed or deleted since does not get its old
+//!   document back.
+//!
+//! One process moves at a time: `.kition/move.lock`, outside both stores, is held
+//! for the whole of it.
 //!
 //! A swap of the two copies is three renames through `.kition/docs/.<id>.swap`
 //! (store copy aside, older store's copy in, store copy back to the older
 //! store). A run that stopped between them leaves that folder; the next run
 //! puts it right first (`recover_swaps`): of the two copies it keeps in the
-//! store the one that reads as a whole entry (its manifest names the state
+//! store the one that reads whole (its manifest names the state
 //! in place, current or pending, as `entry` writes it), the newer one when
 //! both or neither do, and the other one in `.kition/docs/`. It only renames,
 //! so both copies are kept, and says what it did.
@@ -42,22 +49,28 @@
 //! gateway's `.kition/replicas/`, the headless agent's `.kition/drafts/` and
 //! `.kition/dsh-reviews.json`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::entry::{self, FORMAT, META_FILE};
 use crate::lock::{self, LOCK_FILE, LockRecord};
 use crate::recognize;
 use crate::safety::{assert_safe, join_relative, read_confined, write_atomically, write_atomically_at};
-use crate::{DATA_DIR, GITIGNORE_FILE, INDEX_FILE, INDEX_FORMAT, INDEX_LOCK, store_dir, validate_file_id};
+use crate::{DATA_DIR, Data, GITIGNORE_FILE, INDEX_FILE, INDEX_FORMAT, INDEX_LOCK, store_dir, validate_file_id};
 
 /// Where an older Kition kept the store.
 pub(crate) const OLD_STORE_DIR: &str = ".kition/docs";
+/// Held for the whole move, outside both stores: one process moves at a time.
+const MOVE_LOCK: &str = ".kition/move.lock";
+/// In the older store, what merges took from it so far ([`Merged`]).
+const MERGED_FILE: &str = "merged.json";
+const MERGED_FORMAT: u64 = 1;
 /// What no Kition uses any more, deleted once the store is in place.
 const REPLACED: [&str; 3] = [".kition/replicas", ".kition/drafts", ".kition/dsh-reviews.json"];
 
@@ -69,7 +82,18 @@ fn doubt(message: impl Into<String>) -> io::Error {
 /// nothing to move or the move is done.
 pub(crate) fn run(root: &Path, me: &LockRecord) -> io::Result<()> {
     let old = join_relative(root, OLD_STORE_DIR);
-    match fs::symlink_metadata(&old) {
+    if fs::symlink_metadata(&old).is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+        return Ok(());
+    }
+    let path = join_relative(root, MOVE_LOCK);
+    assert_safe(root, &path, true)?;
+    let _moving = lock::FileLock::acquire(&path)?;
+    run_alone(root, &old, me)
+}
+
+/// [`run`] while no other process moves this workspace's store (one that did may be done by now).
+fn run_alone(root: &Path, old: &Path, me: &LockRecord) -> io::Result<()> {
+    match fs::symlink_metadata(old) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(error),
         Ok(metadata) if !metadata.is_dir() => {
@@ -77,7 +101,7 @@ pub(crate) fn run(root: &Path, me: &LockRecord) -> io::Result<()> {
         }
         Ok(_) => {}
     }
-    assert_safe(root, &old, false)?;
+    assert_safe(root, old, false)?;
     let new = store_dir(root);
     let new_exists = match fs::symlink_metadata(&new) {
         Ok(_) => {
@@ -98,19 +122,23 @@ pub(crate) fn run(root: &Path, me: &LockRecord) -> io::Result<()> {
     }
     let moved = (|| {
         if new_exists {
-            recover_swaps(root, &old, &new)?;
+            recover_swaps(root, old, &new)?;
         }
-        let folders = check(root, &old)?;
+        let mut folders = check(root, old)?;
+        let merged = Merged::read(root, old)?;
+        if new_exists {
+            folders.retain(|folder| !merged.took(root, old, folder));
+        }
         let old_index = match read_confined(root, &old.join(INDEX_FILE))? {
             Some(bytes) => read_index(&bytes)?,
             None => BTreeMap::new(),
         };
-        name_file_ids(root, &old, &folders, &old_index)?;
+        name_file_ids(root, old, &folders, &old_index)?;
         if new_exists {
-            merge(root, &old, &new, &folders)
+            merge(root, old, &new, &folders, &merged)
         } else {
-            move_index_paths(root, &old)?;
-            fs::rename(&old, &new)?;
+            move_index_paths(root, old)?;
+            fs::rename(old, &new)?;
             eprintln!("document data: moved {OLD_STORE_DIR}/ to {DATA_DIR}/ ({} documents)", folders.len());
             Ok(())
         }
@@ -129,6 +157,47 @@ pub(crate) fn run(root: &Path, me: &LockRecord) -> io::Result<()> {
             }
             Err(error)
         }
+    }
+}
+
+/// What merges took from an older store that still holds older copies: its index paths, and the
+/// manifest of each copy left there. What is as it was then is not merged again, so a path renamed
+/// or a document deleted in the store since does not come back; what an older Kition wrote there
+/// since is merged.
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct Merged {
+    format: u64,
+    entries: BTreeMap<String, String>,
+    /// The SHA-256 of each folder's manifest.
+    documents: BTreeMap<String, String>,
+}
+
+impl Merged {
+    /// The record of `old`; an empty one when there is none that reads (a merge again is then safe,
+    /// only not free: `merge` gives no path back to a document the store's index knows).
+    fn read(root: &Path, old: &Path) -> io::Result<Self> {
+        let bytes = read_confined(root, &old.join(MERGED_FILE))?;
+        Ok(bytes.and_then(|bytes| serde_json::from_slice::<Self>(&bytes).ok()).filter(|merged| merged.format == MERGED_FORMAT).unwrap_or_default())
+    }
+
+    fn manifest(root: &Path, old: &Path, folder: &str) -> Option<String> {
+        read_confined(root, &old.join(folder).join(META_FILE)).ok().flatten().map(|bytes| crate::sha256_hex(&bytes))
+    }
+
+    fn took(&self, root: &Path, old: &Path, folder: &Folder) -> bool {
+        self.documents.get(&folder.name).is_some_and(|taken| Self::manifest(root, old, &folder.name).as_ref() == Some(taken))
+    }
+
+    /// Records that everything in `old` was taken: `entries`, its index, and the copies in it now.
+    fn write(root: &Path, old: &Path, entries: BTreeMap<String, String>) -> io::Result<()> {
+        let documents =
+            check(root, old)?.into_iter().filter_map(|folder| Self::manifest(root, old, &folder.name).map(|manifest| (folder.name, manifest)));
+        let merged = Self { format: MERGED_FORMAT, entries, documents: documents.collect() };
+        let path = old.join(MERGED_FILE);
+        assert_safe(root, &path, true)?;
+        let mut bytes = serde_json::to_vec_pretty(&merged).map_err(io::Error::other)?;
+        bytes.push(b'\n');
+        write_atomically(&path, &bytes)
     }
 }
 
@@ -312,8 +381,9 @@ fn written_at(root: &Path, folder: &Path) -> io::Result<Option<SystemTime>> {
     }
 }
 
-/// Moves into `new` what it lacks of `old` (see the module).
-fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder]) -> io::Result<()> {
+/// Moves into `new` what it lacks of `old` (see the module); `folders` and the index paths `merged`
+/// does not name are what no merge took yet.
+fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder], merged: &Merged) -> io::Result<()> {
     let new_index_path = new.join(INDEX_FILE);
     // Held from the first read of the store's index to its write, against
     // another process giving a file an id meanwhile.
@@ -326,6 +396,14 @@ fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder]) -> io::Result<
         Some(bytes) => read_index(&bytes)?,
         None => BTreeMap::new(),
     };
+    let mut paths = old_index.clone();
+    paths.retain(|path, file_id| merged.entries.get(path) != Some(file_id));
+    if folders.is_empty() && paths.is_empty() {
+        return remove_old_store(root, old);
+    }
+    // The store's index has these somewhere: a path of theirs it does not name was renamed or
+    // deleted in it since.
+    let known: BTreeSet<String> = index.values().cloned().collect();
     let (mut moved, mut replaced, mut kept) = (0usize, 0usize, 0usize);
     for folder in folders {
         let from = old.join(&folder.name);
@@ -355,7 +433,10 @@ fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder]) -> io::Result<
         }
     }
     let mut added = 0usize;
-    for (path, file_id) in old_index {
+    for (path, file_id) in paths {
+        if known.contains(&file_id) {
+            continue;
+        }
         let path = moved_path(&path).unwrap_or(path);
         let bound = match index.get(&path) {
             None => {
@@ -363,7 +444,6 @@ fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder]) -> io::Result<
                 added += 1;
                 continue;
             }
-            Some(bound) if *bound == file_id => continue,
             Some(bound) => bound.clone(),
         };
         added += 1;
@@ -393,9 +473,9 @@ fn merge(root: &Path, old: &Path, new: &Path, folders: &[Folder]) -> io::Result<
     eprintln!(
         "document data: merged {OLD_STORE_DIR}/ into {DATA_DIR}/: {moved} documents moved, {replaced} replaced by a newer copy, {kept} already newer, {added} index paths added"
     );
-    if replaced + kept == 0 {
-        remove_old_store(root, old)?;
-    } else {
+    remove_old_store(root, old)?;
+    if old.exists() {
+        Merged::write(root, old, old_index)?;
         eprintln!("document data: {} older copies stay in {OLD_STORE_DIR}/", replaced + kept);
     }
     Ok(())
@@ -429,14 +509,14 @@ fn holds_document_data(root: &Path, store: &Path, file_id: &str) -> io::Result<b
     Ok(false)
 }
 
-/// Whether a whole entry is in `dir`: its manifest reads and names the state
-/// in place (see `entry`).
+/// Whether what is in `dir` is whole: its manifest reads and names the state
+/// in place, or the comments stored alone (see `entry`).
 fn is_whole(root: &Path, dir: &Path, file_id: &str) -> bool {
-    matches!(entry::read(root, dir, file_id), Ok(Some(_)))
+    matches!(entry::read_data(root, dir, file_id), Data::Entry(_) | Data::Comments { .. })
 }
 
 /// Whether `candidate` should be the store's copy rather than `other`: the
-/// one that reads as a whole entry, else the newer by its manifest
+/// one that reads whole, else the newer by its manifest
 /// (`candidate_written`, or when its manifest was last written).
 fn prefer(root: &Path, candidate: &Path, other: &Path, file_id: &str, candidate_written: Option<SystemTime>) -> io::Result<bool> {
     Ok(match (is_whole(root, candidate, file_id), is_whole(root, other, file_id)) {
@@ -542,7 +622,11 @@ fn remove_old_store(root: &Path, old: &Path) -> io::Result<()> {
     for item in fs::read_dir(old)? {
         let item = item?;
         let name = item.file_name().to_string_lossy().into_owned();
-        let own = name == INDEX_FILE || name == LOCK_FILE || name == GITIGNORE_FILE || (name.starts_with('.') && name.ends_with(".tmp"));
+        let own = name == INDEX_FILE
+            || name == LOCK_FILE
+            || name == GITIGNORE_FILE
+            || name == MERGED_FILE
+            || (name.starts_with('.') && name.ends_with(".tmp"));
         if !own || item.file_type()?.is_dir() {
             return Ok(());
         }
@@ -871,5 +955,97 @@ mod tests {
         assert_eq!(state_in(&old.join(".d1.swap")), b"one".to_vec());
         assert_eq!(state_in(&old.join("d1")), b"two".to_vec());
         assert_eq!(state_in(&new.join("d1")), b"three".to_vec());
+    }
+
+    /// A file renamed after a merge that left an older copy behind: a new file at its old path is a
+    /// new document, at this Kition's merge and in a workspace merged before merges were recorded.
+    #[test]
+    fn a_path_the_store_renamed_is_not_bound_again() {
+        for recorded in [true, false] {
+            let (_temp, root) = workspace();
+            let old = root.join(OLD_STORE_DIR);
+            let new = store_dir(&root);
+            put_index(&old, json!({ "a.md": "d1" }));
+            put_index(&new, json!({ "a.md": "d1" }));
+            put_copy(&old.join("d1"), "d1", b"older", true);
+            put_copy(&new.join("d1"), "d1", b"newer", true);
+            if recorded {
+                ok(run(&root, &me()));
+            }
+            put_index(&new, json!({ "b.md": "d1" }));
+            ok(fs::write(root.join("a.md"), b"unrelated"));
+            ok(run(&root, &me()));
+            let index = ok(read_index(&ok(fs::read(new.join(INDEX_FILE)))));
+            assert_eq!(index, BTreeMap::from([("b.md".to_owned(), "d1".to_owned())]), "recorded: {recorded}");
+        }
+    }
+
+    /// A document deleted for good after a merge does not come back from the copy the merge left; one
+    /// an older Kition wrote there since is merged.
+    #[test]
+    fn a_merged_copy_is_taken_again_only_when_it_changed() {
+        let (_temp, root) = workspace();
+        let old = root.join(OLD_STORE_DIR);
+        let new = store_dir(&root);
+        put_index(&old, json!({ "a.md": "d1" }));
+        put_index(&new, json!({ "a.md": "d1" }));
+        put_copy(&old.join("d1"), "d1", b"older", true);
+        put_copy(&new.join("d1"), "d1", b"newer", true);
+        ok(run(&root, &me()));
+        ok(fs::remove_dir_all(new.join("d1")));
+        put_index(&new, json!({}));
+        ok(run(&root, &me()));
+        assert!(!new.join("d1").exists());
+        assert_eq!(state_in(&old.join("d1")), b"older".to_vec());
+        assert!(ok(read_index(&ok(fs::read(new.join(INDEX_FILE))))).is_empty());
+
+        put_copy(&old.join("d1"), "d1", b"written since", true);
+        put_index(&old, json!({ "a.md": "d1", "c.md": "d3" }));
+        put_copy(&old.join("d3"), "d3", b"three", true);
+        ok(run(&root, &me()));
+        assert_eq!(state_in(&new.join("d1")), b"written since".to_vec());
+        assert_eq!(state_in(&new.join("d3")), b"three".to_vec());
+        let index = ok(read_index(&ok(fs::read(new.join(INDEX_FILE)))));
+        assert_eq!(index.get("c.md"), Some(&"d3".to_owned()));
+    }
+
+    /// Comments stored alone, without a state (standard D5), are whole: an older state does not take
+    /// their place.
+    #[test]
+    fn newer_comments_stored_alone_are_kept_over_an_older_state() {
+        let (_temp, root) = workspace();
+        let old = root.join(OLD_STORE_DIR);
+        put_index(&old, json!({ "a.md": "d1" }));
+        put_copy(&old.join("d1"), "d1", b"older state", true);
+        let store = crate::DocumentStore::new(&root);
+        let meta = json!({ "fileId": "d1", "kit": "kit.note", "path": "a.md" });
+        let part = json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": "a".repeat(64) }, "threads": [] }).to_string();
+        ok(store.write_comments(crate::Access::Writer, "d1", &meta, part.as_bytes(), None));
+        put_index(&store_dir(&root), json!({ "a.md": "d1" }));
+        ok(run(&root, &me()));
+        assert_eq!(ok(store.read_comments("d1")), Some(part.into_bytes()));
+        assert_eq!(state_in(&old.join("d1")), b"older state".to_vec());
+    }
+
+    /// One process moves at a time: another waits until it is done, whatever the two stores' own
+    /// locks say.
+    #[test]
+    fn a_second_process_waits_for_the_move() {
+        let (_temp, root) = workspace();
+        let old = root.join(OLD_STORE_DIR);
+        put_index(&old, json!({ "a.md": "d1" }));
+        put_entry(&old, "d1", b"one");
+        let moving = ok(lock::FileLock::acquire(&join_relative(&root, MOVE_LOCK)));
+        let second = {
+            let root = root.clone();
+            std::thread::spawn(move || run(&root, &me()))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(!second.is_finished());
+        assert!(old.join("d1").exists() && !old.join(LOCK_FILE).exists(), "nothing touched meanwhile");
+        drop(moving);
+        assert!(second.join().is_ok_and(|moved| moved.is_ok()));
+        assert_eq!(state_in(&store_dir(&root).join("d1")), b"one".to_vec());
+        assert!(!join_relative(&root, MOVE_LOCK).exists());
     }
 }

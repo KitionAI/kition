@@ -234,6 +234,29 @@ pub struct DocumentForkResult {
 /// when it answers `file.identity` and `file.fork` (section 5.6).
 pub const DOCUMENT_IDENTITY_FEATURE: &str = "file.identity";
 
+/// `file.takeOutput` (section 5.7): the next chunk of a file a command answered under `outputs`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentTakeOutputParams {
+    pub document_id: String,
+    /// The output's `id`, as the command answered it.
+    pub output: String,
+    /// The most bytes to answer: [`FILE_CHUNK`] when absent, and never more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max: Option<u64>,
+}
+
+/// The chunk, base64: the caller takes chunks until it has the output's `size`; the kit then
+/// forgets the output.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentTakeOutputResult {
+    pub data: String,
+}
+
+/// The feature a kit lists in `capabilities.features` (and its manifest's `headless.features`)
+/// when it hands over the files a command answers under `outputs` (`file.takeOutput`, section 5.7).
+pub const TAKE_OUTPUT_FEATURE: &str = "file.takeOutput";
+
 /// What `file.save`, `file.saveAs` and `file.export` wrote: the file's display name
 /// and the version its commit answered.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

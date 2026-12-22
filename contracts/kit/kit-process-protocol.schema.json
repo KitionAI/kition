@@ -204,6 +204,29 @@
         "options": { "type": "object" }
       }
     },
+    "documentTakeOutputParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["documentId", "output"],
+      "properties": {
+        "documentId": { "$ref": "#/$defs/documentId" },
+        "output": { "type": "string", "minLength": 1, "description": "The output's id, as the command answered it." },
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8388608,
+          "description": "The most bytes to answer; 8 MiB when absent."
+        }
+      }
+    },
+    "documentTakeOutputResult": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["data"],
+      "properties": {
+        "data": { "type": "string", "contentEncoding": "base64", "description": "The next bytes of the output, at most 8 MiB." }
+      }
+    },
     "documentWritten": {
       "type": "object",
       "additionalProperties": false,

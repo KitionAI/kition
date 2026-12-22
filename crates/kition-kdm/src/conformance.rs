@@ -147,12 +147,14 @@ impl SharedTypes {
 
 /// The definitions of the KDM's own shared types: `kdm.AssetRef`, `kdm.Color`, `kdm.CommentAnchor`,
 /// `kdm.CommentMentions`, `kdm.Link`, `kdm.Tick`, the timeline's `kdm.FrameRate`, `kdm.TimeRange`, `kdm.Easing` and
-/// `kdm.Keys`, and the words of `kdm.BlendMode` and `kdm.ColorSpace`.
+/// `kdm.Keys`, music's `kdm.Beat` and `kdm.MusicMap`, and the words of `kdm.BlendMode` and `kdm.ColorSpace`.
 pub fn kdm_type_definitions() -> Map<String, Value> {
     let mut out = Map::new();
     out.insert("kdm.AssetRef".into(), crate::asset::AssetRef::definition());
     out.extend(crate::color::Color::definitions());
     out.insert("kdm.Tick".into(), crate::tick::Tick::definition());
+    out.insert("kdm.Beat".into(), crate::beat::Beat::definition());
+    out.insert("kdm.MusicMap".into(), crate::music_map::MusicMap::definition());
     out.insert("kdm.FrameRate".into(), crate::time::FrameRate::definition());
     out.insert("kdm.TimeRange".into(), crate::time::TimeRange::definition());
     out.insert("kdm.Easing".into(), crate::time::Easing::definition());

@@ -14,6 +14,8 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Value, json};
 
+use crate::decimal::{Unread, nearest_units, shortest_text};
+
 /// Ticks in one second.
 pub const TICKS_PER_SECOND: i64 = 254_016_000_000;
 
@@ -87,93 +89,16 @@ impl Tick {
     /// float, and a half tick rounds away from zero. Refused when it is not a JSON number or lies
     /// beyond ±2^53 ticks.
     pub fn from_seconds_text(text: &str) -> Result<Tick, String> {
-        let not = || format!("`{text}` is not a number of seconds (a JSON number such as `1.5`)");
-        let (negative, rest) = match text.strip_prefix('-') {
-            Some(rest) => (true, rest),
-            None => (false, text),
-        };
-        let (number, exponent) = match rest.find(['e', 'E']) {
-            Some(at) => {
-                let exponent = &rest[at + 1..];
-                let digits = exponent.strip_prefix(['+', '-']).unwrap_or(exponent);
-                if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(not());
-                }
-                // Beyond ±400 the value is 0 or out of range whatever the digits: clamp, never overflow.
-                let magnitude: i64 = digits.parse::<i64>().unwrap_or(i64::MAX).min(400);
-                (&rest[..at], if exponent.starts_with('-') { -magnitude } else { magnitude })
-            }
-            None => (rest, 0),
-        };
-        let (whole, fraction) = match number.split_once('.') {
-            Some((whole, fraction)) if !fraction.is_empty() => (whole, fraction),
-            Some(_) => return Err(not()),
-            None => (number, ""),
-        };
-        if whole.is_empty()
-            || !whole.bytes().all(|b| b.is_ascii_digit())
-            || !fraction.bytes().all(|b| b.is_ascii_digit())
-            || (whole.len() > 1 && whole.starts_with('0'))
-        {
-            return Err(not());
-        }
-        let out_of_range = || format!("{text} seconds is not a time within ±{MAX_TICKS} ticks (about 9.85 hours)");
-        // The digits with the decimal point after `point` of them, moved by the exponent and by 6
-        // (microseconds): `whole` is the whole number of microseconds, `rest` its fraction.
-        let digits: Vec<u8> = whole.bytes().chain(fraction.bytes()).map(|b| b - b'0').collect();
-        let point = i64::try_from(whole.len()).unwrap_or(i64::MAX).saturating_add(exponent).saturating_add(6);
-        let split = usize::try_from(point.clamp(0, i64::try_from(digits.len()).unwrap_or(i64::MAX))).unwrap_or(0);
-        let (head, rest) = digits.split_at(split);
-        let mut micros: u128 = 0;
-        for digit in head.iter().copied().chain(std::iter::repeat_n(0, usize::try_from(point - split as i64).unwrap_or(0))) {
-            micros = micros.checked_mul(10).and_then(|m| m.checked_add(u128::from(digit))).ok_or_else(out_of_range)?;
-            if micros > MAX_TICKS as u128 {
-                return Err(out_of_range());
-            }
-        }
-        // Twice the time in ticks is 508,032 × the microseconds: the whole part, then the carry of
-        // 508,032 × the fraction (`0.<rest>`, after the leading zeros a negative `point` puts
-        // there), multiplied digit by digit from the right: exact for any number of digits.
-        let mut carry: u128 = 0;
-        for digit in rest.iter().rev() {
-            carry = (u128::from(*digit) * 508_032 + carry) / 10;
-        }
-        for _ in point.min(0)..0 {
-            carry /= 10;
-            if carry == 0 {
-                break;
-            }
-        }
-        let twice = micros * 508_032 + carry;
-        // Half a tick rounds away from zero: the nearest tick is ⌊(2 × ticks + 1) / 2⌋.
-        let magnitude = twice.div_ceil(2);
-        if magnitude > MAX_TICKS as u128 {
-            return Err(out_of_range());
-        }
-        let ticks = i64::try_from(magnitude).map_err(|_| out_of_range())?;
-        Tick::new(if negative { -ticks } else { ticks })
+        nearest_units(text, TICKS_PER_SECOND.unsigned_abs(), MAX_TICKS).map(Tick).map_err(|why| match why {
+            Unread::NotANumber => format!("`{text}` is not a number of seconds (a JSON number such as `1.5`)"),
+            Unread::OutOfRange => format!("{text} seconds is not a time within ±{MAX_TICKS} ticks (about 9.85 hours)"),
+        })
     }
 
     /// The time in seconds as the shortest decimal that [`Tick::from_seconds_text`] reads back as
     /// this tick (`1.5`, `0.033366666667`, `-2`): what an agent reads. At most 12 decimals.
     pub fn seconds_text(self) -> String {
-        let ticks = i128::from(self.0);
-        let per_second = i128::from(TICKS_PER_SECOND);
-        for places in 0..=12u32 {
-            let scale = 10i128.pow(places);
-            // The nearest multiple of 10^-places seconds: ticks × 10^places / per_second, rounded.
-            let scaled = ticks * scale;
-            let mut units = scaled / per_second;
-            let remainder = scaled % per_second;
-            if 2 * remainder.abs() >= per_second {
-                units += scaled.signum();
-            }
-            let text = decimal(units, places);
-            if Tick::from_seconds_text(&text).is_ok_and(|tick| tick == self) {
-                return text;
-            }
-        }
-        decimal(ticks * 10i128.pow(12) / per_second, 12)
+        shortest_text(self.0, TICKS_PER_SECOND.unsigned_abs(), MAX_TICKS, 12)
     }
 
     /// The time as an agent reads it: a JSON number of seconds, the value of
@@ -210,20 +135,6 @@ impl Tick {
             "description": "A time or a duration, stored in ticks, 254,016,000,000 a second, as a JSON integer within ±2^53 (about 9.85 hours). An agent writes and reads it as a JSON number of seconds (`1.5`), on the composition's or sequence's time; Kition converts it exactly at the agent boundary."
         })
     }
-}
-
-/// `units` × 10^-`places` as a decimal, without trailing zeros after the point.
-fn decimal(units: i128, places: u32) -> String {
-    let sign = if units < 0 { "-" } else { "" };
-    let digits = units.unsigned_abs().to_string();
-    let places = places as usize;
-    if places == 0 {
-        return format!("{sign}{digits}");
-    }
-    let padded = format!("{digits:0>width$}", width = places + 1);
-    let (whole, fraction) = padded.split_at(padded.len() - places);
-    let fraction = fraction.trim_end_matches('0');
-    if fraction.is_empty() { format!("{sign}{whole}") } else { format!("{sign}{whole}.{fraction}") }
 }
 
 impl Serialize for Tick {

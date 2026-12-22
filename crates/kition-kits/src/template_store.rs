@@ -44,6 +44,13 @@ pub fn settle(
     lock: Option<&StoreLock>,
     mut result: TemplateInstantiateResult,
 ) -> Result<TemplateInstantiateResult, String> {
+    // Before anything asks for the file's id: an instance is a new document (D13), also when a deleted
+    // one had the same content.
+    if let Ok(path) = relative_path(workspace, target)
+        && let Err(error) = DocumentStore::new(workspace).assign_new_file_id(&path)
+    {
+        eprintln!("document data: the new document {path} has no id of its own yet: {error}");
+    }
     let store = ObjectStore::new(workspace);
     let failed = |error: std::io::Error| format!("the attachment store of the workspace: {error}");
     let held = |reference: &str| asset_hash_of(reference).is_some_and(|hash| store.holds(hash).unwrap_or(false));
@@ -77,10 +84,15 @@ pub fn settle(
     Ok(result)
 }
 
+/// The workspace path of `target`.
+fn relative_path(workspace: &Path, target: &Path) -> Result<String, String> {
+    let relative = target.strip_prefix(workspace).map_err(|_| "the new document is outside the workspace".to_owned())?;
+    Ok(relative.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/"))
+}
+
 /// Stores `comments` as the comments part of the workspace file `target`, alone (no state yet).
 fn keep_comments(workspace: &Path, target: &Path, lock: Option<&StoreLock>, kit: &str, stamp: &str, comments: &[u8]) -> Result<(), String> {
-    let relative = target.strip_prefix(workspace).map_err(|_| "the new document is outside the workspace".to_owned())?;
-    let path = relative.components().map(|part| part.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+    let path = relative_path(workspace, target)?;
     let store = DocumentStore::new(workspace);
     let file_id = store.assign_file_id(&path).map_err(|error| error.to_string())?;
     let meta = serde_json::json!({ "fileId": file_id, "kit": kit, "path": path, "fileStamp": stamp });
@@ -233,5 +245,32 @@ mod tests {
         let leftovers =
             fs::read_dir(&root).map(|entries| entries.flatten().filter(|entry| entry.file_name().to_string_lossy().ends_with(".part")).count());
         assert_eq!(leftovers.ok(), Some(0));
+    }
+
+    /// An instance with the content of a deleted document is a new document: it takes neither that
+    /// document's comments nor its history.
+    #[test]
+    fn an_instance_is_not_taken_for_a_deleted_document_of_the_same_content() {
+        let temp = tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"));
+        let root = fs::canonicalize(temp.path()).unwrap_or_else(|error| panic!("{error}"));
+        let documents = DocumentStore::new(&root);
+        let old = root.join("old.md");
+        fs::write(&old, b"template").unwrap_or_else(|error| panic!("{error}"));
+        let old_id = documents.assign_file_id("old.md").unwrap_or_else(|error| panic!("{error}"));
+        let meta = serde_json::json!({ "fileId": old_id, "kit": "kit.note", "path": "old.md", "fileStamp": "s" });
+        let part = serde_json::to_vec(&serde_json::json!({
+            "format": "kition-comments/1", "role": "home", "file": { "sha256": sha256_hex(b"template") }, "threads": []
+        }))
+        .unwrap_or_default();
+        documents.write_comments(Access::Writer, &old_id, &meta, &part, None).unwrap_or_else(|error| panic!("{error}"));
+        fs::remove_file(&old).unwrap_or_else(|error| panic!("{error}"));
+
+        let target = root.join("new.md");
+        fs::write(&target, b"template").unwrap_or_else(|error| panic!("{error}"));
+        settle(&root, &target, None, result(&[], &[])).unwrap_or_else(|error| panic!("{error}"));
+        let new_id = documents.recognize("new.md").ok().flatten().unwrap_or_else(|| panic!("the instance has an id"));
+        assert_ne!(new_id, old_id);
+        assert_eq!(documents.read_comments(&new_id).ok().flatten(), None);
+        assert!(documents.read_comments(&old_id).ok().flatten().is_some(), "the deleted document keeps its data");
     }
 }

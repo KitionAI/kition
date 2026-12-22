@@ -312,7 +312,8 @@ impl Fixture {
         let kits = self.kits.clone().with_headless_drafts();
         let ran = kition_kits::tools::call(&kits, "example_run", &json!({ "path": FILE, "draft": true, "steps": [step] })).await;
         let ran = ran.unwrap_or_else(|| panic!("no tool")).unwrap_or_else(|error| panic!("{}", error.structured()));
-        assert_eq!(ran.output["draft"], true, "{}", ran.output);
+        assert_eq!(ran.output["draft"]["state"], "open", "{}", ran.output);
+        assert!(ran.output["draft"]["version"].is_string(), "{}", ran.output);
         let store = self.store();
         let dir = store.drafts_dir(&store.file_id(FILE).unwrap().unwrap()).unwrap();
         assert!(dir.join("draft.kdm").is_file(), "a fork of the KDM state");
@@ -367,7 +368,8 @@ async fn a_copy_draft_with_comments_its_format_cannot_hold_is_kept() {
     let step = json!({ "command": "comment.add", "params": { "body": "Only in the copy" } });
     let ran = kition_kits::tools::call(&kits, "example_run", &json!({ "path": FILE, "draft": true, "steps": [step] })).await;
     let ran = ran.unwrap_or_else(|| panic!("no tool")).unwrap_or_else(|error| panic!("{}", error.structured()));
-    assert_eq!(ran.output["draft"], true, "{}", ran.output);
+    assert_eq!(ran.output["draft"]["state"], "open", "{}", ran.output);
+    assert!(ran.output["draft"]["version"].is_string(), "{}", ran.output);
     let merged = kition_kits::drafts::merge(&f.kits, FILE, false, None).await.unwrap_or_else(|error| panic!("{}", error.message));
     assert_eq!(merged["draftKept"], true, "{merged}");
     assert!(dir.join("draft.json").is_file(), "the draft stays");

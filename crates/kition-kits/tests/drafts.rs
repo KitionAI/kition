@@ -142,7 +142,8 @@ async fn an_agent_drafts_headless_and_the_person_merges() {
         // `--drafts`: an edit without `draft` goes to a draft.
         let ran = server.tool(&format!("{}_run", case.prefix), json!({ "path": path, "steps": [(case.step)()] })).await;
         assert_eq!(ran["isError"], false, "{ran}");
-        assert_eq!(ran["structuredContent"]["draft"], true, "{ran}");
+        assert_eq!(ran["structuredContent"]["draft"]["state"], "open", "{ran}");
+        assert!(ran["structuredContent"]["draft"]["version"].is_string(), "{ran}");
         assert_eq!(sha256(&file), original, "the file is unchanged until the person merges");
         let checked = server.tool(&format!("{}_check", case.prefix), json!({ "path": path, "draft": true })).await;
         assert_eq!(checked["isError"], false, "{checked}");
@@ -227,7 +228,8 @@ async fn a_draft_merged_by_another_process_leaves_room_for_the_next() {
 
     let second = server.tool("example_run", json!({ "path": "Plan.example", "draft": true, "steps": [step()] })).await;
     assert_eq!(second["isError"], false, "the next draft: {second}");
-    assert_eq!(second["structuredContent"]["draft"], true, "{second}");
+    assert_eq!(second["structuredContent"]["draft"]["state"], "open", "{second}");
+    assert!(second["structuredContent"]["draft"]["version"].is_string(), "{second}");
     assert_eq!(sha256(&file), after_merge, "the file is unchanged until the person merges again");
     let (listed, ok) = drafts(workspace, &executable, &["list"]).await;
     assert!(ok, "{listed}");
@@ -605,7 +607,8 @@ async fn draft_with(workspace: &Path, executable: &Path, steps: Value) {
     server.request("initialize", json!({ "protocolVersion": "2025-06-18" })).await;
     let ran = server.tool("example_run", json!({ "path": "Plan.example", "draft": true, "steps": steps })).await;
     assert_eq!(ran["isError"], false, "{ran}");
-    assert_eq!(ran["structuredContent"]["draft"], true, "{ran}");
+    assert_eq!(ran["structuredContent"]["draft"]["state"], "open", "{ran}");
+    assert!(ran["structuredContent"]["draft"]["version"].is_string(), "{ran}");
     drop(server);
     let _ = child.kill().await;
 }
@@ -887,6 +890,42 @@ async fn a_copy_drafts_comments_outlive_an_idle_stop_of_their_kit() {
     assert_eq!(copy_bodies(workspace), ["First", "Second"], "kept as the kit stopped");
 }
 
+/// Comments of a copy that could not be stored are said to the agent, are not dropped by a later
+/// call that fails, and are stored once they can be.
+#[tokio::test]
+async fn a_failed_run_does_not_drop_comments_that_were_not_stored() {
+    let (kit, _) = copying_kit();
+    let failing = kit.path().join("failing");
+    let executable = kit.path().join("kition-example");
+    let launcher = std::fs::read_to_string(&executable).unwrap();
+    let mode = format!("KITION_KIT_MOCK_THREADS='fail-list:{}'", failing.display());
+    std::fs::write(&executable, launcher.replace("KITION_KIT_MOCK_THREADS=1", &mode)).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+    let (mut server, _child) = start(workspace, &executable).await;
+    let comment = |body: &str| json!({ "command": "comment.add", "params": { "body": body } });
+    let run = |steps: Value| json!({ "path": "Plan.example", "draft": true, "steps": steps });
+
+    std::fs::write(&failing, "").unwrap();
+    let ran = server.tool("example_run", run(json!([comment("First")]))).await;
+    assert_eq!(ran["isError"], false, "{ran}");
+    let warnings = ran["structuredContent"]["document"]["warnings"].to_string();
+    assert!(warnings.contains("not stored yet"), "{ran}");
+
+    let broken = json!({ "command": "no.such.command", "params": {} });
+    let failed = server.tool("example_run", run(json!([comment("Second"), broken]))).await;
+    assert_eq!(failed["isError"], true, "{failed}");
+    assert_eq!(failed["structuredContent"]["completed"].as_array().map(Vec::len), Some(1), "said to stay: {failed}");
+    assert!(failed.to_string().contains("could not be rolled back"), "{failed}");
+
+    // Stored before the next call runs, which is then taken back whole.
+    std::fs::remove_file(&failing).unwrap();
+    let failed = server.tool("example_run", run(json!([comment("Third"), broken]))).await;
+    assert_eq!(failed["structuredContent"]["rolledBack"].as_array().map(Vec::len), Some(1), "{failed}");
+    assert_eq!(copy_bodies(workspace), ["First", "Second"]);
+}
+
 /// Two sessions work on one draft. One that holds an older document of it neither stores it over the
 /// newer draft when its kit stops as idle, nor edits it: its next edit goes on from the newer one.
 #[tokio::test]
@@ -918,6 +957,103 @@ async fn an_older_session_never_stores_over_a_newer_draft() {
     let ran = newer.tool("example_run", edit(" four")).await;
     assert_ne!(ran["isError"], true, "{ran}");
     holds(&[" one two three four"]);
+}
+
+/// The files of the draft in `workspace`, by name, with when each was written.
+fn draft_files(workspace: &Path) -> std::collections::BTreeMap<String, (Vec<u8>, std::time::SystemTime)> {
+    std::fs::read_dir(draft_folder(workspace))
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .map(|entry| {
+            let written = entry.metadata().unwrap().modified().unwrap();
+            (entry.file_name().to_string_lossy().into_owned(), (std::fs::read(entry.path()).unwrap(), written))
+        })
+        .collect()
+}
+
+/// A draft's state is `{ state, version }` (KHP A12), read with `<prefix>_inspect` and changed by
+/// nothing but the agent's edits and its ready and reopen: the version is another one after an edit
+/// and the same one after a read, after ready and reopen, after a failed run, once the kit was
+/// stopped as idle and started again, and in another process, for a fork of the KDM state and for a
+/// copy of the file alike. The person's `drafts` commands name the same two members.
+#[tokio::test]
+async fn a_drafts_state_is_read_without_changing_it() {
+    for (mode, (_kit, executable)) in [("kdmState", kdm_state_kit()), ("file", copying_kit())] {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path();
+        std::fs::write(workspace.join("Plan.example"), "plan").unwrap();
+        let args = |more: Value| {
+            let mut args = json!({ "path": "Plan.example", "draft": true });
+            args.as_object_mut().unwrap().extend(more.as_object().cloned().unwrap_or_default());
+            args
+        };
+        let append = |text: &str| args(json!({ "steps": [{ "command": "text.append", "params": { "text": text } }] }));
+        let state = |state: &str, version: &Value| json!({ "state": state, "version": version });
+        let (mut server, _child) = start_idling(workspace, &executable).await;
+
+        let ran = server.tool("example_run", append(" one")).await;
+        assert_eq!(ran["structuredContent"]["draft"]["state"], "open", "{mode}: {ran}");
+        assert!(ran["structuredContent"]["document"].get("draft").is_none(), "{mode}: an answer says it once: {ran}");
+        let first = ran["structuredContent"]["draft"]["version"].clone();
+        assert!(first.as_str().is_some_and(|version| !version.is_empty()), "{mode}: {ran}");
+
+        // Every tool that works on the draft answers it, and none of the reads changes the draft.
+        let before = draft_files(workspace);
+        assert_eq!(serde_json::from_slice::<Value>(&before["draft.json"].0).unwrap()["mode"], mode);
+        for tool in ["inspect", "inspect", "check", "query"] {
+            let read = server.tool(&format!("example_{tool}"), args(json!({}))).await;
+            assert_eq!(read["structuredContent"]["draft"], state("open", &first), "{mode} {tool}: {read}");
+        }
+        assert_eq!(draft_files(workspace), before, "{mode}: reading the draft leaves its files");
+
+        let moved = |tool: &str, state: &str| (format!("example_{tool}"), json!({ "path": "Plan.example", "state": state, "version": first }));
+        for (tool, expected) in [moved("draft_ready", "ready"), moved("draft_reopen", "open"), moved("draft_ready", "ready")] {
+            let answer = server.tool(&tool, json!({ "path": "Plan.example" })).await;
+            assert_eq!(answer["structuredContent"], expected, "{mode} {tool}: {answer}");
+            let read = server.tool("example_inspect", args(json!({}))).await;
+            assert_eq!(read["structuredContent"]["draft"], state(expected["state"].as_str().unwrap(), &first), "{mode} after {tool}: {read}");
+        }
+
+        // The kit is stopped as idle, and the next read starts it again.
+        let before = draft_files(workspace);
+        tokio::time::sleep(std::time::Duration::from_secs(4)).await;
+        let read = server.tool("example_inspect", args(json!({}))).await;
+        assert_eq!(read["structuredContent"]["draft"], state("ready", &first), "{mode} after an idle stop: {read}");
+        if mode == "file" {
+            assert_eq!(draft_files(workspace), before, "{mode}: a copy with nothing to save is not written again");
+        }
+
+        // A failed run changes nothing, the state included.
+        let failed = args(json!({ "steps": [{ "command": "text.append", "params": { "text": " no" } }, { "command": "no.such" }] }));
+        let failed = server.tool("example_run", failed).await;
+        assert_eq!(failed["isError"], true, "{mode}: {failed}");
+        let read = server.tool("example_inspect", args(json!({}))).await;
+        assert_eq!(read["structuredContent"]["draft"], state("ready", &first), "{mode} after a failed run: {read}");
+
+        // An edit of a ready draft opens it, with another version.
+        let ran = server.tool("example_run", append(" two")).await;
+        let second = ran["structuredContent"]["draft"]["version"].clone();
+        assert!(second.is_string() && second != first, "{mode}: {ran}");
+        assert_eq!(ran["structuredContent"]["draft"]["state"], "open", "{mode}: {ran}");
+        let read = server.tool("example_inspect", args(json!({}))).await;
+        assert_eq!(read["structuredContent"]["draft"], state("open", &second), "{mode}: {read}");
+        let ready = server.tool("example_draft_ready", json!({ "path": "Plan.example" })).await;
+        assert_eq!(ready["structuredContent"]["version"], second, "{mode}: {ready}");
+
+        // Without `draft`, the file is read, which has no such state.
+        let file = server.tool("example_inspect", json!({ "path": "Plan.example" })).await;
+        assert!(file["structuredContent"].get("draft").is_none(), "{mode}: {file}");
+
+        // Another process, and the person's commands, name the same draft.
+        let (mut other, _other) = start(workspace, &executable).await;
+        let read = other.tool("example_inspect", args(json!({}))).await;
+        assert_eq!(read["structuredContent"]["draft"], state("ready", &second), "{mode} in another process: {read}");
+        let (listed, _) = drafts(workspace, &executable, &["list"]).await;
+        let (compared, _) = drafts(workspace, &executable, &["compare", "Plan.example"]).await;
+        for named in [&listed["drafts"][0], &compared] {
+            assert_eq!((&named["state"], &named["version"]), (&json!("ready"), &second), "{mode}: {named}");
+        }
+    }
 }
 
 /// Stored comments of a copy that do not read are not written over: the draft does not open for the

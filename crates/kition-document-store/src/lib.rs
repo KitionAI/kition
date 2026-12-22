@@ -583,6 +583,31 @@ impl DocumentStore {
         self.with_index(|index| self.bind(index, &path, true))?.ok_or_else(|| io::Error::other("no file id was given"))
     }
 
+    /// Gives the workspace file `path`, which a host just made as a new document (an instance of a
+    /// template, a copy), an id of its own, so its content does not have it recognised as a deleted
+    /// document with the same content. A path the index names keeps its id. `None`, nothing written,
+    /// while no document has an id: there is none to be taken for.
+    pub fn assign_new_file_id(&self, path: &str) -> io::Result<Option<String>> {
+        let path = normalize_relative(path)?;
+        let entries = self.read_index()?.entries;
+        if entries.is_empty() || entries.contains_key(&path) {
+            return Ok(entries.get(&path).cloned());
+        }
+        self.with_index(|index| {
+            let mut entries = match read_confined(&self.root, index)? {
+                None => BTreeMap::new(),
+                Some(bytes) => parse_index(&bytes)?,
+            };
+            if let Some(file_id) = entries.get(&path) {
+                return Ok(Some(file_id.clone()));
+            }
+            let file_id = uuid::Uuid::new_v4().to_string();
+            entries.insert(path, file_id.clone());
+            write_atomically(index, &index_bytes(&entries)?)?;
+            Ok(Some(file_id))
+        })
+    }
+
     /// The id of the workspace file `path`: the index's, or the id of the document whose file was
     /// renamed, moved or restored outside Kition with the same content, now bound to `path` (its
     /// old paths forgotten); `None` when it is a new document. Kition Desktop's store recognises

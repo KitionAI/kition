@@ -108,10 +108,17 @@ function emptyChanges(path: string, at: number): Draft {
   }
 }
 
+/**
+ * Whether a kit write was on the agent's draft: the call asked for it, or its answer gives the draft's
+ * state (`draft: { state, version }`; an answer about the document has no `draft`).
+ */
+export function wroteDraft(input: Fields, output: Fields): boolean {
+  return input.draft === true || text(fields(output.draft).state) !== ''
+}
+
 /** Adds one completed kit write (`run`, `batch`, `create`) to its document's changes. */
 function addKitWrite(changes: Draft, action: string, input: Fields, output: Fields) {
-  const draft = output.draft === true || input.draft === true
-  if (!draft) changes.live = true
+  if (!wroteDraft(input, output)) changes.live = true
   if (action === 'create') {
     changes.created = true
     return

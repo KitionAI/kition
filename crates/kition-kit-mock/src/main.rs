@@ -25,7 +25,8 @@
 //! (feature `template.instantiate`) with its own code: `.mocktpl` is its template format, written as
 //! its text format, a `MACRO` line is reported in `lossy`, a template's KDM state is forked when its
 //! files keep one, and attachments and a kept comments part are written as a package. `KITION_KIT_MOCK_SCHEMA=none` leaves documents without
-//! an object model (every `model.*` request is not found). `KITION_KIT_MOCK_SCHEMA=grid` serves ordered
+//! an object model (every `model.*` request is not found). `KITION_KIT_MOCK_OUTPUTS` gives it a `file.export`
+//! that answers its files as `outputs`, handed over (`1`, feature `file.takeOutput`) or not (`unlisted`). `KITION_KIT_MOCK_SCHEMA=grid` serves ordered
 //! batches with moves for the root’s rows and columns and follows held and edited cells in its context. Documents with one answer `model.version` and
 //! `model.changes` (a change set since a version, KDM `KdmState::changes_since`); a reload starts the
 //! object model again from the text. `file.check` warns (`mock.todo`) while the text holds `TODO`. It reports its manifest's version (`kit.json`), or what
@@ -54,7 +55,8 @@
 //! folder, `HOME`, the temporary folder) and answers its folders and variable names, so a host's
 //! launch environment can be tested. `KITION_KIT_MOCK_THREADS=1` gives documents comment threads kept in
 //! their object model (`comment.add`, `comment.list`, `model.reconcileComments`, `threads.rs`), so a
-//! host that keeps a document's comments part can be tested; `fail-list` makes `comment.list` fail.
+//! host that keeps a document's comments part can be tested; `fail-list` makes `comment.list` fail
+//! (`fail-list:<file>` while that file exists).
 //! `KITION_KIT_MOCK_UNDO` (`leave`, `grouped`), `KITION_KIT_MOCK_CHANGES` (`unavailable`, `malformed`)
 //! and `KITION_KIT_MOCK_DESCRIBE_FAILS` (`after-undo`, `after-save`, `hang-after-save`) make its undo,
 //! its change sets and its reads misbehave, so a host's rollback and save reports can be tested.
@@ -65,6 +67,7 @@ mod grid_moves;
 mod kit;
 mod matrix;
 mod order;
+mod outputs;
 mod paragraphs;
 mod projected;
 mod raster;

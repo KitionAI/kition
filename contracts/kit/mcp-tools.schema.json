@@ -94,10 +94,6 @@
           "description": "It has unsaved changes.",
           "type": "boolean"
         },
-        "draft": {
-          "description": "This is the agent's draft of the file.",
-          "type": "boolean"
-        },
         "path": {
           "description": "The file's workspace path.",
           "type": [
@@ -734,8 +730,26 @@
             "$ref": "#/$defs/document"
           },
           "draft": {
-            "description": "Edited or read the agent's draft, not the file.",
-            "type": "boolean"
+            "description": "The call worked on your draft, not the file: its state after the call.",
+            "properties": {
+              "state": {
+                "description": "`open` while you work on it, `ready` once the person is asked to review it; an edit makes it `open` again.",
+                "enum": [
+                  "open",
+                  "ready"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "description": "The version of the draft's content, opaque: another one after every change of the content, the same one while it stays, ready or open.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "version"
+            ],
+            "type": "object"
           },
           "error": {
             "$ref": "#/$defs/error"
@@ -1178,8 +1192,26 @@
             "type": "array"
           },
           "draft": {
-            "description": "Edited or read the agent's draft, not the file.",
-            "type": "boolean"
+            "description": "The call worked on your draft, not the file: its state after the call.",
+            "properties": {
+              "state": {
+                "description": "`open` while you work on it, `ready` once the person is asked to review it; an edit makes it `open` again.",
+                "enum": [
+                  "open",
+                  "ready"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "description": "The version of the draft's content, opaque: another one after every change of the content, the same one while it stays, ready or open.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "version"
+            ],
+            "type": "object"
           },
           "error": {
             "$ref": "#/$defs/error"
@@ -1268,8 +1300,26 @@
             "type": "array"
           },
           "draft": {
-            "description": "Edited or read the agent's draft, not the file.",
-            "type": "boolean"
+            "description": "The call worked on your draft, not the file: its state after the call.",
+            "properties": {
+              "state": {
+                "description": "`open` while you work on it, `ready` once the person is asked to review it; an edit makes it `open` again.",
+                "enum": [
+                  "open",
+                  "ready"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "description": "The version of the draft's content, opaque: another one after every change of the content, the same one while it stays, ready or open.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "version"
+            ],
+            "type": "object"
           },
           "error": {
             "$ref": "#/$defs/error"
@@ -1338,8 +1388,26 @@
             "$ref": "#/$defs/document"
           },
           "draft": {
-            "description": "Edited or read the agent's draft, not the file.",
-            "type": "boolean"
+            "description": "The call worked on your draft, not the file: its state after the call.",
+            "properties": {
+              "state": {
+                "description": "`open` while you work on it, `ready` once the person is asked to review it; an edit makes it `open` again.",
+                "enum": [
+                  "open",
+                  "ready"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "description": "The version of the draft's content, opaque: another one after every change of the content, the same one while it stays, ready or open.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "version"
+            ],
+            "type": "object"
           },
           "error": {
             "$ref": "#/$defs/error"
@@ -1400,25 +1468,22 @@
       },
       "output": {
         "properties": {
-          "draft": {
-            "description": "Edited or read the agent's draft, not the file.",
-            "type": "boolean"
-          },
           "error": {
             "$ref": "#/$defs/error"
-          },
-          "live": {
-            "description": "Edited or read in the file's open editor.",
-            "type": "boolean"
           },
           "path": {
             "type": "string"
           },
           "state": {
+            "description": "`open` while you work on it, `ready` once the person is asked to review it; an edit makes it `open` again.",
             "enum": [
               "open",
               "ready"
             ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the draft's content, opaque: another one after every change of the content, the same one while it stays, ready or open.",
             "type": "string"
           }
         },
@@ -1443,25 +1508,22 @@
       },
       "output": {
         "properties": {
-          "draft": {
-            "description": "Edited or read the agent's draft, not the file.",
-            "type": "boolean"
-          },
           "error": {
             "$ref": "#/$defs/error"
-          },
-          "live": {
-            "description": "Edited or read in the file's open editor.",
-            "type": "boolean"
           },
           "path": {
             "type": "string"
           },
           "state": {
+            "description": "`open` while you work on it, `ready` once the person is asked to review it; an edit makes it `open` again.",
             "enum": [
               "open",
               "ready"
             ],
+            "type": "string"
+          },
+          "version": {
+            "description": "The version of the draft's content, opaque: another one after every change of the content, the same one while it stays, ready or open.",
             "type": "string"
           }
         },
@@ -1508,8 +1570,26 @@
             "type": "integer"
           },
           "draft": {
-            "description": "Edited or read the agent's draft, not the file.",
-            "type": "boolean"
+            "description": "The call worked on your draft, not the file: its state after the call.",
+            "properties": {
+              "state": {
+                "description": "`open` while you work on it, `ready` once the person is asked to review it; an edit makes it `open` again.",
+                "enum": [
+                  "open",
+                  "ready"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "description": "The version of the draft's content, opaque: another one after every change of the content, the same one while it stays, ready or open.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "version"
+            ],
+            "type": "object"
           },
           "error": {
             "$ref": "#/$defs/error"
@@ -1742,8 +1822,26 @@
             "description": "The document, when its open editor answered."
           },
           "draft": {
-            "description": "Edited or read the agent's draft, not the file.",
-            "type": "boolean"
+            "description": "The call worked on your draft, not the file: its state after the call.",
+            "properties": {
+              "state": {
+                "description": "`open` while you work on it, `ready` once the person is asked to review it; an edit makes it `open` again.",
+                "enum": [
+                  "open",
+                  "ready"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "description": "The version of the draft's content, opaque: another one after every change of the content, the same one while it stays, ready or open.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "version"
+            ],
+            "type": "object"
           },
           "error": {
             "$ref": "#/$defs/error"
@@ -2295,8 +2393,26 @@
             "description": "With `describe`: what the kit's `model.describe` answered."
           },
           "draft": {
-            "description": "Edited or read the agent's draft, not the file.",
-            "type": "boolean"
+            "description": "The call worked on your draft, not the file: its state after the call.",
+            "properties": {
+              "state": {
+                "description": "`open` while you work on it, `ready` once the person is asked to review it; an edit makes it `open` again.",
+                "enum": [
+                  "open",
+                  "ready"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "description": "The version of the draft's content, opaque: another one after every change of the content, the same one while it stays, ready or open.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "version"
+            ],
+            "type": "object"
           },
           "error": {
             "$ref": "#/$defs/error"
@@ -3304,8 +3420,26 @@
             "$ref": "#/$defs/document"
           },
           "draft": {
-            "description": "Edited or read the agent's draft, not the file.",
-            "type": "boolean"
+            "description": "The call worked on your draft, not the file: its state after the call.",
+            "properties": {
+              "state": {
+                "description": "`open` while you work on it, `ready` once the person is asked to review it; an edit makes it `open` again.",
+                "enum": [
+                  "open",
+                  "ready"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "description": "The version of the draft's content, opaque: another one after every change of the content, the same one while it stays, ready or open.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "state",
+              "version"
+            ],
+            "type": "object"
           },
           "error": {
             "$ref": "#/$defs/error"

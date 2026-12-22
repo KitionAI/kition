@@ -576,7 +576,8 @@ async fn a_failed_batch_with_a_command_changes_nothing() {
     )
     .await
     .unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(drafted["draft"], true, "{drafted}");
+    assert_eq!(drafted["draft"]["state"], "open", "{drafted}");
+    assert!(drafted["draft"]["version"].is_string(), "{drafted}");
     let on_draft = call(
         kits,
         "example_batch",
@@ -626,6 +627,9 @@ fn editor(kits: &KitManager, path: &str, read_only: bool) -> Arc<Mutex<Vec<Value
                         Some("describe") => {
                             json!({ "result": { "kit": "kit.example", "root": "Note", "rootId": "n1", "types": { "Note": { "fields": { "text": { "kind": "text" } } } } } })
                         }
+                        Some("inspect") if arguments["draft"] == true => {
+                            json!({ "result": { "document": { "path": path, "summary": "draft", "draft": { "state": "open", "revision": 1, "version": "d1-AQ==" } } } })
+                        }
                         _ => json!({ "error": { "code": -32000, "message": "unexpected tool" } }),
                     }
                 }
@@ -671,11 +675,11 @@ async fn a_file_open_in_an_editor_is_queried_and_batched_live() {
     )
     .await
     .unwrap_or_else(|err| panic!("{err}"));
-    assert_eq!(drafted["draft"], true);
+    assert_eq!(drafted["draft"], json!({ "state": "open", "version": "d1-AQ==" }), "what the editor says of its draft: {drafted}");
     assert_eq!(drafted["saved"], false);
     assert_eq!(drafted["loaded"][0]["fields"]["text"], "draft text");
     let sent: Vec<Value> = calls.lock().unwrap_or_else(|err| panic!("{err}")).clone();
-    let last = sent.last().cloned().unwrap_or_default();
+    let last = sent.iter().rfind(|call| call["tool"] == "batch").cloned().unwrap_or_default();
     assert_eq!(last["arguments"]["draft"], true);
     assert!(last["arguments"].get("save").is_none(), "a draft is never saved");
     assert_eq!(last["arguments"]["origin"]["kind"], "agent", "the agent's batches say so");

@@ -808,14 +808,15 @@ pub(super) async fn query(kits: &KitManager, kit: &'static KitDefinition, input:
             )));
         }
     }
-    if let Target::Live { draft, .. } = &target {
-        output["live"] = Value::Bool(true);
-        if *draft {
-            output["draft"] = Value::Bool(true);
+    match &target {
+        Target::Live { document, draft } => {
+            output["live"] = Value::Bool(true);
+            if *draft {
+                super::say_draft(&mut output, super::live_draft_state(kits, document).await);
+            }
         }
-    }
-    if let Target::HeadlessDraft(_) = &target {
-        output["draft"] = Value::Bool(true);
+        Target::HeadlessDraft(view) => output["draft"] = drafts::held_state(kits, &path, &view.document_id).await?,
+        Target::Headless(_) => {}
     }
     let shown = loaded_count(&output);
     let summary = if describe_only {
@@ -1098,7 +1099,7 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
         Target::HeadlessDraft(view) => {
             let warning = if writes { drafts::persist(kits, kit, &path, &view.document_id).await? } else { None };
             let view = kits.document(Caller::Agent, view.kit_id, &view.document_id).await?;
-            answer["draft"] = Value::Bool(true);
+            super::say_draft(&mut answer, super::headless_draft_state(kits, &path, &view.document_id).await);
             answer["saved"] = Value::Bool(false);
             answer["document"] = json!({ "path": path, "summary": view.summary, "dirty": view.dirty, "canUndo": view.can_undo });
             if let Some(warning) = warning {
@@ -1124,7 +1125,7 @@ pub(super) async fn batch(kits: &KitManager, kit: &'static KitDefinition, input:
                 None => {}
             }
             if *draft {
-                answer["draft"] = Value::Bool(true);
+                super::say_draft(&mut answer, super::live_draft_state(kits, document).await);
                 answer["saved"] = Value::Bool(false);
             }
         }

@@ -5,7 +5,8 @@
 //! This is the one part of the KDM that cannot change after the first public release: every rule
 //! below is a test (`tests/content.rs`, fixtures `tests/fixtures/content/`). There is one writer:
 //! [`crate::KdmState::content_snapshot`] and [`crate::KdmState::snapshot`] write the store with
-//! [`write`]; [`crate::KdmState::load`] reads it with [`read`] and [`decode`] into the store
+//! [`write`]; [`crate::KdmState::load_content`] (a file's content, never a snapshot) and
+//! [`crate::KdmState::load`] (a stored state) read it with [`read`] and [`decode`] into the store
 //! ([`crate::store::Store::from_content`]).
 //!
 //! Both stream (plan 2026-11-24, plain model, section 10): [`read`] goes from the bytes straight

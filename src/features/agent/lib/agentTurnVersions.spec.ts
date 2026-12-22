@@ -67,6 +67,8 @@ describe('agentTurnKeptVersions', () => {
     expect(await agentTurnKeptVersions(turnOf([...saved('k1', 'A.kink'), ...unsaved]))).toBe(false)
     const draft = ran('k1', 'ink_run', { path: 'A.kink', draft: true, steps: [{ command: 'a.b' }] }, { completed: [], draft: true, saved: false })
     expect(await agentTurnKeptVersions(turnOf(draft))).toBe(false)
+    const answeredDraft = ran('k3', 'ink_run', { path: 'A.kink', steps: [{ command: 'a.b' }] }, { completed: [], draft: { state: 'open', version: '7' }, saved: true })
+    expect(await agentTurnKeptVersions(turnOf([...saved('k1', 'A.kink'), ...answeredDraft]))).toBe(false)
     const made = ran('c1', 'ink_create', { path: 'New.kink' }, { path: 'New.kink' })
     expect(await agentTurnKeptVersions(turnOf([...saved('k1', 'A.kink'), ...made]))).toBe(false)
     expect(await agentTurnKeptVersions(turnOf(ran('r1', 'ink_inspect', { path: 'A.kink' })))).toBe(false)

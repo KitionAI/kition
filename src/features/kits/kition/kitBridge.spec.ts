@@ -143,6 +143,43 @@ describe('kitBridge on the shared bridge stream', () => {
     withdrawPlain()
   })
 
+  it("reads the part an agent's inspect names, on the document and on its draft", async () => {
+    const { registerBridgeEditor } = await import('./kitBridge')
+    const seen: unknown[] = []
+    const withdraw = registerBridgeEditor({
+      path: 'books/a.xlsx',
+      kitId: 'kit.sheet',
+      revision: () => 1,
+      dirty: () => false,
+      inspect: async (options) => {
+        seen.push(options)
+        const part = options?.context?.part
+        if (part?.id === 'sheet:9') throw Object.assign(new Error('there is no sheet:9'), { data: { code: 'not-found' } })
+        return { path: 'books/a.xlsx', summary: '', dirty: false, canUndo: false, canRedo: false, details: { sheet: part?.id ?? 'sheet:1' } }
+      },
+      commands: async () => [],
+      run: async () => ({ completed: [], saved: false }),
+      preview: async () => '',
+    })
+    const stream = FakeEventSource.streams.at(-1)!
+    stream.emit({ method: 'bridge.ready', params: { session: 9 } })
+    const inspect = (id: number, args: Record<string, unknown>) => stream.emit({ id, method: 'kit/call', params: { path: 'books/a.xlsx', kit: 'kit.sheet', tool: 'inspect', arguments: args } })
+    // As the runtime sends a `target` (kition-kits `inspect`): the part as the kit's context takes it, and its number.
+    inspect(31, { target: { id: 'sheet:2' }, context: { part: { id: 'sheet:2' } } })
+    inspect(32, { target: { slide: 3 }, context: { part: { slide: 3 } }, part: 3, draft: true })
+    inspect(33, {})
+    inspect(34, { context: { part: { id: 'sheet:9' } } })
+    await settle()
+    await settle()
+    const byId = (id: number) => posted.find((entry) => entry.message.id === id)?.message
+    expect(seen).toEqual([{ context: { part: { id: 'sheet:2' } } }, { draft: true, context: { part: { slide: 3 } }, part: 3 }, {}, { context: { part: { id: 'sheet:9' } } }])
+    expect(byId(31)?.result).toMatchObject({ document: { details: { sheet: 'sheet:2' } } })
+    expect(byId(33)?.result).toMatchObject({ document: { details: { sheet: 'sheet:1' } } })
+    // A part the document has not is refused, as the runtime asks whether it is there.
+    expect(byId(34)?.error).toMatchObject({ message: expect.stringContaining('sheet:9') })
+    withdraw()
+  })
+
   it("runs the agent's object-model calls on the editor's model and keeps refusal codes", async () => {
     const { registerBridgeEditor } = await import('./kitBridge')
     const batches: unknown[] = []

@@ -170,12 +170,17 @@ fn lock(kits: &KitManager, path: &str, folder: &Folder) -> Result<FileLock, KitT
 
 /// The workspace path of a `file` draft's copy (`side` is `draft` or `base`).
 fn copy_path(kits: &KitManager, path: &str, folder: &Folder, side: &str) -> Result<String, KitToolError> {
-    let extension = path.rsplit_once('.').map_or("", |(_, extension)| extension);
     let workspace = kits.workspace_dir().ok_or_else(|| KitToolError::new(ErrorCode::Failed, "drafts need a workspace folder"))?;
     let relative =
         folder.dir.strip_prefix(workspace).map_err(|_| KitToolError::new(ErrorCode::Failed, "the drafts folder is outside the workspace"))?;
     let parts: Vec<String> = relative.components().map(|part| part.as_os_str().to_string_lossy().into_owned()).collect();
-    Ok(format!("{}/{side}.{extension}", parts.join("/")))
+    Ok(format!("{}/{}", parts.join("/"), copy_name(path, side)))
+}
+
+/// The file name of a `file` draft's copy of `path`.
+fn copy_name(path: &str, side: &str) -> String {
+    let extension = path.rsplit_once('.').map_or("", |(_, extension)| extension);
+    format!("{side}.{extension}")
 }
 
 fn read_meta(dir: &Path) -> Option<Value> {
@@ -220,17 +225,27 @@ pub(crate) struct HeldDraft {
     /// stopped since (reclaimed as idle, or ended) opens a copy again without the comments kept
     /// beside it, so a document held otherwise is not the draft any more.
     incarnation: Option<Incarnation>,
-    /// The stored parts it was opened from or last stored ([`stored_parts`]).
-    stored: Option<String>,
+    /// The version of the content it was opened from or last stored ([`content_version`]).
+    version: Option<String>,
+    /// The kit holds comments of a copy that are not stored beside it yet ([`persist`]).
+    unkept: bool,
 }
 
-/// What identifies the parts of the draft an edit stores: the state or the copy, and the comments
-/// beside a copy. `None`: they do not read.
-fn stored_parts(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Option<String> {
+/// The version of the draft's content, as the tools answer it (KHP A12): a hash of what an edit
+/// stores, the state or the copy, and the comments beside a copy. `None`: they do not read.
+fn content_version(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Option<String> {
     let content = if is_file_mode(meta) { kits.resolve_own(&copy_path(kits, path, folder, "draft").ok()?).ok()? } else { folder.dir.join(DRAFT) };
+    version_of(&content, &folder.dir)
+}
+
+/// [`content_version`] of the stored state or copy `content` in the drafts folder `dir`.
+fn version_of(content: &Path, dir: &Path) -> Option<String> {
+    let bytes = std::fs::read(content).ok()?;
     let mut digest = Sha256::new();
-    digest.update(std::fs::read(content).ok()?);
-    match std::fs::read(folder.dir.join(COMMENTS)) {
+    for part in without_state_version(&bytes) {
+        digest.update(part);
+    }
+    match std::fs::read(dir.join(COMMENTS)) {
         Ok(comments) => digest.update(&comments),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(_) => return None,
@@ -238,13 +253,63 @@ fn stored_parts(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) ->
     Some(digest.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
+/// A KDM snapshot without the version its header names (`"version":{…},`, data model 7.4), which
+/// also counts changes that were taken back: what is left moves with the content alone. Other bytes
+/// are left whole.
+fn without_state_version(bytes: &[u8]) -> [&[u8]; 2] {
+    const VERSION: &[u8] = br#","version":{"#;
+    let header = bytes.split(|byte| *byte == b'\n').next().unwrap_or_default();
+    let found = header
+        .starts_with(br#"{"kdm":"#)
+        .then(|| header.windows(VERSION.len()).position(|window| window == VERSION))
+        .flatten()
+        .and_then(|start| header[start..].iter().position(|byte| *byte == b'}').map(|end| (start, start + end + 1)));
+    match found {
+        Some((start, end)) => [&bytes[..start], &bytes[end..]],
+        None => [bytes, &[]],
+    }
+}
+
+/// A draft's state and the version of its content, `{ state, version }` (KHP A12): what every tool
+/// that works on a draft answers under `draft`, and `<prefix>_draft_ready` and
+/// `<prefix>_draft_reopen` beside the `path`.
+fn state_and_version(meta: &Value, version: &str) -> Value {
+    json!({ "state": meta["state"], "version": version })
+}
+
+fn unread_content(path: &str) -> KitToolError {
+    KitToolError::new(ErrorCode::Failed, format!("the stored draft of `{path}` does not read"))
+}
+
+/// `{ state, version }` of the draft of `path` as the document `id` holds it ([`document`]).
+/// Nothing is changed.
+pub(crate) async fn held_state(kits: &KitManager, path: &str, id: &str) -> Result<Value, KitToolError> {
+    let held = kits.inner.draft_documents.lock().await.get(path).filter(|held| held.id == id).and_then(|held| held.version.clone());
+    let (_, meta) = found(kits, path)?;
+    Ok(state_and_version(&meta, &held.ok_or_else(|| unread_content(path))?))
+}
+
+/// `{ state, version }` of the stored draft of `path`. Nothing is changed.
+pub(crate) fn stored_state(kits: &KitManager, path: &str) -> Result<Value, KitToolError> {
+    let (folder, meta) = found(kits, path)?;
+    let version = content_version(kits, path, &folder, &meta).ok_or_else(|| unread_content(path))?;
+    Ok(state_and_version(&meta, &version))
+}
+
+/// The drafts folder and `draft.json` of the draft of `path`; `draft-required` without one.
+fn found(kits: &KitManager, path: &str) -> Result<(Folder, Value), KitToolError> {
+    let folder = existing(kits, path)?.ok_or_else(|| draft_required(path))?;
+    let meta = read_meta(&folder.dir).ok_or_else(|| draft_required(path))?;
+    Ok((folder, meta))
+}
+
 /// Whether the kit still holds the draft document it opened for `path`, and the stored parts are
 /// the ones it read or stored last: another process stored neither.
 async fn is_current(kits: &KitManager, path: &str, folder: &Folder, meta: &Value, id: &str) -> bool {
     let opened = kits.current_incarnation(id).await;
-    let stored = stored_parts(kits, path, folder, meta);
+    let stored = content_version(kits, path, folder, meta);
     let held = kits.inner.draft_documents.lock().await;
-    held.get(path).is_some_and(|held| held.id == id && opened.is_some() && held.incarnation == opened && stored.is_some() && held.stored == stored)
+    held.get(path).is_some_and(|held| held.id == id && opened.is_some() && held.incarnation == opened && stored.is_some() && held.version == stored)
 }
 
 /// The draft document the headless kit holds for `path`, opening it from its folder when the
@@ -253,12 +318,16 @@ async fn is_current(kits: &KitManager, path: &str, folder: &Folder, meta: &Value
 pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, path: &str, create: bool) -> Result<String, KitToolError> {
     let folder = existing(kits, path)?;
     let meta = folder.as_ref().and_then(|folder| read_meta(&folder.dir));
-    let held = kits.inner.draft_documents.lock().await.get(path).map(|held| held.id.clone());
-    if let Some(id) = held {
+    let held = kits.inner.draft_documents.lock().await.get(path).map(|held| (held.id.clone(), held.unkept));
+    if let Some((id, unkept)) = held {
         if let (Some(folder), Some(meta)) = (&folder, &meta)
             && is_current(kits, path, folder, meta, &id).await
             && kits.document(Caller::Agent, kit.id, &id).await.is_ok()
         {
+            if unkept {
+                // Tried again before each call: kept now, a call that fails can be taken back whole.
+                let _ = flush(kits, kit, path, &id).await;
+            }
             return Ok(id);
         }
         // A draft merged or discarded by another process (the person's `drafts` command) leaves
@@ -273,7 +342,7 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
     }
     // What is stored now is what the document is opened from: read before it, so that a draft
     // another process stores meanwhile is seen as newer.
-    let mut stored = folder.as_ref().zip(meta.as_ref()).and_then(|(folder, meta)| stored_parts(kits, path, folder, meta));
+    let mut version = folder.as_ref().zip(meta.as_ref()).and_then(|(folder, meta)| content_version(kits, path, folder, meta));
     let id = match (meta, folder) {
         (Some(meta), Some(folder)) if is_file_mode(&meta) => {
             // Read before the copy opens: comments that do not read are never opened without, as
@@ -302,7 +371,7 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
             let forked = fork(kits, kit, path, &folder).await;
             match forked {
                 Ok(Forked::Made(id, made)) => {
-                    stored = made;
+                    version = made;
                     id
                 }
                 // Another process made the draft meanwhile: it is the draft.
@@ -317,7 +386,7 @@ pub(crate) async fn document(kits: &KitManager, kit: &'static KitDefinition, pat
         _ => return Err(draft_required(path)),
     };
     let incarnation = kits.current_incarnation(&id).await;
-    kits.inner.draft_documents.lock().await.insert(path.to_owned(), HeldDraft { id: id.clone(), incarnation, stored });
+    kits.inner.draft_documents.lock().await.insert(path.to_owned(), HeldDraft { id: id.clone(), incarnation, version, unkept: false });
     Ok(id)
 }
 
@@ -368,7 +437,7 @@ async fn open_kdm_state(
 
 /// What [`fork`] did.
 enum Forked {
-    /// Made the draft, open as this document; the stored parts it wrote ([`stored_parts`]).
+    /// Made the draft, open as this document; the version of the content it wrote ([`content_version`]).
     Made(String, Option<String>),
     /// Nothing: the file has a draft, which another process made since it was looked for.
     Exists,
@@ -434,7 +503,7 @@ async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder
         }
         meta["listsComments"] = json!(lists_comments);
         write_meta(&folder.dir, path, &meta)?;
-        Ok(Some((id, stored_parts(kits, path, folder, &meta))))
+        Ok(Some((id, content_version(kits, path, folder, &meta))))
     }
     .await;
     if !matches!(made, Ok(Some(_)))
@@ -443,9 +512,9 @@ async fn fork(kits: &KitManager, kit: &'static KitDefinition, path: &str, folder
         let _ = kits.close(kit.id, &fork.id, true).await;
     }
     Ok(match made? {
-        Some((id, stored)) => {
+        Some((id, version)) => {
             changed(kits, path);
-            Forked::Made(id, stored)
+            Forked::Made(id, version)
         }
         None => Forked::Exists,
     })
@@ -483,7 +552,11 @@ async fn fork_kdm_state(kits: &KitManager, kit: &'static KitDefinition, path: &s
 
 /// Drops what the headless draft `id` of `path` holds beyond what was last stored (a failed
 /// `<prefix>_run`, KHP A53) and opens it again from its folder; answers the draft document's id.
+/// Refused while the kit holds comments an earlier edit could not store, which only it has.
 pub(crate) async fn reload(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<String, KitToolError> {
+    if kits.inner.draft_documents.lock().await.get(path).is_some_and(|held| held.id == id && held.unkept) {
+        return Err(KitToolError::new(ErrorCode::Failed, "comments of an earlier edit are only held by the open kit, and would be lost"));
+    }
     kits.close(kit.id, id, true).await?;
     kits.inner.draft_documents.lock().await.remove(path);
     document(kits, kit, path, false).await
@@ -493,7 +566,7 @@ pub(crate) async fn reload(kits: &KitManager, kit: &'static KitDefinition, path:
 /// be kept do not fail the edit, which is stored: the kit still holds them, and is not stopped as
 /// idle until [`flush`] keeps them; the answer is the warning that says so.
 pub(crate) async fn persist(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<Option<String>, KitToolError> {
-    let comments = match store_draft(kits, kit, path, id).await? {
+    let comments = match store_draft(kits, kit, path, id, true).await? {
         Stored::Kept(comments) => comments,
         Stored::Newer => {
             return Err(KitToolError::new(
@@ -504,7 +577,7 @@ pub(crate) async fn persist(kits: &KitManager, kit: &'static KitDefinition, path
             ));
         }
     };
-    set_state(kits, path, DraftState::Open)?;
+    changed(kits, path);
     Ok(comments.err().map(|error| {
         tracing::warn!(kit = kit.id, %path, error = %error.message, "the comments of the draft's copy are held by the kit only");
         format!("the comments of your draft of {path} are not stored yet, only held by the open kit: {}", error.message)
@@ -515,7 +588,7 @@ pub(crate) async fn persist(kits: &KitManager, kit: &'static KitDefinition, path
 /// process stored since is newer than what is held here, which every edit already stored: left as it
 /// is.
 pub(crate) async fn flush(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<(), KitToolError> {
-    match store_draft(kits, kit, path, id).await? {
+    match store_draft(kits, kit, path, id, false).await? {
         Stored::Kept(comments) => comments,
         Stored::Newer => Ok(()),
     }
@@ -530,16 +603,19 @@ enum Stored {
 }
 
 /// Stores the draft's state, or its copy of the file and the comments beside it, over the draft the
-/// document `id` was opened from or last stored, and only over that one.
-async fn store_draft(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str) -> Result<Stored, KitToolError> {
-    let folder = existing(kits, path)?.ok_or_else(|| draft_required(path))?;
-    let meta = read_meta(&folder.dir).ok_or_else(|| draft_required(path))?;
+/// document `id` was opened from or last stored, and only over that one. `edited`: an edit is stored,
+/// which makes the draft `open` in the same step, so no reader finds the new content `ready`.
+async fn store_draft(kits: &KitManager, kit: &'static KitDefinition, path: &str, id: &str, edited: bool) -> Result<Stored, KitToolError> {
+    let (folder, meta) = found(kits, path)?;
     let file_mode = is_file_mode(&meta);
     let exported = if file_mode { None } else { Some(kits.model(Caller::Agent, kit.id, id, "model.export", serde_json::Map::new()).await?) };
     // Held from the comparison to the last part written: no other process stores between them.
     let _lock = lock(kits, path, &folder)?;
     if !is_current(kits, path, &folder, &meta, id).await {
         return Ok(Stored::Newer);
+    }
+    if edited {
+        write_state(&folder.dir, path, DraftState::Open)?;
     }
     let comments = if let Some(exported) = exported {
         let draft = decode(&exported["changes"], "KDM state")?;
@@ -553,28 +629,40 @@ async fn store_draft(kits: &KitManager, kit: &'static KitDefinition, path: &str,
         replace_part(&folder.dir, DRAFT, &draft).map_err(|error| io(path, &error))?;
         Ok(())
     } else {
-        kits.save(Caller::Agent, kit.id, id).await?;
+        // A copy with nothing to save is left as it is: writing it again could change its bytes, and
+        // with them the draft's version, with no edit made.
+        if kits.document(Caller::Agent, kit.id, id).await?.dirty {
+            kits.save(Caller::Agent, kit.id, id).await?;
+        }
         keep_copy_comments(kits, kit, path, &folder, id).await
     };
-    let stored = stored_parts(kits, path, &folder, &meta);
+    let version = content_version(kits, path, &folder, &meta);
     if let Some(held) = kits.inner.draft_documents.lock().await.get_mut(path).filter(|held| held.id == id) {
-        held.stored = stored;
+        held.version = version;
+        held.unkept = comments.is_err();
     }
     Ok(Stored::Kept(comments))
 }
 
-/// Marks the draft of `path` `ready` (the agent asks for review) or `open` (takes it back).
-pub(crate) fn set_state(kits: &KitManager, path: &str, state: DraftState) -> Result<(), KitToolError> {
+/// Marks the draft of `path` `ready` (the agent asks for review) or `open` (takes it back), and
+/// answers its state and version ([`state_and_version`]); its content, so its version, stays.
+pub(crate) fn set_state(kits: &KitManager, path: &str, state: DraftState) -> Result<Value, KitToolError> {
     let folder = existing(kits, path)?.ok_or_else(|| draft_required(path))?;
-    {
+    let answer = {
         let _lock = lock(kits, path, &folder)?;
-        let mut meta = read_meta(&folder.dir).ok_or_else(|| draft_required(path))?;
-        meta["state"] = Value::String(state.as_str().to_owned());
-        meta["updated"] = json!(now());
-        write_meta(&folder.dir, path, &meta)?;
-    }
+        write_state(&folder.dir, path, state)?;
+        stored_state(kits, path)?
+    };
     changed(kits, path);
-    Ok(())
+    Ok(answer)
+}
+
+/// Writes `state` to the `draft.json` in `dir`. The caller holds the drafts lock.
+fn write_state(dir: &Path, path: &str, state: DraftState) -> Result<(), KitToolError> {
+    let mut meta = read_meta(dir).ok_or_else(|| draft_required(path))?;
+    meta["state"] = Value::String(state.as_str().to_owned());
+    meta["updated"] = json!(now());
+    write_meta(dir, path, &meta)
 }
 
 /// Whether `path` has a stored draft.
@@ -724,7 +812,9 @@ impl From<KitError> for DraftError {
 }
 
 /// The workspace's drafts, oldest first, each `draft.json` plus what changed since the draft forked
-/// (`stale`, `changed`, `versions`, as [`compare`] answers them). A draft's `path` is the one its
+/// (`stale`, `changed`, `versions`, as [`compare`] answers them) and, as `version`, the version of
+/// the draft's content the agent's tools answer (`null`: it does not read), not `draft.json`'s
+/// format version. A draft's `path` is the one its
 /// file is bound to now (the file renamed since the fork is found by its id), so the merge and
 /// discard it names find it.
 pub fn list(workspace: &Path) -> Vec<Value> {
@@ -737,12 +827,14 @@ pub fn list(workspace: &Path) -> Vec<Value> {
         store.read_index().map(|index| index.entries.into_iter().map(|(path, file_id)| (file_id, path)).collect()).unwrap_or_default();
     let mut drafts: Vec<Value> = folders
         .into_iter()
-        .filter_map(|(file_id, dir)| read_meta(&dir).map(|meta| (file_id, meta)))
-        .map(|(file_id, mut meta)| {
+        .filter_map(|(file_id, dir)| read_meta(&dir).map(|meta| (file_id, dir, meta)))
+        .map(|(file_id, dir, mut meta)| {
             if let Some(path) = bound.get(&file_id) {
                 meta["path"] = Value::String(path.clone());
             }
             let path = meta["path"].as_str().unwrap_or_default().to_owned();
+            let content = if is_file_mode(&meta) { dir.join(copy_name(&path, "draft")) } else { dir.join(DRAFT) };
+            meta["version"] = json!(version_of(&content, &dir));
             staleness(&store, workspace, &path, &file_id, &meta).describe(&mut meta);
             meta
         })
@@ -774,7 +866,7 @@ fn stale_of(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Res
 /// merge removes the draft only while this is what it merged.
 fn revision(kits: &KitManager, path: &str, folder: &Folder, meta: &Value) -> Option<String> {
     let mut bytes = std::fs::read(folder.dir.join(META)).ok()?;
-    bytes.extend_from_slice(stored_parts(kits, path, folder, meta)?.as_bytes());
+    bytes.extend_from_slice(content_version(kits, path, folder, meta)?.as_bytes());
     Some(sha256(&bytes))
 }
 
@@ -952,8 +1044,8 @@ pub fn schema_of(described: &Value) -> Result<kition_kdm::Schema, String> {
     serde_json::from_value(schema).map_err(|error| format!("the kit's described schema does not read: {error}"))
 }
 
-/// The comparison a person reviews before merging (A13): `{ path, kit, mode, state, stale, diff,
-/// summary: { base, draft } }`. `diff` is the bounded generic receipt change set, with `texts`,
+/// The comparison a person reviews before merging (A13): `{ path, kit, mode, state, version, stale,
+/// diff, summary: { base, draft } }`, `state` and `version` as the agent's tools answer them. `diff` is the bounded generic receipt change set, with `texts`,
 /// between the fork's base and draft, for kits declaring an object model. File copies export
 /// and pair their states; KDM states keep their identities. `null` with `diffUnavailable` when
 /// the kit cannot supply its schema or states. With `previews`, both sides rendered as base64 PNG
@@ -962,6 +1054,7 @@ pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Va
     let (folder, meta) = stored(kits, path)?;
     let kit = kit_of(kits, path)?;
     let stale = stale_of(kits, path, &folder, &meta)?;
+    let version = content_version(kits, path, &folder, &meta);
     let mut opened = Vec::new();
     let mut diff = Value::Null;
     let mut unavailable = Some(match meta["kdmStateError"].as_str() {
@@ -1024,6 +1117,7 @@ pub async fn compare(kits: &KitManager, path: &str, previews: bool) -> Result<Va
         "kit": kit.id,
         "mode": meta["mode"],
         "state": meta["state"],
+        "version": version,
         "diff": diff,
         "summary": summaries,
     });
@@ -1381,6 +1475,36 @@ mod tests {
             assert_eq!(answer[if merging { "merged" } else { "discarded" }], true, "{answer}");
             assert_eq!(std::fs::read_to_string(root.join(FILE))?, if merging { "drafted" } else { "file" });
         }
+        Ok(())
+    }
+
+    /// The version of a KDM state draft is its content's: the changes its header counts do not move
+    /// it when they left the content as it was, and any change of the content does.
+    #[test]
+    fn a_state_drafts_version_moves_with_its_content_alone() -> Result<(), Box<dyn std::error::Error>> {
+        let schema = Schema::parse(
+            &json!({ "kdm": 1, "kit": "kit.k", "schemaVersion": 1, "root": "Doc", "types": { "Doc": { "fields": { "name": { "kind": "string" } } } } })
+                .to_string(),
+        )?;
+        let mut state = KdmState::create(Arc::new(schema), DocId::new(), ActorId::from_u64(1)?)?;
+        let dir = tempfile::tempdir()?;
+        let content = dir.path().join(super::DRAFT);
+        let mut version = |ops: Value| -> Result<(Vec<u8>, Option<String>), Box<dyn std::error::Error>> {
+            batch::run(&mut KdmStateTarget(&mut state), &json!({ "ops": ops })).map_err(|error| format!("{error:?}"))?;
+            let bytes = state.snapshot()?;
+            std::fs::write(&content, &bytes)?;
+            Ok((bytes, super::version_of(&content, dir.path())))
+        };
+        let set = |name: &str| json!([{ "op": "set", "target": "doc", "field": "name", "value": name }]);
+        let (first_bytes, first) = version(json!([{ "op": "create", "type": "Doc", "id": "doc", "fields": { "name": "a" } }]))?;
+        let (_, second) = version(set("b"))?;
+        let (back_bytes, back) = version(set("a"))?;
+        assert!(first.is_some() && second.is_some());
+        assert_ne!(first, second);
+        assert_ne!(first_bytes, back_bytes, "the header counts the changes");
+        assert_eq!(first, back, "the content is the same again");
+        std::fs::write(dir.path().join(super::COMMENTS), "{}")?;
+        assert_ne!(super::version_of(&content, dir.path()), back, "comments beside a copy are its content");
         Ok(())
     }
 

@@ -276,6 +276,8 @@ pub(crate) struct RunningKit {
     /// The kit lists the feature `template.instantiate` (`KitTemplates 1.0`): only then is it sent
     /// (host rule H19: a host reads the feature and never probes by calling).
     templates: bool,
+    /// The kit lists the feature `file.takeOutput`: it hands over the files its commands answer.
+    outputs: bool,
 }
 
 struct InFlight<'a> {
@@ -1057,6 +1059,7 @@ impl KitManager {
                     .map_err(|error| launch_error(format!("kit.initialize failed: {error}")))?;
                 let labels = result.capabilities.features.iter().any(|feature| feature == AGENT_LABEL_FEATURE);
                 let templates = result.capabilities.features.iter().any(|feature| feature == kition_kit_process_protocol::TEMPLATE_FEATURE);
+                let outputs = result.capabilities.features.iter().any(|feature| feature == TAKE_OUTPUT_FEATURE);
                 if result.kit.id != kit.id {
                     return Err(launch_error(format!("the executable is `{}`, not `{}`", result.kit.id, kit.id)));
                 }
@@ -1070,11 +1073,11 @@ impl KitManager {
                         manifest: kit.version,
                     });
                 }
-                Ok::<_, KitError>((Arc::new(client), labels, templates))
+                Ok::<_, KitError>((Arc::new(client), labels, templates, outputs))
             }
         };
-        let (host, agent_labels, templates) = connect(Role::Host).await?;
-        let (agent, _, _) = connect(Role::Agent).await?;
+        let (host, agent_labels, templates, outputs) = connect(Role::Host).await?;
+        let (agent, ..) = connect(Role::Agent).await?;
         let versions: Versions = Arc::default();
         tokio::spawn(watch_notifications(Arc::clone(&host), Arc::clone(&versions)));
         // The agent connection receives the same notifications; drain them.
@@ -1099,6 +1102,7 @@ impl KitManager {
             saves: self.inner.saves.clone(),
             agent_labels,
             templates,
+            outputs,
         })
     }
 
@@ -1739,6 +1743,23 @@ impl KitManager {
             }
         };
         Ok(ExecuteView { changed: executed.changed, result: executed.result, document })
+    }
+
+    /// Whether the kit hands over the files its commands answer under `outputs` (the feature
+    /// `file.takeOutput`, Kit Process Protocol section 5.7).
+    pub(crate) async fn hands_over_outputs(&self, kit_id: &str, document_id: &str) -> Result<bool, KitError> {
+        let kit = self.definition(kit_id)?;
+        Ok(self.running_for(kit, &serde_json::json!({ "documentId": document_id })).await?.outputs)
+    }
+
+    /// The next chunk of `output`, a file the document's last command answered under `outputs`
+    /// (`file.takeOutput`), in base64. Take an output's chunks in one [`KitManager::in_document`]
+    /// with the command: the kit drops what is left when the document's next command runs.
+    pub(crate) async fn take_output(&self, kit_id: &str, document_id: &str, output: &str) -> Result<String, KitError> {
+        let kit = self.definition(kit_id)?;
+        let params = DocumentTakeOutputParams { document_id: document_id.to_owned(), output: output.to_owned(), max: None };
+        let (_, taken) = self.call::<methods::DocumentTakeOutput>(kit, Caller::User, &params).await?;
+        Ok(taken.data)
     }
 
     /// The kit's diagnostics on the document (KHP A21, `file.check`):

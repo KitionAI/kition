@@ -6,7 +6,7 @@
 //! which threads exist (a `home` part). Each thread is kept as a tag of the note's object model
 //! whose `name` is the thread's JSON, so the threads travel with the document's KDM state (a
 //! draft's fork and merge). `KITION_KIT_MOCK_THREADS=fail-list` lists none: `comment.list` fails,
-//! as a kit whose listing breaks does.
+//! as a kit whose listing breaks does; `fail-list:<file>` fails while that file exists.
 use std::sync::LazyLock;
 
 use kition_kdm::batch;
@@ -17,7 +17,12 @@ static MODE: LazyLock<String> = LazyLock::new(|| std::env::var("KITION_KIT_MOCK_
 
 /// Whether documents keep comment threads.
 pub fn on() -> bool {
-    matches!(MODE.trim(), "1" | "fail-list")
+    matches!(MODE.trim(), "1" | "fail-list") || fails_while().is_some()
+}
+
+/// The file whose presence makes the listing fail.
+fn fails_while() -> Option<&'static std::path::Path> {
+    MODE.trim().strip_prefix("fail-list:").map(std::path::Path::new)
 }
 
 fn internal(error: impl std::fmt::Display) -> String {
@@ -26,7 +31,7 @@ fn internal(error: impl std::fmt::Display) -> String {
 
 /// The threads the document holds.
 pub fn list(kdm_state: &KdmState) -> Result<Value, String> {
-    if MODE.trim() == "fail-list" {
+    if MODE.trim() == "fail-list" || fails_while().is_some_and(std::path::Path::exists) {
         return Err("the comments could not be listed".to_owned());
     }
     Ok(json!({ "threads": list_all(kdm_state)? }))

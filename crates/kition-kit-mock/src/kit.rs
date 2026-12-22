@@ -12,7 +12,7 @@ use kition_kit_process_protocol::framing::{self, write_frame_async};
 
 use crate::space::{self, SPACE};
 use crate::tracks::{self, TRACKS};
-use crate::{deck, grid_moves};
+use crate::{deck, grid_moves, outputs};
 use kition_kit_process_protocol::launch::{REQUEST_TIMEOUT, Surface};
 use kition_kit_process_protocol::methods::{self, HostServiceMethod, NotificationMethod, RequestMethod};
 use kition_kit_process_protocol::template::{
@@ -414,6 +414,8 @@ struct Document {
     mode: String,
     /// Transient held cell and open edit in the grid fixture.
     grid_view: Value,
+    /// The files `file.export` made and nobody took yet ([`outputs`]).
+    outputs: kition_kit::outputs::Outputs,
 }
 
 /// A document's KDM state as a batch runs on it: no commands, and no writes when read-only.
@@ -971,6 +973,7 @@ impl Kit {
                 }
                 .into_iter()
                 .chain(TEMPLATES.then(|| TEMPLATE_FEATURE.to_owned()))
+                .chain(outputs::handed_over().then(|| TAKE_OUTPUT_FEATURE.to_owned()))
                 .collect(),
                 capabilities: Vec::new(),
             },
@@ -1018,6 +1021,17 @@ impl Kit {
                 let stat = self.ask::<methods::FilesStat>(&FileRef { handle: params.file.clone() })?;
                 let version = self.write_file(&params.file, &text, None)?;
                 to_value(DocumentWritten { name: stat.name, version })
+            }
+            methods::DocumentTakeOutput::NAME if outputs::handed_over() => {
+                let params: DocumentTakeOutputParams = parse(params)?;
+                let max = params.max.and_then(|max| usize::try_from(max).ok()).unwrap_or(FILE_CHUNK).min(FILE_CHUNK);
+                self.with_document(&params.document_id, |document| {
+                    let chunk = document
+                        .outputs
+                        .take(&params.output, Some(max))
+                        .map_err(|message| RpcError::kit_detail(ErrorReason::InvalidParams, message))?;
+                    to_value(DocumentTakeOutputResult { data: base64::encode(&chunk) })
+                })
             }
             methods::DocumentReload::NAME => {
                 let params: DocumentRef = parse(params)?;
@@ -1197,6 +1211,7 @@ impl Kit {
                     playhead: 0.0,
                     mode: "normal".to_owned(),
                     grid_view: Value::Null,
+                    outputs: Default::default(),
                 };
                 let answer = json!({ "documentId": document.id });
                 state.documents.push(document);
@@ -1554,6 +1569,7 @@ impl Kit {
             playhead: 0.0,
             mode: "normal".to_owned(),
             grid_view: Value::Null,
+            outputs: Default::default(),
         };
         let document_state = document.state();
         state.documents.push(document);
@@ -1915,6 +1931,10 @@ impl Kit {
                 .ok_or_else(|| RpcError::kit(ErrorReason::DocumentNotFound))?;
             state.documents.remove(index);
             return to_value(CommandsExecuteResult { changed: false, result: Some(json!({"closed":true})) });
+        }
+        if params.command == "file.export" && outputs::on() {
+            let result = self.with_document(&params.document_id, |document| Ok(outputs::export(&mut document.outputs, &params.params)))?;
+            return to_value(CommandsExecuteResult { changed: false, result: Some(result) });
         }
         if params.command == PROBE {
             return to_value(CommandsExecuteResult { changed: false, result: Some(probe()) });
@@ -2523,6 +2543,7 @@ impl Kit {
                                 playhead: source.playhead,
                                 mode: source.mode.clone(),
                                 grid_view: source.grid_view.clone(),
+                                outputs: Default::default(),
                             },
                             before,
                         ))

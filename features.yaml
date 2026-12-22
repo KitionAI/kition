@@ -429,6 +429,7 @@ features:
       - kition.agent.kit-object-model/design-headless
       - kition.agent.kit-object-model/design-open-editor
       - regressions/issue-bridge-model-schema
+      - regressions/issue-live-inspect-target
       - regressions/issue-agent-layout-schema
       - regressions/issue-design-schema-version
     since: "2026-10-28"

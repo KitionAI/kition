@@ -720,7 +720,7 @@
         },
         "features": {
           "type": "array",
-          "description": "Optional Kit Process Protocol features the executable serves, as kit.initialize lists them in capabilities.features (for example model.describe and model.batch, the object model; file.identity, the file.identity and file.fork requests; template.instantiate, new documents from templates, KitTemplates 1.0, beside file.identity).",
+          "description": "Optional Kit Process Protocol features the executable serves, as kit.initialize lists them in capabilities.features (for example model.describe and model.batch, the object model; file.identity, the file.identity and file.fork requests; file.takeOutput, the files a command answers under outputs; template.instantiate, new documents from templates, KitTemplates 1.0, beside file.identity).",
           "uniqueItems": true,
           "items": {
             "type": "string",

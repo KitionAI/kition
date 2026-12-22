@@ -70,6 +70,8 @@ requests! {
     DocumentSave = "file.save" (DocumentRef) -> DocumentWritten;
     DocumentSaveAs = "file.saveAs" (DocumentSaveAsParams) -> DocumentWritten;
     DocumentExport = "file.export" (DocumentExportParams) -> DocumentWritten;
+    /// Host, optional: a kit with the feature `file.takeOutput` (section 5.7).
+    DocumentTakeOutput = "file.takeOutput" (DocumentTakeOutputParams) -> DocumentTakeOutputResult;
     DocumentClose = "file.close" (DocumentCloseParams) -> Empty;
     /// Optional: a kit with the feature `file.identity` (section 5.6).
     DocumentIdentity = "file.identity" (DocumentIdentityParams) -> DocumentIdentityResult;
@@ -145,7 +147,7 @@ notifications! {
 
 /// Whether only the `host` role may send this method (protocol section 1).
 pub fn is_host_only(method: &str) -> bool {
-    matches!(method, "kit.shutdown" | "kit.setPreferences" | "file.activate" | "file.didChangeOnDisk" | "file.reload")
+    matches!(method, "kit.shutdown" | "kit.setPreferences" | "file.activate" | "file.didChangeOnDisk" | "file.reload" | "file.takeOutput")
 }
 
 #[cfg(test)]

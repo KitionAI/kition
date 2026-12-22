@@ -392,3 +392,11 @@ fn schema_rejects_what_the_types_must_not_produce() {
     init["workspaceRoots"] = json!(["file:///tmp"]);
     assert!(!validator("initializeParams").is_valid(&init));
 }
+
+#[test]
+fn taking_an_output_matches_the_schema() {
+    for max in [None, Some(FILE_CHUNK as u64)] {
+        round_trip("documentTakeOutputParams", &DocumentTakeOutputParams { document_id: "d1".into(), output: "out-1".into(), max });
+    }
+    round_trip("documentTakeOutputResult", &DocumentTakeOutputResult { data: "UklGRg==".into() });
+}
