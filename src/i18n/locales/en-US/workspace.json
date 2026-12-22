@@ -574,6 +574,7 @@
     "saveAsSameFormat": "Choose a workspace file of the same format.",
     "saveAsTooLarge": "The document is too large to save.",
     "saveAsDestinationUnsaved": "The chosen file is open with unsaved edits. Save or close it first.",
+    "saveAsDestinationChanged": "The comments or other data of the chosen file changed after you chose it, so it was not replaced. Save again to replace it as it is now.",
     "saveAsNotSaved": "The editor could not save the document.",
     "chooseFile": "Choose a file",
     "chooseFilesForPdf": "Choose files to make PDFs of",

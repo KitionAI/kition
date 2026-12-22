@@ -891,6 +891,7 @@ features:
       - kition.kits.common-host/export-reveal
       - kition.kits.common-host/comment-author
       - kition.kits.common-host/save-as
+      - regressions/issue-save-as-replaces-comments
       - kition.kits.common-host/system-print
     since: "2026-12-01"
   - id: kition.kits.file-menu

@@ -574,6 +574,7 @@
     "saveAsSameFormat": "请选择工作区中格式相同的文件。",
     "saveAsTooLarge": "文档太大，无法保存。",
     "saveAsDestinationUnsaved": "所选文件已打开且有未保存的修改。请先保存或关闭它。",
+    "saveAsDestinationChanged": "所选文件的批注或其他数据在你选择之后有了变化，因此没有替换它。请再次保存，以替换它现在的内容。",
     "saveAsNotSaved": "编辑器无法保存该文档。",
     "chooseFile": "选择一个文件",
     "chooseFilesForPdf": "选择要转换为 PDF 的文件",

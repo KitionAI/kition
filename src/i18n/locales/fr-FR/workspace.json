@@ -574,6 +574,7 @@
     "saveAsSameFormat": "Choisissez un fichier de l'espace de travail au même format.",
     "saveAsTooLarge": "Le document est trop volumineux pour être enregistré.",
     "saveAsDestinationUnsaved": "Le fichier choisi est ouvert avec des modifications non enregistrées. Enregistrez-le ou fermez-le d'abord.",
+    "saveAsDestinationChanged": "Les commentaires ou d'autres données du fichier choisi ont changé après votre choix ; il n'a donc pas été remplacé. Enregistrez à nouveau pour le remplacer tel qu'il est maintenant.",
     "saveAsNotSaved": "L'éditeur n'a pas pu enregistrer le document.",
     "chooseFile": "Choisissez un fichier",
     "chooseFilesForPdf": "Choisissez les fichiers à convertir en PDF",

@@ -32,6 +32,7 @@ import { kitionTheme, watchKitionTheme } from './kitionTheme'
 import { openingView, useKitReveal } from './kitViews'
 import { chosenPlaceToken, pickWorkspaceFile, writeChosenPlace } from './pickWorkspaceFile'
 import { registerUntitledSave, saveExternalDocument, untitledDocument, type UntitledKitDocument } from './untitledDocuments'
+import { holdReplacedData } from './replacedDocumentData'
 import { untitledFirstSave } from './untitledFirstSave'
 import { openConfirmedUrl, useOpenUrlConfirmation } from './KitOpenUrlDialog'
 import { openFailureKind, openFailureLimit, saveFailureText } from './kitFailures'
@@ -301,7 +302,7 @@ function checkpointedSaves(write: NonNullable<KitHostHandlers['kdmStateWrite']>,
  * `host/read`, `host/stamp`, `host/describe`, and `host/write` for the frame of `path`: a document a kit made
  * (`made`) reads from memory, has no stamp, and asks where at its first save.
  */
-function fileHandlers({ path, made, readOnly, exports, saveAs, firstSave, pick, notSaved, saving, saved }: { firstSave: ReturnType<typeof untitledFirstSave>; saveAs: ReturnType<typeof kitSaveAs>; exports: Pick<KitExports, 'add'>; path: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string; saving: () => Parameters<typeof checklistItemOfSave>[0]; saved: (path: string) => void }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'describe'> {
+function fileHandlers({ path, kitId, made, readOnly, exports, saveAs, firstSave, pick, notSaved, saving, saved }: { firstSave: ReturnType<typeof untitledFirstSave>; saveAs: ReturnType<typeof kitSaveAs>; exports: Pick<KitExports, 'add'>; path: string; kitId: string; made: UntitledKitDocument | null; readOnly: boolean; pick: (request: WorkspacePickRequest) => Promise<string[]>; notSaved: () => string; saving: () => Parameters<typeof checklistItemOfSave>[0]; saved: (path: string) => void }): Pick<KitHostHandlers, 'read' | 'stamp' | 'write' | 'describe'> {
   return {
     read: (params) => readForKit(path, params, ownReader(made)),
     stamp: (params) => stampForKit(path, params, Boolean(made)),
@@ -338,7 +339,7 @@ function fileHandlers({ path, made, readOnly, exports, saveAs, firstSave, pick, 
       return written
     }
     documentPath(params.path, path)
-    return saveUntitled(path, params.bytes, pick, notSaved(), firstSave.fileWritten)
+    return saveUntitled(path, kitId, params.bytes, pick, notSaved(), firstSave.fileWritten)
   }
 }
 
@@ -348,7 +349,7 @@ function fileHandlers({ path, made, readOnly, exports, saveAs, firstSave, pick, 
  * in the workspace, its tab becomes the file's tab (`untitledFirstSave`); saved outside it, the tab stays a new document,
  * and the next save asks again. Nothing chosen: not saved, `notSaved` says why.
  */
-async function saveUntitled(name: string, bytes: ArrayBuffer, pick: (request: WorkspacePickRequest) => Promise<string[]>, notSaved: string, fileWritten: (path: string) => void) {
+async function saveUntitled(name: string, kitId: string, bytes: ArrayBuffer, pick: (request: WorkspacePickRequest) => Promise<string[]>, notSaved: string, fileWritten: ReturnType<typeof untitledFirstSave>['fileWritten']) {
   const extension = /\.([^./]+)$/.exec(name)?.[1]?.toLowerCase()
   const [target] = await pick({ purpose: i18next.t('kitHost.saveNewDocument', { ns: 'workspace' }), mode: 'save', accept: extension ? [extension] : [], suggestedName: name })
   if (!target) throw new Error(notSaved)
@@ -359,8 +360,10 @@ async function saveUntitled(name: string, bytes: ArrayBuffer, pick: (request: Wo
   }
   const checked = workspacePath(target)
   const exists = (await KITION_KIT_HOST.stamp(checked)) != null
+  let held: HeldDocumentData | undefined
   try {
     // The person chose to replace a file in the picker, which said so; otherwise a new file.
+    if (exists) held = await holdReplacedData(checked, kitId)
     await writeKitFile(checked, new Uint8Array(bytes), exists ? { document: checked } : {})
   } catch (error) {
     throw new Error(saveFailureText(error))
@@ -368,7 +371,7 @@ async function saveUntitled(name: string, bytes: ArrayBuffer, pick: (request: Wo
   notifyKitFileChanged(checked)
   window.dispatchEvent(new Event(WORKSPACE_RELOAD_EVENT))
   const version = (await KITION_KIT_HOST.stamp(checked)) ?? ''
-  fileWritten(checked)
+  fileWritten(checked, held)
   return { path: checked, version }
 }
 
@@ -487,13 +490,13 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
     // A run of this effect that is cleaned up (StrictMode's first run, a closed tab) must not take
     // the kit's one handshake from the run that replaces it.
     const abandon = new AbortController()
-    const saveAs = kitSaveAs({ path, untitledId, pick: picker.pick, revision: () => state.revision })
+    const saveAs = kitSaveAs({ path, kitId: kit.kitId, untitledId, pick: picker.pick, revision: () => state.revision })
     const exports = kitExports({ kitId: kit.kitId, revision: () => state.revision })
     const revealExport = preview ? undefined : kitionExportReveal(exports.paths)
     // The document data this editor read: its writes go over nothing committed since.
     const held: HeldDocumentData = {}
     const firstSave = untitledFirstSave(untitledId, () => mounted?.capabilities.includes('kdm-state') ?? false)
-    const history = kitHistoryHandlers({ held, path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath, saveDestination: () => saveAs.destination()?.path ?? firstSave.destination() })
+    const history = kitHistoryHandlers({ held, replaced: () => (saveAs.destination() ? saveAs.destination()?.held : firstSave.held()), path, kitId: kit.kitId, preview: detached, lastBy: () => lastBy, checkPath: documentPath, saveDestination: () => saveAs.destination()?.path ?? firstSave.destination() })
     const saves = checkpointedSaves((params) => firstSave.dataWrite(async () => history.kdmStateWrite!(params)), () => saveAs.destination()?.path ?? firstSave.destination() ?? path, () => lastBy)
     const start = async () => {
       try {
@@ -535,7 +538,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
                   ...kitFileServices(detached ? undefined : latest.current.fileActions, () => latest.current.fileActions),
                   ...kitAssetServices({ readOnly, sendCopy: detached ? undefined : kitSendCopy({ path, kitId: kit.kitId, t: () => latest.current.t, links: () => kitLinkPaths(path), beforePacking: async () => { if (state.dirty && mounted) await mounted.save() } }) }),
                 },
-            ...fileHandlers({ path, made, readOnly, exports, saveAs, firstSave, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved'), saving: () => ({ dirty: state.dirty, lastBy, agentSaving: agentSaves.claimWrite() }), saved: saves.saved }),
+            ...fileHandlers({ path, kitId: kit.kitId, made, readOnly, exports, saveAs, firstSave, pick: picker.pick, notSaved: () => latest.current.t('kitEditor.untitledNotSaved'), saving: () => ({ dirty: state.dirty, lastBy, agentSaving: agentSaves.claimWrite() }), saved: saves.saved }),
             pick: async ({ accept }) => ({ path: await pickWorkspaceFile(path, accept) }),
             // Files the kit links where they are (`links/pick`): not for a preview or a read-only
             // document, whose kit cannot store the link (UI-N4).

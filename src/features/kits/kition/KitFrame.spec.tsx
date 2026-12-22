@@ -124,16 +124,22 @@ vi.mock('./kitionHost', () => ({
     reads.kit.push(path)
     return missingKitFiles.has(path) ? null : 'lent-1'
   },
-  readKitKdmState: async () => store.kdmState,
-  writeKitKdmState: async (path: string, _kitId: string, kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }) => {
+  readKitKdmState: async (path: string, _kitId: string, held?: { current?: unknown }) => {
+    if (held) held.current = { fileId: path, generation: 4 }
+    return store.kdmState
+  },
+  writeKitKdmState: async (path: string, _kitId: string, kdmState: { snapshot: ArrayBuffer; blobs: ArrayBuffer; fileStamp: string }, options?: { held?: { current?: unknown } }) => {
     store.kdmState = kdmState
     stateWrites.push(path)
+    stateWritesOver.push(options?.held?.current)
     return history.checkpoint ? { checkpoint: history.checkpoint } : {}
   },
 }))
 
 /** The documents whose KDM state was written, oldest first. */
 const stateWrites: string[] = []
+/** The stored data each of those writes went over (`undefined`: whatever is stored). */
+const stateWritesOver: unknown[] = []
 const writes: Array<{ path: string; document?: string }> = []
 vi.mock('@/api/kits', () => ({ notifyKitFileChanged: () => undefined, writeKitFile: vi.fn(async (path: string, _bytes: Uint8Array, options?: { document?: string }) => void writes.push({ path, ...options })) }))
 /** The editors KitFrame offered the agent's bridge, oldest first. */
@@ -229,6 +235,7 @@ beforeEach(() => {
   locales.length = 0
   writes.length = 0
   stateWrites.length = 0
+  stateWritesOver.length = 0
   reads.host.length = 0
   reads.kit.length = 0
   fileState.titles = ['Title', 'Agenda']
@@ -784,6 +791,57 @@ describe('KitCommon host', () => {
       expect(tab.mock.calls.map(([event]) => (event as CustomEvent).detail)).toEqual([{ id, path }])
     } finally {
       window.removeEventListener(UNTITLED_SAVED_EVENT, tab)
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
+
+  it("stores an untitled document's data over the data the file it replaces had, not over data stored since", async () => {
+    const { openUntitledDocument, UNTITLED_OPEN_EVENT } = await import('./untitledDocuments')
+    let id = ''
+    window.addEventListener(UNTITLED_OPEN_EVENT, (event) => { id = (event as CustomEvent<{ id: string }>).detail.id }, { once: true })
+    openUntitledDocument({ bytes: new Uint8Array([1]), name: 'Taken.ktest' })
+    window.kitionDesktop = { WriteDocumentStore: vi.fn() } as never
+    existing.add('Taken.ktest')
+    try {
+      await mount({ path: 'Taken.ktest', untitled: { id } })
+      const saved = opened[0].write({ path: 'Taken.ktest', bytes: new ArrayBuffer(1), mode: 'save' })
+      await settle()
+      await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-confirm"]')!.click())
+      expect((await saved).path).toBe('Taken.ktest')
+      expect(writes).toEqual([{ path: 'Taken.ktest', document: 'Taken.ktest' }])
+      await lastHandlers().kdmStateWrite!({ path: 'Taken.ktest', snapshot: encode('x'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })
+      expect(stateWrites).toEqual(['Taken.ktest'])
+      expect(stateWritesOver).toEqual([{ fileId: 'Taken.ktest', generation: 4 }])
+    } finally {
+      existing.delete('Taken.ktest')
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
+
+  it("stores a Save As's data over the data the file it replaces had, not over data stored since", async () => {
+    window.kitionDesktop = { WriteDocumentStore: vi.fn() } as never
+    kitDoes.save = async (kit) => {
+      await kit.write({ path: PATH, bytes: new ArrayBuffer(1), mode: 'save' })
+      await lastHandlers().kdmStateWrite!({ path: PATH, snapshot: encode('x'), blobs: new ArrayBuffer(0), fileStamp: 'v1', version: new ArrayBuffer(0) })
+      return { saved: true }
+    }
+    try {
+      await mount()
+      window.dispatchEvent(new Event('kition:workspace:save-as'))
+      await settle()
+      const name = document.querySelector<HTMLInputElement>('[data-testid="kit-file-picker-name"]')!
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Kit.test')
+        name.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(document.querySelector('[data-testid="kit-file-picker-replaces"]')).not.toBeNull()
+      await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-confirm"]')!.click())
+      await settle()
+      expect(writes).toEqual([{ path: 'Shared/Kit.test', document: 'Shared/Kit.test' }])
+      expect(stateWrites).toEqual(['Shared/Kit.test'])
+      expect(stateWritesOver).toEqual([{ fileId: 'Shared/Kit.test', generation: 4 }])
+    } finally {
+      kitDoes.save = kitDoes.defaults.save
       delete (window as { kitionDesktop?: unknown }).kitionDesktop
     }
   })

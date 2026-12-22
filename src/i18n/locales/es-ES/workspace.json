@@ -574,6 +574,7 @@
     "saveAsSameFormat": "Elige un archivo del espacio de trabajo con el mismo formato.",
     "saveAsTooLarge": "El documento es demasiado grande para guardarlo.",
     "saveAsDestinationUnsaved": "El archivo elegido está abierto con cambios sin guardar. Guárdalo o ciérralo primero.",
+    "saveAsDestinationChanged": "Los comentarios u otros datos del archivo elegido cambiaron después de elegirlo, así que no se reemplazó. Guarda de nuevo para reemplazarlo tal como está ahora.",
     "saveAsNotSaved": "El editor no pudo guardar el documento.",
     "chooseFile": "Elige un archivo",
     "chooseFilesForPdf": "Elige los archivos para convertir en PDF",

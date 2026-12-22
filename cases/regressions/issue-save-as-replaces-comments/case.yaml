@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-save-as-replaces-comments
+feature: kition.kits.common-host
+intent: >-
+  Save As over an existing file, and a new document's first save over one, write the document's
+  data only over the data that file had when the person chose it. Comments committed to it since
+  are not replaced: Save As says so before it replaces the file, and a data write that finds newer
+  data is refused as a conflict. It used to write over whatever was stored, without a comparison.
+layer: gate
+source:
+  kind: probe
+  from: document-data audit, 2026-12-22
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitSaveAs.spec.ts, src/features/kits/kition/kitCheckpoints.spec.ts, src/features/kits/kition/KitFrame.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-22"
+timeout_s: 60
