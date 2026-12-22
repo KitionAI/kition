@@ -735,8 +735,8 @@ jobs:
           if [ -f "$preload" ]; then
             export KIT_CI_PW_LOG_DIR="${preload%/*}" NODE_OPTIONS="--require=$preload${NODE_OPTIONS:+ $NODE_OPTIONS}"
           fi
-          # WebKit's thread suspend spoils errno, and a page then stops for good in Skia's shader
-          # compiler ("integer is too large"): .github/ci-image/keep-errno.c.
+          # A signal that spoils errno stops a WebKit page for good in Skia's shader compiler
+          # ("integer is too large"): .github/ci-image/keep-errno.c.
           keep_errno=/usr/local/lib/kit-ci/libkeep-errno.so
           if [ -f "$keep_errno" ]; then export LD_PRELOAD="$keep_errno${LD_PRELOAD:+:$LD_PRELOAD}"; fi
           pnpm --dir "kition-$KIT/$DIR" run "$SCRIPT"
@@ -751,6 +751,12 @@ jobs:
             kill -- "-$pid" 2>/dev/null || kill "$pid" 2>/dev/null || true
             rm -f "$pid_file"
           fi
+          # How often libkeep-errno.so put errno back (its lines count 1, 2, 4, 8... per process), and
+          # whether Skia refused a number all the same.
+          cd "$RUNNER_TEMP/kit-ci-diagnostics" 2>/dev/null || exit 0
+          echo "keep-errno: signals that would have changed errno, by the count their web process reached:"
+          { grep -hoE 'keep-errno: signal .*' pw-browser-*.log 2>/dev/null || true; } | sort | uniq -c | sort -rn | head -n 20
+          echo "keep-errno: numbers Skia refused: $({ grep -hE 'integer is too large' pw-browser-*.log 2>/dev/null || true; } | wc -l)"
 
       # The summary lines start with `kit-ci-diag` (scripts/kit-ci.sh failures prints them); the
       # long outputs are folded groups in the log and files in the evidence's kit-ci-diagnostics/.

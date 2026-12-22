@@ -30,4 +30,4 @@ RUN set -eux; \
     rustc --version; cargo --version; rustup target list --installed; wasm-pack --version; xz --version; node --version
 
 COPY keep-errno.c /usr/local/lib/kit-ci/
-RUN gcc -O2 -Wall -Werror -shared -fPIC -o /usr/local/lib/kit-ci/libkeep-errno.so /usr/local/lib/kit-ci/keep-errno.c
+RUN gcc -O2 -Wall -Werror -shared -fPIC -o /usr/local/lib/kit-ci/libkeep-errno.so /usr/local/lib/kit-ci/keep-errno.c -ldl

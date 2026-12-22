@@ -1,9 +1,8 @@
-// For check-webkit-errno.sh only: opens `PAGES` WebKit pages, each in its own web process, that
-// make garbage and draw on canvases (so Skia compiles shaders while the collector suspends the
-// thread), and prints how many stopped answering.
+// For check-keep-errno.sh: opens WebKit pages, each in its own web process, that make garbage and
+// draw on canvases, so Skia compiles shaders. Fails when one of them stops answering.
 import { webkit } from 'playwright'
 
-const PAGES = Number(process.env.PAGES ?? 18)
+const PAGES = 9
 const AT_ONCE = 3
 
 function draw() {
@@ -57,4 +56,4 @@ async function one() {
 for (let i = 0; i < PAGES; i += AT_ONCE) await Promise.all(Array.from({ length: Math.min(AT_ONCE, PAGES - i) }, one))
 console.log(`pages=${PAGES} stopped=${stopped} frames=${frames}`)
 await within(browser.close().catch(() => null), 15000)
-process.exit(0)
+process.exit(stopped ? 1 : 0)
