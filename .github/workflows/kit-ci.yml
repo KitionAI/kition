@@ -91,6 +91,8 @@ jobs:
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       max_parallel: ${{ steps.plan.outputs.max_parallel }}
+      rust_shards: ${{ steps.plan.outputs.rust_shards }}
+      rust_shard_count: ${{ steps.plan.outputs.rust_shard_count }}
       xtask: ${{ steps.plan.outputs.xtask }}
       text_only: ${{ steps.plan.outputs.text_only }}
       playwright: ${{ steps.playwright.outputs.version }}
@@ -462,9 +464,9 @@ jobs:
           echo "CC_wasm32_unknown_unknown=$llvm/clang" >> "$GITHUB_ENV"
           echo "AR_wasm32_unknown_unknown=$llvm/llvm-ar" >> "$GITHUB_ENV"
 
-      # fmt, clippy and the tests run as separate steps that each finish (--keep-going,
-      # --no-fail-fast), so one run reports every failure; then the kit's own `cargo xtask ci`
-      # adds its other checks (layers, wasm, assets), reusing the build.
+      # fmt and clippy run as separate steps that each finish (--keep-going), so one run reports every
+      # failure. The tests are the `Rust tests` jobs and the kit's own checks the `Rust xtask` job, all
+      # at once: in one job, one after the other, they took up to an hour.
       - name: cargo fmt
         working-directory: kition-${{ inputs.kit }}
         run: cargo fmt --all -- --check
@@ -474,15 +476,147 @@ jobs:
         working-directory: kition-${{ inputs.kit }}
         run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
 
-      - name: cargo test
-        if: ${{ !cancelled() }}
-        working-directory: kition-${{ inputs.kit }}
-        run: cargo test --workspace --no-fail-fast
+  rust-tests:
+    name: Rust tests ${{ matrix.shard }}/${{ needs.plan.outputs.rust_shard_count }}
+    needs: plan
+    if: needs.plan.outputs.text_only != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.rust_shards) }}
+    steps:
+      - name: Check out
+        uses: KitionAI/kition/.github/actions/kit-checkout@main
+        with:
+          kit: ${{ inputs.kit }}
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
+          pnpm-cache: 'false'
 
+      # A whole kit's debug test build no longer fits beside the runner image's preinstalled
+      # toolchains ("No space left on device", 2026-12-12): drop the ones no kit uses.
+      - name: Free disk space
+        run: |
+          df -h / | tail -n 1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift || true
+          # Slide's debug build plus its wasm32 build in `cargo xtask ci` still ran out
+          # (2026-12-17): drop the other unused toolchains and the preloaded Docker images too.
+          sudo rm -rf /usr/share/miniconda /usr/local/julia* /opt/az /opt/microsoft /opt/google \
+            /usr/local/share/chromium /usr/local/share/boost /opt/hostedtoolcache/go \
+            /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby /usr/local/aws-cli || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h / | tail -n 1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+
+      # A runner pool's repository holds all 16 kits' caches, so its keys carry the kit's name
+      # (else one kit could restore another's target/); a kit's own repository keeps its keys.
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kition-${{ inputs.kit }} -> target
+          key: ${{ inputs.repository != '' && inputs.kit || '' }}
+          # Every shard builds the same dependencies: one keeps them for all.
+          save-if: ${{ matrix.shard == 1 }}
+
+      - name: Use LLVM for wasm32 C code
+        run: |
+          llvm="$(ls -d /usr/lib/llvm-*/bin | sort -V | tail -n 1)"
+          echo "CC_wasm32_unknown_unknown=$llvm/clang" >> "$GITHUB_ENV"
+          echo "AR_wasm32_unknown_unknown=$llvm/llvm-ar" >> "$GITHUB_ENV"
+
+      - name: Check out Kition's scripts
+        uses: actions/checkout@v7
+        with:
+          repository: KitionAI/kition
+          ref: main
+          path: kition
+          sparse-checkout: scripts
+
+      # What `cargo test --workspace` runs, split by test program (scripts/kit-ci-rust.mjs): each job
+      # compiles and runs its own, to the end.
+      - name: cargo test
+        env:
+          SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.rust_shard_count }}
+        run: node kition/scripts/kit-ci-rust.mjs test "kition-$KIT" --shard "$SHARD"
+
+  rust-xtask:
+    name: Rust xtask
+    needs: plan
+    if: needs.plan.outputs.text_only != 'true' && needs.plan.outputs.xtask == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Check out
+        uses: KitionAI/kition/.github/actions/kit-checkout@main
+        with:
+          kit: ${{ inputs.kit }}
+          repository: ${{ inputs.repository }}
+          ref: ${{ inputs.ref }}
+          pnpm-cache: 'false'
+
+      # A whole kit's debug test build no longer fits beside the runner image's preinstalled
+      # toolchains ("No space left on device", 2026-12-12): drop the ones no kit uses.
+      - name: Free disk space
+        run: |
+          df -h / | tail -n 1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift || true
+          # Slide's debug build plus its wasm32 build in `cargo xtask ci` still ran out
+          # (2026-12-17): drop the other unused toolchains and the preloaded Docker images too.
+          sudo rm -rf /usr/share/miniconda /usr/local/julia* /opt/az /opt/microsoft /opt/google \
+            /usr/local/share/chromium /usr/local/share/boost /opt/hostedtoolcache/go \
+            /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby /usr/local/aws-cli || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h / | tail -n 1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+
+      # A runner pool's repository holds all 16 kits' caches, so its keys carry the kit's name
+      # (else one kit could restore another's target/); a kit's own repository keeps its keys.
+      - name: Cache Rust builds
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: kition-${{ inputs.kit }} -> target
+          key: ${{ inputs.repository != '' && inputs.kit || '' }}
+
+      - name: Use LLVM for wasm32 C code
+        run: |
+          llvm="$(ls -d /usr/lib/llvm-*/bin | sort -V | tail -n 1)"
+          echo "CC_wasm32_unknown_unknown=$llvm/clang" >> "$GITHUB_ENV"
+          echo "AR_wasm32_unknown_unknown=$llvm/llvm-ar" >> "$GITHUB_ENV"
+
+      - name: Check out Kition's scripts
+        uses: actions/checkout@v7
+        with:
+          repository: KitionAI/kition
+          ref: main
+          path: kition
+          sparse-checkout: scripts
+
+      # The kit's own `cargo xtask ci` adds its other checks (layers, wasm, assets). It asks for
+      # fmt, clippy and the workspace's tests too, which the jobs beside this one run on the same
+      # commit: it runs with a cargo that leaves out those three and passes everything else on. An
+      # xtask that names its cargo when it is compiled runs them again.
       - name: cargo xtask ci
-        if: needs.plan.outputs.xtask == 'true'
         working-directory: kition-${{ inputs.kit }}
-        run: cargo xtask ci
+        run: |
+          set -euo pipefail
+          cargo build --package xtask
+          printf '#!/bin/sh\nexec node "%s" cargo "$@"\n' "$GITHUB_WORKSPACE/kition/scripts/kit-ci-rust.mjs" > "$RUNNER_TEMP/kit-ci-cargo"
+          chmod +x "$RUNNER_TEMP/kit-ci-cargo"
+          CARGO="$RUNNER_TEMP/kit-ci-cargo" target/debug/xtask ci
 
   test:
     name: ${{ matrix.name }}
