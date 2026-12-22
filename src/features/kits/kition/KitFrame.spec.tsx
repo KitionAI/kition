@@ -148,8 +148,10 @@ const writes: Array<{ path: string; document?: string }> = []
 vi.mock('@/api/kits', () => ({ notifyKitFileChanged: () => undefined, writeKitFile: vi.fn(async (path: string, _bytes: Uint8Array, options?: { document?: string }) => void writes.push({ path, ...options })) }))
 /** The editors KitFrame offered the agent's bridge, oldest first. */
 const bridgeEditors = vi.hoisted(() => [] as Array<{ dirty: () => boolean; save?: (by: 'agent' | 'person') => Promise<boolean>; run: (steps: Array<{ command: string }>, save: boolean) => Promise<unknown>; beforeAgentWrite?: () => Promise<void> }>)
+/** The workspace files open in another tab with unsaved edits. */
+const openUnsaved = vi.hoisted(() => new Set<string>())
 vi.mock('./kitBridge', () => ({
-  openWithUnsavedEdits: () => false,
+  openWithUnsavedEdits: (path: string) => openUnsaved.has(path),
   registerBridgeEditor: (editor: (typeof bridgeEditors)[number]) => {
     bridgeEditors.push(editor)
     return () => undefined
@@ -819,6 +821,42 @@ describe('KitCommon host', () => {
       expect(stateWrites).toEqual(['Taken.ktest'])
       expect(stateWritesOver).toEqual([{ fileId: 'Taken.ktest', generation: 4 }])
     } finally {
+      existing.delete('Taken.ktest')
+      delete (window as { kitionDesktop?: unknown }).kitionDesktop
+    }
+  })
+
+  it('saves an untitled document over no file that is open with unsaved edits, and says why', async () => {
+    const { openUntitledDocument, UNTITLED_OPEN_EVENT, UNTITLED_SAVED_EVENT } = await import('./untitledDocuments')
+    let id = ''
+    window.addEventListener(UNTITLED_OPEN_EVENT, (event) => { id = (event as CustomEvent<{ id: string }>).detail.id }, { once: true })
+    openUntitledDocument({ bytes: new Uint8Array([1]), name: 'Taken.ktest' })
+    // The tabs that became a file's: another test's document may still be on its way.
+    const tabs: string[] = []
+    const tab = (event: Event) => void tabs.push((event as CustomEvent<{ id: string }>).detail.id)
+    window.addEventListener(UNTITLED_SAVED_EVENT, tab)
+    window.kitionDesktop = { WriteDocumentStore: vi.fn() } as never
+    existing.add('Taken.ktest')
+    openUnsaved.add('Taken.ktest')
+    try {
+      await mount({ path: 'Taken.ktest', untitled: { id } })
+      const save = async () => {
+        const saved = opened[0].write({ path: 'Taken.ktest', bytes: new ArrayBuffer(1), mode: 'save' }).then(({ path }) => path, (error: Error) => error.message)
+        await settle()
+        await act(async () => document.querySelector<HTMLButtonElement>('[data-testid="kit-file-picker-confirm"]')!.click())
+        return saved
+      }
+      expect(await save()).toBe('The chosen file is open with unsaved edits. Save or close it first.')
+      expect(writes).toEqual([])
+      await settle()
+      expect(tabs).not.toContain(id)
+      // Its edits saved or let go, the same choice replaces it.
+      openUnsaved.clear()
+      expect(await save()).toBe('Taken.ktest')
+      expect(writes).toEqual([{ path: 'Taken.ktest', document: 'Taken.ktest' }])
+    } finally {
+      window.removeEventListener(UNTITLED_SAVED_EVENT, tab)
+      openUnsaved.clear()
       existing.delete('Taken.ktest')
       delete (window as { kitionDesktop?: unknown }).kitionDesktop
     }

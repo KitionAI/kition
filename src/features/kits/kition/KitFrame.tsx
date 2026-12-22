@@ -18,7 +18,7 @@ import { KITION_KIT_HOST, readKitFile, readKitKdmState, stampKitFile, type HeldD
 import { documentDataConflict, DocumentDataConflictBanner } from './documentDataConflict'
 import { checkpointBeforeAgentWrite, kitHistoryHandlers } from './kitCheckpoints'
 import { agentInspect, kitEditorState } from './editorState'
-import { registerBridgeEditor, reportBridgeChange } from './kitBridge'
+import { openWithUnsavedEdits, registerBridgeEditor, reportBridgeChange } from './kitBridge'
 import { bridgeModel, registerPackageSchema } from './kitBridgeModel'
 import { setKitDraft } from './kitDrafts'
 import { kitionActions } from './kitActions'
@@ -379,13 +379,17 @@ async function saveUntitled(name: string, kitId: string, bytes: ArrayBuffer, pic
   const checked = workspacePath(target)
   const exists = (await KITION_KIT_HOST.stamp(checked)) != null
   let held: HeldDocumentData | undefined
+  let unsaved = false
   try {
     // The person chose to replace a file in the picker, which said so; otherwise a new file.
     if (exists) held = await holdReplacedData(checked, kitId)
-    await writeKitFile(checked, new Uint8Array(bytes), exists ? { document: checked } : {})
+    // Not under an editor that has edits of that file: its next save would find another document there.
+    unsaved = openWithUnsavedEdits(checked)
+    if (!unsaved) await writeKitFile(checked, new Uint8Array(bytes), exists ? { document: checked } : {})
   } catch (error) {
     throw new Error(saveFailureText(error))
   }
+  if (unsaved) throw new Error(i18next.t('kitHost.saveAsDestinationUnsaved', { ns: 'workspace' }))
   notifyKitFileChanged(checked)
   window.dispatchEvent(new Event(WORKSPACE_RELOAD_EVENT))
   const version = (await KITION_KIT_HOST.stamp(checked)) ?? ''

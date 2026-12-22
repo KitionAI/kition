@@ -1,0 +1,23 @@
+format: 1
+id: regressions/issue-first-save-over-open-edits
+feature: kition.kits.files-desktop
+intent: >-
+  The first save of a new document over a workspace file that is open in another tab with unsaved
+  edits replaces nothing, and says that the file must be saved or closed first, as Save As does.
+  It used to replace the file, and the edits in the other tab then met another document. Save As of
+  a new document that has the name of the open file is refused the same way.
+layer: gate
+source:
+  kind: probe
+  from: document-data audit, 2026-12-22
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitSaveAs.spec.ts, src/features/kits/kition/KitFrame.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+since: "2026-12-22"
+timeout_s: 60

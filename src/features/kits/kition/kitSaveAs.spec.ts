@@ -94,6 +94,14 @@ describe('Save As over an existing file', () => {
     expect(writeKitFile).not.toHaveBeenCalled()
   })
 
+  it('replaces nothing when an untitled document takes the name of a file open with unsaved edits', async () => {
+    unsaved.paths.add('New.test')
+    const session = replacing('New.test', 'New.test', 'one')
+    const save = async () => { await session.destination()!.write(new ArrayBuffer(4)) }
+    await expect(session.menu(editor(save))).rejects.toThrow('Le fichier choisi est ouvert avec des modifications non enregistrées.')
+    expect(writeKitFile).not.toHaveBeenCalled()
+  })
+
   it("gives the kit's data write the data the chosen file had, also when an untitled document has its name", async () => {
     for (const [target, path, untitledId] of [['Notes/Other.test', 'Notes/Plan.test', null], ['New.test', 'New.test', 'one']] as const) {
       stored.set(target, { fileId: 'other', generation: 4 })

@@ -871,12 +871,16 @@ features:
       - src/features/kits/kition/pickWorkspaceFile.spec.ts
       - src/features/kits/kition/WorkspaceFilePicker.tsx
       - src/features/kits/kition/KitFrame.tsx
+      - src/features/kits/kition/KitFrame.spec.tsx
+      - src/features/kits/kition/kitSaveAs.ts
+      - src/features/kits/kition/kitSaveAs.spec.ts
       - src/features/workspace/hooks/useWorkspaceTabControllers.ts
       - src-tauri/src/kit_files.rs
       - docs/kits.md
     gap: "`files/openDocument` reaches Kition's handler only from the @kition/sdk release with KitFiles 1.2 (kition-sdk 0c84cca), which is not published yet; until the pin moves, the unit tests call the handler directly. No end-to-end test drives the system's dialogs, which a browser test cannot open."
     cases:
       - kition.kits.files-desktop/open-pick-save
+      - regressions/issue-first-save-over-open-edits
     since: "2026-11-28"
   - id: kition.kits.common-host
     title: Kit editors can reveal exports, attribute comments, save as a workspace document and print through Kition Desktop

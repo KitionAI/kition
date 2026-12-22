@@ -55,7 +55,8 @@ export function kitSaveAs({ path, kitId, untitledId, pick, revision }: SaveAsDoc
       const held = replacesOther ? await holdReplacedData(target, kitId).catch((error: unknown) => { throw new KitRpcError(-32000, saveFailureText(error), { reason: 'failed' }) }) : undefined
       const write = async (bytes: ArrayBuffer) => {
         if (bytes.byteLength > fileLimit) throw new KitRpcError(-32602, failure('saveAsTooLarge'))
-        if (target !== path && openWithUnsavedEdits(target)) throw new KitRpcError(-32000, failure('saveAsDestinationUnsaved'), { reason: 'not-allowed' })
+        // An untitled document's path is only its name: a workspace file of that name is another document.
+        if ((target !== path || untitledId !== null) && openWithUnsavedEdits(target)) throw new KitRpcError(-32000, failure('saveAsDestinationUnsaved'), { reason: 'not-allowed' })
         let unchanged = true
         try {
           unchanged = !held || (await replacedDataUnchanged(target, kitId, held))
