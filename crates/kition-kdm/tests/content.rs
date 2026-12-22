@@ -583,40 +583,35 @@ fn a_uuid_not_in_lowercase_hyphenated_form_is_refused() {
     load(file(&[&format!("\"{lower}\":{{\"$type\":\"Page\",\"name\":\"x\",\"next\":\"{lower}\"}}")]).as_bytes());
 }
 
-// ---- C12: object ids in the compact form and in the hyphenated UUID form ----
+// ---- C12: object ids in the compact form; a hyphenated UUID is an id a host chose ----
 
 #[test]
-fn object_ids_in_the_compact_form_and_the_hyphenated_uuid_form_load_side_by_side() {
-    // Ids minted since 2026-12-17 are UUID v7 values in the compact form (22 base-62 digits);
-    // ids minted before are UUIDs in lowercase hyphenated form. A file may hold both.
+fn a_hyphenated_uuid_object_id_loads_as_an_id_a_host_chose() {
+    // Ids are minted as UUID v7 values in the compact form (22 base-62 digits). A hyphenated UUID
+    // (the form ids were minted in before 2026-12-17) is no minted id: it has no value, and an
+    // object created beside it takes an id in the compact form.
     let new = "02ySyoOnP98hlh7rXjzBar";
-    let old = "0193a5c4-0000-7000-8000-0000000000b1";
+    let hyphenated = "0193a5c4-0000-7000-8000-0000000000b1";
     let both = file(&[
-        &format!("\"{old}\":{{\"$type\":\"Page\",\"name\":\"old\",\"next\":\"{new}\"}}"),
-        &format!("\"{new}\":{{\"$type\":\"Page\",\"name\":\"new\",\"next\":\"{old}\"}}"),
-        &format!(
-            "\"a\":{{\"$type\":\"Board\",\"outline\":[[0,\"{new}\"],[1,\"{old}\"]],\"pages\":[\"{old}\",\"{new}\"],\"title\":\"T\",\"vars\":{{\"{old}:{old}\":2,\"{new}:{old}\":3,\"{new}:{new}\":1}}}}"
-        ),
+        &format!("\"{hyphenated}\":{{\"$type\":\"Page\",\"name\":\"host\",\"next\":\"{new}\"}}"),
+        &format!("\"{new}\":{{\"$type\":\"Page\",\"name\":\"new\",\"next\":\"{hyphenated}\"}}"),
     ]);
-    let kdm_state = load(both.as_bytes());
-    assert_eq!(kdm_state.list(&id("a"), "pages").unwrap(), vec![id(old), id(new)]);
-    assert_eq!(kdm_state.get(&id(new), "next").unwrap(), json!(old));
-    assert_eq!(kdm_state.get(&id(old), "next").unwrap(), json!(new));
-    assert_eq!(kdm_state.map_get(&id("a"), "vars", &format!("{new}:{new}")).unwrap(), json!(1));
-    assert_eq!(id(new).to_u128(), id(old).to_u128().map(|value| value - 0xb1 + 0xa1));
-    // Saved again, the same bytes: each id keeps the form it was written in.
+    let mut kdm_state = load(both.as_bytes());
+    assert_eq!(id(new).to_u128(), Some(0x0193_a5c4_0000_7000_8000_0000_0000_00a1));
+    assert_eq!(id(hyphenated).to_u128(), None);
+    assert!(!ObjectId::is_minted_form(hyphenated));
+    // The ids as the loaded state holds them (sorted by their bytes): the hyphenated one as it is
+    // written, with no value and not of a minted form; the compact one with its value.
+    let loaded = kdm_state.objects_of_type("Page");
+    assert_eq!(loaded.iter().map(ObjectId::as_str).collect::<Vec<_>>(), vec![hyphenated, new]);
+    let values: Vec<Option<u128>> = loaded.iter().map(ObjectId::to_u128).collect();
+    assert_eq!(values, vec![None, Some(0x0193_a5c4_0000_7000_8000_0000_0000_00a1)]);
+    assert!(!ObjectId::is_minted_form(loaded[0].as_str()));
+    assert_eq!(kdm_state.get(&loaded[0], "name").unwrap(), json!("host"));
     assert_bytes(&resaved(both.as_bytes()), both.as_bytes(), "both forms");
-    // A file of hyphenated ids only (every file before 2026-12-17) loads and saves as it was.
-    let only_old = file(&[&format!("\"{old}\":{{\"$type\":\"Page\",\"name\":\"old\",\"next\":\"{old}\"}}")]);
-    assert_bytes(&resaved(only_old.as_bytes()), only_old.as_bytes(), "hyphenated ids");
-    // An object created in it takes an id in the compact form, beside the old one.
-    let mut kdm_state = load(only_old.as_bytes());
-    let created = kdm_state.transact(&person(), |tx| tx.create("Page", fields(json!({ "name": "added", "next": old })))).unwrap();
+    let created = kdm_state.transact(&person(), |tx| tx.create("Page", fields(json!({ "name": "added", "next": hyphenated })))).unwrap();
     assert_eq!(created.as_str().len(), 22);
     assert!(ObjectId::is_minted_form(created.as_str()));
-    let saved = text(&kdm_state.content_snapshot().unwrap());
-    assert!(saved.contains(&format!("\"{created}\":{{\"$type\":\"Page\"")) && saved.contains(&format!("\"{old}\":")), "{saved}");
-    load(saved.as_bytes());
 }
 
 #[test]

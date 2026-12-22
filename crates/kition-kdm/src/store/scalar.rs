@@ -457,7 +457,7 @@ mod tests {
         if cfg!(target_pointer_width = "64") {
             assert_eq!(std::mem::size_of::<Scalar>(), 24);
             assert_eq!(std::mem::size_of::<Key>(), 24);
-            assert_eq!(std::mem::size_of::<crate::ObjectId>(), 40);
+            assert_eq!(std::mem::size_of::<crate::ObjectId>(), 24);
             // A field is a value, or a box: an object's fields cost 24 bytes each.
             assert_eq!(std::mem::size_of::<crate::store::Field>(), 24);
         }

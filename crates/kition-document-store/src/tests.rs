@@ -24,7 +24,11 @@ fn meta(file_id: &str, path: &str) -> Value {
 }
 
 fn save<'a>(meta: &'a Value, snapshot: &'a [u8], version: &'a str, checkpoint: Option<CheckpointInput>) -> Save<'a> {
-    Save { write: Write { meta, snapshot, version, blobs: None, comments: None }, checkpoint }
+    Save { write: Write { meta, snapshot, version, blobs: None, comments: None }, checkpoint, expected: None }
+}
+
+fn checkpoint_input() -> CheckpointInput {
+    CheckpointInput { origin: KIT_ORIGIN.into(), ..CheckpointInput::default() }
 }
 
 fn file_names(dir: &Path) -> Vec<String> {
@@ -48,7 +52,7 @@ fn validates_file_ids_and_paths() {
     assert!(store.read_entry("../escape").is_err());
     let bad = meta("../x", "a.md");
     assert!(store.write_entry(W, "../x", save(&bad, b"s", "v", None)).is_err());
-    assert!(store.delete_entry(W, "a/b").is_err());
+    assert!(store.delete_entry(W, "a/b", None).is_err());
     assert!(store.drafts_dir("a/b").is_err());
     assert!(store.assign_file_id("../outside.md").is_err());
     assert!(store.assign_file_id("/etc/passwd").is_err());
@@ -140,9 +144,9 @@ fn writes_and_reads_a_documents_state() {
     assert!(store.write_entry(W, FILE, save(&wrong, b"x", "v2", None)).is_err());
     assert!(store.write_entry(W, FILE, save(&json!([]), b"x", "v2", None)).is_err());
 
-    ok(store.delete_entry(W, FILE));
+    ok(store.delete_entry(W, FILE, None));
     assert_eq!(ok(store.read_entry(FILE)), None);
-    ok(store.delete_entry(W, FILE));
+    ok(store.delete_entry(W, FILE, None));
 }
 
 #[test]
@@ -156,7 +160,7 @@ fn only_the_writer_writes_the_hosts_parts() {
     ok(store.write_entry(Access::of(&writer), FILE, save(&meta, b"one", "v1", None)));
     let read_only = Access::of(&other);
     assert_eq!(error_text(store.write_entry(read_only, FILE, save(&meta, b"two", "v2", None))), STORE_READ_ONLY);
-    assert_eq!(error_text(store.delete_entry(read_only, FILE)), STORE_READ_ONLY);
+    assert_eq!(error_text(store.delete_entry(read_only, FILE, None)), STORE_READ_ONLY);
     assert_eq!(error_text(store.delete_checkpoint(read_only, FILE, "x")), STORE_READ_ONLY);
     // A reader still reads.
     assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"one"));
@@ -262,7 +266,7 @@ fn keeps_drafts_beside_the_state() {
     assert!(!drafts.exists());
     ok(store.remove_drafts(&id));
     // Deleting the entry takes its drafts too.
-    ok(store.delete_entry(W, desktop));
+    ok(store.delete_entry(W, desktop, None));
     assert!(ok(store.draft_folders()).is_empty());
 }
 
@@ -404,7 +408,7 @@ fn a_damaged_state_is_not_written_over() {
     assert!(store.read_entry(FILE).err().is_some_and(|error| is_damaged(&error)));
     assert!(store.write_entry(W, FILE, save(&first, b"two", "v2", None)).err().is_some_and(|error| is_damaged(&error)));
     assert_eq!(ok(fs::read(dir.join("state.bin"))), b"tampered");
-    ok(store.delete_entry(W, FILE));
+    ok(store.delete_entry(W, FILE, None));
     ok(store.write_entry(W, FILE, save(&first, b"two", "v2", None)));
     assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"two"));
 }
@@ -470,9 +474,9 @@ fn keeps_a_comments_part_alone_until_a_state_is_written() {
     let id = ok(store.assign_file_id("new.md"));
     let meta = meta(&id, "new.md");
     let part = br#"{"format":"kition-comments/1","role":"home","file":{"sha256":"0000000000000000000000000000000000000000000000000000000000000000"},"threads":[]}"#;
-    assert!(store.write_comments(Access::ReadOnly, &id, &meta, part).is_err(), "only the writer writes it");
-    assert!(store.write_comments(W, &id, &meta, b"{}").is_err(), "a part that does not read is refused");
-    ok(store.write_comments(W, &id, &meta, part));
+    assert!(store.write_comments(Access::ReadOnly, &id, &meta, part, None).is_err(), "only the writer writes it");
+    assert!(store.write_comments(W, &id, &meta, b"{}", None).is_err(), "a part that does not read is refused");
+    ok(store.write_comments(W, &id, &meta, part, None));
     // Readable without a state (standard D5), and no state is made up for it.
     assert_eq!(ok(store.read_comments(&id)).as_deref(), Some(part.as_slice()));
     assert_eq!(ok(store.read_entry(&id)), None);
@@ -480,13 +484,430 @@ fn keeps_a_comments_part_alone_until_a_state_is_written() {
     assert_eq!(file_names(&folder), vec!["comments.json", "meta.json"]);
     // Written again, alone, it is replaced.
     let other = br#"{"format":"kition-comments/1","role":"home","file":{"sha256":"1111111111111111111111111111111111111111111111111111111111111111"},"threads":[]}"#.to_vec();
-    ok(store.write_comments(W, &id, &meta, &other));
+    ok(store.write_comments(W, &id, &meta, &other, None));
     assert_eq!(ok(store.read_comments(&id)), Some(other.clone()));
     // The first state write takes the part it gives, and from then the part goes with the state.
     let write = Write { meta: &meta, snapshot: b"state", version: "v1", blobs: None, comments: Some(&other) };
-    ok(store.write_entry(W, &id, Save { write, checkpoint: None }));
+    ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: None }));
     let entry = ok(store.read_entry(&id)).unwrap_or_else(|| panic!("an entry"));
     assert_eq!((entry.snapshot.as_slice(), entry.comments), (b"state".as_slice(), Some(other.clone())));
-    assert!(store.write_comments(W, &id, &meta, part).is_err(), "a document with a state writes its comments with it");
+    assert!(store.write_comments(W, &id, &meta, part, None).is_err(), "a document with a state writes its comments with it");
     assert_eq!(ok(store.read_comments(&id)), Some(other));
+}
+
+fn part(sha: char) -> Vec<u8> {
+    let sha: String = std::iter::repeat_n(sha, 64).collect();
+    json!({ "format": "kition-comments/1", "role": "home", "file": { "sha256": sha }, "threads": [] }).to_string().into_bytes()
+}
+
+/// Every commit of an entry has a new generation, whatever it changed (the state, the comments
+/// alone over the same state bytes and version, or a comments part stored alone), and a read
+/// answers it with the data it read.
+#[test]
+fn every_commit_has_a_new_generation() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    assert_eq!(ok(store.generation(&id)), Generation::NONE, "nothing stored");
+    let alone = ok(store.write_comments(W, &id, &meta, &part('a'), Some(Generation::NONE)));
+    assert!(!alone.is_none());
+    assert_eq!(ok(store.read_comments_at(&id)), Some((part('a'), alone)));
+    let mut seen = vec![alone];
+    for comments in [part('b'), part('c')] {
+        // The same state bytes and the same KDM version each time: only the comments change.
+        let write = Write { meta: &meta, snapshot: b"state", version: "v1", blobs: None, comments: Some(&comments) };
+        let saved = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: seen.last().copied() }));
+        let entry = ok(store.read_entry(&id)).unwrap_or_else(|| panic!("an entry"));
+        assert_eq!((entry.generation, entry.comments), (saved.written.generation, Some(comments.clone())));
+        assert_eq!(ok(store.generation(&id)), saved.written.generation);
+        assert!(!seen.contains(&saved.written.generation), "{seen:?}");
+        assert!(seen.iter().all(|older| *older < saved.written.generation), "monotonic: {seen:?}");
+        seen.push(saved.written.generation);
+    }
+    // Deleted and written anew, the entry does not take a generation a reader may still hold.
+    ok(store.delete_entry(W, &id, None));
+    let again = ok(store.write_comments(W, &id, &meta, &part('d'), Some(Generation::NONE)));
+    assert!(!seen.contains(&again), "{seen:?}");
+}
+
+/// Runs `work` with the generation clock stopped at `now` (on this thread).
+fn at_time<T>(now: u64, work: impl FnOnce() -> T) -> T {
+    entry::CLOCK.with(|clock| clock.set(Some(now)));
+    let result = work();
+    entry::CLOCK.with(|clock| clock.set(None));
+    result
+}
+
+/// With the clock standing still (or set back), an entry deleted and written anew still gets a
+/// generation greater than every one it had: the last one given is kept outside the entry's
+/// folder, so a reader holding the deleted entry's generation cannot write over the new one.
+#[test]
+fn a_deleted_entry_never_gives_a_generation_again() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let first = at_time(1_000, || ok(store.write_entry(W, &id, save(&meta, b"one", "v1", None))).written.generation);
+    ok(store.delete_entry(W, &id, None));
+    assert_eq!(ok(store.generation(&id)), Generation::NONE, "nothing stored");
+    let again = at_time(1_000, || ok(store.write_entry(W, &id, save(&meta, b"two", "v2", None))).written.generation);
+    assert!(again > first, "{again} after {first}");
+    // A reader that holds the deleted entry's generation is refused over the new one.
+    let stale =
+        Save { write: Write { meta: &meta, snapshot: b"x", version: "v3", blobs: None, comments: None }, checkpoint: None, expected: Some(first) };
+    assert_eq!(store.write_entry(W, &id, stale).err().and_then(|error| conflict_of(&error)), Some(again));
+    // The clock set back: still greater.
+    ok(store.delete_entry(W, &id, None));
+    let later = at_time(5, || ok(store.write_comments(W, &id, &meta, &part('a'), Some(Generation::NONE))));
+    assert!(later > again, "{later} after {again}");
+}
+
+/// When no greater generation is left, the write is refused and nothing is written.
+#[test]
+fn exhausted_generations_refuse_the_write() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    ok(store.write_entry(W, &id, save(&meta, b"one", "v1", None)));
+    ok(fs::write(root.join(DATA_DIR).join(format!("{id}.generation")), u64::MAX.to_string()));
+    let refused = store.write_entry(W, &id, save(&meta, b"two", "v2", None));
+    assert!(error_text(refused).contains(GENERATIONS_EXHAUSTED));
+    assert_eq!(ok(store.read_entry(&id)).map(|entry| entry.snapshot), Some(b"one".to_vec()), "nothing written");
+}
+
+/// A write whose checkpoint cannot be recorded after the entry was committed answers the committed
+/// generation with the failure, so the caller holds what is stored and does not retry over the
+/// generation it named before.
+#[test]
+fn a_failure_after_the_commit_carries_the_committed_generation() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let read = ok(store.write_entry(W, &id, save(&meta, b"one", "v1", None))).written.generation;
+    // `states/` cannot be made: a file stands in its place.
+    ok(fs::write(root.join(DATA_DIR).join(&id).join("states"), b"in the way"));
+    let input = CheckpointInput { origin: "kit".into(), label: Some("named".into()), ..CheckpointInput::default() };
+    let write = Write { meta: &meta, snapshot: b"two", version: "v2", blobs: None, comments: None };
+    let error = store
+        .write_entry(W, &id, Save { write, checkpoint: Some(input), expected: Some(read) })
+        .err()
+        .unwrap_or_else(|| panic!("the checkpoint was recorded"));
+    let committed = committed_of(&error).unwrap_or_else(|| panic!("no committed generation: {error}"));
+    assert_eq!(ok(store.generation(&id)), committed);
+    assert_ne!(committed, read);
+    assert_eq!(ok(store.read_entry(&id)).map(|entry| entry.snapshot), Some(b"two".to_vec()));
+}
+
+/// A write that keeps the same state bytes and replaces the comments, whose staged comments cannot
+/// be renamed into place, committed nothing: the folder still selects the record before it, so the
+/// failure carries no committed generation, the generation stored stays the one the writer read,
+/// and the next write over that generation is not refused.
+#[test]
+fn a_failure_before_the_commit_is_published_carries_no_committed_generation() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let write = Write { meta: &meta, snapshot: b"same", version: "v1", blobs: None, comments: Some(&part('a')) };
+    let read = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: None })).written.generation;
+    entry::FAIL_COMMENTS_RENAME.with(|fail| fail.set(true));
+    let write = Write { meta: &meta, snapshot: b"same", version: "v1", blobs: None, comments: Some(&part('b')) };
+    let failed = store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read) });
+    entry::FAIL_COMMENTS_RENAME.with(|fail| fail.set(false));
+    let error = failed.err().unwrap_or_else(|| panic!("the rename did not fail"));
+    assert_eq!(committed_of(&error), None, "nothing was committed: {error}");
+    assert_eq!(ok(store.generation(&id)), read);
+    assert_eq!(ok(store.read_entry(&id)).and_then(|entry| entry.comments), Some(part('a')), "the comments read are the stored ones");
+    let write = Write { meta: &meta, snapshot: b"same", version: "v1", blobs: None, comments: Some(&part('b')) };
+    let retried = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read) })).written.generation;
+    assert_ne!(retried, read);
+    assert_eq!(ok(store.read_entry(&id)).and_then(|entry| entry.comments), Some(part('b')));
+}
+
+/// The generation the manifest names is read without the state: a state that no longer reads does
+/// not change it (a full read says it is damaged), and a manifest naming a write in flight is
+/// resolved from the files as a read resolves it.
+#[test]
+fn the_named_generation_is_read_from_the_manifest() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    assert_eq!(ok(store.named_generation(&id)), Generation::NONE, "nothing stored");
+    let meta = meta(&id, "a.md");
+    let first = ok(store.write_entry(W, &id, save(&meta, b"one", "v1", None))).written.generation;
+    assert_eq!(ok(store.named_generation(&id)), first);
+    let dir = root.join(DATA_DIR).join(&id);
+    let manifest = ok(fs::read(dir.join("meta.json")));
+    ok(fs::write(dir.join("state.bin"), b"not the state"));
+    assert!(store.generation(&id).is_err_and(|error| is_damaged(&error)));
+    assert_eq!(ok(store.named_generation(&id)), first, "the state is not read");
+    // A write in flight whose state was renamed into place: the pending record is the one stored.
+    ok(fs::write(dir.join("state.bin"), b"one"));
+    let second = ok(store.write_entry(W, &id, save(&meta, b"two", "v2", None))).written.generation;
+    let mut value: Value = ok(serde_json::from_slice(&manifest).map_err(io::Error::other));
+    let mut pending = value.clone();
+    pending.as_object_mut().map(|object| object.remove("format"));
+    pending["generation"] = json!(second);
+    pending["version"] = json!("v2");
+    pending["state"] = json!({ "sha256": sha256_hex(b"two"), "size": 3 });
+    value["pending"] = pending;
+    ok(fs::write(dir.join("meta.json"), value.to_string()));
+    assert_eq!(ok(store.named_generation(&id)), second);
+    assert_eq!(ok(store.generation(&id)), second);
+}
+
+/// `read_data` answers what is stored with the generation it read, as one: nothing, a comments
+/// part alone, the entry, or a state that does not read beside comments that do.
+#[test]
+fn read_data_answers_what_is_stored_with_its_generation() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    assert!(matches!(ok(store.read_data(&id)), Data::Nothing { generation } if generation.is_none()));
+    let alone = ok(store.write_comments(W, &id, &meta, &part('a'), Some(Generation::NONE)));
+    match ok(store.read_data(&id)) {
+        Data::Comments { comments, generation } => assert_eq!((comments, generation), (part('a'), alone)),
+        other => panic!("{other:?}"),
+    }
+    let write = Write { meta: &meta, snapshot: b"state", version: "v1", blobs: None, comments: Some(&part('b')) };
+    let saved = ok(store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(alone) })).written.generation;
+    match ok(store.read_data(&id)) {
+        Data::Entry(entry) => assert_eq!((entry.generation, entry.comments), (saved, Some(part('b')))),
+        other => panic!("{other:?}"),
+    }
+    ok(fs::write(root.join(DATA_DIR).join(&id).join("state.bin"), b"not the state"));
+    let data = ok(store.read_data(&id));
+    assert_eq!(data.generation(), None, "what does not read gives no generation to write over");
+    match data {
+        Data::Unreadable { error, comments } => {
+            assert!(is_damaged(&error));
+            assert_eq!(comments, Some((part('b'), saved)));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Two stores made apart for one workspace (one through a path with `..`) share the entry's
+/// critical section: a writer that compared its generation holds it until it published, so a second
+/// writer over the same generation waits, then is refused as a conflict.
+#[test]
+fn independent_stores_of_one_workspace_share_the_critical_section() {
+    let (_dir, root) = workspace();
+    let first = DocumentStore::new(&root);
+    let second = DocumentStore::new(root.join("..").join("workspace"));
+    let id = ok(first.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let read = ok(first.write_entry(W, &id, save(&meta, b"s0", "v", None))).written.generation;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let committed = std::thread::scope(|scope| {
+        ok(first.with_entry(&id, |dir| {
+            // The first writer compared `read` and has not published yet: the second one starts.
+            let (other, other_meta, other_id, sender) = (second.clone(), meta.clone(), id.clone(), sender.clone());
+            scope.spawn(move || {
+                let write = Write { meta: &other_meta, snapshot: b"second", version: "v", blobs: None, comments: None };
+                let written = other.write_entry(W, &other_id, Save { write, checkpoint: None, expected: Some(read) });
+                let _ = sender.send(written.map(|saved| saved.written.generation));
+            });
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            assert!(receiver.try_recv().is_err(), "the second writer ran inside the first one's critical section");
+            let write = Write { meta: &meta, snapshot: b"first", version: "v", blobs: None, comments: None };
+            entry::write(&root, dir, &id, &write, Some(read)).map(|written| written.generation)
+        }))
+    });
+    let second_result = receiver.recv().unwrap_or_else(|error| panic!("{error}"));
+    let error = second_result.err().unwrap_or_else(|| panic!("both writers committed over one generation"));
+    assert_eq!(conflict_of(&error), Some(committed), "{error}");
+    assert_eq!(ok(second.read_entry(&id)).map(|entry| entry.snapshot), Some(b"first".to_vec()));
+}
+
+/// The comparison is made again inside the entry's write, with the manifest it replaces: a write
+/// whose generation was replaced is refused there too.
+#[test]
+fn the_entry_write_compares_the_generation_it_replaces() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let read = ok(store.write_entry(W, &id, save(&meta, b"s0", "v", None))).written.generation;
+    let now = ok(store.write_entry(W, &id, save(&meta, b"s1", "v", None))).written.generation;
+    let dir = root.join(DATA_DIR).join(&id);
+    let write = Write { meta: &meta, snapshot: b"stale", version: "v", blobs: None, comments: None };
+    assert_eq!(entry::write(&root, &dir, &id, &write, Some(read)).err().and_then(|error| conflict_of(&error)), Some(now));
+    assert_eq!(entry::write_comments(&root, &dir, &id, &meta, &part('a'), Some(read)).err().and_then(|error| conflict_of(&error)), Some(now));
+    assert_eq!(ok(store.read_entry(&id)).map(|entry| entry.snapshot), Some(b"s1".to_vec()));
+}
+
+/// Two writers read the same data and commit different comments over the same KDM version: the
+/// second, naming the generation it read, is refused and writes nothing, for a state write and
+/// for a comments part stored alone; the refusal names what is stored now.
+#[test]
+fn a_writer_over_a_generation_since_replaced_is_refused() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    let read = ok(store.write_comments(W, &id, &meta, &part('a'), None));
+    let first = Write { meta: &meta, snapshot: b"same", version: "v2", blobs: None, comments: Some(&part('b')) };
+    let committed = ok(store.write_entry(W, &id, Save { write: first, checkpoint: None, expected: Some(read) })).written.generation;
+    let second = Write { meta: &meta, snapshot: b"same", version: "v2", blobs: None, comments: Some(&part('c')) };
+    let refused = store.write_entry(W, &id, Save { write: second, checkpoint: None, expected: Some(read) });
+    let error = refused.err().unwrap_or_else(|| panic!("the stale write was taken"));
+    assert_eq!(conflict_of(&error), Some(committed), "{error}");
+    assert!(error.to_string().starts_with(DATA_CONFLICT));
+    assert_eq!(ok(store.read_entry(&id)).and_then(|entry| entry.comments), Some(part('b')), "the first writer's comments stay");
+    // A writer that read nothing is refused over what is stored, and one with no expectation writes.
+    let blind = Write { meta: &meta, snapshot: b"x", version: "v3", blobs: None, comments: None };
+    assert_eq!(
+        store
+            .write_entry(W, &id, Save { write: blind, checkpoint: None, expected: Some(Generation::NONE) })
+            .err()
+            .and_then(|error| conflict_of(&error)),
+        Some(committed)
+    );
+    // The same for a part stored alone.
+    let (_dir2, root2) = workspace();
+    let other = DocumentStore::new(&root2);
+    let id2 = ok(other.assign_file_id("b.md"));
+    let meta2 = json!({ "fileId": id2, "kit": "kit.note", "path": "b.md", "fileStamp": "v1" });
+    let read = ok(other.write_comments(W, &id2, &meta2, &part('a'), None));
+    let now = ok(other.write_comments(W, &id2, &meta2, &part('b'), Some(read)));
+    assert_eq!(other.write_comments(W, &id2, &meta2, &part('c'), Some(read)).err().and_then(|error| conflict_of(&error)), Some(now));
+    assert_eq!(ok(other.read_comments(&id2)), Some(part('b')));
+}
+
+/// Writers on many threads that each read, then write over the generation they read: one commit
+/// per generation, never two (the comparison and the write are one critical section).
+#[test]
+fn concurrent_writers_never_both_commit_over_one_generation() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let id = ok(store.assign_file_id("a.md"));
+    let meta = meta(&id, "a.md");
+    ok(store.write_entry(W, &id, save(&meta, b"s0", "v", None)));
+    let read = ok(store.generation(&id));
+    // Each writer has its own store, made apart from the others (not a clone), half of them
+    // through another spelling of the workspace's path.
+    let results: Vec<io::Result<Generation>> = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..8u8)
+            .map(|n| {
+                let root = if n % 2 == 0 { root.clone() } else { root.join("..").join("workspace") };
+                let (meta, id) = (meta.clone(), id.clone());
+                scope.spawn(move || {
+                    let store = DocumentStore::new(root);
+                    let snapshot = [n];
+                    let write = Write { meta: &meta, snapshot: &snapshot, version: "v", blobs: None, comments: None };
+                    store.write_entry(W, &id, Save { write, checkpoint: None, expected: Some(read) }).map(|saved| saved.written.generation)
+                })
+            })
+            .collect();
+        workers.into_iter().map(|worker| worker.join().unwrap_or_else(|_| panic!("a writer panicked"))).collect()
+    });
+    let committed: Vec<Generation> = results.iter().filter_map(|result| result.as_ref().ok().copied()).collect();
+    assert_eq!(committed.len(), 1, "{results:?}");
+    for result in &results {
+        if let Err(error) = result {
+            assert_eq!(conflict_of(error), Some(committed[0]), "a refusal that is not the generation conflict: {error}");
+        }
+    }
+}
+
+/// What `store.lock` says, edited: as another process that took the lock over would leave it.
+fn rewrite_lock(root: &Path, edit: impl FnOnce(&mut Value)) {
+    let path = root.join(".kition/data/store.lock");
+    let mut record: Value = serde_json::from_slice(&ok(fs::read(&path))).unwrap_or_else(|error| panic!("{error}"));
+    edit(&mut record);
+    ok(fs::write(&path, record.to_string()));
+}
+
+#[test]
+fn a_writer_that_was_taken_over_writes_nothing() {
+    let (_dir, root) = workspace();
+    let lock = StoreLock::open(&root);
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+    ok(store.write_entry(
+        Access::of(&lock),
+        FILE,
+        save(&meta, b"one", "v1", Some(CheckpointInput { label: Some("Kept".into()), ..checkpoint_input() })),
+    ));
+    let kept = ok(store.history(FILE)).remove(0).id;
+    // This process slept, and another device took the lock over; no heartbeat has told it yet.
+    let access = Access::of(&lock);
+    assert_eq!(access, Access::Writer);
+    rewrite_lock(&root, |record| {
+        record["instance"] = json!("other");
+        record["host"] = json!("other-device");
+    });
+    assert_eq!(error_text(store.write_entry(access, FILE, save(&meta, b"two", "v2", None))), STORE_READ_ONLY);
+    assert_eq!(error_text(store.write_comments(access, "new", &json!({ "fileId": "new" }), b"{}", None)), STORE_READ_ONLY);
+    assert_eq!(error_text(store.update_checkpoint(access, FILE, &kept, Edit { label: Some("x".into()), ..Edit::default() })), STORE_READ_ONLY);
+    assert_eq!(error_text(store.delete_checkpoint(access, FILE, &kept)), STORE_READ_ONLY);
+    assert_eq!(error_text(store.delete_entry(access, FILE, None)), STORE_READ_ONLY);
+    assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"one"));
+}
+
+#[test]
+fn a_commit_waits_for_another_process_that_is_committing() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+    ok(store.write_entry(W, FILE, save(&meta, b"one", "v1", None)));
+    // Another process between its comparison and its write: it holds the system's lock on the file.
+    let other = ok(fs::OpenOptions::new().write(true).open(root.join(".kition/data/commit.lock")));
+    ok(other.lock());
+    let waiting = {
+        let (root, meta) = (root.clone(), meta.clone());
+        std::thread::spawn(move || DocumentStore::new(&root).write_entry(W, FILE, save(&meta, b"two", "v2", None)).map(|_| ()))
+    };
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert!(!waiting.is_finished(), "the commit waits");
+    assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"one"));
+    ok(other.unlock());
+    ok(waiting.join().unwrap_or_else(|_| panic!("the commit panicked")));
+    assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"two"));
+}
+
+#[test]
+fn deletes_only_the_data_the_deleter_read() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+    let read = ok(store.write_entry(W, FILE, save(&meta, b"one", "v1", None))).written.generation;
+    let newer = ok(store.write_entry(W, FILE, save(&meta, b"two", "v2", None))).written.generation;
+    let refused = store.delete_entry(W, FILE, Some(read)).expect_err("another commit is stored");
+    assert_eq!(conflict_of(&refused), Some(newer));
+    assert!(ok(store.read_entry(FILE)).is_some_and(|entry| entry.snapshot == b"two"));
+    ok(store.delete_entry(W, FILE, Some(newer)));
+    assert_eq!(ok(store.read_entry(FILE)), None);
+}
+
+#[test]
+fn a_damaged_state_file_of_the_same_length_is_written_again() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+    ok(store.write_entry(W, FILE, save(&meta, b"one", "v1", Some(checkpoint_input()))));
+    let states = root.join(".kition/data").join(FILE).join("states");
+    let state = states.join(&file_names(&states)[0]);
+    ok(fs::write(&state, b"0ne"));
+    ok(store.write_entry(W, FILE, save(&meta, b"one", "v2", Some(checkpoint_input()))));
+    let newest = ok(store.history(FILE)).remove(0);
+    assert_eq!(newest.version, "v2");
+    assert_eq!(ok(store.read_checkpoint(FILE, &newest.id)).snapshot, b"one");
+}
+
+#[test]
+fn a_checkpoint_of_another_state_at_the_same_version_is_its_own() {
+    let (_dir, root) = workspace();
+    let store = DocumentStore::new(&root);
+    let meta = meta(FILE, "a.md");
+    ok(store.write_entry(W, FILE, save(&meta, b"one", "v1", Some(checkpoint_input()))));
+    let named = CheckpointInput { label: Some("Sent".into()), ..checkpoint_input() };
+    let saved = ok(store.write_entry(W, FILE, save(&meta, b"two", "v1", Some(named)))).checkpoint.unwrap_or_else(|| panic!("no checkpoint"));
+    assert_eq!(ok(store.read_checkpoint(FILE, &saved.id)).snapshot, b"two", "the label names the state it was given to");
+    assert_eq!(ok(store.history(FILE)).len(), 2);
 }

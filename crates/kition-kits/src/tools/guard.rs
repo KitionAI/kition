@@ -44,7 +44,7 @@
 //! Every read is a batch of no operations sent as the agent (origin `{ kind: agent }`), as a kit
 //! process requires on the agent's connection; it makes no edit and no undo step.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde_json::{Map, Value, json};
 
@@ -5257,15 +5257,10 @@ fn nested_tree(flat: &Value, parent: Option<&str>) -> Value {
     )
 }
 
-/// Whether `text` has the form of an object id kition-kdm mints: the compact form of a UUID v7
-/// (22 base-62 digits), or a UUID (8-4-4-4-12 hex digits), the form ids were minted in before.
+/// Whether `text` has the form of an object id kition-kdm mints: the compact form of a UUID v7 or
+/// v8 (22 base-62 digits, [`kition_kdm::ObjectId::is_minted_form`]).
 fn minted_form(text: &str) -> bool {
-    if kition_kdm::ObjectId::is_minted_form(text) {
-        return true;
-    }
-    let groups: Vec<&str> = text.split('-').collect();
-    groups.len() == 5
-        && groups.iter().zip([8, 4, 4, 4, 12]).all(|(group, length)| group.len() == length && group.chars().all(|c| c.is_ascii_hexdigit()))
+    kition_kdm::ObjectId::is_minted_form(text)
 }
 
 /// The strings in `value` and in its objects' keys (and their `:`-separated segments).
@@ -5323,36 +5318,13 @@ async fn named_inside(kits: &KitManager, reader: Reader<'_>, described: &Describ
     // An object named by its own object id (`toolId.field` `$id`) keeps that id on every read: a
     // key or value naming it by its object id stays as stored, as the kit's receipts and premises
     // name it (`values.<field id>`), never as its typed id.
-    let own_prefixes: Vec<String> = described
-        .0
-        .as_ref()
-        .and_then(|described| described["types"].as_object())
-        .into_iter()
-        .flatten()
-        .filter(|(_, def)| def["toolId"]["field"] == kition_kdm::OWN_ID)
-        .flat_map(|(_, def)| super::context::described_prefixes(&def["toolId"]))
-        .collect();
-    wanted.retain(|text| {
-        minted_form(text) && !found.contains_key(text) && !own_prefixes.iter().any(|prefix| found.contains_key(&format!("{prefix}{text}")))
-    });
+    let own = own_named(described, found);
+    let own_ids: HashSet<&str> = own.values().map(String::as_str).collect();
+    wanted.retain(|text| minted_form(text) && !found.contains_key(text) && !own_ids.contains(text.as_str()));
     // A load names a map's key that is such an object's id by its typed id (`field:<id>`), where
     // change sets, receipts and premises name it as stored (`values.<id>`): the key as stored, so
     // another writer's change of a cell is told at the path the guard holds.
-    if !own_prefixes.is_empty() {
-        let stored_key =
-            |key: &str| own_prefixes.iter().find_map(|prefix| key.strip_prefix(prefix.as_str()).filter(|rest| minted_form(rest)).map(str::to_owned));
-        for object in found.values_mut() {
-            let ty = object["$type"].as_str().unwrap_or_default().to_owned();
-            let Some(fields) = object.as_object_mut() else { continue };
-            for (field, value) in fields.iter_mut() {
-                if described.field(&ty, field).is_some_and(|def| def["kind"] == "map")
-                    && let Some(entries) = value.as_object_mut()
-                {
-                    *entries = std::mem::take(entries).into_iter().map(|(key, entry)| (stored_key(&key).unwrap_or(key), entry)).collect();
-                }
-            }
-        }
-    }
+    stored_map_keys(described, &own, found);
     if wanted.is_empty() {
         return;
     }
@@ -5386,6 +5358,44 @@ async fn named_inside(kits: &KitManager, reader: Reader<'_>, described: &Describ
             let kind = described.field(&ty, field).and_then(|def| def["kind"].as_str()).unwrap_or_default();
             if matches!(kind, "json" | "map") {
                 *value = renamed_inside(value, &names);
+            }
+        }
+    }
+}
+
+/// The objects of a read (`found`, keyed as a load names them) that a type names by its own object
+/// id (`toolId.field` `$id`): each typed id (`field:<id>`) with the object id it stands for (`<id>`).
+/// This is exactly the keys `kition_kdm::tool_ids::ToolIds::map_key` names by a typed id: a key
+/// that is such an object's id, whatever its form (one the object model minted, or one a host chose).
+fn own_named(described: &Described, found: &Map<String, Value>) -> HashMap<String, String> {
+    let types = described.0.as_ref().and_then(|described| described["types"].as_object());
+    let mut own = HashMap::new();
+    for (key, object) in found {
+        let Some(tool) = object["$type"].as_str().and_then(|ty| types?.get(ty)).map(|def| &def["toolId"]) else { continue };
+        if tool["field"] != kition_kdm::OWN_ID {
+            continue;
+        }
+        if let Some(id) = super::context::described_prefixes(tool).iter().find_map(|prefix| key.strip_prefix(prefix.as_str())) {
+            own.insert(key.clone(), id.to_owned());
+        }
+    }
+    own
+}
+
+/// Each map field's keys in `found` as stored: a key that is the typed id of an object named by its
+/// own id ([`own_named`]) as that object id; any other key as it is.
+fn stored_map_keys(described: &Described, own: &HashMap<String, String>, found: &mut Map<String, Value>) {
+    if own.is_empty() {
+        return;
+    }
+    for object in found.values_mut() {
+        let ty = object["$type"].as_str().unwrap_or_default().to_owned();
+        let Some(fields) = object.as_object_mut() else { continue };
+        for (field, value) in fields.iter_mut() {
+            if described.field(&ty, field).is_some_and(|def| def["kind"] == "map")
+                && let Some(entries) = value.as_object_mut()
+            {
+                *entries = std::mem::take(entries).into_iter().map(|(key, entry)| (own.get(&key).cloned().unwrap_or(key), entry)).collect();
             }
         }
     }
@@ -5541,6 +5551,53 @@ mod tests {
         assert_eq!(renamed_inside(&value, &names), json!({ "field:0a1b": 2, "row:field:0a1b": 3 }));
     }
     use super::*;
+
+    /// A string inside a `json` or `map` value is asked of the kit (its id may be minted again on
+    /// every read) only in a form the object model mints: the compact form of a UUID v7 or v8. A
+    /// UUID in hyphenated form is an id a host chose (content C12), the same on every read; a
+    /// string of the compact form that is no UUID v7 or v8 is no minted id either.
+    #[test]
+    fn only_an_id_of_a_minted_form_is_asked_of_the_kit() {
+        assert!(minted_form(&kition_kdm::ObjectId::new().to_string()));
+        assert!(minted_form(&kition_kdm::ObjectId::derived("CommentThread", "1").to_string()));
+        for chosen in ["0193a5c4-0000-7000-8000-0000000000b1", "0193A5C4-0000-7000-8000-0000000000B1", "page:1", "0000000000000000000001"] {
+            assert!(!minted_form(chosen), "{chosen}");
+        }
+    }
+
+    /// A load names a map's key that is the id of an object named by its own id (`toolId.field`
+    /// `$id`) by its typed id (`field:<id>`); the guard holds premises at the key as stored
+    /// (`values.<id>`), so it reads such a key back as stored for every id of such an object: one
+    /// the object model minted and one a host chose (a hyphenated UUID among them, content C12).
+    /// A key naming no object of the read stays as it is. A hyphenated UUID kept as `field:<uuid>`
+    /// matched no premise at `values.<uuid>`: another writer's change of that cell was lost.
+    #[test]
+    fn a_map_key_naming_an_object_by_its_own_id_reads_as_stored_whatever_the_ids_form() {
+        let described = Described(Some(json!({ "root": "Table", "types": {
+            "Table": { "toolId": { "field": "$id", "prefix": "table:" }, "fields": { "fields": { "kind": "list", "of": "Field" }, "records": { "kind": "list", "of": "Record" } } },
+            "Field": { "toolId": { "field": "$id", "prefix": "field:" }, "fields": { "name": { "kind": "string" } } },
+            "Record": { "toolId": { "field": "$id", "prefix": "record:" }, "fields": { "values": { "kind": "map" } } }
+        } })));
+        let minted = kition_kdm::ObjectId::new().to_string();
+        let chosen = "0193a5c4-0000-7000-8000-000000000001";
+        let mut found = json!({
+            "table:t": { "$type": "Table", "fields": [format!("field:{minted}"), format!("field:{chosen}"), "field:title"], "records": ["record:r"] },
+            format!("field:{minted}"): { "$type": "Field", "name": "A" },
+            format!("field:{chosen}"): { "$type": "Field", "name": "B" },
+            "field:title": { "$type": "Field", "name": "C" },
+            "record:r": { "$type": "Record", "values": {
+                format!("field:{minted}"): 1, format!("field:{chosen}"): 2, "field:title": 3, "field:gone": 4, "note": 5
+            } }
+        })
+        .as_object()
+        .cloned()
+        .unwrap();
+        let own = own_named(&described, &found);
+        assert_eq!(own.get(&format!("field:{chosen}")).map(String::as_str), Some(chosen));
+        assert_eq!(own.get("record:r").map(String::as_str), Some("r"));
+        stored_map_keys(&described, &own, &mut found);
+        assert_eq!(found["record:r"]["values"], json!({ minted.clone(): 1, chosen: 2, "title": 3, "field:gone": 4, "note": 5 }));
+    }
 
     /// A step on its part (no object named) holds the part's own stored fields only: a map that
     /// owns its objects (a sheet's `cells`), at the map or at one of its entries, holds objects as

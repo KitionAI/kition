@@ -27,13 +27,18 @@ struct Name {
 }
 
 /// One declaration of names (`{name: path | {member: path} | [path, …]}`), each scoped by `when`.
+/// Names and members are in their words' order, whether or not the host's JSON maps keep the order
+/// they were read in, so what a name writes and says is the same in every host.
 fn names_of(declared: &Map<String, Value>, when: Option<(String, String)>) -> Vec<Name> {
     let mut all = Vec::new();
     for (agent, stands) in declared {
         let (stored, items) = match stands {
             Value::String(path) => (vec![(None, path.clone())], false),
             Value::Object(members) => {
-                (members.iter().filter_map(|(member, path)| Some((Some(member.clone()), path.as_str()?.to_owned()))).collect(), false)
+                let mut stored: Vec<_> =
+                    members.iter().filter_map(|(member, path)| Some((Some(member.clone()), path.as_str()?.to_owned()))).collect();
+                stored.sort();
+                (stored, false)
             }
             Value::Array(items) => {
                 (items.iter().enumerate().filter_map(|(index, path)| Some((Some(index.to_string()), path.as_str()?.to_owned()))).collect(), true)
@@ -44,6 +49,7 @@ fn names_of(declared: &Map<String, Value>, when: Option<(String, String)>) -> Ve
             all.push(Name { agent: agent.clone(), stored, items, when: when.clone() });
         }
     }
+    all.sort_by(|a, b| a.agent.cmp(&b.agent));
     all
 }
 
@@ -795,7 +801,9 @@ mod tests {
         } } });
         names.described_out(&mut described);
         let fields = described["types"]["Element"]["fields"].as_object().unwrap();
-        assert_eq!(fields.keys().collect::<Vec<_>>(), ["frame", "name"]);
+        let mut keys: Vec<_> = fields.keys().collect();
+        keys.sort();
+        assert_eq!(keys, ["frame", "name"]);
         assert!(described["types"]["Element"].get("agentNames").is_none());
     }
 }

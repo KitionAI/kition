@@ -13,7 +13,7 @@ use kition_kdm::diff::diff_states;
 use kition_kdm::testing::number_tool_ids;
 use kition_kdm::tool_ids::ToolIds;
 use kition_kdm::{ActorId, DocId, KdmState, Origin, Schema, Tx};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!("fixtures/tool-ids.json")).unwrap()
@@ -149,5 +149,31 @@ fn a_reply_shows_references_by_tool_id_and_leaves_member_names_and_words_alone()
             "clips": { "clip:3": ["clip:3"] },
             "literal": format!("text {clip}"),
         })
+    );
+}
+
+/// A UUID in hyphenated form is an id a host chose (content C12), not one the KDM minted: in a
+/// reply it is a reference only where a chosen id is one (as the value of a member that holds
+/// references); as a member name, or as a value elsewhere, it stays as the kit wrote it.
+#[test]
+fn a_reply_names_a_hyphenated_uuid_by_tool_id_only_where_a_chosen_id_is_a_reference() {
+    let schema = json!({"kdm":1,"kit":"kit.film","schemaVersion":1,"root":"Project","types":{
+        "Project":{"fields":{"clips":{"kind":"list","of":"Clip"}}},
+        "Clip":{"toolId":{"field":"key","prefix":"clip:"},"fields":{"key":{"kind":"integer","readOnly":true,"optional":true}}}
+    }});
+    let chosen = "0193a5c4-0000-7000-8000-0000000000c1";
+    let mut kdm_state = KdmState::create(Arc::new(Schema::parse(&schema.to_string()).unwrap()), DocId::new(), ActorId::from_u64(1).unwrap()).unwrap();
+    kdm_state
+        .transact(&Origin::system("open"), |tx| {
+            let project = tx.create("Project", Map::new())?;
+            let clip = tx.create_with_id("Clip", &kition_kdm::ObjectId::from_string(chosen), json!({"key":4}).as_object().unwrap().clone())?;
+            tx.list_insert(&project, "clips", 0, &clip)?;
+            Ok(())
+        })
+        .unwrap();
+    let reply = json!({ "clipId": chosen, "selection": [chosen], "clips": { chosen: [chosen] }, "note": chosen });
+    assert_eq!(
+        ToolIds::show_reply(&kdm_state, &reply),
+        json!({ "clipId": "clip:4", "selection": ["clip:4"], "clips": { chosen: [chosen] }, "note": chosen })
     );
 }

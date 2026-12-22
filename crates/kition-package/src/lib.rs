@@ -21,7 +21,7 @@
 //! ([`relink_text_assets`]).
 //!
 //! - [`unpack`] recognises a package (TA6: the ZIP signature and a `kition.json` whose `format` is
-//!   `kition-package/1` or `kition-package/2`) and reads it within bounds: no entry outside the
+//!   `kition-package/2`; any other format is refused) and reads it within bounds: no entry outside the
 //!   package's own names, a cap on each entry and on the whole. An object is kept only when its
 //!   bytes hash to its name (TA2); a `comments.json` that does not read refuses the package, since
 //!   it may be the only copy of the comments. [`unpack_objects`] reads only a package's objects.
@@ -42,10 +42,8 @@ use serde_json::{Value, json};
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
-/// The format written.
+/// The format written and read; a manifest naming any other is refused.
 pub const FORMAT: &str = "kition-package/2";
-/// The format without a comments part, still read.
-pub const FORMAT_1: &str = "kition-package/1";
 /// The manifest's entry.
 pub const MANIFEST: &str = "kition.json";
 /// The comments part's entry, beside `kition.json`.
@@ -78,7 +76,7 @@ pub type Objects = BTreeMap<String, Object>;
 /// A package read: its document and the objects that hash to their names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Package {
-    /// The format `kition.json` names (`kition-package/1` or `/2`).
+    /// The format `kition.json` names (`kition-package/2`).
     pub format: String,
     /// The kit `kition.json` names (`kit.<name>`); empty when it names none.
     pub kit: String,
@@ -173,8 +171,8 @@ fn open(bytes: &[u8]) -> Result<Option<Opened<'_>>, String> {
     }
     let manifest: Value = serde_json::from_slice(&raw).map_err(|error| format!("the package's {MANIFEST} does not read: {error}"))?;
     let format = manifest.get("format").and_then(Value::as_str).unwrap_or_default().to_owned();
-    if format != FORMAT && format != FORMAT_1 {
-        return Err(format!("the package's {MANIFEST} names the format {format:?}, not {FORMAT_1} or {FORMAT}"));
+    if format != FORMAT {
+        return Err(format!("the package's {MANIFEST} names the format {format:?}, not {FORMAT}"));
     }
     let text = manifest.get("assets").and_then(Value::as_str) == Some(TEXT_ASSETS_DIR);
     Ok(Some(Opened { archive, manifest, format, text, total }))
@@ -190,7 +188,7 @@ pub fn unpack_with(bytes: &[u8], comments: bool) -> Result<Option<Package>, Stri
     let file_name = if text { Some(named) } else { named.strip_prefix(DOCUMENT_DIR) };
     let file_name = file_name.filter(|name| is_file_name(name)).ok_or("the package names no document")?.to_owned();
     let mut document = read_entry(&mut archive, named, MAX_ENTRY, &mut total)?.ok_or("the package's document is missing")?;
-    let comments = if format == FORMAT && comments {
+    let comments = if comments {
         match read_entry(&mut archive, COMMENTS, comments_part::PART_LIMIT as u64, &mut total)? {
             Some(part) => {
                 comments_part::parse(&part).map_err(|why| format!("the package's {COMMENTS} does not read: {why}"))?;

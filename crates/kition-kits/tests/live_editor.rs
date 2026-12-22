@@ -495,6 +495,28 @@ async fn names_an_editor_that_names_steps_gets_them_and_answers_the_names() {
     old.close().await;
 }
 
+/// A name's refusal never hides an earlier step's own (C7): step 0's `params` that are not an
+/// object come before step 1's `as` that is not a name. An editor that takes no call context gets
+/// the steps as given, so `params` that are not an object (`null` included, S3) are refused before
+/// anything reaches it, as on every other path.
+#[tokio::test]
+async fn names_and_params_are_refused_at_the_earliest_step_before_the_editor_sees_them() {
+    let editor = naming_editor("lvearliest", &["step-names"]);
+    let refused = editor
+        .refused("run", json!({ "steps": [{ "command": "shape.add", "params": 5 }, { "command": "shape.add", "as": "1bad" }], "save": false }))
+        .await;
+    assert_eq!((refused["error"]["code"].clone(), refused["error"]["index"].clone()), (json!("invalid-params"), json!(0)), "{refused}");
+    assert!(refused["error"]["message"].as_str().unwrap_or_default().contains("`params` is 5"), "{refused}");
+    for params in [Value::Null, json!([])] {
+        let refused = editor
+            .refused("run", json!({ "steps": [{ "command": "shape.add" }, { "command": "edit.undo", "params": params }], "save": false }))
+            .await;
+        assert_eq!((refused["error"]["code"].clone(), refused["error"]["index"].clone()), (json!("invalid-params"), json!(1)), "{refused}");
+    }
+    assert!(editor.got("run").is_empty(), "nothing reached the editor");
+    editor.close().await;
+}
+
 /// With `context`, the planned steps reach the editor with their names too.
 #[tokio::test]
 async fn names_reach_an_editor_that_takes_a_call_context() {
