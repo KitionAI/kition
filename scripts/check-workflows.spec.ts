@@ -99,7 +99,7 @@ describe('check-workflows', () => {
   it('passes this repository: its workflows, its actions and the callers it writes for kits and runner pools', () => {
     const problems = checkFiles({ files: readGithubFiles(repositoryDir), callers: generatedCallers() }) as Problem[]
     expect(problems.map(formatProblem)).toEqual([])
-    expect(Object.keys(generatedCallers())).toHaveLength(32)
+    expect(Object.keys(generatedCallers())).toHaveLength(34)
   })
 
   it('catches the 2026-11-21 failure: an unquoted ": " in an input description, and every job that uses the action', () => {
@@ -203,6 +203,6 @@ describe('check-workflows', () => {
     const renamed = files['.github/workflows/kit-ci.yml'].replace('      kit:\n        description:', '      kit_name:\n        description:')
     const problems = check({ ...files, '.github/workflows/kit-ci.yml': renamed }, generatedCallers())
     const callers = problems.filter((problem) => problem.includes('passes `kit`, which .github/workflows/kit-ci.yml does not declare'))
-    expect(callers).toHaveLength(32)
+    expect(callers).toHaveLength(34)
   })
 })
