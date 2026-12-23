@@ -120,7 +120,7 @@ mod store {
             .collect()
     }
 
-    // `SecTrustCopyCertificateChain` needs macOS 12; Kition Desktop runs from macOS 11.
+    // `SecTrust::chain` needs the `macos-12` feature of security-framework, which is off.
     #[allow(deprecated)]
     fn chain(certificate: &SecCertificate) -> Vec<String> {
         let Ok(trust) = SecTrust::create_with_certificates(

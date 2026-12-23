@@ -43,7 +43,7 @@
       "../docs/legal/THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
     },
     "macOS": {
-      "minimumSystemVersion": "11.0",
+      "minimumSystemVersion": "13.3",
       "hardenedRuntime": true,
       "entitlements": "entitlements.mac.plist"
     },

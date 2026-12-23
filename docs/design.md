@@ -82,7 +82,7 @@ own reads as a tile within a tile.
 | Asset | File | Use |
 | --- | --- | --- |
 | App icon | `src-tauri/icons/icon.icon` (Icon Composer: the bare dark tile and the flat mark; macOS draws the shape, edge, and shadow) | Desktop icon on macOS 26 and later |
-| App icon, earlier | `src-tauri/icons/` icns, ico, and PNGs (dark tile, from a 1024 render on the macOS 824 grid) | Desktop icon on Windows, Linux, and macOS 11 to 15 |
+| App icon, earlier | `src-tauri/icons/` icns, ico, and PNGs (dark tile, from a 1024 render on the macOS 824 grid) | Desktop icon on Windows, Linux, and macOS 13.3 to 15 |
 | App tile | `public/logo-mark.png` (256, dark tile) | In-app mark (`KitionLogoMark`, 40 px and above), README, onboarding |
 | Soft tile | `public/brand/kition-icon-flat.svg` | The mark on the kit-icon tile, next to kit icons |
 | Touch icon | `public/brand/kition-apple-touch-icon.png` (180, square, opaque, dark tile) | `apple-touch-icon` on the web; the platform rounds the corners |
