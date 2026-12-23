@@ -14,6 +14,5 @@ export const generalSearch: SettingsPageSearch = {
       keywords: 'search.keywords.translationTarget',
     },
     { row: 'general.restoreWorkspaceOnLaunch', title: 'general.restoreWorkspaceOnLaunch', keywords: 'search.keywords.restoreWorkspace' },
-    { row: 'general.confirmBeforeQuit', title: 'general.confirmBeforeQuit', keywords: 'search.keywords.confirmBeforeQuit' },
   ],
 }

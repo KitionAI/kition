@@ -416,6 +416,18 @@ describe('DeepSeek provider route', () => {
   })
 })
 
+describe('Custom provider auth header', () => {
+  it('leaves the header to the auth scheme, also for settings an earlier version stored', async () => {
+    const { normalizeDesktopSettings } = await import('./desktopSettings')
+    expect(normalizeDesktopSettings({}).providers.custom.authHeader).toBe('')
+    const stored = normalizeDesktopSettings({
+      providers: { custom: { baseUrl: 'https://gateway.example.test', authHeader: 'Authorization', authScheme: 'x-api-key' } },
+    } as never).providers.custom
+    expect(stored.authHeader).toBe('')
+    expect(stored.authScheme).toBe('x-api-key')
+  })
+})
+
 describe('Kimi provider route', () => {
   it('defaults to the Chat Completions wire with a bearer token', async () => {
     const { normalizeDesktopSettings } = await import('./desktopSettings')

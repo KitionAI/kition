@@ -26,7 +26,7 @@ export const settingsSections = [
     key: 'general',
     icon: Settings,
     group: 'top',
-    settingKeys: ['general.language', 'general.translationTargetLanguage', 'general.restoreWorkspaceOnLaunch', 'general.confirmBeforeQuit'],
+    settingKeys: ['general.language', 'general.translationTargetLanguage', 'general.restoreWorkspaceOnLaunch'],
   },
   {
     key: 'display',

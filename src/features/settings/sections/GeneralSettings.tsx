@@ -7,7 +7,7 @@ import { useSettingsStore } from '@/features/settings/ui/useSettingsStore'
 
 const defaults = createDefaultDesktopSettings().general
 
-/** Settings › General: the language, and how Kition starts and quits. */
+/** Settings › General: the language, and how Kition starts. */
 export function GeneralSettings() {
   const { t } = useTranslation('settings')
   const store = useSettingsStore()
@@ -63,14 +63,6 @@ export function GeneralSettings() {
           onCheckedChange={(checked) => setGeneral('restoreWorkspaceOnLaunch', checked)}
           defaultChecked={defaults.restoreWorkspaceOnLaunch}
           error={store.errorOf('general.restoreWorkspaceOnLaunch')}
-        />
-        <SwitchRow
-          settingKey="general.confirmBeforeQuit"
-          title={t('general.confirmBeforeQuit')}
-          checked={general.confirmBeforeQuit}
-          onCheckedChange={(checked) => setGeneral('confirmBeforeQuit', checked)}
-          defaultChecked={defaults.confirmBeforeQuit}
-          error={store.errorOf('general.confirmBeforeQuit')}
         />
       </SettingsGroup>
     </SettingsPage>

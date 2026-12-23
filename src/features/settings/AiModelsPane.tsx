@@ -57,6 +57,8 @@ type ProviderFieldsProps = {
 type ConnectionProps = ProviderFieldsProps & {
   /** Saves the typed API key; a throw shows on its row. */
   onSaveApiKey: (apiKey: string) => Promise<void>
+  /** Removes the stored API key of a provider that is not connected (a connected one is disconnected). */
+  onClearApiKey: () => Promise<void>
   kitionAccount: KitionAccountState
   onKitionAccountConnect: () => void
   onKitionAccountCancel: () => void
@@ -69,6 +71,7 @@ function ProviderConnectionFields({
   onPatch,
   errorOf,
   onSaveApiKey,
+  onClearApiKey,
   kitionAccount,
   onKitionAccountConnect,
   onKitionAccountCancel,
@@ -147,6 +150,7 @@ function ProviderConnectionFields({
               : 'models.apiKeyPlaceholder',
         )}
         onSave={onSaveApiKey}
+        onClear={provider.enabled ? undefined : onClearApiKey}
       />
     </>
   )
@@ -395,6 +399,20 @@ export function AiModelsPane() {
     }))
   }
 
+  /** Removes what is stored to sign in to the provider, which is then off. */
+  async function forgetProvider() {
+    const current = await loadDesktopSettings()
+    const next: DesktopSettingsState = {
+      ...current,
+      providers: {
+        ...current.providers,
+        [kind]: { ...current.providers[kind], enabled: false, apiKey: '', accessToken: '', refreshToken: '' },
+      },
+    }
+    // Without clearProviderSecrets a blank key falls back to the stored one.
+    adopt(await saveDesktopSettings(next, { clearProviderSecrets: [kind] }))
+  }
+
   async function handleSync() {
     setSyncing(true)
     setSyncError(undefined)
@@ -429,16 +447,7 @@ export function AiModelsPane() {
         setConfirmDisconnect(false)
         return
       }
-      const current = await loadDesktopSettings()
-      const next: DesktopSettingsState = {
-        ...current,
-        providers: {
-          ...current.providers,
-          [kind]: { ...current.providers[kind], enabled: false, apiKey: '', accessToken: '', refreshToken: '' },
-        },
-      }
-      // Without clearProviderSecrets a blank key falls back to the stored one.
-      adopt(await saveDesktopSettings(next, { clearProviderSecrets: [kind] }))
+      await forgetProvider()
       setConfirmDisconnect(false)
     } catch (err) {
       setDisconnectError(err instanceof Error ? err.message : t('models.unknownError'))
@@ -509,6 +518,7 @@ export function AiModelsPane() {
                 onPatch={patchProvider}
                 errorOf={store.errorOf}
                 onSaveApiKey={saveApiKey}
+                onClearApiKey={forgetProvider}
                 kitionAccount={kitionAccount.state}
                 onKitionAccountConnect={() => void kitionAccount.ensureReady()}
                 onKitionAccountCancel={kitionAccount.cancelConnect}

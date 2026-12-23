@@ -155,7 +155,8 @@ function createProviderConfig(kind: DesktopProviderKind): DesktopProviderConfig 
     ? 'anthropic_messages'
     : kind === 'kimi' ? 'chat_completions' : 'responses'
   const authScheme: DesktopProviderConfig['authScheme'] = messages ? 'x-api-key' : 'bearer'
-  const authHeader = kind === 'custom' || kind === 'kition_console' ? 'Authorization' : ''
+  // Empty: the header the scheme names (`X-API-Key`, else `Authorization`).
+  const authHeader = kind === 'kition_console' ? 'Authorization' : ''
   return {
     kind,
     enabled: false,
@@ -207,7 +208,6 @@ export function createDefaultDesktopSettings(): DesktopSettingsState {
       language: detectBrowserLocale() ?? DEFAULT_LOCALE,
       translationTargetLanguage: 'auto',
       restoreWorkspaceOnLaunch: true,
-      confirmBeforeQuit: true,
       autoCheckUpdates: true,
       updateBetaChannel: false,
       shareUsageStats: true,
@@ -294,6 +294,8 @@ export function normalizeDesktopSettings(input?: Partial<DesktopSettingsState>):
       label: current?.label || descriptor.label,
       baseUrl: normalizeProviderBaseURL(descriptor.kind, current?.baseUrl ?? descriptor.defaultBaseUrl),
       modelsPath: current?.modelsPath ?? descriptor.defaultModelsPath,
+      // Nobody chooses it: the default, never what an earlier version stored.
+      authHeader: providerMap[descriptor.kind].authHeader,
       discoveredModels,
     }
   }

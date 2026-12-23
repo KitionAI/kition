@@ -1,6 +1,6 @@
 //! The main window: creation, navigation rules, and window actions.
 
-use serde_json::{Value, json};
+use serde_json::json;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::window::Color;
 use tauri::{AppHandle, Manager, Runtime, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
@@ -10,23 +10,14 @@ use url::Url;
 use crate::desktop::{Desktop, MAIN_WINDOW};
 use crate::external::{is_trusted_navigation, normalize_external_url};
 
-const SETTINGS_STORAGE_KEY: &str = "kition.desktop.settings.v1";
 const LIGHT_BACKGROUND: Color = Color(0xff, 0xff, 0xff, 0xff);
 const DARK_BACKGROUND: Color = Color(0x1b, 0x1e, 0x22, 0xff);
 
 /// The saved theme: `light`, `dark`, or `auto`.
 fn saved_theme(desktop: &Desktop) -> String {
     desktop
-        .secure
-        .get(SETTINGS_STORAGE_KEY)
-        .ok()
-        .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
-        .and_then(|settings| {
-            settings
-                .pointer("/general/theme")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-        })
+        .saved_setting("/general/theme")
+        .and_then(|theme| theme.as_str().map(str::to_owned))
         .filter(|theme| matches!(theme.as_str(), "light" | "dark" | "auto"))
         .unwrap_or_else(|| "light".to_owned())
 }

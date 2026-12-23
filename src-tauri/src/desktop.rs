@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::bootstrap::CommunityBootstrap;
@@ -19,6 +19,8 @@ use crate::workspace::registry::Registry;
 use crate::workspace::watcher::WorkspaceWatcher;
 
 pub const MAIN_WINDOW: &str = "main";
+/// Where the renderer keeps the person's settings in the secure store.
+const SETTINGS_STORAGE_KEY: &str = "kition.desktop.settings.v1";
 pub const DOCUMENT_EXTERNAL_CHANGE_EVENT: &str = "desktop:document:external-change";
 /// Sent when this Kition's access to the workspace's document store changes.
 pub const DOCUMENT_STORE_ACCESS_EVENT: &str = "desktop:document-store:access";
@@ -169,19 +171,25 @@ impl Desktop {
         builder.build().unwrap_or_default()
     }
 
-    /// Picks the workspace on startup: the requested window workspace, the
-    /// last active one, or the default workspace on a fresh install.
+    /// One value of the person's saved settings, by its JSON pointer.
+    pub fn saved_setting(&self, pointer: &str) -> Option<Value> {
+        let raw = self.secure.get(SETTINGS_STORAGE_KEY).ok()?;
+        let settings = serde_json::from_str::<Value>(&raw).ok()?;
+        settings.pointer(pointer).cloned()
+    }
+
+    /// Picks the workspace on startup: the requested window workspace, the last active one (unless
+    /// Settings has General > Restore workspace on launch off: then none is open, and the launcher
+    /// shows), or the default workspace on a fresh install.
     pub fn restore_workspace(&self) {
+        let restore = self.saved_setting("/general/restoreWorkspaceOnLaunch") != Some(json!(false));
         let mut registry = self.registry.lock().unwrap_or_else(PoisonError::into_inner);
         registry.load();
         let default_vault = self.shared_data_dir.join("workspace");
         if let Err(error) = registry.seed_default(&default_vault) {
             eprintln!("failed to seed default workspace: {error}");
         }
-        let mut active = self
-            .workspace_window_request
-            .clone()
-            .unwrap_or_else(|| registry.active_vault_path().to_owned());
+        let mut active = registry.at_launch(self.workspace_window_request.as_deref(), restore);
         if !active.is_empty() {
             if std::fs::metadata(&active).is_ok_and(|metadata| metadata.is_dir()) {
                 if self.workspace_window_request.is_some() {

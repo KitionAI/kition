@@ -295,11 +295,10 @@
   },
   "general": {
     "paneTitle": "General",
-    "paneDescription": "Idioma, y cómo se inicia y se cierra Kition.",
+    "paneDescription": "Idioma, y cómo se inicia Kition.",
     "loading": "Cargando preferencias del escritorio…",
-    "launchSection": "Inicio y cierre",
-    "restoreWorkspaceOnLaunch": "Restaurar el espacio de trabajo al iniciar",
-    "confirmBeforeQuit": "Confirmar antes de salir"
+    "launchSection": "Inicio",
+    "restoreWorkspaceOnLaunch": "Restaurar el espacio de trabajo al iniciar"
   },
   "developer": {
     "paneTitle": "Desarrollador",
@@ -307,7 +306,7 @@
     "loading": "Cargando ajustes de desarrollador…",
     "debugSection": "Registros",
     "debugTitle": "Modo de depuración",
-    "debugDescription": "Cuando está activado, los registros del agente incluyen las solicitudes al modelo, los detalles de los turnos y otra información de depuración; cuando está desactivado, solo se conservan las llamadas a herramientas y sus resultados.",
+    "debugDescription": "Cuando está activado, los pasos de un chat muestran también cada solicitud al modelo y su respuesta; cuando está desactivado, solo las llamadas a herramientas y sus resultados.",
     "clipboard": {
       "title": "Inspector del portapapeles",
       "description": "Examina los formatos originales y la conversión del documento antes de pegar.",
@@ -614,7 +613,7 @@
     "paneTitle": "Privacidad",
     "paneDescription": "Kition Desktop no registra lo que haces en él. Las comprobaciones de actualizaciones y el inicio de sesión pueden incluir un ID de instalación anónimo, que puedes desactivar aquí.",
     "dataSection": "Tus datos",
-    "shareUsageStats": "Compartir estadísticas de uso anónimas",
+    "shareUsageStats": "Incluir un ID de instalación anónimo",
     "shareUsageStatsDescription": "Las comprobaciones de actualizaciones y el inicio de sesión incluyen un ID anónimo de este equipo para contar las instalaciones activas. No permite identificar tu hardware."
   },
   "help": {
@@ -694,7 +693,6 @@
       "language": "configuración regional, idioma de la interfaz, traducción",
       "translationTarget": "traducir, traducción, idioma de destino",
       "restoreWorkspace": "reabrir, sesión, inicio, arranque",
-      "confirmBeforeQuit": "salir, cerrar, aviso, confirmar",
       "theme": "modo oscuro, modo claro, modo nocturno, esquema de color, sistema",
       "zoom": "escala, tamaño, más grande, más pequeño, ampliar",
       "reduceMotion": "animación, transiciones, accesibilidad",

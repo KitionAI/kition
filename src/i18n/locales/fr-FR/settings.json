@@ -295,11 +295,10 @@
   },
   "general": {
     "paneTitle": "Général",
-    "paneDescription": "La langue, et le démarrage et la fermeture de Kition.",
+    "paneDescription": "La langue, et le démarrage de Kition.",
     "loading": "Chargement des préférences du bureau…",
-    "launchSection": "Démarrage et fermeture",
-    "restoreWorkspaceOnLaunch": "Restaurer l'espace de travail au démarrage",
-    "confirmBeforeQuit": "Confirmer avant de quitter"
+    "launchSection": "Démarrage",
+    "restoreWorkspaceOnLaunch": "Restaurer l'espace de travail au démarrage"
   },
   "developer": {
     "paneTitle": "Développeur",
@@ -307,7 +306,7 @@
     "loading": "Chargement des paramètres développeur…",
     "debugSection": "Journaux",
     "debugTitle": "Mode débogage",
-    "debugDescription": "Lorsqu'il est activé, les journaux de l'agent incluent les requêtes du modèle, les détails des tours et d'autres informations de débogage ; lorsqu'il est désactivé, seuls les appels d'outils et les résultats sont conservés.",
+    "debugDescription": "Lorsqu'il est activé, les étapes d'une discussion montrent aussi chaque requête au modèle et sa réponse ; lorsqu'il est désactivé, seulement les appels d'outils et leurs résultats.",
     "clipboard": {
       "title": "Inspecteur du presse-papiers",
       "description": "Examinez les formats originaux et la conversion du document avant de coller.",
@@ -614,7 +613,7 @@
     "paneTitle": "Confidentialité",
     "paneDescription": "Kition Desktop n'enregistre pas ce que vous y faites. Les vérifications de mise à jour et la connexion peuvent inclure un identifiant d'installation anonyme, que vous pouvez désactiver ici.",
     "dataSection": "Vos données",
-    "shareUsageStats": "Partager des statistiques d'utilisation anonymes",
+    "shareUsageStats": "Joindre un identifiant d'installation anonyme",
     "shareUsageStatsDescription": "Les vérifications de mise à jour et la connexion incluent un identifiant anonyme de cet ordinateur, pour compter les installations actives. Il ne permet pas de remonter à votre matériel."
   },
   "help": {
@@ -694,7 +693,6 @@
       "language": "paramètres régionaux, langue de l’interface, traduction",
       "translationTarget": "traduire, traduction, langue cible",
       "restoreWorkspace": "rouvrir, session, démarrage, lancement",
-      "confirmBeforeQuit": "quitter, fermer, avertissement, confirmer",
       "theme": "mode sombre, mode clair, mode nuit, jeu de couleurs, système",
       "zoom": "échelle, taille, agrandir, réduire, loupe",
       "reduceMotion": "animation, transitions, accessibilité",

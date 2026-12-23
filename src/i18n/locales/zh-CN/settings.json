@@ -295,11 +295,10 @@
   },
   "general": {
     "paneTitle": "通用",
-    "paneDescription": "语言，以及 Kition 的启动与退出。",
+    "paneDescription": "语言，以及 Kition 的启动。",
     "loading": "正在加载桌面端偏好设置…",
-    "launchSection": "启动与退出",
-    "restoreWorkspaceOnLaunch": "启动时恢复工作区",
-    "confirmBeforeQuit": "退出前二次确认"
+    "launchSection": "启动",
+    "restoreWorkspaceOnLaunch": "启动时恢复工作区"
   },
   "developer": {
     "paneTitle": "开发者",
@@ -307,7 +306,7 @@
     "loading": "正在加载开发人员设置……",
     "debugSection": "日志记录",
     "debugTitle": "调试模式",
-    "debugDescription": "开启时，代理日志包括模型请求、转向详细信息和其他调试信息；关闭时，仅保留工具调用和结果。",
+    "debugDescription": "开启时，对话的步骤里还会列出每次模型请求和回复；关闭时，只列出工具调用和结果。",
     "clipboard": {
       "title": "剪贴板查看器",
       "description": "粘贴前查看剪贴板原始格式和文档转换结果。",
@@ -614,7 +613,7 @@
     "paneTitle": "隐私",
     "paneDescription": "Kition Desktop 不会记录你在其中的操作。检查更新和登录时可附带一个匿名安装 ID，可在此关闭。",
     "dataSection": "你的数据",
-    "shareUsageStats": "共享匿名使用统计",
+    "shareUsageStats": "附带匿名安装 ID",
     "shareUsageStatsDescription": "检查更新和登录时附带这台电脑的匿名 ID，用于统计活跃安装数；无法据此反查你的硬件。"
   },
   "help": {
@@ -694,7 +693,6 @@
       "language": "语言, 界面语言, 区域, 翻译",
       "translationTarget": "翻译, 目标语言",
       "restoreWorkspace": "重新打开, 会话, 启动, 恢复",
-      "confirmBeforeQuit": "退出, 关闭, 确认, 提醒",
       "theme": "深色模式, 浅色模式, 夜间模式, 暗色, 配色, 跟随系统",
       "zoom": "缩放, 大小, 放大, 缩小",
       "reduceMotion": "动画, 过渡, 动效, 无障碍",

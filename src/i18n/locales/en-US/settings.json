@@ -295,11 +295,10 @@
   },
   "general": {
     "paneTitle": "General",
-    "paneDescription": "Language, and how Kition starts and quits.",
+    "paneDescription": "Language, and how Kition starts.",
     "loading": "Loading desktop preferences…",
-    "launchSection": "Launch and quit",
-    "restoreWorkspaceOnLaunch": "Restore workspace on launch",
-    "confirmBeforeQuit": "Confirm before quitting"
+    "launchSection": "Launch",
+    "restoreWorkspaceOnLaunch": "Restore workspace on launch"
   },
   "developer": {
     "paneTitle": "Developer",
@@ -307,7 +306,7 @@
     "loading": "Loading developer settings…",
     "debugSection": "Logging",
     "debugTitle": "Debug mode",
-    "debugDescription": "When on, agent logs include model requests, turn details, and other debug information; when off, only tool calls and results are kept.",
+    "debugDescription": "When on, the steps of a chat also show each model request and reply; when off, they show tool calls and their results only.",
     "clipboard": {
       "title": "Clipboard inspector",
       "description": "Inspect the original clipboard formats and document conversion before pasting.",
@@ -614,7 +613,7 @@
     "paneTitle": "Privacy",
     "paneDescription": "Kition Desktop does not record what you do in it. Update checks and sign-in can include an anonymous install ID, which you can turn off here.",
     "dataSection": "Your data",
-    "shareUsageStats": "Share anonymous usage statistics",
+    "shareUsageStats": "Include an anonymous install ID",
     "shareUsageStatsDescription": "Update checks and sign-in include an anonymous ID for this computer, so Kition can count active installs. It cannot be traced back to your hardware."
   },
   "help": {
@@ -694,7 +693,6 @@
       "language": "locale, interface language, translation",
       "translationTarget": "translate, translation, target language",
       "restoreWorkspace": "reopen, session, startup, launch",
-      "confirmBeforeQuit": "quit, exit, close, warning",
       "theme": "dark mode, light mode, night mode, color scheme, system",
       "zoom": "scale, size, bigger, smaller, magnify",
       "reduceMotion": "animation, transitions, accessibility",

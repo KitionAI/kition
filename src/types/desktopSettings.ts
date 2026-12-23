@@ -26,7 +26,6 @@ interface DesktopGeneralSettings {
   /** Default target for selection translation; `auto` follows the app language. */
   translationTargetLanguage: TranslationTargetPreference
   restoreWorkspaceOnLaunch: boolean
-  confirmBeforeQuit: boolean
   autoCheckUpdates: boolean
   updateBetaChannel: boolean
   /** Update checks and sign-in carry an anonymous install id. */

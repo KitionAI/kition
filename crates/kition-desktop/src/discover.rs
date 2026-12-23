@@ -51,6 +51,8 @@ pub(crate) fn models_endpoint(req: &DiscoverRequest) -> Result<String, String> {
     let default_base = match req.provider_type.as_str() {
         "deepseek" => "https://api.deepseek.com/v1",
         "openai" | "openai-oauth2" => "https://api.openai.com/v1",
+        "anthropic" => "https://api.anthropic.com",
+        "kimi" => "https://api.moonshot.cn/v1",
         _ => "",
     };
     let base = first_non_empty(&[&req.base_url, default_base]);
@@ -61,7 +63,10 @@ pub(crate) fn models_endpoint(req: &DiscoverRequest) -> Result<String, String> {
     let base = base.trim_end_matches('/');
     let mut path = req.models_path.trim().to_owned();
     if path.is_empty() {
-        path = "/models".into();
+        path = match req.provider_type.as_str() {
+            "anthropic" => "/v1/models".into(),
+            _ => "/models".into(),
+        };
     }
     if !(base.starts_with("http://") || base.starts_with("https://")) {
         return Err("Invalid Provider URL format".into());
@@ -83,7 +88,7 @@ pub(crate) fn models_endpoint(req: &DiscoverRequest) -> Result<String, String> {
 /// The header carrying the credential, or a user-facing error.
 pub(crate) fn auth_header(req: &DiscoverRequest) -> Result<(String, String), String> {
     match req.provider_type.trim() {
-        "deepseek" | "openai" => {
+        "deepseek" | "openai" | "kimi" => {
             if req.api_key.trim().is_empty() {
                 return Err("Please fill in the API Key first".into());
             }
@@ -91,6 +96,12 @@ pub(crate) fn auth_header(req: &DiscoverRequest) -> Result<(String, String), Str
                 "Authorization".into(),
                 format!("Bearer {}", req.api_key.trim()),
             ))
+        }
+        "anthropic" => {
+            if req.api_key.trim().is_empty() {
+                return Err("Please fill in the API Key first".into());
+            }
+            Ok(("X-API-Key".into(), req.api_key.trim().to_owned()))
         }
         "openai-oauth2" => {
             let token = first_non_empty(&[&req.access_token, &req.api_key]);
@@ -115,6 +126,23 @@ pub(crate) fn auth_header(req: &DiscoverRequest) -> Result<(String, String), Str
             }
         }
         _ => Err("This Provider type is not supported yet".into()),
+    }
+}
+
+/// The version header a Messages API answers its model list with; only such services take
+/// `X-API-Key`.
+fn version_header(auth_header: &str) -> Option<(&'static str, &'static str)> {
+    auth_header
+        .eq_ignore_ascii_case("X-API-Key")
+        .then_some(("anthropic-version", "2023-06-01"))
+}
+
+/// The address asked: the whole list in one answer where the service pages it (Anthropic: 20 at a
+/// time by default).
+fn list_address(provider_type: &str, endpoint: &str) -> String {
+    match provider_type.trim() {
+        "anthropic" if !endpoint.contains('?') => format!("{endpoint}?limit=1000"),
+        _ => endpoint.to_owned(),
     }
 }
 
@@ -174,16 +202,16 @@ pub async fn discover(
     };
     let endpoint = models_endpoint(&req)?;
     let (header, value) = auth_header(&req)?;
-    let response = portal
+    let mut request = portal
         .client
-        .get(&endpoint)
-        .header("Accept", "application/json")
-        .header(header, value)
-        .send()
-        .await
-        .map_err(|_| {
-            "Failed to reach model endpoint; please check the URL and credentials".to_owned()
-        })?;
+        .get(list_address(&req.provider_type, &endpoint))
+        .header("Accept", "application/json");
+    if let Some((name, version)) = version_header(&header) {
+        request = request.header(name, version);
+    }
+    let response = request.header(header, value).send().await.map_err(|_| {
+        "Failed to reach model endpoint; please check the URL and credentials".to_owned()
+    })?;
     let status = response.status().as_u16();
     let body = read_limited(response)
         .await
@@ -263,6 +291,111 @@ mod tests {
             auth_header(&req("other", "", "")),
             Err("This Provider type is not supported yet".into())
         );
+    }
+
+    #[test]
+    fn lists_the_models_of_anthropic_and_kimi() {
+        assert_eq!(
+            models_endpoint(&req("anthropic", "", "")),
+            Ok("https://api.anthropic.com/v1/models".into())
+        );
+        assert_eq!(
+            models_endpoint(&req("anthropic", "https://api.anthropic.com", "/v1/models")),
+            Ok("https://api.anthropic.com/v1/models".into())
+        );
+        assert_eq!(
+            models_endpoint(&req("kimi", "", "")),
+            Ok("https://api.moonshot.cn/v1/models".into())
+        );
+        for provider in ["anthropic", "kimi"] {
+            assert_eq!(
+                auth_header(&req(provider, "", "")),
+                Err("Please fill in the API Key first".into())
+            );
+        }
+        let mut anthropic = req("anthropic", "", "");
+        anthropic.api_key = " k ".into();
+        assert_eq!(
+            auth_header(&anthropic),
+            Ok(("X-API-Key".into(), "k".into()))
+        );
+        let mut kimi = req("kimi", "", "");
+        kimi.api_key = "k".into();
+        assert_eq!(
+            auth_header(&kimi),
+            Ok(("Authorization".into(), "Bearer k".into()))
+        );
+    }
+
+    /// What `discover` answers from a service on this computer, and the request the service got.
+    async fn asked(provider: &str, scheme: &str) -> (Result<Vec<String>, String>, String) {
+        use std::io::{Read as _, Write as _};
+        let listener =
+            std::net::TcpListener::bind("127.0.0.1:0").unwrap_or_else(|error| panic!("{error}"));
+        let address = listener
+            .local_addr()
+            .unwrap_or_else(|error| panic!("{error}"));
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap_or_else(|error| panic!("{error}"));
+            let mut request = Vec::new();
+            let mut chunk = [0_u8; 1024];
+            while !request.windows(4).any(|end| end == b"\r\n\r\n") {
+                let read = socket
+                    .read(&mut chunk)
+                    .unwrap_or_else(|error| panic!("{error}"));
+                assert!(read > 0, "the request ended early");
+                request.extend_from_slice(&chunk[..read]);
+            }
+            let body =
+                r#"{"data":[{"type":"model","id":"claude-b"},{"type":"model","id":"claude-a"}]}"#;
+            let answer = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            socket
+                .write_all(answer.as_bytes())
+                .unwrap_or_else(|error| panic!("{error}"));
+            String::from_utf8_lossy(&request).to_lowercase()
+        });
+        let mut asking = req(provider, &format!("http://{address}"), "/v1/models");
+        asking.api_key = "k".into();
+        asking.auth_scheme = scheme.into();
+        let answer = discover(&PortalAuth::new(""), asking).await;
+        let request = server
+            .join()
+            .unwrap_or_else(|_| panic!("the service stopped"));
+        (answer.map(|(models, _)| models), request)
+    }
+
+    #[tokio::test]
+    async fn sends_the_key_the_way_the_service_reads_it() {
+        let (answer, request) = asked("anthropic", "").await;
+        assert_eq!(
+            answer,
+            Ok(vec!["claude-a".to_owned(), "claude-b".to_owned()])
+        );
+        assert!(
+            request.starts_with("get /v1/models?limit=1000 "),
+            "{request}"
+        );
+        assert!(request.contains("\r\nx-api-key: k\r\n"), "{request}");
+        assert!(
+            request.contains("\r\nanthropic-version: 2023-06-01\r\n"),
+            "{request}"
+        );
+        assert!(!request.contains("authorization"), "{request}");
+
+        let (_, request) = asked("custom", "x-api-key").await;
+        assert!(request.starts_with("get /v1/models "), "{request}");
+        assert!(request.contains("\r\nx-api-key: k\r\n"), "{request}");
+        assert!(!request.contains("authorization"), "{request}");
+
+        let (_, request) = asked("kimi", "").await;
+        assert!(
+            request.contains("\r\nauthorization: bearer k\r\n"),
+            "{request}"
+        );
+        assert!(!request.contains("anthropic-version"), "{request}");
     }
 
     #[test]

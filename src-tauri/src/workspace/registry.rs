@@ -392,6 +392,19 @@ impl Registry {
         Ok(self.list())
     }
 
+    /// The workspace the app starts in: the one its window was asked for, else the last active one.
+    /// Without `restore` no workspace is active any more (empty).
+    pub fn at_launch(&mut self, requested: Option<&str>, restore: bool) -> String {
+        if let Some(requested) = requested {
+            return requested.to_owned();
+        }
+        if !restore && let Err(error) = self.clear_active() {
+            eprintln!("failed to start without a workspace: {error}");
+            self.state.active_vault_path.clear();
+        }
+        self.active_vault_path().to_owned()
+    }
+
     /// Adds the default workspace once, the first time it exists.
     pub fn seed_default(&mut self, default_path: &Path) -> io::Result<()> {
         self.reload();
@@ -422,6 +435,31 @@ impl Registry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn starts_in_the_last_workspace_only_when_asked_to() {
+        let dir = tempfile::tempdir().unwrap_or_else(|err| panic!("{err}"));
+        let data = dir.path().join("data");
+        let last = dir.path().join("last");
+        fs::create_dir_all(&last).unwrap_or_else(|err| panic!("{err}"));
+        let last = last.to_string_lossy().into_owned();
+        let mut registry = Registry::new(&data);
+        registry.load();
+        registry
+            .set_active(&last)
+            .unwrap_or_else(|err| panic!("{err}"));
+
+        assert_eq!(registry.at_launch(None, true), last);
+        assert_eq!(registry.at_launch(Some("/asked/for"), false), "/asked/for");
+        assert_eq!(registry.active_vault_path(), last);
+
+        assert_eq!(registry.at_launch(None, false), "");
+        let mut reloaded = Registry::new(&data);
+        reloaded.load();
+        assert_eq!(reloaded.active_vault_path(), "");
+        // It stays in the launcher's list.
+        assert_eq!(reloaded.list().vaults[0].path, last);
+    }
 
     #[test]
     fn tracks_vaults_and_the_active_one() {

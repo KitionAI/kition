@@ -177,6 +177,37 @@ describe('AiModelsPane', () => {
     expect(container.querySelector<HTMLInputElement>('input[placeholder="https://api.example.com/v1"]')).not.toBeNull()
   })
 
+  it('removes a stored API key of a provider that was never connected', async () => {
+    const actual: any = await vi.importActual('@/services/desktopSettings')
+    localStorage.setItem('desktop.provider.anthropic.apiKey.v1', 'sk-stored')
+    const stored = async () => {
+      const settings = actual.createDefaultDesktopSettings()
+      settings.providers.anthropic.apiKey = 'sk-stored'
+      return settings
+    }
+    vi.mocked(desktopSettings.loadDesktopSettings).mockImplementationOnce(stored).mockImplementationOnce(stored)
+    vi.mocked(desktopSettings.saveDesktopSettings).mockImplementationOnce(actual.saveDesktopSettings)
+    await mount(createElement(AiModelsPane))
+    const row = Array.from(container.querySelectorAll<HTMLButtonElement>('.settings-provider-row'))
+      .find((item) => item.textContent?.includes('Anthropic'))!
+    await act(async () => { row.click() })
+    const button = (name: string) => Array.from(container.querySelectorAll<HTMLButtonElement>('button'))
+      .find((item) => item.textContent?.trim() === name)
+    expect(button('Disconnect')).toBeUndefined()
+
+    await act(async () => {
+      button('Clear')!.click()
+      await new Promise((resolve) => window.setTimeout(resolve, 0))
+    })
+
+    expect(desktopSettings.saveDesktopSettings).toHaveBeenLastCalledWith(
+      expect.anything(),
+      { clearProviderSecrets: ['anthropic'] },
+    )
+    expect(localStorage.getItem('desktop.provider.anthropic.apiKey.v1')).toBeNull()
+    expect(button('Clear')).toBeUndefined()
+  })
+
   it('deletes the stored API key when a provider is disconnected', async () => {
     const actual: any = await vi.importActual('@/services/desktopSettings')
     localStorage.setItem('desktop.provider.openai.apiKey.v1', 'sk-stored')
