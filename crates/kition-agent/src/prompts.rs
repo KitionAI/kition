@@ -32,7 +32,7 @@ pub fn system_prompt(language: &str, offered: &[String]) -> String {
         "Respond directly and structurally, and prefer output that can be saved as Markdown.",
         &format!("When the user asks for an article, plan, summary, report, Word document, Excel workbook, or Markdown document, produce complete Markdown first. Generic Agent tools do not create DOCX or XLSX files.{}", kit_guidance()),
         if notes {
-            "If the user wants to continue editing an existing note (a `.md` file), insert paragraphs, improve it, or rewrite it, read it first and change it with note_run (find its commands with note_commands); the person reviews the change as a draft. Other text files (`.txt`) are overwritten with document_write."
+            "If the user wants to continue editing an existing note (a `.md` file), insert paragraphs, improve it, or rewrite it, read it first and change it with note_run (find its commands with note_commands). Other text files (`.txt`) are overwritten with document_write."
         } else {
             "If the user wants to continue editing an existing text file (`.md` or `.txt`), read it first and then overwrite the same path with document_write."
         },

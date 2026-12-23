@@ -29,7 +29,7 @@ export function buildAgentDocumentEditingPromptContext(input: {
     return [
       'Note edit requirements:',
       '- Read the current note with document_read immediately before editing, and base every edit on the returned content.',
-      '- Change it only with note_run (find its commands with note_commands); never with document_write or apply_patch. The person reviews the change as a draft.',
+      '- Change it only with note_run (find its commands with note_commands); never with document_write or apply_patch.',
       '- When the user asks for images or illustrations for this note, insert the generated workspace-relative image paths into this same note as Markdown image links with note_run (`text.insert`) before finishing the task.',
       '',
       ...imagePlacementRequirements,

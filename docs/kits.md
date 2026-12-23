@@ -878,8 +878,9 @@ features that go through the kit:
 - The agent changes a note only with `note_run` (find its commands with
   `note_commands`): through the Kit AI bridge when an editor has the file
   open, and through the headless `kition-note` otherwise (found from its
-  `kit.json`). Its edits to an existing note arrive as a draft,
-  reviewed in `KitDraftReview` or `HeadlessDraftReview`. `document_write` and
+  `kit.json`). As with any kit, its edits go to the open document, or, with
+  **Draft first**, to a draft reviewed in `KitDraftReview` or
+  `HeadlessDraftReview`. `document_write` and
   `apply_patch` refuse a note; `document_read`, `document_search`, and
   `document_list` read it as plain text.
 - Creating a note from a template is a create-menu feature

@@ -223,6 +223,15 @@ fn external_prompt(content: &str, active_document: &str, prompt_context: &str) -
     )
 }
 
+/// The window's context for a turn of an agent on this computer, with the folders attached to it.
+fn external_turn_context(prompt_context: &str, folders: &[sources::LocalSource]) -> String {
+    [prompt_context.trim(), &sources::external_context(folders)]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// ACP `McpServer` entries for Kition's own tools: the kit tools, and the
 /// session's own server that opens and makes documents (`context.rs`).
 fn kition_mcp_servers(agent: &Agent, session_id: i64) -> serde_json::Value {
@@ -333,6 +342,7 @@ async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter:
         mut session,
         content,
         message_id,
+        local_sources,
         turn: _turn,
         ..
     } = prepared;
@@ -344,7 +354,7 @@ async fn drive_external(agent: Agent, user_id: i64, prepared: Prepared, emitter:
     let mut blocks = vec![ContentBlock::text(external_prompt(
         &content,
         &active_document,
-        &request.prompt_context,
+        &external_turn_context(&request.prompt_context, &local_sources),
     ))];
     blocks.extend(
         attachments
@@ -577,6 +587,25 @@ mod tests {
         assert_eq!(
             external_prompt("hi", "Deck.kslide", ""),
             "<kition-context>\nOpen document: Deck.kslide\n</kition-context>\n\nhi"
+        );
+    }
+
+    #[test]
+    fn external_prompts_name_the_attached_folders() {
+        let folders = [sources::LocalSource {
+            id: "notes".into(),
+            label: "Notes".into(),
+            root: "/Users/me/Notes".into(),
+            git: false,
+        }];
+        assert_eq!(external_turn_context(" ", &[]), "");
+        assert_eq!(
+            external_prompt(
+                "hi",
+                "",
+                &external_turn_context("Mentioned: A.md", &folders)
+            ),
+            "<kition-context>\nMentioned: A.md\nLocal folders the person attached to this message. Read them with your own tools; write nothing in them:\n- Notes: /Users/me/Notes\n</kition-context>\n\nhi"
         );
     }
 

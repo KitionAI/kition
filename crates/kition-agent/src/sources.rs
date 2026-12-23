@@ -121,6 +121,21 @@ pub fn uri(id: &str, relative: &str) -> String {
     format!("source://{id}/{}", relative.trim_start_matches('/'))
 }
 
+/// The folders for an agent on this computer (Codex, Gemini, Grok...), which reads them with its
+/// own tools by their paths; empty without any.
+pub fn external_context(sources: &[LocalSource]) -> String {
+    if sources.is_empty() {
+        return String::new();
+    }
+    let mut rows = vec![
+        "Local folders the person attached to this message. Read them with your own tools; write nothing in them:".to_owned(),
+    ];
+    for source in sources {
+        rows.push(format!("- {}: {}", source.label, source.root.display()));
+    }
+    rows.join("\n")
+}
+
 pub fn prompt_context(sources: &[LocalSource]) -> String {
     if sources.is_empty() {
         return String::new();

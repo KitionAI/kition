@@ -185,8 +185,8 @@ steps in the agent panel.
 
 ### Choose how the agent edits
 
-In **Live** mode, the default, the agent edits the open document directly. You can undo its
-edits. Choose **Draft** to review changes first, then merge or discard them.
+With **Edit directly**, the default, the agent edits the open document, and you can undo its
+edits. Choose **Draft first** to review the changes, then merge or discard them.
 
 <p align="center">
   <a href="https://kition.ai/showcase"><img src="https://raw.githubusercontent.com/KitionAI/kition-showcase/main/media/readme/replay.gif" alt="Six kits building real files at the same time, command by command: a concert poster as a .psd, a set of pitch slides as a .pptx, a quarterly workbook as a .xlsx, a resume as a .docx, a mountain lake illustration and an apartment plan as a .dxf." width="100%" /></a>
