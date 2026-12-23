@@ -33,8 +33,9 @@ runs:
             for one in "$build/$crate"/*/; do [ ! -d "$one" ] || echo "${one%/}"; done
           done < "$pins"
         done | sort -u > "$builds"
-        # Lines "<build>/out/<name>.d:/git/checkouts/<repository>/<short commit>/"; grep fails when it finds none.
-        tr '\n' '\0' < "$builds" | xargs -0 -r grep -roHE --include='*.d' '/git/checkouts/[^/]+/[0-9a-f]+/' > "$named" || true
+        # Lines "<build>/out/<name>.d:/git/checkouts/<repository>/<short commit>/", on Windows with the
+        # source's path in backslashes; grep fails when it finds none.
+        { [ ! -s "$builds" ] || tr '\n' '\0' < "$builds" | xargs -0 grep -roHE --include='*.d' '[/\]git[/\]checkouts[/\][^/\]+[/\][0-9a-f]+[/\]' | tr '\\' '/'; } > "$named" || true
         awk '
           FILENAME == ARGV[1] { commits[$1] = commits[$1] " " $2; next }
           FILENAME == ARGV[2] {
@@ -45,6 +46,6 @@ runs:
             if (index(commits[path[3]], " " part[parts - 1])) keep[build] = 1
             next
           }
-          !($0 in keep)' "$pins" "$named" "$builds" | tr '\n' '\0' | xargs -0 -r rm -rf
+          !($0 in keep)' "$pins" "$named" "$builds" | tr '\n' '\0' | xargs -0 rm -rf
         cd ..
         echo "target/: $before MB restored, $(du -sm target | cut -f1) MB kept"

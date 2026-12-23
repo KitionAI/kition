@@ -6,14 +6,17 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
-// The shell of kit-ci.yml that keeps the Rust caches and the runner's disk within bounds, taken out
-// of the YAML files and run here as a runner runs it.
+// The shell that keeps the Rust caches and the runner's disk of kit-ci.yml and kit-package.yml
+// within bounds, taken out of the actions' YAML files and run here as a runner runs it.
 
 interface Step { name?: string; uses?: string; run?: string; if?: string; with?: Record<string, string> }
 
 const read = (path: string) => parse(readFileSync(resolve(__dirname, '..', path), 'utf8'))
-const jobs: Record<string, { steps?: Step[] }> = read('.github/workflows/kit-ci.yml').jobs
+interface Workflow { env: Record<string, string>; jobs: Record<string, { steps?: Step[] }> }
+const kitCi: Workflow = read('.github/workflows/kit-ci.yml')
+const kitPackage: Workflow = read('.github/workflows/kit-package.yml')
 const drop: Step = read('.github/actions/drop-old-sdk-builds/action.yml').runs.steps[0]
+const freeDisk: Step = read('.github/actions/free-disk-space/action.yml').runs.steps[0]
 
 const roots: string[] = []
 afterEach(async () => {
@@ -47,13 +50,14 @@ source = "git+https://github.com/KitionAI/kition-sdk?rev=${commit}#${commit}"
 `).join('')}`
 
 /** One build of a crate, as cargo lays it out: its dep-info names the checkout it was compiled from. */
-async function unit(kit: string, profile: string, crate: string, hash: string, commit?: string) {
+async function unit(kit: string, profile: string, crate: string, hash: string, commit?: string, windows = false) {
   const out = join(kit, 'target', profile, 'build', crate, hash, 'out')
   await mkdir(out, { recursive: true })
   const source = commit
     ? `/home/runner/.cargo/git/checkouts/kition-sdk-bd8a3a050133c127/${commit.slice(0, 7)}/crates/${crate}/src/lib.rs`
     : `/home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/${crate}-1.0.0/src/lib.rs`
-  await writeFile(join(out, `${crate}-${hash}.d`), `${out}/lib${crate}-${hash}.rlib: ${source}\n`)
+  const line = `${out}/lib${crate}-${hash}.rlib: ${source}\n`
+  await writeFile(join(out, `${crate}-${hash}.d`), windows ? line.replaceAll('/', '\\') : line)
 }
 
 const has = (kit: string, profile: string, crate: string, hash: string) =>
@@ -101,53 +105,82 @@ describe('the Rust caches of kit-ci.yml', () => {
     expect(has(kit, 'debug', 'kition-kdm', 'dddd')).toBe(false)
   })
 
-  it('pass when there was no cache to restore', async () => {
+  it('are read the same way where paths have backslashes (the Windows executable of a package)', async () => {
+    const kit = await temporary()
+    await writeFile(join(kit, 'Cargo.lock'), lock(pin('2')).replaceAll('\n', '\r\n'))
+    const profile = 'x86_64-pc-windows-msvc/release'
+    await unit(kit, profile, 'kition-kit', 'bbbb', pin('2'), true)
+    await unit(kit, profile, 'kition-kit', 'cccc', pin('1'), true)
+    dropOldBuilds(kit)
+    expect(has(kit, profile, 'kition-kit', 'bbbb')).toBe(true)
+    expect(has(kit, profile, 'kition-kit', 'cccc')).toBe(false)
+  })
+
+  it('pass when there was no cache to restore, or none with a build of the SDK', async () => {
     const kit = await temporary()
     await writeFile(join(kit, 'Cargo.lock'), lock(pin('1')))
     expect(dropOldBuilds(kit)).toBe('')
+    await unit(kit, 'debug', 'serde', 'aaaa')
+    dropOldBuilds(kit)
+    expect(has(kit, 'debug', 'serde', 'aaaa')).toBe(true)
   })
 
   it('are cleaned in every job that saves one, right after they are restored', () => {
-    for (const [name, job] of Object.entries(jobs)) {
+    const cleaned: string[] = []
+    for (const [name, job] of [...Object.entries(kitCi.jobs), ...Object.entries(kitPackage.jobs)]) {
       const steps = job.steps ?? []
       const cache = steps.findIndex((step) => step.uses?.startsWith('Swatinem/rust-cache@'))
       if (cache < 0 || String(steps[cache]!.with?.['save-if']) === 'false') continue
       expect(steps[cache + 1]!.uses, name).toBe('KitionAI/kition/.github/actions/drop-old-sdk-builds@main')
       expect(steps[cache + 1]!.if, name).toContain("steps.rust-cache.outputs.cache-hit != 'true'")
+      cleaned.push(name)
     }
+    expect(cleaned).toEqual(['build', 'rust', 'rust-tests', 'rust-xtask', 'package', 'headless'])
   })
 })
 
-describe('the disk of the KHP check', () => {
-  const steps = jobs.khp!.steps!
-  const room = steps.findIndex((step) => step.name === 'Make room on the disk')
-
-  /** Runs the step on a disk with `free` GB, where every tool holds 3 GB. */
-  async function makeRoom(free: number) {
+describe('the disk of kit-ci.yml', () => {
+  /** Runs the action on a disk with `free` GB, where every tool holds `each` GB, for a job that needs `needed`. */
+  async function makeRoom(free: number, needed: number, each = 3) {
     const root = await temporary()
     await writeFile(join(root, 'free'), String(free))
     await writeFile(join(root, 'df'), `#!/bin/sh\nprintf 'Avail\\n %sG\\n' "$(cat ${root}/free)"\n`)
-    await writeFile(join(root, 'sudo'), `#!/bin/sh\necho "$*" >> ${root}/removed\necho $(($(cat ${root}/free) + 3)) > ${root}/free\n`)
+    await writeFile(join(root, 'sudo'), `#!/bin/sh\necho "$*" >> ${root}/removed\necho $(($(cat ${root}/free) + ${each})) > ${root}/free\n`)
     await Promise.all(['df', 'sudo'].map((name) => chmod(join(root, name), 0o755)))
-    const result = spawnSync('bash', ['-e', '-c', steps[room]!.run!], {
-      encoding: 'utf8', env: { ...process.env, PATH: `${root}:${process.env.PATH}` },
+    const result = spawnSync('bash', ['--noprofile', '--norc', '-e', '-o', 'pipefail', '-c', freeDisk.run!], {
+      encoding: 'utf8', env: { ...process.env, PATH: `${root}:${process.env.PATH}`, NEEDED: String(needed) },
     })
     expect(result.status).toBe(0)
     const removed = existsSync(join(root, 'removed')) ? readFileSync(join(root, 'removed'), 'utf8').trim().split('\n') : []
     return { log: result.stdout, removed }
   }
 
-  it('is printed first, before the cache is restored', () => {
-    expect(room).toBe(0)
+  it('is read before a cache is restored: first in the KHP check, with one number for the Rust jobs', () => {
+    const uses = 'KitionAI/kition/.github/actions/free-disk-space@main'
+    expect(kitCi.jobs.khp!.steps![0]).toMatchObject({ uses, with: { gigabytes: '20' } })
+    expect(kitCi.env.DISK_GB_OF_RUST_JOB).toBe('70')
+    for (const name of ['rust', 'rust-tests', 'rust-xtask']) {
+      const steps = kitCi.jobs[name]!.steps!
+      const disk = steps.findIndex((step) => step.uses === uses)
+      expect(steps[disk]?.with, name).toEqual({ gigabytes: '${{ env.DISK_GB_OF_RUST_JOB }}' })
+      expect(disk, name).toBeLessThan(steps.findIndex((step) => step.uses?.startsWith('Swatinem/rust-cache@')))
+      expect(steps.at(-1)!.run, name).toMatch(/^df /)
+    }
   })
 
   it('is left as it is when there is enough', async () => {
-    expect(await makeRoom(85)).toEqual({ log: 'free: 85 GB\n', removed: [] })
+    expect(await makeRoom(85, 70)).toEqual({ log: 'free: 85 GB, needed: 70 GB\n', removed: [] })
   })
 
   it('loses only as many of the runner\'s own tools as it takes', async () => {
-    const { log, removed } = await makeRoom(12)
-    expect(log).toMatch(/^free: 12 GB\nfree: 15 GB without /)
-    expect(removed).toEqual(['rm -rf /opt/hostedtoolcache/CodeQL', 'rm -rf /usr/share/swift', 'rm -rf /opt/google'])
+    const { log, removed } = await makeRoom(12, 20)
+    expect(log).toMatch(/^free: 12 GB, needed: 20 GB\nfree: 15 GB without /)
+    expect(removed).toEqual(['rm -rf /opt/hostedtoolcache/CodeQL', 'rm -rf /usr/share/swift', 'rm -rf /usr/local/share/powershell'])
+  })
+
+  it('loses all of them, the slowest last, when even that is not enough, and the job goes on', async () => {
+    const { removed } = await makeRoom(12, 70, 1)
+    expect(removed).toContain('docker image prune --all --force')
+    expect(removed.slice(-4)).toEqual(['/usr/local/.ghcup', '/opt/ghc', '/usr/share/dotnet', '/usr/local/lib/android'].map((tool) => `rm -rf ${tool}`))
   })
 })

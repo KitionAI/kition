@@ -288,10 +288,19 @@ jobs:
           targets: wasm32-unknown-unknown
 
       - name: Cache Rust builds
+        id: rust-cache
         if: needs.plan.outputs.prebuilt_run == ''
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: kition-${{ inputs.kit }} -> target
+
+      # Housekeeping of the cache: it never stops a package.
+      - name: Drop the builds of an older kition-sdk
+        if: needs.plan.outputs.prebuilt_run == '' && steps.rust-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
+        with:
+          directory: kition-${{ inputs.kit }}
 
       - name: Setup wasm-pack
         if: needs.plan.outputs.prebuilt_run == ''
@@ -429,11 +438,20 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
 
       - name: Cache Rust builds
+        id: rust-cache
         if: needs.plan.outputs.prebuilt_run == ''
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: kition-${{ inputs.kit }} -> target
           key: headless-${{ matrix.target }}
+
+      # Housekeeping of the cache: it never stops a package.
+      - name: Drop the builds of an older kition-sdk
+        if: needs.plan.outputs.prebuilt_run == '' && steps.rust-cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
+        with:
+          directory: kition-${{ inputs.kit }}
 
       - name: The kit is the version planned
         run: |

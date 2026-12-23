@@ -1,0 +1,34 @@
+name: Free disk space
+description: >-
+  Prints a runner's free disk and, while that is less than the job needs, deletes tools the runner
+  comes with and no kit uses, one after another. Used by .github/workflows/kit-ci.yml.
+
+inputs:
+  gigabytes:
+    description: The free disk the job needs, in GB, with a margin
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Haskell, .NET and Android are last: they hold 21 GB, and took a minute and a half to two.
+    - name: Free disk space
+      shell: bash
+      env:
+        NEEDED: ${{ inputs.gigabytes }}
+      run: |
+        available() { df --output=avail -BG / | tail -n 1 | tr -dc '0-9'; }
+        echo "free: $(available) GB, needed: $NEEDED GB"
+        for tool in /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/powershell \
+          /opt/google /opt/microsoft /usr/local/share/chromium /usr/local/julia* /opt/az \
+          /usr/local/aws-cli /usr/share/miniconda /opt/hostedtoolcache/go /opt/hostedtoolcache/PyPy \
+          /opt/hostedtoolcache/Ruby /usr/local/share/boost docker-images /usr/local/.ghcup /opt/ghc \
+          /usr/share/dotnet /usr/local/lib/android; do
+          if [ "$(available)" -ge "$NEEDED" ]; then break; fi
+          if [ "$tool" = docker-images ]; then
+            sudo docker image prune --all --force >/dev/null 2>&1 || true
+          else
+            sudo rm -rf "$tool" || true
+          fi
+          echo "free: $(available) GB without $tool, after $SECONDS s"
+        done

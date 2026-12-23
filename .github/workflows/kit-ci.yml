@@ -87,6 +87,8 @@ env:
   # The repository under test: the calling one, or the kit a runner pool names.
   KIT_REPOSITORY: ${{ inputs.repository || github.repository }}
   WASM_PACK_VERSION: v0.13.1
+  # Slide's 164 test programs took up to 112 GB in one job (run 50143135567); a job links at most 56 now, about 50 GB.
+  DISK_GB_OF_RUST_JOB: '70'
   # The commit of kitharness/kitharness whose tools/conformance the khp job runs.
   KHP_CHECK_REF: 8b387aded1746d601ba2fbda98f6fa47a655d7d7
 
@@ -446,20 +448,10 @@ jobs:
           ref: ${{ inputs.ref }}
           pnpm-cache: 'false'
 
-      # A whole kit's debug test build no longer fits beside the runner image's preinstalled
-      # toolchains ("No space left on device", 2026-12-12): drop the ones no kit uses.
       - name: Free disk space
-        run: |
-          df -h / | tail -n 1
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift || true
-          # Slide's debug build plus its wasm32 build in `cargo xtask ci` still ran out
-          # (2026-12-17): drop the other unused toolchains and the preloaded Docker images too.
-          sudo rm -rf /usr/share/miniconda /usr/local/julia* /opt/az /opt/microsoft /opt/google \
-            /usr/local/share/chromium /usr/local/share/boost /opt/hostedtoolcache/go \
-            /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby /usr/local/aws-cli || true
-          sudo docker image prune --all --force >/dev/null 2>&1 || true
-          df -h / | tail -n 1
+        uses: KitionAI/kition/.github/actions/free-disk-space@main
+        with:
+          gigabytes: ${{ env.DISK_GB_OF_RUST_JOB }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -500,6 +492,10 @@ jobs:
         working-directory: kition-${{ inputs.kit }}
         run: cargo clippy --workspace --all-targets --keep-going -- -D warnings
 
+      - name: Disk left after the build
+        if: ${{ !cancelled() }}
+        run: df -h / | tail -n 1
+
   rust-tests:
     name: Rust tests ${{ matrix.shard }}/${{ needs.plan.outputs.rust_shard_count }}
     needs: plan
@@ -519,20 +515,10 @@ jobs:
           ref: ${{ inputs.ref }}
           pnpm-cache: 'false'
 
-      # A whole kit's debug test build no longer fits beside the runner image's preinstalled
-      # toolchains ("No space left on device", 2026-12-12): drop the ones no kit uses.
       - name: Free disk space
-        run: |
-          df -h / | tail -n 1
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift || true
-          # Slide's debug build plus its wasm32 build in `cargo xtask ci` still ran out
-          # (2026-12-17): drop the other unused toolchains and the preloaded Docker images too.
-          sudo rm -rf /usr/share/miniconda /usr/local/julia* /opt/az /opt/microsoft /opt/google \
-            /usr/local/share/chromium /usr/local/share/boost /opt/hostedtoolcache/go \
-            /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby /usr/local/aws-cli || true
-          sudo docker image prune --all --force >/dev/null 2>&1 || true
-          df -h / | tail -n 1
+        uses: KitionAI/kition/.github/actions/free-disk-space@main
+        with:
+          gigabytes: ${{ env.DISK_GB_OF_RUST_JOB }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -578,6 +564,10 @@ jobs:
           SHARD: ${{ matrix.shard }}/${{ needs.plan.outputs.rust_shard_count }}
         run: node kition/scripts/kit-ci-rust.mjs test "kition-$KIT" --shard "$SHARD"
 
+      - name: Disk left after the build
+        if: ${{ !cancelled() }}
+        run: df -h / | tail -n 1
+
   rust-xtask:
     name: Rust xtask
     needs: plan
@@ -593,20 +583,10 @@ jobs:
           ref: ${{ inputs.ref }}
           pnpm-cache: 'false'
 
-      # A whole kit's debug test build no longer fits beside the runner image's preinstalled
-      # toolchains ("No space left on device", 2026-12-12): drop the ones no kit uses.
       - name: Free disk space
-        run: |
-          df -h / | tail -n 1
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
-            /opt/hostedtoolcache/CodeQL /usr/local/share/powershell /usr/share/swift || true
-          # Slide's debug build plus its wasm32 build in `cargo xtask ci` still ran out
-          # (2026-12-17): drop the other unused toolchains and the preloaded Docker images too.
-          sudo rm -rf /usr/share/miniconda /usr/local/julia* /opt/az /opt/microsoft /opt/google \
-            /usr/local/share/chromium /usr/local/share/boost /opt/hostedtoolcache/go \
-            /opt/hostedtoolcache/PyPy /opt/hostedtoolcache/Ruby /usr/local/aws-cli || true
-          sudo docker image prune --all --force >/dev/null 2>&1 || true
-          df -h / | tail -n 1
+        uses: KitionAI/kition/.github/actions/free-disk-space@main
+        with:
+          gigabytes: ${{ env.DISK_GB_OF_RUST_JOB }}
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -655,6 +635,10 @@ jobs:
           chmod +x "$RUNNER_TEMP/kit-ci-cargo"
           CARGO="$RUNNER_TEMP/kit-ci-cargo" target/debug/xtask ci
 
+      - name: Disk left after the build
+        if: ${{ !cancelled() }}
+        run: df -h / | tail -n 1
+
   khp:
     name: KHP check
     needs: plan
@@ -666,20 +650,11 @@ jobs:
       KHP_SDK: ${{ needs.plan.outputs.khp_sdk }}
     steps:
       # A runner has about 85 GB free; one of a private kit's repository has 12 to 15 (2026-12-23), and
-      # the cache restored below has filled that. Under 20 the tools the runner comes with and this
-      # job does not use go, one after another, only until there is enough. Those that take longest to
-      # delete (Haskell, .NET and Android: a minute and a half to two together) are last.
-      - name: Make room on the disk
-        run: |
-          free() { df --output=avail -BG / | tail -n 1 | tr -dc '0-9'; }
-          echo "free: $(free) GB"
-          for tool in /opt/hostedtoolcache/CodeQL /usr/share/swift /opt/google /opt/microsoft \
-            /usr/share/miniconda /usr/local/share/powershell /opt/az /usr/local/.ghcup /opt/ghc \
-            /usr/share/dotnet /usr/local/lib/android; do
-            if [ "$(free)" -ge 20 ]; then break; fi
-            sudo rm -rf "$tool"
-            echo "free: $(free) GB without $tool, after $SECONDS s"
-          done
+      # the cache restored below has filled that.
+      - name: Free disk space
+        uses: KitionAI/kition/.github/actions/free-disk-space@main
+        with:
+          gigabytes: '20'
 
       # Only what the executable's build reads: the kit, and the fonts some kits embed. Cargo reads
       # kition-sdk through git.

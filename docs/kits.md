@@ -1251,8 +1251,12 @@ developer's machine only compiles (fmt, `cargo check -p` on the touched crates, 
   per kit in a runner pool) and saves a new one when `Cargo.lock` or a manifest changed. Before the
   build, `.github/actions/drop-old-sdk-builds` removes the kition-sdk builds that are not of the
   commit `Cargo.lock` pins: else every new pin would add one to the cache, until a runner's disk is
-  full. A lock that changed anything else keeps them. The KHP check reads the `rust-tests` cache; it
-  prints the free disk first and, under 20 GB, deletes tools of the runner that no kit uses.
+  full. A lock that changed anything else keeps them. `kit-package.yml` does the same. The KHP check
+  reads the `rust-tests` cache.
+- **Disk**: the Rust jobs and the KHP check print the runner's free disk before they restore a cache
+  and, while it is less than the job needs (70 and 20 GB), delete tools of the runner that no kit
+  uses, one after another (`.github/actions/free-disk-space`). The Rust jobs print what is left after
+  the build: raise or lower the number by that.
 - **Text-only path**: a push to `ci/**` or a pull request whose every changed file (against the
   merge base with `main`) is on the text-only list skips `build`, `rust`, `vocabulary` and the
   tests; a `Text only` job checks instead that the files are UTF-8 text and that
