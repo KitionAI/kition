@@ -1546,7 +1546,7 @@ License: MIT
 Homepage: https://github.com/ljharb/es-to-primitive#readme
 License text: 142
 
-es-toolkit 1.53.0
+es-toolkit 1.53.1
 License: MIT
 Homepage: https://es-toolkit.dev
 License text: 143, 144
@@ -8934,7 +8934,7 @@ SOFTWARE.
 ================================================================================
 
 License text 143
-Packages: es-toolkit 1.53.0
+Packages: es-toolkit 1.53.1
 
 MIT License
 
@@ -8961,7 +8961,7 @@ SOFTWARE.
 ================================================================================
 
 License text 144
-Packages: es-toolkit 1.53.0
+Packages: es-toolkit 1.53.1
 
 es-toolkit
 
