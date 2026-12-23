@@ -12,7 +12,7 @@
     { "command": "file.exportTimeline", "reason": "Writes an editable interchange timeline with nesting and prerender choices." },
     { "command": "control.exportPreset", "reason": "Packages a reusable composition as a graphic preset with its controls and dependent footage." }
   ],
-  "level": "basic",
+  "level": "agent-ready",
   "id": "kit.motion",
   "name": "Motion",
   "version": "0.2.7",

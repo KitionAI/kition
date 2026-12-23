@@ -1,7 +1,7 @@
 {
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "202612",
-  "level": "basic",
+  "level": "agent-ready",
   "common": "1.0",
   "commonOwn": [
     { "command": "file.exportFrame", "reason": "Captures one Source or Program monitor frame at a chosen bit depth and can import the still into the project." },
@@ -665,7 +665,7 @@
       "source.*": "nothing: the playhead is the editor's; give the time in the command itself (seconds on the sequence), and film_inspect {preview: true, target: {id, time}} shows a frame",
       "clip.replaceFromSource": "nothing in the agent's set: clip.set {ids, …} and timeline.trim {id, mode, …} are what an agent changes of a clip",
       "clip.replaceFromSourceMatchFrame": "nothing in the agent's set: clip.set {ids, …} and timeline.trim {id, mode, …} are what an agent changes of a clip",
-      "clip.replaceFromBin": "nothing in the agent's set: clip.set {ids, …} and timeline.trim {id, mode, …} are what an agent changes of a clip",
+      "clip.replaceFromBin": "nothing in the agent's set: clip.set {ids, item} has clips play another item",
       "clip.restoreCaptionsFromSource": "nothing in the agent's set: clip.set {ids, …} and timeline.trim {id, mode, …} are what an agent changes of a clip",
       "clip.updateMetadata": "nothing in the agent's set: clip.set {ids, …} and timeline.trim {id, mode, …} are what an agent changes of a clip",
       "clip.generateAudioWaveform": "nothing in the agent's set: clip.set {ids, …} and timeline.trim {id, mode, …} are what an agent changes of a clip",

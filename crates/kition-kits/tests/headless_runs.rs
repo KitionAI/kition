@@ -256,6 +256,21 @@ async fn atomic_a_failing_run_on_a_saved_document_keeps_the_undo_history_of_earl
     f.shutdown().await;
 }
 
+/// Each step of a run is one undoable command, as every kit's writing format says: after a run of
+/// two, one undo takes back the second only, and another the first.
+#[tokio::test]
+async fn an_undo_takes_back_one_command_of_a_run_not_the_run() {
+    let Some(f) = Fixture::new("undosteps", "", &[("a.undosteps", "hello")]) else { return };
+    let path = "a.undosteps";
+    let undo = json!({ "path": path, "steps": [{ "command": "edit.undo" }] });
+    f.ok("undosteps_run", json!({ "path": path, "steps": [append(" one"), append(" two")] })).await;
+    f.ok("undosteps_run", undo.clone()).await;
+    assert_eq!(f.read(path), "hello one", "the last command alone");
+    f.ok("undosteps_run", undo).await;
+    assert_eq!(f.read(path), "hello", "then the one before it");
+    f.shutdown().await;
+}
+
 // ---- R2: a failed run's report says only what was verified ----
 
 /// A document with an unsaved edit (` kept`), then a run that appends twice and fails: the error.

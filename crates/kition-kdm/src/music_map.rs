@@ -262,7 +262,8 @@ impl Span {
 }
 
 /// When beats sound: the tempos as stretches of one tempo each. A ramp is cut into 16th notes, each
-/// at the tempo of its middle, to a thousandth of a beat a minute.
+/// at the tempo of its middle, to a thousandth of a beat a minute: how far the tempo has moved from
+/// the ramp's own is rounded, a half to the even number, and then added to it (`KitModel` M29).
 #[derive(Clone, Debug)]
 pub struct Timing {
     spans: Vec<Span>,
@@ -460,6 +461,31 @@ mod tests {
         assert!((ramp.tick_at(at(Q)).unwrap().seconds() - exact).abs() < 1e-10);
         // The time under a straight line is ln 2 seconds; the steps are within 5 ms of it.
         assert!((exact - std::f64::consts::LN_2).abs() < 0.005);
+    }
+
+    /// The rule of `KitModel` M29 as another program writes it: the tempo's move is rounded, a half to
+    /// the even number, before it is added to the tempo the ramp starts at.
+    #[test]
+    fn a_ramp_step_rounds_how_far_the_tempo_has_moved() {
+        let one_step =
+            |from: f64, to: f64| timing(json!([{ "start": 0, "bpm": from, "ramp": true }, { "start": Q / 4, "bpm": to }])).milli_bpm_at(at(0));
+        assert_eq!((one_step(120.0, 120.001), one_step(120.001, 120.002)), (120_000, 120_001));
+        assert_eq!((one_step(120.002, 120.001), one_step(120.001, 120.004)), (120_002, 120_003));
+
+        // The last step is shorter: from 0 to 6,000 units in steps of 2,520, 2,520 and 960.
+        let (from, change, end) = (90_000, 51_500, 6_000);
+        let ramp = timing(json!([{ "start": 0, "bpm": 90, "ramp": true }, { "start": end, "bpm": 141.5 }]));
+        let nearest = |value: i64, by: i64| {
+            let (whole, rest) = (value / by, value % by);
+            if 2 * rest > by || (2 * rest == by && whole % 2 == 1) { whole + 1 } else { whole }
+        };
+        let mut tick = 0;
+        for (a, b) in [(0, 2_520), (2_520, 5_040), (5_040, end)] {
+            let tempo = from + nearest(change * (a + b), 2 * end);
+            assert_eq!(i64::from(ramp.milli_bpm_at(at(a))), tempo);
+            tick += nearest((b - a) * 1_512_000_000_000, tempo);
+            assert_eq!(ramp.tick_at(at(b)).unwrap().ticks(), tick, "at {b}");
+        }
     }
 
     /// Over many tempos, steady, changing and ramping: later beats sound later, and a beat's own

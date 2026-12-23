@@ -5,7 +5,7 @@
 //! its document. Opt-in: nothing here runs until a kit lists [`commands`] in its catalogue and
 //! sends the comment commands to [`write`] and [`list`]; a kit that does not keeps its own.
 //!
-//! One way for each thing (kition-plan `standards/agent-interface.md`, R1, R3):
+//! One way for each thing (the agent interface standard, R1, R3):
 //!
 //! - A thread is `thread:<identity>` and a comment `comment:<identity>`, in what [`list`] reads,
 //!   in every parameter and in every answer; the identity is the object's id in the KDM state.

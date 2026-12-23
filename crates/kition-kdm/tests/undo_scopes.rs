@@ -206,3 +206,126 @@ fn undo_depth_counts_steps_and_a_group_is_one() {
     assert!(kdm_state.undo().unwrap().is_done());
     assert_eq!((kdm_state.undo_depth(UndoScope::Person), kdm_state.redo_depth(UndoScope::Person)), (start, 1));
 }
+
+/// Several transactions that are one edit, one of which was refused: the group is taken back as if
+/// it had never been opened, so nothing of it can be redone and what could be redone still can.
+#[test]
+fn a_cancelled_undo_group_leaves_no_trace() {
+    let (mut kdm_state, page, shape) = kdm_state();
+    set_title(&mut kdm_state, &person(), &page, "One");
+    set_title(&mut kdm_state, &person(), &page, "Two");
+    append(&mut kdm_state, &agent(), &shape, "a");
+    append(&mut kdm_state, &agent(), &shape, "b");
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert!(kdm_state.undo_in(UndoScope::Agent).unwrap().is_done());
+    let depths = |kdm_state: &KdmState| [UndoScope::Person, UndoScope::Agent].map(|scope| (kdm_state.undo_depth(scope), kdm_state.redo_depth(scope)));
+    let (version, state, before) = (kdm_state.version(), kdm_state.state_json().unwrap(), depths(&kdm_state));
+    kdm_state.take_changed();
+
+    kdm_state.begin_undo_group().unwrap();
+    set_title(&mut kdm_state, &person(), &page, "Half");
+    append(&mut kdm_state, &person(), &shape, "half");
+    append(&mut kdm_state, &agent(), &shape, "half");
+    kdm_state.transact(&Origin::system("repair"), |tx| tx.set(&page, "title", json!("Repaired"))).unwrap();
+    kdm_state.take_changed();
+    let changed = kdm_state.cancel_undo_group().unwrap();
+    assert_eq!(changed, [page.clone(), shape.clone()].into());
+    assert_eq!(kdm_state.take_changed(), changed);
+    assert_eq!((kdm_state.version(), kdm_state.state_json().unwrap(), depths(&kdm_state)), (version, state, before));
+    assert!(!kdm_state.in_undo_group());
+
+    // Also when a scope wrote nothing in the group, or nobody did.
+    kdm_state.begin_undo_group().unwrap();
+    append(&mut kdm_state, &agent(), &shape, "half");
+    kdm_state.cancel_undo_group().unwrap();
+    kdm_state.begin_undo_group().unwrap();
+    assert!(kdm_state.cancel_undo_group().unwrap().is_empty());
+
+    // What was undone before it is still there to redo, in each scope.
+    assert!(kdm_state.redo().unwrap().is_done());
+    assert_eq!(kdm_state.state_json().unwrap()["objects"][page.as_str()]["title"], json!("Two"));
+    assert!(kdm_state.redo_in(UndoScope::Agent).unwrap().is_done());
+    assert_eq!(label(&kdm_state, &shape), "ab");
+}
+
+/// A cancelled group gives back the oldest step it pushed off a full history, and one that wrote
+/// nothing changes nothing.
+#[test]
+fn a_cancelled_undo_group_gives_back_the_oldest_step() {
+    let (mut kdm_state, page, _) = kdm_state();
+    for at in 0..120 {
+        set_title(&mut kdm_state, &person(), &page, &format!("T{at}"));
+    }
+    let undone = |mut kdm_state: KdmState| {
+        let mut steps = 0;
+        while kdm_state.undo().unwrap().is_done() {
+            steps += 1;
+        }
+        (steps, kdm_state.state_json().unwrap())
+    };
+    let snapshot = |kdm_state: &KdmState| kdm_state.version();
+    let before = snapshot(&kdm_state);
+    kdm_state.begin_undo_group().unwrap();
+    assert!(kdm_state.cancel_undo_group().unwrap().is_empty());
+    kdm_state.begin_undo_group().unwrap();
+    set_title(&mut kdm_state, &person(), &page, "Half");
+    set_title(&mut kdm_state, &person(), &page, "Half more");
+    kdm_state.cancel_undo_group().unwrap();
+    assert_eq!(snapshot(&kdm_state), before);
+    let (steps, state) = undone(kdm_state);
+    assert_eq!(steps, 100);
+    assert_eq!(state["objects"][page.as_str()]["title"], json!("T19"));
+}
+
+/// Changes from elsewhere are not the group's to take back: it is refused, and an undo of the ended
+/// group keeps them.
+#[test]
+fn a_group_with_changes_from_elsewhere_is_not_cancelled() {
+    let (mut kdm_state, page, shape) = kdm_state();
+    assert!(kdm_state.cancel_undo_group().is_err());
+    let mut other = KdmState::load(schema(), &kdm_state.snapshot().unwrap(), ActorId::from_u64(2).unwrap()).unwrap();
+    let from = other.version();
+    append(&mut other, &person(), &shape, "theirs");
+    kdm_state.begin_undo_group().unwrap();
+    kdm_state.import_changes(&other.export_changes(&from).unwrap()).unwrap();
+    set_title(&mut kdm_state, &person(), &page, "Mine");
+    assert!(kdm_state.cancel_undo_group().is_err());
+    assert!(kdm_state.in_undo_group());
+    kdm_state.end_undo_group();
+    assert!(kdm_state.undo().unwrap().is_done());
+    assert_eq!(label(&kdm_state, &shape), "theirs");
+    assert!(kdm_state.cancel_undo_group().is_err());
+}
+
+/// While a group is open the log drops nothing, so one that writes more than the log keeps is taken
+/// back whole, and what could be undone and redone before it still can: by the number of changes and
+/// by their size, in both scopes.
+#[test]
+fn a_group_larger_than_the_log_is_cancelled_whole() {
+    let long = "x".repeat(8 << 20);
+    for (changes, title) in [(10_050, "Half"), (12, long.as_str())] {
+        let (mut kdm_state, page, shape) = kdm_state();
+        set_title(&mut kdm_state, &person(), &page, "One");
+        set_title(&mut kdm_state, &person(), &page, "Two");
+        append(&mut kdm_state, &agent(), &shape, "a");
+        append(&mut kdm_state, &agent(), &shape, "b");
+        assert!(kdm_state.undo().unwrap().is_done());
+        assert!(kdm_state.undo_in(UndoScope::Agent).unwrap().is_done());
+        let depths =
+            |kdm_state: &KdmState| [UndoScope::Person, UndoScope::Agent].map(|scope| (kdm_state.undo_depth(scope), kdm_state.redo_depth(scope)));
+        let (version, state, before) = (kdm_state.version(), kdm_state.state_json().unwrap(), depths(&kdm_state));
+
+        kdm_state.begin_undo_group().unwrap();
+        append(&mut kdm_state, &agent(), &shape, "half");
+        for at in 0..changes {
+            set_title(&mut kdm_state, &person(), &page, &format!("{title}{at}"));
+        }
+        kdm_state.cancel_undo_group().unwrap();
+        assert!(kdm_state.version() == version && kdm_state.state_json().unwrap() == state, "{changes} changes");
+        assert_eq!(depths(&kdm_state), before, "{changes} changes");
+        assert!(kdm_state.redo().unwrap().is_done());
+        assert!(kdm_state.redo_in(UndoScope::Agent).unwrap().is_done());
+        assert_eq!(kdm_state.state_json().unwrap()["objects"][page.as_str()]["title"], json!("Two"));
+        assert_eq!(label(&kdm_state, &shape), "ab");
+    }
+}

@@ -257,11 +257,15 @@ struct Log {
     bytes: usize,
     /// Earliest record needed by a live export or a rebase in progress.
     retain_from: Option<u64>,
+    /// Whether nothing is dropped, for the open undo group: the group may be taken back whole, and
+    /// with it come the steps its first transactions took off the histories
+    /// ([`KdmState::cancel_undo_group`]), which need the changes before it.
+    held: bool,
 }
 
 impl Log {
     fn starting_at(base: u64) -> Self {
-        Self { base, entries: VecDeque::new(), bytes: 0, retain_from: None }
+        Self { base, entries: VecDeque::new(), bytes: 0, retain_from: None, held: false }
     }
 
     fn push(&mut self, entry: Entry) {
@@ -271,6 +275,9 @@ impl Log {
     }
 
     fn trim(&mut self) {
+        if self.held {
+            return;
+        }
         while self.entries.len() > LOG_CHANGES || (self.bytes > LOG_BYTES && self.entries.len() > 1) {
             if self.retain_from.is_some_and(|seq| self.entries.front().is_some_and(|entry| entry.seq >= seq)) {
                 break;
@@ -331,6 +338,9 @@ pub struct KdmState {
     live: Option<Live>,
     /// Set between [`KdmState::begin_undo_group`] and [`KdmState::end_undo_group`].
     grouping: bool,
+    /// The number of the last change before the open undo group, while nothing came in from
+    /// elsewhere since: what [`KdmState::cancel_undo_group`] goes back to.
+    group_start: Option<u64>,
     changed: Changes,
     /// The newest schema version a change this KDM state applied was written under (rule M5a).
     author_schema: Option<u32>,
@@ -387,6 +397,7 @@ impl KdmState {
             undo: Histories::default(),
             live: None,
             grouping: false,
+            group_start: None,
             changed: Changes::default(),
             author_schema: None,
             tool_ids: std::sync::Mutex::new(None),
@@ -852,6 +863,13 @@ impl KdmState {
             self.author_schema = author;
             return Err(error);
         }
+        if self.seq != start {
+            // The open group can no longer be taken back whole, so nothing is kept for that.
+            self.group_start = None;
+            self.log.held = false;
+            self.log.trim();
+            self.undo.drop_before(self.log.base);
+        }
         let objects = changed.objects().clone();
         self.changed.extend(changed);
         Ok(objects)
@@ -889,6 +907,14 @@ impl KdmState {
         if !self.log.covers(seq) {
             return Err(KdmError::HistoryMissing(BEFORE_LOG.into()));
         }
+        let objects = self.take_back(seq)?;
+        self.end_undo_group();
+        Ok(objects)
+    }
+
+    /// Takes back the changes logged after `seq`, which the log holds, with their undo and redo
+    /// steps; answers the objects whose state changed.
+    fn take_back(&mut self, seq: u64) -> Result<BTreeSet<ObjectId>> {
         let objects = changes_of(&self.log.after(seq).flat_map(|entry| entry.ops.forward()).collect::<Vec<_>>()).objects().clone();
         self.rewind(seq)?;
         if let Some(live) = self.live
@@ -897,7 +923,6 @@ impl KdmState {
             self.lineage = live.lineage;
         }
         self.undo.drop_after(seq);
-        self.end_undo_group();
         self.changed.extend(Changes::from(objects.clone()));
         Ok(objects)
     }
@@ -1258,19 +1283,66 @@ impl KdmState {
     /// when imported changes arrive while it is open, also when they touch what the group changed
     /// (rule M12b). A group spans both undo scopes (M12a): the person's transactions in it are one
     /// person step, and an agent's are one agent step.
+    ///
+    /// While the group is open the change log drops nothing, so that
+    /// [`KdmState::cancel_undo_group`] can always take the group back and give back what could be
+    /// undone and redone before it. The log holds at most 10,000 changes or 64 MiB otherwise: an
+    /// open group can take that much and everything it writes on top of it, until the first change
+    /// after it ends. Nothing here limits how long a group stays open or what it writes; whoever
+    /// opens one for a gesture does.
     pub fn begin_undo_group(&mut self) -> Result<()> {
         if self.grouping {
             return Err(KdmError::InvalidValue { ty: "$undo".into(), field: "group".into(), reason: "is already open".into() });
         }
         self.grouping = true;
+        self.group_start = Some(self.seq);
+        self.log.held = true;
         Ok(())
     }
 
     /// Ends the open undo group; does nothing when none is open.
     pub fn end_undo_group(&mut self) {
         self.grouping = false;
-        self.undo.person.grouped = false;
-        self.undo.agent.grouped = false;
+        self.group_start = None;
+        // What the log holds beyond its limit goes with the next change, not here: an undo of the
+        // group that has just ended still finds all of it.
+        self.log.held = false;
+        for history in [&mut self.undo.person, &mut self.undo.agent] {
+            history.grouped = false;
+            history.before = None;
+        }
+    }
+
+    /// Takes the open undo group back and ends it, as if it had never been opened: for several
+    /// transactions that are one edit, one of which was refused. The state, the version and the log
+    /// are what they were, and so are both scopes' histories: nothing of the group can be redone,
+    /// and what could be redone before it still can. An undo of the ended group would leave it on
+    /// the redo stack, in place of what was there. Answers the objects whose state changed; they are
+    /// reported by [`KdmState::take_changed`] as well.
+    ///
+    /// Refused, with nothing changed and the group still open, when no group is open
+    /// ([`KdmError::InvalidValue`]), and when changes came in from elsewhere since it was opened or
+    /// the server has agreed to a part of it since ([`KdmState::accept_live`]), which the others
+    /// have by then ([`KdmError::HistoryMissing`]): end the group and undo it then, which keeps the
+    /// others' changes and tells them.
+    pub fn cancel_undo_group(&mut self) -> Result<BTreeSet<ObjectId>> {
+        if !self.grouping {
+            return Err(KdmError::InvalidValue { ty: "$undo".into(), field: "group".into(), reason: "is not open".into() });
+        }
+        let start =
+            self.group_start.ok_or_else(|| KdmError::HistoryMissing("changes from elsewhere came in while the undo group was open".into()))?;
+        if self.live.is_some_and(|live| start < live.agreed) {
+            return Err(KdmError::HistoryMissing("the server has agreed to changes of the undo group".into()));
+        }
+        if !self.log.covers(start) {
+            return Err(KdmError::HistoryMissing(BEFORE_LOG.into()));
+        }
+        let objects = self.take_back(start)?;
+        for history in [&mut self.undo.person, &mut self.undo.agent] {
+            history.restore();
+        }
+        self.end_undo_group();
+        Ok(objects)
     }
 
     /// A draft of this document (standard 2.0 A12): a new writable KDM state of `actor` with the
@@ -1952,6 +2024,18 @@ struct History {
     /// Whether the top undo step is the open undo group's (M12b): the group's next transaction of
     /// this scope joins it.
     grouped: bool,
+    /// What the open undo group's step took off the stacks; `None` while it has no step here.
+    before: Option<Before>,
+}
+
+/// What an open undo group's step took off its scope's stacks, for
+/// [`KdmState::cancel_undo_group`].
+#[derive(Clone)]
+struct Before {
+    /// The redo steps the group's step cleared.
+    redo: Vec<Step>,
+    /// The oldest undo step, dropped to make room.
+    oldest: Option<Step>,
 }
 
 /// One undo (or redo) step: one change, or the changes of one undo group, with its original
@@ -1996,6 +2080,10 @@ impl Histories {
             if history.undo.len() < had && history.undo.is_empty() {
                 history.grouped = false;
             }
+            if let Some(before) = &mut history.before {
+                before.redo.retain(held);
+                before.oldest = before.oldest.take().filter(held);
+            }
         }
     }
 
@@ -2013,7 +2101,10 @@ impl Histories {
     /// step of the scope when `grouping`. Clears the scope's redo steps.
     fn record(&mut self, scope: UndoScope, part: Part, touches: Vec<UndoTouch>, grouping: bool) {
         let history = self.of(scope);
-        history.redo.clear();
+        let redo = mem::take(&mut history.redo);
+        if grouping && history.before.is_none() {
+            history.before = Some(Before { redo, oldest: None });
+        }
         if grouping
             && history.grouped
             && let Some(step) = history.undo.last_mut()
@@ -2032,7 +2123,19 @@ impl History {
     fn push(&mut self, step: Step) {
         self.undo.push(step);
         if self.undo.len() > MAX_STEPS {
-            self.undo.remove(0);
+            let oldest = self.undo.remove(0);
+            if let Some(before) = &mut self.before {
+                before.oldest = Some(oldest);
+            }
+        }
+    }
+
+    /// Puts back what the open undo group's step took off the stacks, the step itself being gone.
+    fn restore(&mut self) {
+        let Some(before) = self.before.take() else { return };
+        self.redo = before.redo;
+        if let Some(oldest) = before.oldest {
+            self.undo.insert(0, oldest);
         }
     }
 

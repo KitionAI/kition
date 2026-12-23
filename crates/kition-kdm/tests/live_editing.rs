@@ -493,3 +493,36 @@ fn an_open_typing_group_can_span_two_distinct_submissions() {
     assert!(a.undo().unwrap().is_done());
     assert_eq!(a.text(&shape, "label").unwrap(), "Aabcd");
 }
+
+/// What the server has agreed to is not taken back under it: a group that began before that stays
+/// open and whole, and what is written after it reaches the others.
+#[test]
+fn a_group_the_server_has_agreed_to_is_not_cancelled() {
+    let Document { line, page, .. } = document();
+    let (mut a, mut b) = (editor(&line, 2), editor(&line, 3));
+    let title = |r: &mut KdmState, title: &str| r.transact(&person(), |tx| tx.set(&page, "title", json!(title))).unwrap();
+    a.begin_undo_group().unwrap();
+    title(&mut a, "A");
+    submit(&mut a, &mut b, 1);
+    let (version, state) = (a.version(), a.snapshot().unwrap());
+    assert!(matches!(a.cancel_undo_group(), Err(kition_kdm::KdmError::HistoryMissing(_))));
+    assert!(a.in_undo_group());
+    assert_eq!((a.version(), a.snapshot().unwrap()), (version, state));
+    title(&mut a, "B");
+    submit(&mut a, &mut b, 2);
+    assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+
+    // One that began where the server is goes back to there, also with others' changes before it.
+    a.end_undo_group();
+    title(&mut b, "C");
+    submit(&mut b, &mut a, 3);
+    let (version, state) = (a.version(), a.snapshot().unwrap());
+    a.begin_undo_group().unwrap();
+    title(&mut a, "D");
+    a.cancel_undo_group().unwrap();
+    assert_eq!((a.version(), a.snapshot().unwrap()), (version, state));
+    assert_eq!(count(&pending(&a)), 0);
+    title(&mut a, "E");
+    submit(&mut a, &mut b, 4);
+    assert_eq!(a.snapshot().unwrap(), b.snapshot().unwrap());
+}

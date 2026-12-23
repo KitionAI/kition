@@ -405,6 +405,15 @@ impl<M: KitModel> KitSession<M> {
         self.kdm_state.end_undo_group();
     }
 
+    /// Takes the open undo group back as if it had never been opened
+    /// ([`KdmState::cancel_undo_group`]), for several transactions that are one edit and one of
+    /// which was refused: nothing of it can be redone, and what could be redone before still can.
+    pub fn cancel_undo_group(&mut self) -> Result<Damage> {
+        self.kdm_state.cancel_undo_group()?;
+        let changed = self.kdm_state.take_changed();
+        self.refresh(&changed)
+    }
+
     pub fn version(&self) -> Version {
         self.kdm_state.version()
     }

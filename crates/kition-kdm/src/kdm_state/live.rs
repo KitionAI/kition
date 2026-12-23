@@ -100,6 +100,10 @@ impl KdmState {
             self.lineage = live.lineage;
         }
         self.log.retain_from = Some(agreed);
+        if self.group_start.is_some_and(|start| start < agreed) {
+            // The open group can no longer be taken back whole, so nothing is kept for that.
+            self.log.held = false;
+        }
         self.log.trim();
         self.undo.drop_before(self.log.base);
     }

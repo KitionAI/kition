@@ -60,8 +60,15 @@ impl Fixture {
         std::fs::write(&script, format!("#!/bin/sh\n{env} exec '{}' \"$@\"\n", mock.display())).unwrap();
         std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         // macOS checks a new script when it first starts, one script at a time: done here, so that only
-        // the launch meant to be late is. Without a host's argument the mock ends at once.
-        std::process::Command::new(&script).stderr(std::process::Stdio::null()).status().unwrap();
+        // the launch meant to be late is. Without a host's argument the mock ends at once. On Linux a new
+        // script is busy for a moment when another test started a process while it was being written.
+        let start = || std::process::Command::new(&script).stderr(std::process::Stdio::null()).status();
+        let mut tries = 0;
+        while let Err(error) = start() {
+            tries += 1;
+            assert!(error.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50, "{error}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
         let manager = |folder: &str| {
             let folder = dir.path().join(folder);
             std::fs::create_dir(&folder).unwrap();
