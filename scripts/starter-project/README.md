@@ -36,7 +36,7 @@ filters, film markers and animation timing.
 | Product roadmap.kboard | `board/notes-app-roadmap-2027` | [board.yaml](board.yaml) |
 | Quarterly report.docx | `doc/quarterly-business-report` | Document |
 | Revenue and margin.xlsx | `sheet/revenue-margin-combo` | Document |
-| Introducing Kition.pptx | Kition's own deck, built by kition-plan `tools/readme-shots/intro-deck.ts` | Document |
+| Introducing Kition.pptx | Kition's own deck | Document |
 | Review notes.pdf | `pdf/reviewed-quarterly-report` | Document |
 | Home energy.html | `html/home-energy-dashboard` | Document |
 | Neon type.psd | `photo/retro-80s-extruded-title` | Document |
