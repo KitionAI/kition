@@ -27,9 +27,14 @@ pub fn under<D: KitDocument>(document: &D, command: &str, params: &Value, step: 
     Ok(under)
 }
 
-/// Answers a premise request in the state selected by the editor worker. `null` from `under`
+/// Answers a premise request in the state selected by the editor worker, in the kit's agent face
+/// ([`KitDocument::as_agent`]): only the guard of an agent's write asks. `null` from `under`
 /// means the kit declares no additional premises; errors are unavailable, never permission.
 pub fn read<D: KitDocument>(document: &D, method: &str, params: &Value) -> Result<Value, String> {
+    document.as_agent(|document| answer(document, method, params))
+}
+
+fn answer<D: KitDocument>(document: &D, method: &str, params: &Value) -> Result<Value, String> {
     let mut step: crate::PremiseStep = serde_json::from_value(params.clone()).map_err(|error| error.to_string())?;
     step.state = document.editor_state();
     let encode = |value| serde_json::to_value(value).map_err(|error| error.to_string());

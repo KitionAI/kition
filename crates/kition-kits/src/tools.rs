@@ -5961,7 +5961,7 @@ fn lean_params(params: &Value) -> Value {
 
 /// What a call with `save: false` that left edits in the open document says: they are not lost,
 /// and they are not kept out of the file either.
-pub(crate) const UNSAVED_NOTE: &str = "Not saved: the changes stay in the open document, and the next call that saves (any run or batch without `save: false`) writes them to the file with its own. To drop them, undo them (`edit.undo`).";
+pub(crate) const UNSAVED_NOTE: &str = "Not saved yet: the changes stay in the open document, and are written to the file by the next call that saves (any run or batch without `save: false`), with its own, or when this session ends or the kit closes after a while unused. To drop them, undo them (`edit.undo`).";
 
 /// A kit's refusal of step `index` (`command`) as one statement: `step 2 (`x`) failed: …`, or
 /// for a refusal of its parameters `step 2 (`x`) has invalid parameters: …` without the prefixes

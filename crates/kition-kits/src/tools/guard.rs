@@ -3400,11 +3400,14 @@ fn kit_named(answer: &Value) -> Vec<(&'static str, String)> {
 /// whose type gives its tool ids the prefix `layer:`, so others' changes name it `layer:3`. The
 /// premise would hold nothing, so the guarded write is refused as an internal error, a fault of the
 /// kit (`failed`), never as a `conflict` and never run as if the premise held nothing.
-fn kit_premise_fault(step: usize, command: &str, member: &str, id: &str, typed: &str) -> super::KitToolError {
+/// `typed` holds every tool id the bare one could be: a name (`Standard`) can be that of objects of
+/// several types, and then which one the kit meant is not known.
+fn kit_premise_fault(step: usize, command: &str, member: &str, id: &str, typed: &[String]) -> super::KitToolError {
+    let typed = typed.iter().map(|id| format!("`{id}`")).collect::<Vec<_>>().join(" or ");
     super::KitToolError::new(
         super::ErrorCode::Failed,
         format!(
-            "Internal error, a fault of the kit, not of the call: step {step} (`{command}`) states its premise in `context.under` `{member}` as `{id}`, while the guard reads that object in others' changes as `{typed}` (the tool id the kit's schema gives its type). The premise would hold nothing, so another writer's change there would be overwritten without a conflict; nothing was run. The kit names objects in its premise answers by the ids its inspect lists (`{typed}`)."
+            "Internal error, a fault of the kit, not of the call: step {step} (`{command}`) states its premise in `context.under` `{member}` as `{id}`, while the guard reads that object in others' changes as {typed} (the tool id the kit's schema gives its type). The premise would hold nothing, so another writer's change there would be overwritten without a conflict; nothing was run. The kit names objects in its premise answers by the ids its inspect lists ({typed})."
         ),
     )
 }
@@ -3473,13 +3476,14 @@ async fn check_kit_premises(
         // A bare id (`3`), or one under a prefix no type of the schema has (`layer:3` where the
         // type's tool ids are `shape:3`): the guard never reads either in others' changes.
         let bare = id.split_once(':').filter(|(head, rest)| !head.is_empty() && !rest.is_empty()).map_or(id.as_str(), |(_, rest)| rest);
+        let mut found = Vec::new();
         for prefix in &prefixes {
             let typed = format!("{prefix}{bare}");
-            let found = if known.contains(&typed) { Some(typed.clone()) } else { loads(typed.clone()).await };
-            if let Some(typed) = found {
-                let step = &premises.steps[*number].ask;
-                return Err(kit_premise_fault(step.step, &step.command, member, id, &typed));
-            }
+            found.extend(if known.contains(&typed) { Some(typed) } else { loads(typed).await });
+        }
+        if !found.is_empty() {
+            let step = &premises.steps[*number].ask;
+            return Err(kit_premise_fault(step.step, &step.command, member, id, &found));
         }
     }
     Ok(())

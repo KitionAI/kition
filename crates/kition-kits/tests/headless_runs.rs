@@ -231,6 +231,20 @@ async fn atomic_a_failing_run_keeps_the_unsaved_edits_of_earlier_runs_and_drops_
     f.shutdown().await;
 }
 
+/// An unsaved run is not a trial that goes away with the session: closing the session writes it, as
+/// it writes all unsaved work, and the answer says so and how to drop it. An undone one is dropped.
+#[tokio::test]
+async fn an_unsaved_run_is_written_when_the_session_ends_unless_it_was_undone() {
+    let Some(f) = Fixture::new("parting", "", &[("kept.parting", "hello"), ("dropped.parting", "hello")]) else { return };
+    let kept = f.ok("parting_run", json!({ "path": "kept.parting", "steps": [append(" kept")], "save": false })).await;
+    assert!(kept["note"].as_str().is_some_and(|note| note.contains("when this session ends") && note.contains("edit.undo")), "{kept}");
+    f.ok("parting_run", json!({ "path": "dropped.parting", "steps": [append(" lost")], "save": false })).await;
+    f.ok("parting_run", json!({ "path": "dropped.parting", "steps": [{ "command": "edit.undo", "params": {} }], "save": false })).await;
+    assert_eq!((f.read("kept.parting"), f.read("dropped.parting")), ("hello".to_owned(), "hello".to_owned()), "neither is written yet");
+    f.kits.shutdown().await;
+    assert_eq!((f.read("kept.parting"), f.read("dropped.parting")), ("hello kept".to_owned(), "hello".to_owned()));
+}
+
 /// A failed run on a saved document takes back only its own steps: the undo history of the calls
 /// before it stays, so the agent can still undo an earlier, saved edit (KHP A53: the session's
 /// document is as it was).

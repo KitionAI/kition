@@ -897,6 +897,16 @@ pub trait KitDocument: Sized {
             context.given().iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
         ))
     }
+    /// Runs `read` in the kit's agent face: the person's editor asks the page's engine what an
+    /// agent's step depends on (`ai/premise`; `premiseRead()`, [`premise::read`]), and the guard
+    /// compares the answer with others' changes, which name objects by their tool ids. A kit with an
+    /// agent face of its own turns it on for this one call, as `agent_check` does, so that `under`,
+    /// `covered`, `content` and `derived` answer here as its headless executable answers them;
+    /// answered in the editor's bare ids, every such write in an open document was refused. Runs
+    /// `read` as it is by default.
+    fn as_agent<T>(&self, read: impl FnOnce(&Self) -> T) -> T {
+        read(self)
+    }
     /// What command `command` with `params` depends on ([`Under`], Kit Process Protocol
     /// `context.under`): for a command that names what it acts on by a place
     /// ([`KitCommand::places`], an index spelling, or the current time for a command that reads

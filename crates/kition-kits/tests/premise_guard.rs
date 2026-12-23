@@ -3290,6 +3290,8 @@ async fn a_premise_by_a_bare_id_of_a_prefixed_type_is_the_kits_fault_and_a_typed
                 message.contains(&format!("states its premise in `context.under` `premises` as `{named}`")) && message.contains("as `shape:1`"),
                 "{message}"
             );
+            // Slide 1 and shape 1 both have the number: the message names both, and picks neither.
+            assert!(message.contains("as `shape:1` or `slide:1`"), "{message}");
             assert_eq!(f.read(), before, "nothing ran");
         }
         assert_ne!(f.read(), before, "only the other writer's change is in the file");
