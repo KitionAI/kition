@@ -4,11 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { WorkspaceFileViewerPane } from './WorkspaceFileViewerPane'
 
-const { copyImage, success, error } = vi.hoisted(() => ({
-  copyImage: vi.fn(), success: vi.fn(), error: vi.fn(),
+const { copyImage, openFile, success, error } = vi.hoisted(() => ({
+  copyImage: vi.fn(), openFile: vi.fn(), success: vi.fn(), error: vi.fn(),
 }))
 vi.mock('@/services/desktop', () => ({
-  copyImageToClipboard: copyImage, openWorkspaceFile: vi.fn(), revealWorkspaceFolder: vi.fn(),
+  copyImageToClipboard: copyImage, openWorkspaceFile: openFile, revealWorkspaceFolder: vi.fn(),
 }))
 vi.mock('@/services/workspaceFiles', () => ({
   resolveWorkspaceFileURL: (path: string) => `/workspace-files/${path.split('/').map(encodeURIComponent).join('/')}`,
@@ -147,5 +147,12 @@ describe('WorkspaceFileViewerPane read-only Viewer', () => {
     expect(container.querySelector('.workspace-file-viewer__placeholder-path')?.textContent).toBe('Archive/data.bin')
     expect(container.querySelector('.workspace-file-viewer__primary')?.textContent).toBe('Open in system')
   })
-})
 
+  it('says in the interface language which file the system app could not open, with the reason under it', async () => {
+    openFile.mockRejectedValueOnce(new Error('no application is set for .bin'))
+    await renderFile('Archive/data.bin', 'binary')
+    await act(async () => container.querySelector<HTMLButtonElement>('.workspace-file-viewer__primary')!.click())
+    expect(openFile).toHaveBeenCalledWith('Archive/data.bin')
+    expect(error).toHaveBeenCalledWith('Could not open data.bin', { description: 'no application is set for .bin' })
+  })
+})
