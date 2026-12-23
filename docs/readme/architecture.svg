@@ -48,28 +48,28 @@
 
   <g>
     <rect x="86" y="468" width="250" height="116" rx="10" fill="#ffffff" stroke="#e6b46a"/>
-    <text x="104" y="498" font-size="17" font-weight="700" fill="#8a4f00">Properties</text>
-    <text x="104" y="524" font-size="13.5" fill="#3b4656">Each has a value type;</text>
-    <text x="104" y="545" font-size="13.5" fill="#3b4656">the kit reads and writes it</text>
-    <text x="104" y="570" font-size="12.5" fill="#7a8494">Shape.frame · Shape.fill</text>
+    <text x="104" y="498" font-size="17" font-weight="700" fill="#8a4f00">Objects</text>
+    <text x="104" y="524" font-size="13.5" fill="#3b4656">Each has its own id;</text>
+    <text x="104" y="545" font-size="13.5" fill="#3b4656">a change names its object</text>
+    <text x="104" y="570" font-size="12.5" fill="#7a8494">slides · shapes · layers · tracks</text>
 
     <rect x="350" y="468" width="250" height="116" rx="10" fill="#ffffff" stroke="#e6b46a"/>
-    <text x="368" y="498" font-size="17" font-weight="700" fill="#8a4f00">Commands</text>
-    <text x="368" y="524" font-size="13.5" fill="#3b4656">Declare what they change;</text>
-    <text x="368" y="545" font-size="13.5" fill="#3b4656">new objects return their id</text>
-    <text x="368" y="570" font-size="12.5" fill="#7a8494">writes · creates · deletes</text>
+    <text x="368" y="498" font-size="17" font-weight="700" fill="#8a4f00">Properties</text>
+    <text x="368" y="524" font-size="13.5" fill="#3b4656">Each has a value type;</text>
+    <text x="368" y="545" font-size="13.5" fill="#3b4656">the kit reads and writes it</text>
+    <text x="368" y="570" font-size="12.5" fill="#7a8494">Shape.frame · Shape.fill</text>
 
     <rect x="614" y="468" width="250" height="116" rx="10" fill="#ffffff" stroke="#e6b46a"/>
-    <text x="632" y="498" font-size="17" font-weight="700" fill="#8a4f00">Gauges</text>
-    <text x="632" y="524" font-size="13.5" fill="#3b4656">Results after layout and</text>
-    <text x="632" y="545" font-size="13.5" fill="#3b4656">render; read-only, same paths</text>
-    <text x="632" y="570" font-size="12.5" fill="#7a8494">bounds · text overflow · contrast</text>
+    <text x="632" y="498" font-size="17" font-weight="700" fill="#8a4f00">Commands</text>
+    <text x="632" y="524" font-size="13.5" fill="#3b4656">Declare what they change;</text>
+    <text x="632" y="545" font-size="13.5" fill="#3b4656">new objects return their id</text>
+    <text x="632" y="570" font-size="12.5" fill="#7a8494">writes · creates · deletes</text>
 
     <rect x="878" y="468" width="242" height="116" rx="10" fill="#ffffff" stroke="#e6b46a"/>
-    <text x="896" y="498" font-size="17" font-weight="700" fill="#8a4f00">Locks and authorship</text>
-    <text x="896" y="524" font-size="13.5" fill="#3b4656">Who set each value; what a</text>
-    <text x="896" y="545" font-size="13.5" fill="#3b4656">person locks, agents can't change</text>
-    <text x="896" y="570" font-size="12.5" fill="#7a8494">per property path</text>
+    <text x="896" y="498" font-size="17" font-weight="700" fill="#8a4f00">Gauges</text>
+    <text x="896" y="524" font-size="13.5" fill="#3b4656">Results after layout and</text>
+    <text x="896" y="545" font-size="13.5" fill="#3b4656">render; read-only, same paths</text>
+    <text x="896" y="570" font-size="12.5" fill="#7a8494">bounds · text overflow · contrast</text>
   </g>
 
   <rect x="86" y="598" width="1034" height="44" rx="8" fill="#d98b1f"/>
