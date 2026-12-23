@@ -124,6 +124,11 @@ pub fn create_main<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<WebviewWindo
             .hidden_title(true)
             .traffic_light_position(tauri::LogicalPosition::new(14.0, 20.0));
     }
+    #[cfg(target_os = "linux")]
+    {
+        builder = builder
+            .on_permission_request(|_, kind| crate::web_permissions::linux_main_window(kind));
+    }
     if desktop.workspace_window_request.is_some() {
         builder = workspace_window_storage(builder, &desktop);
     }

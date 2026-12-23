@@ -692,7 +692,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
       {detached ? null : <DocumentSchemaBanner path={path} kitName={kitName} kitVersion={kitVersion} />}
       <DocumentDataConflictBanner conflict={conflict} onReload={reopen} />
       <KitDraftControls connection={connection} kitId={kit.kitId} path={path} active={active} />
-      <iframe key={reopened} ref={frame} src={src} title={path} className="min-h-0 w-full flex-1 border-0" allow="fullscreen; clipboard-read; clipboard-write" data-testid="kit-frame-window" />
+      <iframe key={reopened} ref={frame} src={src} title={path} className="min-h-0 w-full flex-1 border-0" allow="fullscreen; clipboard-read; clipboard-write; microphone" data-testid="kit-frame-window" />
       {failure ? (
         <KitOpenFailureCover path={path} kitName={kitName} failure={failure} onRetry={reopen} />
       ) : connection ? null : <KitOpening label={t('kitEditor.opening')} />}

@@ -1,0 +1,28 @@
+format: 1
+id: kition.kits.microphone/only-the-microphone
+feature: kition.kits.microphone
+intent: >-
+  A kit's frame may ask for the microphone and for no other device. macOS has the sentence its
+  prompt shows the person and the entitlement the hardened runtime needs, and none for another
+  device. On Linux, where the web view asks nobody and refuses by default, the app allows the
+  microphone only, and only in the main window; the hidden window of a PDF export never records.
+layer: gate
+dimension: security
+source:
+  kind: synthetic
+  from: src/features/kits/kition/KitFrame.tsx, src-tauri/src/web_permissions.rs, src-tauri/Info.plist
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/KitFrame.spec.tsx, -t, "ask for the microphone"]
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src-tauri/scripts/validate-desktop-assets.spec.ts, -t, "macMicrophoneProblems"]
+  - exec:
+      cmd: [cargo, test, -p, kition-app, --lib, web_permissions]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [security]
+since: "2026-12-23"

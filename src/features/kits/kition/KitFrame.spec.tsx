@@ -512,6 +512,12 @@ describe('KitFrame', () => {
     }
   })
 
+  it('lets the kit editor ask for the microphone, and for no other device', async () => {
+    await mount()
+    const allow = container.querySelector('[data-testid="kit-frame-window"]')?.getAttribute('allow') ?? ''
+    expect(allow.split(';').map((feature) => feature.trim()).sort()).toEqual(['clipboard-read', 'clipboard-write', 'fullscreen', 'microphone'])
+  })
+
   it('hands the kit the KDM state saved with its file, whatever the file stamp (UI-R1)', async () => {
     store.kdmState = { snapshot: encode('saved'), blobs: new ArrayBuffer(0), fileStamp: 'v0' }
     await mount()

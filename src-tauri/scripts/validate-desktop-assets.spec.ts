@@ -1,9 +1,10 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { macAppIconProblems, validateDesktopAssets } from './validate-desktop-assets.mjs'
+import { macAppIconProblems, macMicrophoneProblems, validateDesktopAssets } from './validate-desktop-assets.mjs'
 
 const cleanupPaths: string[] = []
 
@@ -105,5 +106,30 @@ describe('macAppIconProblems', () => {
       'Contents/Resources/Assets.car is missing: the bundler needs Xcode 26 or later (actool) to compile icons/icon.icon',
       'Info.plist has no CFBundleIconName',
     ])
+  })
+})
+
+describe('macMicrophoneProblems', () => {
+  const srcTauri = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+
+  it('finds the sentence of the macOS prompt and the entitlement in this repository', async () => {
+    await expect(macMicrophoneProblems()).resolves.toEqual([])
+  })
+
+  it('reports a configuration with which macOS refuses the microphone', async () => {
+    const { rootDir } = await createFixture()
+    await fs.writeFile(path.join(rootDir, 'src-tauri', 'Info.plist'), '<plist version="1.0"><dict><key>NSMicrophoneUsageDescription</key><string></string></dict></plist>')
+    await fs.writeFile(path.join(rootDir, 'src-tauri', 'entitlements.mac.plist'), '<plist version="1.0"><dict><key>com.apple.security.device.audio-input</key><false/></dict></plist>')
+    await expect(macMicrophoneProblems({ rootDir })).resolves.toEqual([
+      'src-tauri/Info.plist has no NSMicrophoneUsageDescription',
+      'src-tauri/entitlements.mac.plist does not allow com.apple.security.device.audio-input',
+    ])
+  })
+
+  it('asks macOS for no other device', async () => {
+    const info = await fs.readFile(path.join(srcTauri, 'Info.plist'), 'utf8')
+    expect(info.match(/<key>NS\w+UsageDescription<\/key>/g)).toEqual(['<key>NSMicrophoneUsageDescription</key>'])
+    const entitlements = await fs.readFile(path.join(srcTauri, 'entitlements.mac.plist'), 'utf8')
+    expect(entitlements.match(/<key>com\.apple\.security\.device\.[^<]+<\/key>/g)).toEqual(['<key>com.apple.security.device.audio-input</key>'])
   })
 })

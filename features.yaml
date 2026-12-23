@@ -1000,6 +1000,26 @@ features:
     cases:
       - kition.kits.host-scan/pages-as-images
     since: "2026-11-28"
+  - id: kition.kits.microphone
+    title: A kit's editor can record from the microphone in Kition Desktop on macOS, Windows and Linux; the camera and every other device stay as each web view has them
+    dimension: [platform, function, security]
+    priority: P1
+    status: has
+    paths:
+      - src/features/kits/kition/KitFrame.tsx
+      - src/features/kits/kition/KitFrame.spec.tsx
+      - src-tauri/Info.plist
+      - src-tauri/entitlements.mac.plist
+      - src-tauri/src/web_permissions.rs
+      - src-tauri/src/window.rs
+      - src-tauri/src/pdf/mod.rs
+      - src-tauri/scripts/validate-desktop-assets.mjs
+      - src-tauri/scripts/validate-desktop-assets.spec.ts
+      - docs/kits.md
+    gap: "Not recorded in a built app on any platform; the frame's allow, the macOS configuration and the app's answers are unit-tested. The Linux app does not ship GStreamer's plugins, which WebKitGTK records with, and uses the system's."
+    cases:
+      - kition.kits.microphone/only-the-microphone
+    since: "2026-12-23"
   - id: kition.kits.host-convert-pdf
     title: A kit makes PDFs of Word, spreadsheet and presentation files through the other kits of this build that export PDF, without naming them
     dimension: [platform, function]

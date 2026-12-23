@@ -26,6 +26,7 @@ mod signing;
 mod supervisor;
 mod transfers;
 mod updates;
+mod web_permissions;
 mod window;
 mod workspace;
 mod workspace_window;

@@ -97,9 +97,28 @@ export async function macAppIconProblems(appPath) {
   return problems
 }
 
+/**
+ * Checks what macOS needs before a kit can record: the sentence its prompt shows the person
+ * (src-tauri/Info.plist, which Tauri merges into the app's), and the entitlement without which the
+ * hardened runtime refuses the microphone and nobody is asked.
+ */
+export async function macMicrophoneProblems({ rootDir = appDir } = {}) {
+  const read = (name) => fs.readFile(path.join(rootDir, 'src-tauri', name), 'utf8').catch(() => '')
+  const problems = []
+  if (!/<key>NSMicrophoneUsageDescription<\/key>\s*<string>[^<]+<\/string>/.test(await read('Info.plist'))) {
+    problems.push('src-tauri/Info.plist has no NSMicrophoneUsageDescription')
+  }
+  if (!/<key>com\.apple\.security\.device\.audio-input<\/key>\s*<true\/>/.test(await read('entitlements.mac.plist'))) {
+    problems.push('src-tauri/entitlements.mac.plist does not allow com.apple.security.device.audio-input')
+  }
+  return problems
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === modulePath) {
   try {
     const assets = await validateDesktopAssets()
+    const microphoneProblems = await macMicrophoneProblems()
+    if (microphoneProblems.length) throw new Error(microphoneProblems.join('; '))
     console.log(`[desktop-assets] verified ${assets.length} configured files`)
   } catch (error) {
     console.error(`[desktop-assets] ${error.message}`)

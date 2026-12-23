@@ -242,6 +242,7 @@ async fn render_job<R: Runtime>(
     .visible(false)
     .focused(false)
     .skip_taskbar(true)
+    .on_permission_request(|_, kind| crate::web_permissions::print_window(kind))
     .inner_size(
         (page_width * CSS_PIXELS_PER_INCH).max(320.0),
         (page_height * CSS_PIXELS_PER_INCH).max(320.0),

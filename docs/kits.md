@@ -736,6 +736,29 @@ definition.
   would be a separate download), and a hand-off that opens the printed PDF in
   Kition. None is built.
 
+### The microphone
+
+A kit that records calls `navigator.mediaDevices.getUserMedia({ audio: true })`, as in any browser:
+the kit's frame has `microphone` in its `allow` (`KitFrame.tsx`), and its page is a secure context,
+since Kition serves it from the app's own address. Who asks the person differs:
+
+| Platform | Who asks | What Kition ships for it |
+| --- | --- | --- |
+| macOS | The system, once for the whole app, with the sentence in `src-tauri/Info.plist`. The person changes the answer in System Settings, Privacy & Security, Microphone | `NSMicrophoneUsageDescription` in `Info.plist`, and `com.apple.security.device.audio-input` in `entitlements.mac.plist` |
+| Windows | WebView2's own prompt | Nothing |
+| Linux | Nobody: WebKitGTK has no prompt, and refuses what the app leaves open | The app allows the microphone (`src-tauri/src/web_permissions.rs`) |
+
+So a kit records only when the person starts it, shows that it is recording, and stops the tracks
+(`track.stop()`) when it ends. `getUserMedia` fails with `NotAllowedError` when the person or the
+system says no, and with another error when there is no microphone; the kit says which.
+
+The microphone is the only device Kition asks for. On macOS it ships no usage sentence for the
+camera, and on Linux it leaves every other request to WebKitGTK, which refuses the camera and the
+screen. The hidden window that prints a PDF export never gets the microphone.
+`pnpm check:desktop-assets` fails when the macOS sentence or the entitlement is missing. A
+recording has not been made in a built app yet. The Linux app does not ship GStreamer's plugins,
+which WebKitGTK records with; it uses the system's.
+
 ### The Table kit
 
 `kit.table` (`KitionAI/kition-table`, package `public/kits/table-ui`) is a
