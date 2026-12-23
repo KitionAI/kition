@@ -194,7 +194,7 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     let mut headless_document = None;
     // The draft exported, as every answer about a draft says it (KHP A12); none for the file.
     let mut state = None;
-    let (exported, live_editor, from_draft) = if reads_headless_draft(kits, kit, &path, draft, explicit).await {
+    let (Exported { files, note }, live_editor, from_draft) = if reads_headless_draft(kits, kit, &path, draft, explicit).await {
         let id = drafts::document(kits, kit, &path, false).await?;
         headless_document = Some(id.clone());
         state = Some(drafts::held_state(kits, &path, &id).await?);
@@ -238,8 +238,8 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     };
     let what = if from_draft { format!("your draft of `{path}`") } else { format!("`{path}`") };
     // Each file with its name before a free one is found, and the page a picture shows.
-    let several: Vec<(String, Option<u64>, Vec<u8>)> = match exported {
-        Exported::One(bytes) => {
+    let several: Vec<(String, Option<u64>, Vec<u8>)> = match files {
+        Files::One(bytes) => {
             let written = free_name(&to, |candidate| kits.resolve(candidate).is_ok_and(|real| real.exists()));
             kits.write_file(&written, &bytes, FileWrite::New)?;
             let mut summary = format!("Exported {what} as {} to `{written}` ({} bytes).", format.to_ascii_uppercase(), bytes.len());
@@ -251,17 +251,15 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
             });
             super::say_draft(&mut answer, state);
             // A picture holds one page: say which, when the document has more and none was asked for.
-            if let Some(id) = headless_document.as_deref().filter(|_| one_picture(&format) && params.get("pages").is_none())
-                && let Some(note) = one_page_of_several(kits, kit.id, id, &format, &written).await
-            {
-                summary.push(' ');
-                summary.push_str(&note);
-                answer["note"] = json!(note);
-            }
+            let shown = match headless_document.as_deref().filter(|_| one_picture(&format) && params.get("pages").is_none()) {
+                Some(id) => one_page_of_several(kits, kit.id, id, &format, &written).await,
+                None => None,
+            };
+            say_note(&mut summary, &mut answer, note.into_iter().chain(shown).collect());
             return Ok(KitToolOutput::new(summary, answer));
         }
-        Exported::Pages(pages) => pages.into_iter().map(|(page, bytes)| (numbered(&to, page), Some(page), bytes)).collect(),
-        Exported::Several(outputs) => {
+        Files::Pages(pages) => pages.into_iter().map(|(page, bytes)| (numbered(&to, page), Some(page), bytes)).collect(),
+        Files::Several(outputs) => {
             let suggested: Vec<&str> = outputs.iter().map(|(name, _)| name.as_str()).collect();
             let names = named_apart(&to, &path, &suggested);
             names.into_iter().zip(outputs).map(|(name, (_, bytes))| (name, None, bytes)).collect()
@@ -283,22 +281,47 @@ pub(super) async fn export(kits: &KitManager, kit: &'static KitDefinition, input
     let names: Vec<String> = files.iter().filter_map(|file| file["path"].as_str().map(|path| format!("`{path}`"))).collect();
     let mut answer = json!({ "files": files, "format": format, "bytes": total, "live": live_editor });
     super::say_draft(&mut answer, state);
-    Ok(KitToolOutput::new(
-        format!(
-            "Exported {what} as {}: {} ({total} bytes).",
-            if pages {
-                format!("{} pictures, one file per page", format.to_ascii_uppercase())
-            } else {
-                format!("{}, {} files", format.to_ascii_uppercase(), files.len())
-            },
-            names.join(", ")
-        ),
-        answer,
-    ))
+    let mut summary = format!(
+        "Exported {what} as {}: {} ({total} bytes).",
+        if pages {
+            format!("{} pictures, one file per page", format.to_ascii_uppercase())
+        } else {
+            format!("{}, {} files", format.to_ascii_uppercase(), names.len())
+        },
+        names.join(", ")
+    );
+    say_note(&mut summary, &mut answer, note.into_iter().collect());
+    Ok(KitToolOutput::new(summary, answer))
 }
 
-/// What an export answered: one file, one picture per page, or several files.
-enum Exported {
+/// Says `notes` in an export's answer: in its text and as `note`.
+fn say_note(summary: &mut String, answer: &mut Value, notes: Vec<String>) {
+    if notes.is_empty() {
+        return;
+    }
+    let note = notes.join(" ");
+    summary.push(' ');
+    summary.push_str(&note);
+    answer["note"] = json!(note);
+}
+
+/// What an export answered: its files, and what the kit says about them (the answer's `note`, for
+/// example that the sheet the file holds is empty while another holds data).
+struct Exported {
+    files: Files,
+    note: Option<String>,
+}
+
+impl Exported {
+    /// `files` with the note of the kit's `answer`.
+    fn with_note(files: Files, answer: Option<&Value>) -> Self {
+        let note = answer.and_then(|answer| answer["note"].as_str()).map(str::trim).filter(|note| !note.is_empty());
+        Self { files, note: note.map(str::to_owned) }
+    }
+}
+
+/// The files of an export: one file, one picture per page, or several files.
+enum Files {
     One(Vec<u8>),
     /// The page numbers (from 1) and their pictures.
     Pages(Vec<(u64, Vec<u8>)>),
@@ -314,12 +337,7 @@ fn outputs_of<'a>(export: &KitExport, answer: Option<&'a Value>) -> Option<&'a V
 /// Takes the files of `outputs` (engine contract E16), each in chunks of `next` (base64) until its
 /// `size`, and says what they are: the one file, a picture for each page of `params`, or files the
 /// kit's names tell apart. Nothing is written unless every file is whole.
-async fn take<F>(
-    export: &KitExport,
-    params: &Map<String, Value>,
-    outputs: &[Value],
-    mut next: impl FnMut(String) -> F,
-) -> Result<Exported, KitToolError>
+async fn take<F>(export: &KitExport, params: &Map<String, Value>, outputs: &[Value], mut next: impl FnMut(String) -> F) -> Result<Files, KitToolError>
 where
     F: Future<Output = Result<String, KitToolError>>,
 {
@@ -350,15 +368,15 @@ where
     if files.len() == 1
         && let Some((_, bytes)) = files.pop()
     {
-        return Ok(Exported::One(bytes));
+        return Ok(Files::One(bytes));
     }
     if files.is_empty() {
         return Err(failed(format!("`{}` made no file", export.command)));
     }
     let format = params.get("format").and_then(Value::as_str).unwrap_or_default();
     Ok(match page_numbers(params.get("pages"), outputs).filter(|_| one_picture(format)) {
-        Some(pages) => Exported::Pages(pages.into_iter().zip(files.into_iter().map(|(_, bytes)| bytes)).collect()),
-        None => Exported::Several(files),
+        Some(pages) => Files::Pages(pages.into_iter().zip(files.into_iter().map(|(_, bytes)| bytes)).collect()),
+        None => Files::Several(files),
     })
 }
 
@@ -382,16 +400,17 @@ async fn in_editor(
     let steps = json!([{ "command": export.command, "params": params }]);
     let answer = ask("run", json!({ "steps": steps, "save": false })).await?;
     let result = first_result(&answer);
-    match outputs_of(export, result).filter(|_| document.can("outputs")) {
-        None => decode(export, result).map(Exported::One),
+    let files = match outputs_of(export, result).filter(|_| document.can("outputs")) {
+        None => Files::One(decode(export, result)?),
         Some(outputs) => {
             take(export, params, outputs, async |output| {
                 let chunk = ask("take_output", json!({ "output": output })).await?;
                 chunk["data"].as_str().map(str::to_owned).ok_or_else(|| KitToolError::new(ErrorCode::Failed, "the editor answered no `data`"))
             })
-            .await
+            .await?
         }
-    }
+    };
+    Ok(Exported::with_note(files, result))
 }
 
 /// The formats whose file holds one picture: a document of several pages exports one of them.
@@ -424,10 +443,11 @@ async fn headless_inner(
     let executed = kits.execute(Caller::User, kit_id, document_id, export.command, params.clone()).await?;
     let answer = executed.result.as_ref();
     let Some(outputs) = outputs_of(export, answer) else {
-        return decode(export, answer).map(Exported::One);
+        return Ok(Exported::with_note(Files::One(decode(export, answer)?), answer));
     };
     if kits.hands_over_outputs(kit_id, document_id).await? {
-        return take(export, &params, outputs, async |output| Ok(kits.take_output(kit_id, document_id, &output).await?)).await;
+        let files = take(export, &params, outputs, async |output| Ok(kits.take_output(kit_id, document_id, &output).await?)).await?;
+        return Ok(Exported::with_note(files, answer));
     }
     let pages = page_numbers(params.get("pages"), outputs).ok_or_else(|| {
         KitToolError::new(
@@ -448,7 +468,7 @@ async fn headless_inner(
         let bytes = decode(export, executed.result.as_ref()).map_err(|error| error.context(&format!("page {page}: ")))?;
         pictures.push((page, bytes));
     }
-    Ok(Exported::Pages(pictures))
+    Ok(Exported::with_note(Files::Pages(pictures), answer))
 }
 
 /// The pages of `pages` (`"1-3,5"`, a number, or a list of them), counted from 1, when they are as
@@ -706,12 +726,12 @@ mod tests {
         };
         let output = |name: &str, size: u64| json!({ "id": name, "suggestedName": name, "size": size });
         let one = taking("wav", json!([output("a.wav", 5)]), &["abc", "de"]).await;
-        assert!(matches!(one, Ok(Exported::One(bytes)) if bytes == b"abcde"));
-        assert!(matches!(taking("wav", json!([output("a.wav", 0)]), &[""]).await, Ok(Exported::One(bytes)) if bytes.is_empty()));
+        assert!(matches!(one, Ok(Files::One(bytes)) if bytes == b"abcde"));
+        assert!(matches!(taking("wav", json!([output("a.wav", 0)]), &[""]).await, Ok(Files::One(bytes)) if bytes.is_empty()));
         let pages = taking("png", json!([output("Deck 1.png", 1), output("Deck 3.png", 1)]), &["a", "b"]).await;
-        assert!(matches!(pages, Ok(Exported::Pages(pages)) if pages == [(1, b"a".to_vec()), (3, b"b".to_vec())]));
+        assert!(matches!(pages, Ok(Files::Pages(pages)) if pages == [(1, b"a".to_vec()), (3, b"b".to_vec())]));
         let stems = taking("wav", json!([output("Take 1.wav", 1), output("Take 3.wav", 1)]), &["a", "b"]).await;
-        assert!(matches!(stems, Ok(Exported::Several(files)) if files.len() == 2), "a number is a page only in a picture's name");
+        assert!(matches!(stems, Ok(Files::Several(files)) if files.len() == 2), "a number is a page only in a picture's name");
         for (size, chunks) in [(5, ["abc", ""]), (2, ["abc", ""])] {
             let error = taking("wav", json!([output("a.wav", size)]), &chunks).await.err().map(|error| error.message).unwrap_or_default();
             assert!(error.contains("nothing was written"), "{error}");

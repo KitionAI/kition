@@ -4666,6 +4666,35 @@ async fn principals_two_connections_are_two_agents_and_an_agents_undo_never_take
     f.shutdown().await;
 }
 
+/// An undo of several steps takes back no other agent's among them: every step it would reach is
+/// looked at, not only the last, and the record of whose step is whose follows how many were taken.
+#[tokio::test]
+async fn principals_an_undo_of_several_steps_takes_back_no_other_agents_among_them() {
+    let Some(f) = Fixture::deck("gdsteps") else { return };
+    let undo = |steps: u64| json!({ "steps": [{ "command": "edit.undo", "params": { "steps": steps } }] });
+    f.ok(OTHER, "run", json!({ "steps": [text_of("shape:3", "Theirs")] })).await;
+    f.ok(ME, "run", json!({ "steps": [text_of("shape:1", "Mine")] })).await;
+    let before = f.read();
+    let refused = f.refused(ME, "run", undo(2)).await;
+    assert_eq!(refused["error"]["code"], "conflict", "{refused}");
+    assert_eq!(f.read(), before, "not even my own step was taken back");
+
+    // Two steps of my own, taken back and brought again at once: whose step is whose still holds.
+    f.ok(ME, "run", json!({ "steps": [text_of("shape:2", "Mine too")] })).await;
+    f.ok(ME, "run", undo(2)).await;
+    assert_eq!(f.read(), "1:1=Title|2=Body|3=Theirs\n2:4=Second|5=More", "both of mine and nothing of theirs");
+    let refused = f.refused(ME, "run", undo(1)).await;
+    assert_eq!(refused["error"]["code"], "conflict", "the step before is theirs: {refused}");
+    f.ok(ME, "run", json!({ "steps": [{ "command": "edit.redo", "params": { "steps": 2 } }] })).await;
+    assert_eq!(f.read(), "1:1=Mine|2=Mine too|3=Theirs\n2:4=Second|5=More");
+    let refused = f.refused(OTHER, "run", undo(1)).await;
+    assert_eq!(refused["error"]["code"], "conflict", "the last step is mine again: {refused}");
+    f.ok(ME, "run", undo(2)).await;
+    f.ok(OTHER, "run", undo(1)).await;
+    assert_eq!(f.read(), "1:1=Title|2=Body|3=Footer\n2:4=Second|5=More", "each took back its own");
+    f.shutdown().await;
+}
+
 #[tokio::test]
 async fn principals_a_server_without_sessions_still_names_its_agent_and_the_editor_path_says_the_guard_is_unavailable() {
     let live = kit("gdlive");

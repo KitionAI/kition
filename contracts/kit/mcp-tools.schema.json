@@ -1327,6 +1327,27 @@
           "error": {
             "$ref": "#/$defs/error"
           },
+          "export": {
+            "description": "For a search about exporting: what the export tool takes.",
+            "properties": {
+              "options": {
+                "description": "What the tool takes in `options`, each member with its JSON Schema.",
+                "type": "object"
+              },
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "tool",
+              "options"
+            ],
+            "type": "object"
+          },
+          "hint": {
+            "description": "The tool that does what the search asks, when a tool and not a command does it.",
+            "type": "string"
+          },
           "live": {
             "description": "Edited or read in the file's open editor.",
             "type": "boolean"
@@ -1363,7 +1384,7 @@
             "type": "string"
           },
           "size": {
-            "description": "The document size in pixels, for example {\"width\": 1920, \"height\": 1080}.",
+            "description": "The document size, in the kit's own unit (pixels; points where a document has pages), for example {\"width\": 1920, \"height\": 1080}. Left out: the size a new document of the kit has.",
             "properties": {
               "height": {
                 "minimum": 1,
@@ -1552,7 +1573,7 @@
             "type": "string"
           },
           "options": {
-            "description": "Parameters for the kit's export command, as <prefix>_commands documents it.",
+            "description": "What this format takes besides, for example the pages to write: <prefix>_commands {path, query: \"export\"} lists them (`export.options`).",
             "type": "object"
           },
           "path": {
@@ -1632,6 +1653,10 @@
           "live": {
             "description": "Edited or read in the file's open editor.",
             "type": "boolean"
+          },
+          "note": {
+            "description": "What to know about the file: the page of several it shows, or that the part it holds is empty.",
+            "type": "string"
           }
         },
         "required": [

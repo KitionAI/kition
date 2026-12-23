@@ -43,7 +43,7 @@ use serde_json::{Map, Value, json};
 pub use errors::{ErrorCode, KitToolError};
 
 use crate::bridge::{BridgeFailure, LiveDocument};
-use crate::definitions::known;
+use crate::definitions::{KitExport, known};
 use crate::drafts::{self, DraftState};
 use crate::manager::{Caller, DocumentView, ExecuteFailure, KitDefinition, KitError, KitManager, PreviewRequest, SaveFailure};
 use kition_kit_process_protocol::Origin;
@@ -418,7 +418,7 @@ fn create_schema(kit: &KitDefinition) -> Value {
             "path": { "type": "string", "description": format!("Workspace-relative path of the new file, for example `{}`.", kit.creates.first().map_or_else(|| "name.<extension>".to_owned(), |(extension, _)| format!("{}.{extension}", kit.base_name))) },
             "kind": kind_property(&[kit]),
             "from": from_property(),
-            "size": { "type": "object", "description": "The document size in pixels, for example {\"width\": 1920, \"height\": 1080}.", "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } } }
+            "size": { "type": "object", "description": "The document size, in the kit's own unit (pixels; points where a document has pages), for example {\"width\": 1920, \"height\": 1080}. Left out: the size a new document of the kit has.", "properties": { "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } } }
         },
         "required": ["path"]
     });
@@ -609,7 +609,7 @@ fn specs_described(kit: &'static KitDefinition, described: Option<&Value>) -> [K
                     "path": path_property(kit),
                     "to": { "type": "string", "description": "Workspace-relative path of the new file, for example `exports/Screen.png`." },
                     "format": { "type": "string", "description": "The format, a file extension; defaults to the extension of `to`." },
-                    "options": { "type": "object", "description": format!("Parameters for the kit's export command, as {commands} documents it.") },
+                    "options": { "type": "object", "description": format!("What this format takes besides, for example the pages to write: {commands} {{path, query: \"export\"}} lists them (`export.options`).") },
                     "draft": draft_property()
                 },
                 "required": ["path", "to"]
@@ -2511,7 +2511,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                     inputs::observe(kits, key, &view).await;
                 }
                 let revision = if writes {
-                    journal_write(kits, key, action, &out.output, recorded, agent, options.system.is_none())
+                    journal_write(kits, key, action, input, &out.output, recorded, agent, options.system.is_none())
                 } else {
                     Some(kits.inner.journals.revision(key))
                 };
@@ -2595,7 +2595,7 @@ async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: Ca
                 && let Some(output) = &failure.output
                 && (output["completed"].as_array().is_some_and(|completed| !completed.is_empty()) || output["saved"] == true)
             {
-                journal_write(kits, key, action, output, Some(receipts::Recorded::Unknown), agent, options.system.is_none());
+                journal_write(kits, key, action, input, output, Some(receipts::Recorded::Unknown), agent, options.system.is_none());
             }
             if let Some(told) = told {
                 let mut output = match failure.output.take() {
@@ -2995,35 +2995,41 @@ fn others_summary(told: &Value) -> String {
 
 /// Adds a successful write to the document's journal by `agent`, with the agents' undo
 /// history; answers the revision the result carries (none for a kit without an object model).
-/// `steps`: whether the write is a step in the agents' undo history (a host's system write is not).
+/// `steps_undo`: whether the write is a step in the agents' undo history (a host's system write is not).
+#[allow(clippy::too_many_arguments)]
 fn journal_write(
     kits: &KitManager,
     key: &str,
     action: Action,
+    input: &Value,
     output: &Value,
     recorded: Option<receipts::Recorded>,
     agent: &str,
     steps_undo: bool,
 ) -> Option<String> {
     let journals = &kits.inner.journals;
-    let steps: Vec<(Option<bool>, bool)> = if action == Action::Run {
+    // Of each completed step: whether it is an undo (`true`) or a redo, whether it changed anything,
+    // and how many steps of the history it took.
+    let steps: Vec<(Option<bool>, bool, usize)> = if action == Action::Run {
         output["completed"]
             .as_array()
             .into_iter()
             .flatten()
-            .map(|step| {
+            .enumerate()
+            .map(|(index, step)| {
                 let undo = match step["command"].as_str() {
                     Some("edit.undo") => Some(true),
                     Some("edit.redo") => Some(false),
                     _ => None,
                 };
-                (undo, step["changed"] != false)
+                let taken = if undo.is_some() { history_steps(&input["steps"][index]) } else { 1 };
+                (undo, step["changed"] != false, taken)
             })
             .collect()
     } else {
-        vec![(None, true)]
+        vec![(None, true, 1)]
     };
-    let changed_any = steps.iter().any(|(_, changed)| *changed);
+    let changed_any = steps.iter().any(|(_, changed, _)| *changed);
     let (changes, revision) = match recorded {
         Some(receipts::Recorded::Changes(changes)) => {
             let empty = ["created", "changed", "moved", "deleted"].iter().all(|list| changes[*list].as_array().is_none_or(Vec::is_empty));
@@ -3035,9 +3041,9 @@ fn journal_write(
     };
     if let Some(changes) = changes {
         journals.append(key, agent, changes);
-        for (undo, changed) in steps {
+        for (undo, changed, taken) in steps {
             if steps_undo && (undo.is_some() || changed) {
-                journals.note_step(key, agent, undo);
+                journals.note_step(key, agent, undo, taken);
             }
         }
     }
@@ -3301,6 +3307,12 @@ async fn guarded(
     Ok(Some((message, conflicts)))
 }
 
+/// How many steps of the history a step `edit.undo` or `edit.redo` takes: its parameter `steps`, for
+/// a kit that has one, else one.
+fn history_steps(step: &Value) -> usize {
+    step["params"]["steps"].as_u64().map_or(1, |steps| usize::try_from(steps).unwrap_or(usize::MAX)).max(1)
+}
+
 /// An agent's undo or redo in the agents' undo scope takes back the agents' last step whoever
 /// made it (the scope is the agents', not one agent's): refused when that step is another
 /// agent's, so an agent never takes back another's edit.
@@ -3323,18 +3335,25 @@ fn undo_refusal(kits: &KitManager, key: &str, input: &Value, agent: &str) -> Opt
                 continue;
             }
         };
-        match from.pop() {
-            Some(author) if author != agent => {
-                let what = if step["command"] == "edit.undo" { "undo" } else { "redo" };
-                return Some((
-                    format!(
-                        "The agents' last step is `{author}`'s, not yours: an {what} now would take back another agent's edit. Nothing was run; undo your own edit with a command that changes it back."
-                    ),
-                    vec![guard::Conflict::of(None, "changed", None)],
-                ));
+        for number in 0..history_steps(step) {
+            match from.pop() {
+                Some(author) if author != agent => {
+                    let what = if step["command"] == "edit.undo" { "undo" } else { "redo" };
+                    let whose = if number == 0 {
+                        format!("The agents' last step is `{author}`'s, not yours: an {what} now")
+                    } else {
+                        format!("The step {number} before the agents' last is `{author}`'s, not yours: an {what} of so many `steps`")
+                    };
+                    return Some((
+                        format!(
+                            "{whose} would take back another agent's edit. Nothing was run; undo your own edit with a command that changes it back."
+                        ),
+                        vec![guard::Conflict::of(None, "changed", None)],
+                    ));
+                }
+                Some(author) => to.push(author),
+                None => break,
             }
-            Some(author) => to.push(author),
-            None => {}
         }
     }
     None
@@ -4107,13 +4126,7 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
                 command
             })
             .collect();
-        let (found, used) = with_shared_types(found, kit);
-        let mut answer = match page {
-            Some(page) => paged_commands(found, page, detail),
-            None => listed_commands_with(&query, found, detail),
-        };
-        add_types(&mut answer, kit, &used);
-        return Ok(answer);
+        return Ok(answer_commands(kit, &query, page, found, detail));
     }
     let view = kits.open(Caller::Agent, &path).await?;
     let found = kits.commands(Caller::Agent, view.kit_id, Some(&view.document_id), Some(&query)).await?;
@@ -4138,77 +4151,106 @@ async fn commands(kits: &KitManager, kit: &KitDefinition, input: &Value) -> KitT
             entry
         })
         .collect();
+    Ok(answer_commands(kit, &query, page, found, detail))
+}
+
+/// `<prefix>_commands`' answer from the commands `found`, of the open editor or the headless kit: a
+/// page of all of them, or what the search `query` matched. A search for exporting or creating files
+/// names the tool that does it, and an export's `options` as that tool takes them.
+fn answer_commands(kit: &KitDefinition, query: &str, page: Option<Page>, found: Vec<Value>, detail: bool) -> KitToolOutput {
+    let hint = if page.is_none() { file_tool_hint(kit, query) } else { None };
+    let options = hint.as_ref().and_then(|_| export_options(kit, query, &found));
     let (found, used) = with_shared_types(found, kit);
-    if let Some(page) = page {
-        let mut answer = paged_commands(found, page, detail);
-        add_types(&mut answer, kit, &used);
-        return Ok(answer);
+    let mut answer = match page {
+        Some(page) => paged_commands(found, page, detail),
+        None => listed_commands_with(query, found, detail),
+    };
+    if let Some(options) = options {
+        answer.output["export"] = json!({ "tool": tool_name(kit, Action::Export), "options": options });
     }
-    let mut answer = listed_commands_with(&query, found, detail);
     add_types(&mut answer, kit, &used);
-    if let Some(hint) = file_tool_hint(kit, &query) {
+    if let Some(hint) = hint {
         answer.summary = format!("{hint}\n{}", answer.summary);
         answer.output["hint"] = json!(hint);
     }
-    Ok(answer)
+    answer
+}
+
+/// What `<prefix>_export` takes in `options`, for a search that asks for exporting: the parameters of
+/// the export command among the commands `found`, which is never listed itself (the tool runs it),
+/// without those the tool gives (`format`) or never passes on (`path`). `None` when the command was
+/// not found or takes nothing more.
+fn export_options(kit: &KitDefinition, query: &str, found: &[Value]) -> Option<Value> {
+    let export = kit.agent.export.as_ref().filter(|export| asks_to_export(export, &words_of(query)))?;
+    let command = found.iter().find(|command| command["id"] == export.command)?;
+    let params = &typed_command(kit, command.clone()).0["params"];
+    let mut options = params.get("properties")?.as_object()?.clone();
+    options.retain(|name, _| !matches!(name.as_str(), "format" | "path"));
+    (!options.is_empty()).then_some(Value::Object(options))
 }
 
 /// The commands with the shared values of their parameters typed ([`shared::typed`]), and the
 /// types each command's parameters reference, by command id.
 fn with_shared_types(found: Vec<Value>, kit: &KitDefinition) -> (Vec<Value>, std::collections::HashMap<String, std::collections::BTreeSet<String>>) {
-    let text_forms = kit.agent.values.iter().find(|(name, _)| *name == "office.TextBody").map(|(_, forms)| *forms);
-    let plain_text = shared::takes_plain_text(text_forms);
     // A person's commands are never listed to an agent (`agent.editorOnly`).
     let found: Vec<Value> = found.into_iter().filter(|command| command["id"].as_str().is_none_or(|id| editor_only(kit, id).is_none())).collect();
     let mut used = std::collections::HashMap::new();
     let found = found
         .into_iter()
-        .map(|mut command| {
-            // A parameter the kit keeps for a person is not listed to an agent.
-            let withheld = command["id"].as_str().map(|id| editor_only_params(kit, id)).unwrap_or_default();
-            for (param, _) in &withheld {
-                if let Some(properties) = command["params"].get_mut("properties").and_then(Value::as_object_mut) {
-                    properties.remove(*param);
-                }
-                if let Some(required) = command["params"].get_mut("required").and_then(Value::as_array_mut) {
-                    required.retain(|name| name != *param);
-                }
-            }
-            // A time is listed as an agent writes and reads it: a number of seconds.
-            for side in ["params", "output", "outputSchema"] {
-                if let Some(schema) = command.get_mut(side) {
-                    time::as_seconds(schema);
-                }
-            }
-            if command["params"].is_object() {
-                let (mut params, names) = shared::typed(&command["params"]);
-                if !plain_text {
-                    shared::without_plain_text(&mut params);
-                }
-                // A parameter that holds only with one object says so beside its type.
-                let id = command["id"].as_str().unwrap_or_default();
-                for (_, param, limit) in kition_office_core::ops::PARAMETER_LIMITS.iter().filter(|(command, _, _)| *command == id) {
-                    if let Some(property) =
-                        params.get_mut("properties").and_then(|properties| properties.get_mut(*param)).and_then(Value::as_object_mut)
-                    {
-                        property.insert("x-khp-limit".into(), json!(limit));
-                        let description = match property.get("description").and_then(Value::as_str) {
-                            Some(description) if !description.contains(limit) => format!("{description} ({limit})"),
-                            Some(description) => description.to_owned(),
-                            None => (*limit).to_owned(),
-                        };
-                        property.insert("description".into(), json!(description));
-                    }
-                }
-                command["params"] = params;
-                if !names.is_empty() {
-                    used.insert(command["id"].as_str().unwrap_or_default().to_owned(), names);
-                }
+        .map(|command| {
+            let (command, names) = typed_command(kit, command);
+            if !names.is_empty() {
+                used.insert(command["id"].as_str().unwrap_or_default().to_owned(), names);
             }
             command
         })
         .collect();
     (found, used)
+}
+
+/// `command` as an agent is told of it: without the parameters the kit keeps for a person, its times
+/// in seconds, the shared values of its parameters typed; and the types those name.
+fn typed_command(kit: &KitDefinition, mut command: Value) -> (Value, std::collections::BTreeSet<String>) {
+    let text_forms = kit.agent.values.iter().find(|(name, _)| *name == "office.TextBody").map(|(_, forms)| *forms);
+    let mut used = std::collections::BTreeSet::new();
+    // A parameter the kit keeps for a person is not listed to an agent.
+    let withheld = command["id"].as_str().map(|id| editor_only_params(kit, id)).unwrap_or_default();
+    for (param, _) in &withheld {
+        if let Some(properties) = command["params"].get_mut("properties").and_then(Value::as_object_mut) {
+            properties.remove(*param);
+        }
+        if let Some(required) = command["params"].get_mut("required").and_then(Value::as_array_mut) {
+            required.retain(|name| name != *param);
+        }
+    }
+    // A time is listed as an agent writes and reads it: a number of seconds.
+    for side in ["params", "output", "outputSchema"] {
+        if let Some(schema) = command.get_mut(side) {
+            time::as_seconds(schema);
+        }
+    }
+    if command["params"].is_object() {
+        let (mut params, names) = shared::typed(&command["params"]);
+        if !shared::takes_plain_text(text_forms) {
+            shared::without_plain_text(&mut params);
+        }
+        // A parameter that holds only with one object says so beside its type.
+        let id = command["id"].as_str().unwrap_or_default();
+        for (_, param, limit) in kition_office_core::ops::PARAMETER_LIMITS.iter().filter(|(command, _, _)| *command == id) {
+            if let Some(property) = params.get_mut("properties").and_then(|properties| properties.get_mut(*param)).and_then(Value::as_object_mut) {
+                property.insert("x-khp-limit".into(), json!(limit));
+                let description = match property.get("description").and_then(Value::as_str) {
+                    Some(description) if !description.contains(limit) => format!("{description} ({limit})"),
+                    Some(description) => description.to_owned(),
+                    None => (*limit).to_owned(),
+                };
+                property.insert("description".into(), json!(description));
+            }
+        }
+        command["params"] = params;
+        used = names;
+    }
+    (command, used)
 }
 
 /// The shared value types the listed commands' parameters name, once for the answer (`types`):
@@ -4360,13 +4402,24 @@ const COMMAND_BUDGET: usize = 12_000;
 /// The most characters a search of `<prefix>_commands` answers with the types it names.
 const SEARCH_BUDGET: usize = 6_000;
 
+/// The words of a search, in lower case.
+fn words_of(query: &str) -> Vec<String> {
+    query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_owned).collect()
+}
+
+/// Whether a search of `words` asks how to write the document to a file of another format.
+fn asks_to_export(export: &KitExport, words: &[String]) -> bool {
+    const ASKS: [&str; 7] = ["export", "render", "encode", "output", "movie", "video", "write"];
+    words.iter().any(|word| ASKS.contains(&word.as_str()) || export.formats.contains(&word.as_str()))
+}
+
 /// Points a search for exporting or creating files at `<prefix>_export` and `<prefix>_create`:
 /// those are tools, not commands, and commands that name files are not available to the agent.
 fn file_tool_hint(kit: &KitDefinition, query: &str) -> Option<String> {
-    let words: Vec<String> = query.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect();
+    let words = words_of(query);
     let has = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
     if let Some(export) = kit.agent.export.as_ref()
-        && (has(&["export", "render", "encode", "output", "movie", "video", "write"]) || has(export.formats))
+        && asks_to_export(export, &words)
     {
         return Some(format!(
             "To write the document to a new {} file, use {} (path, to) instead of a command.",
@@ -7020,6 +7073,44 @@ mod tests {
             file_tool_hint(sheet, "export csv").is_some_and(|hint| hint.contains("sheet_export")),
             "sheet exports PDF, CSV and HTML for the agent"
         );
+    }
+
+    /// regressions/issue-export-answer-says-more: the export command is never listed, so a search that
+    /// asks for exporting says what `<prefix>_export` takes in `options`: the command's parameters
+    /// without the tool's own and a person's. A search for something else does not.
+    #[test]
+    fn a_search_for_exporting_lists_the_options_of_the_export_tool() {
+        let kit = |export: Value| {
+            let manifest = json!({
+                "id": "kit.x", "name": "Kition X", "version": "1.0.0",
+                "formats": [{ "id": "x", "extensions": ["x"], "role": "edit" }],
+                "exports": [{ "extension": "csv" }],
+                "agent": { "prefix": "x", "tools": "document", "export": export, "editorOnly": { "file.export#printer": "nothing: a person prints" } },
+                "headless": { "executable": "kition-x-kit", "protocol": "kition-kit/1" }
+            });
+            KitDefinition::from_manifest(&manifest).unwrap_or_else(|error| panic!("{error}"))
+        };
+        let x = kit(json!({ "command": "file.export", "data": "data" }));
+        let sheet = json!({ "type": "string", "description": "The one sheet to write, by its id." });
+        let found = |params: Value| {
+            vec![
+                json!({ "id": "file.export", "title": "Export", "params": { "type": "object", "properties": params, "required": ["format"] } }),
+                json!({ "id": "chart.export", "title": "Export the chart", "params": { "type": "object", "properties": {} } }),
+            ]
+        };
+        let every = json!({ "format": { "type": "string" }, "path": { "type": "string" }, "printer": { "type": "string" }, "sheet": sheet });
+        for query in ["export", "write csv", "file.export"] {
+            let answer = answer_commands(x, query, None, found(every.clone()), false);
+            assert_eq!(answer.output["export"], json!({ "tool": "x_export", "options": { "sheet": sheet } }), "{query}");
+            assert!(answer.output["hint"].as_str().is_some_and(|hint| hint.contains("x_export")), "{query}");
+            let listed = answer.output["commands"].as_array().cloned().unwrap_or_default();
+            assert_eq!(listed.iter().map(|command| command["id"].clone()).collect::<Vec<_>>(), [json!("chart.export")], "{query}");
+        }
+        assert!(answer_commands(x, "sheet", None, found(every.clone()), false).output.get("export").is_none(), "not asked");
+        let nothing_more = answer_commands(x, "export", None, found(json!({ "format": { "type": "string" } })), false);
+        assert!(nothing_more.output.get("export").is_none(), "the tool's own parameters say it all");
+        let all = answer_commands(x, "", Page::from_input(&json!({})).ok(), found(every), false);
+        assert!(all.output.get("export").is_none(), "a page of every command asks for nothing");
     }
 
     #[test]

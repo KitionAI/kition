@@ -959,9 +959,15 @@ pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>
                 Some(scope) => UndoScope::parse(scope).ok_or("`scope` is person or agent")?,
                 None => UndoScope::of(origin.kind).unwrap_or(UndoScope::Person),
             };
-            let done = if command == "edit.undo" { kdm_state.undo_in(scope) } else { kdm_state.redo_in(scope) }.map_err(kdm)?.is_done();
-            if !done {
-                return Err(format!("nothing to {}", if command == "edit.undo" { "undo" } else { "redo" }));
+            // `steps`: so many of them, or as many as there are.
+            for step in 0..params.get("steps").and_then(Value::as_u64).unwrap_or(1).max(1) {
+                let done = if command == "edit.undo" { kdm_state.undo_in(scope) } else { kdm_state.redo_in(scope) }.map_err(kdm)?.is_done();
+                if !done && step == 0 {
+                    return Err(format!("nothing to {}", if command == "edit.undo" { "undo" } else { "redo" }));
+                }
+                if !done {
+                    break;
+                }
             }
             Ok(None)
         }

@@ -376,7 +376,17 @@ pub fn output_schema(action: Action) -> Value {
                 },
                 "total": { "type": "integer", "description": "How many matched; at most 40 are listed." },
                 "closest": { "type": "boolean", "description": "No command matches the query: the commands listed are the nearest, marked `closest` (KHP A49)." },
-                "types": { "type": "object", "description": "The shared value types the listed parameters reference (`#/types/<name>`), each once." }
+                "types": { "type": "object", "description": "The shared value types the listed parameters reference (`#/types/<name>`), each once." },
+                "hint": { "type": "string", "description": "The tool that does what the search asks, when a tool and not a command does it." },
+                "export": {
+                    "type": "object",
+                    "properties": {
+                        "tool": { "type": "string" },
+                        "options": { "type": "object", "description": "What the tool takes in `options`, each member with its JSON Schema." }
+                    },
+                    "required": ["tool", "options"],
+                    "description": "For a search about exporting: what the export tool takes."
+                }
             }),
             &[],
         ),
@@ -452,7 +462,8 @@ pub fn output_schema(action: Action) -> Value {
                     "description": "The files written (KHP A30)."
                 },
                 "format": { "type": "string" },
-                "bytes": { "type": "integer", "minimum": 0 }
+                "bytes": { "type": "integer", "minimum": 0 },
+                "note": { "type": "string", "description": "What to know about the file: the page of several it shows, or that the part it holds is empty." }
             }),
             &["files"],
         ),

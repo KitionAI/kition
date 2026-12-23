@@ -2922,7 +2922,7 @@ fn deck_commands() -> Vec<CommandInfo> {
         title: "Undo".to_owned(),
         description: None,
         group: "edit".to_owned(),
-        params: json!({ "type": "object", "additionalProperties": false, "properties": { "scope": { "enum": ["person", "agent"] } } }),
+        params: json!({ "type": "object", "additionalProperties": false, "properties": { "scope": { "enum": ["person", "agent"] }, "steps": { "type": "integer", "minimum": 1 } } }),
         output: None,
         mutates: true,
         enabled: true,

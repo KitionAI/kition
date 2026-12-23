@@ -289,19 +289,17 @@ impl Journals {
         })
     }
 
-    /// Records the agent `author`'s steps in the agents' undo history: `Some(true)` an undo,
-    /// `Some(false)` a redo, `None` an edit.
-    pub fn note_step(&self, document: &str, author: &str, undo: Option<bool>) {
+    /// Records the agent `author`'s step in the agents' undo history: `Some(true)` an undo of `steps`
+    /// steps, `Some(false)` a redo of so many (no more than there are), `None` an edit.
+    pub fn note_step(&self, document: &str, author: &str, undo: Option<bool>, steps: usize) {
         self.with(document, |journal| match undo {
             Some(true) => {
-                if let Some(step) = journal.undo.pop() {
-                    journal.undone.push(step);
-                }
+                let kept = journal.undo.len().saturating_sub(steps);
+                journal.undone.extend(journal.undo.drain(kept..).rev());
             }
             Some(false) => {
-                if let Some(step) = journal.undone.pop() {
-                    journal.undo.push(step);
-                }
+                let kept = journal.undone.len().saturating_sub(steps);
+                journal.undo.extend(journal.undone.drain(kept..).rev());
             }
             None => {
                 journal.undo.push(author.to_owned());

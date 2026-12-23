@@ -6,6 +6,8 @@
 //!   (`stems`), or a picture for each of two pages (`pages: "1-2"`).
 //! - `unlisted`: it does not list the feature, and answers the request "method not found"; a call
 //!   for one page (`pages: "2"`) answers its picture in `data`, as such a kit does.
+//!
+//! The parameter `note` comes back in the answer, as a kit says something about the file it made.
 
 use std::sync::LazyLock;
 
@@ -32,6 +34,14 @@ fn picture(page: &str) -> Vec<u8> {
 
 /// `file.export`. A new export replaces the outputs of the last one.
 pub fn export(outputs: &mut Outputs, params: &Map<String, Value>) -> Value {
+    let mut said = files(outputs, params);
+    if let Some(note) = params.get("note") {
+        said["note"] = note.clone();
+    }
+    said
+}
+
+fn files(outputs: &mut Outputs, params: &Map<String, Value>) -> Value {
     outputs.clear();
     let pages = params.get("pages").and_then(Value::as_str);
     if params.get("stems") == Some(&Value::Bool(true)) {

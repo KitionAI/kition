@@ -6,7 +6,8 @@
 //! editor capability `outputs`), always as new files named from `to`. A kit that does not hand
 //! outputs over still exports each page of a picture on its own.
 //!
-//! Cases: `sdk.agent.export-outputs/headless`, `sdk.agent.export-outputs/open-editor`.
+//! Cases: `sdk.agent.export-outputs/headless`, `sdk.agent.export-outputs/open-editor`,
+//! `regressions/issue-export-answer-says-more`.
 //!
 //! The mock kit executable is built with the workspace (`cargo build -p kition-kit-mock`); the
 //! headless tests fail without it, so none passes without running.
@@ -149,7 +150,11 @@ fn editor(f: &Fixture, capabilities: &[&str], size: u64, chunks: &'static [&'sta
                 (Some("kit/documents"), _) => json!({ "result": { "documents": [document] } }),
                 (_, "run") => {
                     let output = |name: &str| json!({ "id": name, "suggestedName": format!("Song - {name}.wav"), "mime": "audio/wav", "size": size });
-                    let result = json!({ "outputs": [output("Drums"), output("Bass")] });
+                    let mut result = json!({ "outputs": [output("Drums"), output("Bass")] });
+                    let params = &arguments["steps"][0]["params"];
+                    if params["note"].is_string() {
+                        result = json!({ "data": base64::engine::general_purpose::STANDARD.encode("abc"), "note": params["note"] });
+                    }
                     json!({ "result": { "completed": [{ "command": "file.export", "changed": false, "result": result }], "saved": false } })
                 }
                 (_, "take_output") => {
@@ -169,6 +174,43 @@ fn editor(f: &Fixture, capabilities: &[&str], size: u64, chunks: &'static [&'sta
         }
     });
     calls
+}
+
+/// What a kit says about the file it made (`note`, for example that the one sheet a CSV holds is
+/// empty) reaches the agent, headless and from an open editor, for one file, several and one a page;
+/// a kit that says nothing adds nothing.
+#[tokio::test]
+async fn what_the_kit_says_about_the_file_reaches_the_agent() {
+    let said = "The sheet is empty; sheet:2 holds data.";
+    for (name, outputs) in [("expnote", "1"), ("expnoteold", "unlisted")] {
+        let f = Fixture::new(name, outputs);
+        let calls: &[Value] = if outputs == "1" {
+            &[json!({}), json!({ "stems": true }), json!({ "pages": "1-2" })]
+        } else {
+            &[json!({ "pages": "2" }), json!({ "pages": "1-2" })]
+        };
+        for (index, options) in calls.iter().enumerate() {
+            let to = format!("out/{index}.{}", if options.get("pages").is_some() { "png" } else { "wav" });
+            let plain = f.export(&to, options.clone()).await.unwrap_or_else(|error| panic!("{outputs} {options}: {error}"));
+            assert!(plain.get("note").is_none(), "{outputs} {options}: {plain}");
+            let mut noted = options.clone();
+            noted["note"] = json!(said);
+            let answer = f.export(&to, noted).await.unwrap_or_else(|error| panic!("{outputs} {options}: {error}"));
+            assert_eq!(answer["note"], said, "{outputs} {options}: {answer}");
+        }
+        f.kits.shutdown().await;
+    }
+    let f = Fixture::new("expnotelive", "");
+    editor(&f, &["outputs"], 3, &["abc"]);
+    let input = json!({ "path": "Song.expnotelive", "to": "out/mix.wav", "options": { "note": said } });
+    let answer = match tools::call(&f.kits, "expnotelive_export", &input).await {
+        Some(Ok(answer)) => answer,
+        Some(Err(error)) => panic!("{}", error.structured()),
+        None => panic!("expnotelive_export is a kit tool"),
+    };
+    assert_eq!((&answer.output["note"], &answer.output["live"]), (&json!(said), &json!(true)));
+    assert!(answer.summary.ends_with(said), "a client that shows only the text says it too: {}", answer.summary);
+    f.kits.shutdown().await;
 }
 
 #[tokio::test]
