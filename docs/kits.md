@@ -84,7 +84,9 @@ debug builds.
 Every kit also gets two object-model tools (architecture section 13, `tools/model.rs`):
 `<prefix>_query` reads objects by id (`root` for the document) or by following fields from the
 root (`follow: "slides.0.shapes"`), and `<prefix>_batch` runs one `model/batch` (KitObjectModel
-1.0) and saves unless `save: false`. Their argument schemas are generated from the kit's
+1.0) and saves unless `save: false`. That is no trial: what was not undone is also written when
+the session ends or an unused kit closes, so that no edit is lost; `edit.undo` drops it.
+Their argument schemas are generated from the kit's
 `model.describe` once Kition has seen it (types and fields become enums; `describe: true` answers
 the schema and its JSON Schema). Both go to the open editor's `model/*` (Kit UI protocol
 section 7a) or to the headless kit's `model.describe`/`model.batch`, honour `draft` (a draft batch
