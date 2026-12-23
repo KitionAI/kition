@@ -1207,6 +1207,34 @@ async fn held_a_marker_premise_survives_a_change_of_a_held_object() {
     f.shutdown().await;
 }
 
+/// A command on 150 reels, each with what it holds (its lane and two shots): a colleague's change of
+/// a shot of the last one refuses it, one of a reel it does not name does not. The guard read
+/// 200 objects for the whole write and took what it had not read as untouched, so the last reels'
+/// shots were written over.
+#[tokio::test]
+async fn held_a_change_inside_the_last_of_many_targets_is_found() {
+    let reel = |at: usize| format!("@R{at:03}|{}=10,{}=20|1=10|[]", 1_000 + 2 * at, 1_001 + 2 * at);
+    let timeline: Vec<String> = std::iter::once("V1:1=0+1".to_owned()).chain((0..151).map(reel)).collect();
+    let reels: Vec<String> = (0..150).map(|at| format!("reel:R{at:03}")).collect();
+    let step = json!({ "command": "reel.level", "params": { "reels": reels, "amount": 5 } });
+    let mut failures = Vec::new();
+    for (theirs, conflicting) in [(149, true), (150, false)] {
+        let Some(f) = Fixture::new("hldmany", &timeline.join("\n")) else { return };
+        let basis = f.revision(ME).await;
+        f.ok(OTHER, "run", json!({ "steps": [{ "command": "reel.shot", "params": { "shot": 1_000 + 2 * theirs, "amount": 11 } }] })).await;
+        let saved = f.read();
+        let answer = f.call(ME, "run", json!({ "basis": basis, "steps": [step] })).await;
+        match (conflicting, answer) {
+            (true, Err(refused)) if refused["conflicts"] == json!([{ "id": "reel:R149", "reason": "changed" }]) && f.read() == saved => {}
+            (false, Ok(_)) if f.read().contains("@R149|1298=5,1299=5|") && f.read().contains("@R150|1300=11,1301=20|") => {}
+            (_, Ok(answer)) => failures.push(format!("a shot of reel {theirs} changed: ran, {}", answer["revision"])),
+            (_, Err(refused)) => failures.push(format!("a shot of reel {theirs} changed: {refused}")),
+        }
+        f.shutdown().await;
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
 /// The reel's file with the key at `time` set to `value` (added in time order when absent).
 fn with_key(text: &str, time: &str, value: &str) -> String {
     text.lines()

@@ -1,7 +1,7 @@
 {
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "202612",
-  "level": "basic",
+  "level": "agent-ready",
   "common": "1.0",
   "id": "kit.slide",
   "name": "Slide",

@@ -1,7 +1,7 @@
 {
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "202612",
-  "level": "basic",
+  "level": "agent-ready",
   "id": "kit.sheet",
   "name": "Sheet",
   "version": "0.2.6",
@@ -233,6 +233,7 @@
       "cell.mergeCenter": "cell.merge {range}, then format.set {range, style: {align: {horizontal: \"center\"}}}",
       "cell.mergeAcross": "cell.merge {range} for each row",
       "edit.formatPainter": "format.set {range, style} with the style cell.get reads",
+      "edit.clearClipboard": "edit.copy {range} of what to paste next: a call's clipboard is its own, empty when the call starts and gone when it ends",
       "edit.pasteSpecial": "range.setValues {range, values} with the values or formulas sheet.read answers (calculated or transposed first), format.set {range, style} with the style cell.get reads, data.validation {range, kind} and column.setWidth {cols, width}; a whole block: edit.moveCells {from, to, copy: true}",
       "cell.formatText": "range.setValues {range, values: [[{runs: [{text, font}]}]]} (each run's font as cell.get reads it)",
       "cell.set": "range.setValues {range, values} (a rich text is {runs}, an array formula {formula, array}, as cell.get reads them)",

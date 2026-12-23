@@ -1,7 +1,7 @@
 {
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "202612",
-  "level": "basic",
+  "level": "agent-ready",
   "id": "kit.table",
   "name": "Table",
   "version": "0.2.5",
@@ -290,8 +290,6 @@
       "ai.prepare": "record.set {records: [{id, values}]}: write the field's value yourself",
       "ai.apply": "record.set {records: [{id, values}]}: write the field's value yourself",
       "preview.show": "table_inspect {preview: true, target: {objectId: \"view:…\"}}",
-      "edit.undo#scope": "edit.undo {} without it: an agent undoes and redoes its own steps",
-      "edit.redo#scope": "edit.redo {} without it: an agent undoes and redoes its own steps",
       "table.set#tableId": "table.set {id, title?, description?, primaryField?}",
       "table.set#meta": "table.set {id, title?, description?, primaryField?} without it: `meta` is the editor's",
       "table.add#blank": "table.add {title, fields?, views?} without it: records are added with record.add",

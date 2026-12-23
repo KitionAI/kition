@@ -1,7 +1,7 @@
 {
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "202612",
-  "level": "basic",
+  "level": "agent-ready",
   "common": "1.0",
   "id": "kit.note",
   "name": "Note",
@@ -67,7 +67,8 @@
     "tools": "document",
     "drafts": true,
     "objectModel": true,
-    "layout": true,
+    "layout": false,
+    "render": "file.render",
     "export": { "command": "file.export", "data": "data" },
     "editorOnly": {
       "file.print": "the note_export tool {path, to, format: \"pdf\"}",
@@ -153,7 +154,7 @@
       "rule.insert": "section.insert {id, position, markdown: \"---\"}",
       "file.inspect": "the note_inspect tool {path}: the outline, tasks, tables, properties and links with their ids",
       "file.properties": "the note_inspect tool {path}: words, characters, lines, headings, tasks and comment threads in details",
-      "file.render": "the note_inspect tool {path, preview: true}",
+      "file.render": "the note_inspect tool {path, preview: true, target?}",
       "file.export": "the note_export tool {path, to, format}",
       "outline.read": "the note_inspect tool {path}: details.outline lists the sections with their ids; past 200, note_query {follow: \"sections\"}",
       "task.list": "the note_inspect tool {path}: details.tasks.list lists the tasks with their ids and checked",

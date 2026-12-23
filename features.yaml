@@ -90,7 +90,7 @@ features:
       - crates/kition-agent/src/providers/kits.rs
       - crates/kition-agent/src/prompts.rs
       - crates/kition-kits/tests/editor_only.rs
-      - scripts/kit-host-backports/**
+      - scripts/sync-kit-host.mjs
       - crates/kition-harness/src/driver.rs
       - crates/kition-agent/src/turn.rs
       - src/features/agent/lib/agentSessionView.ts

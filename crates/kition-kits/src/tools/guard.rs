@@ -44,7 +44,7 @@
 //! Every read is a batch of no operations sent as the agent (origin `{ kind: agent }`), as a kit
 //! process requires on the agent's connection; it makes no edit and no undo step.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use serde_json::{Map, Value, json};
 
@@ -791,8 +791,9 @@ impl Premises {
     }
 }
 
-/// How many of the strings a write's parameters mention the guard reads from the document, at
-/// most, to tell whether they name objects.
+/// How many of the ids a step mentions are read one by one, at most, to find a fault to tell: a
+/// step that holds nothing ([`holds_nothing`]), a kit's answer with another form of an id
+/// ([`check_kit_premises`]).
 const MENTIONED_READS: usize = 64;
 
 /// The lists of a change set, in order.
@@ -849,6 +850,20 @@ fn nth_free(taken: &BTreeSet<usize>, rank: usize) -> usize {
         }
         index += 1;
     }
+}
+
+/// Whether a change set of others lists `id` in `list` (`deleted`).
+fn in_others(others: &[&Entry], list: &str, id: &str) -> bool {
+    others.iter().any(|entry| entry.changes.as_ref().and_then(|changes| listed(changes, list, id)).is_some())
+}
+
+/// Whether a change set says an object's type changed.
+fn retyped(changes: &Value) -> bool {
+    changes["changed"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|change| change["fields"].as_array().is_some_and(|fields| fields.iter().any(|field| field == "$type")))
 }
 
 /// Whether one of `others` changed `id` so that it is no longer shown on its own: its kit marked
@@ -1004,7 +1019,7 @@ async fn relative_order(kits: &KitManager, view: Reader<'_>, order: &Value, entr
         return unknown();
     };
     let place = (parent, field.to_owned());
-    let Some((_, mut now)) = lists_now(kits, view, std::iter::once(&place)).await.into_iter().next() else { return unknown() };
+    let Some((_, mut now)) = lists_now(kits, view, std::iter::once(&place)).await.0.into_iter().next() else { return unknown() };
     let project = |items: &[String]| items.iter().filter(|id| held.contains(*id)).cloned().collect::<Vec<_>>();
     let mut found = Vec::new();
     for entry in entries.iter().rev() {
@@ -1044,30 +1059,51 @@ impl Reader<'_> {
     }
 
     pub(crate) async fn model(&self, kits: &KitManager, method: &str, params: Value) -> Option<Value> {
-        match self {
-            Self::Plan { source, token } => Box::pin(source.context(
-                kits,
-                "plan",
-                Map::from_iter([
-                    ("action".into(), json!("read")),
-                    ("token".into(), json!(token)),
-                    ("method".into(), json!(method)),
-                    ("params".into(), params),
-                ]),
-            ))
-            .await
-            .ok()
-            .flatten(),
-            Self::Kit(view) => {
-                kits.model(Caller::Agent, view.kit_id, &view.document_id, method, params.as_object().cloned().unwrap_or_default()).await.ok()
+        self.asked(kits, method, params).await.ok().flatten()
+    }
+
+    /// [`Reader::model`], telling what the kit refused (`Ok(None)`: a load of an object that is not
+    /// there) from what it did not answer (`Err`: it stopped, or ran out of time).
+    async fn asked(&self, kits: &KitManager, method: &str, params: Value) -> Result<Option<Value>, Unread> {
+        let answer: Result<Option<Value>, super::KitToolError> = match self {
+            Self::Plan { source, token } => {
+                Box::pin(source.context(
+                    kits,
+                    "plan",
+                    Map::from_iter([
+                        ("action".into(), json!("read")),
+                        ("token".into(), json!(token)),
+                        ("method".into(), json!(method)),
+                        ("params".into(), params),
+                    ]),
+                ))
+                .await
             }
+            Self::Kit(view) => kits
+                .model(Caller::Agent, view.kit_id, &view.document_id, method, params.as_object().cloned().unwrap_or_default())
+                .await
+                .map(Some)
+                .map_err(Into::into),
             Self::Editor(document) => {
-                if method == "model.readBlob" {
-                    return kits.bridge().call(document, "premise", json!({"method":"blob","params":params})).await.ok();
-                }
-                let tool = method.strip_prefix("model.")?;
-                kits.bridge().call(document, tool, params).await.ok()
+                let (tool, params) = match method.strip_prefix("model.") {
+                    Some("readBlob") => ("premise", json!({"method":"blob","params":params})),
+                    Some(tool) => (tool, params),
+                    None => return Ok(None),
+                };
+                kits.bridge().call(document, tool, params).await.map(Some).map_err(Into::into)
             }
+        };
+        match answer {
+            Ok(answer) => Ok(answer),
+            Err(error)
+                if matches!(
+                    error.code,
+                    super::ErrorCode::Timeout | super::ErrorCode::Unavailable | super::ErrorCode::MemoryLimit | super::ErrorCode::Cancelled
+                ) =>
+            {
+                Err(Unread::Unanswered)
+            }
+            Err(_) => Ok(None),
         }
     }
     pub(crate) async fn context(&self, kits: &KitManager, method: &str, params: Map<String, Value>) -> Result<Option<Value>, super::KitToolError> {
@@ -1110,7 +1146,12 @@ impl Reader<'_> {
 
     /// A batch that only loads `load`: its answer.
     async fn load(&self, kits: &KitManager, load: Value) -> Option<Value> {
-        self.model(kits, "model.batch", json!({"origin":agent_origin(),"ops":[],"load":load})).await
+        self.loaded(kits, load).await.ok().flatten()
+    }
+
+    /// [`Reader::load`], telling a load the kit refused (`Ok(None)`) from one it did not answer.
+    async fn loaded(&self, kits: &KitManager, load: Value) -> Result<Option<Value>, Unread> {
+        self.asked(kits, "model.batch", json!({"origin":agent_origin(),"ops":[],"load":load})).await
     }
 
     /// One object as a load answers it (`{ id, type, fields }`).
@@ -1334,29 +1375,53 @@ impl Described {
         })
     }
 
+    /// The types whose objects hold, through owning fields at any depth, a field `wanted` says yes
+    /// to (its name and definition); a map that owns and declares no type may hold anything. `None`
+    /// without a description: any object may.
+    fn leading(&self, wanted: impl Fn(&str, &Value) -> bool) -> Option<BTreeSet<String>> {
+        let types = self.0.as_ref()?["types"].as_object()?;
+        let mut leading: BTreeSet<String> = BTreeSet::new();
+        loop {
+            let more: Vec<String> = types
+                .iter()
+                .filter(|(ty, _)| !leading.contains(*ty))
+                .filter(|(_, def)| {
+                    def["fields"]
+                        .as_object()
+                        .into_iter()
+                        .flatten()
+                        .any(|(field, def)| wanted(field, def) || owns_objects(def) && def["of"].as_str().is_none_or(|of| leading.contains(of)))
+                })
+                .map(|(ty, _)| ty.clone())
+                .collect();
+            if more.is_empty() {
+                return Some(leading);
+            }
+            leading.extend(more);
+        }
+    }
+
     /// Whether `path` from an object of `ty` starts at a field holding objects (a list or tree
     /// field, a ref or map declared `owns`), so that it may lead to objects named in the kit's
     /// words (`pathName`); without a description, or a field it does not describe, yes.
     fn leads_into_held(&self, ty: &str, path: &str) -> bool {
         match self.field(ty, root_field(path)) {
-            Some(def) => match def["kind"].as_str() {
-                Some("list" | "tree") => true,
-                Some("ref" | "map") => def["owns"] == true,
-                _ => false,
-            },
+            Some(def) => owns_objects(def),
             None => true,
         }
+    }
+
+    /// Whether the objects `ty.field` holds may lead to what `leading` ([`Described::leading`]) was
+    /// asked for: they are of one of those types, or of a type not known.
+    fn leads(&self, ty: &str, field: &str, leading: Option<&BTreeSet<String>>) -> bool {
+        leading.is_none_or(|leading| self.field(ty, field).and_then(|def| def["of"].as_str()).is_none_or(|of| leading.contains(of)))
     }
 
     /// Whether `ty.field` holds parts of its object: a list or tree field, or a ref or map
     /// declared `owns`. Without a description, a field holding a list.
     fn owning(&self, ty: &str, field: &str, value: &Value) -> bool {
         match self.field(ty, field) {
-            Some(def) => match def["kind"].as_str() {
-                Some("list" | "tree") => true,
-                Some("ref" | "map") => def["owns"] == true,
-                _ => false,
-            },
+            Some(def) => owns_objects(def),
             None => self.0.is_none() && value.is_array(),
         }
     }
@@ -1400,6 +1465,16 @@ impl Described {
     }
 }
 
+/// Whether a field defined as `def` holds parts of its object: a list or tree field, or a ref or map
+/// declared `owns`.
+fn owns_objects(def: &Value) -> bool {
+    match def["kind"].as_str() {
+        Some("list" | "tree") => true,
+        Some("ref" | "map") => def["owns"] == true,
+        _ => false,
+    }
+}
+
 /// The ids a loaded field's value names: a list's items, a tree's objects, a ref, and the values
 /// of a map that owns (each a string, or a member of an object value: candidates, which a read
 /// confirms).
@@ -1412,24 +1487,40 @@ fn held_ids(value: &Value) -> Vec<String> {
     }
 }
 
-/// The ids `path` (`body.paragraphs`: field names, and positions) ends at from `start`, at most
-/// `budget` reads.
-async fn follow(kits: &KitManager, view: Reader<'_>, start: &str, path: &str, budget: &mut usize) -> Option<Vec<String>> {
+/// The ids each field [`follow`] read names (`None`: it cannot be read), and how many more fields it
+/// may read.
+struct Followed {
+    read: HashMap<(String, String), Option<Vec<String>>>,
+    budget: usize,
+}
+
+impl Followed {
+    fn new(budget: usize) -> Self {
+        Self { read: HashMap::new(), budget }
+    }
+}
+
+/// The ids `path` (`body.paragraphs`: field names, and positions) ends at from `start`; `Ok(None)`
+/// when it leads nowhere, `Err` when that was not read.
+async fn follow(kits: &KitManager, view: Reader<'_>, start: &str, path: &str, followed: &mut Followed) -> Result<Option<Vec<String>>, Unread> {
     let mut current = vec![start.to_owned()];
     for segment in path.split('.').filter(|segment| !segment.is_empty()) {
         if let Ok(position) = segment.parse::<usize>() {
-            current = vec![current.get(position)?.clone()];
+            let Some(item) = current.get(position) else { return Ok(None) };
+            current = vec![item.clone()];
             continue;
         }
-        let [object] = current.as_slice() else { return None };
-        if *budget == 0 {
-            return None;
+        let [object] = current.as_slice() else { return Ok(None) };
+        let field = (object.clone(), segment.to_owned());
+        if !followed.read.contains_key(&field) {
+            followed.budget = followed.budget.checked_sub(1).ok_or(Unread::TooMany)?;
+            let answer = view.loaded(kits, json!([{ "target": object, "fields": [segment] }])).await?;
+            followed.read.insert(field.clone(), answer.map(|answer| held_ids(&answer["loaded"][0]["fields"][segment])));
         }
-        *budget -= 1;
-        let answer = view.load(kits, json!([{ "target": object, "fields": [segment] }])).await?;
-        current = held_ids(&answer["loaded"][0]["fields"][segment]);
+        let Some(ids) = followed.read.get(&field).cloned().flatten() else { return Ok(None) };
+        current = ids;
     }
-    Some(current)
+    Ok(Some(current))
 }
 
 /// Resolve held container paths while retaining every intermediate ordinal dependency.
@@ -1674,18 +1765,20 @@ fn text_range_reason(range: &TextRange, entries: &[Entry], agent: &str) -> Optio
 }
 
 /// The items of `owner.field` now (a field may be a path from the owner, `body.paragraphs`), by
-/// the ids the tools use; a tree's children of `owner` ([`tree_items`]); `None` for a field that
-/// is no list or tree.
-async fn items(kits: &KitManager, view: Reader<'_>, place: &Place) -> Option<Vec<String>> {
+/// the ids the tools use; a tree's children of `owner` ([`tree_items`]); `Ok(None)` for a field that
+/// is no list or tree, `Err` when that was not read.
+async fn items(kits: &KitManager, view: Reader<'_>, place: &Place) -> Result<Option<Vec<String>>, Unread> {
     if place.1.contains('.') {
-        let mut budget = 16;
-        return follow(kits, view, &place.0, &place.1, &mut budget).await;
+        return follow(kits, view, &place.0, &place.1, &mut Followed::new(FOLLOW_BUDGET)).await;
     }
-    let answer = view.load(kits, json!([{ "target": place.0, "fields": [place.1] }])).await;
+    let answer = view.loaded(kits, json!([{ "target": place.0, "fields": [place.1] }])).await?;
     match answer.as_ref().map(|answer| &answer["loaded"][0]["fields"][&place.1]) {
-        Some(value) if strings(value).is_some() => strings(value),
-        Some(value) if is_flat_tree(value) => Some(tree_children(value, None)),
-        _ => tree_items(kits, view, place).await,
+        Some(value) if strings(value).is_some() => Ok(strings(value)),
+        Some(value) if is_flat_tree(value) => Ok(Some(tree_children(value, None))),
+        _ => {
+            let mut budget = HELD_BUDGET;
+            tree_items(&Loads { kits, view }, &Described(view.described(kits).await), place, &mut budget).await
+        }
     }
 }
 
@@ -1716,37 +1809,33 @@ fn tree_children(value: &Value, parent: Option<&str>) -> Vec<String> {
 /// The children of a tree node: a place in a tree is named, as change sets name it,
 /// by the parent's id and the tree field (`{ parent: 2, field: "layers" }`, the top level by the
 /// tree's owner), and the owner of a node's tree is not in it. Read as the children of the node
-/// in the root's tree of that field; `None` when the root has no such tree or it does not hold
-/// the node (a tree another object holds is not looked for).
-async fn tree_items(kits: &KitManager, view: Reader<'_>, place: &Place) -> Option<Vec<String>> {
-    let described = Described(view.described(kits).await);
-    let mut frontier = vec!["root".to_owned()];
-    let mut seen = BTreeSet::new();
-    while let Some(target) = frontier.pop() {
-        if !seen.insert(target.clone()) {
-            continue;
-        }
-        if seen.len() > 200 {
-            return None;
-        }
-        let answer = view.load(kits, json!([{"target":target}])).await?;
-        let loaded = &answer["loaded"][0];
-        let tree = &loaded["fields"][&place.1];
-        if is_flat_tree(tree) {
-            if id_text(&loaded["id"]).as_deref() == Some(place.0.as_str()) {
-                return Some(tree_children(tree, None));
+/// in the tree of that field that holds it, looked for from the root through every object that may
+/// hold one; `Ok(None)` when none does, `Err` when not every such object was read.
+async fn tree_items(objects: &impl Objects, described: &Described, place: &Place, budget: &mut usize) -> Result<Option<Vec<String>>, Unread> {
+    let leading = described.leading(|field, def| field == place.1 && def["kind"] == "tree");
+    let mut frontier = VecDeque::from(["root".to_owned()]);
+    let mut seen: HashSet<String> = HashSet::new();
+    while !frontier.is_empty() {
+        let level = next_level(&mut frontier, budget)?;
+        for loaded in objects.read(&level.iter().map(String::as_str).collect::<Vec<_>>()).await?.into_iter().flatten() {
+            let tree = &loaded["fields"][&place.1];
+            if is_flat_tree(tree) {
+                if id_text(&loaded["id"]).as_deref() == Some(place.0.as_str()) {
+                    return Ok(Some(tree_children(tree, None)));
+                }
+                if tree.as_array().into_iter().flatten().any(|node| id_text(&node["object"]).as_deref() == Some(place.0.as_str())) {
+                    return Ok(Some(tree_children(tree, Some(&place.0))));
+                }
             }
-            if tree.as_array().into_iter().flatten().any(|node| id_text(&node["object"]).as_deref() == Some(place.0.as_str())) {
-                return Some(tree_children(tree, Some(&place.0)));
-            }
-        }
-        for (field, value) in loaded["fields"].as_object().into_iter().flatten() {
-            if described.owning(loaded["type"].as_str().unwrap_or_default(), field, value) {
-                frontier.extend(held_ids(value));
+            let ty = loaded["type"].as_str().unwrap_or_default();
+            for (field, value) in loaded["fields"].as_object().into_iter().flatten() {
+                if described.owning(ty, field, value) && described.leads(ty, field, leading.as_ref()) {
+                    frontier.extend(held_ids(value).into_iter().filter(|id| seen.insert(id.clone())));
+                }
             }
         }
     }
-    None
+    Ok(None)
 }
 
 /// The ids a loaded field's value names, each with its place in the field: a list's items at
@@ -1765,53 +1854,177 @@ fn held_places(value: &Value) -> Vec<(String, String)> {
     }
 }
 
-/// The objects `under` holds now, at any depth, through owning fields (list and tree fields, refs
-/// declared `owns`), each at its path from `under` (`sequence.videoTracks.0.items.3`: the fields
-/// and indexes on the way, as receipts name a held object's place, where every object
+/// How many objects one guarded write reads at most to learn whether what others changed is inside
+/// what it holds ([`held_by`]), and how many to find the tree a place names a node of
+/// ([`tree_items`]). Only objects that may hold it, by the kit's schema, are read. Beyond, the write
+/// is refused as `unknown`: what was not read may be what others changed.
+const HELD_BUDGET: usize = 100_000;
+
+/// How many fields one guarded write reads at most to follow the paths others' changes name, one
+/// request each ([`follow`]); beyond, it is refused as [`HELD_BUDGET`] says.
+const FOLLOW_BUDGET: usize = 4_096;
+
+/// How many objects one load of a walk names at most.
+const LEVEL: usize = 512;
+
+/// Why the guard did not read every object it needed. What it did not find then says nothing, and a
+/// write that rests on it is refused (`unknown`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Unread {
+    TooMany,
+    Unanswered,
+}
+
+impl Unread {
+    /// The refusal of the write of `id` (at `place`, as the step names it).
+    fn conflict(self, id: Option<String>, place: Option<Value>) -> Conflict {
+        let mut conflict = Conflict::of(id, "unknown", None).because(Unavailable::Place);
+        let mut place = place.unwrap_or_else(|| json!({}));
+        place["unknown"] = json!(match self {
+            Self::TooMany =>
+                "the document holds more objects than the guard reads to tell whether others changed something inside: inspect again and write with the new revision",
+            Self::Unanswered => "the kit did not answer when the guard read what is inside: inspect again and write with the new revision",
+        });
+        conflict.place = Some(place);
+        conflict
+    }
+}
+
+/// Where a walk through what objects hold reads them: the document ([`Loads`]), or a test's.
+trait Objects: Sync {
+    /// Each of `ids` as a load answers it (`{ id, type, fields }`); `None` for an id that names no
+    /// object (a map's value that is no id, an object gone since).
+    fn read(&self, ids: &[&str]) -> impl Future<Output = Result<Vec<Option<Value>>, Unread>> + Send;
+}
+
+/// The document's objects, by loads.
+struct Loads<'a> {
+    kits: &'a KitManager,
+    view: Reader<'a>,
+}
+
+impl Objects for Loads<'_> {
+    async fn read(&self, ids: &[&str]) -> Result<Vec<Option<Value>>, Unread> {
+        self.each(ids, None).await
+    }
+}
+
+impl Loads<'_> {
+    /// Each of `ids` as a load answers it, with `fields` alone when given; `None` for an id that names
+    /// no object.
+    async fn each(&self, ids: &[&str], fields: Option<&Value>) -> Result<Vec<Option<Value>>, Unread> {
+        let one = |id: &&str| match fields {
+            Some(fields) => json!({ "target": id, "fields": fields }),
+            None => json!({ "target": id }),
+        };
+        let mut read = vec![None; ids.len()];
+        // A load fails as a whole for one id that names no object: its halves are read then, down to
+        // that id alone.
+        let mut parts: Vec<(usize, usize)> = (0..ids.len()).step_by(LEVEL).map(|from| (from, ids.len().min(from + LEVEL))).collect();
+        while let Some((from, to)) = parts.pop() {
+            let load = Value::Array(ids[from..to].iter().map(one).collect());
+            match self.view.loaded(self.kits, load).await? {
+                Some(mut answer) => {
+                    for (at, loaded) in answer["loaded"].as_array_mut().into_iter().flatten().enumerate().take(to - from) {
+                        read[from + at] = Some(loaded.take());
+                    }
+                }
+                None if to - from > 1 => {
+                    let middle = from.midpoint(to);
+                    parts.extend([(from, middle), (middle, to)]);
+                }
+                None => {}
+            }
+        }
+        Ok(read)
+    }
+}
+
+/// The next objects of a walk to read together, taken from the front of `frontier` and from `budget`.
+fn next_level<T>(frontier: &mut VecDeque<T>, budget: &mut usize) -> Result<Vec<T>, Unread> {
+    let count = frontier.len().min(LEVEL);
+    *budget = budget.checked_sub(count).ok_or(Unread::TooMany)?;
+    Ok(frontier.drain(..count).collect())
+}
+
+/// The objects a guarded write looks for inside others: those it holds and those others changed.
+struct Sought {
+    ids: HashSet<String>,
+    /// The types that may hold one of them ([`Described::leading`]); `None` when a type is not
+    /// known: any may.
+    leading: Option<BTreeSet<String>>,
+}
+
+impl Sought {
+    /// `types`: the types of `ids`, `None` when one is not known.
+    fn new(described: &Described, ids: HashSet<String>, types: Option<&BTreeSet<String>>) -> Self {
+        let leading =
+            types.and_then(|types| described.leading(|_, def| owns_objects(def) && def["of"].as_str().is_some_and(|of| types.contains(of))));
+        Self { ids, leading }
+    }
+}
+
+/// What [`held_by`] found: each sought object at its path, and why it did not read everything, when
+/// it did not (then an object it did not find may be inside all the same).
+#[derive(Default)]
+struct Held {
+    at: HashMap<String, String>,
+    unread: Option<Unread>,
+}
+
+/// The `sought` objects `under` holds now, at any depth, through owning fields (list and tree
+/// fields, refs declared `owns`), each at its path from `under` (`sequence.videoTracks.0.items.3`:
+/// the fields and indexes on the way, as receipts name a held object's place, where every object
 /// held through a ref read as held at the ref's field and overlapped every path under it); no
 /// more than `budget` reads.
-async fn held_by(kits: &KitManager, view: Reader<'_>, described: &Described, under: &str, budget: &mut usize) -> HashMap<String, String> {
-    let mut found: HashMap<String, String> = HashMap::new();
-    let mut frontier: Vec<(String, String)> = vec![(under.to_owned(), String::new())];
-    // Level by level, each level's objects in one load; one by one when a load
-    // of them all fails (one of them is gone).
-    while !frontier.is_empty() && *budget > 0 {
-        let level: Vec<(String, String)> = frontier.drain(..frontier.len().min(*budget)).collect();
-        *budget -= level.len();
-        let load = Value::Array(level.iter().map(|(object, _)| json!({ "target": object })).collect());
-        let loaded: Vec<Option<Value>> = match view.load(kits, load).await {
-            Some(answer) => {
-                let all = answer["loaded"].as_array().cloned().unwrap_or_default();
-                level.iter().enumerate().map(|(at, _)| all.get(at).cloned()).collect()
-            }
-            None => {
-                let mut each = Vec::with_capacity(level.len());
-                for (object, _) in &level {
-                    each.push(view.object(kits, object).await);
-                }
-                each
+async fn held_by(objects: &impl Objects, described: &Described, under: &str, sought: &Sought, budget: &mut usize) -> Held {
+    let mut held = Held::default();
+    let mut seen: HashSet<String> = HashSet::from([under.to_owned()]);
+    let mut frontier: VecDeque<(String, String)> = VecDeque::from([(under.to_owned(), String::new())]);
+    // Level by level, the objects of a level in loads of up to [`LEVEL`].
+    while !frontier.is_empty() {
+        let level = match next_level(&mut frontier, budget) {
+            Ok(level) => level,
+            Err(unread) => {
+                held.unread = Some(unread);
+                break;
             }
         };
-        frontier.clear();
-        for ((_, path), loaded) in level.iter().zip(loaded) {
+        let read = match objects.read(&level.iter().map(|(object, _)| object.as_str()).collect::<Vec<_>>()).await {
+            Ok(read) => read,
+            Err(unread) => {
+                held.unread = Some(unread);
+                break;
+            }
+        };
+        for ((_, path), loaded) in level.iter().zip(read) {
             let Some(loaded) = loaded else { continue };
             let ty = loaded["type"].as_str().unwrap_or_default();
             for (field, value) in loaded["fields"].as_object().into_iter().flatten() {
                 if !described.owning(ty, field, value) {
                     continue;
                 }
+                let leads = described.leads(ty, field, sought.leading.as_ref());
                 let at = if path.is_empty() { field.clone() } else { format!("{path}.{field}") };
                 for (item, place) in held_places(value) {
+                    let found = sought.ids.contains(&item) && item != under && !held.at.contains_key(&item);
+                    let walk = leads && !seen.contains(&item);
+                    if !found && !walk {
+                        continue;
+                    }
                     let item_path = if place.is_empty() { at.clone() } else { format!("{at}.{place}") };
-                    if item != under && !found.contains_key(&item) {
-                        found.insert(item.clone(), item_path.clone());
-                        frontier.push((item, item_path));
+                    if found {
+                        held.at.insert(item.clone(), item_path.clone());
+                    }
+                    if walk {
+                        seen.insert(item.clone());
+                        frontier.push_back((item, item_path));
                     }
                 }
             }
         }
     }
-    found
+    held
 }
 
 /// The members `member` of the items of the list at `path` from object `id` now (an object list's
@@ -1882,11 +2095,13 @@ fn add_to(found: &mut BTreeMap<String, Conflict>, conflict: Conflict) {
 
 /// The items of each list `places` names now, by the ids the tools use: the lists that are fields
 /// of their owner in one load, those at a path from it (`body.paragraphs`) followed, a tree's
-/// children of a node ([`tree_items`]); a list that cannot be read is left out.
-async fn lists_now<'a>(kits: &KitManager, view: Reader<'_>, places: impl Iterator<Item = &'a Place>) -> Vec<(Place, Vec<String>)> {
+/// children of a node ([`tree_items`]); a list that cannot be read is left out, and why when that
+/// says nothing of the document.
+async fn lists_now<'a>(kits: &KitManager, view: Reader<'_>, places: impl Iterator<Item = &'a Place>) -> (Vec<(Place, Vec<String>)>, Option<Unread>) {
     let places: Vec<Place> = places.cloned().collect();
-    let (direct, paths): (Vec<Place>, Vec<Place>) = places.into_iter().partition(|place| !place.1.contains('.'));
+    let (direct, mut alone): (Vec<Place>, Vec<Place>) = places.into_iter().partition(|place| !place.1.contains('.'));
     let mut found = Vec::new();
+    let mut unread = None;
     if !direct.is_empty() {
         let load: Vec<Value> = direct.iter().map(|place| json!({ "target": place.0, "fields": [place.1] })).collect();
         match view.load(kits, Value::Array(load)).await {
@@ -1902,21 +2117,17 @@ async fn lists_now<'a>(kits: &KitManager, view: Reader<'_>, places: impl Iterato
                 }
             }
             // One of them is gone: each alone.
-            None => {
-                for place in &direct {
-                    if let Some(listed) = items(kits, view, place).await {
-                        found.push((place.clone(), listed));
-                    }
-                }
-            }
+            None => alone.extend(direct),
         }
     }
-    for place in &paths {
-        if let Some(listed) = items(kits, view, place).await {
-            found.push((place.clone(), listed));
+    for place in alone {
+        match items(kits, view, &place).await {
+            Ok(Some(listed)) => found.push((place, listed)),
+            Ok(None) => {}
+            Err(why) => unread = Some(why),
         }
     }
-    found
+    (found, unread)
 }
 
 /// Whether a changed path (`text`, `body.paragraphs.0.text`) and a wanted one are the same, or one
@@ -3219,7 +3430,7 @@ fn changed_ids(entries: &[Entry]) -> BTreeSet<String> {
 /// One that names nothing while the same text with a type's tool-id prefix (`layer:` + `3`), or
 /// with a prefix no type has replaced by one (`layer:3` where the type's tool ids are `shape:3`),
 /// names an object the document has or others changed is the silent loss of protection: refused
-/// ([`kit_premise_fault`]). At most [`MENTIONED_READS`] ids are read.
+/// ([`kit_premise_fault`]). At most [`MENTIONED_READS`] ids that name nothing are looked into.
 async fn check_kit_premises(
     kits: &KitManager,
     view: Reader<'_>,
@@ -3255,14 +3466,10 @@ async fn check_kit_premises(
     }
     let load = |id: &str| json!([{ "target": id, "fields": [] }]);
     let loads = |id: String| async move { view.load(kits, load(&id)).await.and_then(|answer| answer["loaded"][0]["id"].as_str().map(str::to_owned)) };
-    let all = view.load(kits, Value::Array(asked.iter().map(|(_, _, id)| json!({ "target": id, "fields": [] })).collect())).await;
-    if all.as_ref().and_then(|answer| answer["loaded"].as_array()).is_some_and(|loaded| loaded.len() == asked.len()) {
-        return Ok(());
-    }
-    for (number, member, id) in asked.iter().take(MENTIONED_READS) {
-        if prefixes.iter().any(|prefix| id.starts_with(prefix.as_str())) || loads(id.clone()).await.is_some() {
-            continue;
-        }
+    let ids: Vec<&str> = asked.iter().map(|(_, _, id)| id.as_str()).collect();
+    let Ok(read) = (Loads { kits, view }).each(&ids, Some(&json!([]))).await else { return Ok(()) };
+    let unnamed = asked.iter().zip(read).filter(|(_, loaded)| loaded.is_none()).map(|(asked, _)| asked);
+    for (number, member, id) in unnamed.filter(|(_, _, id)| !prefixes.iter().any(|prefix| id.starts_with(prefix.as_str()))).take(MENTIONED_READS) {
         // A bare id (`3`), or one under a prefix no type of the schema has (`layer:3` where the
         // type's tool ids are `shape:3`): the guard never reads either in others' changes.
         let bare = id.split_once(':').filter(|(head, rest)| !head.is_empty() && !rest.is_empty()).map_or(id.as_str(), |(_, rest)| rest);
@@ -3528,9 +3735,8 @@ async fn conflicts_at(
         touched.extend(entry.changes.as_ref().map(list_edits).unwrap_or_default().into_keys());
     }
     let mut now: HashMap<Place, Vec<String>> = HashMap::new();
-    for (place, listed) in lists_now(kits, view, touched.iter()).await {
-        now.insert(place, listed);
-    }
+    let (lists_read, lists_unread) = lists_now(kits, view, touched.iter()).await;
+    now.extend(lists_read);
     let position = |id: &str| now.iter().find_map(|(place, items)| items.iter().position(|item| item == id).map(|index| (place.clone(), index)));
     let at = |place: &Place, index: usize| json!({ "parent": place.0, "field": place.1, "index": index });
     // Every object others' change sets name, and the changes naming it, with their list.
@@ -3583,7 +3789,6 @@ async fn conflicts_at(
         named.get(id).into_iter().flatten().any(|(kind, change)| (*kind == "moved" && list) || (*kind == "changed" && positional_for(change, need)))
     };
     let moved_by_others = |id: &str| moved_for(id, &Need::all(), true);
-    let mut budget = 200usize;
     // What the kit says each step depends on: asked for every step of a run.
     for step in premises.steps.iter().skip(answers.len()) {
         answers.push(match &step.under {
@@ -3784,7 +3989,6 @@ async fn conflicts_at(
     // The mentioned strings that name an object: a step whose parameters name one acts on it,
     // not on its part.
     let mut resolved: BTreeSet<String> = BTreeSet::new();
-    let mut asked = 0usize;
     let mut mentioned = premises.mentioned.clone();
     if let Some((ops, command_mentions)) = &premises.raw_values {
         mentioned = command_mentions.clone();
@@ -3833,15 +4037,17 @@ async fn conflicts_at(
         }
         mentioned = mentioned.into_iter().map(|text| typed_own(&text).unwrap_or(text)).collect();
     }
+    let of_type =
+        |text: &str, ty: Option<&str>| premises.typed.get(text).is_none_or(|types| ty.is_some_and(|ty| types.iter().any(|wanted| wanted == ty)));
+    let loads = Loads { kits, view };
+    let mut asked: Vec<&str> = Vec::new();
     for text in &mentioned {
         if targets.contains_key(text) {
             resolved.insert(text.clone());
             continue;
         }
-        let typed = premises.typed.get(text);
-        let of_type = |ty: Option<&str>| typed.is_none_or(|types| ty.is_some_and(|ty| types.iter().any(|wanted| wanted == ty)));
         if let Some(changes) = named.get(text.as_str()) {
-            if !changes.iter().any(|(list, _)| *list == "created") && of_type(changes.iter().find_map(|(_, change)| change["type"].as_str())) {
+            if !changes.iter().any(|(list, _)| *list == "created") && of_type(text, changes.iter().find_map(|(_, change)| change["type"].as_str())) {
                 targets.entry(text.clone()).or_insert_with(Need::all);
                 resolved.insert(text.clone());
             }
@@ -3852,20 +4058,19 @@ async fn conflicts_at(
             resolved.insert(text.clone());
             continue;
         }
-        if asked == MENTIONED_READS {
-            break;
+        asked.push(text);
+    }
+    match loads.each(&asked, Some(&json!([]))).await {
+        Ok(read) => {
+            for (text, loaded) in asked.iter().zip(read) {
+                let Some(loaded) = loaded.filter(|loaded| of_type(text, loaded["type"].as_str())) else { continue };
+                if let Some(id) = loaded["id"].as_str().filter(|id| !id.is_empty()) {
+                    targets.entry(id.to_owned()).or_insert_with(Need::all);
+                    resolved.insert((*text).to_owned());
+                }
+            }
         }
-        asked += 1;
-        let answer = view.load(kits, json!([{ "target": text, "fields": [] }])).await;
-        if let Some(id) = answer
-            .as_ref()
-            .filter(|answer| of_type(answer["loaded"][0]["type"].as_str()))
-            .and_then(|answer| answer["loaded"][0]["id"].as_str())
-            .filter(|id| !id.is_empty())
-        {
-            targets.entry(id.to_owned()).or_insert_with(Need::all);
-            resolved.insert(text.clone());
-        }
+        Err(unread) => add_to(&mut found, unread.conflict(None, None)),
     }
     // The steps that name what they act on by a place: the objects under it now are those that
     // were there at `basis`, told exactly for a place in time.
@@ -3972,7 +4177,7 @@ async fn conflicts_at(
                 windows = objects.iter().filter_map(|id| position(id)).map(|(place, index)| (place, index, index + 1, None)).collect();
             }
             let wanted: Vec<Place> = windows.iter().map(|(place, ..)| place.clone()).filter(|place| !lists.contains_key(place)).collect();
-            for (place, listed) in lists_now(kits, view, wanted.iter()).await {
+            for (place, listed) in lists_now(kits, view, wanted.iter()).await.0 {
                 lists.insert(place, listed);
             }
             // Each index (counted from 0 in the command's order) as the stored index the kit's
@@ -4355,8 +4560,22 @@ async fn conflicts_at(
     }
     let tool_named = |id: &str| type_of.get(id).is_some_and(|ty| described.has_tool_id(ty));
     let may_hold = |id: &str| type_of.get(id).is_none_or(|ty| described.may_hold_tool_ids(ty));
-    let mut held_cache: HashMap<String, HashMap<String, String>> = HashMap::new();
-    let mut follow_cache: HashMap<(String, String), Option<Vec<String>>> = HashMap::new();
+    // What the walks through what objects hold look for: the targets, and what others changed.
+    let mut types: Option<BTreeSet<String>> = named.values().flatten().map(|(_, change)| change["type"].as_str().map(str::to_owned)).collect();
+    for id in targets.keys().filter(|id| !in_others(&others, "deleted", id)) {
+        match (type_of.get(id), &mut types) {
+            (Some(ty), Some(types)) => _ = types.insert(ty.clone()),
+            _ => types = None,
+        }
+    }
+    // An object whose type was changed since is told with the type it had.
+    if entries.iter().filter_map(|entry| entry.changes.as_ref()).any(retyped) {
+        types = None;
+    }
+    let sought = Sought::new(&described, targets.keys().cloned().chain(named.keys().map(|id| (*id).to_owned())).collect(), types.as_ref());
+    let mut held_budget = HELD_BUDGET;
+    let mut held_cache: HashMap<String, Held> = HashMap::new();
+    let mut followed = Followed::new(FOLLOW_BUDGET);
     for (id, need) in &targets {
         if let Some(now) = others.iter().find_map(|entry| entry.changes.as_ref()?.get("$renamed")?.get(id)?.as_str()) {
             add_to(
@@ -4439,7 +4658,7 @@ async fn conflicts_at(
             add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "unknown", None).because(Unavailable::Type)));
             continue;
         }
-        let in_list = |list: &str| others.iter().any(|entry| entry.changes.as_ref().and_then(|changes| listed(changes, list, id)).is_some());
+        let in_list = |list: &str| in_others(&others, list, id);
         // Changed so that it is no longer shown on its own (its kit says `gone`: a paragraph merged
         // into another keeps its record): for a write that holds it by id, deleted.
         if in_list("deleted") || made_gone(&others, id) {
@@ -4470,6 +4689,11 @@ async fn conflicts_at(
         let list_matters = list_field.as_deref().map_or(need.positions.is_none(), |field| need.position(field));
         if moved_for(id, need, list_matters) {
             add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "relocated", now_at)));
+            continue;
+        }
+        // The list it is in may be one others changed that was not read.
+        if let Some(unread) = lists_unread.filter(|_| list_matters && here.is_none()) {
+            add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone()));
             continue;
         }
         // An index others shifted, followed back from now through every entry since `basis`.
@@ -4510,18 +4734,25 @@ async fn conflicts_at(
             .collect();
         if need.any_position() && !holders.is_empty() {
             let mut moved_holder = false;
+            let mut unread = None;
             for holder in holders {
                 if !held_cache.contains_key(holder) {
-                    let held = held_by(kits, view, &described, holder, &mut budget).await;
+                    let held = held_by(&loads, &described, holder, &sought, &mut held_budget).await;
                     held_cache.insert(holder.to_owned(), held);
                 }
-                if held_cache.get(holder).is_some_and(|held| held.contains_key(id)) {
+                let Some(held) = held_cache.get(holder) else { continue };
+                if held.at.contains_key(id) {
                     moved_holder = true;
                     break;
                 }
+                unread = unread.or(held.unread);
             }
             if moved_holder {
                 add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "relocated", now_at)));
+                continue;
+            }
+            if let Some(unread) = unread {
+                add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone()));
                 continue;
             }
         }
@@ -4666,15 +4897,15 @@ async fn conflicts_at(
         };
         if !inside.is_empty() && described.is_known() && need.fields.as_ref().is_none_or(|fields| !fields.is_empty()) && may_hold(id) {
             if !held_cache.contains_key(id) {
-                let held = held_by(kits, view, &described, id, &mut budget).await;
+                let held = held_by(&loads, &described, id, &sought, &mut held_budget).await;
                 held_cache.insert(id.clone(), held);
             }
-            let held = held_cache.get(id).cloned().unwrap_or_default();
+            let Some(held) = held_cache.get(id) else { continue };
             // At its path under the target: a premise on another path (`sequence.markers.0` beside
             // a clip at `sequence.videoTracks.0.items.3`) is not touched; one in the kit's words
             // (`transform/opacity`) cannot be compared with a path and is.
             let changed = inside.iter().any(|other| {
-                held.get(*other).filter(|through| typed(other) || !told_at(through)).is_some_and(|through| {
+                held.at.get(*other).filter(|through| typed(other) || !told_at(through)).is_some_and(|through| {
                     named[*other].iter().any(|(list, change)| match &need.fields {
                         None => true,
                         Some(fields) if *list != "changed" => fields.iter().any(|field| overlaps(through, field) || field.contains(['/', '#'])),
@@ -4705,6 +4936,13 @@ async fn conflicts_at(
                 add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "changed", None)));
                 continue;
             }
+            // Not every object inside was read: one others changed, not found, may be inside.
+            if let Some(unread) = held.unread
+                && inside.iter().any(|other| !held.at.contains_key(*other) && !in_others(&others, "deleted", other))
+            {
+                add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone()));
+                continue;
+            }
         }
         // A command's journal entry can name a raw object only through its holder's path.
         // A reread retains an exhaustive id-based diff in $objects instead: absence there
@@ -4721,19 +4959,23 @@ async fn conflicts_at(
                             Some((object, last)) if last.parse::<usize>().is_err() => (object, Some(last)),
                             _ => (path, None),
                         };
-                        let key = (holder.to_owned(), object.to_owned());
-                        if !follow_cache.contains_key(&key) {
-                            let reached = follow(kits, view, holder, object, &mut budget).await;
-                            follow_cache.insert(key.clone(), reached);
-                        }
-                        let Some(reached) = follow_cache.get(&key).cloned().flatten() else { continue };
                         let wanted = match (&need.fields, field) {
                             (None, _) | (_, None) => true,
                             (Some(fields), Some(field)) => fields.contains(field),
                         };
-                        if wanted && reached.as_slice() == [id.clone()] {
-                            add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "changed", None)));
-                            break 'paths;
+                        if !wanted {
+                            continue;
+                        }
+                        match follow(kits, view, holder, object, &mut followed).await {
+                            Ok(Some(reached)) if reached.as_slice() == [id.clone()] => {
+                                add_to(&mut found, with_place(Conflict::of(Some(id.clone()), "changed", None)));
+                                break 'paths;
+                            }
+                            Ok(_) => {}
+                            Err(unread) => {
+                                add_to(&mut found, unread.conflict(Some(id.clone()), place_of.clone()));
+                                break 'paths;
+                            }
                         }
                     }
                 }
@@ -4809,24 +5051,26 @@ async fn conflicts_at(
                     }
                 }
             }
+            let listed = match now.get(&parts) {
+                Some(listed) => listed.get(index).cloned(),
+                None if gone.is_some() => None,
+                None => match items(kits, view, &parts).await {
+                    Ok(listed) => listed.and_then(|listed| listed.get(index).cloned()),
+                    Err(_) if verdict.is_some() => None,
+                    Err(unread) => {
+                        add_to(&mut found, unread.conflict(None, Some(json!({ noun.as_str(): number }))));
+                        continue;
+                    }
+                },
+            };
             let Some(reason) = verdict else {
-                let listed = match now.get(&parts) {
-                    Some(listed) => listed.get(index).cloned(),
-                    None => items(kits, view, &parts).await.and_then(|listed| listed.get(index).cloned()),
-                };
                 if let Some(id) = listed {
                     numbered_ids.insert((noun.clone(), *number), id);
                 }
                 continue;
             };
             // The part by its tool id: the one deleted, or the one the number named, now at `index`.
-            let id = match gone {
-                Some(id) => Some(id),
-                None => match now.get(&parts) {
-                    Some(listed) => listed.get(index).cloned(),
-                    None => items(kits, view, &parts).await.and_then(|listed| listed.get(index).cloned()),
-                },
-            };
+            let id = gone.or(listed);
             let now = (reason != "deleted").then(|| json!({ noun.as_str(): index + 1 }));
             add_to(&mut found, Conflict::of(id, reason, now));
         }
@@ -5973,6 +6217,151 @@ mod tests {
         assert!(!described.may_hold_tool_ids("Layer"));
         assert!(described.may_hold_tool_ids("Item") && described.may_hold_tool_ids("Project"));
         assert!(Described(None).may_hold_tool_ids("Layer"), "without a description, anything may");
+    }
+
+    /// A document of its objects' types and fields, for the walks through what objects hold; the ids
+    /// each read asked for are kept.
+    struct Fake {
+        objects: HashMap<String, Value>,
+        reads: std::sync::Mutex<Vec<String>>,
+        answers: bool,
+    }
+
+    impl Fake {
+        fn new(objects: impl IntoIterator<Item = (String, Value)>) -> Self {
+            Self { objects: objects.into_iter().collect(), reads: std::sync::Mutex::default(), answers: true }
+        }
+
+        fn reads(&self) -> Vec<String> {
+            std::mem::take(&mut *self.reads.lock().unwrap())
+        }
+    }
+
+    impl Objects for Fake {
+        async fn read(&self, ids: &[&str]) -> Result<Vec<Option<Value>>, Unread> {
+            if !self.answers {
+                return Err(Unread::Unanswered);
+            }
+            self.reads.lock().unwrap().extend(ids.iter().map(|id| (*id).to_owned()));
+            Ok(ids.iter().map(|id| self.objects.get(*id).cloned()).collect())
+        }
+    }
+
+    /// A slide of groups of shapes with text: the type a change names decides what is read.
+    fn slide_schema() -> Described {
+        Described(Some(json!({ "root": "Deck", "types": {
+            "Deck": { "fields": { "slides": { "kind": "list", "of": "Slide" } } },
+            "Slide": { "fields": { "groups": { "kind": "list", "of": "Group" }, "note": { "kind": "ref", "of": "Text", "owns": true } }, "toolId": { "field": "id" } },
+            "Group": { "fields": { "shapes": { "kind": "list", "of": "Shape" } }, "toolId": { "field": "id" } },
+            "Shape": { "fields": { "body": { "kind": "ref", "of": "Text", "owns": true } }, "toolId": { "field": "id" } },
+            "Text": { "fields": { "text": { "kind": "string" } } }
+        } })))
+    }
+
+    /// Slide `s` with `groups` groups (`g0`…), each of three shapes (`g0s0`…) with a body (`g0s0b`).
+    fn slide_of(groups: usize) -> Fake {
+        let mut objects = vec![(
+            "s".to_owned(),
+            json!({ "id": "s", "type": "Slide", "fields": { "groups": (0..groups).map(|group| format!("g{group}")).collect::<Vec<_>>(), "note": "n" } }),
+        )];
+        objects.push(("n".into(), json!({ "id": "n", "type": "Text", "fields": { "text": "" } })));
+        for group in 0..groups {
+            let shapes: Vec<String> = (0..3).map(|shape| format!("g{group}s{shape}")).collect();
+            for shape in &shapes {
+                objects.push((shape.clone(), json!({ "id": shape, "type": "Shape", "fields": { "body": format!("{shape}b") } })));
+                objects.push((format!("{shape}b"), json!({ "id": format!("{shape}b"), "type": "Text", "fields": { "text": "x" } })));
+            }
+            objects.push((format!("g{group}"), json!({ "id": format!("g{group}"), "type": "Group", "fields": { "shapes": shapes } })));
+        }
+        Fake::new(objects)
+    }
+
+    fn sought(described: &Described, ids: &[&str], types: Option<&[&str]>) -> Sought {
+        let types = types.map(|types| types.iter().map(|ty| (*ty).to_owned()).collect::<BTreeSet<_>>());
+        Sought::new(described, ids.iter().map(|id| (*id).to_owned()).collect(), types.as_ref())
+    }
+
+    /// An object held at any depth is found at its path however many objects are before it, and
+    /// only objects whose type may hold one like it are read.
+    #[tokio::test]
+    async fn what_an_object_holds_is_read_whole_and_only_where_it_may_be() {
+        let (described, slide) = (slide_schema(), slide_of(1_500));
+        let mut budget = HELD_BUDGET;
+        let held = held_by(&slide, &described, "s", &sought(&described, &["g1499s2", "elsewhere"], Some(&["Shape"])), &mut budget).await;
+        assert_eq!(held.at, HashMap::from([("g1499s2".to_owned(), "groups.1499.shapes.2".to_owned())]));
+        assert_eq!(held.unread, None);
+        let reads = slide.reads();
+        assert_eq!(reads.len(), 1_501, "the slide and its groups; no shape, no text");
+        assert!(reads.iter().all(|id| id == "s" || id.starts_with('g') && !id.contains('s')), "{:?}", &reads[..5]);
+        assert_eq!(budget, HELD_BUDGET - 1_501);
+
+        // A text may be under every object: every shape is read, no text (it holds nothing).
+        let held = held_by(&slide, &described, "s", &sought(&described, &["g7s1b", "n"], Some(&["Text"])), &mut budget).await;
+        assert_eq!(held.at.get("g7s1b").map(String::as_str), Some("groups.7.shapes.1.body"));
+        assert_eq!(held.at.get("n").map(String::as_str), Some("note"));
+        assert_eq!(slide.reads().len(), 1 + 1_500 + 4_500);
+
+        // A type that is not known: everything is read.
+        held_by(&slide, &described, "s", &sought(&described, &["g7s1b"], None), &mut budget).await;
+        assert_eq!(slide.reads().len(), slide.objects.len());
+    }
+
+    /// A walk that stops before its end says so: the reads it had are used up, or the kit did not
+    /// answer. The refusal tells the agent to inspect again.
+    #[tokio::test]
+    async fn a_walk_cut_short_is_no_proof_that_nothing_is_inside() {
+        let (described, mut slide) = (slide_schema(), slide_of(1_500));
+        let shapes = sought(&described, &["g1499s2"], Some(&["Shape"]));
+        let mut budget = 200;
+        let held = held_by(&slide, &described, "s", &shapes, &mut budget).await;
+        assert!(held.at.is_empty() && held.unread == Some(Unread::TooMany), "{:?}", held.unread);
+        // The next walk of the same write has what is left: none, and it says so too.
+        budget = 0;
+        assert_eq!(held_by(&slide, &described, "s", &shapes, &mut budget).await.unread, Some(Unread::TooMany));
+        // Exactly enough is enough.
+        budget = 1_501;
+        let held = held_by(&slide, &described, "s", &shapes, &mut budget).await;
+        assert!(held.at.contains_key("g1499s2") && held.unread.is_none() && budget == 0);
+
+        slide.answers = false;
+        budget = HELD_BUDGET;
+        assert_eq!(held_by(&slide, &described, "s", &shapes, &mut budget).await.unread, Some(Unread::Unanswered));
+
+        for unread in [Unread::TooMany, Unread::Unanswered] {
+            let conflict = unread.conflict(Some("s".into()), None);
+            assert_eq!((conflict.reason, conflict.id.as_deref()), ("unknown", Some("s")));
+            assert!(conflict.explanation().contains("inspect again"), "{}", conflict.explanation());
+        }
+    }
+
+    /// A node's siblings are read from the tree that holds it, wherever in the document that tree
+    /// is and however many objects are before it; a search cut short says so.
+    #[tokio::test]
+    async fn a_tree_is_found_among_any_number_of_objects() {
+        let described = Described(Some(json!({ "root": "Project", "types": {
+            "Project": { "fields": { "scenes": { "kind": "list", "of": "Scene" }, "files": { "kind": "list", "of": "File" } } },
+            "Scene": { "fields": { "layers": { "kind": "tree", "of": "Layer" } } },
+            "File": { "fields": {} },
+            "Layer": { "fields": { "name": { "kind": "string" } }, "toolId": { "field": "id" } }
+        } })));
+        let ids = |prefix: &str| (0..900).map(|at| format!("{prefix}{at}")).collect::<Vec<_>>();
+        let mut objects =
+            vec![("root".to_owned(), json!({ "id": "project", "type": "Project", "fields": { "files": ids("file"), "scenes": ids("scene") } }))];
+        objects.extend(ids("file").into_iter().map(|id| (id.clone(), json!({ "id": id, "type": "File", "fields": {} }))));
+        for (at, id) in ids("scene").into_iter().enumerate() {
+            let layers = json!([{ "object": format!("{at}a"), "parent": null }, { "object": format!("{at}b"), "parent": format!("{at}a") }, { "object": format!("{at}c"), "parent": format!("{at}a") }]);
+            objects.push((id.clone(), json!({ "id": id, "type": "Scene", "fields": { "layers": layers } })));
+        }
+        let project = Fake::new(objects);
+        let children = |of: &str| (of.to_owned(), "layers".to_owned());
+        let mut budget = HELD_BUDGET;
+        let read = tree_items(&project, &described, &children("899a"), &mut budget).await;
+        assert_eq!(read, Ok(Some(vec!["899b".to_owned(), "899c".to_owned()])));
+        assert!(project.reads().iter().all(|id| !id.starts_with("file")), "a file holds no tree");
+        assert_eq!(tree_items(&project, &described, &children("scene450"), &mut budget).await, Ok(Some(vec!["450a".to_owned()])));
+        assert_eq!(tree_items(&project, &described, &children("gone"), &mut budget).await, Ok(None));
+        budget = 200;
+        assert_eq!(tree_items(&project, &described, &children("899a"), &mut budget).await, Err(Unread::TooMany));
     }
 
     /// ids at members a parameter's schema marks below its top level are read at any

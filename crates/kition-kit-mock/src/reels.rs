@@ -12,7 +12,8 @@
 //! the reel's name, its shots (`<id>=<amount>`), its keys (`<time>=<value>`) and its markers
 //! (JSON, the rest of the line).
 //!
-//! Commands: `reel.shot` sets a shot's amount (by id); `reel.marker` renames the marker with an
+//! Commands: `reel.shot` sets a shot's amount (by id), `reel.level` that of every shot of the
+//! reels it names (its premise is each whole reel, with what it holds); `reel.marker` renames the marker with an
 //! id, `reel.markerAdd` adds one; `reel.key` sets the value of the key at a time, adding it in time
 //! order when there is none. `context.under` states their premises: a marker by its index in the
 //! markers (`body.markers.<i>`) or, with `byKey`, by a selector on its id
@@ -193,6 +194,17 @@ pub fn edit(kdm_state: &mut KdmState, command: &str, params: &Map<String, Value>
             kdm_state.transact(origin, |tx| tx.set(&shot, "amount", json!(amount))).map_err(kdm)?;
             Ok(done)
         })(),
+        "reel.level" => (|| {
+            let amount = params.get("amount").and_then(Value::as_f64).ok_or("`amount` is a number")?;
+            let mut shots = Vec::new();
+            for name in params.get("reels").and_then(Value::as_array).into_iter().flatten() {
+                let reel = reel_named(kdm_state, &Map::from_iter([("reel".to_owned(), name.clone())]))?;
+                let lane = lane(kdm_state, &reel).ok_or("the reel has no lane")?;
+                shots.extend(kdm_state.list(&lane, "shots").map_err(kdm)?);
+            }
+            kdm_state.transact(origin, |tx| shots.iter().try_for_each(|shot| tx.set(shot, "amount", json!(amount)))).map_err(kdm)?;
+            Ok(done)
+        })(),
         "reel.marker" | "reel.markerAdd" => (|| {
             let reel = reel_named(kdm_state, params)?;
             let lane = lane(kdm_state, &reel).ok_or("the reel has no lane")?;
@@ -246,6 +258,14 @@ pub fn commands() -> Vec<(&'static str, &'static str, bool, Value)> {
             true,
             json!({ "type": "object", "additionalProperties": false, "required": ["shot", "amount"], "x-khp-position": "independent", "properties": {
                 "shot": { "type": "integer", "x-khp-role": "targets" }, "amount": { "type": "number" }
+            } }),
+        ),
+        (
+            "reel.level",
+            "Sets the amount of every shot of the reels `reels`.",
+            true,
+            json!({ "type": "object", "additionalProperties": false, "required": ["reels", "amount"], "properties": {
+                "reels": { "type": "array", "items": { "type": "string" }, "x-khp-role": "targets" }, "amount": { "type": "number" }
             } }),
         ),
         (

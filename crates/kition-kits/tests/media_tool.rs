@@ -4,7 +4,10 @@
 //! declares those commands as Motion does: every operation names its source as the command it runs
 //! does, and its times are seconds, given and answered, where the command takes and answers ticks.
 //!
-//! Cases: `sdk.agent.media-tool/source`, `sdk.agent.media-tool/seconds`.
+//! The same commands as steps of a run answer in seconds, also when the run fails.
+//!
+//! Cases: `sdk.agent.media-tool/source`, `sdk.agent.media-tool/seconds`,
+//! `regressions/issue-rolled-back-seconds`.
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -76,5 +79,28 @@ async fn its_times_are_seconds_given_and_answered() {
     let refused = media(&kits, report(json!(190_512_000_000_i64))).await.unwrap_err();
     assert_eq!(refused["code"], "invalid-params", "{refused}");
     assert!(refused["message"].as_str().unwrap_or_default().contains("`params.minSilence` is a time"), "{refused}");
+    kits.shutdown().await;
+}
+
+/// A run that fails tells the steps it took back as it tells the steps that ran: their times in
+/// seconds. They were ticks (`"duration": 3810240000000`).
+#[tokio::test]
+async fn a_failed_runs_steps_answer_in_seconds_as_a_finished_ones() {
+    let (kits, dir) = motion();
+    std::fs::write(dir.path().join("a.kmotion"), "hello").unwrap();
+    let probe = json!({ "command": "media.probe", "params": { "file": "source.mp4" } });
+    let append = |text: &str| json!({ "command": "text.append", "params": { "text": text } });
+    let run = |steps: Value| {
+        let kits = &kits;
+        async move { tools::call(kits, "motion_run", &json!({ "path": "a.kmotion", "steps": steps })).await.expect("motion_run is a kit tool") }
+    };
+    let ran = run(json!([probe, append(" one")])).await.unwrap_or_else(|error| panic!("{}", error.structured())).output;
+    assert_eq!(ran["completed"][0]["result"]["duration"], 15, "{ran}");
+    // The mock refuses an empty text.
+    let failed = run(json!([probe, append(" two"), append("")])).await.map(|ran| ran.output).unwrap_err().structured();
+    assert_eq!(failed["error"]["index"], 2, "{failed}");
+    assert_eq!(failed["rolledBack"].as_array().map(Vec::len), Some(2), "{failed}");
+    assert_eq!(failed["rolledBack"][0]["result"]["duration"], 15, "{failed}");
+    assert_eq!(std::fs::read_to_string(dir.path().join("a.kmotion")).unwrap(), "hello one");
     kits.shutdown().await;
 }

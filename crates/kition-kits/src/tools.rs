@@ -2145,10 +2145,13 @@ fn timed_output(
 ) {
     if action == Action::Run {
         let steps: Vec<Option<&str>> = input["steps"].as_array().into_iter().flatten().map(|step| step["command"].as_str()).collect();
-        for (index, done) in output.get_mut("completed").and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
-            let command = done["command"].as_str().map(str::to_owned).or_else(|| steps.get(index).copied().flatten().map(str::to_owned));
-            if let (Some((_, Some(schema))), Some(result)) = (command.and_then(|command| commands.get(&command)), done.get_mut("result")) {
-                time::seconds_out(schema, result);
+        // The steps that stay, and those a failed run took back: either starts at the first step.
+        for list in ["completed", "rolledBack"] {
+            for (index, done) in output.get_mut(list).and_then(Value::as_array_mut).into_iter().flatten().enumerate() {
+                let command = done["command"].as_str().map(str::to_owned).or_else(|| steps.get(index).copied().flatten().map(str::to_owned));
+                if let (Some((_, Some(schema))), Some(result)) = (command.and_then(|command| commands.get(&command)), done.get_mut("result")) {
+                    time::seconds_out(schema, result);
+                }
             }
         }
     }
@@ -7039,14 +7042,21 @@ mod tests {
         crate::definitions::fixture_kits();
         let design = kit("kit.design");
         let film = kit("kit.film");
-        let html = kit("kit.html");
+        let manifest_of = |file: &str| -> Value {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kits").join(file);
+            let text = std::fs::read_to_string(path).unwrap_or_else(|err| panic!("{err}"));
+            serde_json::from_str(&text).unwrap_or_else(|err| panic!("{err}"))
+        };
+        // html has an object model since 2026-12-22: the kit without one is its manifest with
+        // `agent.objectModel` false and its own prefix.
+        let mut manifest = manifest_of("html.json");
+        manifest["id"] = json!("kit.flat");
+        manifest["agent"]["prefix"] = json!("flat");
+        manifest["agent"]["objectModel"] = json!(false);
+        let html = KitDefinition::from_manifest(&manifest).unwrap_or_else(|err| panic!("{err}"));
         // Every published kit keeps drafts since design, scene and html declared them (2026-11-29):
         // the kit without them is design's manifest with `agent.drafts` false and its own prefix.
-        let mut manifest: Value = serde_json::from_str(
-            &std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/kits/design.json"))
-                .unwrap_or_else(|err| panic!("{err}")),
-        )
-        .unwrap_or_else(|err| panic!("{err}"));
+        let mut manifest = manifest_of("design.json");
         manifest["id"] = json!("kit.plain");
         manifest["agent"]["prefix"] = json!("plain");
         manifest["agent"]["drafts"] = json!(false);

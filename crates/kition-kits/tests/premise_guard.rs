@@ -3787,6 +3787,57 @@ async fn nested_a_batch_on_a_paragraph_by_its_object_id_conflicts_when_others_ch
     f.shutdown().await;
 }
 
+/// A command that refers to 100 objects holds every one of them: another agent's deletion of the
+/// last one refuses it, one of an object it does not name does not. The guard read the first 64
+/// references and looked at no other, so the command ran on a deleted object.
+#[tokio::test]
+async fn a_reference_is_held_behind_any_number_of_others() {
+    let mut failures = Vec::new();
+    for (theirs, reason) in [("199", Some("deleted")), ("200", None)] {
+        let mut initial = records();
+        initial["other"] = (100..=200).map(|key| json!({"key":key.to_string(),"name":format!("Other {key}"),"data":{},"extra":0})).collect();
+        let f = Fixture::new("mmanyrefs", "KITION_KIT_MOCK_ORDER=matrix", &initial.to_string()).expect("build mock");
+        let basis = f.revision(ME).await;
+        f.ok(OTHER, "batch", json!({"ops":[{"op":"delete","target":theirs}]})).await;
+        let sources: Vec<String> = (100..200).map(|key| key.to_string()).collect();
+        let saved = f.read();
+        let step = json!({"command":"matrix.write","params":{"item":"A","value":"Written","sources":sources}});
+        let answer = f.call(ME, "run", json!({"basis":basis,"steps":[step]})).await;
+        matrix_result(&format!("many-references/{theirs}"), reason, answer, f.read() == saved, &mut failures);
+        f.shutdown().await;
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A paragraph of the last of 400 shapes, named by its object id, whose slide another agent moved:
+/// the move carried it, so a write that depends on where it is is refused. One whose text they
+/// changed beside 399 others' is refused as changed: every path their changes name is followed. The
+/// guard read 200 objects for a whole write and took what it had not read as untouched, so both
+/// were written over.
+#[tokio::test]
+async fn a_raw_object_is_guarded_behind_any_number_of_objects() {
+    // Slide 7 holds 1,201 objects: the shapes, and each one's body and paragraph.
+    let shapes: Vec<String> = (1..=400).map(|shape| format!("{shape}=Text {shape}")).collect();
+    let deck = format!("7:{}\n9:1=Other|2=More\n11:1=Far", shapes.join("|"));
+    let Some(f) = Fixture::new("gnwideraw", NESTED_ENV, &deck) else { return };
+    let read = f.ok(ME, "query", json!({ "objects": ["shape:7/400"], "follow": "body.paragraphs" })).await;
+    let paragraph = read["objects"][0]["id"].as_str().unwrap_or_else(|| panic!("a paragraph: {read}")).to_owned();
+    let basis = f.revision(ME).await;
+    f.ok(OTHER, "batch", json!({ "ops": [{ "op": "list.move", "target": "root", "field": "slides", "from": 0, "to": 3 }] })).await;
+    let refused = f.refused(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "delete", "target": paragraph }] })).await;
+    assert_conflict(&refused);
+    assert_eq!(conflict(&refused, &paragraph)["reason"], "relocated", "{refused}");
+
+    let basis = refused["revision"].as_str().unwrap_or_default().to_owned();
+    let steps: Vec<Value> = (1..=400).map(|shape| text_of(&format!("shape:7/{shape}"), "Theirs")).collect();
+    f.ok(OTHER, "run", json!({ "steps": steps })).await;
+    let refused =
+        f.refused(ME, "batch", json!({ "basis": basis, "ops": [{ "op": "set", "target": paragraph, "field": "text", "value": "Mine" }] })).await;
+    assert_conflict(&refused);
+    assert_eq!(conflict(&refused, &paragraph)["reason"], "changed", "{refused}");
+    f.shutdown().await;
+}
+
 /// `--guard epoch` refuses the unrelated file change; `--guard off` refuses nothing and reports it.
 #[tokio::test]
 async fn nested_the_epoch_guard_refuses_a_file_change_and_the_guard_off_reports_it() {

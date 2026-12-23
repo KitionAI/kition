@@ -941,10 +941,14 @@ pub trait KitDocument: Sized {
     }
     /// Reconciles a clean session with freshly read file content without replacing its undo
     /// histories. Return true after applying only the file difference to this session, with
-    /// import origin, preserving identities, editor state and retained blobs. Return false
-    /// without changing anything when unsupported. An error must also leave this session
-    /// intact. The host validates the saved editor state on `fresh` before calling this hook
-    /// and marks a reconciled session saved. Explicit reload of unsaved edits discards them.
+    /// import origin, preserving identities, editor state and retained blobs. A kit whose undo
+    /// histories cannot be stepped against the new content (a file another program wrote anew)
+    /// ends them: the session becomes that content, read afresh, with nothing to undo, and the
+    /// answer is true; the host tells the agent that the file changed (KHP A56). Return false
+    /// without changing anything when unsupported, and for a session with unsaved edits. An
+    /// error must also leave this session intact. The host validates the saved editor state on
+    /// `fresh` before calling this hook and marks a reconciled session saved. Explicit reload of
+    /// unsaved edits discards them.
     fn reconcile_reread(&mut self, _fresh: &Self) -> Result<bool, String> {
         Ok(false)
     }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://github.com/KitionAI/kition-sdk/schemas/kit.schema.json",
   "khp": "202612",
-  "level": "basic",
+  "level": "agent-ready",
   "common": "1.0",
   "id": "kit.pdf",
   "name": "PDF",
@@ -35,6 +35,28 @@
         "width": 612,
         "height": 792
       }
+    }
+  ],
+  "exports": [
+    {
+      "extension": "png",
+      "mime": "image/png"
+    },
+    {
+      "extension": "jpg",
+      "mime": "image/jpeg"
+    },
+    {
+      "extension": "txt",
+      "mime": "text/plain"
+    },
+    {
+      "extension": "docx",
+      "mime": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    },
+    {
+      "extension": "html",
+      "mime": "text/html"
     }
   ],
   "capabilities": [
@@ -97,6 +119,11 @@
     "objectModel": true,
     "partIds": "page",
     "layout": true,
+    "render": "file.render",
+    "export": {
+      "command": "file.export",
+      "data": "data"
+    },
     "values": {
       "kdm.Color": [
         "rgb",
@@ -107,10 +134,9 @@
     "editorOnly": {
       "file.inspect": "the pdf_inspect tool for the document, file.properties for its facts and metadata",
       "file.new": "the pdf_create tool, which file.properties names",
-      "file.print": "nothing: printing is the host's; file.render shows a page",
-      "file.render": false,
-      "page.render": "file.render {page, maxSize}",
-      "comment.previewImage": "file.render {page, maxSize}",
+      "file.print": "nothing: printing is the host's; the pdf_inspect tool with `preview: true` shows the pages",
+      "page.render": "the pdf_inspect tool {target: {id}, preview: true} with a page's id",
+      "comment.previewImage": "the pdf_inspect tool {target: {id}, preview: true} with the comment's id",
       "text.select": "text.extract {pages, area}",
       "edit.find": "text.find {text, matchCase, wholeWord}",
       "comment.goto": "comment.list",

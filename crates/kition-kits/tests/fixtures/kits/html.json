@@ -1,6 +1,6 @@
 {
   "khp": "202612",
-  "level": "basic",
+  "level": "agent-ready",
   "id": "kit.html",
   "name": "HTML",
   "version": "0.2.6",
@@ -112,9 +112,10 @@
   "agent": {
     "prefix": "html",
     "export": { "command": "file.export", "data": "data" },
+    "render": "file.render",
     "tools": "document",
     "drafts": true,
-    "objectModel": false,
+    "objectModel": true,
     "layout": false,
     "createSize": false,
     "on": "none",
@@ -124,7 +125,7 @@
       "comment.previous": "comment.list (each thread with its id and anchor)",
       "file.inspect": "html_inspect {path}: details.source is the page's whole HTML source",
       "file.properties": "html_inspect {path}: details.source is the page's whole HTML source (its title is the <title> in it)",
-      "file.render": "html_inspect {path, preview: true} (scale? up to 2, maxSize?): the page as a 640 x 480 picture",
+      "file.render": "html_inspect {path, preview: true} (scale? up to 2, maxSize?): the page as a picture, 640 x 480 or to the end of its content; with target {path: a CSS selector}, one element of it",
       "edit.find": "html_inspect {path}: details.source is the page's whole HTML source; find the words in it",
       "edit.replace": "file.setSource {source}: the whole page as html_inspect read it, with the words changed",
       "file.setSource#base": "`basis` on html_run instead, the `revision` of your last read: a write over a change you have not read is refused; read again",
