@@ -1,10 +1,11 @@
 name: Drop old SDK builds
 description: >-
-  Removes what a restored Rust cache holds of the crates a kit takes from git (kition-sdk's), so
-  only the pinned commit's are built and saved again. Cargo keeps a crate's builds in
-  target/<profile>/build/<package>/<hash>, and rust-cache keeps the packages by name alone, so every
-  new pin would add another whole build of them to the cache until a runner's disk is full. Run it
-  after the cache is restored and before the build, and only when the cache is of another Cargo.lock.
+  Removes from a restored Rust cache the builds of the crates a kit takes from git (kition-sdk's)
+  that are not of the commit its Cargo.lock pins, so only the pinned commit's are saved again. Cargo
+  keeps a crate's builds in target/<profile>/build/<crate>/<hash>, and rust-cache keeps the crates by
+  name alone, so every new pin would add another whole build of them to the cache until a runner's
+  disk is full. Run it after the cache is restored and before the build, and only when the cache is
+  of another Cargo.lock.
 
 inputs:
   directory:
@@ -14,6 +15,9 @@ inputs:
 runs:
   using: composite
   steps:
+    # A build's dep-info (its .d file) names the checkout it was compiled from,
+    # .cargo/git/checkouts/<repository>/<short commit>/: a build of the pinned commit stays, so a
+    # Cargo.lock that changed anything else keeps all it had. One that names no commit goes.
     - name: Drop old SDK builds
       shell: bash
       working-directory: ${{ inputs.directory }}
@@ -21,8 +25,26 @@ runs:
         set -euo pipefail
         [ -d target ] || exit 0
         before="$(du -sm target | cut -f1)"
-        awk '/^name = /{name=$3} /^source = "git\+/{gsub(/"/, "", name); print name}' Cargo.lock | sort -u > "$RUNNER_TEMP/git-packages"
-        find target -type d -name build -prune -print0 | while IFS= read -r -d '' builds; do
-          while IFS= read -r package; do rm -rf "${builds:?}/$package"; done < "$RUNNER_TEMP/git-packages"
-        done
+        cd target
+        pins="$RUNNER_TEMP/git-crates" builds="$RUNNER_TEMP/git-crate-builds" named="$RUNNER_TEMP/git-crate-commits"
+        awk -F'"' '/^name = /{name=$2} /^source = "git\+/{sub(/.*#/, "", $2); print name, $2}' ../Cargo.lock | sort -u > "$pins"
+        find . -type d -name build -prune | while IFS= read -r build; do
+          while read -r crate _; do
+            for one in "$build/$crate"/*/; do [ ! -d "$one" ] || echo "${one%/}"; done
+          done < "$pins"
+        done | sort -u > "$builds"
+        # Lines "<build>/out/<name>.d:/git/checkouts/<repository>/<short commit>/"; grep fails when it finds none.
+        tr '\n' '\0' < "$builds" | xargs -0 -r grep -roHE --include='*.d' '/git/checkouts/[^/]+/[0-9a-f]+/' > "$named" || true
+        awk '
+          FILENAME == ARGV[1] { commits[$1] = commits[$1] " " $2; next }
+          FILENAME == ARGV[2] {
+            match($0, "/build/[^/]+/[^/]+")
+            build = substr($0, 1, RSTART + RLENGTH - 1)
+            split(substr($0, RSTART, RLENGTH), path, "/")
+            parts = split($0, part, "/")
+            if (index(commits[path[3]], " " part[parts - 1])) keep[build] = 1
+            next
+          }
+          !($0 in keep)' "$pins" "$named" "$builds" | tr '\n' '\0' | xargs -0 -r rm -rf
+        cd ..
         echo "target/: $before MB restored, $(du -sm target | cut -f1) MB kept"

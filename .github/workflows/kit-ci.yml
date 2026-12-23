@@ -665,6 +665,22 @@ jobs:
       KHP_LEVEL: ${{ needs.plan.outputs.khp_level }}
       KHP_SDK: ${{ needs.plan.outputs.khp_sdk }}
     steps:
+      # A runner has about 85 GB free; one of a private kit's repository has 12 to 15 (2026-12-23), and
+      # the cache restored below has filled that. Under 20 the tools the runner comes with and this
+      # job does not use go, one after another, only until there is enough. Those that take longest to
+      # delete (Haskell, .NET and Android: a minute and a half to two together) are last.
+      - name: Make room on the disk
+        run: |
+          free() { df --output=avail -BG / | tail -n 1 | tr -dc '0-9'; }
+          echo "free: $(free) GB"
+          for tool in /opt/hostedtoolcache/CodeQL /usr/share/swift /opt/google /opt/microsoft \
+            /usr/share/miniconda /usr/local/share/powershell /opt/az /usr/local/.ghcup /opt/ghc \
+            /usr/share/dotnet /usr/local/lib/android; do
+            if [ "$(free)" -ge 20 ]; then break; fi
+            sudo rm -rf "$tool"
+            echo "free: $(free) GB without $tool, after $SECONDS s"
+          done
+
       # Only what the executable's build reads: the kit, and the fonts some kits embed. Cargo reads
       # kition-sdk through git.
       - name: Check out the kit
@@ -720,17 +736,6 @@ jobs:
           targets: wasm32-unknown-unknown
           components: clippy, rustfmt
 
-      # A runner's free disk differs from one to the next. Too little for the cache below: the tools
-      # it comes with that no kit uses go first.
-      - name: Make room on the disk
-        run: |
-          free() { df --output=avail -BG / | tail -n 1 | tr -dc '0-9'; }
-          echo "free: $(free) GB"
-          if [ "$(free)" -lt 30 ]; then
-            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
-            echo "free now: $(free) GB"
-          fi
-
       # The Rust tests' cache (the key they write: the job's id after the kit's name in a runner
       # pool), read only: it holds the dependencies of the debug build this job makes.
       - name: Cache Rust builds
@@ -772,7 +777,9 @@ jobs:
 
       - name: Build the kit's executable
         working-directory: kition-${{ inputs.kit }}
-        run: cargo build --locked -p "kition-$KIT"
+        run: |
+          cargo build --locked -p "kition-$KIT"
+          df -h / | tail -n 1
 
       - name: khp check
         run: |
