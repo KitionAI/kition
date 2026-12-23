@@ -373,11 +373,18 @@ jobs:
       # A runner pool's repository holds all 16 kits' caches, so its keys carry the kit's name
       # (else one kit could restore another's target/); a kit's own repository keeps its keys.
       - name: Cache Rust builds
+        id: rust-cache
         if: steps.engine-cache.outputs.cache-hit != 'true'
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: kition-${{ inputs.kit }} -> target
           key: ${{ inputs.repository != '' && inputs.kit || '' }}
+
+      - name: Drop the builds of an older kition-sdk
+        if: steps.engine-cache.outputs.cache-hit != 'true' && steps.rust-cache.outputs.cache-hit != 'true'
+        uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
+        with:
+          directory: kition-${{ inputs.kit }}
 
       - name: Setup wasm-pack
         if: steps.engine-cache.outputs.cache-hit != 'true'
@@ -463,10 +470,17 @@ jobs:
       # A runner pool's repository holds all 16 kits' caches, so its keys carry the kit's name
       # (else one kit could restore another's target/); a kit's own repository keeps its keys.
       - name: Cache Rust builds
+        id: rust-cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: kition-${{ inputs.kit }} -> target
           key: ${{ inputs.repository != '' && inputs.kit || '' }}
+
+      - name: Drop the builds of an older kition-sdk
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
+        with:
+          directory: kition-${{ inputs.kit }}
 
       - name: Use LLVM for wasm32 C code
         run: |
@@ -529,12 +543,19 @@ jobs:
       # A runner pool's repository holds all 16 kits' caches, so its keys carry the kit's name
       # (else one kit could restore another's target/); a kit's own repository keeps its keys.
       - name: Cache Rust builds
+        id: rust-cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: kition-${{ inputs.kit }} -> target
           key: ${{ inputs.repository != '' && inputs.kit || '' }}
           # Every shard builds the same dependencies: one keeps them for all.
           save-if: ${{ matrix.shard == 1 }}
+
+      - name: Drop the builds of an older kition-sdk
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
+        with:
+          directory: kition-${{ inputs.kit }}
 
       - name: Use LLVM for wasm32 C code
         run: |
@@ -596,10 +617,17 @@ jobs:
       # A runner pool's repository holds all 16 kits' caches, so its keys carry the kit's name
       # (else one kit could restore another's target/); a kit's own repository keeps its keys.
       - name: Cache Rust builds
+        id: rust-cache
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: kition-${{ inputs.kit }} -> target
           key: ${{ inputs.repository != '' && inputs.kit || '' }}
+
+      - name: Drop the builds of an older kition-sdk
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        uses: KitionAI/kition/.github/actions/drop-old-sdk-builds@main
+        with:
+          directory: kition-${{ inputs.kit }}
 
       - name: Use LLVM for wasm32 C code
         run: |
@@ -691,6 +719,17 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
           components: clippy, rustfmt
+
+      # A runner's free disk differs from one to the next. Too little for the cache below: the tools
+      # it comes with that no kit uses go first.
+      - name: Make room on the disk
+        run: |
+          free() { df --output=avail -BG / | tail -n 1 | tr -dc '0-9'; }
+          echo "free: $(free) GB"
+          if [ "$(free)" -lt 30 ]; then
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+            echo "free now: $(free) GB"
+          fi
 
       # The Rust tests' cache (the key they write: the job's id after the kit's name in a runner
       # pool), read only: it holds the dependencies of the debug build this job makes.

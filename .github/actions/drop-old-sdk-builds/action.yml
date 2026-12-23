@@ -1,0 +1,28 @@
+name: Drop old SDK builds
+description: >-
+  Removes what a restored Rust cache holds of the crates a kit takes from git (kition-sdk's), so
+  only the pinned commit's are built and saved again. Cargo keeps a crate's builds in
+  target/<profile>/build/<package>/<hash>, and rust-cache keeps the packages by name alone, so every
+  new pin would add another whole build of them to the cache until a runner's disk is full. Run it
+  after the cache is restored and before the build, and only when the cache is of another Cargo.lock.
+
+inputs:
+  directory:
+    description: The kit's checkout, with Cargo.lock and target/
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Drop old SDK builds
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: |
+        set -euo pipefail
+        [ -d target ] || exit 0
+        before="$(du -sm target | cut -f1)"
+        awk '/^name = /{name=$3} /^source = "git\+/{gsub(/"/, "", name); print name}' Cargo.lock | sort -u > "$RUNNER_TEMP/git-packages"
+        find target -type d -name build -prune -print0 | while IFS= read -r -d '' builds; do
+          while IFS= read -r package; do rm -rf "${builds:?}/$package"; done < "$RUNNER_TEMP/git-packages"
+        done
+        echo "target/: $before MB restored, $(du -sm target | cut -f1) MB kept"
