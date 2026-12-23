@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { kitEngine, openInKitFrame, openKitWorkspace, openTreeFile } from './helpers/embeddedKit'
@@ -36,8 +36,15 @@ test('creates HTML from the workspace, edits it, and reopens the saved source', 
   }
 })
 
+/**
+ * The editor saves on its own a second after a change (`EditorFrame`'s autosave). A test that looks
+ * at unsaved edits, or saves by the button, turns that off, so a slow machine cannot save first.
+ */
+const autosaveOff = (page: Page) => page.addInitScript(() => localStorage.setItem('kit.html.autosave', 'off'))
+
 test('opens HTM, clears and restores source, and saves through the kit file API', async ({ page, baseURL }) => {
   test.setTimeout(120_000)
+  await autosaveOff(page)
   const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Page.HTM', Buffer.from(original), {}, { persist: true })
   try {
     const source = kit.getByTestId('html-source')
@@ -53,6 +60,24 @@ test('opens HTM, clears and restores source, and saves through the kit file API'
     await kit.getByTestId('html-save').click()
     await expect.poll(() => saves.at(-1)?.bytes.toString()).toBe(edited)
     expect(saves.every((save) => save.path === 'Page.HTM')).toBe(true)
+  } finally {
+    await host.dispose()
+  }
+})
+
+test('saves a change on its own, the cleared source too', async ({ page, baseURL }) => {
+  test.setTimeout(120_000)
+  const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Own.html', Buffer.from(original), {}, { persist: true })
+  try {
+    const source = kit.getByTestId('html-source')
+    await expect(source).toHaveValue(original, { timeout: 60_000 })
+    await source.fill('')
+    await expect.poll(() => saves.at(-1)?.bytes.toString(), { timeout: 30_000 }).toBe('')
+    await expect(kit.getByTestId('html-unsaved')).toHaveCount(0)
+    await source.fill(edited)
+    await expect.poll(() => saves.at(-1)?.bytes.toString(), { timeout: 30_000 }).toBe(edited)
+    await expect(kit.getByTestId('html-unsaved')).toHaveCount(0)
+    expect(saves.every((save) => save.path === 'Own.html')).toBe(true)
   } finally {
     await host.dispose()
   }
@@ -117,6 +142,7 @@ test('a hostile page in the preview reaches neither Kition nor the runtime (secu
 
 test('preserves unsaved source when disk changes', async ({ page, baseURL }) => {
   test.setTimeout(120_000)
+  await autosaveOff(page)
   const { host, saves, kit } = await openInKitFrame(page, baseURL!, 'Conflict.html', Buffer.from(original), {}, { persist: true })
   try {
     const source = kit.getByTestId('html-source')
