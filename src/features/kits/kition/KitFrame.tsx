@@ -40,6 +40,7 @@ import { openFailureKind, openFailureLimit, saveFailureText } from './kitFailure
 import { getDesktopBridge } from '@/services/desktopClient/bridge'
 import { inferWorkspaceItemFormat, kitForWorkspaceFormat } from '@/services/workspaceFormats'
 import { kitSaveAs, SAVE_AS_EVENT } from './kitSaveAs'
+import { relayShortcut, useKitAppShortcuts } from './kitAppShortcuts'
 import { useCopiedImagePaste } from './kitCopiedFiles'
 import { kitAssetServices, kitFileServices, type KitFileActions } from './kitFileServices'
 import { kitSendCopy, unpackBeforeOpening } from './kitPackages'
@@ -57,7 +58,8 @@ export type EmbeddedKit = { kitId: string; dir: string; entry?: string }
 /**
  * Kition's shortcuts the kit forwards (the kit saves itself with Cmd+S). Cmd+K stays the kit's
  * (Word, Slide, and Sheet insert links with it); Cmd+. opens Kition's command palette from
- * inside a kit instead, a key no kit binds (kit-editor's RESERVED_SHORTCUTS).
+ * inside a kit instead, a key no kit binds (kit-editor's RESERVED_SHORTCUTS). Kition's other
+ * shortcuts, and the combos the person changed, are the kit's first (`kitAppShortcuts.ts`).
  */
 const HOST_SHORTCUTS = ['Cmd+N', 'Cmd+O', 'Cmd+W', 'Cmd+T', 'Cmd+,', 'Cmd+Q', 'Cmd+.']
 
@@ -421,11 +423,6 @@ function showKitNotice(notice: { level?: string; title: string; description?: st
   show(notice.title, notice.description ? { description: notice.description } : undefined)
 }
 
-/** `host/shortcut`: Kition's own shortcuts, pressed inside the kit, reach Kition as if pressed here. */
-function relayShortcut(key: { key: string; code: string; meta?: boolean; ctrl?: boolean; shift?: boolean; alt?: boolean }) {
-  window.dispatchEvent(new KeyboardEvent('keydown', { key: key.key, code: key.code, metaKey: key.meta, ctrlKey: key.ctrl, shiftKey: key.shift, altKey: key.alt, bubbles: true }))
-}
-
 /**
  * Kition's own requests a kit may make: what it generates with the person's models (Kit UI
  * protocol section 7j), Kition's features it offers controls for (7j: open Settings to set up AI),
@@ -676,6 +673,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
 
   useEffect(() => connection?.setLocale(i18n.language), [connection, i18n.language])
   useCopiedImagePaste(frame, reopened)
+  useKitAppShortcuts(frame, reopened, connection)
 
   // Kition asked the open editor to show somewhere else (`document/reveal`).
   useKitReveal(path, detached ? null : connection)

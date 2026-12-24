@@ -6,11 +6,16 @@ vi.mock('@/services/desktop', () => ({
 }))
 vi.mock('@/features/account/hooks/useKitionAccount', () => ({ useKitionAccount: () => ({ state: { status: 'idle', session: null } }) }))
 vi.mock('@/features/updates/UpdateBanner', () => ({ UpdateBanner: () => null }))
+vi.mock('@/services/desktopSettings', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/services/desktopSettings')>()
+  return { ...actual, loadDesktopSettings: vi.fn(async () => ({ ...actual.createDefaultDesktopSettings(), shortcuts: { openWorkspace: 'Mod+Alt+J' } })) }
+})
 vi.mock('./WorkspaceSidebarPanel', () => ({ WorkspaceSidebarPanel: () => null }))
 
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 
+import { shortcutLabel } from '@/lib/shortcutLabel'
 import { revealWorkspaceFolder } from '@/services/desktop'
 
 import { buildWorkspaceSidebarPanelProps, WorkspaceScreenSidebarFooter, type WorkspaceScreenSidebarInput } from './WorkspaceScreenSidebar'
@@ -110,6 +115,19 @@ describe('WorkspaceScreenSidebarFooter', () => {
     const groups = [...container.querySelectorAll('.document-agent-nav-group')].map((group) => [...group.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')))
     expect(groups).toEqual([['Switch workspace', 'Profile'], ['Settings']])
     expect(container.querySelector('[data-testid="portal-credit-summary"]')).toBeNull()
+    await act(async () => root.unmount())
+    container.remove()
+  })
+
+  it("names the shortcut the person gave Switch workspace, not its default (regressions/issue-106)", async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(createElement(WorkspaceScreenSidebarFooter, { onOpenSettings: vi.fn(), onOpenVaultLauncher: vi.fn() }))
+      for (let i = 0; i < 5; i += 1) await Promise.resolve()
+    })
+    expect(container.querySelector('[data-testid="workspace-launcher-nav-button"]')?.getAttribute('title')).toBe(`Switch workspace (${shortcutLabel('Mod+Alt+J')})`)
     await act(async () => root.unmount())
     container.remove()
   })

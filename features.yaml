@@ -316,7 +316,7 @@ features:
       - kition.settings.search/reachable
     since: "2026-12-18"
   - id: kition.settings.shortcuts
-    title: Settings lists every keyboard shortcut; a shortcut is changed by pressing its new keys, reset to its default, refused when another has it, and applies at once
+    title: Settings lists every keyboard shortcut; a shortcut is changed by pressing its new keys, reset to its default, refused when another has it, and applies at once, also inside an open document unless its editor uses the key
     dimension: [function]
     priority: P1
     status: has
@@ -328,8 +328,12 @@ features:
       - src/app/Shell.tsx
       - src/features/workspace/hooks/useWorkspaceTabControllers.ts
       - src/features/workspace/components/WorkspaceScreen.tsx
+      - src/features/workspace/components/WorkspaceScreenSidebar.tsx
+      - src/features/kits/kition/kitAppShortcuts.ts
+      - e2e/shortcuts.spec.ts
     cases:
       - kition.settings.shortcuts/rebind
+      - regressions/issue-106
     since: "2026-12-18"
   - id: kition.settings.notifications
     title: When an agent finishes or needs approval, Kition shows a system notification and plays a sound as Settings › Notifications says; the page also holds the Show tips switch

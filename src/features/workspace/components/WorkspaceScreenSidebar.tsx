@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { CreditUsageBadge } from '@/components/CreditUsageBadge'
 import { useKitionAccount } from '@/features/account/hooks/useKitionAccount'
 import { isKitionAccountAuthenticated } from '@/features/account/lib/accountState'
+import { useAppShortcuts } from '@/features/settings/public'
 import { UpdateBanner } from '@/features/updates/UpdateBanner'
 import { cn } from '@/lib/cn'
 import { shortcutLabel } from '@/lib/shortcutLabel'
@@ -100,6 +101,7 @@ export function WorkspaceScreenSidebarFooter({
   onOpenVaultLauncher?: () => void
 }) {
   const { t, i18n } = useTranslation('workspace')
+  const shortcuts = useAppShortcuts()
   const kitionAccount = useKitionAccount()
   const portalSession = isKitionAccountAuthenticated(kitionAccount.state.status)
     ? kitionAccount.state.session
@@ -122,7 +124,7 @@ export function WorkspaceScreenSidebarFooter({
               className="document-agent-settings"
               onClick={onOpenVaultLauncher}
               aria-label={t('footer.switchWorkspace')}
-              title={t('footer.switchWorkspaceTitle')}
+              title={t('footer.switchWorkspaceTitle', { shortcut: shortcutLabel(shortcuts.openWorkspace) })}
               data-testid="workspace-launcher-nav-button"
             >
               <FolderOpen className="size-4" />

@@ -1,0 +1,83 @@
+/**
+ * Kition's shortcuts pressed inside a document. A key pressed in a kit's frame never reaches
+ * Kition's own window: the keys no kit takes come back through the kit (KitFrame's
+ * HOST_SHORTCUTS), and the others are the kit's first (Cmd+Shift+O outlines text in Vector). So the
+ * frame's window is watched for the app shortcuts, with the combos the person gave them, and one
+ * the kit has no use for goes to Kition as if it were pressed there.
+ */
+import { useEffect, useRef, type RefObject } from 'react'
+import { useAppShortcuts } from '@/features/settings/public'
+import { matchesShortcut, normalizeShortcut } from '@/lib/shortcuts'
+import type { AppShortcutId } from '@/services/appShortcuts'
+
+type Shortcuts = Record<AppShortcutId, string>
+type KitCommands = Array<Record<string, unknown>>
+
+/** The palette's own key stays the kit's (Cmd+K inserts a link); Cmd+. opens the palette there. */
+const KEPT_BY_KITS: ReadonlySet<string> = new Set<AppShortcutId>(['commandPalette'])
+
+/** `host/shortcut`: Kition's own shortcuts, pressed inside the kit, reach Kition as if pressed here. */
+export function relayShortcut(key: { key: string; code: string; meta?: boolean; ctrl?: boolean; shift?: boolean; alt?: boolean }) {
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: key.key, code: key.code, metaKey: key.meta, ctrlKey: key.ctrl, shiftKey: key.shift, altKey: key.alt, bubbles: true }))
+}
+
+/** The combos of a kit's commands, written the way app shortcuts are stored. */
+function combosOf(commands: KitCommands): Set<string> {
+  const combos = new Set<string>()
+  for (const { shortcut, moreShortcuts } of commands) {
+    for (const keys of [shortcut, ...(Array.isArray(moreShortcuts) ? moreShortcuts : [])]) {
+      const combo = typeof keys === 'string' ? normalizeShortcut(keys.replace(/\b(Cmd|Ctrl)\b/g, 'Mod')) : null
+      if (combo) combos.add(combo)
+    }
+  }
+  return combos
+}
+
+/**
+ * Watches the kit's window `frame` for the app shortcuts (`shortcuts` answers their combos now) and
+ * hands `press` each one the kit left alone. A key of a command that cannot run now is still the
+ * kit's: `commands` answers its commands, asked only when such a key was pressed. Answers the
+ * function that stops watching.
+ */
+export function watchAppShortcuts(frame: Window, shortcuts: () => Shortcuts, commands: () => Promise<KitCommands>, press: (event: KeyboardEvent) => void): () => void {
+  const keydown = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || event.isComposing) return
+    const combo = Object.entries(shortcuts()).find(([id, keys]) => !KEPT_BY_KITS.has(id) && matchesShortcut(event, keys))?.[1]
+    if (!combo) return
+    event.preventDefault()
+    void commands()
+      .catch((): KitCommands => [])
+      .then((listed) => {
+        if (!combosOf(listed).has(combo)) press(event)
+      })
+  }
+  frame.addEventListener('keydown', keydown)
+  return () => frame.removeEventListener('keydown', keydown)
+}
+
+/** The open kit, as `useKitAppShortcuts` asks it for its commands; null while it opens. */
+type OpenKit = { ai: { commands: (query: string) => Promise<KitCommands> } } | null
+
+/** Watches the kit `frame` shows (`reopened` counts its reloads), and presses the shortcuts it leaves alone in Kition. */
+export function useKitAppShortcuts(frame: RefObject<HTMLIFrameElement | null>, reopened: number, kit: OpenKit) {
+  const shortcuts = useAppShortcuts()
+  const latest = useRef({ shortcuts, kit })
+  latest.current = { shortcuts, kit }
+  useEffect(() => {
+    const element = frame.current
+    if (!element) return undefined
+    const commands = async () => latest.current.kit?.ai.commands('') ?? []
+    const press = ({ key, code, metaKey, ctrlKey, shiftKey, altKey }: KeyboardEvent) => relayShortcut({ key, code, meta: metaKey, ctrl: ctrlKey, shift: shiftKey, alt: altKey })
+    let stop: (() => void) | null = null
+    const attach = () => {
+      stop?.()
+      stop = element.contentWindow ? watchAppShortcuts(element.contentWindow, () => latest.current.shortcuts, commands, press) : null
+    }
+    attach()
+    element.addEventListener('load', attach)
+    return () => {
+      element.removeEventListener('load', attach)
+      stop?.()
+    }
+  }, [frame, reopened])
+}
