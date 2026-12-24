@@ -1,0 +1,27 @@
+format: 1
+id: regressions/issue-106
+feature: kition.settings.shortcuts
+intent: >-
+  Cmd+Shift+O did nothing with a document open, though the sidebar's button names it for Switch
+  workspace: a key pressed inside a document's editor reaches Kition only when it is on a fixed
+  list, which had neither this key nor any combo the person set. An app shortcut the document's
+  editor has no use for now works from inside the document, with the combo the person gave it. A
+  key one of the editor's own commands has stays the editor's, also while that command cannot run
+  (Cmd+Shift+O outlines text in a drawing). The button names the shortcut the person has now.
+layer: gate
+dimension: function
+source:
+  kind: issue
+  from: https://github.com/KitionAI/kition/issues/106
+  license: owned
+input: []
+steps:
+  - exec:
+      cmd: [pnpm, exec, vitest, run, --config, tooling/vitest.config.ts, src/features/kits/kition/kitAppShortcuts.spec.ts, src/features/workspace/components/WorkspaceScreenSidebar.spec.tsx]
+expected:
+  - actual: out:exec
+    compare: exit
+    value: 0
+tags: [headless]
+since: "2026-12-24"
+timeout_s: 60

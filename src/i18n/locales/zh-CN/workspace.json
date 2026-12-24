@@ -199,7 +199,7 @@
   },
   "footer": {
     "switchWorkspace": "切换工作区",
-    "switchWorkspaceTitle": "切换工作区 (⌘⇧O)",
+    "switchWorkspaceTitle": "切换工作区 ({{shortcut}})",
     "profile": "个人资料",
     "settings": "设置",
     "profileCredits": "{{credits}} 积分",

@@ -341,7 +341,9 @@ build menu tabs).
   the kit gets each file's path relative to its document's folder; not
   offered to a preview or a read-only document), Kition's shortcuts forwarded back (`HOST_SHORTCUTS`:
   Cmd+. opens the command palette from inside a kit, whose own Cmd+K stays
-  the kit's), and the Kit AI
+  the kit's; the other app shortcuts, with the combos the person gave them,
+  are the kit's first and Kition's when no command of the kit has the key,
+  `kitAppShortcuts.ts`), and the Kit AI
   bridge forwarded to the frame as `ai/*`. Kition also answers `host/generate`
   with the person's models (`kitGenerate.ts`, `POST /v1/ai/generate`,
   `contracts/runtime/ai-generate.schema.json`) for the defined purposes of

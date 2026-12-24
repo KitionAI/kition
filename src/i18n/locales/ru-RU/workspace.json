@@ -203,7 +203,7 @@
   },
   "footer": {
     "switchWorkspace": "Сменить рабочую область",
-    "switchWorkspaceTitle": "Сменить рабочую область (⌘⇧O)",
+    "switchWorkspaceTitle": "Сменить рабочую область ({{shortcut}})",
     "profile": "Профиль",
     "settings": "Настройки",
     "profileCredits": "{{credits}} кредитов",

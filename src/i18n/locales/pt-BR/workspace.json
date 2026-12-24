@@ -199,7 +199,7 @@
   },
   "footer": {
     "switchWorkspace": "Trocar de espaço de trabalho",
-    "switchWorkspaceTitle": "Trocar de espaço de trabalho (⌘⇧O)",
+    "switchWorkspaceTitle": "Trocar de espaço de trabalho ({{shortcut}})",
     "profile": "Perfil",
     "settings": "Configurações",
     "profileCredits": "{{credits}} créditos",
