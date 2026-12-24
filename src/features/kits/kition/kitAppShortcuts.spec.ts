@@ -10,7 +10,8 @@ type Mods = Partial<Record<'metaKey' | 'ctrlKey' | 'shiftKey' | 'altKey', boolea
 let stop: (() => void) | null = null
 
 /** A kit's window whose editor takes the keys `kit` says it does; `pressed` are those Kition got. */
-function kitWindow({ takes = () => false, commands = [], bindings = {} }: {
+function kitWindow({ kitId = 'kit.doc', takes = () => false, commands = [], bindings = {} }: {
+  kitId?: string
   takes?: (event: KeyboardEvent) => boolean
   commands?: Array<Record<string, unknown>>
   bindings?: DesktopShortcutBindings
@@ -25,7 +26,7 @@ function kitWindow({ takes = () => false, commands = [], bindings = {} }: {
   })
   const pressed: string[] = []
   const asked = vi.fn(async () => commands)
-  stop = watchAppShortcuts(kit, () => resolveAppShortcuts(bindings), asked, (event) => pressed.push(event.code))
+  stop = watchAppShortcuts(kit, kitId, () => resolveAppShortcuts(bindings), asked, (event) => pressed.push(event.code))
   const press = async (key: string, code: string, mods: Mods = {}) => {
     const event = new kit.KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true, ...mods })
     canvas.dispatchEvent(event)
@@ -66,6 +67,21 @@ describe('watchAppShortcuts', () => {
     expect(second.pressed).toEqual([])
   })
 
+  it("keeps a kit's own key from Kition though its list of commands names no keys", async () => {
+    // The list as a kit answers it (kit-editor's `matching`).
+    const alignRight = { id: 'format.alignRight', title: 'Align Right', enabled: false, mutates: true, schema: null }
+    const slide = kitWindow({ kitId: 'kit.slide', commands: [alignRight] })
+    // Kition's Cmd+R would reload the window; the page's own reload is held back too.
+    expect((await slide.press('r', 'KeyR', { metaKey: true })).defaultPrevented).toBe(true)
+    expect(slide.pressed).toEqual([])
+    await slide.press('o', 'KeyO', { metaKey: true, shiftKey: true })
+    expect(slide.pressed).toEqual(['KeyO'])
+    stop?.()
+    const drawing = kitWindow({ kitId: 'kit.vector', commands: [{ id: 'text.convertToOutlines', title: 'Create Outlines', enabled: false, mutates: true, schema: null }] })
+    await drawing.press('O', 'KeyO', { metaKey: true, shiftKey: true })
+    expect(drawing.pressed).toEqual([])
+  })
+
   it('follows the combos the person gave, and lets go of a default they changed', async () => {
     const { press, pressed } = kitWindow({ bindings: { openWorkspace: 'Mod+Alt+J', newDocument: 'Mod+Shift+E' } })
     await press('o', 'KeyO', { metaKey: true, shiftKey: true })
@@ -93,7 +109,7 @@ describe('watchAppShortcuts', () => {
 })
 
 describe('useKitAppShortcuts', () => {
-  type Kit = Parameters<typeof useKitAppShortcuts>[2]
+  type Kit = Parameters<typeof useKitAppShortcuts>[3]
 
   /** A frame whose kit is `kit`, and the keys Kition's own window got. */
   async function openFrame(kit: Kit) {
@@ -103,7 +119,7 @@ describe('useKitAppShortcuts', () => {
     const root = createRoot(container)
     function Frame({ open }: { open: Kit }) {
       const frame = useRef<HTMLIFrameElement>(null)
-      useKitAppShortcuts(frame, 0, open)
+      useKitAppShortcuts(frame, 0, 'kit.doc', open)
       return createElement('iframe', { ref: frame })
     }
     const show = (open: Kit) => act(async () => root.render(createElement(Frame, { open })))

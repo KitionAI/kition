@@ -16,6 +16,24 @@ type KitCommands = Array<Record<string, unknown>>
 /** The palette's own key stays the kit's (Cmd+K inserts a link); Cmd+. opens the palette there. */
 const KEPT_BY_KITS: ReadonlySet<string> = new Set<AppShortcutId>(['commandPalette'])
 
+/**
+ * The app shortcuts, at their defaults, that a command of a kit has too. A kit's list of commands
+ * (`ai/commands`) does not name their keys yet, so they are listed here; once it does, its own
+ * answer is enough. Without this Cmd+R in Slide with nothing selected (Align Right, which cannot
+ * run then) would reload the window.
+ */
+const KIT_KEYS: Readonly<Record<string, readonly string[]>> = {
+  'kit.cad': ['F11'],
+  'kit.design': ['Mod+Shift+O', 'Mod+R', 'Mod+/', 'F11'],
+  'kit.film': ['Mod+Shift+O', 'Mod+R', 'Mod+/'],
+  'kit.layout': ['Mod+Shift+O'],
+  'kit.motion': ['Mod+R', 'Mod+/', 'F11'],
+  'kit.note': ['Mod+/'],
+  'kit.sheet': ['Mod+R'],
+  'kit.slide': ['Mod+R'],
+  'kit.vector': ['Mod+Shift+O'],
+}
+
 /** `host/shortcut`: Kition's own shortcuts, pressed inside the kit, reach Kition as if pressed here. */
 export function relayShortcut(key: { key: string; code: string; meta?: boolean; ctrl?: boolean; shift?: boolean; alt?: boolean }) {
   window.dispatchEvent(new KeyboardEvent('keydown', { key: key.key, code: key.code, metaKey: key.meta, ctrlKey: key.ctrl, shiftKey: key.shift, altKey: key.alt, bubbles: true }))
@@ -36,15 +54,16 @@ function combosOf(commands: KitCommands): Set<string> {
 /**
  * Watches the kit's window `frame` for the app shortcuts (`shortcuts` answers their combos now) and
  * hands `press` each one the kit left alone. A key of a command that cannot run now is still the
- * kit's: `commands` answers its commands, asked only when such a key was pressed. Answers the
- * function that stops watching.
+ * kit's: `KIT_KEYS` has those of the kit `kitId`, and `commands` answers its commands, asked only
+ * when such a key was pressed. Answers the function that stops watching.
  */
-export function watchAppShortcuts(frame: Window, shortcuts: () => Shortcuts, commands: () => Promise<KitCommands>, press: (event: KeyboardEvent) => void): () => void {
+export function watchAppShortcuts(frame: Window, kitId: string, shortcuts: () => Shortcuts, commands: () => Promise<KitCommands>, press: (event: KeyboardEvent) => void): () => void {
   const keydown = (event: KeyboardEvent) => {
     if (event.defaultPrevented || event.isComposing) return
     const combo = Object.entries(shortcuts()).find(([id, keys]) => !KEPT_BY_KITS.has(id) && matchesShortcut(event, keys))?.[1]
     if (!combo) return
     event.preventDefault()
+    if (KIT_KEYS[kitId]?.includes(combo)) return
     void commands()
       .catch((): KitCommands => [])
       .then((listed) => {
@@ -75,8 +94,8 @@ async function commandsOnceOpen(open: () => OpenKit): Promise<KitCommands> {
   }
 }
 
-/** Watches the kit `frame` shows (`reopened` counts its reloads), and presses the shortcuts it leaves alone in Kition. */
-export function useKitAppShortcuts(frame: RefObject<HTMLIFrameElement | null>, reopened: number, kit: OpenKit) {
+/** Watches the kit `kitId` that `frame` shows (`reopened` counts its reloads), and presses the shortcuts it leaves alone in Kition. */
+export function useKitAppShortcuts(frame: RefObject<HTMLIFrameElement | null>, reopened: number, kitId: string, kit: OpenKit) {
   const shortcuts = useAppShortcuts()
   const latest = useRef({ shortcuts, kit })
   latest.current = { shortcuts, kit }
@@ -88,7 +107,7 @@ export function useKitAppShortcuts(frame: RefObject<HTMLIFrameElement | null>, r
     let stop: (() => void) | null = null
     const attach = () => {
       stop?.()
-      stop = element.contentWindow ? watchAppShortcuts(element.contentWindow, () => latest.current.shortcuts, commands, press) : null
+      stop = element.contentWindow ? watchAppShortcuts(element.contentWindow, kitId, () => latest.current.shortcuts, commands, press) : null
     }
     attach()
     element.addEventListener('load', attach)
@@ -96,5 +115,5 @@ export function useKitAppShortcuts(frame: RefObject<HTMLIFrameElement | null>, r
       element.removeEventListener('load', attach)
       stop?.()
     }
-  }, [frame, reopened])
+  }, [frame, reopened, kitId])
 }

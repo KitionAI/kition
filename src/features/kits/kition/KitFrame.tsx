@@ -680,7 +680,7 @@ export function KitFrame({ kit, path, active, onOpenAgent, onOpenLink, fileActio
 
   useEffect(() => connection?.setLocale(i18n.language), [connection, i18n.language])
   useCopiedImagePaste(frame, reopened)
-  useKitAppShortcuts(frame, reopened, connection)
+  useKitAppShortcuts(frame, reopened, kit.kitId, connection)
 
   // Kition asked the open editor to show somewhere else (`document/reveal`).
   useKitReveal(path, detached ? null : connection)
