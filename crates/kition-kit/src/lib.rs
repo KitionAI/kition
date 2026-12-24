@@ -35,6 +35,8 @@
 //!     created and modified times, a revision, comments or document properties, answer
 //!     [`KitDocument::instantiate_format`] ([`template`], `KitTemplates 1.0`); every other kit
 //!     makes documents from templates with the default.
+//! 13. If the engine reads the time (a date it writes, `TODAY()`, a clock it shows), read it from
+//!     [`clock`]: WebAssembly has no clock of its own, and the browser's time zone needs care.
 //!
 //! ```ignore
 //! struct SketchDocument { /* the engine's session */ }
@@ -50,6 +52,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub mod axis;
+pub mod clock;
 #[cfg(feature = "session")]
 pub mod comments;
 pub mod diagnostics;

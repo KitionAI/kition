@@ -27,7 +27,7 @@ thiserror = { workspace = true, optional = true }
 [features]
 # Engine contract 2 (`session`): the document as a KDM state. Off by default, so contract 1 kits
 # do not build the replication engine.
-session = ["dep:kition-kdm", "dep:sha2", "dep:thiserror", "dep:js-sys"]
+session = ["dep:kition-kdm", "dep:sha2", "dep:thiserror"]
 # Counted ids for a kit's tests and sample builds (kition-kdm `reproducible-ids`): enable it in a
 # kit's `[dev-dependencies]` only, never in a shipped build.
 reproducible-ids = ["session", "kition-kdm/reproducible-ids"]
@@ -38,7 +38,7 @@ kition-kit = { path = ".", features = ["session"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen = "0.2"
-js-sys = { version = "0.3", optional = true }
+js-sys = "0.3"
 
 [target.'cfg(target_arch = "wasm32")'.dev-dependencies]
 wasm-bindgen-test = "0.3"

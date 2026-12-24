@@ -2,7 +2,7 @@
 //! The contract 2 members of the JavaScript class, as plain functions the export macro wraps.
 
 use kition_kdm::tool_ids::ToolIds;
-use kition_kdm::{Origin, OriginKind, UndoScope, Version};
+use kition_kdm::{Origin, UndoScope, Version};
 use serde_json::{Value, json};
 
 use super::{Damage, KitModel, KitSession};
@@ -211,13 +211,7 @@ pub fn __execute_as<D: KitSessionDocument>(document: &mut D, command: &str, para
 /// a host's step that reached the editor from the tools, read as the headless kit reads it.
 #[doc(hidden)]
 pub fn __execute_published<D: KitSessionDocument>(document: &mut D, command: &str, params: &str, origin: &str) -> Result<String, String> {
-    use crate::dispatch::Role;
-    let role = match origin_of(origin)?.kind {
-        OriginKind::Agent => Role::Agent,
-        OriginKind::System => Role::System,
-        _ => Role::Person,
-    };
-    crate::dispatch::in_published_form(role, || __execute_as(document, command, params, origin))
+    crate::dispatch::in_page(origin_of(origin)?.kind, true, || __execute_as(document, command, params, origin))
 }
 
 /// A draft's changes taken into the document as one undo step of the person, recorded with

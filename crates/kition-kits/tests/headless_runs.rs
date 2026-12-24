@@ -166,7 +166,7 @@ async fn atomic_a_failing_run_leaves_a_clean_document_and_its_file_as_they_were(
     let modified = f.modified(path);
 
     let failed = f.refused("atomic_run", json!({ "path": path, "steps": [append(" one"), append(" two"), failing_step(), append(" four")] })).await;
-    assert_eq!(failed["error"]["code"], "command-failed", "{failed}");
+    assert_eq!(failed["error"]["code"], "invalid-params", "{failed}");
     assert_eq!(failed["error"]["index"], 2, "the failing step's index: {failed}");
     assert_eq!(commands(&failed["rolledBack"]), ["text.append", "text.append"], "the steps before it were rolled back: {failed}");
     assert_eq!(failed["completed"], json!([]), "{failed}");
@@ -192,7 +192,7 @@ async fn atomic_a_run_whose_first_step_fails_changes_nothing() {
     let before = f.ok("first_inspect", json!({ "path": path })).await;
 
     let failed = f.refused("first_run", json!({ "path": path, "steps": [failing_step(), append(" two")] })).await;
-    assert_eq!(failed["error"]["code"], "command-failed", "{failed}");
+    assert_eq!(failed["error"]["code"], "invalid-params", "{failed}");
     assert_eq!(failed["error"]["index"], 0, "{failed}");
     assert_eq!(failed["rolledBack"], json!([]), "nothing ran before it: {failed}");
     assert_eq!(failed["completed"], json!([]), "{failed}");

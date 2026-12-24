@@ -28,6 +28,8 @@ use std::sync::Arc;
 
 use serde_json::Value;
 
+#[cfg(feature = "session")]
+use crate::kdm::OriginKind;
 use crate::schema::ParamError;
 
 /// Who a call runs for: the person, an agent acting for them (KHP A11), or the host on the
@@ -125,11 +127,41 @@ pub fn in_published_form<T>(role: Role, run: impl FnOnce() -> T) -> T {
     with_gate(Arc::new(Checked(role)), run)
 }
 
+/// Runs `run` as the page's `executeAs(command, params, origin, published)` runs a command: with
+/// `published`, [`in_published_form`] for the caller `origin` names, else as the editor's own call.
+/// A kit that writes that binding itself takes `published` and runs the command through this; one
+/// that leaves it out takes a host's step for its editor's.
+#[cfg(feature = "session")]
+pub fn in_page<T>(origin: OriginKind, published: bool, run: impl FnOnce() -> T) -> T {
+    if !published {
+        return run();
+    }
+    let role = match origin {
+        OriginKind::Agent => Role::Agent,
+        OriginKind::System => Role::System,
+        _ => Role::Person,
+    };
+    in_published_form(role, run)
+}
+
 /// Whom the call the engine is running is for; `None` when no host set a gate.
 #[must_use]
 pub fn role() -> Option<Role> {
     let gate = GATE.with(|slot| slot.borrow().clone());
     gate.map(|gate| gate.role())
+}
+
+/// Whether the call the engine is running, whose change is of `origin`, is in the form the kit's tools
+/// list: the parameters it takes and the ids it answers are those of `<prefix>_commands`. So is a
+/// call for an agent, and a host's step through the tools (`origin: "system"`), on a closed file and
+/// on an open one. The person's own calls are in the editor's form, and so are a host's that reach
+/// the engine without a gate.
+///
+/// It decides the form alone. Who made a change, and whose undo takes it back, follow `origin`.
+#[cfg(feature = "session")]
+#[must_use]
+pub fn takes_listed_form(origin: OriginKind) -> bool {
+    origin == OriginKind::Agent || matches!(role(), Some(Role::Agent | Role::System))
 }
 
 /// Whether the engine may run `command` with `params` now, for the caller the host runs it for: a
@@ -193,6 +225,25 @@ mod tests {
         assert_eq!(role(), None);
         assert!(may_run("file.export", &json!({ "path": "/x" })).is_ok());
         assert_eq!(take_refusal(), None);
+    }
+
+    #[cfg(feature = "session")]
+    #[test]
+    fn an_agents_and_a_hosts_calls_through_the_tools_take_the_listed_form() {
+        // The editor's page sets no gate for the person's calls, an agent's, or a host's own.
+        assert!(takes_listed_form(OriginKind::Agent));
+        assert!(!takes_listed_form(OriginKind::Person));
+        assert!(!takes_listed_form(OriginKind::System));
+        // A headless host names the caller, and the page does for a host's step from the tools.
+        for (role, listed) in [(Role::Agent, true), (Role::System, true), (Role::Person, false)] {
+            assert_eq!(in_published_form(role, || takes_listed_form(OriginKind::System)), listed, "{role:?}");
+        }
+        assert!(in_published_form(Role::Person, || takes_listed_form(OriginKind::Agent)));
+        // The page's `executeAs`, which says so with `published`.
+        for (published, role, listed) in [(true, Some(Role::System), true), (false, None, false)] {
+            let run = || (super::role(), takes_listed_form(OriginKind::System));
+            assert_eq!(in_page(OriginKind::System, published, run), (role, listed));
+        }
     }
 
     #[test]

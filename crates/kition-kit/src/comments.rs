@@ -42,6 +42,7 @@
 use serde_json::{Map, Value, json};
 
 use crate::KitCommand;
+use crate::clock::{self, Civil};
 use crate::kdm::comment::{self, CommentAnchor, NewComment};
 use crate::kdm::comments_part::{CommentsRole, KitionComment, KitionComments};
 use crate::kdm::{KdmState, ObjectId, Origin, OriginKind, Tx};
@@ -269,45 +270,16 @@ pub fn author_of(origin: &Origin) -> String {
     }
 }
 
-/// Now, ISO 8601 UTC to the second (`2026-12-10T09:30:00Z`). `SOURCE_DATE_EPOCH` (seconds), when
-/// the host passes it, fixes it, so the same steps save the same bytes; in a page, the page's clock.
+/// Now, ISO 8601 UTC to the second (`2026-12-10T09:30:00Z`), by the kits' one clock
+/// ([`crate::clock::now`]).
 pub fn now() -> String {
-    iso(now_millis())
+    iso(clock::now())
 }
 
 /// The time `millis` after 1970-01-01T00:00Z as `YYYY-MM-DDTHH:MM:SSZ`.
 pub fn iso(millis: i64) -> String {
-    let seconds = millis.div_euclid(1000);
-    let (year, month, day) = civil(seconds.div_euclid(86_400));
-    let of_day = seconds.rem_euclid(86_400);
-    format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z", of_day / 3600, of_day % 3600 / 60, of_day % 60)
-}
-
-/// The civil date of a day count from 1970-01-01 (Howard Hinnant's algorithm).
-fn civil(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(month <= 2), month, day)
-}
-
-#[cfg(target_arch = "wasm32")]
-#[allow(clippy::cast_possible_truncation)]
-fn now_millis() -> i64 {
-    js_sys::Date::now() as i64
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn now_millis() -> i64 {
-    if let Some(seconds) = std::env::var("SOURCE_DATE_EPOCH").ok().and_then(|value| value.trim().parse::<i64>().ok()) {
-        return seconds.saturating_mul(1000);
-    }
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| i64::try_from(elapsed.as_millis()).unwrap_or(0))
+    let at = Civil::of(millis);
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", at.year, at.month, at.day, at.hour, at.minute, at.second)
 }
 
 /// A thread's id as callers read and write it: `thread:<identity>`.

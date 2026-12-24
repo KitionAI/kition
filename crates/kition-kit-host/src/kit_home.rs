@@ -111,13 +111,18 @@ impl KitHome {
 
     /// [`KitHome::create`]; with `own_base`, `base` is removed when it is empty after the folder
     /// goes. Another host may remove an empty `base` between this one making it and taking its
-    /// lock in it: then it is made again ([`base_went`]).
+    /// lock in it: then it is made again ([`base_went`]), at once the first times, then after a wait
+    /// that grows to 32 ms, since Windows answers an error until the removal is over.
     fn create_in(base: &Path, own_base: bool) -> io::Result<Self> {
         let mut attempt = 0;
         loop {
             attempt += 1;
             match Self::create_once(base, own_base) {
-                Err(error) if own_base && base_went(&error) && attempt < 8 => {}
+                Err(error) if own_base && base_went(&error) && attempt < 12 => {
+                    if attempt > 3 {
+                        std::thread::sleep(std::time::Duration::from_millis(1 << (attempt - 4).min(5)));
+                    }
+                }
                 made => return made,
             }
         }
@@ -195,8 +200,17 @@ impl KitHome {
 /// Whether `error` is what making a folder answers when another host removes the base meanwhile:
 /// the base was there when it was to be made and gone when it was looked at (`AlreadyExists`), or
 /// it went before a file was made in it (`NotFound`, on macOS `InvalidInput`, `EINVAL`, as well).
+/// Windows refuses to open a folder while it is being removed ([`being_removed`]).
 fn base_went(error: &io::Error) -> bool {
     matches!(error.kind(), io::ErrorKind::AlreadyExists | io::ErrorKind::NotFound | io::ErrorKind::InvalidInput)
+        || (cfg!(windows) && error.raw_os_error().is_some_and(being_removed))
+}
+
+/// Whether Windows answers `code` for a folder another process is removing: "access is denied" (5)
+/// and "the file cannot be opened because it is in the process of being deleted" (303) once the
+/// removal is pending, "being used by another process" (32) while the other has it open to remove it.
+fn being_removed(code: i32) -> bool {
+    matches!(code, 5 | 32 | 303)
 }
 
 impl Drop for KitHome {
@@ -363,6 +377,17 @@ mod tests {
         });
         assert!(failures.is_empty(), "{} of 4500 launches failed, first: {}", failures.len(), failures[0]);
         assert!(!base.exists(), "the base goes with its last home");
+    }
+
+    #[test]
+    fn a_folder_windows_is_removing_is_told_from_one_it_cannot_make() {
+        for code in [5, 32, 303] {
+            assert!(being_removed(code), "{code}");
+        }
+        // The disk is full, the path is too long: trying again changes nothing.
+        for code in [112, 206] {
+            assert!(!being_removed(code), "{code}");
+        }
     }
 
     #[test]

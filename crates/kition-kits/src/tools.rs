@@ -3789,7 +3789,7 @@ async fn run_on_headless_draft(
             }
             Err(error) => {
                 let mut error = KitToolError::from(error);
-                if !matches!(error.code, ErrorCode::UnknownCommand | ErrorCode::NotAllowed | ErrorCode::Unavailable) {
+                if !keeps_its_code(error.code) {
                     error.code = ErrorCode::COMMAND_FAILED;
                 }
                 failure = Some(step_failed(index, &step.command, error));
@@ -5397,7 +5397,7 @@ async fn run_steps(kits: &KitManager, kit: &KitDefinition, input: &Value) -> Kit
                 if matches!(failure.code, ErrorCode::UnknownCommand) {
                     failure.message.push_str(&nearest_commands(kits, &view, &step.command).await);
                 }
-                if !matches!(failure.code, ErrorCode::UnknownCommand | ErrorCode::NotAllowed | ErrorCode::Unavailable) {
+                if !keeps_its_code(failure.code) {
                     failure.code = ErrorCode::COMMAND_FAILED;
                 }
                 let failure = step_failed(index, &step.command, failure);
@@ -6223,6 +6223,13 @@ fn lean_params(params: &Value) -> Value {
 /// What a call with `save: false` that left edits in the open document says: they are not lost,
 /// and they are not kept out of the file either.
 pub(crate) const UNSAVED_NOTE: &str = "Not saved yet: the changes stay in the open document, and are written to the file by the next call that saves (any run or batch without `save: false`), with its own, or when this session ends or the kit closes after a while unused. To drop them, undo them (`edit.undo`).";
+
+/// Whether the error of a step keeps the code it came with: one that says what the caller corrects
+/// (a command that does not exist, one it may not run, parameters the kit refused), or that the kit
+/// is not there. Any other is the command's own failure, `command-failed` (KHP A18).
+fn keeps_its_code(code: ErrorCode) -> bool {
+    matches!(code, ErrorCode::UnknownCommand | ErrorCode::NotAllowed | ErrorCode::InvalidParams | ErrorCode::Unavailable)
+}
 
 /// A kit's refusal of step `index` (`command`) as one statement: `step 2 (`x`) failed: …`, or
 /// for a refusal of its parameters `step 2 (`x`) has invalid parameters: …` without the prefixes

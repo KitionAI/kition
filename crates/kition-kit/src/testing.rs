@@ -271,6 +271,92 @@ fn check_box_mean<D: KitDocument>(doc: &D, full: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Checks that a kit takes a host's steps as it takes an agent's (agent-interface R16): runs `steps`
+/// (as `<prefix>_run` takes them, with `as` and `$name`) on two documents of `open`, once as an agent
+/// in the editor and once as a host's step through the tools (`origin: "system"`), which reaches the
+/// engine alike on a closed file and on an open one. Every step must run for both, and answer alike:
+/// the same members, and ids of the same types. `run` runs one step with its names filled in, so a
+/// kit sets the step's `on` first where it has one.
+///
+/// Answers the document the host's steps made, for the kit's own checks.
+///
+/// ```ignore
+/// #[test]
+/// fn a_hosts_steps_run_as_an_agents_do() {
+///     let steps = json!([{ "command": "node.add", "params": { "text": "Idea" }, "as": "idea" }]);
+///     kition_kit::testing::check_host_steps(&steps, sketch, |doc, step, origin| {
+///         doc.execute_as(step["command"].as_str().unwrap(), step["params"].clone(), origin)
+///     })
+///     .unwrap();
+/// }
+/// ```
+#[cfg(feature = "session")]
+pub fn check_host_steps<D>(
+    steps: &serde_json::Value,
+    open: impl Fn() -> D,
+    mut run: impl FnMut(&mut D, &serde_json::Value, &crate::kdm::Origin) -> Result<serde_json::Value, String>,
+) -> Result<D, String> {
+    use crate::dispatch::{Role, in_published_form};
+    use crate::kdm::Origin;
+    use serde_json::{Map, Value};
+
+    /// `value` with each `$name` replaced by the id the step of that name answered.
+    fn filled(value: &Value, names: &Map<String, Value>) -> Value {
+        match value {
+            Value::String(text) => text.strip_prefix('$').and_then(|name| names.get(name)).unwrap_or(value).clone(),
+            Value::Array(items) => items.iter().map(|item| filled(item, names)).collect(),
+            Value::Object(members) => members.iter().map(|(key, value)| (key.clone(), filled(value, names))).collect::<Map<_, _>>().into(),
+            other => other.clone(),
+        }
+    }
+    /// The type an id names (`shape` of `shape:12`), `None` for other text.
+    fn id_type(text: &str) -> Option<&str> {
+        text.split_once(':').map(|(kind, _)| kind).filter(|kind| !kind.is_empty() && kind.chars().all(|c| c.is_ascii_alphabetic()))
+    }
+    /// Where two answers differ in their members or their ids' types.
+    fn differs(agent: &Value, host: &Value, at: &str) -> Option<String> {
+        match (agent, host) {
+            (Value::Object(a), Value::Object(h)) => {
+                match a.keys().find(|key| !h.contains_key(*key)).or_else(|| h.keys().find(|key| !a.contains_key(*key))) {
+                    Some(key) => Some(format!("{at}.{key} is in one answer only")),
+                    None => a.iter().find_map(|(key, value)| differs(value, h.get(key)?, &format!("{at}.{key}"))),
+                }
+            }
+            (Value::Array(a), Value::Array(h)) if a.len() == h.len() => {
+                a.iter().zip(h).enumerate().find_map(|(index, (a, h))| differs(a, h, &format!("{at}[{index}]")))
+            }
+            (Value::String(a), Value::String(h)) if id_type(a) == id_type(h) => None,
+            (Value::Bool(_), Value::Bool(_)) | (Value::Number(_), Value::Number(_)) | (Value::Null, Value::Null) => None,
+            _ => Some(format!("{at} is {agent} for an agent, {host} for a host")),
+        }
+    }
+
+    let steps = steps.as_array().filter(|steps| !steps.is_empty()).ok_or("`steps` is a list with at least one step")?;
+    let mut both = |origin: &Origin, role: Option<Role>| -> Result<(D, Vec<Value>), String> {
+        let (mut doc, mut names, mut answers) = (open(), Map::new(), Vec::new());
+        for (index, step) in steps.iter().enumerate() {
+            let step = filled(step, &names);
+            let answer = match role {
+                Some(role) => in_published_form(role, || run(&mut doc, &step, origin)),
+                None => run(&mut doc, &step, origin),
+            }
+            .map_err(|error| format!("step {index} ({}): {error}", step["command"]))?;
+            if let Some(name) = step["as"].as_str() {
+                let made = [&answer, &answer["id"], &answer["ids"][0]].into_iter().find(|id| id.is_string() || id.is_number());
+                names.insert(name.to_owned(), made.ok_or_else(|| format!("step {index} answers no id for `{name}`: {answer}"))?.clone());
+            }
+            answers.push(answer);
+        }
+        Ok((doc, answers))
+    };
+    let (_, agent) = both(&Origin::agent("test"), None).map_err(|error| format!("an agent's {error}"))?;
+    let (doc, host) = both(&Origin::system("test"), Some(Role::System)).map_err(|error| format!("a host's {error}"))?;
+    match agent.iter().zip(&host).enumerate().find_map(|(index, (agent, host))| differs(agent, host, &format!("step {index}: answer"))) {
+        Some(difference) => Err(difference),
+        None => Ok(doc),
+    }
+}
+
 /// Fewer words than this and a description says no more than a title.
 const MIN_DESCRIPTION_WORDS: usize = 4;
 
