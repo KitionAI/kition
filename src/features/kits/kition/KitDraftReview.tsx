@@ -4,9 +4,9 @@ import { BotIcon as Bot, CheckIcon as Check, FileDiffIcon as FileDiff, LoaderCir
 import { Button, Sheet } from '@kition/tessera/ui'
 import { notify } from '@/lib/notify'
 import { recordChecklistItem } from '@/services/desktopState'
-import type { DraftComparison, DraftInfo, DraftOrigin, DraftSummary, KitConnection } from '@kition/sdk/host'
+import type { DraftComparison, DraftOrigin, DraftSummary, KitConnection } from '@kition/sdk/host'
 import { kitSchema } from './kitBridgeModel'
-import { useKitDraft } from './kitDrafts'
+import { useKitDraft, type KitDraft } from './kitDrafts'
 import { useAgentDraftReviewRequest } from './agentDrafts'
 
 /** How many objects of each list the review shows before "and N more". */
@@ -18,7 +18,7 @@ const TEXT_SHOWN = 280
  * Above a kit document the agent edits as a draft (KHP A12): the document itself is
  * untouched until the person merges the draft. Review opens the comparison; Discard drops it.
  */
-function KitDraftBanner({ info, onReview, onDiscard }: { info: DraftInfo; onReview: () => void; onDiscard: () => void }) {
+function KitDraftBanner({ info, onReview, onDiscard }: { info: KitDraft; onReview: () => void; onDiscard: () => void }) {
   const { t } = useTranslation('workspace')
   if (info.state === 'none') return null
   const ready = info.state === 'ready'
@@ -83,7 +83,7 @@ function KitDraftReviewSheet({
   onClose,
 }: {
   open: boolean
-  info: DraftInfo
+  info: KitDraft
   compare: () => Promise<DraftComparison>
   onMerge: () => Promise<void>
   onDiscard: () => Promise<void>
