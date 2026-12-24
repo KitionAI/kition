@@ -170,6 +170,13 @@ describe('desktopSettings AI provider catalog', () => {
     expect(settings.providers.kimi.baseUrl).toBe('https://api.moonshot.cn/v1')
     expect(normalizeProviderBaseURL('kimi', 'https://api.moonshot.cn')).toBe('https://api.moonshot.cn/v1')
   })
+
+  it('names no model version, which goes out of date', async () => {
+    const { desktopProviderCatalog } = await import('./desktopSettings')
+    for (const { label, sublabel, descriptor, description } of desktopProviderCatalog) {
+      expect(`${label} ${sublabel} ${descriptor} ${description}`).not.toMatch(/\b(V|R|K|GPT-|Claude )\d/i)
+    }
+  })
 })
 
 describe('desktopSettings display / notifications / hooks normalization', () => {

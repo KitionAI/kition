@@ -55,7 +55,7 @@ export const desktopProviderCatalog: DesktopProviderDescriptor[] = [
     label: 'Anthropic',
     sublabel: 'Claude',
     descriptor: 'Anthropic · Claude family',
-    description: 'Connect to the Messages API using an Anthropic API Key. Supports Claude 5 and 4.x with adaptive thinking, prompt caching, and the hosted web_search server tool.',
+    description: 'Connect to the Messages API using an Anthropic API Key. Supports Claude models with adaptive thinking, prompt caching, and the hosted web_search server tool.',
     badge: 'Messages',
     defaultBaseUrl: 'https://api.anthropic.com',
     defaultModelsPath: '/v1/models',
@@ -64,8 +64,8 @@ export const desktopProviderCatalog: DesktopProviderDescriptor[] = [
   {
     kind: 'deepseek',
     label: 'DeepSeek',
-    sublabel: 'V3 · R1',
-    descriptor: 'DeepSeek · V3 / R1 models',
+    sublabel: 'Chat · Reasoning',
+    descriptor: 'DeepSeek · chat and reasoning models',
     description: 'Connect to DeepSeek through its Anthropic-compatible Messages API using a DeepSeek API Key, the route DeepSeek Harness uses.',
     badge: 'Messages',
     defaultBaseUrl: 'https://api.deepseek.com/anthropic',
@@ -75,7 +75,7 @@ export const desktopProviderCatalog: DesktopProviderDescriptor[] = [
   {
     kind: 'kimi',
     label: 'Kimi',
-    sublabel: 'K2.5 · K2',
+    sublabel: 'Moonshot AI',
     descriptor: 'Kimi · Moonshot AI models',
     description: 'Connect to the Moonshot AI OpenAI-compatible API using a Kimi API Key. Supports Kimi and Moonshot model families.',
     badge: 'OpenAI-compatible',

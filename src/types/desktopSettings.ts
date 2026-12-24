@@ -104,7 +104,7 @@ export interface DesktopSettingsState {
 export interface DesktopProviderDescriptor {
   kind: DesktopProviderKind
   label: string         // short display name, e.g. 'OpenAI'
-  sublabel: string      // short qualifier shown next to label, e.g. 'GPT · Codex'
+  sublabel: string      // short qualifier shown next to label, e.g. 'GPT · Codex'; no model version, it goes out of date
   descriptor: string    // one-line subtitle for the provider editor header, e.g. 'OpenAI · GPT models'
   description: string
   badge: string
