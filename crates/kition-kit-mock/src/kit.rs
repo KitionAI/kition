@@ -1911,6 +1911,21 @@ impl Kit {
                 keywords: Vec::new(),
             });
         }
+        if outputs::timed() {
+            commands.push(CommandInfo {
+                id: "file.export".into(),
+                title: "Export".into(),
+                description: None,
+                group: "file".into(),
+                params: outputs::timed_params(),
+                output: None,
+                mutates: false,
+                enabled: true,
+                menu: Vec::new(),
+                shortcut: None,
+                keywords: Vec::new(),
+            });
+        }
         if *TRACKS {
             let commands =
                 tracks_commands().into_iter().filter(|command| params.groups.as_ref().is_none_or(|groups| groups.contains(&command.group))).collect();

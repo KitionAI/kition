@@ -2021,7 +2021,10 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     if let Err(refused) = refuse_unknown_arguments(kit, name, action, input) {
         return Some(Err(refused));
     }
-    let commands = if matches!(action, Action::Run | Action::Batch | Action::Inspect | Action::Check) {
+    // An export's times are in its `options`; one without options asks the kit for nothing here (a
+    // copy in the kit's own format needs no kit at all).
+    let export_options = action == Action::Export && input["options"].as_object().is_some_and(|options| !options.is_empty());
+    let commands = if export_options || matches!(action, Action::Run | Action::Batch | Action::Inspect | Action::Check) {
         match timed_commands(kits, kit, input).await {
             Ok(commands) => commands,
             Err(failure) => return Some(Err(failure)),
@@ -2045,7 +2048,7 @@ async fn call_timed(kits: &KitManager, name: &str, input: &Value, options: CallO
     if offered && let Err(refused) = timed_input(&commands, &fields, action, &mut input) {
         return Some(Err(refused));
     }
-    if let Err(refused) = timed_view_input(kit, &commands, action, &mut input) {
+    if let Err(refused) = timed_view_input(kit, &commands, action, &mut input).and_then(|()| timed_export_input(kit, &commands, action, &mut input)) {
         return Some(Err(refused));
     }
     let answer = call_as_inner(kits, name, &input, options, agent, environment).await?;
@@ -2176,6 +2179,22 @@ fn timed_view_input(
     let Some(target_schema) = schema.pointer("/properties/target") else { return Ok(()) };
     let Some(view) = input.get_mut(member).filter(|view| view.is_object()) else { return Ok(()) };
     time::ticks_in(target_schema, view, &format!("/{member}"), member).map_err(|why| KitToolError::invalid(format!("{why}. Nothing was drawn.")))
+}
+
+/// An export's `options`, their seconds as ticks where the kit's export command (`agent.export`)
+/// marks a time: the tool gives them to that command as its parameters.
+fn timed_export_input(
+    kit: &KitDefinition,
+    commands: &std::collections::HashMap<String, (Value, Option<Value>)>,
+    action: Action,
+    input: &mut Value,
+) -> Result<(), KitToolError> {
+    if action != Action::Export {
+        return Ok(());
+    }
+    let Some((schema, _)) = kit.agent.export.as_ref().and_then(|export| commands.get(export.command)) else { return Ok(()) };
+    let Some(options) = input.get_mut("options").filter(|options| options.is_object()) else { return Ok(()) };
+    time::ticks_in(schema, options, "/options", "options").map_err(|why| KitToolError::invalid(format!("{why}. Nothing was exported.")))
 }
 
 async fn call_as_inner(kits: &KitManager, name: &str, input: &Value, options: CallOptions, agent: &str, environment: bool) -> Option<KitToolResult> {

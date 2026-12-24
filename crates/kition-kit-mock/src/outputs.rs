@@ -6,6 +6,8 @@
 //!   (`stems`), or a picture for each of two pages (`pages: "1-2"`).
 //! - `unlisted`: it does not list the feature, and answers the request "method not found"; a call
 //!   for one page (`pages: "2"`) answers its picture in `data`, as such a kit does.
+//! - `timed`: as `1`, and the kit lists `file.export` with times in ticks (`time`, `timeSpan`); the
+//!   answer's `note` says the ones it was given.
 //!
 //! The parameter `note` comes back in the answer, as a kit says something about the file it made.
 
@@ -24,7 +26,25 @@ pub fn on() -> bool {
 
 /// Whether the kit hands them over (`file.takeOutput`).
 pub fn handed_over() -> bool {
-    *MODE == "1"
+    *MODE == "1" || timed()
+}
+
+/// Whether `file.export` is listed and takes times.
+pub fn timed() -> bool {
+    *MODE == "timed"
+}
+
+/// The parameters of a `file.export` that takes times, as a kit that stores ticks declares them.
+pub fn timed_params() -> Value {
+    let tick = || json!({ "type": "integer", "unit": "tick" });
+    json!({ "type": "object", "properties": {
+        "format": { "type": "string" },
+        "time": tick(),
+        "timeSpan": { "oneOf": [
+            { "type": "string", "enum": ["all"] },
+            { "type": "object", "additionalProperties": false, "properties": { "start": tick(), "end": tick() } }
+        ] }
+    } })
 }
 
 /// The picture of page `page`: its bytes say which page it is.
@@ -37,6 +57,10 @@ pub fn export(outputs: &mut Outputs, params: &Map<String, Value>) -> Value {
     let mut said = files(outputs, params);
     if let Some(note) = params.get("note") {
         said["note"] = note.clone();
+    }
+    if timed() {
+        said["note"] =
+            json!(format!("time {}, timeSpan {}", params.get("time").unwrap_or(&Value::Null), params.get("timeSpan").unwrap_or(&Value::Null)));
     }
     said
 }

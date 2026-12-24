@@ -7,7 +7,7 @@
 //! outputs over still exports each page of a picture on its own.
 //!
 //! Cases: `sdk.agent.export-outputs/headless`, `sdk.agent.export-outputs/open-editor`,
-//! `regressions/issue-export-answer-says-more`.
+//! `regressions/issue-export-answer-says-more`, `regressions/issue-export-times-in-seconds`.
 //!
 //! The mock kit executable is built with the workspace (`cargo build -p kition-kit-mock`); the
 //! headless tests fail without it, so none passes without running.
@@ -210,6 +210,32 @@ async fn what_the_kit_says_about_the_file_reaches_the_agent() {
     };
     assert_eq!((&answer.output["note"], &answer.output["live"]), (&json!(said), &json!(true)));
     assert!(answer.summary.ends_with(said), "a client that shows only the text says it too: {}", answer.summary);
+    f.kits.shutdown().await;
+}
+
+/// An agent writes an export's times in seconds, as every other time and as a search for exporting
+/// lists them; the kit takes the ticks its export command declares. They reached the kit as they
+/// were written, so the picture at 1 second was the one at tick 1, the first frame, and 1.5 was
+/// refused.
+#[tokio::test]
+async fn an_exports_times_are_seconds() {
+    let f = Fixture::new("exptimed", "timed");
+    for (options, said) in [
+        (json!({ "time": 1 }), "time 254016000000, timeSpan null"),
+        (json!({ "time": 1.5 }), "time 381024000000, timeSpan null"),
+        (json!({ "timeSpan": { "start": 0, "end": 0.5 } }), r#"time null, timeSpan {"end":127008000000,"start":0}"#),
+        (json!({ "timeSpan": "all" }), r#"time null, timeSpan "all""#),
+        (json!({}), "time null, timeSpan null"),
+    ] {
+        let answer = f.export("out/frame.png", options.clone()).await.unwrap_or_else(|error| panic!("{options}: {error}"));
+        assert_eq!(answer["note"], said, "{options}: {answer}");
+    }
+    let before = f.written().len();
+    for options in [json!({ "time": { "seconds": 1 } }), json!({ "time": "1.5" }), json!({ "time": 254_016_000_000u64 })] {
+        let refused = f.export("out/frame.png", options.clone()).await.unwrap_err().to_string();
+        assert!(refused.contains("options.time") && refused.contains("Nothing was exported"), "{options}: {refused}");
+    }
+    assert_eq!(f.written().len(), before, "a refused export writes nothing");
     f.kits.shutdown().await;
 }
 

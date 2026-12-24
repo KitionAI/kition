@@ -196,6 +196,8 @@
       "data.filterBy#aboveAverage": "give `criterion: {kind: \"average\", above}`",
       "pivot.recommended#apply": "make the pivot table with pivot.insert {source, destination, rows, values}",
       "link.insert#remove": "remove links with edit.clearHyperlinks {range}",
+      "comment.edit#cell": "give the comment's own `id`, `comment:…`, as comment.list gives it",
+      "comment.edit#comment": "give the comment's own `id`, `comment:…`, as comment.list gives it",
       "format.bold": "format.set {range, style: {font: {bold: true}}}",
       "format.italic": "format.set {range, style: {font: {italic: true}}}",
       "format.underline": "format.set {range, style: {font: {underline: \"single\"}}}",
@@ -365,7 +367,7 @@
     "render": "file.render",
     "describe": {
       "noun": "spreadsheet",
-      "fileTypes": ".xlsx (and opens .xlsm, .xls, .xltx, .csv, .ods, .xlsb)",
+      "fileTypes": ".xlsx, .xlsm, .xltx, and .ksheet",
       "reports": "every sheet with its id, name and position, its used range, and its drawing objects by id",
       "covers": "cells, formulas, formatting, sorting, filtering, tables, charts, pivot tables, and more; `range.setValues` writes values and formulas, `format.set` formats cells",
       "queries": "`range.setValues`, `format.set`, or `sort`",
