@@ -1,8 +1,9 @@
-Agent logos (src/features/agent/components/AgentLogo.tsx)
+Agent and AI provider logos (src/components/BrandLogos.tsx)
 
-The logos of Codex, Claude, Gemini and Grok are trademarks of their owners. Kition shows them only to
-name the agent a person can choose; it is not affiliated with or endorsed by those owners. The vector
-drawings come from Lobe Icons (https://github.com/lobehub/lobe-icons), under this license:
+The logos of Codex, Claude, Gemini, Grok, OpenAI, Anthropic, DeepSeek and Kimi are trademarks of
+their owners. Kition shows them only to name the agent or provider a person can choose; it is not
+affiliated with or endorsed by those owners. The vector drawings come from Lobe Icons
+(https://github.com/lobehub/lobe-icons), under this license:
 
 MIT License
 

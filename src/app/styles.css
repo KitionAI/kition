@@ -2794,11 +2794,13 @@
     background: hsl(var(--primary));
   }
 
+  /* A connected provider's mark, at the end of its row; the others have none. */
   .settings-provider-dot {
-    @apply size-2 shrink-0 rounded-full bg-muted;
+    @apply ml-auto hidden size-2 shrink-0 rounded-full;
   }
 
   .settings-provider-dot.is-on {
+    @apply block;
     background: hsl(var(--success-foreground));
   }
 

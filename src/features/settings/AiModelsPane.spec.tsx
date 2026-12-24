@@ -74,6 +74,13 @@ describe('AiModelsPane', () => {
     expect(Array.from(rows).some((row) => row.textContent?.includes('Kimi'))).toBe(true)
   })
 
+  it('shows each provider with its own logo', async () => {
+    await mount(createElement(AiModelsPane))
+    const logos = Array.from(container.querySelectorAll('.settings-provider-row')).map((row) => row.querySelector('[data-provider]'))
+    expect(logos.map((logo) => logo?.getAttribute('data-provider'))).toEqual(desktopProviderCatalog.map((provider) => provider.kind))
+    expect(new Set(logos.map((logo) => logo?.innerHTML)).size).toBe(desktopProviderCatalog.length)
+  })
+
   it('shows the Kimi API key configuration', async () => {
     await mount(createElement(AiModelsPane))
     const kimiRow = Array.from(container.querySelectorAll<HTMLButtonElement>('.settings-provider-row'))

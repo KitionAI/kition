@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { TriangleAlertIcon as AlertTriangle, PlusIcon as Plus, RefreshCcwIcon as RefreshCcw, SearchIcon as Search } from '@kition/tessera/icons/react'
+import { ProviderLogo } from '@/components/ProviderLogo'
 import { cn } from '@/lib/cn'
 import { Button, Disclosure } from '@kition/tessera/ui'
 import {
@@ -483,11 +484,12 @@ export function AiModelsPane() {
                   className={cn('settings-provider-row', kind === provider.kind && 'is-active')}
                   onClick={() => setActiveKind(provider.kind)}
                 >
-                  <span className={cn('settings-provider-dot', on && 'is-on')} />
+                  <ProviderLogo kind={provider.kind} className="size-5" />
                   <span className="settings-provider-name">
                     <strong>{provider.label}</strong>
                     <em>{provider.sublabel}</em>
                   </span>
+                  <span className={cn('settings-provider-dot', on && 'is-on')} title={on ? t('models.kitionAccountConnected') : undefined} />
                 </button>
               )
             })}

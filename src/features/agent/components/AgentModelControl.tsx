@@ -8,6 +8,7 @@ import type { AgentId, AgentStatus } from '@/api/agent'
 import { writeLastLocalAgent } from '@/features/agent/lib/agentDefault'
 import { formatAgentCredits } from '@/features/agent/lib/agentCredits'
 import type { AgentModelOption } from '@/features/agent/lib/agentConfig'
+import { ProviderLogo } from '@/components/ProviderLogo'
 import { cn } from '@/lib/cn'
 import { AgentLogo } from './AgentLogo'
 
@@ -147,6 +148,7 @@ export function AgentModelControl({
                           onSelect={() => pickModel(option.key)}
                           data-testid="agent-model-control-model"
                         >
+                          <ProviderLogo kind={option.providerKind} />
                           <span className="agent-model-control__option">
                             <span className="agent-model-control__option-name">{option.modelName}</span>
                             {option.providerKind !== 'kition_console' ? (

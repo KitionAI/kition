@@ -359,8 +359,19 @@ textarea.agent-composer-queue__edit {
   border-color: var(--document-border, hsl(var(--border)));
 }
 
+/* The rows are fitted to the screen's height less the terminal's own padding, so the padding is the
+   terminal's: on the screen it would not count, and the last row would be cut off. */
 .agent-terminal__screen {
-  @apply min-h-0 flex-1 overflow-hidden px-2 pt-2;
+  @apply min-h-0 flex-1 overflow-hidden;
+}
+
+.agent-terminal__screen > .xterm {
+  @apply p-2;
+}
+
+/* xterm paints its own area black under the terminal; the card shows there instead. */
+.agent-terminal__screen > .xterm .xterm-viewport {
+  background-color: transparent;
 }
 
 .agent-terminal__tools {

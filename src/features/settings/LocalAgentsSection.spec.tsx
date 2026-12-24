@@ -71,6 +71,14 @@ describe('LocalAgentsSection', () => {
     expect(container.querySelector('[data-testid="settings-agent-result-codex"]')!.textContent).toContain('codex login')
   })
 
+  it('shows each local agent with its logo', async () => {
+    await render()
+    for (const id of ['codex', 'claude', 'grok']) {
+      const logo = container.querySelector(`.settings-row-copy [data-agent="${id}"]`)
+      expect(logo?.querySelector('svg, img'), id).toBeTruthy()
+    }
+  })
+
   it('sends a missing agent to its install page', async () => {
     await render()
     const grok = container.querySelector('[data-testid="settings-agent-grok"]')!

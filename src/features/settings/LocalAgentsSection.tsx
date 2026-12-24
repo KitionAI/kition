@@ -4,7 +4,7 @@ import { Button } from '@kition/tessera/ui'
 import { checkAgent, listAgents, type AgentId, type AgentStatus } from '@/api/agent'
 import type { AgentAgentsCheck } from '@/api/generated/agent-agents'
 import type { AgentKitEditMode } from '@/api/agentTypes'
-import { setAgentKitEditMode, useAgentKitEditMode } from '@/features/agent/public'
+import { AgentLogo, setAgentKitEditMode, useAgentKitEditMode } from '@/features/agent/public'
 import { useTranslation } from '@/i18n'
 import { openExternalURL } from '@/services/desktop'
 import { SettingsGroup, SettingsPage } from '@/features/settings/ui/SettingsPage'
@@ -103,6 +103,7 @@ export function LocalAgentsSection() {
               <SettingsRow
                 key={agent.id}
                 title={agent.name}
+                icon={<AgentLogo id={agent.id} />}
                 description={[
                   t(`agents.kind.${agent.kind}`),
                   agent.installed ? agent.path : t('agents.notInstalled'),

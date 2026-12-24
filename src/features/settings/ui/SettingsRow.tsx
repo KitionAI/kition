@@ -6,6 +6,8 @@ import { useTranslation } from '@/i18n'
 
 export type SettingsRowProps = {
   title: string
+  /** A small picture before the title (an agent's logo). */
+  icon?: ReactNode
   description?: ReactNode
   /** The setting this row shows, unique in Settings (`settingsRegistry.spec.ts` checks it): its search and link target. */
   settingKey?: string
@@ -27,7 +29,7 @@ export type SettingsRowProps = {
 
 /** One setting: title and description on the left, the control on the right, then its feedback. */
 export function SettingsRow({
-  title, description, settingKey, note, disabledReason, error, onReset, controlId, children, className, kind,
+  title, icon, description, settingKey, note, disabledReason, error, onReset, controlId, children, className, kind,
 }: SettingsRowProps) {
   const { t } = useTranslation('settings')
   return (
@@ -37,7 +39,7 @@ export function SettingsRow({
       data-row-kind={kind}
     >
       <div className="settings-row-copy">
-        {controlId ? <label htmlFor={controlId}><strong>{title}</strong></label> : <strong>{title}</strong>}
+        {controlId ? <label htmlFor={controlId}><strong>{title}</strong></label> : <strong className={cn(Boolean(icon) && 'inline-flex items-center gap-2')}>{icon}{title}</strong>}
         {description ? <p>{description}</p> : null}
         {disabledReason ? <p className="settings-row-reason">{disabledReason}</p> : null}
         {note ? <p className="settings-row-note">{note}</p> : null}

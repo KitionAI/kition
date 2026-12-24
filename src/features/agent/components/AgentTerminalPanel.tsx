@@ -1,5 +1,6 @@
 import { CopyIcon as Copy, FileTextIcon as FileText, RotateCcwIcon as RotateCcw, SquareIcon as Square } from '@kition/tessera/icons/react'
 import { FitAddon } from '@xterm/addon-fit'
+import { WebglAddon } from '@xterm/addon-webgl'
 import { Terminal } from '@xterm/xterm'
 import '@xterm/xterm/css/xterm.css'
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
@@ -19,6 +20,21 @@ import { agentTerminalTheme, watchAgentTerminalTheme } from '../lib/agentTermina
 import type { AgentDocumentChanges } from '../lib/agentTurnChanges'
 import { AgentLogo } from './AgentLogo'
 import { resolveLocale } from '@/i18n/types'
+
+/**
+ * Draws the terminal on the graphics card, which draws the box and block characters of an agent's
+ * frames and pictures to the edges of their cells: a font leaves gaps between them. Without it, or
+ * once its context is lost, xterm draws with the font.
+ */
+function drawWithWebgl(term: Terminal) {
+  try {
+    const webgl = new WebglAddon()
+    webgl.onContextLoss(() => webgl.dispose())
+    term.loadAddon(webgl)
+  } catch {
+    // No WebGL here: xterm's own renderer stays.
+  }
+}
 
 /** The changes card, loaded only when a session that changed documents ends. */
 const AgentTurnChanges = lazy(() => import('./AgentTurnChanges').then((module) => ({ default: module.AgentTurnChanges })))
@@ -102,6 +118,7 @@ export function AgentTerminalPanel({
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(host)
+    drawWithWebgl(term)
     fit.fit()
     termRef.current = term
     fitRef.current = fit

@@ -24,11 +24,12 @@ of the crates its WebAssembly engine links.
 
 Bundled Asset Notices
 
-Agent logos (src/features/agent/components/AgentLogo.tsx)
+Agent and AI provider logos (src/components/BrandLogos.tsx)
 
-The logos of Codex, Claude, Gemini and Grok are trademarks of their owners. Kition shows them only to
-name the agent a person can choose; it is not affiliated with or endorsed by those owners. The vector
-drawings come from Lobe Icons (https://github.com/lobehub/lobe-icons), under this license:
+The logos of Codex, Claude, Gemini, Grok, OpenAI, Anthropic, DeepSeek and Kimi are trademarks of
+their owners. Kition shows them only to name the agent or provider a person can choose; it is not
+affiliated with or endorsed by those owners. The vector drawings come from Lobe Icons
+(https://github.com/lobehub/lobe-icons), under this license:
 
 MIT License
 
@@ -930,45 +931,50 @@ License: MIT
 Homepage: https://github.com/xtermjs/xterm.js/tree/master#readme
 License text: 48
 
+@xterm/addon-webgl 0.19.0
+License: MIT
+Homepage: https://github.com/xtermjs/xterm.js/tree/master#readme
+License text: 49
+
 @xterm/xterm 6.0.0
 License: MIT
 Homepage: https://github.com/xtermjs/xterm.js#readme
-License text: 49
+License text: 50
 
 acorn 8.19.0
 License: MIT
 Homepage: https://github.com/acornjs/acorn
-License text: 50
+License text: 51
 
 acorn-jsx 5.3.2
 License: MIT
 Homepage: https://github.com/acornjs/acorn-jsx
-License text: 51
+License text: 52
 
 acorn-jsx-walk 2.0.0
 License: MIT
 Homepage: https://github.com/sderosiaux/acorn-jsx-walk#readme
-License text: 52
+License text: 53
 
 acorn-loose 8.5.2
 License: MIT
 Homepage: https://github.com/acornjs/acorn
-License text: 53
+License text: 54
 
 acorn-walk 8.3.5
 License: MIT
 Homepage: https://github.com/acornjs/acorn
-License text: 53
+License text: 54
 
 ajv 6.15.0, 8.20.0
 License: MIT
 Homepage: https://ajv.js.org
-License text: 54, 55
+License text: 55, 56
 
 ajv-formats 3.0.1
 License: MIT
 Homepage: https://github.com/ajv-validator/ajv-formats#readme
-License text: 56
+License text: 57
 
 ansi-regex 5.0.1
 License: MIT
@@ -983,102 +989,102 @@ License text: 1
 any-promise 1.3.0
 License: MIT
 Homepage: http://github.com/kevinbeaty/any-promise
-License text: 57
+License text: 58
 
 anymatch 3.1.3
 License: ISC
 Homepage: https://github.com/micromatch/anymatch
-License text: 58
+License text: 59
 
 arg 5.0.2
 License: MIT
 Homepage: https://github.com/vercel/arg#readme
-License text: 59
+License text: 60
 
 argparse 2.0.1
 License: Python-2.0
 Homepage: https://github.com/nodeca/argparse#readme
-License text: 60
+License text: 61
 
 aria-hidden 1.2.6
 License: MIT
 Homepage: https://github.com/theKashey/aria-hidden#readme
-License text: 61
+License text: 62
 
 aria-query 5.3.2
 License: Apache-2.0
 Homepage: https://github.com/A11yance/aria-query#readme
-License text: 62
+License text: 63
 
 array-buffer-byte-length 1.0.2
 License: MIT
 Homepage: https://github.com/inspect-js/array-buffer-byte-length#readme
-License text: 63
+License text: 64
 
 array-includes 3.2.0
 License: MIT
 Homepage: https://github.com/es-shims/array-includes#readme
-License text: 64
+License text: 65
 
 array.prototype.flat 1.3.3
 License: MIT
 Homepage: https://github.com/es-shims/Array.prototype.flat#readme
-License text: 65
+License text: 66
 
 array.prototype.flatmap 1.3.3
 License: MIT
 Homepage: https://github.com/es-shims/Array.prototype.flatMap#readme
-License text: 65
+License text: 66
 
 arraybuffer.prototype.slice 1.0.4
 License: MIT
 Homepage: https://github.com/es-shims/ArrayBuffer.prototype.slice#readme
-License text: 66
+License text: 67
 
 assertion-error 2.0.1
 License: MIT
 Homepage: https://github.com/chaijs/assertion-error#readme
-License text: 67
+License text: 68
 
 ast-types-flow 0.0.8
 License: MIT
 Homepage: https://github.com/kyldvs/ast-types-flow#readme
-License text: 68
+License text: 69
 
 ast-v8-to-istanbul 1.0.7
 License: MIT
 Homepage: https://github.com/AriPerkkio/ast-v8-to-istanbul
-License text: 69
+License text: 70
 
 async-function 1.0.0
 License: MIT
 Homepage: https://github.com/ljharb/async-function#readme
-License text: 70
+License text: 71
 
 autoprefixer 10.6.2
 License: MIT
 Homepage: https://github.com/postcss/autoprefixer#readme
-License text: 71
+License text: 72
 
 available-typed-arrays 1.0.7
 License: MIT
 Homepage: https://github.com/inspect-js/available-typed-arrays#readme
-License text: 72
+License text: 73
 
 axe-core 4.14.0
 License: MPL-2.0
 Homepage: https://www.deque.com/axe/
-License text: 73, 74
+License text: 74, 75
 
 axobject-query 4.1.0
 License: Apache-2.0
 Homepage: https://github.com/A11yance/axobject-query#readme
-License text: 62
+License text: 63
 
 balanced-match 4.0.4
 License: MIT
 Homepage: https://github.com/juliangruber/balanced-match#readme
-License text: 75
+License text: 76
 
 baseline-browser-mapping 2.11.34
 License: Apache-2.0
@@ -1088,42 +1094,42 @@ License text: 13
 bidi-js 1.1.0
 License: MIT
 Homepage: https://github.com/lojjic/bidi-js#readme
-License text: 76
+License text: 77
 
 binary-extensions 2.3.0
 License: MIT
 Homepage: https://github.com/sindresorhus/binary-extensions#readme
-License text: 77
+License text: 78
 
 brace-expansion 5.0.12
 License: MIT
 Homepage: https://github.com/juliangruber/brace-expansion#readme
-License text: 78
+License text: 79
 
 braces 3.0.3
 License: MIT
 Homepage: https://github.com/micromatch/braces
-License text: 79
+License text: 80
 
 browserslist 4.28.7
 License: MIT
 Homepage: https://github.com/browserslist/browserslist#readme
-License text: 80
+License text: 81
 
 call-bind 1.0.9
 License: MIT
 Homepage: https://github.com/ljharb/call-bind#readme
-License text: 81
+License text: 82
 
 call-bind-apply-helpers 1.0.2
 License: MIT
 Homepage: https://github.com/ljharb/call-bind-apply-helpers#readme
-License text: 82
+License text: 83
 
 call-bound 1.0.4
 License: MIT
 Homepage: https://github.com/ljharb/call-bound#readme
-License text: 82
+License text: 83
 
 callsites 3.1.0
 License: MIT
@@ -1133,17 +1139,17 @@ License text: 1
 camelcase-css 2.0.1
 License: MIT
 Homepage: https://github.com/stevenvachon/camelcase-css#readme
-License text: 83
+License text: 84
 
 caniuse-lite 1.0.30001820
 License: CC-BY-4.0
 Homepage: https://github.com/browserslist/caniuse-lite#readme
-License text: 84
+License text: 85
 
 chai 6.3.0
 License: MIT
 Homepage: http://chaijs.com
-License text: 85
+License text: 86
 
 chalk 4.1.2
 License: MIT
@@ -1153,347 +1159,347 @@ License text: 1
 chokidar 3.6.0
 License: MIT
 Homepage: https://github.com/paulmillr/chokidar
-License text: 86
+License text: 87
 
 clsx 2.1.1
 License: MIT
 Homepage: https://github.com/lukeed/clsx#readme
-License text: 87
+License text: 88
 
 cmdk 1.1.1
 License: MIT
 Homepage: https://github.com/pacocoursey/cmdk#readme
-License text: 88
+License text: 89
 
 color-convert 2.0.1
 License: MIT
 Homepage: https://github.com/Qix-/color-convert#readme
-License text: 89
+License text: 90
 
 color-name 1.1.4
 License: MIT
 Homepage: https://github.com/colorjs/color-name
-License text: 90
+License text: 91
 
 commander 4.1.1, 7.2.0, 15.0.0
 License: MIT
 Homepage: https://github.com/tj/commander.js#readme
-License text: 91
+License text: 92
 
 convert-source-map 2.0.0
 License: MIT
 Homepage: https://github.com/thlorenz/convert-source-map
-License text: 92
+License text: 93
 
 cose-base 1.0.3, 2.2.0
 License: MIT
 Homepage: https://github.com/iVis-at-Bilkent/cose-base#readme
-License text: 93
+License text: 94
 
 cross-spawn 7.1.2
 License: MIT
 Homepage: https://github.com/moxystudio/node-cross-spawn
-License text: 94
+License text: 95
 
 css-tree 3.2.1
 License: MIT
 Homepage: https://github.com/csstree/csstree#readme
-License text: 95
+License text: 96
 
 cssesc 3.0.0
 License: MIT
 Homepage: https://mths.be/cssesc
-License text: 96
+License text: 97
 
 csstype 3.2.3
 License: MIT
 Homepage: https://github.com/frenic/csstype#readme
-License text: 97
+License text: 98
 
 cytoscape 3.34.4
 License: MIT
 Homepage: http://js.cytoscape.org
-License text: 98, 99
+License text: 99, 100
 
 cytoscape-cose-bilkent 4.1.0
 License: MIT
 Homepage: https://github.com/cytoscape/cytoscape.js-cose-bilkent
-License text: 100
+License text: 101
 
 cytoscape-fcose 2.2.0
 License: MIT
 Homepage: https://github.com/iVis-at-Bilkent/cytoscape.js-fcose
-License text: 101
+License text: 102
 
 d3 7.9.0
 License: ISC
 Homepage: https://d3js.org
-License text: 102
+License text: 103
 
 d3-array 2.12.1
 License: BSD-3-Clause
 Homepage: https://d3js.org/d3-array/
-License text: 103
+License text: 104
 
 d3-array 3.2.4
 License: ISC
 Homepage: https://d3js.org/d3-array/
-License text: 102
+License text: 103
 
 d3-axis 3.0.0
 License: ISC
 Homepage: https://d3js.org/d3-axis/
-License text: 104
+License text: 105
 
 d3-brush 3.0.0
 License: ISC
 Homepage: https://d3js.org/d3-brush/
-License text: 104
+License text: 105
 
 d3-chord 3.0.1
 License: ISC
 Homepage: https://d3js.org/d3-chord/
-License text: 104
+License text: 105
 
 d3-color 3.1.0
 License: ISC
 Homepage: https://d3js.org/d3-color/
-License text: 105
+License text: 106
 
 d3-contour 4.0.2
 License: ISC
 Homepage: https://d3js.org/d3-contour/
-License text: 106
+License text: 107
 
 d3-delaunay 6.0.4
 License: ISC
 Homepage: https://github.com/d3/d3-delaunay
-License text: 107
+License text: 108
 
 d3-dispatch 3.0.1
 License: ISC
 Homepage: https://d3js.org/d3-dispatch/
-License text: 104
+License text: 105
 
 d3-drag 3.0.0
 License: ISC
 Homepage: https://d3js.org/d3-drag/
-License text: 104
+License text: 105
 
 d3-dsv 3.0.1
 License: ISC
 Homepage: https://d3js.org/d3-dsv/
-License text: 108
+License text: 109
 
 d3-ease 3.0.1
 License: BSD-3-Clause
 Homepage: https://d3js.org/d3-ease/
-License text: 109
+License text: 110
 
 d3-fetch 3.0.1
 License: ISC
 Homepage: https://d3js.org/d3-fetch/
-License text: 110
+License text: 111
 
 d3-force 3.0.0
 License: ISC
 Homepage: https://d3js.org/d3-force/
-License text: 104
+License text: 105
 
 d3-format 3.1.2
 License: ISC
 Homepage: https://d3js.org/d3-format/
-License text: 111
+License text: 112
 
 d3-geo 3.1.1
 License: ISC
 Homepage: https://d3js.org/d3-geo/
-License text: 112
+License text: 113
 
 d3-hierarchy 3.1.2
 License: ISC
 Homepage: https://d3js.org/d3-hierarchy/
-License text: 104
+License text: 105
 
 d3-interpolate 3.0.1
 License: ISC
 Homepage: https://d3js.org/d3-interpolate/
-License text: 104
+License text: 105
 
 d3-path 1.0.9
 License: BSD-3-Clause
 Homepage: https://d3js.org/d3-path/
-License text: 113
+License text: 114
 
 d3-path 3.1.0
 License: ISC
 Homepage: https://d3js.org/d3-path/
-License text: 114
+License text: 115
 
 d3-polygon 3.0.1
 License: ISC
 Homepage: https://d3js.org/d3-polygon/
-License text: 104
+License text: 105
 
 d3-quadtree 3.0.1
 License: ISC
 Homepage: https://d3js.org/d3-quadtree/
-License text: 104
+License text: 105
 
 d3-random 3.0.1
 License: ISC
 Homepage: https://d3js.org/d3-random/
-License text: 104
+License text: 105
 
 d3-sankey 0.12.3
 License: BSD-3-Clause
 Homepage: https://github.com/d3/d3-sankey
-License text: 115
+License text: 116
 
 d3-scale 4.0.2
 License: ISC
 Homepage: https://d3js.org/d3-scale/
-License text: 104
+License text: 105
 
 d3-scale-chromatic 3.1.0
 License: ISC
 Homepage: https://d3js.org/d3-scale-chromatic/
-License text: 116
+License text: 117
 
 d3-selection 3.0.0
 License: ISC
 Homepage: https://d3js.org/d3-selection/
-License text: 104
+License text: 105
 
 d3-shape 1.3.7
 License: BSD-3-Clause
 Homepage: https://d3js.org/d3-shape/
-License text: 117
+License text: 118
 
 d3-shape 3.2.0
 License: ISC
 Homepage: https://d3js.org/d3-shape/
-License text: 105
+License text: 106
 
 d3-time 3.1.0
 License: ISC
 Homepage: https://d3js.org/d3-time/
-License text: 105
+License text: 106
 
 d3-time-format 4.1.0
 License: ISC
 Homepage: https://d3js.org/d3-time-format/
-License text: 104
+License text: 105
 
 d3-timer 3.0.1
 License: ISC
 Homepage: https://d3js.org/d3-timer/
-License text: 104
+License text: 105
 
 d3-transition 3.0.1
 License: ISC
 Homepage: https://d3js.org/d3-transition/
-License text: 104
+License text: 105
 
 d3-zoom 3.0.0
 License: ISC
 Homepage: https://d3js.org/d3-zoom/
-License text: 104
+License text: 105
 
 dagre-d3-es 7.0.14
 License: MIT
 Homepage: https://github.com/tbo47/dagre-es#readme
-License text: 118
+License text: 119
 
 damerau-levenshtein 1.0.8
 License: BSD-2-Clause
 Homepage: https://github.com/tad-lispy/node-damerau-levenshtein#readme
-License text: 119
+License text: 120
 
 data-urls 7.0.0
 License: MIT
 Homepage: https://github.com/jsdom/data-urls#readme
-License text: 120
+License text: 121
 
 data-view-buffer 1.0.2
 License: MIT
 Homepage: https://github.com/inspect-js/data-view-buffer#readme
-License text: 121
+License text: 122
 
 data-view-byte-length 1.0.2
 License: MIT
 Homepage: https://github.com/inspect-js/data-view-byte-length#readme
-License text: 82
+License text: 83
 
 data-view-byte-offset 1.0.1
 License: MIT
 Homepage: https://github.com/inspect-js/data-view-byte-offset#readme
-License text: 82
+License text: 83
 
 dayjs 1.11.23
 License: MIT
 Homepage: https://day.js.org
-License text: 122
+License text: 123
 
 debug 4.4.3
 License: MIT
 Homepage: https://github.com/debug-js/debug#readme
-License text: 123
+License text: 124
 
 decimal.js 10.6.0
 License: MIT
 Homepage: https://github.com/MikeMcl/decimal.js#readme
-License text: 124
+License text: 125
 
 deep-is 0.1.4
 License: MIT
 Homepage: https://github.com/thlorenz/deep-is#readme
-License text: 125
+License text: 126
 
 define-data-property 1.1.4
 License: MIT
 Homepage: https://github.com/ljharb/define-data-property#readme
-License text: 121
+License text: 122
 
 define-properties 1.2.1
 License: MIT
 Homepage: https://github.com/ljharb/define-properties#readme
-License text: 64
+License text: 65
 
 delaunator 5.1.0
 License: ISC
 Homepage: https://github.com/mapbox/delaunator#readme
-License text: 126
+License text: 127
 
 dependency-cruiser 18.7.0
 License: MIT
 Homepage: https://github.com/sverweij/dependency-cruiser
-License text: 127
+License text: 128
 
 detect-libc 2.1.2
 License: Apache-2.0
 Homepage: https://github.com/lovell/detect-libc#readme
-License text: 128
+License text: 129
 
 detect-node-es 1.1.0
 License: MIT
 Homepage: https://github.com/thekashey/detect-node
-License text: 129
+License text: 130
 
 didyoumean 1.2.2
 License: Apache-2.0
 Homepage: https://github.com/dcporter/didyoumean.js
-License text: 130
+License text: 131
 
 dlv 1.1.3
 License: MIT
 Homepage: https://github.com/developit/dlv#readme
-License text: 131
+License text: 132
 
 doctrine 3.0.0
 License: Apache-2.0
 Homepage: https://github.com/eslint/doctrine
-License text: 13, 132, 133
+License text: 13, 133, 134
 
 dompurify 3.5.1
 License: (MPL-2.0 OR Apache-2.0)
@@ -1505,87 +1511,87 @@ License text: 13
 dunder-proto 1.0.1
 License: MIT
 Homepage: https://github.com/es-shims/dunder-proto#readme
-License text: 134
+License text: 135
 
 electron-to-chromium 1.5.467
 License: ISC
 Homepage: https://github.com/Kilian/electron-to-chromium#readme
-License text: 135
+License text: 136
 
 emoji-regex 9.2.2
 License: MIT
 Homepage: https://mths.be/emoji-regex
-License text: 96
+License text: 97
 
 enhanced-resolve 5.26.0
 License: MIT
 Homepage: https://github.com/webpack/enhanced-resolve#readme
-License text: 136
+License text: 137
 
 entities 9.0.0
 License: BSD-2-Clause
 Homepage: https://github.com/fb55/entities#readme
-License text: 137
+License text: 138
 
 es-abstract 1.24.2
 License: MIT
 Homepage: https://github.com/ljharb/es-abstract#readme
-License text: 64
+License text: 65
 
 es-abstract-get 1.0.0
 License: MIT
 Homepage: https://github.com/ljharb/es-abstract-get#readme
-License text: 138
+License text: 139
 
 es-define-property 1.0.1
 License: MIT
 Homepage: https://github.com/ljharb/es-define-property#readme
-License text: 82
+License text: 83
 
 es-errors 1.3.0
 License: MIT
 Homepage: https://github.com/ljharb/es-errors#readme
-License text: 82
+License text: 83
 
 es-module-lexer 2.3.2
 License: MIT
 Homepage: https://github.com/guybedford/es-module-lexer#readme
-License text: 139
+License text: 140
 
 es-object-atoms 1.1.2
 License: MIT
 Homepage: https://github.com/ljharb/es-object-atoms#readme
-License text: 82
+License text: 83
 
 es-set-tostringtag 2.1.0
 License: MIT
 Homepage: https://github.com/es-shims/es-set-tostringtag#readme
-License text: 140
+License text: 141
 
 es-shim-unscopables 1.1.0
 License: MIT
 Homepage: https://github.com/ljharb/es-shim-unscopables#readme
-License text: 141
+License text: 142
 
 es-to-primitive 1.3.4
 License: MIT
 Homepage: https://github.com/ljharb/es-to-primitive#readme
-License text: 142
+License text: 143
 
 es-toolkit 1.53.1
 License: MIT
 Homepage: https://es-toolkit.dev
-License text: 143, 144
+License text: 144, 145
 
 escalade 3.2.0
 License: MIT
 Homepage: https://github.com/lukeed/escalade#readme
-License text: 87
+License text: 88
 
 escape-string-regexp 4.0.0
 License: MIT
 Homepage: https://github.com/sindresorhus/escape-string-regexp#readme
-License text: 145
+License text: 146
 
 eslint 8.57.1
 License: MIT
@@ -1595,72 +1601,72 @@ License text: 17
 eslint-plugin-jsx-a11y 6.10.2
 License: MIT
 Homepage: https://github.com/jsx-eslint/eslint-plugin-jsx-a11y#readme
-License text: 146
+License text: 147
 
 eslint-plugin-react-hooks 4.6.2
 License: MIT
 Homepage: https://reactjs.org/
-License text: 147
+License text: 148
 
 eslint-plugin-sonarjs 1.0.4
 License: LGPL-3.0-only
 Homepage: https://github.com/SonarSource/eslint-plugin-sonarjs
-License text: 148
+License text: 149
 
 eslint-scope 7.2.2
 License: BSD-2-Clause
 Homepage: http://github.com/eslint/eslint-scope
-License text: 149
+License text: 150
 
 eslint-visitor-keys 3.4.3, 5.0.1
 License: Apache-2.0
 Homepage: https://github.com/eslint/js/blob/main/packages/eslint-visitor-keys/README.md
-License text: 150
+License text: 151
 
 espree 9.6.1
 License: BSD-2-Clause
 Homepage: https://github.com/eslint/espree
-License text: 151
+License text: 152
 
 esquery 1.7.0
 License: BSD-3-Clause
 Homepage: https://github.com/estools/esquery/
-License text: 152
+License text: 153
 
 esrecurse 4.3.0
 License: BSD-2-Clause
 Homepage: https://github.com/estools/esrecurse
-License text: 153
+License text: 154
 
 estraverse 5.3.0
 License: BSD-2-Clause
 Homepage: https://github.com/estools/estraverse
-License text: 133
+License text: 134
 
 estree-walker 3.0.3
 License: MIT
 Homepage: https://github.com/Rich-Harris/estree-walker#readme
-License text: 154
+License text: 155
 
 esutils 2.0.3
 License: BSD-2-Clause
 Homepage: https://github.com/estools/esutils
-License text: 133
+License text: 134
 
 expect-type 1.4.0
 License: Apache-2.0
 Homepage: https://github.com/mmkal/expect-type#readme
-License text: 155
+License text: 156
 
 fake-indexeddb 6.2.6
 License: Apache-2.0
 Homepage: https://github.com/dumbmatter/fakeIndexedDB
-License text: 156
+License text: 157
 
 fast-deep-equal 3.1.3
 License: MIT
 Homepage: https://github.com/epoberezkin/fast-deep-equal#readme
-License text: 157
+License text: 158
 
 fast-glob 3.3.3
 License: MIT
@@ -1670,177 +1676,177 @@ License text: 30
 fast-json-stable-stringify 2.1.0
 License: MIT
 Homepage: https://github.com/epoberezkin/fast-json-stable-stringify
-License text: 158
+License text: 159
 
 fast-levenshtein 2.0.6
 License: MIT
 Homepage: https://github.com/hiddentao/fast-levenshtein#readme
-License text: 159
+License text: 160
 
 fast-uri 3.1.9
 License: BSD-3-Clause
 Homepage: https://github.com/fastify/fast-uri
-License text: 160
+License text: 161
 
 fastdom 1.0.12
 License: MIT
 Homepage: https://github.com/wilsonpage/fastdom
-License text: 161
+License text: 162
 
 fastq 1.20.3
 License: ISC
 Homepage: https://github.com/mcollina/fastq#readme
-License text: 162
+License text: 163
 
 fd-package-json 2.0.0
 License: MIT
 Homepage: https://github.com/es-tooling/fd-package-json#readme
-License text: 163
+License text: 164
 
 fdir 6.5.0
 License: MIT
 Homepage: https://github.com/thecodrr/fdir#readme
-License text: 164
+License text: 165
 
 file-entry-cache 6.0.1
 License: MIT
 Homepage: https://github.com/royriojas/file-entry-cache#readme
-License text: 165
+License text: 166
 
 fill-range 7.1.1
 License: MIT
 Homepage: https://github.com/jonschlinkert/fill-range
-License text: 79
+License text: 80
 
 find-up 5.0.0
 License: MIT
 Homepage: https://github.com/sindresorhus/find-up#readme
-License text: 145
+License text: 146
 
 flat-cache 3.2.0
 License: MIT
 Homepage: https://github.com/jaredwray/flat-cache#readme
-License text: 166
+License text: 167
 
 flatted 3.4.4
 License: ISC
 Homepage: https://github.com/WebReflection/flatted#readme
-License text: 167
+License text: 168
 
 for-each 0.3.5
 License: MIT
 Homepage: https://github.com/Raynos/for-each
-License text: 168
+License text: 169
 
 formatly 0.11.4
 License: MIT
 Homepage: https://github.com/JoshuaKGoldberg/formatly#readme
-License text: 169
+License text: 170
 
 fraction.js 5.3.4
 License: MIT
 Homepage: https://raw.org/article/rational-numbers-in-javascript/
-License text: 170
+License text: 171
 
 fs.realpath 1.0.0
 License: ISC
 Homepage: https://github.com/isaacs/fs.realpath#readme
-License text: 171
+License text: 172
 
 function-bind 1.1.2
 License: MIT
 Homepage: https://github.com/Raynos/function-bind
-License text: 172
+License text: 173
 
 function.prototype.name 1.2.0
 License: MIT
 Homepage: https://github.com/es-shims/Function.prototype.name#readme
-License text: 173
+License text: 174
 
 functions-have-names 1.2.3
 License: MIT
 Homepage: https://github.com/inspect-js/functions-have-names#readme
-License text: 174
+License text: 175
 
 generator-function 2.0.1
 License: MIT
 Homepage: https://github.com/TimothyGu/generator-function#readme
-License text: 175
+License text: 176
 
 get-intrinsic 1.3.0
 License: MIT
 Homepage: https://github.com/ljharb/get-intrinsic#readme
-License text: 81
+License text: 82
 
 get-nonce 1.0.1
 License: MIT
 Homepage: https://github.com/theKashey/get-nonce
-License text: 176
+License text: 177
 
 get-proto 1.0.1
 License: MIT
 Homepage: https://github.com/ljharb/get-proto#readme
-License text: 177
+License text: 178
 
 get-symbol-description 1.1.0
 License: MIT
 Homepage: https://github.com/inspect-js/get-symbol-description#readme
-License text: 178
+License text: 179
 
 get-tsconfig 4.14.3
 License: MIT
 Homepage: https://github.com/privatenumber/get-tsconfig#readme
-License text: 179
+License text: 180
 
 glob 7.2.3
 License: ISC
 Homepage: https://github.com/isaacs/node-glob#readme
-License text: 180
+License text: 181
 
 glob-parent 5.1.2, 6.0.2
 License: ISC
 Homepage: https://github.com/gulpjs/glob-parent#readme
-License text: 181, 182
+License text: 182, 183
 
 global-directory 4.0.1
 License: MIT
 Homepage: https://github.com/sindresorhus/global-directory#readme
-License text: 145
+License text: 146
 
 globals 13.24.0
 License: MIT
 Homepage: https://github.com/sindresorhus/globals#readme
-License text: 145
+License text: 146
 
 globalthis 1.0.4
 License: MIT
 Homepage: https://github.com/ljharb/System.global#readme
-License text: 173
+License text: 174
 
 gopd 1.2.0
 License: MIT
 Homepage: https://github.com/ljharb/gopd#readme
-License text: 141
+License text: 142
 
 graceful-fs 4.2.11
 License: ISC
 Homepage: https://github.com/isaacs/node-graceful-fs#readme
-License text: 183
+License text: 184
 
 graphemer 1.4.0
 License: MIT
 Homepage: https://github.com/flmnt/graphemer
-License text: 184
+License text: 185
 
 hachure-fill 0.5.2
 License: MIT
 Homepage: https://github.com/pshihn/hachure-fill#readme
-License text: 185
+License text: 186
 
 has-bigints 1.1.0
 License: MIT
 Homepage: https://github.com/ljharb/has-bigints#readme
-License text: 174
+License text: 175
 
 has-flag 4.0.0
 License: MIT
@@ -1850,407 +1856,407 @@ License text: 1
 has-property-descriptors 1.0.2
 License: MIT
 Homepage: https://github.com/inspect-js/has-property-descriptors#readme
-License text: 186
+License text: 187
 
 has-proto 1.2.0
 License: MIT
 Homepage: https://github.com/inspect-js/has-proto#readme
-License text: 186
+License text: 187
 
 has-symbols 1.1.0
 License: MIT
 Homepage: https://github.com/ljharb/has-symbols#readme
-License text: 187
+License text: 188
 
 has-tostringtag 1.0.2
 License: MIT
 Homepage: https://github.com/inspect-js/has-tostringtag#readme
-License text: 178
+License text: 179
 
 hasown 2.0.4
 License: MIT
 Homepage: https://github.com/inspect-js/hasOwn#readme
-License text: 188
+License text: 189
 
 highlight.js 11.13.0
 License: BSD-3-Clause
 Homepage: https://highlightjs.org/
-License text: 189
+License text: 190
 
 html-encoding-sniffer 6.0.0
 License: MIT
 Homepage: https://github.com/jsdom/html-encoding-sniffer#readme
-License text: 120
+License text: 121
 
 html-escaper 2.0.2
 License: MIT
 Homepage: https://github.com/WebReflection/html-escaper
-License text: 190
+License text: 191
 
 html-parse-stringify 4.0.1
 License: MIT
 Homepage: https://github.com/i18next/html-parse-stringify
-License text: 191
+License text: 192
 
 i18next 26.5.11
 License: MIT
 Homepage: https://www.i18next.com
-License text: 192
+License text: 193
 
 iconv-lite 0.6.3
 License: MIT
 Homepage: https://github.com/ashtuchkin/iconv-lite
-License text: 193
+License text: 194
 
 idb 8.0.4
 License: ISC
 Homepage: https://github.com/jakearchibald/idb#readme
-License text: 194
+License text: 195
 
 ignore 5.3.2, 7.0.12, 7.0.14
 License: MIT
 Homepage: https://github.com/kaelzhang/node-ignore#readme
-License text: 195
+License text: 196
 
 import-fresh 3.3.1
 License: MIT
 Homepage: https://github.com/sindresorhus/import-fresh#readme
-License text: 145
+License text: 146
 
 import-meta-resolve 4.2.0
 License: MIT
 Homepage: https://github.com/wooorm/import-meta-resolve#readme
-License text: 196
+License text: 197
 
 imurmurhash 0.1.4
 License: MIT
 Homepage: https://github.com/jensyt/imurmurhash-js
-License text: 197
+License text: 198
 
 inflight 1.0.6
 License: ISC
 Homepage: https://github.com/isaacs/inflight
-License text: 198
+License text: 199
 
 inherits 2.0.4
 License: ISC
 Homepage: https://github.com/isaacs/inherits#readme
-License text: 199
+License text: 200
 
 ini 4.1.1
 License: ISC
 Homepage: https://github.com/npm/ini#readme
-License text: 200
+License text: 201
 
 internal-slot 1.1.0
 License: MIT
 Homepage: https://github.com/ljharb/internal-slot#readme
-License text: 174
+License text: 175
 
 internmap 1.0.1, 2.0.3
 License: ISC
 Homepage: https://github.com/mbostock/internmap/
-License text: 201
+License text: 202
 
 interpret 3.1.1
 License: MIT
 Homepage: https://github.com/gulpjs/interpret#readme
-License text: 202
+License text: 203
 
 is-array-buffer 3.0.5
 License: MIT
 Homepage: https://github.com/inspect-js/is-array-buffer#readme
-License text: 203
+License text: 204
 
 is-async-function 2.1.1
 License: MIT
 Homepage: https://github.com/inspect-js/is-async-function#readme
-License text: 204
+License text: 205
 
 is-bigint 1.1.0
 License: MIT
 Homepage: https://github.com/inspect-js/is-bigint#readme
-License text: 205
+License text: 206
 
 is-binary-path 2.1.0
 License: MIT
 Homepage: https://github.com/sindresorhus/is-binary-path#readme
-License text: 206
+License text: 207
 
 is-boolean-object 1.2.2
 License: MIT
 Homepage: https://github.com/inspect-js/is-boolean-object#readme
-License text: 142
+License text: 143
 
 is-callable 1.2.7
 License: MIT
 Homepage: https://github.com/inspect-js/is-callable#readme
-License text: 142
+License text: 143
 
 is-core-module 2.17.0
 License: MIT
 Homepage: https://github.com/inspect-js/is-core-module
-License text: 207
+License text: 208
 
 is-data-view 1.0.2
 License: MIT
 Homepage: https://github.com/inspect-js/is-data-view#readme
-License text: 208
+License text: 209
 
 is-date-object 1.1.0
 License: MIT
 Homepage: https://github.com/inspect-js/is-date-object#readme
-License text: 142
+License text: 143
 
 is-document.all 1.0.0
 License: MIT
 Homepage: https://github.com/inspect-js/is-document.all#readme
-License text: 209
+License text: 210
 
 is-extglob 2.1.1
 License: MIT
 Homepage: https://github.com/jonschlinkert/is-extglob
-License text: 210
+License text: 211
 
 is-finalizationregistry 1.1.1
 License: MIT
 Homepage: https://github.com/inspect-js/is-finalizationregistry#readme
-License text: 72
+License text: 73
 
 is-generator-function 1.1.2
 License: MIT
 Homepage: https://github.com/inspect-js/is-generator-function#readme
-License text: 211
+License text: 212
 
 is-glob 4.0.3
 License: MIT
 Homepage: https://github.com/micromatch/is-glob
-License text: 212
+License text: 213
 
 is-installed-globally 1.0.1
 License: MIT
 Homepage: https://github.com/sindresorhus/is-installed-globally#readme
-License text: 145
+License text: 146
 
 is-map 2.0.3
 License: MIT
 Homepage: https://github.com/inspect-js/is-map#readme
-License text: 213
+License text: 214
 
 is-negative-zero 2.0.3
 License: MIT
 Homepage: https://github.com/inspect-js/is-negative-zero
-License text: 211
+License text: 212
 
 is-number 7.0.0
 License: MIT
 Homepage: https://github.com/jonschlinkert/is-number
-License text: 79
+License text: 80
 
 is-number-object 1.1.1
 License: MIT
 Homepage: https://github.com/inspect-js/is-number-object#readme
-License text: 142
+License text: 143
 
 is-path-inside 3.0.3, 4.0.0
 License: MIT
 Homepage: https://github.com/sindresorhus/is-path-inside#readme
-License text: 145, 1
+License text: 146, 1
 
 is-potential-custom-element-name 1.0.1
 License: MIT
 Homepage: https://github.com/mathiasbynens/is-potential-custom-element-name
-License text: 96
+License text: 97
 
 is-regex 1.2.1
 License: MIT
 Homepage: https://github.com/inspect-js/is-regex
-License text: 211
+License text: 212
 
 is-set 2.0.3
 License: MIT
 Homepage: https://github.com/inspect-js/is-set#readme
-License text: 213
+License text: 214
 
 is-shared-array-buffer 1.0.4
 License: MIT
 Homepage: https://github.com/inspect-js/is-shared-array-buffer#readme
-License text: 178
+License text: 179
 
 is-string 1.1.1
 License: MIT
 Homepage: https://github.com/inspect-js/is-string#readme
-License text: 142
+License text: 143
 
 is-symbol 1.1.1
 License: MIT
 Homepage: https://github.com/inspect-js/is-symbol#readme
-License text: 142
+License text: 143
 
 is-typed-array 1.1.15
 License: MIT
 Homepage: https://github.com/inspect-js/is-typed-array#readme
-License text: 142
+License text: 143
 
 is-weakmap 2.0.2
 License: MIT
 Homepage: https://github.com/inspect-js/is-weakmap#readme
-License text: 213
+License text: 214
 
 is-weakref 1.1.1
 License: MIT
 Homepage: https://github.com/inspect-js/is-weakref#readme
-License text: 72
+License text: 73
 
 is-weakset 2.0.4
 License: MIT
 Homepage: https://github.com/inspect-js/is-weakset#readme
-License text: 213
+License text: 214
 
 isarray 2.0.5
 License: MIT
 Homepage: https://github.com/juliangruber/isarray
-License text: 214
+License text: 215
 
 isexe 2.0.0
 License: ISC
 Homepage: https://github.com/isaacs/isexe#readme
-License text: 200
+License text: 201
 
 istanbul-lib-coverage 3.2.2
 License: BSD-3-Clause
 Homepage: https://istanbul.js.org/
-License text: 215
+License text: 216
 
 istanbul-lib-report 3.0.1
 License: BSD-3-Clause
 Homepage: https://istanbul.js.org/
-License text: 215
+License text: 216
 
 istanbul-reports 3.2.0
 License: BSD-3-Clause
 Homepage: https://istanbul.js.org/
-License text: 215
+License text: 216
 
 jiti 1.21.7, 2.7.0
 License: MIT
 Homepage: https://github.com/unjs/jiti#readme
-License text: 216
+License text: 217
 
 js-tokens 10.0.0
 License: MIT
 Homepage: https://github.com/lydell/js-tokens#readme
-License text: 217
+License text: 218
 
 js-yaml 4.3.2
 License: MIT
 Homepage: https://github.com/nodeca/js-yaml#readme
-License text: 218
+License text: 219
 
 jsdom 29.1.1
 License: MIT
 Homepage: https://github.com/jsdom/jsdom#readme
-License text: 219
+License text: 220
 
 json-buffer 3.0.1
 License: MIT
 Homepage: https://github.com/dominictarr/json-buffer
-License text: 220
+License text: 221
 
 json-schema-traverse 0.4.1, 1.0.0
 License: MIT
 Homepage: https://github.com/epoberezkin/json-schema-traverse#readme
-License text: 157
+License text: 158
 
 json-stable-stringify-without-jsonify 1.0.1
 License: MIT
 Homepage: https://github.com/samn/json-stable-stringify
-License text: 221
+License text: 222
 
 json5 2.2.3
 License: MIT
 Homepage: http://json5.org/
-License text: 222
+License text: 223
 
 jsx-ast-utils 3.3.5
 License: MIT
 Homepage: https://github.com/jsx-eslint/jsx-ast-utils#readme
-License text: 146
+License text: 147
 
 katex 0.18.11
 License: MIT
 Homepage: https://katex.org
-License text: 223
+License text: 224
 
 keyv 4.5.4
 License: MIT
 Homepage: https://github.com/jaredwray/keyv
-License text: 224
+License text: 225
 
 khroma 2.1.0
 License: MIT
 Homepage: https://github.com/fabiospampinato/khroma#readme
-License text: 225
+License text: 226
 
 kleur 3.0.3
 License: MIT
 Homepage: https://github.com/lukeed/kleur#readme
-License text: 226
+License text: 227
 
 knip 6.43.0
 License: ISC
 Homepage: https://knip.dev
-License text: 227
+License text: 228
 
 language-subtag-registry 0.3.23
 License: CC0-1.0
 Homepage: https://github.com/mattcg/language-subtag-registry
-License text: 228
+License text: 229
 
 language-tags 1.0.9
 License: MIT
 Homepage: https://github.com/mattcg/language-tags
-License text: 229
+License text: 230
 
 layout-base 1.0.2, 2.0.1
 License: MIT
 Homepage: https://github.com/iVis-at-Bilkent/layout-base#readme
-License text: 230
+License text: 231
 
 levn 0.4.1
 License: MIT
 Homepage: https://github.com/gkz/levn
-License text: 231
+License text: 232
 
 lightningcss 1.33.0
 License: MPL-2.0
 Homepage: https://github.com/parcel-bundler/lightningcss#readme
-License text: 232
+License text: 233
 
 lilconfig 3.1.4
 License: MIT
 Homepage: https://github.com/antonk52/lilconfig#readme
-License text: 233
+License text: 234
 
 lines-and-columns 1.2.4
 License: MIT
 Homepage: https://github.com/eventualbuddha/lines-and-columns#readme
-License text: 234
+License text: 235
 
 locate-path 6.0.0
 License: MIT
 Homepage: https://github.com/sindresorhus/locate-path#readme
-License text: 145
+License text: 146
 
 lodash-es 4.18.1
 License: MIT
 Homepage: https://lodash.com/custom-builds
-License text: 235
+License text: 236
 
 lodash.merge 4.6.2
 License: MIT
 Homepage: https://lodash.com/
-License text: 235
+License text: 236
 
 lru-cache 11.5.3
 License: BlueOak-1.0.0
@@ -2260,147 +2266,147 @@ License text: 24
 magic-string 0.30.21
 License: MIT
 Homepage: https://github.com/Rich-Harris/magic-string#readme
-License text: 236
+License text: 237
 
 magicast 0.5.5
 License: MIT
 Homepage: https://github.com/unjs/magicast#readme
-License text: 237
+License text: 238
 
 make-dir 4.0.0
 License: MIT
 Homepage: https://github.com/sindresorhus/make-dir#readme
-License text: 145
+License text: 146
 
 marked 12.0.2, 16.4.2
 License: MIT
 Homepage: https://marked.js.org
-License text: 238
+License text: 239
 
 math-intrinsics 1.1.0
 License: MIT
 Homepage: https://github.com/es-shims/math-intrinsics#readme
-License text: 134
+License text: 135
 
 mdn-data 2.27.1
 License: CC0-1.0
 Homepage: https://developer.mozilla.org
-License text: 239
+License text: 240
 
 merge2 1.4.1
 License: MIT
 Homepage: https://github.com/teambition/merge2
-License text: 240
+License text: 241
 
 mermaid 11.17.2
 License: MIT
 Homepage: https://github.com/mermaid-js/mermaid#readme
-License text: 241
+License text: 242
 
 micromatch 4.0.8
 License: MIT
 Homepage: https://github.com/micromatch/micromatch
-License text: 79
+License text: 80
 
 minimatch 11.0.10
 License: BlueOak-1.0.0
 Homepage: https://github.com/isaacs/minimatch#readme
-License text: 242
+License text: 243
 
 minimatch 3.1.5
 License: ISC
 Homepage: https://github.com/isaacs/minimatch#readme
-License text: 200
+License text: 201
 
 minimist 1.2.8
 License: MIT
 Homepage: https://github.com/minimistjs/minimist
-License text: 221
+License text: 222
 
 ms 2.1.3
 License: MIT
 Homepage: https://github.com/vercel/ms#readme
-License text: 243
+License text: 244
 
 mz 2.7.0
 License: MIT
 Homepage: https://github.com/normalize/mz#readme
-License text: 244
+License text: 245
 
 nanoid 3.3.20
 License: MIT
 Homepage: https://github.com/ai/nanoid#readme
-License text: 245
+License text: 246
 
 natural-compare 1.4.0
 License: MIT
 Homepage: https://github.com/litejs/natural-compare-lite#readme
-License text: 246
+License text: 247
 
 node-releases 2.0.60
 License: MIT
 Homepage: https://github.com/chicoxyzzy/node-releases#readme
-License text: 247
+License text: 248
 
 normalize-path 3.0.0
 License: MIT
 Homepage: https://github.com/jonschlinkert/normalize-path
-License text: 248
+License text: 249
 
 object-assign 4.1.1
 License: MIT
 Homepage: https://github.com/sindresorhus/object-assign#readme
-License text: 249
+License text: 250
 
 object-hash 3.0.0
 License: MIT
 Homepage: https://github.com/puleos/object-hash
-License text: 250
+License text: 251
 
 object-inspect 1.13.4
 License: MIT
 Homepage: https://github.com/inspect-js/object-inspect
-License text: 251
+License text: 252
 
 object-keys 1.1.1
 License: MIT
 Homepage: https://github.com/ljharb/object-keys#readme
-License text: 252
+License text: 253
 
 object.assign 4.1.7
 License: MIT
 Homepage: https://github.com/ljharb/object.assign#readme
-License text: 253
+License text: 254
 
 object.fromentries 2.0.8
 License: MIT
 Homepage: https://github.com/es-shims/Object.fromEntries#readme
-License text: 205
+License text: 206
 
 object.values 1.2.1
 License: MIT
 Homepage: https://github.com/es-shims/Object.values#readme
-License text: 142
+License text: 143
 
 obug 2.2.1
 License: MIT
 Homepage: https://github.com/sxzz/obug#readme
-License text: 254
+License text: 255
 
 once 1.4.0
 License: ISC
 Homepage: https://github.com/isaacs/once#readme
-License text: 200
+License text: 201
 
 optionator 0.9.4
 License: MIT
 Homepage: https://github.com/gkz/optionator
-License text: 231
+License text: 232
 
 own-keys 1.0.2
 License: MIT
 Homepage: https://github.com/ljharb/own-keys#readme
-License text: 82
+License text: 83
 
 oxc-parser 0.155.0
 License: MIT
@@ -2415,17 +2421,17 @@ License text: 31
 p-limit 3.1.0
 License: MIT
 Homepage: https://github.com/sindresorhus/p-limit#readme
-License text: 145
+License text: 146
 
 p-locate 5.0.0
 License: MIT
 Homepage: https://github.com/sindresorhus/p-locate#readme
-License text: 145
+License text: 146
 
 package-manager-detector 1.9.0
 License: MIT
 Homepage: https://github.com/antfu-collective/package-manager-detector#readme
-License text: 255
+License text: 256
 
 parent-module 1.0.1
 License: MIT
@@ -2435,12 +2441,12 @@ License text: 1
 parse5 8.1.1
 License: MIT
 Homepage: https://parse5.js.org
-License text: 256
+License text: 257
 
 path-data-parser 0.1.0
 License: MIT
 Homepage: https://github.com/pshihn/path-data-parser#readme
-License text: 257
+License text: 258
 
 path-exists 4.0.0
 License: MIT
@@ -2450,7 +2456,7 @@ License text: 1
 path-is-absolute 1.0.1
 License: MIT
 Homepage: https://github.com/sindresorhus/path-is-absolute#readme
-License text: 249
+License text: 250
 
 path-key 3.1.1
 License: MIT
@@ -2460,27 +2466,27 @@ License text: 1
 path-parse 1.0.7
 License: MIT
 Homepage: https://github.com/jbgutierrez/path-parse#readme
-License text: 258
+License text: 259
 
 pathe 2.0.3
 License: MIT
 Homepage: https://github.com/unjs/pathe#readme
-License text: 259
+License text: 260
 
 picocolors 1.1.1
 License: ISC
 Homepage: https://github.com/alexeyraspopov/picocolors#readme
-License text: 260
+License text: 261
 
 picomatch 2.3.2, 4.0.7
 License: MIT
 Homepage: https://github.com/micromatch/picomatch
-License text: 261
+License text: 262
 
 pirates 4.0.7
 License: MIT
 Homepage: https://github.com/danez/pirates#readme
-License text: 262
+License text: 263
 
 playwright 1.64.1
 License: Apache-2.0
@@ -2495,72 +2501,72 @@ License text: 32, 33
 points-on-curve 0.2.0
 License: MIT
 Homepage: https://github.com/pshihn/bezier-points#readme
-License text: 257
+License text: 258
 
 points-on-path 0.2.1
 License: MIT
 Homepage: https://github.com/pshihn/points-on-path#readme
-License text: 263
+License text: 264
 
 possible-typed-array-names 1.1.0
 License: MIT
 Homepage: https://github.com/ljharb/possible-typed-array-names#readme
-License text: 82
+License text: 83
 
 postcss 8.5.32, 8.5.35
 License: MIT
 Homepage: https://postcss.org/
-License text: 71
+License text: 72
 
 postcss-import 15.1.0
 License: MIT
 Homepage: https://github.com/postcss/postcss-import#readme
-License text: 264
+License text: 265
 
 postcss-js 4.1.0
 License: MIT
 Homepage: https://github.com/postcss/postcss-js#readme
-License text: 265
+License text: 266
 
 postcss-load-config 6.0.1
 License: MIT
 Homepage: https://github.com/postcss/postcss-load-config#readme
-License text: 266
+License text: 267
 
 postcss-nested 6.2.0
 License: MIT
 Homepage: https://github.com/postcss/postcss-nested#readme
-License text: 267
+License text: 268
 
 postcss-selector-parser 6.1.5
 License: MIT
 Homepage: https://github.com/postcss/postcss-selector-parser
-License text: 268
+License text: 269
 
 postcss-value-parser 4.2.0
 License: MIT
 Homepage: https://github.com/TrySound/postcss-value-parser
-License text: 269
+License text: 270
 
 prelude-ls 1.2.1
 License: MIT
 Homepage: http://preludels.com
-License text: 231
+License text: 232
 
 prompts 2.4.2
 License: MIT
 Homepage: https://github.com/terkelg/prompts#readme
-License text: 270
+License text: 271
 
 punycode 2.3.1
 License: MIT
 Homepage: https://mths.be/punycode
-License text: 96
+License text: 97
 
 queue-microtask 1.2.3
 License: MIT
 Homepage: https://github.com/feross/queue-microtask
-License text: 271
+License text: 272
 
 radix-ui 1.4.3
 License: MIT
@@ -2570,72 +2576,72 @@ License text: 34
 react 19.3.1
 License: MIT
 Homepage: https://react.dev/
-License text: 272
+License text: 273
 
 react-dom 19.3.1
 License: MIT
 Homepage: https://react.dev/
-License text: 272
+License text: 273
 
 react-i18next 17.1.9
 License: MIT
 Homepage: https://github.com/i18next/react-i18next
-License text: 273
+License text: 274
 
 react-remove-scroll 2.7.2
 License: MIT
 Homepage: https://github.com/theKashey/react-remove-scroll#readme
-License text: 61
+License text: 62
 
 react-remove-scroll-bar 2.3.8
 License: MIT
 Homepage: https://github.com/theKashey/react-remove-scroll-bar#readme
-License text: 274
+License text: 275
 
 react-style-singleton 2.2.3
 License: MIT
 Homepage: https://github.com/theKashey/react-style-singleton#readme
-License text: 61
+License text: 62
 
 read-cache 1.0.2
 License: MIT
 Homepage: https://github.com/TrySound/read-cache#readme
-License text: 275
+License text: 276
 
 readdirp 3.6.0
 License: MIT
 Homepage: https://github.com/paulmillr/readdirp
-License text: 276
+License text: 277
 
 rechoir 0.8.0
 License: MIT
 Homepage: https://github.com/gulpjs/rechoir#readme
-License text: 277
+License text: 278
 
 reflect.getprototypeof 1.0.10
 License: MIT
 Homepage: https://github.com/es-shims/Reflect.getPrototypeOf
-License text: 278
+License text: 279
 
 regexp-tree 0.1.27
 License: MIT
 Homepage: https://github.com/DmitrySoshnikov/regexp-tree
-License text: 279
+License text: 280
 
 regexp.prototype.flags 1.5.4
 License: MIT
 Homepage: https://github.com/es-shims/RegExp.prototype.flags#readme
-License text: 280
+License text: 281
 
 require-from-string 2.0.2
 License: MIT
 Homepage: https://github.com/floatdrop/require-from-string#readme
-License text: 281
+License text: 282
 
 resolve 1.22.13
 License: MIT
 Homepage: https://github.com/browserify/resolve#readme
-License text: 282
+License text: 283
 
 resolve-from 4.0.0
 License: MIT
@@ -2645,102 +2651,102 @@ License text: 1
 resolve-pkg-maps 1.0.0
 License: MIT
 Homepage: https://github.com/privatenumber/resolve-pkg-maps#readme
-License text: 179
+License text: 180
 
 reusify 1.1.0
 License: MIT
 Homepage: https://github.com/mcollina/reusify#readme
-License text: 283
+License text: 284
 
 rimraf 3.0.2
 License: ISC
 Homepage: https://github.com/isaacs/rimraf#readme
-License text: 200
+License text: 201
 
 robust-predicates 3.0.3
 License: Unlicense
 Homepage: https://github.com/mourner/robust-predicates#readme
-License text: 284
+License text: 285
 
 rolldown 1.5.1
 License: MIT
 Homepage: https://rolldown.rs/
-License text: 285
+License text: 286
 
 roughjs 4.6.6
 License: MIT
 Homepage: https://roughjs.com
-License text: 286
+License text: 287
 
 run-parallel 1.2.0
 License: MIT
 Homepage: https://github.com/feross/run-parallel
-License text: 271
+License text: 272
 
 rw 1.3.3
 License: BSD-3-Clause
 Homepage: https://github.com/mbostock/rw
-License text: 287
+License text: 288
 
 safe-array-concat 1.1.4
 License: MIT
 Homepage: https://github.com/ljharb/safe-array-concat#readme
-License text: 121
+License text: 122
 
 safe-push-apply 1.0.0
 License: MIT
 Homepage: https://github.com/ljharb/safe-push-apply#readme
-License text: 82
+License text: 83
 
 safe-regex 2.1.1
 License: MIT
 Homepage: https://github.com/davisjam/safe-regex
-License text: 288
+License text: 289
 
 safe-regex-test 1.1.0
 License: MIT
 Homepage: https://github.com/ljharb/safe-regex-test#readme
-License text: 141
+License text: 142
 
 safer-buffer 2.1.2
 License: MIT
 Homepage: https://github.com/ChALkeR/safer-buffer#readme
-License text: 289
+License text: 290
 
 saxes 6.0.0
 License: ISC
 Homepage: https://github.com/lddubeau/saxes#readme
-License text: 290
+License text: 291
 
 scheduler 0.28.0
 License: MIT
 Homepage: https://react.dev/
-License text: 272
+License text: 273
 
 semver 7.8.5
 License: ISC
 Homepage: https://github.com/npm/node-semver#readme
-License text: 200
+License text: 201
 
 set-function-length 1.2.2
 License: MIT
 Homepage: https://github.com/ljharb/set-function-length#readme
-License text: 188
+License text: 189
 
 set-function-name 2.0.2
 License: MIT
 Homepage: https://github.com/ljharb/set-function-name#readme
-License text: 188
+License text: 189
 
 set-proto 1.0.0
 License: MIT
 Homepage: https://github.com/ljharb/set-proto#readme
-License text: 82
+License text: 83
 
 shebang-command 2.0.0
 License: MIT
 Homepage: https://github.com/kevva/shebang-command#readme
-License text: 291
+License text: 292
 
 shebang-regex 3.0.0
 License: MIT
@@ -2750,82 +2756,82 @@ License text: 1
 side-channel 1.1.1
 License: MIT
 Homepage: https://github.com/ljharb/side-channel#readme
-License text: 174
+License text: 175
 
 side-channel-list 1.0.1
 License: MIT
 Homepage: https://github.com/ljharb/side-channel-list#readme
-License text: 82
+License text: 83
 
 side-channel-map 1.0.1
 License: MIT
 Homepage: https://github.com/ljharb/side-channel-map#readme
-License text: 82
+License text: 83
 
 side-channel-weakmap 1.0.2
 License: MIT
 Homepage: https://github.com/ljharb/side-channel-weakmap#readme
-License text: 174
+License text: 175
 
 siginfo 2.0.0
 License: ISC
 Homepage: https://github.com/emilbayes/siginfo#readme
-License text: 292
+License text: 293
 
 sisteransi 1.0.5
 License: MIT
 Homepage: https://github.com/terkelg/sisteransi#readme
-License text: 270
+License text: 271
 
 smol-toml 1.9.1
 License: BSD-3-Clause
 Homepage: https://github.com/squirrelchat/smol-toml#readme
-License text: 293
+License text: 294
 
 source-map-js 1.2.2
 License: BSD-3-Clause
 Homepage: https://github.com/7rulnik/source-map-js
-License text: 294
+License text: 295
 
 stackback 0.0.2
 License: MIT
 Homepage: https://github.com/shtylman/node-stackback#readme
-License text: 295
+License text: 296
 
 std-env 4.3.0
 License: MIT
 Homepage: https://github.com/unjs/std-env#readme
-License text: 216
+License text: 217
 
 stop-iteration-iterator 1.1.0
 License: MIT
 Homepage: https://github.com/ljharb/stop-iteration-iterator#readme
-License text: 121
+License text: 122
 
 strictdom 1.0.1
 License: MIT
 Homepage: https://github.com/wilsonpage/strictdom
-License text: 296
+License text: 297
 
 string.prototype.includes 2.0.1
 License: MIT
 Homepage: https://mths.be/includes
-License text: 96
+License text: 97
 
 string.prototype.trim 1.2.11
 License: MIT
 Homepage: https://github.com/es-shims/String.prototype.trim#readme
-License text: 142
+License text: 143
 
 string.prototype.trimend 1.0.10
 License: MIT
 Homepage: https://github.com/es-shims/String.prototype.trimEnd#readme
-License text: 297
+License text: 298
 
 string.prototype.trimstart 1.0.8
 License: MIT
 Homepage: https://github.com/es-shims/String.prototype.trimStart#readme
-License text: 297
+License text: 298
 
 strip-ansi 6.0.1
 License: MIT
@@ -2835,22 +2841,22 @@ License text: 1
 strip-bom 3.0.0
 License: MIT
 Homepage: https://github.com/sindresorhus/strip-bom#readme
-License text: 249
+License text: 250
 
 strip-json-comments 3.1.1, 5.0.3
 License: MIT
 Homepage: https://github.com/sindresorhus/strip-json-comments#readme
-License text: 145
+License text: 146
 
 stylis 4.4.0
 License: MIT
 Homepage: https://github.com/thysultan/stylis.js
-License text: 298
+License text: 299
 
 sucrase 3.35.1
 License: MIT
 Homepage: https://github.com/alangpierce/sucrase#readme
-License text: 299
+License text: 300
 
 supports-color 7.2.0
 License: MIT
@@ -2860,291 +2866,291 @@ License text: 1
 supports-preserve-symlinks-flag 1.0.0
 License: MIT
 Homepage: https://github.com/inspect-js/node-supports-preserve-symlinks-flag#readme
-License text: 186
+License text: 187
 
 symbol-tree 3.2.4
 License: MIT
 Homepage: https://github.com/jsdom/js-symbol-tree#symbol-tree
-License text: 300
+License text: 301
 
 tailwind-merge 3.7.0
 License: MIT
 Homepage: https://github.com/dcastil/tailwind-merge
-License text: 301
+License text: 302
 
 tailwindcss 3.4.19
 License: MIT
 Homepage: https://tailwindcss.com
-License text: 302
+License text: 303
 
 tailwindcss-animate 1.0.7
 License: MIT
-License text: 303
+License text: 304
 
 tapable 2.3.3
 License: MIT
 Homepage: https://github.com/webpack/tapable
-License text: 304
+License text: 305
 
 text-table 0.2.0
 License: MIT
 Homepage: https://github.com/substack/text-table
-License text: 221
+License text: 222
 
 thenify 3.3.1
 License: MIT
 Homepage: https://github.com/thenables/thenify#readme
-License text: 305
+License text: 306
 
 thenify-all 1.6.0
 License: MIT
 Homepage: https://github.com/thenables/thenify-all#readme
-License text: 306
+License text: 307
 
 tinybench 2.9.0
 License: MIT
 Homepage: https://github.com/tinylibs/tinybench#readme
-License text: 307
+License text: 308
 
 tinyexec 1.3.1
 License: MIT
 Homepage: https://github.com/tinylibs/tinyexec#readme
-License text: 308
+License text: 309
 
 tinyglobby 0.2.17
 License: MIT
 Homepage: https://superchupu.dev/tinyglobby
-License text: 309
+License text: 310
 
 tinyrainbow 3.2.0
 License: MIT
 Homepage: https://github.com/tinylibs/tinyrainbow#readme
-License text: 307
+License text: 308
 
 tldts 7.4.19
 License: MIT
 Homepage: https://github.com/remusao/tldts#readme
-License text: 310
+License text: 311
 
 tldts-core 7.4.20
 License: MIT
 Homepage: https://github.com/remusao/tldts#readme
-License text: 310
+License text: 311
 
 to-regex-range 5.0.1
 License: MIT
 Homepage: https://github.com/micromatch/to-regex-range
-License text: 311
+License text: 312
 
 tough-cookie 6.0.2
 License: BSD-3-Clause
 Homepage: https://github.com/salesforce/tough-cookie
-License text: 312
+License text: 313
 
 tr46 6.0.0
 License: MIT
 Homepage: https://github.com/jsdom/tr46#readme
-License text: 313
+License text: 314
 
 ts-api-utils 2.5.0
 License: MIT
 Homepage: https://github.com/JoshuaKGoldberg/ts-api-utils#readme
-License text: 169
+License text: 170
 
 ts-dedent 2.3.0
 License: MIT
 Homepage: https://github.com/tamino-martinius/node-ts-dedent#readme
-License text: 314
+License text: 315
 
 ts-interface-checker 0.1.13
 License: Apache-2.0
 Homepage: https://github.com/gristlabs/ts-interface-checker#readme
-License text: 128
+License text: 129
 
 tsconfig-paths 4.2.0
 License: MIT
 Homepage: https://github.com/dividab/tsconfig-paths#readme
-License text: 315
+License text: 316
 
 tsconfig-paths-webpack-plugin 4.2.0
 License: MIT
 Homepage: https://github.com/dividab/tsconfig-paths-webpack-plugin#readme
-License text: 315
+License text: 316
 
 tslib 2.8.1
 License: 0BSD
 Homepage: https://www.typescriptlang.org/
-License text: 316
+License text: 317
 
 type-check 0.4.0
 License: MIT
 Homepage: https://github.com/gkz/type-check
-License text: 231
+License text: 232
 
 type-fest 0.20.2
 License: (MIT OR CC0-1.0)
 Homepage: https://github.com/sindresorhus/type-fest#readme
-License text: 317
+License text: 318
 
 typed-array-buffer 1.0.3
 License: MIT
 Homepage: https://github.com/inspect-js/typed-array-buffer#readme
-License text: 121
+License text: 122
 
 typed-array-byte-length 1.0.3
 License: MIT
 Homepage: https://github.com/inspect-js/typed-array-byte-length#readme
-License text: 72
+License text: 73
 
 typed-array-byte-offset 1.0.5
 License: MIT
 Homepage: https://github.com/inspect-js/typed-array-byte-offset#readme
-License text: 72
+License text: 73
 
 typed-array-length 1.0.8
 License: MIT
 Homepage: https://github.com/inspect-js/typed-array-length#readme
-License text: 72
+License text: 73
 
 typescript 6.0.3
 License: Apache-2.0
 Homepage: https://www.typescriptlang.org/
-License text: 318
+License text: 319
 
 unbash 6.0.1
 License: ISC
 Homepage: https://github.com/webpro-nl/unbash#readme
-License text: 319
+License text: 320
 
 unbox-primitive 1.1.0
 License: MIT
 Homepage: https://github.com/ljharb/unbox-primitive#readme
-License text: 174
+License text: 175
 
 undici 7.30.1
 License: MIT
 Homepage: https://undici.nodejs.org
-License text: 320
+License text: 321
 
 undici-types 6.21.0
 License: MIT
 Homepage: https://undici.nodejs.org
-License text: 320
+License text: 321
 
 update-browserslist-db 1.3.4
 License: MIT
 Homepage: https://github.com/browserslist/update-db#readme
-License text: 321
+License text: 322
 
 uri-js 4.4.1
 License: BSD-2-Clause
 Homepage: https://github.com/garycourt/uri-js
-License text: 322
+License text: 323
 
 use-callback-ref 1.3.3
 License: MIT
 Homepage: https://github.com/theKashey/use-callback-ref#readme
-License text: 61
+License text: 62
 
 use-sidecar 1.1.3
 License: MIT
 Homepage: https://github.com/theKashey/use-sidecar
-License text: 61
+License text: 62
 
 use-sync-external-store 1.7.0
 License: MIT
 Homepage: https://github.com/react/react#readme
-License text: 272
+License text: 273
 
 util-deprecate 1.0.2
 License: MIT
 Homepage: https://github.com/TooTallNate/util-deprecate
-License text: 323
+License text: 324
 
 uuid 14.0.3
 License: MIT
 Homepage: https://github.com/uuidjs/uuid#readme
-License text: 324
+License text: 325
 
 vite 8.4.4
 License: MIT
 Homepage: https://vite.dev
-License text: 325
+License text: 326
 
 vitest 4.1.12
 License: MIT
 Homepage: https://vitest.dev
-License text: 326
+License text: 327
 
 w3c-xmlserializer 5.0.0
 License: MIT
 Homepage: https://github.com/jsdom/w3c-xmlserializer#readme
-License text: 327
+License text: 328
 
 walk-up-path 4.0.0
 License: ISC
 Homepage: https://github.com/isaacs/walk-up-path#readme
-License text: 328
+License text: 329
 
 watskeburt 6.0.0
 License: MIT
 Homepage: https://github.com/sverweij/watskeburt
-License text: 329
+License text: 330
 
 webidl-conversions 8.0.1
 License: BSD-2-Clause
 Homepage: https://github.com/jsdom/webidl-conversions#readme
-License text: 330
+License text: 331
 
 whatwg-mimetype 5.0.0
 License: MIT
 Homepage: https://github.com/jsdom/whatwg-mimetype#readme
-License text: 120
+License text: 121
 
 whatwg-url 16.0.1
 License: MIT
 Homepage: https://github.com/jsdom/whatwg-url#readme
-License text: 331
+License text: 332
 
 which 2.0.2
 License: ISC
 Homepage: https://github.com/isaacs/node-which#readme
-License text: 200
+License text: 201
 
 which-boxed-primitive 1.1.1
 License: MIT
 Homepage: https://github.com/inspect-js/which-boxed-primitive#readme
-License text: 174
+License text: 175
 
 which-builtin-type 1.2.1
 License: MIT
 Homepage: https://github.com/inspect-js/which-builtin-type#readme
-License text: 332
+License text: 333
 
 which-collection 1.0.2
 License: MIT
 Homepage: https://github.com/inspect-js/which-collection#readme
-License text: 213
+License text: 214
 
 which-typed-array 1.1.24
 License: MIT
 Homepage: https://github.com/inspect-js/which-typed-array#readme
-License text: 142
+License text: 143
 
 why-is-node-running 2.3.0
 License: MIT
 Homepage: https://github.com/mafintosh/why-is-node-running
-License text: 333
+License text: 334
 
 word-wrap 1.2.5
 License: MIT
 Homepage: https://github.com/jonschlinkert/word-wrap
-License text: 210
+License text: 211
 
 wrappy 1.0.2
 License: ISC
 Homepage: https://github.com/npm/wrappy
-License text: 200
+License text: 201
 
 xml-name-validator 5.0.0
 License: Apache-2.0
@@ -3154,22 +3160,22 @@ License text: 27
 xmlchars 2.2.0
 License: MIT
 Homepage: https://github.com/lddubeau/xmlchars#readme
-License text: 334
+License text: 335
 
 yaml 2.9.1
 License: ISC
 Homepage: https://eemeli.org/yaml/
-License text: 335
+License text: 336
 
 yocto-queue 0.1.0
 License: MIT
 Homepage: https://github.com/sindresorhus/yocto-queue#readme
-License text: 145
+License text: 146
 
 zod 4.6.7
 License: MIT
 Homepage: https://zod.dev
-License text: 336
+License text: 337
 
 ================================================================================
 
@@ -5039,6 +5045,31 @@ THE SOFTWARE.
 ================================================================================
 
 License text 49
+Packages: @xterm/addon-webgl 0.19.0
+
+Copyright (c) 2018, The xterm.js authors (https://github.com/xtermjs/xterm.js)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+================================================================================
+
+License text 50
 Packages: @xterm/xterm 6.0.0
 
 Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
@@ -5065,7 +5096,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 50
+License text 51
 Packages: acorn 8.19.0
 
 MIT License
@@ -5092,7 +5123,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 51
+License text 52
 Packages: acorn-jsx 5.3.2
 
 Copyright (C) 2012-2017 by Ingvar Stepanyan
@@ -5117,7 +5148,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 52
+License text 53
 Packages: acorn-jsx-walk 2.0.0
 
 The MIT License (MIT)
@@ -5144,7 +5175,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 53
+License text 54
 Packages: acorn-loose 8.5.2; acorn-walk 8.3.5
 
 MIT License
@@ -5171,7 +5202,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 54
+License text 55
 Packages: ajv 6.15.0, 8.20.0
 
 The MIT License (MIT)
@@ -5198,7 +5229,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 55
+License text 56
 Packages: ajv 6.15.0, 8.20.0
 
 The MIT License (MIT)
@@ -5225,7 +5256,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 56
+License text 57
 Packages: ajv-formats 3.0.1
 
 MIT License
@@ -5252,7 +5283,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 57
+License text 58
 Packages: any-promise 1.3.0
 
 Copyright (C) 2014-2016 Kevin Beaty
@@ -5277,7 +5308,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 58
+License text 59
 Packages: anymatch 3.1.3
 
 The ISC License
@@ -5298,7 +5329,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 59
+License text 60
 Packages: arg 5.0.2
 
 The MIT License (MIT)
@@ -5325,7 +5356,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 60
+License text 61
 Packages: argparse 2.0.1
 
 A. HISTORY OF THE SOFTWARE
@@ -5585,7 +5616,7 @@ OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 61
+License text 62
 Packages: aria-hidden 1.2.6; react-remove-scroll 2.7.2; react-style-singleton 2.2.3; use-callback-ref 1.3.3; use-sidecar 1.1.3
 
 MIT License
@@ -5612,7 +5643,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 62
+License text 63
 Packages: aria-query 5.3.2; axobject-query 4.1.0
 
 Apache License
@@ -5819,7 +5850,7 @@ limitations under the License.
 
 ================================================================================
 
-License text 63
+License text 64
 Packages: array-buffer-byte-length 1.0.2
 
 MIT License
@@ -5846,7 +5877,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 64
+License text 65
 Packages: array-includes 3.2.0; define-properties 1.2.1; es-abstract 1.24.2
 
 The MIT License (MIT)
@@ -5873,7 +5904,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 65
+License text 66
 Packages: array.prototype.flat 1.3.3; array.prototype.flatmap 1.3.3
 
 MIT License
@@ -5900,7 +5931,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 66
+License text 67
 Packages: arraybuffer.prototype.slice 1.0.4
 
 MIT License
@@ -5927,7 +5958,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 67
+License text 68
 Packages: assertion-error 2.0.1
 
 MIT License
@@ -5954,7 +5985,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 68
+License text 69
 Packages: ast-types-flow 0.0.8
 
 MIT License
@@ -5981,7 +6012,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 69
+License text 70
 Packages: ast-v8-to-istanbul 1.0.7
 
 MIT License
@@ -6008,7 +6039,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 70
+License text 71
 Packages: async-function 1.0.0
 
 MIT License
@@ -6035,7 +6066,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 71
+License text 72
 Packages: autoprefixer 10.6.2; postcss 8.5.32, 8.5.35
 
 The MIT License (MIT)
@@ -6061,7 +6092,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 72
+License text 73
 Packages: available-typed-arrays 1.0.7; is-finalizationregistry 1.1.1; is-weakref 1.1.1; typed-array-byte-length 1.0.3; typed-array-byte-offset 1.0.5; typed-array-length 1.0.8
 
 MIT License
@@ -6088,7 +6119,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 73
+License text 74
 Packages: axe-core 4.14.0
 
 -----------------------------------------------------------------------------
@@ -6160,7 +6191,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 74
+License text 75
 Packages: axe-core 4.14.0
 
 Mozilla Public License, version 2.0
@@ -6528,7 +6559,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ================================================================================
 
-License text 75
+License text 76
 Packages: balanced-match 4.0.4
 
 (MIT)
@@ -6557,7 +6588,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 76
+License text 77
 Packages: bidi-js 1.1.0
 
 Copyright (c) 2021 Jason Johnston
@@ -6585,7 +6616,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 77
+License text 78
 Packages: binary-extensions 2.3.0
 
 MIT License
@@ -6601,7 +6632,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 78
+License text 79
 Packages: brace-expansion 5.0.12
 
 MIT License
@@ -6630,7 +6661,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 79
+License text 80
 Packages: braces 3.0.3; fill-range 7.1.1; is-number 7.0.0; micromatch 4.0.8
 
 The MIT License (MIT)
@@ -6657,7 +6688,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 80
+License text 81
 Packages: browserslist 4.28.7
 
 The MIT License (MIT)
@@ -6683,7 +6714,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 81
+License text 82
 Packages: call-bind 1.0.9; get-intrinsic 1.3.0
 
 MIT License
@@ -6710,7 +6741,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 82
+License text 83
 Packages: call-bind-apply-helpers 1.0.2; call-bound 1.0.4; data-view-byte-length 1.0.2; data-view-byte-offset 1.0.1; es-define-property 1.0.1; es-errors 1.3.0; es-object-atoms 1.1.2; own-keys 1.0.2; possible-typed-array-names 1.1.0; safe-push-apply 1.0.0; set-proto 1.0.0; side-channel-list 1.0.1; side-channel-map 1.0.1
 
 MIT License
@@ -6737,7 +6768,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 83
+License text 84
 Packages: camelcase-css 2.0.1
 
 The MIT License (MIT)
@@ -6764,7 +6795,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 84
+License text 85
 Packages: caniuse-lite 1.0.30001820
 
 Attribution 4.0 International
@@ -7165,7 +7196,7 @@ Creative Commons may be contacted at creativecommons.org.
 
 ================================================================================
 
-License text 85
+License text 86
 Packages: chai 6.3.0
 
 MIT License
@@ -7192,7 +7223,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 86
+License text 87
 Packages: chokidar 3.6.0
 
 The MIT License (MIT)
@@ -7219,7 +7250,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 87
+License text 88
 Packages: clsx 2.1.1; escalade 3.2.0
 
 MIT License
@@ -7234,7 +7265,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 88
+License text 89
 Packages: cmdk 1.1.1
 
 MIT License
@@ -7261,7 +7292,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 89
+License text 90
 Packages: color-convert 2.0.1
 
 Copyright (c) 2011-2016 Heather Arthur <fayearthur@gmail.com>
@@ -7287,7 +7318,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 90
+License text 91
 Packages: color-name 1.1.4
 
 The MIT License (MIT)
@@ -7301,7 +7332,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 91
+License text 92
 Packages: commander 4.1.1, 7.2.0, 15.0.0
 
 (The MIT License)
@@ -7329,7 +7360,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 92
+License text 93
 Packages: convert-source-map 2.0.0
 
 Copyright 2013 Thorsten Lorenz.
@@ -7358,7 +7389,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 93
+License text 94
 Packages: cose-base 1.0.3, 2.2.0
 
 MIT License
@@ -7385,7 +7416,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 94
+License text 95
 Packages: cross-spawn 7.1.2
 
 The MIT License (MIT)
@@ -7412,7 +7443,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 95
+License text 96
 Packages: css-tree 3.2.1
 
 Copyright (C) 2016-2026 by Roman Dvornov
@@ -7437,7 +7468,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 96
+License text 97
 Packages: cssesc 3.0.0; emoji-regex 9.2.2; is-potential-custom-element-name 1.0.1; punycode 2.3.1; string.prototype.includes 2.0.1
 
 Copyright Mathias Bynens <https://mathiasbynens.be/>
@@ -7463,7 +7494,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 97
+License text 98
 Packages: csstype 3.2.3
 
 Copyright (c) 2017-2018 Fredrik Nicol
@@ -7488,7 +7519,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 98
+License text 99
 Packages: cytoscape 3.34.4
 
 Copyright (c) 2016-2026, The Cytoscape Consortium.
@@ -7513,7 +7544,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 99
+License text 100
 Packages: cytoscape 3.34.4
 
 import fs from 'fs';
@@ -7551,7 +7582,7 @@ fs.writeFileSync(path.join(__dirname, 'LICENSE'), license);
 
 ================================================================================
 
-License text 100
+License text 101
 Packages: cytoscape-cose-bilkent 4.1.0
 
 Copyright (c) 2016-2018, The Cytoscape Consortium.
@@ -7576,7 +7607,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 101
+License text 102
 Packages: cytoscape-fcose 2.2.0
 
 Copyright (c) 2018 - present, iVis-at-Bilkent.
@@ -7601,7 +7632,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 102
+License text 103
 Packages: d3 7.9.0; d3-array 3.2.4
 
 Copyright 2010-2023 Mike Bostock
@@ -7620,7 +7651,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 103
+License text 104
 Packages: d3-array 2.12.1
 
 Copyright 2010-2020 Mike Bostock
@@ -7653,7 +7684,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 104
+License text 105
 Packages: d3-axis 3.0.0; d3-brush 3.0.0; d3-chord 3.0.1; d3-dispatch 3.0.1; d3-drag 3.0.0; d3-force 3.0.0; d3-hierarchy 3.1.2; d3-interpolate 3.0.1; d3-polygon 3.0.1; d3-quadtree 3.0.1; d3-random 3.0.1; d3-scale 4.0.2; d3-selection 3.0.0; d3-time-format 4.1.0; d3-timer 3.0.1; d3-transition 3.0.1; d3-zoom 3.0.0
 
 Copyright 2010-2021 Mike Bostock
@@ -7672,7 +7703,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 105
+License text 106
 Packages: d3-color 3.1.0; d3-shape 3.2.0; d3-time 3.1.0
 
 Copyright 2010-2022 Mike Bostock
@@ -7691,7 +7722,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 106
+License text 107
 Packages: d3-contour 4.0.2
 
 Copyright 2012-2023 Mike Bostock
@@ -7710,7 +7741,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 107
+License text 108
 Packages: d3-delaunay 6.0.4
 
 Copyright 2018-2021 Observable, Inc.
@@ -7730,7 +7761,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 108
+License text 109
 Packages: d3-dsv 3.0.1
 
 Copyright 2013-2021 Mike Bostock
@@ -7749,7 +7780,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 109
+License text 110
 Packages: d3-ease 3.0.1
 
 Copyright 2010-2021 Mike Bostock
@@ -7783,7 +7814,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 110
+License text 111
 Packages: d3-fetch 3.0.1
 
 Copyright 2016-2021 Mike Bostock
@@ -7802,7 +7833,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 111
+License text 112
 Packages: d3-format 3.1.2
 
 Copyright 2010-2026 Mike Bostock
@@ -7821,7 +7852,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 112
+License text 113
 Packages: d3-geo 3.1.1
 
 Copyright 2010-2024 Mike Bostock
@@ -7861,7 +7892,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 113
+License text 114
 Packages: d3-path 1.0.9
 
 Copyright 2015-2016 Mike Bostock
@@ -7894,7 +7925,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 114
+License text 115
 Packages: d3-path 3.1.0
 
 Copyright 2015-2022 Mike Bostock
@@ -7913,7 +7944,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 115
+License text 116
 Packages: d3-sankey 0.12.3
 
 Copyright 2015, Mike Bostock
@@ -7946,7 +7977,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 116
+License text 117
 Packages: d3-scale-chromatic 3.1.0
 
 Copyright 2010-2024 Mike Bostock
@@ -7980,7 +8011,7 @@ specific language governing permissions and limitations under the License.
 
 ================================================================================
 
-License text 117
+License text 118
 Packages: d3-shape 1.3.7
 
 Copyright 2010-2015 Mike Bostock
@@ -8013,7 +8044,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 118
+License text 119
 Packages: dagre-d3-es 7.0.14
 
 Original dagre-d3 copyright: Copyright (c) 2013 Chris Pettitt
@@ -8042,7 +8073,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 119
+License text 120
 Packages: damerau-levenshtein 1.0.8
 
 BSD 2-Clause License
@@ -8073,7 +8104,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 120
+License text 121
 Packages: data-urls 7.0.0; html-encoding-sniffer 6.0.0; whatwg-mimetype 5.0.0
 
 Copyright © Domenic Denicola <d@domenic.me>
@@ -8086,7 +8117,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 121
+License text 122
 Packages: data-view-buffer 1.0.2; define-data-property 1.1.4; safe-array-concat 1.1.4; stop-iteration-iterator 1.1.0; typed-array-buffer 1.0.3
 
 MIT License
@@ -8113,7 +8144,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 122
+License text 123
 Packages: dayjs 1.11.23
 
 MIT License
@@ -8140,7 +8171,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 123
+License text 124
 Packages: debug 4.4.3
 
 (The MIT License)
@@ -8165,7 +8196,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 124
+License text 125
 Packages: decimal.js 10.6.0
 
 The MIT Licence.
@@ -8193,7 +8224,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 125
+License text 126
 Packages: deep-is 0.1.4
 
 Copyright (c) 2012, 2013 Thorsten Lorenz <thlorenz@gmx.de>
@@ -8221,7 +8252,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 126
+License text 127
 Packages: delaunator 5.1.0
 
 ISC License
@@ -8242,7 +8273,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 127
+License text 128
 Packages: dependency-cruiser 18.7.0
 
 The MIT License (MIT)
@@ -8269,7 +8300,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 128
+License text 129
 Packages: detect-libc 2.1.2; ts-interface-checker 0.1.13
 
 Apache License
@@ -8476,7 +8507,7 @@ Apache License
 
 ================================================================================
 
-License text 129
+License text 130
 Packages: detect-node-es 1.1.0
 
 MIT License
@@ -8503,7 +8534,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 130
+License text 131
 Packages: didyoumean 1.2.2
 
 ## License
@@ -8523,7 +8554,7 @@ limitations under the License.
 
 ================================================================================
 
-License text 131
+License text 132
 Packages: dlv 1.1.3
 
 MIT License
@@ -8547,7 +8578,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 132
+License text 133
 Packages: doctrine 3.0.0
 
 Apache License
@@ -8729,7 +8760,7 @@ END OF TERMS AND CONDITIONS
 
 ================================================================================
 
-License text 133
+License text 134
 Packages: doctrine 3.0.0; estraverse 5.3.0; esutils 2.0.3
 
 Redistribution and use in source and binary forms, with or without
@@ -8754,7 +8785,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 134
+License text 135
 Packages: dunder-proto 1.0.1; math-intrinsics 1.1.0
 
 MIT License
@@ -8781,7 +8812,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 135
+License text 136
 Packages: electron-to-chromium 1.5.467
 
 Copyright 2018 Kilian Valkhof
@@ -8792,7 +8823,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ================================================================================
 
-License text 136
+License text 137
 Packages: enhanced-resolve 5.26.0
 
 Copyright JS Foundation and other contributors
@@ -8818,7 +8849,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 137
+License text 138
 Packages: entities 9.0.0
 
 Copyright (c) Felix Böhm
@@ -8835,7 +8866,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 138
+License text 139
 Packages: es-abstract-get 1.0.0
 
 MIT License
@@ -8862,7 +8893,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 139
+License text 140
 Packages: es-module-lexer 2.3.2
 
 MIT License
@@ -8878,7 +8909,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 140
+License text 141
 Packages: es-set-tostringtag 2.1.0
 
 MIT License
@@ -8905,7 +8936,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 141
+License text 142
 Packages: es-shim-unscopables 1.1.0; gopd 1.2.0; safe-regex-test 1.1.0
 
 MIT License
@@ -8932,7 +8963,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 142
+License text 143
 Packages: es-to-primitive 1.3.4; is-boolean-object 1.2.2; is-callable 1.2.7; is-date-object 1.1.0; is-number-object 1.1.1; is-string 1.1.1; is-symbol 1.1.1; is-typed-array 1.1.15; object.values 1.2.1; string.prototype.trim 1.2.11; which-typed-array 1.1.24
 
 The MIT License (MIT)
@@ -8959,7 +8990,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 143
+License text 144
 Packages: es-toolkit 1.53.1
 
 MIT License
@@ -8986,7 +9017,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 144
+License text 145
 Packages: es-toolkit 1.53.1
 
 es-toolkit
@@ -9031,7 +9062,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 145
+License text 146
 Packages: escape-string-regexp 4.0.0; find-up 5.0.0; global-directory 4.0.1; globals 13.24.0; import-fresh 3.3.1; is-installed-globally 1.0.1; is-path-inside 3.0.3, 4.0.0; locate-path 6.0.0; make-dir 4.0.0; p-limit 3.1.0; p-locate 5.0.0; strip-json-comments 3.1.1, 5.0.3; yocto-queue 0.1.0
 
 MIT License
@@ -9046,7 +9077,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 146
+License text 147
 Packages: eslint-plugin-jsx-a11y 6.10.2; jsx-ast-utils 3.3.5
 
 The MIT License (MIT)
@@ -9060,7 +9091,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 147
+License text 148
 Packages: eslint-plugin-react-hooks 4.6.2
 
 MIT License
@@ -9087,7 +9118,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 148
+License text 149
 Packages: eslint-plugin-sonarjs 1.0.4
 
 GNU LESSER GENERAL PUBLIC LICENSE
@@ -9258,7 +9289,7 @@ Library.
 
 ================================================================================
 
-License text 149
+License text 150
 Packages: eslint-scope 7.2.2
 
 Copyright JS Foundation and other contributors, https://js.foundation
@@ -9286,7 +9317,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 150
+License text 151
 Packages: eslint-visitor-keys 3.4.3, 5.0.1
 
 Apache License
@@ -9493,7 +9524,7 @@ Apache License
 
 ================================================================================
 
-License text 151
+License text 152
 Packages: espree 9.6.1
 
 BSD 2-Clause License
@@ -9524,7 +9555,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 152
+License text 153
 Packages: esquery 1.7.0
 
 Copyright (c) 2013, Joel Feenstra
@@ -9554,7 +9585,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 153
+License text 154
 Packages: esrecurse 4.3.0
 
 Copyright (C) 2014 [Yusuke Suzuki](https://github.com/Constellation)
@@ -9583,7 +9614,7 @@ THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 154
+License text 155
 Packages: estree-walker 3.0.3
 
 Copyright (c) 2015-20 [these people](https://github.com/Rich-Harris/estree-walker/graphs/contributors)
@@ -9596,7 +9627,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 155
+License text 156
 Packages: expect-type 1.4.0
 
 Copyright 2024 Misha Kaletsky
@@ -9793,7 +9824,7 @@ Copyright 2024 Misha Kaletsky
 
 ================================================================================
 
-License text 156
+License text 157
 Packages: fake-indexeddb 6.2.6
 
 Apache License
@@ -10007,7 +10038,7 @@ APPENDIX: How to apply the Apache License to your work
 
 ================================================================================
 
-License text 157
+License text 158
 Packages: fast-deep-equal 3.1.3; json-schema-traverse 0.4.1, 1.0.0
 
 MIT License
@@ -10034,7 +10065,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 158
+License text 159
 Packages: fast-json-stable-stringify 2.1.0
 
 This software is released under the MIT license:
@@ -10061,7 +10092,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 159
+License text 160
 Packages: fast-levenshtein 2.0.6
 
 (MIT License)
@@ -10091,7 +10122,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 160
+License text 161
 Packages: fast-uri 3.1.9
 
 Copyright (c) 2011-2021, Gary Court until https://github.com/garycourt/uri-js/commit/a1acf730b4bba3f1097c9f52e7d9d3aba8cdcaae
@@ -10127,7 +10158,7 @@ The complete list of contributors can be found at:
 
 ================================================================================
 
-License text 161
+License text 162
 Packages: fastdom 1.0.12
 
 (The MIT License)
@@ -10142,7 +10173,7 @@ THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 162
+License text 163
 Packages: fastq 1.20.3
 
 Copyright (c) 2015-2020, Matteo Collina <matteo.collina@gmail.com>
@@ -10161,7 +10192,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 163
+License text 164
 Packages: fd-package-json 2.0.0
 
 MIT License
@@ -10188,7 +10219,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 164
+License text 165
 Packages: fdir 6.5.0
 
 Copyright 2023 Abdullah Atta
@@ -10201,7 +10232,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 165
+License text 166
 Packages: file-entry-cache 6.0.1
 
 The MIT License (MIT)
@@ -10228,7 +10259,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 166
+License text 167
 Packages: flat-cache 3.2.0
 
 The MIT License (MIT)
@@ -10255,7 +10286,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 167
+License text 168
 Packages: flatted 3.4.4
 
 ISC License
@@ -10276,7 +10307,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 168
+License text 169
 Packages: for-each 0.3.5
 
 The MIT License (MIT)
@@ -10303,7 +10334,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 169
+License text 170
 Packages: formatly 0.11.4; ts-api-utils 2.5.0
 
 # MIT License
@@ -10329,7 +10360,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 170
+License text 171
 Packages: fraction.js 5.3.4
 
 MIT License
@@ -10356,7 +10387,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 171
+License text 172
 Packages: fs.realpath 1.0.0
 
 The ISC License
@@ -10405,7 +10436,7 @@ the licensed code:
 
 ================================================================================
 
-License text 172
+License text 173
 Packages: function-bind 1.1.2
 
 Copyright (c) 2013 Raynos.
@@ -10430,7 +10461,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 173
+License text 174
 Packages: function.prototype.name 1.2.0; globalthis 1.0.4
 
 The MIT License (MIT)
@@ -10457,7 +10488,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 174
+License text 175
 Packages: functions-have-names 1.2.3; has-bigints 1.1.0; internal-slot 1.1.0; side-channel 1.1.1; side-channel-weakmap 1.0.2; unbox-primitive 1.1.0; which-boxed-primitive 1.1.1
 
 MIT License
@@ -10484,7 +10515,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 175
+License text 176
 Packages: generator-function 2.0.1
 
 Copyright (c) 2015 Tiancheng “Timothy” Gu
@@ -10497,7 +10528,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 176
+License text 177
 Packages: get-nonce 1.0.1
 
 MIT License
@@ -10524,7 +10555,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 177
+License text 178
 Packages: get-proto 1.0.1
 
 MIT License
@@ -10551,7 +10582,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 178
+License text 179
 Packages: get-symbol-description 1.1.0; has-tostringtag 1.0.2; is-shared-array-buffer 1.0.4
 
 MIT License
@@ -10578,7 +10609,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 179
+License text 180
 Packages: get-tsconfig 4.14.3; resolve-pkg-maps 1.0.0
 
 MIT License
@@ -10605,7 +10636,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 180
+License text 181
 Packages: glob 7.2.3
 
 The ISC License
@@ -10632,7 +10663,7 @@ https://creativecommons.org/licenses/by-sa/4.0/
 
 ================================================================================
 
-License text 181
+License text 182
 Packages: glob-parent 5.1.2, 6.0.2
 
 The ISC License
@@ -10653,7 +10684,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 182
+License text 183
 Packages: glob-parent 5.1.2, 6.0.2
 
 The ISC License
@@ -10674,7 +10705,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 183
+License text 184
 Packages: graceful-fs 4.2.11
 
 The ISC License
@@ -10695,7 +10726,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 184
+License text 185
 Packages: graphemer 1.4.0
 
 Copyright 2020 Filament (Anomalous Technologies Limited)
@@ -10719,7 +10750,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 185
+License text 186
 Packages: hachure-fill 0.5.2
 
 MIT License
@@ -10746,7 +10777,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 186
+License text 187
 Packages: has-property-descriptors 1.0.2; has-proto 1.2.0; supports-preserve-symlinks-flag 1.0.0
 
 MIT License
@@ -10773,7 +10804,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 187
+License text 188
 Packages: has-symbols 1.1.0
 
 MIT License
@@ -10800,7 +10831,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 188
+License text 189
 Packages: hasown 2.0.4; set-function-length 1.2.2; set-function-name 2.0.2
 
 MIT License
@@ -10827,7 +10858,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 189
+License text 190
 Packages: highlight.js 11.13.0
 
 BSD 3-Clause License
@@ -10862,7 +10893,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 190
+License text 191
 Packages: html-escaper 2.0.2
 
 Copyright (C) 2017-present by Andrea Giammarchi - @WebReflection
@@ -10887,7 +10918,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 191
+License text 192
 Packages: html-parse-stringify 4.0.1
 
 MIT License
@@ -10915,7 +10946,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 192
+License text 193
 Packages: i18next 26.5.11
 
 The MIT License (MIT)
@@ -10942,7 +10973,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 193
+License text 194
 Packages: iconv-lite 0.6.3
 
 Copyright (c) 2011 Alexander Shtuchkin
@@ -10968,7 +10999,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 194
+License text 195
 Packages: idb 8.0.4
 
 ISC License (ISC)
@@ -10980,7 +11011,7 @@ THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH RE
 
 ================================================================================
 
-License text 195
+License text 196
 Packages: ignore 5.3.2, 7.0.12, 7.0.14
 
 Copyright (c) 2013 Kael Zhang <i@kael.me>, contributors
@@ -11007,7 +11038,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 196
+License text 197
 Packages: import-meta-resolve 4.2.0
 
 (The MIT License)
@@ -11087,7 +11118,7 @@ IN THE SOFTWARE.
 
 ================================================================================
 
-License text 197
+License text 198
 Packages: imurmurhash 0.1.4
 
 The MIT License (MIT)
@@ -11113,7 +11144,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 198
+License text 199
 Packages: inflight 1.0.6
 
 The ISC License
@@ -11134,7 +11165,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 199
+License text 200
 Packages: inherits 2.0.4
 
 The ISC License
@@ -11155,7 +11186,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 200
+License text 201
 Packages: ini 4.1.1; isexe 2.0.0; minimatch 3.1.5; once 1.4.0; rimraf 3.0.2; semver 7.8.5; which 2.0.2; wrappy 1.0.2
 
 The ISC License
@@ -11176,7 +11207,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 201
+License text 202
 Packages: internmap 1.0.1, 2.0.3
 
 Copyright 2021 Mike Bostock
@@ -11195,7 +11226,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 202
+License text 203
 Packages: interpret 3.1.1
 
 The MIT License (MIT)
@@ -11222,7 +11253,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 203
+License text 204
 Packages: is-array-buffer 3.0.5
 
 MIT License
@@ -11249,7 +11280,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 204
+License text 205
 Packages: is-async-function 2.1.1
 
 The MIT License (MIT)
@@ -11275,7 +11306,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 205
+License text 206
 Packages: is-bigint 1.1.0; object.fromentries 2.0.8
 
 MIT License
@@ -11302,7 +11333,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 206
+License text 207
 Packages: is-binary-path 2.1.0
 
 MIT License
@@ -11317,7 +11348,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 207
+License text 208
 Packages: is-core-module 2.17.0
 
 The MIT License (MIT)
@@ -11343,7 +11374,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 208
+License text 209
 Packages: is-data-view 1.0.2
 
 MIT License
@@ -11370,7 +11401,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 209
+License text 210
 Packages: is-document.all 1.0.0
 
 MIT License
@@ -11397,7 +11428,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 210
+License text 211
 Packages: is-extglob 2.1.1; word-wrap 1.2.5
 
 The MIT License (MIT)
@@ -11424,7 +11455,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 211
+License text 212
 Packages: is-generator-function 1.1.2; is-negative-zero 2.0.3; is-regex 1.2.1
 
 The MIT License (MIT)
@@ -11450,7 +11481,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 212
+License text 213
 Packages: is-glob 4.0.3
 
 The MIT License (MIT)
@@ -11477,7 +11508,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 213
+License text 214
 Packages: is-map 2.0.3; is-set 2.0.3; is-weakmap 2.0.2; is-weakset 2.0.4; which-collection 1.0.2
 
 MIT License
@@ -11504,7 +11535,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 214
+License text 215
 Packages: isarray 2.0.5
 
 MIT License
@@ -11531,7 +11562,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 215
+License text 216
 Packages: istanbul-lib-coverage 3.2.2; istanbul-lib-report 3.0.1; istanbul-reports 3.2.0
 
 Copyright 2012-2015 Yahoo! Inc.
@@ -11561,7 +11592,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 216
+License text 217
 Packages: jiti 1.21.7, 2.7.0; std-env 4.3.0
 
 MIT License
@@ -11588,7 +11619,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 217
+License text 218
 Packages: js-tokens 10.0.0
 
 The MIT License (MIT)
@@ -11615,7 +11646,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 218
+License text 219
 Packages: js-yaml 4.3.2
 
 (The MIT License)
@@ -11642,7 +11673,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 219
+License text 220
 Packages: jsdom 29.1.1
 
 Copyright (c) 2010 Elijah Insua
@@ -11670,7 +11701,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 220
+License text 221
 Packages: json-buffer 3.0.1
 
 Copyright (c) 2013 Dominic Tarr
@@ -11698,7 +11729,7 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 221
+License text 222
 Packages: json-stable-stringify-without-jsonify 1.0.1; minimist 1.2.8; text-table 0.2.0
 
 This software is released under the MIT license:
@@ -11722,7 +11753,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 222
+License text 223
 Packages: json5 2.2.3
 
 MIT License
@@ -11751,7 +11782,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 223
+License text 224
 Packages: katex 0.18.11
 
 The MIT License (MIT)
@@ -11778,7 +11809,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 224
+License text 225
 Packages: keyv 4.5.4
 
 MIT License
@@ -11806,7 +11837,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 225
+License text 226
 Packages: khroma 2.1.0
 
 The MIT License (MIT)
@@ -11833,7 +11864,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 226
+License text 227
 Packages: kleur 3.0.3
 
 The MIT License (MIT)
@@ -11860,7 +11891,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 227
+License text 228
 Packages: knip 6.43.0
 
 ISC License (ISC)
@@ -11881,7 +11912,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 228
+License text 229
 Packages: language-subtag-registry 0.3.23
 
 Creative Commons Legal Code
@@ -12008,7 +12039,7 @@ express Statement of Purpose.
 
 ================================================================================
 
-License text 229
+License text 230
 Packages: language-tags 1.0.9
 
 Copyright 2013 Matthew Caruana Galizia
@@ -12021,7 +12052,7 @@ THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR I
 
 ================================================================================
 
-License text 230
+License text 231
 Packages: layout-base 1.0.2, 2.0.1
 
 MIT License
@@ -12048,7 +12079,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 231
+License text 232
 Packages: levn 0.4.1; optionator 0.9.4; prelude-ls 1.2.1; type-check 0.4.0
 
 Copyright (c) George Zahariev
@@ -12076,7 +12107,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 232
+License text 233
 Packages: lightningcss 1.33.0
 
 Mozilla Public License Version 2.0
@@ -12455,7 +12486,7 @@ defined by the Mozilla Public License, v. 2.0.
 
 ================================================================================
 
-License text 233
+License text 234
 Packages: lilconfig 3.1.4
 
 MIT License
@@ -12482,7 +12513,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 234
+License text 235
 Packages: lines-and-columns 1.2.4
 
 The MIT License (MIT)
@@ -12509,7 +12540,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 235
+License text 236
 Packages: lodash-es 4.18.1; lodash.merge 4.6.2
 
 Copyright OpenJS Foundation and other contributors <https://openjsf.org/>
@@ -12562,7 +12593,7 @@ terms above.
 
 ================================================================================
 
-License text 236
+License text 237
 Packages: magic-string 0.30.21
 
 Copyright 2018 Rich Harris
@@ -12575,7 +12606,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 237
+License text 238
 Packages: magicast 0.5.5
 
 MIT License
@@ -12602,7 +12633,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 238
+License text 239
 Packages: marked 12.0.2, 16.4.2
 
 # License information
@@ -12652,7 +12683,7 @@ This software is provided by the copyright holders and contributors “as is” 
 
 ================================================================================
 
-License text 239
+License text 240
 Packages: mdn-data 2.27.1
 
 CC0 1.0 Universal
@@ -12774,7 +12805,7 @@ For more information, please see
 
 ================================================================================
 
-License text 240
+License text 241
 Packages: merge2 1.4.1
 
 The MIT License (MIT)
@@ -12801,7 +12832,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 241
+License text 242
 Packages: mermaid 11.17.2
 
 The MIT License (MIT)
@@ -12828,7 +12859,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 242
+License text 243
 Packages: minimatch 11.0.10
 
 # Blue Oak Model License
@@ -12889,7 +12920,7 @@ software or this license, under any kind of legal claim._**
 
 ================================================================================
 
-License text 243
+License text 244
 Packages: ms 2.1.3
 
 The MIT License (MIT)
@@ -12916,7 +12947,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 244
+License text 245
 Packages: mz 2.7.0
 
 The MIT License (MIT)
@@ -12943,7 +12974,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 245
+License text 246
 Packages: nanoid 3.3.20
 
 The MIT License (MIT)
@@ -12969,7 +13000,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 246
+License text 247
 Packages: natural-compare 1.4.0
 
 THE MIT LICENSE
@@ -12996,7 +13027,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 247
+License text 248
 Packages: node-releases 2.0.60
 
 The MIT License
@@ -13023,7 +13054,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 248
+License text 249
 Packages: normalize-path 3.0.0
 
 The MIT License (MIT)
@@ -13050,7 +13081,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 249
+License text 250
 Packages: object-assign 4.1.1; path-is-absolute 1.0.1; strip-bom 3.0.0
 
 The MIT License (MIT)
@@ -13077,7 +13108,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 250
+License text 251
 Packages: object-hash 3.0.0
 
 The MIT License (MIT)
@@ -13104,7 +13135,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 251
+License text 252
 Packages: object-inspect 1.13.4
 
 MIT License
@@ -13131,7 +13162,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 252
+License text 253
 Packages: object-keys 1.1.1
 
 The MIT License (MIT)
@@ -13158,7 +13189,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 253
+License text 254
 Packages: object.assign 4.1.7
 
 The MIT License (MIT)
@@ -13185,7 +13216,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 254
+License text 255
 Packages: obug 2.2.1
 
 The MIT License (MIT)
@@ -13214,7 +13245,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 255
+License text 256
 Packages: package-manager-detector 1.9.0
 
 MIT License
@@ -13241,7 +13272,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 256
+License text 257
 Packages: parse5 8.1.1
 
 Copyright (c) 2013-2019 Ivan Nikulin (ifaaan@gmail.com, https://github.com/inikulin)
@@ -13266,7 +13297,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 257
+License text 258
 Packages: path-data-parser 0.1.0; points-on-curve 0.2.0
 
 MIT License
@@ -13293,7 +13324,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 258
+License text 259
 Packages: path-parse 1.0.7
 
 The MIT License (MIT)
@@ -13320,7 +13351,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 259
+License text 260
 Packages: pathe 2.0.3
 
 MIT License
@@ -13396,7 +13427,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 260
+License text 261
 Packages: picocolors 1.1.1
 
 ISC License
@@ -13417,7 +13448,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 261
+License text 262
 Packages: picomatch 2.3.2, 4.0.7
 
 The MIT License (MIT)
@@ -13444,7 +13475,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 262
+License text 263
 Packages: pirates 4.0.7
 
 MIT License
@@ -13471,7 +13502,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 263
+License text 264
 Packages: points-on-path 0.2.1
 
 MIT License
@@ -13498,7 +13529,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 264
+License text 265
 Packages: postcss-import 15.1.0
 
 The MIT License (MIT)
@@ -13524,7 +13555,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 265
+License text 266
 Packages: postcss-js 4.1.0
 
 The MIT License (MIT)
@@ -13550,7 +13581,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 266
+License text 267
 Packages: postcss-load-config 6.0.1
 
 The MIT License (MIT)
@@ -13576,7 +13607,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 267
+License text 268
 Packages: postcss-nested 6.2.0
 
 The MIT License (MIT)
@@ -13602,7 +13633,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 268
+License text 269
 Packages: postcss-selector-parser 6.1.5
 
 Copyright (c) Ben Briggs <beneb.info@gmail.com> (http://beneb.info)
@@ -13630,7 +13661,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 269
+License text 270
 Packages: postcss-value-parser 4.2.0
 
 Copyright (c) Bogdan Chadkin <trysound@yandex.ru>
@@ -13658,7 +13689,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 270
+License text 271
 Packages: prompts 2.4.2; sisteransi 1.0.5
 
 MIT License
@@ -13685,7 +13716,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 271
+License text 272
 Packages: queue-microtask 1.2.3; run-parallel 1.2.0
 
 The MIT License (MIT)
@@ -13711,7 +13742,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 272
+License text 273
 Packages: react 19.3.1; react-dom 19.3.1; scheduler 0.28.0; use-sync-external-store 1.7.0
 
 MIT License
@@ -13738,7 +13769,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 273
+License text 274
 Packages: react-i18next 17.1.9
 
 The MIT License (MIT)
@@ -13765,7 +13796,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 274
+License text 275
 Packages: react-remove-scroll-bar 2.3.8
 
 MIT License
@@ -13792,7 +13823,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 275
+License text 276
 Packages: read-cache 1.0.2
 
 The MIT License (MIT)
@@ -13818,7 +13849,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 276
+License text 277
 Packages: readdirp 3.6.0
 
 MIT License
@@ -13845,7 +13876,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 277
+License text 278
 Packages: rechoir 0.8.0
 
 The MIT License (MIT)
@@ -13872,7 +13903,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 278
+License text 279
 Packages: reflect.getprototypeof 1.0.10
 
 MIT License
@@ -13899,7 +13930,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 279
+License text 280
 Packages: regexp-tree 0.1.27
 
 MIT License
@@ -13926,7 +13957,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 280
+License text 281
 Packages: regexp.prototype.flags 1.5.4
 
 The MIT License (MIT)
@@ -13953,7 +13984,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 281
+License text 282
 Packages: require-from-string 2.0.2
 
 The MIT License (MIT)
@@ -13980,7 +14011,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 282
+License text 283
 Packages: resolve 1.22.13
 
 MIT License
@@ -14007,7 +14038,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 283
+License text 284
 Packages: reusify 1.1.0
 
 The MIT License (MIT)
@@ -14034,7 +14065,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 284
+License text 285
 Packages: robust-predicates 3.0.3
 
 This is free and unencumbered software released into the public domain.
@@ -14064,7 +14095,7 @@ For more information, please refer to <http://unlicense.org>
 
 ================================================================================
 
-License text 285
+License text 286
 Packages: rolldown 1.5.1
 
 MIT License
@@ -14095,7 +14126,7 @@ The licenses of externally maintained libraries from which parts of the Software
 
 ================================================================================
 
-License text 286
+License text 287
 Packages: roughjs 4.6.6
 
 MIT License
@@ -14122,7 +14153,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 287
+License text 288
 Packages: rw 1.3.3
 
 Copyright (c) 2014-2016, Michael Bostock
@@ -14154,7 +14185,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 288
+License text 289
 Packages: safe-regex 2.1.1
 
 Copyright 2019-present is held by the authors of the safe-regex module.
@@ -14183,7 +14214,7 @@ Maintainer: James C. (Jamie) Davis @davisjam
 
 ================================================================================
 
-License text 289
+License text 290
 Packages: safer-buffer 2.1.2
 
 MIT License
@@ -14210,7 +14241,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 290
+License text 291
 Packages: saxes 6.0.0
 
 The ISC License
@@ -14280,7 +14311,7 @@ MIT License, as follows:
 
 ================================================================================
 
-License text 291
+License text 292
 Packages: shebang-command 2.0.0
 
 MIT License
@@ -14295,7 +14326,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 292
+License text 293
 Packages: siginfo 2.0.0
 
 Copyright (c) 2017, Emil Bay <github@tixz.dk>
@@ -14314,7 +14345,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 293
+License text 294
 Packages: smol-toml 1.9.1
 
 Copyright (c) Squirrel Chat et al., All rights reserved.
@@ -14344,7 +14375,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 294
+License text 295
 Packages: source-map-js 1.2.2
 
 Copyright (c) 2009-2011, Mozilla Foundation and contributors
@@ -14377,7 +14408,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
 
-License text 295
+License text 296
 Packages: stackback 0.0.2
 
 MIT License
@@ -14401,7 +14432,7 @@ USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 296
+License text 297
 Packages: strictdom 1.0.1
 
 (The MIT License)
@@ -14416,7 +14447,7 @@ THE SOFTWARE IS PROVIDED 'AS IS', WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 297
+License text 298
 Packages: string.prototype.trimend 1.0.10; string.prototype.trimstart 1.0.8
 
 MIT License
@@ -14443,7 +14474,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 298
+License text 299
 Packages: stylis 4.4.0
 
 MIT License
@@ -14470,7 +14501,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 299
+License text 300
 Packages: sucrase 3.35.1
 
 The MIT License (MIT)
@@ -14497,7 +14528,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 300
+License text 301
 Packages: symbol-tree 3.2.4
 
 The MIT License (MIT)
@@ -14524,7 +14555,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 301
+License text 302
 Packages: tailwind-merge 3.7.0
 
 MIT License
@@ -14551,7 +14582,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 302
+License text 303
 Packages: tailwindcss 3.4.19
 
 MIT License
@@ -14578,7 +14609,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 303
+License text 304
 Packages: tailwindcss-animate 1.0.7
 
 MIT License
@@ -14605,7 +14636,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 304
+License text 305
 Packages: tapable 2.3.3
 
 The MIT License
@@ -14632,7 +14663,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 305
+License text 306
 Packages: thenify 3.3.1
 
 The MIT License (MIT)
@@ -14659,7 +14690,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 306
+License text 307
 Packages: thenify-all 1.6.0
 
 The MIT License (MIT)
@@ -14686,7 +14717,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 307
+License text 308
 Packages: tinybench 2.9.0; tinyrainbow 3.2.0
 
 MIT License
@@ -14713,7 +14744,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 308
+License text 309
 Packages: tinyexec 1.3.1
 
 MIT License
@@ -14740,7 +14771,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 309
+License text 310
 Packages: tinyglobby 0.2.17
 
 MIT License
@@ -14767,7 +14798,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 310
+License text 311
 Packages: tldts 7.4.19; tldts-core 7.4.20
 
 Copyright (c) 2017 Thomas Parisot, 2018 Rémi Berson
@@ -14786,7 +14817,7 @@ FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTH
 
 ================================================================================
 
-License text 311
+License text 312
 Packages: to-regex-range 5.0.1
 
 The MIT License (MIT)
@@ -14813,7 +14844,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 312
+License text 313
 Packages: tough-cookie 6.0.2
 
 Copyright (c) 2015, Salesforce.com, Inc.
@@ -14831,7 +14862,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ================================================================================
 
-License text 313
+License text 314
 Packages: tr46 6.0.0
 
 The MIT License (MIT)
@@ -14858,7 +14889,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 314
+License text 315
 Packages: ts-dedent 2.3.0
 
 MIT License
@@ -14885,7 +14916,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 315
+License text 316
 Packages: tsconfig-paths 4.2.0; tsconfig-paths-webpack-plugin 4.2.0
 
 The MIT License (MIT)
@@ -14912,7 +14943,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 316
+License text 317
 Packages: tslib 2.8.1
 
 Copyright (c) Microsoft Corporation.
@@ -14930,7 +14961,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 317
+License text 318
 Packages: type-fest 0.20.2
 
 MIT License
@@ -14945,7 +14976,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 318
+License text 319
 Packages: typescript 6.0.3
 
 Apache License
@@ -15006,7 +15037,7 @@ END OF TERMS AND CONDITIONS
 
 ================================================================================
 
-License text 319
+License text 320
 Packages: unbash 6.0.1
 
 ISC License
@@ -15027,7 +15058,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 320
+License text 321
 Packages: undici 7.30.1; undici-types 6.21.0
 
 MIT License
@@ -15054,7 +15085,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 321
+License text 322
 Packages: update-browserslist-db 1.3.4
 
 The MIT License (MIT)
@@ -15080,7 +15111,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 322
+License text 323
 Packages: uri-js 4.4.1
 
 Copyright 2011 Gary Court. All rights reserved.
@@ -15097,7 +15128,7 @@ The views and conclusions contained in the software and documentation are those 
 
 ================================================================================
 
-License text 323
+License text 324
 Packages: util-deprecate 1.0.2
 
 (The MIT License)
@@ -15127,7 +15158,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 324
+License text 325
 Packages: uuid 14.0.3
 
 The MIT License (MIT)
@@ -15142,7 +15173,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ================================================================================
 
-License text 325
+License text 326
 Packages: vite 8.4.4
 
 # Vite core license
@@ -17438,7 +17469,7 @@ Repository: https://github.com/sveltejs/zimmerframe
 
 ================================================================================
 
-License text 326
+License text 327
 Packages: vitest 4.1.12
 
 # Vitest core license
@@ -18255,7 +18286,7 @@ Repository: git+https://github.com/websockets/ws.git
 
 ================================================================================
 
-License text 327
+License text 328
 Packages: w3c-xmlserializer 5.0.0
 
 The MIT License (MIT)
@@ -18286,7 +18317,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 328
+License text 329
 Packages: walk-up-path 4.0.0
 
 The ISC License
@@ -18307,7 +18338,7 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ================================================================================
 
-License text 329
+License text 330
 Packages: watskeburt 6.0.0
 
 The MIT License (MIT)
@@ -18334,7 +18365,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 330
+License text 331
 Packages: webidl-conversions 8.0.1
 
 # The BSD 2-Clause License
@@ -18352,7 +18383,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 
 ================================================================================
 
-License text 331
+License text 332
 Packages: whatwg-url 16.0.1
 
 The MIT License (MIT)
@@ -18379,7 +18410,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 332
+License text 333
 Packages: which-builtin-type 1.2.1
 
 MIT License
@@ -18406,7 +18437,7 @@ SOFTWARE.
 
 ================================================================================
 
-License text 333
+License text 334
 Packages: why-is-node-running 2.3.0
 
 The MIT License (MIT)
@@ -18433,7 +18464,7 @@ THE SOFTWARE.
 
 ================================================================================
 
-License text 334
+License text 335
 Packages: xmlchars 2.2.0
 
 Copyright Louis-Dominique Dubeau and contributors to xmlchars
@@ -18457,7 +18488,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 
-License text 335
+License text 336
 Packages: yaml 2.9.1
 
 Copyright Eemeli Aro <eemeli@gmail.com>
@@ -18476,7 +18507,7 @@ THIS SOFTWARE.
 
 ================================================================================
 
-License text 336
+License text 337
 Packages: zod 4.6.7
 
 MIT License

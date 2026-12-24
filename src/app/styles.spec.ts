@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const styles = readFileSync(resolve(process.cwd(), 'src/app/styles.css'), 'utf8')
+const agentStyles = readFileSync(resolve(process.cwd(), 'src/features/agent/agentComposer.css'), 'utf8')
 
 function themeBlock(selector: ':root' | '.dark') {
   const block = styles.match(new RegExp(`\\${selector}\\s*\\{([\\s\\S]*?)\\n  \\}`))?.[1]
@@ -88,5 +89,13 @@ describe('palette backdrops', () => {
     )
     const commandOverlay = styles.match(/\.command-overlay\s*\{([^}]*)\}/)?.[1] ?? ''
     expect(commandOverlay).not.toMatch(/backdrop-blur|bg-black/)
+  })
+})
+
+describe('agent terminal', () => {
+  // The fit add-on takes the terminal's own padding off the height it fits the rows to, not the screen's.
+  it('has its padding on the terminal, so the last row is not cut off', () => {
+    expect(agentStyles.match(/\.agent-terminal__screen\s*\{([^}]*)\}/)?.[1]).not.toMatch(/\bp[xytb]?-|padding/)
+    expect(agentStyles.match(/\.agent-terminal__screen > \.xterm\s*\{([^}]*)\}/)?.[1]).toMatch(/\bp-2\b/)
   })
 })
